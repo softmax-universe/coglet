@@ -163,11 +163,28 @@ pub(crate) fn initialize(db: &Connection) -> Result<()> {
         for (op, suffix) in [("UPDATE", "u"), ("DELETE", "d")] {
             db.execute_batch(&format!("CREATE TRIGGER IF NOT EXISTS {table}_{suffix} BEFORE {op} ON {table} BEGIN SELECT RAISE(ABORT,'immutable memory custody'); END;"))?;
         }
+        fence_rowid(db, table)?;
         // REPLACE bypasses DELETE triggers with recursive_triggers off.
         db.execute_batch(&format!("CREATE TRIGGER IF NOT EXISTS {table}_i BEFORE INSERT ON {table} WHEN EXISTS(SELECT 1 FROM {table} WHERE {key}) BEGIN SELECT RAISE(ABORT,'immutable memory custody'); END;"))?;
     }
     replay_capsules::initialize(db)?;
     actor_session::initialize(db)?;
+    Ok(())
+}
+// Additive fence also upgrades existing databases without rewriting custody.
+// SQLite REPLACE can delete an OLD row via its implicit rowid even when every
+// named key differs, and DELETE triggers need not run. Names are internal only.
+fn fence_rowid(db: &Connection, table: &str) -> Result<()> {
+    db.execute_batch(&format!("CREATE TRIGGER IF NOT EXISTS {table}_rowid_i BEFORE INSERT ON {table} WHEN EXISTS(SELECT 1 FROM {table} WHERE rowid=NEW.rowid) BEGIN SELECT RAISE(ABORT,'immutable memory rowid'); END;"))?;
+    Ok(())
+}
+// Required custody writes cannot acknowledge a trigger-suppressed mutation.
+// Call only when the current transaction has established that ONE row is due;
+// legitimate unchanged retries bypass the mutation instead.
+fn require_one(affected: usize) -> Result<()> {
+    if affected != 1 {
+        return Err(Error::Unavailable);
+    }
     Ok(())
 }
 fn opaque(s: &str) -> bool {
@@ -236,10 +253,10 @@ pub(crate) fn clock(tx: &Transaction<'_>, now: Option<u64>) -> Result<u64> {
     if parsed.to_string() != high || now < parsed {
         return Err(Error::Denied);
     }
-    tx.execute(
+    require_one(tx.execute(
         "UPDATE scoped_memory_clock SET high=?1 WHERE id=1",
         [now.to_string()],
-    )?;
+    )?)?;
     Ok(now)
 }
 fn bound(tx: &Transaction<'_>, s: &SourceBinding) -> Result<()> {
@@ -268,10 +285,10 @@ pub(crate) fn bind_in(tx: &Transaction<'_>, s: &SourceBinding) -> Result<()> {
             Err(Error::Denied)
         };
     }
-    tx.execute(
+    require_one(tx.execute(
         "INSERT INTO scoped_memory_sources VALUES(?1,?2,?3)",
         params![s.source, body, s.generation.to_string()],
-    )?;
+    )?)?;
     audit(
         tx,
         json!({"method":"memory.source.bind","source":s.source,"target":s.target,"outcome":"bound"}),
@@ -310,11 +327,11 @@ pub(crate) fn grant_in(
             return Err(Error::Denied);
         }
     }
-    tx.execute(
+    require_one(tx.execute(
         "INSERT INTO scoped_memory_grant_history VALUES(?1,?2,?3)",
         params![key, g.generation.to_string(), body],
-    )?;
-    tx.execute("INSERT INTO scoped_memory_grants VALUES(?1,?2,?3) ON CONFLICT(key) DO UPDATE SET generation=excluded.generation,body=excluded.body",params![key,g.generation.to_string(),body])?;
+    )?)?;
+    require_one(tx.execute("INSERT INTO scoped_memory_grants VALUES(?1,?2,?3) ON CONFLICT(key) DO UPDATE SET generation=excluded.generation,body=excluded.body",params![key,g.generation.to_string(),body])?)?;
     audit(
         tx,
         json!({"method":if revoke {"memory.grant.revoke"} else {"memory.grant.provision"},"source":g.source.source,"target":g.source.target,"generation":g.generation,"outcome":"retained"}),
@@ -451,10 +468,10 @@ impl Store {
             .db
             .transaction_with_behavior(TransactionBehavior::Immediate)?;
         bound(&tx, s)?;
-        tx.execute(
+        require_one(tx.execute(
             "INSERT INTO scoped_memory_fences VALUES(?1,?2)",
             params![s.source, encode(s)?],
-        )?;
+        )?)?;
         audit(
             &tx,
             json!({"method":"memory.source.fence","source":s.source,"outcome":"fenced"}),
@@ -481,10 +498,10 @@ impl Store {
         let old = dependencies(&tx, &w.target)?;
         for s in &o.dependencies {
             if !old.contains(s) {
-                tx.execute(
+                require_one(tx.execute(
                     "INSERT INTO scoped_memory_dependencies VALUES(?1,?2,?3)",
                     params![w.target, s.source, encode(s)?],
-                )?;
+                )?)?;
             }
         }
         audit(
@@ -539,10 +556,10 @@ impl Store {
             Some(old) if old != body => return Err(Error::Denied),
             None if publication => return Err(Error::Denied),
             None => {
-                tx.execute(
+                require_one(tx.execute(
                     "INSERT INTO scoped_memory_intents VALUES(?1,?2,?3)",
                     params![w.target, i.id, body],
-                )?;
+                )?)?;
             }
             _ => {}
         }
@@ -712,26 +729,26 @@ impl Store {
             return Err(Error::Denied);
         }
         if binding.is_none() {
-            tx.execute(
+            require_one(tx.execute(
                 "INSERT INTO scoped_memory_record_bindings VALUES(?1,?2,?3)",
                 params![w.target, r.id, source],
-            )?;
+            )?)?;
         }
-        tx.execute(
+        require_one(tx.execute(
             "INSERT INTO scoped_memory_records VALUES(?1,?2,?3)",
             params![w.target, encode(&json!([r.id, r.revision]))?, encode(r)?],
-        )?;
+        )?)?;
         let old = dependencies(&tx, &w.target)?;
         if !old.contains(&r.source) {
-            tx.execute(
+            require_one(tx.execute(
                 "INSERT INTO scoped_memory_dependencies VALUES(?1,?2,?3)",
                 params![w.target, r.source.source, source],
-            )?;
+            )?)?;
         }
-        tx.execute(
+        require_one(tx.execute(
             "INSERT INTO scoped_memory_writes VALUES(?1,?2,?3)",
             params![w.target, write.id, body],
-        )?;
+        )?)?;
         audit(
             &tx,
             json!({"method":"memory.write.admit","target":w.target,"operation_id":write.id,"outcome":"admitted"}),
@@ -770,10 +787,10 @@ impl Store {
         match original {
             Some(original) if original != source => return Err(Error::Denied),
             None => {
-                tx.execute(
+                require_one(tx.execute(
                     "INSERT INTO scoped_memory_record_bindings VALUES(?1,?2,?3)",
                     params![w.target, r.id, source],
-                )?;
+                )?)?;
             }
             _ => {}
         }
@@ -788,10 +805,10 @@ impl Store {
         match old {
             Some(old) if old != body => return Err(Error::Denied),
             None => {
-                tx.execute(
+                require_one(tx.execute(
                     "INSERT INTO scoped_memory_records VALUES(?1,?2,?3)",
                     params![w.target, key, body],
-                )?;
+                )?)?;
             }
             _ => {}
         }

@@ -30,8 +30,18 @@ fn r3_acquisition_persistent_503_and_semantic_failures_stay_denied() {
             )));
         }
         assert_eq!(stderr.matches("class=http-503").count(), 3);
-        for class in ["http-403", "http-404"] {
-            assert_eq!(stderr.matches(&format!("class={class}")).count(), 1);
+        for (class, count) in [
+            ("http-502", 3),
+            ("http-401", 1),
+            ("http-403", 2),
+            ("http-404", 1),
+        ] {
+            assert_eq!(stderr.matches(&format!("class={class} ")).count(), count);
+        }
+        for attempt in 1..=3 {
+            assert!(stderr.contains(&format!(
+                "class=http-502 stderr=present request_attempt={attempt}"
+            )));
         }
         for secret in [
             "PRIVATE_CLIENT_SENTINEL",
@@ -47,7 +57,9 @@ fn r3_acquisition_persistent_503_and_semantic_failures_stay_denied() {
         }
         return;
     }
-    for case in ["503", "403", "404", "digest", "head"] {
+    for case in [
+        "503", "403", "404", "digest", "head", "jobs-502", "jobs-401", "jobs-403",
+    ] {
         let dir = tempfile::tempdir().unwrap();
         let (raw, mut trust) = coglet_transform::qualification::test_fixtures::evidence();
         let repo = json!({"id":REPO_ID,"full_name":REPO,"fork":false});
@@ -89,7 +101,16 @@ for path do :; done
 printf '%s\n' "$path" >> calls
 case "$path" in
   */attempts/2) exec cat run ;;
-  */jobs\?*) exec cat jobs ;;
+  */jobs\?*)
+    case '{case}' in
+      jobs-*)
+        code='{case}'; code=${{code#jobs-}}
+        printf 'HTTP/2.0 %s Error\nRetry-After: 0\r\n\r\nPRIVATE_CLIENT_SENTINEL' "$code"
+        printf 'gh: HTTP %s\n' "$code" >&2
+        exit 1 ;;
+    esac
+    printf 'HTTP/2.0 200 OK\nContent-Type: application/json\r\n\r\n'
+    exec cat jobs ;;
   */artifacts\?*) exec cat artifacts ;;
   */artifacts/1/zip) file=archive-1 ;;
   */artifacts/2/zip) file=archive-2 ;;
@@ -146,7 +167,7 @@ exec cat "$file"
             archives,
             match case {
                 "503" => 3,
-                "head" => 0,
+                "head" | "jobs-502" | "jobs-401" | "jobs-403" => 0,
                 "digest" => 2,
                 _ => 1,
             },
@@ -155,5 +176,15 @@ exec cat "$file"
         if case == "head" {
             assert_eq!(calls.lines().count(), 1);
         }
+        let jobs = calls.lines().filter(|line| line.contains("/jobs?")).count();
+        assert_eq!(
+            jobs,
+            match case {
+                "head" => 0,
+                "jobs-502" => 3,
+                _ => 1,
+            },
+            "{case}"
+        );
     }
 }

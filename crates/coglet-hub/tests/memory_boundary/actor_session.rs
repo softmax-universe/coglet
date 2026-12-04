@@ -144,6 +144,308 @@ fn session_rollback_after_writes_capsule_and_reservation() {
     }
 }
 #[test]
+fn session_suppressed_custody_insert_rolls_back_and_exact_retry_recovers() {
+    for table in [
+        "scoped_memory_actor_sessions_v1",
+        "scoped_memory_runtime",
+        "scoped_memory_capsule_commands_v1",
+        "scoped_memory_writes",
+        "scoped_memory_records",
+        "scoped_memory_intents",
+        "scoped_memory_record_bindings",
+        "scoped_memory_dependencies",
+        "scoped_memory_clock",
+        "audit",
+    ] {
+        let (mut f, i, s, mut writes) = setup();
+        if table == "scoped_memory_dependencies" {
+            let mut source = f.source.clone();
+            source.source = "new-dependency".into();
+            f.store.memory_bind_source(&source).unwrap();
+            for purpose in [Purpose::Query, Purpose::Write] {
+                let mut grant = f.access.clone();
+                grant.source = source.clone();
+                grant.purpose = purpose;
+                grant.generation = 1;
+                f.store.memory_provision_grant(&grant, Some(10)).unwrap();
+            }
+            writes[0].record.source = source;
+        }
+        let before = counts(&f);
+        let audit = f.store.audit().unwrap();
+        let d = db(&f);
+        let operation = if table == "scoped_memory_clock" {
+            "UPDATE"
+        } else {
+            "INSERT"
+        };
+        let condition = if table == "audit" {
+            "WHEN json_extract(NEW.record,'$.method')='memory.actor.session.admit'"
+        } else {
+            ""
+        };
+        let auxiliary = || {
+            [
+                "scoped_memory_dependencies",
+                "scoped_memory_record_bindings",
+            ]
+            .map(|name| {
+                d.query_row(&format!("SELECT COUNT(*) FROM {name}"), [], |r| {
+                    r.get::<_, i64>(0)
+                })
+                .unwrap()
+            })
+        };
+        let before_auxiliary = auxiliary();
+        d.execute_batch(&format!(
+            "CREATE TRIGGER suppress_session BEFORE {operation} ON {table} {condition} BEGIN SELECT RAISE(IGNORE); END;"
+        )).unwrap();
+        assert!(
+            f.store
+                .memory_actor_session_admit(&f.witness, &i, &s, COMMAND, &writes, Some(11))
+                .is_err(),
+            "suppressed {table} must not acknowledge admission"
+        );
+        assert_eq!(counts(&f), before, "{table}");
+        assert_eq!(auxiliary(), before_auxiliary, "{table}");
+        assert_eq!(f.store.audit().unwrap(), audit, "{table}");
+        assert_eq!(
+            d.query_row("SELECT high FROM scoped_memory_clock", [], |r| r
+                .get::<_, String>(0))
+                .unwrap(),
+            "10",
+            "{table}"
+        );
+        d.execute_batch("DROP TRIGGER suppress_session").unwrap();
+        f.second()
+            .memory_actor_session_admit(&f.witness, &i, &s, COMMAND, &writes, Some(11))
+            .unwrap();
+        assert_eq!(counts(&f), vec![1, 1, 1, 1, 1, 0, 1], "{table}");
+    }
+}
+#[test]
+fn session_suppressed_preparation_and_lifecycle_keep_original_retry() {
+    for (stage, table, sequence) in [
+        ("prepare", "scoped_memory_capsule_prepared_v1", None),
+        ("installed", "scoped_memory_runtime", Some(1)),
+        ("begin", "scoped_memory_runtime", Some(2)),
+        ("complete", "scoped_memory_runtime", Some(3)),
+        ("epoch-admit", "scoped_memory_epochs", Some(0)),
+        ("epoch-installed", "scoped_memory_epochs", Some(1)),
+        ("epoch-begin", "scoped_memory_epochs", Some(2)),
+        ("epoch-complete", "scoped_memory_epochs", Some(3)),
+    ] {
+        let (mut f, mut i, mut s, writes) = setup();
+        f.store
+            .memory_actor_session_admit(&f.witness, &i, &s, COMMAND, &writes, Some(11))
+            .unwrap();
+        if stage.starts_with("epoch-") {
+            complete(&mut f, &i, &s);
+            i.id = "ac".repeat(16);
+            s.epoch = 1;
+            s.parent = Some(s.runtime.clone());
+            if stage != "epoch-admit" {
+                f.store
+                    .memory_actor_session_admit(&f.witness, &i, &s, COMMAND, &[], Some(12))
+                    .unwrap();
+            }
+            if matches!(stage, "epoch-begin" | "epoch-complete") {
+                f.store
+                    .memory_epoch_installed(
+                        &f.witness,
+                        &i,
+                        1,
+                        s.parent.as_ref().unwrap(),
+                        &s.runtime,
+                        Some(12),
+                    )
+                    .unwrap();
+            }
+            if stage == "epoch-complete" {
+                f.store
+                    .memory_epoch_begin(
+                        &f.witness,
+                        &i,
+                        1,
+                        s.parent.as_ref().unwrap(),
+                        &s.runtime,
+                        Some(12),
+                    )
+                    .unwrap();
+            }
+        } else {
+            if matches!(stage, "begin" | "complete") {
+                f.store
+                    .memory_runtime_installed(&f.witness, &i, &s.runtime, Some(12))
+                    .unwrap();
+            }
+            if stage == "complete" {
+                f.store
+                    .memory_runtime_begin(&f.witness, &i, &s.runtime, Some(12))
+                    .unwrap();
+            }
+        }
+        let d = db(&f);
+        let before = counts(&f);
+        let audit = f.store.audit().unwrap();
+        let high = || {
+            d.query_row("SELECT high FROM scoped_memory_clock", [], |r| {
+                r.get::<_, String>(0)
+            })
+            .unwrap()
+        };
+        let before_high = high();
+        let prepared = || {
+            d.query_row(
+                "SELECT count(*) FROM scoped_memory_capsule_prepared_v1",
+                [],
+                |r| r.get::<_, i64>(0),
+            )
+            .unwrap()
+        };
+        let before_prepared = prepared();
+        let condition = sequence.map_or(String::new(), |n| format!("WHEN NEW.sequence={n}"));
+        d.execute_batch(&format!("CREATE TRIGGER suppress_transition BEFORE INSERT ON {table} {condition} BEGIN SELECT RAISE(IGNORE); END;")).unwrap();
+        let action = |store: &mut Store| -> coglet_hub::Result<()> {
+            let w = &f.witness;
+            let pin = &s.runtime;
+            let now = Some(13);
+            match stage {
+                "prepare" => store.memory_capsule_prepare(
+                    w,
+                    &i,
+                    &pin.configuration,
+                    b"synthetic-preparation",
+                    now,
+                ),
+                "installed" => store.memory_runtime_installed(w, &i, pin, now),
+                "begin" => store.memory_runtime_begin(w, &i, pin, now),
+                "complete" => store.memory_runtime_complete(w, &i, pin, pin, now),
+                "epoch-admit" => store
+                    .memory_actor_session_admit(w, &i, &s, COMMAND, &[], now)
+                    .map(|_| ()),
+                "epoch-installed" => {
+                    store.memory_epoch_installed(w, &i, 1, s.parent.as_ref().unwrap(), pin, now)
+                }
+                "epoch-begin" => {
+                    store.memory_epoch_begin(w, &i, 1, s.parent.as_ref().unwrap(), pin, now)
+                }
+                "epoch-complete" => {
+                    store.memory_epoch_complete(w, &i, 1, s.parent.as_ref().unwrap(), pin, pin, now)
+                }
+                _ => unreachable!(),
+            }
+        };
+        assert!(
+            matches!(action(&mut f.store), Err(coglet_hub::Error::Unavailable)),
+            "{stage}"
+        );
+        assert_eq!(counts(&f), before, "{stage}");
+        assert_eq!(f.store.audit().unwrap(), audit, "{stage}");
+        assert_eq!(high(), before_high, "{stage}");
+        assert_eq!(prepared(), before_prepared, "{stage}");
+        d.execute_batch("DROP TRIGGER suppress_transition").unwrap();
+        action(&mut f.second()).unwrap();
+    }
+}
+#[test]
+fn session_custody_rejects_rowid_replace_without_named_key_collision() {
+    let (mut f, i, s, writes) = setup();
+    f.store
+        .memory_actor_session_admit(&f.witness, &i, &s, COMMAND, &writes, Some(11))
+        .unwrap();
+    f.store
+        .memory_capsule_prepare(
+            &f.witness,
+            &i,
+            &s.runtime.configuration,
+            b"synthetic-preparation",
+            Some(11),
+        )
+        .unwrap();
+    complete(&mut f, &i, &s);
+    let mut j = i.clone();
+    j.id = "ac".repeat(16);
+    let mut next = s.clone();
+    next.epoch = 1;
+    next.parent = Some(s.runtime.clone());
+    f.store
+        .memory_actor_session_admit(&f.witness, &j, &next, COMMAND, &[], Some(12))
+        .unwrap();
+    let mut fenced = f.source.clone();
+    fenced.source = "unrelated-fenced".into();
+    f.store.memory_bind_source(&fenced).unwrap();
+    f.store.memory_fence_source(&fenced).unwrap();
+    let d = db(&f);
+    d.execute_batch("PRAGMA recursive_triggers=OFF").unwrap();
+    for table in [
+        "scoped_memory_sources",
+        "scoped_memory_fences",
+        "scoped_memory_dependencies",
+        "scoped_memory_grant_history",
+        "scoped_memory_intents",
+        "scoped_memory_records",
+        "scoped_memory_record_bindings",
+        "scoped_memory_writes",
+        "scoped_memory_runtime",
+        "scoped_memory_epochs",
+        "scoped_memory_actor_sessions_v1",
+        "scoped_memory_capsule_commands_v1",
+        "scoped_memory_capsule_prepared_v1",
+    ] {
+        let columns: Vec<String> = d
+            .prepare(&format!("PRAGMA table_info({table})"))
+            .unwrap()
+            .query_map([], |r| r.get(1))
+            .unwrap()
+            .collect::<Result<_, _>>()
+            .unwrap();
+        let renamed = if columns.iter().any(|c| c == "target") {
+            "target"
+        } else {
+            "key"
+        };
+        let projection = columns
+            .iter()
+            .map(|c| {
+                if c == renamed {
+                    format!("{c}||'-rowid-control'")
+                } else {
+                    c.clone()
+                }
+            })
+            .collect::<Vec<_>>()
+            .join(",");
+        let dump = || {
+            let mut q = d
+                .prepare(&format!("SELECT rowid,* FROM {table} ORDER BY rowid"))
+                .unwrap();
+            let n = q.column_count();
+            q.query_map([], |r| {
+                (0..n)
+                    .map(|c| r.get::<_, rusqlite::types::Value>(c))
+                    .collect::<Result<Vec<_>, _>>()
+            })
+            .unwrap()
+            .collect::<Result<Vec<_>, _>>()
+            .unwrap()
+        };
+        let before = dump();
+        assert!(!before.is_empty(), "positive fixture must populate {table}");
+        // Simulate reopening a retained database written before this additive
+        // fence existed; initialization must add it without changing any row.
+        d.execute_batch(&format!("DROP TRIGGER IF EXISTS {table}_rowid_i"))
+            .unwrap();
+        drop(f.second());
+        assert_eq!(before, dump(), "upgrade changed {table}");
+        assert!(d.execute(&format!("INSERT OR REPLACE INTO {table}(rowid,{}) SELECT rowid,{projection} FROM {table}", columns.join(",")), []).is_err(), "rowid collision must not erase {table} custody");
+        assert_eq!(before, dump(), "{table}");
+    }
+    f.second()
+        .memory_actor_session_admit(&f.witness, &j, &next, COMMAND, &[], Some(13))
+        .unwrap();
+}
+#[test]
 fn session_continuation_no_write_stale_parent_and_reused_ids() {
     let (mut f, i, s, writes) = setup();
     f.store

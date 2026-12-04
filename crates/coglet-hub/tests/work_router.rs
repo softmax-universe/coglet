@@ -30,6 +30,8 @@ mod adapter_custody_executor;
 #[cfg(unix)]
 #[path = "support/work_adapter_slice.rs"]
 mod adapter_slice;
+#[path = "support/work_assign_atomic.rs"]
+mod assign_atomic;
 #[path = "support/work_complete_retry.rs"]
 mod complete_retry;
 #[cfg(unix)]

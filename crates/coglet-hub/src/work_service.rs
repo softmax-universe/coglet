@@ -677,7 +677,9 @@ impl Adapter {
         let sent = match role {
             WorkRole::Executor => self
                 .store
-                .work_adapter_assign_for(&pin, &self.witness, &request, true, &now)
+                .work_adapter_assign_for_sampled(&pin, &self.witness, &request, true, || {
+                    self.clocks.now()
+                })
                 .map(|p| ("intent.assign", p, request.clone())),
             WorkRole::Origin => self
                 .store

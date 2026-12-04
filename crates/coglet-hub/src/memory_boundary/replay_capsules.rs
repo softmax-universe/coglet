@@ -49,6 +49,7 @@ pub(super) fn initialize(db: &Connection) -> Result<()> {
         "scoped_memory_capsule_commands_v1",
         "scoped_memory_capsule_prepared_v1",
     ] {
+        fence_rowid(db, table)?;
         for (op, suffix) in [("UPDATE", "u"), ("DELETE", "d")] {
             db.execute_batch(&format!("CREATE TRIGGER IF NOT EXISTS {table}_{suffix} BEFORE {op} ON {table} BEGIN SELECT RAISE(ABORT,'immutable replay custody'); END;"))?;
         }
@@ -155,10 +156,10 @@ impl Store {
                 if a == i.command_digest && c == configuration && h == hash && b == bytes => {}
             Some(_) => return Err(Error::Denied),
             None => {
-                tx.execute(
+                require_one(tx.execute(
                     "INSERT INTO scoped_memory_capsule_prepared_v1 VALUES(?1,?2,?3,?4,?5,?6)",
                     params![w.target, i.id, i.command_digest, configuration, hash, bytes],
-                )?;
+                )?)?;
             }
         }
         audit(
@@ -275,11 +276,11 @@ pub(super) fn admit_tx(
         {
             return Err(Error::Full);
         }
-        tx.execute(
+        require_one(tx.execute(
             "INSERT INTO scoped_memory_intents VALUES(?1,?2,?3)",
             params![w.target, i.id, original],
-        )?;
-        tx.execute(
+        )?)?;
+        require_one(tx.execute(
             "INSERT INTO scoped_memory_capsule_commands_v1 VALUES(?1,?2,?3,?4,?5,?6,?7)",
             params![
                 w.target,
@@ -290,7 +291,7 @@ pub(super) fn admit_tx(
                 bytes,
                 MAX_CAPSULE_BYTES as i64
             ],
-        )?;
+        )?)?;
     }
     audit(
         tx,

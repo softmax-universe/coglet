@@ -227,20 +227,20 @@ pub(super) fn actor_write_admit_tx(
         return Err(Error::Denied);
     }
     if binding.is_none() {
-        tx.execute(
+        require_one(tx.execute(
             "INSERT INTO scoped_memory_record_bindings VALUES(?1,?2,?3)",
             params![w.target, r.id, source],
-        )?;
+        )?)?;
     }
-    tx.execute(
+    require_one(tx.execute(
         "INSERT INTO scoped_memory_records VALUES(?1,?2,?3)",
         params![w.target, encode(&json!([r.id, r.revision]))?, encode(r)?],
-    )?;
+    )?)?;
     if !dependencies(tx, &w.target)?.contains(&r.source) {
-        tx.execute(
+        require_one(tx.execute(
             "INSERT INTO scoped_memory_dependencies VALUES(?1,?2,?3)",
             params![w.target, r.source.source, source],
-        )?;
+        )?)?;
     }
     let receipt = WriteReceipt {
         id: write.id.clone(),
@@ -255,14 +255,14 @@ pub(super) fn actor_write_admit_tx(
         digest: String::new(),
     }
     .seal()?;
-    tx.execute(
+    require_one(tx.execute(
         "INSERT INTO scoped_memory_writes VALUES(?1,?2,?3)",
         params![
             w.target,
             write.id,
             encode(&json!({"request":request,"receipt":receipt}))?
         ],
-    )?;
+    )?)?;
     audit(
         tx,
         json!({"method":"memory.write.actor.admit","target":w.target,"operation_id":write.id,"actor":w.scope.actor,"source":r.source.source,"record":r.id,"revision":r.revision,"grant_generation":actor_grant.generation,"outcome":"admitted"}),
