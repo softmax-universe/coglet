@@ -19,7 +19,7 @@ include!("policy_emergency_cases.rs");
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
 async fn idle_native_start_retains_health_clock_across_real_restart() {
     let mut d = Daemon::with(
-        0xb1,
+        0xfa, // Unique from shadow-turn fixtures (which use 0xb1..=0xb6).
         Opts {
             no_adapter: true,
             ..Opts::default()
@@ -81,7 +81,7 @@ async fn idle_native_start_retains_health_clock_across_real_restart() {
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
 async fn idle_running_recovery_never_infers_missing_health_clock() {
     let mut d = Daemon::with(
-        0xb2,
+        0xfb, // Independent endpoint identities, including under parallel tests.
         Opts {
             no_adapter: true,
             ..Opts::default()
