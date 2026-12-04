@@ -165,7 +165,7 @@ or permissive default is introduced.
 `revoke()` connects only to the literal `<socket>.revoke` sibling, never falls
 back to the ordinary pool and returns a typed closed-gate acknowledgement.
 `recorded`, `pending`, `not_opened`, `not_required` and `uncertain` remain distinct;
-no revoke result means a stopped target. `reconcile_stop()` uses the ordinary
+no revoke result proves that a target is stopped. `reconcile_stop()` uses the ordinary
 socket with independent capacity and accepts `stopped` only for the pinned
 original operation ID. `none` means no retained obligation, not a stopped claim.
 Timeout, refusal and malformed/misbound replies remain errors with uncertain

@@ -20,8 +20,8 @@ pub fn profile(socket: &Path, uid: u32, actor: &str, target: &str) -> Value {
         "actor":actor,"target":target,"ticket":null,
         "stop":{"actor":actor,"ticket":null,"operation_id":stop_id(),"params":{}}}]})
 }
-fn client(socket: &Path, uid: u32, actor: &str, target: &str) -> EmergencyClient {
-    EmergencyClient::new(EmergencyBinding {
+pub fn binding(socket: &Path, uid: u32, actor: &str, target: &str) -> EmergencyBinding {
+    EmergencyBinding {
         socket: socket.to_owned(),
         producer_uid: uid,
         principal: "m3-consumer".into(),
@@ -29,8 +29,7 @@ fn client(socket: &Path, uid: u32, actor: &str, target: &str) -> EmergencyClient
         target: target.into(),
         ticket: None,
         stop_operation_id: stop_id(),
-    })
-    .unwrap()
+    }
 }
 async fn raw(socket: &Path, actor: &str, target: &str, method: &str, params: Value) -> Value {
     let frame = json!({"version":1,"method":method,"nonce":format!("native-{method}"),
@@ -47,30 +46,46 @@ async fn raw(socket: &Path, actor: &str, target: &str, method: &str, params: Val
     .await
     .unwrap()
     .unwrap();
-    serde_json::from_str(&line).unwrap()
+    serde_json::from_str(&line)
+        .unwrap_or_else(|error| panic!("native {method} reply invalid: {error}; raw: {line:?}"))
+}
+
+#[cfg(target_os = "linux")]
+fn ordinary_workers(pid: u32) -> usize {
+    std::fs::read_dir(format!("/proc/{pid}/task"))
+        .unwrap()
+        .filter_map(|t| std::fs::read_to_string(t.ok()?.path().join("comm")).ok())
+        .filter(|name| name.trim_end() == &"cogletd-producer"[..15])
+        .count()
 }
 
 pub async fn fence_running(
-    socket: &Path,
-    uid: u32,
-    actor: &str,
-    target: &str,
+    binding: EmergencyBinding,
     commit: &Value,
     wasm: &str,
     session: &Session,
     daemon_pid: u32,
 ) {
-    let c = client(socket, uid, actor, target);
+    let c = EmergencyClient::new(binding.clone()).unwrap();
+    let (socket, actor, target) = (
+        &binding.socket,
+        binding.actor.as_str(),
+        binding.target.as_str(),
+    );
     assert_eq!(
         c.reconcile_stop().await.unwrap(),
         StopReconciliation::None,
         "no armed obligation is not a stopped claim"
     );
     let pins = json!({"generation":1,"commit":commit,"executable_sha256":wasm});
-    let attest = raw(socket, actor, target, "attest_applied", pins.clone()).await;
-    assert_eq!(attest["ok"], true, "{attest}");
+    // Any prior authenticated reply supplies this per-process identity. This
+    // proof intentionally does not qualify the potentially large attestation
+    // frame; exact applied-generation consumption belongs to M3 reconciliation.
+    let identity = raw(socket, actor, target, "reconcile_emergency_stop", json!({})).await;
+    assert_eq!(identity["ok"], true, "{identity}");
+    assert_eq!(identity["result"], json!({"state":"none"}));
     let mut enable = pins.clone();
-    enable["daemon_instance"] = attest["daemon_instance"].clone();
+    enable["daemon_instance"] = identity["daemon_instance"].clone();
     let enabled = raw(socket, actor, target, "enable_output_lease", enable).await;
     assert_eq!(enabled["ok"], true, "{enabled}");
     assert_eq!(enabled["result"]["lease"], "enabled");
@@ -84,13 +99,7 @@ pub async fn fence_running(
     // process thread state before relying on saturation, never a blind sleep.
     #[cfg(target_os = "linux")]
     let held = {
-        let threads = || {
-            std::fs::read_dir(format!("/proc/{daemon_pid}/task"))
-                .unwrap()
-                .filter_map(|t| std::fs::read_to_string(t.ok()?.path().join("comm")).ok())
-                .filter(|name| name.trim_end() == &"cogletd-producer"[..15])
-                .count()
-        };
+        let threads = || ordinary_workers(daemon_pid);
         tokio::time::timeout(Duration::from_secs(3), async {
             while threads() != 1 {
                 tokio::time::sleep(Duration::from_millis(5)).await;
@@ -119,10 +128,19 @@ pub async fn fence_running(
     assert_eq!(fenced.durability(), RevokeDurability::Recorded);
     assert_eq!(
         fenced.daemon_instance(),
-        attest["daemon_instance"].as_str().unwrap()
+        identity["daemon_instance"].as_str().unwrap()
     );
     #[cfg(target_os = "linux")]
-    drop(held);
+    {
+        drop(held);
+        tokio::time::timeout(Duration::from_secs(3), async {
+            while ordinary_workers(daemon_pid) != 1 {
+                tokio::time::sleep(Duration::from_millis(5)).await;
+            }
+        })
+        .await
+        .expect("ordinary workers retired after releasing saturation");
+    }
     let health = raw(socket, actor, target, "observe_health", pins).await;
     assert_eq!(
         health["result"]["output_lease_state"], "revoked",
@@ -146,7 +164,7 @@ pub async fn fence_running(
     assert_eq!(receipt["result"]["state"], "applied", "{receipt}");
 }
 pub async fn after_restart(socket: &Path, uid: u32, actor: &str, target: &str) {
-    let c = client(socket, uid, actor, target);
+    let c = EmergencyClient::new(binding(socket, uid, actor, target)).unwrap();
     assert_eq!(
         c.reconcile_stop().await.unwrap(),
         StopReconciliation::Stopped {

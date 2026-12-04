@@ -659,11 +659,8 @@ async fn exercise(crash: Option<&'static str>, daemon: bool) {
     assert_eq!(running["result"]["state"], "running", "{running}");
     if daemon {
         emergency_native::fence_running(
-            &root.path().join("producer"),
-            uid,
-            &p.actor,
-            &target,
-            &running["result"]["live_commit"],
+            emergency_native::binding(&root.path().join("producer"), uid, &p.actor, &target),
+            &running["result"]["live_tree"],
             &hash(&wat::parse_str(WAT).unwrap()),
             &session,
             child.as_ref().unwrap().0.id(),
