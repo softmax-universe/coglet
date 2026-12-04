@@ -1,7 +1,9 @@
 //! Manifest admission against an explicitly supplied trusted catalog and current
 //! authorization snapshot. Transport authentication/lease freshness is the caller's
 //! responsibility; this never instantiates a guest.
-use crate::{Result, validate};
+use crate::Result;
+#[cfg(feature = "native-engine")]
+use crate::validate;
 use serde_json::Value;
 #[cfg(feature = "native-engine")]
 use serde_json::json;
@@ -115,16 +117,29 @@ pub fn admit_module(request: &Value) -> Result<Value> {
 }
 
 use std::collections::BTreeSet;
+#[cfg(test)]
+#[path = "admission_profile_tests.rs"]
+mod profile_tests;
 
 pub fn admit_manifest(manifest: &Value, catalog: &Value, grant: &Value) -> Result<()> {
+    admit_manifest_with_profile(manifest, catalog, grant, crate::ContractProfile::Surface01)
+}
+
+/// Trusted-local profile selection never supplies operation or resource authority.
+pub fn admit_manifest_with_profile(
+    manifest: &Value,
+    catalog: &Value,
+    grant: &Value,
+    profile: crate::ContractProfile,
+) -> Result<()> {
     if manifest.get("version") == Some(&serde_json::json!("1.1")) {
-        validate("database::db-manifest", manifest)?;
+        profile.validate_manifest(manifest)?;
         return Err(
             "daemon database admission requires authenticated Database/Catalog context; not a deployable boundary"
                 .into(),
         );
     }
-    validate("manifest", manifest)?;
+    profile.validate_manifest(manifest)?;
     let mut events = BTreeSet::new();
     let mut operations = BTreeSet::new();
     let mut resources = BTreeSet::new();
@@ -137,7 +152,7 @@ pub fn admit_manifest(manifest: &Value, catalog: &Value, grant: &Value) -> Resul
             };
             for name in entry[field].as_array().ok_or("invalid catalog entry")? {
                 let name = name.as_str().ok_or("invalid catalog name")?;
-                validate("capability-name", &Value::String(name.into()))?;
+                profile.validate_name(name)?;
                 target.insert(name.to_owned());
             }
         }

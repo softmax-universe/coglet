@@ -67,11 +67,7 @@ impl DeviceHandler {
                 }
                 let preflight = self.require_kill_clear().and_then(|()| {
                     locked.managed_verify_code(setup)?;
-                    admit_manifest(
-                        &setup["manifest"],
-                        &self.inner.config.catalog,
-                        &self.inner.config.grants,
-                    )
+                    self.admit_target_manifest(coglet, setup)
                 });
                 if let Err(error) = preflight {
                     locked.receiver_apply(id, &|| Err(error.clone()))?;
@@ -129,11 +125,7 @@ impl DeviceHandler {
             },
             &|locked, _| {
                 locked.managed_verify_code(setup)?;
-                admit_manifest(
-                    &setup["manifest"],
-                    &self.inner.config.catalog,
-                    &self.inner.config.grants,
-                )
+                self.admit_target_manifest(coglet, setup)
             },
         );
         service
@@ -560,13 +552,9 @@ impl DeviceHandler {
                         };
                         if method == "manage.step" {
                             gate()?;
-                            let preflight = handler.require_kill_clear().and_then(|()| {
-                                admit_manifest(
-                                    &setup["manifest"],
-                                    &handler.inner.config.catalog,
-                                    &handler.inner.config.grants,
-                                )
-                            });
+                            let preflight = handler
+                                .require_kill_clear()
+                                .and_then(|()| handler.admit_target_manifest(&coglet, &setup));
                             if let Err(error) = preflight {
                                 return locked.receiver_apply(&id, &|| Err(error.clone()));
                             }

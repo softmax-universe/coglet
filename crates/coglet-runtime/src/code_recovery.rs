@@ -20,7 +20,9 @@ fn code_projection(setup: &Value) -> Result<BTreeMap<String, String>> {
 }
 
 fn bind_setup(authenticated: &Value, retained: &Value) -> Result<()> {
-    if authenticated["manifest"] != retained["manifest"]
+    if crate::ContractProfile::from_setup(authenticated)?
+        != crate::ContractProfile::from_setup(retained)?
+        || authenticated["manifest"] != retained["manifest"]
         || code_projection(authenticated)? != code_projection(retained)?
     {
         return Err("retained code differs from authenticated artifact".into());
@@ -77,7 +79,7 @@ impl DeviceHandler {
                 .as_u64()
                 .ok_or("missing generation")?;
             legacy_pin = Value::Null;
-            setup = setup_from_files(&files, target)?;
+            setup = setup_from_files(&files, target, self.pin(target)?.contract_profile)?;
         } else {
             setup = self.historical_code(target, &identity["initial"]).await?;
             generation = identity["initial"]["statement"]["generation"]
@@ -109,7 +111,7 @@ impl DeviceHandler {
                     .map_err(|e| e.to_string())?
                     .files()
                     .clone();
-                setup = setup_from_files(&files, target)?;
+                setup = setup_from_files(&files, target, self.pin(target)?.contract_profile)?;
                 patch_started = true;
             } else {
                 if patch_started

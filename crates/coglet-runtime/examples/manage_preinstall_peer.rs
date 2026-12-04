@@ -201,6 +201,7 @@ async fn main() -> Result<(), Error> {
                     targets: BTreeMap::from([(
                         target,
                         TargetPin {
+                            contract_profile: Default::default(),
                             gateway_origin: None,
                             trace_archive: None,
                             manage: coglet_runtime::ManageLimits {
