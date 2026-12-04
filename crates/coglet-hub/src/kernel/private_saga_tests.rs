@@ -12,6 +12,8 @@ use std::time::Duration;
 
 #[path = "private_cas_acceptance.rs"]
 mod acceptance;
+#[path = "private_purge_acceptance.rs"]
+mod purge_acceptance;
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
 async fn ownership_joined_commit_audit_failure_keeps_real_participants_fenced() {
