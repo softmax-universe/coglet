@@ -34,6 +34,7 @@ async fn enrolled(root: &std::path::Path) -> (Kernel, EndpointId, EndpointId, St
         .await
         .unwrap();
     let context = RequestContext {
+        invocation: std::sync::Arc::new(()),
         peer: device,
         local: hub,
         deadline: tokio::time::Instant::now() + Duration::from_secs(5),

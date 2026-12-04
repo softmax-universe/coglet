@@ -175,6 +175,7 @@ impl Fixture {
         self.kernel
             .handle(
                 RequestContext {
+                    invocation: Default::default(),
                     peer: self.device,
                     local: self.hub,
                     deadline: tokio::time::Instant::now() + Duration::from_secs(10),

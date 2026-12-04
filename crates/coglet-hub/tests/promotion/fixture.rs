@@ -118,6 +118,7 @@ pub(crate) async fn setup_with_device(
         .await
         .unwrap();
     let context = RequestContext {
+        invocation: std::sync::Arc::new(()),
         peer: device,
         local: hub,
         deadline: tokio::time::Instant::now() + Duration::from_secs(5),

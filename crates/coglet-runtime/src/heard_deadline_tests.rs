@@ -68,6 +68,12 @@ impl Fixture {
             std::env::temp_dir().join(format!("heard-deadline-{name}-{}", std::process::id()));
         std::fs::create_dir_all(&dir).unwrap();
         let mut service = RuntimeService::open(&dir.join("runtime.wal"), &setup, 128).unwrap();
+        // Feature-on speech.* fails closed until the local administrator pins
+        // this target as the source's owner; explicit fixture provisioning.
+        #[cfg(feature = "private-ownership-foundation")]
+        service
+            .private_provision_owner(S, vec!["speech.position".into()], Default::default())
+            .unwrap();
         let clock = Arc::new(AtomicU64::new(0));
         let sample = clock.clone();
         service.test_clock_sample = Some(Arc::new(move || {

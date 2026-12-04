@@ -11,6 +11,9 @@ pub(super) struct HeardObservation {
     pub(super) played: u64,
     pub(super) stopped: bool,
     pub(super) expires: u64,
+    /// Ownership classification at admission; see `PrivateProvenance`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub(super) provenance: Option<surface_events::PrivateProvenance>,
 }
 impl RuntimeService {
     pub(crate) fn heard_owner(&self) -> String {
@@ -24,6 +27,7 @@ impl RuntimeService {
         session: &SurfaceSession,
         event: &Value,
         expires: u64,
+        provenance: Option<surface_events::PrivateProvenance>,
     ) -> Result<Option<String>> {
         if !session.collects_heard()
             || !matches!(
@@ -59,6 +63,7 @@ impl RuntimeService {
                 stopped: payload["state"] == "stopped"
                     || payload["state"] == "finished"
                     || payload["reflex"] == "stopped",
+                provenance,
             },
         );
         Ok(Some(id))
@@ -77,6 +82,11 @@ impl RuntimeService {
             .get(id)
             .ok_or("missing heard barrier")?;
         let owner = self.heard_owner();
+        // Legacy/unclassified, stale-owner or fenced heard barriers never
+        // materialize history. Uniform non-disclosing refusal.
+        if !self.private_provenance_ok(&pending.surface, pending.provenance.as_ref()) {
+            return Err("permission_denied".into());
+        }
         if pending.surface != session.surface()
             || pending.epoch != session.grant_epoch()
             || self.surface_epoch(session.surface()) != pending.epoch
@@ -136,7 +146,31 @@ impl RuntimeService {
             staged
                 .runtime
                 .apply_boundary_changes(std::slice::from_ref(&change))?;
+            // Bound side metadata to currently staged changes; consumed IDs
+            // never accumulate into a second historical observation ledger.
+            next.staged_heard_provenance.retain(|id, _| {
+                staged
+                    .changes
+                    .iter()
+                    .any(|c| c["method"] == "runtime.heard" && c["audit_id"] == *id)
+            });
+            #[cfg(feature = "private-ownership-foundation")]
+            next.staged_heard_provenance.insert(
+                id.to_owned(),
+                pending.provenance.clone().ok_or("permission_denied")?,
+            );
             staged.changes.push(change);
+            #[cfg(feature = "private-ownership-foundation")]
+            if let Some(prov) = pending.provenance.as_ref() {
+                Self::private_file_note(
+                    &mut next.private_file_provenance,
+                    &next.runtime,
+                    &staged,
+                    before.as_deref(),
+                    &after,
+                    prov,
+                );
+            }
         }
         next.staged_boundary = Some(staged);
         next.heard_pending.remove(id);

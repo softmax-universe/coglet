@@ -46,6 +46,9 @@ struct ReceiverOperation {
     /// trace a numeric step belongs to. Never changes the frozen wire receipt.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     completed_trace: Option<Value>,
+    /// Exact journal and classification retained atomically with completion.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    private_completion: Option<(String, private_read::FileProvenance)>,
     intent: String,
     request: Value,
     scope: ReceiptScope,
@@ -514,6 +517,7 @@ impl RuntimeService {
             ReceiverOperation {
                 response: None,
                 completed_trace: None,
+                private_completion: None,
                 intent,
                 request: request.clone(),
                 scope: receiver_scope(request),

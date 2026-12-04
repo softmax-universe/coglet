@@ -15,6 +15,8 @@ struct DetachedBasis {
     files_hash: String,
     manifest: Value,
     staged: Vec<Value>,
+    #[cfg(feature = "private-ownership-foundation")]
+    private_context: Value,
 }
 
 struct SharedAttempt<'a, E> {
@@ -44,6 +46,16 @@ impl<E: Engine> Engine for SharedAttempt<'_, E> {
             service.require_detached_entry(inputs, self.basis)?;
             (self.live)(&mut service, inputs)?;
             let mut next = service.state.clone();
+            // begin_attempt's speculative ServiceState is not the live detached
+            // coordinator. Retain classification in the SAME actual entry WAL
+            // frame; native reconciliation must not lose the private producer
+            // custody or manufacture it after the guest has already returned.
+            #[cfg(feature = "private-ownership-foundation")]
+            service.private_step_note(
+                &mut next,
+                inputs["events"].as_array().ok_or("missing events")?,
+                &self.basis.private_context,
+            );
             // Same durable begin boundary as the non-detached attempt: the
             // fence frame retains the attempt counter before guest entry.
             if let Some(managed) = &mut next.managed {
@@ -129,6 +141,8 @@ impl RuntimeService {
             let basis = DetachedBasis {
                 files_hash: self.state.runtime.files.tree_hash()?,
                 manifest: self.state.runtime.manifest.clone(),
+                #[cfg(feature = "private-ownership-foundation")]
+                private_context: context.clone(),
                 staged: self
                     .state
                     .staged_boundary

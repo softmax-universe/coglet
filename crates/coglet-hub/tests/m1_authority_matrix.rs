@@ -87,6 +87,7 @@ impl Fixture {
     }
     fn context(&self, peer: EndpointId) -> RequestContext {
         RequestContext {
+            invocation: std::sync::Arc::new(()),
             peer,
             local: self.hub,
             deadline: tokio::time::Instant::now() + Duration::from_secs(5),

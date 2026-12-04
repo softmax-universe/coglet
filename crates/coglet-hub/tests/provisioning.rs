@@ -70,6 +70,7 @@ async fn ticket_end_is_durable_exact_scope_and_cancels_unattempted_actions() {
         .unwrap();
     let enroll = json!({"method":"hub.enroll","target":null,"timeout_ms":1000,"correlation_id":"11".repeat(16),"params":{"offer":{"versions":["2.0"]},"invite":invite}});
     let ctx = RequestContext {
+        invocation: std::sync::Arc::new(()),
         peer: device,
         local: hub,
         deadline: tokio::time::Instant::now() + Duration::from_secs(1),

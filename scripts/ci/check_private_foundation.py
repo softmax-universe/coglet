@@ -1,0 +1,160 @@
+#!/usr/bin/env python3
+"""Execute the default-off ADR-0038 foundation libraries without skips.
+
+This is incremental component/receiver regression coverage, NOT H-private
+qualification: the complete seven-case ADR suite and paired reference/mock wire
+proof remain outstanding. Production feature defaults are unchanged.
+"""
+from pathlib import Path
+import json
+import os
+import re
+import subprocess
+
+ROOT = Path(__file__).resolve().parents[2]
+REQUIRED = {
+    "coglet-proto": {
+        "transport::tail_publication_tests::guarded_tail_terminal_cursor_and_error_share_stream_publication_custody",
+        "authority::runtime_boundary::receipt_tests::receipt_joint_grants_each_expiry_is_rechecked_before_effect",
+        "authority::runtime_boundary::receipt_tests::receipt_joint_grants_hold_independent_writer_through_poll_callback",
+    },
+    "coglet-runtime": {
+        "device::manage_tail_tests::production_tail_wait_credit_cursor_chunks_paths_and_revocation",
+        "execution::private_admission_tests::private_tail_initial_public_stream_never_upgrades_to_private_owner_authority",
+        "execution::private_admission_tests::private_tail_classifies_ordered_wal_appends_owner_only_and_reopen",
+        "execution::private_admission_tests::private_tail_rejects_old_append_provenance_even_when_latest_step_is_classified",
+        "device::private_publication_tests::tail::private_tail_owner_bytes_cursor_and_uniform_foreign_denials",
+        "device::private_publication_tests::tail::private_tail_idle_no_credit_unbind_resets_before_return",
+        "device::private_publication_tests::tail::private_tail_idle_independent_authority_revoke_has_no_write_poll",
+        "device::private_publication_tests::tail::private_tail_blocked_poll_unbind_drains_and_resets",
+        "device::private_publication_tests::tail::private_tail_prepare_resets_blocked_stream_before_ack",
+        "device::private_publication_tests::tail::terminal::private_tail_real_receiver_held_cursor_unbind_drains_without_bytes",
+        "device::private_publication_tests::tail::terminal::private_tail_real_receiver_held_error_unbind_drains_without_bytes",
+        "device::private_publication_tests::tail::terminal::private_tail_real_receiver_fin_cursor_custody_and_unbind",
+        "device::private_publication_tests::tail::terminal::private_tail_real_receiver_fin_error_custody_and_unbind",
+        "device::private_publication_tests::tail::terminal::private_tail_real_receiver_fin_authorized_cursor_completes",
+        "device::private_publication_tests::tail::terminal::private_tail_real_receiver_fin_authorized_error_completes",
+        "device::private_publication_tests::tail::terminal::private_tail_real_receiver_detached_worker_retains_reset_and_drain_custody",
+        "device::private_read_tests::private_read_receiver_authenticated_owner_slice",
+        "device::private_read_tests::private_action_error_unclassified_custody_refuses_owner_and_foreign",
+        "device::private_publication_tests::terminal_step_publication_and_owner_status_receipt_scope_controls",
+        "device::private_publication_tests::metadata::private_read_error_held_across_revoke_is_uniform_non_disclosing",
+        "device::private_publication_tests::metadata::private_metadata_held_revoke_rebind_resets_without_bytes",
+        "device::private_publication_tests::metadata::private_metadata_publication_requires_exact_current_method_intersection",
+        "device::private_publication_tests::metadata::retained::retained_public_push_receipt_has_explicit_publication_custody",
+        "device::private_publication_tests::metadata::private_status_prepare_drains_before_ack",
+        "device::private_publication_tests::metadata::private_receipt_prepare_drains_before_ack",
+        "execution::private_admission_tests::private_status_classification_rejects_unknown_stale_and_failed_custody",
+        "execution::private_admission_tests::private_derived_files_owner_only_exact_committed_output_and_restart",
+        "execution::private_admission_tests::private_derived_files_unclassified_boundary_is_sticky_after_consumption",
+        "execution::private_admission_tests::private_step_code_cut_numeric_collision_refuses_retained_exports",
+        "device::private_publication_tests::derived_file_read_owner_positive_and_held_revision_negative",
+        "device::private_publication_tests::prepare_resets_held_derived_file_stream_before_ack",
+        "device::private_publication_tests::fin_await_authorized_survives_revalidation",
+    },
+    "coglet-hub": {
+        "kernel::private_ownership_tests::saga::acceptance::private_owner_transfer_cas_and_audit_atomic",
+        "kernel::private_ownership_tests::saga::purge_acceptance::private_owner_transfer_purges_and_fences",
+        "kernel::private_ownership_tests::wire_saga::read_acceptance::private_read_owner_only",
+        "kernel::private_ownership_tests::wire_saga::aggregates::private_manage_owner_only",
+        "kernel::private_ownership_tests::wire_saga::aggregates::private_owner_transfer_reconnect_restart",
+        "kernel::private_ownership_tests::wire_saga::relay_acceptance::relay_private_owner_only",
+        "kernel::private_ownership_tests::wire_saga::relay_acceptance::relay_subscription_not_authority",
+        "kernel::private_ownership_tests::ownership_ack_cannot_consume_uncaptured_same_epoch_delivery",
+        "kernel::private_ownership_tests::delivery::ownership_ack_token_binds_store_target_source_epoch_and_original_correlation",
+        "kernel::private_ownership_tests::delivery::ownership_ack_token_delete_and_audit_failures_preserve_delivery",
+        "kernel::private_ownership_tests::delivery::ownership_ack_token_reverse_transfer_cannot_rebind_old_capture",
+        "kernel::private_ownership_tests::delivery::ownership_delivery_identity_is_immutable_and_reopens_without_rekey",
+        "kernel::private_ownership_tests::wire_saga::native::ownership_joined_native_guest_step_receipt_owner_only_transfer_and_reopen",
+        "kernel::private_ownership_tests::wire_saga::crash::ownership_joined_sigkill_incomplete_phases_authenticated_restart",
+        "kernel::private_ownership_tests::wire_saga::control::ownership_authenticated_tail_cursor_hold_authorized_control",
+        "kernel::private_ownership_tests::wire_saga::ownership_joined_authenticated_read_transfer_drains_before_ack",
+        "kernel::private_ownership_tests::wire_saga::ownership_joined_authenticated_status_transfer_drains_before_ack",
+        "kernel::private_ownership_tests::wire_saga::ownership_joined_authenticated_tail_cursor_transfer_drains_before_ack",
+        "kernel::private_ownership_tests::wire_saga::ownership_joined_authenticated_tail_error_transfer_drains_before_ack",
+        "kernel::private_ownership_tests::saga::ownership_joined_commit_audit_failure_keeps_real_participants_fenced",
+        "kernel::private_ownership_tests::saga::ownership_joined_saga_requires_each_real_runtime_ack_after_drain",
+        "kernel::private_ownership_tests::saga::ownership_joined_same_runtime_reverse_transfer_keeps_old_epochs_dead",
+        "kernel::private_ownership_tests::saga::ownership_joined_saga_reopen_preserves_each_incomplete_phase",
+        "kernel::private_ownership_tests::ownership_upgrade_withholds_unclassified_legacy_private_payloads",
+        "kernel::private_ownership_tests::ownership_pending_transfer_blocks_participant_and_source_registration",
+    },
+}
+
+
+def inventory(output, required):
+    names = re.findall(r"^(.+): test$", output, re.MULTILINE)
+    if not names or len(names) != len(set(names)) or not required <= set(names):
+        raise ValueError("missing, duplicate or zero foundation inventory")
+    return set(names)
+
+
+def validate_run(output, names):
+    outcomes = re.findall(r"^test (\S+) \.\.\. (\S+)$", output, re.MULTILINE)
+    summaries = re.findall(
+        r"^test result: ok\. (\d+) passed; (\d+) failed; (\d+) ignored; (\d+) measured; (\d+) filtered out;",
+        output, re.MULTILINE,
+    )
+    if (len(outcomes) != len(names) or {n for n, _ in outcomes} != names
+            or any(status != "ok" for _, status in outcomes)
+            or summaries != [(str(len(names)), "0", "0", "0", "0")]):
+        raise ValueError("foundation execution missing, duplicated, filtered, skipped or failed")
+
+
+def run_logged(label, args, *, cwd, env, evidence):
+    """Keep libtest stdout intact; direct fd-2 telemetry can bypass capture.
+
+    Merging both pipes lets concurrent writes splice a valid outcome line.
+    Retain BOTH raw streams, but validate inventory/results from stdout only.
+    Never normalize or infer a missing outcome from stderr or the summary.
+    """
+    print("+ " + " ".join(args), flush=True)
+    result = subprocess.run(args, cwd=cwd, env=env, text=True,
+                            stdout=subprocess.PIPE, stderr=subprocess.PIPE)
+    (evidence / f"{label}.log").write_text(result.stdout)
+    (evidence / f"{label}.stderr.log").write_text(result.stderr)
+    print(result.stdout, end="", flush=True)
+    # Diagnostics stay separate in retained evidence, including on failure.
+    print(result.stderr, end="", flush=True)
+    result.check_returncode()
+    return result.stdout
+
+
+def main():
+    evidence = Path(os.environ.get("COGLET_PRIVATE_FOUNDATION_EVIDENCE", ROOT / "target/private-foundation"))
+    evidence.mkdir(parents=True, exist_ok=True)
+    env = dict(os.environ, CARGO_INCREMENTAL="0", CARGO_PROFILE_DEV_DEBUG="0", CARGO_PROFILE_TEST_DEBUG="0")
+
+    def run(label, args):
+        return run_logged(label, args, cwd=ROOT, env=env, evidence=evidence)
+
+    # Hub builder fixtures resolve these sibling executables, even for --lib.
+    run("tools", ["cargo", "build", "--locked", "-p", "coglet-transform", "--bins"])
+    run("clippy", ["cargo", "clippy", "--locked", "-p", "coglet-runtime", "-p", "coglet-proto", "-p", "coglet-hub",
+                   "--all-targets", "--features", "coglet-runtime/private-ownership-foundation,coglet-hub/private-ownership-foundation",
+                   "--", "-D", "warnings"])
+    counts = {}
+    for package, required in REQUIRED.items():
+        base = ["cargo", "test", "--locked", "-p", package, "--lib"]
+        if package != "coglet-proto":
+            base += ["--features", "private-ownership-foundation"]
+        names = inventory(run(package + ".list", base + ["--", "--list"]), required)
+        # Never use quarantine/filter helpers for this foundation inventory.
+        validate_run(run(package + ".test", base + ["--", "--test-threads=4"]), names)
+        counts[package] = len(names)
+    # Same declarative, language-neutral observation traces on the actual
+    # encrypted receiver and independent finite mock. No filters or skip path.
+    run("wire-build", ["cargo", "build", "--locked", "-p", "coglet-runtime",
+                       "--features", "private-ownership-foundation", "--example", "private_observation_peer"])
+    run("wire", ["python3", "scripts/ci/check_private_wire.py", "--evidence", str(evidence / "wire")])
+    head = subprocess.check_output(["git", "rev-parse", "HEAD"], cwd=ROOT, text=True).strip()
+    dirty = bool(subprocess.check_output(["git", "status", "--porcelain", "--untracked-files=no"], cwd=ROOT, text=True))
+    if os.environ.get("GITHUB_ACTIONS") == "true" and dirty:
+        raise ValueError("foundation CI source changed during execution")
+    manifest = {"head": head, "dirty": dirty, "counts": counts, "qualification": "foundation-only; H-private withheld"}
+    (evidence / "manifest.json").write_text(json.dumps(manifest, indent=2) + "\n")
+    print(json.dumps(manifest), flush=True)
+
+
+if __name__ == "__main__":
+    main()

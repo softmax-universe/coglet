@@ -31,6 +31,8 @@ jobs:
       r3-boundary: ${{ steps.select.outputs.r3-boundary }}
       memory-required: ${{ steps.select.outputs.memory-required }}
       memory-boundary: ${{ steps.select.outputs.memory-boundary }}
+      private-foundation-required: ${{ steps.select.outputs.private-foundation-required }}
+      private-foundation-boundary: ${{ steps.select.outputs.private-foundation-boundary }}
     steps:
       - uses: actions/checkout@v4
         with:
@@ -393,6 +395,33 @@ jobs:
         env:
           COGLET_PARALLEL_PROCESSES: "1"
         run: scripts/ci/cargo-test --workspace --exclude coglet-transform --locked
+      - name: Report private foundation generation
+        env:
+          PRIVATE_REQUIRED: ${{ needs.source.outputs.private-foundation-required }}
+          PRIVATE_SHA: ${{ needs.source.outputs.sha }}
+          PRIVATE_BOUNDARY: ${{ needs.source.outputs.private-foundation-boundary }}
+        run: |
+          case "$PRIVATE_REQUIRED" in
+            true) status="required (foundation only; H-private withheld)" ;;
+            false) status="NOT EXECUTED/QUALIFIED (selected source $PRIVATE_SHA predates $PRIVATE_BOUNDARY)" ;;
+            *) echo "Invalid or missing private foundation applicability" >&2; exit 1 ;;
+          esac
+          echo "$status"
+          printf 'Private foundation: %s\n' "$status" >>"$GITHUB_STEP_SUMMARY"
+      - name: ADR-0038 default-off foundation regressions (not H-private qualification)
+        if: needs.source.outputs.private-foundation-required == 'true'
+        env:
+          COGLET_PRIVATE_FOUNDATION_EVIDENCE: ${{ runner.temp }}/private-foundation
+        run: |
+          python3 scripts/ci/test_private_foundation.py -v
+          python3 scripts/ci/check_private_foundation.py
+      - name: Retain private foundation raw inventory and execution
+        if: always() && needs.source.outputs.private-foundation-required == 'true'
+        uses: actions/upload-artifact@v4
+        with:
+          name: private-foundation-${{ inputs.bundle-mode || 'normal' }}-attempt-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/private-foundation
+          if-no-files-found: error
       - name: Device lifecycle and ADR-0027 real-daemon restart admission
         env:
           COGLET_PARALLEL_PROCESSES: "1"

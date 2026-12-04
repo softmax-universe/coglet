@@ -13,10 +13,24 @@ mod code_recovery;
 mod gateway_readiness;
 #[path = "manage_patch_receiver.rs"]
 mod manage_patch_receiver;
+#[cfg(feature = "private-ownership-foundation")]
+#[path = "private_publication.rs"]
+mod private_publication;
+#[cfg(all(test, feature = "private-ownership-foundation"))]
+#[path = "private_publication_tests.rs"]
+mod private_publication_tests;
+#[cfg(feature = "private-ownership-foundation")]
+#[path = "private_transfer.rs"]
+mod private_transfer;
 #[path = "producer_ops.rs"]
 mod producer_ops;
 #[cfg(unix)]
 pub use gateway_readiness::{GatewayReadiness, ReadinessEndpoint, ReadinessProfile, ServingGuard};
+#[cfg(feature = "private-ownership-foundation")]
+pub use private_transfer::{PrivateExportPermit, PrivateState, PrivateStatus};
+#[cfg(all(test, feature = "private-ownership-foundation"))]
+#[path = "private_transfer_tests.rs"]
+mod private_transfer_tests;
 #[path = "receipt.rs"]
 mod receipt;
 #[cfg(test)]
@@ -47,6 +61,9 @@ pub use manage_control::ManageLimits;
 #[cfg(test)]
 #[path = "manage_control_tests.rs"]
 mod manage_control_tests;
+#[cfg(all(test, feature = "private-ownership-foundation"))]
+#[path = "private_read_tests.rs"]
+mod private_read_tests;
 
 #[cfg(test)]
 #[path = "managed_catalog_tests.rs"]
@@ -170,6 +187,16 @@ struct Inner {
     /// Per-target output gates; empty without a producer profile. Every gate is
     /// created CLOSED here, before any adapter listener exists.
     gates: BTreeMap<String, Arc<OutputGate>>,
+    /// ADR-0038 per-target short publication fences (process-local; the WAL
+    /// binding is the authority, this only orders in-flight publications).
+    #[cfg(feature = "private-ownership-foundation")]
+    private_fences: BTreeMap<String, Arc<tokio::sync::RwLock<()>>>,
+    /// Active private transport publications per target (cancel + drain).
+    #[cfg(feature = "private-ownership-foundation")]
+    private_publications: private_publication::Registries,
+    /// Reads awaiting their transport publication hook (bounded, expiring).
+    #[cfg(feature = "private-ownership-foundation")]
+    private_pending_reads: Mutex<BTreeMap<String, private_publication::PendingRead>>,
     /// Minted fresh per process; never persisted. Leases bind to it.
     daemon_instance: String,
     /// Targets whose emergency obligation THIS process retained.
@@ -258,6 +285,12 @@ impl DeviceHandler {
         );
         let handler = Self {
             inner: Arc::new(Inner {
+                #[cfg(feature = "private-ownership-foundation")]
+                private_fences: private_transfer::new_fences(&config.targets),
+                #[cfg(feature = "private-ownership-foundation")]
+                private_publications: private_publication::new_registries(&config.targets),
+                #[cfg(feature = "private-ownership-foundation")]
+                private_pending_reads: Mutex::new(BTreeMap::new()),
                 config,
                 receiver_drains,
                 patch_recovery,
@@ -993,7 +1026,15 @@ impl DeviceHandler {
         Ok(receipt)
     }
 
-    fn apply_status(&self, coglet: &str, gate: Gate<'_>) -> Result<Value> {
+    fn apply_status(
+        &self,
+        coglet: &str,
+        context: &RequestContext,
+        request: &Value,
+        gate: Gate<'_>,
+    ) -> Result<Value> {
+        #[cfg(not(feature = "private-ownership-foundation"))]
+        let _ = (context, request);
         // Status reads the original private setup/WAL like stop; it never needs
         // the newest pushed (or retained-bundle) bytes.
         let service = match (self.share_service(coglet), self.original_setup(coglet)?) {
@@ -1002,6 +1043,15 @@ impl DeviceHandler {
             (None, None) => {
                 let status = json!({"state":"stopped","live_tree":Value::Null,"generation":Value::Null,"step":0,"pending":0,"error":Value::Null});
                 validate("hub-status", &status)?;
+                #[cfg(feature = "private-ownership-foundation")]
+                self.capture_private_read(
+                    context,
+                    request,
+                    &Self::scope(request).actor,
+                    Self::scope(request).ticket.as_deref(),
+                    &status,
+                    (private_publication::PrivateSelector::Status, Vec::new()),
+                )?;
                 return Ok(status);
             }
         };
@@ -1011,6 +1061,19 @@ impl DeviceHandler {
             return Err("permission_denied".into());
         }
         let status = locked.managed_status();
+        #[cfg(feature = "private-ownership-foundation")]
+        {
+            let scope = Self::scope(request);
+            let stamps = locked.private_status_gate(&scope.actor)?;
+            self.capture_private_read(
+                context,
+                request,
+                &scope.actor,
+                scope.ticket.as_deref(),
+                &status,
+                (private_publication::PrivateSelector::Status, stamps),
+            )?;
+        }
         validate("hub-status", &status)?;
         Ok(status)
     }
@@ -1389,7 +1452,7 @@ impl DeviceHandler {
                 |_, recheck| {
                     let gate = || deadline_gate(&context, recheck);
                     gate()?;
-                    handler.apply_status(&coglet, &gate)
+                    handler.apply_status(&coglet, &context, &request, &gate)
                 },
             )
         })
@@ -1634,6 +1697,16 @@ impl OperationHandler for DeviceHandler {
         request: Value,
     ) -> Pin<Box<dyn Future<Output = Value> + Send + 'a>> {
         Box::pin(self.handle_lifecycle(context, request))
+    }
+
+    #[cfg(feature = "private-ownership-foundation")]
+    fn publication(
+        &self,
+        context: &RequestContext,
+        request: &Value,
+        reply: &Value,
+    ) -> Option<Arc<dyn coglet_proto::transport::ReplyPublication>> {
+        self.private_read_publication(context, request, reply)
     }
 }
 

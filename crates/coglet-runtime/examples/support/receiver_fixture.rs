@@ -713,6 +713,7 @@ impl Fixture {
                     "event":{"source":self.hub_actor,"kind":"hub.note","seq":i as u64,"logical_time":0,
                     "payload":{"n":i},"correlation_id":message_id}},"actor":self.hub_actor}});
             let context = RequestContext {
+                invocation: std::sync::Arc::new(()),
                 peer,
                 local,
                 deadline: tokio::time::Instant::now() + Duration::from_secs(30),

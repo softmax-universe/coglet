@@ -52,6 +52,13 @@ pub struct Store {
     db: Connection,
 }
 
+/// Legacy trusted-local snapshot/ack APIs never expose or consume private payloads
+/// when the ownership foundation is compiled in (ADR-0038 fence boundary).
+#[cfg(feature = "private-ownership-foundation")]
+const LEGACY_PUBLIC: &str = " AND private_source IS NULL";
+#[cfg(not(feature = "private-ownership-foundation"))]
+const LEGACY_PUBLIC: &str = "";
+
 fn number(s: String) -> Result<u64> {
     s.parse().map_err(|_| Error::Invalid)
 }
@@ -69,6 +76,18 @@ impl Store {
     pub fn open(path: impl AsRef<Path>) -> Result<Self> {
         let db = Connection::open(path)?;
         db.busy_timeout(Duration::from_secs(5))?;
+        // Do not let a feature-disabled build interpret ownership-era rows as
+        // legacy public deliveries. Downgrade is not an ownership reset.
+        #[cfg(not(feature = "private-ownership-foundation"))]
+        {
+            let ownership_store: bool = db.query_row(
+                "SELECT EXISTS(SELECT 1 FROM sqlite_master WHERE type='table' AND name='private_policy')",
+                [], |r| r.get(0),
+            )?;
+            if ownership_store {
+                return Err(Error::UnsupportedVersion);
+            }
+        }
         db.execute_batch("PRAGMA journal_mode=WAL; PRAGMA synchronous=FULL;
           CREATE TABLE IF NOT EXISTS cursors(peer TEXT, target TEXT, next TEXT NOT NULL, PRIMARY KEY(peer,target));
           CREATE TABLE IF NOT EXISTS batches(peer TEXT, target TEXT, offset TEXT, input BLOB NOT NULL, next TEXT NOT NULL, PRIMARY KEY(peer,target,offset));
@@ -88,6 +107,8 @@ impl Store {
         presence::initialize(&db)?;
         peering::initialize(&db)?;
         work_router::initialize(&db)?;
+        #[cfg(feature = "private-ownership-foundation")]
+        kernel::private_ownership::initialize(&db)?;
         Ok(Self { db })
     }
     /// Caller authorizes the authenticated relay binding before this atomic admission.
@@ -125,7 +146,12 @@ impl Store {
                 )
                 .optional()?;
             if let Some((input, next)) = old {
-                return if input == encoded {
+                #[cfg(feature = "private-ownership-foundation")]
+                let same = input == encoded
+                    || kernel::private_ownership::tombstone_matches(&input, &encoded);
+                #[cfg(not(feature = "private-ownership-foundation"))]
+                let same = input == encoded;
+                return if same {
                     number(next)
                 } else {
                     Err(Error::Conflict(expected))
@@ -163,6 +189,8 @@ impl Store {
                     params![target, action_id, serde_json::to_string(event)?],
                 )?;
             }
+            #[cfg(feature = "private-ownership-foundation")]
+            let private = Store::private_admission(&tx, target, event)?;
             let source = event["source"].as_str().ok_or(Error::Invalid)?;
             let seq = event["seq"].as_u64().ok_or(Error::Invalid)?;
             let watermark = tx
@@ -182,6 +210,13 @@ impl Store {
                 "INSERT INTO events(target,event) VALUES(?1,?2)",
                 params![target, serde_json::to_string(event)?],
             )?;
+            #[cfg(feature = "private-ownership-foundation")]
+            if let Some((source, epoch)) = private {
+                tx.execute(
+                    "UPDATE events SET private_source=?1,private_epoch=?2 WHERE id=last_insert_rowid()",
+                    params![source, epoch.to_string()],
+                )?;
+            }
         }
         tx.execute(
             "INSERT INTO batches VALUES(?1,?2,?3,?4,?5)",
@@ -197,9 +232,9 @@ impl Store {
     }
     /// Stable local delivery tokens; never reused after acknowledgement/restart.
     pub fn event_deliveries(&self, target: &str) -> Result<Vec<(i64, Value)>> {
-        let mut q = self
-            .db
-            .prepare("SELECT id,event FROM events WHERE target=?1 ORDER BY id")?;
+        let mut q = self.db.prepare(&format!(
+            "SELECT id,event FROM events WHERE target=?1{LEGACY_PUBLIC} ORDER BY id"
+        ))?;
         q.query_map([target], |r| {
             Ok((r.get::<_, i64>(0)?, r.get::<_, String>(1)?))
         })?
@@ -219,7 +254,7 @@ impl Store {
             .db
             .transaction_with_behavior(TransactionBehavior::Immediate)?;
         let count = tx.execute(
-            "DELETE FROM events WHERE target=?1 AND id<=?2",
+            &format!("DELETE FROM events WHERE target=?1 AND id<=?2{LEGACY_PUBLIC}"),
             params![target, through],
         )?;
         if count > 0 {
@@ -232,9 +267,9 @@ impl Store {
         Ok(())
     }
     pub fn pending_events(&self, target: &str) -> Result<Vec<Value>> {
-        let mut q = self
-            .db
-            .prepare("SELECT event FROM events WHERE target=?1 ORDER BY id")?;
+        let mut q = self.db.prepare(&format!(
+            "SELECT event FROM events WHERE target=?1{LEGACY_PUBLIC} ORDER BY id"
+        ))?;
         q.query_map([target], |r| r.get::<_, String>(0))?
             .map(|r| Ok(serde_json::from_str(&r?)?))
             .collect()

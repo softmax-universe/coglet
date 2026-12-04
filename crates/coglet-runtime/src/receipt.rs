@@ -76,11 +76,26 @@ impl DeviceHandler {
             self.clock_fn(),
             |_, recheck| deadline_gate(context, recheck).map(|_| ()),
         )?;
+        // Fail closed before ID lookup: unknown and inaccessible private
+        // receipts have the same refusal. No operation is retried or changed.
+        #[cfg(feature = "private-ownership-foundation")]
+        if let Some(setup) = self.original_setup(coglet)? {
+            let service = self.open_service(coglet, &setup)?;
+            let locked = service.lock().map_err(|_| "unavailable")?;
+            if locked.private_unclassified_export_gate().is_err() {
+                locked.private_step_export_gate(
+                    &scope.actor,
+                    scope.ticket.as_deref(),
+                    operation_id,
+                )?;
+            }
+        }
         let Some((method, receipt)) =
             self.find_receipt(coglet, &scope, operation_id, pin.grant_generation)?
         else {
             return Err("not_found".into());
         };
+        #[cfg(not(feature = "private-ownership-foundation"))]
         if RetiredMethod::parse(&method) == Some(RetiredMethod::CodePush) {
             // The ref-store lookup already applied the push scope/grant under one
             // database snapshot; push is not a delegation-gated runtime method.
@@ -89,23 +104,59 @@ impl DeviceHandler {
         // Authorize again after the read and before the reply, under the
         // original method's grant. Losing that scope is indistinguishable from
         // never having been admitted.
-        let result = self.inner.authority.runtime_boundary(
+        let result = self.inner.authority.runtime_boundary_receipt(
             self.inner.config.hub,
             self.inner.config.device,
             coglet,
             &scope,
             &Self::grant(&method, coglet, pin.grant_generation),
+            &Self::grant("hub.receipt", coglet, pin.grant_generation),
             pin.delegation_generation,
-            None,
             self.clock_fn(),
             |_, recheck| {
                 deadline_gate(context, recheck)?;
+                #[cfg(feature = "private-ownership-foundation")]
+                {
+                    let selector = private_publication::PrivateSelector::Receipt {
+                        id: operation_id.to_owned(),
+                        method: method.clone(),
+                    };
+                    let stamps = if let Some(setup) = self.original_setup(coglet)? {
+                        let service = self.open_service(coglet, &setup)?;
+                        let locked = service.lock().map_err(|_| "unavailable")?;
+                        selector.gate(&locked, &scope.actor, scope.ticket.as_deref())?
+                    } else {
+                        Vec::new()
+                    };
+                    self.capture_private_read(
+                        context,
+                        request,
+                        &scope.actor,
+                        scope.ticket.as_deref(),
+                        &receipt,
+                        (selector, stamps),
+                    )?;
+                }
                 validate("hub-mutation-receipt", &receipt)?;
                 Ok(receipt)
             },
         );
         match result {
-            Err(error) if error == "permission_denied" => Err("not_found".into()),
+            Err(error) if error == "permission_denied" => {
+                #[cfg(feature = "private-ownership-foundation")]
+                if let Some(setup) = self.original_setup(coglet)? {
+                    let service = self.open_service(coglet, &setup)?;
+                    if service
+                        .lock()
+                        .map_err(|_| "unavailable")?
+                        .private_unclassified_export_gate()
+                        .is_err()
+                    {
+                        return Err(error);
+                    }
+                }
+                Err("not_found".into())
+            }
             other => other,
         }
     }
@@ -126,6 +177,14 @@ impl DeviceHandler {
         };
         if let Some(service) = service {
             let locked = service.lock().map_err(|_| "unavailable".to_owned())?;
+            #[cfg(feature = "private-ownership-foundation")]
+            if locked.private_unclassified_export_gate().is_err() {
+                locked.private_step_export_gate(
+                    &scope.actor,
+                    scope.ticket.as_deref(),
+                    operation_id,
+                )?;
+            }
             if let Some(found) =
                 locked.managed_receipt_for(operation_id, &scope.actor, scope.ticket.as_deref())
             {

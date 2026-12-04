@@ -461,6 +461,7 @@ async fn patch_install_status_successor_reopen_and_start(
         let denied = first
             .handle(
                 RequestContext {
+                    invocation: std::sync::Arc::new(()),
                     peer: hub.id(),
                     local: device.id(),
                     deadline: tokio::time::Instant::now() + Duration::from_secs(10),

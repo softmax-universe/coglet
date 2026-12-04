@@ -3,6 +3,51 @@
 use super::*;
 
 impl RuntimeService {
+    /// Exact retained operation custody, not a caller-derived @step path.
+    #[cfg(all(feature = "device", feature = "private-ownership-foundation"))]
+    pub(crate) fn private_step_export_gate(
+        &self,
+        actor: &str,
+        ticket: Option<&str>,
+        id: &str,
+    ) -> Result<Vec<PrivateStamp>> {
+        let op = self
+            .state
+            .receiver
+            .operations
+            .get(id)
+            .ok_or_else(|| "permission_denied".to_owned())?;
+        if op.scope.method != "manage.step"
+            || op.scope.actor != actor
+            || op.scope.ticket.as_deref() != ticket
+            || op.receipt["state"] != "applied"
+        {
+            return Err("permission_denied".to_owned());
+        }
+        let step = op.receipt["step"]
+            .as_u64()
+            .ok_or_else(|| "permission_denied".to_owned())?;
+        let (hash, provenance) = op
+            .private_completion
+            .as_ref()
+            .ok_or_else(|| "permission_denied".to_owned())?;
+        let mut records = self
+            .store
+            .records()
+            .iter()
+            .filter(|r| r["step"].as_u64() == Some(step));
+        let record = records
+            .next()
+            .ok_or_else(|| "permission_denied".to_owned())?;
+        if records.next().is_some()
+            || digest(&serde_json::to_vec(record).map_err(|_| "permission_denied".to_owned())?)
+                != *hash
+        {
+            return Err("permission_denied".to_owned());
+        }
+        self.private_sources_authorized(actor, provenance)
+    }
+
     /// Read-only archive of a quiescent boundary for the trusted local receipt
     /// seam. Never exports (or seals) while a staged boundary, unresolved guest
     /// attempt, unhealthy WAL or committed-but-unanswered LLM request exists, so
@@ -76,6 +121,71 @@ impl RuntimeService {
         Ok(())
     }
 
+    #[cfg(all(test, feature = "private-ownership-foundation"))]
+    pub(crate) fn test_private_step_admit(&mut self, request: &Value) {
+        let mut pause = request.clone();
+        pause["method"] = json!("manage.pause");
+        pause["correlation_id"] = json!("bc".repeat(16));
+        self.receiver_admit(&pause).unwrap();
+        self.receiver_apply(pause["correlation_id"].as_str().unwrap(), &|| Ok(()))
+            .unwrap();
+        self.receiver_admit(request).unwrap();
+        self.state.receiver.active_step =
+            Some(request["correlation_id"].as_str().unwrap().to_owned());
+        self.manage_executing = true;
+    }
+
+    #[cfg(all(test, feature = "private-ownership-foundation"))]
+    pub(crate) fn test_private_completion_controls(&mut self, actor: &str, id: &str) {
+        let before = self.receiver_step_result(id).unwrap();
+        let saved = self.state.receiver.operations[id].clone();
+        self.state
+            .receiver
+            .operations
+            .get_mut(id)
+            .unwrap()
+            .private_completion = None;
+        assert_eq!(
+            self.private_step_export_gate(actor, None, id).unwrap_err(),
+            "permission_denied"
+        );
+        self.state
+            .receiver
+            .operations
+            .insert(id.to_owned(), saved.clone());
+        self.state
+            .receiver
+            .operations
+            .get_mut(id)
+            .unwrap()
+            .private_completion
+            .as_mut()
+            .unwrap()
+            .1
+            .tainted = true;
+        assert_eq!(
+            self.private_step_export_gate(actor, None, id).unwrap_err(),
+            "permission_denied"
+        );
+        self.state
+            .receiver
+            .operations
+            .insert(id.to_owned(), saved.clone());
+        self.state.receiver.operations.get_mut(id).unwrap().receipt["state"] = json!("failed");
+        assert_eq!(
+            self.private_step_export_gate(actor, None, id).unwrap_err(),
+            "permission_denied"
+        );
+        self.state.receiver.operations.get_mut(id).unwrap().receipt["state"] = json!("cancelled");
+        assert_eq!(
+            self.private_step_export_gate(actor, None, id).unwrap_err(),
+            "permission_denied"
+        );
+        self.state.receiver.operations.insert(id.to_owned(), saved);
+        assert_eq!(self.receiver_step_result(id).unwrap(), before);
+        assert!(self.private_step_export_gate(actor, None, id).is_ok());
+    }
+
     pub(crate) fn receiver_step_result(&self, id: &str) -> Result<Value> {
         self.state
             .receiver
@@ -136,6 +246,19 @@ impl RuntimeService {
         } else {
             next.runtime.trace_id.clone()
         };
+        #[cfg(feature = "private-ownership-foundation")]
+        if !failed {
+            saved.private_completion =
+                next.private_step_provenance
+                    .get(&step)
+                    .cloned()
+                    .map(|provenance| {
+                        (
+                            digest(&serde_json::to_vec(&result["journal"]).unwrap_or_default()),
+                            provenance,
+                        )
+                    });
+        }
         saved.response = Some(json!({"step":step,"receipt":saved.receipt}));
         let historical = saved.scope.method == "debug.step";
         let before_hash = if historical {

@@ -104,6 +104,85 @@ inbox confirmation with one provider call. Fresh fixture socket paths preserve
 stale socket entries instead of pretending the daemon recovers them. This is
 public synthetic listener/gateway composition, not compiled product, app
 operation, private disclosure, whole-suite, or deployed service qualification.
+## Experimental private ownership foundation
+
+`private-ownership-foundation` is default-off and is NOT H-private
+qualification or a safe product mode. It provides local configuration, WAL
+custody and publication-fence primitives. Speech event admission, queued leases,
+heard barriers and unentered heard boundary changes now retain and recheck local
+ownership provenance independently of adapter grant epochs. Preparation retires
+both participants' pending private observations; entered attempts and historical
+journals remain unchanged. Mixed-source unentered heard changes are retired as a
+whole, never rewritten by guessed payload filtering.
+
+The existing authenticated `manage.read` receiver now classifies heard files and
+step records from retained source/owner/epoch provenance. Step dependencies are
+cumulative because every journal includes full file snapshots: a later timer turn
+cannot declassify an earlier private archive. Legacy/unknown/mixed provenance and
+missing step IDs are refused uniformly. Unknown guest-derived file/log exports
+from private-bearing targets are refused as a whole, even to a current owner.
+`private_read_receiver_authenticated_owner_slice` exercises a real encrypted iroh
+owner-positive step read, unbound/revoked/wrong-ticket/wrong-target/foreign-actor
+correlation negatives, WAL reopen and an actual prepared-owner read refusal.
+`receiver_read_classifies_private_artifacts_from_retained_provenance_only` covers
+later non-speech snapshot dependencies, legacy history, stale epochs and tampered
+heard bytes. The binary heard archive itself is still not a UTF-8 read positive.
+
+Successful unary `manage.read` and terminal `manage.step` replies go through the transport's
+handler-owned `ReplyPublication` hook (default `None` = unchanged ordinary write).
+Before EVERY write poll, a blocking worker re-runs fresh Authority, path limits
+and the WAL owner/epoch/revision stamps captured for that exact local invocation;
+it holds the Authority writer transaction, WAL state lock and short per-target
+fence through the actual synchronous poll, releasing all on Pending. Prepare and
+actor unbind cancel registered streams (reset, code 1) and wait for them before
+acknowledging; even a cancelled blocking worker retains stream/registration custody
+until reset. Concurrent identical requests cannot exchange revision captures.
+`private_publication_tests` cover real iroh owner reads, held replies, revoke+rebind,
+reset-before-ack, and actual flow-control Pending with pre-connection 1024-byte
+windows plus code-1 reset while the peer is not reading. Separate callback tests
+check the cross-connection Authority writer fence and invocation isolation.
+Independent Authority changes are also rechecked off-reactor while a reply is
+flow-control blocked or waiting for FIN acknowledgment. The target interval is
+250 ms, with at most four concurrent revalidators process-wide and one per stream.
+A two-second freshness deadline fails closed on permit/worker contention. Refusal
+is sticky across monitor-future cancellation and detached workers, including
+panics; late success cannot resurrect a refused stream. Tests exercise independent
+peer/grant/delegation/ticket revocation, combined expiry and clock loss in both
+transport states, with code-1 resets and no additional write poll. Authorized
+controls decode the complete frame and compare its full result. FIN tests use a
+loopback UDP forwarder dropping acknowledgment traffic; flow-control tests keep
+both pre-connection windows at 1024 bytes. Custody/timeout tests are components,
+not additional wire or acceptance qualification.
+
+This is periodic detection, NOT atomic independent revoke-and-drain: timers are
+scheduler-driven, external revoke does not wait for a reset, and bytes already
+received cannot be recalled. Local prepare/unbind remain the explicit synchronous
+drain boundary. Terminal step results retain their exact committed journal digest
+and cumulative provenance with the original operation in the same WAL commit.
+Missing/tainted legacy custody, failed/cancelled operations and ambiguous numeric
+step IDs after a signed code cut refuse export rather than borrowing newer
+provenance. Unknown and inaccessible private `hub.receipt` IDs and private-bearing
+`hub.status` replies are conservatively refused; these are not owner positives.
+Real iroh terminal-step tests currently retrieve a locally seeded, genuinely
+committed operation; fresh wire admission through guest execution is not proven.
+Remaining gaps include owner-positive streaming/tail/status/receipt/error surfaces,
+stronger independent-revoke cancellation qualification, reconnect/restart transport
+races, action/provider paths and archive/sealing consumers. No test above qualifies
+all seven ADR-0038 acceptance cases. H-private is NOT qualified.
+Do not enable it in a product.
+
+The ADR-0038 local sequence is initial owner/observer provisioning, then explicit
+`DeviceHandler::pin_private_transfer` on each participant, followed by prepare,
+router commit and runtime commit. The local pin retains the exact signed intent
+(including both targets/runtimes, source, generations and epochs) in the existing
+WAL. A router signature by itself does not provision that approval. No operation
+installs an actor grant, peer grant or adapter lease as a side effect of transfer.
+
+Completed signed artifacts are retained for lookup-only historical retries;
+replaying one cannot clear a higher pending fence or lower the live epoch.
+Private publication permits are process-instance and revocation-revision bound:
+restarting, or revoking/rebinding the same actor, cannot resurrect an old permit.
+These are component guarantees, not authenticated stream-disclosure proof.
 
 ## Verification
 

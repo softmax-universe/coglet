@@ -2,13 +2,30 @@
 use super::*;
 use crate::SurfaceSession;
 
+/// Private-observation ownership classification captured at admission from the
+/// runtime manifest and the local ownership binding, never from the adapter
+/// grant epoch. Absent only for records admitted before this classification
+/// (or with the foundation off); those are refused at delivery/heard
+/// boundaries when the foundation is on. Historical bytes are never rewritten.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub(super) struct PrivateProvenance {
+    pub(super) source: String,
+    pub(super) owner: String,
+    pub(super) ownership_epoch: u64,
+    pub(super) kind: String,
+}
+
 #[derive(Clone, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub(super) struct EventLease {
     surface: String,
+    /// Adapter grant epoch (session liveness only; NOT ownership).
     epoch: u64,
     expires: u64,
     pub(super) event: Value,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub(super) provenance: Option<PrivateProvenance>,
 }
 impl RuntimeService {
     pub(super) fn validate_private_events(state: &ServiceState) -> Result<()> {
@@ -35,6 +52,12 @@ impl RuntimeService {
             {
                 return Err("invalid recovered private lease/ordinal/event/epoch/highwater".into());
             }
+            Self::validate_private_provenance(
+                state,
+                source,
+                lease.event["kind"].as_str(),
+                lease.provenance.as_ref(),
+            )?;
         }
         Ok(())
     }
@@ -82,6 +105,9 @@ impl RuntimeService {
         {
             return Err("unauthenticated or stale event source".into());
         }
+        // Feature-on `speech.*` needs an explicit current Owner binding for this
+        // exact kind. A newer adapter grant epoch cannot substitute for it.
+        let provenance = self.private_classify(session.surface(), kind)?;
         catalog.check(kind, "event", false, &event["payload"])?;
         if catalog.single_owner(kind) && crate::cbor(&event["payload"])?.len() > 262_144 {
             return Err("event payload exceeds encoded byte limit".into());
@@ -126,7 +152,7 @@ impl RuntimeService {
             )?;
         }
         let heard = if deliver {
-            Self::stage_heard_observation(&mut next, session, event, expires)?
+            Self::stage_heard_observation(&mut next, session, event, expires, provenance.clone())?
         } else {
             None
         };
@@ -145,11 +171,38 @@ impl RuntimeService {
                     epoch: session.grant_epoch(),
                     expires,
                     event: event.clone(),
+                    provenance,
                 },
             );
         }
         self.commit_surface_state(next)?;
         Ok(heard)
+    }
+    /// Conservative source-wide private purge for BOTH transfer participants:
+    /// queued, leased and heard state of the source, classified or not. Attempted
+    /// ordinals and all journal/history bytes are preserved; adapter epochs advance.
+    #[cfg(feature = "private-ownership-foundation")]
+    pub(super) fn purge_source_private_state(next: &mut ServiceState, source: &str) -> Result<()> {
+        next.heard_pending.retain(|_, p| p.surface != source);
+        // Heard file changes can aggregate several sources. Retire ALL unentered
+        // heard changes conservatively, not a guessed per-source JSON subset.
+        Self::retire_staged_heard(next)?;
+        let mut revoked: Vec<_> = next
+            .private_events
+            .iter()
+            .filter_map(|(id, lease)| (lease.surface == source).then_some(*id))
+            .collect();
+        revoked.extend(Self::private_unleased_speech(next, Some(source)));
+        for id in &revoked {
+            next.private_events.remove(id);
+        }
+        let attempted = Self::attempted_ordinals(next)?;
+        next.router
+            .retain_ordinals(|ordinal| !revoked.contains(&ordinal) || attempted.contains(&ordinal));
+        if let Some(epoch) = next.surface_epochs.get_mut(source) {
+            *epoch = epoch.checked_add(1).ok_or("surface epoch exhausted")?;
+        }
+        Ok(())
     }
     pub(crate) fn purge_surface_events(&mut self, surface: &str, epoch: u64) -> Result<()> {
         #[cfg(feature = "native-engine")]
@@ -179,17 +232,47 @@ impl RuntimeService {
     pub(super) fn expire_private_events(&mut self, now: u64) -> Result<()> {
         let mut next = self.state.clone();
         let old_heard = next.heard_pending.len();
-        next.heard_pending
-            .retain(|_, p| now < p.expires && self.surface_epoch(&p.surface) == p.epoch);
-        let revoked: Vec<_> = next
+        #[cfg(feature = "private-ownership-foundation")]
+        let retired_staged = if next.staged_boundary.as_ref().is_some_and(|staged| {
+            staged
+                .changes
+                .iter()
+                .skip(next.fenced_staged_prefix.unwrap_or(0))
+                .any(|c| {
+                    c["method"] == "runtime.heard"
+                        && c["audit_id"]
+                            .as_str()
+                            .and_then(|id| next.staged_heard_provenance.get(id))
+                            .is_none_or(|p| !self.private_provenance_ok(&p.source, Some(p)))
+                })
+        }) {
+            Self::retire_staged_heard(&mut next)?
+        } else {
+            false
+        };
+        #[cfg(not(feature = "private-ownership-foundation"))]
+        let retired_staged = false;
+        // Delivery/heard boundary: adapter liveness AND current ownership
+        // provenance. Unclassified (legacy) private records fail closed when the
+        // foundation is on; they are dropped from the live queue, not rewritten
+        // in any journal.
+        next.heard_pending.retain(|_, p| {
+            now < p.expires
+                && self.surface_epoch(&p.surface) == p.epoch
+                && self.private_provenance_ok(&p.surface, p.provenance.as_ref())
+        });
+        let mut revoked: Vec<_> = next
             .private_events
             .iter()
             .filter_map(|(id, lease)| {
-                (now >= lease.expires || self.surface_epoch(&lease.surface) != lease.epoch)
-                    .then_some(*id)
+                (now >= lease.expires
+                    || self.surface_epoch(&lease.surface) != lease.epoch
+                    || !self.lease_ownership_ok(lease))
+                .then_some(*id)
             })
             .collect();
-        if revoked.is_empty() && old_heard == next.heard_pending.len() {
+        revoked.extend(Self::private_unleased_speech(&next, None));
+        if revoked.is_empty() && old_heard == next.heard_pending.len() && !retired_staged {
             return Ok(());
         }
         for id in &revoked {
@@ -199,6 +282,81 @@ impl RuntimeService {
         next.router
             .retain_ordinals(|ordinal| !revoked.contains(&ordinal) || attempted.contains(&ordinal));
         self.commit_surface_state(next)
+    }
+    /// Remove only unentered heard changes; an attempted prefix is immutable
+    /// recovery evidence. Rebuild the mutable projection from original history,
+    /// retaining sequence reservations and unrelated boundary operations.
+    #[cfg(feature = "private-ownership-foundation")]
+    fn retire_staged_heard(next: &mut ServiceState) -> Result<bool> {
+        let Some(staged) = &next.staged_boundary else {
+            return Ok(false);
+        };
+        let used = if next.runtime.unresolved_attempt.is_some() {
+            next.fenced_staged_prefix
+                .ok_or("missing fenced staged prefix")?
+        } else {
+            0
+        };
+        if used > staged.changes.len() {
+            return Err("invalid fenced staged prefix".into());
+        }
+        let changes: Vec<_> = staged
+            .changes
+            .iter()
+            .enumerate()
+            .filter(|(n, c)| *n < used || c["method"] != "runtime.heard")
+            .map(|(_, c)| c.clone())
+            .collect();
+        if changes.len() == staged.changes.len() {
+            return Ok(false);
+        }
+        let mut runtime = next.runtime.clone();
+        runtime.apply_boundary_changes(&changes)?;
+        runtime.next_source_seq = staged.runtime.next_source_seq;
+        runtime.unresolved_attempt = staged.runtime.unresolved_attempt.clone();
+        next.staged_heard_provenance.retain(|id, _| {
+            changes
+                .iter()
+                .any(|c| c["method"] == "runtime.heard" && c["audit_id"] == *id)
+        });
+        next.staged_boundary = (!changes.is_empty()).then_some(StagedBoundary { changes, runtime });
+        Ok(true)
+    }
+    /// Delivery-boundary ownership check for one queued lease. Non-speech
+    /// leases are unclassified by design; every `speech.*` lease needs current
+    /// exact provenance when the foundation is on.
+    fn lease_ownership_ok(&self, lease: &EventLease) -> bool {
+        if !cfg!(feature = "private-ownership-foundation") {
+            return true;
+        }
+        match lease.event["kind"].as_str() {
+            Some(kind) if kind.starts_with("speech.") => {
+                lease.provenance.as_ref().is_some_and(|p| p.kind == kind)
+                    && self.private_provenance_ok(&lease.surface, lease.provenance.as_ref())
+            }
+            _ => lease.provenance.is_none(),
+        }
+    }
+    #[cfg(not(feature = "private-ownership-foundation"))]
+    fn private_classify(&self, _: &str, _: &str) -> Result<Option<PrivateProvenance>> {
+        Ok(None)
+    }
+    #[cfg(not(feature = "private-ownership-foundation"))]
+    fn validate_private_provenance(
+        _: &ServiceState,
+        _: &str,
+        _: Option<&str>,
+        _: Option<&PrivateProvenance>,
+    ) -> Result<()> {
+        Ok(())
+    }
+    #[cfg(not(feature = "private-ownership-foundation"))]
+    pub(super) fn private_provenance_ok(&self, _: &str, _: Option<&PrivateProvenance>) -> bool {
+        true
+    }
+    #[cfg(not(feature = "private-ownership-foundation"))]
+    fn private_unleased_speech(_: &ServiceState, _: Option<&str>) -> Vec<u64> {
+        Vec::new()
     }
     fn commit_surface_state(&mut self, next: ServiceState) -> Result<()> {
         self.store.commit(

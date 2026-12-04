@@ -14,7 +14,7 @@ pub struct ManageLimits {
 }
 
 impl ManageLimits {
-    fn permits(&self, method: &str, request: &Value) -> bool {
+    pub(super) fn permits(&self, method: &str, request: &Value) -> bool {
         let entries = match method {
             "manage.read" => &self.read_paths,
             "manage.write" => &self.write_paths,
@@ -294,6 +294,23 @@ impl DeviceHandler {
                 }
             }
             let scope = receiver_scope(&request);
+            // ADR-0038: private-capable reads hold the per-target export fence
+            // (blocks a transfer ack) and never wait: uniform bare refusal.
+            #[cfg(feature = "private-ownership-foundation")]
+            let _export_fence = if matches!(method, "manage.step" | "manage.read") {
+                Some(
+                    handler
+                        .inner
+                        .private_fences
+                        .get(&coglet)
+                        .cloned()
+                        .ok_or("permission_denied")?
+                        .try_read_owned()
+                        .map_err(|_| "permission_denied")?,
+                )
+            } else {
+                None
+            };
             let grant = Self::grant(method, &coglet, pin.grant_generation);
             handler.inner.authority.runtime_boundary_operation(
                 handler.inner.config.hub,
@@ -338,8 +355,29 @@ impl DeviceHandler {
                     if locked.managed_identity().is_none() {
                         return Err("permission_denied".into());
                     }
+                    #[cfg(feature = "private-ownership-foundation")]
+                    if method == "manage.step"
+                        && locked
+                            .receiver_step_result(
+                                request["correlation_id"]
+                                    .as_str()
+                                    .ok_or("invalid_argument")?,
+                            )
+                            .is_ok()
+                    {
+                        // Scope/classification refusal precedes dedup conflict:
+                        // an existing private operation is not an existence oracle.
+                        locked.private_step_export_gate(
+                            &scope.actor,
+                            scope.ticket.as_deref(),
+                            request["correlation_id"]
+                                .as_str()
+                                .ok_or("invalid_argument")?,
+                        )?;
+                    }
                     let mut result = match method {
-                        "manage.read" => locked.receiver_read(
+                        "manage.read" => locked.receiver_read_for(
+                            &scope.actor,
                             request["params"]["path"]
                                 .as_str()
                                 .ok_or("invalid_argument")?,
@@ -380,12 +418,57 @@ impl DeviceHandler {
                         result = locked.receiver_admit(&request)?;
                     }
                     gate()?;
-                    if method == "manage.step" && result["state"] != "queued" {
-                        return locked.receiver_step_result(
-                            request["correlation_id"]
+                    // Recheck before returning the sampled value. Session writes
+                    // later, so the captured binding is rechecked per write poll
+                    // by the transport publication hook (private_publication.rs).
+                    #[cfg(feature = "private-ownership-foundation")]
+                    if method == "manage.read" {
+                        let stamps = locked.private_read_gate(
+                            &scope.actor,
+                            request["params"]["path"]
                                 .as_str()
                                 .ok_or("invalid_argument")?,
-                        );
+                        )?;
+                        // Capture the exact binding for the transport's per-poll
+                        // fence. Taken by `OperationHandler::publication`.
+                        handler.capture_private_read(
+                            &context,
+                            &request,
+                            &scope.actor,
+                            scope.ticket.as_deref(),
+                            &result,
+                            (
+                                private_publication::PrivateSelector::ReadPath(
+                                    request["params"]["path"]
+                                        .as_str()
+                                        .ok_or("invalid_argument")?
+                                        .to_owned(),
+                                ),
+                                stamps,
+                            ),
+                        )?;
+                    }
+                    if method == "manage.step" && result["state"] != "queued" {
+                        let id = request["correlation_id"]
+                            .as_str()
+                            .ok_or("invalid_argument")?;
+                        let result = locked.receiver_step_result(id)?;
+                        #[cfg(feature = "private-ownership-foundation")]
+                        {
+                            let selector =
+                                private_publication::PrivateSelector::StepOperation(id.to_owned());
+                            let stamps =
+                                selector.gate(&locked, &scope.actor, scope.ticket.as_deref())?;
+                            handler.capture_private_read(
+                                &context,
+                                &request,
+                                &scope.actor,
+                                scope.ticket.as_deref(),
+                                &result,
+                                (selector, stamps),
+                            )?;
+                        }
+                        return Ok(result);
                     }
                     Ok(result)
                 },

@@ -23,6 +23,10 @@ pub mod console;
 mod observe;
 #[cfg(unix)]
 mod operator;
+#[cfg(feature = "private-ownership-foundation")]
+pub mod private_ownership;
+#[cfg(all(test, feature = "private-ownership-foundation"))]
+mod private_ownership_tests;
 pub mod promotion;
 #[cfg(unix)]
 pub mod saga;
@@ -263,6 +267,11 @@ impl State {
                 for e in events {
                     let source = e["source"].as_str().ok_or(Error::Invalid)?;
                     let kind = e["kind"].as_str().ok_or(Error::Invalid)?;
+                    // The overlay is rechecked inside admit_events' IMMEDIATE
+                    // transaction. Permit reaching that check (or its retained
+                    // batch receipt) without treating old registrations as leases.
+                    let overlay_private = cfg!(feature = "private-ownership-foundation")
+                        && kind.starts_with("speech.");
                     // Coglet action outcomes require retained action identity, added by the
                     // dispatch path. Everything else must be an explicitly owned surface.
                     if source == target && kind == "action.outcome" {
@@ -304,10 +313,11 @@ impl State {
                         }
                     } else if !source.starts_with("surface:")
                         || kind.starts_with("runtime.")
-                        || !r
-                            .events
-                            .iter()
-                            .any(|g| g.source == source && g.kind == kind)
+                        || (!overlay_private
+                            && !r
+                                .events
+                                .iter()
+                                .any(|g| g.source == source && g.kind == kind))
                     {
                         return Err(Error::Denied);
                     }
@@ -631,6 +641,12 @@ impl Kernel {
             coglet_proto::signing::delegation_methods(&r.delegation,&r.coglet[7..],(s.clock)()).map_err(|_|Error::Denied)?;
             let statement=&r.delegation["statement"];
             if statement["hub"]!=s.hub.to_string() || statement["device"]!=r.device || statement["coglet"]!=r.coglet || !(s.clock)().zip(statement["expires"].as_u64()).is_some_and(|(now,expiry)|now<expiry) {return Err(Error::Denied);}
+            // A byte-identical immutable retry is not a new ownership claim.
+            // In particular it must not reacquire a source transferred away.
+            let previous=s.store.db.query_row("SELECT config FROM registry WHERE target=?1",[&r.coglet],|row|row.get::<_,String>(0)).optional()?;
+            if let Some(previous)=previous { return if serde_json::from_str::<Registration>(&previous)?==r { Ok(()) } else { Err(Error::Conflict(0)) }; }
+            #[cfg(feature = "private-ownership-foundation")]
+            s.store.private_registration_guard(&r)?;
             // Initial local speech ownership is exclusive, not a subscription.
             // Pending intents reserve it too, so a failed registration cannot
             // race another coglet into widening private owner-unicast visibility.
@@ -640,8 +656,6 @@ impl Kernel {
                 if other.coglet != r.coglet && other.events.iter().any(|g|g.kind.starts_with("speech.") && r.events.iter().any(|wanted|wanted.kind.starts_with("speech.") && wanted.source==g.source)) {return Err(Error::Denied);}
             }
             drop(q);
-            let previous=s.store.db.query_row("SELECT config FROM registry WHERE target=?1",[&r.coglet],|row|row.get::<_,String>(0)).optional()?;
-            if let Some(previous)=previous { return if serde_json::from_str::<Registration>(&previous)?==r { Ok(()) } else { Err(Error::Conflict(0)) }; }
             // Cross-database provisioning is a recoverable two-phase local operation.
             // Persist exact intent plus audit BEFORE touching Authority. Only a final
             // registry commit enables use; identical retries repair either crash gap.
@@ -650,7 +664,9 @@ impl Kernel {
             if let Some(pending)=pending {
                 if serde_json::from_str::<Registration>(&pending)?!=r {return Err(Error::Conflict(0));}
             } else {
-                let tx=s.store.db.transaction()?;
+                let tx=s.store.db.transaction_with_behavior(rusqlite::TransactionBehavior::Immediate)?;
+                #[cfg(feature = "private-ownership-foundation")]
+                Store::private_registration_guard_in(&tx,&r)?;
                 tx.execute("INSERT INTO provisioning VALUES(?1,?2)",params![r.coglet,serde_json::to_string(&r)?])?;
                 audit(&tx,json!({"method":"operator.register","target":r.coglet,"peer":r.device,"outcome":"prepared"}))?;
                 tx.commit()?;
@@ -660,6 +676,8 @@ impl Kernel {
             tx.execute("INSERT INTO registry VALUES(?1,?2)",params![r.coglet,serde_json::to_string(&r)?])?;
             tx.execute("DELETE FROM provisioning WHERE target=?1",[&r.coglet])?;
             audit(&tx,json!({"method":"operator.register","target":r.coglet,"peer":r.device,"outcome":"registered"}))?;
+            #[cfg(feature = "private-ownership-foundation")]
+            Store::private_registration_admit(&tx,&r)?;
             tx.commit()?; Ok(())
         }).await
     }
@@ -668,6 +686,8 @@ impl Kernel {
     /// Never call automatically merely because a different signed proof arrived.
     pub async fn recover_registration(&self, r: Registration) -> Result<()> {
         self.work(move |s| {
+            #[cfg(feature = "private-ownership-foundation")]
+            s.store.private_registration_guard(&r)?;
             let pending: String = s.store.db.query_row("SELECT config FROM provisioning WHERE target=?1",[&r.coglet],|row|row.get(0)).optional()?.ok_or(Error::Denied)?;
             let old: Registration = serde_json::from_str(&pending)?;
             let mut same_policy = r.clone();
@@ -709,6 +729,8 @@ impl Kernel {
             tx.execute("DELETE FROM provisioning WHERE target=?1",[&r.coglet])?;
             tx.execute("DELETE FROM provisioning_recovery WHERE target=?1",[&r.coglet])?;
             audit(&tx,json!({"method":"operator.recover_registration","target":r.coglet,"peer":r.device,"outcome":"registered"}))?;
+            #[cfg(feature = "private-ownership-foundation")]
+            Store::private_registration_admit(&tx,&r)?;
             tx.commit()?;
             Ok(())
         }).await
