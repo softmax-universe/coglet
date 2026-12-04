@@ -193,10 +193,18 @@ fn compiled_actor_atomic_entry_rolls_back_batch_and_preserves_live_reopen_replay
         // The original command expires at90 while BOTH scoped grants remain
         // live until100. Prove current Query and Write authority independently
         // so this negative isolates the old command deadline, not grant expiry.
-        for purpose in [Purpose::Query, Purpose::Write] {
-            f.store()
-                .memory_append_dependencies(&f.w, &purpose, &[], Some(95))
-                .unwrap();
+        f.store()
+            .memory_append_dependencies(&f.w, &Purpose::Query, &[], Some(95))
+            .unwrap();
+        // Dependency observation is Query-only. Original actor-write receipt
+        // retries independently recheck the current Write grant instead.
+        for (write, receipt) in writes.iter().zip(&receipts) {
+            assert_eq!(
+                f.store()
+                    .memory_actor_write_admit(&f.w, write, Some(95))
+                    .unwrap(),
+                *receipt
+            );
         }
         let (p, _) = Preparation::decode(stored.as_bytes(), preparation.pin()).unwrap();
         assert!(Runner::reopen_actor(f.store(), &f.wal(), &f.w, p, || Some(95)).is_err());
