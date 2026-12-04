@@ -74,7 +74,7 @@ pub(crate) use managed::StartRecovery;
 #[cfg(feature = "private-ownership-foundation")]
 pub use managed::{PrivateState, PrivateStatus};
 #[cfg(all(test, feature = "private-ownership-foundation"))]
-pub(crate) use private_admission_tests::{seed_classified_heard, seed_classified_heard_operation};
+pub(crate) use private_admission_tests::{seed_classified_heard, seed_classified_history};
 #[cfg(feature = "private-ownership-foundation")]
 pub(crate) use private_read::PrivateStamp;
 #[cfg(feature = "native-engine")]
@@ -871,7 +871,7 @@ impl RuntimeService {
         let mut next = self.state.clone();
         let mut inputs = context.clone();
         #[cfg(feature = "private-ownership-foundation")]
-        self.private_step_note(&mut next, &events);
+        self.private_step_note(&mut next, &events, context);
         if let Some(staged) = next.staged_boundary.take() {
             next.staged_heard_provenance.clear();
             let mut changes = staged.changes;

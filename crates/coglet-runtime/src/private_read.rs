@@ -144,11 +144,59 @@ impl RuntimeService {
             }
             return self.private_sources_authorized(actor, entry);
         }
-        // Arbitrary guest-derived files have no path-specific retained
-        // provenance in this slice. A private-bearing target must not launder
-        // its observations through a copied /data or /logs file. Deny the
-        // whole unknown export, including nonexistent paths, even for an owner.
-        self.private_unclassified_export_gate().map(|()| Vec::new())
+        if self.private_unclassified_export_gate().is_ok() {
+            return Ok(Vec::new());
+        }
+        self.private_derived_file_authorized(actor, path)
+    }
+
+    /// Classify a guest-derived file from the latest exact committed output,
+    /// never an older matching snapshot. Unsupported/staged origins stay closed.
+    #[cfg(feature = "private-ownership-foundation")]
+    fn private_derived_file_authorized(
+        &self,
+        actor: &str,
+        path: &str,
+    ) -> Result<Vec<PrivateStamp>> {
+        if !crate::valid_path(path)
+            || !(path.starts_with("/data/") || path.starts_with("/logs/"))
+            || self.state.staged_boundary.is_some()
+            || self.state.runtime.unresolved_attempt.is_some()
+            || !self.store.is_healthy()
+        {
+            return Err(deny());
+        }
+        let record = self.store.records().last().ok_or_else(deny)?;
+        let step = record["step"].as_u64().ok_or_else(deny)?;
+        if record["status"] != "committed"
+            || self.state.runtime.trace_id.as_ref() != record.get("trace_id")
+            || self
+                .store
+                .records()
+                .iter()
+                .filter(|r| r["step"].as_u64() == Some(step))
+                .count()
+                != 1
+        {
+            return Err(deny());
+        }
+        let provenance = self
+            .state
+            .private_step_provenance
+            .get(&step)
+            .ok_or_else(deny)?;
+        // Bind the complete encoded file, including bytes outside the page.
+        // Missing current/output paths share the same refusal as inaccessible.
+        let current = self
+            .receiver_snapshot()
+            .files
+            .files()
+            .get(path)
+            .ok_or_else(deny)?;
+        if record["output_files"].get(path).and_then(Value::as_str) != Some(current.as_str()) {
+            return Err(deny());
+        }
+        self.private_sources_authorized(actor, provenance)
     }
 
     #[cfg(feature = "private-ownership-foundation")]
@@ -203,7 +251,12 @@ impl RuntimeService {
     /// every delivered `speech.*` event must match a classified lease and every
     /// consumed heard change its staged classification; anything else taints.
     #[cfg(feature = "private-ownership-foundation")]
-    pub(super) fn private_step_note(&self, next: &mut ServiceState, events: &[Value]) {
+    pub(super) fn private_step_note(
+        &self,
+        next: &mut ServiceState,
+        events: &[Value],
+        context: &Value,
+    ) {
         // Every journal includes full input/output file snapshots. Carry all
         // earlier dependencies, even when this turn only receives a timer.
         let mut entry = if let Some(previous) = self.store.records().last() {
@@ -226,6 +279,15 @@ impl RuntimeService {
         } else {
             FileProvenance::default()
         };
+        // External boundary inputs have no retained private source custody.
+        // Do not let a later guest copy/write launder them into classified output.
+        entry.tainted |= context["boundary"].as_array().is_none_or(|b| !b.is_empty());
+        if let Some(staged) = &next.staged_boundary {
+            entry.tainted |= staged
+                .changes
+                .iter()
+                .any(|c| c["method"] != "runtime.heard");
+        }
         // Initial arbitrary data/log files have unknown origin. Only code and
         // the runtime-produced, hash-checked heard file can be classified here.
         for (path, file) in self.receiver_snapshot().files.files() {
@@ -248,7 +310,31 @@ impl RuntimeService {
                 } else {
                     entry.tainted = true;
                 }
-            } else if self.store.records().is_empty() {
+            } else if self
+                .store
+                .records()
+                .last()
+                .and_then(|r| r["output_files"].get(path))
+                .and_then(Value::as_str)
+                != Some(file.as_str())
+            {
+                entry.tainted = true;
+            }
+        }
+        if let Some(previous) = self.store.records().last() {
+            if let Some(files) = previous["output_files"].as_object() {
+                entry.tainted |= files.iter().any(|(path, value)| {
+                    !path.starts_with("/code/")
+                        && path != heard::PATH
+                        && self
+                            .receiver_snapshot()
+                            .files
+                            .files()
+                            .get(path)
+                            .map(String::as_str)
+                            != value.as_str()
+                });
+            } else {
                 entry.tainted = true;
             }
         }

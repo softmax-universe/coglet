@@ -297,12 +297,7 @@ impl DeviceHandler {
             // ADR-0038: private-capable reads hold the per-target export fence
             // (blocks a transfer ack) and never wait: uniform bare refusal.
             #[cfg(feature = "private-ownership-foundation")]
-            let _export_fence = if method == "manage.step"
-                || method == "manage.read"
-                    && request["params"]["path"]
-                        .as_str()
-                        .is_some_and(|p| p == crate::heard::PATH || p.starts_with("@step/"))
-            {
+            let _export_fence = if matches!(method, "manage.step" | "manage.read") {
                 Some(
                     handler
                         .inner

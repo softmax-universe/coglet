@@ -40,7 +40,20 @@ pub(crate) fn seed_classified_heard_operation(
     install: impl FnOnce(&mut RuntimeService),
     operation: Option<&Value>,
 ) -> (String, u64) {
+    seed_classified_history(wal, coglet, install, operation, None)
+}
+
+pub(crate) fn seed_classified_history(
+    wal: &std::path::Path,
+    coglet: &str,
+    install: impl FnOnce(&mut RuntimeService),
+    operation: Option<&Value>,
+    script: Option<Value>,
+) -> (String, u64) {
     let mut setup = setup(coglet);
+    if let Some(script) = script {
+        setup["guest_script"] = script;
+    }
     setup["initial_files"]
         .as_object_mut()
         .unwrap()
@@ -277,7 +290,9 @@ fn private_step_code_cut_numeric_collision_refuses_retained_exports() {
     let request = json!({"method":"manage.step","target":coglet,
         "correlation_id":"ab".repeat(16),"params":{},
         "context":{"actor":actor},"timeout_ms":10000});
-    let (source, step) = seed_classified_heard_operation(
+    let mut derived_script = setup(&coglet)["guest_script"].clone();
+    derived_script["writes"] = json!({"/data/derived-private":hex::encode("private-derived")});
+    let (source, step) = seed_classified_history(
         &wal,
         &coglet,
         |service| {
@@ -287,6 +302,7 @@ fn private_step_code_cut_numeric_collision_refuses_retained_exports() {
             service.managed_start().unwrap();
         },
         Some(&request),
+        Some(derived_script),
     );
     let mut config = setup(&coglet);
     config["initial_files"]
@@ -306,6 +322,12 @@ fn private_step_code_cut_numeric_collision_refuses_retained_exports() {
         service
             .receiver_read_for(&actor, &format!("@step/{step}"), 0, 65536)
             .is_ok()
+    );
+    assert_eq!(
+        service
+            .receiver_read_for(&actor, "/data/derived-private", 0, 65536)
+            .unwrap()["text"],
+        "private-derived"
     );
     let old_records = service.store.records().to_vec();
 
@@ -342,6 +364,7 @@ fn private_step_code_cut_numeric_collision_refuses_retained_exports() {
     service
         .complete_code_revision(&revision, &|| Ok(0))
         .unwrap();
+    denied(service.receiver_read_for(&actor, "/data/derived-private", 0, 65536));
     service.managed_start().unwrap();
     // The fresh segment delivers another truly admitted speech event.
     service.test_clock_sample = Some(Arc::new(|| Ok(("test-boot".into(), NOW))));
@@ -376,6 +399,7 @@ fn private_step_code_cut_numeric_collision_refuses_retained_exports() {
     );
     // Neither old operation nor numeric path may use overwritten provenance.
     denied(service.private_step_export_gate(&actor, None, op_id));
+    denied(service.receiver_read_for(&actor, "/data/derived-private", 0, 65536));
     denied(service.receiver_read_for(&actor, &format!("@step/{step}"), 0, 65536));
     assert_eq!(
         service.receiver_step_result(op_id).unwrap(),
@@ -390,6 +414,144 @@ fn private_step_code_cut_numeric_collision_refuses_retained_exports() {
     denied(node.lock().private_step_export_gate(&actor, None, op_id));
     denied(
         node.lock()
+            .receiver_read_for(&actor, "/data/derived-private", 0, 65536),
+    );
+    denied(
+        node.lock()
             .receiver_read_for(&actor, &format!("@step/{step}"), 0, 65536),
     );
+}
+
+#[test]
+fn private_derived_files_owner_only_exact_committed_output_and_restart() {
+    let coglet = id("coglet", 10);
+    let dir = tempfile::tempdir().unwrap();
+    let wal = dir.path().join("runtime.wal");
+    let mut config = setup(&coglet);
+    config["initial_files"]
+        .as_object_mut()
+        .unwrap()
+        .retain(|p, _| p.starts_with("/code/"));
+    let mut script = config["guest_script"].clone();
+    script["writes"] = json!({"/data/derived-private":hex::encode("private-derived"),
+        "/logs/derived-private":hex::encode("private-log")});
+    let (_, step) = seed_classified_history(&wal, &coglet, |_| {}, None, Some(script));
+    let mut service = RuntimeService::open(&wal, &config, 128).unwrap();
+    service.private_bind_actor(&src(), 1, "alice").unwrap();
+    let records = service.store.records().to_vec();
+    for (path, text) in [
+        ("/data/derived-private", "private-derived"),
+        ("/logs/derived-private", "private-log"),
+    ] {
+        assert_eq!(
+            service.receiver_read_for("alice", path, 0, 65536).unwrap()["text"],
+            text
+        );
+        denied(service.receiver_read_for("bob", path, 0, 65536));
+        denied(service.receiver_read_for("bob", path, u64::MAX, 0));
+        denied(service.receiver_read_for("alice", "/data/missing", 0, 1));
+        // Whole-file custody, not just the requested page.
+        let original = service.state.runtime.files.clone();
+        let mut files = original.files().clone();
+        files.insert(path.into(), hex::encode(format!("{text}-unclassified")));
+        service.state.runtime.files = crate::Snapshot::new(files).unwrap();
+        denied(service.receiver_read_for("alice", path, 0, 1));
+        service.state.runtime.files = original;
+    }
+    let path = "/data/derived-private";
+    service.private_unbind_actor(&src(), "alice").unwrap();
+    denied(service.receiver_read_for("alice", path, 0, 1));
+    service.private_bind_actor(&src(), 1, "alice").unwrap();
+    let prov = service.state.private_step_provenance[&step].clone();
+    service
+        .state
+        .private_step_provenance
+        .get_mut(&step)
+        .unwrap()
+        .tainted = true;
+    denied(service.receiver_read_for("alice", path, 0, 1));
+    service
+        .state
+        .private_step_provenance
+        .insert(step, prov.clone());
+    service.state.private_step_provenance.clear();
+    denied(service.receiver_read_for("alice", path, 0, 1));
+    service.state.private_step_provenance.insert(step, prov);
+    // A new epoch cannot inherit old guest output, even if ownership returns.
+    service
+        .state
+        .private_bindings
+        .get_mut(&src())
+        .unwrap()
+        .epoch = 2;
+    denied(service.receiver_read_for("alice", path, 0, 1));
+    service
+        .state
+        .private_bindings
+        .get_mut(&src())
+        .unwrap()
+        .epoch = 1;
+    assert_eq!(service.store.records(), records);
+    drop(service);
+    let service = RuntimeService::open(&wal, &config, 128).unwrap();
+    assert_eq!(
+        service.receiver_read_for("alice", path, 0, 65536).unwrap()["text"],
+        "private-derived"
+    );
+    denied(service.receiver_read_for("bob", path, 0, 1));
+    assert_eq!(service.store.records(), records);
+}
+
+#[test]
+fn private_derived_files_unclassified_boundary_is_sticky_after_consumption() {
+    let coglet = id("coglet", 10);
+    let dir = tempfile::tempdir().unwrap();
+    let wal = dir.path().join("runtime.wal");
+    let mut config = setup(&coglet);
+    config["initial_files"]
+        .as_object_mut()
+        .unwrap()
+        .retain(|p, _| p.starts_with("/code/"));
+    let mut script = config["guest_script"].clone();
+    script["writes"] = json!({"/data/derived-private":hex::encode("private-derived")});
+    seed_classified_history(&wal, &coglet, |_| {}, None, Some(script.clone()));
+    let mut service = RuntimeService::open(&wal, &config, 128).unwrap();
+    service.private_bind_actor(&src(), 1, "alice").unwrap();
+    let path = "/data/derived-private";
+    assert_eq!(
+        service.receiver_read_for("alice", path, 0, 65536).unwrap()["text"],
+        "private-derived"
+    );
+    let request = json!({"method":"manage.write","target":coglet,"correlation_id":"cd".repeat(16),
+        "params":{"actor":id("hub",80),"path":"/data/unclassified", "text":"unknown origin",
+        "expected_hash":service.receiver_snapshot().files.tree_hash().unwrap()},"timeout_ms":1000});
+    service.receiver_admit(&request).unwrap();
+    service
+        .receiver_apply(request["correlation_id"].as_str().unwrap(), &|| Ok(()))
+        .unwrap();
+    assert!(service.state.staged_boundary.is_some());
+    // Conservative target dependency tracking denies while any unclassified
+    // boundary input is pending, even if another path's bytes are unchanged.
+    denied(service.receiver_read_for("alice", path, 0, 1));
+    let mut context = config["inputs"].clone();
+    context["budgets"] = config["manifest"]["budgets"].clone();
+    context["trace_id"] = service.state.runtime.trace_id.clone().unwrap();
+    for n in 1..=2 {
+        service
+            .enqueue(json!({"source":id("hub",90),"seq":n,"logical_time":2000+n,
+            "kind":"sensor.tick","payload":{},"correlation_id":"8".repeat(32)}))
+            .unwrap();
+        let record = service
+            .run_next(&context, &mut MockEngine::new(script.clone()))
+            .unwrap()
+            .unwrap();
+        let step = record["journal"]["step"].as_u64().unwrap();
+        assert!(service.state.private_step_provenance[&step].tainted);
+        assert!(service.state.staged_boundary.is_none());
+        denied(service.receiver_read_for("alice", path, 0, 1));
+        denied(service.receiver_read_for("alice", &format!("@step/{step}"), 0, 1));
+    }
+    drop(service);
+    let service = RuntimeService::open(&wal, &config, 128).unwrap();
+    denied(service.receiver_read_for("alice", path, 0, 1));
 }

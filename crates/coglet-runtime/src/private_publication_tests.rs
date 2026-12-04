@@ -423,7 +423,7 @@ async fn fixture_operation(honor_cancel: bool, cut_acks: bool, managed: bool) ->
     create_private_dir(wal.parent().unwrap()).unwrap();
     let delegation = proof.clone();
     let operation = step_request(&coglet, &owner);
-    let (source, step) = crate::execution::seed_classified_heard_operation(
+    let (source, step) = crate::execution::seed_classified_history(
         &wal,
         &coglet,
         |service| {
@@ -436,6 +436,10 @@ async fn fixture_operation(honor_cancel: bool, cut_acks: bool, managed: bool) ->
             service.managed_start().unwrap();
         },
         managed.then_some(&operation),
+        Some(json!({"calls":[],"writes":{
+            "/data/derived-private":hex::encode("private-derived"),
+            "/logs/derived-private":hex::encode("private-log")},
+            "termination":"committed","usage":{"compute":10,"memory_pages":1,"wall_time_us":20,"host_bytes":0}})),
     );
 
     let path = format!("@step/{step}");
@@ -798,7 +802,19 @@ async fn publication_authority_serializes_through_the_actual_poll_callback() {
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
 async fn prepare_resets_held_private_stream_before_ack() {
-    let f = fixture(true).await;
+    prepare_resets_path_before_ack(false).await;
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn prepare_resets_held_derived_file_stream_before_ack() {
+    prepare_resets_path_before_ack(true).await;
+}
+
+async fn prepare_resets_path_before_ack(derived: bool) {
+    let mut f = fixture(true).await;
+    if derived {
+        f.path = "/data/derived-private".into();
+    }
     f.handler
         .bind_private_actor(&f.coglet, &f.source, 1, &f.owner)
         .await
@@ -1205,4 +1221,76 @@ async fn blocked_write_authorized_survives_revalidation() {
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
 async fn fin_await_authorized_survives_revalidation() {
     authorized_survives(Hold::Fin).await;
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn derived_file_read_owner_positive_and_held_revision_negative() {
+    let mut f = fixture(false).await;
+    f.path = "/data/derived-private".into();
+    f.handler
+        .bind_private_actor(&f.coglet, &f.source, 1, &f.owner)
+        .await
+        .unwrap();
+    for (n, path, expected) in [
+        (1, "/data/derived-private", "private-derived"),
+        (2, "/logs/derived-private", "private-log"),
+    ] {
+        let reply = f
+            .hub_session
+            .request(read(&f.coglet, path, &f.owner, n))
+            .await
+            .unwrap();
+        assert_eq!(reply["result"]["text"], expected, "{reply}");
+        f.wait_idle().await;
+        let foreign = f
+            .hub_session
+            .request(read(&f.coglet, path, &f.revoked, n + 10))
+            .await
+            .unwrap();
+        let missing = f
+            .hub_session
+            .request(read(&f.coglet, "/data/missing", &f.revoked, n + 20))
+            .await
+            .unwrap();
+        assert_eq!(foreign["error"], missing["error"]);
+        assert_eq!(foreign["error"]["code"], "permission_denied", "{foreign}");
+        assert!(foreign.get("result").is_none());
+    }
+    f.gate.hold.store(true, Ordering::SeqCst);
+    let held = client_read(&f, 31, &f.owner);
+    f.wait_entered(1).await;
+    assert!(!held.is_finished());
+    let admin = f.handler.clone();
+    let (target, source, actor) = (f.coglet.clone(), f.source.clone(), f.owner.clone());
+    let unbind =
+        tokio::spawn(async move { admin.unbind_private_actor(&target, &source, &actor).await });
+    let until = std::time::Instant::now() + Duration::from_secs(10);
+    while f
+        .handler
+        .authorize_private_export(&f.coglet, &f.source, "speech.position", &f.owner)
+        .is_ok()
+    {
+        assert!(std::time::Instant::now() < until, "revocation not durable");
+        tokio::time::sleep(Duration::from_millis(10)).await;
+    }
+    f.handler
+        .bind_private_actor(&f.coglet, &f.source, 1, &f.owner)
+        .await
+        .unwrap();
+    f.gate.release();
+    assert!(
+        finished(held).await.is_err(),
+        "stale captured bytes must be reset, not rebound"
+    );
+    unbind.await.unwrap().unwrap();
+    f.wait_idle().await;
+    f.gate.hold.store(false, Ordering::SeqCst);
+    let fresh = f
+        .hub_session
+        .request(read(&f.coglet, &f.path, &f.owner, 32))
+        .await
+        .unwrap();
+    assert_eq!(fresh["result"]["text"], "private-derived");
+    f.wait_idle().await;
+    f.finish().await;
 }
