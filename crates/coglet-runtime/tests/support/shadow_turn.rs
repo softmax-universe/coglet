@@ -494,7 +494,18 @@ impl Shadow {
         let log_text = std::fs::read_to_string(&log).unwrap_or_default();
         assert_eq!(installed["type"], "reply", "{installed}\n{log_text}");
         applied(&installed);
-        applied(&env.simple("hub.start").await);
+        // Keep diagnostics from this actual child before the temp root is
+        // removed on panic. A later isolated pass cannot explain a missing
+        // startup failure from a concurrent package run. This is still one
+        // request: do not retry an uncertain lifecycle operation here.
+        let started = env.simple("hub.start").await;
+        assert_eq!(
+            started["type"],
+            "reply",
+            "hub.start: {started}\n{}",
+            std::fs::read_to_string(&log).unwrap_or_default()
+        );
+        applied(&started);
         applied(&env.simple("manage.pause").await);
         Self {
             env,

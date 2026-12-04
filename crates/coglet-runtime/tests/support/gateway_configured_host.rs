@@ -3,6 +3,8 @@
 use super::*;
 #[path = "gateway_configured_product.rs"]
 mod product;
+#[path = "gateway_shared_adapter.rs"]
+mod shared_adapter;
 use std::{
     io::{Read, Write},
     os::unix::fs::PermissionsExt,
@@ -246,12 +248,30 @@ async fn confirmation(rig: &Rig, host: &mut Host) -> Vec<u8> {
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
 #[ignore = "explicit separately-built coglet-hub production binary; synthetic native composition, not product qualification"]
 async fn configured_host_native_success_restart_exact_inbox() {
+    configured_host_native_success_restart_exact_inbox_profile(false).await;
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+#[ignore = "explicit separately-built coglet-hub production binary; synthetic Surface02 composition, not product qualification"]
+async fn configured_host_surface02_native_success_restart_exact_inbox() {
+    configured_host_native_success_restart_exact_inbox_profile(true).await;
+}
+
+async fn configured_host_native_success_restart_exact_inbox_profile(surface02: bool) {
     tokio::time::timeout(Duration::from_secs(160), async {
-        let trace="81".repeat(16); let seed=0xa1;
+        // Keep independent in-process transport identities for concurrent controls.
+        let (trace, seed) = if surface02 { ("82".repeat(16), 0xb1) } else { ("81".repeat(16), 0xa1) };
         let (wasm,request)=guest("synthetic configured host request");
-        let probe=Rig::new(seed,&trace,None).await; let base=files(&probe.coglet,&wasm,100_000,None); let pin=origin(&probe.coglet,&trace,&base); drop(probe);
+        let probe=Rig::new(seed,&trace,None).await; let base=files(&probe.coglet,&wasm,100_000,None); let mut pin=origin(&probe.coglet,&trace,&base); drop(probe);
+        if surface02 {
+            pin["contract_profile"] = json!(coglet_runtime::ContractProfile::Surface02);
+        }
         let mut rig=Rig::new(seed,&trace,Some(pin.clone())).await;
-        let _retain = product::Retain(rig.root.clone(), 10);
+        if surface02 {
+            rig.config["targets"][&rig.coglet]["contract_profile"] = json!(coglet_runtime::ContractProfile::Surface02);
+            shared_adapter::configure(&mut rig, 1);
+        }
+        let _retain = product::Retain(rig.root.clone(), if surface02 { 11 } else { 10 });
         rig.config["targets"][&rig.coglet]["manage"]["read_paths"] = json!(["/data/", "@step/", "/logs/events.jsonl"]);
         let ready=rig.root.join("r/s");
         rig.config["readiness"]=json!({"socket":ready,"uid":unsafe{libc::geteuid()},"target":rig.coglet}); rig.write_config();
@@ -267,6 +287,7 @@ async fn configured_host_native_success_restart_exact_inbox() {
         let log_record: Value = serde_json::from_str(&rig.read(&session, &format!("@step/{}",up.step)).await).unwrap();
         assert_eq!(hex::decode(log_record["output_files"]["/logs/events.jsonl"].as_str().unwrap()).unwrap(), public_log.as_bytes());
         eprintln!("actual committed pending step: {}",up.step);
+        if surface02 { shared_adapter::negotiated(&rig, &mut native).await; }
         native.kill(); drop(session);
         tokio::time::timeout(Duration::from_secs(50),async{while rig.hub.session(rig.device).await.is_some(){tokio::time::sleep(Duration::from_millis(10)).await;}}).await.unwrap();
         let canary=format!("synthetic-native-{}",SecretKey::generate().public()); let pool=Pool::start(canary.clone());
@@ -280,16 +301,21 @@ async fn configured_host_native_success_restart_exact_inbox() {
         std::fs::set_permissions(&authority_file,std::fs::Permissions::from_mode(0o600)).unwrap();
         assert_eq!(std::fs::metadata(&authority_file).unwrap().permissions().mode() & 0o777,0o600);
         let mut host=start_host(&rig,&config,&fake,&canary,1); let info=bootstrap(&rig,&mut host,1).await;
-        rig.config["hub_addr"]=json!(ip(&info)); rig.config["invite"]=info["invites"][rig.device.to_string()].clone(); rig.write_config();
+        rig.config["hub_addr"]=json!(ip(&info)); rig.config["invite"]=info["invites"][rig.device.to_string()].clone();
+        if surface02 { shared_adapter::configure(&mut rig, 2); }
+        rig.write_config();
         let mut native=Daemon::spawn(&rig.config_path,&rig.root.join("configured.log"));
         let first=confirmation(&rig,&mut host).await; native.alive(); assert_eq!(pool.hits.load(Ordering::SeqCst),1);
+        if surface02 { shared_adapter::negotiated(&rig, &mut native).await; }
         let line:Value=serde_json::from_slice(&first).unwrap(); assert!(line["index"].is_u64()); assert_eq!(line["event"]["kind"],"llm.reply"); assert_eq!(line["event"]["payload"]["request_id"],request["id"]);
         eprintln!("first actual configured native inbox confirmation verified; one provider call");
         host.kill(); native.kill();
         let mut host=start_host(&rig,&config,&fake,&canary,2); let info=bootstrap(&rig,&mut host,2).await;
         // The original host committed enrollment before the restart. Recovery
         // uses the existing identity, not a new one-use invitation.
-        rig.config["hub_addr"]=json!(ip(&info)); rig.config["invite"]=Value::Null; rig.write_config();
+        rig.config["hub_addr"]=json!(ip(&info)); rig.config["invite"]=Value::Null;
+        if surface02 { shared_adapter::configure(&mut rig, 3); }
+        rig.write_config();
         let mut native=Daemon::spawn(&rig.config_path,&rig.root.join("restart.log"));
         tokio::time::timeout(Duration::from_secs(30), async {
             loop {
@@ -299,6 +325,7 @@ async fn configured_host_native_success_restart_exact_inbox() {
             }
         }).await.expect("restart selected live session and rebound actual committed origin");
         let second=confirmation(&rig,&mut host).await; assert_eq!(first,second);
+        if surface02 { shared_adapter::negotiated(&rig, &mut native).await; }
         host.alive(); native.alive(); assert_eq!(pool.hits.load(Ordering::SeqCst),1);
         host.kill(); native.kill();
         // This WAT control naturally emits logs; the immutable product does
@@ -309,9 +336,12 @@ async fn configured_host_native_success_restart_exact_inbox() {
         product::scan_record(&log_record, &canary);
         assert!(product::scan(&rig.root, &canary) > 10);
         rig.config["hub_addr"]=json!(rig.hub.addr().ip_addrs().next().unwrap());
-        rig.config["invite"]=Value::Null; rig.write_config();
+        rig.config["invite"]=Value::Null;
+        if surface02 { shared_adapter::configure(&mut rig, 4); }
+        rig.write_config();
         let mut native=Daemon::spawn(&rig.config_path,&rig.root.join("logs-reopen.log"));
         let session=rig.connect(&mut native).await;
+        if surface02 { shared_adapter::negotiated(&rig, &mut native).await; }
         assert_eq!(rig.read(&session,"/logs/events.jsonl").await,public_log);
         let retained:Value=serde_json::from_str(&rig.read(&session,&format!("@step/{}",up.step)).await).unwrap();
         assert_eq!(retained,log_record,"exact committed log trace after both restarts");
