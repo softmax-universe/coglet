@@ -1341,7 +1341,7 @@ impl Store {
         authority_current: bool,
         now: &WorkClock,
     ) -> Result<Value> {
-        self.work_router_assign_inner(None, request, authority_current, now, |_| Ok(()))
+        self.work_router_assign_inner(None, request, authority_current, |_| Ok(*now))
     }
 
     /// Adapter-bound assignment: authenticate the receiving consumer BEFORE
@@ -1354,7 +1354,21 @@ impl Store {
         authority_current: bool,
         now: &WorkClock,
     ) -> Result<Value> {
-        self.work_router_assign_inner(Some(consumer), request, authority_current, now, |_| Ok(()))
+        self.work_router_assign_for_sampled(consumer, request, authority_current, || *now)
+    }
+
+    /// Assignment with trusted host time sampled AFTER acquiring the writer and
+    /// again after authorization. The callback must be bounded and nonblocking;
+    /// it must not access this Store. Returned bytes are local assignment only,
+    /// not an execution claim, provider permission or transport disclosure lease.
+    pub fn work_router_assign_for_sampled(
+        &mut self,
+        consumer: &Witness,
+        request: &str,
+        authority_current: bool,
+        mut clock: impl FnMut() -> WorkClock,
+    ) -> Result<Value> {
+        self.work_router_assign_inner(Some(consumer), request, authority_current, |_| Ok(clock()))
     }
 
     fn work_router_assign_inner(
@@ -1362,53 +1376,56 @@ impl Store {
         consumer: Option<&Witness>,
         request: &str,
         authority_current: bool,
-        now: &WorkClock,
-        guard: impl Fn(&Transaction<'_>) -> Result<()>,
+        mut observe: impl FnMut(&Transaction<'_>) -> Result<WorkClock>,
     ) -> Result<Value> {
-        let (item, link) = {
-            let tx = self
-                .db
-                .transaction_with_behavior(TransactionBehavior::Immediate)?;
-            let (item, link) = guard_item(&tx, WorkRole::Executor, request)?;
-            guard(&tx)?;
-            check_witness(&tx, &link.witness, consumer, now.unix_s)?;
-            if consumer.is_some() && link.private.is_some() {
-                return Err(Error::Denied);
-            }
-            (item, link)
-        };
-        if !matches!(item.state.as_str(), "claimed" | "assigned")
-            || item.cancel
-            || now.logical_us.ok_or(Error::DeadlineExceeded)? >= item.local_deadline
-        {
+        // ONE writer owns the exact link/item, current Authority, peering and
+        // assignment mutation. Separate disclosure/read transactions allow an
+        // independent writer to revoke the route in the admission gap.
+        let tx = self
+            .db
+            .transaction_with_behavior(TransactionBehavior::Immediate)?;
+        let (item, link) = guard_item(&tx, WorkRole::Executor, request)?;
+        if consumer.is_some() && link.private.is_some() {
             return Err(Error::Denied);
         }
-        self.peering_authorize_disclosure(
+        let now = observe(&tx)?;
+        now.logical_us.ok_or(Error::DeadlineExceeded)?;
+        check_witness(&tx, &link.witness, consumer, now.unix_s)?;
+        crate::peering::authorize_disclosure_in(
+            &tx,
             &inbound_pin(&link, false),
             &link.recv_actor,
             link.recv_ticket.as_deref(),
             private_claim(&link).as_ref(),
             authority_current,
         )?;
-        let tx = self
-            .db
-            .transaction_with_behavior(TransactionBehavior::Immediate)?;
-        let (item, link) = guard_item(&tx, WorkRole::Executor, request)?;
-        guard(&tx)?;
-        check_witness(&tx, &link.witness, consumer, now.unix_s)?;
-        if item.cancel || !matches!(item.state.as_str(), "claimed" | "assigned") {
+        let fresh = observe(&tx)?;
+        if fresh.unix_s < now.unix_s || fresh.logical_us < now.logical_us {
+            return Err(Error::DeadlineExceeded);
+        }
+        check_witness(&tx, &link.witness, consumer, fresh.unix_s)?;
+        if item.cancel
+            || !matches!(item.state.as_str(), "claimed" | "assigned")
+            || fresh.logical_us.ok_or(Error::DeadlineExceeded)? >= item.local_deadline
+        {
             return Err(Error::Denied);
         }
-        tx.execute(
+        // Resolve the required body before committing; no successful mutation
+        // may leave its caller without a usable assignment.
+        let body = item.body.ok_or(Error::Denied)?;
+        let changed = tx.execute(
             "UPDATE work_router_items SET state='assigned', attempted=1 WHERE role='executor' AND request=?1",
             [request],
         )?;
+        if changed != 1 {
+            return Err(Error::Denied);
+        }
         audit(
             &tx,
             json!({"method":"work_router.assign","request":request,"executor":link.executor,"outcome":"assigned"}),
         )?;
         tx.commit()?;
-        item.body.ok_or(Error::Denied)
+        Ok(body)
     }
 
     /// `intent.complete` from the authenticated retained executor consumer: the

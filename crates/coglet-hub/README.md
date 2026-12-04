@@ -15,6 +15,24 @@ fixture remains test-only; full M1b.2 execution/export/custody gates remain open
 Hand-edited kernel built from frozen `spec-v0` and current `coglet-proto` APIs.
 No product, mindister or legacy/v0 implementation was copied.
 
+## Local WorkRouter assignment admission (not private execution)
+
+Consumer assignment checks the exact item/link, current shared Authority,
+peering disclosure and installed adapter epoch in one sole-Store IMMEDIATE
+transaction with assignment/audit. The installed service samples trusted host
+Unix/router/adapter clocks after writer acquisition and again after authorization;
+missing, regressing or expired samples refuse without committing assignment.
+Fixed-clock library wrappers remain for callers that supply trusted observations.
+`tests/support/work_assign_atomic.rs` exercises independent-writer serialization,
+original-ID retry after revoke, final deadline/grant/adapter expiry, clock loss or
+rollback, and suppressed UPDATE/audit rollback with authorized positive controls.
+
+This transaction ends before event transport. Returned assignment bytes are not
+an execution claim or disclosure lease, and do not acknowledge compiled guest
+execution. Private adapter assignment remains refused; authenticated durable
+memory Session admission/recovery and provider/result send fences remain separate
+unqualified boundaries. No frozen wire method or private export is added.
+
 ## Implemented and exercised
 
 - Persistent hub iroh identity; `coglet-hub identity STATE_DIR` prints its public
