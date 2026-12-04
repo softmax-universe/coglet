@@ -17,6 +17,8 @@ use std::{path::PathBuf, time::Duration};
 mod actor;
 #[path = "support/actor_persist.rs"]
 mod actor_persist;
+#[path = "support/atomic_entry.rs"]
+mod atomic_entry;
 #[path = "support/preparation.rs"]
 mod preparation;
 
