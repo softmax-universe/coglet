@@ -1,4 +1,4 @@
-//! Observational revalidation of an already admitted manage.patch command.
+//! Revalidation of an already admitted manage.patch command.
 use super::admission::{check_artifacts, response, text, validate};
 use super::{BuiltCandidate, Policy, PromotionAuthority, PromotionCaller, registration};
 use crate::{Error, Kernel, Result};
@@ -250,11 +250,7 @@ impl Kernel {
         expected_device: EndpointId,
         authority: Arc<dyn PromotionAuthority>,
     ) -> Result<()> {
-        if !super::super::valid("coglet-id", &json!(target))
-            || !super::super::valid("correlation-id", &json!(operation_id))
-        {
-            return Err(Error::Invalid);
-        }
+        validate_ids(target, operation_id)?;
         let (target, operation_id) = (target.to_owned(), operation_id.to_owned());
         let boundary = self.boundary.clone();
         self.work(move |s| {
@@ -271,14 +267,32 @@ impl Kernel {
                 authority.as_ref(),
                 s.hub,
                 s.clock.as_ref(),
+                false,
             )
+            .map(drop)
             // The read-only transaction rolls back before the boundary unlocks.
         })
         .await
     }
 }
 
-fn check(
+pub(super) fn validate_ids(target: &str, operation_id: &str) -> Result<()> {
+    if !super::super::valid("coglet-id", &json!(target))
+        || !super::super::valid("correlation-id", &json!(operation_id))
+    {
+        return Err(Error::Invalid);
+    }
+    Ok(())
+}
+
+pub(super) struct CheckedCommand {
+    pub(super) context: Value,
+    pub(super) bundle: Vec<u8>,
+    pub(super) sha256: String,
+}
+
+#[allow(clippy::too_many_arguments)]
+pub(super) fn check(
     tx: &Transaction<'_>,
     target: &str,
     operation_id: &str,
@@ -286,7 +300,8 @@ fn check(
     authority: &dyn PromotionAuthority,
     hub: EndpointId,
     clock: &dyn Fn() -> Option<u64>,
-) -> Result<()> {
+    receipt: bool,
+) -> Result<CheckedCommand> {
     let row = Retained::load(tx, target, operation_id)?;
     tx.query_row(
         "SELECT 1 FROM promotion_outbox_commitments WHERE operation_id=?1 AND intent_sha256=?2",
@@ -422,9 +437,10 @@ fn check(
     if built != expected_build {
         return Err(Error::Denied);
     }
+    let sha256 = hex::encode(Sha256::digest(&row.bundle));
     if intent["intent"]
         != json!({"method":"manage.patch","size":row.bundle.len() as u64,
-        "sha256":hex::encode(Sha256::digest(&row.bundle))})
+        "sha256":sha256})
     {
         return Err(Error::Denied);
     }
@@ -475,110 +491,21 @@ fn check(
     let final_now = clock()
         .filter(|now| *now >= initial_now)
         .ok_or(Error::Denied)?;
-    registration::check(tx, hub, &registration, final_now)
+    registration::check(tx, hub, &registration, final_now)?;
+    if receipt {
+        registration::check_receipt(tx, &registration, final_now)?;
+    }
+    let mut context = json!({"actor":promoter.actor});
+    if let Some(ticket) = promoter.ticket {
+        context["ticket"] = json!(ticket.ticket_id);
+    }
+    Ok(CheckedCommand {
+        context,
+        bundle: row.bundle,
+        sha256,
+    })
 }
 
 #[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn retained_commands_and_base_commitments_cannot_be_replaced() {
-        let db = rusqlite::Connection::open_in_memory().unwrap();
-        db.execute_batch("PRAGMA recursive_triggers=OFF").unwrap();
-        super::super::admission::initialize(&db).unwrap();
-        for (table, columns, values, replacement) in [
-            (
-                "promotion_outbox_bases",
-                "operation_id,files",
-                "'op',x'00'",
-                "'op',x'01'",
-            ),
-            (
-                "promotion_outbox_commitments",
-                "operation_id,intent_sha256",
-                "'op',x'00'",
-                "'op',x'01'",
-            ),
-            (
-                "promotion_outbox",
-                "operation_id,target,proposal,generation,actor,context,intent,bundle",
-                "'op','target','proposal','1','actor','{}',x'00',x'00'",
-                "'op','target','proposal','2','actor','{}',x'01',x'01'",
-            ),
-        ] {
-            db.execute(
-                &format!("INSERT INTO {table}({columns}) VALUES({values})"),
-                [],
-            )
-            .unwrap();
-            assert!(
-                db.execute(
-                    &format!("INSERT OR REPLACE INTO {table}({columns}) VALUES({replacement})"),
-                    []
-                )
-                .is_err(),
-                "{table}"
-            );
-        }
-    }
-
-    #[test]
-    fn retained_base_caps_entries_and_rejects_duplicate_keys_before_reading_values() {
-        let files: BTreeMap<_, _> = (0..MAX_BASE_FILES)
-            .map(|i| (format!("file{i}"), String::new()))
-            .collect();
-        let mut at_limit = encode_base(&files).unwrap();
-        assert_eq!(decode_base(&at_limit).unwrap(), files);
-        assert_eq!(at_limit.pop(), Some(b'}'));
-        at_limit.extend_from_slice(br#","overflow":null}"#);
-        for (encoded, expected) in [
-            (at_limit.as_slice(), "too many base files"),
-            (br#"{"a":"00","a":null}"#.as_slice(), "duplicate base path"),
-        ] {
-            let Err(Error::Encoding(error)) = decode_base(encoded) else {
-                panic!("expected parser rejection for {expected}");
-            };
-            assert!(error.to_string().contains(expected), "{error}");
-        }
-    }
-
-    #[test]
-    fn retained_base_enforces_encoded_byte_limit() {
-        // Two braces, two quoted strings and a colon, plus the one-byte key.
-        let mut files = BTreeMap::from([("a".into(), "00".repeat((MAX_BASE_JSON - 8) / 2))]);
-        let encoded = encode_base(&files).unwrap();
-        assert_eq!(encoded.len(), MAX_BASE_JSON);
-        drop(encoded);
-        files.get_mut("a").unwrap().push_str("00");
-        assert!(matches!(encode_base(&files), Err(Error::Full)));
-        drop(files);
-        assert!(matches!(
-            decode_base(&vec![b' '; MAX_BASE_JSON + 1]),
-            Err(Error::Full)
-        ));
-    }
-
-    #[test]
-    fn retained_base_enforces_path_hex_and_file_directory_boundaries() {
-        let path = vec!["a".repeat(128); 32].join("/");
-        let files = BTreeMap::from([(path.clone(), "ab00".into())]);
-        assert_eq!(decode_base(&encode_base(&files).unwrap()).unwrap(), files);
-        for (path, bytes) in [
-            (format!("{path}/a"), "00"),
-            ("a".repeat(129), "00"),
-            ("a/.GiT/b".into(), "00"),
-            ("a//b".into(), "00"),
-            ("a/../b".into(), "00"),
-            ("a".into(), "0"),
-            ("a".into(), "AF"),
-        ] {
-            let files = BTreeMap::from([(path, bytes.into())]);
-            assert!(encode_base(&files).is_err());
-            assert!(decode_base(&serde_json::to_vec(&files).unwrap()).is_err());
-        }
-        let files = BTreeMap::from([("a".into(), String::new()), ("a/b".into(), String::new())]);
-        assert!(encode_base(&files).is_err());
-        assert!(decode_base(br#"{"a":"","a/b":""}"#).is_err());
-    }
-}
+#[path = "dispatch_check_tests.rs"]
+mod tests;
