@@ -357,7 +357,7 @@ impl RuntimeService {
     }
 
     /// Conservative per-step accumulation, run while building the step inputs:
-    /// every delivered `speech.*` event must match a classified lease and every
+    /// every delivered private observation event must match a classified lease and every
     /// consumed heard change its staged classification; anything else taints.
     #[cfg(feature = "private-ownership-foundation")]
     pub(super) fn private_step_note(
@@ -461,7 +461,7 @@ impl RuntimeService {
         for event in events {
             if event["kind"]
                 .as_str()
-                .is_some_and(|k| k.starts_with("speech."))
+                .is_some_and(crate::catalog::private_kind)
             {
                 add(self
                     .state
@@ -491,14 +491,14 @@ impl RuntimeService {
 
     #[cfg(feature = "private-ownership-foundation")]
     pub(super) fn record_has_private_content(record: &Value) -> bool {
-        let speech = |v: &Value| {
+        let private = |v: &Value| {
             v.as_array().is_some_and(|events| {
                 events
                     .iter()
-                    .any(|e| e["kind"].as_str().is_some_and(|k| k.starts_with("speech.")))
+                    .any(|e| e["kind"].as_str().is_some_and(crate::catalog::private_kind))
             })
         };
-        speech(&record["events"])
+        private(&record["events"])
             || record["boundary"].as_array().is_some_and(|changes| {
                 changes
                     .iter()

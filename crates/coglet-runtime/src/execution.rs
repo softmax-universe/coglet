@@ -75,6 +75,9 @@ mod managed;
 mod private_admission_tests;
 #[path = "private_read.rs"]
 mod private_read;
+#[cfg(all(test, feature = "device"))]
+#[path = "private_store_tests.rs"]
+mod private_store_tests;
 pub(crate) use managed::CodeRevision;
 pub(crate) use managed::ReceiptScope;
 #[cfg(feature = "device")]
@@ -885,6 +888,7 @@ impl RuntimeService {
             kind.starts_with("runtime.")
                 || kind == "action.outcome"
                 || kind == "llm.reply"
+                || crate::catalog::private_store_kind(kind)
                 || self.catalog.single_owner(kind)
         }) {
             return Err("reserved runtime/inbox event cannot enter external event router".into());

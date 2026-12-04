@@ -173,14 +173,16 @@ impl RuntimeService {
                 if kinds.is_empty()
                     || kinds.len() > coglet_proto::private_ownership::MAX_KINDS
                     || !kinds.iter().all(|k| {
-                        k.strip_prefix("speech.").is_some_and(|c| {
-                            !c.is_empty()
-                                && c.len() <= 32
-                                && c.as_bytes()[0].is_ascii_lowercase()
-                                && c.bytes().all(|b| {
-                                    b.is_ascii_lowercase() || b.is_ascii_digit() || b == b'_'
-                                })
-                        })
+                        k.split_once('.')
+                            .filter(|_| crate::catalog::private_kind(k))
+                            .is_some_and(|(_, c)| {
+                                !c.is_empty()
+                                    && c.len() <= 32
+                                    && c.as_bytes()[0].is_ascii_lowercase()
+                                    && c.bytes().all(|b| {
+                                        b.is_ascii_lowercase() || b.is_ascii_digit() || b == b'_'
+                                    })
+                            })
                     })
                     || !kinds.windows(2).all(|w| w[0] < w[1])
                     || actors.len() > MAX_ACTORS
@@ -365,7 +367,7 @@ impl RuntimeService {
         Ok(())
     }
 
-    /// Admission fence for one `speech.*` event: an explicit, current, unfenced
+    /// Admission fence for one private observation event: an explicit, current, unfenced
     /// OWNER binding naming this exact kind. Actor bindings are export-only and
     /// irrelevant here; the adapter grant epoch can never substitute. Returns the
     /// classification persisted with the queued lease / heard barrier.
@@ -374,7 +376,7 @@ impl RuntimeService {
         source: &str,
         kind: &str,
     ) -> Result<Option<PrivateProvenance>> {
-        if !kind.starts_with("speech.") {
+        if !crate::catalog::private_kind(kind) {
             return Ok(None);
         }
         let binding = self.state.private_bindings.get(source).ok_or_else(deny)?;
@@ -416,11 +418,11 @@ impl RuntimeService {
         kind: Option<&str>,
         prov: Option<&PrivateProvenance>,
     ) -> Result<()> {
-        let speech = kind.is_some_and(|k| k.starts_with("speech."));
+        let private = kind.is_some_and(crate::catalog::private_kind);
         let Some(p) = prov else {
             return Ok(());
         };
-        if !speech
+        if !private
             || Some(p.kind.as_str()) != kind
             || p.source != source
             || p.owner != state.runtime.manifest["id"].as_str().unwrap_or_default()
@@ -435,9 +437,9 @@ impl RuntimeService {
         Ok(())
     }
 
-    /// Queued `speech.*` router entries of adapter sources that have no lease
-    /// (so no classification). Optionally limited to one source.
-    pub(in crate::execution) fn private_unleased_speech(
+    /// Unclassified private adapter entries, plus private-store entries from any
+    /// source (never a generic enqueue escape). Optionally source-limited.
+    pub(in crate::execution) fn private_unleased_events(
         state: &ServiceState,
         only: Option<&str>,
     ) -> Vec<u64> {
@@ -448,10 +450,14 @@ impl RuntimeService {
                 !state.private_events.contains_key(ordinal)
                     && event["kind"]
                         .as_str()
-                        .is_some_and(|k| k.starts_with("speech."))
-                    && event["source"]
-                        .as_str()
-                        .is_some_and(|s| s.starts_with("surface:") && only.is_none_or(|o| o == s))
+                        .is_some_and(crate::catalog::private_kind)
+                    && event["source"].as_str().is_some_and(|s| {
+                        (s.starts_with("surface:")
+                            || event["kind"]
+                                .as_str()
+                                .is_some_and(crate::catalog::private_store_kind))
+                            && only.is_none_or(|o| o == s)
+                    })
             })
             .map(|(ordinal, _)| *ordinal)
             .collect()

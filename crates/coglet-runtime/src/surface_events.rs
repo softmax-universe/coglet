@@ -105,7 +105,7 @@ impl RuntimeService {
         {
             return Err("unauthenticated or stale event source".into());
         }
-        // Feature-on `speech.*` needs an explicit current Owner binding for this
+        // Feature-on private observations need an explicit current Owner binding for this
         // exact kind. A newer adapter grant epoch cannot substitute for it.
         let provenance = self.private_classify(session.surface(), kind)?;
         catalog.check(kind, "event", false, &event["payload"])?;
@@ -192,7 +192,7 @@ impl RuntimeService {
             .iter()
             .filter_map(|(id, lease)| (lease.surface == source).then_some(*id))
             .collect();
-        revoked.extend(Self::private_unleased_speech(next, Some(source)));
+        revoked.extend(Self::private_unleased_events(next, Some(source)));
         for id in &revoked {
             next.private_events.remove(id);
         }
@@ -271,7 +271,7 @@ impl RuntimeService {
                 .then_some(*id)
             })
             .collect();
-        revoked.extend(Self::private_unleased_speech(&next, None));
+        revoked.extend(Self::private_unleased_events(&next, None));
         if revoked.is_empty() && old_heard == next.heard_pending.len() && !retired_staged {
             return Ok(());
         }
@@ -322,15 +322,15 @@ impl RuntimeService {
         next.staged_boundary = (!changes.is_empty()).then_some(StagedBoundary { changes, runtime });
         Ok(true)
     }
-    /// Delivery-boundary ownership check for one queued lease. Non-speech
-    /// leases are unclassified by design; every `speech.*` lease needs current
+    /// Delivery-boundary ownership check for one queued lease. Nonprivate
+    /// leases are unclassified by design; every private lease needs current
     /// exact provenance when the foundation is on.
     fn lease_ownership_ok(&self, lease: &EventLease) -> bool {
         if !cfg!(feature = "private-ownership-foundation") {
             return true;
         }
         match lease.event["kind"].as_str() {
-            Some(kind) if kind.starts_with("speech.") => {
+            Some(kind) if crate::catalog::private_kind(kind) => {
                 lease.provenance.as_ref().is_some_and(|p| p.kind == kind)
                     && self.private_provenance_ok(&lease.surface, lease.provenance.as_ref())
             }
@@ -338,7 +338,10 @@ impl RuntimeService {
         }
     }
     #[cfg(not(feature = "private-ownership-foundation"))]
-    fn private_classify(&self, _: &str, _: &str) -> Result<Option<PrivateProvenance>> {
+    fn private_classify(&self, _: &str, kind: &str) -> Result<Option<PrivateProvenance>> {
+        if crate::catalog::private_store_kind(kind) {
+            return Err("permission_denied".into());
+        }
         Ok(None)
     }
     #[cfg(not(feature = "private-ownership-foundation"))]
@@ -355,8 +358,20 @@ impl RuntimeService {
         true
     }
     #[cfg(not(feature = "private-ownership-foundation"))]
-    fn private_unleased_speech(_: &ServiceState, _: Option<&str>) -> Vec<u64> {
-        Vec::new()
+    fn private_unleased_events(state: &ServiceState, only: Option<&str>) -> Vec<u64> {
+        state
+            .router
+            .entries()
+            .filter(|(_, event)| {
+                event["kind"]
+                    .as_str()
+                    .is_some_and(crate::catalog::private_store_kind)
+                    && event["source"]
+                        .as_str()
+                        .is_some_and(|s| only.is_none_or(|o| o == s))
+            })
+            .map(|(ordinal, _)| *ordinal)
+            .collect()
     }
     fn commit_surface_state(&mut self, next: ServiceState) -> Result<()> {
         self.store.commit(
