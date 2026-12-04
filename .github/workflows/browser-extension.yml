@@ -36,12 +36,12 @@ jobs:
           else
             # Keep merge-group checks cheap for unrelated queued changes.
             # git diff errors must fail the job, never silently skip tests.
-            git diff --name-only "$BASE_SHA" "$HEAD_SHA" > "$RUNNER_TEMP/browser-extension-paths"
+            git diff --no-renames --name-only -z "$BASE_SHA" "$HEAD_SHA" > "$RUNNER_TEMP/browser-extension-paths"
             python3 - <<'PY' >> "$GITHUB_OUTPUT"
           import os
           from pathlib import Path
-          paths = Path(os.environ['RUNNER_TEMP'], 'browser-extension-paths').read_text().splitlines()
-          selected = any(p.startswith('apps/browser-extension/') or p == '.github/workflows/browser-extension.yml' for p in paths)
+          paths = Path(os.environ['RUNNER_TEMP'], 'browser-extension-paths').read_bytes().split(b'\0')
+          selected = any(p.startswith(b'apps/browser-extension/') or p == b'.github/workflows/browser-extension.yml' for p in paths)
           print(f'run={str(selected).lower()}')
           PY
           fi
