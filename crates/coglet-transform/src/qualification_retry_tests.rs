@@ -1,12 +1,13 @@
-// Archive client controls, folded into the existing protected test inventory.
+// Archive/jobs client controls, folded into the existing protected test inventory.
 use super::*;
 use std::os::unix::fs::PermissionsExt;
 use std::time::Duration;
 
-pub(super) fn archive_retry_controls() {
+pub(super) fn archive_retry_controls(operation: Acquisition) {
     for (label, failures, error, headers, expected_calls, waits) in [
-        ("recover", 2, "gh: HTTP 503", "", 3, vec![1, 2]),
-        ("persistent", 9, "gh: HTTP 503", "", 3, vec![1, 2]),
+        ("recover", 1, "gh: HTTP 502", "", 2, vec![1]),
+        ("persistent", 9, "gh: HTTP 502", "", 3, vec![1, 2]),
+        ("503-recover", 2, "gh: HTTP 503", "", 3, vec![1, 2]),
         ("502", 1, "gh: HTTP 502", "", 2, vec![1]),
         ("504", 1, "gh: HTTP 504", "", 2, vec![1]),
         ("429", 1, "gh: HTTP 429", "Retry-After: 4\\r\\n", 2, vec![4]),
@@ -56,7 +57,11 @@ pub(super) fn archive_retry_controls() {
             vec![],
         ),
     ] {
-        let dir = PrivateDir::new(&format!("retry-{label}"));
+        let dir = PrivateDir::new(&format!("retry-{}-{label}", operation.label()));
+        let (path, body) = match operation {
+            Acquisition::Jobs => ("repos/fixed/runs/7/jobs", r#"{"total_count":0,"jobs":[]}"#),
+            _ => ("repos/fixed/artifacts/1/zip", "PKexact-archive-bytes"),
+        };
         let client = dir.0.join("client");
         std::fs::write(
             &client,
@@ -70,7 +75,7 @@ if [ "$n" -le {failures} ]; then
   printf '%s\n' '{error}' >&2
   exit 1
 fi
-printf 'HTTP/2.0 200 OK\nContent-Type: application/zip\r\n\r\nPKexact-archive-bytes'
+printf 'HTTP/2.0 200 OK\nContent-Type: application/octet-stream\r\n\r\n{body}'
 "#
             ),
         )
@@ -79,14 +84,14 @@ printf 'HTTP/2.0 200 OK\nContent-Type: application/zip\r\n\r\nPKexact-archive-by
         let (_, mut trust) = fixture();
         trust.github_client = client;
         let mut delays = Vec::new();
-        let result = github_with_wait(
-            &trust,
-            "repos/fixed/artifacts/1/zip",
-            Acquisition::Archive,
-            &mut |d| delays.push(d.as_secs()),
-        );
+        let result = github_with_wait(&trust, path, operation, &mut |d| delays.push(d.as_secs()));
         if failures < expected_calls {
-            assert_eq!(result.unwrap(), b"PKexact-archive-bytes", "{label}");
+            assert_eq!(
+                result.unwrap(),
+                body.as_bytes(),
+                "{}:{label}",
+                operation.label()
+            );
         } else {
             assert_eq!(result, Err(QualificationError::Transport), "{label}");
         }
@@ -96,7 +101,7 @@ printf 'HTTP/2.0 200 OK\nContent-Type: application/zip\r\n\r\nPKexact-archive-by
             "{label}"
         );
         assert_eq!(delays, waits, "{label}");
-        // Retryable stderr on a non-archive operation MUST NOT retry.
+        // Other acquisition operations remain single-attempt.
         let mut delays = Vec::new();
         std::fs::remove_file(dir.0.join("count")).unwrap();
         assert_eq!(

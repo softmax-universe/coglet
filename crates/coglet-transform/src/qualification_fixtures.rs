@@ -159,8 +159,12 @@ mod tests {
         const NAME: &str = "qualification::test_fixtures::tests::failed_live_client_is_diagnosed_without_secrets_or_retry";
         const OPERATIONS: [&str; 4] = ["run", "jobs", "artifacts", "archive"];
         if std::env::var_os(CHILD).is_none() {
-            retry_controls::archive_retry_controls();
-            for operation in OPERATIONS.into_iter().chain(["success"]) {
+            retry_controls::archive_retry_controls(Acquisition::Archive);
+            retry_controls::archive_retry_controls(Acquisition::Jobs);
+            for operation in OPERATIONS
+                .into_iter()
+                .chain(["success", "identity", "digest", "pin"])
+            {
                 let dir = PrivateDir::new(operation);
                 let stdout = dir.0.join("stdout");
                 let stderr = dir.0.join("stderr");
@@ -185,7 +189,7 @@ mod tests {
                 };
                 assert!(status.success(), "child failed for {operation}");
                 let actual = std::fs::read_to_string(&stderr).unwrap();
-                let expected = if operation == "success" {
+                let expected = if matches!(operation, "success" | "identity" | "digest" | "pin") {
                     String::new()
                 } else {
                     [ ("unknown", "present"), ("http-404", "present"), ("http-403", "present"),
@@ -232,7 +236,10 @@ mod tests {
             "printf 'unexpected EOF\\n' >&2",
             "printf 'Get \"https://private/?X-Amz-Signature=PRIVATE\": net/http: TLS handshake timeout\\n' >&2",
         ];
-        let count = if operation == "success" {
+        let count = if matches!(
+            operation.as_str(),
+            "success" | "identity" | "digest" | "pin"
+        ) {
             1
         } else {
             cases.len()
@@ -240,7 +247,17 @@ mod tests {
         for (index, script) in cases.iter().enumerate().take(count) {
             let dir = PrivateDir::new(&format!("{operation}-{index}"));
             let client = dir.0.join("client");
-            let (raw, mut trust) = fixture();
+            let (mut raw, mut trust) = fixture();
+            match operation.as_str() {
+                "identity" => raw.run["head_sha"] = json!("b".repeat(40)),
+                "digest" => {
+                    raw.artifacts[0]["digest"] = json!(format!("sha256:{}", "0".repeat(64)))
+                }
+                "pin" => {
+                    trust.artifacts.values_mut().next().unwrap().archive_sha256 = "0".repeat(64)
+                }
+                _ => {}
+            }
             std::fs::write(
                 dir.0.join("run.json"),
                 serde_json::to_vec(&raw.run).unwrap(),
@@ -291,7 +308,7 @@ elif [ "$op" = '{operation}' ]; then
   printf 'PRIVATE_CLIENT_SENTINEL_STDOUT'
   exit 1
 fi
-if [ "$op" = archive ]; then printf 'HTTP/2.0 200 OK\nContent-Type: application/zip\r\n\r\n'; fi
+if [ "$op" = archive ] || [ "$op" = jobs ]; then printf 'HTTP/2.0 200 OK\nContent-Type: application/zip\r\n\r\n'; fi
 cat "$file"
 "#
                 ),
@@ -300,9 +317,19 @@ cat "$file"
             std::fs::set_permissions(&client, std::fs::Permissions::from_mode(0o500)).unwrap();
             trust.github_client = client;
             let fetched = RawCiEvidence::fetch(&trust, 7, 2);
-            let expected = if operation == "success" {
+            let expected = if operation == "identity" {
+                assert!(matches!(fetched, Err(QualificationError::Identity)));
+                "run\n".to_owned()
+            } else if matches!(operation.as_str(), "success" | "digest" | "pin") {
+                let fetched = fetched.unwrap();
+                if operation != "success" {
+                    assert!(
+                        verify_ci_qualification(&fetched, &trust).is_err(),
+                        "{operation}"
+                    );
+                }
                 assert_eq!(
-                    fetched.unwrap().retained_blobs(),
+                    fetched.retained_blobs(),
                     &BTreeMap::from([
                         (
                             format!("repos/{REPO}/actions/runs/7/attempts/2"),

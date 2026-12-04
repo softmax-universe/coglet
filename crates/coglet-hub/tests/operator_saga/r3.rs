@@ -88,7 +88,7 @@ int main(int argc, char **argv) {{
     for (i, (path, bytes)) in responses.iter().enumerate() {
         let file = root.join(format!("response-{i}"));
         let mut response = Vec::new();
-        if path.ends_with("/zip") {
+        if path.ends_with("/zip") || path.contains("/jobs?") {
             response.extend_from_slice(b"HTTP/2.0 200 OK\nContent-Type: application/zip\r\n\r\n");
         }
         response.extend_from_slice(bytes);
