@@ -87,7 +87,6 @@ mod tests {
         )
         .unwrap();
         assert_eq!(result.is_ready(), ready);
-        drop(sending);
         assert_eq!(polls, 1);
         // Both Pending and Ready release the fence on return, before any wait.
         other
