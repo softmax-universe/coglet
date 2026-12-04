@@ -29,6 +29,9 @@ const METHODS: &[&str] = &["manage.read", "hub.status", "manage.tail_log"];
 const PRIVATE_PATH: &str = "/data/private-derived";
 const PRIVATE_LOG: &str = "joined-private-log";
 
+#[path = "private_saga_wire_control_tests.rs"]
+mod control;
+
 #[derive(Default)]
 struct Gate {
     hold: AtomicBool,
@@ -68,11 +71,13 @@ impl OperationHandler for Held {
     > {
         Box::pin(async move {
             let tail = req["method"] == "manage.tail_log" && req["correlation_id"] == id(924);
+            let expected_cursor = json!({"type":"reply","correlation_id":req["correlation_id"],"result":{"next_offset":req["params"]["from_offset"]}});
             let result = self.inner.handle_manage(ctx, req, stream).await;
             // Session still owns the real cursor returned by this receiver.
             // Parking its return introduces neither a replacement reply nor
             // private policy, and preparation must drain this invocation.
             if tail && self.gate.hold.load(Ordering::SeqCst) {
+                assert_eq!(result.as_ref().expect("held real receiver must return a successful empty cursor, not a transport/refusal error"), &expected_cursor);
                 let gate = self.gate.clone();
                 tokio::task::spawn_blocking(move || {
                     gate.entered.store(true, Ordering::SeqCst);
@@ -492,7 +497,12 @@ fn request(host: &Host, method: &str, actor: &str, n: u64) -> Value {
     } else {
         json!({})
     };
-    json!({"method":method,"target":host.target,"correlation_id":correlation,"params":params,"context":{"actor":actor},"timeout_ms":10000})
+    let timeout = if method == "manage.tail_log" {
+        400
+    } else {
+        10000
+    };
+    json!({"method":method,"target":host.target,"correlation_id":correlation,"params":params,"context":{"actor":actor},"timeout_ms":timeout})
 }
 fn denial(reply: &Value) {
     assert_eq!(
@@ -648,7 +658,12 @@ async fn joined(method: &str, op: u64) {
         .await
         .unwrap();
     }
-    send.finish().unwrap();
+    // A tail's credit direction MUST stay open until the actual receiver
+    // returns its cursor at the observation deadline. Early FIN is a transport
+    // error, not evidence about cursor publication. Unary requests do use FIN.
+    if method != "manage.tail_log" {
+        send.finish().unwrap();
+    }
     tokio::time::timeout(Duration::from_secs(5), async {
         while !old.gate.entered.load(Ordering::SeqCst) {
             tokio::task::yield_now().await;

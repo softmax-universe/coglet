@@ -52,6 +52,7 @@ REQUIRED = {
         "device::private_publication_tests::fin_await_authorized_survives_revalidation",
     },
     "coglet-hub": {
+        "kernel::private_ownership_tests::wire_saga::control::ownership_authenticated_tail_cursor_hold_authorized_control",
         "kernel::private_ownership_tests::wire_saga::ownership_joined_authenticated_read_transfer_drains_before_ack",
         "kernel::private_ownership_tests::wire_saga::ownership_joined_authenticated_status_transfer_drains_before_ack",
         "kernel::private_ownership_tests::wire_saga::ownership_joined_authenticated_tail_cursor_transfer_drains_before_ack",
