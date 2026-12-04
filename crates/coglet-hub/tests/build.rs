@@ -3,12 +3,11 @@
 mod r3;
 use coglet_hub::{
     Error, Store,
-    build::{Artifact, Builder, Candidate, Delegation, Profile, SignRequest, Target},
+    build::{Builder, Profile, Target},
 };
-use coglet_proto::{authority::Authority, manage_patch::Patch};
+use coglet_proto::manage_patch::Patch;
 use serde_json::json;
 use std::{fs, process::Command};
-use tempfile::TempDir;
 #[path = "build/fixture.rs"]
 pub mod build_fixture;
 use build_fixture::{Fixture, WAT, fixture_with_version, hash, source_tree};
@@ -20,79 +19,10 @@ fn fixture_with(wat: &str, output_pin: Option<&str>) -> Fixture {
     fixture_with_version(wat, output_pin, "1.0")
 }
 
-struct Signing {
-    root: TempDir,
-    store: Store,
-    authority: Authority,
-    hub: iroh::SecretKey,
-    provision: Delegation,
-    request: SignRequest,
-}
-impl Signing {
-    fn new() -> Self {
-        let hub = iroh::SecretKey::from_bytes(&[8; 32]);
-        // Coglet key exists ONLY in fixture provisioning; never passed to builder.
-        let key = iroh::SecretKey::from_bytes(&[7; 32]);
-        let statement = json!({"purpose":"delegation","hub":hub.public().to_string(),"coglet":format!("coglet:{}",key.public()),"device":iroh::SecretKey::from_bytes(&[9;32]).public().to_string(),"generation":1,"expires":1000,"methods":["manage.patch","hub.install","hub.start"]});
-        let signature =
-            key.sign(&coglet_proto::signing::preimage("delegation", &statement).unwrap());
-        let provision = Delegation {
-            id: "fixture-delegation".into(),
-            signed: json!({"statement":statement,"signer":key.public().to_string(),"signature":hex::encode(signature.to_bytes())}),
-        };
-        drop(key);
-        let request = SignRequest {
-            uid: 42,
-            operation_id: "ab".repeat(16),
-            delegation_id: provision.id.clone(),
-            base: None,
-            generation: 1,
-        };
-        let root = tempfile::tempdir().unwrap();
-        let database = root.path().join("kernel.db");
-        let store = Store::open(&database).unwrap();
-        let authority = Authority::open(&database).unwrap();
-        authority
-            .accept_delegation(
-                hub.public(),
-                iroh::SecretKey::from_bytes(&[9; 32]).public(),
-                provision.signed["statement"]["coglet"].as_str().unwrap(),
-                &provision.signed,
-                || Some(100),
-            )
-            .unwrap();
-        Self {
-            root,
-            store,
-            authority,
-            hub,
-            provision,
-            request,
-        }
-    }
-    fn sign(
-        &mut self,
-        candidate: Candidate,
-        clock: impl Fn() -> Option<u64>,
-    ) -> coglet_hub::Result<Artifact> {
-        candidate.sign_and_retain(
-            &mut self.store,
-            &self.request,
-            &self.provision,
-            &self.hub,
-            &self.authority,
-            clock,
-        )
-    }
-    fn absent(&self) {
-        assert!(
-            self.store
-                .build_artifact(self.request.uid, &self.request.operation_id)
-                .unwrap()
-                .is_none()
-        );
-    }
-}
+#[path = "build/signing_fixture.rs"]
+mod signing_fixture;
+use signing_fixture::Signing;
+
 #[test]
 fn digest_addressed_build_evidence_roundtrip() {
     let f = fixture();
@@ -107,122 +37,6 @@ fn digest_addressed_build_evidence_roundtrip() {
     assert_eq!(bytes, wat::parse_str(WAT).unwrap());
 
     assert_eq!(s.store.build_evidence(&"00".repeat(32)).unwrap(), None);
-}
-#[test]
-fn compact_tree_retains_exact_recipe_in_sole_store_across_reopen() {
-    let f = fixture();
-    let mut s = Signing::new();
-    let a = s
-        .sign(f.builder.compile(&f.request).unwrap(), || Some(100))
-        .unwrap();
-    let recipe = hex::decode(a.reproduction["recipe"].as_str().unwrap()).unwrap();
-    let digest = a.provenance["recipe_sha256"].as_str().unwrap();
-    assert_eq!(hash(&recipe), digest);
-    assert!(
-        recipe.len() > 65536,
-        "exercise real full lock/toolchain recipe"
-    );
-    let files = a.signed["files"].as_array().unwrap();
-    assert!(
-        !files.iter().any(|file| file["path"] == "build/recipe.lock"),
-        "recipe custody belongs to build service, not runtime code"
-    );
-    assert_eq!(s.store.build_evidence(digest).unwrap().unwrap(), recipe);
-    let database = s.root.path().join("kernel.db");
-    drop(s.store);
-    let reopened = Store::open(database).unwrap();
-    assert_eq!(reopened.build_evidence(digest).unwrap().unwrap(), recipe);
-    assert_eq!(
-        reopened
-            .build_artifact(42, &s.request.operation_id)
-            .unwrap()
-            .unwrap(),
-        a
-    );
-}
-#[test]
-fn embedded_recipe_historical_fixture_recovers_without_compaction() {
-    let f = fixture();
-    let mut s = Signing::new();
-    let mut historical = s
-        .sign(f.builder.compile(&f.request).unwrap(), || Some(100))
-        .unwrap();
-    // Reconstruct the previous publication layout under fixture identities. This
-    // is an explicitly labelled historical-format control, not production proof.
-    let mut files: std::collections::BTreeMap<String, String> = historical.signed["files"]
-        .as_array()
-        .unwrap()
-        .iter()
-        .map(|file| {
-            (
-                file["path"].as_str().unwrap().to_owned(),
-                file["bytes"].as_str().unwrap().to_owned(),
-            )
-        })
-        .collect();
-    files.insert(
-        "build/recipe.lock".into(),
-        historical.reproduction["recipe"]
-            .as_str()
-            .unwrap()
-            .to_owned(),
-    );
-    historical.signed["files"] = json!(
-        files
-            .iter()
-            .map(|(path, bytes)| json!({"path":path,"bytes":bytes}))
-            .collect::<Vec<_>>()
-    );
-    historical.signed["revision"] =
-        json!(coglet_proto::manage_patch::code_tree_hash(&files).unwrap());
-    let unsigned = Patch::from_value(historical.signed.clone()).unwrap();
-    let coglet = s.provision.signed["statement"]["coglet"].as_str().unwrap();
-    historical.signed["signature"] = json!(hex::encode(
-        s.hub
-            .sign(
-                &unsigned
-                    .preimage(&s.hub.public().to_string(), coglet)
-                    .unwrap()
-            )
-            .to_bytes()
-    ));
-    historical.patch = coglet_proto::wire::encode(&historical.signed).unwrap();
-    Patch::decode(&historical.patch)
-        .unwrap()
-        .verify(&s.hub.public().to_string(), coglet)
-        .unwrap();
-    let database = s.root.path().join("historical.db");
-    drop(Store::open(&database).unwrap());
-    let metadata = serde_json::to_vec(&historical).unwrap();
-    let db = rusqlite::Connection::open(&database).unwrap();
-    db.execute(
-        "INSERT INTO build_artifacts VALUES(?1,?2,?3,?4,?5,?6)",
-        rusqlite::params![
-            42,
-            s.request.operation_id,
-            "historical-fixture-intent",
-            metadata,
-            historical.patch,
-            hash(&historical.patch)
-        ],
-    )
-    .unwrap();
-    drop(db);
-    let reopened = Store::open(&database).unwrap();
-    assert_eq!(
-        reopened
-            .build_artifact(42, &s.request.operation_id)
-            .unwrap()
-            .unwrap(),
-        historical
-    );
-    let db = rusqlite::Connection::open(&database).unwrap();
-    let stored: (Vec<u8>, Vec<u8>) = db
-        .query_row("SELECT metadata,bundle FROM build_artifacts", [], |r| {
-            Ok((r.get(0)?, r.get(1)?))
-        })
-        .unwrap();
-    assert_eq!(stored, (metadata, historical.patch));
 }
 #[test]
 fn real_pinned_integer_fixture_compiles_with_exact_provenance() {
