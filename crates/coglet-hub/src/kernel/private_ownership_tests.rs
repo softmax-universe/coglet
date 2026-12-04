@@ -1,8 +1,9 @@
 //! Foundation tests for the default-off ADR-0038 router ownership store.
 //! These are PARTIAL component tests: saga uses real runtime local APIs;
 //! wire_saga adds current authenticated manage paths across that saga.
-//! They do not satisfy (and deliberately do not use) the ADR's seven
-//! acceptance test names, and they do not qualify H-private.
+//! The saga acceptance submodule adds the local CAS/atomicity aggregate.
+//! The complete seven-case and paired wire qualification remains incomplete;
+//! these tests do not qualify H-private.
 use super::private_ownership::TransferRequest;
 use super::*;
 use coglet_proto::private_ownership::{Ack, Preparation};
@@ -11,6 +12,8 @@ use rusqlite::Connection;
 
 const SECRET: &str = "secret-utterance-payload";
 
+#[path = "private_delivery_tests.rs"]
+mod delivery;
 #[path = "private_saga_tests.rs"]
 mod saga;
 #[path = "private_saga_wire_tests.rs"]
@@ -922,6 +925,49 @@ async fn ownership_kernel_relay_uses_overlay_without_rewriting_registration() {
 }
 
 #[tokio::test]
+async fn ownership_ack_cannot_consume_uncaptured_same_epoch_delivery() {
+    let fx = Fx::new();
+    let k = fx.ready().await;
+    let a = cog(&fx.a);
+    let mut store = fx.store();
+    store
+        .admit_events("p", &a, 0, &[fx.event("speech.start", 1)])
+        .unwrap();
+    let captured = k.private_deliveries(&a, &fx.source, 1).await.unwrap();
+    assert_eq!(captured.len(), 1);
+    store
+        .admit_events("p", &a, 1, &[fx.event("speech.start", 2)])
+        .unwrap();
+    // There is deliberately no numeric-watermark acknowledgment API now.
+    // A genuine captured token cannot consume a later same-epoch delivery.
+    k.ack_private_events(&a, &fx.source, 1, &captured[0].0)
+        .await
+        .unwrap();
+    let later = k.private_deliveries(&a, &fx.source, 1).await.unwrap();
+    assert_eq!(later.len(), 1);
+    assert_eq!(later[0].1["seq"], 2);
+    // Identical retry consumes no new data and stays scoped after reopen.
+    drop(k);
+    let k = fx.open();
+    k.ack_private_events(&a, &fx.source, 1, &captured[0].0)
+        .await
+        .unwrap();
+    assert_eq!(
+        k.private_deliveries(&a, &fx.source, 1).await.unwrap(),
+        later
+    );
+    k.ack_private_events(&a, &fx.source, 1, &later[0].0)
+        .await
+        .unwrap();
+    assert!(
+        k.private_deliveries(&a, &fx.source, 1)
+            .await
+            .unwrap()
+            .is_empty()
+    );
+}
+
+#[tokio::test]
 async fn ownership_commit_purges_payloads_and_fences_admission_and_delivery() {
     let fx = Fx::new();
     let k = fx.ready().await;
@@ -937,10 +983,8 @@ async fn ownership_commit_purges_payloads_and_fences_admission_and_delivery() {
     // Legacy APIs neither show nor consume private payloads; scoped APIs are epoch bound.
     assert!(s.event_deliveries(&a).unwrap().is_empty() && s.pending_events(&a).unwrap().is_empty());
     s.ack_events(&a, 100).unwrap();
-    assert_eq!(
-        k.private_deliveries(&a, &fx.source, 1).await.unwrap().len(),
-        1
-    );
+    let captured = k.private_deliveries(&a, &fx.source, 1).await.unwrap();
+    assert_eq!(captured.len(), 1);
     assert!(matches!(
         k.private_deliveries(&a, &fx.source, 2).await,
         Err(Error::Denied)
@@ -963,7 +1007,8 @@ async fn ownership_commit_purges_payloads_and_fences_admission_and_delivery() {
         Err(Error::Denied)
     ));
     assert!(matches!(
-        k.ack_private_events(&a, &fx.source, 1, 1).await,
+        k.ack_private_events(&a, &fx.source, 1, &captured[0].0)
+            .await,
         Err(Error::Denied)
     ));
     k.commit_private_transfer("admin", &id(1), &fx.acks(&prep), &fx.hub)
@@ -1007,12 +1052,13 @@ async fn ownership_commit_purges_payloads_and_fences_admission_and_delivery() {
         Err(Error::Denied)
     ));
     assert!(matches!(
-        k.ack_private_events(&b, &fx.source, 1, 99).await,
+        k.ack_private_events(&b, &fx.source, 1, &captured[0].0)
+            .await,
         Err(Error::Denied)
     ));
     let live = k.private_deliveries(&b, &fx.source, 2).await.unwrap();
     assert_eq!(live.len(), 1);
-    k.ack_private_events(&b, &fx.source, 2, live[0].0)
+    k.ack_private_events(&b, &fx.source, 2, &live[0].0)
         .await
         .unwrap();
     assert!(

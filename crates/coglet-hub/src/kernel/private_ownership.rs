@@ -6,9 +6,9 @@
 //! mutation of the immutable `Registration` JSON, no wire method. The artifacts
 //! are `coglet_proto::private_ownership` (`Preparation`/`Ack`/`Commit`).
 //!
-//! Status: nothing here connects to the runtime manage transport or the
-//! runtime-side `DeviceHandler` APIs, so the transfer saga is not end-to-end and
-//! H-private is NOT qualified. Local, administrator-only library operations.
+//! Joined tests exercise the runtime local APIs and current manage transport.
+//! The complete seven-case acceptance suite and paired wire proof are incomplete;
+//! H-private is NOT qualified. Transfer APIs remain local-administrator-only.
 use super::{Kernel, Registration};
 use crate::{Error, Result, Store, audit, number};
 use coglet_proto::private_ownership::{Ack, Commit, OwnershipError, Preparation, Terms};
@@ -16,6 +16,10 @@ use rusqlite::{Connection, OptionalExtension, Transaction, TransactionBehavior, 
 use serde_json::{Value, json};
 use sha2::{Digest, Sha256};
 use std::collections::{BTreeMap, BTreeSet};
+
+#[path = "private_delivery.rs"]
+mod delivery;
+pub use delivery::PrivateDeliveryToken;
 
 const TOMBSTONE: &[u8] = b"coglet/private-batch-tombstone/1:";
 
@@ -68,6 +72,18 @@ pub(crate) fn initialize(db: &Connection) -> Result<()> {
         "CREATE TABLE IF NOT EXISTS private_policy(
            source TEXT PRIMARY KEY, owner TEXT NOT NULL, epoch TEXT NOT NULL,
            kinds TEXT NOT NULL, phase TEXT NOT NULL CHECK(phase IN('active','fenced')));
+         CREATE TABLE IF NOT EXISTS private_delivery_identity(
+           singleton INTEGER PRIMARY KEY CHECK(singleton=1),
+           nonce BLOB NOT NULL CHECK(length(nonce)=32)) WITHOUT ROWID;
+         INSERT INTO private_delivery_identity(singleton,nonce)
+           SELECT 1,randomblob(32) WHERE NOT EXISTS(SELECT 1 FROM private_delivery_identity);
+         CREATE TRIGGER IF NOT EXISTS private_delivery_identity_no_update BEFORE UPDATE ON private_delivery_identity
+           BEGIN SELECT RAISE(ABORT,'delivery identity is immutable'); END;
+         CREATE TRIGGER IF NOT EXISTS private_delivery_identity_no_delete BEFORE DELETE ON private_delivery_identity
+           BEGIN SELECT RAISE(ABORT,'delivery identity is durable'); END;
+         CREATE TRIGGER IF NOT EXISTS private_delivery_identity_no_replace BEFORE INSERT ON private_delivery_identity
+           WHEN EXISTS(SELECT 1 FROM private_delivery_identity)
+           BEGIN SELECT RAISE(ABORT,'delivery identity is immutable'); END;
          CREATE TABLE IF NOT EXISTS private_transfer(
            transfer_id TEXT PRIMARY KEY, source TEXT NOT NULL, old_coglet TEXT NOT NULL,
            new_coglet TEXT NOT NULL, actor TEXT NOT NULL, terms TEXT NOT NULL,
@@ -483,7 +499,7 @@ impl Store {
         terms.validate().map_err(ownership)?;
         Self::private_purge_attach_in(&tx, &terms.old_coglet)?;
         Self::private_purge_attach_in(&tx, &terms.new_coglet)?;
-        tx.execute(
+        let inserted = tx.execute(
             "INSERT INTO private_transfer(transfer_id,source,old_coglet,new_coglet,actor,terms,state) VALUES(?1,?2,?3,?4,?5,?6,'prepared')",
             params![
                 terms.transfer_id,
@@ -494,6 +510,9 @@ impl Store {
                 serde_json::to_string(&terms_json(&terms))?
             ],
         )?;
+        if inserted != 1 {
+            return Err(Error::Unavailable);
+        }
         let fenced = tx.execute(
             "UPDATE private_policy SET phase='fenced' WHERE source=?1 AND phase='active' AND epoch=?2",
             params![terms.source, terms.old_epoch.to_string()],
@@ -590,11 +609,25 @@ impl Store {
         if changed != 1 {
             return Err(Error::Conflict(0));
         }
-        // Purge undelivered old-owner private payloads from storage.
+        // A successful SQL call can still suppress individual writes through
+        // RAISE(IGNORE). Do not activate or sign a receipt for an incomplete purge.
+        let expected: i64 = tx.query_row(
+            "SELECT count(*) FROM events WHERE target=?1 AND private_source=?2",
+            params![terms.old_coglet, terms.source],
+            |r| r.get(0),
+        )?;
         let purged = tx.execute(
             "DELETE FROM events WHERE target=?1 AND private_source=?2",
             params![terms.old_coglet, terms.source],
         )?;
+        let remaining: i64 = tx.query_row(
+            "SELECT count(*) FROM events WHERE target=?1 AND private_source=?2",
+            params![terms.old_coglet, terms.source],
+            |r| r.get(0),
+        )?;
+        if usize::try_from(expected).ok() != Some(purged) || remaining != 0 {
+            return Err(Error::Unavailable);
+        }
         // Retry-retention keeps the exact decision, never the plaintext.
         let mut tombstoned = 0usize;
         let rows = tx
@@ -622,10 +655,13 @@ impl Store {
                 });
             // An undecodable batch cannot be classified: tombstone it too.
             if carries_private || coglet_proto::wire::decode(&input).is_err() {
-                tx.execute(
+                if tx.execute(
                     "UPDATE batches SET input=?1 WHERE peer=?2 AND target=?3 AND offset=?4",
                     params![tombstone(&input), peer, target, offset],
-                )?;
+                )? != 1
+                {
+                    return Err(Error::Unavailable);
+                }
                 tombstoned += 1;
             }
         }
@@ -650,15 +686,19 @@ impl Store {
                 .optional()?
                 .map(number)
                 .transpose()?;
-            tx.execute(
+            if tx.execute(
                 "INSERT INTO watermarks VALUES(?1,?2,?3) ON CONFLICT(target,source) DO UPDATE SET seq=excluded.seq",
                 params![terms.new_coglet, terms.source, existing.map_or(old, |e| e.max(old)).to_string()],
-            )?;
+            )? != 1 {
+                return Err(Error::Unavailable);
+            }
         }
-        tx.execute(
+        if tx.execute(
             "UPDATE private_transfer SET state='committed',ack_digests=?2,commit_actor=?3 WHERE transfer_id=?1 AND state='prepared'",
             params![terms.transfer_id, digests, actor],
-        )?;
+        )? != 1 {
+            return Err(Error::Unavailable);
+        }
         audit(
             &tx,
             meta(
@@ -678,62 +718,6 @@ impl Store {
         if p.fenced || p.owner != target || p.epoch != epoch {
             return Err(Error::Denied);
         }
-        Ok(())
-    }
-    /// Epoch-bound scoped local snapshot, NOT an export lease. Any publisher
-    /// must recheck current ownership at its final disclosure boundary.
-    /// Legacy `event_deliveries` never returns these.
-    pub(crate) fn private_deliveries(
-        &self,
-        target: &str,
-        source: &str,
-        epoch: u64,
-    ) -> Result<Vec<(i64, Value)>> {
-        // Order authorization and row capture together against independent
-        // prepare writers. No network wait occurs while this fence is held.
-        let _read_fence = Transaction::new_unchecked(&self.db, TransactionBehavior::Immediate)?;
-        self.private_scope(target, source, epoch)?;
-        let mut q = self.db.prepare(
-            "SELECT id,event FROM events WHERE target=?1 AND private_source=?2 AND private_epoch=?3 ORDER BY id",
-        )?;
-        q.query_map(params![target, source, epoch.to_string()], |r| {
-            Ok((r.get::<_, i64>(0)?, r.get::<_, String>(1)?))
-        })?
-        .map(|row| {
-            let (id, event) = row?;
-            Ok((id, serde_json::from_str(&event)?))
-        })
-        .collect()
-    }
-    pub(crate) fn private_ack(
-        &mut self,
-        target: &str,
-        source: &str,
-        epoch: u64,
-        through: i64,
-    ) -> Result<()> {
-        if through < 1 {
-            return Err(Error::Invalid);
-        }
-        let tx = self
-            .db
-            .transaction_with_behavior(TransactionBehavior::Immediate)?;
-        let p = policy(&tx, source)?.ok_or(Error::Denied)?;
-        if p.fenced || p.owner != target || p.epoch != epoch {
-            return Err(Error::Denied);
-        }
-        let count = tx.execute(
-            "DELETE FROM events WHERE target=?1 AND private_source=?2 AND private_epoch=?3 AND id<=?4",
-            params![target, source, epoch.to_string(), through],
-        )?;
-        if count > 0 {
-            audit(
-                &tx,
-                json!({"method":"kernel.private_events.ack","target":target,"source":source,
-                  "epoch":epoch,"through":through,"count":count,"outcome":"consumed"}),
-            )?;
-        }
-        tx.commit()?;
         Ok(())
     }
 }
@@ -826,7 +810,7 @@ impl Kernel {
         target: &str,
         source: &str,
         epoch: u64,
-    ) -> Result<Vec<(i64, Value)>> {
+    ) -> Result<Vec<(PrivateDeliveryToken, Value)>> {
         let (t, src) = (target.to_owned(), source.to_owned());
         self.work(move |s| s.store.private_deliveries(&t, &src, epoch))
             .await
@@ -836,10 +820,11 @@ impl Kernel {
         target: &str,
         source: &str,
         epoch: u64,
-        through: i64,
+        token: &PrivateDeliveryToken,
     ) -> Result<()> {
         let (t, src) = (target.to_owned(), source.to_owned());
-        self.work(move |s| s.store.private_ack(&t, &src, epoch, through))
+        let token = token.clone();
+        self.work(move |s| s.store.private_ack(&t, &src, epoch, &token))
             .await
     }
 }

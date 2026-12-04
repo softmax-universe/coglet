@@ -1,13 +1,17 @@
 //! Joined trusted-local ADR-0038 saga using the real Kernel, DeviceHandler,
 //! independent Authority databases and each target's real WAL. No fabricated
 //! runtime acknowledgments. These are component proofs, not authenticated wire,
-//! fresh guest, subprocess restart, or the seven ADR acceptance aggregates.
+//! fresh guest or subprocess restart. The acceptance child separately covers
+//! the local CAS/atomicity obligation; H-private remains unqualified.
 use super::*;
 use coglet_runtime::{
     DeviceConfig, DeviceHandler, ManageLimits, PrivateState, RuntimeService, TargetPin,
 };
 use std::collections::BTreeSet;
 use std::time::Duration;
+
+#[path = "private_cas_acceptance.rs"]
+mod acceptance;
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
 async fn ownership_joined_commit_audit_failure_keeps_real_participants_fenced() {
@@ -118,12 +122,12 @@ async fn ownership_joined_commit_audit_failure_keeps_real_participants_fenced() 
     let live = k.private_deliveries(&b, &fx.source, 2).await.unwrap();
     assert_eq!(live.len(), 1);
     assert!(
-        k.ack_private_events(&a, &fx.source, 1, stale[0].0)
+        k.ack_private_events(&a, &fx.source, 1, &stale[0].0)
             .await
             .is_err()
     );
     assert!(
-        k.ack_private_events(&b, &fx.source, 1, live[0].0)
+        k.ack_private_events(&b, &fx.source, 1, &live[0].0)
             .await
             .is_err()
     );
@@ -135,7 +139,7 @@ async fn ownership_joined_commit_audit_failure_keeps_real_participants_fenced() 
     let permit = new.export(&fx, &fx.b, "bob").unwrap();
     new.handler.recheck_private_export(&permit).unwrap();
     assert!(old.export(&fx, &fx.a, "alice").is_err());
-    k.ack_private_events(&b, &fx.source, 2, live[0].0)
+    k.ack_private_events(&b, &fx.source, 2, &live[0].0)
         .await
         .unwrap();
     assert!(

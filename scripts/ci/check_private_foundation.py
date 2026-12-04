@@ -2,7 +2,7 @@
 """Execute the default-off ADR-0038 foundation libraries without skips.
 
 This is incremental component/receiver regression coverage, NOT H-private
-qualification: the seven ADR acceptance cases and paired reference/mock wire
+qualification: the complete seven-case ADR suite and paired reference/mock wire
 proof remain outstanding. Production feature defaults are unchanged.
 """
 from pathlib import Path
@@ -52,6 +52,12 @@ REQUIRED = {
         "device::private_publication_tests::fin_await_authorized_survives_revalidation",
     },
     "coglet-hub": {
+        "kernel::private_ownership_tests::saga::acceptance::private_owner_transfer_cas_and_audit_atomic",
+        "kernel::private_ownership_tests::ownership_ack_cannot_consume_uncaptured_same_epoch_delivery",
+        "kernel::private_ownership_tests::delivery::ownership_ack_token_binds_store_target_source_epoch_and_original_correlation",
+        "kernel::private_ownership_tests::delivery::ownership_ack_token_delete_and_audit_failures_preserve_delivery",
+        "kernel::private_ownership_tests::delivery::ownership_ack_token_reverse_transfer_cannot_rebind_old_capture",
+        "kernel::private_ownership_tests::delivery::ownership_delivery_identity_is_immutable_and_reopens_without_rekey",
         "kernel::private_ownership_tests::wire_saga::native::ownership_joined_native_guest_step_receipt_owner_only_transfer_and_reopen",
         "kernel::private_ownership_tests::wire_saga::crash::ownership_joined_sigkill_incomplete_phases_authenticated_restart",
         "kernel::private_ownership_tests::wire_saga::control::ownership_authenticated_tail_cursor_hold_authorized_control",
