@@ -39,6 +39,8 @@ pub struct DurableStore {
     phase: Option<crate::phase_evidence::Sink>,
     #[cfg(test)]
     pub(crate) before_commit: Option<Box<dyn FnMut() + Send>>,
+    #[cfg(all(test, feature = "native-engine"))]
+    pub(crate) during_encode: Option<Box<dyn Fn() + Send>>,
     file: LockedFile,
     state: Option<Value>,
     journal: Vec<Value>,
@@ -51,6 +53,14 @@ pub struct DurableStore {
     /// never reconstructed from current files or sorted journal snapshots.
     #[cfg(feature = "private-ownership-foundation")]
     private_log_records: Vec<(u64, usize)>,
+}
+
+#[cfg(feature = "native-engine")]
+pub(crate) struct PreparedRelease {
+    raw: Vec<u8>,
+    hash: String,
+    state: Value,
+    previous: Value,
 }
 
 /// The exclusively locked WAL file. The lock is released explicitly on drop
@@ -89,11 +99,33 @@ impl DurableStore {
             .get_or_insert_with(crate::phase_evidence::Recorder::new);
     }
     pub fn open(path: &Path) -> Result<Self> {
+        Self::open_mode(path, false)
+    }
+    /// Existing-only, read-only historical inspection. Refuses empty or torn WALs
+    /// instead of repairing/truncating them. Parent namespace must be protected.
+    pub fn open_completed(path: &Path) -> Result<Self> {
+        Self::open_mode(path, true)
+    }
+    fn open_mode(path: &Path, strict: bool) -> Result<Self> {
         let mut options = OpenOptions::new();
-        options.read(true).write(true).create(true).truncate(false);
+        options
+            .read(true)
+            .write(!strict)
+            .create(!strict)
+            .truncate(false);
+        #[cfg(unix)]
+        if strict {
+            options.custom_flags(libc::O_NOFOLLOW | libc::O_NONBLOCK | libc::O_CLOEXEC);
+        }
         #[cfg(unix)]
         options.mode(0o600);
         let file = options.open(path).map_err(|e| e.to_string())?;
+        if strict {
+            let metadata = file.metadata().map_err(|e| e.to_string())?;
+            if !metadata.is_file() || metadata.len() == 0 {
+                return Err("incomplete historical WAL".into());
+            }
+        }
         file.try_lock()
             .map_err(|e| format!("WAL already owned: {e}"))?;
         let mut file = LockedFile(file);
@@ -277,9 +309,15 @@ impl DurableStore {
             previous = hash;
             complete = file.stream_position().map_err(|e| e.to_string())?;
         }
-        file.set_len(complete)
-            .and_then(|_| file.sync_all())
-            .map_err(|e| e.to_string())?;
+        if strict {
+            if file.metadata().map_err(|e| e.to_string())?.len() != complete || state.is_none() {
+                return Err("incomplete historical WAL".into());
+            }
+        } else {
+            file.set_len(complete)
+                .and_then(|_| file.sync_all())
+                .map_err(|e| e.to_string())?;
+        }
         file.seek(SeekFrom::End(0)).map_err(|e| e.to_string())?;
         Ok(Self {
             file,
@@ -295,6 +333,8 @@ impl DurableStore {
             phase: None,
             #[cfg(test)]
             before_commit: None,
+            #[cfg(all(test, feature = "native-engine"))]
+            during_encode: None,
         })
     }
 
@@ -325,6 +365,61 @@ impl DurableStore {
         if !delta.is_empty() && record.is_none() {
             return Err("log stream delta requires a journal record".into());
         }
+        let (raw, hash) = self.encode_commit(state, record, delta)?;
+        self.append(&raw, hash, state)?;
+        self.logs.adopt(delta, true);
+        // Encoding is now shared with native metadata-only release. Track
+        // private log provenance only AFTER this actual append and before its
+        // journal index advances; preparing a release is never publication.
+        #[cfg(feature = "private-ownership-foundation")]
+        if !delta.is_empty() {
+            self.private_log_records
+                .push((self.logs.highwater(), self.journal.len()));
+        }
+        if let Some(record) = record {
+            self.journal.push(record.clone());
+            self.raw.push(None);
+            self.db_artifacts_hashes.push(None);
+        }
+        Ok(())
+    }
+
+    /// Encode a metadata-only release before the coordinator checks authority.
+    /// The exclusive writer must append immediately or discard the candidate.
+    #[cfg(feature = "native-engine")]
+    pub(crate) fn prepare_release(&mut self, state: Value) -> Result<PreparedRelease> {
+        #[cfg(test)]
+        if let Some(hook) = &mut self.before_commit {
+            hook();
+        }
+        let (raw, hash) = self.encode_commit(&state, None, &Default::default())?;
+        if raw.len() > MAX_TRANSACTION {
+            return Err("resource_exhausted: transaction too large".into());
+        }
+        Ok(PreparedRelease {
+            raw,
+            hash,
+            state,
+            previous: self.previous.clone(),
+        })
+    }
+
+    #[cfg(feature = "native-engine")]
+    pub(crate) fn append_release(&mut self, prepared: PreparedRelease) -> Result<()> {
+        if self.previous != prepared.previous {
+            return Err("stale prepared WAL release".into());
+        }
+        self.append(&prepared.raw, prepared.hash, &prepared.state)?;
+        self.logs.adopt(&Default::default(), true);
+        Ok(())
+    }
+
+    fn encode_commit(
+        &self,
+        state: &Value,
+        record: Option<&Value>,
+        delta: &crate::log_stream::Delta,
+    ) -> Result<(Vec<u8>, String)> {
         mark(&self.phase, Phase::EncodeEnter);
         self.prepare_logs(state, delta)?;
         let encoded = (|| -> Result<_> {
@@ -343,24 +438,14 @@ impl DurableStore {
             ];
             Self::push_log_fields(&mut map, delta)?;
             let hash = digest(&coglet_types::encode_profile(&V::Map(map.clone()))?);
+            #[cfg(all(test, feature = "native-engine"))]
+            if let Some(hook) = &self.during_encode {
+                hook();
+            }
             map.push((V::Text("hash".into()), V::Text(hash.clone())));
             Ok((coglet_types::encode_profile(&V::Map(map))?, hash))
         })();
-        let (raw, hash) =
-            crate::phase_evidence::returned(&self.phase, Phase::EncodeReturn, encoded)?;
-        self.append(&raw, hash, state)?;
-        self.logs.adopt(delta, true);
-        #[cfg(feature = "private-ownership-foundation")]
-        if !delta.is_empty() {
-            self.private_log_records
-                .push((self.logs.highwater(), self.journal.len()));
-        }
-        if let Some(record) = record {
-            self.journal.push(record.clone());
-            self.raw.push(None);
-            self.db_artifacts_hashes.push(None);
-        }
-        Ok(())
+        crate::phase_evidence::returned(&self.phase, Phase::EncodeReturn, encoded)
     }
 
     fn push_log_fields(map: &mut Vec<(V, V)>, delta: &crate::log_stream::Delta) -> Result<()> {
@@ -550,7 +635,8 @@ impl DurableStore {
 }
 
 fn validate_record(record: &Value, profile: crate::ContractProfile) -> Result<()> {
-    profile.validate(
+    crate::guest_read::record(
+        profile,
         if record.get("step").is_some() {
             "step-record"
         } else if crate::hash_upgrade::database_version(&record["version"]) {

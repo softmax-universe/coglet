@@ -36,7 +36,11 @@ impl PromotionBoundary for Signer {
             &binding.coglet,
             json!({
                 "revision": binding.candidate, "generation": generation, "base": base,
-                "files": [{"path":"bin/step.wasm","bytes":fixture_files()["bin/step.wasm"]}],
+                "files": if self.0.contains_key("legacy.txt") {
+                    json!([{"path":"legacy.txt"}])
+                } else {
+                    json!([{"path":"bin/step.wasm","bytes":fixture_files()["bin/step.wasm"]}])
+                },
             }),
         );
         let patch = wire::encode(&patch).unwrap();
@@ -74,6 +78,10 @@ struct Rig {
 
 impl Rig {
     async fn new(terminal: bool) -> Self {
+        Self::new_at(terminal, 1).await
+    }
+
+    async fn new_at(terminal: bool, prior: u64) -> Self {
         let root = tempfile::Builder::new().prefix("dp-").tempdir().unwrap();
         let (kernel, hub, target) = fixture::setup_with_methods(
             root.path(),
@@ -88,27 +96,28 @@ impl Rig {
         let device = device.parse().unwrap();
 
         // Component baseline stands in for the future live/restore integration.
-        let base_files = BTreeMap::from([("bin/step.wasm".into(), "01".into())]);
+        let mut base_files = fixture_files();
+        base_files.insert("legacy.txt".into(), "01".into());
         let base = code_tree_hash(&base_files).unwrap();
         db.execute(
-            "INSERT INTO promotion_state VALUES (?1,'1',?2,NULL,'stable')",
-            params![target, base],
+            "INSERT INTO promotion_state VALUES (?1,?2,?3,NULL,'stable')",
+            params![target, prior.to_string(), base],
         )
         .unwrap();
 
         let mut prop = propose(&target, "1");
-        prop["expected_generation"] = json!(1);
+        prop["expected_generation"] = json!(prior);
         prop["base"] = json!(base);
         prop["gates"][0]["base"] = json!(base);
         let proposed = fixture::request(&kernel, caller(), &prop).await;
         let input = json!({"version":"0.1","correlation_id":"2".repeat(32),"op":"promote",
-            "coglet":target,"proposal_id":proposed["result"]["proposal_id"],"expected_generation":1});
+            "coglet":target,"proposal_id":proposed["result"]["proposal_id"],"expected_generation":prior});
         let response = kernel
             .promotion_request(
                 caller(),
                 wire::encode(&input).unwrap(),
                 Arc::new(FixtureAuthority),
-                Some(Arc::new(Signer(base_files))),
+                Some(Arc::new(Signer(base_files.clone()))),
             )
             .await
             .unwrap();
@@ -121,30 +130,8 @@ impl Rig {
                 r.get(0)
             })
             .unwrap();
-        let tx = db
-            .transaction_with_behavior(TransactionBehavior::Immediate)
-            .unwrap();
-        let checked = dispatch_check::check(
-            &tx,
-            &target,
-            &operation,
-            device,
-            &FixtureAuthority,
-            hub,
-            &|| Some(1),
-            true,
-        )
-        .unwrap();
-        let request = patch_request(&target, &operation, &checked);
-        custody::claim(&tx, &request, &checked.sha256).unwrap();
-        let reply = json!({
-            "type":"reply","correlation_id":operation,
-            "result":{"state":"applied","operation_id":operation,"step":4,"error":null},
-        });
-        if terminal {
-            custody::record(&tx, &request, &reply).unwrap();
-        }
-        tx.commit().unwrap();
+        let (bundle, request, reply) =
+            scripted_dispatch(&mut db, hub, device, &target, &operation, terminal);
 
         std::fs::set_permissions(root.path(), std::fs::Permissions::from_mode(0o700)).unwrap();
         let socket = root.path().join("p");
@@ -156,7 +143,7 @@ impl Rig {
         binding.target = target;
         binding.ticket = None;
         binding.router = hub.to_string();
-        binding.generation = 2;
+        binding.generation = prior + 1;
         binding.commit = fixture::fixture_revision();
         binding.executable_sha256 = fixture_wasm_hash();
         let a = &mut applied["result"];
@@ -166,13 +153,14 @@ impl Rig {
         a["generation"] = json!(binding.generation);
         a["commit"] = json!(binding.commit);
         a["executable_sha256"] = json!(binding.executable_sha256);
-        a["code"]["patch"] = wire::decode(&checked.bundle).unwrap();
+        a["code"]["patch"] = wire::decode(&bundle).unwrap();
         a["code"]["scope"] = json!({"actor":binding.actor,"method":"manage.patch"});
         a["code"]["operation_id"] = json!(operation);
         a["code"]["intent"] = json!(PatchOperation::new(hub, &request).unwrap().intent());
         a["initial"]["code"]["patch"] = signed(
             &binding.target,
-            json!({"revision":base,"generation":1,"files":[{"path":"bin/step.wasm","bytes":"01"}]}),
+            json!({"revision":base,"generation":prior,"files":base_files.iter()
+                .map(|(path, bytes)| json!({"path":path,"bytes":bytes})).collect::<Vec<_>>()}),
         );
         a["boundary"]["operation_id"] = json!(operation);
         a["receipt"] = reply["result"].clone();
@@ -283,6 +271,43 @@ impl Rig {
     }
 }
 
+// Scripted receiver evidence for testing Store and authenticated local-client
+// integration. The fixture does not execute the admitted patch.
+fn scripted_dispatch(
+    db: &mut Connection,
+    hub: EndpointId,
+    device: EndpointId,
+    target: &str,
+    operation: &str,
+    terminal: bool,
+) -> (Vec<u8>, Value, Value) {
+    let tx = db
+        .transaction_with_behavior(TransactionBehavior::Immediate)
+        .unwrap();
+    let checked = dispatch_check::check(
+        &tx,
+        target,
+        operation,
+        device,
+        &FixtureAuthority,
+        hub,
+        &|| Some(1),
+        true,
+    )
+    .unwrap();
+    let request = patch_request(target, operation, &checked);
+    custody::claim(&tx, &request, &checked.sha256).unwrap();
+    let reply = json!({
+        "type":"reply","correlation_id":operation,
+        "result":{"state":"applied","operation_id":operation,"step":4,"error":null},
+    });
+    if terminal {
+        custody::record(&tx, &request, &reply).unwrap();
+    }
+    tx.commit().unwrap();
+    (checked.bundle, request, reply)
+}
+
 fn terminal_count(db: &Connection) -> i64 {
     db.query_row(
         "SELECT count(*) FROM promotion_probation_history WHERE decision='rollback_required'",
@@ -370,6 +395,7 @@ async fn begin_requires_terminal_dispatch_matching_clients_and_exact_applied_ope
     custody::record(&tx, &rig.request, &rig.reply).unwrap();
     tx.commit().unwrap();
 
+    let original = lifecycle_row(&db);
     let mut wrong = rig.applied.clone();
     for key in ["code", "receipt", "boundary"] {
         wrong["result"][key]["operation_id"] = json!("a".repeat(32));
@@ -387,6 +413,15 @@ async fn begin_requires_terminal_dispatch_matching_clients_and_exact_applied_ope
     task.await.unwrap();
     reserved.await.unwrap();
     assert_eq!(terminal_count(&db), 1);
+    let failed = lifecycle_row(&db);
+    assert_eq!(failed.live, original.live);
+    assert_eq!(failed.pending, original.pending);
+    assert_eq!(failed.state, "rollback_required");
+    assert_eq!(
+        proposal_phase(&db, failed.pending.as_deref().unwrap()),
+        "rollback_required"
+    );
+    assert_no_lkg(&db);
 }
 
 #[tokio::test]
@@ -437,8 +472,8 @@ async fn pinned_policy_controls_stability_at_expiry_and_timeout_wins_at_equality
         ));
         first.await.unwrap();
 
-        // The public policy replacement API independently refuses activating
-        // work. Model a future replacement using the real Store in this test.
+        // Bypass the public replacement guard to exercise the pinned reducer
+        // against an independent writer changing the current policy pointer.
         let mut replacement = policy(&rig.binding.target, "b");
         replacement["probation"]["window_ms"] = json!(10);
         replacement["probation"]["health_timeout_ms"] = json!(10);
@@ -484,7 +519,14 @@ async fn pinned_policy_controls_stability_at_expiry_and_timeout_wins_at_equality
         let state: String = db
             .query_row("SELECT state FROM promotion_state", [], |r| r.get(0))
             .unwrap();
-        assert_eq!(state, "activating");
+        assert_eq!(
+            state,
+            if timed_out {
+                "rollback_required"
+            } else {
+                "stable"
+            }
+        );
     }
 }
 
@@ -507,6 +549,12 @@ async fn pending_is_committed_before_reads_and_concurrent_reopen_cannot_clear_it
     reserved.await.unwrap();
     assert_eq!(pending(&db), Some(token.clone()));
     assert_eq!(terminal_count(&db), 1);
+    assert_eq!(lifecycle_row(&db).state, "rollback_required");
+    assert_ne!(
+        lifecycle_row(&db).live.as_deref(),
+        Some(rig.binding.commit.as_str())
+    );
+    assert_no_lkg(&db);
 
     let second_revoke = rig.reserved(rig.revoke_reply(), false);
     send(stream, &request, rig.applied.clone()).await;
@@ -781,4 +829,579 @@ async fn exhausted_claim_work_capacity_still_revokes_and_refusal_is_uncertain() 
     }
     drop(work);
     assert_eq!(rig.kernel.blocking.available_permits(), capacity);
+}
+
+#[derive(Debug, PartialEq, Eq)]
+struct Life {
+    state: String,
+    generation: String,
+    live: Option<String>,
+    pending: Option<String>,
+}
+
+fn lifecycle_row(db: &Connection) -> Life {
+    db.query_row(
+        "SELECT state,generation,live_commit,proposal FROM promotion_state",
+        [],
+        |r| {
+            Ok(Life {
+                state: r.get(0)?,
+                generation: r.get(1)?,
+                live: r.get(2)?,
+                pending: r.get(3)?,
+            })
+        },
+    )
+    .unwrap()
+}
+
+fn proposal_phase(db: &Connection, proposal: &str) -> String {
+    db.query_row(
+        "SELECT state FROM promotion_proposals WHERE id=?1",
+        [proposal],
+        |r| r.get(0),
+    )
+    .unwrap()
+}
+
+fn count(db: &Connection, table: &str) -> i64 {
+    db.query_row(&format!("SELECT count(*) FROM {table}"), [], |r| r.get(0))
+        .unwrap()
+}
+
+fn assert_no_lkg(db: &Connection) {
+    assert_eq!(count(db, "promotion_lkg_snapshots"), 0);
+    assert_eq!(count(db, "promotion_lkg_current"), 0);
+}
+
+async fn start(rig: &Rig) {
+    let now = rig.now.load(Ordering::SeqCst);
+    let ordinary = rig.ordinary(rig.health(1, now, 0));
+    assert!(matches!(
+        rig.begin().await.unwrap(),
+        SupervisionDecision::Observing
+    ));
+    ordinary.await.unwrap();
+}
+
+async fn approach_expiry(rig: &Rig, kernel: &Kernel) -> Value {
+    let started = rig.now.load(Ordering::SeqCst);
+    for i in 1..=11 {
+        let now = started + i * 90;
+        rig.now.store(now, Ordering::SeqCst);
+        let ordinary = rig.ordinary(rig.health(i + 1, now, i));
+        assert!(matches!(
+            rig.check(kernel).await.unwrap(),
+            SupervisionDecision::Observing
+        ));
+        ordinary.await.unwrap();
+    }
+    let expiry = started + 1000;
+    rig.now.store(expiry, Ordering::SeqCst);
+    rig.health(13, expiry, 12)
+}
+
+async fn install_replacement(rig: &Rig, kernel: &Kernel) -> Result<()> {
+    kernel
+        .install_policy(
+            wire::encode(&policy(&rig.binding.target, "b")).unwrap(),
+            Some("a".repeat(32)),
+        )
+        .await
+}
+
+async fn propose_next(rig: &Rig, kernel: &Kernel, revision: &str) -> Value {
+    let mut prop = propose(&rig.binding.target, "3");
+    prop["expected_generation"] = json!(rig.binding.generation);
+    prop["base"] = json!(rig.binding.commit);
+    prop["policy_revision"] = json!(revision.repeat(32));
+    prop["gates"][0]["base"] = json!(rig.binding.commit);
+    prop["gates"][0]["policy_revision"] = json!(revision.repeat(32));
+    fixture::request(kernel, caller(), &prop).await
+}
+
+#[tokio::test]
+async fn authenticated_begin_publishes_exact_live_candidate_and_keeps_original_receipts() {
+    let rig = Rig::new(true).await;
+    let mut db = rig.db();
+    let before = lifecycle_row(&db);
+    let guard_tx = db.transaction().unwrap();
+    let (_, receipt) = applied_dispatch(&guard_tx, &rig.supervisor.operation).unwrap();
+    guard_tx.commit().unwrap();
+    let admission_receipt = |db: &Connection| -> Vec<u8> {
+        db.query_row(
+            "SELECT response FROM promotion_receipts WHERE id=?1",
+            ["2".repeat(32)],
+            |r| r.get(0),
+        )
+        .unwrap()
+    };
+    let admitted = admission_receipt(&db);
+    start(&rig).await;
+    let after = lifecycle_row(&db);
+    assert_eq!(after.state, "probation");
+    assert_eq!(after.generation, before.generation);
+    assert_eq!(after.live.as_deref(), Some(rig.binding.commit.as_str()));
+    assert_eq!(after.pending, before.pending);
+    assert_eq!(
+        proposal_phase(&db, after.pending.as_deref().unwrap()),
+        "probation"
+    );
+    assert_eq!(admission_receipt(&db), admitted);
+    let tx = db.transaction().unwrap();
+    let (attempt, after_receipt) = applied_dispatch(&tx, &rig.supervisor.operation).unwrap();
+    assert_eq!(after_receipt, receipt);
+    assert_eq!(attempt.request().unwrap(), rig.request);
+    assert_no_lkg(&tx);
+}
+
+#[tokio::test]
+async fn stable_retains_full_code_and_original_evidence_at_uint64_max_across_reopen() {
+    let rig = Rig::new_at(true, u64::MAX - 1).await;
+    start(&rig).await;
+    let kernel = rig.open();
+    let final_health = approach_expiry(&rig, &kernel).await;
+    let ordinary = rig.ordinary(final_health.clone());
+    assert!(matches!(
+        rig.check(&kernel).await.unwrap(),
+        SupervisionDecision::Stable
+    ));
+    ordinary.await.unwrap();
+    drop(kernel);
+    let reopened = rig.open();
+    let db = rig.db();
+    let state = lifecycle_row(&db);
+    assert_eq!(state.state, "stable");
+    assert_eq!(state.generation, u64::MAX.to_string());
+    assert_eq!(state.live.as_deref(), Some(rig.binding.commit.as_str()));
+    assert_eq!(state.pending, None);
+    let retained = db.query_row(
+        "SELECT s.operation,s.proposal,s.commit_hash,s.files,p.policy,p.applied,h.health,r.reply
+         FROM promotion_lkg_current c JOIN promotion_lkg_snapshots s USING(target,generation)
+         JOIN promotion_outbox o ON o.operation_id=s.operation AND o.proposal=s.proposal
+         JOIN promotion_probation_pins p USING(operation)
+         JOIN promotion_probation_history h ON h.operation=s.operation AND h.token=s.health_token AND h.decision='stable'
+         JOIN promotion_dispatch_receipts r ON r.operation_id=s.operation AND r.terminal=1",
+        [],
+        |r| Ok((r.get::<_, String>(0)?, r.get::<_, String>(1)?, r.get::<_, String>(2)?,
+            r.get::<_, Vec<u8>>(3)?, r.get::<_, Vec<u8>>(4)?, r.get::<_, Vec<u8>>(5)?,
+            r.get::<_, Vec<u8>>(6)?, r.get::<_, Vec<u8>>(7)?)),
+    ).unwrap();
+    assert_eq!(retained.0, rig.supervisor.operation);
+    assert_eq!(proposal_phase(&db, &retained.1), "stable");
+    assert_eq!(retained.2, rig.binding.commit);
+    // The patch only deletes legacy.txt. The full snapshot still carries the inherited executable.
+    assert_eq!(
+        rig.applied["result"]["code"]["patch"]["files"],
+        json!([{"path":"legacy.txt"}])
+    );
+    assert_eq!(
+        retained.3,
+        dispatch_check::encode_base(&fixture_files()).unwrap()
+    );
+    assert_eq!(
+        wire::decode(&retained.4).unwrap(),
+        policy(&rig.binding.target, "a")
+    );
+    assert_eq!(
+        serde_json::from_slice::<Value>(&retained.5).unwrap()["result"],
+        rig.applied["result"]
+    );
+    let retained_health = serde_json::from_slice::<Value>(&retained.6).unwrap();
+    assert_eq!(retained_health["result"], final_health["result"]);
+    assert_eq!(
+        retained_health["result"]["generation"].as_u64(),
+        Some(u64::MAX)
+    );
+    assert_eq!(wire::decode(&retained.7).unwrap(), rig.reply);
+    assert!(matches!(rig.check(&reopened).await, Err(Error::Denied)));
+    assert_eq!(count(&db, "promotion_lkg_snapshots"), 1);
+    assert_eq!(pending(&db), None);
+
+    db.execute_batch("PRAGMA recursive_triggers=OFF").unwrap();
+    for sql in [
+        "REPLACE INTO promotion_lkg_snapshots SELECT * FROM promotion_lkg_snapshots",
+        "REPLACE INTO promotion_lkg_snapshots SELECT target,generation,'other',proposal,commit_hash,'other',files FROM promotion_lkg_snapshots",
+        "REPLACE INTO promotion_lkg_snapshots SELECT 'other','1',operation,proposal,commit_hash,'other',files FROM promotion_lkg_snapshots",
+        "REPLACE INTO promotion_lkg_snapshots SELECT 'other','1','other',proposal,commit_hash,health_token,files FROM promotion_lkg_snapshots",
+        "UPDATE OR REPLACE promotion_lkg_snapshots SET files=x'7b7d'",
+        "DELETE FROM promotion_lkg_snapshots",
+        "INSERT OR REPLACE INTO promotion_lkg_snapshots(rowid,target,generation,operation,proposal,commit_hash,health_token,files)
+         SELECT 1,'other','1','other',proposal,commit_hash,'other',files FROM promotion_lkg_snapshots",
+        "INSERT OR REPLACE INTO promotion_outbox(rowid,operation_id,target,proposal,generation,actor,context,intent,bundle)
+         SELECT rowid,'other',target,proposal,generation,actor,context,intent,bundle FROM promotion_outbox",
+        "INSERT OR REPLACE INTO promotion_probation_pins(rowid,operation,policy,applied)
+         SELECT rowid,'other',policy,applied FROM promotion_probation_pins",
+    ] {
+        assert!(db.execute(sql, []).is_err(), "{sql}");
+    }
+}
+
+#[tokio::test]
+async fn initial_health_requires_running_with_an_enabled_gate_before_live_publication() {
+    for (field, value) in [("output_lease_state", "closed"), ("lifecycle", "stopped")] {
+        let rig = Rig::new(true).await;
+        let db = rig.db();
+        let before = lifecycle_row(&db);
+        let mut health = rig.health(1, INITIAL_MS, 0);
+        health["result"][field] = json!(value);
+        let ordinary = rig.ordinary(health);
+        let decision = rig.begin();
+        tokio::pin!(decision);
+        let (stream, request) = tokio::select! {
+            result = &mut decision => panic!("begin completed before containment: {result:?}"),
+            accepted = read(&rig.reserved) => accepted,
+        };
+        assert_eq!(request["method"], "revoke_output_lease");
+        assert_eq!(lifecycle_row(&db), before);
+        assert_eq!(terminal_count(&db), 0);
+        assert_no_lkg(&db);
+        send(stream, &request, rig.revoke_reply()).await;
+        assert!(matches!(
+            decision.await.unwrap(),
+            SupervisionDecision::RollbackRequired(_)
+        ));
+        ordinary.await.unwrap();
+        let after = lifecycle_row(&db);
+        assert_eq!(after.state, "rollback_required");
+        assert_eq!(after.live, before.live);
+        assert_eq!(after.pending, before.pending);
+        assert_eq!(
+            proposal_phase(&db, after.pending.as_deref().unwrap()),
+            "rollback_required"
+        );
+        assert_no_lkg(&db);
+    }
+}
+
+#[tokio::test]
+async fn probation_and_rollback_required_block_policy_replacement_and_next_proposal() {
+    let rig = Rig::new(true).await;
+    start(&rig).await;
+    let reopened = rig.open();
+    assert!(matches!(
+        install_replacement(&rig, &reopened).await,
+        Err(Error::Conflict(_))
+    ));
+    rig.now.store(INITIAL_MS + 100, Ordering::SeqCst);
+    let ordinary = rig.ordinary(rig.health(2, INITIAL_MS + 100, 1));
+    let reserved = rig.reserved(rig.revoke_reply(), true);
+    assert!(matches!(
+        rig.check(&reopened).await.unwrap(),
+        SupervisionDecision::RollbackRequired(_)
+    ));
+    ordinary.await.unwrap();
+    reserved.await.unwrap();
+    let db = rig.db();
+    let after = lifecycle_row(&db);
+    assert_eq!(after.state, "rollback_required");
+    assert_eq!(after.live.as_deref(), Some(rig.binding.commit.as_str()));
+    assert_eq!(
+        proposal_phase(&db, after.pending.as_deref().unwrap()),
+        "rollback_required"
+    );
+    assert!(matches!(
+        install_replacement(&rig, &reopened).await,
+        Err(Error::Conflict(_))
+    ));
+    assert_eq!(
+        propose_next(&rig, &reopened, "a").await["error"]["code"],
+        "conflict"
+    );
+    assert_eq!(lifecycle_row(&db), after);
+    assert_no_lkg(&db);
+}
+
+#[tokio::test]
+async fn stable_allows_policy_replacement_and_next_proposal_against_the_candidate() {
+    let rig = Rig::new(true).await;
+    start(&rig).await;
+    let health = approach_expiry(&rig, &rig.kernel).await;
+    let ordinary = rig.ordinary(health);
+    assert!(matches!(
+        rig.check(&rig.kernel).await.unwrap(),
+        SupervisionDecision::Stable
+    ));
+    ordinary.await.unwrap();
+    let reopened = rig.open();
+    install_replacement(&rig, &reopened).await.unwrap();
+    assert_eq!(
+        propose_next(&rig, &reopened, "b").await["result"]["state"],
+        "proposed"
+    );
+    let db = rig.db();
+    assert_eq!(
+        lifecycle_row(&db).live.as_deref(),
+        Some(rig.binding.commit.as_str())
+    );
+    assert_eq!(count(&db, "promotion_lkg_snapshots"), 1);
+    assert_eq!(count(&db, "promotion_lkg_current"), 1);
+}
+
+#[tokio::test]
+async fn stale_observation_fences_without_overwriting_independent_newer_lifecycle() {
+    let rig = Rig::new(true).await;
+    start(&rig).await;
+    let reopened = rig.open();
+    let health = approach_expiry(&rig, &reopened).await;
+    let check = rig.check(&reopened);
+    tokio::pin!(check);
+    let (stream, request) = tokio::select! {
+        result = &mut check => panic!("check completed before attestation: {result:?}"),
+        accepted = read(&rig.ordinary) => accepted,
+    };
+    send(stream, &request, rig.applied.clone()).await;
+    let (stream, request) = read(&rig.ordinary).await;
+    assert_eq!(request["method"], "observe_health");
+    let db = rig.db();
+    let original = lifecycle_row(&db).pending.unwrap();
+    // Inject only lifecycle state on another connection, with the old check in flight.
+    let newer = "e".repeat(32);
+    let live = "d".repeat(64);
+    db.execute(
+        "INSERT INTO promotion_proposals SELECT ?1,target,actor,context,input,wasm,signature_ref,'activating'
+         FROM promotion_proposals WHERE id=?2",
+        params![newer, original],
+    ).unwrap();
+    db.execute(
+        "UPDATE promotion_state SET generation='3',state='activating',proposal=?1,live_commit=?2",
+        params![newer, live],
+    )
+    .unwrap();
+    let expected = lifecycle_row(&db);
+    send(stream, &request, health).await;
+    let reserved = rig.reserved(rig.revoke_reply(), true);
+    assert!(matches!(check.await, Err(Error::Denied)));
+    reserved.await.unwrap();
+    assert_eq!(lifecycle_row(&db), expected);
+    assert_eq!(proposal_phase(&db, &newer), "activating");
+    assert_eq!(proposal_phase(&db, &original), "probation");
+    assert_no_lkg(&db);
+}
+
+#[tokio::test]
+async fn partial_begin_state_or_pins_fault_fences_and_keeps_guard_without_publishing_live() {
+    for injection in [
+        "CREATE TRIGGER fault BEFORE INSERT ON promotion_probation_pins BEGIN SELECT RAISE(IGNORE); END",
+        "CREATE TRIGGER fault BEFORE UPDATE ON promotion_proposals WHEN NEW.state='probation'
+         BEGIN SELECT RAISE(ABORT,'proposal write fault'); END",
+    ] {
+        let rig = Rig::new(true).await;
+        let db = rig.db();
+        let before = lifecycle_row(&db);
+        db.execute_batch(injection).unwrap();
+        let ordinary = rig.ordinary(rig.health(1, INITIAL_MS, 0));
+        let check = rig.begin();
+        tokio::pin!(check);
+        let (stream, request) = tokio::select! {
+            result = &mut check => panic!("check completed before reserved ACK: {result:?}"),
+            accepted = read(&rig.reserved) => accepted,
+        };
+        assert_eq!(request["method"], "revoke_output_lease");
+        let token = pending(&db).unwrap();
+        assert_eq!(lifecycle_row(&db), before);
+        assert_eq!(count(&db, "promotion_probation_pins"), 0);
+        assert_eq!(count(&db, "promotion_probation_history"), 0);
+        assert_no_lkg(&db);
+        send(stream, &request, rig.revoke_reply()).await;
+        assert!(matches!(check.await, Err(Error::Unavailable)));
+        ordinary.await.unwrap();
+        let after = lifecycle_row(&db);
+        assert_eq!(after.state, "rollback_required");
+        assert_eq!(after.live, before.live);
+        assert_eq!(after.pending, before.pending);
+        assert_eq!(
+            proposal_phase(&db, after.pending.as_deref().unwrap()),
+            "rollback_required"
+        );
+        assert_eq!(pending(&db), Some(token));
+        assert_eq!(terminal_count(&db), 1);
+        assert_eq!(count(&db, "promotion_probation_pins"), 0);
+        assert_no_lkg(&db);
+    }
+}
+
+#[tokio::test]
+async fn stable_audit_snapshot_or_pointer_fault_rolls_back_every_write_before_reserved_ack() {
+    for injection in [
+        "CREATE TRIGGER fault BEFORE INSERT ON audit WHEN json_extract(NEW.record,'$.outcome')='stable'
+         BEGIN SELECT RAISE(ABORT,'stable audit fault'); END",
+        "CREATE TRIGGER fault BEFORE INSERT ON promotion_lkg_snapshots BEGIN SELECT RAISE(ABORT,'snapshot fault'); END",
+        "CREATE TRIGGER fault BEFORE INSERT ON promotion_lkg_current BEGIN SELECT RAISE(IGNORE); END",
+    ] {
+        let rig = Rig::new(true).await;
+        start(&rig).await;
+        let reopened = rig.open();
+        let health = approach_expiry(&rig, &reopened).await;
+        let db = rig.db();
+        let before = lifecycle_row(&db);
+        let history = count(&db, "promotion_probation_history");
+        let audit = count(&db, "audit");
+        db.execute_batch(injection).unwrap();
+        let ordinary = rig.ordinary(health);
+        let check = rig.check(&reopened);
+        tokio::pin!(check);
+        let (stream, request) = tokio::select! {
+            result = &mut check => panic!("check completed before reserved ACK: {result:?}"),
+            accepted = read(&rig.reserved) => accepted,
+        };
+        assert_eq!(request["method"], "revoke_output_lease");
+        let token = pending(&db).unwrap();
+        assert_eq!(lifecycle_row(&db), before);
+        assert_eq!(proposal_phase(&db, before.pending.as_deref().unwrap()), "probation");
+        assert_eq!(count(&db, "promotion_probation_history"), history);
+        assert_eq!(count(&db, "audit"), audit);
+        assert_no_lkg(&db);
+
+        send(stream, &request, rig.revoke_reply()).await;
+        assert!(matches!(check.await, Err(Error::Unavailable)));
+        ordinary.await.unwrap();
+        let after = lifecycle_row(&db);
+        assert_eq!(after.state, "rollback_required");
+        assert_eq!(after.live, before.live);
+        assert_eq!(after.pending, before.pending);
+        assert_eq!(proposal_phase(&db, after.pending.as_deref().unwrap()), "rollback_required");
+        assert_eq!(pending(&db), Some(token));
+        assert_eq!(terminal_count(&db), 1);
+        assert_eq!(count(&db, "promotion_probation_history"), history + 1);
+        assert_eq!(count(&db, "audit"), audit + 1);
+        assert_no_lkg(&db);
+    }
+}
+
+#[tokio::test]
+async fn loss_of_dispatch_eligibility_during_initial_health_prevents_publication() {
+    let rig = Rig::new(true).await;
+    let db = rig.db();
+    let before = lifecycle_row(&db);
+    let check = rig.begin();
+    tokio::pin!(check);
+    let (stream, request) = tokio::select! {
+        result = &mut check => panic!("begin completed before attestation: {result:?}"),
+        accepted = read(&rig.ordinary) => accepted,
+    };
+    send(stream, &request, rig.applied.clone()).await;
+    let (stream, request) = read(&rig.ordinary).await;
+    assert_eq!(request["method"], "observe_health");
+    // Revoke through a different Kernel while the ordinary socket is waiting.
+    rig.open().revoke_peer(rig.device).await.unwrap();
+    send(stream, &request, rig.health(1, INITIAL_MS, 0)).await;
+    let reserved = rig.reserved(rig.revoke_reply(), true);
+    assert!(matches!(
+        check.await.unwrap(),
+        SupervisionDecision::RollbackRequired(_)
+    ));
+    reserved.await.unwrap();
+    let after = lifecycle_row(&db);
+    assert_eq!(after.state, "rollback_required");
+    assert_eq!(after.live, before.live);
+    assert_eq!(after.pending, before.pending);
+    assert_no_lkg(&db);
+}
+
+#[tokio::test]
+async fn latest_lkg_advances_on_second_stable_only_and_keeps_first_snapshot() {
+    for second_stable in [false, true] {
+        let mut rig = Rig::new(true).await;
+        start(&rig).await;
+        let health = approach_expiry(&rig, &rig.kernel).await;
+        let ordinary = rig.ordinary(health);
+        assert!(matches!(
+            rig.check(&rig.kernel).await.unwrap(),
+            SupervisionDecision::Stable
+        ));
+        ordinary.await.unwrap();
+        let first_operation = rig.supervisor.operation.clone();
+        let mut db = rig.db();
+        let latest = |db: &Connection| -> String {
+            db.query_row(
+                "SELECT s.operation FROM promotion_lkg_current JOIN promotion_lkg_snapshots s USING(target,generation)",
+                [],
+                |r| r.get(0),
+            ).unwrap()
+        };
+        assert_eq!(latest(&db), first_operation);
+        let proposed = propose_next(&rig, &rig.kernel, "a").await;
+        assert_eq!(proposed["result"]["state"], "proposed");
+        let proposal = proposed["result"]["proposal_id"].as_str().unwrap();
+        let promote = json!({"version":"0.1","correlation_id":"4".repeat(32),"op":"promote",
+            "coglet":rig.binding.target,"proposal_id":proposal,"expected_generation":rig.binding.generation});
+        let reply = rig
+            .kernel
+            .promotion_request(
+                caller(),
+                wire::encode(&promote).unwrap(),
+                Arc::new(FixtureAuthority),
+                Some(Arc::new(Signer(fixture_files()))),
+            )
+            .await
+            .unwrap();
+        assert_eq!(
+            wire::decode(&reply).unwrap()["result"]["state"],
+            "activating"
+        );
+        let op: String = db
+            .query_row(
+                "SELECT operation_id FROM promotion_outbox WHERE proposal=?1",
+                [proposal],
+                |r| r.get(0),
+            )
+            .unwrap();
+        let (bundle, request, reply) =
+            scripted_dispatch(&mut db, rig.hub, rig.device, &rig.binding.target, &op, true);
+        rig.binding.generation += 1;
+        rig.supervisor = ProbationSupervisor::new(
+            &op,
+            rig.device,
+            AppliedClient::new(rig.binding.clone()).unwrap(),
+            emergency(&rig.binding).unwrap(),
+        )
+        .unwrap();
+        let a = &mut rig.applied["result"];
+        a["generation"] = json!(rig.binding.generation);
+        a["code"]["patch"] = wire::decode(&bundle).unwrap();
+        a["code"]["operation_id"] = json!(op);
+        a["code"]["intent"] = json!(PatchOperation::new(rig.hub, &request).unwrap().intent());
+        a["boundary"]["operation_id"] = json!(op);
+        a["receipt"] = reply["result"].clone();
+        let second_start = rig.now.fetch_add(1, Ordering::SeqCst) + 1;
+        start(&rig).await;
+        assert_eq!(latest(&db), first_operation);
+        let kernel = rig.open();
+        if second_stable {
+            let health = approach_expiry(&rig, &kernel).await;
+            let ordinary = rig.ordinary(health);
+            assert!(matches!(
+                rig.check(&kernel).await.unwrap(),
+                SupervisionDecision::Stable
+            ));
+            ordinary.await.unwrap();
+            assert_eq!(latest(&db), op);
+            assert_eq!(count(&db, "promotion_lkg_snapshots"), 2);
+        } else {
+            let now = second_start + 100;
+            rig.now.store(now, Ordering::SeqCst);
+            let ordinary = rig.ordinary(rig.health(2, now, 1));
+            let reserved = rig.reserved(rig.revoke_reply(), true);
+            assert!(matches!(
+                rig.check(&kernel).await.unwrap(),
+                SupervisionDecision::RollbackRequired(_)
+            ));
+            ordinary.await.unwrap();
+            reserved.await.unwrap();
+            assert_eq!(latest(&db), first_operation);
+            assert_eq!(count(&db, "promotion_lkg_snapshots"), 1);
+        }
+        let original: Vec<u8> = db
+            .query_row(
+                "SELECT files FROM promotion_lkg_snapshots WHERE operation=?1",
+                [&first_operation],
+                |r| r.get(0),
+            )
+            .unwrap();
+        assert_eq!(
+            original,
+            dispatch_check::encode_base(&fixture_files()).unwrap()
+        );
+    }
 }

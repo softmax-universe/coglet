@@ -403,7 +403,7 @@ impl SurfaceSession {
                     .checked_add(3_000_000)
                     .ok_or("inactivity overflow")?,
             );
-        let operations = self
+        let operations: BTreeSet<String> = self
             .operations
             .iter()
             .filter(|(op, directions)| {
@@ -423,6 +423,11 @@ impl SurfaceSession {
                     .ok_or_else(|| "resource name".to_owned())
             })
             .collect::<Result<BTreeSet<_>>>()?;
+        let reads = operations
+            .iter()
+            .filter(|op| self.operations[*op].contains("read"))
+            .cloned()
+            .collect();
         Ok(Some(ExecutionSourceLease {
             live: self.execution_live.clone(),
             pin: ExecutionSourcePin {
@@ -435,6 +440,7 @@ impl SurfaceSession {
             },
             sampled_at: now,
             until,
+            reads,
         }))
     }
     #[cfg(all(test, feature = "native-engine"))]

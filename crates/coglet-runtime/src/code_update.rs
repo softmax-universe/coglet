@@ -139,6 +139,9 @@ impl CodeRevision {
         if self.setup["manifest"]["id"] != old.manifest["id"] {
             return Err("replacement manifest identity differs".into());
         }
+        if guest_read::selected(&old.manifest) != guest_read::selected(&self.setup["manifest"]) {
+            return Err("replacement cannot change guest read execution profile".into());
+        }
         // The internal cut may follow a committed step or an empty stopped
         // trace. No synthetic ABI boundary or guest attempt is manufactured.
         let mut sealed = old.clone();
@@ -175,9 +178,22 @@ fn relative_code(runtime: &Runtime) -> BTreeMap<String, String> {
 
 #[cfg(any(feature = "device", test))]
 impl RuntimeService {
+    pub(super) fn managed_code_generation(&self) -> Result<u64> {
+        let managed = self.state.managed.as_ref().ok_or("not installed")?;
+        self.state
+            .completed_segments
+            .iter()
+            .rev()
+            .find_map(|s| s.code_revision.as_ref())
+            .map_or_else(
+                || Ok(super::identity_generation(&managed.identity)),
+                CodeRevision::generation,
+            )
+    }
+
     /// Exact live boundary basis, never the detached executable's admission snapshot.
     pub(crate) fn managed_patch_basis(&self) -> Result<(BTreeMap<String, String>, String, u64)> {
-        let managed = self.state.managed.as_ref().ok_or("not installed")?;
+        let generation = self.managed_code_generation()?;
         if !self.store.is_healthy() || self.state.runtime.unresolved_attempt.is_some() {
             return Err("unavailable: unresolved runtime custody prevents code change".into());
         }
@@ -187,16 +203,6 @@ impl RuntimeService {
         }
         let files = relative_code(&self.state.runtime);
         let tree = coglet_proto::manage_patch::code_tree_hash(&files).map_err(|e| e.to_string())?;
-        let generation = self
-            .state
-            .completed_segments
-            .iter()
-            .rev()
-            .find_map(|s| s.code_revision.as_ref())
-            .map(|r| r.generation())
-            .transpose()?
-            .or_else(|| Some(super::identity_generation(&managed.identity)))
-            .unwrap_or(0);
         Ok((files, tree, generation))
     }
     /// Reconciliation never invokes a guest. Confirmed WAL receipts win over
@@ -309,7 +315,7 @@ impl RuntimeService {
             let boundary = if staged.changes.is_empty() {
                 None
             } else {
-                Some(next.runtime.seal_boundary(
+                Some(next.runtime.seal_boundary_inner(
                     &old_trace,
                     staged.runtime.time.max(next.runtime.time),
                     &staged.changes,
@@ -339,6 +345,7 @@ impl RuntimeService {
         validate("hub-mutation-receipt", &receipt)?;
         next.completed_segments.push(trace::CompletedSegment {
             hash_upgrade: false,
+            final_read_attempts: next.guest_read_attempts.clone(),
             initial_setup: next.runtime.initial_setup.clone(),
             trace_id: old_trace,
             end: self.store.records().len() + usize::from(boundary.is_some()),
@@ -378,12 +385,13 @@ impl RuntimeService {
                     .as_str()
                     .unwrap()
                     .to_owned();
-                let engine = native_engine::NativeEngine::new(
+                let engine = native_engine::NativeEngine::with_profile(
                     hex::decode(&next.runtime.files.files()["/code/bin/step.wasm"])
                         .map_err(|e| e.to_string())?,
                     &next.runtime.manifest["budgets"],
                     config.runtime_bytes,
                     config.stack_bytes,
+                    guest_read::selected(&next.runtime.manifest),
                 )
                 .map_err(|e| format!("invalid_argument: replacement native module: {e}"))?;
                 Ok::<_, String>((config, engine))

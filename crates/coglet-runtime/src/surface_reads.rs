@@ -166,6 +166,10 @@ impl SurfaceSession {
             .reads
             .iter()
             .filter_map(|(id, read)| {
+                #[cfg(feature = "native-engine")]
+                if self.guest_reads.contains_key(id) {
+                    return None;
+                }
                 let denied = stale
                     || read.epoch != self.epoch
                     || self
@@ -246,6 +250,18 @@ impl SurfaceSession {
         let id = body["correlation_id"]
             .as_str()
             .ok_or("missing read correlation")?;
+        #[cfg(feature = "native-engine")]
+        if let Some((read_id, _)) = self.guest_reads.get(id) {
+            let service = self.service.clone().ok_or("no guest read coordinator")?;
+            service
+                .lock()
+                .map_err(|_| "runtime service poisoned")?
+                .publish_guest_read(self, read_id, body, now)?;
+            self.guest_reads.remove(id);
+            self.reads.remove(id);
+            self.remove_queued_read(id);
+            return Ok(());
+        }
         let Some(read) = self.reads.get(id) else {
             return if self.read_ids.contains(id) {
                 Ok(())
@@ -304,5 +320,219 @@ impl SurfaceSession {
             .push_back((read.coglet.clone(), body.clone()));
         self.read_result_authority.insert(id.to_owned(), read);
         Ok(())
+    }
+}
+
+#[cfg(feature = "native-engine")]
+impl SurfaceSession {
+    pub(crate) fn has_guest_read_grant(&self) -> bool {
+        !self.grants.is_empty() || self.killed
+    }
+
+    pub(crate) fn guest_read_output_enabled(&self) -> bool {
+        self.gate.as_ref().is_none_or(|gate| gate.is_open())
+    }
+
+    pub(super) fn guest_read_frame_allowed(&self, frame: &[u8]) -> bool {
+        self.with_guest_read_publication(frame, false, |_| ())
+            .is_ok_and(|result| result.is_some())
+    }
+
+    /// Keep the coordinator locked until the bounded exposure returns. The
+    /// exclusive session borrow also stabilizes the connection's grant/source.
+    /// The callback must only send/copy already encoded bytes.
+    pub(crate) fn with_guest_read_publication<T>(
+        &self,
+        frame: &[u8],
+        wait_for_service: bool,
+        expose: impl FnOnce(bool) -> T,
+    ) -> Result<Option<T>> {
+        if self.guest_reads.is_empty() {
+            return Ok(Some(expose(false)));
+        }
+        let message: Value = coglet_types::decode_profile(frame)?
+            .deserialized()
+            .map_err(|_| "invalid queued surface frame")?;
+        if message["type"] != "read" {
+            return Ok(Some(expose(false)));
+        }
+        let correlation = message["body"]["correlation_id"]
+            .as_str()
+            .ok_or("missing correlation")?;
+        let Some((_, pending)) = self.guest_reads.get(correlation) else {
+            return Ok(Some(expose(false)));
+        };
+        let request = pending.request()?;
+        let coordinator = self.service.as_ref().ok_or("missing read coordinator")?;
+        let service = if wait_for_service {
+            coordinator.lock().map_err(|_| "runtime service poisoned")?
+        } else {
+            match coordinator.try_lock() {
+                Ok(service) => service,
+                Err(std::sync::TryLockError::WouldBlock) => return Ok(None),
+                Err(std::sync::TryLockError::Poisoned(_)) => {
+                    return Err("runtime service poisoned".into());
+                }
+            }
+        };
+        let now = service.read_publication_now(self.runtime_clock)?;
+        if service
+            .guest_read_failure(self, pending, &request, now)?
+            .is_some()
+        {
+            return Ok(None);
+        }
+        let Some(current) = self.execution_source(&pending.source.pin.coglet, now)? else {
+            return Ok(None);
+        };
+        // The atomic lease/gate observations are the release decision. Sample
+        // time afterwards to conservatively bound expiry at that decision.
+        let live = current.live.load(std::sync::atomic::Ordering::SeqCst);
+        let enabled = self.guest_read_output_enabled();
+        let publication = service.read_publication_now(now)?;
+        if !live
+            || !enabled
+            || publication
+                >= request
+                    .deadline
+                    .min(pending.source.expires)
+                    .min(current.until)
+        {
+            return Ok(None);
+        }
+        let result = expose(true);
+        drop(service);
+        Ok(Some(result))
+    }
+
+    pub(super) fn prune_guest_read_output(&mut self, entry: u64) -> Result<()> {
+        if self.guest_reads.is_empty() {
+            return Ok(());
+        }
+        let service = self.service.clone().ok_or("no guest read coordinator")?;
+        let service = service.lock().map_err(|_| "runtime service poisoned")?;
+        let now = service.read_publication_now(entry)?;
+        let mut revoked = Vec::new();
+        for (correlation, (_, pending)) in &self.guest_reads {
+            if service
+                .guest_read_failure(self, pending, &pending.request()?, now)?
+                .is_some()
+            {
+                revoked.push(correlation.clone());
+            }
+        }
+        drop(service);
+        for correlation in revoked {
+            self.remove_queued_read(&correlation);
+            self.guest_reads.remove(&correlation);
+            self.reads.remove(&correlation);
+        }
+        Ok(())
+    }
+
+    pub(super) fn pump_guest_reads(&mut self, entry: u64) -> Result<()> {
+        use crate::guest_read::{Attempt, failure, request_args};
+        let Some(service) = self.service.clone() else {
+            return Ok(());
+        };
+        let requests = {
+            let mut guard = service.lock().map_err(|_| "runtime service poisoned")?;
+            if !guard.has_pending_guest_reads() {
+                return Ok(());
+            }
+            let now = guard.read_publication_now(entry)?;
+            guard.sweep_guest_reads(self, now)?;
+            guard.pending_guest_reads(self.surface())
+        };
+        for (id, pending) in requests {
+            if self.reads.len() + self.read_results.len() >= SURFACE_QUEUE
+                || self.output.len() >= SURFACE_QUEUE
+            {
+                break;
+            }
+            let request = pending.request()?;
+            let now = {
+                let guard = service.lock().map_err(|_| "runtime service poisoned")?;
+                let now = guard.read_publication_now(entry)?;
+                if guard
+                    .guest_read_failure(self, &pending, &request, now)?
+                    .is_some()
+                {
+                    continue;
+                }
+                now
+            };
+            let args = request_args(&request)?;
+            let correlation = &request.correlation_id;
+            let deadline = request.deadline.min(pending.source.expires);
+            if self
+                .catalog
+                .check(&request.capability, "read", false, &args)
+                .is_err()
+                || self.read_ids.contains(correlation)
+                || deadline.saturating_sub(now) > 60_000_000
+            {
+                let result = service
+                    .lock()
+                    .map_err(|_| "runtime service poisoned")?
+                    .guest_read_terminal(&id, failure(&json!(id), "invalid_argument"), now);
+                match result {
+                    Err(error) if error == OBSERVATION_BACKPRESSURE => break,
+                    other => other?,
+                }
+                continue;
+            }
+            if self.read_ids.len() >= 4096 {
+                // Lifetime transport tombstones cannot be evicted or borrowed
+                // by a staged guest read. Complete negatively rather than
+                // leaving every future request to stall until its deadline.
+                let result = service
+                    .lock()
+                    .map_err(|_| "runtime service poisoned")?
+                    .guest_read_terminal(&id, failure(&json!(id), "unavailable"), now);
+                match result {
+                    Err(error) if error == OBSERVATION_BACKPRESSURE => break,
+                    other => other?,
+                }
+                continue;
+            }
+            if self
+                .request_read(
+                    &pending.source.pin.coglet,
+                    &request.capability,
+                    args,
+                    correlation,
+                    deadline,
+                    now,
+                )
+                .is_err()
+            {
+                // The grant may have changed between the service check and
+                // native preparation. Nothing was exposed or persisted.
+                continue;
+            }
+            let attempt = Attempt {
+                frame: hex::encode(self.output.back().ok_or("missing prepared read frame")?),
+                sent_at: now,
+                surface_at: self.surface_now(now)?,
+                wire_profile: self.wire,
+            };
+            let saved = service
+                .lock()
+                .map_err(|_| "runtime service poisoned")?
+                .persist_guest_read_attempt(self, &id, attempt, self.execution_live.clone());
+            match saved {
+                Ok(true) => {
+                    self.guest_reads.insert(correlation.clone(), (id, pending));
+                }
+                result => {
+                    self.remove_queued_read(correlation);
+                    self.reads.remove(correlation);
+                    self.read_ids.remove(correlation);
+                    result?;
+                }
+            }
+        }
+        self.prune_guest_read_output(entry)
     }
 }

@@ -327,6 +327,9 @@ impl RuntimeService {
             .enumerate()
             .find(|(_, r)| r["step"].as_u64() == Some(step))
             .ok_or("not_found")?;
+        if record["version"] == guest_read::VERSION {
+            return Err("permission_denied".into());
+        }
         let mut cache = self
             .receiver_record_cache
             .lock()
@@ -346,10 +349,16 @@ impl RuntimeService {
     }
 
     pub(crate) fn receiver_read(&self, path: &str, offset: u64, limit: u64) -> Result<Value> {
+        let runtime = self.receiver_snapshot();
+        // Path grants do not authorize private archive or inbox disclosure.
+        if guest_read::selected(&runtime.manifest)
+            && (path.starts_with("@step/") || path == "/data/inbox.jsonl")
+        {
+            return Err("permission_denied".into());
+        }
         if limit == 0 || limit > 65536 {
             return Err("invalid_argument".into());
         }
-        let runtime = self.receiver_snapshot();
         let raw = if let Some(step) = path.strip_prefix("@step/") {
             if step.is_empty()
                 || !step.bytes().all(|c| c.is_ascii_digit())

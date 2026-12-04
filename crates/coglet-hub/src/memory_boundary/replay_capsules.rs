@@ -87,7 +87,7 @@ fn retained_intent(tx: &Transaction<'_>, w: &Witness, i: &Intent, original: &str
 }
 /// Read/validate a command only AFTER current full-union authorization. SQL
 /// length guards avoid allocating an oversized corrupt BLOB before rejecting it.
-fn command(
+pub(super) fn command(
     tx: &Transaction<'_>,
     w: &Witness,
     i: &Intent,

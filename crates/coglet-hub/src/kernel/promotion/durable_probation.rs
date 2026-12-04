@@ -2,7 +2,8 @@
 //!
 //! The operator schedules checks and provisions the ordinary and reserved Unix
 //! sockets. A decision confers no activation, rollback, stop or lease authority.
-//! This supervisor does not publish into the hub's live promotion state.
+//! Successful checks publish local lifecycle state and historical code custody.
+mod lifecycle;
 use super::dispatch::{custody, patch_request};
 use super::local_applied::{ActivationKind, AppliedAttestation, AppliedClient};
 use super::local_emergency::{EmergencyClient, Revocation};
@@ -83,7 +84,7 @@ pub(super) fn initialize(db: &Connection) -> Result<()> {
             BEFORE DELETE ON promotion_probation_history
             BEGIN SELECT RAISE(ABORT,'retained probation history'); END;",
     )?;
-    Ok(())
+    lifecycle::initialize(db)
 }
 
 /// Immutable operator-selected operation, device, and local clients. The clients
@@ -166,7 +167,7 @@ fn clock_sample() -> Result<(String, u64)> {
 }
 
 impl Kernel {
-    /// Begin decision-only supervision of an already applied code operation.
+    /// Begin local lifecycle supervision of an already applied code operation.
     /// Start requires fresh original dispatch eligibility and independent local
     /// applied and health evidence. This API does not activate code or arm a lease.
     pub async fn begin_promotion_probation(
@@ -334,16 +335,24 @@ impl Driver {
                         health: Some(evidence),
                         snapshot,
                         pins,
+                        ..Default::default()
                     },
                 )
                 .await
             }
-            Err(_) => {
+            Err(error) => {
                 self.fence(
                     &token,
                     "check_unavailable",
                     FailureEvidence {
                         health: Some(evidence),
+                        retain_guard: matches!(
+                            error,
+                            Error::Storage(_)
+                                | Error::Unavailable
+                                | Error::Full
+                                | Error::Encoding(_)
+                        ),
                         ..Default::default()
                     },
                 )
@@ -367,26 +376,32 @@ impl Driver {
             .revoke_with_evidence()
             .await
             .map_err(|_| Error::Unavailable)?;
-        let (operation, token) = (self.supervisor.operation.clone(), token.to_owned());
-        let poisoned = self
+        let (supervisor, token) = (self.supervisor.clone(), token.to_owned());
+        let (guarded, matched) = self
             .kernel
             .work(move |s| {
                 let tx = s
                     .store
                     .db
                     .transaction_with_behavior(TransactionBehavior::Immediate)?;
-                let poisoned = owned(&tx, &operation, &token)?;
+                let operation = &supervisor.operation;
+                let poisoned = owned(&tx, operation, &token)?;
+                let guarded = poisoned || evidence.retain_guard;
                 // Another reserved exchange may already have durably contained
                 // this same poisoned check. It could not clear the guard.
-                if latest(&tx, &operation)?.is_some_and(|row| row.decision == "rollback_required") {
-                    return Ok(poisoned);
+                if latest(&tx, operation)?.is_some_and(|row| row.decision == "rollback_required") {
+                    return Ok((true, false));
                 }
-                if !poisoned && let Some(pins) = &evidence.pins {
-                    pins.retain(&tx, &operation)?;
+                let current = lifecycle::Current::load(&tx, &supervisor)?;
+                if let Some(current) = &current {
+                    current.transition(&tx, "rollback_required")?;
+                }
+                if !guarded && let Some(pins) = &evidence.pins {
+                    pins.retain(&tx, operation)?;
                 }
                 record(
                     &tx,
-                    &operation,
+                    operation,
                     &token,
                     Record {
                         decision: "rollback_required",
@@ -395,14 +410,17 @@ impl Driver {
                         health: evidence.health.as_deref(),
                         revoke: Some(&raw),
                     },
-                    !poisoned,
+                    !guarded,
                 )?;
                 tx.commit()?;
-                Ok(poisoned)
+                Ok((guarded, current.is_some()))
             })
             .await?;
-        if poisoned {
+        if guarded {
             return Err(Error::Unavailable);
+        }
+        if !matched {
+            return Err(Error::Denied);
         }
         Ok(SupervisionDecision::RollbackRequired(ack))
     }
@@ -430,10 +448,10 @@ fn claim(
         if let Some(token) = pending {
             // Latch before releasing the writer so the old owner cannot race
             // a reserved request and publish a successful decision.
-            tx.execute(
+            lifecycle::written(tx.execute(
                 "UPDATE promotion_probation_checks SET poisoned=1 WHERE operation=?1",
                 [op],
-            )?;
+            )?)?;
             tx.commit()?;
             return Ok(Claim::Unresolved(token.clone()));
         }
@@ -444,12 +462,9 @@ fn claim(
         if !begin || supervisor.applied.binding().router != hub.to_string() {
             return Err(Error::Denied);
         }
-        dispatch_check::probation_binding(
-            &tx,
-            op,
-            supervisor.applied.binding(),
-            supervisor.device,
-        )?;
+        lifecycle::Current::load(&tx, supervisor)?
+            .ok_or(Error::Denied)?
+            .require_phase("activating")?;
         let (attempt, _) = applied_dispatch(&tx, op)?;
         let request = attempt.request()?;
         let binding = supervisor.applied.binding();
@@ -463,15 +478,15 @@ fn claim(
     }
     let token = admission::id();
     if saved.is_some() {
-        tx.execute(
+        lifecycle::written(tx.execute(
             "UPDATE promotion_probation_checks SET pending=?2 WHERE operation=?1",
             params![op, token],
-        )?;
+        )?)?;
     } else {
-        tx.execute(
+        lifecycle::written(tx.execute(
             "INSERT INTO promotion_probation_checks VALUES (?1,?2,?3,0)",
             params![op, supervisor.binding, token],
-        )?;
+        )?)?;
     }
     tx.commit()?;
     Ok(Claim::Owned(token))
@@ -528,11 +543,11 @@ struct Record<'a> {
 }
 
 fn record(tx: &Transaction<'_>, op: &str, token: &str, r: Record<'_>, clear: bool) -> Result<()> {
-    tx.execute(
+    lifecycle::written(tx.execute(
         "INSERT INTO promotion_probation_history(operation,token,decision,snapshot,health,revoke)
          VALUES (?1,?2,?3,?4,?5,?6)",
         params![op, token, r.decision, r.snapshot, r.health, r.revoke],
-    )?;
+    )?)?;
     audit(
         tx,
         json!({
@@ -547,7 +562,7 @@ fn record(tx: &Transaction<'_>, op: &str, token: &str, r: Record<'_>, clear: boo
             params![op, token],
         )?;
         if n != 1 {
-            return Err(Error::Denied);
+            return Err(Error::Unavailable);
         }
     }
     Ok(())
@@ -558,6 +573,7 @@ struct FailureEvidence {
     health: Option<Vec<u8>>,
     snapshot: Option<Vec<u8>>,
     pins: Option<StartPins>,
+    retain_guard: bool,
 }
 
 struct StartPins {
@@ -567,11 +583,10 @@ struct StartPins {
 
 impl StartPins {
     fn retain(&self, tx: &Transaction<'_>, op: &str) -> Result<()> {
-        tx.execute(
+        lifecycle::written(tx.execute(
             "INSERT INTO promotion_probation_pins VALUES (?1,?2,?3)",
             params![op, self.policy, self.applied],
-        )?;
-        Ok(())
+        )?)
     }
 }
 
@@ -604,6 +619,10 @@ impl Check<'_> {
                 None,
             ));
         }
+        let begin = matches!(mode, Mode::Begin(_));
+        let current = lifecycle::Current::load(self.tx, self.supervisor)?
+            .ok_or(Error::Denied)?
+            .require_phase(if begin { "activating" } else { "probation" })?;
         let (initial, previous) = match mode {
             Mode::Begin(authority) => {
                 let (policy, document) = self.verify_begin(hub, unix_clock, authority.as_ref())?;
@@ -627,11 +646,15 @@ impl Check<'_> {
         }
         if let Some(pins) = pins {
             pins.retain(self.tx, op)?;
+            current.transition(self.tx, "probation")?;
         }
         let (name, decision) = match decision {
             ProbationDecision::Stable => ("stable", SupervisionDecision::Stable),
             _ => ("observing", SupervisionDecision::Observing),
         };
+        if name == "stable" {
+            current.transition(self.tx, "stable")?;
+        }
         record(
             self.tx,
             op,
@@ -645,6 +668,9 @@ impl Check<'_> {
             },
             true,
         )?;
+        if name == "stable" {
+            current.retain_lkg(self.tx, self.supervisor, self.token)?;
+        }
         Ok(Evaluation::Committed(decision))
     }
 
@@ -699,6 +725,9 @@ impl Check<'_> {
         // This conservative choice applies to all policies in this slice.
         let healthy = sample.lifecycle == Lifecycle::Running
             && sample.output_lease_state == OutputLeaseState::Enabled;
+        if policy.is_some() && !healthy {
+            return Err("initial_health_not_enabled_running");
+        }
         let decision = reducer.observe_ordered(
             &boot,
             now,

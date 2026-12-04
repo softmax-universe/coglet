@@ -26,6 +26,7 @@ mod execution;
 use execution::hash_upgrade;
 pub mod ffi;
 mod filesystem;
+mod guest_read;
 mod heard;
 mod host;
 mod journal;

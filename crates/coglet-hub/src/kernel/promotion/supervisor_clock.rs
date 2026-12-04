@@ -156,7 +156,7 @@ fn sample_and_commit(
         }
         (origin, high)
     } else {
-        let inflight: bool = tx.query_row("SELECT EXISTS(SELECT 1 FROM promotion_state WHERE state IN ('activating','probation','rolling_back'))",[],|r|r.get(0))?;
+        let inflight: bool = tx.query_row("SELECT EXISTS(SELECT 1 FROM promotion_state WHERE state IN ('activating','probation','rollback_required','rolling_back'))",[],|r|r.get(0))?;
         if inflight {
             return Err(Error::Denied);
         }

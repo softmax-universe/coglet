@@ -293,6 +293,26 @@ impl RuntimeService {
         self.state.managed.as_ref().map(|m| &m.identity)
     }
 
+    #[cfg(feature = "native-engine")]
+    pub(crate) fn guest_read_installed_revision(&self) -> Result<String> {
+        let Some(_managed) = &self.state.managed else {
+            // Unmanaged fixtures have no installed revision. Keep their pin
+            // distinct from any managed installation with the same executable.
+            return Ok(digest(b"unmanaged"));
+        };
+        #[cfg(any(feature = "device", test))]
+        {
+            let revision = _managed
+                .live_commit
+                .as_str()
+                .ok_or("missing installed code revision")?;
+            let generation = self.managed_code_generation()?;
+            Ok(digest(&cbor(&json!([revision, generation]))?))
+        }
+        #[cfg(not(any(feature = "device", test)))]
+        Err("managed code revision unavailable".into())
+    }
+
     #[cfg(feature = "device")]
     pub(crate) fn managed_install_receipt(&self) -> Option<&Value> {
         self.state.managed.as_ref().map(|m| &m.install_receipt)
