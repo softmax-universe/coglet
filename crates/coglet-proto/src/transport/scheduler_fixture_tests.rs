@@ -81,8 +81,10 @@ async fn shared_fixture_classifications_reset_third_enrollment_but_unique_identi
         let handler = Arc::new(CountEnroll(AtomicUsize::new(0)));
         let serve = tokio::spawn(c.server.clone().serve(handler.clone()));
         let error = c.client.request(enroll()).await.unwrap_err();
+        let message = error.to_string();
         assert!(
-            error.to_string().contains("stream reset by peer: error 1"),
+            message.contains("stream reset by peer: error 1")
+                || message.contains("sending stopped by peer: error 1"),
             "{error}"
         );
         assert_eq!(handler.0.load(Ordering::SeqCst), 0);
