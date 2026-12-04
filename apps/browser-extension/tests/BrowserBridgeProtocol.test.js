@@ -1,4 +1,5 @@
 import {test} from 'node:test';
+import {ResourceType} from './fixtures/dnr.js';
 import assert from 'node:assert/strict';
 import {readFile} from 'node:fs/promises';
 import {JSDOM} from 'jsdom';
@@ -7,7 +8,7 @@ const context = {task_id: 'task-a', task_label: 'Research', allowed_origins: ['h
 function fake() {
   const tabs = new Map([[1, {id:1,url:'https://example.com',title:'User',active:true,windowId:1,index:0,groupId:-1}]]);
   const removed = [], groups = []; let next = 2;
-  const api = {declarativeNetRequest: {updateSessionRules: async () => {}}, runtime: {getURL: path => `chrome-extension://softmax/${path}`}, tabs: {
+  const api = {declarativeNetRequest: {ResourceType,updateSessionRules: async () => {}}, runtime: {getURL: path => `chrome-extension://softmax/${path}`}, tabs: {
     get: async id => { assert.ok(tabs.has(id)); return tabs.get(id); },
     query: async () => [tabs.get(1)],
     create: async a => { const t = {...a,id:next++,title:'Task',groupId:-1}; tabs.set(t.id,t); return t; },

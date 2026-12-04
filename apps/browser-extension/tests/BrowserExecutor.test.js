@@ -1,4 +1,5 @@
 import {test} from 'node:test';
+import {ResourceType} from './fixtures/dnr.js';
 import assert from 'node:assert/strict';
 import {createDOMExecutor} from '../executor.js';
 import {BrowserBridge} from '../bridge.js';
@@ -48,7 +49,7 @@ for (const op of ['browser.prepare_commit','browser.commit']) {
         const hold=async at=>{if(armed && !held && stage===at){held=true;entered();await gate;}};
         const ctx={task_id:'consent',...policy,observation_scope:'a'.repeat(32)};
         const api={
-          declarativeNetRequest:{updateSessionRules:async()=>{}},
+          declarativeNetRequest:{ResourceType,updateSessionRules:async()=>{}},
           tabs:{get:async()=>({id:7,url:'https://example.com',windowId:1,groupId:8})},
           webNavigation:{getFrame:async()=>{await hold('frame lookup');return {url:'https://example.com',documentId:'same-document'};}},
           scripting:{executeScript:async injection=>{
@@ -86,7 +87,7 @@ for(const stage of ['frame lookup','script dispatch'])test(`BrowserBridgeProtoco
   const operations=[],sent=[];
   let release,entered,held=false;
   const started=new Promise(r=>{entered=r;});
-  const api={declarativeNetRequest:{updateSessionRules:async()=>{}},webNavigation:{getFrame:async()=>{
+  const api={declarativeNetRequest:{ResourceType,updateSessionRules:async()=>{}},webNavigation:{getFrame:async()=>{
     if(stage==='frame lookup' && !held){held=true;entered();await new Promise(r=>{release=r;});}
     return {documentId:'same-document',url:'https://bank.example'};
   }},scripting:{executeScript:async injection=>{

@@ -166,6 +166,9 @@
     }
     let pointer = null;
     if (['click_at','drag_at'].includes(step.kind)) {
+      // Coordinate control is forbidden on sensitive origins regardless of the
+      // hit node's inferred role: a plain div can own irreversible event handlers.
+      if (m.sensitive_origin && !commit) fail();
       const point = (x,y) => {
         if (![x,y].every(n => Number.isInteger(n) && n >= 0 && n <= 10000)) fail('invalid_argument');
         const px = Math.min(innerWidth - 1, x * innerWidth / 10000), py = Math.min(innerHeight - 1, y * innerHeight / 10000);

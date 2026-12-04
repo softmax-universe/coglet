@@ -15,7 +15,7 @@ test('ChromiumBrowserBridgeProtocolTests: real MV3 APIs and isolated-world execu
   const server=createServer((req,res)=>{
     if(req.method==='POST')posts++;
     res.setHeader('content-type','text/html');
-    res.end(req.url==='/shadow' ? '<div id="host"></div><script>document.querySelector("#host").attachShadow({mode:"closed"}).innerHTML=\'<input autocomplete="one-time-code" value="123456">\';</script>' : req.url==='/password' ? '<input type="password" value="NEVER_WIRE_PASSWORD"><p>Public</p>' : `<!doctype html><title>Fixture</title>
+    res.end(req.url==='/beacon' ? '<button type="button" onclick="savedBeacon(\'/beacon-effect\',\'effect\')">Continue</button><script>window.savedBeacon=navigator.sendBeacon.bind(navigator);</script>' : req.url==='/shadow' ? '<div id="host"></div><script>document.querySelector("#host").attachShadow({mode:"closed"}).innerHTML=\'<input autocomplete="one-time-code" value="123456">\';</script>' : req.url==='/password' ? '<input type="password" value="NEVER_WIRE_PASSWORD"><p>Public</p>' : `<!doctype html><title>Fixture</title>
       <p>Public fixture text</p><input aria-label="Draft" value="draft"><button type="button" onclick="savedFetch('/effect',{method:'POST'}).catch(()=>{})">Continue</button>
       <script>window.savedFetch=window.fetch;</script>`);
   });
@@ -68,6 +68,55 @@ test('ChromiumBrowserBridgeProtocolTests: real MV3 APIs and isolated-world execu
       const r=await dispatch('browser.batch',{tab_id:opened.tab_id,nav_seq:opened.nav_seq,steps:[{kind:'click',ref:button.ref}]});
       assert.ok(r.result,JSON.stringify(r));await new Promise(r=>setTimeout(r,100));assert.equal(posts,0);
       const rules=await worker.evaluate(()=>chrome.declarativeNetRequest.getSessionRules());assert.ok(rules.some(r=>r.condition.tabIds.includes(opened.tab_id)));
+    });
+    await t.test('cached sendBeacon POST is blocked across request resource types without person consent',async()=>{
+      const beforePosts=posts;
+      const r=await dispatch('browser.open',{url:origin+'/beacon'});assert.ok(r.result,JSON.stringify(r));
+      try {
+        // The fixture page cached the native API before any extension injection.
+        const snap=(await dispatch('browser.snapshot',{tab_id:r.result.tab_id,max_nodes:32})).result;
+        const receipt=await dispatch('browser.batch',{tab_id:snap.tab_id,nav_seq:snap.nav_seq,steps:[{kind:'click',ref:snap.nodes.find(n=>n.name==='Continue').ref}]});
+        assert.equal(receipt.result?.completed,1,JSON.stringify(receipt));
+        await new Promise(r=>setTimeout(r,100));assert.equal(posts,beforePosts,'batch never delivers a cached beacon POST');
+        const matches=await worker.evaluate(async id=>{
+          const types=Object.values(chrome.declarativeNetRequest.ResourceType);
+          return Promise.all(types.map(async type=>({type,...await chrome.declarativeNetRequest.testMatchOutcome({url:'https://example.com/effect',type,method:'post',tabId:id})})));
+        },snap.tab_id);
+        assert.ok(matches.length>=15);
+        for(const match of matches)assert.ok(match.matchedRules.some(rule=>rule.ruleId===snap.tab_id+1),`${match.type} must match the mutating barrier`);
+        const step={kind:'click',ref:snap.nodes.find(n=>n.name==='Continue').ref};
+        const args={tab_id:snap.tab_id,nav_seq:snap.nav_seq,step};
+        const prepared=await dispatch('browser.prepare_commit',args);assert.ok(prepared.result,JSON.stringify(prepared));
+        assert.ok((await dispatch('browser.commit',{...args,authorization_nonce:prepared.result.nonce})).result);
+        for(let attempt=0;attempt<100 && posts===beforePosts;attempt++)await new Promise(r=>setTimeout(r,10));
+        assert.equal(posts,beforePosts+1,'only the explicit native-authorized commit releases the barrier');
+      } finally {await dispatch('browser.close',{tab_id:r.result.tab_id});}
+    });
+    await t.test('coordinate batch refuses sensitive-origin noninteractive targets before pointer dispatch',async()=>{
+      const result=await worker.evaluate(async ctx=>{
+        const bridge=fixture.bridge,context={...ctx,task_id:'coordinate-origin'};
+        const call=(op,args={},c=context)=>bridge.dispatch(op,args,c,bridge.epoch);
+        await call('task.begin');const tab=await call('browser.open',{url:ctx.allowed_origins[0]+'/coordinate'});
+        const page=async(func,...args)=>(await chrome.scripting.executeScript({target:{tabId:tab.tab_id},world:'MAIN',func,args}))[0].result;
+        try {
+          await page(()=>{
+            document.body.innerHTML='<div style="position:fixed;inset:0">Ordinary area</div>';window.pointerEffects=0;
+            for(const type of ['click','mousedown','mousemove','mouseup'])document.querySelector('div').addEventListener(type,()=>window.pointerEffects++);
+          });
+          const checks=[];
+          for(const kind of ['click_at','drag_at']) {
+            const step={kind,x_milli:5000,y_milli:5000,...(kind==='drag_at'?{to_x_milli:6000,to_y_milli:6000}:{})};
+            const sensitive={...context,sensitive_origins:ctx.allowed_origins};
+            await page(()=>window.pointerEffects=0);
+            const denied=await call('browser.batch',{tab_id:tab.tab_id,nav_seq:tab.nav_seq,steps:[step]},sensitive);
+            const deniedEffects=await page(()=>window.pointerEffects);
+            const ordinary=await call('browser.batch',{tab_id:tab.tab_id,nav_seq:tab.nav_seq,steps:[step]});
+            checks.push({denied:denied.stop,completed:denied.completed,deniedEffects,ordinary:ordinary.stop,effects:await page(()=>window.pointerEffects)});
+          }
+          return checks;
+        } finally {await call('task.end');}
+      },ctx);
+      assert.deepEqual(result,[1,3].map(effects=>({denied:'error',completed:0,deniedEffects:0,ordinary:'done',effects})));
     });
     await t.test('fresh native begin retains working same-document refs and rejects prior consent',async()=>{
       const beforePosts=posts;

@@ -1,4 +1,5 @@
 import {test} from 'node:test';
+import {ResourceType} from './fixtures/dnr.js';
 import assert from 'node:assert/strict';
 import {readFile} from 'node:fs/promises';
 import {JSDOM} from 'jsdom';
@@ -9,7 +10,7 @@ function fake() {
   const removed=[]; let next=2, group=8, value;
   const store={load:async()=>structuredClone(value),save:async v=>{value=structuredClone(v);}};
   const rules=new Map();
-  const api={declarativeNetRequest:{updateSessionRules:async({removeRuleIds=[],addRules=[]})=>{for(const id of removeRuleIds)rules.delete(id);for(const r of addRules)rules.set(r.id,r);}},runtime:{getURL:path=>`chrome-extension://softmax/${path}`},tabs:{
+  const api={declarativeNetRequest:{ResourceType,updateSessionRules:async({removeRuleIds=[],addRules=[]})=>{for(const id of removeRuleIds)rules.delete(id);for(const r of addRules)rules.set(r.id,r);}},runtime:{getURL:path=>`chrome-extension://softmax/${path}`},tabs:{
     get:async id=>{assert.ok(tabs.has(id)); return {...tabs.get(id)};},
     query:async q=>[...tabs.values()].filter(t=>(!q.active||t.active)&&(!q.windowId||q.windowId===t.windowId)).map(t=>({...t})),
     create:async a=>{const t={...a,id:next++,groupId:-1};tabs.set(t.id,t);return {...t};},

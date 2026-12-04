@@ -1,4 +1,5 @@
 import {test} from 'node:test';
+import {ResourceType} from './fixtures/dnr.js';
 import assert from 'node:assert/strict';
 import {readFile} from 'node:fs/promises';
 import {JSDOM} from 'jsdom';
@@ -14,7 +15,7 @@ for(const boundary of ['begin','Stop/begin','task.end'])for(const rejection of [
   d.window.scrollBy=()=>{scrolls++;};
   const ctx={task_id:'batch-incarnation',allowed_origins:['https://example.com'],observation_scope:'a'.repeat(32)};
   const tab={id:7,url:'https://example.com/',windowId:1,groupId:8};
-  const api={tabs:{get:async()=>tab,remove:async()=>{}},declarativeNetRequest:{updateSessionRules:async()=>{}},
+  const api={tabs:{get:async()=>tab,remove:async()=>{}},declarativeNetRequest:{ResourceType,updateSessionRules:async()=>{}},
     webNavigation:{getFrame:async()=>({documentId:'doc',url:tab.url})},scripting:{executeScript:async a=>{
       if(a.files){for(const file of a.files)d.window.eval(source[file]);return [];}
       if(armed && a.args[0].op==='step'){armed=false;entered();await gate;if(rejection)throw new Error('injected final invocation failure');}

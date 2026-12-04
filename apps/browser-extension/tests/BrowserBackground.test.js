@@ -1,5 +1,6 @@
 // Exercise the production MV3 listeners, not a duplicate listener in the test.
 import {test} from 'node:test';
+import {ResourceType} from './fixtures/dnr.js';
 import assert from 'node:assert/strict';
 import {readFile} from 'node:fs/promises';
 
@@ -14,7 +15,7 @@ async function background() {
   let next=2, saved;
   const port={postMessage:m=>sent.push(m),onMessage:event(),onDisconnect:event()};
   const api={
-    declarativeNetRequest:{updateSessionRules:async()=>{}},
+    declarativeNetRequest:{ResourceType,updateSessionRules:async()=>{}},
     storage:{session:{setAccessLevel:async()=>{},get:async()=>saved||{},set:async v=>{saved=structuredClone(v);}}},
     alarms:{onAlarm:event(),create:async()=>{},clear:async()=>{}},
     action:{onClicked:event(),setBadgeText:async()=>{},setBadgeBackgroundColor:async()=>{}},

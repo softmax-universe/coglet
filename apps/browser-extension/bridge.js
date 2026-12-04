@@ -193,10 +193,14 @@ export class BrowserBridge {
     assert(Number.isInteger(tabId) && tabId >= 0 && tabId < 2147483647, 'unavailable');
     const ruleId = tabId + 1;
     const removeRuleIds = [ruleId];
+    const resourceTypes = Object.values(dnr.ResourceType || {});
+    assert(allow || (resourceTypes.includes('main_frame') && resourceTypes.includes('ping')), 'unavailable', 'network request types unavailable');
     const addRules = allow ? [] : [{
       id: ruleId, priority: 1, action: {type: 'block'},
-      condition: {tabIds: [tabId], requestMethods: ['post', 'put', 'delete', 'patch'],
-        resourceTypes: ['main_frame', 'sub_frame', 'xmlhttprequest', 'other']}
+      // Derive the complete enum from Chromium, not a fixed positive subset:
+      // sendBeacon/<a ping> are ping, CSP reports are csp_report, and even an
+      // empty excludedResourceTypes defaults to exempting main_frame in Chrome.
+      condition: {tabIds: [tabId], requestMethods: ['post', 'put', 'delete', 'patch'], resourceTypes}
     }];
     try { await dnr.updateSessionRules({removeRuleIds, addRules}); }
     catch { throw new BridgeError('permission_denied', 'network barrier installation failed'); }
