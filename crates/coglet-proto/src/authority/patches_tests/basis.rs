@@ -281,7 +281,7 @@ fn installed_basis_crosschecks_original_applied_operation_not_reader_scope() {
         "boundary":{"kind":"code"},"code":{"operation_id":op.request()["correlation_id"],"intent":op.intent(),
         "signed_ref":null,"patch":patch.value(),"scope":{"actor":op.request()["context"]["actor"],"ticket":null,"method":"manage.patch"}}});
     let current = Scope {
-        actor: "different-local-reader".into(),
+        actor: format!("hub:{}", iroh::SecretKey::from_bytes(&[99; 32]).public()),
         ticket: Some("ae".repeat(16)),
     };
     f.authority
