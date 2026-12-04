@@ -19,6 +19,11 @@ REQUIRED = {
         "authority::runtime_boundary::receipt_tests::receipt_joint_grants_hold_independent_writer_through_poll_callback",
     },
     "coglet-runtime": {
+        "execution::private_store_tests::private_store_exact_owner_admission_and_cumulative_derived_exports",
+        "execution::private_store_tests::private_store_ingress_never_uses_generic_enqueue",
+        "execution::private_store_tests::refusal::private_store_unleased_legacy_events_are_never_deliverable",
+        "execution::private_store_tests::refusal::private_store_unknown_file_origin_stays_tainted_and_unexportable",
+        "execution::private_store_tests::refusal::private_store_lease_delivery_and_recovered_metadata_require_exact_current_binding",
         "device::manage_tail_tests::production_tail_wait_credit_cursor_chunks_paths_and_revocation",
         "execution::private_admission_tests::private_tail_initial_public_stream_never_upgrades_to_private_owner_authority",
         "execution::private_admission_tests::private_tail_classifies_ordered_wal_appends_owner_only_and_reopen",
@@ -142,6 +147,13 @@ def main():
         # Never use quarantine/filter helpers for this foundation inventory.
         validate_run(run(package + ".test", base + ["--", "--test-threads=4"]), names)
         counts[package] = len(names)
+    native_name = "execution::private_store_tests::database::private_store_native_database_admission_readback_and_wal_provenance"
+    native = run("private-store-database", ["cargo", "test", "--locked", "-p", "coglet-runtime",
+                 "--features", "private-ownership-foundation,native-engine", "--lib", native_name,
+                 "--", "--exact"])
+    if (re.findall(r"^test (\S+) \.\.\. (\S+)$", native, re.MULTILINE) != [(native_name, "ok")]
+            or not re.search(r"^test result: ok\. 1 passed; 0 failed; 0 ignored; 0 measured; \d+ filtered out;", native, re.MULTILINE)):
+        raise ValueError("private store native database proof missing, skipped or failed")
     # Same declarative, language-neutral observation traces on the actual
     # encrypted receiver and independent finite mock. No filters or skip path.
     run("wire-build", ["cargo", "build", "--locked", "-p", "coglet-runtime",
