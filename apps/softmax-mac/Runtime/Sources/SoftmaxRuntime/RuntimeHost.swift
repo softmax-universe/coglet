@@ -10,6 +10,9 @@ import struct SoftmaxAppSurface.AppSurfaceCapture
 import struct SoftmaxAppSurface.AppSurfaceProvisioning
 import typealias SoftmaxAppSurface.AppSurfaceEventHandler
 import class SoftmaxCore.BrowserSurfaceMailbox
+import class SoftmaxCore.BrowserTaskLifetime
+import enum SoftmaxCore.BrowserTaskCleanupStatus
+import enum SoftmaxCore.BrowserSurfaceMailboxError
 
 public enum RuntimeState: String, Sendable { case running, stopped, error }
 public struct InstalledCoglet: Identifiable, Sendable {
@@ -678,9 +681,47 @@ private final class HelperExitRelay: @unchecked Sendable {
     /// turn; a new user turn (transcript) reopens it. Exposed so the app can also call
     /// it for a non-speech turn. Never reachable from a coglet.
     public func openBrowserTurn() { browserMailbox?.openTurn() }
-    /// Host-only explicit task end (no turn-end signal exists on the wire): closes
-    /// the coglet's non-kept task tabs through the native owner.
-    public func endBrowserTasks() { browserMailbox?.endTasks() }
+    /// Minimal native scheduler endpoint. A task/attempt owns a fresh runtime
+    /// stream: preceding guest output cannot be relabelled with its lifetime.
+    /// This is capability-authenticated in-process, NOT a Factory network API.
+    public func startBrowserTask(taskID: String, attempt: UInt64) async throws -> BrowserTaskLifetime {
+        guard !isTerminating, !busy, browserAttach != nil, !taskID.isEmpty,
+              taskID.utf8.count <= 128, attempt > 0 else { throw BrowserSurfaceMailboxError.unavailable }
+        if state != .stopped { await stop() }
+        guard !isTerminating, !busy, state == .stopped else { throw BrowserSurfaceMailboxError.unavailable }
+        scheduledBrowserTask = (taskID, attempt)
+        defer { scheduledBrowserTask = nil }
+        await boot(localReset: false)
+        guard state == .running, let browserMailbox else { throw BrowserSurfaceMailboxError.unavailable }
+        return browserMailbox.taskLifetime
+    }
+    private var scheduledBrowserTask: (id: String, attempt: UInt64)?
+
+    /// Only the trusted native scheduler receives this nonserializable handle.
+    /// Terminal receipt submission revokes immediately; acknowledgement remains
+    /// pending until the real native adapter has acknowledged task.end. Replays
+    /// never call cleanup twice. Unknown/foreign/runtime-stale handles are refused.
+    public func endBrowserTasks(_ lifetime: BrowserTaskLifetime) -> BrowserTaskCleanupStatus {
+        guard let browserMailbox else { return .rejected }
+        return browserMailbox.terminal(lifetime)
+    }
+
+    /// Scheduled task input does not create a new local speech turn. The exact
+    /// issued lifetime must still own this stream, before and after actor awaits.
+    public func submitBrowserTaskTranscript(_ text: String, lifetime: BrowserTaskLifetime) async throws {
+        guard !isTerminating, state == .running, !busy, let browserMailbox,
+              browserMailbox.taskLifetime === lifetime else { throw BrowserSurfaceMailboxError.unavailable }
+        try browserMailbox.admitTaskInput(lifetime)
+        let expected = generation, outputEpoch = output.epoch
+        do {
+            try refreshAppSurface()
+            let received = try await executor.transcript(text, generation: expected, outputEpoch: outputEpoch)
+            if generation == expected { deliver(received) }
+        } catch {
+            if generation == expected { haltForFault(); detachAppSurface(); try? await executor.stop(); fail(error) }
+            throw error
+        }
+    }
     private func detachAppSurface() {
         appMailbox?.retire(); setAppEvents?(nil); appMailbox = nil; appIncarnation = nil
         browserMailbox?.retire(); browserMailbox = nil
@@ -738,7 +779,7 @@ private final class HelperExitRelay: @unchecked Sendable {
         do {
             let mailbox = appAdapter.map { _ in AppSurfaceMailbox() }
             appMailbox = mailbox
-            let browser = browserAttach.map { _ in BrowserSurfaceMailbox() }
+            let browser = browserAttach.map { _ in BrowserSurfaceMailbox(schedulerTaskID: scheduledBrowserTask?.id, attempt: scheduledBrowserTask?.attempt ?? 1) }
             browserMailbox = browser
             if let browser { browserAttach?(browser) }
             // Native capture failures do not break legacy built-in-only hosts;

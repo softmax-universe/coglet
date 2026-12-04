@@ -9,5 +9,5 @@ let package = Package(name: "SoftmaxRuntime", platforms: [.macOS(.v14)],
         // S4a: SoftmaxCore supplies only the runtime-neutral BrowserSurfaceMailbox (Foundation-only);
         // Runtime never depends on the App/SoftmaxBrowser targets.
         .target(name: "SoftmaxRuntime", dependencies: [.product(name: "CogletSurface", package: "surface-swift"), .product(name: "CogletTypes", package: "surface-swift"), .product(name: "SoftmaxAppSurface", package: "Surface"), .product(name: "SoftmaxCore", package: "softmax-mac")]),
-        .testTarget(name: "RuntimeHostTests", dependencies: ["SoftmaxRuntime", .product(name: "SoftmaxCore", package: "softmax-mac")])
+        .testTarget(name: "RuntimeHostTests", dependencies: ["SoftmaxRuntime", .product(name: "SoftmaxCore", package: "softmax-mac"), .product(name: "SoftmaxBrowserRuntime", package: "softmax-mac"), .product(name: "SoftmaxBrowser", package: "softmax-mac"), .product(name: "SoftmaxBrowserKit", package: "softmax-mac")])
     ])

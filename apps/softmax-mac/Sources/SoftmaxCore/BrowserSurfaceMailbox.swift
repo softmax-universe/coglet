@@ -44,7 +44,7 @@ public enum BrowserSurfaceFence: Sendable, Equatable {
     /// The coglet's browser task is over (stop, kill, restart, termination,
     /// grant revocation): close non-kept task tabs.
     /// (`BrowserBridgeAdapter.endTask(cogletID:)` after any `stopAll`.)
-    case endTask(owner: String)
+    case endTask(owner: String, turn: UInt64)
 }
 
 public struct BrowserSurfaceReceipt: Sendable {
@@ -69,6 +69,29 @@ public struct BrowserSurfaceGrant: Sendable {
     }
 }
 
+/// Native scheduler capability. Not Codable and not constructible by guests,
+/// extension messages, or callers outside the host mailbox. Object identity,
+/// mailbox identity and turn are checked, not a caller-supplied task_id string.
+public final class BrowserTaskLifetime: @unchecked Sendable {
+    public let taskID: String
+    public let schedulerTaskID: String
+    public let attempt: UInt64
+    fileprivate let turn: UInt64
+    fileprivate weak var mailbox: BrowserSurfaceMailbox?
+    fileprivate var terminalAccepted = false
+    fileprivate var terminalSubmitted = false
+    fileprivate var acknowledged = false
+    fileprivate init(taskID: String = UUID().uuidString.lowercased(), schedulerTaskID: String,
+                     attempt: UInt64, turn: UInt64, mailbox: BrowserSurfaceMailbox) {
+        self.taskID = taskID; self.schedulerTaskID = schedulerTaskID
+        self.attempt = attempt; self.turn = turn; self.mailbox = mailbox
+    }
+}
+
+public enum BrowserTaskCleanupStatus: Sendable, Equatable {
+    case rejected, pending, acknowledged
+}
+
 /// One admitted action. Opaque identity; query authority with `isCurrent` right
 /// before any externally visible step (including after consent returns).
 public final class BrowserSurfaceCommand: @unchecked Sendable {
@@ -84,6 +107,7 @@ public final class BrowserSurfaceCommand: @unchecked Sendable {
     public let taskLabel: String?
     /// Native-only observation fence, pinned at admission (never guest CBOR).
     public let turnGeneration: UInt64
+    public let taskID: String
     fileprivate let identity = UUID()
     fileprivate weak var mailbox: BrowserSurfaceMailbox?
 
@@ -92,6 +116,7 @@ public final class BrowserSurfaceCommand: @unchecked Sendable {
         self.owner = owner; self.id = id; self.operation = operation; self.epoch = epoch
         self.deadline = deadline; self.args = args; self.taskLabel = taskLabel; self.mailbox = mailbox
         self.turnGeneration = turnGeneration
+        self.taskID = mailbox.lifetime!.taskID
     }
 
     /// False after stop/kill/revocation/expiry/deadline, after the person pressed
@@ -105,11 +130,13 @@ public final class BrowserSurfaceCommand: @unchecked Sendable {
 /// Opaque fixed-read reservation. This never begins or resumes browser control.
 public final class BrowserTabsRefresh: @unchecked Sendable {
     public let owner: String
+    public let taskID: String
     fileprivate let identity = UUID()
     fileprivate let turn: UInt64
     fileprivate weak var mailbox: BrowserSurfaceMailbox?
     fileprivate init(owner: String, turn: UInt64, mailbox: BrowserSurfaceMailbox) {
         self.owner = owner; self.turn = turn; self.mailbox = mailbox
+        self.taskID = mailbox.lifetime!.taskID
     }
     public var isCurrent: Bool { mailbox?.refreshIsCurrent(self) ?? false }
 }
@@ -160,6 +187,8 @@ public final class BrowserSurfaceMailbox: @unchecked Sendable {
     private var rows: [UUID: Row] = [:]
     private var sequence: UInt64 = 0
     private var taskOwners: Set<String> = []
+    private var lifetime: BrowserTaskLifetime?
+    private var endingLifetimes: [String: BrowserTaskLifetime] = [:]
     // A task-end boundary revokes authority synchronously. No new task may
     // begin until native cleanup acknowledges this exact owner's end.
     private var turn: UInt64 = 0
@@ -179,8 +208,11 @@ public final class BrowserSurfaceMailbox: @unchecked Sendable {
     private var handlers: Handlers?
 
     /// Must use the SAME monotonic microsecond clock/epoch as the SDK session.
-    public init(clock: @escaping @Sendable () -> UInt64 = { DispatchTime.now().uptimeNanoseconds / 1_000 }) {
+    public init(schedulerTaskID: String? = nil, attempt: UInt64 = 1,
+                clock: @escaping @Sendable () -> UInt64 = { DispatchTime.now().uptimeNanoseconds / 1_000 }) {
         self.clock = clock
+        lifetime = BrowserTaskLifetime(schedulerTaskID: schedulerTaskID ?? ("local-turn-" + UUID().uuidString.lowercased()),
+                                       attempt: attempt, turn: 0, mailbox: self)
     }
 
     private func sampleLocked() -> UInt64? {
@@ -212,7 +244,7 @@ public final class BrowserSurfaceMailbox: @unchecked Sendable {
                 continue
             }
             rows[id]?.stage = .running
-            let starts = taskOwners.insert(row.command.owner).inserted
+            let starts = taskOwners.insert(row.command.taskID).inserted
             return (row.command, starts)
         }
         return nil
@@ -256,6 +288,8 @@ public final class BrowserSurfaceMailbox: @unchecked Sendable {
     }
 
     public var turnGeneration: UInt64 { lock.withLock { turn } }
+    /// Native-only issued capability. Never encoded on the guest wire.
+    public var taskLifetime: BrowserTaskLifetime { lock.withLock { lifetime! } }
 
     /// Host-only check for arming a waiting observer. Cleanup after Stop,
     /// retirement or grant expiry may release tabs but cannot retain observers.
@@ -328,7 +362,7 @@ public final class BrowserSurfaceMailbox: @unchecked Sendable {
         lock.lock(); defer { lock.unlock() }
         guard Self.actionOperations.contains(operation) else { throw BrowserSurfaceMailboxError.permissionDenied }
         guard active, let now = sampleLocked(), let grant, grant.expires > now else { throw BrowserSurfaceMailboxError.unavailable }
-        guard grant.owner == owner, grant.operations.contains(operation), !controlClosed else { throw BrowserSurfaceMailboxError.permissionDenied }
+        guard grant.owner == owner, grant.operations.contains(operation), !controlClosed, lifetime?.terminalAccepted == false else { throw BrowserSurfaceMailboxError.permissionDenied }
         guard rows.count < Self.maxPending else { throw BrowserSurfaceMailboxError.resourceExhausted }
     }
 
@@ -339,7 +373,7 @@ public final class BrowserSurfaceMailbox: @unchecked Sendable {
             lock.lock(); defer { lock.unlock() }
             guard Self.actionOperations.contains(operation) else { throw BrowserSurfaceMailboxError.permissionDenied }
             guard active, let now = sampleLocked(), self.epoch == epoch, let grant, grant.expires > now else { throw BrowserSurfaceMailboxError.unavailable }
-            guard grant.owner == owner, grant.operations.contains(operation), !controlClosed, deadline > now else {
+            guard grant.owner == owner, grant.operations.contains(operation), !controlClosed, lifetime?.terminalAccepted == false, deadline > now else {
                 throw BrowserSurfaceMailboxError.permissionDenied
             }
             guard rows.count < Self.maxPending else { throw BrowserSurfaceMailboxError.resourceExhausted }
@@ -441,7 +475,11 @@ public final class BrowserSurfaceMailbox: @unchecked Sendable {
         // the next action skip the required fresh task.begin.
         endTasks()
         lock.lock(); defer { lock.unlock() }
-        if active { controlClosed = false }
+        if active {
+            lifetime = BrowserTaskLifetime(schedulerTaskID: "local-turn-" + UUID().uuidString.lowercased(),
+                                           attempt: 1, turn: turn, mailbox: self)
+            controlClosed = false
+        }
     }
 
     public var isControlClosed: Bool { lock.lock(); defer { lock.unlock() }; return controlClosed }
@@ -461,22 +499,62 @@ public final class BrowserSurfaceMailbox: @unchecked Sendable {
 
     /// Host-only explicit task end (the surface protocol carries no turn-end signal):
     /// asks the native owner to close this incarnation's non-kept task tabs while
-    /// leaving control open. Revokes the old turn before cancelling; a late
+    /// refusing further effects until a new host turn. Revokes the old turn before cancelling; a late
     /// consent callback cannot dispatch. New work waits for native cleanup.
     public func endTasks() {
         lock.lock()
+        let cleanup = endTasksLocked()
+        lock.unlock()
+        dispatchCleanup(cleanup)
+    }
+
+    public func admitTaskInput(_ token: BrowserTaskLifetime) throws {
+        lock.lock(); defer { lock.unlock() }
+        guard active, !controlClosed, lifetime === token, token.turn == turn,
+              !token.terminalAccepted else { throw BrowserSurfaceMailboxError.unavailable }
+    }
+
+    /// The authenticated in-process terminal-event endpoint. Possession of the
+    /// exact issued, nonserializable capability authenticates its native caller;
+    /// this is not a remote Factory transport or a guest completion operation.
+    /// Replays only read the original acknowledgement and cannot affect a successor.
+    public func terminal(_ token: BrowserTaskLifetime) -> BrowserTaskCleanupStatus {
+        lock.lock()
+        guard token.mailbox === self else { lock.unlock(); return .rejected }
+        if token.terminalSubmitted {
+            let status: BrowserTaskCleanupStatus = token.acknowledged ? .acknowledged : .pending
+            lock.unlock(); return status
+        }
+        guard active, lifetime === token, token.turn == turn, !token.terminalAccepted else { lock.unlock(); return .rejected }
+        token.terminalSubmitted = true
+        let cleanup = endTasksLocked()
+        let status: BrowserTaskCleanupStatus = token.acknowledged ? .acknowledged : .pending
+        lock.unlock()
+        dispatchCleanup(cleanup)
+        return status
+    }
+
+    private typealias Cleanup = (tasks: [Task<Void, Never>], owners: Set<String>, handlers: Handlers?, turn: UInt64)
+    private func dispatchCleanup(_ cleanup: Cleanup) {
+        for task in cleanup.tasks { task.cancel() }
+        for owner in cleanup.owners.sorted() { cleanup.handlers?.fence(.endTask(owner: owner, turn: cleanup.turn)) }
+    }
+    private func endTasksLocked() -> Cleanup {
         let owners = active ? taskOwners : []
+        if let lifetime, !lifetime.terminalAccepted {
+            lifetime.terminalAccepted = true
+            lifetime.acknowledged = owners.isEmpty
+            if !owners.isEmpty { endingLifetimes[lifetime.taskID] = lifetime }
+        }
         turn &+= 1
+        let endedTurn = turn
         events.removeAll { $0.operation == "browser.navigated" }
         let tasks = cancelAllLocked()
         tabs = nil
         refreshRequested = grant?.operations.contains("browser.tabs") ?? false
         taskOwners = []
         endingOwners.formUnion(owners)
-        let handlers = self.handlers
-        lock.unlock()
-        for task in tasks { task.cancel() }
-        for owner in owners.sorted() { handlers?.fence(.endTask(owner: owner)) }
+        return (tasks, owners, self.handlers, endedTurn)
     }
 
     /// Native-only acknowledgement after endTask has finished. A retired
@@ -484,6 +562,7 @@ public final class BrowserSurfaceMailbox: @unchecked Sendable {
     public func didEndTask(owner: String) {
         lock.lock()
         endingOwners.remove(owner)
+        endingLifetimes.removeValue(forKey: owner)?.acknowledged = true
         let wake = active && endingOwners.isEmpty ? handlers?.wake : nil
         lock.unlock()
         wake?()
@@ -498,13 +577,14 @@ public final class BrowserSurfaceMailbox: @unchecked Sendable {
     private func fence(retire shouldRetire: Bool) {
         lock.lock()
         let (tasks, owners, handlers) = fenceLocked(retire: shouldRetire)
+        let endedTurn = turn
         let notify = everActive && !stopNotified
         if notify { stopNotified = true }
         lock.unlock()
         for task in tasks { task.cancel() }
         guard notify, let handlers else { return }
         handlers.fence(.stopAll)
-        for owner in owners.sorted() { handlers.fence(.endTask(owner: owner)) }
+        for owner in owners.sorted() { handlers.fence(.endTask(owner: owner, turn: endedTurn)) }
     }
 
     @discardableResult
@@ -555,7 +635,7 @@ public final class BrowserSurfaceMailbox: @unchecked Sendable {
         guard rows[command.identity]?.turn == turn,
               active, epoch == command.epoch, let grant, grant.owner == command.owner,
               grant.operations.contains(command.operation), grant.expires > now else { return .cancelled }
-        if controlClosed { return .failed(code: "permission_denied") }
+        if controlClosed || lifetime?.terminalAccepted != false { return .failed(code: "permission_denied") }
         if command.deadline <= now { return .failed(code: "deadline_exceeded") }
         return nil
     }

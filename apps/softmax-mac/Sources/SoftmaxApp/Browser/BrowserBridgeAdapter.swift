@@ -90,7 +90,8 @@ public actor BrowserBridgeAdapter {
     private var pendingOperation: [String: String] = [:]
     private var frames: [String: String] = [:]
     private var commitInFlight = false
-    private var activeTasks: Set<String> = []
+    private var activeTasks: [String: String] = [:]
+    private var localTaskIDs: [String: String] = [:]
 
     public init(
         policy: @escaping @Sendable () -> BrowserPolicySnapshot,
@@ -181,47 +182,50 @@ public actor BrowserBridgeAdapter {
 
     // MARK: Task lifecycle (host-only operations)
 
-    public func beginTask(cogletID: String, label: String?, observationScope: String? = nil) async throws {
+    public func beginTask(cogletID: String, label: String?, taskID: String? = nil, observationScope: String? = nil) async throws {
+        let token = context(cogletID, label, taskID: taskID).taskID
         // A previous incarnation may have failed its bounded cleanup. Never
         // resume that same extension task and silently inherit its authority.
-        if activeTasks.contains(cogletID), !(await endTask(cogletID: cogletID)) {
+        if activeTasks[token] != nil, !(await endTask(cogletID: cogletID, taskID: token)) {
             throw BrowserBridgeError.unavailable("previous browser task cleanup is incomplete")
         }
-        activeTasks.insert(cogletID)
-        _ = try await request("task.begin", args: .object([:]), context: context(cogletID, label, observationScope: observationScope))
+        activeTasks[token] = cogletID
+        _ = try await request("task.begin", args: .object([:]), context: context(cogletID, label, taskID: token, observationScope: observationScope))
     }
 
     @discardableResult
-    public func endTask(cogletID: String, observationScope: String? = nil) async -> Bool {
-        guard activeTasks.contains(cogletID) else { return true }
-        do { _ = try await request("task.end", args: .object([:]), context: context(cogletID, nil, observationScope: observationScope)) }
+    public func endTask(cogletID: String, taskID: String? = nil, observationScope: String? = nil) async -> Bool {
+        let token = taskID ?? localTaskIDs[cogletID] ?? ""
+        guard let principal = activeTasks[token] else { return true }
+        do { _ = try await request("task.end", args: .object([:]), context: context(principal, nil, taskID: token, observationScope: observationScope)) }
         catch { return false } // Retain custody until cleanup is acknowledged.
-        activeTasks.remove(cogletID)
-        _ = await frameStore.purgeOwner(cogletID)
+        activeTasks[token] = nil
+        if localTaskIDs[principal] == token { localTaskIDs[principal] = nil }
+        _ = await frameStore.purgeOwner(principal)
         return true
     }
 
     // MARK: CBOR control-wire dispatch
 
-    public func handle(_ operation: String, args: CBORValue, cogletID: String, taskLabel: String? = nil,
+    public func handle(_ operation: String, args: CBORValue, cogletID: String, taskLabel: String? = nil, taskID: String? = nil,
                        observationScope: String? = nil,
                        authorized: @escaping @Sendable () -> Bool = { true }) async throws -> CBORValue {
         guard let json = Self.json(from: args) else { throw BrowserBridgeError.invalidArgument("args") }
-        let result = try await perform(operation, args: json, cogletID: cogletID, taskLabel: taskLabel, observationScope: observationScope, authorized: authorized)
+        let result = try await perform(operation, args: json, cogletID: cogletID, taskLabel: taskLabel, taskID: taskID, observationScope: observationScope, authorized: authorized)
         guard let out = Self.cbor(from: result) else { throw BrowserBridgeError.internalError("result") }
         return out
     }
 
     // MARK: Operations
 
-    public func perform(_ operation: String, args: BrowserJSON, cogletID: String, taskLabel: String? = nil,
+    public func perform(_ operation: String, args: BrowserJSON, cogletID: String, taskLabel: String? = nil, taskID: String? = nil,
                         observationScope: String? = nil,
                         authorized: @escaping @Sendable () -> Bool = { true }) async throws -> BrowserJSON {
         guard authorized(), !Task.isCancelled else { throw BrowserBridgeError.cancelled }
         guard !commitInFlight else { throw BrowserBridgeError.conflict("native confirmation is pending") }
         let validated = try BrowserOperationPolicy.validateGuest(operation: operation, args: args)
         let snapshot = policy()
-        let context = context(cogletID, taskLabel, snapshot, observationScope: observationScope)
+        let context = context(cogletID, taskLabel, snapshot, taskID: taskID, observationScope: observationScope)
         if operation == "browser.open" {
             try checkNavigable(url: validated["url"]?.stringValue ?? "", snapshot)
         }
@@ -316,10 +320,11 @@ public actor BrowserBridgeAdapter {
     // MARK: Policy
 
     private func context(_ cogletID: String, _ label: String?, _ snapshot: BrowserPolicySnapshot? = nil,
-                         observationScope: String? = nil) -> BrowserTaskContext {
+                         taskID: String? = nil, observationScope: String? = nil) -> BrowserTaskContext {
         let snap = snapshot ?? policy()
+        if taskID == nil, localTaskIDs[cogletID] == nil { localTaskIDs[cogletID] = UUID().uuidString.lowercased() }
         return BrowserTaskContext(
-            taskID: cogletID,
+            taskID: taskID ?? localTaskIDs[cogletID]!,
             taskLabel: label.map { BrowserLimits.truncate($0, maxBytes: 64) },
             allowedOrigins: Array(snap.allowedOrigins.prefix(BrowserLimits.maxOriginsPerList)),
             blockedOrigins: Array(snap.blockedOrigins.prefix(BrowserLimits.maxOriginsPerList)),

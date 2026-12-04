@@ -20,6 +20,51 @@ private final class MailboxFenceLog: @unchecked Sendable {
 }
 
 final class BrowserSurfaceMailboxTests: XCTestCase {
+    func testNativeSchedulerTerminalCapabilityAndExactCleanupAcknowledgement() throws {
+        let (mailbox, _, log) = try make()
+        let lifetime = mailbox.taskLifetime
+        XCTAssertNotEqual(lifetime.taskID, owner)
+        try enqueue(mailbox, "running")
+        let command = try XCTUnwrap(mailbox.nextRunnable()).command
+        XCTAssertEqual(command.taskID, lifetime.taskID)
+        try enqueue(mailbox, "queued")
+        XCTAssertEqual(mailbox.terminal(lifetime), .pending)
+        XCTAssertFalse(command.isCurrent)
+        XCTAssertThrowsError(try enqueue(mailbox, "after-terminal"))
+        XCTAssertThrowsError(try mailbox.admitTaskInput(lifetime))
+        XCTAssertEqual(mailbox.terminal(lifetime), .pending)
+        XCTAssertEqual(log.all.count, 1, "replayed terminal must not issue another Kill/end")
+        mailbox.didEndTask(owner: owner)
+        XCTAssertEqual(mailbox.terminal(lifetime), .pending, "coglet identity is not a cleanup ticket")
+        mailbox.didEndTask(owner: lifetime.taskID)
+        XCTAssertEqual(mailbox.terminal(lifetime), .acknowledged)
+        mailbox.openTurn()
+        let next = mailbox.taskLifetime
+        XCTAssertNotEqual(next.taskID, lifetime.taskID)
+        XCTAssertEqual(mailbox.terminal(lifetime), .acknowledged)
+        XCTAssertNoThrow(try enqueue(mailbox, "successor"))
+        let (foreign, _, _) = try make()
+        XCTAssertEqual(foreign.terminal(next), .rejected)
+        mailbox.openTurn()
+        XCTAssertEqual(mailbox.terminal(next), .rejected, "superseded, never-submitted terminal is stale")
+    }
+
+    func testHostSchedulerIdentityIsNativeOnlyAndFreshAcrossMailboxIncarnations() throws {
+        let a = BrowserSurfaceMailbox(schedulerTaskID: "factory-task", attempt: 7)
+        let b = BrowserSurfaceMailbox(schedulerTaskID: "factory-task", attempt: 8)
+        for box in [a, b] {
+            try box.activate(incarnation: 1, epoch: 7,
+                grant: .init(owner: owner, operations: control, expires: UInt64.max))
+        }
+        XCTAssertEqual(a.taskLifetime.schedulerTaskID, "factory-task")
+        XCTAssertEqual(a.taskLifetime.attempt, 7)
+        XCTAssertNotEqual(a.taskLifetime.taskID, b.taskLifetime.taskID)
+        XCTAssertEqual(b.terminal(a.taskLifetime), .rejected)
+        XCTAssertNoThrow(try a.admitTaskInput(a.taskLifetime))
+        XCTAssertEqual(a.terminal(a.taskLifetime), .acknowledged, "no acquired tabs means no cleanup debt")
+        XCTAssertThrowsError(try a.admitTaskInput(a.taskLifetime))
+    }
+
     private let owner = "coglet-a"
     private let control: Set<String> = ["browser.open", "browser.snapshot", "browser.keep", "browser.close", "browser.extract"]
 
@@ -135,7 +180,7 @@ final class BrowserSurfaceMailboxTests: XCTestCase {
         XCTAssertTrue(running.isCurrent)
         mailbox.stop(); mailbox.stop()
         XCTAssertFalse(running.isCurrent, "a Kill that lands during consent must not be followed by an effect")
-        XCTAssertEqual(log.all, [.stopAll, .endTask(owner: owner)], "one stop, one task end")
+        XCTAssertEqual(log.all, [.stopAll, .endTask(owner: running.taskID, turn: mailbox.turnGeneration)], "one stop, one task end")
         XCTAssertNil(mailbox.nextRunnable())
         // Queued work is cancelled; the entered effect reports its own actual result.
         let first = mailbox.drainReceipts()
@@ -177,8 +222,8 @@ final class BrowserSurfaceMailboxTests: XCTestCase {
         XCTAssertFalse(running.isCurrent)
         mailbox.finish(running, .cancelled)
         XCTAssertNil(mailbox.nextRunnable(), "next turn must wait for old-task cleanup")
-        XCTAssertEqual(log.all, [.endTask(owner: owner)])
-        mailbox.didEndTask(owner: owner)
+        XCTAssertEqual(log.all, [.endTask(owner: running.taskID, turn: mailbox.turnGeneration)])
+        mailbox.didEndTask(owner: running.taskID)
         XCTAssertTrue(try XCTUnwrap(mailbox.nextRunnable()).startsTask)
     }
 
@@ -350,13 +395,16 @@ final class BrowserSurfaceMailboxTests: XCTestCase {
         try enqueue(mailbox, "a")
         let command = try XCTUnwrap(mailbox.nextRunnable()).command
         mailbox.finish(command, .succeeded([0xa0]))
+        let endedTurn = mailbox.turnGeneration + 1
         mailbox.endTasks(); mailbox.endTasks()
-        XCTAssertEqual(log.all, [.endTask(owner: owner)])
+        XCTAssertEqual(log.all, [.endTask(owner: command.taskID, turn: endedTurn)])
+        XCTAssertThrowsError(try enqueue(mailbox, "after-terminal"))
+        mailbox.openTurn()
         try enqueue(mailbox, "b")
         XCTAssertNil(mailbox.nextRunnable(), "a new begin must wait for acknowledged native cleanup")
         mailbox.didEndTask(owner: "wrong-owner")
         XCTAssertNil(mailbox.nextRunnable())
-        mailbox.didEndTask(owner: owner)
+        mailbox.didEndTask(owner: command.taskID)
         XCTAssertTrue(try XCTUnwrap(mailbox.nextRunnable()).startsTask, "a later action begins a fresh task")
     }
 
@@ -379,7 +427,7 @@ final class BrowserSurfaceMailboxTests: XCTestCase {
         await fulfillment(of: [cancelled], timeout: 2)
         XCTAssertEqual(mailbox.drainReceipts().map(\.id), ["old-queued"])
         try enqueue(mailbox, "new")
-        mailbox.didEndTask(owner: owner)
+        mailbox.didEndTask(owner: command.taskID)
         XCTAssertNil(mailbox.nextRunnable(), "a non-cooperative entered effect retains its slot until it reports")
         mailbox.finish(command, .cancelled)
         XCTAssertEqual(mailbox.drainReceipts().map(\.id), ["consent"])
@@ -399,7 +447,7 @@ final class BrowserSurfaceMailboxTests: XCTestCase {
         mailbox.attach(task: task, to: command)
         await fulfillment(of: [cancelled], timeout: 2)
         mailbox.retire()
-        mailbox.didEndTask(owner: owner)
+        mailbox.didEndTask(owner: command.taskID)
         mailbox.openTurn()
         XCTAssertFalse(command.isCurrent)
         XCTAssertThrowsError(try enqueue(mailbox, "late"))

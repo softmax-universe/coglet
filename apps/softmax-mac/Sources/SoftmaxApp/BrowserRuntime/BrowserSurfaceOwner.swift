@@ -40,8 +40,7 @@ final class BrowserSurfaceOwner: @unchecked Sendable {
                     // Never queue Kill behind the action/consent it revokes.
                     let killed = Task { await adapter.kill(reason: "runtime_kill", emitEvent: false) }
                     lane.submit { await killed.value }
-                case .endTask(let owner):
-                    let turn = mailbox?.turnGeneration
+                case .endTask(let owner, let turn):
                     let killed = Task { await adapter.kill(reason: "runtime_kill", emitEvent: false) }
                     lane.submit { [weak mailbox, weak self] in
                         await killed.value
@@ -50,7 +49,7 @@ final class BrowserSurfaceOwner: @unchecked Sendable {
                         // or replacement mailbox while cleanup waited in lane.
                         let scope = self?.lock.withLock { () -> String? in
                             guard let self, let mailbox, self.mailbox === mailbox,
-                                  self.adapter === adapter, let turn, mailbox.allowsObservation(expectedTurn: turn) else { return nil }
+                                  self.adapter === adapter, mailbox.allowsObservation(expectedTurn: turn) else { return nil }
                             self.installObservationLocked(mailbox: mailbox, adapter: adapter, turn: mailbox.turnGeneration)
                             return self.observationScope
                         }
@@ -59,7 +58,7 @@ final class BrowserSurfaceOwner: @unchecked Sendable {
                         // retain this lane forever. A later begin retries the
                         // adapter's retained custody before sending task.begin.
                         for attempt in 0..<2 {
-                            if await adapter.endTask(cogletID: owner, observationScope: scope) {
+                            if await adapter.endTask(cogletID: owner, taskID: owner, observationScope: scope) {
                                 mailbox?.didEndTask(owner: owner)
                                 return
                             }
@@ -125,7 +124,7 @@ final class BrowserSurfaceOwner: @unchecked Sendable {
                     guard refresh.isCurrent else { mailbox.finishTabsRefresh(refresh, bytes: nil); return }
                     var bytes: [UInt8]?
                     do {
-                        let tabs = try await adapter.handle("browser.tabs", args: .map([]), cogletID: refresh.owner,
+                        let tabs = try await adapter.handle("browser.tabs", args: .map([]), cogletID: refresh.owner, taskID: refresh.taskID,
                                                             authorized: { refresh.isCurrent })
                         bytes = try CogletTypes.CBORCodec.encodeProfile(tabs)
                     } catch { /* A fixed-read failure does not Kill physical control. */ }
@@ -148,7 +147,7 @@ final class BrowserSurfaceOwner: @unchecked Sendable {
         guard command.isCurrent, !Task.isCancelled else { return .cancelled }
         do {
             if startsTask {
-                do { try await adapter.beginTask(cogletID: command.owner, label: command.taskLabel, observationScope: observationScope) }
+                do { try await adapter.beginTask(cogletID: command.owner, label: command.taskLabel, taskID: command.taskID, observationScope: observationScope) }
                 catch {
                     // nextRunnable already reserved the task start. No later
                     // command may skip begin after a failed/ambiguous start.
@@ -159,7 +158,7 @@ final class BrowserSurfaceOwner: @unchecked Sendable {
             guard command.isCurrent, !Task.isCancelled else { return .cancelled }
             let args = try CogletTypes.CBORCodec.decodeProfile(command.args)
             let value = try await adapter.handle(command.operation, args: args, cogletID: command.owner,
-                                                 taskLabel: command.taskLabel, observationScope: observationScope, authorized: { command.isCurrent })
+                                                 taskLabel: command.taskLabel, taskID: command.taskID, observationScope: observationScope, authorized: { command.isCurrent })
             guard command.isCurrent else { return .cancelled }
             return .succeeded(try CogletTypes.CBORCodec.encodeProfile(value))
         } catch is CancellationError {

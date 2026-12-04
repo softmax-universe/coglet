@@ -4,20 +4,51 @@ import CogletSurface
 import CogletTypes
 import SoftmaxCore
 @testable import SoftmaxRuntime
+import SoftmaxBrowser
+import SoftmaxBrowserKit
+@testable import SoftmaxBrowserRuntime
 
-private final class FenceRecorder: @unchecked Sendable {
-    private let lock = NSLock()
-    private var values: [BrowserSurfaceFence] = []
-    private var running = true
-    private var executed = 0
-    func record(_ fence: BrowserSurfaceFence) { lock.lock(); values.append(fence); lock.unlock() }
-    var fences: [BrowserSurfaceFence] { lock.lock(); defer { lock.unlock() }; return values }
-    var count: Int { lock.lock(); defer { lock.unlock() }; return executed }
-    func didExecute() { lock.lock(); executed += 1; lock.unlock() }
+private struct SchedulerConsent: BrowserConsentPresenting {
+    func requestConsent(_ request: BrowserConsentRequest) async -> Bool { false }
+    func cancelAll() async {}
 }
 
-/// Real cogletd helper (WAMR over the private socket) and the production RuntimeHost with a FAKE
-/// native executor behind the Core mailbox. Not the extension, not BrowserBridgeAdapter, not the app.
+/// Recording native wire peer; NOT a signed extension or a real Chromium tab.
+private final class SchedulerTransport: BrowserBridgeTransport, @unchecked Sendable {
+    private let lock = NSLock()
+    private var messages: [BrowserJSON] = []
+    private var reply: (@Sendable (Data) -> Void)?
+    private var holdEnd = true
+    var all: [BrowserJSON] { lock.withLock { messages } }
+    func connect(_ reply: @escaping @Sendable (Data) -> Void) { lock.withLock { self.reply = reply } }
+    func close() {}
+    func send(_ data: Data) throws {
+        let message = try BrowserJSON.parse(data, maxBytes: BrowserLimits.maxToBrowserMessageBytes)
+        let held = lock.withLock {
+            messages.append(message)
+            return message["operation"]?.stringValue == "task.end" && holdEnd
+        }
+        if !held { respond(message) }
+    }
+    func releaseEnd() {
+        let message = lock.withLock {
+            holdEnd = false
+            return messages.last { $0["operation"]?.stringValue == "task.end" }
+        }
+        if let message { respond(message) }
+    }
+    private func respond(_ message: BrowserJSON) {
+        guard let id = message["id"], let data = try? BrowserJSON.object([
+            "id": id, "result": .object([:])
+        ]).serialized() else { return }
+        lock.withLock { reply }?(data)
+    }
+}
+
+/// Real cogletd/WAMR -> RuntimeHost -> mailbox -> production native owner/adapter.
+/// The final native wire peer is a recording fixture, not a signed browser.
+/// The host capability endpoint is the native terminal-event source under test;
+/// this does not claim that a remote Factory subscription exists.
 final class RuntimeBrowserSurfaceTests: XCTestCase {
     @MainActor func testBrowserCatalogActionFlowsThroughMailboxAndKillFencesNativeOwner() async throws {
         let source = try XCTUnwrap(ProcessInfo.processInfo.environment["SOFTMAX_ECHO_INSTALL"])
@@ -45,27 +76,23 @@ final class RuntimeBrowserSurfaceTests: XCTestCase {
         configuration["setup"] = setup; configuration["wal"] = root.appendingPathComponent("state.wal").path
         try JSONSerialization.data(withJSONObject: configuration, options: [.sortedKeys]).write(to: root.appendingPathComponent("runtime.json"))
 
-        let recorder = FenceRecorder()
+        let adapter = BrowserBridgeAdapter(policy: { .init() }, consent: SchedulerConsent())
+        let transport = SchedulerTransport()
+        let connection = await adapter.attach(transport)
+        transport.connect { data in Task { await adapter.receive(data, generation: connection) } }
+        let native = BrowserSurfaceOwner()
         var attached: BrowserSurfaceMailbox?
-        var executor: Task<Void, Never>?
         let host = RuntimeHost(directory: root)
         host.automaticallyPolls = false
-        addTeardownBlock { @MainActor in executor?.cancel(); await host.stop() }
+        addTeardownBlock { @MainActor in transport.releaseEnd(); native.detach(); await host.stop() }
         host.installBrowserSurface { mailbox in
             attached = mailbox
-            mailbox.setHandlers(.init(wake: {}, fence: { recorder.record($0) }))
-            // Fake native owner: executes through the mailbox exactly as the App glue must.
-            executor = Task.detached {
-                while !Task.isCancelled {
-                    if let next = mailbox.nextRunnable() {
-                        guard next.command.isCurrent else { mailbox.finish(next.command, .cancelled); continue }
-                        recorder.didExecute()
-                        mailbox.finish(next.command, .succeeded((try? CogletTypes.CBORCodec.encodeProfile(.map([]))) ?? []))
-                    } else { try? await Task.sleep(for: .milliseconds(5)) }
-                }
-            }
+            native.attach(mailbox: mailbox, adapter: adapter)
         }
-        await host.start()
+        let lifetime = try await host.startBrowserTask(taskID: "scheduler-task", attempt: 3)
+        XCTAssertEqual(lifetime.schedulerTaskID, "scheduler-task")
+        XCTAssertEqual(lifetime.attempt, 3)
+        XCTAssertNotEqual(lifetime.taskID, owner)
         XCTAssertEqual(host.state, .running, host.errorMessage ?? "")
         XCTAssertNotNil(attached)
         let deadline = Date().addingTimeInterval(10)
@@ -78,13 +105,31 @@ final class RuntimeBrowserSurfaceTests: XCTestCase {
             try await Task.sleep(for: .milliseconds(20))
         } while Date() < deadline
         XCTAssertEqual(outcome?["status"], .text("succeeded"), "browser action must complete via the native mailbox receipt")
-        XCTAssertEqual(recorder.count, 1)
         XCTAssertTrue(host.actions.isEmpty, "browser actions must never enter RuntimeAction speech decoding")
-        // Host stop is the runtime Kill path: it fences the native owner and ends the task.
-        await host.stop()
-        XCTAssertTrue(recorder.fences.contains(.stopAll))
-        XCTAssertTrue(recorder.fences.contains(.endTask(owner: owner)))
+        for message in transport.all where message["operation"] != nil {
+            XCTAssertEqual(message["context"]?["task_id"]?.stringValue, lifetime.taskID)
+        }
+        XCTAssertEqual(host.endBrowserTasks(lifetime), .pending)
+        XCTAssertEqual(host.endBrowserTasks(lifetime), .pending)
         XCTAssertNil(attached?.nextRunnable())
         XCTAssertThrowsError(try attached?.enqueue(owner: owner, id: "late", operation: "browser.keep", args: [0xa0], taskLabel: nil, epoch: 1, deadline: UInt64.max))
+        for _ in 0..<300 {
+            if transport.all.contains(where: { $0["operation"]?.stringValue == "task.end" }) { break }
+            try await Task.sleep(for: .milliseconds(10))
+        }
+        XCTAssertEqual(transport.all.filter { $0["operation"]?.stringValue == "task.end" }.count, 1)
+        XCTAssertEqual(host.endBrowserTasks(lifetime), .pending, "submission is not cleanup acknowledgement")
+        transport.releaseEnd()
+        for _ in 0..<300 {
+            if host.endBrowserTasks(lifetime) == .acknowledged { break }
+            try await Task.sleep(for: .milliseconds(10))
+        }
+        XCTAssertEqual(host.endBrowserTasks(lifetime), .acknowledged)
+        XCTAssertEqual(host.state, .running, "automatic terminal cleanup does not require a session stop/new input")
+        let foreign = BrowserSurfaceMailbox(schedulerTaskID: "scheduler-task", attempt: 3).taskLifetime
+        XCTAssertEqual(host.endBrowserTasks(foreign), .rejected)
+        XCTAssertEqual(transport.all.filter { $0["operation"]?.stringValue == "task.end" }.count, 1)
+        await host.stop()
+        XCTAssertEqual(host.endBrowserTasks(lifetime), .rejected)
     }
 }

@@ -113,7 +113,7 @@ final class BrowserSurfaceOwnerTests: XCTestCase {
         defer { native.detach() }
         try enqueue(box, "old")
         await eventually("first begin dispatched") { transport.operations.contains("task.begin") }
-        box.endTasks()
+        box.openTurn()
         try enqueue(box, "successor")
         await eventually("failed cleanup retried") { transport.operations.filter { $0 == "task.end" }.count == 2 }
         XCTAssertEqual(transport.operations.filter { $0 == "task.begin" }.count, 1)
@@ -196,7 +196,7 @@ final class BrowserSurfaceOwnerTests: XCTestCase {
         }
         try await navigate(oldScope)
         // An already queued old-turn event must not cross the boundary either.
-        box.endTasks()
+        box.openTurn()
         XCTAssertTrue(box.drainEvents().isEmpty)
         try await navigate(oldScope)
         XCTAssertTrue(box.drainEvents().isEmpty, "old navigation is fenced before native cleanup finishes")
@@ -244,6 +244,7 @@ final class BrowserSurfaceOwnerTests: XCTestCase {
         XCTAssertTrue(box.drainEvents().isEmpty)
         try await navigate(waiting)
         XCTAssertEqual(box.drainEvents().map(\.operation), ["browser.navigated"], "waiting observation survives execution task end")
+        box.openTurn() // A new host attempt, never a guest resurrection of the terminal task.
         let sameTurn = box.turnGeneration
         try enqueue(box, "resume")
         await eventually("resumed effect completed") { box.drainReceipts().contains { $0.id == "resume" } }
