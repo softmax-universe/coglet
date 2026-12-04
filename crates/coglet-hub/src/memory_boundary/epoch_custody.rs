@@ -162,6 +162,9 @@ impl Store {
         let tx = self
             .db
             .transaction_with_behavior(TransactionBehavior::Immediate)?;
+        if action == 0 {
+            refuse_session_managed(&tx, &w.target)?;
+        }
         let result = epoch_transition_tx(&tx, w, i, epoch, parent, pin, expected, action, now)?;
         tx.commit()?;
         Ok(result)
@@ -187,6 +190,7 @@ impl Store {
         let tx = self
             .db
             .transaction_with_behavior(TransactionBehavior::Immediate)?;
+        refuse_session_managed(&tx, &w.target)?;
         let mut receipts = Vec::new();
         for write in writes {
             receipts.push(super::actor_write::actor_write_admit_tx(
@@ -199,8 +203,23 @@ impl Store {
     }
 }
 
+// Legacy entrypoints must not reserve an epoch outside the atomic session
+// owner. The session path calls the transaction helper directly; ordinary
+// installed/begin/complete transitions remain shared and original-ID fenced.
+fn refuse_session_managed(tx: &Transaction<'_>, target: &str) -> Result<()> {
+    let managed: bool = tx.query_row(
+        "SELECT EXISTS(SELECT 1 FROM scoped_memory_actor_sessions_v1 WHERE target=?1)",
+        [target],
+        |r| r.get(0),
+    )?;
+    if managed {
+        return Err(Error::Denied);
+    }
+    Ok(())
+}
+
 #[allow(clippy::too_many_arguments)]
-fn epoch_transition_tx(
+pub(super) fn epoch_transition_tx(
     tx: &Transaction<'_>,
     w: &Witness,
     i: &Intent,

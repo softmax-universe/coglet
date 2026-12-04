@@ -4,7 +4,8 @@
 
 [memory-boundary.md](memory-boundary.md) describes the normal-build sole-Store
 source/grant/dependency/intent/record/publication APIs, bounded private replay
-capsule custody (ADR-0048 Amendment B), and authenticated existing
+capsule custody (ADR-0048 Amendment B), atomic actor-session metadata admission
+(head/command/write batch/runtime reservation), and authenticated existing
 AF_UNIX operator configuration. Capsule reads still require the original live
 intent; no historical runner recovery or private service is enabled. Exact per-source startup ceilings and operation
 opt-ins are mandatory. No runtime dependency, private data, new frozen hub method,

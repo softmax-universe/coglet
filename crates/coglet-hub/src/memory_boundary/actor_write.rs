@@ -52,7 +52,7 @@ impl WriteReceipt {
         self.digest = hex::encode(Sha256::digest(encode(&self)?.as_bytes()));
         Ok(self)
     }
-    fn intact(&self) -> Result<()> {
+    pub(super) fn intact(&self) -> Result<()> {
         let mut copy = self.clone();
         copy.digest = String::new();
         if hex::encode(Sha256::digest(encode(&copy)?.as_bytes())) != self.digest {
