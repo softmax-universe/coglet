@@ -95,30 +95,21 @@ async fn step(
     let service = host.handler.share_service(&host.target).unwrap();
     let wal_bytes = tokio::time::timeout(Duration::from_secs(5), async {
         loop {
-            if let Ok(locked) = service.try_lock() {
-                if locked.has_unresolved_attempt() {
-                    // Read the actual committed WAL under its runtime state
-                    // lock. Decode a byte-identical disposable snapshot below;
-                    // no live WAL is edited, reopened or repaired by this oracle.
-                    break std::fs::read(
-                        host.config
-                            .wal_root
-                            .join(coglet_runtime::digest(host.target.as_bytes()))
-                            .join("state.wal"),
-                    )
-                    .unwrap();
-                }
+            if let Ok(locked) = service.try_lock()
+                && locked.has_unresolved_attempt()
+            {
+                // Read the actual committed WAL under its runtime state
+                // lock. Decode a byte-identical disposable snapshot below;
+                // no live WAL is edited, reopened or repaired by this oracle.
+                break std::fs::read(
+                    host.config
+                        .wal_root
+                        .join(coglet_runtime::digest(host.target.as_bytes()))
+                        .join("state.wal"),
+                )
+                .unwrap();
             }
             if run.is_finished() {
-                let locked = service.lock().unwrap();
-                let raw = std::fs::read(host.config.wal_root.join(coglet_runtime::digest(host.target.as_bytes())).join("state.wal")).unwrap();
-                let scratch = tempfile::tempdir().unwrap();
-                let path = scratch.path().join("snapshot.wal");
-                std::fs::write(&path, raw).unwrap();
-                let saved = coglet_runtime::DurableStore::open(&path).unwrap();
-                let detail = saved.state().unwrap()["receiver"].clone();
-                eprintln!("early step receiver state: {detail}; record count: {}", locked.records().len());
-                drop(locked);
                 panic!("must observe original admitted native attempt before completion; actual reply: {}", (&mut run).await.unwrap());
             }
             tokio::task::yield_now().await;
@@ -143,7 +134,7 @@ async fn step(
         json!([{
             "source":source,"owner":host.target,"ownership_epoch":epoch,"kind":"speech.start"
         }]),
-        "classification must already be durable BEFORE the native guest returns"
+        "classification must already be durable BEFORE terminal reconciliation"
     );
     assert_eq!(
         std::fs::read(path).unwrap(),
