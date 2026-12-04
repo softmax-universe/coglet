@@ -43,6 +43,29 @@ qualification: restricted WASI preview1 file imports use the `coglet-fs`
 step overlay with `/code`, `/data` and `/logs` preopens. Forbidden imports
 still fail admission; no ambient host filesystem is exposed.
 
+## Installed patch basis (trusted-local embedding only)
+
+`DeviceHandler::installed_patch_basis` returns a receiver-created, non-deserializable
+`InstalledPatchBasis`: complete relative code files/tree, original applied provenance,
+current applied generation, and a separate witnessed SQL receiver high-water. The
+embedding owner must authenticate its operator and exact actor/ticket scope; supplying
+those strings is not authentication. Current manage-patch grants and delegation pins
+are checked under the Authority SQL writer before both history authentication and
+final coordinator/WAL observation. Both patch and historical Git queues, unresolved
+attempts, changed history, unhealthy storage, and missing applied patch provenance
+refuse disclosure. The in-process blocking executor retains a bounded permit even
+when its asynchronous waiter is dropped.
+
+The preinstall `PatchStore::staged()` row is never the installed live basis. A
+snapshot is not a generation reservation or dispatch lease: a new generation must
+exceed the applied/receiver floor AND the router's burned allocations, and signing
+and receiving still require fresh authority and the normal base/generation CAS.
+The ordinary policy-local methods and 64 KiB frames are unchanged. This API does
+not provide separate-process daemon access, installed R3 build qualification,
+automatic rollback, or full M3 acceptance. The `installed_basis` integration tests
+exercise actual signed receiver operations and exclusive WAL reopen in-process;
+they do not claim cross-process producer or native guest execution qualification.
+
 ## Fixed gateway-origin prerequisite (trusted local opt-in)
 
 `device::TargetPin.gateway_origin` optionally freezes one ABI 1.0 origin under

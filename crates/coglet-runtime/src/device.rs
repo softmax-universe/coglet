@@ -11,8 +11,11 @@ mod code_recovery;
 #[cfg(unix)]
 #[path = "gateway_readiness.rs"]
 mod gateway_readiness;
+#[path = "installed_patch_basis.rs"]
+mod installed_patch_basis;
 #[path = "manage_patch_receiver.rs"]
 mod manage_patch_receiver;
+pub use installed_patch_basis::InstalledPatchBasis;
 #[cfg(feature = "private-ownership-foundation")]
 #[path = "private_publication.rs"]
 mod private_publication;

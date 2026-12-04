@@ -6,6 +6,7 @@ use ed25519_dalek::{Signer, SigningKey};
 use serde_json::json;
 use std::{collections::BTreeMap, time::Duration};
 
+mod basis;
 mod cancellation;
 mod custody;
 mod lifetime;
