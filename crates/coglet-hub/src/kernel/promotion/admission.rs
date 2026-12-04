@@ -413,7 +413,7 @@ impl Kernel {
                 let generation: u64 = generation.parse().map_err(|_|Error::Invalid)?;
                 if v["expected_generation"].as_u64()!=Some(generation) { return Err(Error::Conflict(generation)); }
                 let result = if op=="propose" {
-                    if !["empty","stable"].contains(&state.as_str()) || pending.is_some() || v["base"]!=json!(live) || v["policy_revision"]!=revision { return Err(Error::Conflict(generation)); }
+                    if !["empty","baseline","stable"].contains(&state.as_str()) || pending.is_some() || v["base"]!=json!(live) || v["policy_revision"]!=revision { return Err(Error::Conflict(generation)); }
                     let (_,built) = check_artifacts(&policy,&v,&caller,&repo,authority.as_ref())?;
                     let proposal = id();
                     tx.execute("INSERT INTO promotion_proposals VALUES(?1,?2,?3,?4,?5,?6,?7,'proposed')",params![proposal,target,caller.actor,context,bytes,built.wasm_sha256,built.signature_ref])?;

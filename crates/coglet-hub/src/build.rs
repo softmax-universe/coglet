@@ -408,35 +408,7 @@ pub(crate) fn initialize(db: &Connection) -> Result<()> {
 }
 impl Store {
     pub fn build_artifact(&self, uid: u32, id: &str) -> Result<Option<Artifact>> {
-        checked("correlation-id", &json!(id))?;
-        let row: Option<(Vec<u8>, Vec<u8>, String)> = self
-            .db
-            .query_row(
-                "SELECT metadata,bundle,bundle_sha256 FROM build_artifacts WHERE uid=?1 AND id=?2",
-                params![uid, id],
-                |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)),
-            )
-            .optional()?;
-        row.map(|(meta, bundle, digest)| {
-            if meta.len() > 1024 * 1024
-                || bundle.len() > 64 * 1024 * 1024
-                || hash(&bundle) != digest
-            {
-                return Err(Error::Invalid);
-            }
-            let mut artifact: Artifact = serde_json::from_slice(&meta)?;
-            let patch = Patch::decode(&bundle).map_err(patch_error)?;
-            if artifact.format != "manage.patch/v1"
-                || artifact.signed != *patch.value()
-                || artifact.provenance["version"] != "2.0"
-            {
-                return Err(Error::Invalid);
-            }
-            checked_current("hub-build-record", &artifact.provenance)?;
-            artifact.patch = bundle;
-            Ok(artifact)
-        })
-        .transpose()
+        load_artifact(&self.db, uid, id)
     }
     fn retained_build(&self, request: &SignRequest, intent: &str) -> Result<Option<Artifact>> {
         let old: Option<String> = self
@@ -452,6 +424,37 @@ impl Store {
         }
         self.build_artifact(request.uid, &request.operation_id)
     }
+}
+
+/// Shared checked loader for a caller-owned sole-Store writer transaction.
+pub(crate) fn load_artifact(db: &Connection, uid: u32, id: &str) -> Result<Option<Artifact>> {
+    checked("correlation-id", &json!(id))?;
+    let row: Option<(Vec<u8>, Vec<u8>, String)> = db
+        .query_row(
+            "SELECT metadata,bundle,bundle_sha256 FROM build_artifacts WHERE uid=?1 AND id=?2",
+            params![uid, id],
+            |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)),
+        )
+        .optional()?;
+    row.map(|(meta, bundle, digest)| {
+        if meta.len() > 1024 * 1024 || bundle.len() > 64 * 1024 * 1024 || hash(&bundle) != digest {
+            return Err(Error::Invalid);
+        }
+        let mut artifact: Artifact = serde_json::from_slice(&meta)?;
+        let patch = Patch::decode(&bundle).map_err(patch_error)?;
+        if artifact.format != "manage.patch/v1"
+            || artifact.signed != *patch.value()
+            || artifact.provenance["version"] != "2.0"
+        {
+            return Err(Error::Invalid);
+        }
+        checked_current("hub-build-record", &artifact.provenance)?;
+        artifact.patch = bundle;
+        Ok(artifact)
+    })
+    .transpose()
+}
+impl Store {
     fn retain_build(
         &mut self,
         request: &SignRequest,

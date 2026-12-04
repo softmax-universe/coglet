@@ -187,6 +187,8 @@ async fn operator_saga_crash_each_stage() {
 }
 #[path = "promotion/emergency_native.rs"]
 mod emergency_native;
+#[path = "promotion/initial_native.rs"]
+mod initial_native;
 
 async fn exercise(crash: Option<&'static str>, daemon: bool) {
     let root = tempfile::tempdir().unwrap();
@@ -714,6 +716,16 @@ async fn exercise(crash: Option<&'static str>, daemon: bool) {
             applied["receipt"],
             json!({"state":"applied","operation_id":install_op,"step":0,"error":null})
         );
+        initial_native::exercise(
+            &kernel,
+            &router_root,
+            router.id(),
+            uid,
+            &target,
+            client,
+            applied,
+        )
+        .await;
         emergency_native::fence_running(
             binding,
             &attestation,

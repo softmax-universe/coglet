@@ -78,6 +78,35 @@ unchanged ten-case gate separately with `python3 crates/coglet-hub/run_conforman
 
 ## M3 components (not freeze or activation qualification)
 
+`Kernel::adopt_initial_promotion(uid, deploy_id, AppliedClient)` is a trusted-local
+administrative bridge from this Store's completed initial-deploy saga. UID and ID
+select retained records; they are not caller authentication, and this API is not
+exposed on a socket, to a factory/guest, or as a hub method. The operator pins the
+producer client separately. A fresh authenticated initial-install attestation must
+match the exact retained signed build, reconstructed code tree and executable,
+original code/install scopes and intent hashes, original receipts, completed saga
+and current registered device/delegation. Later code-boundary evidence is refused.
+
+One IMMEDIATE Store transaction retains immutable bounded applied evidence, its
+adoption identity, the audit, and an initial `baseline` generation/tree. Only an
+absent or pristine empty promotion state with no prior proposal/signing work can
+be adopted. Existing burned signing watermarks are unchanged; subsequent
+reservation takes their maximum with the imported generation. Identical adoption
+retries recheck current eligibility but never rewind later promotion work or add
+another audit. Conflicts, suppressed writes and audit failure publish no baseline.
+
+`baseline` is installed code without qualified probation, not `stable` or an LKG.
+Proposals from it require its exact nonnull base and generation. Policy replacement
+invalidates unattempted proposals but restores `stable` only for matching retained
+LKG generation/tree; other live code stays `baseline`. Adoption creates no LKG,
+probation, output lease, new startup flag or signer capability. The explicit native
+operator saga exercises adoption, independent-connection retry and fault controls;
+the ordinary admission suite separately tests baseline/policy behavior. Its gate
+and candidate services remain fixture authorities. This does NOT qualify installed
+build/dispatch, current staged-tip authority, automatic rollback, or the six M3
+end-to-end gates. Retained applied evidence is never treated as a staged-tip lease.
+Policy remains DRAFT and no policy-v0 tag is authorized.
+
 `Kernel::promotion_time` is a trusted-local observation API, not a supervisor or
 activation authority. It samples the runtime's existing native BOOTTIME / Apple
 continuous-clock implementation after acquiring an IMMEDIATE writer transaction,

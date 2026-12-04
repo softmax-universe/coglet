@@ -97,7 +97,19 @@ impl Kernel {
             let inflight: bool = tx.query_row("SELECT EXISTS(SELECT 1 FROM promotion_state WHERE target=?1 AND state IN ('activating','probation','rollback_required','rolling_back'))",[target],|r|r.get(0))?;
             if inflight { return Err(Error::Conflict(0)); }
             tx.execute("UPDATE promotion_proposals SET state='invalidated' WHERE target=?1 AND state='proposed'",[target])?;
-            tx.execute("UPDATE promotion_state SET proposal=NULL,state=CASE WHEN live_commit IS NULL THEN 'empty' ELSE 'stable' END WHERE target=?1 AND state='proposed'",[target])?;
+            // A live tree is not proof of healthy probation. Imported initial
+            // installations remain baseline unless this exact tree has retained
+            // stable/LKG custody. Never manufacture stable on policy replacement.
+            #[cfg(unix)]
+            tx.execute("UPDATE promotion_state SET proposal=NULL,state=CASE
+                WHEN live_commit IS NULL THEN 'empty'
+                WHEN EXISTS(SELECT 1 FROM promotion_lkg_current c JOIN promotion_lkg_snapshots l
+                    ON l.target=c.target AND l.generation=c.generation
+                    WHERE l.target=promotion_state.target AND l.generation=promotion_state.generation
+                        AND l.commit_hash=promotion_state.live_commit)
+                    THEN 'stable' ELSE 'baseline' END WHERE target=?1 AND state='proposed'",[target])?;
+            #[cfg(not(unix))]
+            tx.execute("UPDATE promotion_state SET proposal=NULL,state=CASE WHEN live_commit IS NULL THEN 'empty' ELSE 'baseline' END WHERE target=?1 AND state='proposed'",[target])?;
             tx.execute("INSERT INTO policy_revisions VALUES(?1,?2,?3,?4)", params![target,revision,document,expected_revision])?;
             tx.execute("INSERT INTO policy_current VALUES(?1,?2) ON CONFLICT(target) DO UPDATE SET revision=excluded.revision", params![target,revision])?;
             audit(&tx, json!({"method":"operator.policy_install","target":target,"policy_revision":revision,"previous_revision":current,"outcome":"installed"}))?;
