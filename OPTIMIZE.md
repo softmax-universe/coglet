@@ -42,10 +42,11 @@ Whenever an agent discovers a worthwhile improvement, architectural gap, or out-
 
 ## 4. DAG, Shepherd & Queue Operational Invariants
 
-1. **Two-tier DAG dependency split:** Implementation/PR cards depend **only** on frozen contract/spec cards or `git_ancestor` on `main` — **never** on live daemon deployments (`coglet-hub.service`, `cogletd.service`, `cogletd-work.service`) or macOS `Softmax.app` DMG release publication. Rollup/cutover cards hold runtime/release deploy edges.
-2. **Tiered `max_runs` & atomic shepherd unblock:**
+1. **One PR per leaf card (no mega-milestone cards):** Never bundle 3–6 sequential PRs, reviews, and live deploys onto a single worker card (which causes 20–40 lease-sliced runs and 30+ comment history bloat). Decompose into **1-PR leaf cards** (settling in 1–3 runs, `max_runs = 6–10`) plus one thin rollup/cutover card (`max_runs = 16–20` only when unavoidable).
+2. **Two-tier DAG dependency split:** Implementation/PR cards depend **only** on frozen contract/spec cards or `git_ancestor` on `main` — **never** on live daemon deployments (`coglet-hub.service`, `cogletd.service`, `cogletd-work.service`) or macOS `Softmax.app` DMG release publication. Rollup/cutover cards hold runtime/release deploy edges.
+3. **Tiered `max_runs` & atomic shepherd unblock:**
    - Single-PR leaf cards: `max_runs = 6–10`.
-   - Multi-PR milestone cards: `max_runs = 16–20`.
+   - Multi-PR rollup/cutover cards (only when unavoidable): `max_runs = 16–20`.
    - Watcher/shepherd cards: set `metadata.role: "shepherd"` (`failure_only_cb: true` so routine wake/poll cycles never trip the circuit breaker). Whenever a shepherd posts an engineering ruling on a child card, clear its `owning_session` hold atomically in the same step.
-3. **CI/release-unblocker priority:** Promote red-baseline or release-unblocker PRs with downstream `fan-out >= 3` (`rootBlockers`) to `main-fix` / urgent queue priority; keep routine autonomous worker PRs on the `normal` lane.
-4. **Compounding memory budget:** Keep [`.repopt/notes/project.md`](.repopt/notes/project.md), [`.repopt/notes/worker.md`](.repopt/notes/worker.md), and [`.repopt/notes/judge.md`](.repopt/notes/judge.md) concise (`<= 4,000` tokens each) and append recurring session traps to [`.repopt/pop-quiz.jsonl`](.repopt/pop-quiz.jsonl) without deduplicating repeat misses.
+4. **Queue waits & priority (`>= 3h` `merge_queue` backstop):** Always park queued PRs on native `merge_queue` waits with a `>= 3h` backstop (never 30–60m `timer` polls that wake workers while still queued). Promote red-baseline or release-unblocker PRs with downstream `fan-out >= 3` (`rootBlockers`) to `main-fix` / urgent queue priority; keep routine autonomous worker PRs on the `normal` lane.
+5. **Compounding memory budget:** Keep [`.repopt/notes/project.md`](.repopt/notes/project.md), [`.repopt/notes/worker.md`](.repopt/notes/worker.md), and [`.repopt/notes/judge.md`](.repopt/notes/judge.md) concise (`<= 4,000` tokens each) and append recurring session traps to [`.repopt/pop-quiz.jsonl`](.repopt/pop-quiz.jsonl) without deduplicating repeat misses.
