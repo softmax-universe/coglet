@@ -442,12 +442,14 @@ impl DeviceHandler {
                             &scope.actor,
                             scope.ticket.as_deref(),
                             &result,
-                            stamps,
-                            private_publication::PrivateSelector::ReadPath(
-                                request["params"]["path"]
-                                    .as_str()
-                                    .ok_or("invalid_argument")?
-                                    .to_owned(),
+                            (
+                                private_publication::PrivateSelector::ReadPath(
+                                    request["params"]["path"]
+                                        .as_str()
+                                        .ok_or("invalid_argument")?
+                                        .to_owned(),
+                                ),
+                                stamps,
                             ),
                         )?;
                     }
@@ -468,8 +470,7 @@ impl DeviceHandler {
                                 &scope.actor,
                                 scope.ticket.as_deref(),
                                 &result,
-                                stamps,
-                                selector,
+                                (selector, stamps),
                             )?;
                         }
                         return Ok(result);

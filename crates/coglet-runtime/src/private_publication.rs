@@ -318,9 +318,9 @@ impl DeviceHandler {
         actor: &str,
         ticket: Option<&str>,
         result: &Value,
-        stamps: Vec<PrivateStamp>,
-        selector: PrivateSelector,
+        classification: (PrivateSelector, Vec<PrivateStamp>),
     ) -> Result<()> {
+        let (selector, stamps) = classification;
         let binding = Arc::new(ReadBinding {
             selector,
             invocation: context.invocation.clone(),
