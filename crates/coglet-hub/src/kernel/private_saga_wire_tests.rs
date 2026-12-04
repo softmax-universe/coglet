@@ -35,6 +35,8 @@ mod control;
 #[cfg(unix)]
 #[path = "private_saga_crash_tests.rs"]
 mod crash;
+#[path = "private_saga_native_tests.rs"]
+mod native;
 
 #[derive(Default)]
 struct Gate {
@@ -261,7 +263,10 @@ struct Host {
     gate: Arc<Gate>,
 }
 fn delegation(fx: &Fx, target: &SecretKey, device: &SecretKey) -> Value {
-    let statement = json!({"purpose":"delegation","hub":fx.hub.public().to_string(),"device":device.public().to_string(),"coglet":cog(target),"generation":1,"expires":1000,"methods":METHODS});
+    delegation_methods(fx, target, device, METHODS)
+}
+fn delegation_methods(fx: &Fx, target: &SecretKey, device: &SecretKey, methods: &[&str]) -> Value {
+    let statement = json!({"purpose":"delegation","hub":fx.hub.public().to_string(),"device":device.public().to_string(),"coglet":cog(target),"generation":1,"expires":1000,"methods":methods});
     let sig = target.sign(&coglet_proto::signing::preimage("delegation", &statement).unwrap());
     json!({"statement":statement,"signer":target.public().to_string(),"signature":hex::encode(sig.to_bytes())})
 }
@@ -301,6 +306,16 @@ impl Host {
         }
     }
     fn new(fx: &Fx, target: &SecretKey, device: &SecretKey, actors: &[String]) -> Self {
+        Self::with_native(fx, target, device, actors, false)
+    }
+    fn with_native(
+        fx: &Fx,
+        target: &SecretKey,
+        device: &SecretKey,
+        actors: &[String],
+        native: bool,
+    ) -> Self {
+        let methods = if native { native::METHODS } else { METHODS };
         let root = HostRoot::fresh();
         let target_id = cog(target);
         let cases: Value =
@@ -321,6 +336,9 @@ impl Host {
         let marker = format!("{PRIVATE_LOG}:{target_id}");
         setup["guest_script"]["writes"] =
             json!({PRIVATE_PATH:hex::encode(&marker),"/logs/private-derived":hex::encode(&marker)});
+        if native {
+            native::pin_guest(&mut setup, &marker);
+        }
         let wal_root = root.path().join("wal");
         let wal = wal_root
             .join(coglet_runtime::digest(target_id.as_bytes()))
@@ -351,13 +369,23 @@ impl Host {
             .preimage(&fx.hub.public().to_string(), &target_id)
             .unwrap();
         patch["signature"] = json!(hex::encode(fx.hub.sign(&preimage).to_bytes()));
-        let proof = delegation(fx, target, device);
+        let proof = delegation_methods(fx, target, device, methods);
         service.managed_install(&json!({"initial":revision,"live_commit":revision,"router":fx.hub.public().to_string(),"target":target_id,"patch":patch,"delegation":proof}), &id(901)).unwrap();
         service.managed_start().unwrap();
+        if native {
+            service
+                .enable_native(coglet_runtime::NativeSchedule {
+                    trace_id: setup["inputs"]["trace_id"].as_str().unwrap().into(),
+                    seed: 0,
+                    runtime_bytes: 8_388_608,
+                    stack_bytes: 65_536,
+                })
+                .unwrap();
+        }
         drop(service);
         let authority = Authority::open(root.path().join("authority.db")).unwrap();
         authority.open_window(Duration::from_secs(30)).unwrap();
-        let grants: Vec<Grant> = METHODS
+        let grants: Vec<Grant> = methods
             .iter()
             .map(|m| Grant {
                 method: (*m).into(),
@@ -389,7 +417,21 @@ impl Host {
                 Some(1)
             })
             .unwrap();
-        let config = Self::config(fx, &target_id, device, root.path());
+        let mut config = Self::config(fx, &target_id, device, root.path());
+        if native {
+            let kill = root.path().join("kill.json");
+            std::fs::write(&kill, br#"{"latched":false}"#).unwrap();
+            config.kill_switch = Some(kill);
+            // Explicit native manifest admission policy, separate from receiver
+            // method grants and the independently negotiated adapter lease.
+            config.catalog =
+                json!([{"events":["speech.start"],"reads":[],"actions":[],"exclusive":[]}]);
+            config.grants["operations"] = json!(["speech.start"]);
+            config.targets.get_mut(&target_id).unwrap().native_schedule = Some(json!({
+                "trace_id":setup["inputs"]["trace_id"],"seed":0,
+                "runtime_bytes":8_388_608,"stack_bytes":65_536
+            }));
+        }
         let handler = Arc::new(
             DeviceHandler::new(
                 config.clone(),
@@ -454,7 +496,7 @@ impl Host {
     // Seed actual private history via the PUBLIC adapter ingress + real
     // RuntimeService commit. No WAL editing or fabricated provenance. A fresh
     // local adapter grant is explicit; transfer itself does not install one.
-    fn commit_private(&self, fx: &Fx) -> u64 {
+    fn admit_private(&self, fx: &Fx) -> SurfaceSession {
         let service = self.handler.share_service(&self.target).unwrap();
         let mut adapter = SurfaceSession::with_service(
             SurfaceBinding::new(fx.source.clone(), vec![self.target.clone()]).unwrap(),
@@ -489,6 +531,11 @@ impl Host {
                 "{kind}"
             );
         }
+        adapter
+    }
+    fn commit_private(&self, fx: &Fx) -> u64 {
+        let _adapter = self.admit_private(fx);
+        let service = self.handler.share_service(&self.target).unwrap();
         let mut inputs = self.setup["inputs"].clone();
         inputs["logical_time"] = json!(1300);
         let record = service
