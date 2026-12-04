@@ -113,6 +113,19 @@ pub async fn fence_running(
     assert_eq!(applied["executable_sha256"], pins["executable_sha256"]);
     assert_eq!(applied["code"]["patch"], *expected_patch);
     assert_eq!(applied["initial"]["code"], applied["code"]);
+    for (scope, child) in [
+        (&applied["code"]["scope"], &children[1]),
+        (&applied["initial"]["install"]["scope"], &children[2]),
+    ] {
+        let mut expected = json!({"actor":child["context"]["actor"], "method":child["method"]});
+        if let Some(ticket) = child["context"].get("ticket") {
+            expected["ticket"] = ticket.clone();
+        }
+        assert_eq!(
+            *scope, expected,
+            "exact original receipt scope, including ticket absence"
+        );
+    }
     assert_eq!(
         applied["code"]["operation_id"],
         children[1]["correlation_id"]
