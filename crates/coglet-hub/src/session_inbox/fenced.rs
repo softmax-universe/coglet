@@ -53,13 +53,24 @@ impl Drop for Cancel {
     }
 }
 
+// Declaration order is custody: reset/drop I/O BEFORE releasing its slot,
+// including when a detached JoinHandle drops a completed Pending result.
+struct RetainedIo {
+    io: Pin<Box<dyn Future<Output = Result<Value>> + Send>>,
+    _capacity: Arc<OwnedSemaphorePermit>,
+}
+
 pub(super) async fn drive(
     request: Value,
-    mut io: Pin<Box<dyn Future<Output = Result<Value>> + Send>>,
+    io: Pin<Box<dyn Future<Output = Result<Value>> + Send>>,
     fence: Arc<dyn InboxFence>,
     deadline: Instant,
     capacity: Arc<OwnedSemaphorePermit>,
 ) -> Result<Value> {
+    let mut io = RetainedIo {
+        io,
+        _capacity: capacity.clone(),
+    };
     let interval = fence.recheck();
     if interval.is_zero() || interval > Duration::from_secs(1) {
         return Err(InboxError::Invalid);
@@ -68,17 +79,15 @@ pub(super) async fn drive(
     let _cancel = Cancel(cancelled.clone());
     let wake = Arc::new(WakePoll(Notify::new()));
     loop {
-        let (gate, request, cancel, wake_worker, capacity) = (
+        let (gate, request, cancel, wake_worker) = (
             fence.clone(),
             request.clone(),
             cancelled.clone(),
             wake.clone(),
-            capacity.clone(),
         );
         // Both caller and worker retain capacity. Dropping/expiring the caller
         // cannot create unbounded detached workers blocked on a SQLite writer.
         let (next, outcome) = tokio::task::spawn_blocking(move || {
-            let _capacity = capacity;
             let waker = Waker::from(wake_worker);
             let mut cx = Context::from_waker(&waker);
             let mut called = false;
@@ -95,7 +104,7 @@ pub(super) async fn drive(
                 if Instant::now() >= deadline {
                     return Poll::Ready(Err(InboxError::Deadline));
                 }
-                io.as_mut().poll(&mut cx)
+                io.io.as_mut().poll(&mut cx)
             });
             match result {
                 Ok(Poll::Pending) => (Some(io), None),
