@@ -282,6 +282,63 @@ real on-disk database).** `memory_actor_write_admits_receipts_audits_and_retries
 transport, authenticated receiver, Face or the compiled runner. Merge still
 requires independent exact-head security review and required CI.
 
+### Amendment B: bounded private replay custody and fresh-command recovery
+
+The approved hosted-runtime implementation may retain private replay capsules in
+the **existing sole local Store**, under the same owner-controlled storage and
+sidecar protections as its private runtime records. This amends the metadata-only
+command-retention boundary, not the metadata-only audit rule. Capsules may contain
+canonical command payloads, prepared setup, private record text and validation
+index state. They are immutable integrity-pinned data, never authorization. No
+second database, upstream push, automatic deletion, new key, external disclosure,
+rollback resistance or physical SQLite file-size ceiling is implied.
+
+Hard logical limits are **8 MiB per capsule, 128 MiB per target and 512 MiB across
+the Store, including outstanding reservations**. Admission reserves capacity for
+both the admitted command and its maximum prepared capsule **before consuming a
+permanent command ID**, in the same Immediate transaction as intent and audit.
+Prepared setup is a second immutable row linked to the admitted capsule; it never
+rewrites the admission. Once that row commits, its actual payload length replaces
+the reserved allowance for accounting. Unfulfilled reservations remain charged;
+no timeout, failed step, restart or expired grant releases them. Retained history
+is not deleted to make room. Refuse at capacity without consuming the new ID.
+Retain the 1,024-continuation-epoch bound and guest/index bounds; this is bounded
+custody, not an indefinite-runtime claim.
+
+A **genuinely new command** with a new ID and current full-union Query authority
+may validate and mount a **complete** historical state after its predecessor's
+intent deadline or Write grant expires. Historical integrity validation must be
+a distinct internal path, never an `ignore_expiry` switch on original-ID APIs:
+validate contiguous complete custody, retained original admission bodies, exact
+configuration/guest/profile/parent/final snapshot/trace pins and retained write
+receipt digests. Current actor/audience/source ownership and the entire retained
+dependency union must authorize before any private historical capsule or WAL is
+read, and must be rechecked before successor admission and publication. Fenced
+historical sources remain fenced. New writes require current exact Write grants
+and the existing full-union Write check; historical receipt custody cannot grant
+new effects. Historical data is not reclassified by a replacement grant.
+
+This exception **never** resumes pending, begun, uncertain, malformed or expired
+unfinished work; reexecutes a historical step; retries/materializes an expired
+original ID; rebinds an old ID; republishes old candidates as a new query result;
+or renews any deadline, receipt, Write grant or provider authority. A new command
+must execute its own query and publish under its own original current pins.
+Existing finite runner entry points keep their historical live-intent checks.
+No private transport/provider guard may be removed on the strength of this
+amendment or a Store-only test.
+
+Implementation is staged on the hosted-runtime delivery card. The initial
+`memory_capsule_*` Store APIs retain exact command/preparation bytes and provide
+**original-live-intent local reads only**; they implement no session head,
+historical-state mount, compiled execution, WorkRouter, remote receiver or provider
+path. A metadata-only previously admitted ID cannot retrospectively acquire a
+capsule. Read results have content-redacted Debug and no serialization contract;
+returned bytes are not a disclosure lease. Historical recovery requires the
+separate compiled runner integration and exact-head independent security review,
+real compiled recovery/replay/race/quota/canary tests, required CI and normal
+landing before private deployment. Live multi-turn/restart/app acceptance remains
+required; this text is not qualification or cutover permission.
+
 ## Alternatives
 
 - Enable database ABI or FTS SQL: rejected; neither admission nor closed typed

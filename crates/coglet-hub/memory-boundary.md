@@ -1,7 +1,8 @@
 # Scoped-memory sole-Store production slice (ADR-0048)
 
 `coglet_hub::memory_boundary` is built normally, without a feature flag or runtime
-dependency. `Store::open` initializes its metadata in the existing `kernel.db`.
+dependency. `Store::open` initializes its custody in the existing `kernel.db`.
+Most rows are metadata; the explicit replay-capsule layer below is private storage.
 The separately documented
 [`coglets/memory/runner`](../../coglets/memory/runner/README.md) now composes this
 production API with RuntimeService for a bounded single-query trusted-local target.
@@ -80,6 +81,46 @@ Immutable tables fence UPDATE, DELETE and INSERT OR REPLACE independently of the
 connection's recursive-trigger PRAGMA. Source and record generation are distinct
 from corpus revision and grant generation. Source-generation changes require a
 new source identity and never erase historical target dependencies.
+
+## Bounded replay capsules (Store component only)
+
+[ADR-0048 Amendment B](../../docs/adr/0048-scoped-memory-query-boundary.md#amendment-b-bounded-private-replay-custody-and-fresh-command-recovery)
+permits private command/preparation custody in this same Store. The normal-build
+`memory_capsule_admit` API atomically retains an original Query intent, its exact
+opaque command bytes, approved guest digest and a maximum preparation reservation.
+The trusted embedding is responsible for canonical command encoding, approving
+that guest and appending every corresponding dependency BEFORE retention. Store
+checks current full-union Query authority and command SHA-256; a capsule is not
+itself a new way to authenticate a caller or classify private data.
+
+`memory_capsule_prepare` retains a second immutable BLOB, linked to admission and
+its exact configuration digest. No serialization through a JSON integer array.
+Each BLOB is 1 byte..8 MiB; the sum of command bytes plus actual prepared bytes (or the
+full 8 MiB reservation when absent) is at most 128 MiB/target and 512 MiB/Store.
+Unfulfilled reservations never expire; no automatic deletion. Admission also
+bounds row work to 1,025 commands/target and 65,536/Store. Capacity is checked
+under the Immediate writer fence before consuming an ID, across independent
+connections. A prepared row replaces only its own reservation in accounting; it
+cannot expand beyond that reserved maximum. These are logical payload/row bounds,
+not physical SQLite file-size or parser-allocation bounds. Owner storage and
+SQLite sidecar protections remain mandatory.
+
+`memory_capsule_read` and `memory_capsule_read_prepared` require the ORIGINAL live
+intent and exact original current authority/union/grant pins BEFORE reading the
+BLOB, verify exact content/link/configuration digests, resample trusted time after
+allocation, and commit metadata-only audit before returning a local `Capsule`.
+Debug is redacted; no Serialize implementation. A returned value is no permission
+to export, await, call a provider, resume a step or adopt a WAL. Audit failure
+returns no bytes. Existing metadata-only IDs cannot acquire capsules retroactively.
+UPDATE, DELETE and REPLACE are independently fenced. No automatic legacy adoption.
+
+This component deliberately has NO historical-recovery API, session head,
+compiled runner integration, runtime state transition, receiver, service or remote
+transport. In particular, a new ID cannot read an old capsule through these APIs,
+and expiry/replacement continues to deny the old ID. The approved complete-state
+successor exception requires its own distinct runner/custody integration and
+compiled recovery/replay/race/canary qualification before private use. Store tests
+are not that qualification; every existing private route remains closed.
 
 ## Proof and remaining gaps
 
