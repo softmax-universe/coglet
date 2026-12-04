@@ -411,6 +411,11 @@ impl Session {
         self.local
     }
 
+    /// Local transport role chosen by the owning endpoint.
+    pub fn role(&self) -> Role {
+        self.role
+    }
+
     /// Public connection identifier, NOT an authorization grant or secret.
     /// Uses TLS exporter secrets; stable across clones, fresh on reconnect.
     /// The constructor's local ID must be the actual owning endpoint's ID.

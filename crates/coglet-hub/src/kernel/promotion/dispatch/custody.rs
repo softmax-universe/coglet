@@ -10,7 +10,19 @@ const MAX_REQUEST: usize = 4096;
 
 pub(in crate::kernel::promotion) fn initialize(db: &Connection) -> Result<()> {
     db.execute_batch(
-        "CREATE TABLE IF NOT EXISTS promotion_dispatch_attempts(
+        "CREATE TABLE IF NOT EXISTS promotion_dispatch_signing_v1(
+            operation_id TEXT PRIMARY KEY NOT NULL) WITHOUT ROWID;
+         CREATE TRIGGER IF NOT EXISTS promotion_dispatch_signing_no_replace
+            BEFORE INSERT ON promotion_dispatch_signing_v1
+            WHEN EXISTS(SELECT 1 FROM promotion_dispatch_signing_v1 WHERE operation_id=NEW.operation_id)
+            BEGIN SELECT RAISE(ABORT,'retained signing claim'); END;
+         CREATE TRIGGER IF NOT EXISTS promotion_dispatch_signing_no_update
+            BEFORE UPDATE ON promotion_dispatch_signing_v1
+            BEGIN SELECT RAISE(ABORT,'immutable signing claim'); END;
+         CREATE TRIGGER IF NOT EXISTS promotion_dispatch_signing_no_delete
+            BEFORE DELETE ON promotion_dispatch_signing_v1
+            BEGIN SELECT RAISE(ABORT,'retained signing claim'); END;
+         CREATE TABLE IF NOT EXISTS promotion_dispatch_attempts(
             operation_id TEXT PRIMARY KEY NOT NULL, request BLOB NOT NULL
                 CHECK(length(request) BETWEEN 1 AND 4096),
             sha256 TEXT NOT NULL CHECK(length(sha256)=64));
@@ -25,6 +37,7 @@ pub(in crate::kernel::promotion) fn initialize(db: &Connection) -> Result<()> {
             BEFORE DELETE ON promotion_dispatch_attempts
             BEGIN SELECT RAISE(ABORT,'retained dispatch'); END;",
     )?;
+    db.prepare("SELECT operation_id FROM promotion_dispatch_signing_v1 LIMIT 0")?;
     // At most one queued and one terminal observation per attempted operation.
     // The table's blob limit mirrors the transport's frame cap.
     db.execute_batch(&format!(
@@ -47,6 +60,61 @@ pub(in crate::kernel::promotion) fn initialize(db: &Connection) -> Result<()> {
         wire::MAX_FRAME
     ))?;
     Ok(())
+}
+
+pub(in crate::kernel::promotion) fn ensure_fresh(
+    tx: &Transaction<'_>,
+    operation: &str,
+) -> Result<()> {
+    let blocked: bool = tx.query_row(
+        "SELECT EXISTS(SELECT 1 FROM promotion_dispatch_signing_v1 WHERE operation_id=?1)
+             OR EXISTS(SELECT 1 FROM promotion_dispatch_attempts WHERE operation_id=?1)
+             OR EXISTS(SELECT 1 FROM promotion_dispatch_receipts WHERE operation_id=?1)
+             OR EXISTS(SELECT 1 FROM promotion_outbox WHERE operation_id=?1)
+             OR EXISTS(SELECT 1 FROM promotion_outbox_bases WHERE operation_id=?1)
+             OR EXISTS(SELECT 1 FROM promotion_outbox_commitments WHERE operation_id=?1)",
+        [operation],
+        |r| r.get(0),
+    )?;
+    if blocked {
+        return Err(Error::Unavailable);
+    }
+    Ok(())
+}
+
+pub(in crate::kernel::promotion) fn claim_signing(
+    tx: &Transaction<'_>,
+    target: &str,
+    operation: &str,
+    generation: u64,
+) -> Result<()> {
+    if tx.execute(
+        "INSERT INTO promotion_dispatch_signing_v1 VALUES(?1)",
+        [operation],
+    )? != 1
+    {
+        return Err(Error::Unavailable);
+    }
+    audit(
+        tx,
+        json!({
+            "method":"promotion.dispatch.signing","target":target,"operation_id":operation,
+            "generation":generation,"outcome":"claimed"
+        }),
+    )
+}
+
+pub(in crate::kernel::promotion) fn require_signing_claim(
+    tx: &Transaction<'_>,
+    operation: &str,
+) -> Result<()> {
+    tx.query_row(
+        "SELECT 1 FROM promotion_dispatch_signing_v1 WHERE operation_id=?1",
+        [operation],
+        |_| Ok(()),
+    )
+    .optional()?
+    .ok_or(Error::Denied)
 }
 
 fn encode(value: &Value, max: usize) -> Result<Vec<u8>> {
@@ -108,10 +176,13 @@ pub(in crate::kernel::promotion) fn claim(
         return Err(Error::Invalid);
     }
     let operation = patch["correlation_id"].as_str().ok_or(Error::Invalid)?;
-    tx.execute(
+    if tx.execute(
         "INSERT INTO promotion_dispatch_attempts(operation_id,request,sha256) VALUES(?1,?2,?3)",
         params![operation, encode(patch, MAX_REQUEST)?, sha256],
-    )?;
+    )? != 1
+    {
+        return Err(Error::Unavailable);
+    }
     audit(
         tx,
         json!({
@@ -174,7 +245,20 @@ pub(in crate::kernel::promotion) fn record(
             SELECT 1 FROM promotion_dispatch_receipts WHERE operation_id=?1 AND terminal=?2)",
         params![operation, is_terminal, encode(reply, wire::MAX_FRAME)?],
     )?;
-    if new != 0 {
+    if new == 0 {
+        // A repeated queued observation legitimately retains only the first
+        // sample. Zero affected rows without that prior custody is instead a
+        // suppressed insertion (for example RAISE(IGNORE)), never success.
+        let retained: bool = tx.query_row(
+            "SELECT EXISTS(SELECT 1 FROM promotion_dispatch_receipts
+             WHERE operation_id=?1 AND terminal=?2)",
+            params![operation, is_terminal],
+            |r| r.get(0),
+        )?;
+        if !retained {
+            return Err(Error::Unavailable);
+        }
+    } else if new == 1 {
         audit(
             tx,
             json!({
@@ -183,6 +267,8 @@ pub(in crate::kernel::promotion) fn record(
                 "outcome":reply["result"]["state"]
             }),
         )?;
+    } else {
+        return Err(Error::Unavailable);
     }
     Ok(reply.clone())
 }

@@ -1,7 +1,7 @@
-//! A signing generation is burned BEFORE entering the adapter, not when the
-//! later admission transaction happens to commit. This table is not live state.
-//! An interrupted reservation is deliberately not retryable: only an exact final
-//! receipt can replay. Otherwise use a new request ID and a higher generation.
+//! Admission reserves the operation ID and burns a generation before writing
+//! the unsigned intent. This allocator is separate from live state and from
+//! the one-shot dispatch signing claim. A reserved ID can only replay its
+//! exact terminal admission receipt.
 use crate::{Error, Result, audit};
 use rusqlite::{Connection, OptionalExtension, TransactionBehavior, params};
 use serde_json::json;
@@ -37,8 +37,7 @@ pub(super) fn initialize(db: &Connection) -> Result<()> {
 }
 
 /// Called under the kernel boundary fence, outside the admission transaction.
-/// SQL IMMEDIATE also serializes independent Kernel instances/processes. No
-/// signing occurs unless this transaction (including its audit) commits. The
+/// SQL IMMEDIATE also serializes independent Kernel instances/processes. The
 /// expected generation is still the existing promotion_state CAS, not a license
 /// to reuse a burned signing generation. Refused requests may leave legal gaps.
 pub(super) fn reserve(
@@ -66,8 +65,8 @@ pub(super) fn reserve(
         params![actor,target,request_id], |r| Ok((r.get(0)?,r.get(1)?)),
     ).optional()?;
     if let Some((old, old_context)) = previous {
-        // Even byte-identical retry cannot reconstruct whether a signature escaped
-        // before a crash. Never call the adapter again for this reservation.
+        // A reservation without a receipt owns this deduplication scope.
+        // Preserve it without creating another admission or signing identity.
         return if old == input && old_context == context {
             Err(Error::Full)
         } else {
@@ -95,11 +94,11 @@ pub(super) fn reserve(
         return Ok(Outcome::Exhausted);
     };
     let operation_id = super::admission::id();
-    tx.execute(
+    if tx.execute(
         "INSERT INTO promotion_signing_watermarks VALUES(?1,?2) ON CONFLICT(target) DO UPDATE SET generation=excluded.generation",
         params![target,generation.to_string()],
-    )?;
-    tx.execute(
+    )? != 1
+        || tx.execute(
         "INSERT INTO promotion_signing_reservations VALUES(?1,?2,?3,?4,?5,?6,?7)",
         params![
             actor,
@@ -110,7 +109,10 @@ pub(super) fn reserve(
             generation.to_string(),
             operation_id
         ],
-    )?;
+    )? != 1
+    {
+        return Err(Error::Unavailable);
+    }
     audit(
         &tx,
         json!({"method":"operator.promotion_reserve","target":target,

@@ -1,10 +1,7 @@
-//! Trusted-local admission and preparation-time signing. No wire endpoint or runtime activation.
+//! Trusted-local admission of unsigned promotion intents.
 use super::{GateAuthority, GateBinding, Policy, registration};
 use crate::{Error, Result, audit, kernel::Kernel};
-use coglet_proto::{
-    manage_patch::{Patch, PatchError},
-    wire,
-};
+use coglet_proto::wire;
 use rusqlite::{Connection, OptionalExtension, Transaction, TransactionBehavior, params};
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
@@ -39,7 +36,7 @@ pub struct BuiltCandidate {
 }
 /// Operator-pinned services, not an implementation chosen by a factory. Calls
 /// are bounded/local and must avoid shared Authority locks, Store writers,
-/// Kernel reentry and network I/O while the admission transaction is held. There
+/// Kernel reentry and network I/O while a Store writer is held. There
 /// is no permissive default. The returned authorization revision is rechecked
 /// as a CAS witness; it must change on revoke/regrant, including A→B→A.
 /// Gate/build/approval/ticket methods authenticate their own immutable artifacts.
@@ -84,11 +81,10 @@ pub trait PromotionAuthority: GateAuthority + Send + Sync {
         built: &BuiltCandidate,
     ) -> Result<TicketRules>;
 }
-/// Explicit qualified adapter is required for promote admission. Preparation
-/// supplies exact signed manage.patch bytes, never an applied receipt. Dispatch
-/// must independently reauthorize and use the retained original scope (card C).
-/// Preparation runs under the admission writer and must avoid shared Authority
-/// locks, Store writers and Kernel reentry.
+/// Operator-pinned signer for a fresh dispatch. Preparation runs after the
+/// Store commits its signing claim and releases the writer and Kernel locks.
+/// Return the exact signed patch without transmitting or applying it. The
+/// callback must be bounded. A failed or abandoned call is never retried.
 pub trait PromotionBoundary: Send + Sync {
     fn prepare(&self, binding: &GateBinding, generation: u64) -> Result<BoundaryIntent>;
 }
@@ -125,7 +121,19 @@ pub(super) fn initialize(db: &Connection) -> Result<()> {
       CREATE TRIGGER IF NOT EXISTS promotion_proposals_immutable_input BEFORE UPDATE OF id,target,actor,context,input,wasm,signature_ref ON promotion_proposals BEGIN SELECT RAISE(ABORT,'immutable proposal'); END;
       CREATE TRIGGER IF NOT EXISTS promotion_receipts_no_update BEFORE UPDATE ON promotion_receipts BEGIN SELECT RAISE(ABORT,'immutable receipt'); END;
       CREATE TRIGGER IF NOT EXISTS promotion_receipts_no_delete BEFORE DELETE ON promotion_receipts BEGIN SELECT RAISE(ABORT,'retained receipt'); END;")?;
-    db.prepare("SELECT operation_id,intent,bundle FROM promotion_outbox LIMIT 0")?;
+    db.execute_batch("CREATE TABLE IF NOT EXISTS promotion_unsigned_intents_v1(
+        operation_id TEXT PRIMARY KEY NOT NULL,target TEXT NOT NULL,proposal TEXT NOT NULL,
+        generation TEXT NOT NULL,actor TEXT NOT NULL,context TEXT NOT NULL,
+        intent BLOB NOT NULL,intent_sha256 BLOB NOT NULL) WITHOUT ROWID;
+      CREATE TRIGGER IF NOT EXISTS promotion_unsigned_intent_no_replace BEFORE INSERT ON promotion_unsigned_intents_v1
+        WHEN EXISTS(SELECT 1 FROM promotion_unsigned_intents_v1 WHERE operation_id=NEW.operation_id)
+        BEGIN SELECT RAISE(ABORT,'retained unsigned promotion'); END;
+      CREATE TRIGGER IF NOT EXISTS promotion_unsigned_intent_no_update BEFORE UPDATE ON promotion_unsigned_intents_v1
+        BEGIN SELECT RAISE(ABORT,'immutable unsigned promotion'); END;
+      CREATE TRIGGER IF NOT EXISTS promotion_unsigned_intent_no_delete BEFORE DELETE ON promotion_unsigned_intents_v1
+        BEGIN SELECT RAISE(ABORT,'retained unsigned promotion'); END;")?;
+    db.prepare("SELECT operation_id,target,proposal,generation,actor,context,intent,intent_sha256 FROM promotion_unsigned_intents_v1 LIMIT 0")?;
+    db.prepare("SELECT operation_id,target,proposal,generation,actor,context,intent,bundle FROM promotion_outbox LIMIT 0")?;
     db.prepare("SELECT operation_id,files FROM promotion_outbox_bases LIMIT 0")?;
     db.prepare("SELECT operation_id,intent_sha256 FROM promotion_outbox_commitments LIMIT 0")?;
     Ok(())
@@ -293,7 +301,7 @@ fn receipt(
     reply: &Value,
 ) -> Result<Vec<u8>> {
     let encoded = wire::encode(reply).map_err(|_| Error::Invalid)?;
-    tx.execute(
+    if tx.execute(
         "INSERT INTO promotion_receipts VALUES(?1,?2,?3,?4,?5,?6)",
         params![
             caller.actor,
@@ -303,7 +311,10 @@ fn receipt(
             context,
             encoded
         ],
-    )?;
+    )? != 1
+    {
+        return Err(Error::Unavailable);
+    }
     Ok(encoded)
 }
 impl Kernel {
@@ -311,13 +322,12 @@ impl Kernel {
     /// authentication belong to the trusted operator, never an incoming request.
     /// Returns exact retained deterministic-CBOR receipts. Invalid envelopes with
     /// no safe dedupe scope are refused before receipt allocation. No live code
-    /// moves here; even an activating receipt is only durable command admission.
+    /// moves here; even an activating receipt is only durable unsigned intent admission.
     pub async fn promotion_request(
         &self,
         caller: PromotionCaller,
         bytes: Vec<u8>,
         authority: Arc<dyn PromotionAuthority>,
-        boundary_adapter: Option<Arc<dyn PromotionBoundary>>,
     ) -> Result<Vec<u8>> {
         if bytes.len() > 65536 {
             return Err(Error::Full);
@@ -361,10 +371,8 @@ impl Kernel {
                 return if old==bytes && old_context==context { Err(Error::Full) }
                     else { wire::encode(&response(&v,Err("conflict"))).map_err(|_|Error::Invalid) };
             }
-            // Signing is an external effect even though the adapter is local.
-            // Burn its generation in a separate committed transaction BEFORE
-            // invoking prepare. Savepoint/audit/receipt failure below must never
-            // make a potentially signed generation available again.
+            // Reserve the operation and burn its generation before admission.
+            // Refusals can leave gaps, and abandoned IDs remain reserved.
             let (tx, reservation) = if op == "promote" && validate(&v).is_ok() {
                 drop(tx);
                 let reservation = match super::reservation::reserve(&mut s.store.db, &caller.actor, target,
@@ -434,49 +442,19 @@ impl Kernel {
                     let reserved = reservation.as_ref().ok_or(Error::Full)?;
                     let next = reserved.generation;
                     if next <= generation { return Err(Error::Conflict(generation)); }
-                    let adapter = boundary_adapter.as_ref().ok_or(Error::Full)?;
-                    let intent = adapter.prepare(&binding,next)?;
-                    if intent.sha256 != hex::encode(Sha256::digest(&intent.patch))
-                        || (live.is_none() && !intent.base_files.is_empty()) { return Err(Error::Invalid); }
-                    let patch = Patch::decode(&intent.patch).map_err(|_| Error::Invalid)?;
-                    if patch.value()["revision"] != binding.candidate
-                        || patch.value()["generation"].as_u64() != Some(next)
-                        || patch.value().get("base").and_then(Value::as_str) != live.as_deref() {
-                        return Err(Error::Invalid);
-                    }
-                    let base_files = super::dispatch_check::encode_base(&intent.base_files)?;
-                    let candidate = patch.prepare(&s.hub.to_string(), target, &intent.base_files,
-                        live.as_deref(), generation, |files| {
-                            let wasm = files.get("bin/step.wasm").and_then(|v|hex::decode(v).ok())
-                                .ok_or(PatchError::Invalid("executable"))?;
-                            if hex::encode(Sha256::digest(&wasm)) != built.wasm_sha256 {
-                                return Err(PatchError::Invalid("executable"));
-                            }
-                            Ok(())
-                        }).map_err(|e| match e {
-                            PatchError::Signature => Error::Authority(coglet_proto::authority::AuthorityError::Unauthenticated),
-                            PatchError::Conflict(_) => Error::Conflict(generation),
-                            _ => Error::Invalid,
-                        })?;
-                    authority.executable_policy(&binding, &built, candidate.files())?;
-                    // Preparation is not an authority lease. Recheck artifacts,
-                    // approval and compatibility after it, before retaining intent.
-                    let (_,fresh_built)=check_artifacts(&policy,&original,&origin,&repo,authority.as_ref())?;
-                    if fresh_built!=built { return Err(Error::Denied); }
                     let operation_id = &reserved.operation_id;
-                    let retained = wire::encode(&json!({"operation_id":operation_id,"intent":{"method":"manage.patch","sha256":intent.sha256,"size":intent.patch.len() as u64},"binding":{
+                    let retained = wire::encode(&json!({"domain":super::dispatch_check::UNSIGNED_DOMAIN,"operation_id":operation_id,"binding":{
                         "coglet":binding.coglet,"repo":binding.repo,"candidate":binding.candidate,"base":binding.base,
                         "policy_revision":binding.policy_revision,"wasm_sha256":binding.wasm_sha256},
                         "proposal_request":original,"proposal_context":origin,"promote_request":v,"promote_context":caller,
                         "signature_ref":signature,"device":r.device,"role":role,"policy_sha256":hex::encode(Sha256::digest(&document))})).map_err(|_|Error::Full)?;
                     if retained.len() > super::dispatch_check::MAX_INTENT { return Err(Error::Full); }
-                    tx.execute("INSERT INTO promotion_outbox(operation_id,target,proposal,generation,actor,context,intent,bundle) VALUES(?1,?2,?3,?4,?5,?6,?7,?8)",params![operation_id,target,proposal,next.to_string(),caller.actor,context,retained,intent.patch])?;
-                    tx.execute("INSERT INTO promotion_outbox_bases(operation_id,files) VALUES(?1,?2)",params![operation_id,base_files])?;
-                    // Independent immutable pin for exact metadata and, via
-                    // its digest, the exact signed bytes originally admitted.
-                    tx.execute("INSERT INTO promotion_outbox_commitments VALUES(?1,?2)",params![operation_id,&Sha256::digest(&retained)[..]])?;
+                    let rows = tx.execute("INSERT INTO promotion_unsigned_intents_v1 VALUES(?1,?2,?3,?4,?5,?6,?7,?8)",params![operation_id,target,proposal,next.to_string(),caller.actor,context,retained,&Sha256::digest(&retained)[..]])?;
+                    if rows != 1 { return Err(Error::Storage(rusqlite::Error::StatementChangedRows(rows))); }
                     if tx.execute("UPDATE promotion_state SET generation=?1,state='activating' WHERE target=?2 AND generation=?3 AND state='proposed' AND proposal=?4",params![next.to_string(),target,generation.to_string(),proposal])?!=1 { return Err(Error::Conflict(generation)); }
-                    tx.execute("UPDATE promotion_proposals SET state='activating' WHERE id=?1 AND state='proposed'",[proposal])?;
+                    if tx.execute("UPDATE promotion_proposals SET state='activating' WHERE id=?1 AND state='proposed'",[proposal])? != 1 {
+                        return Err(Error::Conflict(generation));
+                    }
                     if authority.authorize(&origin,target,"propose")? != origin_witness { return Err(Error::Conflict(generation)); }
                     evidence_refs=artifact_refs(&original,&built,&origin);
                     audit_generation=next;

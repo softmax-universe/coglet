@@ -88,8 +88,16 @@ pub(crate) async fn setup_with_methods(
     key: &SecretKey,
     methods: &[&str],
 ) -> (Kernel, EndpointId, String) {
+    setup_with_device(root, key, methods, SecretKey::generate().public()).await
+}
+
+pub(crate) async fn setup_with_device(
+    root: &std::path::Path,
+    key: &SecretKey,
+    methods: &[&str],
+    device: EndpointId,
+) -> (Kernel, EndpointId, String) {
     let hub = SecretKey::from_bytes(&[42; 32]).public();
-    let device = SecretKey::generate().public();
     let target = format!("coglet:{}", key.public());
     let k = Kernel::open(root, hub, Arc::new(|| Some(1))).unwrap();
     k.open_window(Duration::from_secs(60)).await.unwrap();
@@ -157,14 +165,9 @@ pub(crate) fn propose(target: &str, id: &str) -> Value {
 }
 pub(crate) async fn request(k: &Kernel, c: PromotionCaller, v: &Value) -> Value {
     wire::decode(
-        &k.promotion_request(
-            c,
-            wire::encode(v).unwrap(),
-            Arc::new(FixtureAuthority),
-            None,
-        )
-        .await
-        .unwrap(),
+        &k.promotion_request(c, wire::encode(v).unwrap(), Arc::new(FixtureAuthority))
+            .await
+            .unwrap(),
     )
     .unwrap()
 }
