@@ -131,6 +131,7 @@ targets:
     platform: macOS
     sources:
       - path: Sources/SoftmaxApp/ExtensionSurfaceOwners.swift
+      - path: OverlayWorkerSupport
       - path: Sources/SoftmaxApp/Screen
       - path: Sources/SoftmaxApp/Overlay
       - path: Tests/ExtensionSurfaceOwnerTests
