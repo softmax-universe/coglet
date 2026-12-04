@@ -35,8 +35,17 @@ See `src/build/r3.rs` and the original core acceptance ledger for its gates.
   explicitly allow `manage.patch`, remain unexpired and match current Authority.
   Missing clock, revoked/changed delegation or unqualified evidence fails closed.
 - The resulting tree retains source files, `manifest.json`, `bin/step.wasm`,
-  recipe/policy and canonical `build/provenance.cbor` version 2.0 with
-  `source_tree`. R3 additionally retains its digest-addressed evidence manifest.
+  policy and canonical `build/provenance.cbor` version 2.0 with `source_tree`.
+  The full recipe/toolchain lock is retained by digest in the build service
+  (`Store::build_evidence(recipe_sha256)`), not duplicated as `/code/build/recipe.lock`
+  in NEW publications. Its digest remains in the signed provenance; exact recipe,
+  policy, transform and original/output bytes commit with the artifact and audit.
+  R3 additionally retains its digest-addressed evidence manifest. Historical
+  publications recover byte-for-byte, including any embedded recipe: no retained
+  signed patch is compacted or re-signed during retrieval. This removes the known
+  lock-file overhead from local applied attestation, not a general guarantee that
+  every legal code tree fits the unchanged 65536-byte producer reply bound.
+  Oversized retained admissions still refuse that bounded interface.
 - Preflight uses the actual `Patch::prepare` rules under a disposable NON-router
   identity: paths, revision, executable and closed provenance are verified.
   The router key signs the final complete canonical patch only inside retention

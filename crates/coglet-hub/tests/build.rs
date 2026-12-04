@@ -109,6 +109,122 @@ fn digest_addressed_build_evidence_roundtrip() {
     assert_eq!(s.store.build_evidence(&"00".repeat(32)).unwrap(), None);
 }
 #[test]
+fn compact_tree_retains_exact_recipe_in_sole_store_across_reopen() {
+    let f = fixture();
+    let mut s = Signing::new();
+    let a = s
+        .sign(f.builder.compile(&f.request).unwrap(), || Some(100))
+        .unwrap();
+    let recipe = hex::decode(a.reproduction["recipe"].as_str().unwrap()).unwrap();
+    let digest = a.provenance["recipe_sha256"].as_str().unwrap();
+    assert_eq!(hash(&recipe), digest);
+    assert!(
+        recipe.len() > 65536,
+        "exercise real full lock/toolchain recipe"
+    );
+    let files = a.signed["files"].as_array().unwrap();
+    assert!(
+        !files.iter().any(|file| file["path"] == "build/recipe.lock"),
+        "recipe custody belongs to build service, not runtime code"
+    );
+    assert_eq!(s.store.build_evidence(digest).unwrap().unwrap(), recipe);
+    let database = s.root.path().join("kernel.db");
+    drop(s.store);
+    let reopened = Store::open(database).unwrap();
+    assert_eq!(reopened.build_evidence(digest).unwrap().unwrap(), recipe);
+    assert_eq!(
+        reopened
+            .build_artifact(42, &s.request.operation_id)
+            .unwrap()
+            .unwrap(),
+        a
+    );
+}
+#[test]
+fn embedded_recipe_historical_fixture_recovers_without_compaction() {
+    let f = fixture();
+    let mut s = Signing::new();
+    let mut historical = s
+        .sign(f.builder.compile(&f.request).unwrap(), || Some(100))
+        .unwrap();
+    // Reconstruct the previous publication layout under fixture identities. This
+    // is an explicitly labelled historical-format control, not production proof.
+    let mut files: std::collections::BTreeMap<String, String> = historical.signed["files"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|file| {
+            (
+                file["path"].as_str().unwrap().to_owned(),
+                file["bytes"].as_str().unwrap().to_owned(),
+            )
+        })
+        .collect();
+    files.insert(
+        "build/recipe.lock".into(),
+        historical.reproduction["recipe"]
+            .as_str()
+            .unwrap()
+            .to_owned(),
+    );
+    historical.signed["files"] = json!(
+        files
+            .iter()
+            .map(|(path, bytes)| json!({"path":path,"bytes":bytes}))
+            .collect::<Vec<_>>()
+    );
+    historical.signed["revision"] =
+        json!(coglet_proto::manage_patch::code_tree_hash(&files).unwrap());
+    let unsigned = Patch::from_value(historical.signed.clone()).unwrap();
+    let coglet = s.provision.signed["statement"]["coglet"].as_str().unwrap();
+    historical.signed["signature"] = json!(hex::encode(
+        s.hub
+            .sign(
+                &unsigned
+                    .preimage(&s.hub.public().to_string(), coglet)
+                    .unwrap()
+            )
+            .to_bytes()
+    ));
+    historical.patch = coglet_proto::wire::encode(&historical.signed).unwrap();
+    Patch::decode(&historical.patch)
+        .unwrap()
+        .verify(&s.hub.public().to_string(), coglet)
+        .unwrap();
+    let database = s.root.path().join("historical.db");
+    drop(Store::open(&database).unwrap());
+    let metadata = serde_json::to_vec(&historical).unwrap();
+    let db = rusqlite::Connection::open(&database).unwrap();
+    db.execute(
+        "INSERT INTO build_artifacts VALUES(?1,?2,?3,?4,?5,?6)",
+        rusqlite::params![
+            42,
+            s.request.operation_id,
+            "historical-fixture-intent",
+            metadata,
+            historical.patch,
+            hash(&historical.patch)
+        ],
+    )
+    .unwrap();
+    drop(db);
+    let reopened = Store::open(&database).unwrap();
+    assert_eq!(
+        reopened
+            .build_artifact(42, &s.request.operation_id)
+            .unwrap()
+            .unwrap(),
+        historical
+    );
+    let db = rusqlite::Connection::open(&database).unwrap();
+    let stored: (Vec<u8>, Vec<u8>) = db
+        .query_row("SELECT metadata,bundle FROM build_artifacts", [], |r| {
+            Ok((r.get(0)?, r.get(1)?))
+        })
+        .unwrap();
+    assert_eq!(stored, (metadata, historical.patch));
+}
+#[test]
 fn real_pinned_integer_fixture_compiles_with_exact_provenance() {
     let f = fixture();
     let artifact = f.builder.compile(&f.request).unwrap();
@@ -194,7 +310,6 @@ fn verified_fixture_is_signed_and_restart_returns_identical_artifact() {
         "bin/step.wasm",
         "manifest.json",
         "build/provenance.cbor",
-        "build/recipe.lock",
         "build/policy.txt",
         "source/guest.wat",
         "source/manifest.json",
@@ -259,6 +374,14 @@ fn verified_fixture_is_signed_and_restart_returns_identical_artifact() {
     ] {
         let bytes = hex::decode(retained.reproduction[input].as_str().unwrap()).unwrap();
         assert_eq!(retained.provenance[field], hash(&bytes), "{field}");
+        assert_eq!(
+            s.store
+                .build_evidence(retained.provenance[field].as_str().unwrap())
+                .unwrap()
+                .unwrap(),
+            bytes,
+            "digest custody: {field}"
+        );
     }
     // Identical retry returns the retained bytes even after expiry; this is
     // retrieval, never fresh signing or dispatch authority.
@@ -617,6 +740,13 @@ fn artifact_and_audit_rollback_together_then_exact_retry_succeeds() {
         Err(Error::Storage(_))
     ));
     s.absent();
+    assert_eq!(
+        db.query_row("SELECT count(*) FROM build_evidence", [], |r| r
+            .get::<_, u64>(0))
+            .unwrap(),
+        0,
+        "audit failure rolls back recipe and all evidence too"
+    );
     db.execute_batch("DROP TRIGGER injected_build_audit_failure;")
         .unwrap();
     let artifact = s

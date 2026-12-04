@@ -520,14 +520,17 @@ impl Candidate {
     /// The complete initial code tree (relative to `/code`) this publication
     /// would install. Deterministic; includes no router admission token, since
     /// the token binds the resulting tree hash and cannot live inside it.
-    fn tree(&self, recipe: &[u8], policy: &[u8]) -> Result<BTreeMap<String, String>> {
+    fn tree(&self, policy: &[u8]) -> Result<BTreeMap<String, String>> {
         let mut files: BTreeMap<String, Vec<u8>> = BTreeMap::new();
         for (path, bytes) in &self.source_files {
             files.insert(format!("source/{path}"), bytes.clone());
         }
         files.insert("manifest.json".into(), self.manifest.clone());
         files.insert("bin/step.wasm".into(), self.wasm.clone());
-        files.insert("build/recipe.lock".into(), recipe.into());
+        // Full recipe/lock bytes remain in the build service, addressed by
+        // the signed provenance digest. Duplicating them in each retained code
+        // admission can exceed the frozen local producer frame even for a tiny
+        // executable. Never strip files from an already retained publication.
         files.insert("build/policy.txt".into(), policy.into());
         files.insert(
             "build/provenance.cbor".into(),
@@ -616,7 +619,7 @@ impl Candidate {
         } else {
             POLICY
         };
-        let files = self.tree(&recipe, policy)?;
+        let files = self.tree(policy)?;
         // Preflight under a disposable NON-router identity with the receiver's
         // own Patch::prepare policy (paths, revision, executable, provenance).
         // The qualified router key signs only inside the retention transaction.
@@ -649,7 +652,13 @@ impl Candidate {
                 .cloned()
                 .chain([serde_json::to_vec(&r3.manifest)?])
                 .collect(),
-            None => vec![self.wasm.clone()],
+            None => vec![
+                recipe.clone(),
+                policy.to_vec(),
+                include_bytes!("build.rs").to_vec(),
+                self.original.clone(),
+                self.wasm.clone(),
+            ],
         };
         store.retain_build(request, &intent, &blobs, |tx| {
             // Query the exact current binding in the SAME Store transaction.

@@ -658,12 +658,21 @@ async fn exercise(crash: Option<&'static str>, daemon: bool) {
     assert_eq!(running["receipt"]["state"], "applied", "{running}");
     assert_eq!(running["result"]["state"], "running", "{running}");
     if daemon {
+        let expected_patch: Value = {
+            let db = rusqlite::Connection::open(router_root.join("kernel.db")).unwrap();
+            let metadata: Vec<u8> = db
+                .query_row("SELECT metadata FROM build_artifacts", [], |r| r.get(0))
+                .unwrap();
+            serde_json::from_slice::<Value>(&metadata).unwrap()["signed"].clone()
+        };
         emergency_native::fence_running(
             emergency_native::binding(&root.path().join("producer"), uid, &p.actor, &target),
             &running["result"]["live_tree"],
             &hash(&wat::parse_str(WAT).unwrap()),
             &session,
             child.as_ref().unwrap().0.id(),
+            &expected_patch,
+            &progress["children"],
         )
         .await;
     }
