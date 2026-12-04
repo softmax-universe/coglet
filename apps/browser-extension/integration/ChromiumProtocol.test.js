@@ -196,6 +196,43 @@ test('ChromiumBrowserBridgeProtocolTests: real MV3 APIs and isolated-world execu
       }
       await new Promise(r=>setTimeout(r,100));assert.equal(posts,beforePosts,'no stale approved action reaches the real HTTP server');
     });
+    await t.test('fresh native begin drains final consent dispatch before publishing successor control',async()=>{
+      const beforePosts=posts;
+      for(const operation of ['browser.prepare_commit','browser.commit']) {
+        const result=await worker.evaluate(async({ctx,operation})=>{
+          const {bridge,ready}=__testProduction;await ready;
+          const scoped={...ctx,observation_scope:'a'.repeat(32)};
+          await bridge.dispatch('task.begin',{},scoped,bridge.epoch);
+          const opened=await bridge.dispatch('browser.open',{url:ctx.allowed_origins[0]+'/late-consent'},scoped,bridge.epoch);
+          const args={tab_id:opened.tab_id,nav_seq:opened.nav_seq,step:{kind:'click',ref:opened.nodes.find(n=>n.name==='Continue').ref}};
+          if(operation==='browser.commit')args.authorization_nonce=(await bridge.dispatch('browser.prepare_commit',args,scoped,bridge.epoch)).nonce;
+          let entered,release,held=false,resumed=false;
+          const atHold=new Promise(r=>entered=r),gate=new Promise(r=>release=r);
+          const execute=chrome.scripting.executeScript;
+          chrome.scripting.executeScript=async a=>{
+            if(!held && a.args?.[0]?.op===(operation==='browser.commit'?'commit':'prepare')){held=true;entered();await gate;}
+            return execute(a);
+          };
+          try {
+            const pending=bridge.dispatch(operation,args,scoped,bridge.epoch).then(result=>({result}),error=>({error:error.code}));
+            await atHold;
+            const next={...scoped,observation_scope:'b'.repeat(32)};
+            const beginning=bridge.dispatch('task.begin',{},next,bridge.epoch).then(()=>{resumed=true;});
+            await new Promise(r=>setTimeout(r,30));const premature=resumed;
+            release();const outcome=await pending;await beginning;
+            const rules=await chrome.declarativeNetRequest.getSessionRules();
+            return {outcome,premature,barrier:rules.some(r=>r.condition.tabIds.includes(opened.tab_id)),nonces:bridge.nonces.size};
+          } finally {
+            release();chrome.scripting.executeScript=execute;
+            await bridge.dispatch('task.end',{},scoped,bridge.epoch);
+          }
+        },{ctx:{...ctx,task_id:'final-'+operation},operation});
+        assert.equal(result.premature,false,operation);
+        assert.ok(['cancelled','conflict'].includes(result.outcome.error),JSON.stringify(result));
+        assert.equal(result.barrier,true,operation);assert.equal(result.nonces,0,operation);
+      }
+      await new Promise(r=>setTimeout(r,100));assert.equal(posts,beforePosts,'late approved work never POSTs in a successor incarnation');
+    });
     await t.test('production waiting observer survives task end without DOM authority and resumes only through fresh begin',async()=>{
       const result=await worker.evaluate(async ctx=>{
         const {bridge,ready}=__testProduction;await ready;

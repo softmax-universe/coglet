@@ -70,7 +70,11 @@
   }
   async function execute(m) {
     if (m.op === 'stop') { stopped = true; generation++; refs.clear(); prepared.clear(); document.documentElement.removeAttribute('data-softmax-batch'); return {}; }
-    if (m.op === 'resume') { stopped = false; return {}; }
+    if (m.op === 'resume') {
+      // Resume is a new native execution incarnation even in the same Document.
+      // An earlier prepared token must never become usable again without Stop.
+      stopped = false; generation++; prepared.clear(); return {};
+    }
     if (stopped) fail('cancelled');
     const admittedGeneration = generation;
     if (m.op === 'snapshot') {

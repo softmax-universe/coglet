@@ -437,6 +437,38 @@ async function documentFixture(html) {
   const snap=(await run({op:'snapshot',nav_seq:0,max_nodes:128})).result;
   return {d,run,snap};
 }
+test('BrowserBridgeProtocolTests: native begin stops and drains late final consent invocations including rejection',async()=>{
+  for(const op of ['browser.prepare_commit','browser.commit'])for(const reject of [false,true]){
+    const f=fake(),t=await open(f),page=await documentFixture('<button type="button">Send</button>');
+    let clicks=0;page.d.window.document.querySelector('button').addEventListener('click',()=>{clicks++;});
+    let entered,release,armed=false,held=false,resumed=false;
+    const atEffect=new Promise(r=>entered=r),gate=new Promise(r=>release=r),rules=new Map();
+    f.bridge.api.declarativeNetRequest.updateSessionRules=async a=>{
+      for(const id of a.removeRuleIds)rules.delete(id);for(const r of a.addRules)rules.set(r.id,r);
+    };
+    f.bridge.dom=async(_id,m)=>{
+      if(armed && !held && m.op===(op==='browser.commit'?'commit':'prepare')){
+        held=true;entered();await gate;if(reject)throw Object.assign(new Error('dispatch rejected'),{code:'unavailable'});
+      }
+      const response=await page.run(m);
+      if(response.error)throw Object.assign(new Error(response.error.code),{code:response.error.code});
+      return response.result;
+    };
+    const args={tab_id:t.tab_id,nav_seq:t.nav_seq,step:{kind:'click',ref:page.snap.nodes[0].ref}};
+    if(op==='browser.commit')args.authorization_nonce=(await f.bridge.dispatch('browser.prepare_commit',args,context,0)).nonce;
+    armed=true;
+    const effect=f.bridge.dispatch(op,args,context,0).then(result=>({result}),error=>({error:error.code}));
+    await atEffect;
+    const beginning=f.bridge.dispatch('task.begin',{},context,0).then(()=>{resumed=true;});
+    await new Promise(r=>setImmediate(r));const premature=resumed;
+    release();const outcome=await effect;await beginning;
+    assert.equal(premature,false,'do not publish successor before final consent invocation settles');
+    assert.equal(outcome.error,reject?'unavailable':'cancelled');
+    assert.equal(clicks,0);assert.equal(rules.size,1,'resume reinstalls POST barrier');
+    assert.equal(f.bridge.commits.size,0);assert.equal(f.bridge.nonces.size,0);
+    page.d.window.close();
+  }
+});
 test('BrowserBridgeProtocolTests: unconditional password, OTP, payment and passkey redaction', async () => {
   const f=await documentFixture('<p>Public</p><input type="password" value="PASSWORD"><input autocomplete="section-x one-time-code" value="OTP"><input autocomplete="cc-number" value="CARD"><input autocomplete="username webauthn" value="PASSKEY">');
   const wire=JSON.stringify(f.snap); for (const s of ['PASSWORD','OTP','CARD','PASSKEY']) assert.ok(!wire.includes(s));
@@ -459,6 +491,19 @@ test('BrowserBridgeProtocolTests: fixed extractors omit credential fields', asyn
   const f=await documentFixture('<main><p>public text</p><input type="password" value="secret"><textarea>private draft</textarea></main>');
   const r=await f.run({op:'extract',nav_seq:0,mode:'article',max_bytes:1024});
   assert.ok(r.result.text.includes('public text')); assert.ok(!r.result.text.includes('private draft')); assert.ok(!r.result.text.includes('secret')); f.d.window.close();
+});
+test('BrowserBridgeProtocolTests: resume invalidates prepared consent even without navigation',async()=>{
+  const f=await documentFixture('<button type="button">Send</button>');
+  const step={kind:'click',ref:f.snap.nodes.find(n=>n.role==='button').ref};
+  let clicks=0;f.d.window.document.querySelector('button').addEventListener('click',()=>{clicks++;});
+  const prepared=await f.run({op:'prepare',nav_seq:0,step});
+  await f.run({op:'resume'});
+  assert.equal((await f.run({op:'commit',nav_seq:0,step,resolved:prepared.result})).error?.code,'conflict');
+  assert.equal(clicks,0);
+  const fresh=await f.run({op:'prepare',nav_seq:0,step});
+  assert.ok((await f.run({op:'commit',nav_seq:0,step,resolved:fresh.result})).result);
+  assert.equal(clicks,1,'fresh native consent remains usable');
+  f.d.window.close();
 });
 test('BrowserBridgeProtocolTests: consent invalidated by form action or payload change', async () => {
   const f=await documentFixture('<form action="/send" method="post"><input name="recipient" value="Alice"><button>Send</button></form>');

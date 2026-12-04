@@ -65,12 +65,15 @@ for (const op of ['browser.prepare_commit','browser.commit']) {
         operations.length=0;armed=true;
         const pending=bridge.dispatch(op,args,ctx,bridge.epoch).then(result=>({result}),error=>({error:error.code}));
         await started;
+        let beginning;
         if(fence==='navigation')await bridge.navigated(7,'https://example.com/next','same-document');
         else {
           if(fence==='Stop/begin')await bridge.stop();
-          await bridge.dispatch('task.begin',{},ctx,bridge.epoch);
+          beginning=bridge.dispatch('task.begin',{},ctx,bridge.epoch);
+          await new Promise(r=>setImmediate(r));
+          assert.equal(bridge.tasks.get(ctx.task_id).suspended,true,'successor waits for old consent effects');
         }
-        release();const outcome=await pending;
+        release();const outcome=await pending;if(beginning)await beginning;
         assert.equal(outcome.error,'cancelled',`${op}/${stage}/${fence}`);
         assert.equal(operations.includes(op==='browser.commit'?'commit':'prepare'),false,'no stale sensitive executor call');
         assert.equal(bridge.commits.size,0,'rejected execution releases cleanup drain');
@@ -83,7 +86,7 @@ for(const stage of ['frame lookup','script dispatch'])test(`BrowserBridgeProtoco
   const operations=[],sent=[];
   let release,entered,held=false;
   const started=new Promise(r=>{entered=r;});
-  const api={webNavigation:{getFrame:async()=>{
+  const api={declarativeNetRequest:{updateSessionRules:async()=>{}},webNavigation:{getFrame:async()=>{
     if(stage==='frame lookup' && !held){held=true;entered();await new Promise(r=>{release=r;});}
     return {documentId:'same-document',url:'https://bank.example'};
   }},scripting:{executeScript:async injection=>{

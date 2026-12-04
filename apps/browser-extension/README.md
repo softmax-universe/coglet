@@ -45,6 +45,10 @@ outstanding; do not infer completion from idle or guest declarations.
 Target preparation and sensitive commit stay bound to their original nav_seq,
 native begin incarnation, and observation scope across executor awaits. Consent
 is never relabeled with the current navigation after a barrier or DOM callback.
+Fresh begin stops existing executors, drains outstanding target preparation and
+commit invocations, reinstalls network barriers, then resumes. A delayed final
+script dispatch cannot execute under a published successor incarnation; resume
+also invalidates isolated-world prepared consent independently of navigation.
 Raw screenshot data travels only over the private native
 port; the app replaces it with an owner-scoped expiring frame handle.
 

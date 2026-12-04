@@ -149,6 +149,20 @@ export class BrowserBridge {
   liveTask(task, epoch) {
     this.live(epoch); assert(this.tasks.get(task.id) === task && !task.ended && !task.suspended, 'cancelled', 'task ended');
   }
+  async consentEffect(task, effect) {
+    // Include target preparation: its final isolated-world invocation can still
+    // change private prepared state after an earlier callback was cancelled.
+    let complete;
+    const pending = new Promise(resolve => { complete = resolve; });
+    if (!this.commits.has(task)) this.commits.set(task, new Set());
+    this.commits.get(task).add(pending);
+    try { return await effect(); }
+    finally {
+      this.commits.get(task)?.delete(pending);
+      if (this.commits.get(task)?.size === 0) this.commits.delete(task);
+      complete();
+    }
+  }
   consentCurrent(task, state, id, ctx, epoch, generation, seq) {
     return epoch === this.epoch && !this.stopped && !this.storageFailed &&
       this.tasks.get(task.id) === task && !task.ended && !task.suspended &&
@@ -394,6 +408,12 @@ export class BrowserBridge {
         this.tasks.get(task.id) === task && !task.ended, 'cancelled');
       try {
         current();
+        // Revoke isolated-world prepared tokens BEFORE draining delayed final
+        // invocations. A generation check cannot retract executeScript already
+        // dispatched. Never publish successor control while a previous consent
+        // effect can still execute or restore/remove its network barrier.
+        await Promise.all(states.map(([id]) => this.dom(id, {op: 'stop'}))); current();
+        await Promise.allSettled([...(this.commits.get(task) || [])]); current();
         const reclaimed = [];
         for (const [id, state] of retained) {
           const tab = await this.api.tabs.get(id); current();
@@ -409,7 +429,7 @@ export class BrowserBridge {
         for (const [id] of states) { await this.tab(id, task, ctx, true); current(); }
         for (const [id, state] of states) {
           state.policy = ctx;
-          if (reclaimed.some(([tabId]) => tabId === id)) { await this.fenceMutating(id, false); current(); }
+          await this.fenceMutating(id, false); current();
           await this.tab(id, task, ctx, true); current();
           await this.dom(id, {op: 'resume'}); current();
           await this.tab(id, task, ctx, true); current();
@@ -542,7 +562,7 @@ export class BrowserBridge {
       const snapshot = await this.snapshot(tab.id, ctx, {max_nodes: 128});
       return {tab_id: tab.id, nav_seq: state.nav, completed, stop, snapshot};
     }
-    if (op === 'browser.prepare_commit') {
+    if (op === 'browser.prepare_commit') return this.consentEffect(task, async () => {
       assert(a.nav_seq === state.nav, 'conflict');
       const seq = a.nav_seq;
       const authorized = () => this.consentCurrent(task, state, tab.id, ctx, epoch, taskGeneration, seq);
@@ -555,7 +575,7 @@ export class BrowserBridge {
       this.nonces.set(nonce, {tab: tab.id, nav: seq, epoch, generation: taskGeneration,
         scope: ctx.observation_scope, task: task.id, step: JSON.stringify(a.step), resolved, expires: Date.now() + 60000});
       return {origin: originOf(tab.url), target: resolved.target, action: a.step.kind, nonce, nav_seq: seq};
-    }
+    });
     if (op === 'browser.commit') {
       const n = this.nonces.get(a.authorization_nonce); this.nonces.delete(a.authorization_nonce);
       assert(n && n.task === task.id && n.tab === tab.id && n.nav === state.nav && n.nav === a.nav_seq &&
@@ -584,6 +604,7 @@ export class BrowserBridge {
         }
       }
       this.liveTask(task, epoch);
+      assert(task.generation === taskGeneration, 'cancelled', 'native begin replaced consent');
       const current = await this.api.tabs.get(tab.id); allowedURL(current.url, ctx);
       return {tab_id: tab.id, nav_seq: state.nav, url: cleanURL(current.url)};
     }
