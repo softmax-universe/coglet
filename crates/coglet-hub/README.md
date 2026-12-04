@@ -152,6 +152,44 @@ Named `promotion_admission` proofs cover:
 These fixture authorities prove local storage behavior, not production artifact
 verification or native activation qualification.
 
+### Trusted-local emergency producer consumer
+
+`kernel::promotion::local_emergency::EmergencyClient` consumes the existing
+ADR-0033/0043 native producer on Unix. The operator explicitly pins the private
+socket path, producer UID, principal/actor/target/ticket and the original emergency
+stop operation ID. Every call checks owner/mode/type and connected kernel peer
+credentials. Provision trusted ancestor directories separately; filesystem checks
+are not an authority lease. No remote endpoint, guest authority, new startup flag
+or permissive default is introduced.
+
+`revoke()` connects only to the literal `<socket>.revoke` sibling, never falls
+back to the ordinary pool and returns a typed closed-gate acknowledgement.
+`recorded`, `pending`, `not_opened`, `not_required` and `uncertain` remain distinct;
+no revoke result means a stopped target. `reconcile_stop()` uses the ordinary
+socket with independent capacity and accepts `stopped` only for the pinned
+original operation ID. `none` means no retained obligation, not a stopped claim.
+Timeout, refusal and malformed/misbound replies remain errors with uncertain
+effect; the client never synthesizes success or automatically resends effects.
+
+Frames are bounded to 64 KiB with a six-second total deadline. Exact typed closed
+objects reject unknown/missing/duplicate members, object-form enum aliases,
+non-integer versions and mismatched nonce/context/process identity. Shared
+unchanged emergency reply vectors exercise the same production decoder; socket
+fixtures exercise missing reserved endpoints, unsafe paths, independent client
+capacity, bounded replies and ambiguity. Client clones share four slots per
+lane; a cancelled filesystem probe retains its slot until its blocking worker
+actually exits.
+
+The explicit ignored native selector
+`operator_saga::operator_cogletd_deploy_running_stop_status` additionally exercises
+the production consumer against a real native `cogletd`: arm a lease for running
+code, occupy ordinary workers, revoke through the reserved sibling, retain the
+still-running observation, reconcile the original applied stop, SIGKILL/restart
+and recover that same stop. Run it with `COGLET_TEST_COGLETD` naming an explicitly
+built `native-engine` binary; default package execution does not run it. This seam
+is not failed-candidate rollback, physical output/no-disclosure qualification,
+automatic supervisor integration or a policy-v0 freeze.
+
 The reusable `sim/coglet_sim/evaluation.py` runs exact rewritten guest bytes with
 real cogletd/WAMR and independent replay, returning behavioral pass/fail. Its M2
 fixture provenance and unsigned results are **not** authenticated production gate

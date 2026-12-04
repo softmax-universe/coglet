@@ -1,0 +1,159 @@
+//! Real cogletd emergency consumer seam. Called only by the explicit native
+//! operator-saga proof. This qualifies socket consumption and original-stop
+//! custody, not a promotion supervisor, failed-guest rollback or output effects.
+use coglet_hub::kernel::promotion::local_emergency::{
+    EmergencyBinding, EmergencyClient, RevokeDurability, RevokedLease, StopReconciliation,
+};
+use coglet_proto::transport::Session;
+use serde_json::{Value, json};
+use std::{path::Path, time::Duration};
+use tokio::{
+    io::{AsyncBufReadExt, AsyncWriteExt, BufReader},
+    net::UnixStream,
+};
+
+fn stop_id() -> String {
+    "ef".repeat(16)
+}
+pub fn profile(socket: &Path, uid: u32, actor: &str, target: &str) -> Value {
+    json!({"socket":socket,"principals":[{"principal":"m3-consumer","uid":uid,
+        "actor":actor,"target":target,"ticket":null,
+        "stop":{"actor":actor,"ticket":null,"operation_id":stop_id(),"params":{}}}]})
+}
+fn client(socket: &Path, uid: u32, actor: &str, target: &str) -> EmergencyClient {
+    EmergencyClient::new(EmergencyBinding {
+        socket: socket.to_owned(),
+        producer_uid: uid,
+        principal: "m3-consumer".into(),
+        actor: actor.into(),
+        target: target.into(),
+        ticket: None,
+        stop_operation_id: stop_id(),
+    })
+    .unwrap()
+}
+async fn raw(socket: &Path, actor: &str, target: &str, method: &str, params: Value) -> Value {
+    let frame = json!({"version":1,"method":method,"nonce":format!("native-{method}"),
+        "principal":"m3-consumer","actor":actor,"target":target,"ticket":null,"params":params});
+    let mut s = UnixStream::connect(socket).await.unwrap();
+    let mut bytes = serde_json::to_vec(&frame).unwrap();
+    bytes.push(b'\n');
+    s.write_all(&bytes).await.unwrap();
+    let mut line = String::new();
+    tokio::time::timeout(
+        Duration::from_secs(8),
+        BufReader::new(s).read_line(&mut line),
+    )
+    .await
+    .unwrap()
+    .unwrap();
+    serde_json::from_str(&line).unwrap()
+}
+
+pub async fn fence_running(
+    socket: &Path,
+    uid: u32,
+    actor: &str,
+    target: &str,
+    commit: &Value,
+    wasm: &str,
+    session: &Session,
+    daemon_pid: u32,
+) {
+    let c = client(socket, uid, actor, target);
+    assert_eq!(
+        c.reconcile_stop().await.unwrap(),
+        StopReconciliation::None,
+        "no armed obligation is not a stopped claim"
+    );
+    let pins = json!({"generation":1,"commit":commit,"executable_sha256":wasm});
+    let attest = raw(socket, actor, target, "attest_applied", pins.clone()).await;
+    assert_eq!(attest["ok"], true, "{attest}");
+    let mut enable = pins.clone();
+    enable["daemon_instance"] = attest["daemon_instance"].clone();
+    let enabled = raw(socket, actor, target, "enable_output_lease", enable).await;
+    assert_eq!(enabled["ok"], true, "{enabled}");
+    assert_eq!(enabled["result"]["lease"], "enabled");
+    let health = raw(socket, actor, target, "observe_health", pins.clone()).await;
+    assert_eq!(
+        health["result"]["output_lease_state"], "enabled",
+        "{health}"
+    );
+
+    // Hold all 16 ordinary workers with incomplete frames. Observe kernel
+    // process thread state before relying on saturation, never a blind sleep.
+    #[cfg(target_os = "linux")]
+    let held = {
+        let threads = || {
+            std::fs::read_dir(format!("/proc/{daemon_pid}/task"))
+                .unwrap()
+                .filter_map(|t| std::fs::read_to_string(t.ok()?.path().join("comm")).ok())
+                .filter(|name| name.trim_end() == &"cogletd-producer"[..15])
+                .count()
+        };
+        tokio::time::timeout(Duration::from_secs(3), async {
+            while threads() != 1 {
+                tokio::time::sleep(Duration::from_millis(5)).await;
+            }
+        })
+        .await
+        .expect("ordinary workers idle");
+        let mut held = Vec::new();
+        for _ in 0..16 {
+            held.push(UnixStream::connect(socket).await.unwrap());
+        }
+        tokio::time::timeout(Duration::from_secs(2), async {
+            while threads() != 17 {
+                tokio::time::sleep(Duration::from_millis(5)).await;
+            }
+        })
+        .await
+        .expect("all ordinary producer workers occupied");
+        held
+    };
+    #[cfg(not(target_os = "linux"))]
+    let _ = daemon_pid;
+    let fenced = c.revoke().await.unwrap();
+    assert_eq!(fenced.lease(), RevokedLease::Revoked);
+    assert!(fenced.in_flight_drained());
+    assert_eq!(fenced.durability(), RevokeDurability::Recorded);
+    assert_eq!(
+        fenced.daemon_instance(),
+        attest["daemon_instance"].as_str().unwrap()
+    );
+    #[cfg(target_os = "linux")]
+    drop(held);
+    let health = raw(socket, actor, target, "observe_health", pins).await;
+    assert_eq!(
+        health["result"]["output_lease_state"], "revoked",
+        "{health}"
+    );
+    // Gate closure alone leaves the runtime running; only reconciliation stops.
+    assert_eq!(health["result"]["lifecycle"], "running", "{health}");
+    assert_eq!(
+        c.reconcile_stop().await.unwrap(),
+        StopReconciliation::Stopped {
+            operation_id: stop_id()
+        }
+    );
+    let receipt = session
+        .request(json!({"method":"hub.receipt","target":target,
+        "correlation_id":"ed".repeat(16),"timeout_ms":10000,"context":{"actor":actor},
+        "params":{"operation_id":stop_id()}}))
+        .await
+        .unwrap();
+    assert_eq!(receipt["result"]["operation_id"], stop_id(), "{receipt}");
+    assert_eq!(receipt["result"]["state"], "applied", "{receipt}");
+}
+pub async fn after_restart(socket: &Path, uid: u32, actor: &str, target: &str) {
+    let c = client(socket, uid, actor, target);
+    assert_eq!(
+        c.reconcile_stop().await.unwrap(),
+        StopReconciliation::Stopped {
+            operation_id: stop_id()
+        },
+        "fresh consumer recovers producer-retained original emergency stop after SIGKILL"
+    );
+    let fence = c.revoke().await.unwrap();
+    assert_eq!(fence.durability(), RevokeDurability::NotRequired);
+}
