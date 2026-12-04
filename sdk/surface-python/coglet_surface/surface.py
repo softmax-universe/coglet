@@ -511,6 +511,8 @@ class Surface:
                 raise Rejection('permission_denied')
             if error is not None:
                 validate('common::error', error)
+                # Adapter error text is private output too. Validation may block.
+                self._execution_window(request, context.epoch)
                 reply = dict(correlation_id=context.correlation_id, ok=False, error=error)
             else:
                 reply = self._read_reply(request, op, value)

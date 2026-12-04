@@ -277,6 +277,30 @@ def test_serve_delivers_later_read_without_blocking_other_calls(tmp_path):
     assert errors == []
 
 
+@pytest.mark.parametrize('expired_at,code', [(1_000_000, 'deadline_exceeded'),
+    (2_000_000, 'permission_denied')])
+def test_error_validation_delay_does_not_disclose_expired_diagnostics(tmp_path, monkeypatch, expired_at, code):
+    import coglet_surface.surface as implementation
+    surface, contexts, _, clock, _ = setup(tmp_path)
+    try:
+        assert read(surface) == []
+        diagnostic = Rejection('unavailable', 'private native diagnostic').error
+        original_validate = implementation.validate
+        def delayed_validate(rule, value, *args):
+            result = original_validate(rule, value, *args)
+            if rule == 'common::error' and value is diagnostic:
+                clock[0] = expired_at
+            return result
+        monkeypatch.setattr(implementation, 'validate', delayed_validate)
+        assert surface.complete_read(contexts[0], error=diagnostic)
+        body = frames(surface)[0]['body']
+        assert not body['ok'] and body['error']['code'] == code
+        assert body['error']['message'] == 'operation refused'
+        assert 'private' not in str(body)
+    finally:
+        surface.close()
+
+
 def test_snapshot_commit_delay_cannot_publish_after_deadline(tmp_path):
     surface, contexts, _, clock, _ = setup(tmp_path)
     try:
