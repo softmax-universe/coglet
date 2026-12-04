@@ -200,7 +200,7 @@ impl Store {
 }
 
 #[allow(clippy::too_many_arguments)]
-fn epoch_transition_tx(
+pub(super) fn epoch_transition_tx(
     tx: &Transaction<'_>,
     w: &Witness,
     i: &Intent,

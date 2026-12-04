@@ -11,7 +11,9 @@ use rusqlite::{Connection, OptionalExtension, Transaction, TransactionBehavior, 
 use serde::{Deserialize, Serialize};
 use serde_json::json;
 
+mod actor_session;
 mod actor_write;
+pub use actor_session::ActorSession;
 mod epoch_custody;
 pub mod replay_capsules;
 mod runtime_custody;
@@ -165,6 +167,7 @@ pub(crate) fn initialize(db: &Connection) -> Result<()> {
         db.execute_batch(&format!("CREATE TRIGGER IF NOT EXISTS {table}_i BEFORE INSERT ON {table} WHEN EXISTS(SELECT 1 FROM {table} WHERE {key}) BEGIN SELECT RAISE(ABORT,'immutable memory custody'); END;"))?;
     }
     replay_capsules::initialize(db)?;
+    actor_session::initialize(db)?;
     Ok(())
 }
 fn opaque(s: &str) -> bool {

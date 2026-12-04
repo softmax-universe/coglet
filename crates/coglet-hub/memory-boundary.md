@@ -114,7 +114,7 @@ to export, await, call a provider, resume a step or adopt a WAL. Audit failure
 returns no bytes. Existing metadata-only IDs cannot acquire capsules retroactively.
 UPDATE, DELETE and REPLACE are independently fenced. No automatic legacy adoption.
 
-This component deliberately has NO historical-recovery API, session head,
+The capsule APIs alone have NO historical-recovery API, session head,
 compiled runner integration, runtime state transition, receiver, service or remote
 transport. In particular, a new ID cannot read an old capsule through these APIs,
 and expiry/replacement continues to deny the old ID. The approved complete-state
@@ -142,9 +142,38 @@ mount, or renew old authority. Current full-union authority still precedes the
 helper in the calling APIs, and existing original-ID read/publication/reopen
 expiry rules are unchanged. Existing write-receipt lookup is not a new write and
 retains its existing independent authority checks. No schema, RPC or private
-transport route is added. The separate future actor-session admission must bind
-its head, command, capsule, writes and runtime reservation atomically; this helper
-alone is not that integration or compiled recovery qualification.
+transport route is added by that helper. It alone is not atomic session admission
+or compiled recovery qualification.
+
+## Atomic actor-session metadata admission
+
+`Store::memory_actor_session_admit(witness, intent, session, bytes, writes, now)`
+binds an immutable `ActorSession` (epoch, exact parent, runtime reservation pin,
+approved guest digest) and original Query witness/body, command capsule plus
+preparation allowance, at most eight actor writes/receipts, runtime reservation
+and metadata-only audits in one Immediate transaction. It uses private transaction
+helpers, never independently committing public APIs. Epoch zero has no parent;
+continuations require complete contiguous custody and its exact previous final
+pin. The append-only session rows derive the head; no mutable head pointer exists.
+The 1,024-continuation bound and existing capsule quotas remain in force.
+
+Current full-union Query authority (including proposed write sources) and separate
+full-union Write authority are required. A new session cannot adopt an existing
+intent, write receipt or runtime. Exact retries recheck original Query/Write pins,
+deadline, descriptor, capsule and receipts without applying effects or reserving
+again; changed IDs/metadata, stale parents and corrupt/missing custody refuse.
+UPDATE, DELETE and INSERT OR REPLACE cannot mutate session rows. Any storage or
+audit failure rolls back writes, dependency additions, capsule capacity, intent,
+reservation, session and clock together, including no-write admissions.
+
+This is bounded Store component proof, not a historical capsule/WAL read or mount,
+compiled recovery, authenticated service, provider or deployment qualification.
+A new no-write command may bind completed historical metadata after old admission
+expiry, but cannot read old capsule bytes or renew/materialize the original ID.
+`tests/memory_boundary/actor_session.rs` uses real Authority and public Store APIs
+for rollback at each late boundary, independent competing/identical admissions,
+unchanged retry/reopen, grant replacement/revoke/expiry, full-union purpose checks,
+stale parents, metadata-only adoption, immutable SQL custody and corruption.
 
 ## Proof and remaining gaps
 

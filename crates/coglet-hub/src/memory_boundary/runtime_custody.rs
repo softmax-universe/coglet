@@ -108,80 +108,92 @@ impl Store {
         action: usize,
         now: Option<u64>,
     ) -> Result<bool> {
-        for value in [&pin.configuration, &pin.snapshot, &pin.trace] {
-            if !valid("hub-hash", value) {
-                return Err(Error::Invalid);
-            }
-        }
         let tx = self
             .db
             .transaction_with_behavior(TransactionBehavior::Immediate)?;
-        let o = observe(&tx, w, &i.purpose, now, &[])?;
-        if i.purpose != Purpose::Query || now.is_none_or(|n| n >= i.deadline_unix_s) {
-            return Err(Error::Denied);
-        }
-        let original = intent_body(w, i, &o)?;
-        let admitted: Option<String> = tx
-            .query_row(
-                "SELECT body FROM scoped_memory_intents WHERE target=?1 AND key=?2",
-                params![w.target, i.id],
-                |r| r.get(0),
-            )
-            .optional()?;
-        if admitted.as_deref() != Some(&original) {
-            return Err(Error::Denied);
-        }
-        let entries = {
-            let mut q=tx.prepare("SELECT sequence,body FROM scoped_memory_runtime WHERE target=?1 ORDER BY sequence LIMIT 5")?;
-            q.query_map([&w.target], |r| {
-                Ok((r.get::<_, i64>(0)?, r.get::<_, String>(1)?))
-            })?
-            .collect::<std::result::Result<Vec<_>, _>>()?
-        };
-        if entries.len() > 4 {
-            return Err(Error::Denied);
-        }
-        let mut previous: Option<Entry> = None;
-        for (index, (seq, body)) in entries.iter().enumerate() {
-            let e: Entry = decode(body)?;
-            if *seq != index as i64
-                || e.original != original
-                || e.pin.configuration != pin.configuration
-                || (index == 1 || index == 2) && previous.as_ref().is_some_and(|p| p.pin != e.pin)
-            {
-                return Err(Error::Denied);
-            }
-            previous = Some(e);
-        }
-        if action == 4 {
-            if !matches!(entries.len(), 2 | 4)
-                || previous.as_ref().is_none_or(|e| Some(&e.pin) != expected)
-            {
-                return Err(Error::Denied);
-            }
-        } else {
-            if entries.len() != action
-                || previous.as_ref().is_some_and(|e| Some(&e.pin) != expected)
-            {
-                return Err(Error::Denied);
-            }
-            tx.execute(
-                "INSERT INTO scoped_memory_runtime VALUES(?1,?2,?3)",
-                params![
-                    w.target,
-                    action as i64,
-                    encode(&Entry {
-                        original,
-                        pin: pin.clone()
-                    })?
-                ],
-            )?;
-        }
-        audit(
-            &tx,
-            json!({"method":"memory.runtime.custody","target":w.target,"operation_id":i.id,"boundary":action,"outcome":"retained"}),
-        )?;
+        let result = runtime_transition_tx(&tx, w, i, pin, expected, action, now)?;
         tx.commit()?;
-        Ok(entries.len() == 4 || action == 3)
+        Ok(result)
     }
+}
+
+#[allow(clippy::too_many_arguments)]
+pub(super) fn runtime_transition_tx(
+    tx: &Transaction<'_>,
+    w: &Witness,
+    i: &Intent,
+    pin: &RuntimePin,
+    expected: Option<&RuntimePin>,
+    action: usize,
+    now: Option<u64>,
+) -> Result<bool> {
+    for value in [&pin.configuration, &pin.snapshot, &pin.trace] {
+        if !valid("hub-hash", value) {
+            return Err(Error::Invalid);
+        }
+    }
+    let o = observe(tx, w, &i.purpose, now, &[])?;
+    if i.purpose != Purpose::Query || now.is_none_or(|n| n >= i.deadline_unix_s) {
+        return Err(Error::Denied);
+    }
+    let original = intent_body(w, i, &o)?;
+    let admitted: Option<String> = tx
+        .query_row(
+            "SELECT body FROM scoped_memory_intents WHERE target=?1 AND key=?2",
+            params![w.target, i.id],
+            |r| r.get(0),
+        )
+        .optional()?;
+    if admitted.as_deref() != Some(&original) {
+        return Err(Error::Denied);
+    }
+    let entries = {
+        let mut q=tx.prepare("SELECT sequence,body FROM scoped_memory_runtime WHERE target=?1 ORDER BY sequence LIMIT 5")?;
+        q.query_map([&w.target], |r| {
+            Ok((r.get::<_, i64>(0)?, r.get::<_, String>(1)?))
+        })?
+        .collect::<std::result::Result<Vec<_>, _>>()?
+    };
+    if entries.len() > 4 {
+        return Err(Error::Denied);
+    }
+    let mut previous: Option<Entry> = None;
+    for (index, (seq, body)) in entries.iter().enumerate() {
+        let e: Entry = decode(body)?;
+        if *seq != index as i64
+            || e.original != original
+            || e.pin.configuration != pin.configuration
+            || (index == 1 || index == 2) && previous.as_ref().is_some_and(|p| p.pin != e.pin)
+        {
+            return Err(Error::Denied);
+        }
+        previous = Some(e);
+    }
+    if action == 4 {
+        if !matches!(entries.len(), 2 | 4)
+            || previous.as_ref().is_none_or(|e| Some(&e.pin) != expected)
+        {
+            return Err(Error::Denied);
+        }
+    } else {
+        if entries.len() != action || previous.as_ref().is_some_and(|e| Some(&e.pin) != expected) {
+            return Err(Error::Denied);
+        }
+        tx.execute(
+            "INSERT INTO scoped_memory_runtime VALUES(?1,?2,?3)",
+            params![
+                w.target,
+                action as i64,
+                encode(&Entry {
+                    original,
+                    pin: pin.clone()
+                })?
+            ],
+        )?;
+    }
+    audit(
+        tx,
+        json!({"method":"memory.runtime.custody","target":w.target,"operation_id":i.id,"boundary":action,"outcome":"retained"}),
+    )?;
+    Ok(entries.len() == 4 || action == 3)
 }

@@ -121,67 +121,10 @@ impl Store {
         bytes: &[u8],
         now: Option<u64>,
     ) -> Result<()> {
-        size(bytes)?;
-        if !valid("hub-hash", guest) || digest(bytes) != i.command_digest {
-            return Err(Error::Invalid);
-        }
         let tx = self
             .db
             .transaction_with_behavior(TransactionBehavior::Immediate)?;
-        let original = live(&tx, w, i, now)?;
-        let exists: bool = tx.query_row("SELECT EXISTS(SELECT 1 FROM scoped_memory_capsule_commands_v1 WHERE target=?1 AND key=?2)", params![w.target,i.id], |r| r.get(0))?;
-        if exists {
-            let (old_guest, old_bytes) = command(&tx, w, i, &original)?;
-            if old_guest != guest || old_bytes != bytes {
-                return Err(Error::Denied);
-            }
-        } else {
-            let intent_exists: bool = tx.query_row(
-                "SELECT EXISTS(SELECT 1 FROM scoped_memory_intents WHERE target=?1 AND key=?2)",
-                params![w.target, i.id],
-                |r| r.get(0),
-            )?;
-            if intent_exists {
-                return Err(Error::Denied);
-            }
-            // A fulfilled reservation is charged by actual immutable prepared
-            // bytes; an unfinished command retains the FULL allowance forever.
-            let (total, target, count, rows): (i64,i64,i64,i64) = tx.query_row(
-                "SELECT COALESCE(SUM(length(c.bytes)+COALESCE(length(p.bytes),c.reserve)),0), COALESCE(SUM(CASE WHEN c.target=?1 THEN length(c.bytes)+COALESCE(length(p.bytes),c.reserve) ELSE 0 END),0), COALESCE(SUM(CASE WHEN c.target=?1 THEN 1 ELSE 0 END),0), COUNT(*) FROM scoped_memory_capsule_commands_v1 c LEFT JOIN scoped_memory_capsule_prepared_v1 p ON c.target=p.target AND c.key=p.key", [&w.target], |r| Ok((r.get(0)?,r.get(1)?,r.get(2)?,r.get(3)?)))?;
-            let [total, target, count, rows] =
-                [total, target, count, rows].map(|n| u64::try_from(n).map_err(|_| Error::Denied));
-            let (total, target, count, rows) = (total?, target?, count?, rows?);
-            let cost = bytes.len() as u64 + MAX_CAPSULE_BYTES;
-            if total.checked_add(cost).is_none_or(|n| n > MAX_STORE_BYTES)
-                || target
-                    .checked_add(cost)
-                    .is_none_or(|n| n > MAX_TARGET_BYTES)
-                || count >= MAX_COMMANDS_PER_TARGET
-                || rows >= MAX_COMMANDS_PER_STORE
-            {
-                return Err(Error::Full);
-            }
-            tx.execute(
-                "INSERT INTO scoped_memory_intents VALUES(?1,?2,?3)",
-                params![w.target, i.id, original],
-            )?;
-            tx.execute(
-                "INSERT INTO scoped_memory_capsule_commands_v1 VALUES(?1,?2,?3,?4,?5,?6,?7)",
-                params![
-                    w.target,
-                    i.id,
-                    original,
-                    guest,
-                    i.command_digest,
-                    bytes,
-                    MAX_CAPSULE_BYTES as i64
-                ],
-            )?;
-        }
-        audit(
-            &tx,
-            json!({"method":"memory.capsule.admit","target":w.target,"operation_id":i.id,"outcome":"retained"}),
-        )?;
+        admit_tx(&tx, w, i, guest, bytes, now)?;
         tx.commit()?;
         Ok(())
     }
@@ -281,4 +224,77 @@ impl Store {
         tx.commit()?;
         Ok(Capsule(bytes))
     }
+}
+/// Caller owns the sole admission transaction.
+pub(super) fn admit_tx(
+    tx: &Transaction<'_>,
+    w: &Witness,
+    i: &Intent,
+    guest: &str,
+    bytes: &[u8],
+    now: Option<u64>,
+) -> Result<()> {
+    size(bytes)?;
+    if !valid("hub-hash", guest) || digest(bytes) != i.command_digest {
+        return Err(Error::Invalid);
+    }
+    let original = live(tx, w, i, now)?;
+    let exists: bool = tx.query_row(
+        "SELECT EXISTS(SELECT 1 FROM scoped_memory_capsule_commands_v1 WHERE target=?1 AND key=?2)",
+        params![w.target, i.id],
+        |r| r.get(0),
+    )?;
+    if exists {
+        let (old_guest, old_bytes) = command(tx, w, i, &original)?;
+        if old_guest != guest || old_bytes != bytes {
+            return Err(Error::Denied);
+        }
+    } else {
+        let intent_exists: bool = tx.query_row(
+            "SELECT EXISTS(SELECT 1 FROM scoped_memory_intents WHERE target=?1 AND key=?2)",
+            params![w.target, i.id],
+            |r| r.get(0),
+        )?;
+        if intent_exists {
+            return Err(Error::Denied);
+        }
+        // A fulfilled reservation is charged by actual immutable prepared
+        // bytes; an unfinished command retains the FULL allowance forever.
+        let (total, target, count, rows): (i64,i64,i64,i64) = tx.query_row(
+                "SELECT COALESCE(SUM(length(c.bytes)+COALESCE(length(p.bytes),c.reserve)),0), COALESCE(SUM(CASE WHEN c.target=?1 THEN length(c.bytes)+COALESCE(length(p.bytes),c.reserve) ELSE 0 END),0), COALESCE(SUM(CASE WHEN c.target=?1 THEN 1 ELSE 0 END),0), COUNT(*) FROM scoped_memory_capsule_commands_v1 c LEFT JOIN scoped_memory_capsule_prepared_v1 p ON c.target=p.target AND c.key=p.key", [&w.target], |r| Ok((r.get(0)?,r.get(1)?,r.get(2)?,r.get(3)?)))?;
+        let [total, target, count, rows] =
+            [total, target, count, rows].map(|n| u64::try_from(n).map_err(|_| Error::Denied));
+        let (total, target, count, rows) = (total?, target?, count?, rows?);
+        let cost = bytes.len() as u64 + MAX_CAPSULE_BYTES;
+        if total.checked_add(cost).is_none_or(|n| n > MAX_STORE_BYTES)
+            || target
+                .checked_add(cost)
+                .is_none_or(|n| n > MAX_TARGET_BYTES)
+            || count >= MAX_COMMANDS_PER_TARGET
+            || rows >= MAX_COMMANDS_PER_STORE
+        {
+            return Err(Error::Full);
+        }
+        tx.execute(
+            "INSERT INTO scoped_memory_intents VALUES(?1,?2,?3)",
+            params![w.target, i.id, original],
+        )?;
+        tx.execute(
+            "INSERT INTO scoped_memory_capsule_commands_v1 VALUES(?1,?2,?3,?4,?5,?6,?7)",
+            params![
+                w.target,
+                i.id,
+                original,
+                guest,
+                i.command_digest,
+                bytes,
+                MAX_CAPSULE_BYTES as i64
+            ],
+        )?;
+    }
+    audit(
+        tx,
+        json!({"method":"memory.capsule.admit","target":w.target,"operation_id":i.id,"outcome":"retained"}),
+    )?;
+    Ok(())
 }
