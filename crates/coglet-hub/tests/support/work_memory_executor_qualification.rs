@@ -585,10 +585,26 @@ async fn memory_consume_writer_serializes_independent_fences_then_begin_refuses(
 
 #[tokio::test]
 async fn memory_run_and_final_return_hold_writer_against_independent_revoke() {
+    for revoke in [false, true] {
+        memory_run_writer_revoke_case(revoke).await;
+    }
+}
+
+async fn memory_run_writer_revoke_case(revoke: bool) {
     let env = Env::new().await;
     let case = Case::new(&env, "e4").await;
     let attempt = case.admit(&mut env.b()).unwrap();
     let execution = case.consume(&mut env.b(), attempt);
+    // Valid synthetic Store custody, not a compiled runtime preparation or WAL.
+    env.b()
+        .memory_capsule_prepare(
+            &case.witness(),
+            &case.intent,
+            &case.session.runtime.configuration,
+            b"synthetic-store-only-prepared",
+            Some(100),
+        )
+        .unwrap();
     case.install(&mut env.b());
     let db = Connection::open(&env.b.path).unwrap();
     db.busy_timeout(Duration::ZERO).unwrap();
@@ -626,43 +642,60 @@ async fn memory_run_and_final_return_hold_writer_against_independent_revoke() {
         })
         .unwrap();
     assert_eq!(sequence, 3);
-    // After the writer releases, the real independent revoke must commit and
-    // prevent BOTH original-ID private disclosure and a metadata success report.
     let mut independent = Store::open(&env.b.path).unwrap();
-    independent
-        .memory_revoke_grant(&case.grant(), 2, Some(100))
-        .unwrap();
+    // Successful original-ID loading before revoke proves the completed chain
+    // is usable; otherwise missing prepared custody would mask both refusals.
+    let completed = independent
+        .work_memory_completed(
+            &case.witness(),
+            &case.intent.id,
+            &case.request,
+            true,
+            || NOW,
+        )
+        .expect("authorized completed custody must load before revocation");
+    assert_eq!(completed.intent(), &case.intent);
+    assert_eq!(completed.session(), &case.session);
+    assert_eq!(completed.final_pin(), &case.session.runtime);
+    assert_eq!(completed.command(), b"{}");
+    assert_eq!(completed.prepared(), b"synthetic-store-only-prepared");
+    if revoke {
+        // After the writer releases, the real independent revoke must commit.
+        independent
+            .memory_revoke_grant(&case.grant(), 2, Some(100))
+            .unwrap();
+    }
     let before = independent.audit().unwrap();
-    assert!(
-        independent
-            .work_memory_completed(
-                &case.witness(),
-                &case.intent.id,
-                &case.request,
-                true,
-                || NOW
-            )
-            .is_err()
+    let loaded = independent.work_memory_completed(
+        &case.witness(),
+        &case.intent.id,
+        &case.request,
+        true,
+        || NOW,
     );
-    assert!(
-        independent
-            .work_memory_finish(
-                &case.witness(),
-                &case.intent.id,
-                &case.request,
-                MemoryFinish::Executed,
-                true,
-                || NOW
-            )
-            .is_err()
+    let finished = independent.work_memory_finish(
+        &case.witness(),
+        &case.intent.id,
+        &case.request,
+        MemoryFinish::Executed,
+        true,
+        || NOW,
     );
-    assert_eq!(independent.audit().unwrap(), before);
+    if revoke {
+        assert!(matches!(loaded, Err(Error::Denied)));
+        assert!(matches!(finished, Err(Error::Denied)));
+        assert_eq!(independent.audit().unwrap(), before);
+    } else {
+        assert!(loaded.is_ok(), "unrevoked disclosure positive control");
+        finished.expect("unrevoked terminal admission positive control");
+        assert!(independent.audit().unwrap().len() > before.len());
+    }
     assert_eq!(
         independent
             .work_router_state(WorkRole::Executor, &case.intent.id)
             .unwrap()
             .as_deref(),
-        Some("assigned")
+        Some(if revoke { "assigned" } else { "terminal" })
     );
     env.close().await;
 }
