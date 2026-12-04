@@ -742,7 +742,7 @@ fn artifact_and_audit_rollback_together_then_exact_retry_succeeds() {
     s.absent();
     assert_eq!(
         db.query_row("SELECT count(*) FROM build_evidence", [], |r| r
-            .get::<_, u64>(0))
+            .get::<_, i64>(0))
             .unwrap(),
         0,
         "audit failure rolls back recipe and all evidence too"
