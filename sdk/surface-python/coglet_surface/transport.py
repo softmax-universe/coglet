@@ -168,7 +168,7 @@ def serve(surface, read_fd, write_fd, *, hello_id=None, configured=None, poll=No
     """Run one already-authenticated connection (or test-only stdio adapter).
 
     The supervisor calls configured after hello_reply to publish effective grants.
-    poll runs on the control thread for bounded simulator updates. Native I/O and
+    poll runs on the control thread for bounded updates and marshalled completions. Native I/O and
     the physical off-switch must not depend on this loop making progress.
     """
     old = {fd: os.get_blocking(fd) for fd in {read_fd, write_fd}}
