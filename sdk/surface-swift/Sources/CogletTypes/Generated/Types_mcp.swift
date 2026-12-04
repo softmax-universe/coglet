@@ -20,9 +20,9 @@ extension GeneratedSchema {
         rules["@McpServerInfoKind"] = .union([.literal(.text("composio")), .literal(.text("local_stdio")), .literal(.text("remote_http"))])
         rules["@McpServerInfoStatus"] = .union([.literal(.text("connected")), .literal(.text("unreachable")), .literal(.text("unconfigured"))])
         rules["mcp-tool"] = .intersection([.text, .size(1, 128)])
-        rules["mcp-tool-info"] = .record([.init(name: "server", optional: false, node: .reference("mcp::mcp-server")), .init(name: "tool", optional: false, node: .reference("mcp::mcp-tool")), .init(name: "effect", optional: false, node: .union([.literal(.text("read")), .literal(.text("write"))])), .init(name: "approval", optional: false, node: .union([.literal(.text("none")), .literal(.text("person")), .literal(.text("kernel"))])), .init(name: "accounts", optional: false, node: .boundedArray(0, 16, .reference("mcp::mcp-account"))), .init(name: "schema_sha256", optional: false, node: .intersection([.text, .regexp("^[0-9a-f]{64}$")]))])
+        rules["mcp-tool-info"] = .record([.init(name: "server", optional: false, node: .reference("mcp::mcp-server")), .init(name: "tool", optional: false, node: .reference("mcp::mcp-tool")), .init(name: "effect", optional: false, node: .union([.literal(.text("read")), .literal(.text("write"))])), .init(name: "approval", optional: false, node: .union([.literal(.text("none")), .literal(.text("person"))])), .init(name: "accounts", optional: false, node: .boundedArray(0, 16, .reference("mcp::mcp-account"))), .init(name: "schema_sha256", optional: false, node: .intersection([.text, .regexp("^[0-9a-f]{64}$")]))])
         rules["@McpToolInfoEffect"] = .union([.literal(.text("read")), .literal(.text("write"))])
-        rules["@McpToolInfoApproval"] = .union([.literal(.text("none")), .literal(.text("person")), .literal(.text("kernel"))])
+        rules["@McpToolInfoApproval"] = .union([.literal(.text("none")), .literal(.text("person"))])
         rules["mcp-write-call"] = .record([.init(name: "server", optional: false, node: .reference("mcp::mcp-server")), .init(name: "tool", optional: false, node: .reference("mcp::mcp-tool")), .init(name: "account", optional: true, node: .reference("mcp::mcp-account")), .init(name: "args_json", optional: false, node: .intersection([.text, .size(2, 65536)])), .init(name: "summary", optional: false, node: .intersection([.text, .size(1, 256)]))])
         rules["mcp::mcp"] = .union([.reference("mcp::mcp-empty"), .reference("mcp::mcp-catalog-args"), .reference("mcp::mcp-catalog-result"), .reference("mcp::mcp-accounts-result"), .reference("mcp::mcp-call"), .reference("mcp::mcp-write-call"), .reference("mcp::mcp-call-result"), .reference("mcp::mcp-catalog-changed")])
         rules["mcp::mcp-account"] = .intersection([.text, .size(1, 128)])
@@ -41,9 +41,9 @@ extension GeneratedSchema {
         rules["@McpMcpServerInfoKind"] = .union([.literal(.text("composio")), .literal(.text("local_stdio")), .literal(.text("remote_http"))])
         rules["@McpMcpServerInfoStatus"] = .union([.literal(.text("connected")), .literal(.text("unreachable")), .literal(.text("unconfigured"))])
         rules["mcp::mcp-tool"] = .intersection([.text, .size(1, 128)])
-        rules["mcp::mcp-tool-info"] = .record([.init(name: "server", optional: false, node: .reference("mcp::mcp-server")), .init(name: "tool", optional: false, node: .reference("mcp::mcp-tool")), .init(name: "effect", optional: false, node: .union([.literal(.text("read")), .literal(.text("write"))])), .init(name: "approval", optional: false, node: .union([.literal(.text("none")), .literal(.text("person")), .literal(.text("kernel"))])), .init(name: "accounts", optional: false, node: .boundedArray(0, 16, .reference("mcp::mcp-account"))), .init(name: "schema_sha256", optional: false, node: .intersection([.text, .regexp("^[0-9a-f]{64}$")]))])
+        rules["mcp::mcp-tool-info"] = .record([.init(name: "server", optional: false, node: .reference("mcp::mcp-server")), .init(name: "tool", optional: false, node: .reference("mcp::mcp-tool")), .init(name: "effect", optional: false, node: .union([.literal(.text("read")), .literal(.text("write"))])), .init(name: "approval", optional: false, node: .union([.literal(.text("none")), .literal(.text("person"))])), .init(name: "accounts", optional: false, node: .boundedArray(0, 16, .reference("mcp::mcp-account"))), .init(name: "schema_sha256", optional: false, node: .intersection([.text, .regexp("^[0-9a-f]{64}$")]))])
         rules["@McpMcpToolInfoEffect"] = .union([.literal(.text("read")), .literal(.text("write"))])
-        rules["@McpMcpToolInfoApproval"] = .union([.literal(.text("none")), .literal(.text("person")), .literal(.text("kernel"))])
+        rules["@McpMcpToolInfoApproval"] = .union([.literal(.text("none")), .literal(.text("person"))])
         rules["mcp::mcp-write-call"] = .record([.init(name: "server", optional: false, node: .reference("mcp::mcp-server")), .init(name: "tool", optional: false, node: .reference("mcp::mcp-tool")), .init(name: "account", optional: true, node: .reference("mcp::mcp-account")), .init(name: "args_json", optional: false, node: .intersection([.text, .size(2, 65536)])), .init(name: "summary", optional: false, node: .intersection([.text, .size(1, 256)]))])
     }
 
@@ -590,7 +590,6 @@ public indirect enum McpToolInfoApproval: CBORMessage, Sendable {
     public static let schemaRule = "@McpToolInfoApproval"
     case variant1(Swift.String)
     case variant2(Swift.String)
-    case variant3(Swift.String)
     public init(cborValue: CBORValue, depth: Swift.Int = 0) throws {
         try CBORCodec.checkDepth(depth)
         if (try? CBORCodec.validateNode(.literal(.text("none")), cborValue)) != nil {
@@ -599,10 +598,6 @@ public indirect enum McpToolInfoApproval: CBORMessage, Sendable {
         }
         if (try? CBORCodec.validateNode(.literal(.text("person")), cborValue)) != nil {
             self = .variant2(try Swift.String.init(cborValue: cborValue, depth: depth))
-            return
-        }
-        if (try? CBORCodec.validateNode(.literal(.text("kernel")), cborValue)) != nil {
-            self = .variant3(try Swift.String.init(cborValue: cborValue, depth: depth))
             return
         }
         throw CBORFailure.invalid("no union branch matched")
@@ -617,9 +612,6 @@ public indirect enum McpToolInfoApproval: CBORMessage, Sendable {
         case .variant2(let v):
             value = try v.cborValue(depth: depth)
             try CBORCodec.validateNode(.literal(.text("person")), value)
-        case .variant3(let v):
-            value = try v.cborValue(depth: depth)
-            try CBORCodec.validateNode(.literal(.text("kernel")), value)
         }
         try CBORCodec.validate(Self.schemaRule, value)
         return value
@@ -1166,7 +1158,6 @@ public indirect enum McpMcpToolInfoApproval: CBORMessage, Sendable {
     public static let schemaRule = "@McpMcpToolInfoApproval"
     case variant1(Swift.String)
     case variant2(Swift.String)
-    case variant3(Swift.String)
     public init(cborValue: CBORValue, depth: Swift.Int = 0) throws {
         try CBORCodec.checkDepth(depth)
         if (try? CBORCodec.validateNode(.literal(.text("none")), cborValue)) != nil {
@@ -1175,10 +1166,6 @@ public indirect enum McpMcpToolInfoApproval: CBORMessage, Sendable {
         }
         if (try? CBORCodec.validateNode(.literal(.text("person")), cborValue)) != nil {
             self = .variant2(try Swift.String.init(cborValue: cborValue, depth: depth))
-            return
-        }
-        if (try? CBORCodec.validateNode(.literal(.text("kernel")), cborValue)) != nil {
-            self = .variant3(try Swift.String.init(cborValue: cborValue, depth: depth))
             return
         }
         throw CBORFailure.invalid("no union branch matched")
@@ -1193,9 +1180,6 @@ public indirect enum McpMcpToolInfoApproval: CBORMessage, Sendable {
         case .variant2(let v):
             value = try v.cborValue(depth: depth)
             try CBORCodec.validateNode(.literal(.text("person")), value)
-        case .variant3(let v):
-            value = try v.cborValue(depth: depth)
-            try CBORCodec.validateNode(.literal(.text("kernel")), value)
         }
         try CBORCodec.validate(Self.schemaRule, value)
         return value

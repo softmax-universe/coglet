@@ -156,6 +156,7 @@ dependencies = [
 name = "coglet-runtime"
 version = "0.1.0"
 dependencies = [
+ "cc",
  "coglet-db",
  "coglet-engine",
  "coglet-engine-wamr",

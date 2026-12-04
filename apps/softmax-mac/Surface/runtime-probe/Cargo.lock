@@ -340,6 +340,7 @@ dependencies = [
 name = "coglet-runtime"
 version = "0.1.0"
 dependencies = [
+ "cc",
  "coglet-engine",
  "coglet-fs",
  "coglet-proto",

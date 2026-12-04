@@ -67,10 +67,11 @@ let package = Package(
     products: [.library(name: "SoftmaxCore", targets: ["SoftmaxCore"])] + browserProducts,
     dependencies: [
         .package(path: "../../surfaces/face-mac"),
-        .package(path: "../../sdk/surface-swift")
+        .package(path: "../../sdk/surface-swift"),
+        .package(path: "MCPHost")
     ],
     targets: [
-        .target(name: "SoftmaxCore", dependencies: [.product(name: "FaceMac", package: "face-mac")]),
-        .testTarget(name: "SoftmaxCoreTests", dependencies: ["SoftmaxCore", .product(name: "FaceMac", package: "face-mac")])
+        .target(name: "SoftmaxCore", dependencies: [.product(name: "FaceMac", package: "face-mac"), .product(name: "MCPHostCore", package: "MCPHost")]),
+        .testTarget(name: "SoftmaxCoreTests", dependencies: ["SoftmaxCore", .product(name: "FaceMac", package: "face-mac"), .product(name: "MCPHostCore", package: "MCPHost")])
     ] + nativeMacTargets
 )

@@ -91,6 +91,32 @@ class ReleasePolicyTests(unittest.TestCase):
             self.assertEqual(sum('--entitlements' in c for c in signatures),1)
             self.assertIn('--strict',calls[-1])
 
+    def test_release_requires_both_runtime_and_mcp_universal_helpers(self):
+        # Portable policy proof, not an actual universal Mach-O/signature proof.
+        names = ('softmax-hub-link', 'cogletd', 'coglet-hub', 'SoftmaxOverlayWorker', 'SoftmaxBrowserHost', 'SoftmaxMCPHost')
+        self.assertEqual(release.HELPERS, names)
+        with tempfile.TemporaryDirectory() as d:
+            app = Path(d)/'Softmax.app'
+            helpers = app/'Contents/Helpers'
+            helpers.mkdir(parents=True)
+            for name in names:
+                (helpers/name).write_bytes(b'fixture')
+                (helpers/name).chmod(0o755)
+            with patch.object(release, 'run', return_value='engine=wamr test') as command:
+                release.verify_helpers(app)
+                architecture_checks = [c.args for c in command.call_args_list if c.args[0] == 'lipo']
+                self.assertEqual(len(architecture_checks), len(names)*2)
+                self.assertEqual({(str(c[1]), c[3]) for c in architecture_checks},
+                                 {(str(helpers/name), arch) for name in names for arch in ('arm64', 'x86_64')})
+            for name in names:
+                saved = (helpers/name).read_bytes()
+                (helpers/name).unlink()
+                with patch.object(release, 'run', return_value='engine=wamr test'):
+                    with self.assertRaisesRegex(RuntimeError, name):
+                        release.verify_helpers(app)
+                (helpers/name).write_bytes(saved)
+                (helpers/name).chmod(0o755)
+
     def test_developer_id_signing_refuses_missing_keychain_profile(self):
         with tempfile.TemporaryDirectory() as d:
             app=Path(d)/'Softmax.app'; (app/'Contents').mkdir(parents=True)

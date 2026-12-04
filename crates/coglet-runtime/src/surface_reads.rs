@@ -199,7 +199,9 @@ impl SurfaceSession {
                     "queued_inbound_frames_ahead":null});
                 // Native C callers must not unwind if their stderr sink closes.
                 use std::io::Write;
-                let _ = writeln!(std::io::stderr().lock(), "{diagnostic}");
+                if self.read_expiry_stderr {
+                    let _ = writeln!(std::io::stderr().lock(), "{diagnostic}");
+                }
                 if self.read_expiry_diagnostics.len() == SURFACE_QUEUE {
                     self.read_expiry_diagnostics.pop_front();
                 }

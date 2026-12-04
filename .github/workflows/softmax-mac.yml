@@ -167,6 +167,19 @@ jobs:
             swift_args+=(-Xswiftc -explicit-module-build -Xswiftc -cache-compile-job -Xswiftc -cas-path -Xswiftc "$SWIFT_CAS_PATH")
           fi
           swift test --package-path apps/softmax-mac/Surface "${swift_args[@]}"
+      - name: MCPAdapterTests (policy, local stdio, managed sessions)
+        run: |
+          set -euo pipefail
+          # /usr/bin/python3 is an Xcode shim that injects SDK environment keys.
+          # Exercise the actual interpreter with an exact explicit environment.
+          uv python install --managed-python 3.12
+          export SOFTMAX_MCP_TEST_PYTHON="$(uv python find --managed-python --no-project --resolve-links 3.12)"
+          # uv distributions can ship 0775 binaries; provision this CI-owned
+          # interpreter as non-group-writable before applying production pins.
+          chmod go-w "$SOFTMAX_MCP_TEST_PYTHON"
+          swift test --package-path apps/softmax-mac/MCPHost --filter MCPAdapterTests
+          # Tests the proof peer's framing/startup races, not signed adapter auth.
+          python3 apps/softmax-mac/MCPHost/Tests/test_native_auth_peer.py -v
       - name: Hub account tests (before native runtime build)
         run: |
           set -euo pipefail

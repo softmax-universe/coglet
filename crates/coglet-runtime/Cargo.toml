@@ -38,6 +38,9 @@ hex = "0.4"
 iroh = { version = "=1.5.0", default-features = false, features = ["tls-ring"], optional = true }
 tokio = { version = "1", features = ["io-util", "io-std", "macros", "rt-multi-thread", "sync", "time"], optional = true }
 
+[build-dependencies]
+cc = "1"
+
 [dev-dependencies]
 coglet-factory-host = { path = "../../coglets/factory/host" }
 coglet-llm = { path = "../coglet-llm", features = ["runtime-authority"] }

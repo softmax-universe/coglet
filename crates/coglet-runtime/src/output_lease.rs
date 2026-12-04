@@ -126,6 +126,16 @@ impl OutputGate {
         stream: &mut std::os::unix::net::UnixStream,
         frame: &[u8],
     ) -> Result<()> {
+        self.send_before(stream, frame, None)
+    }
+    /// Optional outbound deadline is checked WITH publication custody, not
+    /// before waiting for it. Existing listeners use the exact undated path.
+    pub(crate) fn send_before(
+        &self,
+        stream: &mut std::os::unix::net::UnixStream,
+        frame: &[u8],
+        deadline: Option<std::time::Instant>,
+    ) -> Result<()> {
         use std::os::fd::AsRawFd;
         // This transport owns the stream exclusively, without cloned descriptors
         // or concurrent readers. Darwin Unix sockets can block despite per-call
@@ -142,21 +152,25 @@ impl OutputGate {
             if unsafe { libc::fcntl(fd, libc::F_SETFL, flags | libc::O_NONBLOCK) } < 0 {
                 return Err(std::io::Error::last_os_error().to_string());
             }
-            // SAFETY: stream owns a live nonblocking fd; frame is readable for frame.len().
-            let sent = unsafe {
-                libc::send(
-                    stream.as_raw_fd(),
-                    frame.as_ptr().cast(),
-                    frame.len(),
-                    libc::MSG_DONTWAIT | libc::MSG_NOSIGNAL,
-                )
-            };
-            let result = if sent < 0 {
-                Err(std::io::Error::last_os_error().to_string())
-            } else if sent as usize != frame.len() {
-                Err("unavailable: partial output frame; closing connection".into())
+            let result = if deadline.is_some_and(|limit| std::time::Instant::now() >= limit) {
+                Err("adapter session deadline expired".into())
             } else {
-                Ok(())
+                // SAFETY: stream owns a live nonblocking fd; frame is readable for frame.len().
+                let sent = unsafe {
+                    libc::send(
+                        stream.as_raw_fd(),
+                        frame.as_ptr().cast(),
+                        frame.len(),
+                        libc::MSG_DONTWAIT | libc::MSG_NOSIGNAL,
+                    )
+                };
+                if sent < 0 {
+                    Err(std::io::Error::last_os_error().to_string())
+                } else if sent as usize != frame.len() {
+                    Err("unavailable: partial output frame; closing connection".into())
+                } else {
+                    Ok(())
+                }
             };
             // SAFETY: fd remains live and flags are its original F_GETFL result.
             // A restore failure closes the connection, never resumes reads with
@@ -290,6 +304,28 @@ mod tests {
         assert!(received.len() >= writes * bytes.len());
         assert!(received.iter().all(|b| *b == 42));
         assert!(!gate.is_open());
+    }
+
+    #[test]
+    fn outbound_deadline_is_rechecked_after_publication_lock_wait() {
+        use std::io::Read;
+        let gate = OutputGate::new_closed();
+        gate.enable().unwrap();
+        let (mut writer, mut reader) = std::os::unix::net::UnixStream::pair().unwrap();
+        let held = gate.publication.lock().unwrap();
+        let deadline = std::time::Instant::now() + Duration::from_millis(100);
+        let other = gate.clone();
+        let worker =
+            std::thread::spawn(move || other.send_before(&mut writer, b"expired", Some(deadline)));
+        std::thread::sleep(Duration::from_millis(150));
+        drop(held);
+        assert_eq!(
+            worker.join().unwrap(),
+            Err("adapter session deadline expired".into())
+        );
+        assert_eq!(reader.read(&mut [0]).unwrap(), 0);
+        // The expired attempt did not mutate the shared lease.
+        assert!(gate.is_open());
     }
 
     #[test]

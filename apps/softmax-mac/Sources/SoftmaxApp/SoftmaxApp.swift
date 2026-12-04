@@ -221,6 +221,7 @@ final class ShellModel: ObservableObject {
         // Never log native values, errors, tokens or text-field input.
         appControlRegistrationFailed = true
     }
+    let mcpSettings = MCPSettingsOwner()
     let updates = UpdateController()
     let runtime: RuntimeHost = {
         #if DEBUG
@@ -299,7 +300,9 @@ final class ShellModel: ObservableObject {
         guard !testing, !runtime.isTerminating, speechDelivery == nil else { return }
         runtimeSubscription = runtime.objectWillChange.sink { [weak self] _ in self?.objectWillChange.send() }
         runtime.onStopOutput = { [weak self] in self?.faceHost.stopRuntimeOutput() }
-        runtime.onHelperFault = { [weak self] in self?.ptt.cancel() }
+        runtime.onHelperFault = { [weak self] in
+            self?.ptt.cancel(); self?.mcpSettings.shutdown()
+        }
         runtime.onAction = { [weak self] action in
             guard let self else { return }
             if performRealtimeAction(action) { return }
@@ -696,9 +699,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
         quiesce: { [weak self] in self?.model.realtimeVoice?.close(); self?.model.ptt.shutdown(); self?.model.killBrowserIfInitialized() },
         finish: { NSApp.reply(toApplicationShouldTerminate: true) })
     func applicationShouldTerminate(_ sender: NSApplication) -> NSApplication.TerminateReply {
-        runtimeTermination.request() == .terminateNow ? .terminateNow : .terminateLater
+        model.mcpSettings.shutdown()
+        return runtimeTermination.request() == .terminateNow ? .terminateNow : .terminateLater
     }
     func applicationWillTerminate(_ notification: Notification) {
+        model.mcpSettings.shutdown()
         model.runtime.beginTermination()
         browserSurfaceOwner.detach()
         model.runtime.finishTermination()

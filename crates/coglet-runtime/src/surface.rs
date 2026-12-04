@@ -102,6 +102,7 @@ pub struct SurfaceSession {
     read_result_authority: BTreeMap<String, reads::PendingRead>,
     heard_reads: BTreeSet<String>,
     read_expiry_diagnostics: VecDeque<Value>,
+    read_expiry_stderr: bool,
     service: Option<std::sync::Arc<std::sync::Mutex<crate::RuntimeService>>>,
     sent_dispatches: BTreeSet<String>,
     /// ADR-0033 output custody. `None` is the legacy ungated behavior; with a
@@ -138,6 +139,11 @@ impl SurfaceSession {
     ) -> Self {
         self.gate = Some(gate);
         self
+    }
+    /// Bounded outbound drivers retain the existing bounded diagnostic queue
+    /// without waiting on a process-wide stderr lock or pipe capacity.
+    pub(crate) fn buffer_read_diagnostics(&mut self) {
+        self.read_expiry_stderr = false;
     }
     pub(crate) fn transport_now(&self, probe_clock: std::time::Instant) -> Result<u64> {
         if let Some(service) = &self.service {
@@ -187,6 +193,7 @@ impl SurfaceSession {
             read_result_authority: BTreeMap::new(),
             heard_reads: BTreeSet::new(),
             read_expiry_diagnostics: VecDeque::new(),
+            read_expiry_stderr: true,
             service: None,
             sent_dispatches: BTreeSet::new(),
             gate: None,

@@ -6,6 +6,9 @@ use crate::{OutputGate, Result, SURFACE_MAX_FRAME, SurfaceBinding, SurfaceSessio
 #[path = "d1_socket_tests.rs"]
 mod d1_tests;
 #[cfg(test)]
+#[path = "outbound_socket_tests.rs"]
+mod outbound_tests;
+#[cfg(test)]
 #[path = "phase_socket_tests.rs"]
 mod phase_tests;
 use std::sync::Arc;
@@ -110,6 +113,113 @@ impl Drop for SurfaceListener {
     }
 }
 
+/// One already-connected outbound adapter channel, owned by its supervisor.
+///
+/// # Authentication precondition
+/// The trusted caller MUST finish native peer code-signing (including the
+/// required TeamID/runtime policy) AND bearer authentication before handing over
+/// this stream. Kernel UID checking here is defense in depth, NOT full adapter
+/// authentication. This API neither connects nor authenticates those policies,
+/// creates grants, retries, reconnects, nor attaches anything to the daemon.
+///
+/// No worker is spawned. The caller runs `run_for` on a thread it owns and joins;
+/// dropping its stop handle shuts down both directions, including blocked I/O.
+/// The output gate is mandatory and is never enabled by this driver.
+#[must_use]
+pub struct OutboundAdapterSession {
+    stream: UnixStream,
+    binding: SurfaceBinding,
+    service: Arc<std::sync::Mutex<crate::RuntimeService>>,
+    gate: Arc<OutputGate>,
+    peer_uid: u32,
+}
+
+/// Supervisor-owned cancellation capability. Dropping it also cancels the
+/// channel. Cancellation closes the socket; it does not revoke a shared lease.
+/// On policy disable the supervisor must still revoke the output gate through
+/// its existing revocation path, then cancel/join this channel's driver.
+#[must_use]
+pub struct AdapterSessionStop {
+    stream: UnixStream,
+}
+impl AdapterSessionStop {
+    pub fn cancel(&self) -> Result<()> {
+        self.stream
+            .shutdown(std::net::Shutdown::Both)
+            .map_err(|e| e.to_string())
+    }
+}
+impl Drop for AdapterSessionStop {
+    fn drop(&mut self) {
+        let _ = self.cancel();
+    }
+}
+impl OutboundAdapterSession {
+    /// See the mandatory authentication precondition on this type. Rejects a
+    /// wrong kernel UID before service access or any protocol read/write.
+    pub fn from_authenticated_stream(
+        stream: UnixStream,
+        binding: SurfaceBinding,
+        service: Arc<std::sync::Mutex<crate::RuntimeService>>,
+        expected_peer_uid: u32,
+        gate: Arc<OutputGate>,
+    ) -> Result<(Self, AdapterSessionStop)> {
+        if peer_uid(&stream)? != expected_peer_uid {
+            return Err("unauthenticated peer UID".into());
+        }
+        let stop = AdapterSessionStop {
+            stream: stream.try_clone().map_err(|e| e.to_string())?,
+        };
+        {
+            let mut guard = service.lock().map_err(|_| "runtime service poisoned")?;
+            guard.supervised_now()?;
+            guard.enable_phase_sink();
+        }
+        Ok((
+            Self {
+                stream,
+                binding,
+                service,
+                gate,
+                peer_uid: expected_peer_uid,
+            },
+            stop,
+        ))
+    }
+
+    /// Run the existing durable socket pump once, with a finite wall-clock
+    /// lifetime in addition to its existing whole-frame and write timeouts.
+    /// EOF may return Ok; cancellation may return EOF or an I/O error. On every
+    /// normal return the durable session disconnects and the socket shuts down.
+    /// Like the listener, this assumes service operations and mutex holders
+    /// terminate; socket deadlines cannot interrupt an engine or mutex holder.
+    pub fn run_for(mut self, max_lifetime: Duration) -> Result<()> {
+        if max_lifetime.is_zero() {
+            return Err("adapter session lifetime must be positive".into());
+        }
+        let deadline = Instant::now()
+            .checked_add(max_lifetime)
+            .ok_or("adapter session lifetime overflow")?;
+        serve_with_service_to_until(
+            &mut self.stream,
+            self.peer_uid,
+            self.binding.clone(),
+            Some(self.service.clone()),
+            Some(self.gate.clone()),
+            // Never wait for stderr's lock or pipe capacity on this bounded
+            // driver. The supervisor can read the service's phase sink after
+            // joining; listener diagnostics retain their existing behavior.
+            &mut std::io::sink(),
+            Some(deadline),
+        )
+    }
+}
+impl Drop for OutboundAdapterSession {
+    fn drop(&mut self) {
+        let _ = self.stream.shutdown(std::net::Shutdown::Both);
+    }
+}
+
 pub fn serve(stream: UnixStream, peer_uid: u32, binding: SurfaceBinding) -> Result<()> {
     serve_with_service(stream, peer_uid, binding, None, None)
 }
@@ -136,6 +246,18 @@ fn serve_with_service_to(
     service: Option<std::sync::Arc<std::sync::Mutex<crate::RuntimeService>>>,
     gate: Option<Arc<OutputGate>>,
     writer: &mut dyn Write,
+) -> Result<()> {
+    serve_with_service_to_until(stream, peer_uid, binding, service, gate, writer, None)
+}
+#[allow(clippy::too_many_arguments)]
+fn serve_with_service_to_until(
+    stream: &mut UnixStream,
+    peer_uid: u32,
+    binding: SurfaceBinding,
+    service: Option<Arc<std::sync::Mutex<crate::RuntimeService>>>,
+    gate: Option<Arc<OutputGate>>,
+    writer: &mut dyn Write,
+    lifetime_deadline: Option<Instant>,
 ) -> Result<()> {
     // Authenticate kernel-supplied credentials, not a claimed hello identity.
     #[cfg(target_os = "linux")]
@@ -164,9 +286,27 @@ fn serve_with_service_to(
     if let Some(gate) = &gate {
         session = session.with_output_gate(gate.clone());
     }
+    if lifetime_deadline.is_some() {
+        session.buffer_read_diagnostics();
+    }
     let phase = session.phase_sink();
     mark(&phase, Phase::SessionStart);
-    let result = serve_session(stream, &mut session, clock, gate.as_deref());
+    // The outbound owner also tears down durable session authority on unwind.
+    // Keep listener unwind behavior unchanged.
+    let mut disconnect = SessionDisconnect {
+        session: &mut session,
+        armed: lifetime_deadline.is_some(),
+    };
+    let result = match lifetime_deadline {
+        Some(deadline) => serve_session_until(
+            stream,
+            disconnect.session,
+            clock,
+            gate.as_deref(),
+            Some(deadline),
+        ),
+        None => serve_session(stream, disconnect.session, clock, gate.as_deref()),
+    };
     let terminal = matches!(result, Ok(ServeEnd::Closed));
     mark(
         &phase,
@@ -177,8 +317,20 @@ fn serve_with_service_to(
         },
     );
     let snapshot = phase.as_ref().map(|s| s.snapshot());
-    session.disconnect();
+    disconnect.session.disconnect();
+    disconnect.armed = false;
     crate::phase_evidence::report(result.map(|_| ()), snapshot, terminal, writer)
+}
+struct SessionDisconnect<'a> {
+    session: &'a mut SurfaceSession,
+    armed: bool,
+}
+impl Drop for SessionDisconnect<'_> {
+    fn drop(&mut self) {
+        if self.armed {
+            self.session.disconnect();
+        }
+    }
 }
 /// Kernel-supplied peer UID of a connected Unix stream (never a claimed identity).
 pub(crate) fn peer_uid(stream: &UnixStream) -> Result<u32> {
@@ -234,17 +386,41 @@ fn serve_session(
     clock: Instant,
     gate: Option<&OutputGate>,
 ) -> Result<ServeEnd> {
+    serve_session_until(stream, session, clock, gate, None)
+}
+fn serve_session_until(
+    stream: &mut UnixStream,
+    session: &mut SurfaceSession,
+    clock: Instant,
+    gate: Option<&OutputGate>,
+    lifetime_deadline: Option<Instant>,
+) -> Result<ServeEnd> {
     let phase = session.phase_sink();
     loop {
         // One absolute deadline for the entire frame, not a renewed timeout for
         // each fragmented byte (a slow sender cannot hold this channel forever).
-        let deadline = Instant::now() + Duration::from_secs(3);
+        let mut deadline = Instant::now() + Duration::from_secs(3);
+        if let Some(lifetime) = lifetime_deadline {
+            deadline = deadline.min(lifetime);
+            if Instant::now() >= deadline {
+                return Err("adapter session lifetime expired".into());
+            }
+        }
         let mut header = [0; 4];
         mark(&phase, Phase::HeaderEnter);
         let complete = crate::phase_evidence::returned(
             &phase,
             Phase::HeaderReturn,
-            read_exact_until(stream, &mut header, deadline, true, session, clock, gate),
+            read_exact_until(
+                stream,
+                &mut header,
+                deadline,
+                true,
+                session,
+                clock,
+                gate,
+                lifetime_deadline.map(|_| deadline),
+            ),
         )?;
         if !complete {
             session.disconnect();
@@ -260,7 +436,16 @@ fn serve_session(
         crate::phase_evidence::returned(
             &phase,
             Phase::BodyReturn,
-            read_exact_until(stream, &mut raw, deadline, false, session, clock, gate),
+            read_exact_until(
+                stream,
+                &mut raw,
+                deadline,
+                false,
+                session,
+                clock,
+                gate,
+                lifetime_deadline.map(|_| deadline),
+            ),
         )?;
         mark(&phase, Phase::ClockEnter);
         let mut now = crate::phase_evidence::returned(
@@ -285,7 +470,7 @@ fn serve_session(
                     // At most ONE bounded frame is retained. No clock/sequence
                     // admission occurred: retry unchanged bytes under a fresh
                     // runtime clock and the original whole-frame deadline.
-                    flush(stream, session, gate)?;
+                    flush_until(stream, session, gate, lifetime_deadline.map(|_| deadline))?;
                     std::thread::sleep(Duration::from_millis(1));
                     now = session.transport_now(clock)?;
                     session.tick(now);
@@ -294,9 +479,10 @@ fn serve_session(
                 _ => return Err("fatal surface message".into()),
             }
         }
+        ensure_outbound_deadline(lifetime_deadline.map(|_| deadline))?;
         mark(&phase, Phase::PumpEnter);
         crate::phase_evidence::returned(&phase, Phase::PumpReturn, session.pump_dispatch(now))?;
-        flush(stream, session, gate)?;
+        flush_until(stream, session, gate, lifetime_deadline.map(|_| deadline))?;
         if session.is_closed() {
             return Ok(ServeEnd::Closed);
         }
@@ -307,36 +493,70 @@ fn serve_session(
 /// check (nothing is written) or waits for this one bounded write. A refused frame
 /// ends the session; its prepared dispatch remains durable and reconciles only on
 /// a later connection after a lease is legitimately enabled.
-fn flush(
+fn ensure_outbound_deadline(deadline: Option<Instant>) -> Result<()> {
+    if deadline.is_some_and(|deadline| Instant::now() >= deadline) {
+        return Err("adapter session deadline expired".into());
+    }
+    Ok(())
+}
+fn flush_until(
     stream: &mut UnixStream,
     session: &mut SurfaceSession,
     gate: Option<&OutputGate>,
+    deadline: Option<Instant>,
 ) -> Result<()> {
     let phase = session.phase_sink();
-    while let Some(response) = session.pop() {
+    loop {
+        ensure_outbound_deadline(deadline)?;
+        let Some(response) = session.pop() else {
+            return Ok(());
+        };
         mark(&phase, Phase::WireEnter);
-        let written = write_dequeued_frame(stream, session, gate, &response);
+        let written = match deadline {
+            Some(limit) => {
+                write_dequeued_frame_before(stream, session, gate, &response, Some(limit))
+            }
+            None => write_dequeued_frame(stream, session, gate, &response),
+        };
         if let Err(error) = crate::phase_evidence::returned(&phase, Phase::WireReturn, written) {
             session.disconnect();
             return Err(error);
         }
     }
-    Ok(())
 }
 
 pub(crate) fn write_dequeued_frame(
     stream: &mut UnixStream,
+    session: &SurfaceSession,
+    gate: Option<&OutputGate>,
+    response: &[u8],
+) -> Result<()> {
+    write_dequeued_frame_before(stream, session, gate, response, None)
+}
+
+fn write_dequeued_frame_before(
+    stream: &mut UnixStream,
     _session: &SurfaceSession,
     gate: Option<&OutputGate>,
     response: &[u8],
+    deadline: Option<Instant>,
 ) -> Result<()> {
     let mut frame = Vec::with_capacity(4 + response.len());
     frame.extend_from_slice(&(response.len() as u32).to_be_bytes());
     frame.extend_from_slice(response);
-    let write = |stream: &mut UnixStream, guest_read| match gate {
-        Some(gate) => gate.send(stream, &frame),
-        None if guest_read => send_nonblocking(stream, &frame),
-        None => stream.write_all(&frame).map_err(|e| e.to_string()),
+    let write = |stream: &mut UnixStream, guest_read| {
+        // Recheck after guest-read validation/service custody: service work may
+        // have consumed the outbound budget. The gate checks again while
+        // holding publication custody, immediately before the physical send.
+        ensure_outbound_deadline(deadline)?;
+        match gate {
+            Some(gate) => match deadline {
+                Some(limit) => gate.send_before(stream, &frame, Some(limit)),
+                None => gate.send(stream, &frame),
+            },
+            None if guest_read => send_nonblocking(stream, &frame),
+            None => stream.write_all(&frame).map_err(|e| e.to_string()),
+        }
     };
     #[cfg(feature = "native-engine")]
     {
@@ -386,6 +606,7 @@ fn send_nonblocking(stream: &UnixStream, frame: &[u8]) -> Result<()> {
     result
 }
 
+#[allow(clippy::too_many_arguments)]
 fn read_exact_until(
     stream: &mut UnixStream,
     mut out: &mut [u8],
@@ -394,25 +615,29 @@ fn read_exact_until(
     session: &mut SurfaceSession,
     clock: Instant,
     gate: Option<&OutputGate>,
+    outbound_deadline: Option<Instant>,
 ) -> Result<bool> {
     let phase = session.phase_sink();
     let mut first = true;
     while !out.is_empty() {
+        ensure_outbound_deadline(outbound_deadline)?;
         mark(&phase, Phase::ClockEnter);
         let now = crate::phase_evidence::returned(
             &phase,
             Phase::ClockReturn,
             session.transport_now(clock),
         )?;
+        ensure_outbound_deadline(outbound_deadline)?;
         mark(&phase, Phase::TickEnter);
         session.tick(now);
         mark(&phase, Phase::TickReturn);
+        ensure_outbound_deadline(outbound_deadline)?;
         mark(&phase, Phase::PumpEnter);
         crate::phase_evidence::returned(&phase, Phase::PumpReturn, session.pump_dispatch(now))?;
         if session.is_closed() {
             return Err("surface inactivity timeout".into());
         }
-        flush(stream, session, gate)?;
+        flush_until(stream, session, gate, outbound_deadline)?;
         let remaining = deadline
             .checked_duration_since(Instant::now())
             .ok_or("frame timeout")?;
