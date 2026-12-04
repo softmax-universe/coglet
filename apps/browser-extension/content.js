@@ -69,7 +69,12 @@
     return clone;
   }
   async function execute(m) {
-    if (m.op === 'stop') { stopped = true; generation++; refs.clear(); prepared.clear(); document.documentElement.removeAttribute('data-softmax-batch'); return {}; }
+    if (m.op === 'stop') {
+      stopped = true; generation++; refs.clear(); reverse = new WeakMap(); prepared.clear();
+      // Retain the counter within a navigation: a revoked ref must not alias a
+      // fresh element after resume, and both lookup directions must be cleared.
+      document.documentElement.removeAttribute('data-softmax-batch'); return {};
+    }
     if (m.op === 'resume') {
       // Resume is a new native execution incarnation even in the same Document.
       // An earlier prepared token must never become usable again without Stop.

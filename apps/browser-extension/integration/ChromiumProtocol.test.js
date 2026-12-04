@@ -69,6 +69,29 @@ test('ChromiumBrowserBridgeProtocolTests: real MV3 APIs and isolated-world execu
       assert.ok(r.result,JSON.stringify(r));await new Promise(r=>setTimeout(r,100));assert.equal(posts,0);
       const rules=await worker.evaluate(()=>chrome.declarativeNetRequest.getSessionRules());assert.ok(rules.some(r=>r.condition.tabIds.includes(opened.tab_id)));
     });
+    await t.test('fresh native begin retains working same-document refs and rejects prior consent',async()=>{
+      const beforePosts=posts;
+      for(let cycle=0;cycle<2;cycle++) {
+        const previous=await dispatch('browser.snapshot',{tab_id:opened.tab_id,max_nodes:32});assert.ok(previous.result);
+        const old=previous.result,oldStep={kind:'click',ref:old.nodes.find(n=>n.name==='Continue').ref};
+        const prepared=await dispatch('browser.prepare_commit',{tab_id:opened.tab_id,nav_seq:old.nav_seq,step:oldStep});assert.ok(prepared.result,JSON.stringify(prepared));
+        assert.ok((await dispatch('task.begin')).result);
+        const fresh=await dispatch('browser.snapshot',{tab_id:opened.tab_id,max_nodes:32});assert.ok(fresh.result);
+        assert.equal(fresh.result.nav_seq,old.nav_seq,'same document and navigation');
+        const freshStep={kind:'click',ref:fresh.result.nodes.find(n=>n.name==='Continue').ref};
+        assert.notEqual(freshStep.ref,oldStep.ref);
+        assert.equal((await dispatch('browser.commit',{tab_id:opened.tab_id,nav_seq:old.nav_seq,step:oldStep,authorization_nonce:prepared.result.nonce})).error,'permission_denied');
+        const input=fresh.result.nodes.find(n=>n.name==='Draft').ref;
+        const batch=await dispatch('browser.batch',{tab_id:opened.tab_id,nav_seq:old.nav_seq,steps:[{kind:'type',ref:input,text:`fresh-${cycle}`}]});
+        assert.equal(batch.result?.completed,1,JSON.stringify(batch));assert.equal(batch.result.stop,'done');
+        const args={tab_id:opened.tab_id,nav_seq:old.nav_seq,step:freshStep};
+        const next=await dispatch('browser.prepare_commit',args);assert.ok(next.result,JSON.stringify(next));
+        const committed=await dispatch('browser.commit',{...args,authorization_nonce:next.result.nonce});assert.ok(committed.result,JSON.stringify(committed));
+        for(let attempt=0;attempt<100 && posts!==beforePosts+cycle+1;attempt++)await new Promise(r=>setTimeout(r,10));
+        assert.equal(posts,beforePosts+cycle+1,'only freshly authorized click POSTs');
+        const rules=await worker.evaluate(()=>chrome.declarativeNetRequest.getSessionRules());assert.ok(rules.some(r=>r.condition.tabIds.includes(opened.tab_id)));
+      }
+    });
     await t.test('password value is unconditionally absent from real DOM snapshot and screenshot refused',async()=>{
       const r=await dispatch('browser.open',{url:origin+'/password'});assert.ok(r.result,JSON.stringify(r));
       assert.ok(!JSON.stringify(r).includes('NEVER_WIRE_PASSWORD'));assert.ok(r.result.nodes.some(n=>n.name==='[redacted]'));
