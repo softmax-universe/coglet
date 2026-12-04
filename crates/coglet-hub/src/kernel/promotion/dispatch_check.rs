@@ -671,7 +671,7 @@ fn validate_eligibility(
     exact_receipt(tx, promote, &promoter, &row.proposal, "activating")?;
     let expected_build = BuiltCandidate {
         wasm_sha256: text(&intent["binding"], "wasm_sha256")?.into(),
-        signature_ref: text(&intent, "signature_ref")?.into(),
+        signature_ref: text(intent, "signature_ref")?.into(),
     };
     tx.query_row(
         "SELECT 1 FROM promotion_proposals WHERE id=?1 AND target=?2 AND actor=?3
