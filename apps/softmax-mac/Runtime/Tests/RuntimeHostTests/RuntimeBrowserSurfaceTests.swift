@@ -129,7 +129,19 @@ final class RuntimeBrowserSurfaceTests: XCTestCase {
         let foreign = BrowserSurfaceMailbox(schedulerTaskID: "scheduler-task", attempt: 3).taskLifetime
         XCTAssertEqual(host.endBrowserTasks(foreign), .rejected)
         XCTAssertEqual(transport.all.filter { $0["operation"]?.stringValue == "task.end" }.count, 1)
+        do {
+            _ = try await host.startBrowserTask(taskID: "successor", attempt: 1)
+            XCTFail("a live stream cannot be rebound to another scheduler attempt")
+        } catch { XCTAssertEqual(host.state, .running) }
         await host.stop()
         XCTAssertEqual(host.endBrowserTasks(lifetime), .rejected)
+        let ledgerBefore = try Data(contentsOf: root.appendingPathComponent("surface/ledger.cbor"))
+        let walBefore = try Data(contentsOf: root.appendingPathComponent("state.wal"))
+        do {
+            _ = try await host.startBrowserTask(taskID: "successor", attempt: 1)
+            XCTFail("persisted work must not be relabelled with a successor lifetime")
+        } catch { /* Explicit fresh provisioning is required; no automatic destructive reset. */ }
+        XCTAssertEqual(try Data(contentsOf: root.appendingPathComponent("surface/ledger.cbor")), ledgerBefore)
+        XCTAssertEqual(try Data(contentsOf: root.appendingPathComponent("state.wal")), walBefore)
     }
 }

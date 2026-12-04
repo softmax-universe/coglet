@@ -187,7 +187,7 @@ public final class BrowserSurfaceMailbox: @unchecked Sendable {
     private var rows: [UUID: Row] = [:]
     private var sequence: UInt64 = 0
     private var taskOwners: Set<String> = []
-    private var lifetime: BrowserTaskLifetime?
+    fileprivate var lifetime: BrowserTaskLifetime?
     private var endingLifetimes: [String: BrowserTaskLifetime] = [:]
     // A task-end boundary revokes authority synchronously. No new task may
     // begin until native cleanup acknowledges this exact owner's end.

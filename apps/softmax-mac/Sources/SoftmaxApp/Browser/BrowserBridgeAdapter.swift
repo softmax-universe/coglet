@@ -184,11 +184,15 @@ public actor BrowserBridgeAdapter {
 
     public func beginTask(cogletID: String, label: String?, taskID: String? = nil, observationScope: String? = nil) async throws {
         let token = context(cogletID, label, taskID: taskID).taskID
-        // A previous incarnation may have failed its bounded cleanup. Never
-        // resume that same extension task and silently inherit its authority.
-        if activeTasks[token] != nil, !(await endTask(cogletID: cogletID, taskID: token)) {
-            throw BrowserBridgeError.unavailable("previous browser task cleanup is incomplete")
+        let generation = killGeneration
+        // Tokens differ across attempts/incarnations. Failed predecessor cleanup
+        // must still block a fresh token (including after a grant owner change).
+        for (oldToken, principal) in activeTasks.sorted(by: { $0.key < $1.key }) {
+            guard await endTask(cogletID: principal, taskID: oldToken) else {
+                throw BrowserBridgeError.unavailable("previous browser task cleanup is incomplete")
+            }
         }
+        guard generation == killGeneration, !Task.isCancelled else { throw BrowserBridgeError.cancelled }
         activeTasks[token] = cogletID
         _ = try await request("task.begin", args: .object([:]), context: context(cogletID, label, taskID: token, observationScope: observationScope))
     }

@@ -369,7 +369,8 @@ private actor RuntimeExecutor {
         }
     }
     func start(localReset: Bool, generation: UInt64, appMailbox: AppSurfaceMailbox? = nil,
-               appCapture: AppSurfaceCapture? = nil, browserMailbox: BrowserSurfaceMailbox? = nil) throws -> [InstalledCoglet] {
+               appCapture: AppSurfaceCapture? = nil, browserMailbox: BrowserSurfaceMailbox? = nil,
+               requireFreshTaskStream: Bool = false) throws -> [InstalledCoglet] {
         guard !active else { throw HostFailure("Runtime already running") }
         #if COGLET_RUNTIME_TEST_HOOKS
         tracePump("start begin generation=\(generation) localReset=\(localReset)")
@@ -394,6 +395,15 @@ private actor RuntimeExecutor {
                   let identity = bindingValue["surface"] as? String,
                   bindingValue["permitted_coglets"] as? [String] == [id] else {
                 throw HostFailure("Invalid installed runtime configuration (one pinned coglet per coordinator)")
+            }
+            // A scheduler attempt may not inherit WAL/outbox/ledger work from a
+            // preceding task. The minimal native endpoint requires a fresh
+            // provisioned install per attempt; never delete/reset user history.
+            if requireFreshTaskStream {
+                guard !fm.fileExists(atPath: wal),
+                      (try Data(contentsOf: root.appendingPathComponent("surface/ledger.cbor"))) == Data([0xa0]) else {
+                    throw HostFailure("Scheduled browser task requires a fresh provisioned runtime stream")
+                }
             }
             let provision = try RuntimeSurfaceProvision(configuration: configuration)
             guard !provision.enablesApp || (appMailbox != nil && appCapture != nil) else {
@@ -687,13 +697,14 @@ private final class HelperExitRelay: @unchecked Sendable {
     public func startBrowserTask(taskID: String, attempt: UInt64) async throws -> BrowserTaskLifetime {
         guard !isTerminating, !busy, browserAttach != nil, !taskID.isEmpty,
               taskID.utf8.count <= 128, attempt > 0 else { throw BrowserSurfaceMailboxError.unavailable }
-        if state != .stopped { await stop() }
-        guard !isTerminating, !busy, state == .stopped else { throw BrowserSurfaceMailboxError.unavailable }
+        guard state == .stopped else { throw BrowserSurfaceMailboxError.unavailable }
         scheduledBrowserTask = (taskID, attempt)
         defer { scheduledBrowserTask = nil }
         await boot(localReset: false)
         guard state == .running, let browserMailbox else { throw BrowserSurfaceMailboxError.unavailable }
-        return browserMailbox.taskLifetime
+        let lifetime = browserMailbox.taskLifetime
+        try browserMailbox.admitTaskInput(lifetime)
+        return lifetime
     }
     private var scheduledBrowserTask: (id: String, attempt: UInt64)?
 
@@ -788,7 +799,7 @@ private final class HelperExitRelay: @unchecked Sendable {
             do { try refreshApp?(); capture = try appAdapter?.capture() } catch { capture = nil }
             await beforeBootHandoff?()
             guard !isTerminating, generation == expected else { return }
-            let installed = try await executor.start(localReset: localReset, generation: expected, appMailbox: mailbox, appCapture: capture, browserMailbox: browser)
+            let installed = try await executor.start(localReset: localReset, generation: expected, appMailbox: mailbox, appCapture: capture, browserMailbox: browser, requireFreshTaskStream: scheduledBrowserTask != nil)
             await afterBootHandoff?()
             guard !isTerminating, generation == expected else { return }
             coglets = installed
