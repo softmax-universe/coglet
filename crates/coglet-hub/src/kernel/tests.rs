@@ -116,3 +116,5 @@ async fn disconnect_is_not_lost_when_request_admission_is_saturated() {
         "disconnected"
     );
 }
+
+mod promotion_contention;

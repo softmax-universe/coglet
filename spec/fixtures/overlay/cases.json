@@ -1252,14 +1252,96 @@
     }
   },
   {
-    "cbor_hex": "a3646b696e64617867706172745f696461786b7265636970655f6a736f6e6178",
+    "cbor_hex": "63626f78",
+    "name": "overlay-overlay-figure-kind-full-0",
+    "type": "overlay-figure-kind",
+    "valid": true,
+    "value": "box"
+  },
+  {
+    "cbor_hex": "66737068657265",
+    "name": "overlay-overlay-figure-kind-full-1",
+    "type": "overlay-figure-kind",
+    "valid": true,
+    "value": "sphere"
+  },
+  {
+    "cbor_hex": "6863796c696e646572",
+    "name": "overlay-overlay-figure-kind-full-2",
+    "type": "overlay-figure-kind",
+    "valid": true,
+    "value": "cylinder"
+  },
+  {
+    "cbor_hex": "64636f6e65",
+    "name": "overlay-overlay-figure-kind-full-3",
+    "type": "overlay-figure-kind",
+    "valid": true,
+    "value": "cone"
+  },
+  {
+    "cbor_hex": "65746f727573",
+    "name": "overlay-overlay-figure-kind-full-4",
+    "type": "overlay-figure-kind",
+    "valid": true,
+    "value": "torus"
+  },
+  {
+    "cbor_hex": "6765787472756465",
+    "name": "overlay-overlay-figure-kind-full-5",
+    "type": "overlay-figure-kind",
+    "valid": true,
+    "value": "extrude"
+  },
+  {
+    "cbor_hex": "656c61746865",
+    "name": "overlay-overlay-figure-kind-full-6",
+    "type": "overlay-figure-kind",
+    "valid": true,
+    "value": "lathe"
+  },
+  {
+    "cbor_hex": "6474756265",
+    "name": "overlay-overlay-figure-kind-full-7",
+    "type": "overlay-figure-kind",
+    "valid": true,
+    "value": "tube"
+  },
+  {
+    "cbor_hex": "6467726964",
+    "name": "overlay-overlay-figure-kind-full-8",
+    "type": "overlay-figure-kind",
+    "valid": true,
+    "value": "grid"
+  },
+  {
+    "cbor_hex": "6461786573",
+    "name": "overlay-overlay-figure-kind-full-9",
+    "type": "overlay-figure-kind",
+    "valid": true,
+    "value": "axes"
+  },
+  {
+    "cbor_hex": "656c6162656c",
+    "name": "overlay-overlay-figure-kind-full-10",
+    "type": "overlay-figure-kind",
+    "valid": true,
+    "value": "label"
+  },
+  {
+    "cbor_hex": "a3646b696e6463626f7866706172616d7381a2646e616d6561786576616c7565f667706172745f69646178",
     "name": "overlay-overlay-figure-part-full-0",
     "type": "overlay-figure-part",
     "valid": true,
     "value": {
-      "kind": "x",
-      "part_id": "x",
-      "recipe_json": "x"
+      "kind": "box",
+      "params": [
+        {
+          "name": "x",
+          "value": null
+        }
+      ],
+      "part_id": "x"
     }
   },
   {
@@ -1267,9 +1349,14 @@
     "type": "overlay-figure-part",
     "valid": false,
     "value": {
-      "kind": "x",
+      "kind": "box",
+      "params": [
+        {
+          "name": "x",
+          "value": null
+        }
+      ],
       "part_id": "x",
-      "recipe_json": "x",
       "unknown_field": "no"
     }
   },
@@ -1278,8 +1365,13 @@
     "type": "overlay-figure-part",
     "valid": false,
     "value": {
-      "kind": "x",
-      "recipe_json": "x"
+      "kind": "box",
+      "params": [
+        {
+          "name": "x",
+          "value": null
+        }
+      ]
     }
   },
   {
@@ -1287,21 +1379,26 @@
     "type": "overlay-figure-part",
     "valid": false,
     "value": {
-      "part_id": "x",
-      "recipe_json": "x"
-    }
-  },
-  {
-    "name": "overlay-overlay-figure-part-missing-0-recipe_json",
-    "type": "overlay-figure-part",
-    "valid": false,
-    "value": {
-      "kind": "x",
+      "params": [
+        {
+          "name": "x",
+          "value": null
+        }
+      ],
       "part_id": "x"
     }
   },
   {
-    "cbor_hex": "a8626964617865706172747381a3646b696e64617867706172745f696461786b7265636970655f6a736f6e6178657469746c656178697361795f696e646578006a646973706c61795f6964006b696e746572616374697665f46b706163655f73747265616d782030303030303030303030303030303030303030303030303030303030303030306c626f756e64735f6d696c6c69a4616801617701617800617900",
+    "name": "overlay-overlay-figure-part-missing-0-params",
+    "type": "overlay-figure-part",
+    "valid": false,
+    "value": {
+      "kind": "box",
+      "part_id": "x"
+    }
+  },
+  {
+    "cbor_hex": "a8626964617865706172747381a3646b696e6463626f7866706172616d7381a2646e616d6561786576616c7565f667706172745f69646178657469746c656178697361795f696e646578006a646973706c61795f6964006b696e746572616374697665f46b706163655f73747265616d782030303030303030303030303030303030303030303030303030303030303030306c626f756e64735f6d696c6c69a4616801617701617800617900",
     "name": "overlay-overlay-figure-full-0",
     "type": "overlay-figure",
     "valid": true,
@@ -1318,9 +1415,14 @@
       "pace_stream": "00000000000000000000000000000000",
       "parts": [
         {
-          "kind": "x",
-          "part_id": "x",
-          "recipe_json": "x"
+          "kind": "box",
+          "params": [
+            {
+              "name": "x",
+              "value": null
+            }
+          ],
+          "part_id": "x"
         }
       ],
       "say_index": 0,
@@ -1328,7 +1430,7 @@
     }
   },
   {
-    "cbor_hex": "a5626964617865706172747381a3646b696e64617867706172745f696461786b7265636970655f6a736f6e61786a646973706c61795f6964006b696e746572616374697665f46c626f756e64735f6d696c6c69a4616801617701617800617900",
+    "cbor_hex": "a5626964617865706172747381a3646b696e6463626f7866706172616d7381a2646e616d6561786576616c7565f667706172745f696461786a646973706c61795f6964006b696e746572616374697665f46c626f756e64735f6d696c6c69a4616801617701617800617900",
     "name": "overlay-overlay-figure-minimal-0",
     "type": "overlay-figure",
     "valid": true,
@@ -1344,9 +1446,14 @@
       "interactive": false,
       "parts": [
         {
-          "kind": "x",
-          "part_id": "x",
-          "recipe_json": "x"
+          "kind": "box",
+          "params": [
+            {
+              "name": "x",
+              "value": null
+            }
+          ],
+          "part_id": "x"
         }
       ]
     }
@@ -1368,9 +1475,14 @@
       "pace_stream": "00000000000000000000000000000000",
       "parts": [
         {
-          "kind": "x",
-          "part_id": "x",
-          "recipe_json": "x"
+          "kind": "box",
+          "params": [
+            {
+              "name": "x",
+              "value": null
+            }
+          ],
+          "part_id": "x"
         }
       ],
       "say_index": 0,
@@ -1394,9 +1506,14 @@
       "pace_stream": "00000000000000000000000000000000",
       "parts": [
         {
-          "kind": "x",
-          "part_id": "x",
-          "recipe_json": "x"
+          "kind": "box",
+          "params": [
+            {
+              "name": "x",
+              "value": null
+            }
+          ],
+          "part_id": "x"
         }
       ],
       "say_index": 0,
@@ -1419,9 +1536,14 @@
       "pace_stream": "00000000000000000000000000000000",
       "parts": [
         {
-          "kind": "x",
-          "part_id": "x",
-          "recipe_json": "x"
+          "kind": "box",
+          "params": [
+            {
+              "name": "x",
+              "value": null
+            }
+          ],
+          "part_id": "x"
         }
       ],
       "say_index": 0,
@@ -1439,9 +1561,14 @@
       "pace_stream": "00000000000000000000000000000000",
       "parts": [
         {
-          "kind": "x",
-          "part_id": "x",
-          "recipe_json": "x"
+          "kind": "box",
+          "params": [
+            {
+              "name": "x",
+              "value": null
+            }
+          ],
+          "part_id": "x"
         }
       ],
       "say_index": 0,
@@ -1483,9 +1610,14 @@
       "pace_stream": "00000000000000000000000000000000",
       "parts": [
         {
-          "kind": "x",
-          "part_id": "x",
-          "recipe_json": "x"
+          "kind": "box",
+          "params": [
+            {
+              "name": "x",
+              "value": null
+            }
+          ],
+          "part_id": "x"
         }
       ],
       "say_index": 0,
@@ -1903,7 +2035,7 @@
     }
   },
   {
-    "cbor_hex": "a8626964617865706172747381a3646b696e64617867706172745f696461786b7265636970655f6a736f6e6178657469746c656178697361795f696e646578006a646973706c61795f6964006b696e746572616374697665f46b706163655f73747265616d782030303030303030303030303030303030303030303030303030303030303030306c626f756e64735f6d696c6c69a4616801617701617800617900",
+    "cbor_hex": "a8626964617865706172747381a3646b696e6463626f7866706172616d7381a2646e616d6561786576616c7565f667706172745f69646178657469746c656178697361795f696e646578006a646973706c61795f6964006b696e746572616374697665f46b706163655f73747265616d782030303030303030303030303030303030303030303030303030303030303030306c626f756e64735f6d696c6c69a4616801617701617800617900",
     "name": "overlay-root-overlay-figure",
     "type": "overlay",
     "valid": true,
@@ -1920,9 +2052,14 @@
       "pace_stream": "00000000000000000000000000000000",
       "parts": [
         {
-          "kind": "x",
-          "part_id": "x",
-          "recipe_json": "x"
+          "kind": "box",
+          "params": [
+            {
+              "name": "x",
+              "value": null
+            }
+          ],
+          "part_id": "x"
         }
       ],
       "say_index": 0,
@@ -2419,7 +2556,7 @@
     }
   },
   {
-    "cbor_hex": "a862696461786570617274739820a3646b696e6463626f7867706172745f69646270316b7265636970655f6a736f6e627b7da3646b696e6463626f7867706172745f69646270316b7265636970655f6a736f6e627b7da3646b696e6463626f7867706172745f69646270316b7265636970655f6a736f6e627b7da3646b696e6463626f7867706172745f69646270316b7265636970655f6a736f6e627b7da3646b696e6463626f7867706172745f69646270316b7265636970655f6a736f6e627b7da3646b696e6463626f7867706172745f69646270316b7265636970655f6a736f6e627b7da3646b696e6463626f7867706172745f69646270316b7265636970655f6a736f6e627b7da3646b696e6463626f7867706172745f69646270316b7265636970655f6a736f6e627b7da3646b696e6463626f7867706172745f69646270316b7265636970655f6a736f6e627b7da3646b696e6463626f7867706172745f69646270316b7265636970655f6a736f6e627b7da3646b696e6463626f7867706172745f69646270316b7265636970655f6a736f6e627b7da3646b696e6463626f7867706172745f69646270316b7265636970655f6a736f6e627b7da3646b696e6463626f7867706172745f69646270316b7265636970655f6a736f6e627b7da3646b696e6463626f7867706172745f69646270316b7265636970655f6a736f6e627b7da3646b696e6463626f7867706172745f69646270316b7265636970655f6a736f6e627b7da3646b696e6463626f7867706172745f69646270316b7265636970655f6a736f6e627b7da3646b696e6463626f7867706172745f69646270316b7265636970655f6a736f6e627b7da3646b696e6463626f7867706172745f69646270316b7265636970655f6a736f6e627b7da3646b696e6463626f7867706172745f69646270316b7265636970655f6a736f6e627b7da3646b696e6463626f7867706172745f69646270316b7265636970655f6a736f6e627b7da3646b696e6463626f7867706172745f69646270316b7265636970655f6a736f6e627b7da3646b696e6463626f7867706172745f69646270316b7265636970655f6a736f6e627b7da3646b696e6463626f7867706172745f69646270316b7265636970655f6a736f6e627b7da3646b696e6463626f7867706172745f69646270316b7265636970655f6a736f6e627b7da3646b696e6463626f7867706172745f69646270316b7265636970655f6a736f6e627b7da3646b696e6463626f7867706172745f69646270316b7265636970655f6a736f6e627b7da3646b696e6463626f7867706172745f69646270316b7265636970655f6a736f6e627b7da3646b696e6463626f7867706172745f69646270316b7265636970655f6a736f6e627b7da3646b696e6463626f7867706172745f69646270316b7265636970655f6a736f6e627b7da3646b696e6463626f7867706172745f69646270316b7265636970655f6a736f6e627b7da3646b696e6463626f7867706172745f69646270316b7265636970655f6a736f6e627b7da3646b696e6463626f7867706172745f69646270316b7265636970655f6a736f6e627b7d657469746c656178697361795f696e646578006a646973706c61795f6964006b696e746572616374697665f46b706163655f73747265616d782030303030303030303030303030303030303030303030303030303030303030306c626f756e64735f6d696c6c69a4616801617701617800617900",
+    "cbor_hex": "a862696461786570617274739820a3646b696e6463626f7866706172616d738067706172745f6964627031a3646b696e6463626f7866706172616d738067706172745f6964627031a3646b696e6463626f7866706172616d738067706172745f6964627031a3646b696e6463626f7866706172616d738067706172745f6964627031a3646b696e6463626f7866706172616d738067706172745f6964627031a3646b696e6463626f7866706172616d738067706172745f6964627031a3646b696e6463626f7866706172616d738067706172745f6964627031a3646b696e6463626f7866706172616d738067706172745f6964627031a3646b696e6463626f7866706172616d738067706172745f6964627031a3646b696e6463626f7866706172616d738067706172745f6964627031a3646b696e6463626f7866706172616d738067706172745f6964627031a3646b696e6463626f7866706172616d738067706172745f6964627031a3646b696e6463626f7866706172616d738067706172745f6964627031a3646b696e6463626f7866706172616d738067706172745f6964627031a3646b696e6463626f7866706172616d738067706172745f6964627031a3646b696e6463626f7866706172616d738067706172745f6964627031a3646b696e6463626f7866706172616d738067706172745f6964627031a3646b696e6463626f7866706172616d738067706172745f6964627031a3646b696e6463626f7866706172616d738067706172745f6964627031a3646b696e6463626f7866706172616d738067706172745f6964627031a3646b696e6463626f7866706172616d738067706172745f6964627031a3646b696e6463626f7866706172616d738067706172745f6964627031a3646b696e6463626f7866706172616d738067706172745f6964627031a3646b696e6463626f7866706172616d738067706172745f6964627031a3646b696e6463626f7866706172616d738067706172745f6964627031a3646b696e6463626f7866706172616d738067706172745f6964627031a3646b696e6463626f7866706172616d738067706172745f6964627031a3646b696e6463626f7866706172616d738067706172745f6964627031a3646b696e6463626f7866706172616d738067706172745f6964627031a3646b696e6463626f7866706172616d738067706172745f6964627031a3646b696e6463626f7866706172616d738067706172745f6964627031a3646b696e6463626f7866706172616d738067706172745f6964627031657469746c656178697361795f696e646578006a646973706c61795f6964006b696e746572616374697665f46b706163655f73747265616d782030303030303030303030303030303030303030303030303030303030303030306c626f756e64735f6d696c6c69a4616801617701617800617900",
     "name": "overlay-figure-parts-max",
     "type": "overlay-figure",
     "valid": true,
@@ -2437,163 +2574,163 @@
       "parts": [
         {
           "kind": "box",
-          "part_id": "p1",
-          "recipe_json": "{}"
+          "params": [],
+          "part_id": "p1"
         },
         {
           "kind": "box",
-          "part_id": "p1",
-          "recipe_json": "{}"
+          "params": [],
+          "part_id": "p1"
         },
         {
           "kind": "box",
-          "part_id": "p1",
-          "recipe_json": "{}"
+          "params": [],
+          "part_id": "p1"
         },
         {
           "kind": "box",
-          "part_id": "p1",
-          "recipe_json": "{}"
+          "params": [],
+          "part_id": "p1"
         },
         {
           "kind": "box",
-          "part_id": "p1",
-          "recipe_json": "{}"
+          "params": [],
+          "part_id": "p1"
         },
         {
           "kind": "box",
-          "part_id": "p1",
-          "recipe_json": "{}"
+          "params": [],
+          "part_id": "p1"
         },
         {
           "kind": "box",
-          "part_id": "p1",
-          "recipe_json": "{}"
+          "params": [],
+          "part_id": "p1"
         },
         {
           "kind": "box",
-          "part_id": "p1",
-          "recipe_json": "{}"
+          "params": [],
+          "part_id": "p1"
         },
         {
           "kind": "box",
-          "part_id": "p1",
-          "recipe_json": "{}"
+          "params": [],
+          "part_id": "p1"
         },
         {
           "kind": "box",
-          "part_id": "p1",
-          "recipe_json": "{}"
+          "params": [],
+          "part_id": "p1"
         },
         {
           "kind": "box",
-          "part_id": "p1",
-          "recipe_json": "{}"
+          "params": [],
+          "part_id": "p1"
         },
         {
           "kind": "box",
-          "part_id": "p1",
-          "recipe_json": "{}"
+          "params": [],
+          "part_id": "p1"
         },
         {
           "kind": "box",
-          "part_id": "p1",
-          "recipe_json": "{}"
+          "params": [],
+          "part_id": "p1"
         },
         {
           "kind": "box",
-          "part_id": "p1",
-          "recipe_json": "{}"
+          "params": [],
+          "part_id": "p1"
         },
         {
           "kind": "box",
-          "part_id": "p1",
-          "recipe_json": "{}"
+          "params": [],
+          "part_id": "p1"
         },
         {
           "kind": "box",
-          "part_id": "p1",
-          "recipe_json": "{}"
+          "params": [],
+          "part_id": "p1"
         },
         {
           "kind": "box",
-          "part_id": "p1",
-          "recipe_json": "{}"
+          "params": [],
+          "part_id": "p1"
         },
         {
           "kind": "box",
-          "part_id": "p1",
-          "recipe_json": "{}"
+          "params": [],
+          "part_id": "p1"
         },
         {
           "kind": "box",
-          "part_id": "p1",
-          "recipe_json": "{}"
+          "params": [],
+          "part_id": "p1"
         },
         {
           "kind": "box",
-          "part_id": "p1",
-          "recipe_json": "{}"
+          "params": [],
+          "part_id": "p1"
         },
         {
           "kind": "box",
-          "part_id": "p1",
-          "recipe_json": "{}"
+          "params": [],
+          "part_id": "p1"
         },
         {
           "kind": "box",
-          "part_id": "p1",
-          "recipe_json": "{}"
+          "params": [],
+          "part_id": "p1"
         },
         {
           "kind": "box",
-          "part_id": "p1",
-          "recipe_json": "{}"
+          "params": [],
+          "part_id": "p1"
         },
         {
           "kind": "box",
-          "part_id": "p1",
-          "recipe_json": "{}"
+          "params": [],
+          "part_id": "p1"
         },
         {
           "kind": "box",
-          "part_id": "p1",
-          "recipe_json": "{}"
+          "params": [],
+          "part_id": "p1"
         },
         {
           "kind": "box",
-          "part_id": "p1",
-          "recipe_json": "{}"
+          "params": [],
+          "part_id": "p1"
         },
         {
           "kind": "box",
-          "part_id": "p1",
-          "recipe_json": "{}"
+          "params": [],
+          "part_id": "p1"
         },
         {
           "kind": "box",
-          "part_id": "p1",
-          "recipe_json": "{}"
+          "params": [],
+          "part_id": "p1"
         },
         {
           "kind": "box",
-          "part_id": "p1",
-          "recipe_json": "{}"
+          "params": [],
+          "part_id": "p1"
         },
         {
           "kind": "box",
-          "part_id": "p1",
-          "recipe_json": "{}"
+          "params": [],
+          "part_id": "p1"
         },
         {
           "kind": "box",
-          "part_id": "p1",
-          "recipe_json": "{}"
+          "params": [],
+          "part_id": "p1"
         },
         {
           "kind": "box",
-          "part_id": "p1",
-          "recipe_json": "{}"
+          "params": [],
+          "part_id": "p1"
         }
       ],
       "say_index": 0,
@@ -2618,168 +2755,168 @@
       "parts": [
         {
           "kind": "box",
-          "part_id": "p1",
-          "recipe_json": "{}"
+          "params": [],
+          "part_id": "p1"
         },
         {
           "kind": "box",
-          "part_id": "p1",
-          "recipe_json": "{}"
+          "params": [],
+          "part_id": "p1"
         },
         {
           "kind": "box",
-          "part_id": "p1",
-          "recipe_json": "{}"
+          "params": [],
+          "part_id": "p1"
         },
         {
           "kind": "box",
-          "part_id": "p1",
-          "recipe_json": "{}"
+          "params": [],
+          "part_id": "p1"
         },
         {
           "kind": "box",
-          "part_id": "p1",
-          "recipe_json": "{}"
+          "params": [],
+          "part_id": "p1"
         },
         {
           "kind": "box",
-          "part_id": "p1",
-          "recipe_json": "{}"
+          "params": [],
+          "part_id": "p1"
         },
         {
           "kind": "box",
-          "part_id": "p1",
-          "recipe_json": "{}"
+          "params": [],
+          "part_id": "p1"
         },
         {
           "kind": "box",
-          "part_id": "p1",
-          "recipe_json": "{}"
+          "params": [],
+          "part_id": "p1"
         },
         {
           "kind": "box",
-          "part_id": "p1",
-          "recipe_json": "{}"
+          "params": [],
+          "part_id": "p1"
         },
         {
           "kind": "box",
-          "part_id": "p1",
-          "recipe_json": "{}"
+          "params": [],
+          "part_id": "p1"
         },
         {
           "kind": "box",
-          "part_id": "p1",
-          "recipe_json": "{}"
+          "params": [],
+          "part_id": "p1"
         },
         {
           "kind": "box",
-          "part_id": "p1",
-          "recipe_json": "{}"
+          "params": [],
+          "part_id": "p1"
         },
         {
           "kind": "box",
-          "part_id": "p1",
-          "recipe_json": "{}"
+          "params": [],
+          "part_id": "p1"
         },
         {
           "kind": "box",
-          "part_id": "p1",
-          "recipe_json": "{}"
+          "params": [],
+          "part_id": "p1"
         },
         {
           "kind": "box",
-          "part_id": "p1",
-          "recipe_json": "{}"
+          "params": [],
+          "part_id": "p1"
         },
         {
           "kind": "box",
-          "part_id": "p1",
-          "recipe_json": "{}"
+          "params": [],
+          "part_id": "p1"
         },
         {
           "kind": "box",
-          "part_id": "p1",
-          "recipe_json": "{}"
+          "params": [],
+          "part_id": "p1"
         },
         {
           "kind": "box",
-          "part_id": "p1",
-          "recipe_json": "{}"
+          "params": [],
+          "part_id": "p1"
         },
         {
           "kind": "box",
-          "part_id": "p1",
-          "recipe_json": "{}"
+          "params": [],
+          "part_id": "p1"
         },
         {
           "kind": "box",
-          "part_id": "p1",
-          "recipe_json": "{}"
+          "params": [],
+          "part_id": "p1"
         },
         {
           "kind": "box",
-          "part_id": "p1",
-          "recipe_json": "{}"
+          "params": [],
+          "part_id": "p1"
         },
         {
           "kind": "box",
-          "part_id": "p1",
-          "recipe_json": "{}"
+          "params": [],
+          "part_id": "p1"
         },
         {
           "kind": "box",
-          "part_id": "p1",
-          "recipe_json": "{}"
+          "params": [],
+          "part_id": "p1"
         },
         {
           "kind": "box",
-          "part_id": "p1",
-          "recipe_json": "{}"
+          "params": [],
+          "part_id": "p1"
         },
         {
           "kind": "box",
-          "part_id": "p1",
-          "recipe_json": "{}"
+          "params": [],
+          "part_id": "p1"
         },
         {
           "kind": "box",
-          "part_id": "p1",
-          "recipe_json": "{}"
+          "params": [],
+          "part_id": "p1"
         },
         {
           "kind": "box",
-          "part_id": "p1",
-          "recipe_json": "{}"
+          "params": [],
+          "part_id": "p1"
         },
         {
           "kind": "box",
-          "part_id": "p1",
-          "recipe_json": "{}"
+          "params": [],
+          "part_id": "p1"
         },
         {
           "kind": "box",
-          "part_id": "p1",
-          "recipe_json": "{}"
+          "params": [],
+          "part_id": "p1"
         },
         {
           "kind": "box",
-          "part_id": "p1",
-          "recipe_json": "{}"
+          "params": [],
+          "part_id": "p1"
         },
         {
           "kind": "box",
-          "part_id": "p1",
-          "recipe_json": "{}"
+          "params": [],
+          "part_id": "p1"
         },
         {
           "kind": "box",
-          "part_id": "p1",
-          "recipe_json": "{}"
+          "params": [],
+          "part_id": "p1"
         },
         {
           "kind": "box",
-          "part_id": "p1",
-          "recipe_json": "{}"
+          "params": [],
+          "part_id": "p1"
         }
       ],
       "say_index": 0,
@@ -2823,9 +2960,14 @@
       "pace_stream": "00000000000000000000000000000000",
       "parts": [
         {
-          "kind": "x",
-          "part_id": "x",
-          "recipe_json": "x"
+          "kind": "box",
+          "params": [
+            {
+              "name": "x",
+              "value": null
+            }
+          ],
+          "part_id": "x"
         }
       ],
       "say_index": 0,

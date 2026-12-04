@@ -40,6 +40,10 @@ targets:
         excludes:
           - Screen/**
           - Overlay/**
+      - path: OverlayWorkerSupport
+      - path: Resources/Overlay
+        type: folder
+        buildPhase: resources
       - path: Sources/SoftmaxApp/Screen
       - path: Sources/SoftmaxApp/Overlay
       - path: Design/DesignTokens.swift
@@ -64,6 +68,11 @@ targets:
       - package: CogletSurfaceSDK
         product: CogletTypes
     postBuildScripts:
+      - name: Bundle isolated universal overlay worker
+        script: bash "$SRCROOT/scripts/build-overlay-helper.sh" "$TARGET_BUILD_DIR/$CONTENTS_FOLDER_PATH/Helpers/SoftmaxOverlayWorker"
+        basedOnDependencyAnalysis: false
+        outputFiles:
+          - $(TARGET_BUILD_DIR)/$(CONTENTS_FOLDER_PATH)/Helpers/SoftmaxOverlayWorker
       - name: Bundle universal hub transport
         script: bash "$SRCROOT/scripts/build-hub-helper.sh" "$TARGET_BUILD_DIR/$CONTENTS_FOLDER_PATH/Helpers/softmax-hub-link"
         basedOnDependencyAnalysis: false
@@ -122,6 +131,7 @@ targets:
     platform: macOS
     sources:
       - path: Sources/SoftmaxApp/ExtensionSurfaceOwners.swift
+      - path: OverlayWorkerSupport
       - path: Sources/SoftmaxApp/Screen
       - path: Sources/SoftmaxApp/Overlay
       - path: Tests/ExtensionSurfaceOwnerTests

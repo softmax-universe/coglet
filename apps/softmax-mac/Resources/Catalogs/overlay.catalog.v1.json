@@ -451,6 +451,55 @@
       ],
       "op": "record"
     },
+    "overlay-figure-kind": {
+      "items": [
+        {
+          "op": "literal",
+          "value": "box"
+        },
+        {
+          "op": "literal",
+          "value": "sphere"
+        },
+        {
+          "op": "literal",
+          "value": "cylinder"
+        },
+        {
+          "op": "literal",
+          "value": "cone"
+        },
+        {
+          "op": "literal",
+          "value": "torus"
+        },
+        {
+          "op": "literal",
+          "value": "extrude"
+        },
+        {
+          "op": "literal",
+          "value": "lathe"
+        },
+        {
+          "op": "literal",
+          "value": "tube"
+        },
+        {
+          "op": "literal",
+          "value": "grid"
+        },
+        {
+          "op": "literal",
+          "value": "axes"
+        },
+        {
+          "op": "literal",
+          "value": "label"
+        }
+      ],
+      "op": "union"
+    },
     "overlay-figure-part": {
       "fields": [
         {
@@ -465,36 +514,21 @@
           "name": "kind",
           "optional": false,
           "type": {
-            "items": [
-              {
-                "name": "tstr",
-                "op": "primitive"
-              },
-              {
-                "max": 64,
-                "min": 1,
-                "op": "size"
-              }
-            ],
-            "op": "intersection"
+            "name": "overlay-figure-kind",
+            "op": "ref"
           }
         },
         {
-          "name": "recipe_json",
+          "name": "params",
           "optional": false,
           "type": {
-            "items": [
-              {
-                "name": "tstr",
-                "op": "primitive"
-              },
-              {
-                "max": 8192,
-                "min": 1,
-                "op": "size"
-              }
-            ],
-            "op": "intersection"
+            "item": {
+              "name": "overlay-param",
+              "op": "ref"
+            },
+            "max": 32,
+            "min": 0,
+            "op": "array"
           }
         }
       ],

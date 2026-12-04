@@ -15,7 +15,8 @@ extension GeneratedSchema {
         rules["overlay-empty"] = .record([])
         rules["overlay-extent"] = .range(.unsigned(1), .unsigned(10000))
         rules["overlay-figure"] = .record([.init(name: "id", optional: false, node: .reference("overlay::overlay-id")), .init(name: "display_id", optional: false, node: .reference("overlay::overlay-display-id")), .init(name: "bounds_milli", optional: false, node: .reference("overlay::overlay-rect-milli")), .init(name: "title", optional: true, node: .reference("overlay::overlay-label")), .init(name: "parts", optional: false, node: .boundedArray(1, 32, .reference("overlay::overlay-figure-part"))), .init(name: "interactive", optional: false, node: .boolean), .init(name: "pace_stream", optional: true, node: .reference("overlay::overlay-stream")), .init(name: "say_index", optional: true, node: .reference("overlay::overlay-say-index"))])
-        rules["overlay-figure-part"] = .record([.init(name: "part_id", optional: false, node: .reference("overlay::overlay-id")), .init(name: "kind", optional: false, node: .intersection([.text, .size(1, 64)])), .init(name: "recipe_json", optional: false, node: .intersection([.text, .size(1, 8192)]))])
+        rules["overlay-figure-kind"] = .union([.literal(.text("box")), .literal(.text("sphere")), .literal(.text("cylinder")), .literal(.text("cone")), .literal(.text("torus")), .literal(.text("extrude")), .literal(.text("lathe")), .literal(.text("tube")), .literal(.text("grid")), .literal(.text("axes")), .literal(.text("label"))])
+        rules["overlay-figure-part"] = .record([.init(name: "part_id", optional: false, node: .reference("overlay::overlay-id")), .init(name: "kind", optional: false, node: .reference("overlay::overlay-figure-kind")), .init(name: "params", optional: false, node: .boundedArray(0, 32, .reference("overlay::overlay-param")))])
         rules["overlay-highlight"] = .record([.init(name: "id", optional: false, node: .reference("overlay::overlay-id")), .init(name: "display_id", optional: false, node: .reference("overlay::overlay-display-id")), .init(name: "rect_milli", optional: false, node: .reference("overlay::overlay-rect-milli")), .init(name: "style", optional: false, node: .union([.literal(.text("circle")), .literal(.text("underline")), .literal(.text("box")), .literal(.text("arrow"))])), .init(name: "tone", optional: false, node: .reference("overlay::overlay-tone")), .init(name: "label", optional: true, node: .reference("overlay::overlay-label")), .init(name: "anchor_window", optional: true, node: .intersection([.text, .size(1, 256)])), .init(name: "pace_stream", optional: true, node: .reference("overlay::overlay-stream")), .init(name: "say_index", optional: true, node: .reference("overlay::overlay-say-index"))])
         rules["@OverlayHighlightStyle"] = .union([.literal(.text("circle")), .literal(.text("underline")), .literal(.text("box")), .literal(.text("arrow"))])
         rules["overlay-id"] = .intersection([.text, .size(1, 64)])
@@ -48,7 +49,8 @@ extension GeneratedSchema {
         rules["overlay::overlay-empty"] = .record([])
         rules["overlay::overlay-extent"] = .range(.unsigned(1), .unsigned(10000))
         rules["overlay::overlay-figure"] = .record([.init(name: "id", optional: false, node: .reference("overlay::overlay-id")), .init(name: "display_id", optional: false, node: .reference("overlay::overlay-display-id")), .init(name: "bounds_milli", optional: false, node: .reference("overlay::overlay-rect-milli")), .init(name: "title", optional: true, node: .reference("overlay::overlay-label")), .init(name: "parts", optional: false, node: .boundedArray(1, 32, .reference("overlay::overlay-figure-part"))), .init(name: "interactive", optional: false, node: .boolean), .init(name: "pace_stream", optional: true, node: .reference("overlay::overlay-stream")), .init(name: "say_index", optional: true, node: .reference("overlay::overlay-say-index"))])
-        rules["overlay::overlay-figure-part"] = .record([.init(name: "part_id", optional: false, node: .reference("overlay::overlay-id")), .init(name: "kind", optional: false, node: .intersection([.text, .size(1, 64)])), .init(name: "recipe_json", optional: false, node: .intersection([.text, .size(1, 8192)]))])
+        rules["overlay::overlay-figure-kind"] = .union([.literal(.text("box")), .literal(.text("sphere")), .literal(.text("cylinder")), .literal(.text("cone")), .literal(.text("torus")), .literal(.text("extrude")), .literal(.text("lathe")), .literal(.text("tube")), .literal(.text("grid")), .literal(.text("axes")), .literal(.text("label"))])
+        rules["overlay::overlay-figure-part"] = .record([.init(name: "part_id", optional: false, node: .reference("overlay::overlay-id")), .init(name: "kind", optional: false, node: .reference("overlay::overlay-figure-kind")), .init(name: "params", optional: false, node: .boundedArray(0, 32, .reference("overlay::overlay-param")))])
         rules["overlay::overlay-highlight"] = .record([.init(name: "id", optional: false, node: .reference("overlay::overlay-id")), .init(name: "display_id", optional: false, node: .reference("overlay::overlay-display-id")), .init(name: "rect_milli", optional: false, node: .reference("overlay::overlay-rect-milli")), .init(name: "style", optional: false, node: .union([.literal(.text("circle")), .literal(.text("underline")), .literal(.text("box")), .literal(.text("arrow"))])), .init(name: "tone", optional: false, node: .reference("overlay::overlay-tone")), .init(name: "label", optional: true, node: .reference("overlay::overlay-label")), .init(name: "anchor_window", optional: true, node: .intersection([.text, .size(1, 256)])), .init(name: "pace_stream", optional: true, node: .reference("overlay::overlay-stream")), .init(name: "say_index", optional: true, node: .reference("overlay::overlay-say-index"))])
         rules["@OverlayOverlayHighlightStyle"] = .union([.literal(.text("circle")), .literal(.text("underline")), .literal(.text("box")), .literal(.text("arrow"))])
         rules["overlay::overlay-id"] = .intersection([.text, .size(1, 64)])
@@ -83,6 +85,7 @@ extension GeneratedSchema {
         case "overlay-empty": return try OverlayEmpty.init(cborValue: value, depth: 0).cborValue(depth: 0)
         case "overlay-extent": return try OverlayExtent.init(cborValue: value, depth: 0).cborValue(depth: 0)
         case "overlay-figure": return try OverlayFigure.init(cborValue: value, depth: 0).cborValue(depth: 0)
+        case "overlay-figure-kind": return try OverlayFigureKind.init(cborValue: value, depth: 0).cborValue(depth: 0)
         case "overlay-figure-part": return try OverlayFigurePart.init(cborValue: value, depth: 0).cborValue(depth: 0)
         case "overlay-highlight": return try OverlayHighlight.init(cborValue: value, depth: 0).cborValue(depth: 0)
         case "overlay-id": return try OverlayId.init(cborValue: value, depth: 0).cborValue(depth: 0)
@@ -112,6 +115,7 @@ extension GeneratedSchema {
         case "overlay::overlay-empty": return try OverlayOverlayEmpty.init(cborValue: value, depth: 0).cborValue(depth: 0)
         case "overlay::overlay-extent": return try OverlayOverlayExtent.init(cborValue: value, depth: 0).cborValue(depth: 0)
         case "overlay::overlay-figure": return try OverlayOverlayFigure.init(cborValue: value, depth: 0).cborValue(depth: 0)
+        case "overlay::overlay-figure-kind": return try OverlayOverlayFigureKind.init(cborValue: value, depth: 0).cborValue(depth: 0)
         case "overlay::overlay-figure-part": return try OverlayOverlayFigurePart.init(cborValue: value, depth: 0).cborValue(depth: 0)
         case "overlay::overlay-highlight": return try OverlayOverlayHighlight.init(cborValue: value, depth: 0).cborValue(depth: 0)
         case "overlay::overlay-id": return try OverlayOverlayId.init(cborValue: value, depth: 0).cborValue(depth: 0)
@@ -618,30 +622,134 @@ public struct OverlayFigure: CBORMessage, Sendable {
     }
 }
 
+public indirect enum OverlayFigureKind: CBORMessage, Sendable {
+    public static let schemaRule = "overlay-figure-kind"
+    case variant1(Swift.String)
+    case variant2(Swift.String)
+    case variant3(Swift.String)
+    case variant4(Swift.String)
+    case variant5(Swift.String)
+    case variant6(Swift.String)
+    case variant7(Swift.String)
+    case variant8(Swift.String)
+    case variant9(Swift.String)
+    case variant10(Swift.String)
+    case variant11(Swift.String)
+    public init(cborValue: CBORValue, depth: Swift.Int = 0) throws {
+        try CBORCodec.checkDepth(depth)
+        if (try? CBORCodec.validateNode(.literal(.text("box")), cborValue)) != nil {
+            self = .variant1(try Swift.String.init(cborValue: cborValue, depth: depth))
+            return
+        }
+        if (try? CBORCodec.validateNode(.literal(.text("sphere")), cborValue)) != nil {
+            self = .variant2(try Swift.String.init(cborValue: cborValue, depth: depth))
+            return
+        }
+        if (try? CBORCodec.validateNode(.literal(.text("cylinder")), cborValue)) != nil {
+            self = .variant3(try Swift.String.init(cborValue: cborValue, depth: depth))
+            return
+        }
+        if (try? CBORCodec.validateNode(.literal(.text("cone")), cborValue)) != nil {
+            self = .variant4(try Swift.String.init(cborValue: cborValue, depth: depth))
+            return
+        }
+        if (try? CBORCodec.validateNode(.literal(.text("torus")), cborValue)) != nil {
+            self = .variant5(try Swift.String.init(cborValue: cborValue, depth: depth))
+            return
+        }
+        if (try? CBORCodec.validateNode(.literal(.text("extrude")), cborValue)) != nil {
+            self = .variant6(try Swift.String.init(cborValue: cborValue, depth: depth))
+            return
+        }
+        if (try? CBORCodec.validateNode(.literal(.text("lathe")), cborValue)) != nil {
+            self = .variant7(try Swift.String.init(cborValue: cborValue, depth: depth))
+            return
+        }
+        if (try? CBORCodec.validateNode(.literal(.text("tube")), cborValue)) != nil {
+            self = .variant8(try Swift.String.init(cborValue: cborValue, depth: depth))
+            return
+        }
+        if (try? CBORCodec.validateNode(.literal(.text("grid")), cborValue)) != nil {
+            self = .variant9(try Swift.String.init(cborValue: cborValue, depth: depth))
+            return
+        }
+        if (try? CBORCodec.validateNode(.literal(.text("axes")), cborValue)) != nil {
+            self = .variant10(try Swift.String.init(cborValue: cborValue, depth: depth))
+            return
+        }
+        if (try? CBORCodec.validateNode(.literal(.text("label")), cborValue)) != nil {
+            self = .variant11(try Swift.String.init(cborValue: cborValue, depth: depth))
+            return
+        }
+        throw CBORFailure.invalid("no union branch matched")
+    }
+    public func cborValue(depth: Swift.Int = 0) throws -> CBORValue {
+        try CBORCodec.checkDepth(depth)
+        let value: CBORValue
+        switch self {
+        case .variant1(let v):
+            value = try v.cborValue(depth: depth)
+            try CBORCodec.validateNode(.literal(.text("box")), value)
+        case .variant2(let v):
+            value = try v.cborValue(depth: depth)
+            try CBORCodec.validateNode(.literal(.text("sphere")), value)
+        case .variant3(let v):
+            value = try v.cborValue(depth: depth)
+            try CBORCodec.validateNode(.literal(.text("cylinder")), value)
+        case .variant4(let v):
+            value = try v.cborValue(depth: depth)
+            try CBORCodec.validateNode(.literal(.text("cone")), value)
+        case .variant5(let v):
+            value = try v.cborValue(depth: depth)
+            try CBORCodec.validateNode(.literal(.text("torus")), value)
+        case .variant6(let v):
+            value = try v.cborValue(depth: depth)
+            try CBORCodec.validateNode(.literal(.text("extrude")), value)
+        case .variant7(let v):
+            value = try v.cborValue(depth: depth)
+            try CBORCodec.validateNode(.literal(.text("lathe")), value)
+        case .variant8(let v):
+            value = try v.cborValue(depth: depth)
+            try CBORCodec.validateNode(.literal(.text("tube")), value)
+        case .variant9(let v):
+            value = try v.cborValue(depth: depth)
+            try CBORCodec.validateNode(.literal(.text("grid")), value)
+        case .variant10(let v):
+            value = try v.cborValue(depth: depth)
+            try CBORCodec.validateNode(.literal(.text("axes")), value)
+        case .variant11(let v):
+            value = try v.cborValue(depth: depth)
+            try CBORCodec.validateNode(.literal(.text("label")), value)
+        }
+        try CBORCodec.validate(Self.schemaRule, value)
+        return value
+    }
+}
+
 public struct OverlayFigurePart: CBORMessage, Sendable {
     public static let schemaRule = "overlay-figure-part"
     public var `part_id`: OverlayOverlayId
-    public var `kind`: CBORValue
-    public var `recipe_json`: CBORValue
-    public init(`part_id`: OverlayOverlayId, `kind`: CBORValue, `recipe_json`: CBORValue) {
+    public var `kind`: OverlayOverlayFigureKind
+    public var `params`: [OverlayOverlayParam]
+    public init(`part_id`: OverlayOverlayId, `kind`: OverlayOverlayFigureKind, `params`: [OverlayOverlayParam]) {
         self.`part_id` = `part_id`
         self.`kind` = `kind`
-        self.`recipe_json` = `recipe_json`
+        self.`params` = `params`
     }
     public init(cborValue: CBORValue, depth: Swift.Int = 0) throws {
         try CBORCodec.checkDepth(depth)
         try CBORCodec.validate(Self.schemaRule, cborValue)
         let entries = try cborValue.requireMap()
         self.`part_id` = try OverlayOverlayId.init(cborValue: CBORCodec.required(CBORCodec.field(entries, "part_id")), depth: depth + 1)
-        self.`kind` = try CBORValue.init(cborValue: CBORCodec.required(CBORCodec.field(entries, "kind")), depth: depth + 1)
-        self.`recipe_json` = try CBORValue.init(cborValue: CBORCodec.required(CBORCodec.field(entries, "recipe_json")), depth: depth + 1)
+        self.`kind` = try OverlayOverlayFigureKind.init(cborValue: CBORCodec.required(CBORCodec.field(entries, "kind")), depth: depth + 1)
+        self.`params` = try [OverlayOverlayParam].init(cborValue: CBORCodec.required(CBORCodec.field(entries, "params")), depth: depth + 1)
     }
     public func cborValue(depth: Swift.Int = 0) throws -> CBORValue {
         try CBORCodec.checkDepth(depth)
         var entries: [CBORMapEntry] = []
         entries.append(.init("part_id", try self.`part_id`.cborValue(depth: depth + 1)))
         entries.append(.init("kind", try self.`kind`.cborValue(depth: depth + 1)))
-        entries.append(.init("recipe_json", try self.`recipe_json`.cborValue(depth: depth + 1)))
+        entries.append(.init("params", try self.`params`.cborValue(depth: depth + 1)))
         let value = CBORValue.map(entries)
         try CBORCodec.validate(Self.schemaRule, value)
         return value
@@ -1772,30 +1880,134 @@ public struct OverlayOverlayFigure: CBORMessage, Sendable {
     }
 }
 
+public indirect enum OverlayOverlayFigureKind: CBORMessage, Sendable {
+    public static let schemaRule = "overlay::overlay-figure-kind"
+    case variant1(Swift.String)
+    case variant2(Swift.String)
+    case variant3(Swift.String)
+    case variant4(Swift.String)
+    case variant5(Swift.String)
+    case variant6(Swift.String)
+    case variant7(Swift.String)
+    case variant8(Swift.String)
+    case variant9(Swift.String)
+    case variant10(Swift.String)
+    case variant11(Swift.String)
+    public init(cborValue: CBORValue, depth: Swift.Int = 0) throws {
+        try CBORCodec.checkDepth(depth)
+        if (try? CBORCodec.validateNode(.literal(.text("box")), cborValue)) != nil {
+            self = .variant1(try Swift.String.init(cborValue: cborValue, depth: depth))
+            return
+        }
+        if (try? CBORCodec.validateNode(.literal(.text("sphere")), cborValue)) != nil {
+            self = .variant2(try Swift.String.init(cborValue: cborValue, depth: depth))
+            return
+        }
+        if (try? CBORCodec.validateNode(.literal(.text("cylinder")), cborValue)) != nil {
+            self = .variant3(try Swift.String.init(cborValue: cborValue, depth: depth))
+            return
+        }
+        if (try? CBORCodec.validateNode(.literal(.text("cone")), cborValue)) != nil {
+            self = .variant4(try Swift.String.init(cborValue: cborValue, depth: depth))
+            return
+        }
+        if (try? CBORCodec.validateNode(.literal(.text("torus")), cborValue)) != nil {
+            self = .variant5(try Swift.String.init(cborValue: cborValue, depth: depth))
+            return
+        }
+        if (try? CBORCodec.validateNode(.literal(.text("extrude")), cborValue)) != nil {
+            self = .variant6(try Swift.String.init(cborValue: cborValue, depth: depth))
+            return
+        }
+        if (try? CBORCodec.validateNode(.literal(.text("lathe")), cborValue)) != nil {
+            self = .variant7(try Swift.String.init(cborValue: cborValue, depth: depth))
+            return
+        }
+        if (try? CBORCodec.validateNode(.literal(.text("tube")), cborValue)) != nil {
+            self = .variant8(try Swift.String.init(cborValue: cborValue, depth: depth))
+            return
+        }
+        if (try? CBORCodec.validateNode(.literal(.text("grid")), cborValue)) != nil {
+            self = .variant9(try Swift.String.init(cborValue: cborValue, depth: depth))
+            return
+        }
+        if (try? CBORCodec.validateNode(.literal(.text("axes")), cborValue)) != nil {
+            self = .variant10(try Swift.String.init(cborValue: cborValue, depth: depth))
+            return
+        }
+        if (try? CBORCodec.validateNode(.literal(.text("label")), cborValue)) != nil {
+            self = .variant11(try Swift.String.init(cborValue: cborValue, depth: depth))
+            return
+        }
+        throw CBORFailure.invalid("no union branch matched")
+    }
+    public func cborValue(depth: Swift.Int = 0) throws -> CBORValue {
+        try CBORCodec.checkDepth(depth)
+        let value: CBORValue
+        switch self {
+        case .variant1(let v):
+            value = try v.cborValue(depth: depth)
+            try CBORCodec.validateNode(.literal(.text("box")), value)
+        case .variant2(let v):
+            value = try v.cborValue(depth: depth)
+            try CBORCodec.validateNode(.literal(.text("sphere")), value)
+        case .variant3(let v):
+            value = try v.cborValue(depth: depth)
+            try CBORCodec.validateNode(.literal(.text("cylinder")), value)
+        case .variant4(let v):
+            value = try v.cborValue(depth: depth)
+            try CBORCodec.validateNode(.literal(.text("cone")), value)
+        case .variant5(let v):
+            value = try v.cborValue(depth: depth)
+            try CBORCodec.validateNode(.literal(.text("torus")), value)
+        case .variant6(let v):
+            value = try v.cborValue(depth: depth)
+            try CBORCodec.validateNode(.literal(.text("extrude")), value)
+        case .variant7(let v):
+            value = try v.cborValue(depth: depth)
+            try CBORCodec.validateNode(.literal(.text("lathe")), value)
+        case .variant8(let v):
+            value = try v.cborValue(depth: depth)
+            try CBORCodec.validateNode(.literal(.text("tube")), value)
+        case .variant9(let v):
+            value = try v.cborValue(depth: depth)
+            try CBORCodec.validateNode(.literal(.text("grid")), value)
+        case .variant10(let v):
+            value = try v.cborValue(depth: depth)
+            try CBORCodec.validateNode(.literal(.text("axes")), value)
+        case .variant11(let v):
+            value = try v.cborValue(depth: depth)
+            try CBORCodec.validateNode(.literal(.text("label")), value)
+        }
+        try CBORCodec.validate(Self.schemaRule, value)
+        return value
+    }
+}
+
 public struct OverlayOverlayFigurePart: CBORMessage, Sendable {
     public static let schemaRule = "overlay::overlay-figure-part"
     public var `part_id`: OverlayOverlayId
-    public var `kind`: CBORValue
-    public var `recipe_json`: CBORValue
-    public init(`part_id`: OverlayOverlayId, `kind`: CBORValue, `recipe_json`: CBORValue) {
+    public var `kind`: OverlayOverlayFigureKind
+    public var `params`: [OverlayOverlayParam]
+    public init(`part_id`: OverlayOverlayId, `kind`: OverlayOverlayFigureKind, `params`: [OverlayOverlayParam]) {
         self.`part_id` = `part_id`
         self.`kind` = `kind`
-        self.`recipe_json` = `recipe_json`
+        self.`params` = `params`
     }
     public init(cborValue: CBORValue, depth: Swift.Int = 0) throws {
         try CBORCodec.checkDepth(depth)
         try CBORCodec.validate(Self.schemaRule, cborValue)
         let entries = try cborValue.requireMap()
         self.`part_id` = try OverlayOverlayId.init(cborValue: CBORCodec.required(CBORCodec.field(entries, "part_id")), depth: depth + 1)
-        self.`kind` = try CBORValue.init(cborValue: CBORCodec.required(CBORCodec.field(entries, "kind")), depth: depth + 1)
-        self.`recipe_json` = try CBORValue.init(cborValue: CBORCodec.required(CBORCodec.field(entries, "recipe_json")), depth: depth + 1)
+        self.`kind` = try OverlayOverlayFigureKind.init(cborValue: CBORCodec.required(CBORCodec.field(entries, "kind")), depth: depth + 1)
+        self.`params` = try [OverlayOverlayParam].init(cborValue: CBORCodec.required(CBORCodec.field(entries, "params")), depth: depth + 1)
     }
     public func cborValue(depth: Swift.Int = 0) throws -> CBORValue {
         try CBORCodec.checkDepth(depth)
         var entries: [CBORMapEntry] = []
         entries.append(.init("part_id", try self.`part_id`.cborValue(depth: depth + 1)))
         entries.append(.init("kind", try self.`kind`.cborValue(depth: depth + 1)))
-        entries.append(.init("recipe_json", try self.`recipe_json`.cborValue(depth: depth + 1)))
+        entries.append(.init("params", try self.`params`.cborValue(depth: depth + 1)))
         let value = CBORValue.map(entries)
         try CBORCodec.validate(Self.schemaRule, value)
         return value

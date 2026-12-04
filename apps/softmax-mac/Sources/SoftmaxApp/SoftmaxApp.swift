@@ -354,6 +354,7 @@ final class ShellModel: ObservableObject {
     }
     let keySource = GlobalTalkKey()
     private let cues = SoundCues()
+    private let drawingCues = SoundCues()
     lazy var ptt = PushToTalk(keys: keySource, audio: EngineAudioCapture())
     var onTalkChange: (() -> Void)?
     var routePermissions: (() -> Void)?
@@ -451,6 +452,11 @@ final class ShellModel: ObservableObject {
             }
         })
         let adapter = OverlayAdapter(windowManager: manager)
+        adapter.onDrawingCue = { [weak self] in
+            guard let self, !self.testing, self.talkState != .speaking, self.talkState != .listening else { return }
+            self.drawingCues.play(.drawing)
+        }
+
         adapter.onVisibilityChanged = { [weak self] visible in
             if self?.overlayVisible != visible { self?.overlayVisible = visible }
         }

@@ -4,8 +4,8 @@ use anyhow::{Result, anyhow, ensure};
 use coglet_hub::{
     Store,
     memory_boundary::{
-        ActorWrite, Intent, LocalWrite, MAX_EPOCHS, Purpose, Record, RuntimePin, SourceBinding,
-        Witness, WriteReceipt,
+        ActorSession, ActorWrite, Intent, LocalWrite, MAX_EPOCHS, Purpose, Record, RuntimePin,
+        SourceBinding, Witness, WriteReceipt,
     },
 };
 use coglet_memory::index::{Index, IndexedRecord, MAX_TEXT_BYTES, Origin};
@@ -14,6 +14,7 @@ use serde::Deserialize;
 use serde_json::{Value, json};
 use std::{fs::OpenOptions, path::Path};
 pub mod brain_sync;
+pub mod preparation;
 
 /// Non-serializable capability for an already authenticated local administrator.
 /// Actor/target/audience strings cannot construct this capability in safe Rust.
@@ -334,6 +335,25 @@ impl QueryPlan {
             })
             .collect()
     }
+    fn atomic_command(&self) -> Result<Vec<u8>> {
+        let bytes = serde_json::to_vec(&json!({
+            "version": 1, "kind": "memory.actor.epoch-zero",
+            "setup": self.setup, "original_finite_intent": self.intent,
+            "records": self.records,
+            "writes": self.writes.iter().map(|w| json!({
+                "id":w.id,"record":w.record,"expected_revision":w.expected_revision
+            })).collect::<Vec<_>>(),
+            "write_generations": self.actor_generations,
+            "dependencies": self.dependencies, "wasm": hex::encode(&self.wasm),
+            "index": hex::encode(self.index.encode().map_err(|_| anyhow!("invalid index"))?),
+            "epoch": self.epoch, "parent": self.parent, "inbox_base": self.inbox_base
+        }))?;
+        ensure!(
+            !bytes.is_empty() && bytes.len() <= preparation::MAX_PREPARATION_BYTES,
+            "command bound"
+        );
+        Ok(bytes)
+    }
     fn configuration(&self) -> Result<String> {
         Ok(digest(&serde_json::to_vec(&self.setup)?))
     }
@@ -440,6 +460,104 @@ impl Runner {
             "administrator plan refused"
         );
         Self::create_inner(store, wal, w, plan, clock)
+    }
+    /// Epoch-zero atomic actor admission followed by real compiled installation.
+    /// NOT a historical session owner: original finite Query/Write gates remain.
+    /// The embedding must exclusively own/protect `wal` and its parent, exactly
+    /// as for existing entries; this is not protected-directory qualification.
+    /// Returns the exact initial preparation/pin alongside the runner so the
+    /// embedding can retain it for ORIGINAL-live reopen. No runner accessor can
+    /// export a later continuation's raw state or renew this initial authority.
+    pub fn create_actor_atomic(
+        mut store: Store,
+        wal: &Path,
+        w: &Witness,
+        mut plan: QueryPlan,
+        clock: impl Fn() -> Option<u64>,
+    ) -> Result<(Self, preparation::Preparation)> {
+        ensure!(
+            plan.actor_generations.is_some(),
+            "administrator plan refused"
+        );
+        ensure!(
+            plan.epoch == 0 && plan.parent.is_none(),
+            "epoch-zero required"
+        );
+        ensure!(plan.setup["manifest"]["id"] == w.target, "target mismatch");
+        ensure!(
+            std::fs::symlink_metadata(wal).is_err_and(|e| e.kind() == std::io::ErrorKind::NotFound),
+            "runtime path occupied or inaccessible"
+        );
+        // The retained envelope contains the OLD finite intent, avoiding a digest
+        // cycle. Only the new session intent hashes these complete canonical bytes.
+        let command = plan.atomic_command()?;
+        plan.intent.command_digest = digest(&command);
+        let initial = Runtime::from_fixture(&plan.setup)
+            .map_err(|_| anyhow!("runtime refused"))?
+            .export_trace(&json!(plan.intent.id))
+            .map_err(|_| anyhow!("trace refused"))?;
+        let pin = plan.pin_trace(&initial)?;
+        let writes: Vec<ActorWrite> = plan
+            .local_writes()
+            .into_iter()
+            .zip(plan.actor_generations.as_ref().unwrap())
+            .map(|(write, generation)| ActorWrite {
+                id: write.id,
+                record: write.record,
+                expected_revision: write.expected_revision,
+                grant_generation: *generation,
+            })
+            .collect();
+        let imported: Vec<Record> = plan
+            .records
+            .iter()
+            .filter(|r| r.provenance.origin == Origin::Imported)
+            .map(|r| plan.metadata(r))
+            .collect();
+        let session = ActorSession {
+            epoch: 0,
+            parent: None,
+            runtime: pin.clone(),
+            guest: digest(&plan.wasm),
+        };
+        let receipts = store.memory_actor_session_admit_records(
+            w,
+            &plan.intent,
+            &session,
+            &command,
+            &writes,
+            &imported,
+            &plan.dependencies,
+            clock(),
+        )?;
+        let preparation = preparation::Preparation::encode(&plan, &receipts)?;
+        store.memory_capsule_prepare(
+            w,
+            &plan.intent,
+            &plan.configuration()?,
+            preparation.bytes(),
+            clock(),
+        )?;
+        // Preparation failure leaves pending custody and NO WAL. Never adopt it.
+        drop(OpenOptions::new().write(true).create_new(true).open(wal)?);
+        let mut service =
+            RuntimeService::open(wal, &plan.setup, 16).map_err(|_| anyhow!("runtime refused"))?;
+        ensure!(
+            Self::observe(&mut service, &plan)? == pin,
+            "initial runtime mismatch"
+        );
+        store.memory_runtime_installed(w, &plan.intent, &pin, clock())?;
+        Ok((
+            Self {
+                store,
+                service,
+                plan,
+                pin,
+                completed: false,
+                receipts,
+            },
+            preparation,
+        ))
     }
     fn create_inner(
         mut store: Store,

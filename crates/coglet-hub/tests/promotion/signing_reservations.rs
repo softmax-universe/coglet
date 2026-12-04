@@ -4,14 +4,25 @@ use coglet_hub::kernel::promotion::PromotionBoundary;
 use std::sync::Mutex;
 
 #[derive(Default)]
-struct RecordingSigner {
-    generations: Mutex<Vec<u64>>,
-    fail_after_sign: bool,
+pub(super) struct RecordingSigner {
+    pub(super) generations: Mutex<Vec<u64>>,
+    pub(super) base_files: BTreeMap<String, String>,
+    pub(super) fail_after_sign: bool,
 }
 impl PromotionBoundary for RecordingSigner {
     fn prepare(&self, b: &GateBinding, generation: u64) -> coglet_hub::Result<BoundaryIntent> {
         self.generations.lock().unwrap().push(generation);
-        let signed = fixture_intent(b, generation);
+        let mut signed = fixture_intent(b, generation);
+        if !self.base_files.is_empty() {
+            // This fixture preserves the executable from the base and deletes
+            // an old file. Applying just the delta to an empty tree cannot pass.
+            let mut value = wire::decode(&signed.patch).unwrap();
+            value["files"] = json!([{"path":"old.txt"}]);
+            sign_fixture(&mut value, &SecretKey::from_bytes(&[42; 32]), &b.coglet);
+            signed.patch = wire::encode(&value).unwrap();
+            signed.sha256 = hex::encode(Sha256::digest(&signed.patch));
+            signed.base_files = self.base_files.clone();
+        }
         if self.fail_after_sign {
             Err(coglet_hub::Error::Full)
         } else {
@@ -39,7 +50,13 @@ fn watermark(db: &rusqlite::Connection) -> u64 {
 
 #[tokio::test]
 async fn signed_generation_survives_outbox_receipt_and_post_sign_audit_failure() {
-    for table in ["promotion_outbox", "promotion_receipts", "audit"] {
+    for table in [
+        "promotion_outbox",
+        "promotion_outbox_bases",
+        "promotion_outbox_commitments",
+        "promotion_receipts",
+        "audit",
+    ] {
         let dir = tempfile::tempdir().unwrap();
         let (k, hub, target) = setup(dir.path()).await;
         let p = request(&k, caller(), &propose(&target, "1")).await;
@@ -66,6 +83,14 @@ async fn signed_generation_survives_outbox_receipt_and_post_sign_audit_failure()
         );
         assert_eq!(*signer.generations.lock().unwrap(), [1]);
         assert_eq!(watermark(&db), 1);
+        for table in ["promotion_outbox_bases", "promotion_outbox_commitments"] {
+            assert_eq!(
+                db.query_row(&format!("SELECT count(*) FROM {table}"), [], |r| r
+                    .get::<_, i64>(0))
+                    .unwrap(),
+                0
+            );
+        }
         let after = k.audit().await.unwrap();
         assert_eq!(&after[..before.len()], &before);
         assert_eq!(after.len(), before.len() + 1);

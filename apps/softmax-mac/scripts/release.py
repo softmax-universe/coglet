@@ -70,7 +70,8 @@ def sign_tree(app, identity, mode):
             if magic in (b'\xcf\xfa\xed\xfe', b'\xce\xfa\xed\xfe', b'\xfe\xed\xfa\xcf', b'\xfe\xed\xfa\xce', b'\xca\xfe\xba\xbe', b'\xbe\xba\xfe\xca', b'\xca\xfe\xba\xbf'):
                 candidates.add(p)
     for p in sorted(candidates, key=lambda x: (-len(x.parts),str(x))):
-        run('codesign','--force','--sign',identity,*options,p)
+        extra = ['--options', 'runtime', '--identifier', 'com.softmax.overlay-worker', '--entitlements', ROOT/'OverlayWorker/worker.entitlements'] if p.name == 'SoftmaxOverlayWorker' else []
+        run('codesign','--force','--sign',identity,*options,*extra,p)
     try:
         run('codesign','--force','--sign',identity,*options,'--entitlements',entitlements,app)
     finally:
@@ -79,7 +80,7 @@ def sign_tree(app, identity, mode):
     run('codesign','--verify','--deep','--strict','--verbose=2',app)
 
 
-HELPERS = ('softmax-hub-link', 'cogletd', 'coglet-hub')
+HELPERS = ('softmax-hub-link', 'cogletd', 'coglet-hub', 'SoftmaxOverlayWorker')
 
 
 def verify_helpers(app):
@@ -95,6 +96,26 @@ def verify_helpers(app):
     features = run(app/'Contents/Helpers/cogletd', '--features', capture=True)
     if not features.startswith('engine=wamr '):
         raise RuntimeError('Bundled cogletd lacks the WAMR engine')
+
+
+def verify_overlay_signing(app, mode):
+    """Read back actual code signatures, not just the arguments sent to codesign."""
+    helper = app/'Contents/Helpers/SoftmaxOverlayWorker'
+    def inspect(path):
+        result = subprocess.run(['codesign', '-d', '--verbose=4', '--entitlements', ':-', str(path)],
+                                capture_output=True, check=True)
+        entitlements = plistlib.loads(result.stdout) if result.stdout.strip() else {}
+        fields = dict(line.split('=', 1) for line in result.stderr.decode().splitlines() if '=' in line)
+        return entitlements, fields
+    worker_ent, worker = inspect(helper)
+    app_ent, outer = inspect(app)
+    if (worker_ent != {'com.apple.security.cs.allow-jit': True}
+        or worker.get('Identifier') != 'com.softmax.overlay-worker'
+        or (mode == 'developer-id' and (worker.get('TeamIdentifier') != TEAM
+             or outer.get('TeamIdentifier') != TEAM))
+        or 'runtime' not in worker.get('CodeDirectory v', '')
+        or app_ent.get('com.apple.security.cs.allow-jit', False)):
+        raise RuntimeError('Overlay helper signing policy mismatch')
 
 
 def notarize(path, temp):
@@ -179,6 +200,7 @@ def main():
         private, public = prepare_sparkle_key(args.mode)
         configure_bundle(app,version,build,args.mode,public if args.mode=='adhoc' else None)
         sign_tree(app,identity,args.mode)
+        verify_overlay_signing(app,args.mode)
         if args.mode=='developer-id':
             details=run('codesign','-d','--verbose=4',app,capture=True)
             # codesign details are on stderr; verification and policy assessment

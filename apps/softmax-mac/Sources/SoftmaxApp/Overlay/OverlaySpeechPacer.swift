@@ -73,12 +73,15 @@ public struct OverlayPacedBeat: Equatable, Sendable {
     public let paceStream: String
     public let sayIndex: UInt64
     public var released: Bool
+    /// Non-nil for a per-part beat (`registerParts`); nil for a whole-overlay beat.
+    public let partID: String?
 
-    public init(overlayID: String, paceStream: String, sayIndex: UInt64 = 0, released: Bool = false) {
+    public init(overlayID: String, paceStream: String, sayIndex: UInt64 = 0, released: Bool = false, partID: String? = nil) {
         self.overlayID = overlayID
         self.paceStream = paceStream
         self.sayIndex = sayIndex
         self.released = released
+        self.partID = partID
     }
 }
 
@@ -89,6 +92,7 @@ public struct OverlayPacedBeat: Equatable, Sendable {
 /// `overlay.resume` / `overlay.clear`) WITHOUT wiping already-drawn live marks.
 @MainActor
 public final class OverlaySpeechPacer {
+    /// Keyed by overlay id for whole-overlay beats and `overlayID + "\u{1F}" + partID` for part beats.
     private var beatsByOverlayID: [String: OverlayPacedBeat] = [:]
     private var beatOrder: [String] = []
     private var latestPositionByStream: [String: OverlaySpeechPositionEvent] = [:]
@@ -97,6 +101,9 @@ public final class OverlaySpeechPacer {
 
     /// Invoked when a staged beat is released in lockstep with `speech.position`.
     public var onReleaseBeat: (@MainActor (String) -> Void)?
+    /// Invoked (instead of `onReleaseBeat`) when one part beat of `registerParts` is released
+    /// (`(overlayID, partID)`). Parts of one overlay always release in registration order.
+    public var onReleasePart: (@MainActor (String, String) -> Void)?
     /// Invoked when pause state transitions (`(isPaused, targetOverlayID?)`).
     public var onPauseChanged: (@MainActor (Bool, String?) -> Void)?
 
@@ -114,7 +121,7 @@ public final class OverlaySpeechPacer {
 
     public var releasedOverlayIDs: [String] {
         beatOrder.compactMap { id in
-            guard let beat = beatsByOverlayID[id], beat.released else { return nil }
+            guard let beat = beatsByOverlayID[id], beat.released, beat.partID == nil else { return nil }
             return id
         }
     }
@@ -128,6 +135,7 @@ public final class OverlaySpeechPacer {
     @discardableResult
     public func register(overlayID: String, paceStream: String, sayIndex: UInt64?) -> Bool {
         let targetIndex = sayIndex ?? 0
+        removePartBeats(of: overlayID)
         if beatsByOverlayID[overlayID] == nil {
             beatOrder.append(overlayID)
         }
@@ -144,6 +152,81 @@ public final class OverlaySpeechPacer {
             return true
         }
         return false
+    }
+
+    /// Registers a speech-paced multi-part overlay (a sketch): part `k` (0-based, in `partIDs`
+    /// order) releases once playback reaches chunk `sayIndex + k`, so every part gets its own
+    /// speech beat instead of the whole drawing appearing at one index. `finished` releases all.
+    /// Replaces any earlier beats of `overlayID`. Returns the part ids released immediately
+    /// (already-reached position, not paused), in order.
+    @discardableResult
+    public func registerParts(overlayID: String, paceStream: String, sayIndex: UInt64?, partIDs: [String]) -> [String] {
+        clear(id: overlayID, keepPause: true)
+        let base = sayIndex ?? 0
+        for (offset, partID) in partIDs.enumerated() {
+            let key = Self.partKey(overlayID, partID)
+            beatOrder.append(key)
+            beatsByOverlayID[key] = OverlayPacedBeat(overlayID: overlayID, paceStream: paceStream,
+                                                     sayIndex: base + UInt64(offset), released: false, partID: partID)
+        }
+        var releasedNow: [String] = []
+        if !isItemPaused(overlayID), let latest = latestPositionByStream[paceStream] {
+            for partID in partIDs {
+                let key = Self.partKey(overlayID, partID)
+                guard let beat = beatsByOverlayID[key], !beat.released, shouldRelease(beatIndex: beat.sayIndex, given: latest) else { continue }
+                releaseBeat(key)
+                releasedNow.append(partID)
+            }
+        }
+        return releasedNow
+    }
+
+    /// Part ids of `overlayID` still waiting for their speech beat, in registration order.
+    public func pendingPartIDs(for overlayID: String) -> [String] {
+        beatOrder.compactMap { key in
+            guard let beat = beatsByOverlayID[key], beat.overlayID == overlayID, !beat.released else { return nil }
+            return beat.partID
+        }
+    }
+
+    /// Forgets part beats (e.g. the part was erased) without touching the other parts.
+    public func dropParts(overlayID: String, partIDs: [String]) {
+        for partID in partIDs {
+            let key = Self.partKey(overlayID, partID)
+            beatsByOverlayID.removeValue(forKey: key)
+            beatOrder.removeAll { $0 == key }
+        }
+    }
+
+    /// Registers beats for parts added after `registerParts` (e.g. `overlay.edit add`), continuing
+    /// after the last registered part of `overlayID`. No-op for an overlay without a part pace.
+    @discardableResult
+    public func appendParts(overlayID: String, partIDs: [String]) -> [String] {
+        let existing = beatOrder.compactMap { beatsByOverlayID[$0] }.filter { $0.overlayID == overlayID && $0.partID != nil }
+        guard let last = existing.last else { return [] }
+        var next = last.sayIndex + 1
+        var releasedNow: [String] = []
+        for partID in partIDs {
+            let key = Self.partKey(overlayID, partID)
+            if beatsByOverlayID[key] == nil { beatOrder.append(key) }
+            beatsByOverlayID[key] = OverlayPacedBeat(overlayID: overlayID, paceStream: last.paceStream,
+                                                     sayIndex: next, released: false, partID: partID)
+            next += 1
+            if !isItemPaused(overlayID), let latest = latestPositionByStream[last.paceStream],
+               shouldRelease(beatIndex: next - 1, given: latest) {
+                releaseBeat(key)
+                releasedNow.append(partID)
+            }
+        }
+        return releasedNow
+    }
+
+    private static func partKey(_ overlayID: String, _ partID: String) -> String { overlayID + "\u{1F}" + partID }
+
+    private func removePartBeats(of overlayID: String) {
+        let keys = beatOrder.filter { beatsByOverlayID[$0]?.overlayID == overlayID && beatsByOverlayID[$0]?.partID != nil }
+        for key in keys { beatsByOverlayID.removeValue(forKey: key) }
+        beatOrder.removeAll { keys.contains($0) }
     }
 
     /// Consumes a `speech.position` progress event and releases eligible beats in order.
@@ -188,10 +271,13 @@ public final class OverlaySpeechPacer {
             if removed {
                 onPauseChanged?(false, id)
             }
-            if !isPaused, let beat = beatsByOverlayID[id], !beat.released,
-               let latest = latestPositionByStream[beat.paceStream],
-               shouldRelease(beatIndex: beat.sayIndex, given: latest) {
-                releaseBeat(id)
+            if !isPaused {
+                for key in beatOrder {
+                    guard let beat = beatsByOverlayID[key], beat.overlayID == id, !beat.released,
+                          let latest = latestPositionByStream[beat.paceStream],
+                          shouldRelease(beatIndex: beat.sayIndex, given: latest) else { continue }
+                    releaseBeat(key)
+                }
             }
         } else {
             let wasPaused = isPaused || !pausedItemIDs.isEmpty
@@ -208,10 +294,16 @@ public final class OverlaySpeechPacer {
 
     /// Clears staged pacing state for one overlay ID or all overlays (`id == nil`).
     public func clear(id: String? = nil) {
+        clear(id: id, keepPause: false)
+    }
+
+    private func clear(id: String?, keepPause: Bool) {
         if let id {
+            let keys = beatOrder.filter { $0 == id || beatsByOverlayID[$0]?.overlayID == id }
+            for key in keys { beatsByOverlayID.removeValue(forKey: key) }
             beatsByOverlayID.removeValue(forKey: id)
-            beatOrder.removeAll { $0 == id }
-            pausedItemIDs.remove(id)
+            beatOrder.removeAll { $0 == id || keys.contains($0) }
+            if !keepPause { pausedItemIDs.remove(id) }
         } else {
             beatsByOverlayID.removeAll()
             beatOrder.removeAll()
@@ -221,15 +313,15 @@ public final class OverlaySpeechPacer {
     }
 
     private func flushEligibleBeats(forStream stream: String, position: OverlaySpeechPositionEvent) {
-        for overlayID in beatOrder {
-            guard let beat = beatsByOverlayID[overlayID],
+        for key in beatOrder {
+            guard let beat = beatsByOverlayID[key],
                   !beat.released,
                   beat.paceStream == stream,
-                  !isItemPaused(overlayID),
+                  !isItemPaused(beat.overlayID),
                   shouldRelease(beatIndex: beat.sayIndex, given: position) else {
                 continue
             }
-            releaseBeat(overlayID)
+            releaseBeat(key)
         }
     }
 
@@ -244,10 +336,14 @@ public final class OverlaySpeechPacer {
         }
     }
 
-    private func releaseBeat(_ overlayID: String) {
-        guard var beat = beatsByOverlayID[overlayID], !beat.released else { return }
+    private func releaseBeat(_ key: String) {
+        guard var beat = beatsByOverlayID[key], !beat.released else { return }
         beat.released = true
-        beatsByOverlayID[overlayID] = beat
-        onReleaseBeat?(overlayID)
+        beatsByOverlayID[key] = beat
+        if let partID = beat.partID {
+            onReleasePart?(beat.overlayID, partID)
+        } else {
+            onReleaseBeat?(beat.overlayID)
+        }
     }
 }
