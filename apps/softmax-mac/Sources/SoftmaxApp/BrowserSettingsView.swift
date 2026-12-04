@@ -48,7 +48,7 @@ struct BrowserSettingsView: View {
                         .nativeBrowserSetting(id: "settings.connectedapps.browser.\(kind.rawValue)",
                             registry: registry, role: "toggle", label: entry?.displayName ?? kind.rawValue,
                             verbs: ["toggle"], failure: failure)
-                    if let reason, !service.enabled.contains(kind) { Text(reason).foregroundStyle(.secondary) }
+                    if let reason, !service.enabled.contains(kind) { Text(reason).foregroundStyle(.primary) }
                     if service.connectedBrowser == kind { Text("Connected").foregroundStyle(.secondary) }
                 }
             }
@@ -76,6 +76,11 @@ struct BrowserSettingsView: View {
                     role: "button", label: "Stop browser control now", verbs: ["press"], failure: failure)
             if let message = service.message { Text(message).foregroundStyle(.secondary).textSelection(.enabled) }
         }
+        // Nested browser policy copy uses the same explicit body size and opaque
+        // foreground as the surrounding settings, not a default control font or
+        // inherited hierarchical tint (both fail the native contrast audit).
+        .softmaxFont(SoftmaxDesignTokens.fontBody)
+        .foregroundStyle(.primary)
         .onAppear { allowed = service.store.allowedOrigins }
     }
 }

@@ -255,22 +255,27 @@ final class SoftmaxUITests: XCTestCase {
                 .slider, .stepper, .link, .disclosureTriangle]
             var actual: [String] = []
             var records: [[String: Any]] = []
+            var census: [NativeScrollbarCensus.CensusNode] = []
             for type in types {
                 for element in window.descendants(matching: type).allElementsBoundByIndex {
+                    let node = NativeScrollbarCensus.censusNode(element)
                     let nativeID = element.identifier
                     let id = chrome[nativeID] ?? nativeID
                     let frame = element.frame
-                    actual.append(id)
+                    actual.append(id); census.append(node)
                     records.append(["type": String(describing: type), "raw_id": nativeID, "id": id,
                         "enabled": element.isEnabled, "hittable": element.isHittable,
                         "frame": [frame.origin.x, frame.origin.y, frame.size.width, frame.size.height],
                         "classification": type == .textView ? "text-view-editability-unqualified-included" : "interactive"])
                 }
             }
+            let accounting = NativeScrollbarCensus.account(scope: window, census: census, actual: actual, records: records)
+            actual = accounting.actual; records = accounting.records
             let entries = probe.registrations.filter { $0.window == owner && $0.route == route }
             let failures = catalogMembershipFailures(actual: actual, registered: Set(entries.filter(\.visible).map(\.id)))
-            let evidence: [String: Any] = ["checkpoint": checkpoint, "request": nonce,
+            var evidence: [String: Any] = ["checkpoint": checkpoint, "request": nonce,
                 "ax": records, "membership_failures": failures]
+            evidence.merge(accounting.evidence) { _, new in new }
             let audit = XCTAttachment(data: try JSONSerialization.data(withJSONObject: evidence, options: [.sortedKeys]),
                 uniformTypeIdentifier: "public.json")
             audit.name = checkpoint + "-ax-membership"; audit.lifetime = .keepAlways; add(audit)
@@ -545,8 +550,13 @@ final class SoftmaxUITests: XCTestCase {
             XCTAssertTrue(search.exists)
             XCTAssertEqual(search.frame.height, expectedSearchHeight, accuracy: 0.5,
                            "Command search must use the reviewed scale-specific height")
+            // Enumerate the real catalog, including offscreen rows. A new Settings
+            // route must not silently leave this test one command short of About.
+            let commandRows = palette.buttons.matching(NSPredicate(format: "identifier BEGINSWITH %@", "command_palette.command."))
+            let commandCount = commandRows.count
+            XCTAssertEqual(commandCount, 12)
             // Keyboard input only: clicking a row would auto-scroll and hide the regression.
-            for _ in 0..<10 { palette.typeKey(.downArrow, modifierFlags: []) }
+            for _ in 1..<max(1, commandCount) { palette.typeKey(.downArrow, modifierFlags: []) }
             let last = palette.buttons["About Softmax"]
             XCTAssertTrue(scroll.frame.contains(last.frame), "Last keyboard selection must be fully visible at scale \(scale)")
             XCTAssertTrue(last.isHittable)
@@ -560,7 +570,7 @@ final class SoftmaxUITests: XCTestCase {
             XCTAssertTrue(about.waitForExistence(timeout: 5), "Return must open the selected last command")
             about.typeKey("k", modifierFlags: .command)
             XCTAssertTrue(palette.waitForExistence(timeout: 5))
-            for _ in 0..<10 { palette.typeKey(.downArrow, modifierFlags: []) }
+            for _ in 1..<max(1, commandCount) { palette.typeKey(.downArrow, modifierFlags: []) }
             palette.typeText("privacy")
             let filtered = palette.buttons["Settings → Privacy"]
             XCTAssertTrue(filtered.exists)

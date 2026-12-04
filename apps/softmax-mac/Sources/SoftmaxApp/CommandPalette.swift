@@ -14,7 +14,8 @@ struct SoftmaxCommand: Identifiable {
     static func catalog(settings: @escaping (SettingsTab) -> Void, face: @escaping () -> Void,
                         chat: @escaping (Bool) -> Void, about: @escaping () -> Void) -> [Self] {
         SettingsTab.allCases.map { tab in
-            Self(id: "settings-\(tab.rawValue)", title: "Settings → \(tab.rawValue)", keywords: tab.keywords, action: { settings(tab) })
+            // Keep existing IDs stable; display labels may contain spaces, control IDs may not.
+            Self(id: "settings-\(tab.rawValue.replacingOccurrences(of: " ", with: ""))", title: "Settings → \(tab.rawValue)", keywords: tab.keywords, action: { settings(tab) })
         } + [
             Self(id: "face", title: "Open Face", keywords: "companion expression", action: face),
             Self(id: "chat", title: "Open Chat", keywords: "conversation message", action: { chat(false) }),
