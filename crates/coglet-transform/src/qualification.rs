@@ -191,7 +191,15 @@ impl RawCiEvidence {
                 trust,
                 &format!("repos/{REPO}/actions/artifacts/{id}/zip"),
                 Acquisition::Archive,
-            )?;
+            )
+            .inspect_err(|_| {
+                // Bind the preceding bounded class/HTTP diagnostic to this exact
+                // numeric archive and historical run; never log names or URLs.
+                let _ = writeln!(
+                    std::io::stderr().lock(),
+                    "r3-ci archive-failure artifact_id={id} run_id={run_id} run_attempt={run_attempt} request_attempt=1"
+                );
+            })?;
             blobs.insert(format!("artifact/{name}.zip"), bytes);
         }
         Ok(Self {

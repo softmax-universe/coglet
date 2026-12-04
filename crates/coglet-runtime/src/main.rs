@@ -184,6 +184,9 @@ fn main() {
                     let uid = uid.parse::<u32>().map_err(|e| e.to_string())?;
                     bindings.push((path, binding, uid));
                 }
+                if setup["manifest"]["version"] == "1.2" && setup.get("native_schedule").is_none() {
+                    return Err("guest-read-1.2 requires explicit native_schedule".into());
+                }
                 let mut service = if catalog_configs.is_empty() {
                     coglet_runtime::RuntimeService::open(std::path::Path::new(wal), &setup, 128)?
                 } else {

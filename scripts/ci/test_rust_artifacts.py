@@ -51,7 +51,7 @@ class WorkflowCustody(unittest.TestCase):
     def test_every_upload_and_download_is_current_attempt_only(self):
         uploads = [field(s, "name") for s in self.uploads]
         expected = ["transform-native-${{ matrix.arch }}", "r3-publication",
-                    "r3-runtime-x86_64", "r3-diagnostics-x86_64",
+                    "r3-runtime-x86_64", "r3-publication-diagnostics", "r3-diagnostics-x86_64",
                     "r3-runtime-aarch64", "r3-diagnostics-aarch64",
                     "reference-coglets-wasm", "simulator-native-diagnostics",
                     "visualizer-native-proof", "runtime-surface02"]

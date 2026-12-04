@@ -4,12 +4,13 @@ import Foundation
 internal enum GeneratedSchema {
     static let rules: [Swift.String: SchemaNode] = {
         var rules: [Swift.String: SchemaNode] = [:]
-        rules.reserveCapacity(1064)
+        rules.reserveCapacity(1164)
         registerRules_Types_abi(into: &rules)
         registerRules_Types_browser(into: &rules)
         registerRules_Types_common(into: &rules)
         registerRules_Types_database(into: &rules)
         registerRules_Types_expression(into: &rules)
+        registerRules_Types_guest_read12(into: &rules)
         registerRules_Types_hub_1(into: &rules)
         registerRules_Types_hub_2(into: &rules)
         registerRules_Types_hub_3(into: &rules)
@@ -38,6 +39,8 @@ internal enum GeneratedSchema {
         } else if let result = try typedRoundTrip_Types_database(rule: rule, value: value) {
             typed = result
         } else if let result = try typedRoundTrip_Types_expression(rule: rule, value: value) {
+            typed = result
+        } else if let result = try typedRoundTrip_Types_guest_read12(rule: rule, value: value) {
             typed = result
         } else if let result = try typedRoundTrip_Types_hub_1(rule: rule, value: value) {
             typed = result

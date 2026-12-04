@@ -314,22 +314,8 @@ fn flush(
 ) -> Result<()> {
     let phase = session.phase_sink();
     while let Some(response) = session.pop() {
-        let write = |stream: &mut UnixStream| {
-            stream
-                .write_all(&(response.len() as u32).to_be_bytes())
-                .and_then(|_| stream.write_all(&response))
-                .map_err(|e| e.to_string())
-        };
         mark(&phase, Phase::WireEnter);
-        let written = match gate {
-            Some(gate) => {
-                let mut frame = Vec::with_capacity(4 + response.len());
-                frame.extend_from_slice(&(response.len() as u32).to_be_bytes());
-                frame.extend_from_slice(&response);
-                gate.send(stream, &frame)
-            }
-            None => write(stream),
-        };
+        let written = write_dequeued_frame(stream, session, gate, &response);
         if let Err(error) = crate::phase_evidence::returned(&phase, Phase::WireReturn, written) {
             session.disconnect();
             return Err(error);
@@ -337,6 +323,69 @@ fn flush(
     }
     Ok(())
 }
+
+pub(crate) fn write_dequeued_frame(
+    stream: &mut UnixStream,
+    _session: &SurfaceSession,
+    gate: Option<&OutputGate>,
+    response: &[u8],
+) -> Result<()> {
+    let mut frame = Vec::with_capacity(4 + response.len());
+    frame.extend_from_slice(&(response.len() as u32).to_be_bytes());
+    frame.extend_from_slice(response);
+    let write = |stream: &mut UnixStream, guest_read| match gate {
+        Some(gate) => gate.send(stream, &frame),
+        None if guest_read => send_nonblocking(stream, &frame),
+        None => stream.write_all(&frame).map_err(|e| e.to_string()),
+    };
+    #[cfg(feature = "native-engine")]
+    {
+        _session
+            .with_guest_read_publication(response, true, |guest_read| write(stream, guest_read))?
+            .unwrap_or(Ok(()))
+    }
+    #[cfg(not(feature = "native-engine"))]
+    {
+        write(stream, false)
+    }
+}
+
+fn send_nonblocking(stream: &UnixStream, frame: &[u8]) -> Result<()> {
+    // Darwin Unix sockets also require O_NONBLOCK. Preserve the original
+    // flags because this transport resumes timed reads on the same descriptor.
+    let fd = stream.as_raw_fd();
+    // SAFETY: the transport exclusively owns this live descriptor.
+    let flags = unsafe { libc::fcntl(fd, libc::F_GETFL) };
+    if flags < 0 {
+        return Err(std::io::Error::last_os_error().to_string());
+    }
+    // SAFETY: F_SETFL takes the original descriptor flags plus O_NONBLOCK.
+    if unsafe { libc::fcntl(fd, libc::F_SETFL, flags | libc::O_NONBLOCK) } < 0 {
+        return Err(std::io::Error::last_os_error().to_string());
+    }
+    // SAFETY: fd is nonblocking and frame points at frame.len() readable bytes.
+    let sent = unsafe {
+        libc::send(
+            fd,
+            frame.as_ptr().cast(),
+            frame.len(),
+            libc::MSG_DONTWAIT | libc::MSG_NOSIGNAL,
+        )
+    };
+    let result = if sent < 0 {
+        Err(std::io::Error::last_os_error().to_string())
+    } else if sent as usize != frame.len() {
+        Err("unavailable: partial output frame; closing connection".into())
+    } else {
+        Ok(())
+    };
+    // SAFETY: fd is still live and flags came from F_GETFL.
+    if unsafe { libc::fcntl(fd, libc::F_SETFL, flags) } < 0 {
+        return Err(std::io::Error::last_os_error().to_string());
+    }
+    result
+}
+
 fn read_exact_until(
     stream: &mut UnixStream,
     mut out: &mut [u8],

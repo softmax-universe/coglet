@@ -8,6 +8,7 @@
   "expression": "generated",
   "sandbox": "generated",
   "database": "generated",
+  "guest_read12": "generated",
   "screen": "generated",
   "overlay": "generated",
   "browser": "generated",
