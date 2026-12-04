@@ -61,6 +61,8 @@ pub(super) struct Registry {
     #[cfg(test)]
     polls: AtomicUsize,
     #[cfg(test)]
+    acknowledged: AtomicUsize,
+    #[cfg(test)]
     tail_poll_hook: std::sync::Mutex<Option<Arc<dyn Fn() + Send + Sync>>>,
     idle: Notify,
 }
@@ -79,6 +81,8 @@ pub(super) fn new_registries(targets: &BTreeMap<String, TargetPin>) -> Registrie
                     pending: AtomicUsize::new(0),
                     #[cfg(test)]
                     polls: AtomicUsize::new(0),
+                    #[cfg(test)]
+                    acknowledged: AtomicUsize::new(0),
                     #[cfg(test)]
                     tail_poll_hook: std::sync::Mutex::new(None),
                     idle: Notify::new(),
@@ -287,6 +291,11 @@ impl ReplyPublication for ReadPublication {
         self.registry.pending.fetch_add(1, Ordering::SeqCst);
     }
 
+    #[cfg(test)]
+    fn acknowledged(&self) {
+        self.registry.acknowledged.fetch_add(1, Ordering::SeqCst);
+    }
+
     fn cancelled(&self) -> Pin<Box<dyn Future<Output = ()> + Send + '_>> {
         let mut seen = self.seen.clone();
         let handler = self.handler.clone();
@@ -357,6 +366,16 @@ impl ReplyPublication for ReadPublication {
 }
 
 impl DeviceHandler {
+    #[cfg(test)]
+    pub(super) fn test_private_acknowledged(&self, target: &str) -> usize {
+        self.inner
+            .private_publications
+            .get(target)
+            .unwrap()
+            .acknowledged
+            .load(Ordering::SeqCst)
+    }
+
     #[cfg(test)]
     pub(super) fn test_tail_poll_hook(
         &self,

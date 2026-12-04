@@ -141,6 +141,11 @@ async fn tail_fin_custody(error: bool, revoke: bool) {
         f.wait_idle().await;
     }
     assert_eq!(
+        f.handler.test_private_acknowledged(&f.coglet),
+        usize::from(!revoke),
+        "authorized control must ACK/disarm; timeout/reset is never completion"
+    );
+    assert_eq!(
         f.handler.private_publication_polls(&f.coglet),
         polls,
         "no resumed write may explain drain"
@@ -159,6 +164,10 @@ async fn private_tail_real_receiver_fin_error_custody_and_unbind() {
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
 async fn private_tail_real_receiver_fin_authorized_cursor_completes() {
     tail_fin_custody(false, false).await;
+}
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn private_tail_real_receiver_fin_authorized_error_completes() {
+    tail_fin_custody(true, false).await;
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]

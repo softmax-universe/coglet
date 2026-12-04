@@ -33,6 +33,7 @@ REQUIRED = {
         "device::private_publication_tests::tail::terminal::private_tail_real_receiver_fin_cursor_custody_and_unbind",
         "device::private_publication_tests::tail::terminal::private_tail_real_receiver_fin_error_custody_and_unbind",
         "device::private_publication_tests::tail::terminal::private_tail_real_receiver_fin_authorized_cursor_completes",
+        "device::private_publication_tests::tail::terminal::private_tail_real_receiver_fin_authorized_error_completes",
         "device::private_publication_tests::tail::terminal::private_tail_real_receiver_detached_worker_retains_reset_and_drain_custody",
         "device::private_read_tests::private_read_receiver_authenticated_owner_slice",
         "device::private_publication_tests::terminal_step_publication_and_owner_status_receipt_scope_controls",

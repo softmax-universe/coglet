@@ -256,6 +256,7 @@ async fn publish_frame(
     match stopped {
         Ok(None) => {
             owned.stream.armed = false;
+            publication.acknowledged();
             Ok(owned)
         }
         _ => Err(error("peer stopped reply")),
@@ -293,6 +294,10 @@ pub trait ReplyPublication: Send + Sync + 'static {
     /// Notification after an actual Pending write poll, with all checks' guards
     /// released. Implementations must not block; useful for bounded accounting.
     fn pending(&self) {}
+    /// Notification only after peer acknowledgement of the complete frame/FIN
+    /// disarms the reset guard. Never called on timeout, refusal, reset or drop;
+    /// this is observation, not authorization or an application receipt.
+    fn acknowledged(&self) {}
     fn cancelled(&self) -> Pin<Box<dyn Future<Output = ()> + Send + '_>>;
 }
 

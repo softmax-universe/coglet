@@ -217,7 +217,7 @@ impl Rig {
             .await
             .unwrap();
         let enrolled = k.handle(
-            RequestContext { peer:device,local:hub,deadline:tokio::time::Instant::now()+Duration::from_secs(5) },
+            RequestContext { peer:device,local:hub,deadline:tokio::time::Instant::now()+Duration::from_secs(5), invocation:Arc::new(()) },
             json!({"method":"hub.enroll","target":null,"timeout_ms":5000,
                "correlation_id":"11".repeat(16),"params":{"offer":{"versions":["2.0"]},"invite":invite}}),
         ).await;
