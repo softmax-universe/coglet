@@ -31,6 +31,7 @@ struct SettingsView: View {
     @Environment(\.colorScheme) private var scheme
     @Environment(\.colorSchemeContrast) private var contrast
     @Environment(\.softmaxHighContrast) private var forceContrast
+    @Environment(\.softmaxTextScale) private var textScale
     private var accent: Color { scheme == .dark ? SoftmaxDesignTokens.Dark.accent : SoftmaxDesignTokens.Light.accent }
     private var tabs: [SettingsTab] {
         SettingsTab.allCases.filter { query.isEmpty || ($0.rawValue + " " + $0.keywords).localizedCaseInsensitiveContains(query) }
@@ -41,7 +42,9 @@ struct SettingsView: View {
     }
     var body: some View {
         HStack(spacing: 0) {
-            VStack(alignment: .leading, spacing: SoftmaxDesignTokens.spacing[2]) {
+            // Reclaim inter-row spacing at enlarged text sizes so the wrapped
+            // eighth route does not push the search or footer outside the window.
+            VStack(alignment: .leading, spacing: SoftmaxDesignTokens.spacing[textScale > 1 ? 1 : 2]) {
                 TextField("Filter settings  /", text: $query).focused($searchFocused)
                     .modifier(SoftmaxSearchFieldFrame())
                     .coglet(id: "settings.search", registry: model.appControls, window: "settings",

@@ -218,7 +218,9 @@ final class SoftmaxUITests: XCTestCase {
         XCTAssertTrue(connected.waitForExistence(timeout: 5))
         XCTAssertTrue(connected.isHittable)
         XCTAssertGreaterThan(connected.frame.height, 40, "Largest-text label must wrap rather than truncate")
-        XCTAssertLessThanOrEqual(connected.frame.maxY, settings.buttons["settings.shortcuts.open"].frame.minY)
+        let shortcuts = settings.buttons["settings.shortcuts.open"]
+        XCTAssertLessThanOrEqual(connected.frame.maxY, shortcuts.frame.minY)
+        XCTAssertTrue(settings.frame.contains(shortcuts.frame), "Wrapping must not clip the fixed sidebar footer")
         connected.click()
         XCTAssertTrue(settings.staticTexts["Browsers"].waitForExistence(timeout: 5))
         let image = XCTAttachment(screenshot: settings.screenshot())
