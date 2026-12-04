@@ -31,24 +31,7 @@ pub(super) fn check(
     now: u64,
 ) -> Result<()> {
     let device = registration.device.parse().map_err(|_| Error::Denied)?;
-    let expiry: String = tx
-        .query_row(
-            "SELECT g.expires FROM proto_grants g JOIN proto_peers p ON p.peer=g.peer
-             WHERE g.peer=?1 AND g.method='manage.patch' AND g.target=?2
-             AND g.generation=?3 AND length(CAST(g.expires AS BLOB)) BETWEEN 1 AND 20",
-            params![
-                registration.device,
-                registration.coglet,
-                registration.grant_generation.to_string()
-            ],
-            |r| r.get(0),
-        )
-        .optional()?
-        .ok_or(Error::Denied)?;
-    let expires: u64 = expiry.parse().map_err(|_| Error::Denied)?;
-    if expiry != expires.to_string() || now >= expires {
-        return Err(Error::Denied);
-    }
+    check_grant(tx, registration, "manage.patch", now)?;
     let generation = registration.delegation["statement"]["generation"]
         .as_u64()
         .ok_or(Error::Denied)?;
@@ -76,5 +59,50 @@ pub(super) fn check(
         &registration.delegation,
         || Some(now),
     )?;
+    Ok(())
+}
+
+/// The publication check has already authenticated this exact delegation in
+/// this writer snapshot. Receipt lookup requires its own method on both grants.
+pub(super) fn check_receipt(
+    tx: &Transaction<'_>,
+    registration: &Registration,
+    now: u64,
+) -> Result<()> {
+    check_grant(tx, registration, "hub.receipt", now)?;
+    if !registration.delegation["statement"]["methods"]
+        .as_array()
+        .is_some_and(|methods| methods.iter().any(|method| method == "hub.receipt"))
+    {
+        return Err(Error::Denied);
+    }
+    Ok(())
+}
+
+fn check_grant(
+    tx: &Transaction<'_>,
+    registration: &Registration,
+    method: &str,
+    now: u64,
+) -> Result<()> {
+    let expiry: String = tx
+        .query_row(
+            "SELECT g.expires FROM proto_grants g JOIN proto_peers p ON p.peer=g.peer
+             WHERE g.peer=?1 AND g.method=?4 AND g.target=?2
+             AND g.generation=?3 AND length(CAST(g.expires AS BLOB)) BETWEEN 1 AND 20",
+            params![
+                registration.device,
+                registration.coglet,
+                registration.grant_generation.to_string(),
+                method
+            ],
+            |r| r.get(0),
+        )
+        .optional()?
+        .ok_or(Error::Denied)?;
+    let expires: u64 = expiry.parse().map_err(|_| Error::Denied)?;
+    if expiry != expires.to_string() || now >= expires {
+        return Err(Error::Denied);
+    }
     Ok(())
 }

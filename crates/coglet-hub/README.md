@@ -163,11 +163,34 @@ changes to state, receipts or audit. Verifying the retained base establishes the
 original patch input. Reconciliation with the authoritative runtime staged tip
 and currently applied code remains open.
 
-Preparation still signs at admission. ADR-0019's dispatch-time signing remains
-open, along with transport dispatch, per-poll fencing, receiving-side
-revalidation, original `manage.patch`/`hub.receipt` scope reconciliation,
-applied-generation and executable attestation, probation, rollback, emergency
-fencing and native lifecycle qualification. This check does not qualify M3 or the policy freeze.
+`Kernel::dispatch_promotion(target, operation_id, session, authority)` is an
+explicit trusted-local transport API for an admitted outbox entry. It requires
+an enrolled Session from the owning hub to the registered device. It persists
+the deterministic request, signed Patch digest and attempt audit atomically in
+the same Store before polling `Session::patch`. Its upload envelope carries
+`params.size` and `params.sha256`, the outbox operation ID, and the original
+promoter actor and optional ticket. After a
+durable attempt, calls across connections and Kernel reopens only request
+`hub.receipt` for that operation and scope. Transport errors, error frames
+(including `not_found`), invalid replies and timeouts leave the effect unknown.
+A valid receiver reply retains its original observation correlation ID and
+operation ID. The Store retains the first queued observation and the terminal
+reply with their respective audits. A cached terminal reply requires fresh
+eligibility, including the current receipt grant and delegation, and uses no
+network I/O.
+
+The bounded dispatch driver repeats the admission revalidation for each
+transport poll and fences revocation, ended tickets, clock expiry and caller
+cancellation. A five-second overall deadline includes driver setup.
+`promotion_dispatch` exercises encrypted iroh transport and production
+`DeviceHandler` staging and receipt lookup with fixture build, gate and actor
+authorities. Controlled faults exercise a held applied reply, a durable
+queued receipt refined by the receiver's recovery driver, audit failures and
+invalid receiver replies. The reopen test observes one patch followed by an
+original-ID receipt lookup. Preparation still signs during admission. Authoritative runtime
+staged/live tracking, dispatch-time signing, executable and generation
+attestation, activation, probation and rollback remain separate work.
+There is no startup wiring or M3 qualification from this slice.
 
 `kernel::promotion::local_applied::AppliedClient` reads retained applied
 evidence from the operator-pinned ordinary cogletd Unix socket. It checks socket

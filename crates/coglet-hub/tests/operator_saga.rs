@@ -14,7 +14,6 @@ use coglet_hub::{
 use coglet_mock::lifecycle::LifecyclePeer;
 use coglet_proto::{
     authority::{Authority, Grant, Scope},
-    signing,
     transport::{ALPN, OperationHandler, RequestContext},
 };
 use coglet_runtime::{DeviceConfig, DeviceHandler, TargetPin};
@@ -23,8 +22,12 @@ use serde_json::{Value, json};
 use sha2::{Digest, Sha256};
 use std::{collections::BTreeMap, path::Path, process::Command, sync::Arc, time::Duration};
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
+#[path = "support/lifecycle.rs"]
+mod lifecycle;
 #[path = "operator_saga/r3.rs"]
 mod r3;
+use lifecycle::{WAT, sign};
+
 const NOW: u64 = 1_800_000_000;
 const METHODS: [&str; 6] = [
     "manage.patch",
@@ -34,7 +37,6 @@ const METHODS: [&str; 6] = [
     "hub.status",
     "hub.receipt",
 ];
-const WAT: &str = "(module (memory (export \"memory\") 1 2) (func (export \"abi_alloc\") (param i32) (result i32) i32.const 0) (func (export \"handle\") (param i32 i32 i64 i64 i64) (result i32) i32.const 0))";
 fn hash(b: &[u8]) -> String {
     hex::encode(Sha256::digest(b))
 }
@@ -51,10 +53,6 @@ fn source_tree(root: &Path) -> String {
         })
         .collect();
     coglet_proto::manage_patch::code_tree_hash(&files).unwrap()
-}
-fn sign(key: &SecretKey, statement: Value) -> Value {
-    let sig = key.sign(&signing::preimage("delegation", &statement).unwrap());
-    json!({"statement":statement,"signer":key.public().to_string(),"signature":hex::encode(sig.to_bytes())})
 }
 async fn call(root: &Path, request: &Value) -> Value {
     let mut stream = tokio::net::UnixStream::connect(root.join("operator.sock"))
