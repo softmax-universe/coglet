@@ -1,8 +1,10 @@
 # Console / Observatory
 
 A local, file-driven **topology design workspace**, based on the Observatory direction.
-No build, framework, CDN, runtime connection, terminal, or runtime controls. Everything shown is synthetic.
-This does **not** define or implement the Coglet runtime protocol. Existing `tools/visualizer` is untouched.
+The default mode has no build, framework, CDN, runtime connection, terminal, or runtime controls.
+Its file observations are synthetic. An opt-in [live read-only mode](LIVE.md) follows an explicit
+private router export and inspects logs through the existing authorized manage port.
+This does **not** define a new runtime protocol. Existing `tools/visualizer` remains the trace inspector.
 
 ## Launch
 
