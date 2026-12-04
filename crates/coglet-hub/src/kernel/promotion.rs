@@ -7,12 +7,14 @@ use serde::{Deserialize, Serialize};
 use serde_json::Value;
 mod admission;
 mod installation;
+mod reservation;
 pub use admission::{
     BoundaryIntent, BuiltCandidate, PromotionAuthority, PromotionBoundary, PromotionCaller,
     TicketLink, TicketRules,
 };
 pub(crate) fn initialize(db: &rusqlite::Connection) -> Result<()> {
     installation::initialize(db)?;
+    reservation::initialize(db)?;
     admission::initialize(db)
 }
 

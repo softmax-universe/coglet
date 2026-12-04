@@ -124,6 +124,9 @@ impl CodeRevision {
         {
             return Err("invalid code revision custody".into());
         }
+        if crate::ContractProfile::from_setup(&self.setup)? != old.contract_profile {
+            return Err("replacement contract profile differs".into());
+        }
         let code = self.setup["initial_files"]
             .as_object()
             .ok_or("missing replacement code")?;

@@ -201,6 +201,7 @@ async fn main() -> Result<(), Error> {
                     targets: BTreeMap::from([(
                         target,
                         TargetPin {
+                            contract_profile: Default::default(),
                             trusted_extension_catalog: None,
                             gateway_origin: None,
                             trace_archive: None,

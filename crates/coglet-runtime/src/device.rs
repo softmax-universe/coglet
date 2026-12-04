@@ -2,7 +2,10 @@
 //! inferred from a remote proof. Boot admission precedes daemon readiness.
 use crate::output_lease::OutputGate;
 use crate::policy_local::ProducerProfile;
-use crate::{DurableStore, Result, RuntimeService, admit_manifest, digest, validate};
+use crate::{
+    ContractProfile, DurableStore, Result, RuntimeService, admit_manifest_with_profile, digest,
+    validate,
+};
 #[path = "code_recovery.rs"]
 mod code_recovery;
 #[cfg(unix)]
@@ -94,6 +97,9 @@ pub struct DeviceConfig {
 #[derive(Clone, Debug, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct TargetPin {
+    /// Immutable trusted-local contract selection; never inferred from code or WAL.
+    #[serde(default)]
+    pub contract_profile: crate::ContractProfile,
     /// Reviewed local schema bytes, never capability advertisements.
     #[serde(default)]
     pub trusted_extension_catalog: Option<TrustedExtensionCatalogPin>,
@@ -120,32 +126,21 @@ pub struct TargetPin {
 #[derive(Clone, Debug, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct TrustedExtensionCatalogPin {
-    #[serde(default)]
-    pub contract_profile: crate::ContractProfile,
     pub json: String,
     pub sha256: String,
 }
 
 impl TargetPin {
-    fn provision_setup(&self, mut setup: Value) -> Value {
-        if let Some(pin) = &self.trusted_extension_catalog {
-            setup["contract_profile"] = serde_json::to_value(pin.contract_profile).unwrap();
-        }
-        setup
-    }
-
-    fn extension_catalog(&self, setup: &Value) -> Result<crate::TrustedExtensionCatalog> {
-        let profile = crate::ContractProfile::from_setup(setup)?;
+    fn extension_catalog(&self) -> Result<crate::TrustedExtensionCatalog> {
         match &self.trusted_extension_catalog {
-            Some(pin) if pin.contract_profile != profile => {
-                Err("trusted local contract profile mismatch".into())
-            }
             Some(pin) => crate::TrustedExtensionCatalog::from_pinned_bytes_with_profile(
                 pin.json.as_bytes(),
                 &pin.sha256,
-                profile,
+                self.contract_profile,
             ),
-            None => Ok(crate::TrustedExtensionCatalog::without_artifact(profile)),
+            None => Ok(crate::TrustedExtensionCatalog::without_artifact(
+                self.contract_profile,
+            )),
         }
     }
 }
@@ -224,16 +219,15 @@ impl DeviceHandler {
         if !config.catalog.is_array() || !config.grants.is_object() {
             return Err("catalog must be an array and grants an object".into());
         }
-        // Validate the operator-selected profile/catalog before any directory,
-        // recovery task or listener effect; remote code cannot choose this pin.
         for target in config.targets.values() {
-            if let Some(pin) = &target.trusted_extension_catalog {
-                crate::TrustedExtensionCatalog::from_pinned_bytes_with_profile(
-                    pin.json.as_bytes(),
-                    &pin.sha256,
-                    pin.contract_profile,
-                )?;
+            if target
+                .gateway_origin
+                .as_ref()
+                .is_some_and(|origin| origin.contract_profile != target.contract_profile)
+            {
+                return Err("gateway origin target contract profile mismatch".into());
             }
+            target.extension_catalog()?;
         }
         create_private_dir(&config.wal_root)?;
         create_private_dir(&config.quarantine)?;
@@ -405,11 +399,7 @@ impl DeviceHandler {
                         {
                             return Err("changed start authority generations".into());
                         }
-                        admit_manifest(
-                            &setup["manifest"],
-                            &handler.inner.config.catalog,
-                            &handler.inner.config.grants,
-                        )?;
+                        handler.admit_target_manifest(&target, &setup)?;
                         let scope = Scope {
                             actor: recovery.scope.actor.clone(),
                             ticket: recovery.scope.ticket.clone(),
@@ -539,9 +529,11 @@ impl DeviceHandler {
             .validate(&Validator::new(&self.inner.validator), Limits::default())
             .await
             .map_err(validation_text)?;
-        Ok(self
-            .pin(coglet)?
-            .provision_setup(setup_from_contents(bundle.contents(), coglet)?))
+        setup_from_contents(
+            bundle.contents(),
+            coglet,
+            self.pin(coglet)?.contract_profile,
+        )
     }
 
     fn peek_identity(&self, coglet: &str) -> Result<Value> {
@@ -656,15 +648,11 @@ impl DeviceHandler {
             return Err("permission_denied".into());
         }
         let pin = self.pin(coglet)?;
-        let catalog = pin.extension_catalog(setup)?;
         if proof["statement"]["generation"] != pin.delegation_generation {
             return Err("permission_denied".into());
         }
-        admit_manifest(
-            &setup["manifest"],
-            &self.inner.config.catalog,
-            &self.inner.config.grants,
-        )?;
+        self.admit_target_manifest(coglet, setup)?;
+        let catalog = pin.extension_catalog()?;
         if setup["manifest"]["id"] != coglet || self.inner.config.grants["coglet"] != coglet {
             return Err("permission_denied".into());
         }
@@ -785,11 +773,7 @@ impl DeviceHandler {
         proof: &Value,
         gate: Gate<'_>,
     ) -> Result<Value> {
-        admit_manifest(
-            &setup["manifest"],
-            &self.inner.config.catalog,
-            &self.inner.config.grants,
-        )?;
+        self.admit_target_manifest(coglet, setup)?;
         self.require_kill_clear()?;
         let service = self.open_service(coglet, setup)?;
         let mut locked = service.lock().map_err(|_| "unavailable".to_owned())?;
@@ -826,8 +810,26 @@ impl DeviceHandler {
         Ok(receipt)
     }
 
+    fn check_setup_profile(&self, coglet: &str, setup: &Value) -> Result<()> {
+        if ContractProfile::from_setup(setup)? != self.pin(coglet)?.contract_profile {
+            return Err("installed target contract profile mismatch".into());
+        }
+        Ok(())
+    }
+
+    fn admit_target_manifest(&self, coglet: &str, setup: &Value) -> Result<()> {
+        self.check_setup_profile(coglet, setup)?;
+        admit_manifest_with_profile(
+            &setup["manifest"],
+            &self.inner.config.catalog,
+            &self.inner.config.grants,
+            self.pin(coglet)?.contract_profile,
+        )
+    }
+
     fn open_service(&self, coglet: &str, setup: &Value) -> Result<Arc<Mutex<RuntimeService>>> {
-        let catalog = self.pin(coglet)?.extension_catalog(setup)?;
+        self.check_setup_profile(coglet, setup)?;
+        let catalog = self.pin(coglet)?.extension_catalog()?;
         let path = self.wal(coglet);
         if let Some(parent) = path.parent() {
             create_private_dir(parent)?;
@@ -857,6 +859,9 @@ impl DeviceHandler {
     fn gateway_policy(&self, coglet: &str) -> Result<Option<crate::GatewayOriginPin>> {
         let target = self.pin(coglet)?;
         if let Some(pin) = &target.gateway_origin {
+            if pin.contract_profile != target.contract_profile {
+                return Err("gateway origin target contract profile mismatch".into());
+            }
             if !cfg!(feature = "native-engine") {
                 return Err("gateway origin requires native-engine support".into());
             }
@@ -875,6 +880,9 @@ impl DeviceHandler {
     }
 
     fn check_gateway_policy(&self, coglet: &str, service: &RuntimeService) -> Result<()> {
+        if service.contract_profile() != self.pin(coglet)?.contract_profile {
+            return Err("cached target contract profile mismatch".into());
+        }
         if self.gateway_policy(coglet)?.as_ref() != service.gateway_origin() {
             return Err("gateway origin cached policy mismatch".into());
         }
@@ -981,13 +989,11 @@ impl DeviceHandler {
             .map_err(|_| "unavailable".to_owned())?;
         if let Some(service) = services.get(coglet).cloned() {
             drop(services);
-            return Ok(Some(
-                service
-                    .lock()
-                    .map_err(|_| "unavailable".to_owned())?
-                    .managed_setup()
-                    .clone(),
-            ));
+            let locked = service.lock().map_err(|_| "unavailable".to_owned())?;
+            self.check_gateway_policy(coglet, &locked)?;
+            let setup = locked.managed_setup().clone();
+            self.check_setup_profile(coglet, &setup)?;
+            return Ok(Some(setup));
         }
         let path = self.wal(coglet);
         if !path.is_file() {
@@ -997,7 +1003,8 @@ impl DeviceHandler {
         let Some(state) = store.state() else {
             return Ok(None);
         };
-        let setup = state
+        self.check_setup_profile(coglet, state)?;
+        let setup: Result<Option<Value>> = state
             .pointer("/completed_segments/0/initial_setup")
             .or_else(|| state.pointer("/runtime/initial_setup"))
             .cloned()
@@ -1005,7 +1012,11 @@ impl DeviceHandler {
             .ok_or_else(|| "unavailable".into());
         drop(store);
         drop(services);
-        setup
+        let setup = setup?;
+        if let Some(value) = &setup {
+            self.check_setup_profile(coglet, value)?;
+        }
+        Ok(setup)
     }
 
     fn start_adapter(&self, coglet: &str) {
@@ -1192,7 +1203,7 @@ impl DeviceHandler {
                     handler
                         .verify_patch_code(&coglet, &patch.files)
                         .map_err(|e| e.code().to_owned())?;
-                    let setup = pin.provision_setup(setup_from_files(&patch.files, &coglet)?);
+                    let setup = setup_from_files(&patch.files, &coglet, pin.contract_profile)?;
                     handler.apply_install(&coglet, &request, &setup, proof, patch, &gate)
                 },
             )
@@ -1392,10 +1403,20 @@ fn create_private_dir(path: &Path) -> Result<()> {
     Ok(())
 }
 
-/// Setup from an exact /code-relative file map (hex bytes), as retained by a
-/// signed filesystem patch. Paths and sizes were checked by the patch gate; the
-/// manifest identity is re-checked here.
-fn setup_from_files(files: &BTreeMap<String, String>, coglet: &str) -> Result<Value> {
+/// Stamp only locally constructed setups; never relabel retained WAL state.
+fn stamp_setup_profile(mut setup: Value, profile: ContractProfile) -> Value {
+    if profile == ContractProfile::Surface02 {
+        setup["contract_profile"] = json!(profile);
+    }
+    setup
+}
+
+/// Setup from exact signed /code-relative bytes using the trusted target profile.
+fn setup_from_files(
+    files: &BTreeMap<String, String>,
+    coglet: &str,
+    profile: ContractProfile,
+) -> Result<Value> {
     let manifest: Value = serde_json::from_slice(
         &hex::decode(files.get("manifest.json").ok_or("permission_denied")?)
             .map_err(|_| "invalid_argument".to_owned())?,
@@ -1418,18 +1439,25 @@ fn setup_from_files(files: &BTreeMap<String, String>, coglet: &str) -> Result<Va
     {
         return Err("permission_denied".into());
     }
-    Ok(json!({
-        "manifest": manifest,
-        "initial_files": initial_files,
-        "initial_effect_ids": {"actions":[],"timers":[],"llm_requests":[]},
-        "initial_llm_requests": [],
-        "initial_inbox_wakes": [],
-        "initial_timers": [],
-        "initial_actions": []
-    }))
+    Ok(stamp_setup_profile(
+        json!({
+            "manifest": manifest,
+            "initial_files": initial_files,
+            "initial_effect_ids": {"actions":[],"timers":[],"llm_requests":[]},
+            "initial_llm_requests": [],
+            "initial_inbox_wakes": [],
+            "initial_timers": [],
+            "initial_actions": []
+        }),
+        profile,
+    ))
 }
 
-fn setup_from_contents(contents: &VerifiedContents, coglet: &str) -> Result<Value> {
+fn setup_from_contents(
+    contents: &VerifiedContents,
+    coglet: &str,
+    profile: ContractProfile,
+) -> Result<Value> {
     let manifest: Value =
         serde_json::from_slice(contents.file("manifest.json").ok_or("permission_denied")?)
             .map_err(|_| "invalid_argument".to_owned())?;
@@ -1458,15 +1486,18 @@ fn setup_from_contents(contents: &VerifiedContents, coglet: &str) -> Result<Valu
     {
         return Err("permission_denied".into());
     }
-    Ok(json!({
-        "manifest": manifest,
-        "initial_files": initial_files,
-        "initial_effect_ids": {"actions":[],"timers":[],"llm_requests":[]},
-        "initial_llm_requests": [],
-        "initial_inbox_wakes": [],
-        "initial_timers": [],
-        "initial_actions": []
-    }))
+    Ok(stamp_setup_profile(
+        json!({
+            "manifest": manifest,
+            "initial_files": initial_files,
+            "initial_effect_ids": {"actions":[],"timers":[],"llm_requests":[]},
+            "initial_llm_requests": [],
+            "initial_inbox_wakes": [],
+            "initial_timers": [],
+            "initial_actions": []
+        }),
+        profile,
+    ))
 }
 
 fn reply(request: &Value, result: Value) -> Value {

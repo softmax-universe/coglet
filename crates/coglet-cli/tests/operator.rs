@@ -222,6 +222,7 @@ async fn exercise(push_only: bool, attach: bool, historical: bool, daemon: bool)
         targets: BTreeMap::from([(
             target.clone(),
             TargetPin {
+                contract_profile: Default::default(),
                 trusted_extension_catalog: None,
                 gateway_origin: None,
                 grant_generation: 1,

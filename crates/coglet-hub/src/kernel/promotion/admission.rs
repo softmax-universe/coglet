@@ -110,7 +110,7 @@ pub(super) fn initialize(db: &Connection) -> Result<()> {
     db.prepare("SELECT operation_id,intent,bundle FROM promotion_outbox LIMIT 0")?;
     Ok(())
 }
-fn id() -> String {
+pub(super) fn id() -> String {
     // OS-random key material used only as a common-grammar random opaque ID.
     hex::encode(&iroh::SecretKey::generate().to_bytes()[..16])
 }
@@ -331,6 +331,32 @@ impl Kernel {
                 return if old==bytes && old_context==context { Ok(reply) }
                     else { wire::encode(&response(&v,Err("conflict"))).map_err(|_|Error::Invalid) };
             }
+            // A signing reservation owns this dedupe scope even when a later
+            // conflicting request is malformed or switches operation kind. Do
+            // not let such a request allocate a replacement rejection receipt.
+            let reserved: Option<(Vec<u8>,String)> = tx.query_row(
+                "SELECT input,context FROM promotion_signing_reservations WHERE actor=?1 AND target=?2 AND request_id=?3",
+                params![caller.actor,target,text(&v,"correlation_id")?],|r|Ok((r.get(0)?,r.get(1)?))).optional()?;
+            if let Some((old,old_context)) = reserved {
+                return if old==bytes && old_context==context { Err(Error::Full) }
+                    else { wire::encode(&response(&v,Err("conflict"))).map_err(|_|Error::Invalid) };
+            }
+            // Signing is an external effect even though the adapter is local.
+            // Burn its generation in a separate committed transaction BEFORE
+            // invoking prepare. Savepoint/audit/receipt failure below must never
+            // make a potentially signed generation available again.
+            let (tx, reservation) = if op == "promote" && validate(&v).is_ok() {
+                drop(tx);
+                let reservation = match super::reservation::reserve(&mut s.store.db, &caller.actor, target,
+                    text(&v,"correlation_id")?, &bytes, &context) {
+                    Ok(super::reservation::Outcome::Reserved(r)) => Some(r),
+                    Ok(super::reservation::Outcome::Replay(reply)) => return Ok(reply),
+                    Ok(super::reservation::Outcome::Conflict) => return wire::encode(&response(&v,Err("conflict"))).map_err(|_|Error::Invalid),
+                    Ok(super::reservation::Outcome::Exhausted) => None, // retain an overflow refusal, never sign
+                    Err(e) => return Err(e),
+                };
+                (s.store.db.transaction_with_behavior(TransactionBehavior::Immediate)?, reservation)
+            } else { (tx, None) };
             let snapshot: Option<(String,Option<String>,Option<String>)> = tx.query_row("SELECT generation,live_commit,proposal FROM promotion_state WHERE target=?1",[target],|r|Ok((r.get(0)?,r.get(1)?,r.get(2)?))).optional()?;
             let mut audit_generation = snapshot.as_ref().map_or(Ok(0),|s|s.0.parse::<u64>().map_err(|_|Error::Invalid))?;
             let before_commit = snapshot.as_ref().and_then(|s|s.1.clone());
@@ -387,7 +413,9 @@ impl Kernel {
                     }
                     let (binding,built) = check_artifacts(&policy,&original,&origin,&repo,authority.as_ref())?;
                     if built.wasm_sha256!=wasm || built.signature_ref!=signature { return Err(Error::Denied); }
-                    let next = generation.checked_add(1).ok_or(Error::Full)?;
+                    let reserved = reservation.as_ref().ok_or(Error::Full)?;
+                    let next = reserved.generation;
+                    if next <= generation { return Err(Error::Conflict(generation)); }
                     let adapter = boundary_adapter.as_ref().ok_or(Error::Full)?;
                     let intent = adapter.prepare(&binding,next)?;
                     if intent.sha256 != hex::encode(Sha256::digest(&intent.patch))
@@ -416,7 +444,7 @@ impl Kernel {
                     // approval and compatibility after it, before retaining intent.
                     let (_,fresh_built)=check_artifacts(&policy,&original,&origin,&repo,authority.as_ref())?;
                     if fresh_built!=built { return Err(Error::Denied); }
-                    let operation_id = id();
+                    let operation_id = &reserved.operation_id;
                     let retained = wire::encode(&json!({"operation_id":operation_id,"intent":{"method":"manage.patch","sha256":intent.sha256,"size":intent.patch.len() as u64},"binding":{
                         "coglet":binding.coglet,"repo":binding.repo,"candidate":binding.candidate,"base":binding.base,
                         "policy_revision":binding.policy_revision,"wasm_sha256":binding.wasm_sha256},
