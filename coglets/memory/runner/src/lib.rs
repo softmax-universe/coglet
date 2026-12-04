@@ -14,6 +14,7 @@ use serde::Deserialize;
 use serde_json::{Value, json};
 use std::{fs::OpenOptions, path::Path};
 pub mod brain_sync;
+pub mod preparation;
 
 /// Non-serializable capability for an already authenticated local administrator.
 /// Actor/target/audience strings cannot construct this capability in safe Rust.
