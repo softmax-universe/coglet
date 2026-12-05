@@ -1,5 +1,39 @@
 # coglet-hub — kernel part 1 (in progress)
 
+## Completed-memory receiver fence (draft, not private-service qualification)
+
+`work_router::completed_memory_inbox` pairs a channel with sole-Store completed
+Work/memory custody and an immutable original receiver delivery binding. Each
+actual transport poll checks the exact completed attempt, current dependency
+union, exact execution/receiver audience, adapter epoch, shared Authority and
+peering state under the same IMMEDIATE writer. Pending releases that writer;
+clock observations and first-delivery metadata audit commit in the same Store.
+Executed append requires current Write authority; Reconciled permits only
+lookup of already-retained delivery custody, never a first append or new ID.
+Pure final expiry comparisons follow expensive chain/signature/SQL validation.
+An installed fence cannot be replaced through `SessionInbox::with_fence`.
+
+The constructor returns opaque `CompletedMemoryInbox`, never a raw `SessionInbox`
+or decoded line. Its `retain_inbox_line()` keeps the actual receiver-allocated
+canonical JSONL private and retains it as a bounded immutable BLOB with metadata
+audit in the same IMMEDIATE Store transaction that rechecks the complete current
+authority. No private-byte handoff occurs after that writer is released; the async
+return is `()` without a presence bit. Absence is an authorized no-op (not a
+negative receipt); absence after retained positive evidence refuses. A future
+consumer needs its own current-authority transaction, not a getter/export lease.
+The four shared worker slots remain owned with decoded bytes until blocking
+retention retires, even if its async waiter times out or is dropped. Already
+started local retention is not cancelled by abandoning that waiter; same-ID
+recovery remains authorized, exact and idempotent. Rows are at most 65,536 bytes,
+with at most the existing 4,096 immutable delivery bindings; no separate database
+or registry is introduced.
+
+This API remains unqualified for private serving. Store and scripted encrypted
+Session controls are not real DeviceHandler/compiled-memory execution, provider
+fencing, full native qualification or hosted acceptance. Production private
+Work/peering/provider guards remain closed. No provider, live brain, native guest,
+hosted deployment or cross-host application proof is implied.
+
 ## ADR-0048 production metadata slice (not private execution qualification)
 
 [memory-boundary.md](memory-boundary.md) describes the normal-build sole-Store

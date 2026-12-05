@@ -33,6 +33,11 @@ pub trait InboxFence: Send + Sync + 'static {
     /// Bind the exact original delivery ID, target, actor and optional ticket.
     fn check_return(&self, target: &str, scope: &Scope, id: &str) -> Result<()>;
 
+    /// Validate decoded canonical bytes, or absence, before final authority check.
+    fn check_line(&self, _line: Option<&[u8]>) -> Result<()> {
+        Ok(())
+    }
+
     /// Maximum interval without a wake before current gates are polled again.
     fn recheck(&self) -> Duration;
 }

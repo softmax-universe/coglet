@@ -86,11 +86,21 @@ impl SessionInbox {
     /// independently validate full current authority; this adds no private grant.
     /// Clones share four slots, retained by uncancellable blocking workers too.
     pub fn with_fence(mut self, fence: Arc<dyn InboxFence>) -> Result<Self> {
-        if fence.recheck().is_zero() || fence.recheck() > Duration::from_secs(1) {
+        if self.fence.is_some()
+            || fence.recheck().is_zero()
+            || fence.recheck() > Duration::from_secs(1)
+        {
             return Err(InboxError::Invalid);
         }
         self.fence = Some(fence);
         Ok(self)
+    }
+
+    pub(crate) fn reserve_worker(&self) -> Result<tokio::sync::OwnedSemaphorePermit> {
+        self.capacity
+            .clone()
+            .try_acquire_owned()
+            .map_err(|_| InboxError::Unavailable)
     }
 
     async fn check_return(&self, id: &str, deadline: Instant) -> Result<()> {
@@ -264,6 +274,9 @@ impl SessionInbox {
             bytes.extend_from_slice(text.as_bytes());
             if eof {
                 let line = find_line(&bytes, id)?;
+                if let Some(fence) = &self.fence {
+                    fence.check_line(line.as_deref())?;
+                }
                 self.check_return(id, deadline).await?;
                 return Ok(line);
             }
