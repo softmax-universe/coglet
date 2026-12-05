@@ -72,6 +72,21 @@ class SettingsSafetyPolicy(unittest.TestCase):
         self.assertIn('.foregroundColor(scheme == .dark ? SoftmaxDesignTokens.Dark.ink : SoftmaxDesignTokens.Light.ink)', source)
         self.assertNotIn('.foregroundStyle(.primary)', source)
 
+    def test_automation_audit_renders_complete_group_and_preserves_scrolling(self):
+        source = (ROOT / 'Tests/SoftmaxUITests/SoftmaxUITests.swift').read_text()
+        audit = source.split('private func auditOnboardingAndSettings(', 1)[1].split('private func resizeSettings(', 1)[0]
+        self.assertLess(audit.index('resizeSettings(settings, height: originalHeight + 180)'),
+                        audit.index('viewport.contains(settings.groups["Connected Apps settings"].frame)'))
+        settings_audit = audit.split('for section in [', 1)[1]
+        self.assertLess(settings_audit.index('viewport.contains(settings.groups["Connected Apps settings"].frame)'),
+                        settings_audit.index('try app.performAccessibilityAudit'))
+        self.assertIn('return self.isSystemChrome(issue)', audit)
+        self.assertIn('resizeSettings(settings, height: originalHeight)', audit)
+        self.assertIn('standard-automation-scrolled', audit)
+        self.assertIn('largest-automation-scrolled', source)
+        chrome = source.split('private func isSystemChrome(', 1)[1].split('func testOnboardingAndEverySettingsSectionAccessibilityAudit', 1)[0]
+        self.assertNotIn('.contrast', chrome)
+
     def test_isolated_automation_tests_exclude_app_settings_ui(self):
         project = (ROOT / 'project.yml').read_text()
         target = project.split('  MacOSStepConsentTests:', 1)[1].split('  ScreenCaptureExclusionTests:', 1)[0]

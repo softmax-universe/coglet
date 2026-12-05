@@ -551,9 +551,21 @@ final class SoftmaxUITests: XCTestCase {
         onboarding.buttons["Open Settings…"].click()
         let settings = app.windows["Softmax Settings"]
         XCTAssertTrue(settings.waitForExistence(timeout: 5))
+        // AX includes eager ScrollView children below the viewport. Contrast
+        // sampling of those unrendered/clipped pixels is not meaningful. Audit
+        // the complete standard-size page, without exempting any product issue;
+        // separately prove policy copy reachable in the original-size window.
+        let originalHeight = settings.frame.height
+        resizeSettings(settings, height: originalHeight + 180)
         for section in ["General", "Hotkey", "Audio", "Hub", "Coglets", "Updates", "Privacy", "Connected Apps"] {
             XCTAssertFalse(onboarding.exists, "Settings must not occlude unfinished onboarding")
             settings.buttons[section].click()
+            if section == "Connected Apps" {
+                let viewport = settings.scrollViews.firstMatch.frame
+                XCTAssertTrue(viewport.contains(settings.staticTexts["Connected Apps"].firstMatch.frame))
+                XCTAssertTrue(viewport.contains(settings.groups["Connected Apps settings"].frame),
+                    "Audit requires the entire policy group rendered, not clipped/offscreen AX text")
+            }
             let beforeAudit = XCTAttachment(screenshot: settings.screenshot())
             beforeAudit.name = "\(appearance)-before-audit-settings-\(section)"; beforeAudit.lifetime = .keepAlways; add(beforeAudit)
             print("AX settings \(section):\n\(app.debugDescription)")
@@ -564,6 +576,8 @@ final class SoftmaxUITests: XCTestCase {
             let image = XCTAttachment(screenshot: settings.screenshot())
             image.name = "\(appearance)-settings-\(section)"; image.lifetime = .keepAlways; add(image)
         }
+        resizeSettings(settings, height: originalHeight)
+        revealAutomationPolicy(in: settings, attachmentName: "\(appearance)-standard-automation-scrolled")
         settings.typeText("/")
         settings.typeText("microphone")
         XCTAssertTrue(settings.buttons["Audio"].exists)
@@ -572,6 +586,37 @@ final class SoftmaxUITests: XCTestCase {
         XCTAssertTrue(settings.buttons["Microphone Settings"].exists)
         settings.typeKey(.escape, modifierFlags: [])
         XCTAssertTrue(settings.buttons["General"].exists)
+    }
+
+    @MainActor
+    private func resizeSettings(_ settings: XCUIElement, height: CGFloat) {
+        let corner = settings.coordinate(withNormalizedOffset: CGVector(dx: 1, dy: 1))
+            .withOffset(CGVector(dx: -2, dy: -2))
+        corner.press(forDuration: 0.1, thenDragTo: corner.withOffset(
+            CGVector(dx: 0, dy: height - settings.frame.height)))
+        let resized = XCTNSPredicateExpectation(predicate: NSPredicate { _, _ in
+            abs(settings.frame.height - height) < 5
+        }, object: settings)
+        XCTAssertEqual(XCTWaiter.wait(for: [resized], timeout: 5), .completed,
+            "Native window must actually reach the requested audit/scrolling size")
+    }
+
+    @MainActor
+    private func revealAutomationPolicy(in settings: XCUIElement, attachmentName: String) {
+        settings.buttons["settings.tab.connectedapps"].click()
+        let scroll = settings.scrollViews.firstMatch
+        for id in ["supervised_drive", "finder_window_counts"] {
+            let toggle = settings.checkBoxes["settings.connectedapps.macos." + id]
+            XCTAssertTrue(toggle.waitForExistence(timeout: 5))
+            reveal(toggle, in: scroll)
+        }
+        let warning = settings.staticTexts[
+            "Shortcuts are unavailable until their immutable workflow effects can be reviewed. Existing name allowlists do not authorize execution."]
+        XCTAssertTrue(warning.exists)
+        reveal(warning, in: scroll)
+        let image = XCTAttachment(screenshot: settings.screenshot())
+        image.name = attachmentName; image.lifetime = .keepAlways; add(image)
+        // Visibility only: never enable automation or request OS permissions.
     }
 
     @MainActor
@@ -619,6 +664,7 @@ final class SoftmaxUITests: XCTestCase {
             XCTAssertFalse(settings.buttons["settings.coglets.mcp.review_enable"].exists)
             let mcp = XCTAttachment(screenshot: settings.screenshot())
             mcp.name = "\(appearance)-largest-mcp-scrolled"; mcp.lifetime = .keepAlways; add(mcp)
+            revealAutomationPolicy(in: settings, attachmentName: "\(appearance)-largest-automation-scrolled")
             // Do not invoke inventory validation, owner authentication or helpers.
             app.terminate()
         }
