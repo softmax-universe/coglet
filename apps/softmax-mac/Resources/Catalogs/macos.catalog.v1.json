@@ -206,7 +206,7 @@
               }
             },
             {
-              "name": "script",
+              "name": "template_id",
               "optional": false,
               "type": {
                 "items": [
@@ -215,7 +215,7 @@
                     "op": "primitive"
                   },
                   {
-                    "max": 8192,
+                    "max": 128,
                     "min": 1,
                     "op": "size"
                   }

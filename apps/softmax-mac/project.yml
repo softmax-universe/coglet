@@ -59,6 +59,10 @@ targets:
         buildPhase: resources
       - path: Resources/Catalogs/browser.catalog.v1.sha256
         buildPhase: resources
+      - path: Resources/Catalogs/macos.catalog.v1.json
+        buildPhase: resources
+      - path: Resources/Catalogs/macos.catalog.v1.sha256
+        buildPhase: resources
       - path: Resources/Catalogs/overlay.catalog.v1.json
         buildPhase: resources
       - path: Resources/Catalogs/overlay.catalog.v1.sha256
@@ -203,6 +207,38 @@ targets:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: com.softmax.app.extension-owner-tests
         GENERATE_INFOPLIST_FILE: YES
+  UpdatePolicyTests:
+    type: bundle.unit-test
+    platform: macOS
+    sources:
+      - path: Tests/UpdatePolicyTests
+    dependencies:
+      - target: SoftmaxApp
+      - package: Sparkle
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: com.softmax.app.update-policy-tests
+        GENERATE_INFOPLIST_FILE: YES
+        TEST_HOST: $(BUILT_PRODUCTS_DIR)/Softmax.app/Contents/MacOS/Softmax
+        BUNDLE_LOADER: $(TEST_HOST)
+  MacOSStepConsentTests:
+    type: bundle.unit-test
+    platform: macOS
+    sources:
+      - path: Sources/SoftmaxApp/Automation
+        # App-only UI uses the app's design tokens and control registration.
+        # Keep this isolated controller/policy target free of settings views.
+        excludes:
+          - MacOSAutomationSettings.swift
+      - path: Tests/MacOSStepConsentTests
+    dependencies:
+      - package: SoftmaxRuntime
+      - package: CogletSurfaceSDK
+        product: CogletTypes
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: com.softmax.app.macos-step-tests
+        GENERATE_INFOPLIST_FILE: YES
   ScreenCaptureExclusionTests:
     type: bundle.unit-test
     platform: macOS
@@ -234,6 +270,8 @@ schemes:
         ScreenCaptureExclusionTests: [test]
         BrowserBridgeProtocolTests: [test]
         ExtensionSurfaceOwnerTests: [test]
+        MacOSStepConsentTests: [test]
+        UpdatePolicyTests: [test]
         SoftmaxUITests: [test]
     test:
       targets:
@@ -241,6 +279,8 @@ schemes:
         - ScreenCaptureExclusionTests
         - BrowserBridgeProtocolTests
         - ExtensionSurfaceOwnerTests
+        - MacOSStepConsentTests
+        - UpdatePolicyTests
         - SoftmaxUITests
       gatherCoverageData: true
       environmentVariables:

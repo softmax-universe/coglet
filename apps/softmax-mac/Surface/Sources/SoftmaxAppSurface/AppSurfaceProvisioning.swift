@@ -9,6 +9,7 @@ public struct AppSurfaceProvisioning {
     public static let screenCatalogPin = "8ccf3072cf5cefb5e4836099801bd73493a0c627f597bbe87fa21fa7b8c7ddf5"
     public static let overlayCatalogPin = "54e9877093c91e48ef34493db1945b784b0a3b264c2f6d91506e0299ad4191ef"
     public static let mcpCatalogPin = "614cc845aaafee6d6b881b8b5738d5e4174dc91987a0e347a10dd458f57dbfc1"
+    public static let macOSCatalogPin = "1fc426b99e81c2c0ebf61f7afd5ef838de75a7fbc6dd7466b176719953529024"
     public let faceWork: FaceWorkProvisioning?
     public let profile: SurfaceContractProfile
     public let catalog: TrustedExtensionCatalog?
@@ -18,6 +19,8 @@ public struct AppSurfaceProvisioning {
     public var enablesApp: Bool { operations.contains { $0.name.hasPrefix("softmax.app.") } }
     public var enablesScreen: Bool { operations.contains { $0.name.hasPrefix("screen.") } }
     public var enablesOverlay: Bool { operations.contains { $0.name.hasPrefix("overlay.") } }
+
+    public var enablesMacOS: Bool { operations.contains { $0.name.hasPrefix("macos.") } }
 
     public init(configuration: Data) throws {
         guard let root = try JSONSerialization.jsonObject(with: configuration) as? [String: Any],
@@ -45,18 +48,18 @@ public struct AppSurfaceProvisioning {
         } else {
             rawCatalogRecords = []
         }
-        let allowedPins: Set<String> = [Self.catalogPin, FaceWorkProvisioning.catalogPin, Self.screenCatalogPin, Self.overlayCatalogPin, Self.mcpCatalogPin]
+        let allowedPins: Set<String> = [Self.catalogPin, FaceWorkProvisioning.catalogPin, Self.screenCatalogPin, Self.overlayCatalogPin, Self.mcpCatalogPin, Self.macOSCatalogPin]
         var loadedCatalogs: [TrustedExtensionCatalog] = []
         var loadedPins: Set<String> = []
         for record in rawCatalogRecords {
             guard Set(record.keys) == ["json", "sha256"],
                   let json = record["json"] as? String, let pin = record["sha256"] as? String,
                   allowedPins.contains(pin),
-                  pin != Self.mcpCatalogPin || profile == .surface02 else {
+                  (pin != Self.mcpCatalogPin && pin != Self.macOSCatalogPin) || profile == .surface02 else {
                 throw AppSurfaceFailure.permissionDenied
             }
             if let workPin = faceWork?.catalogSHA256, rawCatalogRecords.count == 1, pin != workPin,
-               !([Self.catalogPin, Self.screenCatalogPin, Self.overlayCatalogPin, Self.mcpCatalogPin].contains(pin)) {
+               !([Self.catalogPin, Self.screenCatalogPin, Self.overlayCatalogPin, Self.mcpCatalogPin, Self.macOSCatalogPin].contains(pin)) {
                 throw AppSurfaceFailure.permissionDenied
             }
             let parsed = try TrustedExtensionCatalog(json: Array(json.utf8), sha256: pin, contractProfile: profile)
@@ -94,7 +97,9 @@ public struct AppSurfaceProvisioning {
                "overlay.sketch", "overlay.figure", "overlay.edit",
                "overlay.pause", "overlay.resume", "overlay.clear",
                "overlay.action", "overlay.dismissed"] : []
-        let permitted = foundation.union(intent).union(screen).union(overlay)
+        let macOS: Set<String> = loadedPins.contains(Self.macOSCatalogPin)
+            ? ["macos.apps", "macos.script", "macos.step", "macos.interrupted"] : []
+        let permitted = foundation.union(intent).union(screen).union(overlay).union(macOS)
         let available = builtins + (catalog?.operations.filter { permitted.contains($0.name) } ?? [])
         // Hub and runtime observations are not adapter capabilities.
         // Capture a local value, not partially initialized self, in the filter.

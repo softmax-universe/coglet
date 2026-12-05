@@ -551,9 +551,24 @@ final class SoftmaxUITests: XCTestCase {
         onboarding.buttons["Open Settings…"].click()
         let settings = app.windows["Softmax Settings"]
         XCTAssertTrue(settings.waitForExistence(timeout: 5))
+        // AX includes eager ScrollView children below the viewport. Contrast
+        // sampling of those unrendered/clipped pixels is not meaningful. Audit
+        // the complete standard-size page, without exempting any product issue;
+        // separately prove policy copy reachable in the original-size window.
+        let originalHeight = settings.frame.height
+        let originalWidth = settings.frame.width
         for section in ["General", "Hotkey", "Audio", "Hub", "Coglets", "Updates", "Privacy", "Connected Apps"] {
             XCTAssertFalse(onboarding.exists, "Settings must not occlude unfinished onboarding")
             settings.buttons[section].click()
+            if section == "Connected Apps" {
+                // Only this page needs the enlarged viewport. Audit every other
+                // section at its shipping size, not a different text raster.
+                resizeSettings(settings, height: originalHeight + 180, width: originalWidth + 200)
+                let viewport = settings.scrollViews.firstMatch.frame
+                XCTAssertTrue(viewport.contains(settings.staticTexts["Connected Apps"].firstMatch.frame))
+                XCTAssertTrue(viewport.contains(settings.groups["Connected Apps settings"].frame),
+                    "Audit requires the entire policy group rendered, not clipped/offscreen AX text")
+            }
             let beforeAudit = XCTAttachment(screenshot: settings.screenshot())
             beforeAudit.name = "\(appearance)-before-audit-settings-\(section)"; beforeAudit.lifetime = .keepAlways; add(beforeAudit)
             print("AX settings \(section):\n\(app.debugDescription)")
@@ -564,6 +579,8 @@ final class SoftmaxUITests: XCTestCase {
             let image = XCTAttachment(screenshot: settings.screenshot())
             image.name = "\(appearance)-settings-\(section)"; image.lifetime = .keepAlways; add(image)
         }
+        resizeSettings(settings, height: originalHeight, width: originalWidth)
+        revealAutomationPolicy(in: settings, attachmentName: "\(appearance)-standard-automation-scrolled")
         settings.typeText("/")
         settings.typeText("microphone")
         XCTAssertTrue(settings.buttons["Audio"].exists)
@@ -572,6 +589,64 @@ final class SoftmaxUITests: XCTestCase {
         XCTAssertTrue(settings.buttons["Microphone Settings"].exists)
         settings.typeKey(.escape, modifierFlags: [])
         XCTAssertTrue(settings.buttons["General"].exists)
+    }
+
+    @MainActor
+    private func resizeSettings(_ settings: XCUIElement, height: CGFloat, width: CGFloat? = nil) {
+        // XCTest uses a top-left screen origin, AppKit a bottom-left origin.
+        // A bottom-edge drag alone stops at the Dock on the small CI display.
+        // Move to the usable top-left first, and never ask for offscreen size.
+        guard let screen = NSScreen.main, let primary = NSScreen.screens.first else {
+            XCTFail("Audit requires a native display"); return
+        }
+        let usable = screen.visibleFrame
+        let visible = CGRect(x: usable.minX, y: primary.frame.maxY - usable.maxY,
+                             width: usable.width, height: usable.height)
+        let targetHeight = min(height, visible.height)
+        let targetWidth = min(width ?? settings.frame.width, visible.width)
+        let titlebar = settings.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0))
+            .withOffset(CGVector(dx: 0, dy: 12))
+        titlebar.press(forDuration: 0.1, thenDragTo: titlebar.withOffset(
+            CGVector(dx: visible.minX - settings.frame.minX, dy: visible.minY - settings.frame.minY)))
+        // The rounded lower-right corner can be transparent and miss the
+        // resize hit region. Use straight edge midpoints for both directions.
+        let right = settings.coordinate(withNormalizedOffset: CGVector(dx: 1, dy: 0.5))
+            .withOffset(CGVector(dx: -2, dy: 0))
+        right.press(forDuration: 0.1, thenDragTo: right.withOffset(
+            CGVector(dx: targetWidth - settings.frame.width, dy: 0)))
+        let bottom = settings.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 1))
+            .withOffset(CGVector(dx: 0, dy: -2))
+        bottom.press(forDuration: 0.1, thenDragTo: bottom.withOffset(
+            CGVector(dx: 0, dy: targetHeight - settings.frame.height)))
+        let resized = XCTNSPredicateExpectation(predicate: NSPredicate { _, _ in
+            abs(settings.frame.height - targetHeight) < 5 && abs(settings.frame.width - targetWidth) < 5
+        }, object: settings)
+        XCTAssertEqual(XCTWaiter.wait(for: [resized], timeout: 5), .completed,
+            "Native window must actually reach the display-bounded audit/scrolling size")
+    }
+
+    @MainActor
+    private func revealAutomationPolicy(in settings: XCUIElement, attachmentName: String) {
+        settings.buttons["settings.tab.connectedapps"].click()
+        let scroll = settings.scrollViews.firstMatch
+        for id in ["supervised_drive", "finder_window_counts"] {
+            let toggle = settings.checkBoxes["settings.connectedapps.macos." + id]
+            XCTAssertTrue(toggle.waitForExistence(timeout: 5))
+            reveal(toggle, in: scroll)
+        }
+        // AppKit exposes SwiftUI Text as value, not necessarily label. Predicate
+        // values also avoid XCTest's 128-character identifier-subscript limit.
+        let warning = settings.staticTexts.matching(NSPredicate(format: "value == %@ OR label == %@",
+            "Shortcuts are unavailable until their immutable workflow effects can be reviewed. Existing name allowlists do not authorize execution.",
+            "Shortcuts are unavailable until their immutable workflow effects can be reviewed. Existing name allowlists do not authorize execution.")).firstMatch
+        guard warning.waitForExistence(timeout: 5) else {
+            XCTFail("The full immutable-workflow warning must be exposed by native accessibility")
+            return
+        }
+        reveal(warning, in: scroll)
+        let image = XCTAttachment(screenshot: settings.screenshot())
+        image.name = attachmentName; image.lifetime = .keepAlways; add(image)
+        // Visibility only: never enable automation or request OS permissions.
     }
 
     @MainActor
@@ -619,6 +694,7 @@ final class SoftmaxUITests: XCTestCase {
             XCTAssertFalse(settings.buttons["settings.coglets.mcp.review_enable"].exists)
             let mcp = XCTAttachment(screenshot: settings.screenshot())
             mcp.name = "\(appearance)-largest-mcp-scrolled"; mcp.lifetime = .keepAlways; add(mcp)
+            revealAutomationPolicy(in: settings, attachmentName: "\(appearance)-largest-automation-scrolled")
             // Do not invoke inventory validation, owner authentication or helpers.
             app.terminate()
         }

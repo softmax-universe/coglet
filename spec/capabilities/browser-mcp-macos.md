@@ -289,6 +289,13 @@ MUST follow this strict order of preference:
 1. **Structured adapter first:** Native app Coglet adapter (e.g. Blender add-on,
    [ADR-0030](../../docs/adr/0030-softmax-app-surface.md) `softmax.app`),
    `browser.*` for websites, or `mcp.*` for connected SaaS apps.
+S5b availability note: `kind: "shortcut"` remains a valid wire request but is
+currently refused with `permission_denied` before process execution, including
+previously user-allowlisted names. Support is deferred until immutable workflow
+and effect review can enforce every exclusion below. Name enrollment alone is
+not effect/target authorization; no local trust exception waives self-control or
+System Events refusal. The Shortcuts enrollment UI is disabled in this slice.
+
 2. **Allowlist-only app scripting second (`macos.script`):** Executes ONLY
    explicitly allowlisted macOS Shortcuts by exact name (`shortcuts run`) or
    host-reviewed, digest-pinned parameterized AppleScript templates targeting an
