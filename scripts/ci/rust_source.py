@@ -81,6 +81,18 @@ PRIVATE_FOUNDATION_INPUTS = (
 )
 
 
+# PR444's final native proof commit introduces all four zero-skip restore tests.
+# Classify selected-source ancestry, not files found in the workflow merge tree.
+RETAINED_RESTORE_BOUNDARY = "87503f19e8b7815763e1dfe226b56867261c24fc"
+RETAINED_RESTORE_INPUTS = (
+    "crates/coglet-hub/tests/operator_saga.rs",
+    "crates/coglet-hub/tests/promotion/managed_restart.rs",
+    "crates/coglet-hub/tests/promotion/retained_restore_native.rs",
+    "crates/coglet-hub/tests/promotion/retained_restore_crash.rs",
+    "crates/coglet-hub/tests/promotion/retained_restore_signer.rs",
+)
+
+
 def git(repo, *args):
     return subprocess.run(["git", "-C", str(repo), *args], check=True, text=True, capture_output=True).stdout.strip()
 
@@ -154,6 +166,10 @@ def private_foundation_required(repo, selected, *, boundary=PRIVATE_FOUNDATION_B
     return generation_required(repo, selected, boundary, PRIVATE_FOUNDATION_INPUTS, "private-foundation")
 
 
+def retained_restore_required(repo, selected, *, boundary=RETAINED_RESTORE_BOUNDARY):
+    return generation_required(repo, selected, boundary, RETAINED_RESTORE_INPUTS, "retained-restore")
+
+
 if __name__ == "__main__":
     import importlib.util
 
@@ -163,6 +179,7 @@ if __name__ == "__main__":
     memory = memory_required(Path.cwd(), sha)
     hosted_memory = hosted_memory_required(Path.cwd(), sha)
     private = private_foundation_required(Path.cwd(), sha)
+    restore = retained_restore_required(Path.cwd(), sha)
     paths_spec = importlib.util.spec_from_file_location("ci_paths", Path(__file__).with_name("ci_paths.py"))
     assert paths_spec is not None and paths_spec.loader is not None
     ci_paths = importlib.util.module_from_spec(paths_spec)
@@ -187,13 +204,17 @@ if __name__ == "__main__":
     print(f"Hosted memory qualification: {hosted_memory_status}")
     private_status = "required (foundation only; H-private withheld)" if private else f"NOT EXECUTED/QUALIFIED (selected source predates {PRIVATE_FOUNDATION_BOUNDARY})"
     print(f"Private foundation: {private_status}")
+    restore_status = "required" if restore else f"NOT EXECUTED/QUALIFIED (selected source predates {RETAINED_RESTORE_BOUNDARY})"
+    print(f"Native M3 retained-LKG restore: {restore_status}")
     with open(os.environ["GITHUB_OUTPUT"], "a") as output:
         output.write(f"hosted-memory-required={str(hosted_memory).lower()}\nhosted-memory-boundary={HOSTED_MEMORY_BOUNDARY}\n")
+        output.write(f"retained-restore-required={str(restore).lower()}\nretained-restore-boundary={RETAINED_RESTORE_BOUNDARY}\n")
         output.write(f"private-foundation-required={str(private).lower()}\nprivate-foundation-boundary={PRIVATE_FOUNDATION_BOUNDARY}\n")
         output.write(f"memory-required={str(memory).lower()}\nmemory-boundary={MEMORY_BOUNDARY}\n")
         output.write(f"sha={sha}\nscope={scope}\nrun-rust={str(run_rust).lower()}\nprofile-required={str(required).lower()}\nprofile-boundary={PROFILE_BOUNDARY}\nr3-required={str(r3).lower()}\nr3-boundary={R3_BOUNDARY}\n")
     with open(os.environ["GITHUB_STEP_SUMMARY"], "a") as summary:
         summary.write(f"## Hosted memory\n\n- Actual selected checkout: `{sha}`\n- Generation boundary: `{HOSTED_MEMORY_BOUNDARY}`\n- Qualification: **{hosted_memory_status}**\n\n")
+        summary.write(f"## Native M3 retained-LKG restore\n\n- Actual selected checkout: `{sha}`\n- Generation boundary: `{RETAINED_RESTORE_BOUNDARY}`\n- Qualification: **{restore_status}**\n\n")
         summary.write(f"## Private foundation\n\n- Actual selected checkout: `{sha}`\n- Generation boundary: `{PRIVATE_FOUNDATION_BOUNDARY}`\n- Scope: **{private_status}**\n\n")
         summary.write(f"## Standalone memory\n\n- Actual selected checkout: `{sha}`\n- Generation boundary: `{MEMORY_BOUNDARY}`\n- Qualification: **{memory_status}**\n\n")
         summary.write(f"## Required Rust source\n\n- Event SHA: `{os.environ['SOURCE_RUN_SHA']}`\n- PR head: `{os.environ.get('SOURCE_PR_HEAD', '')}`\n- Actual selected checkout: `{sha}`\n- Scope: **{scope}**\n- Rust legs required by changed paths: **{str(run_rust).lower()}**\n- Selected-profile generation boundary: `{PROFILE_BOUNDARY}`\n- Selected-profile qualification: **{profile_status}**\n- R3 generation boundary: `{R3_BOUNDARY}`\n- R3 publication/runtime qualification: **{r3_status}**\n\nBoth native architectures and the Rust aggregate use this SHA. Merge-integration-only artifacts do **not** qualify the PR head for transform publication. Manifest checkout identities and the publication verifier remain authoritative.\n")
