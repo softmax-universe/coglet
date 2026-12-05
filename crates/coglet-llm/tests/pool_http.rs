@@ -36,7 +36,7 @@ impl Host {
     }
 }
 impl Gate for Host {
-    type Writer = Writer;
+    type Writer<'writer> = Writer;
     fn with_writer<T>(
         &mut self,
         phase: Phase,

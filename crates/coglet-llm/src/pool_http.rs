@@ -88,12 +88,14 @@ pub enum Phase {
 /// Trusted local host adapter. See module contract; `Writer` can be a transaction.
 /// All refusal/commit errors must be sanitized to this module's error enum.
 pub trait Gate {
-    type Writer;
+    type Writer<'writer>
+    where
+        Self: 'writer;
     fn with_writer<T>(
         &mut self,
         phase: Phase,
         control: &Control<'_>,
-        callback: impl FnOnce(&mut Self::Writer) -> Result<T>,
+        callback: impl FnOnce(&mut Self::Writer<'_>) -> Result<T>,
     ) -> Result<T>;
 }
 
@@ -200,7 +202,7 @@ pub fn exchange<G: Gate>(
     request: Request,
     gate: &mut G,
     control: &Control<'_>,
-    retain: impl FnOnce(&mut G::Writer, Response<'_>) -> Result<()>,
+    retain: impl for<'writer> FnOnce(&mut G::Writer<'writer>, Response<'_>) -> Result<()>,
 ) -> Result<()> {
     control.check()?;
     let socket = Socket::new(

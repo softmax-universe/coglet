@@ -57,17 +57,20 @@ struct SqlGate {
     db: Connection,
 }
 impl Gate for SqlGate {
-    type Writer = Connection;
+    type Writer<'writer> = rusqlite::Transaction<'writer>;
     fn with_writer<T>(
         &mut self,
         _: Phase,
         control: &Control<'_>,
-        callback: impl FnOnce(&mut Connection) -> Result<T>,
+        callback: impl FnOnce(&mut rusqlite::Transaction<'_>) -> Result<T>,
     ) -> Result<T> {
-        loop {
+        let mut tx = loop {
             control.check()?;
-            match self.db.execute_batch("BEGIN IMMEDIATE") {
-                Ok(()) => break,
+            match rusqlite::Transaction::new_unchecked(
+                &self.db,
+                rusqlite::TransactionBehavior::Immediate,
+            ) {
+                Ok(tx) => break tx,
                 Err(rusqlite::Error::SqliteFailure(e, _))
                     if e.code == rusqlite::ErrorCode::DatabaseBusy =>
                 {
@@ -75,25 +78,18 @@ impl Gate for SqlGate {
                 }
                 Err(_) => return Err(Error::Denied),
             }
+        };
+        let allowed: bool = tx
+            .query_row("SELECT allowed FROM permission", [], |r| r.get(0))
+            .map_err(|_| Error::Denied)?;
+        if !allowed {
+            return Err(Error::Denied);
         }
-        let result = (|| {
-            let allowed: bool = self
-                .db
-                .query_row("SELECT allowed FROM permission", [], |r| r.get(0))
-                .map_err(|_| Error::Denied)?;
-            if !allowed {
-                return Err(Error::Denied);
-            }
-            control.check()?;
-            let value = callback(&mut self.db)?;
-            control.check()?;
-            self.db.execute_batch("COMMIT").map_err(|_| Error::Denied)?;
-            Ok(value)
-        })();
-        if result.is_err() {
-            self.db.execute_batch("ROLLBACK").unwrap();
-        }
-        result
+        control.check()?;
+        let value = callback(&mut tx)?;
+        control.check()?;
+        tx.commit().map_err(|_| Error::Denied)?;
+        Ok(value)
     }
 }
 fn request(address: std::net::SocketAddr) -> Request {
@@ -105,7 +101,10 @@ fn request(address: std::net::SocketAddr) -> Request {
     )
     .unwrap()
 }
-fn retain(db: &mut Connection, response: coglet_llm::pool_http::Response<'_>) -> Result<()> {
+fn retain(
+    db: &mut rusqlite::Transaction<'_>,
+    response: coglet_llm::pool_http::Response<'_>,
+) -> Result<()> {
     assert_eq!(response.status, 200);
     db.execute("INSERT INTO retained VALUES(?1)", [response.body])
         .map_err(|_| Error::Denied)?;

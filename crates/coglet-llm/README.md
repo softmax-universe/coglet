@@ -18,8 +18,10 @@ trusted local implementation contract, not authentication. It must acquire and
 reauthorize under that writer, synchronously invoke the callback, and retain it
 through commit. The final borrowed response is passed only to a synchronous
 writer-owned retention callback; the overall return contains no response bytes.
-A `Connection` under an explicitly owned IMMEDIATE transaction is one supported
-writer representation. No production Store gate is installed by this component.
+`Gate::Writer<'writer>` supports a real borrowed `rusqlite::Transaction`, so
+existing transaction-local Store checks and final retention can use that exact
+caller-owned transaction rather than independently committing connections. No
+production Store gate is installed by this component.
 
 Suggested mechanism: run `exchange` on an already-reserved bounded blocking
 worker and hold its capacity until this synchronous invocation and all owned
