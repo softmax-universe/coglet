@@ -132,10 +132,29 @@ LKG. This last basis API is in-process only, not a new socket method.
 cargo build --locked -p coglet-transform --bins
 cargo build --locked -p coglet-runtime --features native-engine --bin cogletd
 COGLET_TEST_COGLETD="$PWD/target/debug/cogletd" cargo test --locked -p coglet-hub --test operator_saga managed_restart::managed_restart_native -- --ignored --exact --nocapture
+COGLET_TEST_COGLETD="$PWD/target/debug/cogletd" cargo test --locked -p coglet-hub --test operator_saga managed_restart::managed_restart_missed_health_native -- --ignored --exact --nocapture
 ```
 
-The protected Rust core job explicitly executes this selector and checks one pass,
-zero failures/ignores; ordinary Cargo runs ignore it and its private subprocess
+Required invariant: the pinned 1000ms window, 10ms observation interval and 100ms
+exclusive health timeout remain unchanged. Healthy qualification requires an
+uninterrupted window of authenticated enabled observations and genuine stable/LKG
+retention; a late fresh sample cannot rescue an already expired deadline. The
+negative control deliberately withholds supervisor observations for 100ms (not
+producer heartbeat loss), then checks retained healthy evidence, expired reducer
+state, durable reserved revoke, unchanged applied code, no stable/LKG, and exact
+original configured stop reconciliation. Containment is not automatic code restore.
+
+Suggested mechanism: the healthy test uses one awaited check at a time on a 10ms
+monotonic cadence with missed ticks skipped, rather than completion-relative
+sleep or overlapping catch-up checks. In-memory wait/check timings and retained
+history are printed only after probation terminates; every successful retained
+observation must have gap and producer age below 100ms across the full window.
+Failure reporting preserves the original decision/error even if diagnostic
+collection fails. A diagnostic pass cannot explain a historical refusal whose
+reason was not retained, and must not be substituted for final-source qualification.
+
+The protected Rust core job explicitly executes both selectors and checks one pass,
+zero failures/ignores for each; ordinary Cargo runs ignore them and their private subprocess
 helper. Legacy selected source without this test is reported NOT EXECUTED/QUALIFIED.
 This is test-owned kill/spawn, not shipped Optimizer restart orchestration. Gate
 and build authorization are fixture-only; empty subscriptions prove idle native

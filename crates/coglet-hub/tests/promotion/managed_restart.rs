@@ -4,7 +4,7 @@ use super::*;
 use coglet_hub::kernel::promotion::{
     durable_probation::{ProbationSupervisor, SupervisionDecision},
     local_applied::{AppliedBinding, AppliedClient},
-    local_emergency::{EmergencyClient, StopReconciliation},
+    local_emergency::{EmergencyClient, RevokeDurability, RevokedLease, StopReconciliation},
     local_health::{AttemptFence, HealthClient, Lifecycle, OutputLeaseState},
 };
 use std::io::Write;
@@ -91,6 +91,37 @@ pub(super) async fn retain_setup(
     })).unwrap()).unwrap();
 }
 
+// Durable reducer snapshots distinguish producer sample age from supervisor
+// observation gaps. Decode JSON evidence only for diagnostics; the consumer
+// still validates and retains the original bytes independently.
+fn probation_diagnostics(root: &Path, operation: &str) -> Value {
+    let db = rusqlite::Connection::open(root.join("router/kernel.db")).unwrap();
+    let mut query = db.prepare("SELECT sequence,decision,snapshot,health,revoke FROM promotion_probation_history WHERE operation=?1 ORDER BY sequence").unwrap();
+    let history: Vec<Value> = query
+        .query_map([operation], |r| {
+            let snapshot: Option<Vec<u8>> = r.get(2)?;
+            let health: Option<Vec<u8>> = r.get(3)?;
+            let revoke: Option<Vec<u8>> = r.get(4)?;
+            Ok(
+                json!({"sequence":r.get::<_, i64>(0)?,"decision":r.get::<_, String>(1)?,
+            "snapshot":snapshot.map(|s| serde_json::from_slice::<Value>(&s).unwrap()),
+            "health":health.map(|s| serde_json::from_slice::<Value>(&s).unwrap()),
+            "revoke":revoke.map(|s| serde_json::from_slice::<Value>(&s).unwrap())}),
+            )
+        })
+        .unwrap()
+        .collect::<std::result::Result<_, _>>()
+        .unwrap();
+    let mut query = db.prepare("SELECT record FROM audit ORDER BY id").unwrap();
+    let audit: Vec<Value> = query
+        .query_map([], |r| r.get::<_, String>(0))
+        .unwrap()
+        .map(|r| serde_json::from_str::<Value>(&r.unwrap()).unwrap())
+        .filter(|r| r["operation_id"] == operation && r["method"] == "operator.promotion_probation")
+        .collect();
+    json!({"native_probation_diagnostics":{"history":history,"audit":audit}})
+}
+
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
 #[ignore = "private helper invoked by managed_restart_native only"]
 async fn embedded_child() {
@@ -104,11 +135,20 @@ async fn embedded_child() {
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
 #[ignore = "requires explicitly built native COGLET_TEST_COGLETD; real process kill/handoff"]
 async fn managed_restart_native() {
-    tokio::time::timeout(Duration::from_secs(120), proof())
+    tokio::time::timeout(Duration::from_secs(120), proof(false))
         .await
         .expect("bounded native handoff proof");
 }
-async fn proof() {
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+#[ignore = "requires explicitly built native COGLET_TEST_COGLETD; real missed-health containment"]
+async fn managed_restart_missed_health_native() {
+    tokio::time::timeout(Duration::from_secs(120), proof(true))
+        .await
+        .expect("bounded native missed-health proof");
+}
+
+async fn proof(miss_health: bool) {
     let binary = std::env::var_os("COGLET_TEST_COGLETD").expect("explicit native cogletd path");
     let rendezvous = tempfile::tempdir().unwrap();
     let ready = rendezvous.path().join("ready");
@@ -396,33 +436,183 @@ async fn proof() {
         operation,
         config["device"].as_str().unwrap().parse().unwrap(),
         client.clone(),
-        emergency,
+        emergency.clone(),
     )
     .unwrap();
     let authority = Arc::new(initial_native::FixtureAuthority {
         installed: true,
         wasm: original["executable_sha256"].as_str().unwrap().into(),
     });
-    assert!(matches!(
-        kernel
-            .begin_promotion_probation(&supervisor, authority)
-            .await
-            .unwrap(),
-        SupervisionDecision::Observing
-    ));
-    let deadline = tokio::time::Instant::now() + Duration::from_secs(5);
-    loop {
-        assert!(
-            tokio::time::Instant::now() < deadline,
-            "bounded real-clock probation"
+    let began = kernel
+        .begin_promotion_probation(&supervisor, authority)
+        .await;
+    if !matches!(began, Ok(SupervisionDecision::Observing)) {
+        eprintln!(
+            "diagnostics: {:?}",
+            std::panic::catch_unwind(|| probation_diagnostics(&root, operation))
         );
-        tokio::time::sleep(Duration::from_millis(20)).await;
-        match kernel.check_promotion_probation(&supervisor).await.unwrap() {
-            SupervisionDecision::Observing => {}
-            SupervisionDecision::Stable => break,
-            other => panic!("real healthy probation refused: {other:?}"),
+        panic!("native probation begin refused: {began:?}");
+    }
+    if miss_health {
+        // Deliberately miss the UNCHANGED pinned 100ms deadline. The next
+        // authenticated, enabled sample must not rescue an expired probation.
+        tokio::time::sleep(Duration::from_millis(100)).await;
+        let late = health.observe().await.unwrap();
+        assert_eq!(late.result().lifecycle, Lifecycle::Running);
+        assert_eq!(late.result().output_lease_state, OutputLeaseState::Enabled);
+        let SupervisionDecision::RollbackRequired(ack) =
+            kernel.check_promotion_probation(&supervisor).await.unwrap()
+        else {
+            panic!("missed deadline must revoke, never observe/stabilize");
+        };
+        assert_eq!(ack.daemon_instance(), attested.daemon_instance());
+        assert_eq!(ack.lease(), RevokedLease::Revoked);
+        assert!(ack.in_flight_drained());
+        assert_eq!(ack.durability(), RevokeDurability::Recorded);
+        let diagnostics = probation_diagnostics(&root, operation);
+        eprintln!("{diagnostics}");
+        let diagnostic = &diagnostics["native_probation_diagnostics"];
+        assert_eq!(
+            diagnostic["audit"].as_array().unwrap().last().unwrap()["reason"],
+            "probation_limit"
+        );
+        let history = diagnostic["history"].as_array().unwrap();
+        assert_eq!(history.len(), 2);
+        assert_eq!(history[0]["decision"], "observing");
+        assert_eq!(history[1]["decision"], "rollback_required");
+        let snapshot = &history[1]["snapshot"]["reducer"];
+        assert_eq!(snapshot["limits"]["health_timeout_ms"], 100);
+        assert_eq!(snapshot["limits"]["health_interval_ms"], 10);
+        assert_eq!(snapshot["limits"]["window_ms"], 1000);
+        assert_eq!(snapshot["step_failures"], "0");
+        assert_eq!(snapshot["budget_violations"], "0");
+        assert_eq!(snapshot["consecutive_failures"], "0");
+        let retained = &history[1]["health"]["result"];
+        assert_eq!(retained["lifecycle"], "running");
+        assert_eq!(retained["output_lease_state"], "enabled");
+        assert_eq!(retained["attempt_fence"], "clear");
+        assert_eq!(retained["code_pending"], false);
+        assert_eq!(
+            retained["counters"],
+            json!({"attempted":0,"committed":0,"failed":0,"budget_exceeded":0})
+        );
+        let now: u64 = snapshot["last_now"].as_str().unwrap().parse().unwrap();
+        let last: u64 = snapshot["last_sample"]["at"]
+            .as_str()
+            .unwrap()
+            .parse()
+            .unwrap();
+        assert!(now.checked_sub(last).unwrap() >= 100);
+        let closed = health.observe().await.unwrap();
+        assert_eq!(
+            closed.result().output_lease_state,
+            OutputLeaseState::Revoked
+        );
+        assert_eq!(closed.result().attempt_fence, AttemptFence::Clear);
+        assert_eq!(client.attest().await.unwrap().result(), original);
+        let db = rusqlite::Connection::open(root.join("router/kernel.db")).unwrap();
+        let (generation, tree, state): (String, String, String) = db
+            .query_row(
+                "SELECT generation,live_commit,state FROM promotion_state WHERE target=?1",
+                [target],
+                |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)),
+            )
+            .unwrap();
+        assert_eq!(generation, "13");
+        assert_eq!(json!(tree), original["commit"]);
+        assert_eq!(state, "rollback_required");
+        assert_eq!(
+            db.query_row("SELECT count(*) FROM promotion_lkg_snapshots", [], |r| r
+                .get::<_, i64>(0))
+                .unwrap(),
+            0
+        );
+        assert_eq!(
+            emergency.reconcile_stop().await.unwrap(),
+            StopReconciliation::Stopped {
+                operation_id: NEW_STOP.into()
+            }
+        );
+        eprintln!(
+            "native missed-health: fresh enabled health cannot rescue expired probation; reserved revoke durable; original new-stop reconciled; no stable/LKG or code movement"
+        );
+        server.abort();
+        router.close().await;
+        return;
+    }
+    let deadline = tokio::time::Instant::now() + Duration::from_secs(5);
+    // Follow the pinned 10ms interval on a monotonic schedule, rather than
+    // adding a 20ms sleep to every durable check's already elapsed I/O time.
+    // Never burst-replay missed ticks or overlap checks (which poisons custody).
+    let mut cadence = tokio::time::interval(Duration::from_millis(10));
+    cadence.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Skip);
+    let mut timings = Vec::new();
+    loop {
+        if tokio::time::Instant::now() >= deadline {
+            eprintln!("probation timings: {timings:?}");
+            eprintln!(
+                "diagnostics: {:?}",
+                std::panic::catch_unwind(|| probation_diagnostics(&root, operation))
+            );
+            panic!("bounded real-clock probation");
+        }
+        let waiting = tokio::time::Instant::now();
+        cadence.tick().await;
+        let checking = tokio::time::Instant::now();
+        let decision = kernel.check_promotion_probation(&supervisor).await;
+        timings.push((checking.duration_since(waiting), checking.elapsed()));
+        match decision {
+            Ok(SupervisionDecision::Observing) => {}
+            Ok(SupervisionDecision::Stable) => break,
+            other => {
+                // Read only after refusal: diagnostics must not add synchronous
+                // I/O to the measured healthy polling path or alter its policy.
+                eprintln!("probation timings: {timings:?}");
+                eprintln!(
+                    "diagnostics: {:?}",
+                    std::panic::catch_unwind(|| probation_diagnostics(&root, operation))
+                );
+                eprintln!("B stderr: {:?}", std::fs::read_to_string(&b_log));
+                panic!("real healthy probation refused: {other:?}");
+            }
         }
     }
+    eprintln!("probation timings: {timings:?}");
+    let diagnostics = probation_diagnostics(&root, operation);
+    eprintln!("{diagnostics}");
+    let history = diagnostics["native_probation_diagnostics"]["history"]
+        .as_array()
+        .unwrap();
+    assert_eq!(history.first().unwrap()["decision"], "observing");
+    assert_eq!(history.last().unwrap()["decision"], "stable");
+    let decimal = |v: &Value| v.as_str().unwrap().parse::<u64>().unwrap();
+    let start = decimal(&history[0]["snapshot"]["reducer"]["started_at"]);
+    let mut previous = start;
+    let mut max_gap = 0;
+    let mut max_age = 0;
+    for row in history {
+        let reducer = &row["snapshot"]["reducer"];
+        assert_eq!(reducer["limits"]["health_timeout_ms"], 100);
+        assert_eq!(reducer["limits"]["health_interval_ms"], 10);
+        assert_eq!(reducer["limits"]["window_ms"], 1000);
+        let now = decimal(&reducer["last_now"]);
+        let sample_clock = &row["health"]["result"]["clock"];
+        assert_eq!(sample_clock["supervisor_boot"], reducer["epoch"]);
+        let age = now
+            .checked_sub(sample_clock["continuous_millis"].as_u64().unwrap())
+            .unwrap();
+        let gap = now.checked_sub(previous).unwrap();
+        assert!(gap < 100 && age < 100, "deadline never relaxed: {row}");
+        max_gap = max_gap.max(gap);
+        max_age = max_age.max(age);
+        previous = now;
+    }
+    assert!(previous.checked_sub(start).unwrap() >= 1000);
+    eprintln!(
+        "native healthy timings: {} retained observations; max supervisor gap {max_gap}ms; max producer age {max_age}ms; full window {}ms",
+        history.len(),
+        previous - start
+    );
     let db = rusqlite::Connection::open(root.join("router/kernel.db")).unwrap();
     let (generation, tree, state): (String, String, String) = db
         .query_row(
