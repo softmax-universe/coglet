@@ -271,6 +271,14 @@ catalog) in [spec/capabilities/browser-mcp-macos.md](../../spec/capabilities/bro
 
 ### 6. Supervised macOS GUI fallback (`macos.automation` / `macos.step`) and helper-process runtime isolation
 
+S5b implementation deferral: the Shortcuts wire arm is retained but currently
+returns `permission_denied`, even for previously allowlisted names. Exact-name
+trust cannot enforce the unconditional self-target and System Events exclusions:
+a workflow can change after enrollment or delegate effects to other actions.
+The enrollment UI is disabled. Follow-up support requires immutable workflows
+and reviewed effects/targets; there is no trusted-Shortcut exception. Reviewed,
+digest-pinned AppleScript templates and supervised GUI steps remain available.
+
 1. **Action hierarchy for unadapted Mac apps**
    (`macos` catalog in
    [spec/capabilities/browser-mcp-macos.md](../../spec/capabilities/browser-mcp-macos.md)):

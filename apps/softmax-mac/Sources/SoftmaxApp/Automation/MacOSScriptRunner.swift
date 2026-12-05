@@ -15,7 +15,7 @@ final class MacOSAutomationAllowlist {
 
     var shortcuts: [String] { defaults.stringArray(forKey: "macos.allowedShortcuts") ?? [] }
     var templateEnabled: Bool {
-        get { defaults.boolean(forKey: "macos.allowFinderWindowCount") }
+        get { defaults.bool(forKey: "macos.allowFinderWindowCount") }
         set { defaults.set(newValue, forKey: "macos.allowFinderWindowCount") }
     }
 
@@ -116,15 +116,10 @@ struct MacOSScriptRunner {
             command = MacOSScriptCommand(executable: "/usr/bin/osascript", arguments: [""] + args,
                                          input: Data(template.source.utf8), inputIndex: 0)
         case .text("shortcut"):
-            guard case .text(let name)? = wire["shortcut_name"], allowlist.permits(name) else {
-                throw ExtensionSurfaceFailure.permissionDenied
-            }
-            // Shortcuts declares no PID target. The person chooses a trusted local
-            // workflow by exact name. Its optional input is a JSON array file.
-            let input = args.isEmpty ? nil : try JSONEncoder().encode(args)
-            let arguments = input == nil ? ["run", name] : ["run", name, "--input-path", ""]
-            command = MacOSScriptCommand(executable: "/usr/bin/shortcuts", arguments: arguments,
-                                         input: input, inputIndex: input == nil ? nil : 3)
+            // A mutable workflow name cannot establish its effect or target.
+            // Refuse even a previously enrolled name until immutable, reviewed
+            // workflow effects can enforce self-control/System Events exclusions.
+            throw ExtensionSurfaceFailure.permissionDenied
         default:
             throw ExtensionSurfaceFailure.invalidArguments
         }

@@ -6,8 +6,6 @@ import SwiftUI
 struct MacOSAutomationSettings: View {
     @State private var drive = false
     @State private var finder = false
-    @State private var allowed: [String] = []
-    @State private var shortcut = ""
     private let policy = MacOSAutomationAllowlist.shared
 
     var body: some View {
@@ -24,31 +22,11 @@ struct MacOSAutomationSettings: View {
             }
             Toggle("Allow Finder window counts by name", isOn: $finder)
                 .onChange(of: finder) { _, enabled in policy.templateEnabled = enabled }
-            Text("Allow only trusted Shortcuts. They run with your macOS permissions and may receive coglet-supplied text as a JSON array.")
-            HStack {
-                TextField("Exact Shortcut name", text: $shortcut)
-                Button("Allow Shortcut") {
-                    policy.allow(shortcut)
-                    allowed = policy.shortcuts
-                    shortcut = ""
-                }.disabled(!MacOSAutomationAllowlist.validShortcutName(shortcut) || policy.permits(shortcut) || allowed.count >= 64)
-            }
-            ForEach(allowed.indices, id: \.self) { index in
-                HStack {
-                    Text(allowed[index])
-                    Spacer()
-                    Button("Remove") {
-                        policy.remove(allowed[index])
-                        allowed = policy.shortcuts
-                    }
-                    .accessibilityLabel("Remove \(allowed[index])")
-                }
-            }
+            Text("Shortcuts are unavailable until their immutable workflow effects can be reviewed. Existing name allowlists do not authorize execution.")
         }
         .onAppear {
             drive = policy.stepEnabled
             finder = policy.templateEnabled
-            allowed = policy.shortcuts
         }
     }
 

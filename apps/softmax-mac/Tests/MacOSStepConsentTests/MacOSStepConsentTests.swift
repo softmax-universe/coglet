@@ -151,7 +151,7 @@ final class MacOSStepConsentTests: XCTestCase {
         XCTAssertThrowsError(try validator(app, hostTeam: nil).target(app.bundleID))
     }
 
-    func testScriptsRequireExactUserAllowlistAndReviewedDigest() async throws {
+    func testScriptsRefuseEvenAllowlistedShortcutsAndRequireReviewedDigest() async throws {
         let suite = "macos-s5b-tests.\(UUID().uuidString)"
         let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
         defer { defaults.removePersistentDomain(forName: suite) }
@@ -167,8 +167,8 @@ final class MacOSStepConsentTests: XCTestCase {
         policy.allow("my shortcut")
         await expectFailure(.permissionDenied) { _ = try await runner.run(shortcut, authorized: { true }) }
         policy.allow("My Shortcut")
-        _ = try await runner.run(shortcut, authorized: { true })
-        XCTAssertEqual(calls.values.last?.arguments, ["run", "My Shortcut"])
+        await expectFailure(.permissionDenied) { _ = try await runner.run(shortcut, authorized: { true }) }
+        XCTAssertTrue(calls.values.isEmpty, "Shortcut refusal must precede any process execution")
         policy.remove("My Shortcut")
         await expectFailure(.permissionDenied) { _ = try await runner.run(shortcut, authorized: { true }) }
 
@@ -191,7 +191,7 @@ final class MacOSStepConsentTests: XCTestCase {
             _ = try await runner.run(self.wire(args.merging(["script": .text("return 1")]) { _, new in new }),
                                      authorized: { true })
         }
-        XCTAssertEqual(calls.values.count, 2)
+        XCTAssertEqual(calls.values.count, 1)
     }
 
     func testProcessDrainsBothStreamsAndAppliesOutputCap() async throws {
