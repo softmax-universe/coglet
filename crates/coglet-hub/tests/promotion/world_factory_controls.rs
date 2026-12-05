@@ -125,6 +125,135 @@ pub(super) async fn applied(
     }
 }
 
+#[allow(clippy::too_many_arguments)]
+pub(super) async fn ceiling_refused(
+    kernel: &Kernel,
+    root: &Path,
+    handler: &DeviceHandler,
+    reader: &Scope,
+    original: &Value,
+    caller: &PromotionCaller,
+    proposal: &Value,
+    authority: Arc<OperatorAuthority>,
+    label: &str,
+    ceiling: u8,
+    scope: &BuildScope,
+    policy: &Value,
+) {
+    use coglet_hub::kernel::promotion::{Policy, PromotionAuthority};
+    let mut binding = GateBinding {
+        coglet: scope.coglet.clone(),
+        repo: scope.repo.clone(),
+        candidate: scope.candidate.clone(),
+        base: scope.base.clone(),
+        policy_revision: scope.policy_revision.clone(),
+        wasm_sha256: String::new(),
+    };
+    let built = authority.built_candidate(&binding).unwrap();
+    binding.wasm_sha256 = built.wasm_sha256.clone();
+    authority.compatibility(&binding, &built).unwrap();
+    authority
+        .authorize(caller, &scope.coglet, "propose")
+        .unwrap();
+    let now = authority.now_ms().unwrap();
+    Policy::parse(policy, "application")
+        .unwrap()
+        .verify_reports(&proposal["gates"], &binding, now, authority.as_ref())
+        .unwrap();
+    assert!(
+        authority
+            .reports()
+            .all(|r| now >= r.checked_at_ms && now - r.checked_at_ms < 5000)
+    );
+    let rules = authority
+        .ticket(
+            caller,
+            &binding,
+            caller.ticket.as_ref().unwrap(),
+            proposal,
+            &built,
+        )
+        .unwrap();
+    assert_eq!(rules.human_approval, ceiling == 21);
+    assert_eq!(rules.required.len(), 1);
+    assert_eq!(
+        rules.required[0].suite,
+        if ceiling == 22 {
+            "factory-extra-suite"
+        } else {
+            "native-world-v1"
+        }
+    );
+    assert_eq!(policy["human_approval"], false);
+    let db = rusqlite::Connection::open(root.join("kernel.db")).unwrap();
+    let retained = |db: &rusqlite::Connection| {
+        super::admission_atomic::custody(db)
+            .into_iter()
+            .filter(|(t, _)| !matches!(t.as_str(), "audit" | "promotion_receipts"))
+            .collect::<Vec<_>>()
+    };
+    let before = retained(&db);
+    let reply = coglet_proto::wire::decode(
+        &kernel
+            .promotion_request(
+                caller.clone(),
+                coglet_proto::wire::encode(proposal).unwrap(),
+                authority.clone(),
+            )
+            .await
+            .unwrap(),
+    )
+    .unwrap();
+    // Keep the original outcome before any assertion can unwind the Store.
+    retain_ticketed(
+        label,
+        "factory-ceiling-observed.json",
+        &json!({"ceiling":ceiling,"request":proposal,"reply":reply,"caller":caller,"rules":{"required":rules.required,"human_approval":rules.human_approval}}),
+    );
+    let audit = super::policy_controls::rejected_record(
+        &db,
+        caller,
+        proposal,
+        &reply,
+        original,
+        "permission_denied",
+    );
+    assert_eq!(retained(&db), before);
+    assert_eq!(
+        retained(&rusqlite::Connection::open(root.join("kernel.db")).unwrap()),
+        before
+    );
+    for table in [
+        "promotion_proposals",
+        "promotion_signing_reservations",
+        "promotion_dispatch_signing_v1",
+        "promotion_dispatch_attempts",
+    ] {
+        assert_eq!(
+            db.query_row(&format!("SELECT count(*) FROM {table}"), [], |r| r
+                .get::<_, i64>(0))
+                .unwrap(),
+            0,
+            "{table}"
+        );
+    }
+    assert_eq!(
+        handler
+            .installed_patch_basis(&scope.coglet, reader)
+            .await
+            .unwrap()
+            .applied(),
+        original
+    );
+    retain_ticketed(
+        label,
+        "factory-ceiling-refused.json",
+        &json!({"ceiling":ceiling,"audit":audit,"request":proposal,"reply":reply,"caller":caller,
+        "receiver":original,"custody_before":before,"custody_after":retained(&db),
+        "limitation":"authentic DEV Factory ceiling over actual native reports; no human issuance, installed activation or production Factory worker/UI qualification"}),
+    );
+}
+
 fn retain_ticketed(label: &str, name: &str, value: &Value) {
     if let Some(path) = std::env::var_os("COGLET_M3_EVIDENCE_DIR") {
         let dir = std::path::PathBuf::from(path).join(label);
@@ -139,6 +268,7 @@ pub(super) fn complete(
     ticket: &TicketLink,
     proposal: &Value,
     label: &str,
+    ceiling: u8,
 ) -> OperatorAuthority {
     assert!(pending.reports().all(|r| r.status == "passed"));
     let key = ed25519_dalek::SigningKey::from_bytes(&[67; 32]);
@@ -150,10 +280,15 @@ pub(super) fn complete(
         status: "done".into(),
         required: vec![GateRequirement {
             kind: GateKind::HeadlessGame,
-            suite: "native-world-v1".into(),
+            suite: if ceiling == 22 {
+                "factory-extra-suite"
+            } else {
+                "native-world-v1"
+            }
+            .into(),
             max_age_ms: 5000,
         }],
-        human_approval: false,
+        human_approval: ceiling == 21,
     };
     let raw = sign_factory_result(&key, result).unwrap();
     let authority = pending.with_factory_result(proposal, &raw).unwrap();

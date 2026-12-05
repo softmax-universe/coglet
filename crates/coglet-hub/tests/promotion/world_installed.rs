@@ -142,6 +142,23 @@ async fn native_world_ticketed_factory_candidate_applies_with_original_scope() {
     .expect("bounded native ticketed installed activation");
 }
 
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+#[ignore = "explicit compiled native worlds; authentic Factory gate and approval ceilings remain stricter than policy"]
+async fn native_world_factory_ceilings_refuse_without_signing_or_activation() {
+    for mode in [
+        "gridbot-ticket-approval-ceiling",
+        "gridbot-ticket-suite-ceiling",
+    ] {
+        // Two independent Stores, compiled builds and one native evaluation each.
+        tokio::time::timeout(
+            Duration::from_secs(180),
+            super::exercise_mode(None, false, false, Some(mode)),
+        )
+        .await
+        .expect("bounded native Factory ceiling refusal");
+    }
+}
+
 #[path = "world_evidence_session.rs"]
 mod evidence_session;
 #[path = "world_factory_controls.rs"]
@@ -256,6 +273,8 @@ pub async fn exercise(
         18 => "gridbot-factory-report",
         19 => "gridbot-durable-guard-refusal",
         20 => "gridbot-ticketed-activation",
+        21 => "gridbot-ticket-approval-ceiling",
+        22 => "gridbot-ticket-suite-ceiling",
         _ if std::env::var_os(managed_restart::CHILD_ENV).is_some() => "gridbot-restart",
         _ if late_ack => "gridbot-late-ack",
         _ => world,
@@ -265,9 +284,9 @@ pub async fn exercise(
     let actor = format!("hub:{}", executor.key.public());
     let reader = Scope {
         actor: actor.clone(),
-        ticket: (clock_fault == 20).then(|| "f1".repeat(16)),
+        ticket: matches!(clock_fault, 20..=22).then(|| "f1".repeat(16)),
     };
-    if clock_fault == 20 {
+    if matches!(clock_fault, 20..=22) {
         factory_controls::provision_ticket_scope(
             root, fixture, handler, executor, session, &reader,
         );
@@ -317,18 +336,19 @@ pub async fn exercise(
     // Protected monotonic embedding clock; never frozen wall time during the
     // world execution. Bounds are fixed before the candidate's one attempt.
     let clock = Arc::new(NativeClock::new());
-    let durable_clock = matches!(clock_fault, 11 | 19 | 20).then(|| {
+    let durable_clock = matches!(clock_fault, 11 | 19..=22).then(|| {
         coglet_hub::kernel::promotion::SupervisorEvidenceSession::begin(&mut store).unwrap()
     });
     let expires_at_ms = durable_clock.as_ref().map_or(60_100, |session| {
         session.now_ms().unwrap().checked_add(60_000).unwrap()
     });
-    let ticket =
-        matches!(clock_fault, 12..=18 | 20).then(|| coglet_hub::kernel::promotion::TicketLink {
+    let ticket = matches!(clock_fault, 12..=18 | 20..=22).then(|| {
+        coglet_hub::kernel::promotion::TicketLink {
             ticket_id: "f1".repeat(16),
             revision: 1,
             evidence_ref: "factory:native-completion".into(),
-        });
+        }
+    });
     let pin = OperatorPin {
         uid,
         actor: actor.clone(),
@@ -360,7 +380,7 @@ pub async fn exercise(
         operator
     };
     let (peer, _other) = tokio::net::UnixStream::pair().unwrap();
-    let (authority, factory_proposal) = if matches!(clock_fault, 12..=18 | 20) {
+    let (authority, factory_proposal) = if matches!(clock_fault, 12..=18 | 20..=22) {
         let pending = operator
             .evaluate_world_pending_factory(&mut store, &peer, qualified, suite)
             .unwrap();
@@ -372,7 +392,7 @@ pub async fn exercise(
         let evidence_ref = pending.reports().next().unwrap().evidence_ref.clone();
         let db = rusqlite::Connection::open(root.join("kernel.db")).unwrap();
         retain_evidence(evidence_label, &store, &db, &proposal, None, &evidence_ref);
-        if !matches!(clock_fault, 12 | 20) {
+        if !matches!(clock_fault, 12 | 20..=22) {
             let evidence_ref = pending.reports().next().unwrap().evidence_ref.clone();
             factory_controls::refused(
                 pending,
@@ -398,6 +418,7 @@ pub async fn exercise(
                 ticket.as_ref().unwrap(),
                 &proposal,
                 evidence_label,
+                clock_fault,
             ),
             Some(proposal),
         )
@@ -467,6 +488,24 @@ pub async fn exercise(
     });
     if matches!(clock_fault, 7..=9) {
         proposal["approval_ref"] = json!("approval:native-human-decision");
+    }
+    if matches!(clock_fault, 21 | 22) {
+        factory_controls::ceiling_refused(
+            kernel,
+            root,
+            handler,
+            &reader,
+            &original,
+            &caller,
+            &proposal,
+            authority.clone(),
+            evidence_label,
+            clock_fault,
+            &scope,
+            &policy,
+        )
+        .await;
+        return;
     }
     if clock_fault == 10 {
         compatibility_controls::prove(

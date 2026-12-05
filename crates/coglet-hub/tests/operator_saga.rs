@@ -279,6 +279,8 @@ async fn exercise_mode(
         Some("gridbot-factory-report") => 18,
         Some("gridbot-durable-guard-refusal") => 19,
         Some("gridbot-ticketed-activation") => 20,
+        Some("gridbot-ticket-approval-ceiling") => 21,
+        Some("gridbot-ticket-suite-ceiling") => 22,
         _ => 0,
     };
     // Private child mode provisions only the original deployment. The parent
@@ -306,7 +308,9 @@ async fn exercise_mode(
         | "gridbot-factory-epoch"
         | "gridbot-factory-report"
         | "gridbot-durable-guard-refusal"
-        | "gridbot-ticketed-activation" => "gridbot",
+        | "gridbot-ticketed-activation"
+        | "gridbot-ticket-approval-ceiling"
+        | "gridbot-ticket-suite-ceiling" => "gridbot",
         other => other,
     });
     let root = tempfile::tempdir().unwrap();

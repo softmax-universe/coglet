@@ -100,6 +100,12 @@ exact ticket. Its original `hub.receipt` request uses the same ticket; an otherw
 authorized non-ticket scope must receive the existing privacy-preserving
 `not_found`, not the operation's receipt. Raw applied observations are retained
 before assertions, and successful terminal source retirement is required.
+Two more independent compiled-world attempts authenticate signed Factory ceilings:
+normal policy alone must accept their unchanged fresh reports, but a Factory-required
+human decision absent from policy or a conflicting required suite must still produce
+an audited rejection. They require no proposal/reservation/signing/dispatch or
+receiver movement and preserve all non-audit/non-receipt custody exactly. No human
+approval is synthesized to satisfy a Factory flag; these are negative ceiling controls.
 
 These controls do not prove production Factory worker/UI operation, all required
 evidence/ticket/approval negative controls or six-gate acceptance. In particular,
