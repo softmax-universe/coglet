@@ -19,15 +19,18 @@ final class SignedUpdateVerificationTests: XCTestCase {
         XCTAssertNoThrow(try SignedUpdatePolicy.requireVerifiedFeed(.succeeded))
         XCTAssertThrowsError(try SignedUpdatePolicy.requireVerifiedFeed(.skipped))
         XCTAssertThrowsError(try SignedUpdatePolicy.requireVerifiedFeed(.failed))
-        let delegate: any SPUUpdaterDelegate = UpdateAvailability()
+        // Call the concrete witness: Swift 6.3 crashes emitting the optional
+        // throwing Objective-C protocol invocation's NSError bridging thunk.
+        // The production delegate still conforms to SPUUpdaterDelegate.
+        let delegate = UpdateAvailability()
         let controller = SPUStandardUpdaterController(
             startingUpdater: false, updaterDelegate: delegate, userDriverDelegate: nil)
         let item = SUAppcastItem.empty()
-        XCTAssertThrowsError(try delegate.updater?(
+        XCTAssertThrowsError(try delegate.updater(
             controller.updater, shouldProceedWithUpdate: item, updateCheck: .updates))
         // Sparkle sends didFindValidUpdate for resumed installers without
         // invoking shouldProceedWithUpdate first.
-        delegate.updater?(controller.updater, didFindValidUpdate: item)
-        XCTAssertEqual(delegate.updaterShouldRelaunchApplication?(controller.updater), false)
+        delegate.updater(controller.updater, didFindValidUpdate: item)
+        XCTAssertEqual(delegate.updaterShouldRelaunchApplication(controller.updater), false)
     }
 }

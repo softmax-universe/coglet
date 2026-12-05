@@ -334,6 +334,36 @@ class ReleasePolicyTests(unittest.TestCase):
             self.assertNotIn('com.apple.security.cs.allow-jit',
                              plistlib.loads((SCRIPTS.parent/'release.entitlements').read_bytes()))
 
+    def test_entitlement_readback_accepts_plain_and_exact_codesign_blob_framing(self):
+        # codesign(1): --entitlements - may retain the binary blob header.
+        for fmt in (plistlib.FMT_XML, plistlib.FMT_BINARY):
+            for expected in ({}, JIT):
+                payload = plistlib.dumps(expected, fmt=fmt)
+                blob = bytes.fromhex('fade7171') + (len(payload) + 8).to_bytes(4, 'big') + payload
+                for output in (payload, blob):
+                    with self.subTest(fmt=fmt, expected=expected, framed=output == blob):
+                        self.assertEqual(release.parse_entitlements(output), expected)
+        self.assertEqual(release.parse_entitlements(b''), {})
+
+    def test_entitlement_readback_rejects_malformed_or_unknown_nonempty_output(self):
+        payload = plistlib.dumps(JIT)
+        header = bytes.fromhex('fade7171')
+        blob = header + (len(payload) + 8).to_bytes(4, 'big') + payload
+        invalid = (
+            b' \n', b'warning: diagnostic\n' + payload, b'junk' + payload,
+            header, header + b'\x00\x00\x00', header + (8).to_bytes(4, 'big'),
+            header + (7).to_bytes(4, 'big') + payload,
+            header + (len(payload)).to_bytes(4, 'big') + payload,
+            blob[:-1], blob + b'junk', blob + blob,
+            bytes.fromhex('fade7172') + blob[4:],
+            header + (12).to_bytes(4, 'big') + b'junk',
+            payload + b'junk', plistlib.dumps(['not a dictionary']),
+            plistlib.dumps(['not a dictionary'], fmt=plistlib.FMT_BINARY),
+        )
+        for output in invalid:
+            with self.subTest(output=output), self.assertRaises(ValueError):
+                release.parse_entitlements(output)
+
     def test_signature_readback_checks_every_slice_and_the_pinned_leaf(self):
         from types import SimpleNamespace
         details = ('Identifier=com.softmax.overlay-worker\n'
@@ -341,8 +371,11 @@ class ReleasePolicyTests(unittest.TestCase):
                    'CodeDirectory v=20500 size=123 flags=0x10000(runtime)\n')
         worker = Path('SoftmaxOverlayWorker')
 
-        def result(signature=details, entitlements=JIT):
-            return SimpleNamespace(stdout=plistlib.dumps(entitlements), stderr=signature.encode())
+        def result(signature=details, entitlements=JIT, framed=False, fmt=plistlib.FMT_XML):
+            output = plistlib.dumps(entitlements, fmt=fmt)
+            if framed:
+                output = bytes.fromhex('fade7171') + (len(output) + 8).to_bytes(4, 'big') + output
+            return SimpleNamespace(stdout=output, stderr=signature.encode())
 
         def verify(*slices):
             with patch.object(release, 'run', side_effect=['', 'arm64 x86_64']) as run, \
@@ -354,6 +387,7 @@ class ReleasePolicyTests(unittest.TestCase):
                 self.assertEqual([call.args[0][3] for call in display.call_args_list], ['arm64', 'x86_64'])
 
         verify(result(), result())
+        verify(result(framed=True), result(framed=True, fmt=plistlib.FMT_BINARY))
         mutants = [
             result(details.replace('com.softmax.overlay-worker', 'other')),
             result(details.replace(release.TEAM, 'WRONGTEAM')),
@@ -361,6 +395,8 @@ class ReleasePolicyTests(unittest.TestCase):
             result(details + 'Signature=adhoc\n'),
             result(entitlements={}),
             result(entitlements={**JIT, 'unexpected': True}),
+            result(entitlements={}, framed=True),
+            result(entitlements={**JIT, 'unexpected': True}, framed=True),
         ]
         for mutant in mutants:
             with self.subTest(mutant=mutant), self.assertRaisesRegex(RuntimeError, r'Signing policy mismatch.*x86_64'):

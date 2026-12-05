@@ -12,6 +12,7 @@ import secrets
 import subprocess
 import sys
 import tempfile
+from xml.parsers.expat import ExpatError
 from release_policy import (
     IDENTITY, JIT, OUTER_ENTITLEMENTS, PUBLIC_KEY, TEAM, configure_bundle, is_macho,
     require_mode, signature_matches, signed_feed_parts, signing_targets, validate_appcast, version_for_tag,
@@ -102,6 +103,26 @@ def sign_tree(app, identity, mode):
                          identifier, policy)
 
 
+def parse_entitlements(output):
+    # codesign(1) --entitlements - can retain the EntitlementBlob header:
+    # big-endian magic 0xfade7171 followed by the total (header + plist) length.
+    # Accept only that exact framing or a plain XML/binary plist; never search
+    # past arbitrary output or turn a malformed nonempty readback into {}.
+    if not output:
+        return {}
+    if output.startswith(bytes.fromhex('fade7171')):
+        if len(output) <= 8 or int.from_bytes(output[4:8], 'big') != len(output):
+            raise ValueError('Invalid codesign entitlement blob length')
+        output = output[8:]
+    try:
+        values = plistlib.loads(output)
+    except (ValueError, ExpatError) as exc:
+        raise ValueError('Invalid codesign entitlement plist') from exc
+    if not isinstance(values, dict):
+        raise ValueError('Codesign entitlements must be a dictionary')
+    return values
+
+
 def verify_signature(target, executable, identity, team, identifier, expected):
     # Deep verification doesn't recurse into every location that can contain Mach-O.
     # Verify the selected leaf certificate, independently of the bundle's own DR.
@@ -118,7 +139,7 @@ def verify_signature(target, executable, identity, team, identifier, expected):
             ['codesign', '-d', '--arch', arch, '--verbose=4', '--entitlements', '-', str(target)],
             capture_output=True, check=True, env=child_environment(),
         )
-        values = plistlib.loads(result.stdout) if result.stdout.strip() else {}
+        values = parse_entitlements(result.stdout)
         if not signature_matches(result.stderr.decode(), values, identity, team, identifier, expected):
             raise RuntimeError(f'Signing policy mismatch: {target} ({arch})')
 
