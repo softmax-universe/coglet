@@ -111,15 +111,6 @@ impl RuntimeService {
         now: u64,
         join: impl FnOnce(&mut ServiceState) -> Result<()>,
     ) -> Result<Option<String>> {
-        if self.state.runtime.unresolved_attempt.is_some() {
-            #[cfg(feature = "native-engine")]
-            if self.native_observation_deferred() {
-                // No state/sequence/clock copy. The bounded caller retains and
-                // retries the SAME frame after reconciliation under fresh authority.
-                return Err(crate::surface::OBSERVATION_BACKPRESSURE.into());
-            }
-            return Err("observations deferred until attempt reconciliation".into());
-        }
         session.wire_profile().validate("event", event)?;
         let kind = event["kind"].as_str().ok_or("missing event kind")?;
         if session.withholds(kind) {
@@ -165,6 +156,19 @@ impl RuntimeService {
             None
         };
         let mut next = self.state.clone();
+        // Validate anti-replay before applying a lifecycle fence, but do not
+        // consume the sequence while a detached guest still owns its attempt.
+        Self::advance_surface_sequence(&mut next, event)?;
+        let before_fences = self
+            .state
+            .runtime
+            .unresolved_attempt
+            .as_ref()
+            .map(|_| {
+                serde_json::to_value((&next.browser_custody, &next.dispatches))
+                    .map_err(|e| e.to_string())
+            })
+            .transpose()?;
         if matches!(kind, "speech.start" | "speech.barge_in") {
             Self::fence_browser_origins(&mut next, session.surface(), |_| true);
         } else if kind == "speech.work_done" {
@@ -193,7 +197,23 @@ impl RuntimeService {
                 }
             }
         }
-        Self::advance_surface_sequence(&mut next, event)?;
+        if let Some(before_fences) = before_fences {
+            let after_fences = serde_json::to_value((&next.browser_custody, &next.dispatches))
+                .map_err(|e| e.to_string())?;
+            if before_fences != after_fences {
+                // Fence NOW, before returning backpressure. Keep the unresolved
+                // guest and its observations unchanged; retry admits the event
+                // and ordinary cancellation after reconciliation. This commit
+                // is authority retirement only, never receiver acknowledgement.
+                next.surface_sequences = self.state.surface_sequences.clone();
+                self.commit_surface_state(next)?;
+            }
+            #[cfg(feature = "native-engine")]
+            if self.native_observation_deferred() {
+                return Err(crate::surface::OBSERVATION_BACKPRESSURE.into());
+            }
+            return Err("observations deferred until attempt reconciliation".into());
+        }
         let mut deliver =
             next.speech_temporal
                 .admit(session.surface(), coglet, session.grant_epoch(), event)?;

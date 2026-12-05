@@ -37,7 +37,7 @@ impl FaceOrigin {
         env.config.catalog = json!([{"events":["intent.report","speech.work_intent","speech.start","speech.end","speech.barge_in","speech.work_done"],"reads":[],"actions":GRANTS,"exclusive":["audio.mic","audio.speaker"]}]);
         env.config.grants = json!({"coglet":env.coglet,"operations":["intent.request","intent.cancel","intent.report","speech.work_intent","speech.work_result","speech.speak_chunk","speech.start","speech.end","speech.barge_in","speech.work_done"],"resources":["audio.mic","audio.speaker"]});
         env.restart_handler().await;
-        let config = serde_json::to_vec(&json!({"catalog_sha256":INTENT_PIN,"speech_source":speech_source,"router_source":router_source,"executor":binding.browser_executor,"timeout_us":if mode == "timeout" {890} else {29_999_890},"browser":binding})).unwrap();
+        let config = serde_json::to_vec(&json!({"catalog_sha256":INTENT_PIN,"speech_source":speech_source,"router_source":router_source,"executor":binding.browser_executor,"timeout_us":if matches!(mode, "timeout" | "queued-timeout") {890} else {29_999_890},"browser":binding})).unwrap();
         let manifest = json!({"version":"1.0","id":env.coglet,"subscriptions":["speech.work_intent","intent.report","speech.start","speech.end","speech.barge_in","speech.work_done"],"required_capabilities":GRANTS,"exclusive_outputs":["audio.mic","audio.speaker"],"budgets":{"compute":1_000_000_000,"compute_mode":native_compute_mode(),"memory_pages":1024,"wall_time_us":20_000_000,"max_events":16,"host_bytes":64_000_000}});
         coglet_runtime::admit_manifest(&manifest, &env.config.catalog, &env.config.grants).unwrap();
         let identity = serde_json::to_vec(&json!({"coglet":env.coglet})).unwrap();
@@ -144,13 +144,23 @@ impl FaceOrigin {
                 .prepare_dispatch(&speech, spoken["id"].as_str().unwrap(), 106)
                 .unwrap();
             service.record_surface_accept(&speech, &json!({"id":spoken["id"],"correlation_id":spoken["correlation_id"],"accepted":true}), 107).unwrap();
+            drop(service);
+            // Barge belongs to an OPEN capture, not the ended utterance that
+            // produced this playback item. Start it before the work call.
+            send(
+                &mut speech,
+                "event",
+                json!({"source":speech_source,"kind":"speech.start","seq":3,"logical_time":108,"correlation_id":"b".repeat(32),"payload":{"utterance":"b".repeat(32),"position_ms":2}}),
+                108,
+            );
             Some(spoken)
         } else {
             None
         };
-        let event = json!({"source":speech_source,"kind":"speech.work_intent","seq":if playback.is_some() {3} else {1},"logical_time":105,"correlation_id":"d".repeat(32),"payload":{"turn":"2".repeat(32),"call":"3".repeat(32),"epoch":1,"name":"face.do","arguments":{"app":"browser","request":"open https://example.com/"}}});
+        let intent_time = if playback.is_some() { 109 } else { 105 };
+        let event = json!({"source":speech_source,"kind":"speech.work_intent","seq":if playback.is_some() {4} else {1},"logical_time":intent_time,"correlation_id":"d".repeat(32),"payload":{"turn":"2".repeat(32),"call":"3".repeat(32),"epoch":1,"name":"face.do","arguments":{"app":"browser","request":"open https://example.com/"}}});
         speech.wire_profile().validate("event", &event).unwrap();
-        send(&mut speech, "event", event, 105);
+        send(&mut speech, "event", event, intent_time);
         let request_action = {
             let mut service = shared.lock().unwrap();
             let request = action(
@@ -360,14 +370,14 @@ impl FaceOrigin {
                         ),
                         "fence-barge" => (
                             "speech.barge_in",
-                            json!({"utterance":"a".repeat(32),"stream":self.playback.as_ref().unwrap()["args"]["stream"],"item":self.playback.as_ref().unwrap()["id"],"played_ms":0,"position_ms":0,"reflex":"ducked"}),
+                            json!({"utterance":"b".repeat(32),"stream":self.playback.as_ref().unwrap()["args"]["stream"],"item":self.playback.as_ref().unwrap()["id"],"played_ms":0,"position_ms":3,"reflex":"ducked"}),
                         ),
                         _ => (
                             "speech.work_done",
                             json!({"turn":report["turn"],"call":report["call"],"epoch":1,"status":"cancelled","value":{"code":"cancelled","message":"Cancelled.","retryable":false}}),
                         ),
                     };
-                    let event = json!({"source":self.speech.surface(),"kind":kind,"seq":if self.mode == "fence-done" || self.mode == "fence-barge" {4} else {2},"logical_time":212,"correlation_id":"e".repeat(32),"payload":payload});
+                    let event = json!({"source":self.speech.surface(),"kind":kind,"seq":if self.mode == "fence-barge" {5} else if self.mode == "fence-done" {4} else {2},"logical_time":212,"correlation_id":"e".repeat(32),"payload":payload});
                     send(&mut self.speech, "event", event, 212);
                 }
                 "fence-revoke" => send(
@@ -436,6 +446,46 @@ impl FaceOrigin {
             saved
         );
         saved
+    }
+    /// Ordinary failed request action outcome from the test WorkRouter adapter,
+    /// NOT a fabricated executor completion or provider acknowledgement.
+    pub fn check_admission_failure(&mut self, code: &str) {
+        let mut service = self.shared.lock().unwrap();
+        let request = &self.request_action;
+        service.record_surface_accept(&self.router, &json!({"id":request["id"],"correlation_id":request["correlation_id"],"accepted":true}), 115).unwrap();
+        let event = json!({"source":self.router.surface(),"kind":"action.outcome","seq":1,"logical_time":116,"correlation_id":request["correlation_id"],"payload":{"id":request["id"],"correlation_id":request["correlation_id"],"status":"failed","error":{"code":code,"message":"PRIVATE_ADMISSION_CANARY","retryable":false}}});
+        service
+            .record_surface_outcome(&self.router, &event, 116)
+            .unwrap();
+        let step = step_granted(&mut service, &self.code, &self.manifest, 120, GRANTS);
+        let result = action(&step, "speech.work_result");
+        assert_eq!(result["args"]["status"], "failed");
+        assert_eq!(
+            result["args"]["value"],
+            json!({"code":code,"message":"Browser work did not complete.","retryable":false})
+        );
+        assert!(!result.to_string().contains("PRIVATE_ADMISSION_CANARY"));
+        let id = request["id"].as_str().unwrap();
+        let mut cursor = service
+            .prepare_browser_result_dispatch(&self.speech, id, result["id"].as_str().unwrap(), 121)
+            .unwrap();
+        let mut sent = Vec::new();
+        assert!(matches!(
+            service
+                .poll_browser_result_dispatch(&self.speech, &mut cursor, 121, |bytes| {
+                    sent.extend_from_slice(bytes);
+                    std::task::Poll::Ready(Ok(bytes.len()))
+                })
+                .unwrap(),
+            std::task::Poll::Ready(Ok(true))
+        ));
+        let frame: Value = coglet_types::decode("surface-message", &sent[4..])
+            .unwrap()
+            .deserialized()
+            .unwrap();
+        assert_eq!(frame["body"]["action"], result);
+        assert!(service.browser_report_receipt(id).is_err());
+        assert!(try_step_granted(&mut service, &self.code, &self.manifest, 130, GRANTS).is_none());
     }
     pub fn check_unjoined_report(&mut self, report: &Value) {
         let event = json!({"source":self.router.surface(),"kind":"intent.report","seq":1,"logical_time":207,"correlation_id":self.request_action["correlation_id"],"payload":report});
@@ -520,10 +570,11 @@ impl FaceOrigin {
                 .is_err(),
             "actual joined success after the original deadline cannot be re-injected"
         );
-        assert!(
+        assert_eq!(
             service
                 .browser_report_receipt(report["request"].as_str().unwrap())
-                .is_err()
+                .is_ok(),
+            self.mode == "queued-timeout"
         );
         assert!(!serde_json::to_string(actions).unwrap().contains("CANARY"));
     }

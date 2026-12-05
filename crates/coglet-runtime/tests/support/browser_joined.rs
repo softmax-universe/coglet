@@ -35,12 +35,13 @@ fn clock(now: u64) -> WorkClock {
         logical_us: Some(now),
     }
 }
+#[track_caller]
 fn send(s: &mut SurfaceSession, kind: &str, body: Value, now: u64) {
-    assert_eq!(
-        s.send(&cbor(&json!({"type":kind,"body":body})).unwrap(), now),
-        0,
-        "{kind}"
-    );
+    let status = s.send(&cbor(&json!({"type":kind,"body":body})).unwrap(), now);
+    if status != 0 {
+        let diagnostics: Vec<_> = std::iter::from_fn(|| s.pop()).collect();
+        panic!("{kind} status {status}: {diagnostics:?}");
+    }
 }
 fn session_with_grants(
     service: Arc<Mutex<RuntimeService>>,
@@ -524,12 +525,19 @@ async fn browser_face_async_acknowledgement_tests() {
         run_compiled_browser_case(Some(&json!({"with_face":true,"face_mode":mode}))).await;
     }
 }
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+#[ignore = "requires both qualified compiled consumers; portable duck barge writer gate"]
+async fn browser_face_barge_writer_tests() {
+    run_compiled_browser_case(Some(&json!({"with_face":true,"face_mode":"fence-barge"}))).await;
+}
 /// FaceUnavailableWorkTests: even a registered installed browser consumer and
 /// grants cannot activate default Face do without its explicit trusted config.
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 #[ignore = "requires both qualified compiled consumers; portable unavailable gate"]
 async fn browser_face_unavailable_work_tests() {
-    run_compiled_browser_case(Some(&json!({"with_face":true,"face_mode":"unavailable"}))).await;
+    for mode in ["unavailable", "missing-consumer", "missing-grant"] {
+        run_compiled_browser_case(Some(&json!({"with_face":true,"face_mode":mode,"missing_grant":if mode == "missing-grant" {Some("browser.keep")} else {None}}))).await;
+    }
 }
 async fn run_compiled_browser_case(fault: Option<&Value>) {
     // Device Session budgets are per authenticated peer, process-wide, and
@@ -729,8 +737,10 @@ async fn run_compiled_browser_case(fault: Option<&Value>) {
     };
     peer(&mut a, &la);
     peer(&mut b, &lb);
-    a.work_browser_pin_registration(&la, &wa, &registration, &clock(110))
-        .unwrap();
+    if face_mode != "missing-consumer" {
+        a.work_browser_pin_registration(&la, &wa, &registration, &clock(110))
+            .unwrap();
+    }
     // Receiver pin is deliberately withheld until the negative route control.
     let request = json!({"request":"1".repeat(32),"owner":owner,"executor":env.coglet,"turn":"2".repeat(32),"call":"3".repeat(32),"epoch":1,"deadline":30_000_000,"kind":"do","app":"browser","text":"open https://example.com/"});
     let mut request = face_origin
@@ -744,6 +754,26 @@ async fn run_compiled_browser_case(fault: Option<&Value>) {
     let correlation = face_origin
         .as_ref()
         .map_or(id, |f| f.request_action["correlation_id"].as_str().unwrap());
+    if face_mode == "missing-consumer" {
+        assert!(
+            a.work_router_admit_request(&wa, &request, &clock(110))
+                .is_err()
+        );
+        assert!(
+            shared
+                .lock()
+                .unwrap()
+                .browser_assignment_receipt(id)
+                .is_err()
+        );
+        // Test WorkRouter adapter maps absent installed registration honestly;
+        // it does not manufacture an intent.complete or executor success.
+        face_origin
+            .as_mut()
+            .unwrap()
+            .check_admission_failure("unavailable");
+        return;
+    }
     a.work_router_admit_request(&wa, &request, &clock(110))
         .unwrap();
     // Authenticated ingress fixture: real route admission and inbox claim, but
@@ -847,6 +877,13 @@ async fn run_compiled_browser_case(fault: Option<&Value>) {
                     .as_deref(),
                 Some("claimed")
             );
+            if face_mode == "missing-grant" {
+                drop(service);
+                face_origin
+                    .as_mut()
+                    .unwrap()
+                    .check_admission_failure("permission_denied");
+            }
             return;
         }
         let assigned = b
@@ -1315,7 +1352,37 @@ async fn run_compiled_browser_case(fault: Option<&Value>) {
                 assert!(!a.work_browser_report_acknowledged(id).unwrap());
                 return;
             }
-            if face_mode == "timeout" {
+            if matches!(face_mode, "timeout" | "queued-timeout") {
+                if face_mode == "queued-timeout" {
+                    let event = json!({"source":face.router.surface(),"kind":"intent.report","seq":1,"logical_time":207,"correlation_id":face.request_action["correlation_id"],"payload":report});
+                    a.work_browser_poll_report(
+                        &wa,
+                        id,
+                        || {
+                            Ok((
+                                clock(207),
+                                service
+                                    .browser_work_readiness(
+                                        &registration,
+                                        &router,
+                                        &browser,
+                                        id,
+                                        207,
+                                    )
+                                    .map_err(|_| coglet_hub::Error::Denied)?,
+                            ))
+                        },
+                        |_| {
+                            face.shared.lock().unwrap().admit_browser_report(
+                                &face.router,
+                                &event,
+                                207,
+                            )
+                        },
+                    )
+                    .unwrap()
+                    .unwrap();
+                }
                 face.check_timeout(&report);
                 assert!(!a.work_browser_report_acknowledged(id).unwrap());
                 return;

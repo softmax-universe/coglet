@@ -39,25 +39,72 @@ impl RuntimeService {
             .files()
             .get("/code/face/work.json")
             .ok_or("browser configuration removed")?;
-        if receipt.is_none() {
-            // The only no-report publication is the compiled Face's exact fixed
-            // timeout failure. It claims no success/private result and cannot
-            // renew entry. Other reports require joined receiver custody.
-            let result = self
-                .state
-                .dispatches
-                .get(action)
-                .map(|d| &d.intent)
-                .or_else(|| self.state.runtime.pending_actions.get(action))
-                .ok_or("result missing")?;
-            if result["args"]["status"] != "failed"
-                || result["args"]["value"]
-                    != json!({"code":"deadline_exceeded","message":"work deadline elapsed; effect unknown","retryable":false,"details":{"effect":"unknown"}})
-                || original.intent["args"]["deadline"]
-                    .as_u64()
-                    .is_none_or(|d| now < d)
+        let result = self
+            .state
+            .dispatches
+            .get(action)
+            .map(|d| &d.intent)
+            .or_else(|| self.state.runtime.pending_actions.get(action))
+            .ok_or("result missing")?;
+        let elapsed = original.intent["args"]["deadline"]
+            .as_u64()
+            .ok_or("original browser deadline missing")?
+            <= now;
+        // Face expires pending calls before consuming queued reports. This exact
+        // unknown-effect failure is valid at the ORIGINAL deadline, even when a
+        // report was admitted earlier. It does not revive success/disclosure.
+        let timeout = elapsed
+            && result["args"]["status"] == "failed"
+            && result["args"]["value"]
+                == json!({"code":"deadline_exceeded","message":"work deadline elapsed; effect unknown","retryable":false,"details":{"effect":"unknown"}});
+        // An ordinary authenticated failed intent.request outcome releases the
+        // call without an intent.report. Match only Face's exact redaction of
+        // that retained error, never a guest-supplied error or private message.
+        let admission_failure = !elapsed
+            && result["args"]["status"] == "failed"
+            && original.outcome.as_ref().is_some_and(|outcome| {
+                if outcome["status"] != "failed"
+                    || !outcome["error"].is_object()
+                    || outcome["error"]["message"]
+                        .as_str()
+                        .is_none_or(|s| s.is_empty() || s.len() > 4096)
+                    || outcome["error"]
+                        .get("details")
+                        .is_some_and(|d| *d != json!({"effect":"unknown"}))
+                {
+                    return false;
+                }
+                let mut error = outcome["error"].clone();
+                error["message"] = json!("Browser work did not complete.");
+                error["retryable"] = json!(false);
+                result["args"]["value"] == error
+            });
+        if !timeout && (elapsed || (receipt.is_none() && !admission_failure)) {
+            return Err("permission_denied: browser result lacks current joined receipt".into());
+        }
+        if result["args"]["status"] == "succeeded" {
+            let mut success = receipt
+                .ok_or("browser success lacks joined receipt")?
+                .tuple
+                .clone();
+            success["status"] = json!("succeeded");
+            success["summary"] = json!(coglet_types::browser_work::SUMMARY);
+            if result["args"]["value"]
+                != json!({"status":"succeeded","summary":coglet_types::browser_work::SUMMARY})
+                || receipt.unwrap().report_sha256 != digest(&cbor(&success)?)
             {
-                return Err("permission_denied: browser result lacks joined receipt".into());
+                return Err("permission_denied: browser success differs from joined report".into());
+            }
+        } else if !timeout && receipt.is_some() {
+            let value = &result["args"]["value"];
+            if result["args"]["status"] != "failed"
+                || value["message"] != "Browser work did not complete."
+                || value["retryable"] != false
+                || value
+                    .get("details")
+                    .is_some_and(|d| *d != json!({"effect":"unknown"}))
+            {
+                return Err("permission_denied: browser failure is not redacted".into());
             }
         }
         if original.stopped
@@ -67,7 +114,8 @@ impl RuntimeService {
             || session.grant_epoch() != pin.speech_epoch
             || self.surface_epoch(session.surface()) != pin.speech_epoch
             || self.surface_epoch(&original.surface) != pin.router_epoch
-            || receipt.is_some_and(|r| r.tuple["deadline"].as_u64().is_none_or(|d| now >= d))
+            || (!timeout
+                && receipt.is_some_and(|r| r.tuple["deadline"].as_u64().is_none_or(|d| now >= d)))
         {
             return Err("permission_denied: original browser result authority fenced".into());
         }

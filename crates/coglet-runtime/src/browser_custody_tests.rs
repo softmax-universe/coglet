@@ -262,6 +262,513 @@ fn assert_exports_refused(service: &RuntimeService) {
         "permission_denied"
     );
 }
+// Component-only Face result writer fixture: committed ABI intents and real
+// authenticated request outcomes/report admissions, not a compiled Face claim.
+struct ResultFixture {
+    fixture: Fixture,
+    router: SurfaceSession,
+    speech: SurfaceSession,
+    request: Value,
+}
+impl ResultFixture {
+    fn new(status: &str, value: Value) -> Self {
+        let mut f = Fixture::new();
+        let mut setup = f.setup.clone();
+        let owner = setup["manifest"]["id"].as_str().unwrap().to_owned();
+        let mut binding = f.registration.binding().clone();
+        binding.browser_executor = format!("coglet:{}", "e".repeat(64));
+        let mut request = f.assign["payload"].clone();
+        request["owner"] = json!(owner);
+        request["executor"] = json!(binding.browser_executor);
+        request["deadline"] = json!(1000);
+        setup["manifest"]["subscriptions"] = json!(["intent.report"]);
+        setup["initial_files"]
+            .as_object_mut()
+            .unwrap()
+            .remove("/code/browser-work/config.json");
+        setup["initial_files"]["/code/face/work.json"] = json!(hex::encode(
+            serde_json::to_vec(&json!({"browser":binding,"router_source":f.router.surface(),"speech_source":f.browser.surface(),"catalog_sha256":INTENT_PIN})).unwrap()
+        ));
+        setup["initial_actions"] = json!([
+            {"id":request["request"],"coglet":owner,"capability":"intent.request","args":request,"deadline":1000,"correlation_id":"d".repeat(32)},
+            {"id":"7".repeat(32),"coglet":owner,"capability":"speech.work_result","args":{"turn":request["turn"],"call":request["call"],"epoch":request["epoch"],"status":status,"value":value},"deadline":2000,"correlation_id":"d".repeat(32)}
+        ]);
+        setup["initial_effect_ids"]["actions"] = json!([request["request"], "7".repeat(32)]);
+        let scope = crate::execution::ReceiptScope {
+            actor: "local".into(),
+            ticket: None,
+            method: "hub.install".into(),
+        };
+        f.service = RuntimeService::open_for_install_with_catalog(
+            &f.dir.path().join("face-wal"),
+            &setup,
+            128,
+            f.catalog.clone(),
+            (
+                &json!({"live_commit":"0".repeat(40)}),
+                &"f".repeat(32),
+                &scope,
+            ),
+            None,
+            &|| Ok(1),
+        )
+        .unwrap();
+        f.service.managed_start().unwrap();
+        let raw = include_bytes!("../../../spec/catalogs/intent.catalog.v2.json");
+        let router = crate::surface::browser_test_session(
+            f.router.surface(),
+            &owner,
+            raw,
+            INTENT_PIN,
+            &[("intent.request", "action"), ("intent.report", "event")],
+        );
+        let speech = crate::surface::browser_test_session(
+            f.browser.surface(),
+            &owner,
+            raw,
+            INTENT_PIN,
+            &[
+                ("speech.work_result", "action"),
+                ("speech.start", "event"),
+                ("speech.work_done", "event"),
+                ("speech.work_intent", "event"),
+            ],
+        );
+        f.service.record_surface_epoch(router.surface(), 1).unwrap();
+        f.service.record_surface_epoch(speech.surface(), 1).unwrap();
+        f.service
+            .prepare_dispatch(&router, request["request"].as_str().unwrap(), 110)
+            .unwrap();
+        Self {
+            fixture: f,
+            router,
+            speech,
+            request,
+        }
+    }
+    fn outcome(&mut self, status: &str, error: Value) {
+        self.fixture.service.record_surface_accept(
+            &self.router,
+            &json!({"id":self.request["request"],"correlation_id":"d".repeat(32),"accepted":true}),
+            119,
+        ).unwrap();
+        let e = event(
+            self.router.surface(),
+            "action.outcome",
+            1,
+            json!({"id":self.request["request"],"correlation_id":"d".repeat(32),"status":status,"error":error}),
+        );
+        self.fixture
+            .service
+            .record_surface_outcome(&self.router, &e, 120)
+            .unwrap();
+    }
+    fn report(&mut self) {
+        let mut report = self.request.clone();
+        for k in ["app", "kind", "text"] {
+            report.as_object_mut().unwrap().remove(k);
+        }
+        report["status"] = json!("succeeded");
+        report["summary"] = json!(SUMMARY);
+        let e = event(self.router.surface(), "intent.report", 1, report);
+        self.fixture
+            .service
+            .admit_browser_report(&self.router, &e, 999)
+            .unwrap();
+        assert!(
+            self.fixture
+                .service
+                .browser_report_receipt(self.request["request"].as_str().unwrap())
+                .is_ok()
+        );
+    }
+    fn prepare(&mut self, now: u64) -> Result<crate::browser_work::BrowserResultAttempt> {
+        self.fixture.service.prepare_browser_result_dispatch(
+            &self.speech,
+            self.request["request"].as_str().unwrap(),
+            &"7".repeat(32),
+            now,
+        )
+    }
+    fn send(&mut self, now: u64) -> Value {
+        use std::task::Poll;
+        let mut attempt = self.prepare(now).unwrap();
+        let mut sent = Vec::new();
+        let done = self
+            .fixture
+            .service
+            .poll_browser_result_dispatch(&self.speech, &mut attempt, now, |bytes| {
+                sent.extend_from_slice(bytes);
+                Poll::Ready(Ok(bytes.len()))
+            })
+            .unwrap();
+        assert!(matches!(done, Poll::Ready(Ok(true))));
+        let message: Value = coglet_types::decode("surface-message", &sent[4..])
+            .unwrap()
+            .deserialized()
+            .unwrap();
+        assert_eq!(
+            message["body"]["action"]["args"]["turn"],
+            self.request["turn"]
+        );
+        assert_eq!(
+            message["body"]["action"]["args"]["call"],
+            self.request["call"]
+        );
+        assert_eq!(
+            message["body"]["action"]["args"]["epoch"],
+            self.request["epoch"]
+        );
+        assert!(
+            self.prepare(now).is_err(),
+            "no second original-call dispatch"
+        );
+        message
+    }
+}
+fn fixed_timeout() -> Value {
+    json!({"code":"deadline_exceeded","message":"work deadline elapsed; effect unknown","retryable":false,"details":{"effect":"unknown"}})
+}
+fn fixed_admission_failure() -> Value {
+    json!({"code":"unavailable","message":"Browser work did not complete.","retryable":false,"details":{"effect":"unknown"}})
+}
+#[test]
+fn browser_speech_fences_before_unresolved_observation_backpressure() {
+    for kind in ["speech.start", "speech.work_done", "speech.work_intent"] {
+        let mut f =
+            ResultFixture::new("succeeded", json!({"status":"succeeded","summary":SUMMARY}));
+        #[cfg(feature = "private-ownership-foundation")]
+        f.fixture
+            .service
+            .private_provision_owner(
+                f.speech.surface(),
+                vec![
+                    "speech.start".into(),
+                    "speech.work_done".into(),
+                    "speech.work_intent".into(),
+                ],
+                Default::default(),
+            )
+            .unwrap();
+        f.report();
+        let mut cursor = f.prepare(999).unwrap();
+        let payload = match kind {
+            "speech.start" => json!({"utterance":"a".repeat(32),"position_ms":0}),
+            "speech.work_done" => {
+                json!({"turn":f.request["turn"],"call":f.request["call"],"epoch":1,"status":"cancelled","value":{"code":"cancelled","message":"Cancelled.","retryable":false}})
+            }
+            _ => {
+                json!({"turn":"4".repeat(32),"call":"5".repeat(32),"epoch":2,"name":"face.do","arguments":{"app":"browser","request":"open https://example.com/"}})
+            }
+        };
+        let frame = event(f.speech.surface(), kind, 1, payload);
+        let highwater = f.fixture.service.state.surface_sequences.clone();
+        f.fixture.service.state.runtime.unresolved_attempt =
+            Some(json!({"events":[],"boundary":[]}));
+        assert!(
+            f.fixture
+                .service
+                .record_surface_event(&f.speech, &frame, 999)
+                .is_err()
+        );
+        assert!(
+            f.fixture
+                .service
+                .state
+                .browser_custody
+                .retired_reports
+                .contains(f.request["request"].as_str().unwrap()),
+            "{kind} fences before backpressure"
+        );
+        assert_eq!(f.fixture.service.state.surface_sequences, highwater);
+        assert!(
+            f.fixture
+                .service
+                .poll_browser_result_dispatch(&f.speech, &mut cursor, 999, |_| panic!(
+                    "lifecycle event must prevent publication before guest resolves"
+                ))
+                .is_err()
+        );
+        f.fixture.service.state.runtime.unresolved_attempt = None;
+        f.fixture
+            .service
+            .record_surface_event(&f.speech, &frame, 999)
+            .unwrap();
+        assert_eq!(
+            f.fixture.service.state.surface_sequences[f.speech.surface()].0,
+            1
+        );
+    }
+}
+#[test]
+fn browser_stop_fences_before_unresolved_observation_backpressure() {
+    let mut f = Fixture::new();
+    f.admit();
+    f.open();
+    let id = "1".repeat(32);
+    let highwater = f.service.state.surface_sequences.clone();
+    let queue = serde_json::to_value(&f.service.state.router).unwrap();
+    // Model the durable unresolved boundary, not a compiled/native entry proof.
+    f.service.state.runtime.unresolved_attempt = Some(json!({"events":[],"boundary":[]}));
+    let stopped = event(
+        f.browser.surface(),
+        "browser.stopped",
+        2,
+        json!({"reason":"user_toolbar_stop"}),
+    );
+    assert!(
+        f.service
+            .record_surface_event(&f.browser, &stopped, 140)
+            .is_err()
+    );
+    assert!(f.service.state.browser_custody.work[&id].fenced);
+    assert_eq!(f.service.state.surface_sequences, highwater);
+    assert_eq!(
+        serde_json::to_value(&f.service.state.router).unwrap(),
+        queue
+    );
+    assert!(f.service.state.runtime.unresolved_attempt.is_some());
+    assert!(
+        f.dispatch("5", 141).is_err(),
+        "keep cannot begin while Stop awaits guest reconciliation"
+    );
+    f.service.state.runtime.unresolved_attempt = None;
+    f.service
+        .record_surface_event(&f.browser, &stopped, 142)
+        .unwrap();
+    assert_eq!(f.service.state.surface_sequences[f.browser.surface()].0, 2);
+    assert!(f.service.state.browser_custody.work[&id].fenced);
+}
+#[test]
+fn browser_result_failed_admission_releases_only_exact_sanitized_error() {
+    let mut f = ResultFixture::new("failed", fixed_admission_failure());
+    assert!(
+        f.prepare(130).is_err(),
+        "guest failure without authenticated outcome"
+    );
+    let private = json!({"code":"unavailable","message":"PRIVATE_CANARY https://example.com/private","retryable":true,"details":{"effect":"unknown"}});
+    f.outcome("failed", private);
+    let message = f.send(130);
+    assert_eq!(
+        message["body"]["action"]["args"]["value"],
+        fixed_admission_failure()
+    );
+    assert!(!message.to_string().contains("PRIVATE_CANARY"));
+    assert!(!message.to_string().contains("https://"));
+}
+#[test]
+fn browser_result_failed_admission_without_unknown_details_preserves_code() {
+    let value = json!({"code":"permission_denied","message":"Browser work did not complete.","retryable":false});
+    let mut f = ResultFixture::new("failed", value.clone());
+    f.outcome(
+        "failed",
+        json!({"code":"permission_denied","message":"PRIVATE_CANARY","retryable":true}),
+    );
+    assert_eq!(f.send(130)["body"]["action"]["args"]["value"], value);
+}
+#[test]
+fn browser_result_failed_admission_refuses_error_injection() {
+    let private = json!({"code":"unavailable","message":"PRIVATE_CANARY","retryable":true,"details":{"effect":"unknown"}});
+    for (label, status, value) in [
+        ("raw error", "failed", private.clone()),
+        (
+            "different code",
+            "failed",
+            json!({"code":"internal","message":"Browser work did not complete.","retryable":false,"details":{"effect":"unknown"}}),
+        ),
+        (
+            "missing unknown effect",
+            "failed",
+            json!({"code":"unavailable","message":"Browser work did not complete.","retryable":false}),
+        ),
+        (
+            "retryable",
+            "failed",
+            json!({"code":"unavailable","message":"Browser work did not complete.","retryable":true,"details":{"effect":"unknown"}}),
+        ),
+        (
+            "success",
+            "succeeded",
+            json!({"status":"succeeded","summary":SUMMARY}),
+        ),
+    ] {
+        let mut f = ResultFixture::new(status, value);
+        f.outcome("failed", private.clone());
+        assert!(f.prepare(130).is_err(), "{label}");
+    }
+}
+#[test]
+fn browser_result_failed_admission_cannot_export_arbitrary_error_details() {
+    let private = json!({"code":"unavailable","message":"private","retryable":true,"details":{"url":"PRIVATE_CANARY"}});
+    let mut redacted = private.clone();
+    redacted["message"] = json!("Browser work did not complete.");
+    redacted["retryable"] = json!(false);
+    let mut f = ResultFixture::new("failed", redacted);
+    f.outcome("failed", private);
+    assert!(
+        f.prepare(130).is_err(),
+        "Face rejects details other than exact unknown effect"
+    );
+}
+#[test]
+fn browser_result_queued_report_at_deadline_allows_only_fixed_unknown_timeout() {
+    for now in [1000, 1001] {
+        let mut f = ResultFixture::new("failed", fixed_timeout());
+        f.report();
+        let message = f.send(now);
+        assert_eq!(message["body"]["action"]["args"]["value"], fixed_timeout());
+    }
+    let mut early = ResultFixture::new("failed", fixed_timeout());
+    assert!(
+        early.prepare(999).is_err(),
+        "timeout cannot renew original deadline"
+    );
+    let mut no_report = ResultFixture::new("failed", fixed_timeout());
+    no_report.send(1000);
+}
+#[test]
+fn browser_result_success_requires_exact_minimal_value_and_success_report_digest() {
+    let success = json!({"status":"succeeded","summary":SUMMARY});
+    let mut f = ResultFixture::new("succeeded", success.clone());
+    f.report();
+    let request = f.request["request"].as_str().unwrap();
+    f.fixture
+        .service
+        .state
+        .browser_custody
+        .reports
+        .get_mut(request)
+        .unwrap()
+        .report_sha256 = "0".repeat(64);
+    assert!(
+        f.prepare(999).is_err(),
+        "a failed/different retained report cannot join success"
+    );
+    for value in [
+        json!({"status":"succeeded","summary":"PRIVATE_CANARY"}),
+        json!({"status":"succeeded","summary":SUMMARY,"url":"PRIVATE_CANARY"}),
+    ] {
+        let mut f = ResultFixture::new("succeeded", value);
+        f.report();
+        assert!(f.prepare(999).is_err());
+    }
+    let mut f = ResultFixture::new(
+        "failed",
+        json!({"code":"unavailable","message":"PRIVATE_CANARY","retryable":false}),
+    );
+    f.report();
+    assert!(
+        f.prepare(999).is_err(),
+        "retained report does not permit raw failure export"
+    );
+}
+#[test]
+fn browser_result_queued_success_expires_at_original_deadline_and_each_poll() {
+    let success = json!({"status":"succeeded","summary":SUMMARY});
+    let mut f = ResultFixture::new("succeeded", success.clone());
+    f.report();
+    assert!(f.prepare(1000).is_err());
+    assert!(f.prepare(1001).is_err());
+    let mut f = ResultFixture::new("succeeded", success);
+    f.report();
+    let mut attempt = f.prepare(999).unwrap();
+    assert!(
+        f.fixture
+            .service
+            .poll_browser_result_dispatch(&f.speech, &mut attempt, 1000, |_| panic!(
+                "late success cannot reach socket"
+            ),)
+            .is_err()
+    );
+}
+#[test]
+fn browser_result_failure_exceptions_preserve_current_authority_fences() {
+    for report in [false, true] {
+        for fence in [
+            "stopped",
+            "retired",
+            "speech epoch",
+            "router epoch",
+            "config",
+            "grant",
+        ] {
+            let mut f = ResultFixture::new(
+                "failed",
+                if report {
+                    fixed_timeout()
+                } else {
+                    fixed_admission_failure()
+                },
+            );
+            if report {
+                f.report();
+            } else {
+                f.outcome("failed", json!({"code":"unavailable","message":"private","retryable":true,"details":{"effect":"unknown"}}));
+            }
+            let now = if report { 1000 } else { 130 };
+            let mut attempt = f.prepare(now).unwrap();
+            let id = f.request["request"].as_str().unwrap().to_owned();
+            match fence {
+                "stopped" => {
+                    f.fixture
+                        .service
+                        .state
+                        .dispatches
+                        .get_mut(&id)
+                        .unwrap()
+                        .stopped = true
+                }
+                "retired" => {
+                    f.fixture
+                        .service
+                        .state
+                        .browser_custody
+                        .retired_reports
+                        .insert(id);
+                }
+                "speech epoch" => {
+                    f.fixture
+                        .service
+                        .state
+                        .surface_epochs
+                        .insert(f.speech.surface().into(), 2);
+                }
+                "router epoch" => {
+                    f.fixture
+                        .service
+                        .state
+                        .surface_epochs
+                        .insert(f.router.surface().into(), 2);
+                }
+                "config" => {
+                    let mut files = f.fixture.service.state.runtime.files.files().clone();
+                    files.remove("/code/face/work.json");
+                    f.fixture.service.state.runtime.files =
+                        crate::filesystem::Snapshot::new(files).unwrap();
+                }
+                "grant" => {
+                    f.speech = crate::surface::browser_test_session(
+                        f.speech.surface(),
+                        f.fixture.setup["manifest"]["id"].as_str().unwrap(),
+                        include_bytes!("../../../spec/catalogs/intent.catalog.v2.json"),
+                        INTENT_PIN,
+                        &[],
+                    );
+                }
+                _ => unreachable!(),
+            }
+            assert!(
+                f.fixture
+                    .service
+                    .poll_browser_result_dispatch(&f.speech, &mut attempt, now, |_| panic!(
+                        "fence must precede socket poll"
+                    ),)
+                    .is_err(),
+                "{report}/{fence}"
+            );
+        }
+    }
+}
 #[test]
 fn browser_assignment_receiver_queue_and_custody_are_one_commit() {
     use std::sync::{

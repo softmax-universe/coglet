@@ -354,8 +354,11 @@ impl RuntimeService {
         });
         if next.runtime.files.files().get("/code/face/work.json")
             != successor.files.files().get("/code/face/work.json")
+            || next.runtime.files.files().get("/code/bin/step.wasm")
+                != successor.files.files().get("/code/bin/step.wasm")
         {
-            // Replacement never retargets a committed but not-yet-prepared do.
+            // A code/configuration successor never inherits old browser
+            // publication authority, including an unprepared original request.
             let retired: Vec<_> = next
                 .runtime
                 .pending_actions
