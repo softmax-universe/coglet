@@ -68,7 +68,9 @@ and original open/keep reservations in the existing WAL. It checks the installed
 artifact, exact configuration, independent sessions/epochs and finite arguments
 before reserving an opaque original transport attempt. It never returns public
 operation bytes: one nonblocking poll under current Store/runtime/session custody
-advances the attempt's monotone byte cursor. Pending releases the writer and the
+advances the attempt's monotone cursor across the whole ordinary socket frame
+(four-byte length prefix and CBOR body, not a raw payload followed by an unchecked
+buffered send). Pending releases the writer and the
 next poll rechecks authority; lost/reopened attempts cannot recreate a sender.
 Retained IDs are audit/reconciliation only, not permission to send again.
 `browser.stopped`, source revocation
@@ -96,11 +98,13 @@ outer deadline while rewriting the original tuple is not supported or inferred.
 The managed TargetPin loader supports an explicit bounded flat catalog composition
 for independently authenticated intent/browser pins; omission is unchanged.
 
-Host integration is not yet acceptance-complete: the installed work-service
-adapter does not call this local bridge, origin/executor delivery and final
-transport-poll fencing still need a joined integration proof, and no protected
-browser target is enabled by default. Do not install/grant this as a working Face
-consumer from component tests alone. Unconfigured and historical WorkRouter links
+Host integration is explicit and local-only: the installed separate-process
+work-service adapter does not own these opaque runtime/session handles and stays
+on v1; no remote evidence-transfer authority is inferred. The normal-library
+composition test below exercises the guarded local path, not that installed
+service. No protected browser target is enabled by default. Do not install/grant
+this as a working Face consumer from component tests alone. Unconfigured and
+historical WorkRouter links
 retain the old intent pin and refuse `do`. The later portable joined-custody leaf
 owns the full compiled guest fault/recovery and receiver-ack matrix; native
 enrollment, publisher trust, installation and provider proof remain separate
@@ -120,6 +124,23 @@ browser effects or a joined authenticated execution path.
 This additional check builds bounded-memory Wasm, applies the existing R3
 publication transform to a separate artifact and executes that actual guest in
 WAMR against a schema-valid large synthetic snapshot and a later inbox receipt.
-It proves the SDK's bounded WASI seek/read path and guest open/keep/result
-staging, not authenticated receipt delivery, Store joining, enrollment or effects.
-A plain unbounded `cargo build` output is not an admissible consumer artifact.
+It proves the SDK's bounded WASI seek/read path and guest open/keep/result staging.
+On Linux the same command additionally runs
+`signed_compiled_browser_joins_opaque_store_custody`: real signed consumer install,
+negotiated public SurfaceSessions, actual compiled guest actions, framed socket
+polls, authenticated runtime receipt admission, opaque import into origin/executor
+Stores, joined completion and fixed report return under the Store writer. Missing
+receiver installation and missing joined evidence are negative controls, and an
+independent SQLite writer must be excluded during final publication. A local
+post-terminal fence prevents subsequent publication while preserving audit facts.
+Browser responses and peering ingress identity are trusted-host fixture inputs;
+this is not native browser enrollment, cross-process custody transfer, a provider
+result or the full portable fault matrix. A plain unbounded `cargo build` output
+is not an admissible consumer artifact.
+
+The reviewed Wasm SHA-256 is mandatory deployment data, authenticated against the
+actual installed code. This check prints the actual artifact digest; it does not
+create a signing key or approve deployment. Path remapping removes absolute source
+strings but is not a byte-reproducibility guarantee: Cargo path-package identities
+can still change code layout across checkouts. A rebuild with different bytes
+requires its own reviewed exact digest; never substitute a role or source hash.

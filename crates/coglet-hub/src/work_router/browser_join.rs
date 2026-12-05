@@ -399,12 +399,15 @@ impl Store {
             .db
             .transaction_with_behavior(TransactionBehavior::Immediate)?;
         let (item, _) = guard_item(&tx, WorkRole::Executor, request)?;
-        if item.body.as_ref()
-            != Some(
-                &runtime
-                    .browser_work_request(request)
-                    .map_err(|_| Error::Denied)?,
-            )
+        let original = runtime
+            .browser_work_request(request)
+            .map_err(|_| Error::Denied)?;
+        // Terminal compaction deliberately drops item.body. A lifecycle fence
+        // must still cut off a not-yet-published return using the retained digest
+        // and original tuple, rather than becoming unavailable after completion.
+        if item.digest != digest(&original)?
+            || tuple(&skeleton(&item)?)? != tuple(&original)?
+            || item.body.as_ref().is_some_and(|body| body != &original)
         {
             return Err(Error::Denied);
         }

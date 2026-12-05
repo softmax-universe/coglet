@@ -44,6 +44,7 @@ use sha2::{Digest, Sha256};
 
 mod adapter;
 mod browser;
+pub(crate) use browser::validate_peering_intent;
 mod memory_executor;
 pub use adapter::{
     ActOutcome, ActionRecord, AdapterEpoch, AdapterNow, MAX_ACTION_AHEAD_US, MAX_ACTIONS,

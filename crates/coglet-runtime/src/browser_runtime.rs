@@ -353,7 +353,14 @@ impl RuntimeService {
                 );
             }
         };
-        let bytes = self.prepare_dispatch_with_browser(session, action_id, now, Some(work))?;
+        let payload = self.prepare_dispatch_with_browser(session, action_id, now, Some(work))?;
+        // Own the complete ordinary socket frame before the first write. A caller
+        // must not expose a header outside the writer fence or hand raw CBOR to
+        // a buffered Link::send after that fence has been released.
+        let len = u32::try_from(payload.len()).map_err(|_| "browser frame too large")?;
+        let mut bytes = Vec::with_capacity(4 + payload.len());
+        bytes.extend_from_slice(&len.to_be_bytes());
+        bytes.extend_from_slice(&payload);
         Ok(BrowserDispatchAttempt {
             instance,
             request: request_id.to_owned(),
@@ -388,7 +395,10 @@ impl RuntimeService {
                 .dispatches
                 .get(&attempt.action)
                 .ok_or("unavailable: original browser dispatch missing")?;
-            if d.browser_poll_bytes(&attempt.request, now)? != attempt.bytes {
+            let payload = d.browser_poll_bytes(&attempt.request, now)?;
+            if attempt.bytes.get(4..) != Some(payload.as_slice())
+                || attempt.bytes.get(..4) != Some((payload.len() as u32).to_be_bytes().as_slice())
+            {
                 return Err("permission_denied: original browser transport bytes differ".into());
             }
             Ok(())

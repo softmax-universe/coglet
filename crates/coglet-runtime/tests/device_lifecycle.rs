@@ -13,6 +13,8 @@
 //! guest through the handler's shared RuntimeService (not an adapter socket).
 #![cfg(target_os = "linux")]
 
+#[path = "support/browser_joined.rs"]
+mod browser_joined;
 #[path = "support/browser_registration.rs"]
 mod browser_registration;
 #[path = "support/installed_basis.rs"]

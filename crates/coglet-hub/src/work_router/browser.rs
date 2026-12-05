@@ -56,6 +56,53 @@ fn binding(tx: &Connection, link: &str) -> Result<BrowserBinding> {
     }
     Ok(binding)
 }
+/// Select a catalog only from an exact active WorkLink and its authenticated
+/// installation. Generic peering routes and historical links remain v1. This
+/// validates shape, not execution or disclosure authority; ordinary peering and
+/// WorkRouter guards still run independently under the same writer.
+pub(crate) fn validate_peering_intent(
+    tx: &Transaction<'_>,
+    route: &Value,
+    outbound: bool,
+) -> Result<()> {
+    let operation = field(route, "capability")?;
+    let report = operation == "intent.report";
+    let local = field(route, if outbound { "sender" } else { "receiver" })?;
+    let remote = field(route, if outbound { "receiver" } else { "sender" })?;
+    let origin = field(route, if report { "target" } else { "origin" })?;
+    let executor = field(route, if report { "origin" } else { "target" })?;
+    let role = if outbound == report {
+        WorkRole::Executor
+    } else {
+        WorkRole::Origin
+    };
+    let mut q = tx.prepare(
+        "SELECT link FROM work_router_links
+        WHERE role=?1 AND household=?2 AND local_router=?3 AND remote_router=?4
+          AND origin=?5 AND executor=?6 AND owner=?7 AND active=1",
+    )?;
+    let ids: Vec<String> = q
+        .query_map(
+            params![
+                role.as_str(),
+                field(route, "household")?,
+                local,
+                remote,
+                origin,
+                executor,
+                field(&route["payload"], "owner")?
+            ],
+            |r| r.get(0),
+        )?
+        .collect::<std::result::Result<_, _>>()?;
+    // A route cannot choose between differently pinned owners or registrations.
+    let id = match ids.as_slice() {
+        [] => return intent_contract::validate_payload(operation, &route["payload"]),
+        [id] => id,
+        _ => return Err(Error::Denied),
+    };
+    validate(tx, id, operation, &route["payload"])
+}
 /// Resolve only an explicitly installed per-link catalog, never the payload.
 /// Reports/cancels retain the historical common shape under either catalog.
 pub(super) fn validate(

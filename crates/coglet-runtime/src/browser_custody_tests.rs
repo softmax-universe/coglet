@@ -429,9 +429,78 @@ fn browser_custody_pending_poll_rechecks_fence_before_transport() {
         "a refused continuation cannot be revived"
     );
 }
-/// Actual kernel partial-write probe for the opaque payload cursor. This is
-/// deliberately NOT a framed SurfaceSession/installed adapter transport test.
+/// Actual framed socket/cursor probe with trusted-host fixture authority; not
+/// an installed adapter, signed registration or native enrollment proof.
 #[cfg(unix)]
+#[test]
+fn browser_custody_framed_socket_decodes_one_original_action() {
+    use std::{
+        io::{Read, Write},
+        task::Poll,
+    };
+    let mut f = Fixture::new();
+    f.admit();
+    let mut attempt = f.dispatch("4", 120).unwrap();
+    let (mut sender, mut receiver) = std::os::unix::net::UnixStream::pair().unwrap();
+    sender.set_nonblocking(true).unwrap();
+    // Deliberately split every header byte and the body. Both are protected by
+    // the same cursor and fresh authority check, not a separate buffered send.
+    while !attempt.finished() {
+        assert!(matches!(
+            f.service
+                .poll_browser_work_dispatch(
+                    &f.registration,
+                    &f.router,
+                    &f.browser,
+                    &mut attempt,
+                    125,
+                    |bytes| Poll::Ready(sender.write(&bytes[..bytes.len().min(3)]))
+                )
+                .unwrap(),
+            Poll::Ready(Ok(_))
+        ));
+    }
+    let mut header = [0; 4];
+    receiver.read_exact(&mut header).unwrap();
+    let mut body = vec![0; u32::from_be_bytes(header) as usize];
+    receiver.read_exact(&mut body).unwrap();
+    let message: Value = coglet_types::decode("surface-message", &body)
+        .unwrap()
+        .deserialized()
+        .unwrap();
+    assert_eq!(message["type"], "act");
+    assert_eq!(message["body"]["action"]["id"], "4".repeat(32));
+    assert_eq!(message["body"]["grant_epoch"], 1);
+    assert_eq!(
+        message["body"]["action"]["args"],
+        json!({"url":"https://example.com/","task_label":TASK_LABEL})
+    );
+    receiver.set_nonblocking(true).unwrap();
+    assert_eq!(
+        receiver.read(&mut header).unwrap_err().kind(),
+        std::io::ErrorKind::WouldBlock
+    );
+}
+#[test]
+fn browser_custody_corrupt_frame_header_refuses_before_write() {
+    let mut f = Fixture::new();
+    f.admit();
+    let mut attempt = f.dispatch("4", 120).unwrap();
+    attempt.bytes[0] ^= 1;
+    assert!(
+        f.service
+            .poll_browser_work_dispatch(
+                &f.registration,
+                &f.router,
+                &f.browser,
+                &mut attempt,
+                125,
+                |_| panic!("corrupt framing must never reach transport")
+            )
+            .is_err()
+    );
+    assert!(attempt.finished());
+}
 #[test]
 fn browser_custody_real_socket_partial_write_fences_before_next_poll() {
     use std::{
