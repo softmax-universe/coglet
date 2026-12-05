@@ -86,8 +86,8 @@ final class MacOSAutomationSurface: ExtensionSurfaceAuthorizedHandler {
             // between any two synthesized events, independently of the grant.
             let permitted = stepEnabled
             try await steps.perform(step, authorized: { authorized() && permitted() }) { [emit] reason in
-                emit?("macos.interrupted", .map([.init(key: "action_id", value: .text(actionID)),
-                                                .init(key: "reason", value: .text(reason.rawValue))]))
+                emit?("macos.interrupted", .map([.init("action_id", .text(actionID)),
+                                                .init("reason", .text(reason.rawValue))]))
             }
             return .map([])
         default:

@@ -43,7 +43,7 @@ final class MacOSAppDiscovery {
             let leftRunning = running[$0] != nil
             return leftRunning == (running[$1] != nil) ? $0 < $1 : leftRunning
         }
-        return .map([.init(key: "apps", value: .array(ids.prefix(512).compactMap { id in
+        return .map([.init("apps", .array(ids.prefix(512).compactMap { id -> CBORValue? in
             guard let url = apps[id] else { return nil }
             let bundle = Bundle(url: url)
             let name = running[id] ?? bundle?.object(forInfoDictionaryKey: "CFBundleDisplayName") as? String
@@ -54,11 +54,11 @@ final class MacOSAppDiscovery {
                 || !(bundle?.urls(forResourcesWithExtension: "sdef", subdirectory: nil) ?? []).isEmpty
                 || bundle?.object(forInfoDictionaryKey: "OSAScriptingDefinition") != nil
             return .map([
-                .init(key: "bundle_id", value: .text(id)),
-                .init(key: "name", value: .text(Self.bounded(name))),
-                .init(key: "running", value: .boolean(running[id] != nil)),
-                .init(key: "has_adapter", value: .boolean(hasAdapter(id))),
-                .init(key: "supports_scripting", value: .boolean(scriptable))
+                .init("bundle_id", .text(id)),
+                .init("name", .text(Self.bounded(name))),
+                .init("running", .boolean(running[id] != nil)),
+                .init("has_adapter", .boolean(hasAdapter(id))),
+                .init("supports_scripting", .boolean(scriptable))
             ])
         }))])
     }

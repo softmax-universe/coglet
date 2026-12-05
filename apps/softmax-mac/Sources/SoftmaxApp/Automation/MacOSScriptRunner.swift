@@ -55,9 +55,9 @@ struct MacOSScriptResult: Sendable {
     let truncated: Bool
 
     var wire: CBORValue {
-        .map([.init(key: "exit_status", value: .unsigned(status)),
-              .init(key: "output", value: .text(output)),
-              .init(key: "truncated", value: .boolean(truncated))])
+        .map([.init("exit_status", .unsigned(status)),
+              .init("output", .text(output)),
+              .init("truncated", .boolean(truncated))])
     }
 }
 
@@ -278,8 +278,8 @@ enum MacOSBoundedProcess {
               posix_spawn_file_actions_adddup2(&actions, output, STDERR_FILENO) == 0 else {
             throw ExtensionSurfaceFailure.unavailable
         }
-        var argv = ([path] + arguments).map { strdup($0) }
-        var env = ["PATH=/usr/bin:/bin", "HOME=\(NSHomeDirectory())", "LANG=en_US.UTF-8"].map { strdup($0) }
+        var argv: [UnsafeMutablePointer<CChar>?] = ([path] + arguments).map { strdup($0) }
+        var env: [UnsafeMutablePointer<CChar>?] = ["PATH=/usr/bin:/bin", "HOME=\(NSHomeDirectory())", "LANG=en_US.UTF-8"].map { strdup($0) }
         defer { argv.forEach { free($0) }; env.forEach { free($0) } }
         guard argv.allSatisfy({ $0 != nil }), env.allSatisfy({ $0 != nil }) else { throw ExtensionSurfaceFailure.exhausted }
         argv.append(nil)

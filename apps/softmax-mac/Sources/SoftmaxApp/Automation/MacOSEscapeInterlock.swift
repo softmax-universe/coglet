@@ -119,7 +119,7 @@ final class MacOSEscapeInterlock: @unchecked Sendable {
             if let loop {
                 // Queue a stop even when startup has armed the port but has
                 // yet to enter CFRunLoopRun.
-                CFRunLoopPerformBlock(loop, kCFRunLoopDefaultMode) { CFRunLoopStop(loop) }
+                CFRunLoopPerformBlock(loop, CFRunLoopMode.defaultMode.rawValue) { CFRunLoopStop(loop) }
                 CFRunLoopWakeUp(loop)
             }
             return interruption

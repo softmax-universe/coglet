@@ -239,7 +239,7 @@ final class MacOSStepConsentTests: XCTestCase {
     }
 
     private func wire(_ fields: [String: CBORValue]) -> CBORValue {
-        .map(fields.map { .init(key: $0.key, value: $0.value) })
+        .map(fields.map { .init($0.key, $0.value) })
     }
 
     private func expectFailure(_ expected: ExtensionSurfaceFailure, _ body: () async throws -> Void,
