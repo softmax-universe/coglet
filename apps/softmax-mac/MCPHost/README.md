@@ -324,6 +324,14 @@ admission (including calls paused in lease IO/stdio slot acquisition) and dismis
 pending consent. Restoring a previous schema cannot revive earlier authority;
 unchanged tools retain theirs.
 
+The closed numeric schema profile restores lexical number tokens as exact
+`NSDecimalNumber` values before validation, rejecting tokens whose decimal
+value cannot be preserved. Integer membership and nested enum/const/uniqueItems
+equality never use Double rounding. Decimal arithmetic that loses precision also
+fails closed; this can
+reject otherwise valid JSON numbers outside the host's exact numeric profile
+rather than validate rounded values and forward different original bytes.
+
 `localServers` pins absolute executable paths, explicit arguments and binary
 hashes, with an explicit-only environment. Treat that environment as NON-SECRET
 configuration. `artifacts` pins every reviewed script/config file as

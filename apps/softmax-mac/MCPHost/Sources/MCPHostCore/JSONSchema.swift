@@ -7,7 +7,7 @@ import CoreFoundation
 public enum MCPJSONSchema {
     private static let supported: Set<String> = ["$schema", "$id", "$defs", "definitions", "$ref", "title", "description", "default", "examples", "deprecated", "readOnly", "writeOnly", "type", "properties", "required", "additionalProperties", "items", "prefixItems", "minItems", "maxItems", "uniqueItems", "minLength", "maxLength", "pattern", "enum", "const", "minimum", "maximum", "exclusiveMinimum", "exclusiveMaximum", "multipleOf", "allOf", "anyOf", "oneOf", "not", "minProperties", "maxProperties"]
     public static func checkSchema(_ schemaJSON: String) throws {
-        let root = try JSONSerialization.jsonObject(with: Data(schemaJSON.utf8), options: [.fragmentsAllowed])
+        let root = try exactJSON(schemaJSON)
         try check(root, depth: 0)
     }
     private static func check(_ schema: Any, depth: Int) throws {
@@ -41,8 +41,7 @@ public enum MCPJSONSchema {
         if let required = object["required"], !(required is [String]) { throw MCPFailure("invalid_argument", "schema required") }
         for key in ["minItems", "maxItems", "minLength", "maxLength", "minProperties", "maxProperties"] {
             if let value = object[key] {
-                guard let number = value as? NSNumber, !isBoolean(number), number.doubleValue >= 0,
-                      number.doubleValue.rounded() == number.doubleValue else { throw MCPFailure("invalid_argument", "schema bound") }
+                guard let number = value as? NSNumber, isInteger(number), number.decimalValue >= 0 else { throw MCPFailure("invalid_argument", "schema bound") }
             }
         }
         for key in ["minimum", "maximum", "exclusiveMinimum", "exclusiveMaximum", "multipleOf"] {
@@ -59,14 +58,83 @@ public enum MCPJSONSchema {
     }
     public static func validate(_ argsJSON: String, schemaJSON: String) throws {
         do {
-            let root = try JSONSerialization.jsonObject(with: Data(schemaJSON.utf8), options: [.fragmentsAllowed])
-            let value = try JSONSerialization.jsonObject(with: Data(argsJSON.utf8), options: [.fragmentsAllowed])
+            let root = try exactJSON(schemaJSON)
+            let value = try exactJSON(argsJSON)
             // MCP tools/call arguments are objects, including a zero-property object.
             guard value is [String: Any], try matches(value, schema: root, root: root, depth: 0) else {
                 throw MCPFailure("invalid_argument", "arguments do not match pinned schema")
             }
         } catch let error as MCPFailure { throw error }
         catch { throw MCPFailure("invalid_argument", "invalid argument JSON") }
+    }
+    // Foundation may round JSON numbers before returning NSNumber (and Linux
+    // NSNumber.decimalValue can also round Int64). Protect number tokens before
+    // Foundation parses the document, then restore exact NSDecimalNumbers.
+    // Strings are consumed atomically, never interpreted as number tokens.
+    private static let numericTokens = try! NSRegularExpression(
+        pattern: #""(?:[^"\\]|\\.)*"|(-?(?:0|[1-9][0-9]*)(?:\.[0-9]+)?(?:[eE][+-]?[0-9]+)?)"#)
+    private static func canonicalNumber(_ token: String) -> String? {
+        var text = token.lowercased()
+        let negative = text.hasPrefix("-")
+        if negative { text.removeFirst() }
+        let parts = text.split(separator: "e", omittingEmptySubsequences: false)
+        guard parts.count <= 2 else { return nil }
+        var exponent = 0
+        if parts.count == 2 {
+            guard let parsed = Int(parts[1]), (-1000...1000).contains(parsed) else { return nil }
+            exponent = parsed
+        }
+        let mantissa = parts[0].split(separator: ".", omittingEmptySubsequences: false)
+        guard mantissa.count <= 2 else { return nil }
+        if mantissa.count == 2 { exponent -= mantissa[1].count }
+        var digits = mantissa.joined()
+        while digits.first == "0" { digits.removeFirst() }
+        if digits.isEmpty { return "0" }
+        while digits.last == "0" { digits.removeLast(); exponent += 1 }
+        return (negative ? "-" : "") + digits + "e" + String(exponent)
+    }
+    private static func exactJSON(_ json: String) throws -> Any {
+        // Validate original grammar before any token substitution. Its rounded
+        // numeric values are deliberately discarded.
+        _ = try JSONSerialization.jsonObject(with: Data(json.utf8), options: [.fragmentsAllowed])
+        let source = json as NSString
+        let tokens = numericTokens.matches(in: json, range: NSRange(location: 0, length: source.length))
+        // Pick a marker absent from ALL decoded source strings, including
+        // escaped keys, so a caller cannot forge a numeric wrapper.
+        var strings = Set<String>()
+        for token in tokens where token.range(at: 1).location == NSNotFound {
+            let text = source.substring(with: token.range)
+            if let string = try JSONSerialization.jsonObject(with: Data(text.utf8), options: [.fragmentsAllowed]) as? String { strings.insert(string) }
+        }
+        var marker = "__coglet_exact_number"
+        while strings.contains(marker) { marker += "_" }
+        let protected = NSMutableString(string: json)
+        for match in tokens.reversed() {
+            let range = match.range(at: 1)
+            if range.location == NSNotFound { continue }
+            let token = source.substring(with: range)
+            let number = NSDecimalNumber(string: token, locale: Locale(identifier: "en_US_POSIX"))
+            guard let original = canonicalNumber(token), canonicalNumber(number.stringValue) == original else {
+                throw MCPFailure("invalid_argument", "JSON number exceeds exact numeric profile")
+            }
+            protected.replaceCharacters(in: range, with: "{\"\(marker)\":\"\(token)\"}")
+        }
+        let parsed = try JSONSerialization.jsonObject(with: Data((protected as String).utf8), options: [.fragmentsAllowed])
+        func restore(_ value: Any) -> Any {
+            if let map = value as? [String: Any] {
+                if let token = map[marker] as? String { return NSDecimalNumber(string: token, locale: Locale(identifier: "en_US_POSIX")) }
+                return map.mapValues { restore($0) }
+            }
+            if let array = value as? [Any] { return array.map { restore($0) } }
+            return value
+        }
+        return restore(parsed)
+    }
+    private static func isInteger(_ number: NSNumber) -> Bool {
+        guard !isBoolean(number) else { return false }
+        var value = number.decimalValue, rounded = Decimal()
+        NSDecimalRound(&rounded, &value, 0, .plain)
+        return value == rounded
     }
     private static func isBoolean(_ number: NSNumber) -> Bool { CFGetTypeID(number) == CFBooleanGetTypeID() }
     private static func type(_ value: Any, _ name: String) -> Bool {
@@ -77,12 +145,21 @@ public enum MCPJSONSchema {
         case "null": return value is NSNull
         case "boolean": return (value as? NSNumber).map(isBoolean) ?? false
         case "number": return (value as? NSNumber).map { !isBoolean($0) } ?? false
-        case "integer": return (value as? NSNumber).map { !isBoolean($0) && $0.doubleValue.rounded() == $0.doubleValue } ?? false
+        case "integer": return (value as? NSNumber).map(isInteger) ?? false
         default: return false
         }
     }
     private static func equal(_ a: Any, _ b: Any) -> Bool {
-        if let x = a as? NSNumber, let y = b as? NSNumber, isBoolean(x) != isBoolean(y) { return false }
+        if let x = a as? NSNumber, let y = b as? NSNumber {
+            if isBoolean(x) || isBoolean(y) { return isBoolean(x) && isBoolean(y) && x.boolValue == y.boolValue }
+            return x.decimalValue == y.decimalValue
+        }
+        if let x = a as? [String: Any], let y = b as? [String: Any] {
+            return Set(x.keys) == Set(y.keys) && x.allSatisfy { key, value in equal(value, y[key]!) }
+        }
+        if let x = a as? [Any], let y = b as? [Any] {
+            return x.count == y.count && zip(x, y).allSatisfy { equal($0.0, $0.1) }
+        }
         return NSDictionary(dictionary: ["v": a]).isEqual(to: ["v": b])
     }
     private static func matches(_ value: Any, schema: Any, root: Any, depth: Int) throws -> Bool {
@@ -149,9 +226,17 @@ public enum MCPJSONSchema {
                 let b = bound.decimalValue
                 if key == "minimum" && n < b || key == "maximum" && n > b || key == "exclusiveMinimum" && n <= b || key == "exclusiveMaximum" && n >= b { return false }
                 if key == "multipleOf" {
-                    var quotient = n / b, rounded = Decimal()
+                    var numerator = n, denominator = b, quotient = Decimal(), rounded = Decimal()
+                    guard NSDecimalDivide(&quotient, &numerator, &denominator, .plain) == .noError else {
+                        throw MCPFailure("invalid_argument", "schema arithmetic exceeds exact numeric profile")
+                    }
                     NSDecimalRound(&rounded, &quotient, 0, .plain)
                     if quotient != rounded { return false }
+                    var product = Decimal()
+                    guard NSDecimalMultiply(&product, &rounded, &denominator, .plain) == .noError else {
+                        throw MCPFailure("invalid_argument", "schema arithmetic exceeds exact numeric profile")
+                    }
+                    if product != n { return false }
                 }
             }
         }
