@@ -482,10 +482,52 @@ mod tests {
             "native-pause-single-step",
             "native-single-step-requires-pause",
             "native-lifecycle-start-stop",
+            "native-alias-pause-step-canonical-retry",
         ] {
             let want = expected(case);
             check(&frames_of(&want), &want).unwrap_or_else(|e| panic!("{case}: {e}"));
         }
+    }
+
+    #[test]
+    fn alias_oracle_requires_canonical_custody_and_one_native_step() {
+        let want = expected("native-alias-pause-step-canonical-retry");
+        let good = frames_of(&want);
+        check(&good, &want).unwrap();
+        for (id, canonical, alias) in [
+            ("12".repeat(16), "manage.pause", "debug.pause"),
+            ("13".repeat(16), "manage.step", "debug.step"),
+        ] {
+            for field in ["request", "scope"] {
+                let mut bad = frames_of(&want);
+                bad.last_mut().unwrap().state["receiver"]["operations"][&id][field]["method"] =
+                    json!(alias);
+                assert!(check(&bad, &want).is_err(), "retained {alias} in {field}");
+            }
+            let mut bad = frames_of(&want);
+            for row in bad.last_mut().unwrap().state["receiver"]["audit"]
+                .as_array_mut()
+                .unwrap()
+            {
+                if row["method"] == canonical {
+                    row["method"] = json!(alias);
+                }
+            }
+            assert!(check(&bad, &want).is_err(), "retained {alias} audit");
+        }
+        let mut duplicate = frames_of(&want);
+        duplicate.insert(
+            1,
+            Frame {
+                state: good[0].state.clone(),
+                journal: good[0].journal.clone(),
+                log_stream: good[0].log_stream.clone(),
+            },
+        );
+        assert!(
+            check(&duplicate, &want).is_err(),
+            "duplicate native step accepted"
+        );
     }
 
     #[test]
