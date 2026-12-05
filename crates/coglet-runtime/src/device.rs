@@ -595,6 +595,7 @@ impl DeviceHandler {
         )
     }
 
+    #[cfg(test)]
     fn peek_identity(&self, coglet: &str) -> Result<Value> {
         // Recovery installs the sole service while retaining the original WAL
         // lock. Identity inspection must not do a separate repair/open cycle.
