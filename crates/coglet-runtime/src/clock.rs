@@ -174,6 +174,27 @@ fn sample() -> Result<(String, u64)> {
     Err("supervisor clock continuity is not implemented on this platform".into())
 }
 impl RuntimeService {
+    /// Read-only native supervisor mapping: (runtime microseconds, continuous
+    /// kernel microseconds) from ONE sample in the already durable epoch.
+    /// This is metadata, not authority or a cross-host clock mapping. Missing,
+    /// unhealthy, rebooted or rolled-back epochs fail without changing the WAL.
+    pub fn supervised_clock_mapping(&self) -> Result<(u64, u64)> {
+        if !self.store.is_healthy() {
+            return Err("runtime requires WAL recovery".into());
+        }
+        let anchor = self
+            .state
+            .clock_anchor
+            .as_ref()
+            .ok_or("runtime clock mapping missing")?;
+        let (boot, micros) = self.clock_sample()?;
+        let logical = anchor.at(&boot, micros)?;
+        if logical < self.state.runtime.time {
+            return Err("supervised clock is behind durable runtime".into());
+        }
+        Ok((logical, micros))
+    }
+
     /// One kernel sample mapped through the already durable native epoch.
     /// Observation must not create a mapping or guess one for legacy WALs.
     pub(crate) fn policy_clock_mapping(&self) -> Result<serde_json::Value> {
@@ -367,6 +388,32 @@ mod tests {
                 .contains("no supervised clock anchor")
         );
         drop(legacy);
+        std::fs::remove_dir_all(dir).unwrap();
+    }
+    #[test]
+    fn read_only_supervisor_mapping_preserves_exact_recovered_epoch() {
+        let (dir, setup) = fixture("app-mapping");
+        let path = dir.join("wal");
+        let mut service = RuntimeService::open(&path, &setup, 128).unwrap();
+        assert!(service.supervised_clock_mapping().is_err());
+        let first = service.supervised_at("boot-a".into(), 100).unwrap();
+        drop(service);
+        let mut service = RuntimeService::open(&path, &setup, 128).unwrap();
+        service.test_clock_sample = Some(std::sync::Arc::new(|| Ok(("boot-a".into(), 9_000_100))));
+        let before = std::fs::read(&path).unwrap();
+        assert_eq!(
+            service.supervised_clock_mapping().unwrap(),
+            (first + 9_000_000, 9_000_100)
+        );
+        assert_eq!(
+            std::fs::read(&path).unwrap(),
+            before,
+            "sampling must not rewrite the WAL"
+        );
+        service.test_clock_sample = Some(std::sync::Arc::new(|| Ok(("boot-b".into(), 9_000_100))));
+        assert!(service.supervised_clock_mapping().is_err());
+        assert_eq!(std::fs::read(&path).unwrap(), before);
+        drop(service);
         std::fs::remove_dir_all(dir).unwrap();
     }
     #[test]

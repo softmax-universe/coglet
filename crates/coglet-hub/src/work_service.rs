@@ -32,7 +32,7 @@
 //!   NON-private pinned link; ledger paths also refuse private links.
 //! * the Witness comes from the administrator-pinned `WorkLink`, never the wire.
 //!
-//! Clocks (all explicit, trusted deployment input; NOT automatic app integration):
+//! Clocks (all explicit, trusted deployment input; never cross-host discovery):
 //! the runtime `hello_reply` carries no clock anchor and the runtime translates
 //! only the OUTER `action.deadline`. Three epochs exist and are never conflated:
 //! * adapter clock = `adapter_clock_at_start_us` + elapsed. Sent in
@@ -42,6 +42,10 @@
 //!   stays in the runtime's epoch and is never rewritten. The two starting values
 //!   are independent and need not be zero or equal.
 //! * peering `WorkLink.clock_offset` maps router epochs and is not touched here.
+//!
+//! The app-owned supervisor may provide a current helper sample paired with
+//! native continuous time. This opt-in mapping includes launch delay and sleep;
+//! omission retains the historical explicit process-relative configuration.
 //!
 //! Both clocks run only for `lifetime_s` (bounded by [`MAX_LIFETIME_S`]); after
 //! that no sample exists, every operation fails closed and the adapter stops.
@@ -101,6 +105,11 @@ pub struct Settings {
     /// ACTUAL runtime epoch value (microseconds, > 0) at service start: the
     /// epoch of nested `intent.args.deadline`. Independent of the adapter clock.
     pub runtime_epoch_at_start_us: u64,
+    /// Optional same-host continuous-time sample paired with the runtime epoch.
+    /// Supplied only by the trusted parent over its inherited helper channel.
+    /// When present, native sampling accounts for launch delay and suspension.
+    #[serde(default)]
+    pub runtime_continuous_at_sample_us: Option<u64>,
     /// Bounded service lifetime in seconds (1..=[`MAX_LIFETIME_S`]).
     pub lifetime_s: u64,
 }
@@ -112,6 +121,39 @@ pub struct Clocks {
     adapter0: u64,
     runtime0: u64,
     lifetime: Duration,
+    native: Option<NativeEpoch>,
+}
+
+/// Native same-host epoch, not discovery or a cross-host offset. Boot identity
+/// and checked continuous time keep launch delay/sleep out of inferred epochs.
+#[derive(Clone, Copy, Debug)]
+pub(crate) struct NativeEpoch {
+    boot: [u8; 32],
+    continuous: u64,
+}
+impl NativeEpoch {
+    pub(crate) fn new(continuous: u64) -> Result<Self> {
+        let (boot, now) =
+            coglet_runtime::supervisor_clock_sample().map_err(|_| Error::Unavailable)?;
+        let age = now.checked_sub(continuous).ok_or(Error::DeadlineExceeded)?;
+        if age >= 3_000_000 {
+            return Err(Error::DeadlineExceeded);
+        }
+        Ok(Self {
+            boot: Sha256::digest(boot.as_bytes()).into(),
+            continuous,
+        })
+    }
+    fn elapsed_at(&self, boot: &str, now: u64) -> Option<Duration> {
+        if <[u8; 32]>::from(Sha256::digest(boot.as_bytes())) != self.boot {
+            return None;
+        }
+        Some(Duration::from_micros(now.checked_sub(self.continuous)?))
+    }
+    pub(crate) fn elapsed(&self) -> Option<Duration> {
+        let (boot, now) = coglet_runtime::supervisor_clock_sample().ok()?;
+        self.elapsed_at(&boot, now)
+    }
 }
 impl Clocks {
     pub fn new(s: &Settings) -> Result<Self> {
@@ -132,6 +174,10 @@ impl Clocks {
             adapter0: s.adapter_clock_at_start_us,
             runtime0: s.runtime_epoch_at_start_us,
             lifetime: Duration::from_secs(s.lifetime_s),
+            native: s
+                .runtime_continuous_at_sample_us
+                .map(NativeEpoch::new)
+                .transpose()?,
         })
     }
     pub fn adapter_at(&self, elapsed: Duration) -> Option<u64> {
@@ -147,7 +193,18 @@ impl Clocks {
         })?
     }
     pub fn now(&self) -> AdapterNow {
-        let e = self.started.elapsed();
+        let e = match self.native {
+            Some(native) => match native.elapsed() {
+                Some(elapsed) => elapsed,
+                None => {
+                    return AdapterNow {
+                        adapter_us: None,
+                        work: WorkClock::default(),
+                    };
+                }
+            },
+            None => self.started.elapsed(),
+        };
         AdapterNow {
             adapter_us: self.adapter_at(e),
             work: WorkClock {

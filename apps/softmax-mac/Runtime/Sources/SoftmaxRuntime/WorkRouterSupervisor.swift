@@ -9,6 +9,8 @@ struct WorkRouterConfig {
     let peering: [String: Any]
     let lifetimeS: UInt64
     let grantTTLUS: UInt64
+    // Legacy on-disk field remains validated for compatibility, but is never
+    // used to restart a router. Only the current inherited helper sample is.
     let runtimeEpochAtStartUS: UInt64
 
     static func validatePrivateFile(_ url: URL, modeMask: mode_t = 0o077) throws {
@@ -104,12 +106,15 @@ struct WorkRouterConfig {
         )
     }
 
-    func buildServeConfigJSON(work: FaceWorkProvisioning, cogletID: String, routerSocket: URL) throws -> Data {
+    func buildServeConfigJSON(work: FaceWorkProvisioning, cogletID: String, routerSocket: URL,
+                             runtimeClock: RuntimeWorkClockMapping) throws -> Data {
+        guard runtimeClock.runtimeUS > 0 else { throw HostFailure("Runtime clock mapping is not active") }
         var peeringConfig = peering
         if var drive = peeringConfig["drive"] as? [String: Any] {
             // Fresh single-lifetime drive epoch; never reuse a prior epoch.
             drive["epoch"] = UUID().uuidString.replacingOccurrences(of: "-", with: "").lowercased()
-            drive["initial_logical_us"] = runtimeEpochAtStartUS
+            drive["initial_logical_us"] = runtimeClock.runtimeUS
+            drive["runtime_continuous_at_sample_us"] = runtimeClock.continuousUS
             peeringConfig["drive"] = drive
         }
         let adapterStartUS = max(1, DispatchTime.now().uptimeNanoseconds / 1_000)
@@ -121,7 +126,8 @@ struct WorkRouterConfig {
             "runtime_uid": UInt64(getuid()),
             "adapter_clock_at_start_us": adapterStartUS,
             "grant_expires_us": adapterStartUS + grantTTLUS,
-            "runtime_epoch_at_start_us": runtimeEpochAtStartUS,
+            "runtime_epoch_at_start_us": runtimeClock.runtimeUS,
+            "runtime_continuous_at_sample_us": runtimeClock.continuousUS,
             "lifetime_s": lifetimeS,
         ]
         return try JSONSerialization.data(
