@@ -36,6 +36,8 @@ jobs:
       hosted-memory-boundary: ${{ steps.select.outputs.hosted-memory-boundary }}
       private-foundation-required: ${{ steps.select.outputs.private-foundation-required }}
       private-foundation-boundary: ${{ steps.select.outputs.private-foundation-boundary }}
+      retained-restore-required: ${{ steps.select.outputs.retained-restore-required }}
+      retained-restore-boundary: ${{ steps.select.outputs.retained-restore-boundary }}
       tree-hash: ${{ steps.reuse.outputs.tree-hash }}
       reuse-verified: ${{ steps.reuse.outputs.reuse-verified }}
     steps:
@@ -487,7 +489,21 @@ jobs:
           else
             echo 'M3 handoff NOT EXECUTED/QUALIFIED: selected legacy source predates proof'
           fi
+      - name: Report native M3 retained-restore generation
+        env:
+          RESTORE_REQUIRED: ${{ needs.source.outputs.retained-restore-required }}
+          RESTORE_SHA: ${{ needs.source.outputs.sha }}
+          RESTORE_BOUNDARY: ${{ needs.source.outputs.retained-restore-boundary }}
+        run: |
+          case "$RESTORE_REQUIRED" in
+            true) status="required" ;;
+            false) status="NOT EXECUTED/QUALIFIED (selected source $RESTORE_SHA predates $RESTORE_BOUNDARY)" ;;
+            *) echo "Invalid or missing retained-restore applicability" >&2; exit 1 ;;
+          esac
+          echo "Native M3 retained-LKG restore: $status"
+          printf 'Native M3 retained-LKG restore: %s\n' "$status" >>"$GITHUB_STEP_SUMMARY"
       - name: Native M3 retained-LKG automatic restore and crash cuts
+        if: needs.source.outputs.retained-restore-required == 'true'
         run: |
           cargo build --locked -p coglet-runtime --features native-engine --bin cogletd
           COGLET_TEST_COGLETD="$PWD/target/debug/cogletd" cargo test --locked -p coglet-hub --test operator_saga managed_restart::retained_restore_native:: -- --ignored --nocapture --test-threads=1 2>&1 | tee "$RUNNER_TEMP/m3-handoff-restore.log"

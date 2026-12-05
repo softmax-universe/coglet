@@ -690,5 +690,110 @@ class PrivateFoundationGeneration(GitFixture):
                     self.assertFalse(summary.exists())
 
 
+class RetainedRestoreGeneration(GitFixture):
+    def setUp(self):
+        super().setUp()
+        for name in selector.RETAINED_RESTORE_INPUTS:
+            path = self.repo / name
+            path.parent.mkdir(parents=True, exist_ok=True)
+            path.write_text("coincidental old input")
+        self.coincidental = self.commit("old files", "old-marker", "old")
+        self.boundary = self.commit("restore generation", "restore-marker", "introduced")
+
+    def required(self, selected, boundary=None):
+        return selector.retained_restore_required(self.repo, selected, boundary=boundary or self.boundary)
+
+    def test_boundary_is_final_pr444_native_proof(self):
+        self.assertEqual(selector.RETAINED_RESTORE_BOUNDARY, "87503f19e8b7815763e1dfe226b56867261c24fc")
+
+    def test_old_exact_source_stays_unqualified_even_with_files_and_new_merge(self):
+        self.assertFalse(self.required(self.coincidental))
+        self.git("switch", "-c", "pre-restore", self.coincidental)
+        head = self.commit("old head", "head-marker", "old")
+        self.git("switch", "modern")
+        self.git("merge", "--no-ff", "-m", "merge old source", head)
+        selected, scope = self.choose("pull_request", self.git("rev-parse", "HEAD"), head)
+        self.assertEqual((selected, scope), (head, "exact-head"))
+        self.assertFalse(self.required(selected))
+        self.assertTrue(self.required(self.git("rev-parse", "HEAD")))
+
+    def test_boundary_descendant_exact_head_push_and_merge_group_require_proof(self):
+        self.assertTrue(self.required(self.boundary))
+        self.git("switch", "-c", "restore-pr")
+        head = self.commit("new head", "head-marker", "new")
+        self.git("switch", "modern")
+        self.git("merge", "--no-ff", "-m", "merge new source", head)
+        selected, scope = self.choose("pull_request", self.git("rev-parse", "HEAD"), head)
+        self.assertEqual((selected, scope), (head, "exact-head"))
+        self.assertTrue(self.required(selected))
+        for event in ("push", "merge_group"):
+            selected, _ = self.choose(event, head)
+            self.assertTrue(self.required(selected))
+
+    def test_every_modern_deleted_or_nonregular_input_fails_not_skips(self):
+        for name in selector.RETAINED_RESTORE_INPUTS:
+            for kind in ("missing", "directory", "symlink"):
+                with self.subTest(name=name, kind=kind):
+                    self.git("reset", "--hard", self.boundary)
+                    path = self.repo / name
+                    path.unlink()
+                    if kind == "directory":
+                        path.mkdir()
+                        (path / "child").write_text("not regular")
+                    elif kind == "symlink":
+                        path.symlink_to("restore-marker")
+                    self.git("add", "-A")
+                    self.git("commit", "-qm", "remove regular proof input")
+                    with self.assertRaises(ValueError):
+                        self.required(self.git("rev-parse", "HEAD"))
+
+    def test_bad_objects_and_shallow_history_fail_closed(self):
+        for bad in ("main", "", "f" * 40, "--help"):
+            with self.subTest(bad=bad):
+                with self.assertRaises((ValueError, subprocess.CalledProcessError)):
+                    selector.retained_restore_required(self.repo, self.boundary, boundary=bad)
+                with self.assertRaises((ValueError, subprocess.CalledProcessError)):
+                    self.required(bad)
+        shallow = self.repo / "shallow"
+        self.git("clone", "--depth", "1", self.repo.as_uri(), str(shallow))
+        with self.assertRaisesRegex(ValueError, "complete source ancestry"):
+            selector.retained_restore_required(shallow, self.boundary, boundary=self.boundary)
+
+    def test_workflow_gate_and_report_fail_closed_preserve_four_test_assertion(self):
+        import os
+        workflow = (ROOT / ".github/workflows/rust.yml").read_text()
+        for key in ("retained-restore-required", "retained-restore-boundary"):
+            self.assertIn(key + ": ${{ steps.select.outputs." + key + " }}", workflow)
+        steps = workflow.split("      - ")
+        proof = next(s for s in steps if s.startswith("name: Native M3 retained-LKG automatic restore"))
+        self.assertIn("if: needs.source.outputs.retained-restore-required == 'true'\n", proof)
+        self.assertEqual(workflow.count("needs.source.outputs.retained-restore-required == 'true'"), 1)
+        self.assertNotIn("[ -f", proof)
+        self.assertIn("-- --ignored --nocapture --test-threads=1", proof)
+        for name in ("retained_lkg_restore_native", "retained_lkg_restore_signer_failure_fences_after_reopen",
+                     "retained_lkg_restore_late_receipt_after_supersession", "crash::retained_lkg_restore_sigkill_after_reservation"):
+            self.assertIn('"' + name + '"', proof)
+        self.assertIn("all four exact native restore tests must execute with zero skips", proof)
+        self.assertIn(r"test result: ok\. 4 passed; 0 failed; 0 ignored;", proof)
+        report = next(s for s in steps if s.startswith("name: Report native M3 retained-restore generation"))
+        self.assertNotIn("if:", report)
+        script = "\n".join(line[10:] for line in report.split("        run: |\n", 1)[1].splitlines())
+        for value in ("true", "false", "", "TRUE", "unknown"):
+            with self.subTest(value=value), tempfile.TemporaryDirectory() as temp:
+                summary = Path(temp) / "summary"
+                result = subprocess.run(["bash", "-e", "-c", script], capture_output=True, text=True,
+                    env={**os.environ, "RESTORE_REQUIRED": value, "RESTORE_SHA": "a" * 40,
+                         "RESTORE_BOUNDARY": self.boundary, "GITHUB_STEP_SUMMARY": str(summary)})
+                if value in ("true", "false"):
+                    self.assertEqual(result.returncode, 0, result.stderr)
+                    self.assertEqual("NOT EXECUTED/QUALIFIED" in summary.read_text(), value == "false")
+                    if value == "false":
+                        self.assertIn(self.boundary, summary.read_text())
+                        self.assertIn("a" * 40, summary.read_text())
+                else:
+                    self.assertNotEqual(result.returncode, 0)
+                    self.assertFalse(summary.exists())
+
+
 if __name__ == "__main__":
     unittest.main()
