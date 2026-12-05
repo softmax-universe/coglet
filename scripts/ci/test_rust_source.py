@@ -509,6 +509,114 @@ class MemoryGeneration(GitFixture):
         self.assertEqual(workflow.count("needs.source.outputs.memory-required == 'true'"), 2)
 
 
+class HostedMemoryGeneration(GitFixture):
+    def setUp(self):
+        super().setUp()
+        for name in selector.MEMORY_INPUTS:
+            path = self.repo / name
+            path.parent.mkdir(parents=True, exist_ok=True)
+            path.write_text("synthetic memory input")
+        self.memory = self.commit("memory generation", "memory-marker", "introduced")
+        for name in selector.HOSTED_MEMORY_INPUTS:
+            path = self.repo / name
+            path.parent.mkdir(parents=True, exist_ok=True)
+            path.write_text("synthetic hosted input")
+        self.boundary = self.commit("hosted memory generation", "hosted-marker", "introduced")
+
+    def required(self, selected):
+        return selector.hosted_memory_required(self.repo, selected, boundary=self.boundary)
+
+    def test_intermediate_memory_head_stays_exact_and_runs_only_memory(self):
+        self.git("switch", "-c", "pre-hosted", self.memory)
+        head = self.commit("intermediate head", "head-marker", "old")
+        self.git("switch", "modern")
+        self.git("merge", "--no-ff", "-m", "merge intermediate head", head)
+        selected, scope = self.choose("pull_request", self.git("rev-parse", "HEAD"), head)
+        self.assertEqual((selected, scope), (head, "exact-head"))
+        self.assertTrue(selector.memory_required(self.repo, selected, boundary=self.memory))
+        self.assertFalse(self.required(selected))
+        self.assertTrue(self.required(self.git("rev-parse", "HEAD")))
+
+    def test_boundary_push_and_merge_group_require_hosted_memory(self):
+        self.assertFalse(self.required(self.modern))
+        self.assertTrue(self.required(self.boundary))
+        head = self.commit("newer source", "new-marker", "new")
+        for event in ("push", "merge_group"):
+            selected, _ = self.choose(event, head)
+            self.assertTrue(self.required(selected))
+
+    def test_every_deleted_or_nonregular_modern_input_fails_closed(self):
+        for name in selector.HOSTED_MEMORY_INPUTS:
+            for kind in ("deleted", "directory", "symlink"):
+                with self.subTest(name=name, kind=kind):
+                    self.git("reset", "--hard", self.boundary)
+                    path = self.repo / name
+                    path.unlink()
+                    if kind == "directory":
+                        path.mkdir()
+                        (path / "child").write_text("not a blob")
+                    elif kind == "symlink":
+                        path.symlink_to("../hosted-marker")
+                    self.git("add", "-A")
+                    self.git("commit", "-qm", "remove required hosted input")
+                    with self.assertRaisesRegex(ValueError, "required selected-hosted-memory input"):
+                        self.required(self.git("rev-parse", "HEAD"))
+
+    def test_bad_objects_and_shallow_history_fail_closed(self):
+        for bad in ("main", "", "f" * 40, "--help"):
+            with self.subTest(bad=bad):
+                with self.assertRaises((ValueError, subprocess.CalledProcessError)):
+                    self.required(bad)
+                with self.assertRaises((ValueError, subprocess.CalledProcessError)):
+                    selector.hosted_memory_required(self.repo, self.boundary, boundary=bad)
+        shallow = self.repo / "shallow"
+        self.git("clone", "--depth", "1", self.repo.as_uri(), str(shallow))
+        with self.assertRaisesRegex(ValueError, "complete source ancestry"):
+            selector.hosted_memory_required(shallow, self.boundary, boundary=self.boundary)
+
+    def test_workflow_gates_only_three_hosted_commands_and_preserves_memory(self):
+        workflow = (ROOT / ".github/workflows/rust.yml").read_text()
+        for output in ("hosted-memory-required", "hosted-memory-boundary"):
+            self.assertIn(output + ": ${{ steps.select.outputs." + output + " }}", workflow)
+        steps = workflow.split("      - ")
+        [hosted] = [s for s in steps if "--manifest-path hosted-memory/Cargo.toml" in s]
+        self.assertIn("if: needs.source.outputs.hosted-memory-required == 'true'\n", hosted)
+        self.assertEqual(hosted.split("        run: |\n")[1].splitlines(), [
+            "          cargo test --locked --manifest-path hosted-memory/Cargo.toml",
+            "          cargo clippy --locked --manifest-path hosted-memory/Cargo.toml --all-targets -- -D warnings",
+            "          cargo fmt --manifest-path hosted-memory/Cargo.toml -- --check",
+        ])
+        self.assertEqual(workflow.count("needs.source.outputs.hosted-memory-required == 'true'"), 1)
+        [memory] = [s for s in steps if "name: Standalone compiled memory and sole-Store" in s]
+        self.assertIn("if: needs.source.outputs.memory-required == 'true'", memory)
+        self.assertIn('python3 coglets/memory/test_check.py', memory)
+        self.assertIn('python3 coglets/memory/check.py --out "$RUNNER_TEMP/memory-native"', memory)
+        self.assertNotIn("hosted-memory", memory)
+
+    def test_workflow_reporting_fails_closed_and_labels_old_sources(self):
+        import os
+        workflow = (ROOT / ".github/workflows/rust.yml").read_text()
+        report = workflow.split("      - name: Report hosted memory generation\n", 1)[1].split("      - ", 1)[0]
+        self.assertNotIn("if:", report)
+        block = report.split("        run: |\n", 1)[1]
+        script = "\n".join(line[10:] for line in block.splitlines())
+        for value in ("true", "false", "", "TRUE", "unknown"):
+            with self.subTest(value=value), tempfile.TemporaryDirectory(prefix="hosted-report-") as temp:
+                summary = Path(temp) / "summary"
+                result = subprocess.run(["bash", "-e", "-c", script], capture_output=True, text=True,
+                    env={**os.environ, "HOSTED_MEMORY_REQUIRED": value, "HOSTED_MEMORY_SHA": "a" * 40,
+                         "HOSTED_MEMORY_BOUNDARY": self.boundary, "GITHUB_STEP_SUMMARY": str(summary)})
+                if value in ("true", "false"):
+                    self.assertEqual(result.returncode, 0, result.stderr)
+                    self.assertEqual("NOT EXECUTED/QUALIFIED" in summary.read_text(), value == "false")
+                    if value == "false":
+                        self.assertIn(self.boundary, summary.read_text())
+                        self.assertIn("a" * 40, summary.read_text())
+                else:
+                    self.assertNotEqual(result.returncode, 0)
+                    self.assertFalse(summary.exists())
+
+
 class PrivateFoundationGeneration(GitFixture):
     def setUp(self):
         super().setUp()
