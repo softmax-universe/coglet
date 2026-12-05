@@ -139,6 +139,13 @@ fn managed_catalog_set_preserves_all_compose_collision_rules() {
 #[test]
 fn managed_catalog_set_raw_json_rejects_duplicate_keys_and_sequence_records() {
     let a = record(&unit("home", "camera"));
+    // Preserve main's legacy singular decoder, including its positional form;
+    // only the new plural units require exact two-field objects.
+    assert!(
+        load(json!({"grant_generation":1,"delegation_generation":1,
+        "trusted_extension_catalog":[RAW,digest(RAW.as_bytes()),[]]}))
+        .is_ok()
+    );
     for duplicate in [
         "\"grant_generation\":1,\"grant_generation\":2".to_owned(),
         "\"contract_profile\":\"surface-0.1\",\"contract_profile\":\"surface-0.2\",\"grant_generation\":1".to_owned(),

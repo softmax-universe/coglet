@@ -167,22 +167,15 @@ struct TargetPinFields {
 }
 
 /// Closed operator-local record; the hash covers exact UTF-8 bytes.
-#[derive(Clone, Debug)]
+#[derive(Clone, Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
 pub struct TrustedExtensionCatalogPin {
     pub json: String,
     pub sha256: String,
     /// Optional explicit flat composition. Every artifact keeps its own exact
     /// authenticated operation pin. This installs schemas, never any grants.
-    pub additional: Vec<TrustedExtensionCatalogPin>,
-}
-
-#[derive(Deserialize)]
-#[serde(remote = "TrustedExtensionCatalogPin", deny_unknown_fields)]
-struct CatalogPinFields {
-    json: String,
-    sha256: String,
     #[serde(default)]
-    additional: Vec<TrustedExtensionCatalogPin>,
+    pub additional: Vec<TrustedExtensionCatalogPin>,
 }
 
 #[derive(Deserialize)]
@@ -194,24 +187,17 @@ struct ExactPinFields {
     additional: Vec<TrustedExtensionCatalogPin>,
 }
 
-impl<'de> Deserialize<'de> for TrustedExtensionCatalogPin {
-    fn deserialize<D: serde::Deserializer<'de>>(d: D) -> std::result::Result<Self, D::Error> {
-        catalog_pin(d, false)
-    }
-}
-
 struct ExactPin(TrustedExtensionCatalogPin);
 impl<'de> Deserialize<'de> for ExactPin {
     fn deserialize<D: serde::Deserializer<'de>>(d: D) -> std::result::Result<Self, D::Error> {
-        catalog_pin(d, true).map(Self)
+        catalog_pin(d).map(Self)
     }
 }
 
 fn catalog_pin<'de, D: serde::Deserializer<'de>>(
     d: D,
-    exact: bool,
 ) -> std::result::Result<TrustedExtensionCatalogPin, D::Error> {
-    struct Object(bool);
+    struct Object;
     impl<'de> serde::de::Visitor<'de> for Object {
         type Value = TrustedExtensionCatalogPin;
         fn expecting(&self, f: &mut std::fmt::Formatter) -> std::fmt::Result {
@@ -221,15 +207,10 @@ fn catalog_pin<'de, D: serde::Deserializer<'de>>(
             self,
             map: A,
         ) -> std::result::Result<Self::Value, A::Error> {
-            let d = serde::de::value::MapAccessDeserializer::new(map);
-            if self.0 {
-                ExactPinFields::deserialize(d)
-            } else {
-                CatalogPinFields::deserialize(d)
-            }
+            ExactPinFields::deserialize(serde::de::value::MapAccessDeserializer::new(map))
         }
     }
-    d.deserialize_map(Object(exact))
+    d.deserialize_map(Object)
 }
 
 impl TargetPin {
