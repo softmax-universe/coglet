@@ -193,6 +193,19 @@ fn managed_catalog_set_legacy_length_driven_struct_decoder() {
             fields: &'static [&'static str],
             visitor: V,
         ) -> std::result::Result<V::Value, Self::Error> {
+            assert_eq!(
+                fields,
+                [
+                    "contract_profile",
+                    "trusted_extension_catalog",
+                    "gateway_origin",
+                    "manage",
+                    "grant_generation",
+                    "delegation_generation",
+                    "native_schedule",
+                    "trace_archive"
+                ]
+            );
             visitor.visit_seq(serde::de::value::SeqDeserializer::new(
                 self.0.into_iter().take(fields.len()),
             ))
@@ -218,6 +231,33 @@ fn managed_catalog_set_legacy_length_driven_struct_decoder() {
     assert_eq!(pin.delegation_generation, 2);
     assert!(pin.trusted_extension_catalogs.is_none());
     assert!(pin.extension_catalog().is_ok());
+}
+
+#[test]
+fn managed_catalog_set_preserves_legacy_ordinal_map_fields() {
+    fn decode(fields: Vec<(u64, Value)>) -> std::result::Result<TargetPin, serde_json::Error> {
+        TargetPin::deserialize(serde::de::value::MapDeserializer::new(fields.into_iter()))
+    }
+    let a = record(&unit("home", "camera"));
+    for singular in [json!(null), json!([RAW, digest(RAW.as_bytes()), []])] {
+        let pin = decode(vec![(1, singular), (4, json!(1)), (5, json!(2))]).unwrap();
+        assert_eq!(pin.grant_generation, 1);
+        assert_eq!(pin.delegation_generation, 2);
+        assert!(pin.trusted_extension_catalogs.is_none());
+        assert!(pin.extension_catalog().is_ok());
+    }
+    let pin = decode(vec![(4, json!(1)), (5, json!(2)), (8, json!([a.clone()]))]).unwrap();
+    assert!(pin.extension_catalog().is_ok());
+    assert!(decode(vec![(4, json!(1)), (4, json!(2)), (5, json!(1))]).is_err());
+    assert!(
+        decode(vec![
+            (4, json!(1)),
+            (5, json!(1)),
+            (1, json!(null)),
+            (8, json!([a]))
+        ])
+        .is_err()
+    );
 }
 
 #[test]

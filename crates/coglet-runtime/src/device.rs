@@ -146,14 +146,13 @@ pub struct TargetPin {
 }
 
 #[derive(Deserialize)]
-#[serde(remote = "TargetPin", deny_unknown_fields)]
+#[serde(deny_unknown_fields)]
 struct TargetPinFields {
     #[serde(default)]
     contract_profile: crate::ContractProfile,
-    #[serde(default)]
-    trusted_extension_catalog: Option<TrustedExtensionCatalogPin>,
-    #[serde(default, deserialize_with = "catalog_set")]
-    trusted_extension_catalogs: Option<Vec<TrustedExtensionCatalogPin>>,
+    // The outer Option records field presence, including explicit null.
+    #[serde(default, deserialize_with = "catalog_presence")]
+    trusted_extension_catalog: Option<Option<TrustedExtensionCatalogPin>>,
     #[serde(default)]
     gateway_origin: Option<crate::GatewayOriginPin>,
     #[serde(default)]
@@ -164,6 +163,9 @@ struct TargetPinFields {
     native_schedule: Option<Value>,
     #[serde(default)]
     trace_archive: Option<PathBuf>,
+    // Append after the original eight fields to retain legacy field ordinals.
+    #[serde(default, deserialize_with = "catalog_set")]
+    trusted_extension_catalogs: Option<Vec<TrustedExtensionCatalogPin>>,
 }
 
 // Retain the original positional layout without adding a plural slot. The
@@ -301,39 +303,6 @@ impl TargetPin {
 
 impl<'de> Deserialize<'de> for TargetPin {
     fn deserialize<D: serde::Deserializer<'de>>(d: D) -> std::result::Result<Self, D::Error> {
-        // Inspect field presence without a Value intermediary, which would
-        // silently collapse duplicate keys (including nested pin fields).
-        struct Fields<A> {
-            inner: A,
-            singular: bool,
-            plural: bool,
-        }
-        impl<'de, A: serde::de::MapAccess<'de>> serde::de::MapAccess<'de> for Fields<A> {
-            type Error = A::Error;
-            fn next_key_seed<K: serde::de::DeserializeSeed<'de>>(
-                &mut self,
-                seed: K,
-            ) -> std::result::Result<Option<K::Value>, A::Error> {
-                use serde::de::IntoDeserializer;
-                let Some(key) = self.inner.next_key::<String>()? else {
-                    return Ok(None);
-                };
-                self.singular |= key == "trusted_extension_catalog";
-                self.plural |= key == "trusted_extension_catalogs";
-                if self.singular && self.plural {
-                    return Err(serde::de::Error::custom(
-                        "singular and plural catalogs are mutually exclusive",
-                    ));
-                }
-                seed.deserialize(key.into_deserializer()).map(Some)
-            }
-            fn next_value_seed<V: serde::de::DeserializeSeed<'de>>(
-                &mut self,
-                seed: V,
-            ) -> std::result::Result<V::Value, A::Error> {
-                self.inner.next_value_seed(seed)
-            }
-        }
         struct Object;
         impl<'de> serde::de::Visitor<'de> for Object {
             type Value = TargetPin;
@@ -352,11 +321,29 @@ impl<'de> Deserialize<'de> for TargetPin {
                 self,
                 map: A,
             ) -> std::result::Result<TargetPin, A::Error> {
-                TargetPinFields::deserialize(serde::de::value::MapAccessDeserializer::new(Fields {
-                    inner: map,
-                    singular: false,
-                    plural: false,
-                }))
+                // No Value intermediary: the derived decoder retains duplicate
+                // field detection and legacy string/byte/ordinal identifiers.
+                let fields = TargetPinFields::deserialize(
+                    serde::de::value::MapAccessDeserializer::new(map),
+                )?;
+                if fields.trusted_extension_catalog.is_some()
+                    && fields.trusted_extension_catalogs.is_some()
+                {
+                    return Err(serde::de::Error::custom(
+                        "singular and plural catalogs are mutually exclusive",
+                    ));
+                }
+                Ok(TargetPin {
+                    contract_profile: fields.contract_profile,
+                    trusted_extension_catalog: fields.trusted_extension_catalog.flatten(),
+                    trusted_extension_catalogs: fields.trusted_extension_catalogs,
+                    gateway_origin: fields.gateway_origin,
+                    manage: fields.manage,
+                    grant_generation: fields.grant_generation,
+                    delegation_generation: fields.delegation_generation,
+                    native_schedule: fields.native_schedule,
+                    trace_archive: fields.trace_archive,
+                })
             }
         }
         d.deserialize_struct(
@@ -374,6 +361,12 @@ impl<'de> Deserialize<'de> for TargetPin {
             Object,
         )
     }
+}
+
+fn catalog_presence<'de, D: serde::Deserializer<'de>>(
+    d: D,
+) -> std::result::Result<Option<Option<TrustedExtensionCatalogPin>>, D::Error> {
+    Option::deserialize(d).map(Some)
 }
 
 fn catalog_set<'de, D: serde::Deserializer<'de>>(
