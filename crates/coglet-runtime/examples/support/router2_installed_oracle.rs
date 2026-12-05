@@ -36,14 +36,20 @@ pub fn verify_sql(path: &Path, expected: &Value, global: &Value) -> Result<(), E
     if cancellations != 0 {
         return Err("unexpected patch cancellation".into());
     }
-    let mut st = db.prepare("SELECT peer,actor,ticket,method,target,expires,generation FROM proto_scopes ORDER BY actor,method")?;
+    let mut st = db.prepare("SELECT peer,actor,ticket,method,target,expires,generation FROM proto_scopes ORDER BY actor,ticket,method,target")?;
     let scopes: Vec<Value> = st
         .query_map([], |r| {
             Ok(json!({"peer":r.get::<_,String>(0)?,"actor":r.get::<_,String>(1)?,"ticket":r.get::<_,String>(2)?,"method":r.get::<_,String>(3)?,"target":r.get::<_,String>(4)?,"expires":r.get::<_,String>(5)?,"generation":r.get::<_,String>(6)?}))
         })?
         .collect::<Result<_, _>>()?;
-    if json!(scopes) != global["scopes"] {
+    let wanted_scopes = expected
+        .get("authority")
+        .map_or(&global["scopes"], |a| &a["scopes"]);
+    if json!(scopes) != *wanted_scopes {
         return Err(format!("scoped authority differs: {}", json!(scopes)).into());
+    }
+    if let Some(authority) = expected.get("authority") {
+        verify_receipt_authority(&db, authority, global)?;
     }
     let mut st = db.prepare("SELECT peer,operation_id,target,digest,request,patch,grant_generation,delegation_generation,device,receipt FROM proto_patch_operations ORDER BY operation_id")?;
     let operations: Vec<Value> = st
@@ -124,6 +130,69 @@ pub fn verify_sql(path: &Path, expected: &Value, global: &Value) -> Result<(), E
         .collect::<Result<_, _>>()?;
     if json!(staging) != expected["staging"] {
         return Err(format!("staging custody differs: {}", json!(staging)).into());
+    }
+    Ok(())
+}
+
+/// Current authorization is observed independently of the receipt lookup. In
+/// particular the second target and every foreign scope have full method grants;
+/// expiry affects only the original method scope, not peer/delegation/receipt.
+fn verify_receipt_authority(
+    db: &Connection,
+    authority: &Value,
+    global: &Value,
+) -> Result<(), Error> {
+    let ended: Vec<Value> = db
+        .prepare("SELECT actor,ticket FROM proto_ended_tickets ORDER BY actor,ticket")?
+        .query_map([], |r| {
+            Ok(json!({"actor":r.get::<_,String>(0)?,"ticket":r.get::<_,String>(1)?}))
+        })?
+        .collect::<Result<_, _>>()?;
+    if json!(ended) != authority["ended_tickets"] {
+        return Err("durable ended-ticket custody differs".into());
+    }
+    let peers: Vec<String> = db
+        .prepare("SELECT peer FROM proto_peers ORDER BY peer")?
+        .query_map([], |r| r.get(0))?
+        .collect::<Result<_, _>>()?;
+    if json!(peers) != json!([global["hub"]]) {
+        return Err("receipt peer enrollment differs".into());
+    }
+    let grants: Vec<Value> = db.prepare("SELECT peer,method,target,expires,generation FROM proto_grants ORDER BY method,target")?
+        .query_map([], |r| Ok(json!({"peer":r.get::<_,String>(0)?,"method":r.get::<_,String>(1)?,"target":r.get::<_,String>(2)?,"expires":r.get::<_,String>(3)?,"generation":r.get::<_,String>(4)?})))?
+        .collect::<Result<_, _>>()?;
+    let mut wanted = Vec::new();
+    let mut targets = vec![
+        global["target"].as_str().ok_or("target")?,
+        authority["second_target"].as_str().ok_or("second target")?,
+    ];
+    targets.sort();
+    for method in ["hub.install", "hub.receipt", "hub.status", "manage.patch"] {
+        for target in &targets {
+            wanted.push(json!({"peer":global["hub"],"method":method,"target":target,"expires":"1800001000","generation":"7"}));
+        }
+    }
+    if grants != wanted {
+        return Err("receipt/original-method peer grants differ".into());
+    }
+    let rows: Vec<Value> = db.prepare("SELECT hub,coglet,purpose,device,generation,signed,active FROM proto_delegations ORDER BY coglet")?
+        .query_map([], |r| Ok(json!({"hub":r.get::<_,String>(0)?,"coglet":r.get::<_,String>(1)?,"purpose":r.get::<_,String>(2)?,"device":r.get::<_,String>(3)?,"generation":r.get::<_,String>(4)?,"signed":r.get::<_,String>(5)?,"active":r.get::<_,i64>(6)?})))?
+        .collect::<Result<_, _>>()?;
+    let mut wanted = Vec::new();
+    for target in targets {
+        let signed = if json!(target) == global["target"] {
+            &global["delegation"]
+        } else {
+            &authority["second_delegation"]
+        };
+        wanted.push(json!({"hub":global["hub"],"coglet":target,"purpose":"delegation","device":global["device"],"generation":"9","signed":signed,"active":1}));
+    }
+    let mut got = rows;
+    for row in &mut got {
+        row["signed"] = serde_json::from_str(row["signed"].as_str().ok_or("signed delegation")?)?;
+    }
+    if got != wanted {
+        return Err("live target delegations differ".into());
     }
     Ok(())
 }
@@ -217,9 +286,10 @@ pub fn check_wal(state: &Value, expected: &Value, global: &Value) -> Result<(), 
         return Err("installed patch leaked receiver/dispatch/queue effects".into());
     }
     let managed = &state["managed"];
-    let actor = global["actor"].as_str().ok_or("actor")?;
-    let scope = json!({"actor":actor,"method":"manage.patch"});
-    let install_scope = json!({"actor":actor,"method":"hub.install"});
+    let mut scope = expected["operations"][0]["request"]["context"].clone();
+    scope["method"] = json!("manage.patch");
+    let mut install_scope = expected["install_request"]["context"].clone();
+    install_scope["method"] = json!("hub.install");
     let root_patch = &expected["root_patch"];
     let root_tree = &root_patch["revision"];
     let first = &expected["operations"][0];
@@ -423,11 +493,27 @@ pub fn corruption_controls(
         let mut changed = state.clone();
         changed["managed"]["operations"][id]["intent"] = json!("changed");
         receipt_mutants.push(changed);
+        for field in ["actor", "ticket", "method"] {
+            let mut changed = state.clone();
+            changed["managed"]["operations"][id]["scope"][field] = json!("changed");
+            receipt_mutants.push(changed);
+        }
         if op["receipt"]["state"] == "failed" {
             let mut changed = state.clone();
             changed["managed"]["operations"][id]["receipt"]["error"]["message"] = json!("changed");
             receipt_mutants.push(changed);
         }
+    }
+    for pointer in [
+        "/managed/install_scope",
+        "/managed/identity/policy_admission/code/scope",
+        "/managed/identity/policy_admission/install/scope",
+    ] {
+        let mut changed = state.clone();
+        changed
+            .pointer_mut(pointer)
+            .ok_or("scope mutation target")?["ticket"] = json!("changed");
+        receipt_mutants.push(changed);
     }
     for (index, mutant) in receipt_mutants.into_iter().enumerate() {
         phase(
@@ -475,7 +561,7 @@ pub fn corruption_controls(
     // death. Only the successful peer removes this entire custody root.
     let dir = control_root.join("installed-oracle-mutants");
     std::fs::create_dir(&dir)?;
-    for (index, sql) in [
+    let mut sql_mutations = vec![
         "UPDATE proto_patch_staging SET files='{}'",
         "UPDATE proto_patch_staging SET generation='0'",
         "UPDATE proto_patch_watermarks SET generation='0'",
@@ -493,10 +579,23 @@ pub fn corruption_controls(
         "UPDATE proto_patch_audit SET actor='foreign'",
         "UPDATE proto_patch_audit SET rowid=-rowid",
         "UPDATE proto_scopes SET actor='foreign'",
-    ]
-    .iter()
-    .enumerate()
-    {
+        "UPDATE proto_scopes SET ticket=ticket || 'changed'",
+        "UPDATE proto_scopes SET method=method || 'changed'",
+        "UPDATE proto_scopes SET expires='0'",
+        "UPDATE proto_patch_audit SET ticket='changed'",
+    ];
+    if expected.get("authority").is_some() {
+        sql_mutations.extend([
+            "DELETE FROM proto_ended_tickets",
+            "UPDATE proto_ended_tickets SET ticket='changed'",
+            "UPDATE proto_grants SET expires='0'",
+            "DELETE FROM proto_grants WHERE method='hub.receipt'",
+            "UPDATE proto_delegations SET active=0",
+            "UPDATE proto_delegations SET signed='{}'",
+            "DELETE FROM proto_peers",
+        ]);
+    }
+    for (index, sql) in sql_mutations.iter().enumerate() {
         let copy = dir.join(format!("mutant-{index}.db"));
         let detail = |step: &str| json!({"index":index,"sql":sql,"step":step,"copy":copy});
         phase("installed:controls-sql", &detail("open-source"))?;
@@ -630,6 +729,17 @@ mod tests {
             bad["result"]["error"][key] = value;
             assert!(check_reply(&bad, &want).is_err());
         }
+        let denied = json!({"type":"error","correlation_id":"02".repeat(16),
+            "error":{"code":"not_found","message":"not_found","retryable":false}});
+        check_reply(&denied, &denied).unwrap();
+        for pointer in ["/error/message", "/error/retryable", "/correlation_id"] {
+            let mut bad = denied.clone();
+            *bad.pointer_mut(pointer).unwrap() = json!("private disclosure");
+            assert!(check_reply(&bad, &denied).is_err());
+        }
+        let mut bad = denied.clone();
+        bad["result"] = json!({"private":"receipt"});
+        assert!(check_reply(&bad, &denied).is_err());
     }
     #[test]
     fn original_wal_checksums_chain_and_partial_tails_are_never_repaired() {

@@ -76,8 +76,10 @@ class Router2GateTests(unittest.TestCase):
 
     def test_full_legacy_inventory_and_explicit_pending(self):
         active, pending = gate.inventory()
-        self.assertEqual(len(active), 103)
-        self.assertEqual(len(pending), 11)
+        self.assertEqual(len(active), 104)
+        self.assertEqual(len(pending), 10)
+        self.assertIn("original-actor-ticket-receipt-reopen", active)
+        self.assertNotIn("original-actor-ticket-receipt-reopen", pending)
         self.assertNotIn("queue-backpressure", pending)
         self.assertNotIn("inbox-boundary-queued", pending)
         for migrated in ("pause-single-step", "single-step-requires-pause", "lifecycle-start-stop"):
@@ -116,6 +118,26 @@ class Router2GateTests(unittest.TestCase):
         mutant = copy.deepcopy(original)
         mutant["legacy_cases"]["git-bundle-hash-mismatch"]["replacement"] = "patch-invalid-signature"
         mutants.append(mutant)
+        for mutant in mutants:
+            with self.subTest(mutant=mutant), patch.object(gate.json, "loads", return_value=mutant), self.assertRaises(ValueError):
+                gate.inventory()
+
+    def test_additional_groups_cannot_disappear_overlap_or_hide_missing_cases(self):
+        from unittest.mock import patch
+        original = json.loads((HERE / "router2-coverage.json").read_text())
+        group = "original-actor-ticket-receipt-reopen"
+        mutants = []
+        for value in ([], {group: []}, {group: [None]}, {group: group},
+                      {group: [group, group]}, {group: ["patch-staging-retry"]},
+                      {group: ["nonexistent"]}, {"unapproved-group": [group]}):
+            mutant = copy.deepcopy(original)
+            mutant["additional_implemented"] = value
+            mutants.append(mutant)
+        for edit in (lambda m: m["additional_pending"].append(group),
+                     lambda m: m["additional_pending"].pop()):
+            mutant = copy.deepcopy(original)
+            edit(mutant)
+            mutants.append(mutant)
         for mutant in mutants:
             with self.subTest(mutant=mutant), patch.object(gate.json, "loads", return_value=mutant), self.assertRaises(ValueError):
                 gate.inventory()
@@ -358,7 +380,7 @@ class Router2GateTests(unittest.TestCase):
             output = destination / "expected.json"
             generator.generate(fixtures, output)
             self.assertEqual(output.read_bytes(), (ROOT / "crates/coglet-runtime/examples/support/router2-installed-expected.json").read_bytes())
-            self.assertEqual(len(list(fixtures.glob("*.json"))), 4)
+            self.assertEqual(len(list(fixtures.glob("*.json"))), 5)
             for generated in fixtures.glob("*.json"):
                 self.assertEqual(generated.read_bytes(), (ROOT / "conformance/hub2" / generated.name).read_bytes())
         expected = json.loads((ROOT / "crates/coglet-runtime/examples/support/router2-installed-expected.json").read_text())
@@ -368,13 +390,15 @@ class Router2GateTests(unittest.TestCase):
             for count in state["reopen_after"]:
                 self.assertIn(str(count), state["checkpoints"])
             body = json.loads((ROOT / f"conformance/hub2/{name}.json").read_text())
-            terminals = [s["match"] for s in body["steps"] if "match" in s and s["match"]["type"] == "reply"]
+            terminals = [s["match"] for s in body["steps"] if "match" in s and s["match"]["type"] in ("reply", "error")]
             # All terminal operations after installation, not only a final state,
             # have an independent expected SQL and ORIGINAL-WAL observation.
             self.assertEqual(set(state["checkpoints"]), {str(n) for n in range(2, len(terminals)+1)})
             previous_ids = set()
             for n in range(2, len(terminals)+1):
                 checkpoint = state["checkpoints"][str(n)]
+                if isinstance(checkpoint, str):
+                    checkpoint = state["states"][checkpoint]
                 ids = {o["operation_id"] for o in checkpoint["operations"]}
                 self.assertLessEqual(previous_ids, ids)
                 previous_ids = ids
@@ -389,6 +413,41 @@ class Router2GateTests(unittest.TestCase):
             self.assertNotIn(legacy, pending)
         for name in ("git-push-activate", "signed-patch-build-provenance-replay", "queued-revocation-and-crash-atomicity"):
             self.assertIn(name, pending)
+
+    def test_original_receipt_matrix_keeps_independent_authority_and_every_checkpoint(self):
+        name = 'original-actor-ticket-receipt-reopen'
+        global_state = json.loads((ROOT / 'crates/coglet-runtime/examples/support/router2-installed-expected.json').read_text())
+        state = global_state['cases'][name]
+        body = json.loads((ROOT / f'conformance/hub2/{name}.json').read_text())
+        states = list(state['states'].values())
+        self.assertEqual(len(states), 4)  # installed base, delta, method expiry, ticket end
+        initial = state['states'][state['checkpoints']['2']]['authority']
+        context = state['install_request']['context']
+        self.assertEqual(context['actor'], global_state['target'])
+        self.assertTrue(context['ticket'])
+        scopes = initial['scopes']
+        self.assertEqual(len(scopes), 32)  # four contexts × two targets × four methods
+        self.assertEqual(len({(r['actor'], r['ticket']) for r in scopes}), 4)
+        self.assertEqual(len({r['target'] for r in scopes}), 2)
+        self.assertEqual(initial['ended_tickets'], [])
+        # The original method expires under the SAME original context while its
+        # receipt grant stays live. A foreign context cannot mask this branch.
+        expired = next(s['authority'] for s in states if s['authority']['now'] > global_state['now'] and not s['authority']['ended_tickets'])
+        self.assertEqual(expired['scopes'], scopes)
+        for row in scopes:
+            original = (row['actor'], row['ticket'], row['target']) == (context['actor'], context['ticket'], global_state['target'])
+            self.assertEqual(int(row['expires']) <= expired['now'], original and row['method'] in ('manage.patch', 'hub.install'))
+        self.assertEqual(state['authority']['ended_tickets'], [context])
+        self.assertEqual(len(state['authority']['scopes']), 24)
+        self.assertEqual(len(state['reopen_after']), 3)
+        requests = [s['send'] for s in body['steps'] if 'send' in s and 'method' in s['send']]
+        mutations = [r for r in requests if r['method'] == 'manage.patch']
+        self.assertEqual(len(mutations), 3)  # root, delta, exact original delta retry
+        self.assertEqual(mutations[1], mutations[2])
+        self.assertTrue(all(r['context'] == context for r in mutations))
+        errors = [s['match']['error'] for s in body['steps'] if 'match' in s and 'error' in s['match']]
+        self.assertEqual({e['code'] for e in errors}, {'not_found', 'permission_denied'})
+        self.assertTrue(all(e == dict(code=e['code'], message=e['code'], retryable=False) for e in errors))
 
     def test_native_lifecycle_cases_reproduce_with_independent_counter_expectations(self):
         import importlib.util
@@ -527,7 +586,7 @@ class Router2GateTests(unittest.TestCase):
     def test_port_changes_only_explicit_protocol_differences(self):
         active, _ = gate.inventory()
         for name in active:
-            if name == "action-expired-current" or name.startswith(("patch-", "receipt-", "tail-", "manage-", "refusal-", "installed-", "native-", "runtime-")):
+            if name in ("action-expired-current", "original-actor-ticket-receipt-reopen") or name.startswith(("patch-", "receipt-", "tail-", "manage-", "refusal-", "installed-", "native-", "runtime-")):
                 continue  # ADR-0031 replacement vectors, not renamed legacy Git.
             original = json.loads((ROOT / f"conformance/hub/{name}.json").read_text())
             ported = json.loads((ROOT / f"conformance/hub2/{name}.json").read_text())

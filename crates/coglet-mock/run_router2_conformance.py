@@ -10,6 +10,11 @@ import xml.etree.ElementTree as ET
 ROOT = Path(__file__).resolve().parents[2]
 HERE = Path(__file__).resolve().parent
 BACKENDS = ("router2-reference", "router2-mock")
+ADDITIONAL_ACCEPTANCE = frozenset((
+    "all-method-positive-relay-and-exact-grants", "original-actor-ticket-receipt-reopen",
+    "queued-revocation-and-crash-atomicity", "saturated-stream-control-fairness",
+    "signed-patch-build-provenance-replay", "removed-method-and-version-refusal",
+))
 
 
 def verify_report(report, expected):
@@ -41,11 +46,21 @@ def inventory():
     if (not isinstance(additional, list) or any(not isinstance(n, str) or not n for n in additional)
             or len(additional) != len(set(additional)) or set(additional) & set(entries)):
         raise ValueError("additional acceptance groups must have unique distinct identities")
+    implemented = data.get("additional_implemented", {})
+    if (not isinstance(implemented, dict) or set(implemented) & set(additional)
+            or set(implemented) | set(additional) != ADDITIONAL_ACCEPTANCE):
+        raise ValueError("additional acceptance inventory drift")
+    group_cases = []
+    for group, cases in implemented.items():
+        if (not isinstance(cases, list) or not cases
+                or any(not isinstance(n, str) or not n for n in cases)):
+            raise ValueError(f"invalid implemented additional group {group}")
+        group_cases.extend(cases)
     replacements = [row["replacement"] for row in entries.values() if row["status"] == "implemented"]
     supplemental = data.get("supplemental_cases", [])
     if not isinstance(supplemental, list) or any(not isinstance(n, str) or not n for n in supplemental):
         raise ValueError("invalid supplemental acceptance identities")
-    all_active = replacements + supplemental
+    all_active = replacements + supplemental + group_cases
     if len(set(all_active)) != len(all_active) or set(all_active) & set(additional):
         raise ValueError("duplicate/overlapping acceptance replacement identities")
     active = set(all_active)

@@ -17,7 +17,14 @@ use coglet_proto::{
 use coglet_runtime::{DeviceConfig, DeviceHandler, TargetPin, digest};
 use iroh::{Endpoint, SecretKey, endpoint::presets};
 use serde_json::{Value, json};
-use std::{collections::BTreeMap, sync::Arc, time::Duration};
+use std::{
+    collections::BTreeMap,
+    sync::{
+        Arc,
+        atomic::{AtomicU64, Ordering},
+    },
+    time::Duration,
+};
 use tokio::io::AsyncWriteExt;
 #[path = "../../coglet-mock/examples/support/router2_backend.rs"]
 pub mod backend;
@@ -33,6 +40,7 @@ const CASES: &[&str] = &[
     "installed-successor-catch-up",
     "installed-equal-generation-conflict",
     "installed-older-generation-conflict",
+    "original-actor-ticket-receipt-reopen",
 ];
 
 #[tokio::main]
@@ -73,7 +81,7 @@ async fn main() -> Result<(), Error> {
         return Err("fixed identities drifted from the Python-generated expectations".into());
     }
     let methods = ["manage.patch", "hub.install", "hub.receipt", "hub.status"];
-    let grants: Vec<_> = methods
+    let mut grants: Vec<_> = methods
         .iter()
         .map(|m| Grant {
             method: (*m).into(),
@@ -82,6 +90,19 @@ async fn main() -> Result<(), Error> {
             generation: 7,
         })
         .collect();
+    let receipt_authority = checkpoint(&expected, 2)?.and_then(|c| c.get("authority"));
+    if let Some(authority) = receipt_authority {
+        let second = authority["second_target"].as_str().ok_or("second target")?;
+        let extra: Vec<_> = grants
+            .iter()
+            .cloned()
+            .map(|mut grant| {
+                grant.target = Some(second.into());
+                grant
+            })
+            .collect();
+        grants.extend(extra);
+    }
     // Python/OpenSSL-signed delegation; Rust never signs an expected input.
     let delegation = global["delegation"].clone();
     router.kernel().open_window(Duration::from_secs(60)).await?;
@@ -105,18 +126,48 @@ async fn main() -> Result<(), Error> {
     authority.open_window(Duration::from_secs(60))?;
     let invite_hub = authority.issue_invite(hub, Duration::from_secs(60), grants.clone())?;
     authority.enroll(hub, Some(&invite_hub))?;
-    for grant in &grants {
-        authority.provision_scope(
+    if let Some(provisioning) = receipt_authority {
+        for row in provisioning["scopes"].as_array().ok_or("scopes")? {
+            authority.provision_scope(
+                hub,
+                &Scope {
+                    actor: row["actor"].as_str().ok_or("actor")?.into(),
+                    ticket: row["ticket"]
+                        .as_str()
+                        .filter(|t| !t.is_empty())
+                        .map(str::to_owned),
+                },
+                &Grant {
+                    method: row["method"].as_str().ok_or("method")?.into(),
+                    target: Some(row["target"].as_str().ok_or("target")?.into()),
+                    expires: row["expires"].as_str().ok_or("expires")?.parse()?,
+                    generation: 7,
+                },
+            )?;
+        }
+        authority.accept_delegation(
             hub,
-            &Scope {
-                actor: actor.clone(),
-                ticket: None,
-            },
-            grant,
+            device,
+            provisioning["second_target"]
+                .as_str()
+                .ok_or("second target")?,
+            &provisioning["second_delegation"],
+            || Some(NOW),
         )?;
+    } else {
+        for grant in &grants {
+            authority.provision_scope(
+                hub,
+                &Scope {
+                    actor: actor.clone(),
+                    ticket: None,
+                },
+                grant,
+            )?;
+        }
     }
     authority.accept_delegation(hub, device, &target, &delegation, || Some(NOW))?;
-    let config = DeviceConfig {
+    let mut config = DeviceConfig {
         hub,
         device,
         wal_root: root.path().join("wal"),
@@ -140,13 +191,23 @@ async fn main() -> Result<(), Error> {
         adapter: None,
         profile: None,
     };
+    if let Some(provisioning) = receipt_authority {
+        let second = provisioning["second_target"]
+            .as_str()
+            .ok_or("second target")?;
+        config
+            .targets
+            .insert(second.into(), config.targets[&target].clone());
+    }
     drop(authority);
+    let clock = Arc::new(AtomicU64::new(NOW));
     let new_handler = || -> Result<Arc<DeviceHandler>, Error> {
+        let clock = clock.clone();
         Ok(Arc::new(DeviceHandler::new(
             config.clone(),
             Authority::open(&authority_path)?,
             root.path().join("unused-git-validator"),
-            Arc::new(|| Some(NOW)),
+            Arc::new(move || Some(clock.load(Ordering::SeqCst))),
         )?))
     };
     let mut handler = new_handler()?;
@@ -183,12 +244,19 @@ async fn main() -> Result<(), Error> {
     let mut completed = 0u64;
     let mut reopened = 0usize;
     let mut request = fixture_context;
+    let mut receipt_wal_before = None;
     for step in steps {
         if step.get("send").is_some() {
             root.phase("installed:stdin-read", &request)?;
             let frame = wire::read_frame(&mut input).await?;
             if frame.get("method").is_some() {
                 request = frame.clone();
+                receipt_wal_before =
+                    if receipt_authority.is_some() && frame["method"] == "hub.receipt" {
+                        Some(std::fs::read(&wal)?)
+                    } else {
+                        None
+                    };
                 root.phase("installed:open-stream", &request)?;
                 if active.is_some() {
                     return Err("fixture opened overlapping operation".into());
@@ -236,7 +304,12 @@ async fn main() -> Result<(), Error> {
                 }
                 active.take();
                 completed += 1;
-                if let Some(checkpoint) = expected["checkpoints"].get(completed.to_string()) {
+                if let Some(before) = receipt_wal_before.take()
+                    && std::fs::read(&wal)? != before
+                {
+                    return Err("read-only receipt lookup changed original WAL".into());
+                }
+                if let Some(checkpoint) = checkpoint(&expected, completed)? {
                     root.phase("installed:checkpoint-oracle", &request)?;
                     observe(&authority_path, &wal, checkpoint, &global)?;
                     root.phase("installed:checkpoint-oracle:completed", &request)?;
@@ -246,6 +319,8 @@ async fn main() -> Result<(), Error> {
                         &reply,
                         &json!({"type":"reply","correlation_id":step["match"]["correlation_id"],"result":want}),
                     )?;
+                } else if step["match"].get("error").is_some() {
+                    oracle::check_reply(&reply, &step["match"])?;
                 }
                 if reopen_after.contains(&completed) {
                     // Retire original handler/Authority/WAL custody, reopen same files.
@@ -263,7 +338,7 @@ async fn main() -> Result<(), Error> {
                     handler = new_handler()?;
                     // Recovery may append an equivalent durable snapshot; observe
                     // BOTH original strict WAL and independently expected state.
-                    if let Some(checkpoint) = expected["checkpoints"].get(completed.to_string()) {
+                    if let Some(checkpoint) = checkpoint(&expected, completed)? {
                         root.phase("installed:reopen-oracle", &request)?;
                         oracle::verify(&authority_path, &wal, checkpoint, &global, None)?;
                         oracle::verify_wal(&before, checkpoint, &global)?;
@@ -271,6 +346,21 @@ async fn main() -> Result<(), Error> {
                     serving = tokio::spawn(device_session.clone().serve(observed(handler.clone())));
                     root.phase("installed:reopen:completed", &request)?;
                     reopened += 1;
+                }
+                // Local provisioning controls are not protocol methods. They
+                // run only after the preceding original-state oracle, and the
+                // next wire response is checked against the new exact authority.
+                if let Some(control) = expected["controls"].get(completed.to_string()) {
+                    root.phase("installed:authority-control", control)?;
+                    if let Some(now) = control["now"].as_u64() {
+                        clock.store(now, Ordering::SeqCst);
+                    }
+                    if let Some(scope) = control.get("end_ticket") {
+                        Authority::open(&authority_path)?.end_ticket(&Scope {
+                            actor: scope["actor"].as_str().ok_or("end actor")?.into(),
+                            ticket: Some(scope["ticket"].as_str().ok_or("end ticket")?.into()),
+                        })?;
+                    }
                 }
             }
             wire::write_frame(&mut output, &reply).await?;
@@ -341,6 +431,29 @@ async fn main() -> Result<(), Error> {
     Ok(())
 }
 
+fn checkpoint(expected: &Value, completed: u64) -> Result<Option<&Value>, Error> {
+    let Some(entry) = expected["checkpoints"].get(completed.to_string()) else {
+        return if completed == 1 {
+            Ok(None)
+        } else {
+            Err("missing installed checkpoint".into())
+        };
+    };
+    if let Some(key) = entry.as_str() {
+        Ok(Some(
+            expected["states"]
+                .get(key)
+                .filter(|v| v.is_object())
+                .ok_or("missing referenced checkpoint state")?,
+        ))
+    } else {
+        if !entry.is_object() {
+            return Err("invalid installed checkpoint".into());
+        }
+        Ok(Some(entry))
+    }
+}
+
 fn observe(
     path: &std::path::Path,
     wal: &std::path::Path,
@@ -369,6 +482,24 @@ async fn retire<T: Send + 'static>(task: &mut tokio::task::JoinHandle<T>) -> Res
 #[cfg(test)]
 mod retirement_controls {
     use super::*;
+    #[test]
+    fn absent_or_invalid_checkpoint_reference_cannot_skip_the_oracle() {
+        assert!(checkpoint(&json!({}), 1).unwrap().is_none());
+        for bad in [
+            json!({}),
+            json!({"checkpoints":{"2":"missing"}}),
+            json!({"checkpoints":{"2":"ref"},"states":{"ref":null}}),
+            json!({"checkpoints":{"2":[]}}),
+        ] {
+            assert!(checkpoint(&bad, 2).is_err());
+        }
+        let direct = json!({"checkpoints":{"2":{"original":true}}});
+        let referenced = json!({"checkpoints":{"2":"ref"},"states":{"ref":{"original":true}}});
+        assert_eq!(
+            checkpoint(&direct, 2).unwrap(),
+            checkpoint(&referenced, 2).unwrap()
+        );
+    }
     #[tokio::test]
     async fn intentional_cancellation_is_not_a_swallowed_panic_or_early_return() {
         let mut pending = tokio::spawn(std::future::pending::<()>());

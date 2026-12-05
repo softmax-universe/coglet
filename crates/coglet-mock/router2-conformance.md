@@ -110,8 +110,46 @@ read-only SQL observer checks these scopes exactly. `not_found` follows current
 2.0's nondisclosure semantics, not the obsolete legacy `permission_denied`
 expectation. All reads preserve the exact original staging/receipt/audit rows.
 These two negative identities migrate; `receipt-original-scope` is supplemental.
-This is not ticket-end/revocation/restart or all-method receipt qualification;
-`original-actor-ticket-receipt-reopen` remains an unfinished additional group.
+Those initial controls alone are not ticket-end/revocation/restart or all-method
+receipt qualification. The installed receipt-reopen group below adds the actual
+ticket-bearing durable lookup matrix; all-method relay remains separate.
+
+### Ticket-bearing installed receipt recovery
+
+`original-actor-ticket-receipt-reopen` uses the same neutral harness and actual
+installed peer on both backends. Original mutations belong to a coglet actor and
+a nonempty ticket. The schedule reads preinstall patch (SQL), installation
+(install-specific WAL) and installed delta (managed WAL) receipts before and after
+retiring and reopening the original handler/Authority/WAL on the encrypted link.
+An unchanged original delta retry must retain exactly one effect and code cut.
+
+Wrong actor, different ticket, omitted ticket and a separately pinned/delegated
+target all have full receipt and original-method grants. They and an unknown ID
+must receive the same complete `not_found` object. The original scope's patch and
+install grants then expire while receipt, peer and delegation authority stay
+live; the original IDs now also return `not_found`, including after reopen.
+Finally the real local `Authority::end_ticket` removes the ticket scopes and
+persists a tombstone: known and unknown IDs return `permission_denied` before
+and after another reopen, while an unrelated live ticket stays nondisclosing.
+These are local fixture controls, not invented protocol methods.
+
+Every terminal after installation has an independent neutral expected checkpoint,
+including each denial before any healing/reopen. Read-only SQL checks exact
+current scopes, enrollment/grants, both signed delegations, ticket tombstones,
+original requests/intents/signed bytes/receipts/audit and staged generations/files.
+The strict original-WAL oracle checks original actor/ticket/method custody and
+exact code history. Each receipt poll must also leave the original WAL bytes
+unchanged. Complete errors plus EOF prevent private fields hiding in subset
+matches. Committed isolated SQL and original-WAL projection mutants exercise
+scope/ticket/grant/delegation/receipt/effect corruption refusal.
+
+`additional_implemented` binds completed additional groups to actual case lists;
+the gate preserves the fixed union of six original additional obligations and
+rejects overlaps, missing case references or dropped groups. Other pending groups
+still force INCOMPLETE. This representative SQL/install/managed receipt matrix
+does not claim every mutation producer, receiver-WAL inbox/write/cancel lookup,
+Kernel sender policy, native guest execution or daemon SIGKILL/crash atomicity.
+Synthetic ABI/provenance remains an installation prerequisite only.
 
 ## Committed log tail tranche
 

@@ -26,6 +26,7 @@ import json
 import subprocess
 import sys
 import tempfile
+from typing import Any
 
 ROOT = Path(__file__).resolve().parents[3]
 PREINSTALL = ROOT / 'crates/coglet-runtime/tools/manage-preinstall-conformance.py'
@@ -53,8 +54,11 @@ def match(value):
 class Scenario:
     """Spec model of one installed target. Receipts come from this model."""
 
-    def __init__(self, inputs, device, delegation):
+    def __init__(self, inputs, device, delegation, context=None):
         self.i = inputs
+        self.context = context or dict(actor='hub:' + inputs.hub)
+        self.authority: dict[str, Any] | None = None
+        self.controls = {}
         self.device = device
         self.delegation = delegation
         self.steps = []
@@ -100,7 +104,7 @@ class Scenario:
 
     def unary(self, op, method, params, terminal):
         req = dict(correlation_id=cid(op), method=method, target=self.i.target, params=params,
-                   context=dict(actor='hub:' + self.i.hub), timeout_ms=10000)
+                   context=copy.deepcopy(self.context), timeout_ms=10000)
         self.steps += [dict(send=req), terminal]
         self.replies += 1
         self.checkpoint()
@@ -116,7 +120,21 @@ class Scenario:
 
     def poll(self, op, original):
         self.unary(op, 'hub.receipt', dict(operation_id=cid(original)),
-                   self.receipt_match(op, self.ops[cid(original)]['receipt']))
+                   self.receipt_match(op, self.original_receipt(original)))
+
+    def original_receipt(self, original):
+        return self.receipt(2, 'applied') if original == 2 else self.ops[cid(original)]['receipt']
+
+    def scoped_poll(self, op, original, context, target=None, error=None):
+        request = dict(method='hub.receipt', target=target or self.i.target,
+                       correlation_id=cid(op), timeout_ms=10000,
+                       params=dict(operation_id=cid(original)), context=context)
+        terminal = (dict(type='error', correlation_id=cid(op),
+                         error=dict(code=error, message=error, retryable=False)) if error else
+                    dict(type='reply', correlation_id=cid(op), result=self.original_receipt(original)))
+        self.steps += [dict(send=request), match(terminal)]
+        self.replies += 1
+        self.checkpoint()
 
     # -- operations ----------------------------------------------------------------
     def record(self, op, request, raw, patch, state, code):
@@ -126,13 +144,14 @@ class Scenario:
                                  patch_hex=raw.hex(), grant_generation='7', delegation_generation='9',
                                  device=self.device, receipt=receipt)
         self.audit[cid(op)] = dict(operation_id=cid(op), target=self.i.target, digest=digest,
-                                   actor='hub:' + self.i.hub, ticket=None, generation=str(patch['generation']),
+                                   actor=self.context['actor'], ticket=self.context.get('ticket'), generation=str(patch['generation']),
                                    revision=patch['revision'], outcome=receipt, completed_at=str(NOW))
 
     def stage_and_install(self):
         patch = self.i.patch(5, self.i.files)
         raw = wire.encode(patch)
         request = self.i.request(1, raw)
+        request['context'] = copy.deepcopy(self.context)
         self.steps += self.transfer(request, raw)
         self.steps.append(self.terminal(1, 'applied'))
         self.replies += 1
@@ -145,7 +164,7 @@ class Scenario:
         self.watermark = None  # root staging fences 5; SQL installed mark starts on reconciliation
         self.install_request = dict(correlation_id=cid(2), method='hub.install', target=self.i.target,
                                     params=dict(initial=patch['revision'], delegation=self.delegation),
-                                    context=dict(actor='hub:' + self.i.hub), timeout_ms=10000)
+                                    context=copy.deepcopy(self.context), timeout_ms=10000)
         self.steps += [dict(send=self.install_request),
                        match(dict(type='reply', correlation_id=cid(2), **{
                            'result.operation_id': cid(2), 'result.state': 'applied', 'result.error': None}))]
@@ -170,6 +189,7 @@ class Scenario:
         self.i.sign(patch)
         raw = wire.encode(patch)
         request = self.i.request(op, raw)
+        request['context'] = copy.deepcopy(self.context)
         # Model: apply iff base is current and generation strictly exceeds the watermark.
         if expect is None:
             assert generation > int(self.watermark or self.generation)
@@ -183,7 +203,7 @@ class Scenario:
         self.record(op, request, raw, patch, state, code)
         if expect is None:
             self.revisions.append(dict(patch=patch, operation_id=cid(op), intent=self.ops[cid(op)]['digest'],
-                                       scope=dict(actor='hub:'+self.i.hub, method='manage.patch'),
+                                       scope=dict(**self.context, method='manage.patch'),
                                        code_files={'/code/'+p:v for p,v in sorted(candidate.items())}))
             self.files, self.tree, self.generation, self.watermark = candidate, patch['revision'], generation, str(generation)
         self.checkpoint()
@@ -200,7 +220,7 @@ class Scenario:
 
     def expected(self):
         install = dict(self.ops)
-        return dict(
+        result = dict(
             reopen_after=list(self.reopen_after),
             root_patch=self.root_patch, root_files=self.root_files, revisions=copy.deepcopy(self.revisions),
             live_tree=self.tree, generation=self.generation, watermark=self.watermark,
@@ -213,6 +233,10 @@ class Scenario:
                           operation_id=cid(1), files=self.root_files)],
             install_request=self.install_request,
             install_intent=sha(wire.encode(dict(peer=self.i.hub, **{k:self.install_request[k] for k in ("method","target","params","context")}))))
+        if self.authority is not None:
+            result['authority'] = copy.deepcopy(self.authority)
+            result['controls'] = copy.deepcopy(self.controls)
+        return result
 
 
 def build(directory):
@@ -300,6 +324,78 @@ def build(directory):
          'Older generation (current base) and stale base (newer generation) both conflict without moving the live '
          'tree or watermark; failed receipts persist across reopen and generation 8 on the live base then applies.', older)
 
+    # Original acceptance: SQL staging, install-specific WAL and managed WAL
+    # receipts, with independently granted actor/ticket/target negative controls.
+    context = dict(actor=inputs.target, ticket=cid(0xa0))
+    other_ticket = dict(actor=inputs.target, ticket=cid(0xa1))
+    other_actor = dict(actor='hub:' + inputs.hub, ticket=cid(0xa0))
+    absent_ticket = dict(actor=inputs.target)
+    second_key = Path(directory) / 'second-target.der'
+    second_key.write_bytes(bytes.fromhex('302e020100300506032b657004220420') + bytes([4]) * 32)
+    second_public = subprocess.run(['openssl', 'pkey', '-inform', 'DER', '-in', str(second_key),
+                                    '-pubout', '-outform', 'DER'], check=True, capture_output=True).stdout[12:].hex()
+    second_target = 'coglet:' + second_public
+    second_statement = dict(statement, coglet=second_target)
+    signing.write_bytes(b'coglet/hub/0:delegation\n' + wire.encode(second_statement))
+    second_signature = subprocess.run(['openssl', 'pkeyutl', '-sign', '-rawin', '-keyform', 'DER',
+                                      '-inkey', str(second_key), '-in', str(signing)], check=True, capture_output=True).stdout.hex()
+    second_delegation = dict(statement=second_statement, signer=second_public, signature=second_signature)
+    s = Scenario(inputs, device, delegation, context)
+    scopes = [dict(peer=inputs.hub, actor=c['actor'], ticket=c.get('ticket', ''), method=m, target=t,
+                   expires=str(NOW + (10 if c == context and t == inputs.target and m in ('manage.patch', 'hub.install') else 1000)),
+                   generation='7')
+              for c in (context, other_ticket, other_actor, absent_ticket)
+              for t in (inputs.target, second_target) for m in METHODS]
+    scopes.sort(key=lambda r: (r['actor'], r['ticket'], r['method'], r['target']))
+    s.authority = dict(scopes=scopes, ended_tickets=[], now=NOW,
+                       second_target=second_target, second_delegation=second_delegation)
+    s.stage_and_install()
+    s.delta(0x10, 6, dict(payload=hx('ticket-owned')))
+    next_id = 0x20
+
+    def probe(original, ctx, target=None, error=None):
+        nonlocal next_id
+        s.scoped_poll(next_id, original, ctx, target, error)
+        next_id += 1
+
+    def live_matrix():
+        for original in (1, 2, 0x10):
+            probe(original, context)
+            for foreign in (other_actor, other_ticket, absent_ticket):
+                probe(original, foreign, error='not_found')
+            probe(original, context, second_target, 'not_found')
+            probe(0xee, context, error='not_found')
+
+    live_matrix()
+    s.reopen()
+    s.retry(0x10)
+    live_matrix()
+    # Only the original-method scopes expire. Receipt/enrollment/delegation stay
+    # live: not_found must be original-method gating, not mismatched ticket scope.
+    s.controls[str(s.replies)] = dict(now=NOW + 10)
+    s.authority['now'] = NOW + 10
+    for phase in range(2):
+        for original in (1, 2, 0x10, 0xee):
+            probe(original, context, error='not_found')
+        if phase == 0:
+            s.reopen()
+    # A real ticket end removes its still-live receipt grant and persists a
+    # tombstone. Unrelated ticket authority remains live as a separate control.
+    s.controls[str(s.replies)] = dict(end_ticket=context)
+    s.authority['scopes'] = [row for row in s.authority['scopes']
+                             if (row['actor'], row['ticket']) != (context['actor'], context['ticket'])]
+    s.authority['ended_tickets'] = [context]
+    for phase in range(2):
+        for original in (1, 2, 0x10, 0xee):
+            probe(original, context, error='permission_denied')
+        probe(0x10, other_ticket, error='not_found')
+        if phase == 0:
+            s.reopen()
+    cases['original-actor-ticket-receipt-reopen'] = (
+        'Original coglet actor/ticket receipts for preinstall patch, install and installed delta; fully authorized '
+        'foreign actor/ticket/absent-ticket/target and unknown ID nondisclosure, exact retry and real receiver/Authority/WAL '
+        'reopen; original-method expiry and durable ticket end are distinct. No daemon crash or sender-policy claim.', s)
+
     return inputs, device, delegation, cases
 
 
@@ -316,6 +412,17 @@ def generate(conformance, expected_path):
         (conformance / f'{name}.json').write_text(json.dumps(body, indent=2) + '\n')
         expected['cases'][name] = s.expected()
         expected['cases'][name]['checkpoints'] = s.snapshots
+        if s.authority is not None:
+            # Retain every checkpoint without repeating unchanged signed bytes.
+            states, checkpoints = {}, {}
+            for completed, snapshot in s.snapshots.items():
+                snapshot.pop('controls', None)
+                snapshot.pop('reopen_after', None)
+                key = sha(json.dumps(snapshot, sort_keys=True).encode())
+                states[key] = snapshot
+                checkpoints[completed] = key
+            expected['cases'][name]['states'] = states
+            expected['cases'][name]['checkpoints'] = checkpoints
     expected_path.write_text(json.dumps(expected, indent=2) + '\n')
 
 

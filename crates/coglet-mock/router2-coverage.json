@@ -337,12 +337,15 @@
   },
   "additional_pending": [
     "all-method-positive-relay-and-exact-grants",
-    "original-actor-ticket-receipt-reopen",
+
     "queued-revocation-and-crash-atomicity",
     "saturated-stream-control-fairness",
     "signed-patch-build-provenance-replay",
     "removed-method-and-version-refusal"
   ],
+  "additional_implemented": {
+    "original-actor-ticket-receipt-reopen": ["original-actor-ticket-receipt-reopen"]
+  },
   "supplemental_cases": [
     "manage-write-applied-retry",
     "manage-write-path-limits",
