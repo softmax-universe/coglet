@@ -16,6 +16,8 @@ pub mod realtime;
 #[cfg(all(test, unix, feature = "scoped-memory-fixture"))]
 mod scoped_memory;
 pub mod session_inbox;
+#[cfg(test)]
+mod store_startup_tests;
 pub mod work_router;
 pub mod work_service;
 pub use kernel::{ActionGrant, EventGrant, Kernel, Registration};
@@ -74,7 +76,7 @@ fn audit(tx: &Transaction<'_>, record: Value) -> Result<()> {
 }
 impl Store {
     pub fn open(path: impl AsRef<Path>) -> Result<Self> {
-        let db = Connection::open(path)?;
+        let mut db = Connection::open(path.as_ref())?;
         db.busy_timeout(Duration::from_secs(5))?;
         // Do not let a feature-disabled build interpret ownership-era rows as
         // legacy public deliveries. Downgrade is not an ownership reset.
@@ -88,8 +90,28 @@ impl Store {
                 return Err(Error::UnsupportedVersion);
             }
         }
-        db.execute_batch("PRAGMA journal_mode=WAL; PRAGMA synchronous=FULL;
-          CREATE TABLE IF NOT EXISTS cursors(peer TEXT, target TEXT, next TEXT NOT NULL, PRIMARY KEY(peer,target));
+        db.execute_batch("PRAGMA journal_mode=WAL; PRAGMA synchronous=FULL;")?;
+        let mode: String = db.query_row("PRAGMA journal_mode", [], |r| r.get(0))?;
+        // SQLite may return the old mode without an error (e.g. a failed
+        // journal-mode transition). A file-backed Store must never escape with
+        // weaker durability; explicit in-memory fixtures cannot use WAL.
+        if mode != "wal" && path.as_ref() != Path::new(":memory:") {
+            return Err(Error::Unavailable);
+        }
+        // Keep FULL durability, but pay for one schema commit rather than one
+        // commit/fsync per DDL statement. An initializer failure rolls back the
+        // entire schema/seed/migration set before this connection can escape.
+        let tx = db.transaction_with_behavior(TransactionBehavior::Immediate)?;
+        // Recheck after writer acquisition: a concurrent feature-enabled opener
+        // may have committed between the read-only downgrade check and BEGIN.
+        #[cfg(not(feature = "private-ownership-foundation"))]
+        if tx.query_row(
+            "SELECT EXISTS(SELECT 1 FROM sqlite_master WHERE type='table' AND name='private_policy')",
+            [], |r| r.get::<_, bool>(0),
+        )? {
+            return Err(Error::UnsupportedVersion);
+        }
+        tx.execute_batch("CREATE TABLE IF NOT EXISTS cursors(peer TEXT, target TEXT, next TEXT NOT NULL, PRIMARY KEY(peer,target));
           CREATE TABLE IF NOT EXISTS batches(peer TEXT, target TEXT, offset TEXT, input BLOB NOT NULL, next TEXT NOT NULL, PRIMARY KEY(peer,target,offset));
           CREATE TABLE IF NOT EXISTS watermarks(target TEXT, source TEXT, seq TEXT NOT NULL, PRIMARY KEY(target,source));
           CREATE TABLE IF NOT EXISTS events(id INTEGER PRIMARY KEY AUTOINCREMENT, target TEXT NOT NULL, event TEXT NOT NULL);
@@ -98,17 +120,18 @@ impl Store {
           CREATE TABLE IF NOT EXISTS audit(id INTEGER PRIMARY KEY, record TEXT NOT NULL);
           CREATE TRIGGER IF NOT EXISTS audit_no_update BEFORE UPDATE ON audit BEGIN SELECT RAISE(ABORT,'append only'); END;
           CREATE TRIGGER IF NOT EXISTS audit_no_delete BEFORE DELETE ON audit BEGIN SELECT RAISE(ABORT,'append only'); END;")?;
-        kernel::promotion::initialize(&db)?;
-        operator::initialize(&db)?;
+        kernel::promotion::initialize(&tx)?;
+        operator::initialize(&tx)?;
         #[cfg(unix)]
-        kernel::saga::initialize(&db)?;
-        build::initialize(&db)?;
-        memory_boundary::initialize(&db)?;
-        presence::initialize(&db)?;
-        peering::initialize(&db)?;
-        work_router::initialize(&db)?;
+        kernel::saga::initialize(&tx)?;
+        build::initialize(&tx)?;
+        memory_boundary::initialize(&tx)?;
+        presence::initialize(&tx)?;
+        peering::initialize(&tx)?;
+        work_router::initialize(&tx)?;
         #[cfg(feature = "private-ownership-foundation")]
-        kernel::private_ownership::initialize(&db)?;
+        kernel::private_ownership::initialize(&tx)?;
+        tx.commit()?;
         Ok(Self { db })
     }
     /// Caller authorizes the authenticated relay binding before this atomic admission.
