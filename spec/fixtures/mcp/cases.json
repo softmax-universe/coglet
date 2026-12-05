@@ -930,6 +930,21 @@
     }
   },
   {
+    "name": "mcp-tool-approval-kernel-forbidden",
+    "type": "mcp-tool-info",
+    "valid": false,
+    "value": {
+      "accounts": [
+        "x"
+      ],
+      "approval": "kernel",
+      "effect": "read",
+      "schema_sha256": "0000000000000000000000000000000000000000000000000000000000000000",
+      "server": "x",
+      "tool": "x"
+    }
+  },
+  {
     "name": "mcp-tool-secret-field",
     "type": "mcp-tool-info",
     "valid": false,

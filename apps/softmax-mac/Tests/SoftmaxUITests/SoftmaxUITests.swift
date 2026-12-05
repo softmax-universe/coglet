@@ -35,6 +35,92 @@ final class SoftmaxUITests: XCTestCase {
         return failures.sorted()
     }
 
+    /// Exercise the exact join used by native route captures. This manifest is
+    /// not an exclusion list: every actual node still reaches the old comparator.
+    func testMCPNativeOnlyCensusRejectsBoundaryAndMembershipMutations() {
+        typealias Node = MCPNativeControlCensus.Node
+        let native = MCPNativeControlCensus.expectedDefault(owner: "settings", route: "coglets")
+        let check = "settings.coglets.mcp.check_installed"
+        let disable = "settings.coglets.mcp.disable"
+        let ordinary = Node(id: "settings.coglets.restart_runtime", role: "button", enabled: true)
+        let good = native + [ordinary]
+        func failures(_ actual: [Node], registered: Set<String> = ["settings.coglets.restart_runtime"],
+                      expected: [Node]? = nil) -> [String] {
+            let expected = expected ?? native
+            return (catalogMembershipFailures(actual: actual.map(\.id),
+                registered: registered.union(expected.map(\.id))) + MCPNativeControlCensus.failures(
+                    actual: actual, allRegisteredIDs: registered, expected: expected)).sorted()
+        }
+        XCTAssertEqual(native.map(\.id).sorted(), [check, disable])
+        XCTAssertEqual(failures(good), [])
+        XCTAssertEqual(failures(good.filter { $0.id != disable }),
+            ["missing-ax:" + disable, "native-only-count:" + disable])
+        XCTAssertEqual(failures(good + [native[0]]),
+            ["duplicate:" + check, "native-only-count:" + check])
+        XCTAssertEqual(failures(good.map { $0.id == check ? Node(id: check, role: "textView", enabled: true) : $0 }),
+            ["native-only-role:" + check])
+        XCTAssertEqual(failures(good.map { $0.id == disable ? Node(id: disable, role: "button", enabled: true) : $0 }),
+            ["native-only-enabled:" + disable])
+        let unknown = "settings.coglets.mcp.not_reviewed"
+        XCTAssertEqual(failures(good + [Node(id: unknown, role: "button", enabled: true)]),
+            ["unregistered:" + unknown])
+        XCTAssertEqual(failures(good, registered: [ordinary.id, check]), ["native-only-registered:" + check])
+        // Also reject hidden/wrong-route registry entries, even when no native
+        // control is expected in the census's current route.
+        for id in MCPNativeControlCensus.allIDs {
+            XCTAssertEqual(MCPNativeControlCensus.failures(actual: [], allRegisteredIDs: [id], expected: []),
+                ["native-only-registered:" + id])
+        }
+        XCTAssertEqual(failures(good, registered: []), ["unregistered:" + ordinary.id])
+        XCTAssertEqual(failures(good + [Node(id: "", role: "button", enabled: false)]), ["empty-id", "unregistered:"])
+        let unmounted = "settings.coglets.mcp.review_enable"
+        XCTAssertEqual(failures(good + [Node(id: unmounted, role: "button", enabled: false)]),
+            ["unexpected-native-only:" + unmounted, "unregistered:" + unmounted])
+        let checked = MCPNativeControlCensus.expectedChecked(runtimeRunning: true)
+        let reviewed = Node(id: unmounted, role: "button", enabled: true)
+        XCTAssertEqual(failures(good + [reviewed], expected: checked), [])
+        XCTAssertEqual(failures(good + [reviewed], registered: [ordinary.id, reviewed.id], expected: checked),
+            ["native-only-registered:" + reviewed.id])
+        XCTAssertEqual(MCPNativeControlCensus.expectedDefault(owner: "settings", route: "general"), [])
+        XCTAssertEqual(MCPNativeControlCensus.expectedDefault(owner: "onboarding", route: "coglets"), [])
+    }
+
+    /// macOS proof for an administrator-installed signed app with a fresh pinned
+    /// runtime. The operator opens Settings and completes real device-owner auth.
+    @MainActor func testSignedInstalledMCPSettingsAttachesUnconfiguredMetadata() throws {
+        try XCTSkipUnless(ProcessInfo.processInfo.environment["SOFTMAX_MCP_NATIVE_UI"] == "1",
+                          "requires the signed installed app and a person to authenticate")
+        let app = XCUIApplication(bundleIdentifier: "com.softmax.app")
+        app.activate()
+        let settings = app.windows["Softmax Settings"]
+        XCTAssertTrue(settings.waitForExistence(timeout: 20), "Open Settings in the installed app")
+        settings.buttons["settings.tab.coglets"].click()
+        let check = settings.buttons["settings.coglets.mcp.check_installed"]
+        let review = settings.buttons["settings.coglets.mcp.review_enable"]
+        let disable = settings.buttons["settings.coglets.mcp.disable"]
+        XCTAssertFalse(review.exists)
+        XCTAssertFalse(disable.isEnabled)
+        check.click()
+        XCTAssertTrue(review.waitForExistence(timeout: 5))
+        XCTAssertTrue(review.isEnabled, "the pinned runtime must be running")
+        XCTAssertFalse(settings.buttons["settings.coglets.mcp.request_writes"].exists)
+        review.click()
+        let sheet = settings.sheets.firstMatch
+        XCTAssertTrue(sheet.buttons["Continue to authentication"].waitForExistence(timeout: 5))
+        XCTAssertTrue(sheet.staticTexts.containing(NSPredicate(format: "label CONTAINS %@", "mcp.accounts, mcp.catalog")).firstMatch.exists)
+        XCTAssertFalse(settings.staticTexts["Attached — no MCP servers or accounts configured"].exists)
+        sheet.buttons["Cancel"].click()
+        XCTAssertFalse(disable.isEnabled)
+        review.click()
+        sheet.buttons["Continue to authentication"].click()
+        let status = settings.staticTexts["Attached — no MCP servers or accounts configured"]
+        XCTAssertTrue(status.waitForExistence(timeout: 60), "Complete device-owner authentication when prompted")
+        XCTAssertTrue(disable.isEnabled)
+        disable.click()
+        XCTAssertTrue(settings.staticTexts["Off — local MCP is disabled"].waitForExistence(timeout: 5))
+        XCTAssertFalse(disable.isEnabled)
+    }
+
     /// Capture a fresh native presentation, never a mutation of prior evidence.
     @MainActor
     private func captureWelcomeCatalog(omitContinueRegistration: Bool = false) throws
@@ -277,6 +363,7 @@ final class SoftmaxUITests: XCTestCase {
                 .popUpButton, .comboBox, .textField, .secureTextField, .textView,
                 .slider, .stepper, .link, .disclosureTriangle]
             var actual: [String] = []
+            var nativeNodes: [MCPNativeControlCensus.Node] = []
             var records: [[String: Any]] = []
             var census: [NativeScrollbarCensus.CensusNode] = []
             for type in types {
@@ -286,6 +373,7 @@ final class SoftmaxUITests: XCTestCase {
                     let id = chrome[nativeID] ?? nativeID
                     let frame = element.frame
                     actual.append(id); census.append(node)
+                    nativeNodes.append(.init(id: id, role: type == .button ? "button" : "non-button", enabled: element.isEnabled))
                     records.append(["type": String(describing: type), "raw_id": nativeID, "id": id,
                         "enabled": element.isEnabled, "hittable": element.isHittable,
                         "frame": [frame.origin.x, frame.origin.y, frame.size.width, frame.size.height],
@@ -295,9 +383,15 @@ final class SoftmaxUITests: XCTestCase {
             let accounting = NativeScrollbarCensus.account(scope: window, census: census, actual: actual, records: records)
             actual = accounting.actual; records = accounting.records
             let entries = probe.registrations.filter { $0.window == owner && $0.route == route }
-            let failures = catalogMembershipFailures(actual: actual, registered: Set(entries.filter(\.visible).map(\.id)))
+            let native = MCPNativeControlCensus.expectedDefault(owner: owner, route: route)
+            let visible = Set(entries.filter(\.visible).map(\.id))
+            let failures = (catalogMembershipFailures(actual: actual,
+                registered: visible.union(native.map(\.id))) + MCPNativeControlCensus.failures(
+                    actual: nativeNodes, allRegisteredIDs: Set(probe.registrations.map(\.id)),
+                    expected: native)).sorted()
             var evidence: [String: Any] = ["checkpoint": checkpoint, "request": nonce,
-                "ax": records, "membership_failures": failures]
+                "ax": records, "membership_failures": failures,
+                "native_only_expected": native.map { ["id": $0.id, "role": $0.role, "enabled": $0.enabled] as [String: Any] }]
             evidence.merge(accounting.evidence) { _, new in new }
             let audit = XCTAttachment(data: try JSONSerialization.data(withJSONObject: evidence, options: [.sortedKeys]),
                 uniformTypeIdentifier: "public.json")
@@ -514,6 +608,18 @@ final class SoftmaxUITests: XCTestCase {
             reveal(settings.buttons["Login Item Settings"], in: settings.scrollViews.firstMatch)
             let general = XCTAttachment(screenshot: settings.screenshot())
             general.name = "\(appearance)-largest-general-scrolled"; general.lifetime = .keepAlways; add(general)
+            settings.buttons["settings.tab.coglets"].click()
+            let check = settings.buttons["settings.coglets.mcp.check_installed"]
+            XCTAssertTrue(check.waitForExistence(timeout: 5))
+            reveal(check, in: settings.scrollViews.firstMatch)
+            let disable = settings.buttons["settings.coglets.mcp.disable"]
+            XCTAssertTrue(disable.exists)
+            XCTAssertFalse(disable.isEnabled)
+            XCTAssertTrue(settings.scrollViews.firstMatch.frame.contains(disable.frame))
+            XCTAssertFalse(settings.buttons["settings.coglets.mcp.review_enable"].exists)
+            let mcp = XCTAttachment(screenshot: settings.screenshot())
+            mcp.name = "\(appearance)-largest-mcp-scrolled"; mcp.lifetime = .keepAlways; add(mcp)
+            // Do not invoke inventory validation, owner authentication or helpers.
             app.terminate()
         }
     }

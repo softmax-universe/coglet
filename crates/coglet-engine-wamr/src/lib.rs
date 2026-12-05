@@ -75,14 +75,42 @@ impl Engine for Wamr {
 }
 impl InstanceTrait for WamrInstance {
     fn handle(self, input: StepInput, host: &mut dyn Host) -> StepOutcome {
+        match self.handle_at_entry(input, host, || Ok::<_, std::convert::Infallible>(())) {
+            Ok(outcome) => outcome,
+            Err(EntryError::Setup(error)) => StepOutcome {
+                result: Err(error),
+                compute_used: 0,
+                host_bytes_used: 0,
+            },
+            Err(EntryError::Refused(never)) => match never {},
+        }
+    }
+}
+
+/// Failure before any guest code ran.
+#[derive(Debug)]
+pub enum EntryError<E> {
+    Setup(Error),
+    Refused(E),
+}
+
+impl WamrInstance {
+    /// Run the entry fence under the native runtime lock immediately before the
+    /// first guest call. The fence must not reenter WAMR.
+    pub fn handle_at_entry<E>(
+        self,
+        input: StepInput,
+        host: &mut dyn Host,
+        enter: impl FnOnce() -> std::result::Result<(), E>,
+    ) -> std::result::Result<StepOutcome, EntryError<E>> {
         native::execute(
             &self.module.lease,
             &self.module.bytes,
             self.limits,
             input,
             host,
-            self.allow_db,
-            self.allow_read,
+            i32::from(self.allow_db) | (i32::from(self.allow_read) << 1),
+            enter,
         )
     }
 }

@@ -18,6 +18,7 @@ import os
 from pathlib import Path
 import re
 import subprocess
+import stat
 import sys
 import uuid
 
@@ -31,6 +32,30 @@ _SPEECH_ECHO_SPEC = importlib.util.spec_from_file_location(
 assert _SPEECH_ECHO_SPEC is not None and _SPEECH_ECHO_SPEC.loader is not None
 speech_echo = importlib.util.module_from_spec(_SPEECH_ECHO_SPEC)
 _SPEECH_ECHO_SPEC.loader.exec_module(speech_echo)
+
+
+def _ensure_private_directory(path: Path) -> None:
+    try:
+        path.mkdir(mode=0o700)
+    except FileExistsError:
+        pass
+    fd = os.open(path, os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW | os.O_CLOEXEC)
+    try:
+        info = os.fstat(fd)
+        if info.st_uid != os.getuid() or stat.S_IMODE(info.st_mode) != 0o700:
+            raise ValueError(f"expected an owned private directory: {path}")
+    finally:
+        os.close(fd)
+
+
+def _prepare_runtime_directory(path: Path) -> None:
+    parent = path.parent
+    if parent.name.casefold() == "softmax":
+        parent.parent.mkdir(parents=True, exist_ok=True)
+        _ensure_private_directory(parent)
+    else:
+        parent.mkdir(parents=True, exist_ok=True)
+    _ensure_private_directory(path)
 
 
 def _hex_re(s, length):
@@ -164,7 +189,7 @@ def install(
     if not coglet_hub_bin.is_file() or not os.access(coglet_hub_bin, os.X_OK):
         raise ValueError(f"coglet-hub binary is not executable: {coglet_hub_bin}")
 
-    output_dir = Path(output_dir).resolve()
+    output_dir = Path(os.path.abspath(output_dir))
     wal = Path(wal)
     if not wal.is_absolute():
         raise ValueError("--wal must be an absolute path")
@@ -177,11 +202,9 @@ def install(
     ):
         raise ValueError("refusing to replace existing runtime configuration or WAL")
 
-    output_dir.mkdir(parents=True, exist_ok=True)
-    output_dir.chmod(0o700)
+    _prepare_runtime_directory(output_dir)
     hub_state = output_dir / "hub_state"
-    hub_state.mkdir(mode=0o700, exist_ok=True)
-    hub_state.chmod(0o700)
+    _ensure_private_directory(hub_state)
 
     local_hub = _run_hub(coglet_hub_bin, ["identity", str(hub_state)])["hub"]
     face_key = hub_state / "face.key"

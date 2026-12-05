@@ -51,6 +51,19 @@ same provider function violates the single-result contract. Keeping the function
 open until terminal completion alone does not deliver the requested instant
 asynchronous acknowledgement.
 
+## Contract amendment: bounded browser do consumer
+
+The [browser do consumer contract](../face-browser-do-contract.md) freezes the
+next browser-only consumer identity, exact alias binding, one-command request
+language, independently granted open/keep operation subset, retained effect
+evidence and return-disclosure policy. It is a contract-only extension design,
+not installed support: the current pinned catalog and Face behavior still refuse
+`do`. Its future closed `kind: "do", app: "browser"` alternative supersedes only
+the historical permissive do/app/text proposal below, not the existing
+ask/remember/recall shapes or custody rules. Implementation must retain old
+catalog artifacts and explicitly select a new reviewed pin; no grants,
+enrollment, canonical bytes or native execution are added by this amendment.
+
 ## Implementation amendment: bounded durable memory custody
 
 [ADR-0048 Amendment B](0048-scoped-memory-query-boundary.md#amendment-b-bounded-private-replay-custody-and-fresh-command-recovery)

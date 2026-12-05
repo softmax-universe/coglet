@@ -8,10 +8,10 @@ merge_mode: merge_queue
 merge_command: "gh pr merge {pr} --merge"
 
 concurrency:
-  min: 1
-  default: 4
-  max: 8
-  merge_queue_backpressure_limit: 5
+  min: 2
+  default: 8
+  max: 12
+  merge_queue_backpressure_limit: 6
   red_main_cap: 1
 
 # Named directory touch-sets used by the Repo Manager to serialize overlapping

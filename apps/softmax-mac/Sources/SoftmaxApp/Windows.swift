@@ -227,9 +227,12 @@ struct SettingsView: View {
                                 // Isolated UI proofs never start the installed runtime.
                                 guard !model.testing else { return }
                                 #endif
+                                model.mcpSettings.shutdown()
                                 model.ptt.cancel(); model.recognizer.cancel()
                                 Task { await model.runtime.restart() }
                             }, registry: model.appControls, failure: model.appControlFailure)
+                            Divider()
+                            MCPSettings(owner: model.mcpSettings)
                         case .updates: UpdatesView(updates: model.updates, registry: model.appControls, failure: model.appControlFailure)
                         case .privacy:
                             Text("Audio is captured only while push-to-talk is listening (maximum 120 seconds). A selected cloud voice streams that audio while push-to-talk is listening and commits the turn when listening stops. Prewarming connects the provider but never opens the microphone.")

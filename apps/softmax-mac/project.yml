@@ -10,6 +10,8 @@ settings:
     CODE_SIGNING_ALLOWED: NO
     MACOSX_DEPLOYMENT_TARGET: '14.0'
 packages:
+  SoftmaxMCPHost:
+    path: MCPHost
   Sparkle:
     url: https://github.com/sparkle-project/Sparkle
     exactVersion: 2.10.1
@@ -45,6 +47,10 @@ targets:
       - path: Design/DesignTokens.swift
       - path: Surface/catalog.v1.json
         buildPhase: resources
+      - path: Resources/Catalogs/mcp.catalog.v1.json
+        buildPhase: resources
+      - path: Resources/Catalogs/mcp.catalog.v1.sha256
+        buildPhase: resources
       - path: Resources/Catalogs/screen.catalog.v1.json
         buildPhase: resources
       - path: Resources/Catalogs/screen.catalog.v1.sha256
@@ -59,6 +65,8 @@ targets:
         buildPhase: resources
     dependencies:
       - package: SoftmaxCore
+      - package: SoftmaxMCPHost
+        product: MCPHostCore
       - package: FaceMac
       - package: Sparkle
       - package: SoftmaxRuntime
@@ -79,6 +87,11 @@ targets:
         basedOnDependencyAnalysis: false
         outputFiles:
           - $(TARGET_BUILD_DIR)/$(CONTENTS_FOLDER_PATH)/Helpers/SoftmaxOverlayWorker
+      - name: Bundle universal MCP adapter
+        script: bash "$SRCROOT/scripts/build-mcp-helper.sh" "$TARGET_BUILD_DIR/$CONTENTS_FOLDER_PATH/Helpers/SoftmaxMCPHost"
+        basedOnDependencyAnalysis: false
+        outputFiles:
+          - $(TARGET_BUILD_DIR)/$(CONTENTS_FOLDER_PATH)/Helpers/SoftmaxMCPHost
       - name: Bundle universal hub transport
         script: bash "$SRCROOT/scripts/build-hub-helper.sh" "$TARGET_BUILD_DIR/$CONTENTS_FOLDER_PATH/Helpers/softmax-hub-link"
         basedOnDependencyAnalysis: false
@@ -152,6 +165,8 @@ targets:
     dependencies:
       - package: SoftmaxCore
       - package: FaceMac
+      - package: SoftmaxMCPHost
+        product: MCPHostCore
     settings:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: com.softmax.app.core-tests

@@ -193,7 +193,7 @@ final class SoftmaxCatalogCoverageExtensionTests: XCTestCase {
                 let id = chrome[nativeID] ?? nativeID
                 actual.append(id)
                 census.append(node)
-                records.append(["type": String(describing: type), "raw_id": nativeID, "id": id,
+                records.append(["type": String(describing: type), "native_role": type == .button ? "button" : "non-button", "raw_id": nativeID, "id": id,
                     "label": node.label ?? "", "enabled": node.enabled ?? false, "hittable": node.hittable ?? false,
                     "frame": node.frame,
                     "classification": type == .textView ? "text-view-editability-unqualified-included" : "interactive"])
@@ -204,10 +204,21 @@ final class SoftmaxCatalogCoverageExtensionTests: XCTestCase {
         let entries = probe.registrations.filter { $0.window == owner && $0.route == route }
         var visible = Set(entries.filter(\.visible).map(\.id))
         if let restrict = restrictRegisteredTo { visible = visible.intersection(restrict) }
-        let failures = catalogMembershipFailures(actual: actual, registered: visible)
+        let native = MCPNativeControlCensus.expectedDefault(owner: owner, route: route)
+        let nativeNodes = records.compactMap { record -> MCPNativeControlCensus.Node? in
+            guard let id = record["id"] as? String, let role = record["native_role"] as? String,
+                  let enabled = record["enabled"] as? Bool else { return nil }
+            return .init(id: id, role: role, enabled: enabled)
+        }
+        let failures = (catalogMembershipFailures(actual: actual, registered: visible.union(native.map(\.id)))
+            + MCPNativeControlCensus.failures(actual: nativeNodes,
+                allRegisteredIDs: Set(probe.registrations.map(\.id)), expected: native)).sorted()
         var evidence: [String: Any] = ["checkpoint": checkpoint, "request": fresh.nonce, "ax": records,
             "membership_failures": failures, "anchors": anchors, "absent": absent]
         evidence.merge(accounting.evidence) { _, new in new }
+        evidence["native_only_expected"] = native.map {
+            ["id": $0.id, "role": $0.role, "enabled": $0.enabled] as [String: Any]
+        }
         // Removable run49 measurement only: never feeds actual/visible or the comparator.
         // Scope-local snapshots use untouched UI-test defaults; omit field values.
         if ["command_palette", "hub_pairing", "chat"].contains(owner) {

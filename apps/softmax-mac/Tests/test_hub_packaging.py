@@ -28,7 +28,7 @@ while [[ $# -gt 0 ]]; do
   shift
 done
 mkdir -p "$CARGO_TARGET_DIR/$target/$profile_dir"
-if [[ "$bin_name" == 'cogletd' ]]; then
+if [[ "$bin_name" == 'softmax-runtime' ]]; then
   cat > "$CARGO_TARGET_DIR/$target/$profile_dir/$bin_name" <<'EOF'
 #!/bin/bash
 if [[ "${1:-}" == '--features' ]]; then
@@ -138,6 +138,9 @@ fi
                 self.assertIn('--profile dev', cargo[0])
                 self.assertNotIn('--release', cargo[0])
                 self.assertIn('--target aarch64-apple-darwin', cargo[0])
+                if script == RUNTIME_SCRIPT:
+                    self.assertIn('--bin softmax-runtime', cargo[0])
+                    self.assertIn('--features native-engine', cargo[0])
             with self.subTest(helper=helper_name, mode='universal_ignores_dev_debug'), tempfile.TemporaryDirectory(dir=os.environ.get('TMPDIR')) as tmp:
                 root = Path(tmp)
                 tools = self._make_fake_tools(root, host_triple='aarch64-apple-darwin')
@@ -153,6 +156,8 @@ fi
                 cargo = [line for line in (root / 'build.log').read_text().splitlines() if line.startswith('cargo ')]
                 self.assertEqual(len(cargo), 2)
                 self.assertTrue(all('--release' in line and '--profile dev' not in line for line in cargo))
+                if script == RUNTIME_SCRIPT:
+                    self.assertTrue(all('--bin softmax-runtime' in line for line in cargo))
 
 
 if __name__ == '__main__':

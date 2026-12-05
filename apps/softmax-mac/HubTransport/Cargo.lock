@@ -347,7 +347,9 @@ dependencies = [
  "iroh",
  "libc",
  "nix",
+ "reqwest",
  "rusqlite",
+ "rustls",
  "serde",
  "serde_json",
  "sha2 0.10.9",
@@ -364,11 +366,14 @@ version = "0.1.0"
 dependencies = [
  "coglet-proto",
  "coglet-types",
+ "httparse",
+ "libc",
  "reqwest",
  "rusqlite",
  "rustls",
  "serde_json",
  "sha2 0.10.9",
+ "socket2",
 ]
 
 [[package]]
@@ -417,6 +422,7 @@ dependencies = [
 name = "coglet-runtime"
 version = "0.1.0"
 dependencies = [
+ "cc",
  "coglet-engine",
  "coglet-fs",
  "coglet-proto",

@@ -2,6 +2,7 @@ import XCTest
 import CogletTypes
 import CogletSurface
 import SoftmaxCore
+import struct SoftmaxAppSurface.AppSurfaceProvisioning
 import FaceMac
 @testable import SoftmaxRuntime
 
@@ -28,6 +29,50 @@ final class RuntimeHostTests: XCTestCase {
         var config = try XCTUnwrap(JSONSerialization.jsonObject(with: data) as? [String: Any])
         config["wal"] = directory.appendingPathComponent("state.wal").path
         try JSONSerialization.data(withJSONObject: config, options: [.sortedKeys]).write(to: directory.appendingPathComponent("runtime.json"))
+    }
+
+    @MainActor func testNativeRuntimeBootsWithMCPManifestAndControlWithoutMCPOnFace() async throws {
+        let source = try XCTUnwrap(ProcessInfo.processInfo.environment["SOFTMAX_ECHO_INSTALL"])
+        let root = FileManager.default.temporaryDirectory.appendingPathComponent("runtime-mcp-" + UUID().uuidString)
+        addTeardownBlock { try? FileManager.default.removeItem(at: root) }
+        for needsMCP in [true, false] {
+            let directory = root.appendingPathComponent(needsMCP ? "requires-mcp" : "speech-only")
+            try Self.provision(directory, from: source)
+            let host = RuntimeHost(directory: directory)
+            addTeardownBlock { @MainActor in await Self.stopForTeardown(host) }
+            let configuration = directory.appendingPathComponent("runtime.json")
+            var config = try XCTUnwrap(JSONSerialization.jsonObject(with: Data(contentsOf: configuration)) as? [String: Any])
+            var setup = try XCTUnwrap(config["setup"] as? [String: Any])
+            var manifest = try XCTUnwrap(setup["manifest"] as? [String: Any])
+            var required = try XCTUnwrap(manifest["required_capabilities"] as? [String])
+            if needsMCP { required += ["mcp.accounts", "mcp.write_call"] }
+            manifest["required_capabilities"] = required
+            setup["manifest"] = manifest
+            setup["contract_profile"] = "surface-0.2"
+            config["setup"] = setup
+            let resources = URL(fileURLWithPath: #filePath)
+                .deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent()
+                .deletingLastPathComponent().appendingPathComponent("Resources/Catalogs")
+            config["trusted_extension_catalog"] = ["json": try String(contentsOf: resources.appendingPathComponent("mcp.catalog.v1.json"), encoding: .utf8),
+                                                   "sha256": AppSurfaceProvisioning.mcpCatalogPin]
+            try JSONSerialization.data(withJSONObject: config).write(to: configuration)
+            host.automaticallyPolls = false
+            await host.start()
+            XCTAssertEqual(host.state, .running, host.errorMessage ?? "")
+            XCTAssertNotNil(host.mcpControl())
+            let submittedAt = ContinuousClock.now
+            await host.submitTranscript("Test Face scheduling", generation: host.generation)
+            XCTAssertEqual(host.state, .running, host.errorMessage ?? "")
+            if needsMCP {
+                XCTAssertGreaterThan(ContinuousClock.now - submittedAt, .seconds(3),
+                    "The no-output wait must cross the peer health timeout with background polling disabled")
+                XCTAssertTrue(host.actions.isEmpty, "required MCP grants cannot be satisfied by Face")
+            } else {
+                XCTAssertEqual(host.actions.first?.capability, "speech.speak_chunk")
+            }
+            await host.stop()
+            XCTAssertNil(host.mcpControl())
+        }
     }
 
     @MainActor func testNativeEarlyBoundaryFailureReleasesRuntimeForFreshHost() async throws {
@@ -314,9 +359,37 @@ final class RuntimeHostTests: XCTestCase {
 
         let (faultHost, _, _) = try await makeHost("trap", from: trap, wireSpeech: false, automaticallyPolls: true)
         let bad = faultHost.directory
+        func trapJournal() throws -> [CBORValue] {
+            let bytes = Array(try Data(contentsOf: bad.appendingPathComponent("state.wal")))
+            var records: [CBORValue] = []
+            var offset = 0
+            while offset < bytes.count {
+                guard bytes.count - offset >= 4 else { throw NativeRuntimeBoundaryFailure() }
+                let length = bytes[offset..<(offset + 4)].reduce(0) { ($0 << 8) | Int($1) }
+                offset += 4
+                guard length > 0, length <= bytes.count - offset else { throw NativeRuntimeBoundaryFailure() }
+                let frame = try CBORCodec.decodeProfile(Array(bytes[offset..<(offset + length)]))
+                if let record = frame["journal"], record != .null { records.append(record) }
+                offset += length
+            }
+            return records
+        }
         await faultHost.start()
         try await requireRunning(faultHost, boundary: "trap host expected running")
-        await faultHost.submitTranscript("This executes unreachable in the guest", generation: faultHost.generation)
+        let trapText = "This executes unreachable in the guest"
+        await faultHost.submitTranscript(trapText, generation: faultHost.generation)
+        let failedAttempts = try trapJournal()
+        XCTAssertEqual(failedAttempts.count, 1, "The submitted transcript must execute and record one failed attempt")
+        let failed = try XCTUnwrap(failedAttempts.first)
+        XCTAssertEqual(failed["status"], .text("aborted"))
+        XCTAssertEqual(failed["failure"]?["kind"], .text("trap"))
+        XCTAssertEqual(failed["failure"]?["error"]?["message"], .text("Trap(\"Exception: unreachable\")"))
+        let helperDiagnostic = try String(contentsOf: bad.appendingPathComponent("logs/cogletd.log"), encoding: .utf8)
+        XCTAssertTrue(helperDiagnostic.contains("surface connection: app guest trapped (recorded in WAL)"),
+            "The app-only trap policy must close the helper link; a later health timeout is not trap propagation")
+        XCTAssertEqual(failed["actions"], .array([]))
+        guard case .array(let events) = failed["events"] else { throw NativeRuntimeBoundaryFailure() }
+        XCTAssertTrue(events.contains { $0["kind"] == .text("speech.end") && $0["payload"]?["text"] == .text(trapText) })
         XCTAssertEqual(faultHost.state, .error)
         try await stopOnAssertionFailure(faultHost)
         XCTAssertTrue(faultHost.actions.isEmpty)
@@ -326,7 +399,7 @@ final class RuntimeHostTests: XCTestCase {
         XCTAssertTrue(faultHost.actions.isEmpty, "Restart must not replay a failed batch")
         try await stopOnAssertionFailure(faultHost)
         await faultHost.stop()
-        XCTAssertTrue(FileManager.default.fileExists(atPath: bad.appendingPathComponent("state.wal").path))
+        XCTAssertEqual(try trapJournal(), failedAttempts, "Restart must preserve the trap record without replaying its input")
         try await stopOnAssertionFailure(faultHost)
         XCTAssertTrue(FileManager.default.fileExists(atPath: bad.appendingPathComponent("logs/runtime.log").path))
         try await stopOnAssertionFailure(faultHost)

@@ -2,7 +2,7 @@
 // On Linux only elapsed time comes from BOOTTIME, not Apple kernel APIs.
 fn process_profile_sample() -> Result<(String, u64)> {
     #[cfg(any(target_os = "macos", target_os = "ios"))]
-    let micros = apple_continuous_micros()?;
+    let micros = continuous_micros()?;
     #[cfg(not(any(target_os = "macos", target_os = "ios")))]
     let micros = sample()?.1;
     Ok((ios_process_epoch()?, micros))

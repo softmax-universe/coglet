@@ -161,6 +161,12 @@ impl TrustedExtensionCatalog {
     pub(crate) fn pin(&self) -> Option<&str> {
         self.pin.as_deref()
     }
+    /// Pin of the individual artifact supplying this operation in the composed set.
+    pub fn operation_pin(&self, operation: &str) -> Option<&str> {
+        self.extension_unit(operation)
+            .map(|(unit, _)| unit.pin.as_str())
+    }
+
     pub fn contract_profile(&self) -> ContractProfile {
         self.profile
     }

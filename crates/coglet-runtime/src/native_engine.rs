@@ -4,9 +4,20 @@ use crate::{Engine, EngineReport, Result, StepHost, cbor, digest, validate};
 use coglet_engine::{
     Engine as SharedEngine, GuestMemory, Host, Instance, Limits, StepBudget, StepInput,
 };
-use coglet_engine_wamr::Wamr;
+use coglet_engine_wamr::{EntryError, Wamr};
 use serde_json::{Value, json};
 use std::time::{Duration, Instant};
+
+const PRE_ENTRY_DEADLINE: &str = "native engine deadline expired before guest entry";
+const APP_GUEST_TRAP: &str = "app guest trapped (recorded in WAL)";
+
+#[derive(Default, PartialEq, Eq)]
+pub(super) enum AppGuestFault {
+    #[default]
+    Disabled,
+    Armed,
+    Trapped,
+}
 
 pub struct NativeEngine {
     code: Vec<u8>,
@@ -16,6 +27,8 @@ pub struct NativeEngine {
     runtime_bytes: u32,
     stack_bytes: u32,
     prepared: Option<(coglet_engine_wamr::WamrInstance, StepInput, Instant, u32)>,
+    #[cfg(test)]
+    test_before_wamr: Option<Box<dyn FnOnce(Instant) + Send>>,
 }
 impl NativeEngine {
     pub fn new(
@@ -52,6 +65,8 @@ impl NativeEngine {
             runtime_bytes,
             stack_bytes,
             prepared: None,
+            #[cfg(test)]
+            test_before_wamr: None,
         })
     }
     fn interpreter(read_profile: bool) -> Wamr {
@@ -180,12 +195,49 @@ impl Engine for NativeEngine {
         Ok(())
     }
     fn execute(&mut self, _inputs: &Value, host: &mut StepHost) -> Result<EngineReport> {
+        self.execute_prepared(host, None)
+    }
+}
+
+impl NativeEngine {
+    #[cfg(unix)]
+    fn execute_at_entry(
+        &mut self,
+        _inputs: &Value,
+        host: &mut StepHost,
+        enter: &dyn Fn() -> Result<()>,
+    ) -> Result<EngineReport> {
+        self.execute_prepared(host, Some(enter))
+    }
+
+    fn execute_prepared(
+        &mut self,
+        host: &mut StepHost,
+        enter: Option<&dyn Fn() -> Result<()>>,
+    ) -> Result<EngineReport> {
         let (instance, input, started, memory_pages) = self
             .prepared
             .take()
             .ok_or("native execution requires successful admission")?;
         let mut tx = TransactionHost::new(host)?;
-        let outcome = instance.handle(input, &mut tx);
+        #[cfg(test)]
+        if let Some(hook) = self.test_before_wamr.take() {
+            hook(started);
+        }
+        let outcome = match enter {
+            // Both errors precede guest execution. Propagate them so detached
+            // execution leaves the batch queued instead of recording an abort.
+            Some(enter) => instance
+                .handle_at_entry(input, &mut tx, enter)
+                .map_err(|error| match error {
+                    EntryError::Setup(coglet_engine::Error::DeadlineExceeded) => {
+                        PRE_ENTRY_DEADLINE.into()
+                    }
+                    EntryError::Setup(error) => error.to_string(),
+                    EntryError::Refused(error) => error,
+                })?,
+            None => instance.handle(input, &mut tx),
+        };
         let failure = outcome.result.err().map(engine_failure);
         if failure.is_none() {
             tx.commit()?;
@@ -441,6 +493,7 @@ impl crate::RuntimeService {
     ) -> Result<()> {
         let Some((run, config, mut engine, source_pins, authority_until)) = ({
             let mut locked = service.lock().map_err(|_| "runtime service poisoned")?;
+            locked.check_app_guest_fault()?;
             // Read publication can advance the durable boundary after the
             // socket's arrival sample and before its post-receive pump.
             let now = if crate::guest_read::selected(&locked.state.runtime.manifest) {
@@ -517,12 +570,25 @@ impl crate::RuntimeService {
                             sources,
                         });
                     }
-                    locked
-                        .prepare_detached_batch(&context, authority_until.is_none())?
-                        .map(|run| {
-                            let (config, engine) = locked.native.take().unwrap();
-                            (run, config, engine, source_pins, authority_until)
+                    #[cfg(unix)]
+                    let native_mcp = source_pins
+                        .iter()
+                        .filter_map(|pin| {
+                            locked.execution_sources[&pin.surface].native_mcp.as_ref()
                         })
+                        .chain(session.native_mcp_approval())
+                        .cloned()
+                        .collect();
+                    let run = locked.prepare_detached_batch(&context, authority_until.is_none())?;
+                    #[cfg(unix)]
+                    let run = run.map(|mut run| {
+                        run.native_mcp = native_mcp;
+                        run
+                    });
+                    run.map(|run| {
+                        let (config, engine) = locked.native.take().unwrap();
+                        (run, config, engine, source_pins, authority_until)
+                    })
                 } else {
                     None
                 }
@@ -543,7 +609,12 @@ impl crate::RuntimeService {
                 hook();
             }
         }
-        let result = Self::execute_detached(
+        #[cfg(unix)]
+        let execute_at_entry =
+            (!run.native_mcp.is_empty()).then_some(NativeEngine::execute_at_entry as _);
+        #[cfg(not(unix))]
+        let execute_at_entry = None;
+        let result = Self::execute_detached_with_entry(
             service,
             run,
             &mut engine,
@@ -553,6 +624,9 @@ impl crate::RuntimeService {
                     return Err("permission_denied".into());
                 }
                 let fresh = locked.supervised_now()?;
+                session
+                    .check_transport_authority()
+                    .map_err(|_| "permission_denied")?;
                 let Some(authority_until) = authority_until else {
                     session
                         .check_reconciliation_binding(
@@ -576,21 +650,47 @@ impl crate::RuntimeService {
                 }
                 Ok(())
             },
+            execute_at_entry,
         );
         let mut locked = service.lock().map_err(|_| "runtime service poisoned")?;
         locked.native = Some((config, engine));
         locked.detached_execution = false;
-        // A changed complementary lease before the durable entry fence is a
-        // retryable scheduling refusal, not a corrupt surface connection.
+        // A pre-entry deadline or authority refusal leaves the batch available
+        // for the next pump on the same connection.
         if result.as_ref().is_err_and(|e| {
             matches!(
                 e.as_str(),
-                "permission_denied" | "detached attempt reservation changed"
+                "permission_denied" | "detached attempt reservation changed" | PRE_ENTRY_DEADLINE
             )
         }) && locked.state.runtime.unresolved_attempt.is_none()
         {
             return Ok(());
         }
-        result
+        result?;
+        locked.check_app_guest_fault()
+    }
+
+    /// Only the bundled app supervisor treats a guest trap as a terminal
+    /// connection fault. Opening a fresh service clears the in-memory latch.
+    pub fn close_app_links_on_guest_trap(&mut self) {
+        if self.app_guest_fault == AppGuestFault::Disabled {
+            self.app_guest_fault = AppGuestFault::Armed;
+        }
+    }
+
+    pub(super) fn observe_durable_guest_result(&mut self, record: &Value) {
+        if self.app_guest_fault == AppGuestFault::Armed
+            && record["status"] == "aborted"
+            && record["failure"]["kind"] == "trap"
+        {
+            self.app_guest_fault = AppGuestFault::Trapped;
+        }
+    }
+
+    fn check_app_guest_fault(&self) -> Result<()> {
+        if self.app_guest_fault == AppGuestFault::Trapped {
+            return Err(APP_GUEST_TRAP.into());
+        }
+        Ok(())
     }
 }

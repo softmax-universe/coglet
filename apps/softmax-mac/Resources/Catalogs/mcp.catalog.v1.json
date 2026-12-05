@@ -456,10 +456,6 @@
               {
                 "op": "literal",
                 "value": "person"
-              },
-              {
-                "op": "literal",
-                "value": "kernel"
               }
             ],
             "op": "union"

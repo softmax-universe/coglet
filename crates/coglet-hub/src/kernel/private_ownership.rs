@@ -64,10 +64,9 @@ fn is_private(kind: &str) -> bool {
     kind.starts_with("speech.")
 }
 
-pub(crate) fn initialize(db: &Connection) -> Result<()> {
-    // One writer owns both schema changes and classification. Never swallow
-    // ALTER failures: a partially migrated store must not serve legacy payloads.
-    let tx = Transaction::new_unchecked(db, TransactionBehavior::Immediate)?;
+pub(crate) fn initialize(tx: &Transaction<'_>) -> Result<()> {
+    // Store::open owns the IMMEDIATE schema writer, including classification.
+    // ALTER or classification failure must roll back all initializers together.
     tx.execute_batch(
         "CREATE TABLE IF NOT EXISTS private_policy(
            source TEXT PRIMARY KEY, owner TEXT NOT NULL, epoch TEXT NOT NULL,
@@ -134,7 +133,6 @@ pub(crate) fn initialize(db: &Connection) -> Result<()> {
             )?;
         }
     }
-    tx.commit()?;
     Ok(())
 }
 

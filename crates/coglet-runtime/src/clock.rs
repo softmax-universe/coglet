@@ -53,6 +53,11 @@ fn sample() -> Result<(String, u64)> {
     if boot.is_empty() {
         return Err("missing boot identity".into());
     }
+    Ok((boot, continuous_micros()?))
+}
+
+#[cfg(target_os = "linux")]
+pub(crate) fn continuous_micros() -> Result<u64> {
     let mut time = std::mem::MaybeUninit::<libc::timespec>::uninit();
     // SAFETY: clock_gettime initializes the complete timespec on success.
     if unsafe { libc::clock_gettime(libc::CLOCK_BOOTTIME, time.as_mut_ptr()) } != 0 {
@@ -65,7 +70,7 @@ fn sample() -> Result<(String, u64)> {
         .checked_mul(1_000_000)
         .and_then(|s| s.checked_add(nanos / 1000))
         .ok_or("boot clock overflow")?;
-    Ok((boot, micros))
+    Ok(micros)
 }
 // ADR-0039: iOS cannot read the kernel boot UUID in an application sandbox.
 // Cache failures too: no caller may substitute a new epoch after entropy failure.
@@ -97,7 +102,7 @@ fn ios_process_epoch() -> Result<String> {
 }
 #[cfg(target_os = "ios")]
 fn sample() -> Result<(String, u64)> {
-    Ok((ios_process_epoch()?, apple_continuous_micros()?))
+    Ok((ios_process_epoch()?, continuous_micros()?))
 }
 #[cfg(target_os = "macos")]
 fn sample() -> Result<(String, u64)> {
@@ -130,10 +135,10 @@ fn sample() -> Result<(String, u64)> {
     }) {
         return Err("invalid boot-session UUID".into());
     }
-    Ok((format!("darwin:{boot}"), apple_continuous_micros()?))
+    Ok((format!("darwin:{boot}"), continuous_micros()?))
 }
 #[cfg(any(target_os = "macos", target_os = "ios"))]
-fn apple_continuous_micros() -> Result<u64> {
+pub(crate) fn continuous_micros() -> Result<u64> {
     #[repr(C)]
     struct Timebase {
         numer: u32,
@@ -156,6 +161,13 @@ fn apple_continuous_micros() -> Result<u64> {
         u64::try_from(u128::from(ticks) * u128::from(scale.numer) / u128::from(scale.denom) / 1000)
             .map_err(|_| "boot clock overflow")?;
     Ok(micros)
+}
+#[cfg(all(
+    unix,
+    not(any(target_os = "linux", target_os = "macos", target_os = "ios"))
+))]
+pub(crate) fn continuous_micros() -> Result<u64> {
+    Err("continuous clock unavailable".into())
 }
 #[cfg(not(any(target_os = "linux", target_os = "macos", target_os = "ios")))]
 fn sample() -> Result<(String, u64)> {
