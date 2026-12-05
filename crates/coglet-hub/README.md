@@ -110,6 +110,18 @@ budget; it does not identify a historical host's particular disk/scheduler stall
 The helper is never linked into the peer or any production executable. Run the
 unchanged ten-case gate separately with `python3 crates/coglet-hub/run_conformance.py`.
 
+The required `conformance` job runs these startup controls and the separate
+real-iroh kernel registry once, without quarantine/retries. The default registry
+alone does not cover this kernel subset. Report admission requires every exact
+implementation/case identity once and zero failures/errors/skips. Failure reports
+retain setup/startup/timeline phase, elapsed times, readiness observation and
+child state sampled before cleanup, plus bounded stderr. The fixture emits
+monotonic startup phase markers only on stderr; stdout remains framed wire data.
+These observations localize future failures but do not retrospectively explain
+an earlier timeout. In particular, the retained PR427 pre-readiness timeout at
+5.023347 seconds remains an undetermined failed run, not repaired or erased by
+new instrumentation or later passing qualification.
+
 ## M3 components (not freeze or activation qualification)
 
 `Kernel::adopt_initial_promotion(uid, deploy_id, AppliedClient)` is a trusted-local
