@@ -977,6 +977,9 @@ impl RuntimeService {
         // Origin restart fences work even BEFORE request preparation/report
         // admission. Otherwise a pending request could acquire fresh adapter
         // epochs, or a retained old session could admit its first report.
+        if !fresh {
+            normalized |= Self::fence_browser_restart_attempt(&mut state);
+        }
         let retired_origins: Vec<_> = state
             .runtime
             .pending_actions

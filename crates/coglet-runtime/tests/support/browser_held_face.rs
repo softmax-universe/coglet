@@ -326,6 +326,53 @@ fn run_case(kind: &str) {
     entry
         .recv_timeout(std::time::Duration::from_secs(10))
         .unwrap();
+    if kind == "restart" {
+        // Preserve the real durable unresolved cut before the original worker
+        // finishes. Its later authenticated observation is recovery evidence,
+        // not invented actions or permission to resume the original request.
+        let checkpoint = dir.path().join("unresolved.wal");
+        std::fs::copy(&wal, &checkpoint).unwrap();
+        resume.send(()).unwrap();
+        thread.join().unwrap().unwrap();
+        let record = shared.lock().unwrap().records().last().unwrap().clone();
+        let mut reopened =
+            RuntimeService::open_with_catalog(&checkpoint, &setup, 128, catalog).unwrap();
+        assert!(reopened.state.runtime.unresolved_attempt.is_some());
+        assert!(
+            !reopened
+                .state
+                .browser_custody
+                .retired_origin_attempt_calls
+                .is_empty()
+        );
+        reopened.recover_attempt(&record).unwrap();
+        let request = reopened
+            .state
+            .runtime
+            .pending_actions
+            .values()
+            .find(|a| a["capability"] == "intent.request")
+            .unwrap()
+            .clone();
+        let id = request["id"].as_str().unwrap();
+        assert!(reopened.state.browser_custody.retired_reports.contains(id));
+        assert!(
+            reopened
+                .state
+                .browser_custody
+                .retired_origin_attempt_calls
+                .is_empty()
+        );
+        // Deliberately probe with the exact retained original-epoch session,
+        // before ANY lifecycle event, grant change, or new link negotiation.
+        let error = reopened.prepare_dispatch(&router, id, 131).unwrap_err();
+        assert!(
+            error.contains("retired") || error.contains("fenced"),
+            "{error}"
+        );
+        assert!(reopened.state.dispatches.get(id).is_none());
+        return;
+    }
     let payload = match kind {
         "speech.start" => json!({"utterance":"e".repeat(32),"position_ms":3}),
         "speech.barge_in" => {
@@ -432,4 +479,10 @@ fn compiled_face_first_request_held_detached_work_done() {
 #[ignore = "requires COGLET_FACE_WASM qualified compiled Face artifact"]
 fn compiled_face_first_request_held_detached_higher_epoch() {
     run_case("speech.work_intent");
+}
+
+#[test]
+#[ignore = "requires COGLET_FACE_WASM qualified compiled Face artifact"]
+fn compiled_face_first_request_held_detached_restart_before_reconciliation() {
+    run_case("restart");
 }

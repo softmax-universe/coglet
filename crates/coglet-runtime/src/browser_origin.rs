@@ -7,6 +7,18 @@ impl RuntimeService {
         digest(&crate::cbor(&json!([args["turn"], args["call"], args["epoch"]])).unwrap())
     }
 
+    pub(in crate::execution) fn fence_browser_restart_attempt(next: &mut ServiceState) -> bool {
+        let source = next
+            .runtime
+            .files
+            .files()
+            .get("/code/face/work.json")
+            .and_then(|s| hex::decode(s).ok())
+            .and_then(|b| serde_json::from_slice::<Value>(&b).ok())
+            .and_then(|c| c["speech_source"].as_str().map(str::to_owned));
+        source.is_some_and(|source| Self::fence_browser_origins(next, &source, |_| true))
+    }
+
     /// Reconciliation must retire newly emitted requests before installing any
     /// dispatchable successor. The original journal/actions remain immutable.
     pub(in crate::execution) fn retire_browser_attempt_outputs(next: &mut ServiceState) {
