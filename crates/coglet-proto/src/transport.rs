@@ -263,6 +263,18 @@ async fn publish_frame(
     }
 }
 
+/// Shared unary publisher for sibling transports. Keep the stream and its
+/// registration in the same ordered owner; no borrowed stream can escape into
+/// an uncancellable blocking worker. Success includes normal FIN acknowledgment.
+pub(crate) async fn publish_reply(
+    send: iroh::endpoint::SendStream,
+    reply: &Value,
+    publication: Arc<dyn ReplyPublication>,
+) -> Result<(), TransportError> {
+    publish_frame(Publishing::new(send, publication), reply, true).await?;
+    Ok(())
+}
+
 /// Uniform non-disclosing refusal at the publication boundary.
 #[derive(Debug, Clone, Copy)]
 pub struct PublicationRefused;

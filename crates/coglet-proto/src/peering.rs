@@ -206,6 +206,34 @@ pub struct PeeringContext {
     pub received_at: Instant,
 }
 
+/// A route result and its optional, invocation-owned publication registration.
+/// This is local transport custody, not a wire value or disclosure capability.
+/// A private handler must supply a qualified registration (including on errors
+/// derived from private state), or refuse before materializing any private data.
+/// An unavailable registration must NEVER fall back to ordinary publication.
+pub struct PeeringRouteReply {
+    reply: Value,
+    publication: Option<Arc<dyn crate::transport::ReplyPublication>>,
+}
+impl PeeringRouteReply {
+    /// Preserve the existing nonprivate route response path.
+    pub fn ordinary(reply: Value) -> Self {
+        Self {
+            reply,
+            publication: None,
+        }
+    }
+    /// Move the exact invocation's registration alongside its result. The
+    /// transport validates the result before polling any publication, retains
+    /// reset custody through FIN acknowledgment, and never retries unguarded.
+    pub fn guarded(reply: Value, publication: Arc<dyn crate::transport::ReplyPublication>) -> Self {
+        Self {
+            reply,
+            publication: Some(publication),
+        }
+    }
+}
+
 /// Handler implemented by a router serving `coglet/peering/0`.
 pub trait PeeringHandler: Send + Sync + 'static {
     fn handle_enroll<'a>(
@@ -219,6 +247,18 @@ pub trait PeeringHandler: Send + Sync + 'static {
         ctx: PeeringContext,
         request: Value,
     ) -> Pin<Box<dyn Future<Output = Value> + Send + 'a>>;
+
+    /// Return an invocation-owned result/publication pair. Unlike a later
+    /// correlation-indexed lookup, this cannot attach a concurrent request's
+    /// registration. The default preserves ordinary nonprivate handlers; it
+    /// does not qualify them for private ingress or synchronous revoke/drain.
+    fn handle_route_reply<'a>(
+        &'a self,
+        ctx: PeeringContext,
+        request: Value,
+    ) -> Pin<Box<dyn Future<Output = PeeringRouteReply> + Send + 'a>> {
+        Box::pin(async move { PeeringRouteReply::ordinary(self.handle_route(ctx, request).await) })
+    }
 }
 
 /// Per-poll authority/deadline fence for ONE outbound `peer.route` exchange.
@@ -241,7 +281,7 @@ pub trait RouteFence: Send + Sync + 'static {
 
 /// Reset any abandoned peering stream with QUIC application code 1.
 struct StreamGuard {
-    send: iroh::endpoint::SendStream,
+    send: Option<iroh::endpoint::SendStream>,
     recv: iroh::endpoint::RecvStream,
     completed: bool,
 }
@@ -249,7 +289,7 @@ struct StreamGuard {
 impl StreamGuard {
     fn new(send: iroh::endpoint::SendStream, recv: iroh::endpoint::RecvStream) -> Self {
         Self {
-            send,
+            send: Some(send),
             recv,
             completed: false,
         }
@@ -259,7 +299,9 @@ impl StreamGuard {
 impl Drop for StreamGuard {
     fn drop(&mut self) {
         if !self.completed {
-            let _ = self.send.reset(1u32.into());
+            if let Some(send) = &mut self.send {
+                let _ = send.reset(1u32.into());
+            }
             let _ = self.recv.stop(1u32.into());
         }
     }
@@ -456,8 +498,12 @@ impl PeeringSession {
     async fn exchange_io(&self, request: &Value) -> Result<Value, TransportError> {
         let (send, recv) = self.connection.open_bi().await.map_err(err)?;
         let mut streams = StreamGuard::new(send, recv);
-        write_frame(&mut streams.send, request).await.map_err(err)?;
-        streams.send.finish().map_err(err)?;
+        let send = streams
+            .send
+            .as_mut()
+            .expect("send is owned before publication");
+        write_frame(send, request).await.map_err(err)?;
+        send.finish().map_err(err)?;
         let reply = read_frame(&mut streams.recv).await.map_err(err)?;
         let mut extra = [0u8; 1];
         if tokio::io::AsyncReadExt::read(&mut streams.recv, &mut extra)
@@ -514,6 +560,7 @@ impl PeeringSession {
                 .as_str()
                 .ok_or_else(|| err("missing method"))?
                 .to_owned();
+            let mut publication = None;
             let reply = if self.revoked.load(Ordering::Acquire) {
                 peer_failure(&corr, "unauthenticated", false)
             } else {
@@ -532,7 +579,11 @@ impl PeeringSession {
                                 mutual_enrolled: true,
                                 received_at,
                             };
-                            let reply = handler.handle_route(ctx, request).await;
+                            let routed = handler.handle_route_reply(ctx, request).await;
+                            let reply = routed.reply;
+                            // Retain registration even if validation refuses. No
+                            // I/O has occurred and StreamGuard still owns reset.
+                            publication = routed.publication;
                             match reply["method"].as_str() {
                                 Some("peer.accepted") => {
                                     validate_peering("peer-accepted", &reply).map_err(err)?
@@ -551,8 +602,23 @@ impl PeeringSession {
                     _ => return Err(err("unexpected inbound peering frame type")),
                 }
             };
-            write_frame(&mut streams.send, &reply).await.map_err(err)?;
-            streams.send.finish().map_err(err)?;
+            let send = streams.send.take().expect("one reply per stream");
+            if let Some(publication) = publication {
+                // Owned publisher resets BEFORE releasing registration, even
+                // when a blocking write outlives this serving future.
+                timeout(
+                    DEFAULT_STREAM_TIMEOUT,
+                    crate::transport::publish_reply(send, &reply, publication),
+                )
+                .await
+                .map_err(err)??;
+            } else {
+                // Preserve reset-on-cancellation for the ordinary path too.
+                streams.send = Some(send);
+                let send = streams.send.as_mut().expect("ordinary send retained");
+                write_frame(send, &reply).await.map_err(err)?;
+                send.finish().map_err(err)?;
+            }
             Ok(())
         }
         .await;

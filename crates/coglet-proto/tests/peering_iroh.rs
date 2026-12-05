@@ -108,8 +108,15 @@ struct PeerPair {
     household: String,
 }
 
+#[path = "peering_publication/mod.rs"]
+mod publication;
+
 impl PeerPair {
     async fn new() -> Self {
+        Self::with_handler(None).await
+    }
+
+    async fn with_handler(route_handler: Option<Arc<dyn PeeringHandler>>) -> Self {
         let household = "22".repeat(16);
         let a_ep = Endpoint::builder(presets::Minimal)
             .alpns(vec![PEERING_ALPN.to_vec()])
@@ -151,7 +158,11 @@ impl PeerPair {
             route_calls: AtomicUsize::new(0),
         });
         let serve_a = tokio::spawn(session_a.clone().serve(handler_a.clone()));
-        let serve_b = tokio::spawn(session_b.clone().serve(handler_b.clone()));
+        let serve_b = tokio::spawn(
+            session_b
+                .clone()
+                .serve(route_handler.unwrap_or_else(|| handler_b.clone())),
+        );
         Self {
             a_ep,
             b_ep,
