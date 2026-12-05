@@ -131,6 +131,17 @@ async fn native_world_unverifiable_evidence_guard_refuses_dispatch_and_retiremen
     .expect("bounded original-source retained-guard refusal");
 }
 
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+#[ignore = "explicit compiled native world; signed post-evaluation Factory ticket through installed activation and original scoped receipt"]
+async fn native_world_ticketed_factory_candidate_applies_with_original_scope() {
+    tokio::time::timeout(
+        Duration::from_secs(180),
+        super::exercise_mode(None, false, false, Some("gridbot-ticketed-activation")),
+    )
+    .await
+    .expect("bounded native ticketed installed activation");
+}
+
 #[path = "world_evidence_session.rs"]
 mod evidence_session;
 #[path = "world_factory_controls.rs"]
@@ -244,6 +255,7 @@ pub async fn exercise(
         17 => "gridbot-factory-epoch",
         18 => "gridbot-factory-report",
         19 => "gridbot-durable-guard-refusal",
+        20 => "gridbot-ticketed-activation",
         _ if std::env::var_os(managed_restart::CHILD_ENV).is_some() => "gridbot-restart",
         _ if late_ack => "gridbot-late-ack",
         _ => world,
@@ -253,8 +265,13 @@ pub async fn exercise(
     let actor = format!("hub:{}", executor.key.public());
     let reader = Scope {
         actor: actor.clone(),
-        ticket: None,
+        ticket: (clock_fault == 20).then(|| "f1".repeat(16)),
     };
+    if clock_fault == 20 {
+        factory_controls::provision_ticket_scope(
+            root, fixture, handler, executor, session, &reader,
+        );
+    }
     let basis = handler
         .installed_patch_basis(target, &reader)
         .await
@@ -300,14 +317,14 @@ pub async fn exercise(
     // Protected monotonic embedding clock; never frozen wall time during the
     // world execution. Bounds are fixed before the candidate's one attempt.
     let clock = Arc::new(NativeClock::new());
-    let durable_clock = matches!(clock_fault, 11 | 19).then(|| {
+    let durable_clock = matches!(clock_fault, 11 | 19 | 20).then(|| {
         coglet_hub::kernel::promotion::SupervisorEvidenceSession::begin(&mut store).unwrap()
     });
     let expires_at_ms = durable_clock.as_ref().map_or(60_100, |session| {
         session.now_ms().unwrap().checked_add(60_000).unwrap()
     });
     let ticket =
-        matches!(clock_fault, 12..=18).then(|| coglet_hub::kernel::promotion::TicketLink {
+        matches!(clock_fault, 12..=18 | 20).then(|| coglet_hub::kernel::promotion::TicketLink {
             ticket_id: "f1".repeat(16),
             revision: 1,
             evidence_ref: "factory:native-completion".into(),
@@ -343,7 +360,7 @@ pub async fn exercise(
         operator
     };
     let (peer, _other) = tokio::net::UnixStream::pair().unwrap();
-    let (authority, factory_proposal) = if matches!(clock_fault, 12..=18) {
+    let (authority, factory_proposal) = if matches!(clock_fault, 12..=18 | 20) {
         let pending = operator
             .evaluate_world_pending_factory(&mut store, &peer, qualified, suite)
             .unwrap();
@@ -355,7 +372,7 @@ pub async fn exercise(
         let evidence_ref = pending.reports().next().unwrap().evidence_ref.clone();
         let db = rusqlite::Connection::open(root.join("kernel.db")).unwrap();
         retain_evidence(evidence_label, &store, &db, &proposal, None, &evidence_ref);
-        if clock_fault != 12 {
+        if !matches!(clock_fault, 12 | 20) {
             let evidence_ref = pending.reports().next().unwrap().evidence_ref.clone();
             factory_controls::refused(
                 pending,
@@ -879,13 +896,12 @@ pub async fn exercise(
     assert_eq!(current.applied_generation(), next);
     assert_eq!(current.tree(), scope.candidate);
     assert_eq!(current.applied()["executable_sha256"], scope.wasm_sha256);
-    let receipt = session
-        .request(
-            json!({"method":"hub.receipt","target":target,"correlation_id":"c4".repeat(16),
-        "timeout_ms":10000,"context":{"actor":actor},"params":{"operation_id":operation}}),
-        )
-        .await
-        .unwrap();
+    let mut receipt_request = json!({"method":"hub.receipt","target":target,"correlation_id":"c4".repeat(16),
+        "timeout_ms":10000,"context":{"actor":actor},"params":{"operation_id":operation}});
+    if let Some(ticket) = &reader.ticket {
+        receipt_request["context"]["ticket"] = json!(ticket);
+    }
+    let receipt = session.request(receipt_request).await.unwrap();
     assert_eq!(
         receipt["result"]["state"], "applied",
         "actual receiver receipt: {receipt}"
@@ -906,6 +922,19 @@ pub async fn exercise(
         artifact
     );
     assert_eq!(current.applied()["code"]["patch"], artifact.signed);
+    if clock_fault == 20 {
+        factory_controls::applied(
+            root,
+            evidence_label,
+            &caller,
+            &proposal,
+            &operation,
+            current.applied(),
+            &receipt,
+            session,
+        )
+        .await;
+    }
     if let Some(clock_session) = &durable_clock {
         let final_now = clock_session.now_ms().unwrap();
         let guard: (bool, bool, bool) = db.query_row(

@@ -1,11 +1,116 @@
 //! Real protected compiled-world reports plus signed DEV Factory issuer.
-//! This proves exact completion/admission composition, not a production Factory
-//! process/UI, ticketed installed activation or the six-gate acceptance suite.
+//! Separate controls cover exact completion/admission and ticketed installed
+//! activation, not a production Factory process/UI or the six-gate suite.
 use super::*;
 use coglet_hub::build::operator::{
     BuildScope, FactoryResult, OperatorAuthority, PendingFactoryEvaluation, sign_factory_result,
 };
 use coglet_hub::kernel::promotion::{GateKind, GateRequirement, TicketLink};
+
+/// Test-owned protected provisioning of the EXISTING methods to one exact ticket.
+/// No production grant, new method or permissive authorizer is introduced.
+pub(super) fn provision_ticket_scope(
+    root: &Path,
+    fixture: &Path,
+    handler: &DeviceHandler,
+    executor: &Executor,
+    session: &coglet_proto::transport::Session,
+    reader: &Scope,
+) {
+    assert_eq!(reader.actor, format!("hub:{}", executor.key.public()));
+    assert_eq!(reader.ticket.as_deref(), Some("f1".repeat(16).as_str()));
+    for (path, peer) in [
+        (root.join("kernel.db"), session.peer()),
+        (fixture.join("device.db"), handler.config().hub),
+    ] {
+        let authority = Authority::open(path).unwrap();
+        for method in ["manage.patch", "hub.status", "hub.receipt"] {
+            authority
+                .provision_scope(
+                    peer,
+                    reader,
+                    &Grant {
+                        method: method.into(),
+                        target: Some(executor.recipes[0].target.coglet.clone()),
+                        expires: NOW + 10000,
+                        generation: 1,
+                    },
+                )
+                .unwrap();
+        }
+    }
+}
+
+#[allow(clippy::too_many_arguments)]
+pub(super) async fn applied(
+    root: &Path,
+    label: &str,
+    caller: &PromotionCaller,
+    proposal: &Value,
+    operation: &str,
+    applied: &Value,
+    receipt: &Value,
+    session: &coglet_proto::transport::Session,
+) {
+    let ticket = caller.ticket.as_ref().unwrap();
+    assert_eq!(applied["code"]["scope"]["actor"], caller.actor);
+    assert_eq!(applied["code"]["scope"]["ticket"], ticket.ticket_id);
+    assert_eq!(applied["code"]["operation_id"], operation);
+    assert_eq!(applied["receipt"], receipt["result"]);
+    let db = rusqlite::Connection::open(root.join("kernel.db")).unwrap();
+    let winner: String = db
+        .query_row(
+            "SELECT request_id FROM promotion_signing_reservations WHERE operation_id=?1",
+            [operation],
+            |r| r.get(0),
+        )
+        .unwrap();
+    for request in [
+        proposal["correlation_id"].as_str().unwrap().to_owned(),
+        winner,
+    ] {
+        let contexts: Vec<String> = db
+            .prepare("SELECT context FROM promotion_receipts WHERE actor=?1 AND id=?2")
+            .unwrap()
+            .query_map(rusqlite::params![caller.actor, request], |r| r.get(0))
+            .unwrap()
+            .map(Result::unwrap)
+            .collect();
+        assert_eq!(
+            contexts.len(),
+            1,
+            "both admitted requests retain their exact caller"
+        );
+        assert_eq!(
+            serde_json::from_str::<Value>(&contexts[0]).unwrap(),
+            json!(caller)
+        );
+    }
+    let before = super::admission_atomic::custody(&db);
+    let wrong = session.request(json!({"method":"hub.receipt","target":applied["target"],"correlation_id":"d4".repeat(16),
+        "timeout_ms":10000,"context":{"actor":caller.actor},"params":{"operation_id":operation}})).await.unwrap();
+    assert_eq!(
+        wrong["type"], "error",
+        "another scope cannot recover this ticket's receipt: {wrong}"
+    );
+    assert_eq!(wrong["error"]["code"], "permission_denied", "{wrong}");
+    assert_eq!(super::admission_atomic::custody(&db), before);
+    assert_eq!(
+        super::admission_atomic::custody(
+            &rusqlite::Connection::open(root.join("kernel.db")).unwrap()
+        ),
+        before
+    );
+    if let Some(path) = std::env::var_os("COGLET_M3_EVIDENCE_DIR") {
+        let dir = std::path::PathBuf::from(path).join(label);
+        std::fs::create_dir_all(&dir).unwrap();
+        std::fs::write(dir.join("ticketed-native-applied.json"), serde_json::to_vec(&json!({
+            "caller":caller,"proposal":proposal,"operation":operation,"applied":applied,"receipt":receipt,
+            "foreign_scope_receipt":wrong,"custody":before,
+            "limitation":"DEV protected Factory signer and authentic local scope; not production Factory worker/UI, native probation, Mac proof or six-gate acceptance"
+        })).unwrap()).unwrap();
+    }
+}
 
 pub(super) fn complete(
     pending: PendingFactoryEvaluation,
