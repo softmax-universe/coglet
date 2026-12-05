@@ -1,6 +1,8 @@
 //! Executable synthetic selected-query conformance over real staged guest IO.
 use super::*;
-use crate::{GuestReadOrigin, GuestReadReturnBoundary, GuestReadReturnCancellation};
+use crate::{
+    GuestReadOrigin, GuestReadReturnBoundary, GuestReadReturnCancellation, GuestReadReturnRelease,
+};
 use std::sync::atomic::{AtomicU64, Ordering};
 
 type Sink = Arc<Mutex<Vec<(GuestReadOrigin, Value)>>>;
@@ -20,7 +22,7 @@ impl GuestReadReturnBoundary for Boundary {
     fn with_authorized_consumer(
         &mut self,
         origin: &GuestReadOrigin,
-        release: &mut dyn FnMut(&mut dyn FnMut(&Value)),
+        release: &mut GuestReadReturnRelease<'_>,
     ) {
         if let Some(hook) = self.before_release.take() {
             hook();
@@ -490,7 +492,7 @@ fn guest_read_return_crash_during_prepared_release_has_no_recovered_consumer() {
             fn with_authorized_consumer(
                 &mut self,
                 _: &GuestReadOrigin,
-                _: &mut dyn FnMut(&mut dyn FnMut(&Value)),
+                _: &mut GuestReadReturnRelease<'_>,
             ) {
                 std::process::exit(72); // fail if invoked before terminal durability
             }

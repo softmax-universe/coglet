@@ -51,7 +51,8 @@ mod surface;
 mod wasi;
 #[cfg(feature = "native-engine")]
 pub use execution::guest_read_return::{
-    GuestReadOrigin, GuestReadReturnBoundary, GuestReadReturnCancellation,
+    GuestReadOrigin, GuestReadReturnBoundary, GuestReadReturnCancellation, GuestReadReturnConsumer,
+    GuestReadReturnRelease,
 };
 #[cfg(feature = "native-engine")]
 pub use execution::native_engine::{NativeEngine, NativeSchedule};

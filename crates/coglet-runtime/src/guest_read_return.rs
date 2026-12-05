@@ -22,6 +22,11 @@ pub struct GuestReadOrigin {
     pub item_id: String,
 }
 
+/// Borrowed, synchronous in-process payload consumer; cannot outlive release.
+pub type GuestReadReturnConsumer<'a> = dyn FnMut(&Value) + 'a;
+/// One-shot final framework fence, invoked while product authorization is held.
+pub type GuestReadReturnRelease<'a> = dyn FnMut(&mut GuestReadReturnConsumer<'_>) + 'a;
+
 /// Product-owned final disclosure boundary; not implemented by the framework.
 ///
 /// Revalidate the originating native request, fresh disclosure, current enrollment
@@ -38,7 +43,7 @@ pub trait GuestReadReturnBoundary: Send {
     fn with_authorized_consumer(
         &mut self,
         origin: &GuestReadOrigin,
-        release: &mut dyn FnMut(&mut dyn FnMut(&Value)),
+        release: &mut GuestReadReturnRelease<'_>,
     );
 }
 
