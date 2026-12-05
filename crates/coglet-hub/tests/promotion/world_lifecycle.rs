@@ -40,7 +40,37 @@ async fn native_world_live_authority_qualifies_lkg_across_cold_receiver() {
 #[ignore = "private proof child; parent must reap producer threads before custody cleanup"]
 async fn proof_child() {
     assert!(std::env::var_os("COGLET_TEST_WORLD_LKG_CUSTODY").is_some());
-    proof().await;
+    proof(false, false).await;
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+#[ignore = "explicit native missing-observation timeout; original authority and unchanged deadline"]
+async fn native_world_fresh_health_cannot_rescue_missed_probation_timeout() {
+    tokio::time::timeout(Duration::from_secs(180), owner::isolated_timeout_proof())
+        .await
+        .expect("bounded native supervisor timeout proof");
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+#[ignore = "private timeout child; parent owns process-group cleanup"]
+async fn timeout_child() {
+    assert!(std::env::var_os("COGLET_TEST_WORLD_LKG_CUSTODY").is_some());
+    proof(true, false).await;
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+#[ignore = "explicit native effective-budget equality and actual retained restore"]
+async fn native_world_budget_equality_restores_retained_lkg() {
+    tokio::time::timeout(Duration::from_secs(240), owner::isolated_budget_proof())
+        .await
+        .expect("bounded native budget equality proof");
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+#[ignore = "private budget child; parent owns process-group cleanup"]
+async fn budget_child() {
+    assert!(std::env::var_os("COGLET_TEST_WORLD_LKG_CUSTODY").is_some());
+    proof(false, true).await;
 }
 
 #[path = "world_lifecycle_owner.rs"]
@@ -166,7 +196,7 @@ async fn connect(
     .expect("stock native enrollment");
     (session, server)
 }
-async fn proof() {
+async fn proof(miss_observation: bool, budget_failure: bool) {
     let rendezvous = tempfile::tempdir().unwrap();
     let ready = rendezvous.path().join("ready");
     let child_log = std::fs::File::create(rendezvous.path().join("bootstrap.log")).unwrap();
@@ -452,6 +482,14 @@ async fn proof() {
             .unwrap(),
         SupervisionDecision::Observing
     ));
+    if miss_observation {
+        history::missed_observation(&kernel, &supervisor, &db, &operation).await;
+        daemon.retire(&stop).await.unwrap();
+        server.abort();
+        let _ = server.await;
+        router.close().await;
+        return;
+    }
     let mut cadence = tokio::time::interval(Duration::from_millis(10));
     cadence.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Skip);
     let deadline = tokio::time::Instant::now() + Duration::from_secs(5);
@@ -543,6 +581,7 @@ async fn proof() {
         applied.result(),
         &files,
         &signer.key,
+        budget_failure,
     )
     .await;
     router.close().await;

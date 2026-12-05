@@ -177,20 +177,44 @@ window and retain the exact qualified code as LKG. This is idle healthy probatio
 it does not claim new Gridbot actions during that probation window.
 
 A distinct compiled action-ID variant then passes its own single fresh world/replay
-attempt and applies through the same trusted-local in-process receiver custody.
-A reversed-direction executable remains an independently rejected negative control;
-it is never reattempted with weaker assertions. Revoked native health requires
-rollback. The failed candidate's original Operator/clock issues rollback-only
-permission for a genuine exact stable R3 rebuild, and Kernel-selected retained
-LKG restores at a greater generation with the failed-current base and matching
-actual receiver receipt; outputs remain revoked. This proves code custody, not
-reversal of private data or world effects. It deliberately does NOT prove the
-required threshold-equality rollback. The whole in-process proof runs in an owned
-child whose process group is killed before leader reap and custody removal, so
-producer listener threads cannot retain deleted WALs after the test.
+attempt and applies in a stock native receiver. A reversed-direction executable
+remains an independently rejected negative control; it is never reattempted with
+weaker assertions. The successor's consumed gate is not rearmed: its stock receiver
+is retired/reaped, and a fresh exclusive trusted-local in-process embedding starts
+with a Closed gate and the identical applied receipt. The SAME successor Operator,
+authority and original monotonic source remain live. The old stable generation's
+health pin is refused. Three actual native guest-return failures in the installed
+shared RuntimeService reach the unchanged step-failure limit exactly; retained
+producer health remains Enabled/Running and the durable reason is probation_limit,
+not runtime_fault_or_uncertainty. The test injects no counters: the compiled pilot
+returns nonzero for an incomplete existing game event payload, and the ordinary
+durable engine attempt writes each aborted journal and counter. Each successor
+first commits a terminal no-op, so committed and attempted counters are actual
+native outcomes too. An independent candidate/Store branch tightens only the
+runtime-supported effective compute allowance to 1 (never above the installed
+manifest), obtains a real native compute abort, and reaches the unchanged budget
+violation limit exactly at 1. Both branches restore the retained stable code with
+actual receipts. Declared and effective budgets are retained separately; no new
+manifest allowance or policy threshold is introduced. The exact installed engine
+is prepared before the single probation start, not during its measured deadline.
+This direct host
+entry deliberately does NOT prove authenticated surface ingestion, source leases
+or native scheduling; it supplies no action grants and emits no effects.
+The failed candidate's original Operator/clock issues rollback-only permission for
+a genuine exact stable R3 rebuild, and Kernel-selected retained LKG restores at a
+greater generation with the failed-current base and matching actual receiver
+receipt; outputs remain revoked. This proves code custody, not reversal of private
+data or world effects. The whole in-process proof runs in an owned child whose
+process group is killed before leader reap and custody removal, so producer
+listener threads cannot retain deleted WALs after the test.
 
-These joined LKG/restore controls remain separate from the six exact ADR0019
-acceptance gates. Complete threshold/timeout/counter, approval/compatibility and
+A separate candidate/Store native timeout control deliberately misses the original
+100ms supervisor health deadline before the unchanged 1000ms probation window.
+A fresh enabled native observation cannot rescue that gap, and no LKG is retained.
+This is a real elapsed-time overrun, not exact-millisecond timeout equality.
+
+These joined LKG/restore/timeout controls remain separate from the six exact ADR0019
+acceptance gates. Complete timeout-equality/all-counter, approval/compatibility and
 other authority controls, final exact-head independent review, protected native CI
 and merge-queue landing are still required before any qualified policy freeze.
 

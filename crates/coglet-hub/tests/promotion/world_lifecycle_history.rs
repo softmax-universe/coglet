@@ -1,6 +1,74 @@
 //! Independently inspect actual retained native observations after the measured
 //! polling path; diagnostic I/O must not consume or extend a probation deadline.
+use super::{Duration, Kernel, ProbationSupervisor, SupervisionDecision};
 use serde_json::{Value, json};
+
+/// Missing the original supervisor timeout must fail before window expiry even
+/// when the next actual native sample is fresh and enabled. Real time is used;
+/// this is not an exact-millisecond equality or synthetic clock proof.
+pub(super) async fn missed_observation(
+    kernel: &Kernel,
+    supervisor: &ProbationSupervisor,
+    db: &rusqlite::Connection,
+    operation: &str,
+) {
+    tokio::time::sleep(Duration::from_millis(110)).await;
+    let decision = kernel.check_promotion_probation(supervisor).await.unwrap();
+    assert!(
+        matches!(decision, SupervisionDecision::RollbackRequired(_)),
+        "{decision:?}"
+    );
+    let (reason, snapshot, health): (String, Vec<u8>, Vec<u8>) = db.query_row(
+        "SELECT json_extract(a.record,'$.reason'),h.snapshot,h.health FROM promotion_probation_history h JOIN audit a ON json_extract(a.record,'$.operation_id')=h.operation AND json_extract(a.record,'$.method')='operator.promotion_probation' WHERE h.operation=?1 ORDER BY h.sequence DESC,a.id DESC LIMIT 1",
+        [operation], |r|Ok((r.get(0)?,r.get(1)?,r.get(2)?))).unwrap();
+    assert_eq!(reason, "probation_limit");
+    let snapshot: Value = serde_json::from_slice(&snapshot).unwrap();
+    let health: Value = serde_json::from_slice(&health).unwrap();
+    let reducer = &snapshot["reducer"];
+    let decimal = |v: &Value| v.as_str().unwrap().parse::<u64>().unwrap();
+    let elapsed = decimal(&reducer["last_now"]) - decimal(&reducer["started_at"]);
+    assert!(
+        (100..1000).contains(&elapsed),
+        "timeout before unchanged window expiry: {snapshot}"
+    );
+    assert_eq!(reducer["limits"]["health_timeout_ms"], 100);
+    assert_eq!(reducer["limits"]["window_ms"], 1000);
+    let clock = &health["result"]["clock"];
+    assert_eq!(clock["supervisor_boot"], reducer["epoch"]);
+    let age = decimal(&reducer["last_now"]) - clock["continuous_millis"].as_u64().unwrap();
+    assert!(
+        age < 100,
+        "the new producer observation itself is fresh: {health}"
+    );
+    assert_eq!(health["result"]["output_lease_state"], "enabled");
+    assert_eq!(health["result"]["lifecycle"], "running");
+    assert_eq!(health["result"]["attempt_fence"], "clear");
+    assert_eq!(health["result"]["counters"]["failed"], 0);
+    assert_eq!(health["result"]["counters"]["budget_exceeded"], 0);
+    assert_eq!(
+        db.query_row(
+            "SELECT count(*) FROM promotion_lkg_snapshots WHERE operation=?1",
+            [operation],
+            |r| r.get::<_, i64>(0)
+        )
+        .unwrap(),
+        0
+    );
+    if let Some(root) = std::env::var_os("COGLET_M3_EVIDENCE_DIR") {
+        let root = std::path::PathBuf::from(root).join("gridbot-missed-observation");
+        std::fs::create_dir_all(&root).unwrap();
+        super::write(
+            &root.join("timeout.json"),
+            &json!({"operation":operation,"reason":reason,
+            "elapsed_ms":elapsed,"sample_age_ms":age,"snapshot":snapshot,"health":health,
+            "limitation":"real timeout overrun before window expiry; exact millisecond equality not claimed"}),
+        );
+    }
+    eprintln!(
+        "native supervisor missed timeout at {elapsed}ms before 1000ms window; fresh enabled sample age {age}ms cannot rescue it"
+    );
+}
+
 pub(super) fn healthy_history(db: &rusqlite::Connection, operation: &str) -> Vec<Value> {
     let mut query = db.prepare("SELECT decision,snapshot,health FROM promotion_probation_history WHERE operation=?1 ORDER BY sequence").unwrap();
     let history: Vec<Value> = query

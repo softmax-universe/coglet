@@ -1,9 +1,12 @@
-//! Authentic retained-LKG restore after real healthy native probation. This
-//! control uses revoked native health, NOT threshold-equality qualification.
+//! Authentic retained-LKG restore after real native threshold equality.
+//! Events enter the installed shared RuntimeService directly: this proves native
+//! outcomes/counters, NOT authenticated surface ingestion or native scheduling.
 use super::*;
 use coglet_hub::build::operator::RetainedRestorePin;
 use coglet_hub::build::{BuildRequest, Builder};
 use coglet_hub::kernel::promotion::local_emergency::{RevokedLease, StopReconciliation};
+#[path = "world_threshold.rs"]
+mod threshold;
 
 #[allow(clippy::too_many_arguments)]
 pub(super) async fn proof(
@@ -17,6 +20,7 @@ pub(super) async fn proof(
     stable: &Value,
     stable_files: &BTreeMap<String, String>,
     key: &SecretKey,
+    budget_failure: bool,
 ) {
     assert_no_wal_handles(root);
     let uid = unsafe { libc::geteuid() };
@@ -80,58 +84,15 @@ pub(super) async fn proof(
         target,
         &future_stop,
     );
-    // This explicit running embedding owns a single producer and the real
-    // native execution schedule, after the stock receiver has been reaped.
-    let handler = DeviceHandler::new(
-        DeviceConfig {
-            hub: router.id(),
-            device: config["device"].as_str().unwrap().parse().unwrap(),
-            wal_root: root.join("wal"),
-            quarantine: root.join("device-quarantine"),
-            catalog: config["catalog"].clone(),
-            grants: config["grants"].clone(),
-            kill_switch: Some(root.join("kill.json")),
-            targets: serde_json::from_value(config["targets"].clone()).unwrap(),
-            adapter: None,
-            profile: Some(serde_json::from_value(config["profile"].clone()).unwrap()),
-        },
-        Authority::open(root.join("device.db")).unwrap(),
-        Path::new(config["validator_path"].as_str().unwrap()),
-        Arc::new(|| Some(NOW)),
-    )
-    .unwrap();
-    let basis = operator.installed_basis(&peer, &handler).await.unwrap();
+    let temporary = stopped_handler(root, &config);
+    let basis = operator.installed_basis(&peer, &temporary).await.unwrap();
     assert_eq!(basis.applied(), stable);
     assert_eq!(basis.files(), stable_files);
-    let producers = handler
-        .bind_producer_endpoint(tokio::runtime::Handle::current())
-        .unwrap();
-    handler.recover_running().await.unwrap();
-    producers.start().unwrap();
-    let endpoint = LifecyclePeer::bind(SecretKey::from_bytes(
-        &std::fs::read(root.join("device.key"))
-            .unwrap()
-            .try_into()
-            .unwrap(),
-    ))
-    .await
-    .unwrap();
-    let (endpoint, device_session, session) =
-        LifecyclePeer::connect(endpoint, router, Arc::new(handler.clone()))
-            .await
-            .unwrap();
-    let incoming = session.clone();
-    let k = kernel.clone();
-    let server = tokio::spawn(async move {
-        let _ = incoming.serve(Arc::new(k)).await;
-    });
-    let enrolled = device_session
-        .request(json!({"method":"hub.enroll","target":null,
-        "correlation_id":"f3".repeat(16),"timeout_ms":10000,
-        "params":{"invite":null,"offer":{"versions":["2.0"]}}}))
-        .await
-        .unwrap();
-    assert_eq!(enrolled["type"], "reply", "{enrolled}");
+    drop(temporary);
+    assert_no_wal_handles(root);
+    write(&root.join("handoff-config.json"), &config);
+    let mut daemon = ManagedDaemon::spawn(&mut command(root, "successor-dispatch")).unwrap();
+    let (session, server) = connect(router, kernel, target, &actor).await;
     let old_stop = emergency(root, &config, &"eb".repeat(16));
     assert_eq!(
         old_stop.reconcile_stop().await.unwrap(),
@@ -140,22 +101,17 @@ pub(super) async fn proof(
         }
     );
     let started = session
-        .request(
-            json!({"method":"hub.start","target":target,"correlation_id":"f4".repeat(16),
-        "timeout_ms":10000,"context":{"actor":actor},"params":{}}),
-        )
+        .request(json!({"method":"hub.start","target":target,
+        "correlation_id":"f4".repeat(16),"timeout_ms":10000,
+        "context":{"actor":actor},"params":{}}))
         .await
         .unwrap();
     assert_eq!(started["result"]["state"], "applied", "{started}");
-    let stable_client = client(root, &config, stable);
-    let before = stable_client.attest().await.unwrap();
+    let before = client(root, &config, stable).attest().await.unwrap();
     let enabled = emergency_native::raw(&root.join("producer"), &actor, target, "enable_output_lease",
         json!({"generation":stable["generation"],"commit":stable["commit"],
             "executable_sha256":stable["executable_sha256"],"daemon_instance":before.daemon_instance()})).await;
-    assert_eq!(
-        enabled["ok"], true,
-        "fresh in-process receiver gate: {enabled}"
-    );
+    assert_eq!(enabled["ok"], true, "fresh stock gate: {enabled}");
     let caller = PromotionCaller {
         actor: actor.clone(),
         ticket: None,
@@ -209,6 +165,36 @@ pub(super) async fn proof(
         .await
         .unwrap();
     assert_eq!(applied["result"]["state"], "applied", "{applied}");
+    let failed_client = client(
+        root,
+        &config,
+        &json!({"generation":generation,
+        "commit":scope.candidate,"executable_sha256":scope.wasm_sha256}),
+    );
+    let dispatched_attestation = failed_client.attest().await.unwrap();
+    assert_eq!(
+        HealthClient::new(&dispatched_attestation)
+            .observe()
+            .await
+            .unwrap()
+            .result()
+            .output_lease_state,
+        OutputLeaseState::Revoked
+    );
+    daemon
+        .retire_for_restart(
+            failed_client.clone(),
+            session.peer(),
+            emergency(root, &config, &future_stop),
+        )
+        .await
+        .unwrap();
+    server.abort();
+    let _ = server.await;
+    drop(daemon);
+    assert_no_wal_handles(root);
+    let (handler, endpoint, session, server, stop) =
+        threshold::cold_embedding(root, &config, router, kernel, target, &actor).await;
     let reader = Scope {
         actor: actor.clone(),
         ticket: None,
@@ -219,17 +205,31 @@ pub(super) async fn proof(
         .unwrap();
     assert_eq!(failed_basis.tree(), scope.candidate);
     assert_eq!(failed_basis.applied_generation(), generation);
-    let failed_client = client(root, &config, failed_basis.applied());
-    let stop = emergency(root, &config, &future_stop);
+    let fresh = failed_client.attest().await.unwrap();
+    assert_ne!(
+        fresh.daemon_instance(),
+        dispatched_attestation.daemon_instance()
+    );
+    assert_eq!(fresh.result(), dispatched_attestation.result());
+    assert!(
+        HealthClient::new(&before).observe().await.is_err(),
+        "old stable generation cannot supply successor probation health"
+    );
     let supervisor =
         ProbationSupervisor::new(&operation, session.peer(), failed_client.clone(), stop).unwrap();
-    assert!(matches!(
-        kernel
-            .begin_promotion_probation(&supervisor, authority.clone())
-            .await
-            .unwrap(),
-        SupervisionDecision::RollbackRequired(_)
-    ));
+    let threshold_evidence = threshold::exercise(
+        kernel,
+        &handler,
+        &supervisor,
+        &failed_client,
+        failed_basis.files(),
+        target,
+        &db,
+        &operation,
+        budget_failure,
+        authority.clone(),
+    )
+    .await;
     // Build the historical stable source again through REAL pinned R3. The
     // rollback authority is fresh permission from this failed candidate's SAME
     // original Operator/clock; it is not a gate, arbitrary commit, or fixture.
@@ -315,11 +315,12 @@ pub(super) async fn proof(
         write(
             &evidence.join("restore.json"),
             &json!({"failed":failed_basis.applied(),"restored":basis.applied(),"receipt":actual,
-            "stable_files":stable_files,"limitation":"revoked native health, NOT threshold-equality or full six-gate qualification"}),
+            "stable_files":stable_files,"threshold":threshold_evidence,
+            "limitation":"direct installed RuntimeService native attempts; NOT authenticated surface ingestion, scheduling, or full six-gate qualification"}),
         );
     }
     eprintln!(
-        "authentic retained stable rebuild restored generation {} from failed generation {generation}; matching actual receipt, output remains revoked; threshold equality NOT claimed",
+        "authentic retained stable rebuild restored generation {} from failed generation {generation}; matching actual receipt, output remains revoked; actual native counter equality, budget_failure={budget_failure}",
         basis.applied_generation()
     );
     server.abort();

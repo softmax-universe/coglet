@@ -8,23 +8,32 @@ use std::{
 };
 
 pub(super) async fn isolated_proof() {
+    isolated("world_lifecycle::proof_child").await;
+}
+pub(super) async fn isolated_timeout_proof() {
+    isolated("world_lifecycle::timeout_child").await;
+}
+pub(super) async fn isolated_budget_proof() {
+    isolated("world_lifecycle::budget_child").await;
+}
+async fn isolated(selector: &str) {
     let rendezvous = tempfile::tempdir().unwrap();
     let custody_path = rendezvous.path().join("custody");
     let log = rendezvous.path().join("proof.log");
     let output = std::fs::File::create(&log).unwrap();
-    let mut owner = ProofOwner::spawn(
-        Command::new(std::env::current_exe().unwrap())
-            .args([
-                "--ignored",
-                "--exact",
-                "world_lifecycle::proof_child",
-                "--nocapture",
-            ])
-            .env("COGLET_TEST_WORLD_LKG_CUSTODY", &custody_path)
-            .stdout(output.try_clone().unwrap())
-            .stderr(output),
-        custody_path,
-    );
+    let mut command = Command::new(std::env::current_exe().unwrap());
+    command
+        .args(["--ignored", "--exact", selector, "--nocapture"])
+        .env("COGLET_TEST_WORLD_LKG_CUSTODY", &custody_path)
+        .stdout(output.try_clone().unwrap())
+        .stderr(output);
+    if let Some(evidence) = std::env::var_os("COGLET_M3_EVIDENCE_DIR") {
+        command.env(
+            "COGLET_M3_EVIDENCE_DIR",
+            PathBuf::from(evidence).join(selector.rsplit("::").next().unwrap()),
+        );
+    }
+    let mut owner = ProofOwner::spawn(&mut command, custody_path);
     while !owner.exited() {
         tokio::time::sleep(Duration::from_millis(20)).await;
     }

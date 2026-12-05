@@ -52,12 +52,20 @@ cargo test --locked -p coglet-hub --features r3-qualification --test operator_sa
 import pathlib, sys
 assert "test result: ok. 5 passed; 0 failed; 0 ignored;" in pathlib.Path(sys.argv[1]).read_text()
 ' "$private/installed.log"
-# A separate joined LKG control. The private bootstrap helper is NOT a passed
-# acceptance case; its parent must complete real native healthy probation.
+# Separate Stores/compiled attempts: genuine native step and budget threshold
+# equality with actual retained restore, plus missing-observation timeout.
+# Private helpers must never be counted as successful acceptance cases.
 cargo test --locked -p coglet-hub --features r3-qualification --test operator_saga \
-  world_lifecycle::native_world_live_authority_qualifies_lkg_across_cold_receiver \
-  -- --ignored --exact --nocapture | tee "$private/lkg.log"
+  world_lifecycle::native_world_ -- --list > "$private/lifecycle.list"
 "$private/python/bin/python" -I -B -c '
 import pathlib, sys
-assert "test result: ok. 1 passed; 0 failed; 0 ignored;" in pathlib.Path(sys.argv[1]).read_text()
-' "$private/lkg.log"
+actual = set(line.removesuffix(": test") for line in pathlib.Path(sys.argv[1]).read_text().splitlines() if line.endswith(": test"))
+expected = {"world_lifecycle::native_world_live_authority_qualifies_lkg_across_cold_receiver", "world_lifecycle::native_world_budget_equality_restores_retained_lkg", "world_lifecycle::native_world_fresh_health_cannot_rescue_missed_probation_timeout"}
+assert actual == expected, (actual, expected)
+' "$private/lifecycle.list"
+cargo test --locked -p coglet-hub --features r3-qualification --test operator_saga \
+  world_lifecycle::native_world_ -- --ignored --nocapture --test-threads=1 | tee "$private/lifecycle.log"
+"$private/python/bin/python" -I -B -c '
+import pathlib, sys
+assert "test result: ok. 3 passed; 0 failed; 0 ignored;" in pathlib.Path(sys.argv[1]).read_text()
+' "$private/lifecycle.log"
