@@ -42,6 +42,34 @@ removes its entry and shows a green `stability` run (dispatch it on the branch).
 
 Do not quarantine a test that fails consistently: that is a real failure.
 
+## Unattributed timeouts and foundation evidence
+
+A timed-out suite without retained named execution is an incomplete failure, not
+proof that a particular test is flaky or that infrastructure caused the failure.
+A complete same-tree rerun is evidence for that attempt only; it does not erase
+the first failure. Retain both attempts and keep the diagnostic owner card until
+the evidence-loss defect and policy disposition are recorded. Do not invent an
+exact quarantine ID from a missing log, or attribute Linux failures from a
+separate macOS reproduction. If named evidence establishes a test failed and
+passed on the same tree, the quarantine/owner rule above still applies.
+
+`scripts/ci/check_private_foundation.py` writes each command's raw stdout directly
+to `<label>.log` and raw stderr to `<label>.stderr.log` while it runs, including
+partial lines and incomplete UTF-8 bytes. The existing always-run foundation
+artifact upload retains these files even on failure. Only complete successful
+stdout is passed to the unchanged inventory/result validators; stderr, partial
+progress and summary counts cannot supply missing outcomes. No tests are skipped,
+filtered or normalized by this retention mechanism.
+
+Each command has a 30-minute maximum, with a shared 90-minute foundation budget
+(stricter than the existing three-hour rust-core job limit). Timeout or TERM kills
+the command's process group and fails closed, leaving raw files for upload; reap
+cleanup is bounded to five seconds. SIGKILL of the checker cannot run cleanup,
+but already-written raw files survive and runner orphan cleanup remains required.
+Child-internal buffered bytes and destroyed runners cannot be recovered by this
+mechanism. A failed repeat removes an old top-level success manifest before any
+command starts; raw logs alone never qualify a successful foundation run.
+
 ## Stress runs are not required checks
 
 Repetition proves stability, so it belongs in `stability`, not in the required jobs,

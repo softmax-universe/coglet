@@ -9,7 +9,13 @@ from pathlib import Path
 import json
 import os
 import re
+import signal
 import subprocess
+import time
+
+# Stricter than rust-core's three-hour job limit; leave time to upload evidence.
+COMMAND_TIMEOUT_SECONDS = 30 * 60
+FOUNDATION_TIMEOUT_SECONDS = 90 * 60
 
 ROOT = Path(__file__).resolve().parents[2]
 REQUIRED = {
@@ -106,32 +112,66 @@ def validate_run(output, names):
         raise ValueError("foundation execution missing, duplicated, filtered, skipped or failed")
 
 
-def run_logged(label, args, *, cwd, env, evidence):
-    """Keep libtest stdout intact; direct fd-2 telemetry can bypass capture.
+def run_logged(label, args, *, cwd, env, evidence,
+               timeout: float = COMMAND_TIMEOUT_SECONDS):
+    """Retain raw, separate streams *during* execution, including partial writes.
 
-    Merging both pipes lets concurrent writes splice a valid outcome line.
-    Retain BOTH raw streams, but validate inventory/results from stdout only.
-    Never normalize or infer a missing outcome from stderr or the summary.
+    The child writes directly to files: no pipe/line buffering in this checker,
+    no decoding before retention, and no dependency on checker exit/cleanup.
+    Even SIGKILL of the checker leaves already-written bytes available to the
+    existing always() artifact upload. Bytes still buffered inside a child
+    cannot be recovered. Only successfully completed stdout is validated.
     """
     print("+ " + " ".join(args), flush=True)
-    result = subprocess.run(args, cwd=cwd, env=env, text=True,
-                            stdout=subprocess.PIPE, stderr=subprocess.PIPE)
-    (evidence / f"{label}.log").write_text(result.stdout)
-    (evidence / f"{label}.stderr.log").write_text(result.stderr)
-    print(result.stdout, end="", flush=True)
-    # Diagnostics stay separate in retained evidence, including on failure.
-    print(result.stderr, end="", flush=True)
-    result.check_returncode()
-    return result.stdout
+    stdout_path = evidence / f"{label}.log"
+    stderr_path = evidence / f"{label}.stderr.log"
+
+    def terminated(signum, frame):
+        raise SystemExit(128 + signum)
+
+    # The checker runs on the main thread on our POSIX CI runners. Propagate
+    # cancellation as failure, while finally kills the entire cargo/test group.
+    previous = signal.signal(signal.SIGTERM, terminated)
+    try:
+        with stdout_path.open("wb", buffering=0) as stdout, stderr_path.open("wb", buffering=0) as stderr:
+            child = subprocess.Popen(args, cwd=cwd, env=env, stdout=stdout,
+                                     stderr=stderr, start_new_session=True)
+            try:
+                child.wait(timeout=timeout)
+            finally:
+                # Also close surviving descendants after a leader exits;
+                # inherited regular files must not remain live writers.
+                try:
+                    os.killpg(child.pid, signal.SIGKILL)
+                except ProcessLookupError:
+                    pass
+                # Do not let even cleanup turn into an unbounded wait.
+                child.wait(timeout=5)
+        output = stdout_path.read_bytes().decode("utf-8")
+        print(output, end="", flush=True)
+        # Diagnostics never supply or repair a validated libtest stdout line.
+        print(stderr_path.read_bytes().decode("utf-8"), end="", flush=True)
+        if child.returncode:
+            raise subprocess.CalledProcessError(child.returncode, args)
+        return output
+    finally:
+        signal.signal(signal.SIGTERM, previous)
 
 
 def main():
     evidence = Path(os.environ.get("COGLET_PRIVATE_FOUNDATION_EVIDENCE", ROOT / "target/private-foundation"))
     evidence.mkdir(parents=True, exist_ok=True)
+    # A failed repeat in a reused local directory cannot retain a success claim.
+    (evidence / "manifest.json").unlink(missing_ok=True)
+    deadline = time.monotonic() + FOUNDATION_TIMEOUT_SECONDS
     env = dict(os.environ, CARGO_INCREMENTAL="0", CARGO_PROFILE_DEV_DEBUG="0", CARGO_PROFILE_TEST_DEBUG="0")
 
     def run(label, args):
-        return run_logged(label, args, cwd=ROOT, env=env, evidence=evidence)
+        remaining = deadline - time.monotonic()
+        if remaining <= 0:
+            raise subprocess.TimeoutExpired(args, FOUNDATION_TIMEOUT_SECONDS)
+        return run_logged(label, args, cwd=ROOT, env=env, evidence=evidence,
+                          timeout=min(COMMAND_TIMEOUT_SECONDS, remaining))
 
     # Hub builder fixtures resolve these sibling executables, even for --lib.
     run("tools", ["cargo", "build", "--locked", "-p", "coglet-transform", "--bins"])

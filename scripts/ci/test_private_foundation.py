@@ -3,11 +3,16 @@
 import contextlib
 import io
 import os
+import json
+import signal
 from pathlib import Path
 import subprocess
 import sys
 import tempfile
+import time
 import unittest
+from unittest import mock
+import check_private_foundation as checker
 from check_private_foundation import inventory, run_logged, validate_run
 
 
@@ -44,6 +49,119 @@ class FoundationInventoryTests(unittest.TestCase):
             self.assertEqual(error.exception.returncode, 7)
             self.assertEqual((root / "failure.log").read_text(), "partial outcome")
             self.assertEqual((root / "failure.stderr.log").read_text(), "failure details")
+
+    def test_partial_bytes_survive_timeout_and_descendants_are_killed(self):
+        with tempfile.TemporaryDirectory() as root, contextlib.redirect_stdout(io.StringIO()):
+            root = Path(root)
+            # A real grandchild inherits both descriptors, ignores TERM, and
+            # would keep writing after its leader dies without group cleanup.
+            grandchild = "import time,pathlib; time.sleep(1.5); pathlib.Path('escaped').touch()"
+            code = (
+                "import os,signal,subprocess,sys,time; "
+                "signal.signal(signal.SIGTERM,signal.SIG_IGN); "
+                f"subprocess.Popen([sys.executable,'-c',{grandchild!r}]); "
+                "os.write(1,b'test held ... '+bytes([0xe2,0x82])); "
+                "os.write(2,b'fd2 partial\\r\\n'); time.sleep(60)"
+            )
+            started = time.monotonic()
+            with self.assertRaises(subprocess.TimeoutExpired):
+                run_logged("held", [sys.executable, "-c", code], cwd=root,
+                           env=dict(os.environ), evidence=root, timeout=0.5)
+            self.assertLess(time.monotonic() - started, 5)
+            self.assertEqual((root / "held.log").read_bytes(), b"test held ... \xe2\x82")
+            self.assertEqual((root / "held.stderr.log").read_bytes(), b"fd2 partial\r\n")
+            time.sleep(1.6)
+            self.assertFalse((root / "escaped").exists())
+            self.assertFalse((root / "manifest.json").exists())
+
+    def test_live_files_survive_checker_sigkill_and_sigterm(self):
+        for sig in (signal.SIGKILL, signal.SIGTERM):
+            with self.subTest(signal=sig), tempfile.TemporaryDirectory() as directory:
+                root = Path(directory)
+                code = (
+                    "import os,pathlib,time; "
+                    "os.write(1,b'test named_in_flight ... '); "
+                    "os.write(2,b'raw fd2 without newline'); "
+                    "pathlib.Path('child.pid.tmp').write_text(str(os.getpid())); "
+                    "os.rename('child.pid.tmp','child.pid'); time.sleep(60)"
+                )
+                command = [sys.executable, "-c", code]
+                wrapper = (
+                    "import os,sys; from pathlib import Path; "
+                    f"sys.path.insert(0,{str(Path(__file__).resolve().parent)!r}); "
+                    "from check_private_foundation import run_logged; "
+                    f"run_logged('live',{command!r},cwd=Path.cwd(),env=dict(os.environ),evidence=Path.cwd())"
+                )
+                child_pid = None
+                with subprocess.Popen([sys.executable, "-c", wrapper], cwd=root,
+                                      stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL) as process:
+                    try:
+                        deadline = time.monotonic() + 5
+                        while not (root / "child.pid").exists():
+                            if process.poll() is not None or time.monotonic() >= deadline:
+                                self.fail("blocked child did not start")
+                            time.sleep(0.01)
+                        child_pid = int((root / "child.pid").read_text())
+                        # Observe bytes WHILE BOTH checker and child are alive,
+                        # before any cleanup handler/return/decode could run.
+                        self.assertIsNone(process.poll())
+                        self.assertEqual((root / "live.log").read_bytes(), b"test named_in_flight ... ")
+                        self.assertEqual((root / "live.stderr.log").read_bytes(), b"raw fd2 without newline")
+                        process.send_signal(sig)
+                        self.assertNotEqual(process.wait(timeout=5), 0)
+                        if sig == signal.SIGTERM:
+                            with self.assertRaises(ProcessLookupError):
+                                os.kill(child_pid, 0)
+                        self.assertEqual((root / "live.log").read_bytes(), b"test named_in_flight ... ")
+                        self.assertEqual((root / "live.stderr.log").read_bytes(), b"raw fd2 without newline")
+                        self.assertFalse((root / "manifest.json").exists())
+                        with self.assertRaises(ValueError):
+                            validate_run((root / "live.log").read_text(), {"named_in_flight"})
+                    finally:
+                        if process.poll() is None:
+                            process.kill()
+                        # SIGKILL cannot execute checker cleanup. The runner
+                        # owns orphan cleanup; this test explicitly owns it.
+                        if child_pid is not None:
+                            try:
+                                os.killpg(child_pid, signal.SIGKILL)
+                            except ProcessLookupError:
+                                pass
+
+    def test_killed_child_retains_partial_streams_and_refuses(self):
+        with tempfile.TemporaryDirectory() as root, contextlib.redirect_stdout(io.StringIO()):
+            root = Path(root)
+            code = "import os,signal; os.write(1,b'test killed ... '); os.write(2,b'raw failure'); os.kill(os.getpid(),signal.SIGKILL)"
+            with self.assertRaises(subprocess.CalledProcessError) as error:
+                run_logged("killed", [sys.executable, "-c", code], cwd=root,
+                           env=dict(os.environ), evidence=root)
+            self.assertEqual(error.exception.returncode, -signal.SIGKILL)
+            self.assertEqual((root / "killed.log").read_bytes(), b"test killed ... ")
+            self.assertEqual((root / "killed.stderr.log").read_bytes(), b"raw failure")
+
+    def test_success_retains_unmodified_split_writes(self):
+        with tempfile.TemporaryDirectory() as root, contextlib.redirect_stdout(io.StringIO()):
+            root = Path(root)
+            code = "import os,time; os.write(1,b'test a ... '); os.write(2,b'fd2'); time.sleep(.02); os.write(1,b'ok\\n')"
+            output = run_logged("split", [sys.executable, "-c", code], cwd=root,
+                                env=dict(os.environ), evidence=root)
+            self.assertEqual(output, "test a ... ok\n")
+            self.assertEqual((root / "split.log").read_bytes(), b"test a ... ok\n")
+            self.assertEqual((root / "split.stderr.log").read_bytes(), b"fd2")
+
+    def test_failed_repeat_removes_old_manifest_and_deadline_is_finite(self):
+        with tempfile.TemporaryDirectory() as root:
+            root = Path(root)
+            (root / "manifest.json").write_text(json.dumps({"old": "success"}))
+            with mock.patch.dict(os.environ, COGLET_PRIVATE_FOUNDATION_EVIDENCE=str(root)), \
+                    mock.patch.object(checker, "FOUNDATION_TIMEOUT_SECONDS", 0), \
+                    mock.patch.object(checker, "run_logged") as run:
+                with self.assertRaises(subprocess.TimeoutExpired):
+                    checker.main()
+                run.assert_not_called()
+            self.assertFalse((root / "manifest.json").exists())
+        self.assertLess(checker.COMMAND_TIMEOUT_SECONDS, checker.FOUNDATION_TIMEOUT_SECONDS)
+        self.assertLess(checker.FOUNDATION_TIMEOUT_SECONDS, 3 * 60 * 60)
 
     def test_only_complete_zero_skip_execution_is_accepted(self):
         good = "test a ... ok\ntest b ... ok\ntest result: ok. 2 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.1s\n"
