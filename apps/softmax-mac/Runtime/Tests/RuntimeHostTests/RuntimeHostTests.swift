@@ -383,7 +383,10 @@ final class RuntimeHostTests: XCTestCase {
         let failed = try XCTUnwrap(failedAttempts.first)
         XCTAssertEqual(failed["status"], .text("aborted"))
         XCTAssertEqual(failed["failure"]?["kind"], .text("trap"))
-        XCTAssertEqual(failed["failure"]?["error"]?["message"], .text("Exception: unreachable"))
+        XCTAssertEqual(failed["failure"]?["error"]?["message"], .text("Trap(\"Exception: unreachable\")"))
+        let helperDiagnostic = try String(contentsOf: bad.appendingPathComponent("logs/cogletd.log"), encoding: .utf8)
+        XCTAssertTrue(helperDiagnostic.contains("surface connection: app guest trapped (recorded in WAL)"),
+            "The app-only trap policy must close the helper link; a later health timeout is not trap propagation")
         XCTAssertEqual(failed["actions"], .array([]))
         guard case .array(let events) = failed["events"] else { throw NativeRuntimeBoundaryFailure() }
         XCTAssertTrue(events.contains { $0["kind"] == .text("speech.end") && $0["payload"]?["text"] == .text(trapText) })
