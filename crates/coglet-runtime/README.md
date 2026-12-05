@@ -78,7 +78,7 @@ Producer-profile gates remain independent per target and boot closed on restart.
 Unresolved original emergency-stop obligations still refuse a new output lease;
 composition does not clear them or invent a successful physical outcome.
 The existing required Linux `device_lifecycle` CI target includes both named
-composition modules; Apple executes the standalone integration targets.
+composition tests; Apple executes their standalone integration target.
 
 Requirement-to-test matrix (operational tests require `native-engine`):
 
@@ -87,7 +87,7 @@ Requirement-to-test matrix (operational tests require `native-engine`):
 | Finite 8/9 boundary, owner-only fallback, empty legacy path, no listener side effect | `device::device_adapters::tests::eight_local_bindings_admit_without_listeners_and_ninth_refuses` |
 | Two distinct real Wasm guests, signed install/start, one daemon, independent socket/WAL, SIGKILL/restart without fresh start, original receipts and conflicting IDs | `two_native_adapters_signed_install_sigkill_resume_and_startup_refusals` in `tests/multi_adapter_daemon.rs` |
 | Malformed/duplicate/foreign/mismatched binding refusal, unknown fields, owner-policy mismatch before any observed adapter socket | same daemon test (including changed policy on the last recovery target and byte-identical WALs) |
-| Independent physical output leases and both boot-closed after real restart, real guest emits and recovered journals | `two_native_targets_independent_output_leases_and_boot_closed_restart` in `tests/multi_adapter_gates.rs` |
+| Independent physical output leases and both boot-closed after real restart, real guest emits and recovered journals | `two_native_targets_independent_output_leases_and_boot_closed_restart` in `tests/multi_adapter_daemon.rs` |
 
 These operational targets run on Linux and macOS, not iOS. They are separate
 from frozen negotiation corpus/C-pointer qualification. The native positives
