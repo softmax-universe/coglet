@@ -291,7 +291,17 @@ impl Host {
                 .join(coglet_runtime::digest(target.as_bytes()))
                 .join("state.wal");
             std::fs::create_dir_all(path.parent().unwrap()).unwrap();
-            drop(RuntimeService::open(&path, &setup, 128).unwrap());
+            let mut target_setup = setup.clone();
+            target_setup["manifest"]["id"] = json!(target);
+            let statement = json!({"purpose":"hub-ref","hub":fx.hub.public().to_string(),
+                "coglet":target,"ref":"refs/heads/hub","old":null,"new":"a".repeat(40),
+                "archive_sha256":"0".repeat(64),"generation":1});
+            let preimage = coglet_proto::signing::preimage("hub-ref", &statement).unwrap();
+            let identity = json!({"live_commit":"a".repeat(40),"initial":{
+                "signer":fx.hub.public().to_string(),"statement":statement,
+                "signature":hex::encode(fx.hub.sign(&preimage).to_bytes())}});
+            let mut service = RuntimeService::open(&path, &target_setup, 128).unwrap();
+            service.managed_install(&identity, &"f".repeat(32)).unwrap();
         }
         let config = DeviceConfig {
             hub: fx.hub.public(),

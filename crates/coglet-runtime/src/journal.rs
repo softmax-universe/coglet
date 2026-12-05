@@ -39,10 +39,16 @@ pub struct DurableStore {
     phase: Option<crate::phase_evidence::Sink>,
     #[cfg(test)]
     pub(crate) before_commit: Option<Box<dyn FnMut() + Send>>,
+    #[cfg(test)]
+    pub(crate) before_repair: Option<Box<dyn FnMut() + Send>>,
     #[cfg(all(test, feature = "native-engine"))]
     pub(crate) during_encode: Option<Box<dyn Fn() + Send>>,
     file: LockedFile,
     state: Option<Value>,
+    // Admission retains the original file description and does not repair until
+    // the service has validated its trusted configuration against the prefix.
+    initial_state: Option<Value>,
+    pending_repair: Option<u64>,
     journal: Vec<Value>,
     raw: Vec<Option<Vec<u8>>>,
     db_artifacts_hashes: Vec<Option<String>>,
@@ -99,27 +105,86 @@ impl DurableStore {
             .get_or_insert_with(crate::phase_evidence::Recorder::new);
     }
     pub fn open(path: &Path) -> Result<Self> {
-        Self::open_mode(path, false)
+        Self::open_mode(path, false, false, true, false)
     }
     /// Existing-only, read-only historical inspection. Refuses empty or torn WALs
     /// instead of repairing/truncating them. Parent namespace must be protected.
     pub fn open_completed(path: &Path) -> Result<Self> {
-        Self::open_mode(path, true)
+        Self::open_mode(path, true, false, false, false)
     }
-    fn open_mode(path: &Path, strict: bool) -> Result<Self> {
+    /// Nonmutating admission under the original WAL lock. Only a newly created
+    /// file may bootstrap; an interrupted empty/first-frame WAL is not adopted.
+    pub(crate) fn open_pending(path: &Path, create: bool) -> Result<Self> {
+        Self::open_mode(path, false, true, create, false)
+    }
+
+    /// Compatibility for the ordinary unmanaged/unpinned constructor, whose
+    /// callers may reserve an empty file with create_new under their own
+    /// application custody. Never used for managed install or expected pins.
+    pub(crate) fn open_unpinned_pending(path: &Path) -> Result<Self> {
+        Self::open_mode(path, false, true, true, true)
+    }
+
+    pub(crate) fn initial_state(&self) -> Option<&Value> {
+        self.initial_state.as_ref()
+    }
+
+    pub(crate) fn finish_recovery(&mut self) -> Result<()> {
+        if let Some(complete) = self.pending_repair {
+            #[cfg(test)]
+            if let Some(hook) = &mut self.before_repair {
+                hook();
+            }
+            self.file
+                .set_len(complete)
+                .and_then(|_| self.file.sync_all())
+                .map_err(|e| e.to_string())?;
+            self.file
+                .seek(SeekFrom::End(0))
+                .map_err(|e| e.to_string())?;
+            self.pending_repair = None;
+            self.initial_state = None;
+        }
+        Ok(())
+    }
+
+    fn open_mode(
+        path: &Path,
+        strict: bool,
+        pending: bool,
+        create: bool,
+        reserved_empty: bool,
+    ) -> Result<Self> {
         let mut options = OpenOptions::new();
         options
             .read(true)
             .write(!strict)
-            .create(!strict)
+            .create(!strict && !pending)
             .truncate(false);
         #[cfg(unix)]
-        if strict {
+        if strict || pending {
             options.custom_flags(libc::O_NOFOLLOW | libc::O_NONBLOCK | libc::O_CLOEXEC);
         }
         #[cfg(unix)]
         options.mode(0o600);
-        let file = options.open(path).map_err(|e| e.to_string())?;
+        let (file, created) = if pending && create {
+            match options.create_new(true).open(path) {
+                Ok(file) => (file, true),
+                Err(e) if e.kind() == std::io::ErrorKind::AlreadyExists => (
+                    options
+                        .create_new(false)
+                        .open(path)
+                        .map_err(|e| e.to_string())?,
+                    false,
+                ),
+                Err(e) => return Err(e.to_string()),
+            }
+        } else {
+            (options.open(path).map_err(|e| e.to_string())?, false)
+        };
+        if pending && !file.metadata().map_err(|e| e.to_string())?.is_file() {
+            return Err("WAL is not a regular file".into());
+        }
         if strict {
             let metadata = file.metadata().map_err(|e| e.to_string())?;
             if !metadata.is_file() || metadata.len() == 0 {
@@ -135,6 +200,7 @@ impl DurableStore {
             .and_then(|dir| dir.sync_all())
             .map_err(|e| e.to_string())?;
         let mut state = None;
+        let mut initial_state = None;
         let mut journal = Vec::new();
         let mut raw_records: Vec<Option<Vec<u8>>> = Vec::new();
         let mut db_artifacts_hashes = Vec::new();
@@ -306,12 +372,22 @@ impl DurableStore {
                 private_log_records.push((logs.highwater(), journal.len() - 1));
             }
             state = Some(transaction.get("state").ok_or("missing WAL state")?.clone());
+            if initial_state.is_none() && pending {
+                initial_state = state.clone();
+            }
             previous = hash;
             complete = file.stream_position().map_err(|e| e.to_string())?;
         }
         if strict {
             if file.metadata().map_err(|e| e.to_string())?.len() != complete || state.is_none() {
                 return Err("incomplete historical WAL".into());
+            }
+        } else if pending {
+            if !created
+                && state.is_none()
+                && (!reserved_empty || file.metadata().map_err(|e| e.to_string())?.len() != 0)
+            {
+                return Err("incomplete original WAL; cannot adopt interrupted bootstrap".into());
             }
         } else {
             file.set_len(complete)
@@ -322,6 +398,8 @@ impl DurableStore {
         Ok(Self {
             file,
             state,
+            initial_state,
+            pending_repair: pending.then_some(complete),
             journal,
             raw: raw_records,
             db_artifacts_hashes,
@@ -333,6 +411,8 @@ impl DurableStore {
             phase: None,
             #[cfg(test)]
             before_commit: None,
+            #[cfg(test)]
+            before_repair: None,
             #[cfg(all(test, feature = "native-engine"))]
             during_encode: None,
         })
@@ -570,6 +650,9 @@ impl DurableStore {
     }
 
     fn append(&mut self, raw: &[u8], hash: String, state: &Value) -> Result<()> {
+        if self.pending_repair.is_some() {
+            return Err("WAL admission has not completed".into());
+        }
         if self.poisoned {
             return Err("WAL requires recovery".into());
         }

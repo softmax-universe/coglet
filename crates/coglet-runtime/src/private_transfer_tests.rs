@@ -67,7 +67,34 @@ impl Host {
                 .join(digest(target.as_bytes()))
                 .join("state.wal");
             std::fs::create_dir_all(path.parent().unwrap()).unwrap();
-            drop(RuntimeService::open(&path, &setup(), QUEUE).unwrap());
+            let mut setup = setup();
+            setup["manifest"]["id"] = json!(target);
+            let statement = json!({"purpose":"hub-ref","hub":hub.public().to_string(),
+                "coglet":target,"ref":"refs/heads/hub","old":null,"new":"a".repeat(40),
+                "archive_sha256":"0".repeat(64),"generation":1});
+            let preimage = coglet_proto::signing::preimage("hub-ref", &statement).unwrap();
+            let identity = json!({"live_commit":"a".repeat(40),"initial":{
+                "signer":hub.public().to_string(),"statement":statement,
+                "signature":hex::encode(hub.sign(&preimage).to_bytes())}});
+            drop(
+                RuntimeService::open_for_install(
+                    &path,
+                    &setup,
+                    QUEUE,
+                    (
+                        &identity,
+                        &"f".repeat(32),
+                        &crate::execution::ReceiptScope {
+                            actor: format!("hub:{}", hub.public()),
+                            ticket: None,
+                            method: "hub.install".into(),
+                        },
+                    ),
+                    None,
+                    &|| Ok(10),
+                )
+                .unwrap(),
+            );
         }
         host.handler = Some(host.open());
         host
