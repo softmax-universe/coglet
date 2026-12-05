@@ -72,17 +72,18 @@ caller is wired yet; the nonempty inventory gate remains closed. Managed callers
 hand their returned stream to `OutboundAdapterSession`; the distinct app-owned
 native path below consumes a sealed one-shot connection instead.
 
-A separate native harness compiles the exact production Rust connector,
-`OutputGate`, and C socket-ownership binding into a single-threaded disposable
-probe, signs that probe and a copy of the real helper, then checks reciprocal
-authentication, wrong identifier/Team, unhardened/entitled helper refusal, closed
-output custody and disconnect cleanup. Before signing, eight isolated process
-modes exercise the real installer: five positive fork/vfork/spawn/exec/SETEXEC
-controls, main+new-thread post-install EPERM, and sticky initial-thread/thread-
-count refusal. Proof markers detect unexpected exec replacement. These are
+A separate native harness depends on the exact production `coglet-runtime`
+library (default features disabled), signs that probe and a copy of the real
+helper, then checks reciprocal authentication, wrong identifier/Team,
+unhardened/entitled helper refusal, closed output custody and disconnect
+cleanup. Before signing, eight isolated process modes exercise the real
+installer: five positive fork/vfork/spawn/exec/SETEXEC controls,
+main+new-thread post-install EPERM, and sticky initial-thread/thread-count
+refusal. Proof markers detect unexpected exec replacement. These are
 bootstrap-policy proofs, not tests of retroactive in-flight launch fencing.
-`--custody-only` runs those modes and native module tests without signing/helper
-prerequisites. The signed path does not exercise daemon CLI wiring,
+`--custody-only` runs those eight modes without signing/helper prerequisites;
+runtime unit/transport coverage runs through the runtime's own Cargo suite,
+not a zero-test probe binary. The signed path does not exercise daemon CLI wiring,
 approved product grants, native person consent, or a signed universal app:
 
 ```

@@ -207,7 +207,7 @@ impl OutboundAdapterSession {
             self.peer_uid,
             self.binding.clone(),
             Some(self.service.clone()),
-            Some(SessionPublication::Managed(self.gate.clone())),
+            Some(self.gate.clone()),
             // Never wait for stderr's lock or pipe capacity on this bounded
             // driver. The supervisor can read the service's phase sink after
             // joining; listener diagnostics retain their existing behavior.
@@ -229,10 +229,8 @@ impl Drop for OutboundAdapterSession {
 #[must_use]
 pub struct NativeMcpAdapterSession {
     stream: UnixStream,
-    binding: SurfaceBinding,
-    service: Arc<std::sync::Mutex<crate::RuntimeService>>,
+    session: SurfaceSession,
     authority: Arc<NativeMcpAuthority>,
-    peer_uid: u32,
 }
 
 impl NativeMcpAdapterSession {
@@ -251,39 +249,43 @@ impl NativeMcpAdapterSession {
         if peer_uid(&stream)? != expected_uid {
             return Err("unauthenticated peer UID".into());
         }
-        {
-            let mut guard = service.lock().map_err(|_| "runtime service poisoned")?;
-            authority.check_live()?;
-            guard.check_native_mcp_service(&binding, &authority)?;
-            guard.supervised_now()?;
-            guard.enable_phase_sink();
-        }
-        authority.check_live()?;
+        let session = SurfaceSession::with_native_mcp_service(binding, service, authority.clone())?;
         let stop = AdapterSessionStop {
             stream: stream.try_clone().map_err(|e| e.to_string())?,
         };
         Ok((
             Self {
                 stream,
-                binding,
-                service,
+                session,
                 authority,
-                peer_uid: expected_uid,
             },
             stop,
         ))
+    }
+
+    #[cfg(test)]
+    pub(crate) fn test_session(&mut self) -> &mut SurfaceSession {
+        &mut self.session
+    }
+
+    #[cfg(test)]
+    pub(crate) fn test_flush(&mut self) -> Result<()> {
+        flush_until(
+            &mut self.stream,
+            &mut self.session,
+            Some(Publication::Native(&self.authority)),
+            Some(self.authority.cutoff()),
+        )
     }
 
     /// Run once using the cutoff sampled when the supervisor minted approval.
     /// The physical send checks that cutoff even after a service or lock wait.
     pub fn run(mut self) -> Result<()> {
         self.authority.check_live()?;
-        serve_with_service_to_until(
+        serve_attached_session(
             &mut self.stream,
-            self.peer_uid,
-            self.binding.clone(),
-            Some(self.service.clone()),
-            Some(SessionPublication::Native(self.authority.clone())),
+            &mut self.session,
+            Some(Publication::Native(&self.authority)),
             &mut std::io::sink(),
             Some(self.authority.cutoff()),
         )
@@ -293,27 +295,6 @@ impl NativeMcpAdapterSession {
 impl Drop for NativeMcpAdapterSession {
     fn drop(&mut self) {
         let _ = self.stream.shutdown(std::net::Shutdown::Both);
-    }
-}
-
-enum SessionPublication {
-    Managed(Arc<OutputGate>),
-    Native(Arc<NativeMcpAuthority>),
-}
-
-impl SessionPublication {
-    fn attach(&self, session: SurfaceSession) -> SurfaceSession {
-        match self {
-            Self::Managed(gate) => session.with_output_gate(gate.clone()),
-            Self::Native(authority) => session.with_native_mcp(authority.clone()),
-        }
-    }
-
-    fn wire(&self) -> Publication<'_> {
-        match self {
-            Self::Managed(gate) => Publication::Managed(gate),
-            Self::Native(authority) => Publication::Native(authority),
-        }
     }
 }
 
@@ -344,15 +325,7 @@ fn serve_with_service_to(
     gate: Option<Arc<OutputGate>>,
     writer: &mut dyn Write,
 ) -> Result<()> {
-    serve_with_service_to_until(
-        stream,
-        peer_uid,
-        binding,
-        service,
-        gate.map(SessionPublication::Managed),
-        writer,
-        None,
-    )
+    serve_with_service_to_until(stream, peer_uid, binding, service, gate, writer, None)
 }
 #[allow(clippy::too_many_arguments)]
 fn serve_with_service_to_until(
@@ -360,7 +333,7 @@ fn serve_with_service_to_until(
     peer_uid: u32,
     binding: SurfaceBinding,
     service: Option<Arc<std::sync::Mutex<crate::RuntimeService>>>,
-    publication: Option<SessionPublication>,
+    gate: Option<Arc<OutputGate>>,
     writer: &mut dyn Write,
     lifetime_deadline: Option<Instant>,
 ) -> Result<()> {
@@ -379,19 +352,34 @@ fn serve_with_service_to_until(
     if uid != peer_uid {
         return Err("unauthenticated peer UID".into());
     }
-    stream
-        .set_write_timeout(Some(Duration::from_secs(3)))
-        .map_err(|e| e.to_string())?;
-    let clock = Instant::now();
     let mut session = if let Some(service) = service {
         SurfaceSession::with_service(binding, service)?
     } else {
         SurfaceSession::new(binding)
     };
-    if let Some(publication) = &publication {
-        session = publication.attach(session);
+    if let Some(gate) = &gate {
+        session = session.with_output_gate(gate.clone());
     }
-    let wire = publication.as_ref().map(SessionPublication::wire);
+    serve_attached_session(
+        stream,
+        &mut session,
+        gate.as_deref().map(Publication::Managed),
+        writer,
+        lifetime_deadline,
+    )
+}
+
+fn serve_attached_session(
+    stream: &mut UnixStream,
+    session: &mut SurfaceSession,
+    wire: Option<Publication<'_>>,
+    writer: &mut dyn Write,
+    lifetime_deadline: Option<Instant>,
+) -> Result<()> {
+    stream
+        .set_write_timeout(Some(Duration::from_secs(3)))
+        .map_err(|e| e.to_string())?;
+    let clock = Instant::now();
     if lifetime_deadline.is_some() {
         session.buffer_read_diagnostics();
     }
@@ -400,7 +388,7 @@ fn serve_with_service_to_until(
     // The outbound owner also tears down durable session authority on unwind.
     // Keep listener unwind behavior unchanged.
     let mut disconnect = SessionDisconnect {
-        session: &mut session,
+        session,
         armed: lifetime_deadline.is_some(),
     };
     let result = match lifetime_deadline {
@@ -618,16 +606,23 @@ fn flush_until(
         if let Some(publication) = publication {
             publication.check_native_live()?;
         }
-        let Some(response) = session.pop() else {
+        let Some(response) = session.pop_queued_frame() else {
             return Ok(());
         };
         mark(&phase, Phase::WireEnter);
         let written = match (publication, deadline) {
             (Some(Publication::Managed(gate)), None) => {
-                write_dequeued_frame(stream, session, Some(gate), &response)
+                write_dequeued_frame(stream, session, Some(gate), &response.bytes)
             }
-            (None, None) => write_dequeued_frame(stream, session, None, &response),
-            _ => write_dequeued_frame_before(stream, session, publication, &response, deadline),
+            (None, None) => write_dequeued_frame(stream, session, None, &response.bytes),
+            _ => write_dequeued_frame_before(
+                stream,
+                session,
+                publication,
+                &response.bytes,
+                deadline,
+                response.native_grant.as_ref(),
+            ),
         };
         if let Err(error) = crate::phase_evidence::returned(&phase, Phase::WireReturn, written) {
             session.disconnect();
@@ -648,6 +643,7 @@ pub(crate) fn write_dequeued_frame(
         gate.map(Publication::Managed),
         response,
         None,
+        None,
     )
 }
 
@@ -655,34 +651,51 @@ pub(crate) fn write_dequeued_frame(
 /// the socket session while leaving previously prepared dispatches durable.
 fn write_dequeued_frame_before(
     stream: &mut UnixStream,
-    _session: &SurfaceSession,
+    session: &SurfaceSession,
     publication: Option<Publication<'_>>,
     response: &[u8],
     deadline: Option<Instant>,
+    native_grant: Option<&crate::surface::NativeFrameGrant>,
 ) -> Result<()> {
     let mut frame = Vec::with_capacity(4 + response.len());
     frame.extend_from_slice(&(response.len() as u32).to_be_bytes());
     frame.extend_from_slice(response);
-    let write = |stream: &mut UnixStream, guest_read| {
+    let write = |stream: &mut UnixStream, guest_read, held: Option<&crate::RuntimeService>| {
         // Recheck after guest-read validation/service custody: service work may
         // have consumed the outbound budget. The gate checks again while
         // holding publication custody, immediately before the physical send.
         ensure_outbound_deadline(deadline)?;
-        match publication {
-            Some(publication) => publication.send(stream, &frame, deadline),
-            None if guest_read => send_nonblocking_before(stream, &frame, None),
-            None => stream.write_all(&frame).map_err(|e| e.to_string()),
+        match (publication, native_grant) {
+            (Some(Publication::Native(authority)), Some(grant)) => {
+                // Stabilize the current epoch through the bounded send. Guest
+                // reads already hold the coordinator; reuse that custody.
+                // The order is always coordinator -> native publication.
+                let acquired;
+                let service = if let Some(service) = held {
+                    service
+                } else {
+                    acquired = session.lock_native_service()?;
+                    &acquired
+                };
+                let grant_deadline = session.native_frame_deadline(service, grant)?;
+                authority.send_with_grant_before(stream, &frame, deadline, Some(grant_deadline))
+            }
+            (Some(publication), _) => publication.send(stream, &frame, deadline),
+            (None, _) if guest_read => send_nonblocking_before(stream, &frame, None),
+            (None, _) => stream.write_all(&frame).map_err(|e| e.to_string()),
         }
     };
     #[cfg(feature = "native-engine")]
     {
-        _session
-            .with_guest_read_publication(response, true, |guest_read| write(stream, guest_read))?
+        session
+            .with_guest_read_publication(response, true, |guest_read, service| {
+                write(stream, guest_read, service)
+            })?
             .unwrap_or(Ok(()))
     }
     #[cfg(not(feature = "native-engine"))]
     {
-        write(stream, false)
+        write(stream, false, None)
     }
 }
 

@@ -122,6 +122,15 @@ int custody_launch_probe(int kind) {
 '''
 
 
+def probe_manifest(runtime_crate):
+    # TMPDIR may be inside the checkout. An independent workspace is required
+    # even though this probe deliberately consumes the actual runtime library.
+    return ('[package]\nname="mcp-native-connector-proof"\nversion="0.0.0"\nedition="2024"\n'
+            '[dependencies]\nlibc="0.2"\n'
+            f'coglet-runtime={{path={json.dumps(str(runtime_crate))},default-features=false}}\n'
+            '[workspace]\n[profile.dev]\ndebug=0\nincremental=false\n')
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("helper", type=Path, nargs="?")
@@ -142,11 +151,7 @@ def main():
         root.chmod(0o700)
         crate = root / "probe"
         (crate / "src").mkdir(parents=True)
-        (crate / "Cargo.toml").write_text(
-            '[package]\nname="mcp-native-connector-proof"\nversion="0.0.0"\nedition="2024"\n'
-            '[dependencies]\nlibc="0.2"\n'
-            f'coglet-runtime={{path={json.dumps(str(sources.parent))},default-features=false}}\n'
-            '[profile.dev]\ndebug=0\nincremental=false\n')
+        (crate / "Cargo.toml").write_text(probe_manifest(sources.parent))
         for name in ("mcp_connector.rs", "native_mcp.rs", "output_lease.rs", "mcp_socket_owner.c", "mcp_process_custody.c"):
             print("SOURCE", name, hashlib.sha256((sources / name).read_bytes()).hexdigest(), flush=True)
         (crate / "src/main.rs").write_text(PROBE)

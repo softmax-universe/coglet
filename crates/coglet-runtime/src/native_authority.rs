@@ -65,9 +65,7 @@ impl RuntimeService {
                 .get(&pin.surface)
                 .is_none_or(|lease| {
                     lease.pin != *pin
-                        || !lease.live.load(std::sync::atomic::Ordering::SeqCst)
-                        || now < lease.sampled_at
-                        || now >= lease.until
+                        || !lease.is_live(now)
                         || self.surface_epoch(&pin.surface) != pin.epoch
                 })
             {
@@ -94,10 +92,8 @@ impl RuntimeService {
             .execution_sources
             .values()
             .filter(|lease| {
-                lease.live.load(std::sync::atomic::Ordering::SeqCst)
+                lease.is_live(now)
                     && lease.pin.coglet == coglet
-                    && now >= lease.sampled_at
-                    && now < lease.until
                     && self.surface_epoch(&lease.pin.surface) == lease.pin.epoch
             })
             .collect();
@@ -220,6 +216,8 @@ mod tests {
                 operations: ops.iter().map(|s| s.to_string()).collect(),
                 resources: resources.iter().map(|s| s.to_string()).collect(),
             },
+            #[cfg(unix)]
+            native_mcp: None,
             sampled_at: 1,
             until: 100,
             reads: BTreeSet::new(),

@@ -136,6 +136,16 @@ impl NativeMcpAuthority {
         bytes: &[u8],
         deadline: Option<Instant>,
     ) -> Result<()> {
+        self.send_with_grant_before(stream, bytes, deadline, None)
+    }
+
+    pub(crate) fn send_with_grant_before(
+        &self,
+        stream: &UnixStream,
+        bytes: &[u8],
+        deadline: Option<Instant>,
+        grant_cutoff: Option<u64>,
+    ) -> Result<()> {
         let deadline = deadline.map_or(self.cutoff, |limit| limit.min(self.cutoff));
         let _held = self
             .publication
@@ -144,7 +154,15 @@ impl NativeMcpAuthority {
         self.check_live()?;
         // Only concrete descriptor operations under the lock. The helper
         // checks time again after setting O_NONBLOCK, immediately before send.
-        send_nonblocking_before(stream, bytes, Some(deadline))
+        send_nonblocking_checked(stream, bytes, || {
+            if let Some(cutoff) = grant_cutoff
+                && crate::execution::continuous_micros()? >= cutoff
+            {
+                return Err("queued native grant expired".into());
+            }
+            self.check_live()?;
+            check_send_deadline(Some(deadline))
+        })
     }
 }
 
@@ -208,6 +226,21 @@ pub(crate) fn send_nonblocking_before(
     frame: &[u8],
     deadline: Option<Instant>,
 ) -> Result<()> {
+    send_nonblocking_checked(stream, frame, || check_send_deadline(deadline))
+}
+
+fn check_send_deadline(deadline: Option<Instant>) -> Result<()> {
+    if deadline.is_some_and(|limit| Instant::now() >= limit) {
+        return Err("adapter session deadline expired".into());
+    }
+    Ok(())
+}
+
+fn send_nonblocking_checked(
+    stream: &UnixStream,
+    frame: &[u8],
+    check: impl FnOnce() -> Result<()>,
+) -> Result<()> {
     // Darwin Unix sockets require O_NONBLOCK even with MSG_DONTWAIT. Preserve
     // the flags for subsequent timed reads. A short send ends the connection.
     let fd = stream.as_raw_fd();
@@ -220,9 +253,7 @@ pub(crate) fn send_nonblocking_before(
     if unsafe { libc::fcntl(fd, libc::F_SETFL, flags | libc::O_NONBLOCK) } < 0 {
         return Err(std::io::Error::last_os_error().to_string());
     }
-    let result = if deadline.is_some_and(|limit| Instant::now() >= limit) {
-        Err("adapter session deadline expired".into())
-    } else {
+    let result = check().and_then(|()| {
         // SAFETY: fd is nonblocking and frame is readable for frame.len().
         let sent = unsafe {
             libc::send(
@@ -239,7 +270,7 @@ pub(crate) fn send_nonblocking_before(
         } else {
             Ok(())
         }
-    };
+    });
     // SAFETY: fd is still live and flags came from F_GETFL.
     if unsafe { libc::fcntl(fd, libc::F_SETFL, flags) } < 0 {
         return Err(std::io::Error::last_os_error().to_string());

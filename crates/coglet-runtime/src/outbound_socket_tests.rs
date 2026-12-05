@@ -25,12 +25,15 @@ impl Fixture {
         Self::with_mcp(false)
     }
     pub(crate) fn with_mcp(mcp: bool) -> Self {
-        Self::open(mcp, mcp)
+        Self::open(mcp, mcp, |_| {})
     }
     pub(crate) fn without_mcp_catalog() -> Self {
-        Self::open(false, true)
+        Self::open(false, true, |_| {})
     }
-    fn open(mcp: bool, surface02: bool) -> Self {
+    pub(crate) fn with_mcp_setup(adjust: impl FnOnce(&mut Value)) -> Self {
+        Self::open(true, true, adjust)
+    }
+    fn open(mcp: bool, surface02: bool, adjust: impl FnOnce(&mut Value)) -> Self {
         let dir = tempfile::tempdir().unwrap();
         let cases: Value =
             serde_json::from_str(include_str!("../../../conformance/abi/cases.json")).unwrap();
@@ -46,6 +49,7 @@ impl Fixture {
         if surface02 {
             setup["contract_profile"] = json!("surface-0.2");
         }
+        adjust(&mut setup);
         let mut service = if mcp {
             setup["supervisor_reads"][0]["operation"] = json!("mcp.accounts");
             let raw =

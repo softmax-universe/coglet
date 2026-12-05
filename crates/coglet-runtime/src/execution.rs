@@ -42,6 +42,8 @@ type StagedBoundaryInputs = (
 
 #[path = "clock.rs"]
 mod clock;
+#[cfg(unix)]
+pub(crate) use clock::continuous_micros;
 pub use clock::supervisor_clock_sample;
 
 #[cfg(test)]
@@ -320,6 +322,8 @@ struct StagedBoundary {
 /// Serial durable coordinator. Admission and consumption commit host metadata
 /// together with files/journal; dispatchers may observe only committed state.
 pub struct RuntimeService {
+    #[cfg(unix)]
+    pub(crate) surface_attachments: BTreeMap<String, (std::sync::Weak<()>, bool)>,
     gateway_origin: Option<GatewayOriginPin>,
     /// New identity for each exclusively owned producer open, never restored.
     policy_instance: Option<String>,
@@ -337,7 +341,7 @@ pub struct RuntimeService {
     #[cfg(test)]
     test_clock_sample: Option<clock::TestClockSample>,
     #[cfg(all(test, feature = "native-engine"))]
-    test_native_prepared: Option<Box<dyn FnOnce() + Send>>,
+    pub(crate) test_native_prepared: Option<Box<dyn FnOnce() + Send>>,
     pub(crate) catalog: std::sync::Arc<crate::TrustedExtensionCatalog>,
     state: ServiceState,
     store: DurableStore,
@@ -347,6 +351,16 @@ pub struct RuntimeService {
     native: Option<(native_engine::NativeSchedule, native_engine::NativeEngine)>,
 }
 impl RuntimeService {
+    #[cfg(all(test, feature = "native-engine", unix))]
+    pub(crate) fn test_before_next_commit(&mut self, hook: impl FnOnce() + Send + 'static) {
+        let mut hook = Some(hook);
+        self.store.before_commit = Some(Box::new(move || {
+            if let Some(hook) = hook.take() {
+                hook();
+            }
+        }));
+    }
+
     #[cfg(test)]
     pub(crate) fn test_set_clock_sample(&mut self, sample: clock::TestClockSample) {
         self.test_clock_sample = Some(sample);
@@ -835,6 +849,8 @@ impl RuntimeService {
         }
         let mut service = Self {
             gateway_origin,
+            #[cfg(unix)]
+            surface_attachments: BTreeMap::new(),
             policy_instance: {
                 use std::io::Read;
                 let mut bytes = [0u8; 32];

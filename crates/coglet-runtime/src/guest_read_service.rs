@@ -276,7 +276,16 @@ impl RuntimeService {
             return Ok(());
         };
         let request = pending.request()?;
-        let now = self.read_publication_now(entry)?;
+        let now = if session.is_native_mcp() {
+            let now = session.native_receive_now(self, entry)?;
+            if now >= request.deadline.min(pending.source.expires) {
+                return Err("expired native guest read reply".into());
+            }
+            session.authorize(&pending.source.pin.coglet, &request.capability, "read", now)?;
+            now
+        } else {
+            self.read_publication_now(entry)?
+        };
         if !self.state.guest_read_attempts.contains_key(id)
             || !self.guest_read_attempt_is_live(id)
             || body["correlation_id"] != request.correlation_id

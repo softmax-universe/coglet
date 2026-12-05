@@ -473,14 +473,18 @@ pub unsafe extern "C" fn coglet_surface_recv(
                 0
             };
             #[cfg(feature = "native-engine")]
-            let status = match link.session.with_guest_read_publication(bytes, false, copy) {
-                Ok(Some(status)) => status,
-                Ok(None) => return 1,
-                Err(_) => {
-                    link.session.disconnect();
-                    return -2;
-                }
-            };
+            let status =
+                match link
+                    .session
+                    .with_guest_read_publication(bytes, false, |guest_read, _| copy(guest_read))
+                {
+                    Ok(Some(status)) => status,
+                    Ok(None) => return 1,
+                    Err(_) => {
+                        link.session.disconnect();
+                        return -2;
+                    }
+                };
             #[cfg(not(feature = "native-engine"))]
             let status = copy(false);
             if status == 0 {

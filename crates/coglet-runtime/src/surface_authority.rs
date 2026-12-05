@@ -162,22 +162,104 @@ impl SurfaceSession {
         binding: SurfaceBinding,
         service: std::sync::Arc<std::sync::Mutex<crate::RuntimeService>>,
     ) -> Result<Self> {
-        let guard = service.lock().map_err(|_| "runtime service poisoned")?;
-        let epoch = guard.surface_epoch(binding.surface());
-        let catalog = guard.catalog.clone();
-        let ceiling = guard.contract_profile();
-        let phase = guard.phase_sink();
-        drop(guard);
+        Self::attach_service(
+            binding,
+            service,
+            #[cfg(unix)]
+            None,
+        )
+    }
+
+    #[cfg(unix)]
+    pub(crate) fn with_native_mcp_service(
+        binding: SurfaceBinding,
+        service: std::sync::Arc<std::sync::Mutex<crate::RuntimeService>>,
+        authority: std::sync::Arc<crate::native_mcp::NativeMcpAuthority>,
+    ) -> Result<Self> {
+        Self::attach_service(binding, service, Some(authority))
+    }
+
+    fn attach_service(
+        binding: SurfaceBinding,
+        service: std::sync::Arc<std::sync::Mutex<crate::RuntimeService>>,
+        #[cfg(unix)] native_mcp: Option<std::sync::Arc<crate::native_mcp::NativeMcpAuthority>>,
+    ) -> Result<Self> {
         let mut session = Self::new(binding);
-        session.phase = phase;
-        session.ceiling = ceiling;
-        session.catalog = catalog;
+        {
+            #[allow(unused_mut)]
+            let mut guard = service.lock().map_err(|_| "runtime service poisoned")?;
+            #[cfg(unix)]
+            {
+                if let Some(authority) = &native_mcp {
+                    authority.check_live()?;
+                    guard.check_native_mcp_service(&session.binding, authority)?;
+                    guard.supervised_now()?;
+                    authority.check_live()?;
+                    guard.enable_phase_sink();
+                }
+                // Ordinary sessions may share a surface. A native attachment
+                // reserves it exclusively, including before hello or grants.
+                guard
+                    .surface_attachments
+                    .retain(|_, (owner, _)| owner.strong_count() != 0);
+                let native = native_mcp.is_some();
+                let attachment =
+                    match guard.surface_attachments.get(session.surface()).and_then(
+                        |(owner, exclusive)| owner.upgrade().map(|owner| (owner, *exclusive)),
+                    ) {
+                        Some((_, exclusive)) if native || exclusive => {
+                            return Err(
+                                "surface already has an exclusive attachment or active peer".into(),
+                            );
+                        }
+                        Some((owner, _)) => owner,
+                        None => {
+                            let owner = std::sync::Arc::new(());
+                            guard.surface_attachments.insert(
+                                session.surface().to_owned(),
+                                (std::sync::Arc::downgrade(&owner), native),
+                            );
+                            owner
+                        }
+                    };
+                session.attachment = Some(attachment);
+                session.native_mcp = native_mcp;
+            }
+            session.phase = guard.phase_sink();
+            session.ceiling = guard.contract_profile();
+            session.catalog = guard.catalog.clone();
+            session.epoch = guard.surface_epoch(session.surface());
+        }
         // A normal adapter constructor must not inherit fixture admission.
         std::sync::Arc::make_mut(&mut session.catalog).echo_fixture = false;
-        session.epoch = epoch;
         session.service = Some(service);
         Ok(session)
     }
+
+    #[cfg(unix)]
+    pub(super) fn native_frame_grant(&self, coglet: &str, now: u64) -> Result<NativeFrameGrant> {
+        let clock = self.surface_now(now)?;
+        let remaining = self
+            .grants
+            .get(coglet)
+            .and_then(|grant| grant["expires"].as_u64())
+            .and_then(|expiry| expiry.checked_sub(clock))
+            .filter(|remaining| *remaining > 0)
+            .ok_or("expired native peer grant")?;
+        let until = now
+            .checked_add(remaining)
+            .ok_or("grant expiry overflow")?
+            .min(
+                self.last_received
+                    .checked_add(3_000_000)
+                    .ok_or("inactivity overflow")?,
+            );
+        Ok(NativeFrameGrant {
+            epoch: self.epoch,
+            until,
+        })
+    }
+
     pub(crate) fn check_reconciliation_binding(&self, coglet: &str, now: u64) -> Result<()> {
         if self.closed
             || !self.negotiated
@@ -381,12 +463,15 @@ impl SurfaceSession {
             }
         }
         if let Some(service) = &self.service {
-            service
-                .lock()
-                .map_err(|_| "runtime service poisoned")?
-                .record_surface_epoch(self.surface(), epoch)?;
+            let mut guard = service.lock().map_err(|_| "runtime service poisoned")?;
+            self.check_transport_authority()?;
+            guard.record_surface_epoch(self.surface(), epoch)?;
         }
         self.epoch = epoch;
+        #[cfg(unix)]
+        if self.is_native_mcp() {
+            self.native_installed_grants = true;
+        }
         self.grants = if self.killed { BTreeMap::new() } else { grants };
         // Local readiness is authority, not the peer's health claim.
         self.stopped = self.killed || self.grants.is_empty();
@@ -452,6 +537,8 @@ impl SurfaceSession {
             .collect();
         Ok(Some(ExecutionSourceLease {
             live: self.execution_live.clone(),
+            #[cfg(unix)]
+            native_mcp: self.native_mcp.clone(),
             pin: ExecutionSourcePin {
                 surface: self.surface().into(),
                 epoch: self.epoch,

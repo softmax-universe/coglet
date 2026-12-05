@@ -179,12 +179,24 @@ impl Engine for NativeEngine {
         self.prepared = Some((instance, input, started, memory_pages));
         Ok(())
     }
-    fn execute(&mut self, _inputs: &Value, host: &mut StepHost) -> Result<EngineReport> {
+    fn execute(&mut self, inputs: &Value, host: &mut StepHost) -> Result<EngineReport> {
+        self.execute_at_entry(inputs, host, &|| Ok(()))
+    }
+}
+
+impl NativeEngine {
+    fn execute_at_entry(
+        &mut self,
+        _inputs: &Value,
+        host: &mut StepHost,
+        enter: &dyn Fn() -> Result<()>,
+    ) -> Result<EngineReport> {
         let (instance, input, started, memory_pages) = self
             .prepared
             .take()
             .ok_or("native execution requires successful admission")?;
         let mut tx = TransactionHost::new(host)?;
+        enter()?;
         let outcome = instance.handle(input, &mut tx);
         let failure = outcome.result.err().map(engine_failure);
         if failure.is_none() {
@@ -517,12 +529,25 @@ impl crate::RuntimeService {
                             sources,
                         });
                     }
-                    locked
-                        .prepare_detached_batch(&context, authority_until.is_none())?
-                        .map(|run| {
-                            let (config, engine) = locked.native.take().unwrap();
-                            (run, config, engine, source_pins, authority_until)
+                    #[cfg(unix)]
+                    let native_mcp = source_pins
+                        .iter()
+                        .filter_map(|pin| {
+                            locked.execution_sources[&pin.surface].native_mcp.as_ref()
                         })
+                        .chain(session.native_mcp_approval())
+                        .cloned()
+                        .collect();
+                    let run = locked.prepare_detached_batch(&context, authority_until.is_none())?;
+                    #[cfg(unix)]
+                    let run = run.map(|mut run| {
+                        run.native_mcp = native_mcp;
+                        run
+                    });
+                    run.map(|run| {
+                        let (config, engine) = locked.native.take().unwrap();
+                        (run, config, engine, source_pins, authority_until)
+                    })
                 } else {
                     None
                 }
@@ -543,7 +568,12 @@ impl crate::RuntimeService {
                 hook();
             }
         }
-        let result = Self::execute_detached(
+        #[cfg(unix)]
+        let execute_at_entry =
+            (!run.native_mcp.is_empty()).then_some(NativeEngine::execute_at_entry as _);
+        #[cfg(not(unix))]
+        let execute_at_entry = None;
+        let result = Self::execute_detached_with_entry(
             service,
             run,
             &mut engine,
@@ -553,6 +583,9 @@ impl crate::RuntimeService {
                     return Err("permission_denied".into());
                 }
                 let fresh = locked.supervised_now()?;
+                session
+                    .check_transport_authority()
+                    .map_err(|_| "permission_denied")?;
                 let Some(authority_until) = authority_until else {
                     session
                         .check_reconciliation_binding(
@@ -576,6 +609,7 @@ impl crate::RuntimeService {
                 }
                 Ok(())
             },
+            execute_at_entry,
         );
         let mut locked = service.lock().map_err(|_| "runtime service poisoned")?;
         locked.native = Some((config, engine));

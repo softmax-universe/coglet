@@ -2,7 +2,7 @@
 //! the requesting coglet; correlation tombstones fence late replies and ID reuse.
 use super::*;
 
-pub(super) struct PendingRead {
+pub(crate) struct PendingRead {
     pub coglet: String,
     pub operation: String,
     pub args: Value,
@@ -123,9 +123,21 @@ impl SurfaceSession {
             .surface_now(now)?
             .checked_add(remaining)
             .ok_or("deadline overflow")?;
+        #[cfg(unix)]
+        let native_grant = if self.is_native_mcp() {
+            let mut grant = self.native_frame_grant(coglet, now)?;
+            grant.until = grant.until.min(deadline);
+            Some(grant)
+        } else {
+            None
+        };
         self.enqueue(json!({"type":"read","body":{"coglet":coglet,
             "capability":operation,"args":args,"grant_epoch":self.epoch,
             "deadline":mapped,"correlation_id":correlation}}))?;
+        #[cfg(unix)]
+        if let Some(frame) = self.output.back_mut() {
+            frame.native_grant = native_grant;
+        }
         self.read_ids.insert(correlation.to_owned());
         self.reads.insert(
             correlation.to_owned(),
@@ -241,7 +253,7 @@ impl SurfaceSession {
     fn remove_queued_read(&mut self, id: &str) {
         self.output.retain(|raw| {
             let decoded: Result<Value> =
-                crate::profile_codec::decode(self.wire.rule("surface-message"), raw)
+                crate::profile_codec::decode(self.wire.rule("surface-message"), &raw.bytes)
                     .and_then(|v| v.deserialized().map_err(|e| e.to_string()));
             !decoded.is_ok_and(|v| v["type"] == "read" && v["body"]["correlation_id"] == id)
         });
@@ -305,17 +317,15 @@ impl SurfaceSession {
             self.reads.remove(id);
             return Ok(());
         }
+        #[cfg(all(test, unix))]
+        if let Some(hook) = self.test_before_native_receipt.take() {
+            hook();
+        }
         if let Some(service) = &self.service {
             service
                 .lock()
                 .map_err(|_| "runtime service poisoned")?
-                .record_supervisor_read(
-                    self.surface(),
-                    &read.coglet,
-                    &read.operation,
-                    &read.args,
-                    body,
-                )?;
+                .record_supervisor_read(self, read, body, now)?;
         }
         let read = self.reads.remove(id).unwrap();
         self.read_results
@@ -337,7 +347,7 @@ impl SurfaceSession {
     }
 
     pub(super) fn guest_read_frame_allowed(&self, frame: &[u8]) -> bool {
-        self.with_guest_read_publication(frame, false, |_| ())
+        self.with_guest_read_publication(frame, false, |_, _| ())
             .is_ok_and(|result| result.is_some())
     }
 
@@ -348,22 +358,22 @@ impl SurfaceSession {
         &self,
         frame: &[u8],
         wait_for_service: bool,
-        expose: impl FnOnce(bool) -> T,
+        expose: impl FnOnce(bool, Option<&crate::RuntimeService>) -> T,
     ) -> Result<Option<T>> {
         if self.guest_reads.is_empty() {
-            return Ok(Some(expose(false)));
+            return Ok(Some(expose(false, None)));
         }
         let message: Value = coglet_types::decode_profile(frame)?
             .deserialized()
             .map_err(|_| "invalid queued surface frame")?;
         if message["type"] != "read" {
-            return Ok(Some(expose(false)));
+            return Ok(Some(expose(false, None)));
         }
         let correlation = message["body"]["correlation_id"]
             .as_str()
             .ok_or("missing correlation")?;
         let Some((_, pending)) = self.guest_reads.get(correlation) else {
-            return Ok(Some(expose(false)));
+            return Ok(Some(expose(false, None)));
         };
         let request = pending.request()?;
         let coordinator = self.service.as_ref().ok_or("missing read coordinator")?;
@@ -403,7 +413,7 @@ impl SurfaceSession {
         {
             return Ok(None);
         }
-        let result = expose(true);
+        let result = expose(true, Some(&service));
         drop(service);
         Ok(Some(result))
     }
@@ -515,7 +525,13 @@ impl SurfaceSession {
                 continue;
             }
             let attempt = Attempt {
-                frame: hex::encode(self.output.back().ok_or("missing prepared read frame")?),
+                frame: hex::encode(
+                    &self
+                        .output
+                        .back()
+                        .ok_or("missing prepared read frame")?
+                        .bytes,
+                ),
                 sent_at: now,
                 surface_at: self.surface_now(now)?,
                 wire_profile: self.wire,

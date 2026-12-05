@@ -10,6 +10,8 @@ type EntryGate<'a> = dyn Fn(&dyn Fn() -> Result<()>) -> Result<()> + 'a;
 #[path = "detached_replay_tests.rs"]
 mod tests;
 type LiveGate<'a> = dyn Fn(&mut RuntimeService, &Value) -> Result<()> + 'a;
+type ExecuteAtEntry<E> =
+    fn(&mut E, &Value, &mut StepHost, &dyn Fn() -> Result<()>) -> Result<EngineReport>;
 
 struct DetachedBasis {
     files_hash: String,
@@ -26,6 +28,9 @@ struct SharedAttempt<'a, E> {
     authorized: &'a EntryGate<'a>,
     live: &'a LiveGate<'a>,
     basis: &'a DetachedBasis,
+    execute_at_entry: Option<ExecuteAtEntry<E>>,
+    #[cfg(unix)]
+    native_mcp: &'a [Arc<crate::native_mcp::NativeMcpAuthority>],
 }
 impl<E: Engine> Engine for SharedAttempt<'_, E> {
     fn metadata(&self) -> Option<Value> {
@@ -37,43 +42,69 @@ impl<E: Engine> Engine for SharedAttempt<'_, E> {
     fn execute(&mut self, inputs: &Value, host: &mut StepHost) -> Result<EngineReport> {
         // Authority providers acquire SQL first and invoke this WAL callback
         // under that guard. Neither guard survives into actual guest execution.
-        mark(self.phase, Phase::FenceEnter);
-        let result = (self.authorized)(&|| {
-            let mut service = self
-                .service
-                .lock()
-                .map_err(|_| "runtime service poisoned")?;
-            service.require_detached_entry(inputs, self.basis)?;
-            (self.live)(&mut service, inputs)?;
-            let mut next = service.state.clone();
-            // begin_attempt's speculative ServiceState is not the live detached
-            // coordinator. Retain classification in the SAME actual entry WAL
-            // frame; native reconciliation must not lose the private producer
-            // custody or manufacture it after the guest has already returned.
-            #[cfg(feature = "private-ownership-foundation")]
-            service.private_step_note(
-                &mut next,
-                inputs["events"].as_array().ok_or("missing events")?,
-                &self.basis.private_context,
-            );
-            // Same durable begin boundary as the non-detached attempt: the
-            // fence frame retains the attempt counter before guest entry.
-            if let Some(managed) = &mut next.managed {
-                managed.policy_begin()?;
-            }
-            next.runtime.unresolved_attempt = Some(inputs.clone());
-            next.fenced_staged_prefix =
-                Some(next.staged_boundary.as_ref().map_or(0, |s| s.changes.len()));
-            service.store.commit(
-                &serde_json::to_value(&next).map_err(|e| e.to_string())?,
-                None,
-            )?;
-            service.state = next;
+        let fence = || {
+            mark(self.phase, Phase::FenceEnter);
+            let result = (self.authorized)(&|| {
+                let mut service = self
+                    .service
+                    .lock()
+                    .map_err(|_| "runtime service poisoned")?;
+                service.require_detached_entry(inputs, self.basis)?;
+                (self.live)(&mut service, inputs)?;
+                let mut next = service.state.clone();
+                // begin_attempt's speculative ServiceState is not the live detached
+                // coordinator. Retain classification in the SAME actual entry WAL
+                // frame; native reconciliation must not lose the private producer
+                // custody or manufacture it after the guest has already returned.
+                #[cfg(feature = "private-ownership-foundation")]
+                service.private_step_note(
+                    &mut next,
+                    inputs["events"].as_array().ok_or("missing events")?,
+                    &self.basis.private_context,
+                );
+                // Same durable begin boundary as the non-detached attempt: the
+                // fence frame retains the attempt counter before guest entry.
+                if let Some(managed) = &mut next.managed {
+                    managed.policy_begin()?;
+                }
+                next.runtime.unresolved_attempt = Some(inputs.clone());
+                next.fenced_staged_prefix =
+                    Some(next.staged_boundary.as_ref().map_or(0, |s| s.changes.len()));
+                service.store.commit(
+                    &serde_json::to_value(&next).map_err(|e| e.to_string())?,
+                    None,
+                )?;
+                let prior = std::mem::replace(&mut service.state, next);
+                #[cfg(unix)]
+                if self
+                    .native_mcp
+                    .iter()
+                    .any(|approval| approval.check_live().is_err())
+                {
+                    // The fence write may have blocked past the app cutoff. We
+                    // still have exclusive custody and know the guest never ran.
+                    // If this write fails, retain the unknown-attempt fence.
+                    service.store.commit(
+                        &serde_json::to_value(&prior).map_err(|e| e.to_string())?,
+                        None,
+                    )?;
+                    service.state = prior;
+                    return Err("permission_denied".into());
+                }
+                #[cfg(not(unix))]
+                drop(prior);
+                Ok(())
+            });
+            crate::phase_evidence::returned(self.phase, Phase::FenceReturn, result)?;
+            mark(self.phase, Phase::EngineEnter);
             Ok(())
-        });
-        crate::phase_evidence::returned(self.phase, Phase::FenceReturn, result)?;
-        mark(self.phase, Phase::EngineEnter);
-        let mut result = self.engine.execute(inputs, host);
+        };
+        let mut result = if let Some(execute) = self.execute_at_entry {
+            execute(self.engine, inputs, host, &fence)
+        } else {
+            fence()?;
+            self.engine.execute(inputs, host)
+        };
         if let Ok(report) = &mut result
             && let Ok(service) = self.service.lock()
         {
@@ -92,6 +123,8 @@ pub(crate) struct DetachedRun {
     inputs: Value,
     runtime: Runtime,
     basis: DetachedBasis,
+    #[cfg(unix)]
+    pub(super) native_mcp: Vec<Arc<crate::native_mcp::NativeMcpAuthority>>,
 }
 impl RuntimeService {
     fn require_detached_entry(&self, inputs: &Value, basis: &DetachedBasis) -> Result<()> {
@@ -156,16 +189,29 @@ impl RuntimeService {
                 basis,
                 inputs,
                 runtime: next.runtime,
+                #[cfg(unix)]
+                native_mcp: Vec::new(),
             }))
         })();
         crate::phase_evidence::returned(&phase, Phase::PrepareReturn, result)
     }
     pub(crate) fn execute_detached(
         service: &Arc<Mutex<Self>>,
-        mut run: DetachedRun,
+        run: DetachedRun,
         engine: &mut impl Engine,
         authorized: &EntryGate<'_>,
         live: &LiveGate<'_>,
+    ) -> Result<()> {
+        Self::execute_detached_with_entry(service, run, engine, authorized, live, None)
+    }
+
+    pub(super) fn execute_detached_with_entry<E: Engine>(
+        service: &Arc<Mutex<Self>>,
+        mut run: DetachedRun,
+        engine: &mut E,
+        authorized: &EntryGate<'_>,
+        live: &LiveGate<'_>,
+        execute_at_entry: Option<ExecuteAtEntry<E>>,
     ) -> Result<()> {
         let mut attempt = SharedAttempt {
             phase: &run.phase,
@@ -174,6 +220,9 @@ impl RuntimeService {
             authorized,
             live,
             basis: &run.basis,
+            execute_at_entry,
+            #[cfg(unix)]
+            native_mcp: &run.native_mcp,
         };
         mark(&run.phase, Phase::StepEnter);
         let result = run.runtime.step(&run.inputs, &mut attempt);

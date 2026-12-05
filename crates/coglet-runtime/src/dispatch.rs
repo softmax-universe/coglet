@@ -300,6 +300,11 @@ impl RuntimeService {
                 session
                     .check_single_owner(saved.intent["coglet"].as_str().ok_or("missing owner")?)?;
             }
+            if session.is_native_mcp()
+                && self.surface_epoch(session.surface()) != session.grant_epoch()
+            {
+                return Err("stale native surface grant epoch".into());
+            }
             session.check_transport_dispatch(
                 saved.intent["coglet"].as_str().unwrap_or_default(),
                 saved.operation(),
@@ -369,6 +374,11 @@ impl RuntimeService {
         body: &Value,
         now: u64,
     ) -> Result<()> {
+        let now = if body["accepted"] == false {
+            session.native_receive_now(self, now)?
+        } else {
+            now
+        };
         session.check_reconciliation_binding(
             self.state.runtime.manifest["id"].as_str().unwrap(),
             now,
@@ -417,6 +427,19 @@ impl RuntimeService {
             dispatch.terminal_at = Some(now);
             let event = json!({"source":next.runtime.manifest["id"],"kind":"runtime.action_rejected","seq":next.runtime.next_source_seq,"logical_time":now,"payload":body,"correlation_id":body["correlation_id"]});
             Self::stage_terminal(&mut next, event, now)?;
+        }
+        #[cfg(unix)]
+        if session.is_native_mcp() && body["accepted"] == false {
+            let original = &self.state.dispatches[id];
+            let operation = original.operation().to_owned();
+            let owner = original.intent["coglet"]
+                .as_str()
+                .ok_or("missing owner")?
+                .to_owned();
+            return self.commit_native_receipt(next, |service| {
+                let fresh = session.native_receive_now(service, now)?;
+                session.authorize(&owner, &operation, "action", fresh)
+            });
         }
         self.commit_dispatch(next)
     }
@@ -515,6 +538,21 @@ impl RuntimeService {
         self.commit_dispatch(next)?;
         Ok(true)
     }
+    #[cfg(unix)]
+    pub(super) fn commit_native_receipt(
+        &mut self,
+        next: ServiceState,
+        revalidate: impl FnOnce(&Self) -> Result<()>,
+    ) -> Result<()> {
+        let prepared = self
+            .store
+            .prepare_release(serde_json::to_value(&next).map_err(|e| e.to_string())?)?;
+        revalidate(self)?;
+        self.store.append_release(prepared)?;
+        self.state = next;
+        Ok(())
+    }
+
     pub(super) fn commit_dispatch(&mut self, next: ServiceState) -> Result<()> {
         self.store.commit(
             &serde_json::to_value(&next).map_err(|e| e.to_string())?,
