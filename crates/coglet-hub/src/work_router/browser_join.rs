@@ -1,0 +1,498 @@
+//! Explicit local custody composition; no new transport or private-export grant.
+use super::*;
+use coglet_runtime::browser_work::{
+    BrowserExecutionReadiness, BrowserJoinedEvidence, BrowserRegistration,
+};
+use coglet_runtime::{RuntimeService, SurfaceSession};
+pub(super) fn initialize_join(db: &Connection) -> Result<()> {
+    db.execute_batch("CREATE TABLE IF NOT EXISTS work_browser_receipts(
+        role TEXT NOT NULL,request TEXT NOT NULL,digest TEXT NOT NULL,body TEXT NOT NULL,
+        PRIMARY KEY(role,request));
+        CREATE TABLE IF NOT EXISTS work_browser_operations(
+        consumer TEXT NOT NULL,action TEXT NOT NULL,request TEXT NOT NULL,digest TEXT NOT NULL,
+        PRIMARY KEY(consumer,action));
+        CREATE TRIGGER IF NOT EXISTS work_browser_receipts_u BEFORE UPDATE ON work_browser_receipts
+        BEGIN SELECT RAISE(ABORT,'browser evidence is immutable'); END;
+        CREATE TRIGGER IF NOT EXISTS work_browser_receipts_d BEFORE DELETE ON work_browser_receipts
+        BEGIN SELECT RAISE(ABORT,'browser evidence is immutable'); END;
+        CREATE TRIGGER IF NOT EXISTS work_browser_operations_u BEFORE UPDATE ON work_browser_operations
+        BEGIN SELECT RAISE(ABORT,'browser operation is immutable'); END;
+        CREATE TRIGGER IF NOT EXISTS work_browser_operations_d BEFORE DELETE ON work_browser_operations
+        BEGIN SELECT RAISE(ABORT,'browser operation is immutable'); END;")?;
+    Ok(())
+}
+fn retained_pin(tx: &Connection, role: WorkRole, request: &str) -> Result<(BrowserBinding, Value)> {
+    let (body, registration): (String, String) = tx
+        .query_row(
+            "SELECT b.body,b.registration FROM work_browser_bindings b JOIN work_browser_items i
+        ON i.link=b.link AND i.generation=b.generation WHERE i.role=?1 AND i.request=?2",
+            params![role.as_str(), request],
+            |r| Ok((r.get(0)?, r.get(1)?)),
+        )
+        .optional()?
+        .ok_or(Error::Unavailable)?;
+    Ok((
+        serde_json::from_str(&body)?,
+        serde_json::from_str(&registration)?,
+    ))
+}
+pub(in crate::work_router) fn check_readiness(
+    tx: &Transaction<'_>,
+    role: WorkRole,
+    request: &str,
+    ready: &BrowserExecutionReadiness,
+    now: &WorkClock,
+) -> Result<()> {
+    if !guard(tx, role, request)? || now.logical_us != Some(ready.sampled_at()) {
+        return Err(Error::Denied);
+    }
+    let (b, reg) = retained_pin(tx, role, request)?;
+    if b != *ready.binding()
+        || reg["revision"] != ready.revision()
+        || reg["code_generation"] != ready.code_generation()
+        || reg["delegation_generation"] != ready.delegation_generation()
+        || reg["router"] != ready.router()
+        || reg["device"] != ready.device()
+    {
+        return Err(Error::Denied);
+    }
+    Ok(())
+}
+pub(in crate::work_router) fn check_work_readiness(
+    tx: &Transaction<'_>,
+    role: WorkRole,
+    request: &str,
+    ready: &BrowserExecutionReadiness,
+    now: &WorkClock,
+) -> Result<()> {
+    if ready.request() != Some(request) {
+        return Err(Error::Denied);
+    }
+    check_readiness(tx, role, request, ready, now)
+}
+pub(in crate::work_router) fn check_joined(
+    tx: &Transaction<'_>,
+    role: WorkRole,
+    request: &str,
+    report: &Value,
+) -> Result<()> {
+    let body: String = tx
+        .query_row(
+            "SELECT body FROM work_browser_receipts WHERE role=?1 AND request=?2",
+            params![role.as_str(), request],
+            |r| r.get(0),
+        )
+        .optional()?
+        .ok_or(Error::Unavailable)?;
+    let evidence: Value = serde_json::from_str(&body)?;
+    let item = load_item(tx, role, request)?.ok_or(Error::Denied)?;
+    let (b, reg) = retained_pin(tx, role, request)?;
+    if evidence["request_digest"] != item.digest
+        || evidence["tuple"] != tuple(report)?
+        || evidence["binding"] != serde_json::to_value(b)?
+        || evidence["revision"] != reg["revision"]
+        || evidence["code_generation"] != reg["code_generation"]
+        || evidence["delegation_generation"] != reg["delegation_generation"]
+        || report["summary"] != coglet_types_current::browser_work::SUMMARY
+        || report.get("error").is_some()
+    {
+        return Err(Error::Denied);
+    }
+    for (key, operation) in [("open", "browser.open"), ("keep", "browser.keep")] {
+        let op = &evidence[key];
+        if op["operation"] != operation
+            || op["accepted"] != true
+            || op["status"] != "succeeded"
+            || op["grant_epoch"].as_u64().is_none_or(|n| n == 0)
+            || op["policy"] != "AllowedByAuthenticatedAdapter"
+        {
+            return Err(Error::Denied);
+        }
+    }
+    if evidence["open"]["tab_id"].is_null()
+        || evidence["open"]["tab_id"] != evidence["keep"]["tab_id"]
+        || evidence["open"]["action_id"] == evidence["keep"]["action_id"]
+    {
+        return Err(Error::Denied);
+    }
+    Ok(())
+}
+impl Store {
+    /// Release only the fixed redacted report under current original-owner,
+    /// independent return-route and actual executor readiness fences.
+    pub fn work_browser_take_report(
+        &mut self,
+        w: &Witness,
+        request: &str,
+        authority_current: bool,
+        now: &WorkClock,
+        mut observe: impl FnMut() -> Result<(WorkClock, BrowserExecutionReadiness)>,
+    ) -> Result<Value> {
+        self.work_router_take_report_browser_guarded(
+            w,
+            request,
+            authority_current,
+            now,
+            |_| Ok(()),
+            Some(&mut observe),
+        )
+        .map(|(report, ())| report)
+    }
+    /// Final report transport poll, separate from receipt materialization.
+    /// The caller must retain its original event envelope/partial-write cursor
+    /// and perform one nonblocking poll only; Face independently fences injection.
+    /// This does not grant provider disclosure or acknowledge receiver custody.
+    pub fn work_browser_poll_report<T>(
+        &mut self,
+        w: &Witness,
+        request: &str,
+        mut observe: impl FnMut() -> Result<(WorkClock, BrowserExecutionReadiness)>,
+        poll: impl FnOnce(&Value) -> T,
+    ) -> Result<T> {
+        let tx = self
+            .db
+            .transaction_with_behavior(TransactionBehavior::Immediate)?;
+        let (item, link) = guard_item(&tx, WorkRole::Origin, request)?;
+        let report = item.terminal.as_ref().ok_or(Error::Unavailable)?;
+        if item.cancel || item.state != "reported" {
+            return Err(Error::Denied);
+        }
+        let (now, ready) = observe()?;
+        check_witness(&tx, &link.witness, Some(w), now.unix_s)?;
+        check_work_readiness(&tx, WorkRole::Origin, request, &ready, &now)?;
+        if report["status"] == "succeeded" {
+            check_joined(&tx, WorkRole::Origin, request, report)?;
+        }
+        if item.remote_terminal {
+            crate::peering::authorize_disclosure_in(
+                &tx,
+                &inbound_pin(&link, true),
+                &link.recv_actor,
+                link.recv_ticket.as_deref(),
+                private_claim(&link).as_ref(),
+                true,
+            )?;
+        }
+        let (fresh, ready) = observe()?;
+        if fresh.unix_s < now.unix_s
+            || fresh.logical_us < now.logical_us
+            || fresh.logical_us.ok_or(Error::DeadlineExceeded)? >= item.local_deadline
+        {
+            return Err(Error::DeadlineExceeded);
+        }
+        check_witness(&tx, &link.witness, Some(w), fresh.unix_s)?;
+        check_work_readiness(&tx, WorkRole::Origin, request, &ready, &fresh)?;
+        let result = poll(report);
+        drop(tx);
+        Ok(result)
+    }
+    /// Actual current runtime readiness is sampled INSIDE the original writer.
+    /// No adapter/wire caller can supply a readiness boolean or deserialize one.
+    pub fn work_browser_assign_for(
+        &mut self,
+        w: &Witness,
+        request: &str,
+        authority_current: bool,
+        mut observe: impl FnMut() -> Result<(WorkClock, BrowserExecutionReadiness)>,
+    ) -> Result<Value> {
+        let slot = std::cell::RefCell::new(None);
+        self.work_router_assign_inner_browser(
+            Some(w),
+            request,
+            authority_current,
+            |_| {
+                let (clock, ready) = observe()?;
+                *slot.borrow_mut() = Some(ready);
+                Ok(clock)
+            },
+            Some(&mut || slot.borrow_mut().take().ok_or(Error::Unavailable)),
+        )
+    }
+    /// Local authenticated receipt import, not a new complete payload field.
+    /// Late receipts are retained as audit only; this never changes terminal state.
+    pub fn work_browser_retain_joined(
+        &mut self,
+        role: WorkRole,
+        w: &Witness,
+        evidence: &BrowserJoinedEvidence,
+        now: &WorkClock,
+    ) -> Result<()> {
+        let request = field(evidence.request(), "request")?;
+        let tx = self
+            .db
+            .transaction_with_behavior(TransactionBehavior::Immediate)?;
+        let (item, link) = guard_item(&tx, role, request)?;
+        check_witness(&tx, &link.witness, Some(w), now.unix_s)?;
+        let (b, reg) = retained_pin(&tx, role, request)?;
+        if b != *evidence.binding()
+            || item.digest != evidence.request_digest()
+            || item
+                .body
+                .as_ref()
+                .is_some_and(|body| body != evidence.request())
+            || tuple(&skeleton(&item)?)? != tuple(evidence.request())?
+            || reg["revision"] != evidence.revision()
+            || reg["code_generation"] != evidence.code_generation()
+            || reg["delegation_generation"] != evidence.delegation_generation()
+            || !evidence.open().permits_success()
+            || !evidence.keep().permits_success()
+            || evidence.open().correlation_id() != evidence.correlation_id()
+            || evidence.keep().correlation_id() != evidence.correlation_id()
+        {
+            return Err(Error::Denied);
+        }
+        let body = serde_json::to_string(evidence)?;
+        let existing: Option<String> = tx
+            .query_row(
+                "SELECT body FROM work_browser_receipts WHERE role=?1 AND request=?2",
+                params![role.as_str(), request],
+                |r| r.get(0),
+            )
+            .optional()?;
+        if let Some(old) = existing {
+            return if old == body {
+                Ok(())
+            } else {
+                Err(Error::Conflict(0))
+            };
+        }
+        let n: i64 = tx.query_row("SELECT COUNT(*) FROM work_browser_receipts", [], |r| {
+            r.get(0)
+        })?;
+        if n >= MAX_ITEMS {
+            return Err(Error::Full);
+        }
+        for operation in [evidence.open(), evidence.keep()] {
+            let op_body = serde_json::to_value(operation)?;
+            let op_digest = digest(&op_body)?;
+            let old: Option<(String,String)> = tx.query_row("SELECT request,digest FROM work_browser_operations WHERE consumer=?1 AND action=?2",
+                params![operation.consumer(),operation.action_id()],|r|Ok((r.get(0)?,r.get(1)?))).optional()?;
+            if let Some((r, d)) = old {
+                if r != request || d != op_digest {
+                    return Err(Error::Conflict(0));
+                }
+            } else if tx.execute(
+                "INSERT INTO work_browser_operations VALUES(?1,?2,?3,?4)",
+                params![
+                    operation.consumer(),
+                    operation.action_id(),
+                    request,
+                    op_digest
+                ],
+            )? != 1
+            {
+                return Err(Error::Unavailable);
+            }
+        }
+        if tx.execute(
+            "INSERT INTO work_browser_receipts VALUES(?1,?2,?3,?4)",
+            params![role.as_str(), request, evidence.request_digest(), body],
+        )? != 1
+        {
+            return Err(Error::Unavailable);
+        }
+        audit(
+            &tx,
+            json!({"method":"work_browser.joined","request":request,"outcome":if item.terminal.is_some() || item.cancel {"audit_only"} else {"retained"}}),
+        )?;
+        tx.commit()?;
+        Ok(())
+    }
+    /// Reuses the ordinary terminal transaction with joined receipts and a fresh
+    /// actual runtime snapshot. No report is sent by this method.
+    pub fn work_browser_complete(
+        &mut self,
+        w: &Witness,
+        report: &Value,
+        mut observe: impl FnMut() -> Result<(WorkClock, BrowserExecutionReadiness)>,
+    ) -> Result<String> {
+        let tx = self
+            .db
+            .transaction_with_behavior(TransactionBehavior::Immediate)?;
+        let (now, ready) = observe()?;
+        let (state, persist) = complete_browser_tx(&tx, w, report, &now, Some(&ready))?;
+        // Recheck after terminal persistence, still before commit/publication.
+        let (fresh, ready) = observe()?;
+        if fresh.unix_s < now.unix_s || fresh.logical_us < now.logical_us {
+            return Err(Error::DeadlineExceeded);
+        }
+        let id = field(report, "request")?;
+        check_work_readiness(&tx, WorkRole::Executor, id, &ready, &fresh)?;
+        let (item, link) = guard_item(&tx, WorkRole::Executor, id)?;
+        if fresh.logical_us.ok_or(Error::DeadlineExceeded)? >= item.local_deadline {
+            return Err(Error::DeadlineExceeded);
+        }
+        check_witness(&tx, &link.witness, Some(w), fresh.unix_s)?;
+        if persist {
+            tx.commit()?;
+        }
+        Ok(state)
+    }
+    /// The actual browser transport poll stays inside the sole Store writer.
+    /// `attempt` is minted once by preparation, cannot be cloned/deserialized,
+    /// and owns a monotone byte cursor. Call only on bounded blocking execution.
+    /// `poll` must perform one nonblocking write to the original connection;
+    /// no waiting, Store re-entry, replacement socket or copying the slice out.
+    #[allow(clippy::too_many_arguments)]
+    pub fn work_browser_poll_dispatch(
+        &mut self,
+        w: &Witness,
+        runtime: &RuntimeService,
+        registration: &BrowserRegistration,
+        router: &SurfaceSession,
+        browser: &SurfaceSession,
+        attempt: &mut coglet_runtime::browser_work::BrowserDispatchAttempt,
+        mut clock: impl FnMut() -> WorkClock,
+        poll: impl FnOnce(&[u8]) -> std::task::Poll<std::io::Result<usize>>,
+    ) -> Result<std::task::Poll<std::io::Result<bool>>> {
+        let tx = self
+            .db
+            .transaction_with_behavior(TransactionBehavior::Immediate)?;
+        let request = attempt.request();
+        let (item, link) = guard_item(&tx, WorkRole::Executor, request)?;
+        let now = clock();
+        check_witness(&tx, &link.witness, Some(w), now.unix_s)?;
+        if item.cancel
+            || item.terminal.is_some()
+            || item.state != "assigned"
+            || link.clock_offset != 0
+            || item.body.as_ref()
+                != Some(
+                    &runtime
+                        .browser_work_request(request)
+                        .map_err(|_| Error::Denied)?,
+                )
+        {
+            return Err(Error::Denied);
+        }
+        let fresh = clock();
+        if fresh.unix_s < now.unix_s
+            || fresh.logical_us < now.logical_us
+            || fresh.logical_us.ok_or(Error::DeadlineExceeded)? >= item.local_deadline
+        {
+            return Err(Error::DeadlineExceeded);
+        }
+        check_witness(&tx, &link.witness, Some(w), fresh.unix_s)?;
+        let time = fresh.logical_us.ok_or(Error::DeadlineExceeded)?;
+        let ready = runtime
+            .browser_work_readiness(registration, router, browser, request, time)
+            .map_err(|_| Error::Denied)?;
+        check_work_readiness(&tx, WorkRole::Executor, request, &ready, &fresh)?;
+        // Runtime/session immutable borrows prevent a local concurrent grant or
+        // Stop mutation; the IMMEDIATE writer prevents Store cancellation/revoke.
+        // Neither lock purports to fence remote Stop or already-buffered bytes.
+        let result = runtime
+            .poll_browser_work_dispatch(registration, router, browser, attempt, time, poll)
+            .map_err(|_| Error::Denied)?;
+        drop(tx);
+        Ok(result)
+    }
+    /// Trusted-local cancellation bridge: runtime publication is durably fenced
+    /// before committing Store cancellation or returning for ordinary delivery.
+    /// A Store commit failure leaves the stricter runtime fence in place.
+    pub fn work_browser_fence_local(
+        &mut self,
+        request: &str,
+        runtime: &mut RuntimeService,
+    ) -> Result<()> {
+        let tx = self
+            .db
+            .transaction_with_behavior(TransactionBehavior::Immediate)?;
+        let (item, _) = guard_item(&tx, WorkRole::Executor, request)?;
+        let original = runtime
+            .browser_work_request(request)
+            .map_err(|_| Error::Denied)?;
+        // Terminal compaction deliberately drops item.body. A lifecycle fence
+        // must still cut off a not-yet-published return using the retained digest
+        // and original tuple, rather than becoming unavailable after completion.
+        if item.digest != digest(&original)?
+            || tuple(&skeleton(&item)?)? != tuple(&original)?
+            || item.body.as_ref().is_some_and(|body| body != &original)
+        {
+            return Err(Error::Denied);
+        }
+        runtime
+            .fence_browser_work(request)
+            .map_err(|_| Error::Unavailable)?;
+        tx.execute(
+            "UPDATE work_router_items SET cancel=1 WHERE role='executor' AND request=?1",
+            [request],
+        )?;
+        tx.commit()?;
+        Ok(())
+    }
+    /// The Store writer fences original owner/turn/delegation before runtime
+    /// reserves an opaque original attempt. No raw bytes are returned to callers.
+    #[allow(clippy::too_many_arguments)]
+    pub fn work_browser_prepare_dispatch(
+        &mut self,
+        w: &Witness,
+        request: &str,
+        action: &str,
+        runtime: &mut RuntimeService,
+        registration: &BrowserRegistration,
+        router: &SurfaceSession,
+        browser: &SurfaceSession,
+        mut clock: impl FnMut() -> WorkClock,
+    ) -> Result<coglet_runtime::browser_work::BrowserDispatchAttempt> {
+        let tx = self
+            .db
+            .transaction_with_behavior(TransactionBehavior::Immediate)?;
+        let (item, link) = guard_item(&tx, WorkRole::Executor, request)?;
+        let now = clock();
+        check_witness(&tx, &link.witness, Some(w), now.unix_s)?;
+        let ready = runtime
+            .browser_work_readiness(
+                registration,
+                router,
+                browser,
+                request,
+                now.logical_us.ok_or(Error::DeadlineExceeded)?,
+            )
+            .map_err(|_| Error::Denied)?;
+        check_readiness(&tx, WorkRole::Executor, request, &ready, &now)?;
+        if item.cancel
+            || item.terminal.is_some()
+            || item.state != "assigned"
+            || now.logical_us.ok_or(Error::DeadlineExceeded)? >= item.local_deadline
+            || item.body.as_ref()
+                != Some(
+                    &runtime
+                        .browser_work_request(request)
+                        .map_err(|_| Error::Unavailable)?,
+                )
+        {
+            return Err(Error::Denied);
+        }
+        let fresh = clock();
+        if fresh.unix_s < now.unix_s || fresh.logical_us < now.logical_us {
+            return Err(Error::DeadlineExceeded);
+        }
+        check_witness(&tx, &link.witness, Some(w), fresh.unix_s)?;
+        let ready = runtime
+            .browser_work_readiness(
+                registration,
+                router,
+                browser,
+                request,
+                fresh.logical_us.ok_or(Error::DeadlineExceeded)?,
+            )
+            .map_err(|_| Error::Denied)?;
+        check_readiness(&tx, WorkRole::Executor, request, &ready, &fresh)?;
+        if fresh.logical_us.ok_or(Error::DeadlineExceeded)? >= item.local_deadline {
+            return Err(Error::DeadlineExceeded);
+        }
+        // No fallible Store write after the runtime commits its entry reservation.
+        // The transaction holds Authority/owner fences until those bytes exist.
+        runtime
+            .prepare_browser_work_dispatch(
+                registration,
+                router,
+                browser,
+                request,
+                action,
+                fresh.logical_us.ok_or(Error::DeadlineExceeded)?,
+            )
+            .map_err(|_| Error::Unavailable)
+    }
+}

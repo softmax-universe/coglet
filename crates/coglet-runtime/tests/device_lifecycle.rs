@@ -13,6 +13,10 @@
 //! guest through the handler's shared RuntimeService (not an adapter socket).
 #![cfg(target_os = "linux")]
 
+#[path = "support/browser_joined.rs"]
+mod browser_joined;
+#[path = "support/browser_registration.rs"]
+mod browser_registration;
 // Keep the finite composition positives in the existing required native Linux
 // lifecycle CI invocation. The standalone target also executes on macOS (the outer
 // Linux gate here is NOT credited as Apple execution).

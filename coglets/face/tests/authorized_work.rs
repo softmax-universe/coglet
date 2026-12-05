@@ -42,6 +42,26 @@ fn run(m: &mut Memory, step: u64, now: u64, es: &[Event]) -> Result<(), HostErro
     *m = n;
     Ok(())
 }
+#[test]
+fn closed_work_configuration_refuses_positional_array() {
+    let mut m = setup();
+    let path = "/code/face/work.json";
+    let v: serde_json::Value = serde_json::from_slice(&m.files[path]).unwrap();
+    let positional = serde_json::json!([
+        v["catalog_sha256"],
+        v["speech_source"],
+        v["router_source"],
+        v["executor"],
+        v["timeout_us"]
+    ]);
+    m.files
+        .insert(path.into(), serde_json::to_vec(&positional).unwrap());
+    assert!(matches!(
+        run(&mut m, 1, 100, &[intent(1)]),
+        Err(HostError::InvalidArgument)
+    ));
+    assert!(m.actions.is_empty());
+}
 fn intent(call: u64) -> Event {
     Event {
         source: format!("surface:{}", "b".repeat(64)),
@@ -355,4 +375,139 @@ fn recall_and_ask_route_do_stays_unavailable_bad_pin_refuses() {
         .insert("/code/face/work.json".into(), b"{}".to_vec());
     assert!(run(&mut m, 1, 100, &[intent(1)]).is_err());
     assert!(m.actions.is_empty());
+}
+
+fn browser_setup() -> Memory {
+    use coglet_types::browser_work::*;
+    let mut m = setup();
+    let mut c: serde_json::Value =
+        serde_json::from_slice(&m.files["/code/face/work.json"]).unwrap();
+    c["catalog_sha256"] = serde_json::json!(INTENT_PIN);
+    c["browser"] = serde_json::json!({"role":ROLE,"browser_executor":format!("coglet:{}","9".repeat(64)),
+        "wasm_sha256":"8".repeat(64),"browser_adapter":format!("surface:{}","7".repeat(64)),
+        "intent_catalog_sha256":INTENT_PIN,"browser_catalog_sha256":BROWSER_PIN,"generation":1});
+    m.files.insert(
+        "/code/face/work.json".into(),
+        serde_json::to_vec(&c).unwrap(),
+    );
+    m
+}
+fn browser_intent(app: &str, request: &str) -> Event {
+    let mut e = intent(1);
+    e.payload.insert("name".into(), Value::Text("do".into()));
+    e.payload.insert(
+        "arguments".into(),
+        Value::Map(vec![
+            (Value::Text("app".into()), Value::Text(app.into())),
+            (Value::Text("request".into()), Value::Text(request.into())),
+        ]),
+    );
+    e
+}
+#[test]
+fn browser_exact_binding_fixed_result_and_no_payload_in_state() {
+    let mut m = browser_setup();
+    run(
+        &mut m,
+        1,
+        100,
+        &[browser_intent("browser", "open https://example.com/")],
+    )
+    .unwrap();
+    let a = m.actions[0].clone();
+    assert_eq!(a.capability, "intent.request");
+    assert_eq!(
+        a.args["executor"].as_text(),
+        Some(format!("coglet:{}", "9".repeat(64)).as_str())
+    );
+    assert_eq!(a.args["app"].as_text(), Some("browser"));
+    assert!(
+        !String::from_utf8(m.files[STATE_PATH].clone())
+            .unwrap()
+            .contains("example.com")
+    );
+    let mut r = report(&a, "succeeded");
+    r.payload.remove("app");
+    r.payload
+        .insert("summary".into(), Value::Text("private page title".into()));
+    run(&mut m, 2, 200, &[r.clone()]).unwrap();
+    assert_eq!(m.actions.len(), 1);
+    r.payload.insert(
+        "summary".into(),
+        Value::Text(coglet_types::browser_work::SUMMARY.into()),
+    );
+    run(&mut m, 3, 300, &[r.clone(), r]).unwrap();
+    assert_eq!(m.actions.len(), 2);
+    assert_eq!(m.actions[1].capability, "speech.work_result");
+}
+#[test]
+fn browser_missing_binding_old_pin_and_nonexact_vocabulary_fail_closed() {
+    for (app, request) in [
+        ("Browser", "open https://example.com/"),
+        ("browser ", "open https://example.com/"),
+        ("mail", "open https://example.com/"),
+        ("browser", " open https://example.com/"),
+        ("browser", "open https://example.com/?secret=x"),
+    ] {
+        let mut m = browser_setup();
+        run(&mut m, 1, 100, &[browser_intent(app, request)]).unwrap();
+        assert_eq!(m.actions.len(), 1);
+        assert_eq!(
+            m.actions[0].args["value"],
+            coglet_face::tools::error_value("invalid_argument")
+        );
+    }
+    for old in [true, false] {
+        let mut m = if old { setup() } else { browser_setup() };
+        if !old {
+            let mut c: serde_json::Value =
+                serde_json::from_slice(&m.files["/code/face/work.json"]).unwrap();
+            c.as_object_mut().unwrap().remove("browser");
+            m.files.insert(
+                "/code/face/work.json".into(),
+                serde_json::to_vec(&c).unwrap(),
+            );
+        }
+        run(
+            &mut m,
+            1,
+            100,
+            &[browser_intent("browser", "open https://example.com/")],
+        )
+        .unwrap();
+        assert_eq!(
+            m.actions[0].args["value"],
+            coglet_face::tools::error_value("unavailable")
+        );
+    }
+}
+#[test]
+fn browser_binding_replacement_cancels_original_tuple_and_fences_late_report() {
+    let mut m = browser_setup();
+    run(
+        &mut m,
+        1,
+        100,
+        &[browser_intent("browser", "open https://example.com/")],
+    )
+    .unwrap();
+    let a = m.actions[0].clone();
+    let mut r = report(&a, "succeeded");
+    r.payload.remove("app");
+    r.payload.insert(
+        "summary".into(),
+        Value::Text(coglet_types::browser_work::SUMMARY.into()),
+    );
+    let mut c: serde_json::Value =
+        serde_json::from_slice(&m.files["/code/face/work.json"]).unwrap();
+    c["browser"]["generation"] = serde_json::json!(2);
+    c["browser"]["browser_executor"] = serde_json::json!(format!("coglet:{}", "6".repeat(64)));
+    m.files.insert(
+        "/code/face/work.json".into(),
+        serde_json::to_vec(&c).unwrap(),
+    );
+    run(&mut m, 2, 200, &[r]).unwrap();
+    assert_eq!(m.actions.len(), 2);
+    assert_eq!(m.actions[1].capability, "intent.cancel");
+    assert_eq!(m.actions[1].args["executor"], a.args["executor"]);
 }

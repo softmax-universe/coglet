@@ -65,13 +65,21 @@ pub fn normalize(name: &str, arguments: &Value) -> Option<FaceTool> {
     }
     Some(match name {
         "do" => {
-            let app = field(args, "app")?.to_ascii_lowercase();
+            // Browser aliases and commands are exact bytes, never normalized.
+            let exact = |key: &str| {
+                args.iter()
+                    .find(|(k, _)| k.as_text() == Some(key))
+                    .and_then(|(_, v)| v.as_text())
+                    .filter(|s| !s.is_empty() && s.len() <= MAX_ARG_BYTES)
+                    .map(str::to_owned)
+            };
+            let app = exact("app")?;
             if !app_name(&app) {
                 return None;
             }
             FaceTool::Do {
                 app,
-                request: field(args, "request")?,
+                request: exact("request")?,
             }
         }
         "ask" => FaceTool::Ask {

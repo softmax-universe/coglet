@@ -275,6 +275,7 @@ async fn wal_admission_handler_refusal_does_not_repair_or_cache_unbound_bytes() 
                     other.trusted_extension_catalog = Some(TrustedExtensionCatalogPin {
                         sha256: digest(raw.as_bytes()),
                         json: raw,
+                        additional: vec![],
                     });
                 }
                 install(&p, &s, &other);

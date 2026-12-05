@@ -571,6 +571,7 @@ impl RuntimeService {
 
     /// Exact ABI journal bytes (u32be framing; ABI 0.2 records verbatim).
     pub fn export_journal(&self, output: impl std::io::Write) -> Result<()> {
+        self.require_uncontained_browser_export()?;
         if guest_read::selected(&self.state.runtime.manifest) {
             return Err("guest read journal is private".into());
         }
