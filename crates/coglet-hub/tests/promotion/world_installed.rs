@@ -15,7 +15,7 @@ use std::sync::{
     atomic::{AtomicUsize, Ordering},
 };
 #[path = "../support/world_native.rs"]
-mod native;
+pub(super) mod native;
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
 #[ignore = "explicit authentic CI + compiled native world/installed activation"]
@@ -316,7 +316,14 @@ pub async fn exercise(
         "sole-Store replay retains the exact admitted/rejected receipt"
     );
     if !passed {
-        retain_evidence(evidence_label, &store, &db, &proposed, None);
+        retain_evidence(
+            evidence_label,
+            &store,
+            &db,
+            &proposed,
+            None,
+            &authority.report().evidence_ref,
+        );
         assert!(authority.qualify_installed(candidate).is_err());
         assert_eq!(
             handler
@@ -469,7 +476,14 @@ pub async fn exercise(
         artifact
     );
     assert_eq!(current.applied()["code"]["patch"], artifact.signed);
-    retain_evidence(evidence_label, &store, &db, &proposed, Some(&receipt));
+    retain_evidence(
+        evidence_label,
+        &store,
+        &db,
+        &proposed,
+        Some(&receipt),
+        &authority.report().evidence_ref,
+    );
     if std::env::var_os(managed_restart::CHILD_ENV).is_some() {
         let attested = AppliedClient::new(AppliedBinding {
             socket: fixture.join("producer"),
@@ -496,12 +510,13 @@ pub async fn exercise(
     eprintln!("joined native world {world}: applied generation {next}; actual receipt {receipt}");
 }
 
-fn retain_evidence(
+pub(super) fn retain_evidence(
     world: &str,
     store: &Store,
     db: &rusqlite::Connection,
     proposal: &Value,
     receipt: Option<&Value>,
+    evaluation_ref: &str,
 ) {
     let Some(root) = std::env::var_os("COGLET_M3_EVIDENCE_DIR") else {
         return;
@@ -510,8 +525,8 @@ fn retain_evidence(
     std::fs::create_dir_all(&root).unwrap();
     let raw: Vec<u8> = db
         .query_row(
-            "SELECT report FROM optimizer_native_evaluations_v1 WHERE report IS NOT NULL",
-            [],
+            "SELECT report FROM optimizer_native_evaluations_v1 WHERE id=?1 AND report IS NOT NULL",
+            [evaluation_ref.strip_prefix("optimizer-native:").unwrap()],
             |r| r.get(0),
         )
         .unwrap();

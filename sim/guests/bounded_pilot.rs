@@ -153,6 +153,14 @@ impl Output {
         self.append(value)
     }
 }
+fn reverse_direction(direction: &[u8], reverse: bool) -> &[u8] {
+    if !reverse { return direction; }
+    match direction {
+        b"east" => b"west", b"west" => b"east",
+        b"north" => b"south", b"south" => b"north",
+        other => other,
+    }
+}
 fn action(event: Item<'_>, step: u64, time: u64, seed: u64, index: u64) -> Option<Option<Output>> {
     // Empty events are harmless no-ops, including the fixed native R3 smoke
     // input. No payload/action/default direction is invented for missing data.
@@ -196,13 +204,18 @@ fn action(event: Item<'_>, step: u64, time: u64, seed: u64, index: u64) -> Optio
             if signal >= 0 { b"right" } else { b"left" },
         )
     };
+    // Qualification-only distinct successor; its explicit compiler pin is
+    // preserved with source/recipe, not selected from a runtime request.
+    let reverse = matches!(option_env!("COGLET_PILOT_REVERSE_GRIDBOT"), Some("1"));
+    let direction = if kind == b"sim.gridbot_state" { reverse_direction(direction, reverse) } else { direction };
     let correlation = event.field(b"correlation_id")?.text()?;
     if correlation.len() != 32 {
         return None;
     }
     let mut id = [b'0'; 32];
     // Fixed episode seed + bounded persistent step/event index, no randomness.
-    let serial = step.checked_mul(16)?.checked_add(index)?;
+    let identity_offset = if matches!(option_env!("COGLET_PILOT_ACTION_ID_OFFSET"), Some("1")) { 1 } else { 0 };
+    let serial = step.checked_mul(16)?.checked_add(index)?.checked_add(identity_offset)?;
     let bytes = [seed.to_be_bytes(), serial.to_be_bytes()].concat_array();
     for (i, byte) in bytes.iter().enumerate() {
         id[2 * i] = b"0123456789abcdef"[(byte >> 4) as usize];

@@ -187,6 +187,9 @@ mod operator_installed;
 #[path = "promotion/world_installed.rs"]
 mod world_installed;
 #[cfg(feature = "r3-qualification")]
+#[path = "promotion/world_lifecycle.rs"]
+mod world_lifecycle;
+#[cfg(feature = "r3-qualification")]
 #[path = "promotion/world_restart.rs"]
 mod world_restart;
 /// Explicit binary acceptance: build cogletd with native-engine first and supply
@@ -261,7 +264,11 @@ async fn exercise_mode(
         Some("gridbot-clock-expired") => 3,
         _ => 0,
     };
+    // Private child mode provisions only the original deployment. The parent
+    // retains all genuine world authorities across subsequent receiver lifecycles.
+    let world_bootstrap = world == Some("gridbot-bootstrap");
     let world = world.map(|w| match w {
+        "gridbot-bootstrap" => "gridbot",
         "gridbot-late-ack"
         | "gridbot-clock-error"
         | "gridbot-clock-regressed"
@@ -774,8 +781,26 @@ async fn exercise_mode(
             )
             .await;
         }
+        if world_bootstrap {
+            assert!(std::env::var_os(managed_restart::CHILD_ENV).is_some());
+            let basis = handler
+                .installed_patch_basis(
+                    &target,
+                    &Scope {
+                        actor: p.actor.clone(),
+                        ticket: None,
+                    },
+                )
+                .await
+                .unwrap();
+            std::fs::write(
+                root.path().join("handoff-applied.json"),
+                serde_json::to_vec(&json!({"applied":basis.applied()})).unwrap(),
+            )
+            .unwrap();
+        }
         #[cfg(feature = "r3-qualification")]
-        if let Some(world) = world {
+        if let Some(world) = world.filter(|_| !world_bootstrap) {
             world_installed::exercise(
                 &kernel,
                 &router_root,

@@ -165,7 +165,34 @@ code patch (`../coglet-runtime/src/manage_patch_receiver.rs`). Even a gate never
 patch is now consumed: `enable_output_lease` must refuse in that same daemon.
 Do not reset/rearm it to obtain healthy probation. A genuine cold lifecycle must
 retain code/stop/clock custody and obtain authentic authority without reevaluating
-the burned candidate; that joined stable-LKG/restore proof remains unfinished.
+the burned candidate. `tests/promotion/world_lifecycle.rs` now keeps the genuine
+Operator/authority and its original clock alive in a trusted Optimizer parent
+across a real stock native receiver cold lifecycle. While the receiver is stopped,
+a temporary in-process handler produces the opaque installed basis without binding
+an endpoint; after dropping it, `/proc/self/fd` must show no retained WAL owner
+before native launch. The original applied receipt and code survive a different
+daemon identity, original-stop reconciliation and enable of only the fresh Closed
+gate. Actual current native observations qualify the full unchanged probation
+window and retain the exact qualified code as LKG. This is idle healthy probation;
+it does not claim new Gridbot actions during that probation window.
+
+A distinct compiled action-ID variant then passes its own single fresh world/replay
+attempt and applies through the same trusted-local in-process receiver custody.
+A reversed-direction executable remains an independently rejected negative control;
+it is never reattempted with weaker assertions. Revoked native health requires
+rollback. The failed candidate's original Operator/clock issues rollback-only
+permission for a genuine exact stable R3 rebuild, and Kernel-selected retained
+LKG restores at a greater generation with the failed-current base and matching
+actual receiver receipt; outputs remain revoked. This proves code custody, not
+reversal of private data or world effects. It deliberately does NOT prove the
+required threshold-equality rollback. The whole in-process proof runs in an owned
+child whose process group is killed before leader reap and custody removal, so
+producer listener threads cannot retain deleted WALs after the test.
+
+These joined LKG/restore controls remain separate from the six exact ADR0019
+acceptance gates. Complete threshold/timeout/counter, approval/compatibility and
+other authority controls, final exact-head independent review, protected native CI
+and merge-queue landing are still required before any qualified policy freeze.
 
 ### Native journal evaluation and publication
 

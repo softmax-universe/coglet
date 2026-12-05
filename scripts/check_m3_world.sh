@@ -37,6 +37,7 @@ export COGLET_WORLD_ROOT="$private/source"
 export COGLET_WORLD_PYTHON="$private/python/bin/python"
 export COGLET_SANDBOX_DAEMON="$private/tools/cogletd"
 export COGLET_SANDBOX_PROOF="$private/tools/coglet-sandbox-proof"
+export COGLET_TEST_COGLETD="$private/tools/cogletd"
 export COGLET_R3_GITHUB_CLIENT="${COGLET_R3_GITHUB_CLIENT:-$(command -v gh)}"
 cargo test --locked -p coglet-hub --features r3-qualification --test m3_world -- --nocapture
 cargo test --locked -p coglet-hub --features r3-qualification --test operator_saga world_installed:: -- --list > "$private/installed.list"
@@ -51,3 +52,12 @@ cargo test --locked -p coglet-hub --features r3-qualification --test operator_sa
 import pathlib, sys
 assert "test result: ok. 5 passed; 0 failed; 0 ignored;" in pathlib.Path(sys.argv[1]).read_text()
 ' "$private/installed.log"
+# A separate joined LKG control. The private bootstrap helper is NOT a passed
+# acceptance case; its parent must complete real native healthy probation.
+cargo test --locked -p coglet-hub --features r3-qualification --test operator_saga \
+  world_lifecycle::native_world_live_authority_qualifies_lkg_across_cold_receiver \
+  -- --ignored --exact --nocapture | tee "$private/lkg.log"
+"$private/python/bin/python" -I -B -c '
+import pathlib, sys
+assert "test result: ok. 1 passed; 0 failed; 0 ignored;" in pathlib.Path(sys.argv[1]).read_text()
+' "$private/lkg.log"

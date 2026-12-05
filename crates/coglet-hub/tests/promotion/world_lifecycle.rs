@@ -1,0 +1,598 @@
+//! Authentic world authority remains in the trusted Optimizer parent while a
+//! stopped receiver is observed in-process and stock native receivers cold-start.
+//! This is a joined healthy-LKG control, NOT the six-gate freeze or rollback proof.
+use super::world_installed::native;
+use super::*;
+use coglet_hub::{
+    Store,
+    build::operator::{AuthorityEpoch, Operator, OperatorPin},
+    build::{Candidate, SignRequest},
+    kernel::promotion::{
+        BoundaryIntent, GateBinding, PromotionBoundary, PromotionCaller,
+        durable_probation::{ProbationSupervisor, SupervisionDecision},
+        local_applied::{AppliedBinding, AppliedClient},
+        local_emergency::EmergencyClient,
+        local_health::{AttemptFence, HealthClient, OutputLeaseState},
+        local_restart::ManagedDaemon,
+    },
+};
+use std::sync::{
+    Mutex,
+    atomic::{AtomicUsize, Ordering},
+};
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+#[ignore = "private bootstrap child; selected only by the native parent"]
+async fn bootstrap_child() {
+    assert!(std::env::var_os(managed_restart::CHILD_ENV).is_some());
+    exercise_mode(None, false, false, Some("gridbot-bootstrap")).await;
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+#[ignore = "explicit compiled world and stock native lifecycle; original live authority/clock"]
+async fn native_world_live_authority_qualifies_lkg_across_cold_receiver() {
+    tokio::time::timeout(Duration::from_secs(240), isolated_proof())
+        .await
+        .expect("bounded original-authority healthy LKG proof");
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+#[ignore = "private proof child; parent must reap producer threads before custody cleanup"]
+async fn proof_child() {
+    assert!(std::env::var_os("COGLET_TEST_WORLD_LKG_CUSTODY").is_some());
+    proof().await;
+}
+
+#[path = "world_lifecycle_owner.rs"]
+mod owner;
+use owner::isolated_proof;
+
+fn read(path: &Path) -> Value {
+    serde_json::from_slice(&std::fs::read(path).unwrap()).unwrap()
+}
+fn write(path: &Path, value: &Value) {
+    std::fs::write(path, serde_json::to_vec(value).unwrap()).unwrap();
+}
+fn assert_no_wal_handles(root: &Path) {
+    // This is actual process-handle evidence, not an assumed exclusive process
+    // prerequisite. InstalledPatchBasis owns only bytes; the temporary handler
+    // must release its cached service/WAL before a native receiver may launch.
+    for entry in std::fs::read_dir("/proc/self/fd").unwrap() {
+        if let Ok(path) = std::fs::read_link(entry.unwrap().path()) {
+            assert!(
+                !path.starts_with(root.join("wal")),
+                "retained WAL owner: {path:?}"
+            );
+        }
+    }
+}
+fn stopped_handler(root: &Path, config: &Value) -> DeviceHandler {
+    DeviceHandler::new(
+        DeviceConfig {
+            hub: config["hub"].as_str().unwrap().parse().unwrap(),
+            device: config["device"].as_str().unwrap().parse().unwrap(),
+            wal_root: root.join("wal"),
+            quarantine: root.join("device-quarantine"),
+            catalog: config["catalog"].clone(),
+            grants: config["grants"].clone(),
+            kill_switch: Some(root.join("kill.json")),
+            targets: serde_json::from_value(config["targets"].clone()).unwrap(),
+            adapter: None,
+            profile: None, // NEVER bind a second producer endpoint.
+        },
+        Authority::open(root.join("device.db")).unwrap(),
+        Path::new(config["validator_path"].as_str().unwrap()),
+        Arc::new(|| Some(NOW)),
+    )
+    .unwrap()
+}
+fn client(root: &Path, config: &Value, applied: &Value) -> AppliedClient {
+    AppliedClient::new(AppliedBinding {
+        socket: root.join("producer"),
+        producer_uid: unsafe { libc::geteuid() },
+        principal: "m3-consumer".into(),
+        actor: format!("hub:{}", config["hub"].as_str().unwrap()),
+        target: config["grants"]["coglet"].as_str().unwrap().into(),
+        ticket: None,
+        generation: applied["generation"].as_u64().unwrap(),
+        commit: applied["commit"].as_str().unwrap().into(),
+        executable_sha256: applied["executable_sha256"].as_str().unwrap().into(),
+        router: config["hub"].as_str().unwrap().into(),
+    })
+    .unwrap()
+}
+fn emergency(root: &Path, config: &Value, stop: &str) -> EmergencyClient {
+    let mut binding = emergency_native::binding(
+        &root.join("producer"),
+        unsafe { libc::geteuid() },
+        &format!("hub:{}", config["hub"].as_str().unwrap()),
+        config["grants"]["coglet"].as_str().unwrap(),
+    );
+    binding.stop_operation_id = stop.into();
+    EmergencyClient::new(binding).unwrap()
+}
+fn command(root: &Path, label: &str) -> Command {
+    let mut command =
+        Command::new(std::env::var_os("COGLET_TEST_COGLETD").expect("explicit native binary"));
+    command
+        .arg("--router-service")
+        .arg(root.join("handoff-config.json"))
+        .env("TOKIO_WORKER_THREADS", "2")
+        .stdout(std::process::Stdio::null())
+        .stderr(std::fs::File::create(root.join(format!("{label}.log"))).unwrap());
+    command
+}
+async fn connect(
+    router: &Endpoint,
+    kernel: &Kernel,
+    target: &str,
+    actor: &str,
+) -> (
+    coglet_proto::transport::Session,
+    tokio::task::JoinHandle<()>,
+) {
+    let connection = tokio::time::timeout(Duration::from_secs(20), async {
+        router.accept().await.unwrap().await.unwrap()
+    })
+    .await
+    .expect("stock native connection");
+    let session = coglet_proto::transport::Session::new(
+        connection,
+        router.id(),
+        coglet_proto::transport::Role::Hub,
+    )
+    .unwrap();
+    let incoming = session.clone();
+    let k = kernel.clone();
+    let server = tokio::spawn(async move {
+        let _ = incoming.serve(Arc::new(k)).await;
+    });
+    tokio::time::timeout(Duration::from_secs(10), async {
+        loop {
+            let status = session
+                .request(json!({"method":"hub.status","target":target,
+                "correlation_id":"f0".repeat(16),"timeout_ms":1000,
+                "context":{"actor":actor},"params":{}}))
+                .await
+                .unwrap();
+            if status["type"] == "reply" {
+                break;
+            }
+            assert_eq!(status["error"]["code"], "unauthenticated", "{status}");
+            tokio::time::sleep(Duration::from_millis(10)).await;
+        }
+    })
+    .await
+    .expect("stock native enrollment");
+    (session, server)
+}
+async fn proof() {
+    let rendezvous = tempfile::tempdir().unwrap();
+    let ready = rendezvous.path().join("ready");
+    let child_log = std::fs::File::create(rendezvous.path().join("bootstrap.log")).unwrap();
+    let mut bootstrap = Daemon(
+        Command::new(std::env::current_exe().unwrap())
+            .args([
+                "--ignored",
+                "--exact",
+                "world_lifecycle::bootstrap_child",
+                "--nocapture",
+            ])
+            .env(managed_restart::CHILD_ENV, &ready)
+            .stdout(child_log.try_clone().unwrap())
+            .stderr(child_log)
+            .spawn()
+            .unwrap(),
+    );
+    tokio::time::timeout(Duration::from_secs(70), async {
+        while !ready.exists() {
+            assert!(
+                bootstrap.0.try_wait().unwrap().is_none(),
+                "bootstrap exited: {}",
+                std::fs::read_to_string(rendezvous.path().join("bootstrap.log")).unwrap()
+            );
+            tokio::time::sleep(Duration::from_millis(10)).await;
+        }
+    })
+    .await
+    .expect("original DEV-only deployment boundary");
+    let root = std::path::PathBuf::from(std::fs::read_to_string(&ready).unwrap());
+    std::fs::write(
+        std::env::var_os("COGLET_TEST_WORLD_LKG_CUSTODY").unwrap(),
+        root.to_str().unwrap(),
+    )
+    .unwrap();
+    let original = read(&root.join("handoff-applied.json"))["applied"].clone();
+    let mut config = read(&root.join("handoff-config.json"));
+    // Bootstrap is not behavioral evidence. Its whole process (all handlers,
+    // endpoints and WAL owners) dies before any genuine candidate is evaluated.
+    drop(bootstrap);
+    assert_no_wal_handles(&root);
+    let key = SecretKey::from_bytes(
+        &std::fs::read(root.join("hub.key"))
+            .unwrap()
+            .try_into()
+            .unwrap(),
+    );
+    let router = Endpoint::builder(presets::Minimal)
+        .secret_key(key.clone())
+        .alpns(vec![ALPN.to_vec()])
+        .bind()
+        .await
+        .unwrap();
+    let router_root = root.join("router");
+    let kernel = Kernel::open(&router_root, router.id(), Arc::new(|| Some(NOW))).unwrap();
+    let uid = unsafe { libc::geteuid() };
+    let target = config["grants"]["coglet"].as_str().unwrap().to_owned();
+    let actor = format!("hub:{}", router.id());
+    let (build, _protected) =
+        native::live_build("gridbot", &target, config["device"].as_str().unwrap());
+    let candidate = build.builder.compile(&build.request).unwrap();
+    let revision = "a4".repeat(16);
+    let qualified = candidate
+        .optimizer_build(
+            "repo:game",
+            Some(original["commit"].as_str().unwrap().into()),
+            &revision,
+        )
+        .unwrap();
+    let scope = qualified.scope().clone();
+    let qualified_files = qualified.files().clone();
+    let suite = native::suite(native::deployment(), "gridbot", 1);
+    let mut store = Store::open(router_root.join("kernel.db")).unwrap();
+    let epoch = Arc::new(AuthorityEpoch::open(&mut store, "optimizer").unwrap());
+    let anchor = std::time::Instant::now();
+    let operator = Operator::new(
+        OperatorPin {
+            uid,
+            actor: actor.clone(),
+            scope: scope.clone(),
+            replay: suite.pin().unwrap(),
+            ticket: None,
+            epoch: 1,
+            expires_at_ms: 60_100,
+        },
+        ed25519_dalek::SigningKey::from_bytes(&[67; 32]).verifying_key(),
+        epoch,
+        Arc::new(move || Ok(100 + u64::try_from(anchor.elapsed().as_millis()).unwrap())),
+    )
+    .unwrap();
+    let (peer, _other) = tokio::net::UnixStream::pair().unwrap();
+    let authority = Arc::new(
+        operator
+            .evaluate_world(&mut store, &peer, qualified, suite, None)
+            .unwrap(),
+    );
+    assert_eq!(authority.report().status, "passed");
+    // No daemon is alive here. This is trusted-local in-process embedding of the
+    // unchanged receiver custody, NOT a basis RPC or deserialized caller report.
+    let handler = stopped_handler(&root, &config);
+    let basis = operator.installed_basis(&peer, &handler).await.unwrap();
+    assert_eq!(basis.applied(), &original);
+    drop(handler);
+    assert_no_wal_handles(&root);
+    config["hub_addr"] = json!(router.addr().ip_addrs().next().unwrap());
+    let old_stop = "ea".repeat(16);
+    let future_stop = "eb".repeat(16);
+    config["profile"] = emergency_native::profile_with_stop(
+        &root.join("producer"),
+        uid,
+        &actor,
+        &target,
+        &old_stop,
+    );
+    write(&root.join("handoff-config.json"), &config);
+    let mut daemon = ManagedDaemon::spawn(&mut command(&root, "A")).unwrap();
+    let (session, server) = connect(&router, &kernel, &target, &actor).await;
+    let initial = client(&root, &config, &original);
+    kernel
+        .adopt_initial_promotion(uid, &"01".repeat(16), initial.clone())
+        .await
+        .unwrap();
+    let attested = initial.attest().await.unwrap();
+    let enabled = emergency_native::raw(&root.join("producer"), &actor, &target, "enable_output_lease",
+        json!({"generation":original["generation"],"commit":original["commit"],
+            "executable_sha256":original["executable_sha256"],"daemon_instance":attested.daemon_instance()})).await;
+    assert_eq!(enabled["ok"], true, "fresh initial cold gate: {enabled}");
+    kernel
+        .bind_policy_registry(&target, "application", "repo:game")
+        .await
+        .unwrap();
+    let policy = json!({"version":"0.1","status":"DRAFT","coglet":target,"revision":revision,
+        "control_role":"application","human_approval":false,
+        "gates":[{"kind":"journal_replay","suite":"native-world-v1","max_age_ms":10000},
+                 {"kind":"headless_game","suite":"native-world-v1","max_age_ms":10000}],
+        "probation":{"window_ms":1000,"health_interval_ms":10,"health_timeout_ms":100,
+            "max_consecutive_failures":2,"max_step_failures":3,"max_budget_violations":1}});
+    kernel
+        .install_policy(coglet_proto::wire::encode(&policy).unwrap(), None)
+        .await
+        .unwrap();
+    let caller = PromotionCaller {
+        actor: actor.clone(),
+        ticket: None,
+    };
+    let proposed = coglet_proto::wire::decode(
+        &kernel
+            .promotion_request(
+                caller.clone(),
+                coglet_proto::wire::encode(
+                    &json!({"version":"0.1","op":"propose","correlation_id":"f1".repeat(16),
+            "coglet":target,"candidate":scope.candidate,"base":original["commit"],
+            "expected_generation":original["generation"],"policy_revision":revision,
+            "gates":authority.reports().collect::<Vec<_>>()}),
+                )
+                .unwrap(),
+                authority.clone(),
+            )
+            .await
+            .unwrap(),
+    )
+    .unwrap();
+    assert_eq!(proposed["ok"], true, "{proposed}");
+    let admitted = coglet_proto::wire::decode(
+        &kernel
+            .promotion_request_installed(
+                caller,
+                coglet_proto::wire::encode(
+                    &json!({"version":"0.1","op":"promote","correlation_id":"f2".repeat(16),
+            "coglet":target,"proposal_id":proposed["result"]["proposal_id"],
+            "expected_generation":original["generation"]}),
+                )
+                .unwrap(),
+                basis,
+                authority.clone(),
+            )
+            .await
+            .unwrap(),
+    )
+    .unwrap();
+    assert_eq!(admitted["ok"], true, "{admitted}");
+    let db = rusqlite::Connection::open(router_root.join("kernel.db")).unwrap();
+    let (operation, generation): (String, String) = db.query_row(
+        "SELECT operation_id,generation FROM promotion_signing_reservations WHERE request_id=?1",
+        ["f2".repeat(16)], |r| Ok((r.get(0)?,r.get(1)?))).unwrap();
+    let generation = generation.parse::<u64>().unwrap();
+    let registration: String = db
+        .query_row(
+            "SELECT config FROM registry WHERE target=?1",
+            [&target],
+            |r| r.get(0),
+        )
+        .unwrap();
+    let registration: Value = serde_json::from_str(&registration).unwrap();
+    let signer = Arc::new(Signer {
+        root: router_root.clone(),
+        candidate: Mutex::new(Some(authority.qualify_installed(candidate).unwrap())),
+        sign: SignRequest {
+            uid,
+            operation_id: operation.clone(),
+            delegation_id: "fixture".into(),
+            base: Some(original["commit"].as_str().unwrap().into()),
+            generation,
+        },
+        delegation: Delegation {
+            id: "fixture".into(),
+            signed: registration["delegation"].clone(),
+        },
+        key,
+        calls: AtomicUsize::new(0),
+    });
+    let dispatched = kernel
+        .dispatch_promotion(
+            &target,
+            &operation,
+            session.clone(),
+            authority.clone(),
+            signer.clone(),
+        )
+        .await
+        .unwrap();
+    assert_eq!(dispatched["result"]["state"], "applied", "{dispatched}");
+    let artifact = store.build_artifact(uid, &operation).unwrap().unwrap();
+    assert_eq!(artifact.signed["base"], original["commit"]);
+    let applied_binding = json!({"generation":generation,"commit":scope.candidate,"executable_sha256":scope.wasm_sha256});
+    let applied_client = client(&root, &config, &applied_binding);
+    let applied = applied_client.attest().await.unwrap();
+    assert_eq!(applied.result()["receipt"], dispatched["result"]);
+    assert_eq!(
+        HealthClient::new(&applied)
+            .observe()
+            .await
+            .unwrap()
+            .result()
+            .output_lease_state,
+        OutputLeaseState::Revoked
+    );
+    let original_stop = emergency(&root, &config, &old_stop);
+    daemon
+        .retire_for_restart(applied_client.clone(), session.peer(), original_stop)
+        .await
+        .unwrap();
+    server.abort();
+    let _ = server.await;
+    assert_no_wal_handles(&root);
+    config["profile"] = emergency_native::profile_with_stop(
+        &root.join("producer"),
+        uid,
+        &actor,
+        &target,
+        &future_stop,
+    );
+    write(&root.join("handoff-config.json"), &config);
+    daemon.launch_replacement(&mut command(&root, "B")).unwrap();
+    let (session, server) = connect(&router, &kernel, &target, &actor).await;
+    let stop = emergency(&root, &config, &future_stop);
+    let recovered = daemon
+        .recover_closed(&session, &stop, &"ec".repeat(16))
+        .await
+        .unwrap();
+    assert_ne!(recovered.daemon_instance(), applied.daemon_instance());
+    assert_eq!(recovered.result(), applied.result());
+    let enabled = daemon.enable_recovered().await.unwrap();
+    let sample = HealthClient::new(&enabled).observe().await.unwrap();
+    assert_eq!(sample.result().attempt_fence, AttemptFence::Clear);
+    assert_eq!(
+        sample.result().output_lease_state,
+        OutputLeaseState::Enabled
+    );
+    let supervisor = ProbationSupervisor::new(
+        &operation,
+        session.peer(),
+        applied_client.clone(),
+        stop.clone(),
+    )
+    .unwrap();
+    // SAME Arc authority, SAME original Operator and live monotonic source. No
+    // persisted-report import, re-evaluation, fresh clock or deadline extension.
+    assert!(matches!(
+        kernel
+            .begin_promotion_probation(&supervisor, authority.clone())
+            .await
+            .unwrap(),
+        SupervisionDecision::Observing
+    ));
+    let mut cadence = tokio::time::interval(Duration::from_millis(10));
+    cadence.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Skip);
+    let deadline = tokio::time::Instant::now() + Duration::from_secs(5);
+    loop {
+        assert!(
+            tokio::time::Instant::now() < deadline,
+            "bounded native probation"
+        );
+        cadence.tick().await;
+        match kernel.check_promotion_probation(&supervisor).await.unwrap() {
+            SupervisionDecision::Observing => {}
+            SupervisionDecision::Stable => break,
+            other => panic!("authentic native probation refused: {other:?}"),
+        }
+    }
+    let state: (String, String, String) = db
+        .query_row(
+            "SELECT generation,live_commit,state FROM promotion_state WHERE target=?1",
+            [&target],
+            |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)),
+        )
+        .unwrap();
+    assert_eq!(
+        state,
+        (
+            generation.to_string(),
+            scope.candidate.clone(),
+            "stable".into()
+        )
+    );
+    let files: Vec<u8> = db
+        .query_row(
+            "SELECT files FROM promotion_lkg_snapshots WHERE operation=?1",
+            [&operation],
+            |r| r.get(0),
+        )
+        .unwrap();
+    let files: BTreeMap<String, String> = serde_json::from_slice(&files).unwrap();
+    assert_eq!(files, qualified_files);
+    assert_eq!(
+        coglet_proto::manage_patch::code_tree_hash(&files).unwrap(),
+        scope.candidate
+    );
+    assert_eq!(signer.calls.load(Ordering::SeqCst), 1);
+    assert_eq!(
+        db.query_row(
+            "SELECT count(*) FROM optimizer_native_evaluations_v1",
+            [],
+            |r| r.get::<_, i64>(0)
+        )
+        .unwrap(),
+        1
+    );
+    assert_eq!(
+        applied_client.attest().await.unwrap().result(),
+        applied.result()
+    );
+    let history = healthy_history(&db, &operation);
+    super::world_installed::retain_evidence(
+        "gridbot-live-lkg",
+        &store,
+        &db,
+        &proposed,
+        Some(&dispatched),
+        &authority.report().evidence_ref,
+    );
+    if let Some(evidence) = std::env::var_os("COGLET_M3_EVIDENCE_DIR") {
+        let evidence = std::path::PathBuf::from(evidence).join("gridbot-live-lkg");
+        std::fs::create_dir_all(&evidence).unwrap();
+        write(
+            &evidence.join("lkg.json"),
+            &json!({"operation":operation,"state":state,
+            "applied":applied.result(),"old_daemon":applied.daemon_instance(),"new_daemon":enabled.daemon_instance(),
+            "files":files,"signed":artifact.signed}),
+        );
+        write(&evidence.join("history.json"), &json!(history));
+    }
+    daemon.retire(&stop).await.unwrap();
+    server.abort();
+    let _ = server.await;
+    restore::proof(
+        &root,
+        &config,
+        &router,
+        &kernel,
+        &build.builder,
+        &build.request,
+        &revision,
+        applied.result(),
+        &files,
+        &signer.key,
+    )
+    .await;
+    router.close().await;
+    eprintln!(
+        "authentic compiled Gridbot qualified retained LKG generation {generation}; original live Operator/clock across cold native receiver; one evaluation, one signature"
+    );
+}
+#[path = "world_lifecycle_history.rs"]
+mod history;
+#[path = "world_lkg_restore.rs"]
+mod restore;
+use history::healthy_history;
+
+struct Signer {
+    root: std::path::PathBuf,
+    candidate: Mutex<Option<Candidate>>,
+    sign: SignRequest,
+    delegation: Delegation,
+    key: SecretKey,
+    calls: AtomicUsize,
+}
+impl PromotionBoundary for Signer {
+    fn prepare(
+        &self,
+        binding: &GateBinding,
+        generation: u64,
+    ) -> coglet_hub::Result<BoundaryIntent> {
+        assert_eq!(self.calls.fetch_add(1, Ordering::SeqCst), 0);
+        assert_eq!(generation, self.sign.generation);
+        assert_eq!(binding.base, self.sign.base);
+        let mut store = Store::open(self.root.join("kernel.db"))?;
+        let snapshot = store.installed_promotion_snapshot(&self.sign.operation_id)?;
+        let artifact = self
+            .candidate
+            .lock()
+            .unwrap()
+            .take()
+            .unwrap()
+            .sign_reserved_installed_and_retain(
+                &mut store,
+                &self.sign,
+                &self.delegation,
+                &self.key,
+                &Authority::open(self.root.join("kernel.db"))?,
+                || Some(NOW),
+            )?;
+        Ok(BoundaryIntent {
+            sha256: hash(&artifact.patch),
+            patch: artifact.patch,
+            base_files: snapshot.snapshot().files.clone(),
+        })
+    }
+}

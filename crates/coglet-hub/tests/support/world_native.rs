@@ -77,6 +77,28 @@ pub fn suite(tools: WorldDeployment, world: &str, minimum_actions: u32) -> Nativ
     .unwrap()
 }
 pub fn live_build(world: &str, coglet: &str, device: &str) -> (Fixture, TempDir) {
+    live_build_variant(world, coglet, device, false)
+}
+pub fn live_build_variant(
+    world: &str,
+    coglet: &str,
+    device: &str,
+    reverse: bool,
+) -> (Fixture, TempDir) {
+    live_build_with_pins(world, coglet, device, reverse, 0)
+}
+// Shared file also compiles in the component-only m3_world target.
+#[allow(dead_code)]
+pub fn live_build_identity_variant(world: &str, coglet: &str, device: &str) -> (Fixture, TempDir) {
+    live_build_with_pins(world, coglet, device, false, 1)
+}
+fn live_build_with_pins(
+    world: &str,
+    coglet: &str,
+    device: &str,
+    reverse: bool,
+    identity_offset: u64,
+) -> (Fixture, TempDir) {
     let mut f = fixture();
     let protected = tempfile::tempdir().unwrap();
     let mut manifest: Value =
@@ -120,7 +142,9 @@ pub fn live_build(world: &str, coglet: &str, device: &str) -> (Fixture, TempDir)
         f.dir.path().join("pilot-recipe.json"),
         serde_json::to_vec(&json!({
             "compiler":"pilot-rustc.txt","arguments":arguments,"source":"pilot.rs",
-            "output":"guest.wat","COGLET_PILOT_ID":manifest["id"]
+            "output":"guest.wat","COGLET_PILOT_ID":manifest["id"],
+            "COGLET_PILOT_REVERSE_GRIDBOT":if reverse {"1"} else {"0"},
+            "COGLET_PILOT_ACTION_ID_OFFSET":identity_offset
         }))
         .unwrap(),
     )
@@ -131,6 +155,11 @@ pub fn live_build(world: &str, coglet: &str, device: &str) -> (Fixture, TempDir)
         .arg("-o")
         .arg(&wasm_path)
         .env("COGLET_PILOT_ID", manifest["id"].as_str().unwrap())
+        .env(
+            "COGLET_PILOT_REVERSE_GRIDBOT",
+            if reverse { "1" } else { "0" },
+        )
+        .env("COGLET_PILOT_ACTION_ID_OFFSET", identity_offset.to_string())
         .status()
         .unwrap();
     assert!(compiled.success(), "actual bounded Rust source compilation");
