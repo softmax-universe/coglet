@@ -145,8 +145,14 @@ Policy remains DRAFT and no policy-v0 tag is authorized.
 `InstalledPatchBasis`, not caller JSON or preinstall staging. Under the sole Store
 writer it matches the current router/device/grant/delegation and exact reader
 actor/ticket, proposed state/tree/applied generation, original proposal base, and
-this Store's adopted initial applied identity. Later activation provenance refuses
-until separately integrated. The reservation burns strictly above live generation,
+either this Store's adopted initial applied identity or complete stable activation
+custody. The stable branch requires the current LKG generation/operation, immutable
+stable health and applied pins, original stable proposal, unpoisoned check guard,
+full reconstructed code, original signed patch, dispatch attempt and applied
+receipt. It compares the complete original applied lineage; a matching tree or
+applied receipt alone is insufficient. Historical actor/ticket stays original and
+is never remapped to the current reader. Old dispatch eligibility is not renewed.
+The reservation burns strictly above live generation,
 router burned watermark AND receiver floor; bounded immutable basis retention and
 its audit commit in that same transaction. Admission rechecks the basis after the
 reservation cut. A lost reply replays the original receipt without reallocation.
@@ -163,7 +169,12 @@ The in-process operator-saga bridge uses fixture gate/build authorization, with
 seeded router burns explicitly labelled allocator controls; an unwitnessed receiver
 watermark is rejected, not forged into usable evidence. Production
 operator authority, installed-R3 replay, durable automatic LKG restore/containment
-and all six native M3 acceptance gates remain separate requirements.
+and all six native M3 acceptance gates remain separate requirements. Stable
+provenance positives currently use scripted authenticated producer component
+fixtures. The real in-process installed-patch proof confirms that activation
+revokes its daemon's output gate and a same-instance enable refuses. A managed
+restart/lease handoff and real healthy stable-to-successor admission remain
+unqualified; this component must not be reported as that end-to-end proof.
 
 `Kernel::promotion_time` is a trusted-local observation API, not a supervisor or
 activation authority. It samples the runtime's existing native BOOTTIME / Apple

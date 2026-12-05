@@ -520,6 +520,26 @@ pub async fn exercise(
         json!({"actor":reader.actor,"method":"manage.patch"})
     );
     assert_eq!(applied.result()["generation"], 13);
+    // Real producer limitation, not a healthy-stable qualification: an
+    // installed code revision permanently revokes this daemon's output gate.
+    // A managed restart/lease handoff remains necessary before real probation.
+    let enabled = super::emergency_native::raw(
+        &fixture.join("producer"),
+        &reader.actor,
+        target,
+        "enable_output_lease",
+        json!({"generation":13,"commit":applied.result()["commit"],
+            "executable_sha256":applied.result()["executable_sha256"],
+            "daemon_instance":applied.daemon_instance()}),
+    )
+    .await;
+    assert_eq!(enabled["ok"], false, "{enabled}");
+    assert_eq!(enabled["error"]["code"], "permission_denied", "{enabled}");
+    let subsequent = handler
+        .installed_patch_basis(target, &reader)
+        .await
+        .unwrap();
+    assert_eq!(subsequent.applied(), applied.result());
 }
 
 struct InstalledSigner {

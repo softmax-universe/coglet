@@ -29,9 +29,9 @@ fn require(ok: bool) -> Result<()> {
     if ok { Ok(()) } else { Err(Error::Denied) }
 }
 
-/// Validate against current sole-Store authority and the exact original adopted
-/// installation. Subsequent activations need their own provenance bridge and
-/// deliberately refuse here. Called in BOTH reservation and admission writers.
+/// Validate current sole-Store authority and either the exact adopted initial
+/// installation or complete stable activation custody. Applied-but-not-stable
+/// subsequent activations refuse. Called in BOTH reservation and admission writers.
 pub(super) fn check(
     tx: &Transaction<'_>,
     hub: iroh::EndpointId,
@@ -48,6 +48,10 @@ pub(super) fn check(
             && basis.router() == hub.to_string()
             && basis.device() == r.device
             && basis.target() == target
+            && basis.applied()["target"] == target
+            && basis.applied()["router"] == hub.to_string()
+            && basis.applied()["generation"].as_u64() == Some(basis.applied_generation())
+            && basis.applied()["commit"] == basis.tree()
             && basis.grant_generation() == r.grant_generation
             && Some(basis.delegation_generation())
                 == r.delegation["statement"]["generation"].as_u64()
@@ -70,21 +74,26 @@ pub(super) fn check(
             && state == "proposed"
             && proposal.as_deref() == request["proposal_id"].as_str(),
     )?;
-    let (initial_generation, initial_tree, identity): (String, String, Vec<u8>) = tx
+    let initial: Option<(String, String, Vec<u8>)> = tx
         .query_row(
             "SELECT generation,tree,identity FROM promotion_initial_installations_v1
          WHERE target=?1 AND length(identity)<=65536",
             [target],
             |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)),
         )
-        .optional()?
-        .ok_or(Error::Denied)?;
-    let identity = wire::decode(&identity).map_err(|_| Error::Invalid)?;
-    require(
-        initial_generation == generation
-            && initial_tree == basis.tree()
-            && identity["applied"] == *basis.applied(),
-    )?;
+        .optional()?;
+    let initial_matches = match initial {
+        Some((g, tree, identity)) if g == generation && tree == basis.tree() => {
+            wire::decode(&identity).map_err(|_| Error::Invalid)?["applied"] == *basis.applied()
+        }
+        _ => false,
+    };
+    if !initial_matches {
+        #[cfg(unix)]
+        stable_provenance(tx, basis.device(), basis.applied(), basis.files())?;
+        #[cfg(not(unix))]
+        return Err(Error::Denied);
+    }
     let original: Vec<u8> = tx.query_row(
         "SELECT input FROM promotion_proposals WHERE id=?1 AND target=?2 AND state='proposed' AND length(input)<=65536",
         params![proposal,target], |r|r.get(0),
@@ -93,6 +102,102 @@ pub(super) fn check(
     require(
         original["base"] == basis.tree()
             && original["expected_generation"].as_u64() == Some(basis.applied_generation()),
+    )
+}
+
+/// Historical stable custody, not authority to dispatch the old operation. The
+/// caller supplies only producer-owned applied evidence; the current reader is
+/// checked separately and never substituted for the original actor/ticket.
+#[cfg(unix)]
+pub(super) fn stable_provenance(
+    tx: &Transaction<'_>,
+    device: &str,
+    applied: &Value,
+    files: &std::collections::BTreeMap<String, String>,
+) -> Result<()> {
+    use super::{dispatch::custody, dispatch_check};
+    use coglet_proto::authority::patches::PatchOperation;
+    use sha2::{Digest, Sha256};
+
+    bounded_applied(applied)?;
+    let text = |field: &str| applied[field].as_str().ok_or(Error::Denied);
+    let target = text("target")?;
+    let generation = applied["generation"].as_u64().ok_or(Error::Denied)?;
+    let operation = applied["code"]["operation_id"]
+        .as_str()
+        .ok_or(Error::Denied)?;
+    let scope = &applied["code"]["scope"];
+    let binding = dispatch_check::CodeBinding {
+        target,
+        actor: scope["actor"].as_str().ok_or(Error::Denied)?,
+        ticket: match scope.get("ticket") {
+            None => None,
+            Some(value) => Some(value.as_str().ok_or(Error::Denied)?),
+        },
+        commit: text("commit")?,
+        executable_sha256: text("executable_sha256")?,
+        router: text("router")?,
+        generation,
+    };
+    // The latest pointer alone is mutable. Intersect immutable stable history,
+    // original applied pins, original stable proposal and unpoisoned check guard.
+    let (proposal, saved_files, pinned, bundle): (String, Vec<u8>, Vec<u8>, Vec<u8>) = tx.query_row(
+        "SELECT s.proposal,s.files,p.applied,o.bundle
+         FROM promotion_lkg_current c JOIN promotion_lkg_snapshots s USING(target,generation)
+         JOIN promotion_probation_history h ON h.operation=s.operation AND h.token=s.health_token AND h.decision='stable'
+         JOIN promotion_probation_pins p ON p.operation=s.operation
+         JOIN promotion_probation_checks k ON k.operation=s.operation AND k.pending IS NULL AND k.poisoned=0
+         JOIN promotion_proposals q ON q.id=s.proposal AND q.target=s.target AND q.state='stable'
+         JOIN promotion_outbox o ON o.operation_id=s.operation AND o.proposal=s.proposal AND o.target=s.target AND o.generation=s.generation
+         WHERE s.target=?1 AND s.generation=?2 AND s.commit_hash=?3 AND s.operation=?4
+           AND length(s.files) BETWEEN 2 AND ?5 AND length(p.applied) BETWEEN 1 AND 65536
+           AND length(o.bundle) BETWEEN 1 AND ?6",
+        params![target, generation.to_string(), binding.commit, operation,
+            dispatch_check::MAX_BASE_JSON as i64, wire::MAX_FRAME as i64],
+        |r| Ok((r.get(0)?,r.get(1)?,r.get(2)?,r.get(3)?)),
+    ).optional()?.ok_or(Error::Denied)?;
+    let pinned: Value = serde_json::from_slice(&pinned)?;
+    require(pinned["result"] == *applied)?;
+    let identity = dispatch_check::historical_binding(
+        tx,
+        operation,
+        &binding,
+        device.parse().map_err(|_| Error::Invalid)?,
+    )?;
+    require(identity.proposal == proposal)?;
+    let full = dispatch_check::encode_base(files)?;
+    require(
+        saved_files == full && dispatch_check::historical_code(tx, operation, &binding)? == full,
+    )?;
+
+    // Independently match original signed bytes, dispatch request and terminal
+    // receipt. An accepted or merely applied patch without stable health cannot
+    // enter through this branch. No current eligibility of the old ticket is used.
+    require(wire::encode(&applied["code"]["patch"]).map_err(|_| Error::Invalid)? == bundle)?;
+    let attempt = custody::attempt(tx, operation)?.ok_or(Error::Denied)?;
+    let request = attempt.request()?;
+    let digest = hex::encode(Sha256::digest(&bundle));
+    attempt.matches(&request, &digest)?;
+    let mut original_scope = request["context"].clone();
+    original_scope["method"] = json!("manage.patch");
+    let original = PatchOperation::new(
+        binding.router.parse().map_err(|_| Error::Invalid)?,
+        &request,
+    )
+    .map_err(|_| Error::Denied)?;
+    let terminal = custody::terminal(tx, operation)?.ok_or(Error::Denied)?;
+    require(
+        request["method"] == "manage.patch"
+            && request["target"] == target
+            && request["correlation_id"] == operation
+            && request["params"]["size"].as_u64() == Some(bundle.len() as u64)
+            && request["params"]["sha256"] == digest
+            && original_scope == *scope
+            && applied["code"]["intent"] == original.intent()
+            && applied["boundary"]["kind"] == "code"
+            && applied["boundary"]["operation_id"] == operation
+            && terminal["result"]["state"] == "applied"
+            && terminal["result"] == applied["receipt"],
     )
 }
 

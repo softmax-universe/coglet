@@ -303,11 +303,49 @@ pub(super) struct ProbationIdentity {
     pub(super) base: Option<String>,
 }
 
+/// Historical code identity only. No socket, local principal, lease or current
+/// dispatch authority is manufactured when checking retained stable provenance.
+#[cfg(unix)]
+pub(super) struct CodeBinding<'a> {
+    pub target: &'a str,
+    pub actor: &'a str,
+    pub ticket: Option<&'a str>,
+    pub commit: &'a str,
+    pub executable_sha256: &'a str,
+    pub generation: u64,
+    pub router: &'a str,
+}
+
+#[cfg(unix)]
+impl<'a> From<&'a super::local_applied::AppliedBinding> for CodeBinding<'a> {
+    fn from(b: &'a super::local_applied::AppliedBinding) -> Self {
+        Self {
+            target: &b.target,
+            actor: &b.actor,
+            ticket: b.ticket.as_deref(),
+            commit: &b.commit,
+            executable_sha256: &b.executable_sha256,
+            generation: b.generation,
+            router: &b.router,
+        }
+    }
+}
+
 #[cfg(unix)]
 pub(super) fn probation_binding(
     tx: &Transaction<'_>,
     operation: &str,
     binding: &super::local_applied::AppliedBinding,
+    device: EndpointId,
+) -> Result<ProbationIdentity> {
+    historical_binding(tx, operation, &binding.into(), device)
+}
+
+#[cfg(unix)]
+pub(super) fn historical_binding(
+    tx: &Transaction<'_>,
+    operation: &str,
+    binding: &CodeBinding<'_>,
     device: EndpointId,
 ) -> Result<ProbationIdentity> {
     let (bytes, generation, proposal): (Vec<u8>, String, String) = tx
@@ -340,7 +378,7 @@ pub(super) fn probation_binding(
         || intent["binding"]["candidate"] != binding.commit
         || intent["binding"]["wasm_sha256"] != binding.executable_sha256
         || caller.actor != binding.actor
-        || caller.ticket.as_ref().map(|t| &t.ticket_id) != binding.ticket.as_ref()
+        || caller.ticket.as_ref().map(|t| t.ticket_id.as_str()) != binding.ticket
         || canonical_u64(&generation)? != binding.generation
     {
         return Err(Error::Denied);
@@ -357,7 +395,16 @@ pub(super) fn probation_code(
     operation: &str,
     binding: &super::local_applied::AppliedBinding,
 ) -> Result<Vec<u8>> {
-    let row = Retained::load(tx, &binding.target, operation)?;
+    historical_code(tx, operation, &binding.into())
+}
+
+#[cfg(unix)]
+pub(super) fn historical_code(
+    tx: &Transaction<'_>,
+    operation: &str,
+    binding: &CodeBinding<'_>,
+) -> Result<Vec<u8>> {
+    let row = Retained::load(tx, binding.target, operation)?;
     let intent = wire::decode(&row.metadata.intent).map_err(|_| Error::Invalid)?;
     if intent.get("domain").is_some() && intent["domain"] != SIGNED_DOMAIN {
         return Err(Error::Denied);
@@ -374,12 +421,12 @@ pub(super) fn probation_code(
     let base = intent["binding"]["base"].as_str();
     let candidate = prepare_code(
         &patch,
-        &binding.router,
-        &binding.target,
+        binding.router,
+        binding.target,
         &row.base,
         base,
         prior,
-        &binding.executable_sha256,
+        binding.executable_sha256,
     )?;
     encode_base(candidate.files())
 }

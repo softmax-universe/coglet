@@ -1053,6 +1053,109 @@ async fn stable_retains_full_code_and_original_evidence_at_uint64_max_across_reo
 }
 
 #[tokio::test]
+async fn stable_provenance_requires_complete_original_custody_after_reopen() {
+    use super::super::installed_basis::stable_provenance;
+    let rig = Rig::new(true).await;
+    let applied = &rig.applied["result"];
+    let files = fixture_files();
+    let device = rig.device.to_string();
+    let mut db = rig.db();
+    // An original applied receipt is not stable evaluation evidence.
+    assert!(stable_provenance(&db.transaction().unwrap(), &device, applied, &files).is_err());
+    start(&rig).await;
+    assert!(stable_provenance(&db.transaction().unwrap(), &device, applied, &files).is_err());
+    let kernel = rig.open();
+    let final_health = approach_expiry(&rig, &kernel).await;
+    let ordinary = rig.ordinary(final_health);
+    assert!(matches!(
+        rig.check(&kernel).await.unwrap(),
+        SupervisionDecision::Stable
+    ));
+    ordinary.await.unwrap();
+    drop(db);
+    let mut db = rig.db();
+    // Deliberate missing-link probes below must reach the provenance checker,
+    // not stop first at SQLite's normal referential-integrity protection.
+    db.execute_batch("PRAGMA foreign_keys=OFF").unwrap();
+    let tx = db.transaction().unwrap();
+    stable_provenance(&tx, &device, applied, &files).unwrap();
+    // Same code tree is insufficient if generation/operation/receipt/scope or
+    // complete lineage differs; omitted tickets must not become JSON null.
+    for (pointer, value) in [
+        ("/generation", json!(rig.binding.generation + 1)),
+        ("/code/operation_id", json!("f".repeat(32))),
+        ("/code/scope/actor", json!("other")),
+        ("/code/scope/ticket", Value::Null),
+        ("/receipt/state", json!("queued")),
+        ("/boundary/operation_id", json!("f".repeat(32))),
+        ("/record_offset", json!(0)),
+        (
+            "/initial/router",
+            json!(SecretKey::generate().public().to_string()),
+        ),
+    ] {
+        let mut changed = applied.clone();
+        if pointer == "/code/scope/ticket" {
+            changed["code"]["scope"]["ticket"] = value;
+        } else {
+            *changed.pointer_mut(pointer).unwrap() = value;
+        }
+        assert!(
+            stable_provenance(&tx, &device, &changed, &files).is_err(),
+            "{pointer}"
+        );
+    }
+    let mut different_files = files.clone();
+    different_files.insert("extra".into(), "01".into());
+    assert!(stable_provenance(&tx, &device, applied, &different_files).is_err());
+    assert!(
+        stable_provenance(
+            &tx,
+            &SecretKey::generate().public().to_string(),
+            applied,
+            &files
+        )
+        .is_err()
+    );
+    // Each historical link is mandatory. Transaction-local corruption probes
+    // remove guards explicitly, then roll back both data and guard changes.
+    for table in [
+        "promotion_lkg_current",
+        "promotion_lkg_snapshots",
+        "promotion_probation_history",
+        "promotion_probation_pins",
+        "promotion_probation_checks",
+        "promotion_proposals",
+        "promotion_outbox",
+        "promotion_outbox_commitments",
+        "promotion_outbox_bases",
+        "promotion_dispatch_attempts",
+        "promotion_dispatch_receipts",
+    ] {
+        tx.execute_batch("SAVEPOINT corrupt").unwrap();
+        let triggers: Vec<String> = tx
+            .prepare("SELECT name FROM sqlite_master WHERE type='trigger' AND tbl_name=?1")
+            .unwrap()
+            .query_map([table], |r| r.get(0))
+            .unwrap()
+            .map(|r| r.unwrap())
+            .collect();
+        for trigger in triggers {
+            tx.execute_batch(&format!("DROP TRIGGER {trigger}"))
+                .unwrap();
+        }
+        tx.execute(&format!("DELETE FROM {table}"), []).unwrap();
+        assert!(
+            stable_provenance(&tx, &device, applied, &files).is_err(),
+            "missing {table}"
+        );
+        tx.execute_batch("ROLLBACK TO corrupt; RELEASE corrupt")
+            .unwrap();
+        stable_provenance(&tx, &device, applied, &files).unwrap();
+    }
+}
+
+#[tokio::test]
 async fn initial_health_requires_running_with_an_enabled_gate_before_live_publication() {
     for (field, value) in [("output_lease_state", "closed"), ("lifecycle", "stopped")] {
         let rig = Rig::new(true).await;
