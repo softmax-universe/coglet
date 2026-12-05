@@ -93,7 +93,7 @@ final class ComposioSessionTests: MCPHostTestCase {
     func testSelectedAccountGetsDistinctVaultScopedSessionAndSecretsAreRegistered() throws {
         let provider = Provider(), http = HTTP(), scrubber = SecretScrubber(), backend = make(provider, http, scrubber)
         _ = try backend.discover(timeout: 1, token: MCPCancellationToken())
-        let result = try backend.call(tool: "read", account: "work", argsJSON: "{}", timeout: 1, token: MCPCancellationToken())
+        let result = try backend.call(tool: "read", schemaSHA256: MCPPolicy.schemaDigest(#"{"type":"object"}"#), account: "work", argsJSON: "{}", timeout: 1, token: MCPCancellationToken())
         XCTAssertEqual(provider.requests.count, 2); XCTAssertEqual(provider.requests.last!, "work")
         XCTAssertFalse(String(decoding: try scrubber.jsonData(result), as: UTF8.self).contains("leased-secret"))
         // Account scoping is a vault/session property, never an invented MCP
@@ -120,7 +120,7 @@ final class ComposioSessionTests: MCPHostTestCase {
         let provider = Provider(), http = HTTP(), backend = make(provider, http)
         let token = MCPCancellationToken(); token.revoke()
         XCTAssertThrowsError(try backend.discover(timeout: 1, token: token)) { XCTAssertEqual(($0 as? MCPFailure)?.code, "cancelled") }
-        XCTAssertThrowsError(try backend.call(tool: "read", account: "work", argsJSON: "{}", timeout: 1, token: token))
+        XCTAssertThrowsError(try backend.call(tool: "read", schemaSHA256: MCPPolicy.schemaDigest(#"{"type":"object"}"#), account: "work", argsJSON: "{}", timeout: 1, token: token))
         XCTAssertTrue(provider.requests.isEmpty); XCTAssertTrue(http.calls.isEmpty)
         _ = try backend.discover(timeout: 1, token: MCPCancellationToken())
         XCTAssertEqual(backend.accounts().0, .connected)
@@ -169,7 +169,7 @@ final class ComposioSessionTests: MCPHostTestCase {
         let before = http.calls.count, toolsBefore = http.toolCalls.count
         let caller = MCPCancellationToken()
         http.onPost = { backend.stop() }
-        XCTAssertThrowsError(try backend.call(tool: "send", account: "work", argsJSON: "{}", timeout: 1, token: caller)) {
+        XCTAssertThrowsError(try backend.call(tool: "send", schemaSHA256: MCPPolicy.schemaDigest(#"{"type":"object"}"#), account: "work", argsJSON: "{}", timeout: 1, token: caller)) {
             XCTAssertEqual(($0 as? MCPFailure)?.code, "cancelled")
         }
         XCTAssertFalse(caller.isRevoked, "the backend must own authority independently of its caller")
@@ -215,7 +215,7 @@ final class ComposioSessionTests: MCPHostTestCase {
         // Different account forces a fresh lease; stop lands while it is in flight.
         // The token is deliberately NOT revoked: the epoch alone must reject the stale lease.
         let callsBefore = http.calls.count
-        XCTAssertThrowsError(try backend.call(tool: "read", account: "other", argsJSON: "{}", timeout: 1, token: MCPCancellationToken())) {
+        XCTAssertThrowsError(try backend.call(tool: "read", schemaSHA256: MCPPolicy.schemaDigest(#"{"type":"object"}"#), account: "other", argsJSON: "{}", timeout: 1, token: MCPCancellationToken())) {
             XCTAssertEqual(($0 as? MCPFailure)?.code, "cancelled")
         }
         XCTAssertEqual(http.calls.count, callsBefore, "stale lease must not reach the network")

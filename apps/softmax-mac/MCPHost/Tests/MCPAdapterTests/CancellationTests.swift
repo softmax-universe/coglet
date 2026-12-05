@@ -75,7 +75,7 @@ final class MCPAdapterStopAdmissionTests: MCPHostTestCase {
         func discover(timeout: TimeInterval, token: MCPCancellationToken) throws -> [MCPDiscoveredTool] {
             [.init(name: "echo", schemaJSON: #"{"type":"object"}"#)]
         }
-        func call(tool: String, account: String?, argsJSON: String, timeout: TimeInterval, token: MCPCancellationToken) throws -> Data {
+        func call(tool: String, schemaSHA256: String, account: String?, argsJSON: String, timeout: TimeInterval, token: MCPCancellationToken) throws -> Data {
             defer { finished.signal() }
             // Everything the adapter could check has been checked; now `stop` lands.
             reachedBoundary.signal()
@@ -157,7 +157,7 @@ final class MCPAdapterStopAdmissionTests: MCPHostTestCase {
                 try token.check()
                 return []
             }
-            func call(tool: String, account: String?, argsJSON: String, timeout: TimeInterval, token: MCPCancellationToken) throws -> Data {
+            func call(tool: String, schemaSHA256: String, account: String?, argsJSON: String, timeout: TimeInterval, token: MCPCancellationToken) throws -> Data {
                 Data(#"{"content":[],"isError":false}"#.utf8)
             }
             func stop() { proceed.signal() }

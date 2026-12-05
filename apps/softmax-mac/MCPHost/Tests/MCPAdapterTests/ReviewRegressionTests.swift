@@ -36,7 +36,7 @@ final class MCPRefreshCancellationTests: MCPHostTestCase {
             XCTAssertFalse(token.isRevoked, "this regression is cancellation of an old shared process under a LIVE generation")
             throw failure
         }
-        func call(tool: String, account: String?, argsJSON: String, timeout: TimeInterval, token: MCPCancellationToken) throws -> Data { Data() }
+        func call(tool: String, schemaSHA256: String, account: String?, argsJSON: String, timeout: TimeInterval, token: MCPCancellationToken) throws -> Data { Data() }
         func stop() {}
     }
 

@@ -79,9 +79,8 @@ public struct MCPCatalogChange: Sendable, Equatable {
     public let addedWrites: Int
 }
 
-/// Only trusted host configuration can install pins. Discovery has no authority.
-/// One coordinator serializes refresh/dispatch; blocking network/UI work happens
-/// on a worker queue, never the adapter session's health/kill queue.
+/// Trusted host configuration installs pins. Catalog discovery controls visibility
+/// and revocation. Backends independently verify the approved schema at dispatch.
 public final class MCPPolicy: @unchecked Sendable {
     private let lock = NSLock()
     private struct ToolKey: Hashable { let server: String; let tool: String }
@@ -181,6 +180,13 @@ public final class MCPPolicy: @unchecked Sendable {
     public func authorize(operation: String, server: String, tool: String, account: String?,
                           accounts: [MCPAccount], argsJSON: String, summary: String?,
                           permittedOperations: Set<String>) throws -> (MCPToolPin, String?) {
+        let (pin, selected, _) = try authorizeCall(operation: operation, server: server, tool: tool, account: account,
+            accounts: accounts, argsJSON: argsJSON, summary: summary, permittedOperations: permittedOperations)
+        return (pin, selected)
+    }
+    func authorizeCall(operation: String, server: String, tool: String, account: String?,
+                       accounts: [MCPAccount], argsJSON: String, summary: String?,
+                       permittedOperations: Set<String>) throws -> (MCPToolPin, String?, MCPCancellationToken) {
         guard permittedOperations.contains(operation), ["mcp.call", "mcp.write_call"].contains(operation) else {
             throw MCPFailure("permission_denied")
         }
@@ -188,10 +194,12 @@ public final class MCPPolicy: @unchecked Sendable {
         guard argsJSON.utf8.count <= 65_536 else { throw MCPFailure("resource_exhausted") }
         guard argsJSON.utf8.count >= 2 else { throw MCPFailure("invalid_argument") }
         lock.lock()
-        let pin = pins[Self.key(server, tool)]
+        let key = Self.key(server, tool)
+        let pin = pins[key]
+        let authority = authorities[key]
         let digest = discovered[server]?[tool]
         lock.unlock()
-        guard let pin, digest == pin.schemaSHA256,
+        guard let pin, let authority, digest == pin.schemaSHA256,
               (operation == "mcp.call" ? pin.effect == .read : pin.effect == .write) else {
             throw MCPFailure("permission_denied", "unknown, changed, or wrong-effect tool")
         }
@@ -207,7 +215,7 @@ public final class MCPPolicy: @unchecked Sendable {
             guard let summary, !summary.isEmpty, summary.utf8.count <= 256 else { throw MCPFailure("invalid_argument") }
         }
         try MCPJSONSchema.validate(argsJSON, schemaJSON: pin.schemaJSON)
-        return (pin, selected)
+        return (pin, selected, authority)
     }
     public func consent(pin: MCPToolPin, account: String?, argsJSON: String, summary: String) throws -> MCPConsent {
         let clean = try scrubber.jsonData(Data(argsJSON.utf8))

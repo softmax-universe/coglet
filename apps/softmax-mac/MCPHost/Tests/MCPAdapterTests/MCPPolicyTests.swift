@@ -109,7 +109,7 @@ final class MCPApprovalTests: MCPHostTestCase {
         let id = "test"; let kind = "local_stdio"; let lock = NSLock(); var calls = 0
         func accounts() -> (MCPConnectionStatus, [MCPAccount]) { (.connected, []) }
         func discover(timeout: TimeInterval, token: MCPCancellationToken) throws -> [MCPDiscoveredTool] { [.init(name: "send", schemaJSON: #"{"type":"object"}"#)] }
-        func call(tool: String, account: String?, argsJSON: String, timeout: TimeInterval, token: MCPCancellationToken) throws -> Data {
+        func call(tool: String, schemaSHA256: String, account: String?, argsJSON: String, timeout: TimeInterval, token: MCPCancellationToken) throws -> Data {
             lock.lock(); calls += 1; lock.unlock(); return Data(#"{"content":[],"isError":false}"#.utf8)
         }
         func stop() {}

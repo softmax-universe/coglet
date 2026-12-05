@@ -119,7 +119,8 @@ final class FakeMCPServer: @unchecked Sendable {
         case "notifications/initialized":
             return StubReply(status: 202, headers: [:], chunks: [])
         case "tools/list":
-            return Self.json(Self.rpc(id: id, result: ["tools": [["name": "read", "inputSchema": ["type": "object"]]]]))
+            let names = request.url.query == nil ? ["read"] : ["read", "send"]
+            return Self.json(Self.rpc(id: id, result: ["tools": names.map { ["name": $0, "inputSchema": ["type": "object"]] }]))
         case "tools/call":
             return Self.json(Self.rpc(id: id, result: ["content": [["type": "text", "text": "done"]]]))
         default:
@@ -139,7 +140,7 @@ final class LeaseSource: ComposioLeaseProvider, @unchecked Sendable {
     var leases: Int { lock.lock(); defer { lock.unlock() }; return _leases }
     func lease(server: String, account: String?, timeout: TimeInterval, token: MCPCancellationToken) throws -> ComposioLease? {
         lock.lock(); _leases += 1; lock.unlock()
-        return ComposioLease(endpoint: URL(string: "https://mcp.composio.test/session")!, headers: headers,
+        return ComposioLease(endpoint: URL(string: account == nil ? "https://mcp.composio.test/session" : "https://mcp.composio.test/session?selected=1")!, headers: headers,
                              expiresUnixSeconds: UInt64(wall().timeIntervalSince1970) + ttl,
                              accounts: [.init(id: "work", label: "Work")], secrets: ["leased-secret"], selectedAccount: selectedAccountOverride ?? account)
     }
@@ -200,26 +201,26 @@ final class StreamableHTTPTests: MCPHostTestCase {
         do { try body(); return nil } catch { return (error as? MCPFailure)?.code ?? "\(error)" }
     }
     func send(_ http: ComposioMCPBackend, timeout: TimeInterval = 5, token: MCPCancellationToken = MCPCancellationToken()) throws {
-        _ = try http.call(tool: "send", account: "work", argsJSON: "{}", timeout: timeout, token: token)
+        _ = try http.call(tool: "send", schemaSHA256: MCPPolicy.schemaDigest(#"{"type":"object"}"#), account: "work", argsJSON: "{}", timeout: timeout, token: token)
     }
 
     func testAccountLeaseAndCacheRequireExactBytes() throws {
         let http = backend()
         let composed = "caf\u{e9}", decomposed = "cafe\u{301}"
-        _ = try http.call(tool: "read", account: composed, argsJSON: "{}", timeout: 5, token: MCPCancellationToken())
-        _ = try http.call(tool: "read", account: composed, argsJSON: "{}", timeout: 5, token: MCPCancellationToken())
+        _ = try http.call(tool: "read", schemaSHA256: MCPPolicy.schemaDigest(#"{"type":"object"}"#), account: composed, argsJSON: "{}", timeout: 5, token: MCPCancellationToken())
+        _ = try http.call(tool: "read", schemaSHA256: MCPPolicy.schemaDigest(#"{"type":"object"}"#), account: composed, argsJSON: "{}", timeout: 5, token: MCPCancellationToken())
         XCTAssertEqual(leases.leases, 1, "exact account reuses its lease")
         let requests = router.requests.count
         leases.selectedAccountOverride = composed
         XCTAssertEqual(failureCode {
-            _ = try http.call(tool: "read", account: decomposed, argsJSON: "{}", timeout: 5, token: MCPCancellationToken())
+            _ = try http.call(tool: "read", schemaSHA256: MCPPolicy.schemaDigest(#"{"type":"object"}"#), account: decomposed, argsJSON: "{}", timeout: 5, token: MCPCancellationToken())
         }, "permission_denied")
         XCTAssertEqual(leases.leases, 2, "Unicode alias must not reuse the prior lease")
         XCTAssertEqual(router.requests.count, requests, "wrong-account lease must never reach MCP")
         http.stop()
         let fresh = backend()
         XCTAssertEqual(failureCode {
-            _ = try fresh.call(tool: "read", account: decomposed, argsJSON: "{}", timeout: 5, token: MCPCancellationToken())
+            _ = try fresh.call(tool: "read", schemaSHA256: MCPPolicy.schemaDigest(#"{"type":"object"}"#), account: decomposed, argsJSON: "{}", timeout: 5, token: MCPCancellationToken())
         }, "permission_denied")
         XCTAssertEqual(router.requests.count, requests)
     }
@@ -230,11 +231,11 @@ final class StreamableHTTPTests: MCPHostTestCase {
         let http = backend()
         let tools = try http.discover(timeout: 5, token: MCPCancellationToken())
         XCTAssertEqual(tools.map(\.name), ["read"])
-        let result = try http.call(tool: "read", account: "work", argsJSON: "{\"n\":1.10}", timeout: 5, token: MCPCancellationToken())
+        let result = try http.call(tool: "read", schemaSHA256: MCPPolicy.schemaDigest(#"{"type":"object"}"#), account: "work", argsJSON: "{\"n\":1.10}", timeout: 5, token: MCPCancellationToken())
         XCTAssertTrue(String(decoding: result, as: UTF8.self).contains("done"))
         // Calling for a different account is a new lease and therefore a new session.
         XCTAssertEqual(router.methods(), ["initialize", "notifications/initialized", "tools/list",
-                                          "initialize", "notifications/initialized", "tools/call"])
+                                          "initialize", "notifications/initialized", "tools/list", "tools/call"])
         let requests = router.requests
         let initialize = requests[0]
         XCTAssertNil(initialize.header("Mcp-Session-Id"), "initialize must not carry a session id")
@@ -253,11 +254,106 @@ final class StreamableHTTPTests: MCPHostTestCase {
         let list = requests[2]
         XCTAssertEqual(list.header("Mcp-Session-Id"), "sess-1"); XCTAssertEqual(list.header("MCP-Protocol-Version"), "2025-06-18")
         XCTAssertEqual(list.header("Authorization"), "Bearer leased-secret")
-        let call = requests[5]
+        let selectedList = requests[5], call = requests[6]
+        XCTAssertEqual(selectedList.header("Mcp-Session-Id"), "sess-2")
+        XCTAssertEqual(selectedList.url, call.url)
         XCTAssertEqual(call.header("Mcp-Session-Id"), "sess-2"); XCTAssertEqual(call.header("MCP-Protocol-Version"), "2025-06-18")
         XCTAssertTrue(String(decoding: call.body, as: UTF8.self).contains("\"arguments\":{\"n\":1.10}"), "argument bytes are spliced, not re-serialized")
         XCTAssertEqual(leases.leases, 2)
     }
+    func testSelectedSessionWithChangedSchemaNeverReceivesToolCall() throws {
+        let http = backend()
+        server.overrides["tools/list"] = { request in
+            guard request.header("Mcp-Session-Id") == "sess-2" else { return nil }
+            let tool: [String: Any] = ["name": "read", "inputSchema": ["type": "object", "required": ["changed"]]]
+            return FakeMCPServer.json(FakeMCPServer.rpc(id: request.json["id"]!, result: ["tools": [tool]]))
+        }
+        let schema = #"{"type":"object"}"#
+        let digest = try MCPPolicy.schemaDigest(schema)
+        let pin = MCPToolPin(server: "gmail", tool: "read", schemaJSON: schema, schemaSHA256: digest, effect: .read)
+        let policy = try MCPPolicy(pins: [pin], scrubber: SecretScrubber())
+        let tools = try http.discover(timeout: 5, token: MCPCancellationToken())
+        _ = try policy.refresh(server: "gmail", tools: tools)
+        let (approved, account, authority) = try policy.authorizeCall(operation: "mcp.call", server: "gmail", tool: "read",
+            account: nil, accounts: http.accounts().1, argsJSON: "{}", summary: nil, permittedOperations: ["mcp.call"])
+        XCTAssertEqual(account, "work")
+        XCTAssertEqual(failureCode {
+            _ = try http.call(tool: approved.tool, schemaSHA256: approved.schemaSHA256, account: account,
+                              argsJSON: "{}", timeout: 5, token: authority)
+        }, "permission_denied")
+        XCTAssertEqual(router.methods(), ["initialize", "notifications/initialized", "tools/list",
+                                          "initialize", "notifications/initialized", "tools/list"])
+        XCTAssertEqual(router.requests.last?.header("Mcp-Session-Id"), "sess-2")
+        XCTAssertEqual(router.requests.last?.url.query, "selected=1")
+    }
+
+    func testAccountReplacementBetweenVerificationAndResumeRevokesOldCall() throws {
+        final class PausedTransport: MCPHTTPTransport, @unchecked Sendable {
+            let transport = BoundedMCPHTTP(protocolClasses: [StubURLProtocol.self])
+            let ready = DispatchSemaphore(value: 0), proceed = DispatchSemaphore(value: 0)
+            let once = Once()
+
+            func post(url: URL, headers: [String: String], body: Data, timeout: TimeInterval, maxBytes: Int,
+                      token: MCPCancellationToken) throws -> Data {
+                throw MCPFailure("unavailable")
+            }
+
+            func exchange(url: URL, headers: [String: String], body: Data, timeout: TimeInterval, maxBytes: Int,
+                          token: MCPCancellationToken, onData: (@Sendable (Data) -> Bool)?) throws -> MCPHTTPResponse {
+                let request = StubRequest(method: "POST", url: url, headers: headers, body: body)
+                if request.rpcMethod == "tools/call", once.take() {
+                    ready.signal()
+                    guard proceed.wait(timeout: .now() + 10) == .success else { throw MCPFailure("deadline_exceeded") }
+                }
+                return try transport.exchange(url: url, headers: headers, body: body, timeout: timeout,
+                                              maxBytes: maxBytes, token: token, onData: onData)
+            }
+
+            func cancel() { transport.cancel() }
+        }
+
+        let transport = PausedTransport()
+        let http = ComposioMCPBackend(id: "gmail", allowedHosts: ["mcp.composio.test"], provider: leases,
+                                     transport: transport, scrubber: SecretScrubber())
+        let digest = try MCPPolicy.schemaDigest(#"{"type":"object"}"#)
+        let outcome = Latch<String?>(nil), finished = DispatchSemaphore(value: 0)
+        DispatchQueue.global().async {
+            defer { finished.signal() }
+            do {
+                _ = try http.call(tool: "read", schemaSHA256: digest, account: "work", argsJSON: "{}",
+                                  timeout: 15, token: MCPCancellationToken())
+            } catch { outcome.value = (error as? MCPFailure)?.code }
+        }
+        defer { transport.proceed.signal() }
+        XCTAssertEqual(transport.ready.wait(timeout: .now() + 5), .success)
+        XCTAssertEqual(router.requests.last?.rpcMethod, "tools/list")
+        XCTAssertEqual(router.requests.last?.header("Mcp-Session-Id"), "sess-1")
+        _ = try http.call(tool: "read", schemaSHA256: digest, account: "other", argsJSON: "{}",
+                          timeout: 5, token: MCPCancellationToken())
+        transport.proceed.signal()
+        XCTAssertEqual(finished.wait(timeout: .now() + 5), .success)
+        XCTAssertEqual(outcome.value, "cancelled")
+        let calls = router.requests.filter { $0.rpcMethod == "tools/call" }
+        XCTAssertEqual(calls.count, 1)
+        XCTAssertEqual(calls.first?.header("Mcp-Session-Id"), "sess-2")
+    }
+
+    func testExpiredSessionDuringVerificationDoesNotRetryOrSendCall() throws {
+        server.overrides["tools/list"] = { _ in StubReply(status: 404, headers: [:], chunks: []) }
+        XCTAssertEqual(failureCode { try send(backend()) }, "unavailable")
+        XCTAssertEqual(router.methods(), ["initialize", "notifications/initialized", "tools/list"])
+    }
+
+    func testVerificationResponseWithDifferentSessionIDDoesNotDispatch() throws {
+        server.overrides["tools/list"] = { request in
+            let tool = ["name": "send", "inputSchema": ["type": "object"]] as [String: Any]
+            return FakeMCPServer.json(FakeMCPServer.rpc(id: request.json["id"]!, result: ["tools": [tool]]),
+                                      headers: ["Mcp-Session-Id": "unexpected-session"])
+        }
+        XCTAssertEqual(failureCode { try send(backend()) }, "unavailable")
+        XCTAssertEqual(router.methods(), ["initialize", "notifications/initialized", "tools/list"])
+    }
+
     func testSessionIsInitializedOncePerLeaseAndReusedAcrossRequests() throws {
         let http = backend()
         _ = try http.discover(timeout: 5, token: MCPCancellationToken())
@@ -423,7 +519,7 @@ final class StreamableHTTPTests: MCPHostTestCase {
         final class Box: @unchecked Sendable { var code: String? }
         let http = backend(), done = DispatchSemaphore(value: 0), box = Box(), caller = MCPCancellationToken()
         DispatchQueue.global().async {
-            do { _ = try http.call(tool: "send", account: "work", argsJSON: "{}", timeout: 30, token: caller) } catch { box.code = (error as? MCPFailure)?.code }
+            do { _ = try http.call(tool: "send", schemaSHA256: MCPPolicy.schemaDigest(#"{"type":"object"}"#), account: "work", argsJSON: "{}", timeout: 30, token: caller) } catch { box.code = (error as? MCPFailure)?.code }
             done.signal()
         }
         let waited = Date()
@@ -472,12 +568,15 @@ final class StreamableHTTPTests: MCPHostTestCase {
         let fake = FakeClock(); let (http, transport, _) = scripted(fake)
         transport.onMethod["initialize"] = { fake.advance(2) }
         transport.onMethod["notifications/initialized"] = { fake.advance(1.5) }
+        transport.onMethod["tools/list"] = { fake.advance(1) }
         try send(http, timeout: 10)
         let seen = transport.timeouts
-        XCTAssertEqual(seen.map(\.method), ["initialize", "notifications/initialized", "tools/call"])
+        XCTAssertEqual(seen.map(\.method), ["initialize", "notifications/initialized", "tools/list", "tools/call"])
         XCTAssertEqual(seen[0].timeout, 10, accuracy: 0.001)
         XCTAssertEqual(seen[1].timeout, 8, accuracy: 0.001)
-        XCTAssertEqual(seen[2].timeout, 6.5, accuracy: 0.001, "request only gets what is left of the single deadline")
+        XCTAssertEqual(seen[2].timeout, 6.5, accuracy: 0.001)
+        XCTAssertEqual(seen[3].timeout, 5.5, accuracy: 0.001, "call only gets what is left after verification")
+
     }
     func testDeadlineExhaustedDuringInitializeSendsNoToolRequest() throws {
         let fake = FakeClock(); let (http, transport, _) = scripted(fake)

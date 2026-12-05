@@ -23,7 +23,7 @@ final class MCPPolicyAuthorityTests: MCPHostTestCase {
         let scope = try MCPLinkedCancellation([MCPCancellationToken(), policy.authority(for: pin)])
         defer { scope.close() }
         provider.onLease = { _ = try? policy.refresh(server: "gmail", tools: []) }
-        XCTAssertThrowsError(try backend.call(tool: "read", account: "work", argsJSON: "{}", timeout: 1, token: scope.token)) {
+        XCTAssertThrowsError(try backend.call(tool: "read", schemaSHA256: pin.schemaSHA256, account: "work", argsJSON: "{}", timeout: 1, token: scope.token)) {
             XCTAssertEqual(($0 as? MCPFailure)?.code, "cancelled")
         }
         XCTAssertTrue(http.calls.isEmpty, "invalidation during lease must prevent initialize and tool HTTP effects")
@@ -43,7 +43,7 @@ final class MCPPolicyAuthorityTests: MCPHostTestCase {
         let backend = LocalMCPBackend(configuration: config, supervisor: supervisor, secrets: Provider(policy: policy))
         let scope = try MCPLinkedCancellation([MCPCancellationToken(), policy.authority(for: pin)])
         defer { scope.close() }
-        XCTAssertThrowsError(try backend.call(tool: "echo", account: nil, argsJSON: "{}", timeout: 1, token: scope.token)) {
+        XCTAssertThrowsError(try backend.call(tool: "echo", schemaSHA256: pin.schemaSHA256, account: nil, argsJSON: "{}", timeout: 1, token: scope.token)) {
             XCTAssertTrue(isCancellation($0))
         }
         XCTAssertTrue(supervisor.runningServerIDs.isEmpty)

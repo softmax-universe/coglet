@@ -28,7 +28,7 @@ final class MCPAdapterWireTests: MCPHostTestCase {
         let gated = Latch(false)
         func accounts() -> (MCPConnectionStatus, [MCPAccount]) { (.connected, accountList.value) }
         func discover(timeout: TimeInterval, token: MCPCancellationToken) throws -> [MCPDiscoveredTool] { discovered.value }
-        func call(tool: String, account: String?, argsJSON: String, timeout: TimeInterval, token: MCPCancellationToken) throws -> Data {
+        func call(tool: String, schemaSHA256: String, account: String?, argsJSON: String, timeout: TimeInterval, token: MCPCancellationToken) throws -> Data {
             if gated.value { entered.signal(); _ = gate.wait(timeout: .now() + 5) }
             let admitted = try token.admit { calls.update { $0 += 1 }; return (reply.value, {}) }
             admitted.registration.release()
@@ -308,6 +308,8 @@ final class MCPAdapterWireTests: MCPHostTestCase {
             if "id" not in req: continue
             if req["method"] == "initialize":
                 result = {"protocolVersion":"2025-06-18", "capabilities":{}, "serverInfo":{"name":"leased", "version":"1"}}
+            elif req["method"] == "tools/list":
+                result = {"tools":[{"name":"echo", "inputSchema":{"type":"object"}}]}
             else:
                 secret = os.environ["LEASED_TOKEN"]
                 sys.stderr.write(secret + "\n"); sys.stderr.flush()
@@ -348,7 +350,7 @@ final class MCPAdapterWireTests: MCPHostTestCase {
             executableSHA256: try LocalStdioHash.sha256Hex(ofFileAt: "/bin/sh"))
         let local = LocalMCPBackend(configuration: config, supervisor: supervisor, secrets: lease, scrubber: scrubber)
         lease.onLease = { local.stop() }
-        XCTAssertThrowsError(try local.call(tool: "echo", account: nil, argsJSON: "{}", timeout: 1, token: caller)) {
+        XCTAssertThrowsError(try local.call(tool: "echo", schemaSHA256: MCPPolicy.schemaDigest(#"{"type":"object"}"#), account: nil, argsJSON: "{}", timeout: 1, token: caller)) {
             XCTAssertTrue(isCancellation($0), "stop must refuse before child startup, not merely fail its response")
         }
         XCTAssertFalse(caller.isRevoked)

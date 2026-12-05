@@ -65,12 +65,19 @@ public final class MCPCancellationToken: @unchecked Sendable {
     /// hook it returns is registered before `revoke()` can observe the token.
     /// `effect` must be short and non-blocking (spawn, resume): `revoke()` waits for it.
     public func admit<T>(_ effect: () throws -> (value: T, cancel: @Sendable () -> Void)) throws -> (value: T, registration: Registration) {
+        try withAdmission {
+            let made = try effect()
+            nextID += 1; hooks[nextID] = made.cancel
+            return (made.value, Registration(id: nextID, owner: self))
+        }
+    }
+
+    /// Admission for an effect already covered by an operation-wide cancel hook.
+    func withAdmission<T>(_ effect: () throws -> T) throws -> T {
         lock.lock(); defer { lock.unlock() }
         guard !revoked else { throw MCPFailure("cancelled") }
         try admissionCheck()
-        let made = try effect()
-        nextID += 1; hooks[nextID] = made.cancel
-        return (made.value, Registration(id: nextID, owner: self))
+        return try effect()
     }
 
     private func remove(_ id: UInt64) { lock.lock(); hooks[id] = nil; lock.unlock() }

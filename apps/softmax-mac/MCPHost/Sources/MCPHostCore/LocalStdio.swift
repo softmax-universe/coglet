@@ -204,8 +204,11 @@ public final class LocalStdioSupervisor: @unchecked Sendable {
 
     private let tableLock = NSLock()
     private var table: [String: Slot] = [:]
+    private var shuttingDown = false // guarded by tableLock
+    private let shutdownLock = NSLock()
     private var timer: DispatchSourceTimer?
-    private let reapQueue = DispatchQueue(label: "softmax.mcphost.localstdio.stop", qos: .utility)
+    private let reapQueue: DispatchQueue
+    private let retiredReaps = DispatchGroup()
 
     /// - Parameters:
     ///   - idleSeconds: idle expiry for a running child (default 300 s). A
@@ -229,9 +232,11 @@ public final class LocalStdioSupervisor: @unchecked Sendable {
         idleSeconds: TimeInterval = 300,
         maxFrameBytes: Int = 4 * 1024 * 1024,
         scrub: @escaping @Sendable (String) -> String = { $0 },
-        unconfinedForTesting: Bool
+        unconfinedForTesting: Bool,
+        reapQueue: DispatchQueue = DispatchQueue(label: "softmax.mcphost.localstdio.stop", qos: .utility)
     ) {
         self.unconfinedForTesting = unconfinedForTesting
+        self.reapQueue = reapQueue
         let idle = idleSeconds.isFinite ? max(0, idleSeconds) : 300
         self.idleNanos = UInt64(min(idle, 86_400 * 30) * 1_000_000_000)
         self.maxFrameBytes = max(1024, maxFrameBytes)
@@ -270,6 +275,20 @@ public final class LocalStdioSupervisor: @unchecked Sendable {
         token: MCPCancellationToken = .unrevocable,
         terminateAfter: Bool = false
     ) throws -> Data {
+        try request(configuration: configuration, method: method, params: params, timeout: timeout,
+                    token: token, terminateAfter: terminateAfter, verify: nil)
+    }
+
+    /// Verify on the selected process under the same I/O lock and deadline as the call.
+    func request(
+        configuration: LocalServerConfiguration,
+        method: String,
+        params: Data,
+        timeout: TimeInterval,
+        token: MCPCancellationToken,
+        terminateAfter: Bool,
+        verify: ((Data) throws -> Void)?
+    ) throws -> Data {
         guard timeout.isFinite, timeout > 0, timeout <= Self.maxTimeout else {
             throw LocalStdioError.invalidRequest("timeout out of range")
         }
@@ -283,6 +302,7 @@ public final class LocalStdioSupervisor: @unchecked Sendable {
         // this slot's critical section, never touching a successor's child.
         defer { if terminateAfter { terminate(slot) } }
         try cancelled(token) // stop may have landed while queued behind another request
+        let epoch = slot.stopEpoch
 
         // Fingerprint (config) change, on-disk executable change, or a dead child:
         // terminate the previous instance before anything else.
@@ -300,12 +320,17 @@ public final class LocalStdioSupervisor: @unchecked Sendable {
             catch { throw LocalStdioError.stopped }
             process = existing
         } else {
-            let (spawned, registration) = try spawnAndInitialize(prepared, deadline: deadline, token: token, slot: slot)
+            let (spawned, registration) = try spawnAndInitialize(prepared, deadline: deadline, token: token, slot: slot, epoch: epoch)
             guardRegistration = registration
             process = spawned
             slot.lastUsed = monotonicNanos()
         }
         do {
+            if let verify {
+                let tools = try exchange(process, method: "tools/list", params: Array("{}".utf8), deadline: deadline, token: token)
+                try verify(tools)
+                slot.lastUsed = monotonicNanos()
+            }
             let result = try exchange(process, method: prepared.method, params: prepared.params, deadline: deadline, token: token)
             slot.lastUsed = monotonicNanos()
             return result
@@ -343,17 +368,24 @@ public final class LocalStdioSupervisor: @unchecked Sendable {
     }
 
     /// Kills every child process group now (in-flight requests fail with
-    /// `.stopped`) and waits until all children are reaped. Shutdown path only;
+    /// `.stopped`), closes admission permanently, and waits until all children
+    /// are reaped. Shutdown path only;
     /// request-path cancellation uses tokens and `stop(serverID:)`.
     public func stopAll() {
-        let slots = tableLock.withLock { Array(table.values) }
-        let victims = slots.map { ($0, $0.cancelCurrent()) }
+        shutdownLock.lock(); defer { shutdownLock.unlock() }
+        let victims = tableLock.withLock {
+            shuttingDown = true
+            return table.values.map { ($0, $0.cancelCurrent(closing: true)) }
+        }
         for (slot, victim) in victims {
             slot.io.lock()
             victim?.finalize()
             terminate(slot)
             slot.io.unlock()
         }
+        // stop(serverID:) registers retired victims under tableLock before this
+        // shutdown can take its snapshot. No new retirements can queue after it.
+        retiredReaps.wait()
     }
 
     /// Kills one server's process group (e.g. when the user removes it from the
@@ -361,15 +393,11 @@ public final class LocalStdioSupervisor: @unchecked Sendable {
     /// published yet, and returns; reaping happens on a background queue. Works
     /// during spawn/handshake because the child is published before the handshake.
     public func stop(serverID: String) {
-        let slot = tableLock.withLock { table[serverID] }
-        guard let slot else { return }
-        let victim = slot.cancelCurrent()
-        reapQueue.async {
-            slot.io.lock()
-            // cancelCurrent unpublished this exact process before returning.
-            // Reap it even if a fresh generation has already published a child.
-            victim?.finalize()
-            slot.io.unlock()
+        tableLock.withLock {
+            guard !shuttingDown, let slot = table[serverID], let victim = slot.cancelCurrent() else { return }
+            reapQueue.async(group: retiredReaps) {
+                slot.io.withLock { victim.finalize() }
+            }
         }
     }
 
@@ -386,6 +414,7 @@ public final class LocalStdioSupervisor: @unchecked Sendable {
         private let stateLock = NSLock()  // guards `_process` and `_stopEpoch` for cross-thread kill
         private var _process: ServerProcess?
         private var _stopEpoch: UInt64 = 0
+        private var closed = false
         var retired = false               // guarded by io
         var lastUsed: UInt64 = 0          // guarded by io
         var process: ServerProcess? {
@@ -395,20 +424,20 @@ public final class LocalStdioSupervisor: @unchecked Sendable {
         var stopEpoch: UInt64 { stateLock.withLock { _stopEpoch } }
         /// Non-blocking: bump the epoch (so a spawn that has not published yet is
         /// refused) and SIGKILL whatever is published. Returns the victim.
-        func cancelCurrent() -> ServerProcess? {
-            let victim: ServerProcess? = stateLock.withLock {
+        func cancelCurrent(closing: Bool = false) -> ServerProcess? {
+            stateLock.withLock {
                 _stopEpoch &+= 1
+                if closing { closed = true }
                 let victim = _process
+                victim?.killGroup()
                 _process = nil
                 return victim
             }
-            victim?.killGroup()
-            return victim
         }
         /// Spawn + publish under the state lock, refused if a stop landed since `epoch`.
         func publish(epoch: UInt64, _ make: () throws -> ServerProcess) throws -> ServerProcess {
             try stateLock.withLock {
-                guard _stopEpoch == epoch else { throw LocalStdioError.stopped }
+                guard !closed, _stopEpoch == epoch else { throw LocalStdioError.stopped }
                 let p = try make()
                 _process = p
                 return p
@@ -424,7 +453,8 @@ public final class LocalStdioSupervisor: @unchecked Sendable {
         while true {
             try cancelled(token)
             guard deadline.remainingMilliseconds() != nil else { throw LocalStdioError.timeout }
-            let slot = tableLock.withLock { () -> Slot in
+            let slot = try tableLock.withLock { () throws -> Slot in
+                guard !shuttingDown else { throw LocalStdioError.stopped }
                 if let s = table[id] { return s }
                 let s = Slot()
                 table[id] = s
@@ -442,10 +472,9 @@ public final class LocalStdioSupervisor: @unchecked Sendable {
     // MARK: Spawn + handshake
 
     private func spawnAndInitialize(
-        _ prepared: Prepared, deadline: Deadline, token: MCPCancellationToken, slot: Slot
+        _ prepared: Prepared, deadline: Deadline, token: MCPCancellationToken, slot: Slot, epoch: UInt64
     ) throws -> (ServerProcess, MCPCancellationToken.Registration) {
         let config = prepared.config
-        let epoch = slot.stopEpoch
         let pins = try LocalStdioExecutable.verifyPins(config, prefix: prepared.canonicalJSON)
         let command = unconfinedForTesting
             ? LocalStdioSandbox.Command(path: config.executable, arguments: config.arguments)
@@ -586,7 +615,7 @@ public final class LocalStdioSupervisor: @unchecked Sendable {
             try wait(p, fd: p.stdinFD, events: Int16(POLLOUT), deadline: deadline, token: token)
             // The write itself is admitted under the process lock that `killGroup()` also
             // takes: either it precedes the kill, or it is refused. Never after.
-            let (n, err) = try p.admittedWrite(bytes, from: offset, token: token)
+            let (n, err) = try p.admittedWrite(bytes, from: offset, deadline: deadline, token: token)
             if n > 0 {
                 offset += n
             } else if n < 0 && err != EAGAIN && err != EINTR && err != EWOULDBLOCK {
@@ -854,11 +883,18 @@ private final class ServerProcess: @unchecked Sendable {
 
     /// One non-blocking write(2) admitted under the lock `killGroup()` takes, so a
     /// write can never begin after a kill or after the token was revoked.
-    func admittedWrite(_ bytes: [UInt8], from offset: Int, token: MCPCancellationToken) throws -> (Int, Int32) {
-        try stateLock.withLock {
-            if _killRequested || fdsClosed || token.isRevoked { throw LocalStdioError.stopped }
-            let n = bytes.withUnsafeBytes { write(stdinFD, $0.baseAddress! + offset, bytes.count - offset) }
-            return (n, n < 0 ? errno : 0)
+    func admittedWrite(_ bytes: [UInt8], from offset: Int, deadline: Deadline, token: MCPCancellationToken) throws -> (Int, Int32) {
+        do {
+            return try token.withAdmission {
+                try stateLock.withLock {
+                    if _killRequested || fdsClosed { throw LocalStdioError.stopped }
+                    guard deadline.remainingMilliseconds() != nil else { throw LocalStdioError.timeout }
+                    let n = bytes.withUnsafeBytes { write(stdinFD, $0.baseAddress! + offset, bytes.count - offset) }
+                    return (n, n < 0 ? errno : 0)
+                }
+            }
+        } catch let failure as MCPFailure where failure.code == "cancelled" {
+            throw LocalStdioError.stopped
         }
     }
 
@@ -869,7 +905,7 @@ private final class ServerProcess: @unchecked Sendable {
             if reaped { return false }
             var status: Int32 = 0
             let r = waitpid(pid, &status, WNOHANG)
-            if r == 0 { return true }
+            if r == 0 || (r < 0 && errno == EINTR) { return true }
             // Exited (or ECHILD). The group id stays reserved while any member
             // lives, so this reaches surviving grandchildren and nothing else.
             _ = killpg(pid, SIGKILL)
@@ -898,16 +934,15 @@ private final class ServerProcess: @unchecked Sendable {
             close(stdinFD)
             close(stdoutFD)
         }
-        let start = monotonicNanos()
         while true {
             let done: Bool = stateLock.withLock {
                 if reaped { return true }
                 var status: Int32 = 0
                 let r = waitpid(pid, &status, WNOHANG)
-                if r != 0 { reaped = true; return true }
+                if r == pid || (r < 0 && errno == ECHILD) { reaped = true; return true }
                 return false
             }
-            if done || monotonicNanos() &- start > 10_000_000_000 { return }
+            if done { return }
             usleep(1000)
         }
     }

@@ -174,6 +174,11 @@ struct MCPStreamableClient: Sendable {
                                               timeout: timeout, maxBytes: maxBytes, token: token, onData: { scanner.feed($0) })
         if response.status == 404, session.sessionID != nil { throw MCPSessionExpired() }
         guard (200...299).contains(response.status) else { throw MCPFailure("unavailable", "MCP HTTP refused") }
+        if let returnedID = response.headers["mcp-session-id"] {
+            guard Self.validSessionID(returnedID) else { throw MCPFailure("unavailable", "invalid MCP session id") }
+            scrubber.register([returnedID])
+            guard returnedID == session.sessionID else { throw MCPSessionExpired() }
+        }
         return try Self.result(of: response, id: id, scanner: scanner)
     }
 

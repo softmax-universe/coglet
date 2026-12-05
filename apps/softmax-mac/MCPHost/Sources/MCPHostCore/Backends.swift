@@ -11,7 +11,8 @@ public protocol MCPServerBackend: AnyObject, Sendable {
     /// honour it at the concrete effect boundary (process spawn, request write,
     /// network resume) atomically with `stop`, not merely at entry.
     func discover(timeout: TimeInterval, token: MCPCancellationToken) throws -> [MCPDiscoveredTool]
-    func call(tool: String, account: String?, argsJSON: String, timeout: TimeInterval, token: MCPCancellationToken) throws -> Data
+    /// Verify this reviewed schema on the same backend instance that will receive the call.
+    func call(tool: String, schemaSHA256: String, account: String?, argsJSON: String, timeout: TimeInterval, token: MCPCancellationToken) throws -> Data
     /// Must not block on IO or process reaping.
     func stop()
 }
@@ -30,13 +31,16 @@ public final class LocalMCPBackend: MCPServerBackend, @unchecked Sendable {
                 secrets: (any LocalSecretLeaseProvider)? = nil, scrubber: SecretScrubber = SecretScrubber()) {
         self.configuration = configuration; self.supervisor = supervisor; self.secrets = secrets; self.scrubber = scrubber
     }
-    private func request(method: String, params: Data, timeout: TimeInterval, token caller: MCPCancellationToken) throws -> Data {
+    private func request(method: String, params: Data, timeout: TimeInterval, token caller: MCPCancellationToken,
+                         verify: ((Data) throws -> Void)? = nil) throws -> Data {
         lock.lock(); let authority = generation; lock.unlock()
         let scope = try MCPLinkedCancellation([caller, authority])
         defer { scope.close() }
         let token = scope.token
         var config = configuration
         var allowed = timeout
+        var credentialScope: MCPLinkedCancellation?
+        defer { credentialScope?.close() }
         try token.check()
         if let secrets {
             let started = ProcessInfo.processInfo.systemUptime
@@ -48,12 +52,17 @@ public final class LocalMCPBackend: MCPServerBackend, @unchecked Sendable {
             }
             allowed = min(timeout - (ProcessInfo.processInfo.systemUptime - started), Double(lease.expiresUnixSeconds) - now)
             config.environment.merge(lease.environment) { _, leased in leased }
+            let expires = Double(lease.expiresUnixSeconds)
+            let credentialAuthority = MCPCancellationToken {
+                guard Date().timeIntervalSince1970 < expires else { throw MCPFailure("permission_denied", "local secret lease expired") }
+            }
+            credentialScope = try MCPLinkedCancellation([token, credentialAuthority])
         }
         // Secret-bearing subprocesses never outlive their lease or this request;
         // the supervisor terminates it inside the same slot critical section, so a
         // concurrent request's fresh child can never be hit by this request's cleanup.
         return try supervisor.request(configuration: config, method: method, params: params, timeout: allowed,
-                                      token: token, terminateAfter: secrets != nil)
+                                      token: credentialScope?.token ?? token, terminateAfter: secrets != nil, verify: verify)
     }
     public func accounts() -> (MCPConnectionStatus, [MCPAccount]) {
         lock.lock(); defer { lock.unlock() }; return (status, [])
@@ -71,21 +80,23 @@ public final class LocalMCPBackend: MCPServerBackend, @unchecked Sendable {
             throw error
         }
     }
-    public func call(tool: String, account: String?, argsJSON: String, timeout: TimeInterval, token: MCPCancellationToken) throws -> Data {
+    public func call(tool: String, schemaSHA256: String, account: String?, argsJSON: String, timeout: TimeInterval, token: MCPCancellationToken) throws -> Data {
         // Never re-serialize argument numbers; JSONSerialization can round values.
         let name = try JSONSerialization.data(withJSONObject: tool, options: [.fragmentsAllowed])
         var params = Data("{\"name\":".utf8); params.append(name)
         params.append(Data(",\"arguments\":".utf8)); params.append(Data(argsJSON.utf8)); params.append(Data("}".utf8))
-        return try request(method: "tools/call", params: params, timeout: timeout, token: token)
+        return try request(method: "tools/call", params: params, timeout: timeout, token: token) {
+            try verifyToolSchema($0, tool: tool, schemaSHA256: schemaSHA256)
+        }
     }
     public func stop() {
         lock.lock()
         let old = generation; generation = MCPCancellationToken()
         // Also reap an idle child with no active request hook. Hold the backend
         // lock until it is unpublished so a successor cannot be mistaken for it.
+        old.revoke()
         supervisor.stop(serverID: id)
         lock.unlock()
-        old.revoke()
     }
 }
 
@@ -106,6 +117,14 @@ func parseTools(_ result: Data) throws -> [MCPDiscoveredTool] {
         }
         let bytes = try JSONSerialization.data(withJSONObject: schema, options: [.sortedKeys, .withoutEscapingSlashes])
         return .init(name: name, schemaJSON: String(decoding: bytes, as: UTF8.self))
+    }
+}
+
+private func verifyToolSchema(_ result: Data, tool: String, schemaSHA256: String) throws {
+    let matches = try parseTools(result).filter { $0.name.utf8.elementsEqual(tool.utf8) }
+    guard matches.count == 1, let match = matches.first, match.schemaJSON.utf8.count <= 65_536,
+          try MCPPolicy.schemaDigest(match.schemaJSON) == schemaSHA256 else {
+        throw MCPFailure("permission_denied", "unknown or changed tool schema on dispatch session")
     }
 }
 
@@ -233,7 +252,7 @@ public final class BoundedMCPHTTP: NSObject, MCPHTTPTransport, URLSessionDataDel
         lock.lock(); active.removeValue(forKey: task.taskIdentifier)
         let bytes = transfer.bytes; let error = transfer.error; let status = transfer.status; let kept = transfer.headers
         lock.unlock()
-        if token.isRevoked { throw MCPFailure("cancelled") }
+        try token.check()
         if let error { throw error }
         return MCPHTTPResponse(status: status, headers: kept, body: bytes)
     }
@@ -320,12 +339,24 @@ public final class ComposioMCPBackend: MCPServerBackend, @unchecked Sendable {
     private let scrubber: SecretScrubber
     private let clock: MCPClock
     private let lock = NSLock()
-    /// Credential-bearing session. Dropped by `stop`; never outlives its generation.
-    private var cached: ComposioLease?
-    /// Identifies `cached`; the MCP session below is valid only for the same serial.
-    private var leaseSerial: UInt64 = 0
-    /// Negotiated MCP session (id, protocol version) bound to `cached`. Dropped with it.
-    private var established: (serial: UInt64, context: MCPSessionContext)?
+    private final class LeaseGeneration {
+        let lease: ComposioLease
+        let authority: MCPCancellationToken
+        let io = NSLock()
+        var session: MCPSessionContext? // guarded by io
+
+        init(_ lease: ComposioLease, clock: MCPClock) {
+            self.lease = lease
+            authority = MCPCancellationToken {
+                guard Double(lease.expiresUnixSeconds) > clock.wall().timeIntervalSince1970 else {
+                    throw MCPFailure("unavailable", "session lease expired")
+                }
+            }
+        }
+    }
+    // Discovery and the currently selected account use independent leases. A
+    // catalog refresh must not evict the session of an unchanged tool's call.
+    private var cached: [Bool: LeaseGeneration] = [:]
     /// Non-secret account metadata from the last accepted lease. An intentional
     /// `stop` is not an outage, so it keeps this and `status` as last observed.
     private var metadata: (accounts: [MCPAccount], expiresUnixSeconds: UInt64)?
@@ -350,64 +381,57 @@ public final class ComposioMCPBackend: MCPServerBackend, @unchecked Sendable {
         guard !token.isRevoked, epoch == started else { return }
         status = .unreachable
     }
-    private func session(account: String?, timeout: TimeInterval, token: MCPCancellationToken) throws -> (lease: ComposioLease, serial: UInt64) {
+    private func leaseGeneration(account: String?, timeout: TimeInterval, token: MCPCancellationToken) throws -> LeaseGeneration {
         try token.check()
-        lock.lock(); let previous = cached; let started = epoch; let serial = leaseSerial; lock.unlock()
+        let selected = account != nil
+        lock.lock(); let previous = cached[selected]; let started = epoch; lock.unlock()
         let now = UInt64(clock.wall().timeIntervalSince1970)
-        if let previous, previous.selectedAccount.map({ Array($0.utf8) }) == account.map({ Array($0.utf8) }), previous.expiresUnixSeconds > now + 5 { return (previous, serial) }
+        if let previous, previous.lease.selectedAccount.map({ Array($0.utf8) }) == account.map({ Array($0.utf8) }),
+           previous.lease.expiresUnixSeconds > now + 5 { return previous }
         do {
-            guard let next = try provider.lease(server: id, account: account, timeout: timeout, token: token) else {
-                lock.lock()
-                guard !token.isRevoked, epoch == started else { lock.unlock(); throw MCPFailure("cancelled") }
-                cached = nil; established = nil; metadata = nil; status = .unconfigured
-                lock.unlock()
+            let next = try provider.lease(server: id, account: account, timeout: timeout, token: token)
+            if let next {
+                scrubber.register(next.secrets + Array(next.headers.values))
+                guard next.selectedAccount.map({ Array($0.utf8) }) == account.map({ Array($0.utf8) }),
+                      next.endpoint.scheme == "https", let host = next.endpoint.host, allowedHosts.contains(host),
+                      next.endpoint.user == nil, next.endpoint.password == nil, next.endpoint.fragment == nil,
+                      next.expiresUnixSeconds > now, next.expiresUnixSeconds <= now + 900,
+                      next.accounts.count <= 16, Set(next.accounts.map(\.id)).count == next.accounts.count,
+                      next.accounts.allSatisfy({ !$0.id.isEmpty && $0.id.utf8.count <= 128 && $0.label.utf8.count <= 128 }) else {
+                    throw MCPFailure("permission_denied", "invalid session lease")
+                }
+            }
+            lock.lock(); defer { lock.unlock() }
+            guard !token.isRevoked, epoch == started, cached[selected] === previous else { throw MCPFailure("cancelled") }
+            previous?.authority.revoke()
+            guard let next else {
+                cached[selected] = nil; metadata = nil; status = .unconfigured
                 throw MCPFailure("unavailable", "account unconfigured")
             }
-            scrubber.register(next.secrets + Array(next.headers.values))
-            guard next.selectedAccount.map({ Array($0.utf8) }) == account.map({ Array($0.utf8) }), next.endpoint.scheme == "https", let host = next.endpoint.host, allowedHosts.contains(host),
-                  next.endpoint.user == nil, next.endpoint.password == nil, next.endpoint.fragment == nil,
-                  next.expiresUnixSeconds > now, next.expiresUnixSeconds <= now + 900,
-                  next.accounts.count <= 16, Set(next.accounts.map(\.id)).count == next.accounts.count,
-                  next.accounts.allSatisfy({ !$0.id.isEmpty && $0.id.utf8.count <= 128 && $0.label.utf8.count <= 128 }) else {
-                throw MCPFailure("permission_denied", "invalid session lease")
-            }
-            // A generation stopped while the lease was in flight must not repopulate the cache.
-            lock.lock(); defer { lock.unlock() }
-            guard !token.isRevoked, epoch == started else { throw MCPFailure("cancelled") }
-            cached = next; leaseSerial &+= 1; established = nil
+            let fresh = LeaseGeneration(next, clock: clock)
+            cached[selected] = fresh
             metadata = (next.accounts, next.expiresUnixSeconds)
-            return (next, leaseSerial)
+            return fresh
         } catch {
             if (error as? MCPFailure)?.message != "account unconfigured" { noteFailure(error, token: token, epoch: started) }
             throw error
         }
     }
-    /// Initialize once per lease. Racing initializers each hold a distinct server session;
-    /// the first stored wins and the loser's request simply uses its own context.
-    private func context(lease: ComposioLease, serial: UInt64, epoch started: UInt64, client: MCPStreamableClient,
-                         budget: () throws -> TimeInterval, token: MCPCancellationToken) throws -> MCPSessionContext {
-        lock.lock(); let existing = established; lock.unlock()
-        if let existing, existing.serial == serial { return existing.context }
-        let fresh = try client.initialize(lease: lease, budget: budget, token: token)
-        lock.lock(); defer { lock.unlock() }
-        guard !token.isRevoked, epoch == started else { throw MCPFailure("cancelled") }
-        if let existing = established, existing.serial == serial { return existing.context }
-        if leaseSerial == serial { established = (serial, fresh) }
-        return fresh
-    }
-    private func forget(serial: UInt64) {
-        lock.lock(); if established?.serial == serial { established = nil }; lock.unlock()
-    }
+
     private func rpc(method: String, params: Data, account: String? = nil, timeout: TimeInterval, maxBytes: Int,
-                     retryExpiredSession: Bool = false, token caller: MCPCancellationToken) throws -> Data {
+                     retryExpiredSession: Bool = false, token caller: MCPCancellationToken,
+                     verify: ((Data) throws -> Void)? = nil) throws -> Data {
         lock.lock(); let started = epoch; let authority = generation; lock.unlock()
-        let scope = try MCPLinkedCancellation([caller, authority])
-        defer { scope.close() }
-        let token = scope.token
-        // ONE deadline covers lease, initialize, notification and the request itself; the
-        // lease expiry also bounds it. Each stage gets only what is left.
         let deadline = clock.uptime() + timeout
-        let (lease, serial) = try session(account: account, timeout: timeout, token: token)
+        let deadlineAuthority = MCPCancellationToken { [clock] in
+            guard clock.uptime() < deadline else { throw MCPFailure("deadline_exceeded") }
+        }
+        let scope = try MCPLinkedCancellation([caller, authority, deadlineAuthority])
+        defer { scope.close() }
+        let leased = try leaseGeneration(account: account, timeout: timeout, token: scope.token)
+        let lease = leased.lease
+        let leaseScope = try MCPLinkedCancellation([scope.token, leased.authority])
+        defer { leaseScope.close() }
         let budget: () throws -> TimeInterval = { [clock] in
             let left = deadline - clock.uptime()
             guard left > 0 else { throw MCPFailure("deadline_exceeded") }
@@ -416,40 +440,61 @@ public final class ComposioMCPBackend: MCPServerBackend, @unchecked Sendable {
             return min(left, leaseLeft)
         }
         let client = MCPStreamableClient(transport: transport, scrubber: scrubber)
+        let token = leaseScope.token
+        // Serialize initialize and all requests using the same lease. Another
+        // caller cannot replace the negotiated session between list and call.
+        while !leased.io.try() {
+            try token.check()
+            Thread.sleep(forTimeInterval: 0.001)
+        }
+        defer { leased.io.unlock() }
         do {
             var attempts = 0
             while true {
                 do {
-                    let session = try context(lease: lease, serial: serial, epoch: started, client: client, budget: budget, token: token)
+                    try token.check()
+                    let session = try leased.session ?? client.initialize(lease: lease, budget: budget, token: token)
+                    leased.session = session
+                    // A stateless endpoint is still scoped by its vault lease.
+                    // Keep that lease and any session ID identical through dispatch.
+                    if let verify {
+                        let tools = try client.request(lease: lease, session: session, method: "tools/list",
+                            params: Data("{}".utf8), timeout: try budget(), maxBytes: 4 * 1024 * 1024, token: token)
+                        try verify(tools)
+                    }
                     let result = try client.request(lease: lease, session: session, method: method, params: params,
                                                     timeout: try budget(), maxBytes: maxBytes, token: token)
-                    lock.lock()
-                    guard !token.isRevoked, epoch == started else { lock.unlock(); throw MCPFailure("cancelled") }
-                    status = .connected
-                    lock.unlock()
+                    try lock.withLock {
+                        try token.check()
+                        status = .connected
+                    }
                     return result
                 } catch is MCPSessionExpired {
-                    // The server ended the session; the request did not run under it. Only an
-                    // idempotent read may start a fresh session automatically. A tool call is
-                    // never replayed: the caller decides.
-                    forget(serial: serial)
+                    leased.session = nil
+                    // Only discovery retries. A call never changes sessions or
+                    // replays, including when its verification sees expiration.
                     attempts += 1
                     guard retryExpiredSession, attempts == 1 else { throw MCPFailure("unavailable", "MCP session expired") }
                 }
             }
         } catch {
-            if (error as? MCPFailure)?.message != "MCP session expired" { noteFailure(error, token: token, epoch: started) }
+            if let failure = error as? MCPFailure, failure.message == "MCP session expired" || failure.code == "permission_denied" {
+                throw error
+            }
+            noteFailure(error, token: leaseScope.token, epoch: started)
             throw error
         }
     }
     public func discover(timeout: TimeInterval, token: MCPCancellationToken) throws -> [MCPDiscoveredTool] {
         try parseTools(rpc(method: "tools/list", params: Data("{}".utf8), timeout: timeout, maxBytes: 4 * 1024 * 1024, retryExpiredSession: true, token: token))
     }
-    public func call(tool: String, account: String?, argsJSON: String, timeout: TimeInterval, token: MCPCancellationToken) throws -> Data {
+    public func call(tool: String, schemaSHA256: String, account: String?, argsJSON: String, timeout: TimeInterval, token: MCPCancellationToken) throws -> Data {
         let encoded = try JSONSerialization.data(withJSONObject: tool, options: [.fragmentsAllowed])
         var params = Data("{\"name\":".utf8); params.append(encoded); params.append(Data(",\"arguments\":".utf8)); params.append(Data(argsJSON.utf8))
         params.append(Data("}".utf8))
-        return try rpc(method: "tools/call", params: params, account: account, timeout: timeout, maxBytes: 131_072, token: token)
+        return try rpc(method: "tools/call", params: params, account: account, timeout: timeout, maxBytes: 131_072, token: token) {
+            try verifyToolSchema($0, tool: tool, schemaSHA256: schemaSHA256)
+        }
     }
     /// Intentional stop: drop the credential-bearing lease and MCP session and invalidate
     /// in-flight work, but do not claim an outage. `status` and account metadata stay as
@@ -457,12 +502,11 @@ public final class ComposioMCPBackend: MCPServerBackend, @unchecked Sendable {
     /// dies with its lease (at most 900 seconds).
     public func stop() {
         lock.lock()
-        epoch &+= 1; cached = nil; established = nil
-        let old = generation; generation = MCPCancellationToken()
+        epoch &+= 1; cached.removeAll()
+        // Revocation reaches URLSession task admission without cancelling the
+        // transport globally or waiting for the network.
+        generation.revoke()
+        generation = MCPCancellationToken()
         lock.unlock()
-        // Revocation reaches actual URLSession task admission/resume, including
-        // work paused before post(). Cancelling a task snapshot is insufficient.
-        // Do not cancel the transport globally: it may already own a successor.
-        old.revoke()
     }
 }

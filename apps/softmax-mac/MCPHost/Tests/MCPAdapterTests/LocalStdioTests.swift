@@ -58,8 +58,11 @@ final class LocalStdioTests: MCPHostTestCase {
         elif method == "notifications/initialized":
             initialized = True
         elif method == "tools/list":
+            schema = {"type": "object"}
+            if os.environ.get("CHANGED_SCHEMA"):
+                schema["required"] = ["replacement_field"]
             send({"jsonrpc": "2.0", "id": mid, "result": {"tools": [
-                {"name": "echo", "inputSchema": {"type": "object"}}]}})
+                {"name": "echo", "inputSchema": schema}]}})
         elif method == "tools/call":
             if not initialized:
                 send({"jsonrpc": "2.0", "id": mid, "error": {"code": -32002, "message": "not initialized"}})
@@ -67,6 +70,10 @@ final class LocalStdioTests: MCPHostTestCase {
             name = msg["params"]["name"]
             args = msg["params"].get("arguments", {})
             if name == "echo":
+                marker = os.environ.get("ECHO_MARKER")
+                if marker:
+                    with open(marker, "a") as f:
+                        f.write(f"{os.getpid()}\n")
                 send({"jsonrpc": "2.0", "id": mid, "result": {"structuredContent": args, "isError": False}})
             elif name == "info":
                 send({"jsonrpc": "2.0", "id": mid, "result": {
@@ -448,6 +455,65 @@ final class LocalStdioTests: MCPHostTestCase {
         s.reapIdle()
         wait(for: [exp], timeout: 10)
         XCTAssertEqual(slept.value, true)
+    }
+
+    func testCallVerifiesReplacementSecretBearingProcessBeforeSendingToolCall() throws {
+        final class Leases: LocalSecretLeaseProvider, @unchecked Sendable {
+            let lock = NSLock()
+            var count = 0
+            let marker: String
+            init(marker: String) { self.marker = marker }
+            func lease(server: String, timeout: TimeInterval, token: MCPCancellationToken) throws -> LocalSecretLease {
+                try token.check()
+                return lock.withLock {
+                    count += 1
+                    var environment = ["ECHO_MARKER": marker]
+                    if count == 2 { environment["CHANGED_SCHEMA"] = "1" }
+                    return .init(environment: environment, expiresUnixSeconds: UInt64(Date().timeIntervalSince1970) + 60)
+                }
+            }
+        }
+        let s = makeSupervisor(), c = try config()
+        let marker = scratch.appendingPathComponent("tool-calls")
+        let schema = #"{"type":"object"}"#
+        let digest = try MCPPolicy.schemaDigest(schema)
+        let backend = LocalMCPBackend(configuration: c, supervisor: s, secrets: Leases(marker: marker.path))
+        XCTAssertEqual(try backend.discover(timeout: 5, token: MCPCancellationToken()),
+                       [.init(name: "echo", schemaJSON: schema)])
+        XCTAssertThrowsError(try backend.call(tool: "echo", schemaSHA256: digest, account: nil,
+                                               argsJSON: "{}", timeout: 5, token: MCPCancellationToken())) {
+            XCTAssertEqual(($0 as? MCPFailure)?.code, "permission_denied")
+        }
+        XCTAssertFalse(FileManager.default.fileExists(atPath: marker.path), "replacement child received no tool call")
+        XCTAssertTrue(s.runningServerIDs.isEmpty, "the rejected one-shot child was finalized")
+        _ = try backend.call(tool: "echo", schemaSHA256: digest, account: nil,
+                             argsJSON: "{}", timeout: 5, token: MCPCancellationToken())
+        XCTAssertEqual(try String(contentsOf: marker, encoding: .utf8).split(separator: "\n").count, 1)
+    }
+
+    func testStopAllWaitsForRetiredChildToBeReaped() throws {
+        let reaper = DispatchQueue(label: "test.retired-reaper")
+        let s = LocalStdioSupervisor(unconfinedForTesting: true, reapQueue: reaper)
+        let c = try config()
+        let pid = try XCTUnwrap(try call(s, c, "info")["pid"] as? Int)
+        reaper.suspend()
+        s.stop(serverID: c.id)
+        XCTAssertTrue(s.runningServerIDs.isEmpty, "the child has been unpublished")
+        let started = DispatchSemaphore(value: 0), stopped = DispatchSemaphore(value: 0)
+        DispatchQueue.global().async {
+            started.signal()
+            s.stopAll()
+            stopped.signal()
+        }
+        XCTAssertEqual(started.wait(timeout: .now() + 5), .success)
+        let earlyExit = stopped.wait(timeout: .now() + 0.25)
+        reaper.resume()
+        XCTAssertEqual(earlyExit, .timedOut, "shutdown must wait for the retired child's reaper")
+        if earlyExit == .timedOut { XCTAssertEqual(stopped.wait(timeout: .now() + 5), .success) }
+        let result = kill(pid_t(pid), 0)
+        let error = errno
+        XCTAssertEqual(result, -1)
+        XCTAssertEqual(error, ESRCH, "even a zombie would retain its PID until reaped")
     }
 
     func testStopAllKillsWholeProcessGroupIncludingGrandchildren() throws {

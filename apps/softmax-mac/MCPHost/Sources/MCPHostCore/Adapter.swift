@@ -86,23 +86,27 @@ public final class MCPAdapterBackend: SurfaceNativeBackend, @unchecked Sendable 
         queue.async { [self] in
             let result: NativeSurfaceResult
             do {
-                let (pin, selected) = try policy.authorize(operation: op, server: server, tool: tool, account: account,
+                let (pin, selected, toolAuthority) = try policy.authorizeCall(operation: op, server: server, tool: tool, account: account,
                     accounts: backend.accounts().1, argsJSON: json, summary: summary, permittedOperations: [op])
-                let scope = try MCPLinkedCancellation([captured, timed, policy.authority(for: pin)])
+                let scope = try MCPLinkedCancellation([captured, timed, toolAuthority])
                 defer { scope.close() }
                 let authority = scope.token
                 if pin.effect == .write {
                     let consent = try policy.consent(pin: pin, account: selected, argsJSON: json, summary: summary!)
                     guard try confirm(consent, remaining, authority) else { throw MCPFailure("permission_denied", "person declined") }
                 }
+                // Account metadata can change while confirmation is visible. Keep
+                // the exact account and tool authority used to obtain consent.
+                let (_, currentAccount) = try policy.authorize(operation: op, server: server, tool: tool, account: account,
+                    accounts: backend.accounts().1, argsJSON: json, summary: summary, permittedOperations: [op])
+                guard selected.map({ Array($0.utf8) }) == currentAccount.map({ Array($0.utf8) }) else {
+                    throw MCPFailure("permission_denied", "account selection changed")
+                }
+                try authority.check()
                 let timeout = remaining - (uptime() - started)
                 guard timeout > 0 else { throw MCPFailure("deadline_exceeded") }
-                try captured.check() // early exit only; the backend re-checks at the effect boundary
-                // Re-check schema pin after a potentially long confirmation. Discovery
-                // can invalidate a tool while the native confirmation is visible.
-                _ = try policy.authorize(operation: op, server: server, tool: tool, account: selected,
-                    accounts: backend.accounts().1, argsJSON: json, summary: summary, permittedOperations: [op])
-                let bytes = try backend.call(tool: pin.tool, account: selected, argsJSON: json, timeout: timeout, token: authority)
+                let bytes = try backend.call(tool: pin.tool, schemaSHA256: pin.schemaSHA256, account: selected,
+                                             argsJSON: json, timeout: timeout, token: authority)
                 let clean = try policy.outcome(bytes)
                 let object = try JSONSerialization.jsonObject(with: Data(clean.utf8)) as? [String: Any]
                 result = .succeeded(.record([("is_error", .boolean(object?["isError"] as? Bool ?? false)), ("result_json", .text(clean))]))
