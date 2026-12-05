@@ -623,6 +623,7 @@ impl RuntimeService {
     /// DeviceHandler transfers the still-locked original WAL, never a pathname
     /// preflight followed by a second open. Same policy checks as every constructor.
     #[cfg(feature = "device")]
+    #[allow(clippy::too_many_arguments)] // Existing constructor policy plus owned store.
     pub(crate) fn from_pending_store(
         path: &Path,
         store: DurableStore,
@@ -630,15 +631,17 @@ impl RuntimeService {
         queue_capacity: usize,
         catalog: crate::TrustedExtensionCatalog,
         policy: Option<GatewayOriginPin>,
+        install: Option<(&Value, &str, &ReceiptScope)>,
+        gate: &dyn Fn() -> Result<u64>,
     ) -> Result<Self> {
         Self::open_configured_store(
             path,
             setup,
             queue_capacity,
             catalog,
-            None,
+            install.map(|(identity, id, scope)| (identity, id, Some(scope))),
             policy,
-            &|| Ok(0),
+            gate,
             Some(store),
         )
     }
@@ -976,6 +979,13 @@ impl RuntimeService {
         };
         let upgrading = legacy_version(&service.state.runtime.manifest["version"])
             && service.state.runtime.unresolved_attempt.is_none();
+        if !fresh && let Some((identity, operation_id, scope)) = install {
+            // This is lookup-only for an existing managed service. Identity,
+            // caller scope and cross-method ID conflicts must refuse BEFORE
+            // tail repair, not only before the eventual receipt return.
+            gate()?;
+            service.managed_install_scoped(identity, operation_id, scope)?;
+        }
         // All admission/restore checks precede repair, under this SAME file's
         // flock. The read-only completed constructor has no repair to finish.
         service.store.finish_recovery()?;

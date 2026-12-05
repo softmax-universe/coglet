@@ -43,7 +43,7 @@ fn handler(dir: &Path, s: &Value, pin: TargetPin) -> DeviceHandler {
             wal_root: dir.join("wal"),
             quarantine: dir.join("quarantine"),
             catalog: json!([]),
-            grants: json!({}),
+            grants: json!({"coglet":s["manifest"]["id"],"operations":[],"resources":[]}),
             kill_switch: None,
             targets: BTreeMap::from([(coglet, pin)]),
             adapter: None,
@@ -91,6 +91,102 @@ fn install_identity(p: &Path, s: &Value, pin: &TargetPin, identity: &Value) {
     )
     .unwrap();
     drop(service);
+}
+
+#[tokio::test]
+async fn wal_admission_cold_install_retry_checks_identity_and_scope_before_repair() {
+    use coglet_proto::manage_patch::{Patch, code_tree_hash};
+    let mut s = setup();
+    s["initial_files"]["/code/bin/step.wasm"] = json!(hex::encode(
+        wat::parse_str("(module (memory (export \"memory\") 1 2) (func (export \"abi_alloc\") (param i32) (result i32) i32.const 0) (func (export \"handle\") (param i32 i32 i64 i64 i64) (result i32) i32.const 0))").unwrap()
+    ));
+    let coglet = s["manifest"]["id"].as_str().unwrap();
+    let key = iroh::SecretKey::from_bytes(&[11; 32]);
+    let files: BTreeMap<String, String> = s["initial_files"]
+        .as_object()
+        .unwrap()
+        .iter()
+        .filter_map(|(p, b)| {
+            p.strip_prefix("/code/")
+                .map(|p| (p.to_owned(), b.as_str().unwrap().to_owned()))
+        })
+        .collect();
+    let make_patch = |generation| {
+        let tree = code_tree_hash(&files).unwrap();
+        let mut signed = json!({"base":null,"revision":tree,"generation":generation,
+            "signature":"00".repeat(64),"files":files.iter().map(|(p,b)|json!({"path":p,"bytes":b})).collect::<Vec<_>>()});
+        let preimage = Patch::from_value(signed.clone())
+            .unwrap()
+            .preimage(&key.public().to_string(), coglet)
+            .unwrap();
+        signed["signature"] = json!(hex::encode(key.sign(&preimage).to_bytes()));
+        InstallPatch {
+            operation_id: "c".repeat(32),
+            intent: "d".repeat(64),
+            actor: "local".into(),
+            ticket: None,
+            request: json!({}),
+            bytes: crate::cbor(&signed).unwrap(),
+            signed,
+            files: files.clone(),
+            tree,
+            generation,
+            watermark: generation,
+            grant_generation: 1,
+            delegation_generation: 1,
+        }
+    };
+    let proof = json!({"statement":{"generation":1}});
+    for mode in ["identity", "actor", "ticket"] {
+        for tail in [&[0, 1][..], &[0, 0, 0, 8, 0xa1][..]] {
+            let dir = tempfile::tempdir().unwrap();
+            let pin = target(&s, false);
+            let h = handler(dir.path(), &s, pin.clone());
+            let request = json!({"method":"hub.install","target":coglet,
+                "correlation_id":"b".repeat(32),"params":{"delegation":proof},
+                "context":{"actor":"local"},"timeout_ms":10000});
+            let original = h
+                .apply_install(coglet, &request, &s, &proof, &make_patch(1), &|| Ok(1))
+                .unwrap();
+            let p = h.wal(coglet);
+            drop(h);
+            std::fs::OpenOptions::new()
+                .append(true)
+                .open(&p)
+                .unwrap()
+                .write_all(tail)
+                .unwrap();
+            let before = std::fs::read(&p).unwrap();
+            // Current-thread test has no await: background recovery cannot run
+            // independently of this direct synchronous receiver admission.
+            let cold = handler(dir.path(), &s, pin);
+            let mut retry = request.clone();
+            match mode {
+                "actor" => retry["context"]["actor"] = json!("foreign"),
+                "ticket" => retry["context"]["ticket"] = json!("e".repeat(32)),
+                _ => {}
+            }
+            let patch = make_patch(if mode == "identity" { 2 } else { 1 });
+            for _ in 0..2 {
+                assert!(
+                    cold.apply_install(coglet, &retry, &s, &proof, &patch, &|| Ok(1))
+                        .is_err(),
+                    "{mode}"
+                );
+                assert!(cold.share_service(coglet).is_none(), "{mode}");
+                assert_eq!(std::fs::read(&p).unwrap(), before, "{mode}");
+            }
+            // The same cold handler still admits the original retry and owns
+            // the repaired WAL continuously through its sole cached service.
+            assert_eq!(
+                cold.apply_install(coglet, &request, &s, &proof, &make_patch(1), &|| Ok(1))
+                    .unwrap(),
+                original
+            );
+            assert!(cold.share_service(coglet).is_some());
+            assert_eq!(std::fs::read(&p).unwrap().len() + tail.len(), before.len());
+        }
+    }
 }
 
 #[tokio::test]

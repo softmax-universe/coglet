@@ -79,6 +79,7 @@ not frozen wire corpus names.
 | Empty, torn first header/body, zero length, corruption and unknown frame fields refuse unchanged | `wal_admission_empty_torn_first_corrupt_and_unknown_frame_unchanged` |
 | Later valid pins cannot adopt an unpinned original frame | `wal_admission_unpinned_first_frame_cannot_be_rebound_by_later_frame` |
 | Separate executed subprocess cannot acquire the original flock before/during/after handoff; can acquire after retirement | `wal_admission_pending_original_flock_survives_owned_service_handoff` |
+| Cold install retry rejects changed identity/actor/ticket before repair/cache, then original retry recovers | `wal_admission_cold_install_retry_checks_identity_and_scope_before_repair` |
 | Handler repairs established tails into its one shared service Arc | `wal_admission_handler_established_tails_recover_into_sole_shared_service` |
 | Handler refuses unbound/invalid files without repair or service cache entry | `wal_admission_handler_refusal_does_not_repair_or_cache_unbound_bytes` |
 | Matching setup/catalog with a foreign signed install router or target refuses before repair/cache | `wal_admission_foreign_install_binding_refuses_before_repair_and_cache` |

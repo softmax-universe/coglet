@@ -729,17 +729,6 @@ impl DeviceHandler {
                 "intent":patch.intent,"scope":code_scope},
             "install":{"operation_id":operation_id,
                 "intent":self.operation_intent(request)?,"scope":receipt_scope(request)}});
-        match self.peek_identity(coglet) {
-            Ok(saved) => {
-                if let Some(original) = saved.get("policy_admission") {
-                    identity["policy_admission"] = original.clone();
-                } else {
-                    identity.as_object_mut().unwrap().remove("policy_admission");
-                }
-            }
-            Err(e) if e == "not_installed" => {}
-            Err(e) => return Err(e),
-        }
         let receipt = {
             let mut services = self.inner.services.lock().map_err(|_| "unavailable")?;
             if let Some(service) = services.get(coglet) {
@@ -768,15 +757,40 @@ impl DeviceHandler {
             } else {
                 let path = self.wal(coglet);
                 create_private_dir(path.parent().ok_or("invalid WAL path")?)?;
-                let opened = RuntimeService::open_for_install_with_catalog(
-                    &path,
-                    setup,
-                    QUEUE,
-                    catalog,
-                    (&identity, operation_id, &receipt_scope(request)),
-                    self.gateway_policy(coglet)?,
-                    gate,
-                )?;
+                let scope = receipt_scope(request);
+                let opened = if path.is_file() {
+                    // Inspect and preserve the original install context without
+                    // publishing/repairing a cold service before retry admission.
+                    let store = DurableStore::open_pending(&path, false)?;
+                    let state = store.state().ok_or("incomplete original WAL")?;
+                    self.verify_install_identity(coglet, &state["managed"]["identity"])?;
+                    self.check_setup_profile(coglet, state)?;
+                    if let Some(original) = state["managed"]["identity"].get("policy_admission") {
+                        identity["policy_admission"] = original.clone();
+                    } else {
+                        identity.as_object_mut().unwrap().remove("policy_admission");
+                    }
+                    RuntimeService::from_pending_store(
+                        &path,
+                        store,
+                        setup,
+                        QUEUE,
+                        catalog,
+                        self.gateway_policy(coglet)?,
+                        Some((&identity, operation_id, &scope)),
+                        gate,
+                    )?
+                } else {
+                    RuntimeService::open_for_install_with_catalog(
+                        &path,
+                        setup,
+                        QUEUE,
+                        catalog,
+                        (&identity, operation_id, &scope),
+                        self.gateway_policy(coglet)?,
+                        gate,
+                    )?
+                };
                 let receipt = opened
                     .managed_install_receipt()
                     .ok_or("unavailable")?
@@ -1107,6 +1121,8 @@ impl DeviceHandler {
             QUEUE,
             self.pin(coglet)?.extension_catalog()?,
             self.gateway_policy(coglet)?,
+            None,
+            &|| Ok(0),
         )?;
         services.insert(coglet.to_owned(), Arc::new(Mutex::new(opened)));
         Ok(Some(setup))
