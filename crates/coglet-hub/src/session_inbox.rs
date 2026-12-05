@@ -343,14 +343,6 @@ fn profile(
 fn encode_json(rule: &str, value: &Value) -> std::result::Result<Vec<u8>, String> {
     coglet_types_current::encode(rule, &profile(value, 0)?)
 }
-fn request_timeout_ms(remaining: Duration) -> u64 {
-    // The wire timer starts later inside Session::request. Round UP so its
-    // millisecond encoding cannot expire before our absolute local deadline and
-    // surface a generic transport error instead. The absolute outer timeout and
-    // per-poll check remain unchanged; this grants no additional I/O lifetime.
-    remaining.as_nanos().div_ceil(1_000_000).clamp(1, 60000) as u64
-}
-
 fn random_id() -> String {
     hex::encode(&SecretKey::generate().to_bytes()[..16])
 }
