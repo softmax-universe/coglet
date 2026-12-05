@@ -76,7 +76,7 @@ class Router2GateTests(unittest.TestCase):
 
     def test_full_legacy_inventory_and_explicit_pending(self):
         active, pending = gate.inventory()
-        self.assertEqual(len(active), 73)
+        self.assertEqual(len(active), 86)
         self.assertEqual(len(pending), 11)
         self.assertNotIn("queue-backpressure", pending)
         self.assertNotIn("inbox-boundary-queued", pending)
@@ -181,7 +181,7 @@ class Router2GateTests(unittest.TestCase):
             with patch.object(generator, "ROOT", destination):
                 generator.generate()
             generated = sorted(destination.rglob("*.json"))
-            self.assertEqual(len(generated), 19)  # 18 cases + expected state
+            self.assertEqual(len(generated), 32)  # 18 manage + 13 runtime refusal cases + expected state
             for item in generated:
                 relative = item.relative_to(destination)
                 self.assertEqual(item.read_bytes(), (ROOT / relative).read_bytes(), str(relative))
@@ -194,6 +194,10 @@ class Router2GateTests(unittest.TestCase):
             self.assertEqual(state["pending"], [], name)
             body = json.loads((ROOT / f"conformance/hub2/{name}.json").read_text())
             methods = {s["send"]["method"] for s in body["steps"] if "send" in s}
+            if name.startswith("runtime-"):
+                self.assertLessEqual(methods, {"manage.read", "manage.write", "debug.read", "debug.write",
+                                               "debug.pause", "debug.step", "hub.git.push", "hub.git.fetch", "hub.git.refs"})
+                continue  # historical/alias requests intentionally are not canonical new-client inputs
             self.assertLessEqual(methods, {"manage.read", "manage.write", "hub.status", "hub.inbox", "manage.step"}, name)
             self.assertFalse(any("debug" in m for m in methods), name)
             for step in body["steps"]:
@@ -211,6 +215,32 @@ class Router2GateTests(unittest.TestCase):
         self.assertEqual([m["error.code"] for m in (s["match"] for s in json.loads(
             (ROOT / "conformance/hub2/manage-write-path-limits.json").read_text())["steps"] if "match" in s)
             if "error.code" in m], ["permission_denied"] * 3)
+
+    def test_runtime_refusal_clocks_and_canonical_original_write_are_explicit(self):
+        active, pending = gate.inventory()
+        self.assertIn("removed-method-and-version-refusal", pending)
+        names = {n for n in active if n.startswith("runtime-")}
+        self.assertEqual(len(names), 13)
+        expected = json.loads((ROOT / "crates/coglet-runtime/examples/support/router2-manage-expected.json").read_text())
+        for name in names:
+            body = json.loads((ROOT / f"conformance/hub2/{name}.json").read_text())
+            want = expected['cases'][name]
+            if name.endswith(('cutoff', 'missing-clock')) and not name.endswith('before-cutoff') or name.startswith('runtime-removed-'):
+                self.assertEqual(body['steps'][-1], dict(expect_close=True, within_ms=2000))
+                self.assertEqual(want['receiver']['operations'], {})
+                self.assertEqual(want['files'], want['base_files'])
+        name = 'runtime-alias-write-canonical-retry'
+        want = expected['cases'][name]
+        body = json.loads((ROOT / f"conformance/hub2/{name}.json").read_text())
+        sends = [s['send'] for s in body['steps'] if 'send' in s]
+        self.assertEqual([r['method'] for r in sends[:2]], ['debug.write', 'manage.write'])
+        self.assertEqual(dict(sends[0], method='manage.write'), sends[1])
+        self.assertEqual(len(want['receiver']['operations']), 1)
+        original = want['receiver']['operations'][sends[0]['correlation_id']]
+        self.assertEqual(original['request'], sends[1])
+        self.assertEqual(original['scope']['method'], 'manage.write')
+        self.assertTrue(all(a['method'] == 'manage.write' for a in want['audit']))
+        self.assertEqual(len(want['audit']), 2)
 
     def test_inbox_original_identity_and_wake_are_independently_expected(self):
         expected = json.loads((ROOT / "crates/coglet-runtime/examples/support/router2-manage-expected.json").read_text())
@@ -447,7 +477,7 @@ class Router2GateTests(unittest.TestCase):
     def test_port_changes_only_explicit_protocol_differences(self):
         active, _ = gate.inventory()
         for name in active:
-            if name == "action-expired-current" or name.startswith(("patch-", "receipt-", "tail-", "manage-", "refusal-", "installed-", "native-")):
+            if name == "action-expired-current" or name.startswith(("patch-", "receipt-", "tail-", "manage-", "refusal-", "installed-", "native-", "runtime-")):
                 continue  # ADR-0031 replacement vectors, not renamed legacy Git.
             original = json.loads((ROOT / f"conformance/hub/{name}.json").read_text())
             ported = json.loads((ROOT / f"conformance/hub2/{name}.json").read_text())

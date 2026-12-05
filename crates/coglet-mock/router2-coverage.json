@@ -361,6 +361,19 @@
     "refusal-version-obsolete-then-2-0-control",
     "refusal-version-reenroll-obsolete",
     "manage-step-requires-pause",
-    "native-start-missing-capability"
+    "native-start-missing-capability",
+    "runtime-alias-pause-cutoff",
+    "runtime-alias-pause-missing-clock",
+    "runtime-alias-read-before-cutoff",
+    "runtime-alias-read-cutoff",
+    "runtime-alias-read-missing-clock",
+    "runtime-alias-step-cutoff",
+    "runtime-alias-step-missing-clock",
+    "runtime-alias-write-canonical-retry",
+    "runtime-alias-write-cutoff",
+    "runtime-alias-write-missing-clock",
+    "runtime-removed-git-fetch",
+    "runtime-removed-git-push",
+    "runtime-removed-git-refs"
   ]
 }

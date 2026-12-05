@@ -15,6 +15,7 @@ import json
 from typing import Any
 
 ROOT = Path(__file__).resolve().parents[3]
+SOURCE = ROOT  # frozen historical input root; tests redirect only generated outputs
 TOOLS = ROOT / 'crates/coglet-runtime/tools/manage-preinstall-conformance.py'
 spec = importlib.util.spec_from_file_location('preinstall_inputs', TOOLS)
 assert spec is not None and spec.loader is not None
@@ -270,6 +271,41 @@ def generate():
               'result.state': 'running', 'result.pending': 0, 'result.step': STEP,
               'result.generation': 5, 'result.live_tree': h_code})], guard_state)
 
+    # Runtime-facing raw-wire alias/retired-name qualification. Debug names are
+    # temporary dated aliases, not permission to negotiate an old protocol.
+    alias_read = read_ok(100, ACTOR, None)
+    alias_read[0]['send']['method'] = 'debug.read'
+    add('runtime-alias-read-before-cutoff',
+        'Responder Session trusted clock is exactly cutoff-1; canonical read grant admits debug.read with unchanged original WAL/SQL.',
+        alias_read + quiescent_read(101), baseline)
+    alias_write = dict(write_req, method='debug.write')
+    add('runtime-alias-write-canonical-retry',
+        'At cutoff-1 debug.write is admitted under canonical grant; same-ID manage.write retry preserves canonical original intent/receipt/audit exactly once.',
+        [send(alias_write), applied_match, send(write_req), applied_match] + changed(102), applied)
+    for clock in ('cutoff', 'missing-clock'):
+        for suffix, params, context in (
+                ('read', read(103, ACTOR)['params'], ctx(ACTOR)),
+                ('write', write(103, NOTE, 'forged', h0)['params'], None),
+                ('pause', {}, ctx(ACTOR)), ('step', {}, ctx(ACTOR))):
+            raw = dict(correlation_id=cid(103), method='debug.' + suffix,
+                       target=TARGET, params=params, timeout_ms=2000)
+            if context is not None:
+                raw['context'] = context
+            add(f'runtime-alias-{suffix}-{clock}',
+                'Actual responder Session clock refuses expired/unverifiable alias with exact reset1/no bytes; original WAL/all SQL tables unchanged; same-link canonical read follows.',
+                quiescent_read(104) + [send(raw), dict(expect_close=True, within_ms=2000)], baseline)
+    for suffix, original in (('push', 'git-push-activate'), ('fetch', 'fetch-scoped-allowed'), ('refs', None)):
+        if original:
+            historical = json.loads((SOURCE / f'conformance/hub/{original}.json').read_text())
+            raw = next(s['send'] for s in historical['steps']
+                       if s.get('send', {}).get('method') == 'hub.git.' + suffix).copy()
+        else:
+            raw = dict(method='hub.git.refs', target=TARGET, params={}, context=ctx(ACTOR), timeout_ms=2000)
+        raw['correlation_id'] = cid(105)
+        add('runtime-removed-git-' + suffix,
+            'Runtime direction supplemental malformed-schema regression, not typed unknown-method qualification: exact reset1/no bytes and unchanged WAL/SQL; same-link canonical read follows.',
+            quiescent_read(106) + [send(raw), dict(expect_close=True, within_ms=2000)], baseline)
+
     for name, (body, want) in cases.items():
         want['base_files'] = hexed(s0)
         want['has_staged_boundary'] = bool(want['changes'])
@@ -277,6 +313,8 @@ def generate():
         for op_id, op in want['operations'].items():
             req = next(step['send'] for step in body['steps']
                        if step.get('send', {}).get('correlation_id') == op_id)
+            # Receivers retain the normalized canonical request/intent, never alias spelling.
+            req = dict(req, method={'debug.write': 'manage.write'}.get(req['method'], req['method']))
             intent = {k: req.get(k) for k in ('method', 'target', 'params', 'context')}
             saved_scope = {k: v for k, v in op['scope'].items() if v is not None}
             operations[op_id] = dict(request=req, intent=hashlib.sha256(wire.encode(intent)).hexdigest(),

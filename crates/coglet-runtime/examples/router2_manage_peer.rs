@@ -16,12 +16,21 @@ use coglet_runtime::{
 use iroh::{Endpoint, SecretKey, endpoint::presets};
 use serde_json::{Value, json};
 use sha2::{Digest, Sha256};
-use std::{collections::BTreeMap, sync::Arc, time::Duration};
+use std::{
+    collections::BTreeMap,
+    sync::{
+        Arc,
+        atomic::{AtomicU64, Ordering},
+    },
+    time::Duration,
+};
 use tokio::io::AsyncWriteExt;
 #[path = "../../coglet-mock/examples/support/router2_backend.rs"]
 pub mod backend;
 #[path = "support/router2_manage_oracle.rs"]
 mod oracle;
+#[path = "../../coglet-mock/examples/support/router2_sql_snapshot.rs"]
+mod sql_snapshot;
 use backend::Backend;
 type Error = Box<dyn std::error::Error + Send + Sync>;
 const NOW: u64 = 1_800_000_000;
@@ -97,7 +106,8 @@ fn grant_for(
 #[tokio::main]
 async fn main() -> Result<(), Error> {
     let case = std::env::var("COGLET_CONFORMANCE_CASE")?;
-    if !CASES.contains(&case.as_str()) {
+    let refusal = case.starts_with("runtime-alias-") || case.starts_with("runtime-removed-");
+    if !CASES.contains(&case.as_str()) && !refusal {
         return Err("unsupported manage fixture".into());
     }
     let fixture: Value =
@@ -231,10 +241,19 @@ async fn main() -> Result<(), Error> {
         )?))
     };
     let mut handler = new_handler()?;
-    let device_session = Session::new(
+    // The actual responder's Session clock, not a requester-supplied field.
+    // Start at setup time for signed install, then select the alias-clock fixture.
+    // DeviceHandler's independent authority clock stays valid at NOW.
+    let session_time = Arc::new(AtomicU64::new(NOW));
+    let read_time = session_time.clone();
+    let device_session = Session::with_clock(
         endpoint.connect(router.addr(), ALPN).await?,
         device,
         Role::Device,
+        Arc::new(move || match read_time.load(Ordering::Acquire) {
+            0 => None,
+            value => Some(value),
+        }),
     )?;
     let mut serving = tokio::spawn(device_session.clone().serve(handler.clone()));
     let enrolled = device_session.request(json!({"method":"hub.enroll","target":null,"timeout_ms":2000,"correlation_id":"ff".repeat(16),"params":{"invite":invite,"offer":{"versions":["2.0"]}}})).await?;
@@ -290,10 +309,48 @@ async fn main() -> Result<(), Error> {
     } else {
         None
     };
+    let sql_baseline = if refusal {
+        let authority = authority_path.clone();
+        let router_db = router.state_path().join("kernel.db");
+        Some(
+            tokio::task::spawn_blocking(move || -> Result<_, Error> {
+                Ok((
+                    sql_snapshot::dump(&authority)?,
+                    sql_snapshot::dump(&router_db)?,
+                ))
+            })
+            .await??,
+        )
+    } else {
+        None
+    };
+    let mut last_wal = if refusal {
+        Some(std::fs::read(&original_wal)?)
+    } else {
+        None
+    };
+    // Independently pinned from spec/hub-protocol.md, not the producer constant.
+    let cutoff = 1_803_513_600; // 2027-02-25T00:00:00Z
+    if case.contains("missing-clock") {
+        session_time.store(0, Ordering::Release);
+    } else if case.starts_with("runtime-alias-") {
+        session_time.store(
+            if case.ends_with("-cutoff") && !case.ends_with("-before-cutoff") {
+                cutoff
+            } else {
+                cutoff - 1
+            },
+            Ordering::Release,
+        );
+    }
     eprintln!("COGLET_ROUTER_READY");
     let mut input = tokio::io::stdin();
     let mut output = tokio::io::stdout();
-    let mut active: Option<(iroh::endpoint::SendStream, iroh::endpoint::RecvStream)> = None;
+    let mut active: Option<(
+        iroh::endpoint::SendStream,
+        iroh::endpoint::RecvStream,
+        Value,
+    )> = None;
     let mut completed = 0usize;
     for step in steps {
         if step.get("send").is_some() {
@@ -304,12 +361,25 @@ async fn main() -> Result<(), Error> {
             let (mut send, recv) = connection.open_bi().await?;
             wire::write_frame(&mut send, &frame).await?;
             send.finish()?;
-            active = Some((send, recv));
+            active = Some((send, recv, frame));
         } else if step.get("match").is_some() {
-            let (_, recv) = active.as_mut().ok_or("read without request")?;
+            let (_, recv, request) = active.as_mut().ok_or("read without request")?;
             let reply =
                 tokio::time::timeout(Duration::from_secs(8), wire::read_frame(recv)).await??;
             oracle::check_denial(&reply)?;
+            if reply["correlation_id"] != request["correlation_id"] {
+                return Err("manage reply changed original correlation".into());
+            }
+            if refusal {
+                let bytes = std::fs::read(&original_wal)?;
+                // Only the first alias write may change WAL. The canonical exact
+                // retry must be read-only despite its original expected_hash.
+                let first_write = case == "runtime-alias-write-canonical-retry" && completed == 0;
+                if !first_write && last_wal.as_ref() != Some(&bytes) {
+                    return Err("read/alias retry changed original WAL bytes".into());
+                }
+                last_wal = Some(bytes);
+            }
             if !matches!(reply["type"].as_str(), Some("reply" | "error")) {
                 return Err(format!("non-terminal frame on unary manage op: {reply}").into());
             }
@@ -334,8 +404,51 @@ async fn main() -> Result<(), Error> {
             }
             wire::write_frame(&mut output, &reply).await?;
             output.flush().await?;
+        } else if step.get("expect_close").is_some() && refusal {
+            let (_, mut recv, _) = active.take().ok_or("reset without request")?;
+            let result =
+                tokio::time::timeout(Duration::from_secs(5), recv.read(&mut [0u8; 4])).await?;
+            if !matches!(result, Err(iroh::endpoint::ReadError::Reset(code)) if code.into_inner() == 1)
+            {
+                return Err(format!(
+                    "runtime refusal must reset exactly code1 with zero bytes: {result:?}"
+                )
+                .into());
+            }
+            if Some(std::fs::read(&original_wal)?) != last_wal {
+                return Err("runtime refusal changed original WAL".into());
+            }
+            check_sql(
+                sql_baseline.as_ref().ok_or("missing SQL baseline")?,
+                &authority_path,
+                &router.state_path().join("kernel.db"),
+            )
+            .await?;
+            // expect_close ends the neutral harness case; still prove the SAME
+            // encrypted link remains usable after reset, before clean peer EOF.
+            let control = json!({"method":"manage.read","target":target,
+                "timeout_ms":2000,"correlation_id":"c0".repeat(16),
+                "context":{"actor":actor},"params":{"path":"/data/test.txt","offset":0,"limit":64}});
+            let reply = unary(&connection, control.clone()).await?;
+            let want = json!({"type":"reply","correlation_id":control["correlation_id"],
+                "result":{"text":"original","snapshot_hash":expected["hashes"]["initial"],
+                    "next_offset":8,"eof":true,"step":0}});
+            if reply != want {
+                return Err(format!("post-reset canonical same-link read differs: {reply}").into());
+            }
+            if Some(std::fs::read(&original_wal)?) != last_wal {
+                return Err("post-reset canonical read changed original WAL".into());
+            }
         } else {
             return Err("unsupported manage schedule step".into());
+        }
+        if let Some(baseline) = &sql_baseline {
+            check_sql(
+                baseline,
+                &authority_path,
+                &router.state_path().join("kernel.db"),
+            )
+            .await?;
         }
     }
     if active.is_some() {
@@ -358,6 +471,19 @@ async fn main() -> Result<(), Error> {
     endpoint.close().await;
     router.close().await?;
     Ok(())
+}
+
+async fn check_sql(
+    baseline: &(sql_snapshot::Dump, sql_snapshot::Dump),
+    authority: &std::path::Path,
+    router: &std::path::Path,
+) -> Result<(), Error> {
+    let (authority, router, baseline) = (authority.to_owned(), router.to_owned(), baseline.clone());
+    tokio::task::spawn_blocking(move || -> Result<(), Error> {
+        sql_snapshot::identical(&baseline.0, &sql_snapshot::dump(&authority)?)?;
+        sql_snapshot::identical(&baseline.1, &sql_snapshot::dump(&router)?)
+    })
+    .await?
 }
 
 /// Commit the initial private /data through RuntimeService::run_next.

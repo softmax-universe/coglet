@@ -27,12 +27,38 @@ malformed-schema stream-reset rule. No production or spec behavior was changed
 here to make these observations pass. Their success is supplemental, not a
 replacement for any original acceptance case.
 
+Thirteen additional runtime-facing cases use `router2_manage_peer` and the
+actual `DeviceHandler` on each backend's enrolled encrypted connection. Frames
+are written raw in the router-to-device direction, without client normalization.
+The runtime responder `Session::with_clock` receives its own fixture clock:
+exactly 1803513599 (one second before the independently pinned spec cutoff),
+1803513600 (the cutoff), or unavailable. Setup uses a valid setup clock until
+signed install is complete; then the selected alias clock is held for every
+operation under test. DeviceHandler's separate authorization clock remains valid
+at 1800000000, so unavailable alias time is not simulated authorization expiry.
+These are trusted local fixture clocks, not JSON fields or requester clocks.
+
+Before cutoff, `debug.read` discloses the independently expected exact committed
+read under canonical grants, and `debug.write` followed by same-ID `manage.write`
+proves one canonical original request/intent/scope/receipt and two audit records
+(queued/applied), with no second WAL append. At cutoff and with missing Session
+time, all four debug aliases require the actual exact reset1 with zero bytes.
+Every negative first proves canonical read admission, then verifies exact
+original WAL bytes and every table in independently reopened read-only authority
+and router SQLite snapshots. A fresh raw stream on the SAME connection must
+still return the exact canonical read after the refusal, before clean peer EOF.
+Three runtime-direction removed-Git cases apply that same observer/control.
+No observer opens the WAL via production recovery before these comparisons.
+
 `removed-method-and-version-refusal` stays in `additional_pending`. Still needed:
-full typed unknown-method policy, real runtime-direction refusal/control, and
-dated debug-alias cutoff/missing-clock proof on both backends. Current debug.*
-names are temporary dated aliases, not unconditionally removed methods. The
-backend listeners currently use system-clock Sessions; the raw fixture must not
-pretend changing a JSON field or requester clock changes the responder clock.
+full typed unknown-method policy (the observed resets do NOT qualify normative
+`invalid_argument`), router-responder dated-clock coverage, and the remaining
+positive/authority matrix for all dated aliases. Current debug.* names are
+temporary dated aliases, not unconditionally removed methods. The backend
+listeners still use system-clock Sessions; runtime responder fixture clock proof
+does not pretend to change their clock. This raw accepted-connection sender seam
+does not qualify Kernel sender-policy dispatch, publication, crash, or native
+execution. The setup uses synthetic code/provenance and a synthetic state producer.
 
 Neither this tranche nor a passing implemented subset closes whole-card
 acceptance; the runner continues to return INCOMPLETE while any group is pending.
