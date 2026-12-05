@@ -26,7 +26,7 @@ fn expired_known_invite_is_not_an_unknown_token_fixture() {
 }
 
 #[test]
-fn closed_window_rejects_known_live_invite_then_reopening_accepts_it() {
+fn closed_window_invalidates_known_live_invite_and_reopening_requires_fresh_invite() {
     let authority = Authority::open(":memory:").unwrap();
     let peer = SecretKey::generate().public();
     let secret = "11".repeat(32);
@@ -40,7 +40,16 @@ fn closed_window_rejects_known_live_invite_then_reopening_accepts_it() {
         Err(AuthorityError::Unauthenticated)
     );
     authority.open_window(Duration::from_secs(60)).unwrap();
-    authority.enroll(peer, Some(&secret)).unwrap();
+    // Reopening starts a new window; it must not revive the previous invite.
+    assert_eq!(
+        authority.enroll(peer, Some(&secret)),
+        Err(AuthorityError::Unauthenticated)
+    );
+    let fresh_secret = "22".repeat(32);
+    authority
+        .test_issue_invite(peer, &fresh_secret, Duration::from_secs(60), vec![])
+        .unwrap();
+    authority.enroll(peer, Some(&fresh_secret)).unwrap();
 }
 
 #[test]
