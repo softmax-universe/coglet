@@ -2,6 +2,8 @@
 //! supervisor-trusted, as for `SurfaceListener`. No grants or lease enablement
 //! are performed here. Native Security calls are synchronous OS operations;
 //! deadline expiry during validation prevents publication, not OS-call execution.
+pub use crate::native_mcp::{NativeMcpApproval, NativeMcpRevoker};
+use crate::native_mcp::{NativeMcpAuthority, Publication};
 use crate::{OutputGate, Result};
 use std::{
     os::{
@@ -13,6 +15,7 @@ use std::{
         },
     },
     path::Path,
+    sync::Arc,
     time::{Duration, Instant},
 };
 
@@ -98,19 +101,97 @@ pub fn connect_mcp(
     gate: &OutputGate,
     timeout: Duration,
 ) -> Result<UnixStream> {
-    if custody.pid <= 0 || custody.pid != unsafe { libc::getpid() } {
-        return Err("MCP process custody belongs to another process".into());
-    }
+    check_custody(custody)?;
     connect_validated(path, token, policy, gate, timeout, native_validate)
 }
 
-// Private injection seam used only by this module's transport tests. Production
-// always passes native_validate; there is no caller-controlled bypass API.
+/// Sealed one-shot authenticated native MCP channel. The outbound native
+/// session consumes this witness; it cannot be converted to a public raw stream.
+#[must_use]
+pub struct NativeMcpConnection {
+    stream: UnixStream,
+    authority: Arc<NativeMcpAuthority>,
+    peer_uid: u32,
+}
+
+impl NativeMcpConnection {
+    pub(crate) fn into_parts(self) -> (UnixStream, Arc<NativeMcpAuthority>, u32) {
+        (self.stream, self.authority, self.peer_uid)
+    }
+}
+
+/// Connect once using trusted native app approval and PID custody. Uses the
+/// same exact-peer code-signing requirements as `connect_mcp`. The bearer send
+/// must satisfy both the connection timeout and the original approval cutoff.
+/// Consumes the approval even if connection or validation fails.
+pub fn connect_native_mcp(
+    custody: &MCPProcessCustody,
+    path: &Path,
+    token: &[u8; 32],
+    policy: &MCPPeerPolicy,
+    approval: NativeMcpApproval,
+    timeout: Duration,
+) -> Result<NativeMcpConnection> {
+    check_custody(custody)?;
+    connect_native_validated(path, token, policy, approval, timeout, native_validate)
+}
+
+fn check_custody(custody: &MCPProcessCustody) -> Result<()> {
+    if custody.pid <= 0 || custody.pid != unsafe { libc::getpid() } {
+        return Err("MCP process custody belongs to another process".into());
+    }
+    Ok(())
+}
+
+fn connect_native_validated(
+    path: &Path,
+    token: &[u8; 32],
+    policy: &MCPPeerPolicy,
+    approval: NativeMcpApproval,
+    timeout: Duration,
+    validate: impl FnOnce(&UnixStream, &MCPPeerPolicy) -> Result<()>,
+) -> Result<NativeMcpConnection> {
+    let authority = approval.into_authority();
+    let stream = connect_with_publication(
+        path,
+        token,
+        policy,
+        Publication::Native(&authority),
+        timeout,
+        validate,
+    )?;
+    Ok(NativeMcpConnection {
+        stream,
+        authority,
+        peer_uid: policy.uid,
+    })
+}
+
 fn connect_validated(
     path: &Path,
     token: &[u8; 32],
     policy: &MCPPeerPolicy,
     gate: &OutputGate,
+    timeout: Duration,
+    validate: impl FnOnce(&UnixStream, &MCPPeerPolicy) -> Result<()>,
+) -> Result<UnixStream> {
+    connect_with_publication(
+        path,
+        token,
+        policy,
+        Publication::Managed(gate),
+        timeout,
+        validate,
+    )
+}
+
+// Private injection seam. Production entrypoints always pass native_validate;
+// no caller can substitute a peer validator or mint an authenticated stream.
+fn connect_with_publication(
+    path: &Path,
+    token: &[u8; 32],
+    policy: &MCPPeerPolicy,
+    publication: Publication<'_>,
     timeout: Duration,
     validate: impl FnOnce(&UnixStream, &MCPPeerPolicy) -> Result<()>,
 ) -> Result<UnixStream> {
@@ -121,11 +202,18 @@ fn connect_validated(
     let deadline = Instant::now()
         .checked_add(timeout)
         .ok_or("invalid MCP connection timeout")?;
+    publication.check_native_live()?;
+    let deadline = match publication {
+        Publication::Managed(_) => deadline,
+        Publication::Native(authority) => deadline.min(authority.cutoff()),
+    };
     check_path(path, policy.uid)?;
     let mut stream = connect_before(path, deadline)?;
+    publication.check_native_live()?;
     validate(&stream, policy)?;
-    // One nonblocking publication, with deadline checked inside gate custody.
-    gate.send_before(&mut stream, token, Some(deadline))
+    // One nonblocking publication, with deadline checked inside custody.
+    publication
+        .send(&mut stream, token, Some(deadline))
         .map_err(|_| "MCP bearer publication refused".to_string())?;
     stream
         .set_nonblocking(false)

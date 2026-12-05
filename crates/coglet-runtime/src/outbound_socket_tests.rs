@@ -7,22 +7,30 @@ use std::sync::{
     atomic::{AtomicU64, Ordering},
 };
 
-const S: &str = "surface:bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb";
-const C: &str = "coglet:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa";
-const READ: &str = "44444444444444444444444444444444";
+pub(crate) const S: &str =
+    "surface:bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb";
+pub(crate) const C: &str =
+    "coglet:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa";
+pub(crate) const READ: &str = "44444444444444444444444444444444";
 const WAIT: Duration = Duration::from_secs(4);
 
-struct Fixture {
+pub(crate) struct Fixture {
     dir: tempfile::TempDir,
-    service: Arc<Mutex<crate::RuntimeService>>,
+    pub(crate) service: Arc<Mutex<crate::RuntimeService>>,
     clock: Arc<AtomicU64>,
-    gate: Arc<OutputGate>,
+    pub(crate) gate: Arc<OutputGate>,
 }
 impl Fixture {
     fn new() -> Self {
         Self::with_mcp(false)
     }
-    fn with_mcp(mcp: bool) -> Self {
+    pub(crate) fn with_mcp(mcp: bool) -> Self {
+        Self::open(mcp, mcp)
+    }
+    pub(crate) fn without_mcp_catalog() -> Self {
+        Self::open(false, true)
+    }
+    fn open(mcp: bool, surface02: bool) -> Self {
         let dir = tempfile::tempdir().unwrap();
         let cases: Value =
             serde_json::from_str(include_str!("../../../conformance/abi/cases.json")).unwrap();
@@ -35,8 +43,10 @@ impl Fixture {
             .clone();
         setup["manifest"]["id"] = json!(C);
         setup["supervisor_reads"] = json!([{"surface":S,"coglet":C,"operation":"expression.state","args":{},"correlation_id":READ,"timeout_us":1_000_000}]);
-        let mut service = if mcp {
+        if surface02 {
             setup["contract_profile"] = json!("surface-0.2");
+        }
+        let mut service = if mcp {
             setup["supervisor_reads"][0]["operation"] = json!("mcp.accounts");
             let raw =
                 include_bytes!("../../../apps/softmax-mac/Resources/Catalogs/mcp.catalog.v1.json");
@@ -95,7 +105,7 @@ impl Fixture {
             worker: Some(std::thread::spawn(move || driver.run_for(lifetime))),
         }
     }
-    fn state(&self) -> Value {
+    pub(crate) fn state(&self) -> Value {
         let _guard = self.service.lock().unwrap();
         let copy = self.dir.path().join("snapshot.wal");
         fs::copy(self.dir.path().join("runtime.wal"), &copy).unwrap();
@@ -577,7 +587,7 @@ fn outbound_delayed_pump_with_queued_hello_cannot_publish_after_expiry() {
         &mut stream,
         &mut session,
         Instant::now(),
-        Some(&f.gate),
+        Some(Publication::Managed(&f.gate)),
         Some(Instant::now() + Duration::from_millis(100)),
     );
     assert!(result.is_err());
@@ -615,7 +625,12 @@ fn outbound_expired_flush_retains_queued_response_without_publication() {
     );
     let expired = Instant::now();
     assert_eq!(
-        flush_until(&mut stream, &mut session, Some(&f.gate), Some(expired)),
+        flush_until(
+            &mut stream,
+            &mut session,
+            Some(Publication::Managed(&f.gate)),
+            Some(expired)
+        ),
         Err("adapter session deadline expired".into())
     );
     assert!(
@@ -631,7 +646,7 @@ fn outbound_expired_flush_retains_queued_response_without_publication() {
     flush_until(
         &mut stream,
         &mut session,
-        Some(&f.gate),
+        Some(Publication::Managed(&f.gate)),
         Some(Instant::now() + WAIT),
     )
     .unwrap();

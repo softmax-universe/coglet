@@ -332,7 +332,8 @@ impl SurfaceSession {
     }
 
     pub(crate) fn guest_read_output_enabled(&self) -> bool {
-        self.gate.as_ref().is_none_or(|gate| gate.is_open())
+        self.check_transport_authority().is_ok()
+            && self.gate.as_ref().is_none_or(|gate| gate.is_open())
     }
 
     pub(super) fn guest_read_frame_allowed(&self, frame: &[u8]) -> bool {

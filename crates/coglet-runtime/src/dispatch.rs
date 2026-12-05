@@ -98,7 +98,8 @@ impl RuntimeService {
     /// A retained product dispatch is unavailable on a downgraded link; its
     /// stored bytes and identity stay untouched for a later 0.2 reconnect.
     fn dispatch_unavailable(&self, session: &SurfaceSession, operation: &str) -> bool {
-        !session.extensions_enabled() && self.catalog.is_extension_operation(operation)
+        !session.permits_transport_operation(operation)
+            || (!session.extensions_enabled() && self.catalog.is_extension_operation(operation))
     }
     pub(crate) fn admitted_pending(&self, surface: &str) -> usize {
         self.state
@@ -111,7 +112,7 @@ impl RuntimeService {
             })
             .count()
     }
-    /// Retained IDs reconcile before current authority checks. New intents
+    /// Managed retained IDs can reconcile before current grant checks. New intents
     /// without authority block later intents rather than reordering call order.
     pub(crate) fn next_dispatch(
         &mut self,
@@ -131,6 +132,13 @@ impl RuntimeService {
                     || saved.terminal_at.is_some()
                     || saved.surface != session.surface()
                     || self.dispatch_unavailable(session, saved.operation())
+                    || session
+                        .check_transport_dispatch(
+                            saved.intent["coglet"].as_str().unwrap_or_default(),
+                            saved.operation(),
+                            now,
+                        )
+                        .is_err()
                 {
                     continue;
                 }
@@ -276,7 +284,12 @@ impl RuntimeService {
             if saved.surface != session.surface() {
                 return Err("dispatch belongs to another authenticated surface".into());
             }
-            if self.dispatch_unavailable(session, saved.operation()) {
+            if !session.permits_transport_operation(saved.operation()) {
+                return Err("dispatch outside native MCP approval".into());
+            }
+            if !session.extensions_enabled()
+                && self.catalog.is_extension_operation(saved.operation())
+            {
                 return Err("extension dispatch unavailable at negotiated 0.1".into());
             }
             if self.catalog.single_owner(
@@ -287,6 +300,11 @@ impl RuntimeService {
                 session
                     .check_single_owner(saved.intent["coglet"].as_str().ok_or("missing owner")?)?;
             }
+            session.check_transport_dispatch(
+                saved.intent["coglet"].as_str().unwrap_or_default(),
+                saved.operation(),
+                now,
+            )?;
             // The exact retained bytes must also be valid under this link's minor.
             let retained = hex::decode(&saved.envelope_hex).map_err(|e| e.to_string())?;
             crate::profile_codec::decode(
@@ -364,6 +382,9 @@ impl RuntimeService {
         if dispatch.surface != session.surface() {
             return Err("accept from wrong authenticated surface".into());
         }
+        if !session.permits_transport_operation(dispatch.operation()) {
+            return Err("receipt outside native MCP approval".into());
+        }
         if !session.extensions_enabled()
             && self.catalog.is_extension_operation(dispatch.operation())
         {
@@ -434,6 +455,9 @@ impl RuntimeService {
             .ok_or("outcome without retained dispatch")?;
         if dispatch.surface != session.surface() {
             return Err("outcome from wrong authenticated surface".into());
+        }
+        if !session.permits_transport_operation(dispatch.operation()) {
+            return Err("receipt outside native MCP approval".into());
         }
         if !session.extensions_enabled()
             && self.catalog.is_extension_operation(dispatch.operation())

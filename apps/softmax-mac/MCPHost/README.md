@@ -68,9 +68,9 @@ blocking exec (including `POSIX_SPAWN_SETEXEC`) as well as child creation closes
 both inheritance paths. Do not install this policy in the app/embedded host,
 which still needs to launch helpers. It does not prevent deliberate descriptor
 transfer by trusted native code and is not a general sandbox. No daemon/app
-caller is wired yet; the nonempty inventory gate remains closed. After
-authentication, hand the returned stream to the existing `OutboundAdapterSession`
-core described below.
+caller is wired yet; the nonempty inventory gate remains closed. Managed callers
+hand their returned stream to `OutboundAdapterSession`; the distinct app-owned
+native path below consumes a sealed one-shot connection instead.
 
 A separate native harness compiles the exact production Rust connector,
 `OutputGate`, and C socket-ownership binding into a single-threaded disposable
@@ -113,6 +113,38 @@ while waiting for output publication custody. They cannot preempt an engine or
 service mutex holder. Diagnostics remain in the service phase sink; this driver
 does not write to potentially blocked stderr. These library mechanisms alone do
 not supply installed coglet identities, approved grants, or native integration.
+
+## App-owned native publication core (not app bootstrap wiring)
+
+The app-owned path does not manufacture a managed `OutputGate`, install receipt
+or emergency obligation. `mcp_connector::NativeMcpApproval::from_trusted_supervisor`
+accepts one explicit singleton installed `SurfaceBinding`, an exact subset of
+the five MCP operations and a positive lifetime of at most 300 seconds. This is
+a trusted-supervisor API, NOT verification of a JSON approval flag or proof of
+AppKit/device-owner authentication. The supervisor must establish native approval
+and account for time already spent since approval before calling it.
+
+`connect_native_mcp` consumes that approval once, requires the bootstrap PID
+custody witness, and runs the same fixed helper signer/audit-token/endpoint checks
+as the managed connector. It returns a sealed `NativeMcpConnection`, not a raw
+stream that can be reconnected or substituted. The bearer send, session setup
+and `NativeMcpAdapterSession::run` retain the original monotonic cutoff. Neither
+waiting for service custody nor starting the driver grants a fresh lifetime.
+
+`NativeMcpAdapterSession::from_connection` requires the same reviewed binding and
+operation set, an app-owned surface-0.2 service with the trusted MCP catalog and
+the actual matching manifest owner. The caller supplies the SAME `RuntimeService`
+used by the app/Face listeners; this API neither opens another WAL nor creates
+grants. Helper capabilities remain separate from grants: advertising a write
+tool never authorizes it outside the approved operation set.
+
+The supervisor retains `NativeMcpRevoker` and the socket stop handle. Disable,
+expiry, app-channel loss or runtime/helper fault must sticky-revoke publication,
+cancel socket IO, then join the owned driver thread. Revocation drains the one
+nonblocking publication section without acquiring service/SQL/guest custody.
+No automatic retry, reconnect or re-enable exists. These tested library seams
+still need the dedicated authenticated app-owned bootstrap and Settings handoff;
+existing Settings helper launch alone is not that attachment.
 
 ## Installer-owned app identity and history
 
@@ -404,19 +436,35 @@ Do not claim managed integrations are connected until an actual endpoint and
 keychain node authentication have been provisioned and a discovery succeeds.
 Failures retain non-secret account metadata as `unreachable`, not disconnected.
 
-## Qualification still required before S4b acceptance
+## Code acceptance versus deployment qualification
 
+S4b code acceptance requires more than portable policy tests:
+
+- Wire the app-owned surface-service runtime attachment with the actual installed
+  binding, finite native-approved grants, PID custody and revocable publication.
+  Native Settings review and helper launch alone are not runtime attachment.
 - Exercise the macOS-only executable, audit-token/Team ID/token refusal paths,
-  confirmation dismissal on cancellation, and universal signed bundle.
-- The native-only Settings review and app-owned lifecycle are wired, but local
-  server admission remains fail-closed: no immutable server dependency closure
-  has been qualified and no server inventory ships. Complete runtime attachment
-  with real grants and install reviewed managed manifests in signed resources.
-- Verify managed MCP initialization/session handling against a real Composio
-  direct-tools session and implement/verify the hub lease service contract above.
-- Exercise protocol-level grants, catalog-changed events and durable receipts
-  over the private socket, including stop/dispatch interleavings.
-- Independent exact-head security review, green CI, and main merge queue.
+  native confirmation cancellation, and the bundled helper through native CI.
+- Exercise protocol grants, catalog-changed events and durable receipts over the
+  private socket, including expiry, disable and stop/dispatch interleavings.
+- Obtain independent exact-head security review, required green CI and the main
+  merge queue. Passing component tests does not waive missing production wiring.
 
-Until those gates are satisfied this implementation is not a qualified S4b
-adapter, even if the portable `MCPAdapterTests` pass.
+Deployment qualification is separate; none of the following is claimed by a
+code-PR test result:
+
+- Local server admission remains fail-closed: no immutable dependency closure has
+  been qualified and no server inventory ships. Keep nonempty inventory blocked
+  until executable/dependency/resource trust is actually established.
+- Provision reviewed managed manifests in signed resources, the hub HTTPS lease
+  deployment and enrollment/Keychain credentials before advertising live managed
+  accounts. Verify initialization/session behavior against a real Composio
+  direct-tools session; fake-provider tests are not live compatibility evidence.
+- Produce the nested-signed/notarized universal app, clean-Mac installation and
+  Sparkle upgrade proofs in the architecture's S5 release lane, followed by the
+  separately sequenced ADR-0049 real-Mac physical acceptance card.
+
+These boundaries follow the [slice proof matrix](../../../docs/design/softmax-mac-companion-architecture.md#4-vertical-slice-roadmap-and-acceptance-gates)
+and the [staged implementation plan](../../../docs/plans/2026-12-01-unified-north-star-2week-plan.md#3-2026-12-04-staged-parallelization-calendar-2026-12-16-deferral-lifted).
+A completed code PR must remain honest about unconfigured managed deployments and
+unqualified local inventory; neither implies an authorization or deployment waiver.

@@ -34,6 +34,8 @@ mod log_stream;
 pub use log_stream::{LogAppend, MAX_ENTRY_BYTES};
 #[cfg(unix)]
 pub mod mcp_connector;
+#[cfg(unix)]
+mod native_mcp;
 mod output_lease;
 mod phase_evidence;
 #[cfg(feature = "device")]

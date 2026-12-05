@@ -55,6 +55,17 @@ impl SurfaceBinding {
         let binding: Self = serde_json::from_slice(raw).map_err(|e| e.to_string())?;
         Self::new(binding.surface, binding.permitted_coglets)
     }
+    #[cfg(unix)]
+    pub(crate) fn native_mcp_owner(&self) -> Result<&str> {
+        let [owner] = self.permitted_coglets.as_slice() else {
+            return Err("native MCP binding requires exactly one installed owner".into());
+        };
+        // SurfaceBinding also implements Deserialize; verify trusted input shape.
+        validate("surface-id", &json!(self.surface))?;
+        validate("coglet-id", &json!(owner))?;
+        Ok(owner)
+    }
+
     pub fn surface(&self) -> &str {
         &self.surface
     }
@@ -109,6 +120,8 @@ pub struct SurfaceSession {
     /// gate no new dispatch is even prepared while it is not enabled, and the
     /// transport re-checks it at the physical write (see `socket.rs`).
     gate: Option<std::sync::Arc<crate::output_lease::OutputGate>>,
+    #[cfg(unix)]
+    native_mcp: Option<std::sync::Arc<crate::native_mcp::NativeMcpAuthority>>,
 }
 #[cfg(feature = "native-engine")]
 impl Drop for SurfaceSession {
@@ -140,6 +153,48 @@ impl SurfaceSession {
         self.gate = Some(gate);
         self
     }
+    #[cfg(unix)]
+    pub(crate) fn with_native_mcp(
+        mut self,
+        authority: std::sync::Arc<crate::native_mcp::NativeMcpAuthority>,
+    ) -> Self {
+        self.native_mcp = Some(authority);
+        self
+    }
+
+    pub(crate) fn permits_transport_operation(&self, operation: &str) -> bool {
+        #[cfg(unix)]
+        if let Some(authority) = &self.native_mcp {
+            return authority.permits_operation(operation);
+        }
+        let _ = operation;
+        true
+    }
+
+    pub(crate) fn check_transport_dispatch(
+        &self,
+        coglet: &str,
+        operation: &str,
+        now: u64,
+    ) -> Result<()> {
+        #[cfg(unix)]
+        if self.native_mcp.is_some() {
+            // Native approvals are per connection. Reconciliation needs this
+            // connection's live grant in addition to its operation selection.
+            return self.authorize(coglet, operation, "action", now);
+        }
+        let _ = (coglet, operation, now);
+        Ok(())
+    }
+
+    fn check_transport_authority(&self) -> Result<()> {
+        #[cfg(unix)]
+        if let Some(authority) = &self.native_mcp {
+            authority.check_live()?;
+        }
+        Ok(())
+    }
+
     /// Bounded outbound drivers retain the existing bounded diagnostic queue
     /// without waiting on a process-wide stderr lock or pipe capacity.
     pub(crate) fn buffer_read_diagnostics(&mut self) {
@@ -197,6 +252,8 @@ impl SurfaceSession {
             service: None,
             sent_dispatches: BTreeSet::new(),
             gate: None,
+            #[cfg(unix)]
+            native_mcp: None,
         }
     }
     pub fn is_closed(&self) -> bool {
@@ -224,6 +281,7 @@ impl SurfaceSession {
         if !self.negotiated || self.closed {
             return Ok(());
         }
+        self.check_transport_authority()?;
         // D1 gates inside the pump, AFTER the transport's tick/sample. The
         // callback cannot renew the already-sampled authority for this read.
         #[cfg(test)]
@@ -253,6 +311,7 @@ impl SurfaceSession {
             return Ok(());
         }
         while self.output.len() < SURFACE_QUEUE {
+            self.check_transport_authority()?;
             // Guest execution and fsync can outlive the admission lease. Native
             // routes recheck the supervised clock for EACH new dispatch, never
             // authorize with the pre-execution transport sample.
@@ -448,6 +507,7 @@ impl SurfaceSession {
         0
     }
     fn receive(&mut self, raw: &[u8], now: u64) -> Result<()> {
+        self.check_transport_authority()?;
         let decoded = coglet_types::decode_profile(raw)?;
         // Hello is common to both minors; afterwards the selected minor governs.
         crate::profile_codec::validate(self.wire.rule("surface-message"), &decoded)?;
@@ -477,6 +537,10 @@ impl SurfaceSession {
             } else {
                 return self.error("unsupported_version", &body["correlation_id"]);
             };
+            #[cfg(unix)]
+            if self.native_mcp.is_some() && selected != crate::ContractProfile::Surface02 {
+                return self.error("unsupported_version", &body["correlation_id"]);
+            }
             self.wire = selected;
             if self.ceiling == crate::ContractProfile::Surface02
                 && selected == crate::ContractProfile::Surface01

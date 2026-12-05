@@ -263,3 +263,7 @@ fn public_custody_installer_fails_closed_off_macos() {
         );
     }
 }
+
+#[cfg(any(target_os = "linux", target_os = "macos", target_os = "ios"))]
+#[path = "native_mcp_transport_tests.rs"]
+mod app_native;

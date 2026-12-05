@@ -383,6 +383,24 @@ impl RuntimeService {
         self.state.contract_profile
     }
 
+    #[cfg(unix)]
+    pub(crate) fn check_native_mcp_service(
+        &self,
+        binding: &crate::SurfaceBinding,
+        authority: &crate::native_mcp::NativeMcpAuthority,
+    ) -> Result<()> {
+        if self.state.managed.is_some() {
+            return Err("native MCP requires an app-owned surface service".into());
+        }
+        if self.state.runtime.manifest["id"] != binding.native_mcp_owner()? {
+            return Err("native MCP binding does not own this runtime".into());
+        }
+        if self.contract_profile() != crate::ContractProfile::Surface02 {
+            return Err("native MCP requires surface-0.2".into());
+        }
+        authority.check_catalog(&self.catalog)
+    }
+
     /// Validate a saved WAL state against the configured pins and the exact
     /// journal. Shared by `open` and by database recovery reload, so a state
     /// published by a collaborator is checked as strictly as a restart.

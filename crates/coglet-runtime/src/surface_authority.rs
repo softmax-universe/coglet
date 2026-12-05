@@ -237,6 +237,10 @@ impl SurfaceSession {
         let mut resources = BTreeSet::new();
         for entry in body["entries"].as_array().ok_or("missing entries")? {
             let name = entry["name"].as_str().ok_or("missing entry name")?;
+            #[cfg(unix)]
+            if self.native_mcp.is_some() && !matches!(name, "mcp.bridge" | "mcp.write") {
+                return Err("non-MCP capability entry on native MCP link".into());
+            }
             if matches!(name, "sim.gridbot" | "sim.cartpole")
                 && self.binding.permitted_coglets.len() != 1
             {
@@ -256,6 +260,13 @@ impl SurfaceSession {
             ] {
                 for value in entry[field].as_array().ok_or("missing operation list")? {
                     let name = value.as_str().ok_or("invalid operation")?;
+                    // The helper advertises its catalog independently of its
+                    // grants. Only the grant snapshot conveys permissions.
+                    #[cfg(unix)]
+                    if self.native_mcp.is_some() && crate::native_mcp::mcp_operation(name).is_none()
+                    {
+                        return Err("non-MCP operation on native MCP link".into());
+                    }
                     if self.withholds(name) {
                         return Err("extension operation unavailable at negotiated 0.1".into());
                     }
@@ -294,6 +305,10 @@ impl SurfaceSession {
             }
             for resource in entry["exclusive"].as_array().ok_or("missing resources")? {
                 let resource = resource.as_str().ok_or("invalid resource")?;
+                #[cfg(unix)]
+                if self.native_mcp.is_some() {
+                    return Err("native MCP does not approve exclusive resources".into());
+                }
                 if self.withholds(resource) {
                     return Err("extension resource unavailable at negotiated 0.1".into());
                 }
@@ -351,7 +366,10 @@ impl SurfaceSession {
             let mut ops = BTreeSet::new();
             for value in grant["operations"].as_array().ok_or("missing operations")? {
                 let op = value.as_str().ok_or("invalid operation")?;
-                if !self.operations.contains_key(op) || !ops.insert(op) {
+                if !self.permits_transport_operation(op)
+                    || !self.operations.contains_key(op)
+                    || !ops.insert(op)
+                {
                     return Err("unknown/duplicate grant operation".into());
                 }
             }
@@ -381,7 +399,11 @@ impl SurfaceSession {
         coglet: &str,
         now: u64,
     ) -> Result<Option<ExecutionSourceLease>> {
-        if self.stopped || self.killed || self.surface_now(now).is_err() {
+        if self.stopped
+            || self.killed
+            || self.check_transport_authority().is_err()
+            || self.surface_now(now).is_err()
+        {
             return Ok(None);
         }
         let Some(grant) = self.grants.get(coglet) else {
@@ -512,12 +534,14 @@ impl SurfaceSession {
         direction: &str,
         now: u64,
     ) -> Result<()> {
+        self.check_transport_authority()?;
         if self.catalog.single_owner(operation) {
             self.check_single_owner(coglet)?;
         }
         let clock = self.surface_now(now)?;
         if self.stopped
             || self.killed
+            || !self.permits_transport_operation(operation)
             || !self
                 .operations
                 .get(operation)

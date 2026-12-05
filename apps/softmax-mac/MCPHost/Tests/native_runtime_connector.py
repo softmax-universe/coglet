@@ -1,10 +1,10 @@
 #!/usr/bin/env python3
-"""Qualify reciprocal runtime authentication using exact production Rust modules.
+"""Qualify reciprocal runtime authentication using the production runtime library.
 
 Run on macOS in a signing-capable context, with an explicitly selected existing
-Developer ID SHA-1. No keychain changes, credentials, MCP tools, or grants. A tiny
-private Cargo harness compiles the repository's connector AND OutputGate files
-without copying/reimplementing either. It is not the daemon/app integration.
+Developer ID SHA-1. No keychain changes, credentials, MCP tools, or grants. A
+private Cargo probe depends on the repository's actual no-default runtime library,
+including its sealed publication types. It is not the daemon/app integration.
 """
 import argparse
 import hashlib
@@ -22,10 +22,7 @@ from native_host_auth import command, require, start_helper, stop_helper, team_i
 
 PROBE = r'''
 use std::{io::Read, path::Path, time::Duration};
-type Result<T> = std::result::Result<T, String>;
-#[path = "OUTPUT_GATE"] mod output_lease;
-use output_lease::OutputGate;
-#[path = "CONNECTOR"] mod mcp_connector;
+use coglet_runtime::{OutputGate, mcp_connector};
 fn main() {
     let args: Vec<String> = std::env::args().collect();
     if args.get(1).is_some_and(|arg| arg.starts_with("--custody-")) {
@@ -145,25 +142,28 @@ def main():
         root.chmod(0o700)
         crate = root / "probe"
         (crate / "src").mkdir(parents=True)
-        (crate / "Cargo.toml").write_text('[package]\nname="mcp-native-connector-proof"\nversion="0.0.0"\nedition="2024"\n[dependencies]\nlibc="0.2"\nserde={version="1",features=["derive"]}\nserde_json="1"\n[dev-dependencies]\ntempfile="3"\n[profile.dev]\ndebug=0\nincremental=false\n')
-        for name in ("mcp_connector.rs", "output_lease.rs", "mcp_connector_tests.rs", "mcp_connector_native_tests.rs", "mcp_socket_owner.c", "mcp_process_custody.c"):
+        (crate / "Cargo.toml").write_text(
+            '[package]\nname="mcp-native-connector-proof"\nversion="0.0.0"\nedition="2024"\n'
+            '[dependencies]\nlibc="0.2"\n'
+            f'coglet-runtime={{path={json.dumps(str(sources.parent))},default-features=false}}\n'
+            '[profile.dev]\ndebug=0\nincremental=false\n')
+        for name in ("mcp_connector.rs", "native_mcp.rs", "output_lease.rs", "mcp_socket_owner.c", "mcp_process_custody.c"):
             print("SOURCE", name, hashlib.sha256((sources / name).read_bytes()).hexdigest(), flush=True)
-        source = PROBE.replace("OUTPUT_GATE", str(sources / "output_lease.rs")).replace("CONNECTOR", str(sources / "mcp_connector.rs"))
-        (crate / "src/main.rs").write_text(source)
+        (crate / "src/main.rs").write_text(PROBE)
         environment = dict(os.environ, CARGO_TARGET_DIR=str(root / "target"))
-        # Compile the exact production C binding as the crate's macOS build.rs
-        # does, while keeping this thin native module harness independent of the
-        # full daemon dependency graph.
+        # The production library's build.rs owns its native custody/peer bindings.
+        # Only isolated positive/negative syscall probes belong to this harness.
         (root / "custody_probe.c").write_text(CUSTODY_PROBE)
         objects = []
-        for index, source in enumerate((sources / "mcp_socket_owner.c", sources / "mcp_process_custody.c", root / "custody_probe.c")):
+        for index, source in enumerate((root / "custody_probe.c",)):
             obj = root / f"native{index}.o"
             command(["/usr/bin/xcrun", "clang", "-Wall", "-Wextra", "-Werror", "-c", str(source), "-o", str(obj)])
             objects.append(str(obj))
-        command(["/usr/bin/ar", "rcs", str(root / "libcoglet_mcp_socket_owner.a"), *objects])
-        environment["RUSTFLAGS"] = f"-Lnative={root} -lstatic=coglet_mcp_socket_owner -lsandbox"
-        subprocess.run(["cargo", "test", "--manifest-path", str(crate / "Cargo.toml"), "--", "--test-threads=1"], env=environment, check=True, timeout=300)
-        subprocess.run(["cargo", "build", "--manifest-path", str(crate / "Cargo.toml")], env=environment, check=True, timeout=120)
+        command(["/usr/bin/ar", "rcs", str(root / "libmcp_custody_probe.a"), *objects])
+        environment["RUSTFLAGS"] = f"-Lnative={root} -lstatic=mcp_custody_probe"
+        # Do not count a zero-test probe executable as runtime unit-test coverage.
+        # Runtime module/transport tests run through coglet-runtime's own suite.
+        subprocess.run(["cargo", "build", "--manifest-path", str(crate / "Cargo.toml")], env=environment, check=True, timeout=600)
         probe = root / "target/debug/mcp-native-connector-proof"
         custody_modes = [f"--custody-before-{kind}" for kind in range(5)] + [
             "--custody-installed", "--custody-reject-multithread", "--custody-reject-worker"]
