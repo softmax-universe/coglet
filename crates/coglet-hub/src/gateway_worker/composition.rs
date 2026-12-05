@@ -42,6 +42,38 @@ pub fn validate_work_gateway(
     }) {
         return Err("Work gateway collides with original gateway custody".into());
     }
+    if original.is_none() {
+        return Err("Work gateway requires retained original gateway".into());
+    }
+    Ok(())
+}
+
+fn check_retained_original(root: &Path, work: &Settings, hub: iroh::EndpointId) -> Result<()> {
+    // An omitted or edited startup `gateway` must not let the additive ledger
+    // resurrect an original origin/sender whose uncertain IDs live elsewhere.
+    // Read only: never create, normalize or repair an absent legacy policy.
+    let db = rusqlite::Connection::open_with_flags(
+        root.join("llm-gateway.db"),
+        rusqlite::OpenFlags::SQLITE_OPEN_READ_ONLY,
+    )
+    .map_err(|_| "Work gateway original custody unavailable")?;
+    let bytes: Vec<u8> = db
+        .query_row(
+            "SELECT policy FROM gateway_host_policy WHERE singleton=1 AND length(policy)<=1048576",
+            [],
+            |row| row.get(0),
+        )
+        .map_err(|_| "Work gateway original custody unavailable")?;
+    let policy: Value =
+        serde_json::from_slice(&bytes).map_err(|_| "Work gateway original custody invalid")?;
+    if policy["version"] != 1 || policy["hub"] != hub.to_string() {
+        return Err("Work gateway original custody invalid".into());
+    }
+    let original: Settings = serde_json::from_value(policy["settings"].clone())
+        .map_err(|_| "Work gateway original custody invalid")?;
+    if original.origin.coglet == work.origin.coglet || original.actor == work.actor {
+        return Err("Work gateway collides with original gateway custody".into());
+    }
     Ok(())
 }
 
@@ -67,6 +99,8 @@ pub fn run_work_gateway(
     stop: Arc<AtomicBool>,
     handle: tokio::runtime::Handle,
 ) -> Result<()> {
+    settings.validate()?;
+    check_retained_original(root, &settings, hub)?;
     let path = ledger_path(root, &settings.origin)?;
     super::run_at(settings, &path, hub, service, stop, handle)
 }
@@ -130,6 +164,7 @@ mod tests {
         let (original, work) = pair();
         let mut adapter = adapter(&work.origin.coglet);
         validate_work_gateway(Some(&original), Some(&adapter), Some(&work)).unwrap();
+        assert!(validate_work_gateway(None, Some(&adapter), Some(&work)).is_err());
         // Same runtime device and valid origin pins cannot mask a foreign coglet.
         adapter.coglet = original.origin.coglet.clone();
         assert_eq!(
@@ -184,8 +219,12 @@ mod tests {
         let root = tempfile::tempdir().unwrap();
         let hub = iroh::SecretKey::generate().public();
         let legacy = root.path().join("llm-gateway.db");
+        assert!(check_retained_original(root.path(), &work, hub).is_err());
+        assert!(!legacy.exists());
         pin_policy(&legacy, &original, hub).unwrap();
         let path = ledger_path(root.path(), &work.origin).unwrap();
+        check_retained_original(root.path(), &work, hub).unwrap();
+        assert!(check_retained_original(root.path(), &original, hub).is_err());
         pin_policy(&path, &work, hub).unwrap();
         pin_policy(&path, &work, hub).unwrap();
         pin_policy(&legacy, &original, hub).unwrap();

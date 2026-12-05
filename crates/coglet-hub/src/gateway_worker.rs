@@ -431,7 +431,7 @@ fn run_at(
         boundary: boundary.clone(),
     };
     let mut gateway = Gateway::open(
-        &ledger_path,
+        ledger_path,
         BTreeMap::from([(
             s.route.clone(),
             Route {

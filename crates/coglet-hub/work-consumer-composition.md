@@ -33,6 +33,12 @@ exact-origin readiness and current grants. The additive ledger name is
 protected hub root. The suffix is validated as a complete coglet ID, never a
 caller-selected path or an abbreviated identifier. Retained settings cannot be
 changed in place to reuse either ledger under another origin or actor.
+The original gateway must remain configured and its retained ledger must already
+exist. The additive worker independently reads that policy before creating its
+ledger; omitting the original config cannot turn original uncertain IDs into
+fresh work in a second ledger. Missing or malformed original custody refuses
+without creating or repairing it. Bootstrap a new standalone original gateway
+before enabling this additive option; it is not a same-startup bootstrap path.
 
 No new provider credentials are installed by this option. It reuses the existing
 SecretStore resolution and supported pool transport; it does not authorize a paid
