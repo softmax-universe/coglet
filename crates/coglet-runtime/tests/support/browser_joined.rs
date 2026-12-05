@@ -560,6 +560,14 @@ async fn browser_face_origin_restart_tests() {
         run_compiled_browser_case(Some(&json!({"with_face":true,"face_mode":mode}))).await;
     }
 }
+// Clippy conservatively keeps the guard in the async frame despite the explicit
+// drop(service)/drop(shared) on EVERY recovery branch below. The compiled owner
+// recovery probes require the last Arc and actual WAL flock to be released, so
+// retaining any guard causes those tests to fail rather than masking a deadlock.
+#[expect(
+    clippy::await_holding_lock,
+    reason = "all recovery awaits follow explicit guard and coordinator retirement"
+)]
 async fn run_compiled_browser_case(fault: Option<&Value>) {
     // Device Session budgets are per authenticated peer, process-wide, and
     // survive fixture retirement. Each case needs its own signing identities.
@@ -1077,10 +1085,11 @@ async fn run_compiled_browser_case(fault: Option<&Value>) {
                 let stopped = json!({"source":browser.surface(),"kind":"browser.stopped","seq":2,"logical_time":165,"correlation_id":correlation,"payload":{"reason":"user_toolbar_stop"}});
                 drop(service);
                 send(&mut browser, "event", stopped, 165);
-                service = shared.lock().unwrap();
             } else {
                 b.work_browser_fence_local(id, &mut service).unwrap();
+                drop(service);
             }
+            let mut service = shared.lock().unwrap();
             assert!(
                 b.work_browser_prepare_dispatch(
                     &wb,
@@ -1143,10 +1152,11 @@ async fn run_compiled_browser_case(fault: Option<&Value>) {
                 let stopped = json!({"source":browser.surface(),"kind":"browser.stopped","seq":2,"logical_time":171,"correlation_id":correlation,"payload":{"reason":"user_toolbar_stop"}});
                 drop(service);
                 send(&mut browser, "event", stopped, 171);
-                service = shared.lock().unwrap();
             } else {
                 b.work_browser_fence_local(id, &mut service).unwrap();
+                drop(service);
             }
+            let service = shared.lock().unwrap();
             assert!(
                 b.work_browser_poll_dispatch(
                     &wb,

@@ -910,10 +910,7 @@ fn browser_assignment_receiver_queue_and_custody_are_one_commit() {
             .any(|(_, event)| event == &f.assign)
     );
     assert_eq!(
-        f.service
-            .state
-            .surface_sequences
-            .get(&f.router.surface().to_owned()),
+        f.service.state.surface_sequences.get(f.router.surface()),
         Some(&(1, 101))
     );
     f.service.store.before_commit = None;

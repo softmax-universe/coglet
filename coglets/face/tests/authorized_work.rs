@@ -651,8 +651,9 @@ fn browser_unpublished_success_has_one_fixed_failure_only_on_original_runtime_re
                     .insert("error".into(), coglet_face::tools::error_value("internal"));
             }
         }
-        run(&mut m, 3, 300, &[wrong]).unwrap();
-        assert_eq!(m.actions.len(), 2);
+        let mut trial = m.clone();
+        run(&mut trial, 3, 300, &[wrong]).unwrap();
+        assert_eq!(trial.actions.len(), 2);
     }
     run(&mut m, 4, 400, &[rejected.clone(), rejected, r]).unwrap();
     assert_eq!(m.actions.len(), 3);
