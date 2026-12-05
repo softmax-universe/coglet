@@ -299,7 +299,7 @@ async fn real_socket_pending_releases_store_writer_and_rechecks_independent_revo
     };
     let env = Env::new().await;
     let mut req = env.request("c6", 1_000_000);
-    req["text"] = json!("x".repeat(12_000));
+    req["text"] = json!("x".repeat(4096));
     let id = req["request"].as_str().unwrap();
     env.a()
         .work_router_admit_request(&env.a.witness, &req, &NOW)
@@ -312,7 +312,7 @@ async fn real_socket_pending_releases_store_writer_and_rechecks_independent_revo
     let pin = pin(&env, WorkRole::Executor);
     env.b().work_adapter_pin_epoch(&pin).unwrap();
     let (sender, mut receiver) = UnixStream::pair().unwrap();
-    let size: libc::c_int = 4096;
+    let size: libc::c_int = 1024;
     // SAFETY: live disposable socket and correctly sized c_int input.
     assert_eq!(
         unsafe {
