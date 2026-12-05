@@ -26,6 +26,15 @@ concurrency:
   group: dependency-mirror-${{ github.ref }}
   cancel-in-progress: false
 jobs:
+  transport:
+    runs-on: blacksmith-2vcpu-ubuntu-2404
+    steps:
+      - uses: actions/checkout@v4
+      - run: python3 -m unittest discover -s scripts/ci -v
+      - name: Restore a historical v1 bundle into quarantine
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: python3 scripts/ci/check_legacy_dependency_restore.py
   candidate:
     # PR proofs restore a candidate release that an operator publishes by hand after
     # reviewing this run's prepare artifacts. Until it exists the proofs cannot pass,
@@ -61,7 +70,7 @@ jobs:
     with:
       bundle-mode: prepare
   publish:
-    needs: [prepare-rust, prepare-conformance]
+    needs: [transport, prepare-rust, prepare-conformance]
     # PR code NEVER receives publication credentials. For candidate proof before
     # merge, an operator validates/downloads this run's artifacts and publishes a
     # candidate-only release. Rerun failed proof jobs, without changing the head.
@@ -85,23 +94,59 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          release=dependency-mirror-v1
-          if ! gh release view "$release"; then
-            gh release create "$release" --target "$SOURCE_SHA" --title 'CI dependency mirror v1' --notes 'Dependency-only bundles; input identities, SHA-256 digests and source provenance are in each JSON manifest.' --prerelease --latest=false
-          fi
-          gh release view "$release" --json assets --jq '.assets[].name' > existing.txt
           count=0
-          for file in bundles/*; do
-            name=$(basename "$file")
-            [[ "$name" =~ ^(rust|conformance)-(cargo|rustup|python|gems)-[a-f0-9]{64}\.(json|tar\.gz)$ ]] || exit 1
-            [[ -f "$file" && ! -L "$file" ]] || exit 1
-            # No --clobber: a failed refresh can never overwrite a known-good set.
-            if ! grep -Fxq "$name" existing.txt; then
-              gh release upload "$release" "$file"
+          for manifest in bundles/*.json; do
+            name=$(basename "$manifest" .json)
+            [[ "$name" =~ ^(rust|conformance)-(cargo|rustup|python|gems)-[a-f0-9]{64}$ ]] || exit 1
+            archive="bundles/$name.tar.gz"
+            [[ -f "$manifest" && ! -L "$manifest" && -f "$archive" && ! -L "$archive" ]] || exit 1
+            # Full identity, not a fixed-width prefix shard: at most TWO assets
+            # per release, even after arbitrarily many dependency changes.
+            release="dependency-mirror-v2-$name"
+            if ! gh release view "$release" --json isDraft,assets > release.json; then
+              gh release create "$release" --target "$SOURCE_SHA" --title "CI dependencies: $name" --notes 'Dependency-only bundle; identity, SHA-256 digest and source provenance are in the JSON manifest. Two assets per release; never clobber.' --draft --prerelease --latest=false
+              gh release view "$release" --json isDraft,assets > release.json
             fi
-            count=$((count+1))
+            # Refuse unexpected assets rather than ever growing a release.
+            jq -e --arg json "$name.json" --arg tar "$name.tar.gz" '(.assets | length) <= 2 and all(.assets[]; .name == $json or .name == $tar)' release.json
+            existing=$(jq '.assets | length' release.json)
+            draft=$(jq -r .isDraft release.json)
+            if [ "$existing" -ne 2 ]; then
+              test "$draft" = true
+              for file in "$manifest" "$archive"; do
+                asset=$(basename "$file")
+                if jq -e --arg asset "$asset" 'any(.assets[]; .name == $asset)' release.json >/dev/null; then
+                  # An interrupted draft can resume only with the same bytes.
+                  # Never join a prior manifest to a freshly repacked archive.
+                  mkdir -p existing
+                  gh release download "$release" --pattern "$asset" --dir existing
+                  cmp "$file" "existing/$asset"
+                  rm "existing/$asset"
+                fi
+              done
+              # Compare ALL retained bytes before adding anything to a draft.
+              for file in "$manifest" "$archive"; do
+                asset=$(basename "$file")
+                if ! jq -e --arg asset "$asset" 'any(.assets[]; .name == $asset)' release.json >/dev/null; then
+                  gh release upload "$release" "$file"
+                fi
+              done
+            fi
+            # Publish only a complete pair (also works with immutable releases).
+            gh release view "$release" --json assets --jq '.assets[].name' | sort > actual.txt
+            printf '%s\n' "$name.json" "$name.tar.gz" | sort > expected.txt
+            diff -u expected.txt actual.txt
+            if [ "$draft" = true ]; then
+              gh release edit "$release" --draft=false --prerelease --latest=false
+            fi
+            gh release view "$release" --json isDraft,assets > published.json
+            jq -e '.isDraft == false and (.assets | length) == 2' published.json
+            jq '{isDraft, assets: [.assets[].name]}' published.json
+            count=$((count+2))
           done
           test "$count" -gt 0
+          # Reject stray/unpaired files in the downloaded artifacts as well.
+          test "$(find bundles -mindepth 1 -maxdepth 1 | wc -l)" -eq "$count"
   proof-rust:
     permissions:
       contents: read
@@ -111,11 +156,11 @@ jobs:
     uses: ./.github/workflows/rust.yml
     with:
       bundle-mode: proof
-      bundle-release: ${{ github.event_name == 'pull_request' && format('dependency-candidate-{0}', github.event.pull_request.head.sha) || 'dependency-mirror-v1' }}
+      bundle-release: ${{ github.event_name == 'pull_request' && format('dependency-candidate-{0}', github.event.pull_request.head.sha) || 'auto' }}
   proof-conformance:
     needs: [candidate, prepare-rust, prepare-conformance, publish]
     if: always() && (github.event_name != 'pull_request' || needs.candidate.outputs.exists == 'true') && needs.prepare-rust.result == 'success' && needs.prepare-conformance.result == 'success' && (needs.publish.result == 'success' || github.event_name == 'pull_request')
     uses: ./.github/workflows/conformance.yml
     with:
       bundle-mode: proof
-      bundle-release: ${{ github.event_name == 'pull_request' && format('dependency-candidate-{0}', github.event.pull_request.head.sha) || 'dependency-mirror-v1' }}
+      bundle-release: ${{ github.event_name == 'pull_request' && format('dependency-candidate-{0}', github.event.pull_request.head.sha) || 'auto' }}

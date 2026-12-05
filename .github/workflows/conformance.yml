@@ -11,7 +11,7 @@ on:
         default: normal
       bundle-release:
         type: string
-        default: dependency-mirror-v1
+        default: auto
       stability-repeats:
         # Set only by stability.yml. Required runs execute the registry once; the
         # repeated stress runs live in the non-required stability workflow.
@@ -68,7 +68,7 @@ jobs:
         with:
           job: conformance
           mode: ${{ inputs.bundle-mode || 'normal' }}
-          release: ${{ inputs.bundle-release || 'dependency-mirror-v1' }}
+          release: ${{ inputs.bundle-release || 'auto' }}
       - uses: actions/setup-python@v5
         if: steps.paths.outputs.run == 'true'
         with:

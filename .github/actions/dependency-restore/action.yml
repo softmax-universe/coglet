@@ -6,7 +6,7 @@ inputs:
   mode:
     default: normal
   release:
-    default: dependency-mirror-v1
+    default: auto
 runs:
   using: composite
   steps:
