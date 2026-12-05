@@ -226,6 +226,10 @@ targets:
     platform: macOS
     sources:
       - path: Sources/SoftmaxApp/Automation
+        # App-only UI uses the app's design tokens and control registration.
+        # Keep this isolated controller/policy target free of settings views.
+        excludes:
+          - MacOSAutomationSettings.swift
       - path: Tests/MacOSStepConsentTests
     dependencies:
       - package: SoftmaxRuntime

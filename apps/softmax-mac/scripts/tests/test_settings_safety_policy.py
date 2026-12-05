@@ -66,6 +66,15 @@ class SettingsSafetyPolicy(unittest.TestCase):
         self.assertIn('MacOSAutomationSettings(registry: model.appControls, failure: model.appControlFailure)',
                       (APP / 'Windows.swift').read_text())
 
+    def test_isolated_automation_tests_exclude_app_settings_ui(self):
+        project = (ROOT / 'project.yml').read_text()
+        target = project.split('  MacOSStepConsentTests:', 1)[1].split('  ScreenCaptureExclusionTests:', 1)[0]
+        self.assertRegex(target, r'      - path: Sources/SoftmaxApp/Automation\n(?:        #[^\n]*\n)*        excludes:\n          - MacOSAutomationSettings.swift')
+        self.assertIn('      - path: Tests/MacOSStepConsentTests', target)
+        app = project.split('  SoftmaxApp:', 1)[1].split('  SoftmaxBrowserHost:', 1)[0]
+        self.assertIn('      - path: Sources/SoftmaxApp\n', app)
+        self.assertNotIn('MacOSAutomationSettings.swift', app)
+
     def test_setting_and_secret_closed_projection_preserved(self):
         source = (APP / 'SoftmaxApp.swift').read_text().split('private func appSnapshot()', 1)[1]
         self.assertNotIn('dictionaryRepresentation', source)
