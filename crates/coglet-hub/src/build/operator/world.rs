@@ -202,12 +202,7 @@ impl NativeWorldSuite {
         // The child receives only the read endpoint. All inherited parent-side
         // endpoints are CLOEXEC; EOF therefore survives parent process death.
         unsafe {
-            command.pre_exec(move || {
-                if libc::dup2(fd, 123) < 0 {
-                    return Err(std::io::Error::last_os_error());
-                }
-                Ok(())
-            });
+            command.pre_exec(move || inherit_watchdog_fd(fd));
         }
         command
             .arg("-I")
@@ -273,6 +268,107 @@ impl NativeWorldSuite {
         ))
     }
 }
+// Only async-signal-safe syscalls: this runs after fork in Command::pre_exec.
+fn inherit_watchdog_fd(fd: libc::c_int) -> std::io::Result<()> {
+    unsafe {
+        if libc::dup2(fd, 123) < 0 {
+            return Err(std::io::Error::last_os_error());
+        }
+        // dup2(fd, fd) is a no-op and preserves CLOEXEC. Explicitly clear it
+        // even when the UnixStream endpoint already occupies the target slot.
+        let flags = libc::fcntl(123, libc::F_GETFD);
+        if flags < 0 || libc::fcntl(123, libc::F_SETFD, flags & !libc::FD_CLOEXEC) < 0 {
+            return Err(std::io::Error::last_os_error());
+        }
+    }
+    Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::{io::Write, os::fd::FromRawFd, os::unix::net::UnixStream};
+
+    const PROBE_ENV: &str = "COGLET_WORLD_WATCHDOG_FD_PROBE";
+    const PAYLOAD: &[u8] = b"watchdog endpoint survived exec";
+
+    #[test]
+    fn watchdog_fd_exec_probe() {
+        if std::env::var_os(PROBE_ENV).is_none() {
+            return;
+        }
+        // This branch runs only in the exec'ed subprocess, never in the live
+        // test runner. Reading to EOF also checks the writer was not inherited.
+        let flags = unsafe { libc::fcntl(123, libc::F_GETFD) };
+        assert!(flags >= 0, "watchdog FD 123 was closed by exec");
+        assert_eq!(flags & libc::FD_CLOEXEC, 0);
+        let mut endpoint = unsafe { fs::File::from_raw_fd(123) };
+        let mut bytes = Vec::new();
+        endpoint.read_to_end(&mut bytes).unwrap();
+        assert_eq!(bytes, PAYLOAD);
+    }
+
+    fn check_watchdog_exec(force_collision: bool) {
+        let (read, mut writer) = UnixStream::pair().unwrap();
+        writer.write_all(PAYLOAD).unwrap();
+        drop(writer);
+        let fd = read.as_raw_fd();
+        let mut child = Command::new(std::env::current_exe().unwrap());
+        child
+            .args([
+                "--exact",
+                "build::operator::world::tests::watchdog_fd_exec_probe",
+                "--nocapture",
+            ])
+            .env(PROBE_ENV, "1");
+        unsafe {
+            child.pre_exec(move || {
+                let source = if force_collision {
+                    // Force the source socket to FD 123 with CLOEXEC only in
+                    // the forked child; never replace the runner's live FDs.
+                    if libc::dup2(fd, 123) < 0
+                        || libc::fcntl(123, libc::F_SETFD, libc::FD_CLOEXEC) < 0
+                    {
+                        return Err(std::io::Error::last_os_error());
+                    }
+                    123
+                } else {
+                    fd
+                };
+                inherit_watchdog_fd(source)
+            });
+        }
+        let output = child.output().unwrap();
+        assert!(
+            output.status.success(),
+            "watchdog probe failed: stdout={} stderr={}",
+            String::from_utf8_lossy(&output.stdout),
+            String::from_utf8_lossy(&output.stderr)
+        );
+        assert!(String::from_utf8_lossy(&output.stdout).contains("1 passed"));
+    }
+
+    #[test]
+    fn watchdog_fd_collision_survives_exec() {
+        check_watchdog_exec(true);
+    }
+
+    #[test]
+    fn watchdog_fd_duplication_survives_exec() {
+        check_watchdog_exec(false);
+    }
+
+    #[test]
+    fn watchdog_fd_invalid_source_fails_closed() {
+        let mut child = Command::new(std::env::current_exe().unwrap());
+        unsafe {
+            child.pre_exec(|| inherit_watchdog_fd(-1));
+        }
+        let error = child.spawn().unwrap_err();
+        assert_eq!(error.raw_os_error(), Some(libc::EBADF));
+    }
+}
+
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
 struct Acquisition {

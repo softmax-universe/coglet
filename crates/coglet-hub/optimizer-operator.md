@@ -127,10 +127,27 @@ installs only hash-locked dependencies exported from `sim/uv.lock`, compiles a
 bounded real Rust pilot bound to its actual manifest identity, and constructs
 the R3 Builder through protected live CI acquisition (no fixture CI envelope).
 Fault-injection controls are isolated fixtures, not new candidate attempts in
-one deployment. These controls do not qualify installed application, automatic
-restore, final M3 acceptance, native Mac execution or policy freeze. In
+one deployment. The command also explicitly executes two joined native installed
+controls (`tests/promotion/world_installed.rs`): a genuine live-CI R3 compiled
+Gridbot candidate uses both authenticated world/replay reports, competes for one
+receiver-created basis reservation and actually applies through encrypted
+manage.patch; a Cartpole assertion failure is audited without signing or live
+movement. The Gridbot receiver attestation binds the exact real mutation receipt,
+complete code tree, executable and higher generation. Tampered revision/evidence/
+timestamp/status requests refuse, and Store reopen replays the exact decision.
+The initial bootstrap in this test harness still uses explicitly DEV-ONLY CI
+metadata; the successor R3 build and world authority do not. These joined controls
+are not the six named ADR0019 acceptance suite and do not qualify automatic
+restore, native process restart, native Mac execution or policy freeze. In
 particular, the existing R3 publication CI inventory does not yet seal this
 separate world target as the final six-gate acceptance proof.
+
+The existing receiver unconditionally revokes its output gate before applying a
+code patch (`../coglet-runtime/src/manage_patch_receiver.rs`). Even a gate never enabled before the
+patch is now consumed: `enable_output_lease` must refuse in that same daemon.
+Do not reset/rearm it to obtain healthy probation. A genuine cold lifecycle must
+retain code/stop/clock custody and obtain authentic authority without reevaluating
+the burned candidate; that joined stable-LKG/restore proof remains unfinished.
 
 ### Native journal evaluation and publication
 

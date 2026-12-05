@@ -39,3 +39,15 @@ export COGLET_SANDBOX_DAEMON="$private/tools/cogletd"
 export COGLET_SANDBOX_PROOF="$private/tools/coglet-sandbox-proof"
 export COGLET_R3_GITHUB_CLIENT="${COGLET_R3_GITHUB_CLIENT:-$(command -v gh)}"
 cargo test --locked -p coglet-hub --features r3-qualification --test m3_world -- --nocapture
+cargo test --locked -p coglet-hub --features r3-qualification --test operator_saga world_installed:: -- --list > "$private/installed.list"
+"$private/python/bin/python" -I -B -c '
+import pathlib, sys
+actual = set(line.removesuffix(": test") for line in pathlib.Path(sys.argv[1]).read_text().splitlines() if line.endswith(": test"))
+expected = {"world_installed::native_gridbot_world_authority_applies_installed_candidate", "world_installed::native_cartpole_world_rejection_preserves_receiver_basis"}
+assert actual == expected, (actual, expected)
+' "$private/installed.list"
+cargo test --locked -p coglet-hub --features r3-qualification --test operator_saga world_installed:: -- --ignored --nocapture --test-threads=1 | tee "$private/installed.log"
+"$private/python/bin/python" -I -B -c '
+import pathlib, sys
+assert "test result: ok. 2 passed; 0 failed; 0 ignored;" in pathlib.Path(sys.argv[1]).read_text()
+' "$private/installed.log"

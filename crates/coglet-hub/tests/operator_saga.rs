@@ -169,6 +169,9 @@ async fn installed_r3_uses_authenticated_operator_and_exact_native_evaluation() 
 #[cfg(feature = "optimizer-operator")]
 #[path = "promotion/operator_installed.rs"]
 mod operator_installed;
+#[cfg(feature = "r3-qualification")]
+#[path = "promotion/world_installed.rs"]
+mod world_installed;
 /// Explicit binary acceptance: build cogletd with native-engine first and supply
 /// COGLET_TEST_COGLETD. Never substitute the in-process handler for this proof.
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
@@ -214,6 +217,15 @@ async fn exercise_with_operator(
     crash: Option<&'static str>,
     daemon: bool,
     qualified_operator: bool,
+) {
+    exercise_mode(crash, daemon, qualified_operator, None).await;
+}
+
+async fn exercise_mode(
+    crash: Option<&'static str>,
+    daemon: bool,
+    qualified_operator: bool,
+    world: Option<&str>,
 ) {
     let root = tempfile::tempdir().unwrap();
     let router_root = root.path().join("router");
@@ -305,7 +317,7 @@ async fn exercise_with_operator(
     } else {
         None
     };
-    let handler=DeviceHandler::new(DeviceConfig {hub:router.id(),device,wal_root:root.path().join("wal"),quarantine:root.path().join("device-quarantine"),catalog:json!([]),grants:json!({"coglet":target,"operations":[],"resources":[]}),kill_switch:Some(kill),
+    let handler=DeviceHandler::new(DeviceConfig {hub:router.id(),device,wal_root:root.path().join("wal"),quarantine:root.path().join("device-quarantine"),catalog:world.map(world_catalog).unwrap_or_else(||json!([])),grants:json!({"coglet":target,"operations":world.map(world_operations).unwrap_or_default(),"resources":[]}),kill_switch:Some(kill),
   targets:BTreeMap::from([(target.clone(),TargetPin{trusted_extension_catalog:None,contract_profile: Default::default(),gateway_origin:None,grant_generation:1,delegation_generation:1,native_schedule:Some(json!({"trace_id":"11".repeat(16),"seed":1,"runtime_bytes":8388608,"stack_bytes":65536})),manage:Default::default(),trace_archive:None})]),adapter:None,profile},authority.clone(),&validator,Arc::new(||Some(NOW))).unwrap();
     if crash.is_none() && !daemon {
         handler
@@ -720,7 +732,21 @@ async fn exercise_with_operator(
             )
             .await;
         }
-        if !qualified_operator {
+        #[cfg(feature = "r3-qualification")]
+        if let Some(world) = world {
+            world_installed::exercise(
+                &kernel,
+                &router_root,
+                root.path(),
+                uid,
+                &handler,
+                &executor,
+                &session,
+                world,
+            )
+            .await;
+        }
+        if !qualified_operator && world.is_none() {
             installed_basis::exercise(
                 &kernel,
                 &router_root,
@@ -982,4 +1008,19 @@ async fn exercise_with_operator(
     }
     drop(child);
     router.close().await;
+}
+// Test-only provisioning of the simulator's existing capability names, not new
+// wire/grant methods or production permissions. Non-world tests keep empty pins.
+fn world_operations(world: &str) -> Vec<String> {
+    vec![
+        format!("sim.{world}_state"),
+        format!(
+            "sim.{world}_{}",
+            if world == "gridbot" { "move" } else { "force" }
+        ),
+    ]
+}
+fn world_catalog(world: &str) -> Value {
+    let ops = world_operations(world);
+    json!([{ "name":"sim.world", "events":[ops[0]], "reads":[], "actions":[ops[1]], "exclusive":[], "schemas":{} }])
 }

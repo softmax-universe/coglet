@@ -1,0 +1,464 @@
+//! Joined fresh-world authority -> receiver-created in-process basis -> native
+//! installed R3 activation. Still not six-gate freeze / restart / restore proof.
+use super::*;
+use coglet_hub::{
+    Store,
+    build::operator::{AuthorityEpoch, Operator, OperatorPin},
+    build::{Candidate, SignRequest},
+    kernel::promotion::{
+        BoundaryIntent, GateBinding, PromotionBoundary, PromotionCaller,
+        local_applied::{AppliedBinding, AppliedClient},
+    },
+};
+use std::sync::{
+    Mutex,
+    atomic::{AtomicUsize, Ordering},
+};
+#[path = "../support/world_native.rs"]
+mod native;
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+#[ignore = "explicit authentic CI + compiled native world/installed activation"]
+async fn native_gridbot_world_authority_applies_installed_candidate() {
+    tokio::time::timeout(
+        Duration::from_secs(180),
+        super::exercise_mode(None, false, false, Some("gridbot")),
+    )
+    .await
+    .expect("bounded fresh world and installed activation");
+}
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+#[ignore = "explicit authentic CI + compiled native world/installed rejection"]
+async fn native_cartpole_world_rejection_preserves_receiver_basis() {
+    tokio::time::timeout(
+        Duration::from_secs(180),
+        super::exercise_mode(None, false, false, Some("cartpole")),
+    )
+    .await
+    .expect("bounded fresh world and installed refusal");
+}
+
+#[allow(clippy::too_many_arguments)]
+pub async fn exercise(
+    kernel: &Kernel,
+    root: &Path,
+    fixture: &Path,
+    uid: u32,
+    handler: &DeviceHandler,
+    executor: &Executor,
+    session: &coglet_proto::transport::Session,
+    world: &str,
+) {
+    let recipe = &executor.recipes[0];
+    let target = &recipe.target.coglet;
+    let actor = format!("hub:{}", executor.key.public());
+    let reader = Scope {
+        actor: actor.clone(),
+        ticket: None,
+    };
+    let basis = handler
+        .installed_patch_basis(target, &reader)
+        .await
+        .unwrap();
+    let original = basis.applied().clone();
+    let base = basis.tree().to_owned();
+    let generation = basis.applied_generation();
+    kernel
+        .adopt_initial_promotion(
+            uid,
+            &"01".repeat(16),
+            AppliedClient::new(AppliedBinding {
+                socket: fixture.join("producer"),
+                producer_uid: uid,
+                principal: "m3-consumer".into(),
+                actor: actor.clone(),
+                target: target.clone(),
+                ticket: None,
+                generation,
+                commit: base.clone(),
+                executable_sha256: original["executable_sha256"].as_str().unwrap().into(),
+                router: executor.key.public().to_string(),
+            })
+            .unwrap(),
+        )
+        .await
+        .unwrap();
+    let (build, _protected) = native::live_build(world, target, &recipe.target.device);
+    let candidate = build.builder.compile(&build.request).unwrap();
+    let revision = "a3".repeat(16);
+    let qualified = candidate
+        .optimizer_build("repo:game", Some(base.clone()), &revision)
+        .unwrap();
+    let scope = qualified.scope().clone();
+    assert_ne!(scope.candidate, base);
+    assert_ne!(json!(scope.wasm_sha256), original["executable_sha256"]);
+    let passed = world == "gridbot";
+    // A separate Cartpole build fails a protected assertion; no candidate retry.
+    let suite = native::suite(native::deployment(), world, if passed { 1 } else { 17 });
+    let mut store = Store::open(root.join("kernel.db")).unwrap();
+    let epoch = Arc::new(AuthorityEpoch::open(&mut store, "optimizer").unwrap());
+    // Protected monotonic embedding clock; never frozen wall time during the
+    // world execution. Bounds are fixed before the candidate's one attempt.
+    let anchor = std::time::Instant::now();
+    let operator = Operator::new(
+        OperatorPin {
+            uid,
+            actor: actor.clone(),
+            scope: scope.clone(),
+            replay: suite.pin().unwrap(),
+            ticket: None,
+            epoch: 1,
+            expires_at_ms: 60_100,
+        },
+        ed25519_dalek::SigningKey::from_bytes(&[67; 32]).verifying_key(),
+        epoch,
+        Arc::new(move || Ok(100 + u64::try_from(anchor.elapsed().as_millis()).unwrap())),
+    )
+    .unwrap();
+    let (peer, _other) = tokio::net::UnixStream::pair().unwrap();
+    let authority = Arc::new(
+        operator
+            .evaluate_world(&mut store, &peer, qualified, suite, None)
+            .unwrap(),
+    );
+    assert_eq!(
+        authority.report().status,
+        if passed { "passed" } else { "rejected" }
+    );
+    kernel
+        .bind_policy_registry(target, "application", "repo:game")
+        .await
+        .unwrap();
+    let policy = json!({"version":"0.1","status":"DRAFT","coglet":target,"revision":revision,
+        "control_role":"application","human_approval":false,
+        "gates":[{"kind":"journal_replay","suite":"native-world-v1","max_age_ms":10000},
+                 {"kind":"headless_game","suite":"native-world-v1","max_age_ms":10000}],
+        "probation":{"window_ms":1000,"health_interval_ms":10,"health_timeout_ms":100,
+            "max_consecutive_failures":2,"max_step_failures":3,"max_budget_violations":1}});
+    kernel
+        .install_policy(coglet_proto::wire::encode(&policy).unwrap(), None)
+        .await
+        .unwrap();
+    let caller = PromotionCaller {
+        actor: actor.clone(),
+        ticket: None,
+    };
+    let proposal = json!({"version":"0.1","op":"propose","correlation_id":"c2".repeat(16),
+        "coglet":target,"candidate":scope.candidate,"base":base,"expected_generation":generation,
+        "policy_revision":revision,"gates":authority.reports().collect::<Vec<_>>()});
+    for (index, pointer, wrong) in [
+        (0, "/policy_revision", json!("ff".repeat(16))),
+        (1, "/gates/0/evidence_ref", json!("forged:world")),
+        (2, "/gates/0/checked_at_ms", json!(u64::MAX)),
+        (
+            3,
+            "/gates/0/status",
+            json!(if passed { "rejected" } else { "passed" }),
+        ),
+    ] {
+        let mut wrong_request = proposal.clone();
+        wrong_request["correlation_id"] = json!(format!("e{index}").repeat(16));
+        *wrong_request.pointer_mut(pointer).unwrap() = wrong;
+        let refused = coglet_proto::wire::decode(
+            &kernel
+                .promotion_request(
+                    caller.clone(),
+                    coglet_proto::wire::encode(&wrong_request).unwrap(),
+                    authority.clone(),
+                )
+                .await
+                .unwrap(),
+        )
+        .unwrap();
+        assert_eq!(
+            refused["ok"], false,
+            "authenticated gate refuses tampering {pointer}: {refused}"
+        );
+        assert_eq!(
+            handler
+                .installed_patch_basis(target, &reader)
+                .await
+                .unwrap()
+                .applied(),
+            &original
+        );
+    }
+    let proposed = coglet_proto::wire::decode(
+        &kernel
+            .promotion_request(
+                caller.clone(),
+                coglet_proto::wire::encode(&proposal).unwrap(),
+                authority.clone(),
+            )
+            .await
+            .unwrap(),
+    )
+    .unwrap();
+    assert_eq!(proposed["ok"], passed, "{proposed}");
+    let db = rusqlite::Connection::open(root.join("kernel.db")).unwrap();
+    let records: Vec<Value> = db
+        .prepare("SELECT record FROM audit ORDER BY id")
+        .unwrap()
+        .query_map([], |r| r.get::<_, String>(0))
+        .unwrap()
+        .map(|r| serde_json::from_str(&r.unwrap()).unwrap())
+        .collect();
+    let decision = records
+        .iter()
+        .find(|r| r["correlation_id"] == proposal["correlation_id"])
+        .expect("the policy decision is audited atomically");
+    assert_eq!(
+        decision["phase"],
+        if passed { "admitted" } else { "rejected" }
+    );
+    assert_eq!(
+        decision["before_commit"], decision["after_commit"],
+        "admission is not activation"
+    );
+    assert_eq!(
+        handler
+            .installed_patch_basis(target, &reader)
+            .await
+            .unwrap()
+            .applied(),
+        &original
+    );
+    let reopened = Kernel::open(root, executor.key.public(), Arc::new(|| Some(NOW))).unwrap();
+    let replay = coglet_proto::wire::decode(
+        &reopened
+            .promotion_request(
+                caller.clone(),
+                coglet_proto::wire::encode(&proposal).unwrap(),
+                authority.clone(),
+            )
+            .await
+            .unwrap(),
+    )
+    .unwrap();
+    assert_eq!(
+        replay, proposed,
+        "sole-Store replay retains the exact admitted/rejected receipt"
+    );
+    if !passed {
+        retain_evidence(world, &store, &db, &proposed, None);
+        assert!(authority.qualify_installed(candidate).is_err());
+        assert_eq!(
+            handler
+                .installed_patch_basis(target, &reader)
+                .await
+                .unwrap()
+                .applied(),
+            &original
+        );
+        let db = rusqlite::Connection::open(root.join("kernel.db")).unwrap();
+        assert_eq!(
+            db.query_row(
+                "SELECT count(*) FROM promotion_signing_reservations",
+                [],
+                |r| r.get::<_, i64>(0)
+            )
+            .unwrap(),
+            0
+        );
+        assert_eq!(
+            db.query_row(
+                "SELECT generation FROM promotion_state WHERE target=?1",
+                [target],
+                |r| r.get::<_, String>(0)
+            )
+            .unwrap(),
+            generation.to_string()
+        );
+        return;
+    }
+    let candidate = authority.qualify_installed(candidate).unwrap();
+    let promote = json!({"version":"0.1","op":"promote","correlation_id":"c3".repeat(16),
+        "coglet":target,"proposal_id":proposed["result"]["proposal_id"],"expected_generation":generation});
+    let mut competing = promote.clone();
+    competing["correlation_id"] = json!("c5".repeat(16));
+    let a = coglet_proto::wire::encode(&promote).unwrap();
+    let b = coglet_proto::wire::encode(&competing).unwrap();
+    let basis_a = operator.installed_basis(&peer, handler).await.unwrap();
+    let basis_b = operator.installed_basis(&peer, handler).await.unwrap();
+    let (a, b) = tokio::join!(
+        kernel.promotion_request_installed(caller.clone(), a, basis_a, authority.clone()),
+        kernel.promotion_request_installed(caller.clone(), b, basis_b, authority.clone()),
+    );
+    // A stale installed basis can be denied by the reservation's provenance
+    // check before allocating an admission receipt. Do not invent such a reply.
+    let accepted = |result: coglet_hub::Result<Vec<u8>>| match result {
+        Ok(bytes) => coglet_proto::wire::decode(&bytes).unwrap()["ok"] == true,
+        Err(coglet_hub::Error::Denied) => false,
+        other => panic!("unexpected concurrent installed admission result: {other:?}"),
+    };
+    let (a, b) = (accepted(a), accepted(b));
+    assert_ne!(a, b, "concurrent exact receiver CAS has exactly one winner");
+    let winner = if a { "c3" } else { "c5" }.repeat(16);
+    let db = rusqlite::Connection::open(root.join("kernel.db")).unwrap();
+    let (operation, next): (String, String) = db.query_row(
+        "SELECT operation_id,generation FROM promotion_signing_reservations WHERE request_id=?1",
+        [winner], |r|Ok((r.get(0)?,r.get(1)?))).unwrap();
+    assert_eq!(
+        db.query_row(
+            "SELECT count(*) FROM promotion_signing_reservations",
+            [],
+            |r| r.get::<_, i64>(0)
+        )
+        .unwrap(),
+        1
+    );
+    let next = next.parse::<u64>().unwrap();
+    assert!(next > generation);
+    let signer = Arc::new(InstalledSigner {
+        root: root.into(),
+        candidate: Mutex::new(Some(candidate)),
+        sign: SignRequest {
+            uid,
+            operation_id: operation.clone(),
+            delegation_id: recipe.delegation.id.clone(),
+            base: Some(base.clone()),
+            generation: next,
+        },
+        delegation: recipe.delegation.clone(),
+        key: executor.key.clone(),
+        calls: AtomicUsize::new(0),
+    });
+    kernel
+        .dispatch_promotion(
+            target,
+            &operation,
+            session.clone(),
+            authority.clone(),
+            signer.clone(),
+        )
+        .await
+        .unwrap();
+    assert_eq!(signer.calls.load(Ordering::SeqCst), 1);
+    let artifact = store.build_artifact(uid, &operation).unwrap().unwrap();
+    assert_eq!(artifact.signed["generation"], next);
+    assert_eq!(artifact.signed["base"], base);
+    assert!(
+        artifact.reproduction["native_evaluation"]
+            .as_str()
+            .unwrap()
+            .starts_with("optimizer-native:")
+    );
+    let current = handler
+        .installed_patch_basis(target, &reader)
+        .await
+        .unwrap();
+    assert_eq!(current.applied_generation(), next);
+    assert_eq!(current.tree(), scope.candidate);
+    assert_eq!(current.applied()["executable_sha256"], scope.wasm_sha256);
+    let receipt = session
+        .request(
+            json!({"method":"hub.receipt","target":target,"correlation_id":"c4".repeat(16),
+        "timeout_ms":10000,"context":{"actor":actor},"params":{"operation_id":operation}}),
+        )
+        .await
+        .unwrap();
+    assert_eq!(
+        receipt["result"]["state"], "applied",
+        "actual receiver receipt: {receipt}"
+    );
+    assert_eq!(receipt["result"]["operation_id"], operation);
+    assert_eq!(
+        current.applied()["receipt"],
+        receipt["result"],
+        "attestation binds the exact receiver mutation receipt"
+    );
+    assert_eq!(current.applied()["code"]["operation_id"], operation);
+    assert_eq!(
+        Store::open(root.join("kernel.db"))
+            .unwrap()
+            .build_artifact(uid, &operation)
+            .unwrap()
+            .unwrap(),
+        artifact
+    );
+    assert_eq!(current.applied()["code"]["patch"], artifact.signed);
+    retain_evidence(world, &store, &db, &proposed, Some(&receipt));
+    eprintln!("joined native world {world}: applied generation {next}; actual receipt {receipt}");
+}
+
+fn retain_evidence(
+    world: &str,
+    store: &Store,
+    db: &rusqlite::Connection,
+    proposal: &Value,
+    receipt: Option<&Value>,
+) {
+    let Some(root) = std::env::var_os("COGLET_M3_EVIDENCE_DIR") else {
+        return;
+    };
+    let root = std::path::PathBuf::from(root).join(world);
+    std::fs::create_dir_all(&root).unwrap();
+    let raw: Vec<u8> = db
+        .query_row(
+            "SELECT report FROM optimizer_native_evaluations_v1 WHERE report IS NOT NULL",
+            [],
+            |r| r.get(0),
+        )
+        .unwrap();
+    let report = coglet_proto::wire::decode(&raw).unwrap();
+    std::fs::write(root.join("evaluation.cbor"), raw).unwrap();
+    for key in ["request_sha256", "report_sha256", "archive_sha256"] {
+        let digest = report["acquisition"][key].as_str().unwrap();
+        let bytes = store.build_evidence(digest).unwrap().unwrap();
+        assert_eq!(hash(&bytes), digest);
+        std::fs::write(root.join(format!("{key}-{digest}.json")), bytes).unwrap();
+    }
+    std::fs::write(
+        root.join("proposal.json"),
+        serde_json::to_vec(proposal).unwrap(),
+    )
+    .unwrap();
+    if let Some(receipt) = receipt {
+        std::fs::write(
+            root.join("applied-receipt.json"),
+            serde_json::to_vec(receipt).unwrap(),
+        )
+        .unwrap();
+    }
+}
+
+struct InstalledSigner {
+    root: std::path::PathBuf,
+    candidate: Mutex<Option<Candidate>>,
+    sign: SignRequest,
+    delegation: Delegation,
+    key: SecretKey,
+    calls: AtomicUsize,
+}
+impl PromotionBoundary for InstalledSigner {
+    fn prepare(
+        &self,
+        binding: &GateBinding,
+        generation: u64,
+    ) -> coglet_hub::Result<BoundaryIntent> {
+        assert_eq!(self.calls.fetch_add(1, Ordering::SeqCst), 0);
+        assert_eq!(generation, self.sign.generation);
+        assert_eq!(binding.base, self.sign.base);
+        let mut store = Store::open(self.root.join("kernel.db"))?;
+        let snapshot = store.installed_promotion_snapshot(&self.sign.operation_id)?;
+        let artifact = self
+            .candidate
+            .lock()
+            .unwrap()
+            .take()
+            .unwrap()
+            .sign_reserved_installed_and_retain(
+                &mut store,
+                &self.sign,
+                &self.delegation,
+                &self.key,
+                &Authority::open(self.root.join("kernel.db"))?,
+                || Some(NOW),
+            )?;
+        Ok(BoundaryIntent {
+            sha256: hash(&artifact.patch),
+            patch: artifact.patch,
+            base_files: snapshot.snapshot().files.clone(),
+        })
+    }
+}
