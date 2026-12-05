@@ -71,7 +71,7 @@ async fn managed_catalog_set_daemon_signed_install_sigkill_recovery_and_source_r
             }
         }).await.expect("killed catalog daemon transport retired");
         {
-            let wal = coglet_runtime::DurableStore::open_completed(rig.wal()).unwrap();
+            let wal = coglet_runtime::DurableStore::open_completed(&rig.wal()).unwrap();
             let state = wal.state().unwrap();
             assert_eq!(state["managed"]["identity"]["config"]["trusted_extension_catalogs"],
                 json!({"profile":"surface-0.1","pins":[hash(home.as_bytes()),hash(feature.as_bytes())]}));
