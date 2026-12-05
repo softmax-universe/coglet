@@ -531,6 +531,31 @@ directory per case. Never translate incoming tokens or provision via SQLite.
 cargo test --locked -p coglet-hub --features test-controls --test test_controls
 ```
 
+## Opt-in receiver poll plumbing (not private qualification)
+
+`SessionInbox::with_fence` drives the actual `Session::request` future through a
+trusted-local `InboxFence` on bounded blocking execution. Each `hub.inbox`,
+original-ID `hub.receipt`, and paginated `manage.read` poll enters the fence anew;
+Pending releases the writer before waiting. Four slots are shared by clones and
+retained inside uncancellable blocking workers, including final-return checks.
+Caller cancellation/deadline is checked after writer acquisition before I/O.
+Refusal/drop destroys the actual request future and uses its shared transport
+reset/stop guard; already queued bytes remain uncertain, never presumed undone.
+After local receipt/line decoding, a separate current gate checks the original
+ID/target/actor/ticket before returning success, a present line, or absence.
+
+The fence implementation must bind exact requests, rederive all current authority
+and fresh clocks under the sole Store writer, keep refusal sticky, and recheck
+Ready before retention/return. No scoped-memory fence implementation, provider
+transport, service wiring, or grant is supplied by this API. The ordinary
+constructor remains unchanged; installed private ingress and private Work links
+remain refused. The `session_inbox` integration target uses actual encrypted
+Session requests with a test-owned SQL fence, including multipage scope controls
+and peer-observed code-1 STOP during a paused reply after revoke, timeout or caller
+drop. The internal `session_inbox::fenced::tests` controls cover blocked-worker
+capacity and post-writer cancellation/deadline. These are transport/component
+proofs, not compiled memory, private recovery, provider or live-host acceptance.
+
 ## Opt-in fixed-origin local gateway (qualification incomplete)
 
 `serve` accepts an optional closed `gateway` object (typed fields are documented
