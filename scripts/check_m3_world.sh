@@ -43,11 +43,11 @@ cargo test --locked -p coglet-hub --features r3-qualification --test operator_sa
 "$private/python/bin/python" -I -B -c '
 import pathlib, sys
 actual = set(line.removesuffix(": test") for line in pathlib.Path(sys.argv[1]).read_text().splitlines() if line.endswith(": test"))
-expected = {"world_installed::native_gridbot_world_authority_applies_installed_candidate", "world_installed::native_cartpole_world_rejection_preserves_receiver_basis"}
+expected = {"world_installed::native_gridbot_world_authority_applies_installed_candidate", "world_installed::native_cartpole_world_rejection_preserves_receiver_basis", "world_installed::native_world_late_ack_reconciles_without_resigning_or_reexecution", "world_installed::native_world_clock_failures_cannot_revive_cached_receipt", "world_installed::native_world_applied_receipt_and_audit_survive_process_death"}
 assert actual == expected, (actual, expected)
 ' "$private/installed.list"
 cargo test --locked -p coglet-hub --features r3-qualification --test operator_saga world_installed:: -- --ignored --nocapture --test-threads=1 | tee "$private/installed.log"
 "$private/python/bin/python" -I -B -c '
 import pathlib, sys
-assert "test result: ok. 2 passed; 0 failed; 0 ignored;" in pathlib.Path(sys.argv[1]).read_text()
+assert "test result: ok. 5 passed; 0 failed; 0 ignored;" in pathlib.Path(sys.argv[1]).read_text()
 ' "$private/installed.log"

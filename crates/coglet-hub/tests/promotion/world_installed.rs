@@ -38,6 +38,68 @@ async fn native_cartpole_world_rejection_preserves_receiver_basis() {
     .expect("bounded fresh world and installed refusal");
 }
 
+#[path = "world_late_ack.rs"]
+mod late_ack;
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+#[ignore = "explicit authentic CI + compiled native world; kill and stock native receipt recovery"]
+async fn native_world_applied_receipt_and_audit_survive_process_death() {
+    tokio::time::timeout(Duration::from_secs(180), super::world_restart::proof())
+        .await
+        .expect("bounded real native world receipt recovery");
+}
+
+/// Test-owned supervisor source: controls are enabled only AFTER real execution,
+/// signing, activation and successful original receipt reconciliation.
+pub(super) struct NativeClock {
+    anchor: std::time::Instant,
+    fault: std::sync::atomic::AtomicU8,
+}
+impl NativeClock {
+    fn new() -> Self {
+        Self {
+            anchor: std::time::Instant::now(),
+            fault: std::sync::atomic::AtomicU8::new(0),
+        }
+    }
+    fn sample(&self) -> coglet_hub::Result<u64> {
+        match self.fault.load(Ordering::SeqCst) {
+            1 => Err(coglet_hub::Error::Denied),
+            2 => Ok(0),
+            3 => Ok(60_100),
+            _ => Ok(100 + u64::try_from(self.anchor.elapsed().as_millis()).unwrap()),
+        }
+    }
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+#[ignore = "explicit authentic CI + compiled native world; original clock cannot revive a receipt"]
+async fn native_world_clock_failures_cannot_revive_cached_receipt() {
+    tokio::time::timeout(Duration::from_secs(240), async {
+        for mode in [
+            "gridbot-clock-error",
+            "gridbot-clock-regressed",
+            "gridbot-clock-expired",
+        ] {
+            // Independent Stores/compiled candidates, never reattempt a burned run.
+            super::exercise_mode(None, false, false, Some(mode)).await;
+        }
+    })
+    .await
+    .expect("bounded native authority clock controls");
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+#[ignore = "explicit authentic CI + compiled native world; applied patch with lost acknowledgement"]
+async fn native_world_late_ack_reconciles_without_resigning_or_reexecution() {
+    tokio::time::timeout(
+        Duration::from_secs(180),
+        super::exercise_mode(None, false, false, Some("gridbot-late-ack")),
+    )
+    .await
+    .expect("bounded authentic late-ack reconciliation");
+}
+
 #[allow(clippy::too_many_arguments)]
 pub async fn exercise(
     kernel: &Kernel,
@@ -48,7 +110,18 @@ pub async fn exercise(
     executor: &Executor,
     session: &coglet_proto::transport::Session,
     world: &str,
+    boundary: &Arc<CrashBoundary>,
+    late_ack: bool,
+    clock_fault: u8,
 ) {
+    let evidence_label = match clock_fault {
+        1 => "gridbot-clock-error",
+        2 => "gridbot-clock-regressed",
+        3 => "gridbot-clock-expired",
+        _ if std::env::var_os(managed_restart::CHILD_ENV).is_some() => "gridbot-restart",
+        _ if late_ack => "gridbot-late-ack",
+        _ => world,
+    };
     let recipe = &executor.recipes[0];
     let target = &recipe.target.coglet;
     let actor = format!("hub:{}", executor.key.public());
@@ -99,7 +172,7 @@ pub async fn exercise(
     let epoch = Arc::new(AuthorityEpoch::open(&mut store, "optimizer").unwrap());
     // Protected monotonic embedding clock; never frozen wall time during the
     // world execution. Bounds are fixed before the candidate's one attempt.
-    let anchor = std::time::Instant::now();
+    let clock = Arc::new(NativeClock::new());
     let operator = Operator::new(
         OperatorPin {
             uid,
@@ -112,7 +185,10 @@ pub async fn exercise(
         },
         ed25519_dalek::SigningKey::from_bytes(&[67; 32]).verifying_key(),
         epoch,
-        Arc::new(move || Ok(100 + u64::try_from(anchor.elapsed().as_millis()).unwrap())),
+        {
+            let clock = clock.clone();
+            Arc::new(move || clock.sample())
+        },
     )
     .unwrap();
     let (peer, _other) = tokio::net::UnixStream::pair().unwrap();
@@ -240,7 +316,7 @@ pub async fn exercise(
         "sole-Store replay retains the exact admitted/rejected receipt"
     );
     if !passed {
-        retain_evidence(world, &store, &db, &proposed, None);
+        retain_evidence(evidence_label, &store, &db, &proposed, None);
         assert!(authority.qualify_installed(candidate).is_err());
         assert_eq!(
             handler
@@ -323,16 +399,32 @@ pub async fn exercise(
         key: executor.key.clone(),
         calls: AtomicUsize::new(0),
     });
-    kernel
-        .dispatch_promotion(
+    if late_ack {
+        late_ack::exercise(
+            kernel,
+            root,
             target,
             &operation,
-            session.clone(),
+            session,
             authority.clone(),
             signer.clone(),
+            boundary,
+            &clock,
+            clock_fault,
         )
-        .await
-        .unwrap();
+        .await;
+    } else {
+        kernel
+            .dispatch_promotion(
+                target,
+                &operation,
+                session.clone(),
+                authority.clone(),
+                signer.clone(),
+            )
+            .await
+            .unwrap();
+    }
     assert_eq!(signer.calls.load(Ordering::SeqCst), 1);
     let artifact = store.build_artifact(uid, &operation).unwrap().unwrap();
     assert_eq!(artifact.signed["generation"], next);
@@ -377,7 +469,30 @@ pub async fn exercise(
         artifact
     );
     assert_eq!(current.applied()["code"]["patch"], artifact.signed);
-    retain_evidence(world, &store, &db, &proposed, Some(&receipt));
+    retain_evidence(evidence_label, &store, &db, &proposed, Some(&receipt));
+    if std::env::var_os(managed_restart::CHILD_ENV).is_some() {
+        let attested = AppliedClient::new(AppliedBinding {
+            socket: fixture.join("producer"),
+            producer_uid: uid,
+            principal: "m3-consumer".into(),
+            actor: actor.clone(),
+            target: target.clone(),
+            ticket: None,
+            generation: next,
+            commit: scope.candidate.clone(),
+            executable_sha256: scope.wasm_sha256.clone(),
+            router: executor.key.public().to_string(),
+        })
+        .unwrap()
+        .attest()
+        .await
+        .unwrap();
+        assert_eq!(attested.result(), current.applied());
+        std::fs::write(fixture.join("handoff-applied.json"), serde_json::to_vec(&json!({
+            "applied":current.applied(), "operation":operation, "patch":hex::encode(&artifact.patch),
+            "daemon":attested.daemon_instance(), "world":world,
+        })).unwrap()).unwrap();
+    }
     eprintln!("joined native world {world}: applied generation {next}; actual receipt {receipt}");
 }
 

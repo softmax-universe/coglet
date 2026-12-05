@@ -127,18 +127,36 @@ installs only hash-locked dependencies exported from `sim/uv.lock`, compiles a
 bounded real Rust pilot bound to its actual manifest identity, and constructs
 the R3 Builder through protected live CI acquisition (no fixture CI envelope).
 Fault-injection controls are isolated fixtures, not new candidate attempts in
-one deployment. The command also explicitly executes two joined native installed
+one deployment. The command also explicitly executes five joined native installed
 controls (`tests/promotion/world_installed.rs`): a genuine live-CI R3 compiled
 Gridbot candidate uses both authenticated world/replay reports, competes for one
 receiver-created basis reservation and actually applies through encrypted
 manage.patch; a Cartpole assertion failure is audited without signing or live
-movement. The Gridbot receiver attestation binds the exact real mutation receipt,
+movement. Two further controls hold the real patch acknowledgement after receiver
+application, cancel the dispatch observer, verify the detached driver relinquishes
+its signer, and reconcile only the original actual receipt after reopening the
+sole Store. Distinctive insert/audit aborts and suppressed receipt insertion must
+reach actual receiver lookups without orphan receipt/audit rows. The original
+attempt and evaluation bytes, one signing claim and one patch transmission remain
+unchanged. A cached terminal acknowledgement still requires fresh authority:
+independent post-activation source-error, regressed-clock, expiry and epoch
+revocation controls refuse it. These checks retain the same live Optimizer clock;
+they do not reconstruct authority from serialized reports, qualify receiver or
+supervisor process restart, or repair a failed native evaluation.
+The fifth control (`tests/promotion/world_restart.rs`) actually SIGKILLs/reaps the
+host after authentic compiled-world application, then launches the stock native
+daemon over unchanged custody. It verifies a new daemon identity, the identical
+applied code/scope/activation/receipt, exact retained evaluation/build bytes and
+all original audit records including refusals; outputs remain closed. It does
+not reconstruct the dead host's Operator authority or claim healthy probation.
+The Gridbot receiver attestation binds the exact real mutation receipt,
 complete code tree, executable and higher generation. Tampered revision/evidence/
 timestamp/status requests refuse, and Store reopen replays the exact decision.
 The initial bootstrap in this test harness still uses explicitly DEV-ONLY CI
 metadata; the successor R3 build and world authority do not. These joined controls
 are not the six named ADR0019 acceptance suite and do not qualify automatic
-restore, native process restart, native Mac execution or policy freeze. In
+restore, live authority recovery after restart, healthy native probation, native
+Mac execution or policy freeze. In
 particular, the existing R3 publication CI inventory does not yet seal this
 separate world target as the final six-gate acceptance proof.
 

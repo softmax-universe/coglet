@@ -76,6 +76,9 @@ struct CrashBoundary {
     not_ready: std::sync::atomic::AtomicBool,
     reached: tokio::sync::Notify,
     release: tokio::sync::Notify,
+    // Test-owned operation-specific hold, armed only after bootstrap. The real
+    // receiver finishes its mutation before the transport acknowledgement pauses.
+    pause_operation: std::sync::Mutex<Option<String>>,
     requests: std::sync::Mutex<Vec<Value>>,
     receipts: std::sync::Mutex<Vec<(Value, Value, usize)>>,
 }
@@ -90,7 +93,18 @@ impl CrashBoundary {
                     .unwrap()
                     .iter()
                     .any(|r| r["method"] == "hub.start"));
-        if selected && self.armed.swap(false, std::sync::atomic::Ordering::SeqCst) {
+        let operation_hold = {
+            let mut hold = self.pause_operation.lock().unwrap();
+            if request["method"] == "manage.patch"
+                && hold.as_deref() == request["correlation_id"].as_str()
+            {
+                hold.take().is_some()
+            } else {
+                false
+            }
+        };
+        if operation_hold || selected && self.armed.swap(false, std::sync::atomic::Ordering::SeqCst)
+        {
             self.reached.notify_one();
             self.release.notified().await;
         }
@@ -172,6 +186,9 @@ mod operator_installed;
 #[cfg(feature = "r3-qualification")]
 #[path = "promotion/world_installed.rs"]
 mod world_installed;
+#[cfg(feature = "r3-qualification")]
+#[path = "promotion/world_restart.rs"]
+mod world_restart;
 /// Explicit binary acceptance: build cogletd with native-engine first and supply
 /// COGLET_TEST_COGLETD. Never substitute the in-process handler for this proof.
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
@@ -227,6 +244,30 @@ async fn exercise_mode(
     qualified_operator: bool,
     world: Option<&str>,
 ) {
+    #[cfg(feature = "r3-qualification")]
+    let late_ack = matches!(
+        world,
+        Some(
+            "gridbot-late-ack"
+                | "gridbot-clock-error"
+                | "gridbot-clock-regressed"
+                | "gridbot-clock-expired"
+        )
+    );
+    #[cfg(feature = "r3-qualification")]
+    let clock_fault = match world {
+        Some("gridbot-clock-error") => 1,
+        Some("gridbot-clock-regressed") => 2,
+        Some("gridbot-clock-expired") => 3,
+        _ => 0,
+    };
+    let world = world.map(|w| match w {
+        "gridbot-late-ack"
+        | "gridbot-clock-error"
+        | "gridbot-clock-regressed"
+        | "gridbot-clock-expired" => "gridbot",
+        other => other,
+    });
     let root = tempfile::tempdir().unwrap();
     let router_root = root.path().join("router");
     std::fs::create_dir(&router_root).unwrap();
@@ -334,6 +375,7 @@ async fn exercise_mode(
         not_ready: std::sync::atomic::AtomicBool::new(crash.is_none()),
         reached: tokio::sync::Notify::new(),
         release: tokio::sync::Notify::new(),
+        pause_operation: std::sync::Mutex::new(None),
         requests: std::sync::Mutex::new(vec![]),
         receipts: std::sync::Mutex::new(vec![]),
     });
@@ -743,6 +785,9 @@ async fn exercise_mode(
                 &executor,
                 &session,
                 world,
+                &boundary,
+                late_ack,
+                clock_fault,
             )
             .await;
         }
@@ -768,6 +813,14 @@ async fn exercise_mode(
                 uid,
             )
             .await;
+            if let Some(world) = world {
+                let path = root.path().join("handoff-config.json");
+                let mut config: Value =
+                    serde_json::from_slice(&std::fs::read(&path).unwrap()).unwrap();
+                config["catalog"] = world_catalog(world);
+                config["grants"]["operations"] = json!(world_operations(world));
+                std::fs::write(path, serde_json::to_vec(&config).unwrap()).unwrap();
+            }
             std::fs::write(ready, root.path().as_os_str().as_encoded_bytes()).unwrap();
             // The parent kills/reaps this process at a clear-attempt boundary.
             std::future::pending::<()>().await;
