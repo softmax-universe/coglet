@@ -26,7 +26,7 @@ def fake_publication(p, index):
     pin = __import__("hashlib").sha256(blob).hexdigest()
     (p / "evidence").mkdir()
     (p / "evidence" / pin).write_bytes(blob)
-    for name in check.PUBLICATION_FILES | {"build", "build.build.jsonl"}:
+    for name in check.PUBLICATION_FILES | {"build", "build.build.jsonl", "operator_saga", "operator_saga.build.jsonl", "operator-installed.log"}:
         (p / name).write_text("synthetic parser control only")
     (p / "publication.json").write_text(json.dumps({"sample": index, "reproduction": {"evidence": {"blobs": {"raw-ci": pin}}}}))
     (p / "build.log").write_text(report(check.BUILD_TESTS))
