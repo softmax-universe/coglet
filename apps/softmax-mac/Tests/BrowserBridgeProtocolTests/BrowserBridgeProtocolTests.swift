@@ -380,6 +380,135 @@ final class BrowserBridgeProtocolTests: XCTestCase {
         XCTAssertEqual(requests.value.first?.action, "submit form")
     }
 
+    private actor SuspendedPolicyConsent: BrowserConsentPresenting {
+        let entered: XCTestExpectation
+        var decision: CheckedContinuation<Bool, Never>?
+        init(_ entered: XCTestExpectation) { self.entered = entered }
+        func requestConsent(_ request: BrowserConsentRequest) async -> Bool {
+            await withCheckedContinuation { continuation in
+                decision = continuation
+                entered.fulfill()
+            }
+        }
+        func approve() { decision?.resume(returning: true); decision = nil }
+        func cancelAll() { decision?.resume(returning: false); decision = nil }
+    }
+
+    /// Uses the production service's adapter wiring and the actual Settings policy store.
+    /// Consent is suspended until the test mutates policy, never timed with sleeps.
+    @MainActor
+    private func pendingPolicyCommit(change: (BrowserPolicyStore) -> Void, denied: Bool) async throws {
+        let name = "browser-policy-test-\(UUID().uuidString)"
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: name))
+        defer { defaults.removePersistentDomain(forName: name) }
+        let store = BrowserPolicyStore(defaults: defaults)
+        store.allowedOrigins = ["https://shop.example"]
+        store.uploadRoots = ["/tmp/sbb-upload-root"]
+        let entered = expectation(description: "native confirmation suspended")
+        let consent = SuspendedPolicyConsent(entered)
+        let service = BrowserBridgeService(store: store, consent: consent, permitsConnections: false)
+        let adapter = service.adapter
+        let transport = Scripted(), box = AdapterBox()
+        transport.adapterBox = box
+        transport.reply = { request in
+            switch request["operation"]?.stringValue {
+            case "browser.prepare_commit": return [replyData(request["id"]?.stringValue, preparedJSON())]
+            case "browser.commit": return [replyData(request["id"]?.stringValue,
+                obj(["tab_id": .int(7), "nav_seq": .int(4), "url": .string("https://shop.example/done")]))]
+            default: return []
+            }
+        }
+        let generation = await adapter.attach(transport)
+        await box.set(adapter, generation)
+        let operation = Task { try await adapter.perform("browser.commit", args: commitArgs, cogletID: "c1") }
+        await fulfillment(of: [entered], timeout: 2)
+        XCTAssertEqual(transport.operations, ["browser.prepare_commit"])
+        change(store)
+        await consent.approve()
+        if denied {
+            do {
+                _ = try await operation.value
+                XCTFail("revoked policy still committed")
+            } catch let error as BrowserBridgeError {
+                XCTAssertEqual(error.code, "permission_denied")
+            } catch { XCTFail("unexpected error: \(error)") }
+            XCTAssertEqual(transport.operations, ["browser.prepare_commit"], "revoked nonce must never reach transport")
+        } else {
+            _ = try await operation.value
+            XCTAssertEqual(transport.operations, ["browser.prepare_commit", "browser.commit"])
+        }
+        await adapter.shutdown()
+    }
+
+    @MainActor
+    func testAllowedOriginRemovalDuringConsentNeverDispatchesCommit() async throws {
+        try await pendingPolicyCommit(change: { $0.removeAllowedOrigin("https://shop.example") }, denied: true)
+    }
+
+    @MainActor
+    func testOriginBlockingDuringConsentNeverDispatchesCommit() async throws {
+        try await pendingPolicyCommit(change: { $0.blockedOrigins = ["https://shop.example"] }, denied: true)
+    }
+
+    @MainActor
+    func testRemoveAndReallowDoesNotResurrectPendingConsent() async throws {
+        try await pendingPolicyCommit(change: {
+            $0.removeAllowedOrigin("https://shop.example")
+            XCTAssertTrue($0.addAllowedOrigin("https://shop.example"))
+        }, denied: true)
+    }
+
+    @MainActor
+    func testUploadRootRevocationDuringConsentNeverDispatchesCommit() async throws {
+        try await pendingPolicyCommit(change: { $0.uploadRoots = [] }, denied: true)
+    }
+
+    @MainActor
+    func testUnchangedPolicyDuringConsentStillDispatchesCommit() async throws {
+        try await pendingPolicyCommit(change: { _ in }, denied: false)
+    }
+
+    @MainActor
+    func testNoOpSettingsWriteDoesNotRevokeConsent() async throws {
+        try await pendingPolicyCommit(change: { $0.allowedOrigins = ["https://shop.example"] }, denied: false)
+    }
+
+    private struct RevokeAtDispatch: BrowserPolicyAuthority {
+        let store: BrowserPolicyStore
+        let reached: LockedBox<Bool>
+        func dispatch(ifCurrent snapshot: BrowserPolicySnapshot, _ send: () throws -> Void) throws {
+            reached.mutate { $0 = true }
+            store.removeAllowedOrigin("https://shop.example")
+            try store.dispatch(ifCurrent: snapshot, send)
+        }
+    }
+
+    func testPolicyRevocationAtFinalSendWinsAfterPreflight() async throws {
+        let name = "browser-policy-send-test-\(UUID().uuidString)"
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: name))
+        defer { defaults.removePersistentDomain(forName: name) }
+        let store = BrowserPolicyStore(defaults: defaults)
+        store.allowedOrigins = ["https://shop.example"]
+        let reached = LockedBox(false)
+        let adapter = BrowserBridgeAdapter(policy: { store.snapshot() },
+            consent: Consent(answer: true, delayNs: 0, onRequest: { _ in }),
+            policyAuthority: RevokeAtDispatch(store: store, reached: reached))
+        let transport = Scripted(), box = AdapterBox()
+        transport.adapterBox = box
+        transport.reply = { request in
+            request["operation"]?.stringValue == "browser.prepare_commit"
+                ? [replyData(request["id"]?.stringValue, preparedJSON())] : []
+        }
+        let generation = await adapter.attach(transport)
+        await box.set(adapter, generation)
+        await expectCode("permission_denied") {
+            _ = try await adapter.perform("browser.commit", args: commitArgs, cogletID: "c1")
+        }
+        XCTAssertTrue(reached.value, "test must cross the post-consent preflight and reach final-send gate")
+        XCTAssertEqual(transport.operations, ["browser.prepare_commit"])
+        await adapter.shutdown()
+    }
+
     func testDeclinedConsentNeverSendsCommit() async throws {
         let (adapter, transport) = await makeAdapter(consent: false) { request, ok in
             request["operation"]?.stringValue == "browser.prepare_commit" ? [ok(preparedJSON())] : []
