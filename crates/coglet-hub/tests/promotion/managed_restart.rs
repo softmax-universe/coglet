@@ -13,6 +13,9 @@ use std::os::unix::fs::OpenOptionsExt;
 pub(super) const CHILD_ENV: &str = "COGLET_TEST_MANAGED_RESTART_READY";
 const NEW_STOP: &str = "eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee";
 
+#[path = "retained_restore_native.rs"]
+mod retained_restore_native;
+
 fn read_json(path: &Path) -> Value {
     serde_json::from_slice(&std::fs::read(path).unwrap()).unwrap()
 }
