@@ -52,6 +52,20 @@ class SettingsSafetyPolicy(unittest.TestCase):
             command = (APP / file).read_text().split(method, 1)[1]
             self.assertLess(command.index('guard context == nil else { throw ControlRegistryFailure.unsupported }'), command.index(effect))
 
+    def test_automation_trust_controls_are_observable_but_not_guest_invokable(self):
+        source = (APP / 'Automation/MacOSAutomationSettings.swift').read_text()
+        helper = source.split('@MainActor private extension View {', 1)[1].split('struct MacOSAutomationSettings', 1)[0]
+        self.assertIn('sensitive: true', helper)
+        self.assertIn('throw ControlRegistryFailure.unsupported', helper)
+        self.assertIn('"redacted"', helper)
+        self.assertNotIn('policy.', helper)
+        self.assertEqual(source.count('.nativeAutomationSetting(id:'), 4)
+        for suffix in ['supervised_drive', 'finder_window_counts', 'accessibility_settings', 'input_monitoring_settings']:
+            self.assertEqual(source.count('id: "settings.connectedapps.macos.' + suffix + '"'), 1)
+        self.assertNotIn('CogletToggle(', source)
+        self.assertIn('MacOSAutomationSettings(registry: model.appControls, failure: model.appControlFailure)',
+                      (APP / 'Windows.swift').read_text())
+
     def test_setting_and_secret_closed_projection_preserved(self):
         source = (APP / 'SoftmaxApp.swift').read_text().split('private func appSnapshot()', 1)[1]
         self.assertNotIn('dictionaryRepresentation', source)

@@ -118,21 +118,30 @@ final class MacOSStepConsentTests: XCTestCase {
     }
 
     func testEscapeSynchronouslyReleasesModifierAndStopsPosting() async throws {
-        let posts = Recorder<CGEventType>()
+        let posts = Recorder<PostedInput>()
         let reasons = Recorder<MacOSInterruption>()
-        let tap = MacOSEscapeInterlock(pid: app.pid, interrupted: { reasons.append($0) },
-                                      post: { event, _ in posts.append(event.type) })
+        let targetPID = app.pid
+        let tap = MacOSEscapeInterlock(pid: targetPID, interrupted: { reasons.append($0) },
+                                      post: { event, pid in posts.append(PostedInput(event, pid: pid)) })
         let down = try XCTUnwrap(CGEvent(keyboardEventSource: nil, virtualKey: 55, keyDown: true))
         let up = try XCTUnwrap(CGEvent(keyboardEventSource: nil, virtualKey: 55, keyDown: false))
+        // Modifier transitions are flagsChanged, not ordinary keyDown/keyUp.
+        // Match MacOSDesktopInput.chord and assert the actual balanced flags.
+        down.type = .flagsChanged
+        down.flags = .maskCommand
+        up.type = .flagsChanged
+        up.flags = []
         let escape = try XCTUnwrap(CGEvent(keyboardEventSource: nil, virtualKey: 53, keyDown: true))
+        let expected = [PostedInput(down, pid: targetPID), PostedInput(up, pid: targetPID)]
         XCTAssertTrue(tap.send(down, balance: .hold(55, up), authorized: { true }, tapIsLive: { _ in true }))
+        XCTAssertEqual(posts.values, [expected[0]])
         tap.receive(.keyDown, event: escape)
-        XCTAssertEqual(posts.values, [.keyDown, .keyUp])
+        XCTAssertEqual(posts.values, expected)
         XCTAssertEqual(reasons.values, [.userEscape])
         XCTAssertFalse(tap.send(down, authorized: { true }, tapIsLive: { _ in true }))
         tap.receive(.keyDown, event: escape)
         XCTAssertEqual(tap.close(), .userEscape)
-        XCTAssertEqual(posts.values, [.keyDown, .keyUp])
+        XCTAssertEqual(posts.values, expected)
         XCTAssertEqual(reasons.values, [.userEscape])
     }
 
@@ -250,6 +259,20 @@ final class MacOSStepConsentTests: XCTestCase {
         } catch {
             XCTAssertEqual(String(describing: error), String(describing: expected), file: file, line: line)
         }
+    }
+}
+
+private struct PostedInput: Equatable, Sendable {
+    let type: UInt32
+    let key: Int64
+    let flags: UInt64
+    let pid: pid_t
+
+    init(_ event: CGEvent, pid: pid_t) {
+        type = event.type.rawValue
+        key = event.getIntegerValueField(.keyboardEventKeycode)
+        flags = event.flags.rawValue
+        self.pid = pid
     }
 }
 
