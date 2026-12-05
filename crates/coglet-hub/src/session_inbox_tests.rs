@@ -1,4 +1,87 @@
 use super::*;
+use std::{
+    future::Future,
+    task::{Context, Poll, Waker},
+};
+
+#[test]
+fn request_timeout_never_truncates_remaining_budget() {
+    for (remaining, expected) in [
+        (Duration::from_nanos(1), 1),
+        (Duration::from_millis(400), 400),
+        (Duration::from_micros(400_900), 401),
+        (Duration::from_micros(59_999_999), 60_000),
+        (Duration::from_secs(60), 60_000),
+    ] {
+        assert_eq!(request_timeout_ms(remaining), expected);
+        assert!(Duration::from_millis(expected) >= remaining);
+    }
+}
+
+// Same relative timeout and opaque-error mapping as Session::request, but with
+// a paused clock and no networking/thread scheduling to hide the sub-ms race.
+#[tokio::test(start_paused = true)]
+async fn fractional_budget_does_not_report_early_transport_unavailable() {
+    let remaining = Duration::from_micros(400_900);
+    let deadline = Instant::now() + remaining;
+    let transport = async {
+        tokio::time::timeout(
+            Duration::from_millis(request_timeout_ms(remaining)),
+            std::future::pending::<Value>(),
+        )
+        .await
+        .map_err(|_| InboxError::Unavailable)
+    };
+    let mut call = std::pin::pin!(bounded_reply(transport, deadline));
+    let mut cx = Context::from_waker(Waker::noop());
+    assert!(call.as_mut().poll(&mut cx).is_pending());
+    tokio::time::advance(Duration::from_millis(400)).await;
+    assert!(Instant::now() < deadline);
+    assert_eq!(call.as_mut().poll(&mut cx), Poll::Pending);
+    tokio::time::advance(Duration::from_millis(1)).await;
+    assert_eq!(call.await, Err(InboxError::Deadline));
+}
+
+#[tokio::test(start_paused = true)]
+async fn expired_deadline_wins_over_ready_transport_and_worker_results() {
+    for result in [Ok(json!({"type":"reply"})), Err(InboxError::Unavailable)] {
+        let deadline = Instant::now() + Duration::from_millis(400);
+        let (send, recv) = tokio::sync::oneshot::channel();
+        let mut call = std::pin::pin!(bounded_reply(async { recv.await.unwrap() }, deadline));
+        let mut cx = Context::from_waker(Waker::noop());
+        assert!(call.as_mut().poll(&mut cx).is_pending());
+        // Models either a ready Session result or a completed fenced worker
+        // whose JoinHandle is not observed until the absolute deadline.
+        send.send(result).unwrap();
+        tokio::time::advance(Duration::from_millis(400)).await;
+        assert_eq!(
+            call.as_mut().poll(&mut cx),
+            Poll::Ready(Err(InboxError::Deadline))
+        );
+    }
+}
+
+#[tokio::test(start_paused = true)]
+async fn timely_reply_and_transport_failure_keep_their_meaning() {
+    for result in [Ok(json!({"type":"reply"})), Err(InboxError::Unavailable)] {
+        assert_eq!(
+            bounded_reply(
+                std::future::ready(result.clone()),
+                Instant::now() + Duration::from_secs(1)
+            )
+            .await,
+            result,
+        );
+    }
+    assert_eq!(
+        bounded_reply(
+            std::future::pending(),
+            Instant::now() + Duration::from_secs(1)
+        )
+        .await,
+        Err(InboxError::Deadline),
+    );
+}
 
 fn line(id: &str, index: u64) -> Vec<u8> {
     let actor = format!("hub:{}", "1".repeat(64));
