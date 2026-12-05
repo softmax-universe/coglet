@@ -38,10 +38,29 @@ async fn native_cartpole_world_rejection_preserves_receiver_basis() {
     .expect("bounded fresh world and installed refusal");
 }
 
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+#[ignore = "authentic unchanged native evidence at freshness equality; real installed basis with exhausted allocator"]
+async fn native_world_stale_evidence_and_generation_overflow_refuse_without_activation() {
+    tokio::time::timeout(Duration::from_secs(540), async {
+        for mode in [
+            "gridbot-stale-propose",
+            "gridbot-stale-promote",
+            "gridbot-generation-overflow",
+        ] {
+            // Independent Stores and compiled native attempts; no failed-candidate retry.
+            super::exercise_mode(None, false, false, Some(mode)).await;
+        }
+    })
+    .await
+    .expect("bounded native freshness and allocator controls");
+}
+
 #[path = "world_admission_atomic.rs"]
 mod admission_atomic;
 #[path = "world_late_ack.rs"]
 mod late_ack;
+#[path = "world_policy_controls.rs"]
+mod policy_controls;
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
 #[ignore = "explicit authentic CI + compiled native world; kill and stock native receipt recovery"]
@@ -56,12 +75,14 @@ async fn native_world_applied_receipt_and_audit_survive_process_death() {
 pub(super) struct NativeClock {
     anchor: std::time::Instant,
     fault: std::sync::atomic::AtomicU8,
+    stale_at: std::sync::atomic::AtomicU64,
 }
 impl NativeClock {
     fn new() -> Self {
         Self {
             anchor: std::time::Instant::now(),
             fault: std::sync::atomic::AtomicU8::new(0),
+            stale_at: std::sync::atomic::AtomicU64::new(0),
         }
     }
     fn sample(&self) -> coglet_hub::Result<u64> {
@@ -69,6 +90,7 @@ impl NativeClock {
             1 => Err(coglet_hub::Error::Denied),
             2 => Ok(0),
             3 => Ok(60_100),
+            4 => Ok(self.stale_at.load(Ordering::SeqCst)),
             _ => Ok(100 + u64::try_from(self.anchor.elapsed().as_millis()).unwrap()),
         }
     }
@@ -120,6 +142,9 @@ pub async fn exercise(
         1 => "gridbot-clock-error",
         2 => "gridbot-clock-regressed",
         3 => "gridbot-clock-expired",
+        4 => "gridbot-stale-propose",
+        5 => "gridbot-stale-promote",
+        6 => "gridbot-generation-overflow",
         _ if std::env::var_os(managed_restart::CHILD_ENV).is_some() => "gridbot-restart",
         _ if late_ack => "gridbot-late-ack",
         _ => world,
@@ -224,43 +249,19 @@ pub async fn exercise(
     let proposal = json!({"version":"0.1","op":"propose","correlation_id":"c2".repeat(16),
         "coglet":target,"candidate":scope.candidate,"base":base,"expected_generation":generation,
         "policy_revision":revision,"gates":authority.reports().collect::<Vec<_>>()});
-    for (index, pointer, wrong) in [
-        (0, "/policy_revision", json!("ff".repeat(16))),
-        (1, "/gates/0/evidence_ref", json!("forged:world")),
-        (2, "/gates/0/checked_at_ms", json!(u64::MAX)),
-        (
-            3,
-            "/gates/0/status",
-            json!(if passed { "rejected" } else { "passed" }),
-        ),
-    ] {
-        let mut wrong_request = proposal.clone();
-        wrong_request["correlation_id"] = json!(format!("e{index}").repeat(16));
-        *wrong_request.pointer_mut(pointer).unwrap() = wrong;
-        let refused = coglet_proto::wire::decode(
-            &kernel
-                .promotion_request(
-                    caller.clone(),
-                    coglet_proto::wire::encode(&wrong_request).unwrap(),
-                    authority.clone(),
-                )
-                .await
-                .unwrap(),
-        )
-        .unwrap();
-        assert_eq!(
-            refused["ok"], false,
-            "authenticated gate refuses tampering {pointer}: {refused}"
-        );
-        assert_eq!(
-            handler
-                .installed_patch_basis(target, &reader)
-                .await
-                .unwrap()
-                .applied(),
-            &original
-        );
-    }
+    policy_controls::role_and_tamper(
+        kernel,
+        root,
+        handler,
+        &reader,
+        &original,
+        &caller,
+        &policy,
+        &proposal,
+        authority.clone(),
+        evidence_label,
+    )
+    .await;
     admission_atomic::prove(
         kernel,
         root,
@@ -274,6 +275,34 @@ pub async fn exercise(
         evidence_label,
     )
     .await;
+    if clock_fault == 4 {
+        policy_controls::stale_at_equality(&clock, &authority);
+        policy_controls::terminal(
+            kernel,
+            root,
+            handler,
+            &reader,
+            &original,
+            &caller,
+            &proposal,
+            authority.clone(),
+            &operator,
+            &peer,
+            clock_fault,
+            evidence_label,
+        )
+        .await;
+        let db = rusqlite::Connection::open(root.join("kernel.db")).unwrap();
+        retain_evidence(
+            evidence_label,
+            &store,
+            &db,
+            &proposal,
+            None,
+            &authority.report().evidence_ref,
+        );
+        return;
+    }
     let proposed = coglet_proto::wire::decode(
         &kernel
             .promotion_request(
@@ -372,6 +401,35 @@ pub async fn exercise(
     let candidate = authority.qualify_installed(candidate).unwrap();
     let promote = json!({"version":"0.1","op":"promote","correlation_id":"c3".repeat(16),
         "coglet":target,"proposal_id":proposed["result"]["proposal_id"],"expected_generation":generation});
+    if matches!(clock_fault, 5 | 6) {
+        if clock_fault == 5 {
+            policy_controls::stale_at_equality(&clock, &authority);
+        }
+        policy_controls::terminal(
+            kernel,
+            root,
+            handler,
+            &reader,
+            &original,
+            &caller,
+            &promote,
+            authority.clone(),
+            &operator,
+            &peer,
+            clock_fault,
+            evidence_label,
+        )
+        .await;
+        retain_evidence(
+            evidence_label,
+            &store,
+            &db,
+            &proposed,
+            None,
+            &authority.report().evidence_ref,
+        );
+        return;
+    }
     let mut competing = promote.clone();
     competing["correlation_id"] = json!("c5".repeat(16));
     let a = coglet_proto::wire::encode(&promote).unwrap();

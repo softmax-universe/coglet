@@ -3,7 +3,7 @@
 use super::*;
 use coglet_hub::build::operator::OperatorAuthority;
 
-fn custody(db: &rusqlite::Connection) -> Vec<(String, Vec<Vec<String>>)> {
+pub(super) fn custody(db: &rusqlite::Connection) -> Vec<(String, Vec<Vec<String>>)> {
     // Include complete contents, not counts: a failed transaction must not alter
     // a previous receipt, evaluation, proposal, allocation or live state either.
     let mut tables = db

@@ -262,6 +262,9 @@ async fn exercise_mode(
         Some("gridbot-clock-error") => 1,
         Some("gridbot-clock-regressed") => 2,
         Some("gridbot-clock-expired") => 3,
+        Some("gridbot-stale-propose") => 4,
+        Some("gridbot-stale-promote") => 5,
+        Some("gridbot-generation-overflow") => 6,
         _ => 0,
     };
     // Private child mode provisions only the original deployment. The parent
@@ -272,7 +275,10 @@ async fn exercise_mode(
         "gridbot-late-ack"
         | "gridbot-clock-error"
         | "gridbot-clock-regressed"
-        | "gridbot-clock-expired" => "gridbot",
+        | "gridbot-clock-expired"
+        | "gridbot-stale-propose"
+        | "gridbot-stale-promote"
+        | "gridbot-generation-overflow" => "gridbot",
         other => other,
     });
     let root = tempfile::tempdir().unwrap();
