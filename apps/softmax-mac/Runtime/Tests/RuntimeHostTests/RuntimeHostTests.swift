@@ -60,9 +60,12 @@ final class RuntimeHostTests: XCTestCase {
             await host.start()
             XCTAssertEqual(host.state, .running, host.errorMessage ?? "")
             XCTAssertNotNil(host.mcpControl())
+            let submittedAt = ContinuousClock.now
             await host.submitTranscript("Test Face scheduling", generation: host.generation)
             XCTAssertEqual(host.state, .running, host.errorMessage ?? "")
             if needsMCP {
+                XCTAssertGreaterThan(ContinuousClock.now - submittedAt, .seconds(3),
+                    "The no-output wait must cross the peer health timeout with background polling disabled")
                 XCTAssertTrue(host.actions.isEmpty, "required MCP grants cannot be satisfied by Face")
             } else {
                 XCTAssertEqual(host.actions.first?.capability, "speech.speak_chunk")

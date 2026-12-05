@@ -770,9 +770,16 @@ private actor RuntimeExecutor {
         }
         try requireHelper("runtime/guest")
     }
+    private func pumpWithMaintenance(_ surface: SurfaceSession) throws {
+        // Read pending peer frames before checking liveness, then send any
+        // health or expiry frames through the normal connection custody checks.
+        try pump()
+        try surface.tick()
+        try pump()
+    }
     /// Over the helper socket guest output is asynchronous. After delivering an
     /// observation, pump until output arrives and the link goes quiet (bounded).
-    private func pumpSettled(maxWait: TimeInterval? = nil) throws {
+    private func pumpSettled(_ surface: SurfaceSession, maxWait: TimeInterval? = nil) throws {
         #if COGLET_RUNTIME_TEST_HOOKS
         let effectiveMaxWait = maxWait ?? timing.settledMaxWait
         let pollInterval = timing.settledPollMicroseconds
@@ -781,11 +788,22 @@ private actor RuntimeExecutor {
         let pollInterval: useconds_t = 2_000
         #endif
         let before = sink.actions.count
-        let deadline = Date().addingTimeInterval(effectiveMaxWait)
-        try pump()
-        while sink.actions.count == before, Date() < deadline {
+        let started = ContinuousClock.now
+        let deadline = started + .seconds(effectiveMaxWait)
+        // This synchronous wait owns the actor, so the periodic poll cannot
+        // service the shared session while the guest has no output.
+        let maintenanceInterval: Duration = .milliseconds(100)
+        var nextMaintenance = started + maintenanceInterval
+        try pumpWithMaintenance(surface)
+        while sink.actions.count == before, ContinuousClock.now < deadline {
             usleep(pollInterval)
-            try pump()
+            let now = ContinuousClock.now
+            if now >= nextMaintenance {
+                try pumpWithMaintenance(surface)
+                nextMaintenance = now + maintenanceInterval
+            } else {
+                try pump()
+            }
         }
         try pump()
     }
@@ -803,10 +821,9 @@ private actor RuntimeExecutor {
     func tick(generation expected: UInt64) throws -> [RuntimeAction] {
         guard generation == expected, let surface = session else { return [] }
         do {
-            try pump()
             // No in-session renewal: local grants are finite. A healthy start or
             // explicit Restart issues the configured lease; neither expands policy.
-            try surface.tick(); try pump()
+            try pumpWithMaintenance(surface)
             return drainFaceActions()
         } catch { cleanup(); log("runtime fault; restart required"); throw error }
     }
@@ -847,7 +864,7 @@ private actor RuntimeExecutor {
             // this scheduled stream can NEVER acquire a successor lifetime.
             // Its mailbox immediately refuses all later browser effects.
             guard browserLifetime?.isInputCurrent != false else { return [] }
-            try pumpSettled()
+            try pumpSettled(session)
             return drainFaceActions()
         } catch { cleanup(); log("runtime speech delivery fault"); throw error }
     }
