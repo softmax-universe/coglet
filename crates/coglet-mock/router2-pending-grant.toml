@@ -1,0 +1,28 @@
+# Explicit RED reproducer for the original start-missing-capability obligation.
+# NOT included in router2-conformance.toml or the implemented acceptance count.
+# Both implementations use the same neutral fixture and actual DeviceHandler.
+[[implementations]]
+name = "router2-reference"
+suites = ["hub2"]
+peer_roles = ["hub"]
+transport = "stdio"
+command = ["target/debug/examples/router2_caps_peer"]
+ready_line = "COGLET_ROUTER_READY"
+connect_timeout_ms = 20000
+finish_on_eof = true
+
+[implementations.fixtures."hub2.native-start-missing-required-grant".env]
+COGLET_FIXTURE_IMPLEMENTATION = "reference"
+
+[[implementations]]
+name = "router2-mock"
+suites = ["hub2"]
+peer_roles = ["hub"]
+transport = "stdio"
+command = ["target/debug/examples/router2_caps_peer"]
+ready_line = "COGLET_ROUTER_READY"
+connect_timeout_ms = 20000
+finish_on_eof = true
+
+[implementations.fixtures."hub2.native-start-missing-required-grant".env]
+COGLET_FIXTURE_IMPLEMENTATION = "mock"

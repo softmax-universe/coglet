@@ -2,7 +2,9 @@
 //! not sender-policy qualification. Each independent phase stages an actual signed
 //! patch and installs under capable policy; denial withdraws only the catalog after
 //! retiring the stopped handler. The original WAL and SQL are checked before the
-//! denied reply is exposed to the language-neutral harness.
+//! denied reply is exposed to the language-neutral harness. A separate pending
+//! original-acceptance case withdraws only the required operation grant, retaining
+//! the full catalog; its capable native control executes before the denial.
 use coglet_proto::{
     authority::{Authority, Grant, Scope},
     manage_patch::{Patch, code_tree_hash},
@@ -75,26 +77,57 @@ fn grant_for(
     Ok(())
 }
 
-#[tokio::main]
-async fn main() -> Result<(), Error> {
-    let case = std::env::var("COGLET_CONFORMANCE_CASE")?;
-    if case != "native-start-missing-capability" {
-        return Err("unsupported caps fixture".into());
+/// Withhold one actual required grant, not catalog availability, lifecycle
+/// methods, target ownership or unrelated resources.
+fn withdraw_required_grant(grants: &mut Value, required: &Value) -> Result<(), Error> {
+    if !required.is_string() {
+        return Err("required operation is not a name".into());
     }
-    let fixture: Value =
-        serde_json::from_slice(&std::fs::read(format!("conformance/hub2/{case}.json"))?)?;
-    let steps = fixture["steps"].as_array().ok_or("missing steps")?;
-    // Five denied requests precede the independent native capable control.
-    let split = steps
-        .iter()
-        .position(|step| step["send"]["correlation_id"] == "50".repeat(16))
-        .ok_or("control boundary")?;
-    run_phase("denied", &steps[..split], true).await?;
-    run_phase("capable", &steps[split..], false).await?;
+    let operations = grants["operations"]
+        .as_array_mut()
+        .ok_or("operation grants")?;
+    if !operations.contains(required) {
+        return Err("required operation was not granted before withdrawal".into());
+    }
+    operations.retain(|name| name != required);
     Ok(())
 }
 
-async fn run_phase(case: &str, steps: &[Value], ready: bool) -> Result<(), Error> {
+#[tokio::main]
+async fn main() -> Result<(), Error> {
+    let case = std::env::var("COGLET_CONFORMANCE_CASE")?;
+    let grant_denial = case == "native-start-missing-required-grant";
+    let directory = match case.as_str() {
+        "native-start-missing-capability" => "conformance/hub2",
+        "native-start-missing-required-grant" => "crates/coglet-mock/pending-router2/hub2",
+        _ => return Err("unsupported caps fixture".into()),
+    };
+    let fixture: Value =
+        serde_json::from_slice(&std::fs::read(format!("{directory}/{case}.json"))?)?;
+    let steps = fixture["steps"].as_array().ok_or("missing steps")?;
+    // The pending grant case runs the native positive first so a failing denial
+    // assertion cannot mask whether the unchanged executable can actually start.
+    let boundary = if grant_denial { "40" } else { "50" };
+    let split = steps
+        .iter()
+        .position(|step| step["send"]["correlation_id"] == boundary.repeat(16))
+        .ok_or("control boundary")?;
+    if grant_denial {
+        run_phase("capable", &steps[..split], true, false).await?;
+        run_phase("denied", &steps[split..], false, true).await?;
+    } else {
+        run_phase("denied", &steps[..split], true, false).await?;
+        run_phase("capable", &steps[split..], false, false).await?;
+    }
+    Ok(())
+}
+
+async fn run_phase(
+    case: &str,
+    steps: &[Value],
+    ready: bool,
+    grant_denial: bool,
+) -> Result<(), Error> {
     let mut root = handler_trace::Custody::new()?;
     root.phase(&format!("{case}:expectation"), &json!(case))?;
     let wasm_path = counter_wasm_path()?;
@@ -258,8 +291,10 @@ async fn run_phase(case: &str, steps: &[Value], ready: bool) -> Result<(), Error
     } else {
         None
     };
-    // Keep the manifest, signed patch, original install identity, grants and
-    // delegations intact. A local adapter capability disappears only AFTER install.
+    // Keep manifest, signed patch, original install identity, lifecycle grants
+    // and delegation intact. Withdraw one local admission prerequisite only AFTER
+    // install: either catalog availability (historical supplemental case), or the
+    // required operation grant with the entire catalog retained (original case).
     // Reopening stopped state must not run a guest or manufacture a start receipt.
     if case == "denied" {
         root.phase("denied:abort-staging-handler", &json!(case))?;
@@ -277,7 +312,17 @@ async fn run_phase(case: &str, steps: &[Value], ready: bool) -> Result<(), Error
         root.phase("denied:drop-staging-handler", &json!(case))?;
         drop(handler);
         let mut missing = config;
-        missing.catalog = json!([]);
+        if grant_denial {
+            withdraw_required_grant(&mut missing.grants, &expected["required_capability"])?;
+        } else {
+            missing.catalog = json!([]);
+        }
+        root.phase(
+            "denied:current-policy",
+            &json!({"catalog":missing.catalog,"grants":missing.grants,
+                "required_capability":expected["required_capability"],
+                "required_grant_withdrawn":grant_denial}),
+        )?;
         root.phase("denied:open-missing-capability-handler", &json!(case))?;
         handler = Arc::new(DeviceHandler::new(
             missing,
@@ -349,7 +394,12 @@ async fn run_phase(case: &str, steps: &[Value], ready: bool) -> Result<(), Error
                     .as_ref()
                     .ok_or("missing refusal baseline")?
                     .verify(&authority_path, &wal, &expected)?;
-                let wanted = if method == "hub.start" {
+                let wanted = if method == "hub.start" && grant_denial {
+                    // Forward the real canonical reply after the original-state
+                    // oracle; the neutral fixture must show the actual mismatch,
+                    // not an adapter-generated EOF or normalized error.
+                    None
+                } else if method == "hub.start" {
                     Some("unavailable")
                 } else if matches!(method.as_str(), "manage.read" | "hub.receipt") {
                     Some("not_found")
@@ -512,4 +562,28 @@ async fn unary(connection: &iroh::endpoint::Connection, request: Value) -> Resul
         return Err("trailing unary bytes".into());
     }
     Ok(reply)
+}
+
+#[cfg(test)]
+mod grant_controls {
+    use super::*;
+
+    #[test]
+    fn only_the_previously_granted_required_operation_is_withdrawn() {
+        let mut grants = json!({"coglet":"original", "operations":["test.echo", "other.op"],
+            "resources":["original.resource"]});
+        withdraw_required_grant(&mut grants, &json!("test.echo")).unwrap();
+        assert_eq!(
+            grants,
+            json!({"coglet":"original", "operations":["other.op"],
+            "resources":["original.resource"]})
+        );
+        let unchanged = grants.clone();
+        assert!(withdraw_required_grant(&mut grants, &json!("test.echo")).is_err());
+        assert_eq!(grants, unchanged);
+        assert!(withdraw_required_grant(&mut grants, &Value::Null).is_err());
+        assert_eq!(grants, unchanged);
+        let mut bad = json!({"operations":null});
+        assert!(withdraw_required_grant(&mut bad, &json!("test.echo")).is_err());
+    }
 }

@@ -526,7 +526,7 @@ class Router2GateTests(unittest.TestCase):
                 with patch.object(root, 'ROOT', destination):
                     generator.generate()
                 outputs = list(destination.rglob('*.json'))
-                self.assertEqual(len(outputs), 1)
+                self.assertEqual(len(outputs), 2 if kind == 'caps' else 1)
                 for generated in outputs:
                     self.assertEqual(generated.read_bytes(), (ROOT / generated.relative_to(destination)).read_bytes())
         active, pending = gate.inventory()
@@ -545,6 +545,47 @@ class Router2GateTests(unittest.TestCase):
             self.assertEqual(row['accept']['error']['message'], 'Runtime deadline expired before admission')
         self.assertLess(want['live_deadline'], want['router_wall_seconds'])
         self.assertEqual(len(want['checkpoints']), 5)
+
+    def test_required_grant_reproducer_is_exact_and_stays_pending(self):
+        import tomllib
+        name = 'native-start-missing-required-grant'
+        candidate = json.loads((HERE / 'pending-router2/hub2' / (name + '.json')).read_text())
+        self.assertEqual(candidate['name'], name)
+        self.assertEqual(candidate['fixtures'], ['hub2.' + name])
+        steps = candidate['steps']
+        requests = [step['send'] for step in steps if 'send' in step]
+        self.assertEqual(requests[0]['method'], 'hub.start')
+        self.assertEqual(requests[0]['correlation_id'], '50'*16)
+        # Native execution/count/log checks finish before the required denial.
+        denied = next(i for i, step in enumerate(steps)
+                      if step.get('send', {}).get('correlation_id') == '40'*16)
+        control = json.loads((ROOT / 'conformance/hub2/native-start-missing-capability.json').read_text())
+        control_steps = control['steps']
+        control_at = next(i for i, step in enumerate(control_steps)
+                          if step.get('send', {}).get('correlation_id') == '50'*16)
+        self.assertEqual(steps[:denied], control_steps[control_at:])
+        errors = [step['match'] for step in steps[denied:] if 'error.code' in step.get('match', {})]
+        self.assertEqual([row['error.code'] for row in errors],
+                         ['permission_denied', 'not_found', 'not_found', 'permission_denied'])
+        for row in errors:
+            if row['error.code'] == 'permission_denied':
+                self.assertFalse(row['error.retryable'])
+        starts = [r for r in requests if r['correlation_id'] == '40'*16]
+        self.assertEqual(len(starts), 2)
+        self.assertEqual(starts[0], starts[1])
+        active, pending = gate.inventory()
+        self.assertNotIn(name, active)
+        self.assertIn('start-missing-capability', pending)
+        registry = tomllib.loads((HERE / 'router2-pending-grant.toml').read_text())
+        implementations = registry['implementations']
+        self.assertEqual({row['name'] for row in implementations}, set(gate.BACKENDS))
+        self.assertEqual(len(implementations), 2)
+        for row in implementations:
+            self.assertEqual(row['command'], ['target/debug/examples/router2_caps_peer'])
+            self.assertTrue(row['finish_on_eof'])
+            self.assertEqual(set(row['fixtures']), {'hub2.' + name})
+            self.assertEqual(row['fixtures']['hub2.' + name]['env']['COGLET_FIXTURE_IMPLEMENTATION'],
+                             row['name'].removeprefix('router2-'))
 
     def test_boundary_inputs_preserve_original_ids_and_full_phase_custody(self):
         import importlib.util

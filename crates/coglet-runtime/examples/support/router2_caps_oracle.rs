@@ -177,7 +177,7 @@ pub fn check_error(reply: &Value) -> Result<(), Error> {
     let code = reply["error"]["code"]
         .as_str()
         .ok_or("missing error code")?;
-    if !matches!(code, "unavailable" | "not_found") {
+    if !matches!(code, "unavailable" | "permission_denied" | "not_found") {
         return Err("unexpected capability case error".into());
     }
     if *reply
@@ -270,5 +270,17 @@ mod tests {
         let mut false_code = reply;
         false_code["error"]["code"] = json!("permission_denied");
         assert!(check_error(&false_code).is_err());
+        let denied = json!({"type":"error","correlation_id":"40".repeat(16),
+            "error":{"code":"permission_denied","message":"permission_denied","retryable":false}});
+        check_error(&denied).unwrap();
+        for (field, value) in [
+            ("retryable", json!(true)),
+            ("message", json!("missing test.echo")),
+            ("details", json!({"capability":"test.echo"})),
+        ] {
+            let mut bad = denied.clone();
+            bad["error"][field] = value;
+            assert!(check_error(&bad).is_err());
+        }
     }
 }
