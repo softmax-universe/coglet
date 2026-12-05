@@ -226,19 +226,21 @@ impl Custody {
 }
 impl Drop for Custody {
     fn drop(&mut self) {
-        if !self.success {
-            if let Some(root) = self.root.take() {
-                let path = root.keep();
-                // Non-read error paths may not have drained. Explicit active count prevents
-                // a partial early snapshot from pretending to prove callback retirement.
-                let result = serde_json::to_vec_pretty(&json!({"events":self.trace.snapshot(), "active_callbacks":self.trace.active()}))
-                    .map_err(std::io::Error::other)
-                    .and_then(|bytes| std::fs::write(path.join("handler-trace.json"), bytes));
-                eprintln!(
-                    "COGLET_ROUTER_FAILURE_CUSTODY {} trace={result:?}",
-                    path.display()
-                );
-            }
+        if !self.success
+            && let Some(root) = self.root.take()
+        {
+            let path = root.keep();
+            // Non-read error paths may not have drained. Explicit active count prevents
+            // a partial early snapshot from pretending to prove callback retirement.
+            let result = serde_json::to_vec_pretty(
+                &json!({"events":self.trace.snapshot(), "active_callbacks":self.trace.active()}),
+            )
+            .map_err(std::io::Error::other)
+            .and_then(|bytes| std::fs::write(path.join("handler-trace.json"), bytes));
+            eprintln!(
+                "COGLET_ROUTER_FAILURE_CUSTODY {} trace={result:?}",
+                path.display()
+            );
         }
     }
 }
