@@ -9,7 +9,7 @@ below supersedes the older acoustic, hub and installed-update rows; the original
 menu matrix remains historical with new RC7 spot checks. Raw microphone
 recordings remain on the mini; none are published.
 
-Current installed product: `com.softmax.app`, `/Applications/Softmax.app`,
+Installed product at the original acceptance: `com.softmax.app`, `/Applications/Softmax.app`,
 **0.0.1-rc7 / build 251**, source
 `0367b83e033fc1618462bee03fdb904bafe5fdbf`.
 [Signed RC7 release](https://github.com/softmax-universe/coglet/releases/tag/softmax-mac-v0.0.1-rc7),
@@ -63,7 +63,46 @@ path. `scripts/test-runtime-termination.py` now sends the same agent quit (twice
 to the real Debug app in CI and requires a clean ledger, a preserved WAL and a
 running successor, while SIGKILL stays fail-closed. A clean installed handoff is
 first observable on an update **from** RC7 (or later) to a newer signed successor;
-that real-Mac confirmation is still outstanding.
+that real-Mac confirmation passed on December 5 as recorded below.
+
+### Clean installed RC7 → RC9 handoff — December 5
+
+**PASS**, scoped to the installed Sparkle handoff and unaided local-runtime startup,
+under follow-up card `t_3c278d6d804c4434`. This does not repeat or expand the
+historical acoustic, menu-state, Hub, or login acceptance. S5b's PR #432 had just
+merged but did **not** publish a production release. This test used the existing,
+normally published [RC9 release](https://github.com/softmax-universe/coglet/releases/tag/softmax-mac-v0.0.1-rc9)
+from December 3, not an ad-hoc archive or a new feed publication.
+
+| Observation | Installed evidence (UTC, December 5) |
+|---|---|
+| Source | RC7/build **251**, source `0367b83e033fc1618462bee03fdb904bafe5fdbf`; original PID **60914**. Strict/deep codesign and Gatekeeper accepted Notarized Developer ID, team `Z7589R323Y`. |
+| Successor | RC9/build **412**, source `608f43990174cf44b29cdf76e602c30b6a985be7`; [successful production release run](https://github.com/softmax-universe/coglet/actions/runs/47211340125). Its published `verification.json` identifies Developer ID, notarization and production-key Sparkle verification. The downloaded DMG and mounted app independently passed Gatekeeper; the app passed strict/deep codesign. |
+| Routing and prior health | Acceptance-user `SUFeedURL` was originally absent. At 20:02, exact product RC7 was cleanly quit to configure its immutable RC9 appcast, then relaunched as PID **36929**, with ledger `running=true` and native menu `Local runtime: running`. No runtime restart/reset. |
+| Actual Sparkle flow | RC7 offered “Softmax 0.0.1-rc9 is now available—you have 0.0.1-rc7”; **Install Update** led to **Ready to Install**, then real **Install and Relaunch** at 20:04:18. No replacement copy or manual successor launch was used for this handoff. |
+| Replacement | Old PID **36929** exited; successor PID **43767**, started at 20:04:18 UTC, executed `/Applications/Softmax.app/Contents/MacOS/Softmax`. Installed Info.plist read back RC9/build412. Installed successor strict/deep codesign and Gatekeeper passed independently. |
+| Durable close/reopen | A finite 40-second read-only observer, sampling every 10 ms with zero decode/read errors, saw `running=true` at 20:04:17.093455 (epoch74), **false** at 20:04:18.503804 (epoch75), then **true** at 20:04:23.531569 (epoch76); ledger sequence remained53. Runtime log independently recorded stop20:04:18 and start20:04:23, with no startup failure. |
+| Unaided runtime health | PID43767 native menu at **20:05:42** read `Local runtime: running`; Settings › Coglets at **20:05:45** read `Runtime: running` and `Manifest 1.0 · running`. **Restart runtime was never invoked**; no manual or automatic verifier ledger reconciliation/reset was performed. |
+| WAL and fixture preservation | WAL inode **69527299** persisted. All three handoff ledger edges observed WAL size **1,305,518,244 bytes**. A later readback verified the entire original **1,300,168,537-byte** baseline as a byte-identical SHA-256 prefix of the growing WAL; configuration, binding and guest hashes were unchanged. No fixture reinstall or WAL deletion/truncation. |
+| Cleanup | After the successful health captures, RC9 was cleanly quit (ledger false), only `SUFeedURL` was restored **absent**, and RC9 was normally reopened as PID **51885**. At 20:06:39 its ledger was running; log start20:06:21, no failure. The inspected DMG was unmounted. Production feed and verification key were unchanged. |
+
+The native Install and Relaunch AX call returned `-25204` as the old process
+exited; that observer result is not presented as a successful AX receipt.
+The actual replacement, version/signature readbacks, clean ledger edge and
+unaided successor health establish the handoff. The unrelated same-named app at
+`~/Applications/Softmax.app` (PID7138) was left untouched. No audio tests, speaker
+volume/mute changes, TCC changes, or crash-refusal weakening were needed.
+SIGKILL behavior was not destructively repeated on this installed fixture;
+the existing real-process termination regression remains the fail-closed proof.
+
+[Sanitized native and durable observations](softmax-mac-v0/rc7-rc9-clean-handoff.json)
+retain timestamps, AX surfaces, ledger-edge hashes, baseline/successor file hashes,
+WAL-prefix result, lifecycle log delta and cleanup. Raw private ledger snapshots
+and the baseline WAL remain only on the mini under
+`~/.hermes/cache/scratch/t_3c278d6d804c4434/`; no private WAL records or microphone
+recordings are published. The inspected RC9 DMG SHA-256 was
+`e928c10dfeb95a79c22724108e2726bb9c89a17de6cfb6dfc1889218a1b636a7`.
+
 
 | RC7 spot check | Light | Dark |
 |---|---|---|
