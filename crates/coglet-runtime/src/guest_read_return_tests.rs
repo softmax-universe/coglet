@@ -182,20 +182,17 @@ fn guest_read_return_unregistered_reveals_nothing() {
 fn guest_read_return_foreign_reply_correlation_cannot_consume_original() {
     let mut h = Harness::new();
     let _cancel = h.register();
-    assert!(
-        h.adapter
-            .receive_read_reply(
-                &json!({"correlation_id":"c".repeat(32),
-        "ok":true,"snapshot":9,"value":answer()}),
-                0
-            )
-            .is_err()
-    );
+    let raw = cbor(&json!({"type":"read_reply","body":{
+        "correlation_id":"c".repeat(32),"ok":true,"snapshot":9,"value":answer()}}))
+    .unwrap();
+    assert_eq!(h.adapter.send(&raw, 0), -2); // public ingress disconnects forged reply
     assert!(h.sink.lock().unwrap().is_empty());
     assert!(inbox(&h.service.lock().unwrap()).is_empty());
-    h.answer();
-    h.assert_single_guest(true);
-    assert_eq!(h.sink.lock().unwrap().len(), 1);
+    let mut successor = session(&h.service, 2);
+    successor.pump_dispatch(0).unwrap();
+    h.assert_single_guest(false);
+    h.assert_no_native();
+    assert!(successor.pop().is_none());
 }
 
 #[test]
@@ -420,21 +417,54 @@ fn guest_read_return_restart_discards_registration_and_never_replays_or_resample
 fn guest_read_return_adds_no_durable_state_files_logs_events_or_history() {
     let mut registered = Harness::new();
     let mut unregistered = Harness::new();
+    let baseline = |h: &Harness| {
+        let locked = h.service.lock().unwrap();
+        (
+            serde_json::to_value(&locked.state).unwrap(),
+            locked.store.records().to_vec(),
+            std::fs::read(h.dir.path().join("wal")).unwrap(),
+        )
+    };
+    let before_a = baseline(&registered);
+    let before_b = baseline(&unregistered);
     let _cancel = registered.register();
+    assert_eq!(baseline(&registered), before_a); // registration writes NOTHING
     registered.answer();
     unregistered.answer();
     let a = registered.service.lock().unwrap();
     let b = unregistered.service.lock().unwrap();
-    assert_eq!(
-        serde_json::to_value(&a.state).unwrap(),
-        serde_json::to_value(&b.state).unwrap()
+    let mut state_a = serde_json::to_value(&a.state).unwrap();
+    let mut state_b = serde_json::to_value(&b.state).unwrap();
+    // Independent staged-Wasm prefixes may have different existing chain heads.
+    // Assert each exact prefix is preserved; compare the complete terminal delta
+    // relative to those heads rather than claiming cross-run journal equality.
+    for (state, before) in [(&mut state_a, &before_a), (&mut state_b, &before_b)] {
+        assert_eq!(
+            state["runtime"]["previous"],
+            before.0["runtime"]["previous"]
+        );
+        assert_eq!(
+            state["staged_boundary"]["runtime"]["previous"],
+            before.0["runtime"]["previous"]
+        );
+        state["runtime"]["previous"] = Value::Null;
+        state["staged_boundary"]["runtime"]["previous"] = Value::Null;
+    }
+    assert_eq!(state_a, state_b);
+    assert_eq!(a.store.records(), before_a.1);
+    assert_eq!(b.store.records(), before_b.1);
+    assert!(
+        std::fs::read(registered.dir.path().join("wal"))
+            .unwrap()
+            .starts_with(&before_a.2)
     );
-    assert_eq!(a.store.records(), b.store.records());
+    assert!(
+        std::fs::read(unregistered.dir.path().join("wal"))
+            .unwrap()
+            .starts_with(&before_b.2)
+    );
     assert_eq!(a.log_highwater(), b.log_highwater());
-    assert_eq!(
-        std::fs::read(registered.dir.path().join("wal")).unwrap(),
-        std::fs::read(unregistered.dir.path().join("wal")).unwrap()
-    );
+    assert_eq!(a.log_highwater(), 0);
     let names = |dir: &Path| {
         let mut names: Vec<_> = std::fs::read_dir(dir)
             .unwrap()
