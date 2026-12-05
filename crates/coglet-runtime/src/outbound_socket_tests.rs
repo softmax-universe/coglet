@@ -567,7 +567,11 @@ fn outbound_expiry_after_slow_service_clock_cannot_publish_hello() {
     r.send("hello", json!({"surface":S,"offer":{"versions":["0.1"]},"clock":1000,"correlation_id":"1".repeat(32)}));
     assert!(r.finish().is_err());
     let mut bytes = Vec::new();
-    r.peer.read_to_end(&mut bytes).unwrap();
+    // Closing the final driver descriptor with an unread hello can reset the
+    // peer. read_to_end preserves any reply bytes read before that reset.
+    if let Err(error) = r.peer.read_to_end(&mut bytes) {
+        assert_eq!(error.kind(), std::io::ErrorKind::ConnectionReset, "{error}");
+    }
     assert!(bytes.is_empty(), "expired service work published hello");
     f.disconnected();
 }
