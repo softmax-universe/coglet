@@ -37,16 +37,27 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
         .iter()
         .filter(|s| s.get("send").is_some())
         .count();
+    let startup = std::time::Instant::now();
+    let phase = |name: &str| {
+        eprintln!(
+            "COGLET_CONFORMANCE_STARTUP phase={name} elapsed_us={}",
+            startup.elapsed().as_micros()
+        );
+    };
+    phase("tempdir");
     let root = tempfile::tempdir()?;
+    phase("hub-bind");
     let hub = Endpoint::builder(presets::Minimal)
         .secret_key(SecretKey::from_bytes(&[2; 32]))
         .alpns(vec![ALPN.to_vec()])
         .bind()
         .await?;
+    phase("device-bind");
     let device = Endpoint::builder(presets::Minimal)
         .secret_key(SecretKey::from_bytes(&[3; 32]))
         .bind()
         .await?;
+    phase("kernel-open");
     let kernel = Kernel::open(
         root.path(),
         hub.id(),
@@ -68,6 +79,7 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
         .as_str()
         .ok_or("bad target")?
         .to_owned();
+    phase("invite");
     kernel.open_window(Duration::from_secs(60)).await?;
     let invite = kernel
         .invite(
@@ -81,6 +93,7 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
             }],
         )
         .await?;
+    phase("register");
     kernel
         .register(Registration {
             coglet: target.clone(),
@@ -94,6 +107,7 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
             actions: vec![],
         })
         .await?;
+    phase("connect");
     let h = hub.clone();
     let accepting = tokio::spawn(async move {
         Session::new(
@@ -111,12 +125,14 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
     )?;
     let remote = accepting.await?.map_err(|_| "accept failed")?;
     let server = tokio::spawn(remote.serve(Arc::new(kernel.clone())));
+    phase("enroll");
     let enrolled=session.request(json!({"method":"hub.enroll","target":null,"timeout_ms":2000,"correlation_id":"ff".repeat(16),"params":{"offer":{"versions":["2.0"]},"invite":invite}})).await?;
     if enrolled["type"] != "reply" {
         return Err(format!("fixture enrollment failed for {case}: {enrolled}").into());
     }
     // Fixture setup is not protocol response latency. Signal only after the
     // real encrypted peer has durably enrolled; stdout remains framed wire data.
+    phase("ready");
     eprintln!("COGLET_CONFORMANCE_READY");
     let mut input = tokio::io::stdin();
     let mut output = tokio::io::stdout();

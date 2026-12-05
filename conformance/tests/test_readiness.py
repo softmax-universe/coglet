@@ -1,5 +1,6 @@
 """Startup has a bounded connection budget, not a protocol response budget."""
 import asyncio
+import json
 from pathlib import Path
 import sys
 import unittest
@@ -42,11 +43,25 @@ class ReadinessTests(unittest.TestCase):
 
     def test_connect_watchdog_bounds_missing_signal(self):
         result = self.run_adapter('import time; time.sleep(10)', connect_timeout_ms=100)
-        self.assertEqual(result[3], 'TimeoutError: ')
+        error = result[3]
+        assert error is not None
+        lines = error.splitlines()
+        self.assertEqual(lines[0], 'TimeoutError: ')
+        self.assertTrue(lines[1].startswith('diagnostic: '))
+        diagnostic = json.loads(lines[1].removeprefix('diagnostic: '))
+        self.assertEqual(diagnostic['phase'], 'startup')
+        self.assertFalse(diagnostic['readiness_observed'])
 
     def test_case_watchdog_still_includes_startup(self):
         result = self.run_adapter('import time; time.sleep(10)', connect_timeout_ms=5000)
-        self.assertEqual(result[3], 'TimeoutError: ')
+        error = result[3]
+        assert error is not None
+        lines = error.splitlines()
+        self.assertEqual(lines[0], 'TimeoutError: ')
+        self.assertTrue(lines[1].startswith('diagnostic: '))
+        diagnostic = json.loads(lines[1].removeprefix('diagnostic: '))
+        self.assertEqual(diagnostic['phase'], 'startup')
+        self.assertFalse(diagnostic['readiness_observed'])
 
     def test_marker_is_exact_line_and_can_be_fragmented(self):
         async def check(chunks, succeeds):

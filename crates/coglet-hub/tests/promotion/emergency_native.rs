@@ -48,7 +48,13 @@ fn native_reply_frame_bound_includes_newline() {
     assert!(!complete_reply(""));
 }
 
-async fn raw(socket: &Path, actor: &str, target: &str, method: &str, params: Value) -> Value {
+pub(super) async fn raw(
+    socket: &Path,
+    actor: &str,
+    target: &str,
+    method: &str,
+    params: Value,
+) -> Value {
     let frame = json!({"version":1,"method":method,"nonce":format!("native-{method}"),
         "principal":"m3-consumer","actor":actor,"target":target,"ticket":null,"params":params});
     let mut s = UnixStream::connect(socket).await.unwrap();

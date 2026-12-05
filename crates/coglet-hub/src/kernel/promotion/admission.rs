@@ -333,7 +333,8 @@ impl Kernel {
             .await
     }
     /// Trusted-local embedding only: sample the opaque basis outside the Store
-    /// writer. Original adopted installation provenance must match exactly.
+    /// writer. Exact adopted initial or retained stable provenance must match;
+    /// a subsequent applied receipt alone is insufficient.
     /// This is unsigned admission, not a signing claim or runtime acceptance.
     pub async fn promotion_request_installed(
         &self,

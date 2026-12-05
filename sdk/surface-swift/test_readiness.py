@@ -1,6 +1,7 @@
 """Real Swift executable startup regression; build the reference binary first."""
 import asyncio
 import copy
+import json
 from pathlib import Path
 import sys
 import unittest
@@ -39,7 +40,16 @@ class SwiftReadinessTests(unittest.TestCase):
         impl = delayed(self.impl)
         impl['connect_timeout_ms'] = 100
         result = asyncio.run(run_case(impl, 'surface', self.case))
-        self.assertEqual(result[3], 'TimeoutError: ', result)
+        error = result[3]
+        assert error is not None
+        lines = error.splitlines()
+        self.assertEqual(lines[0], 'TimeoutError: ', result)
+        self.assertTrue(lines[1].startswith('diagnostic: '), result)
+        diagnostic = json.loads(lines[1].removeprefix('diagnostic: '))
+        self.assertEqual(diagnostic['phase'], 'startup', result)
+        self.assertTrue(diagnostic['readiness_required'], result)
+        self.assertFalse(diagnostic['readiness_observed'], result)
+        self.assertIsNone(result[4], result)
 
     def test_invalid_config_never_signals_ready(self):
         impl = copy.deepcopy(self.impl)
