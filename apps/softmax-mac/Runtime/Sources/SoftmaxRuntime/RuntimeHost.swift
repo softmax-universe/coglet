@@ -101,6 +101,20 @@ final class RuntimeHelperProcess: @unchecked Sendable {
                       stdinFD: Int32? = nil, control: RuntimeControlPair? = nil,
                       terminationSignal: Int32 = SIGTERM,
                       onExit: @escaping @Sendable (pid_t) -> Void) throws -> RuntimeHelperProcess {
+        var stagedFDs: [Int32] = []
+        defer { stagedFDs.forEach { _ = Darwin.close($0) } }
+        func stage(_ fd: Int32) throws -> Int32 {
+            let copy = fcntl(fd, F_DUPFD_CLOEXEC, 5)
+            guard copy >= 0 else { throw HostFailure("Cannot stage helper descriptor (\(errno))") }
+            stagedFDs.append(copy)
+            return copy
+        }
+        // Keep the original flock's open description, but always remap from a
+        // distinct fd so a CLOEXEC lock opened at fd 3 survives exec on Darwin.
+        let lockSource = try lockFD.map { try stage($0) }
+        // Stage low stdio sources before the first action can overwrite them.
+        let stdinSource = try stdinFD.map { $0 < 5 ? try stage($0) : $0 }
+        let stdoutSource = try stdoutPipeWriteFD.map { $0 < 5 ? try stage($0) : $0 }
         var actions: posix_spawn_file_actions_t? = nil
         var attributes: posix_spawnattr_t? = nil
         guard posix_spawn_file_actions_init(&actions) == 0 else { throw HostFailure("helper spawn setup failed") }
@@ -114,27 +128,35 @@ final class RuntimeHelperProcess: @unchecked Sendable {
         var none = sigset_t(); sigemptyset(&none); posix_spawnattr_setsigmask(&attributes, &none)
         var all = sigset_t(); sigfillset(&all); posix_spawnattr_setsigdefault(&attributes, &all)
         posix_spawnattr_setpgroup(&attributes, 0)
-        if let stdinFD {
-            guard posix_spawn_file_actions_adddup2(&actions, stdinFD, 0) == 0 else { throw HostFailure("helper stdin setup failed") }
+        if let stdinSource {
+            guard posix_spawn_file_actions_adddup2(&actions, stdinSource, 0) == 0 else { throw HostFailure("helper stdin setup failed") }
         } else {
-            posix_spawn_file_actions_addopen(&actions, 0, "/dev/null", O_RDONLY, 0)
+            guard posix_spawn_file_actions_addopen(&actions, 0, "/dev/null", O_RDONLY, 0) == 0 else { throw HostFailure("helper stdin setup failed") }
         }
-        if let pipeFD = stdoutPipeWriteFD {
-            posix_spawn_file_actions_adddup2(&actions, pipeFD, 1)
-            posix_spawn_file_actions_addopen(&actions, 2, log.path, O_WRONLY | O_APPEND | O_CREAT, 0o600)
+        if let stdoutSource {
+            guard posix_spawn_file_actions_adddup2(&actions, stdoutSource, 1) == 0,
+                  posix_spawn_file_actions_addopen(&actions, 2, log.path, O_WRONLY | O_APPEND | O_CREAT, 0o600) == 0
+            else { throw HostFailure("helper output setup failed") }
         } else {
-            posix_spawn_file_actions_addopen(&actions, 1, log.path, O_WRONLY | O_APPEND | O_CREAT, 0o600)
-            posix_spawn_file_actions_adddup2(&actions, 1, 2)
+            guard posix_spawn_file_actions_addopen(&actions, 1, log.path, O_WRONLY | O_APPEND | O_CREAT, 0o600) == 0,
+                  posix_spawn_file_actions_adddup2(&actions, 1, 2) == 0
+            else { throw HostFailure("helper output setup failed") }
         }
-        if let lockFD {
-            guard posix_spawn_file_actions_adddup2(&actions, lockFD, 3) == 0 else { throw HostFailure("helper lock setup failed") }
+        if let lockSource {
+            guard posix_spawn_file_actions_adddup2(&actions, lockSource, 3) == 0 else { throw HostFailure("helper lock setup failed") }
         }
         if let control {
             guard posix_spawn_file_actions_adddup2(&actions, control.child, 4) == 0 else { throw HostFailure("app control setup failed") }
         }
         let controlEndpoint = try control.map { RuntimeMCPControl(descriptor: try $0.retainParent()) }
-        for fd in closeFDs {
-            posix_spawn_file_actions_addclose(&actions, fd)
+        // A close request names the parent's fd. If a remap has already
+        // replaced it, the new child destination must stay open (e.g. when a
+        // work-hub pipe's read end occupied a stdio slot).
+        var childDestinations: Set<Int32> = [0, 1, 2]
+        if lockSource != nil { childDestinations.insert(3) }
+        if control != nil { childDestinations.insert(4) }
+        for fd in closeFDs where !childDestinations.contains(fd) {
+            guard posix_spawn_file_actions_addclose(&actions, fd) == 0 else { throw HostFailure("helper descriptor close setup failed") }
         }
         guard posix_spawn_file_actions_addchdir_np(&actions, root.path) == 0 else { throw HostFailure("helper working directory setup failed") }
         // Clean environment: no inherited ambient secrets, proxies or loader knobs.
