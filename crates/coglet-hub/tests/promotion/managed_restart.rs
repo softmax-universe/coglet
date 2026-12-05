@@ -13,6 +13,8 @@ use std::os::unix::fs::OpenOptionsExt;
 pub(super) const CHILD_ENV: &str = "COGLET_TEST_MANAGED_RESTART_READY";
 const NEW_STOP: &str = "eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee";
 
+#[path = "retained_restore_native.rs"]
+mod retained_restore_native;
 pub(super) fn guest_wat(message: &str) -> String {
     let marker = json!({"level":"info","message":message,"fields":{}});
     let marker_bytes = coglet_runtime::cbor(&marker).unwrap();

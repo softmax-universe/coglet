@@ -28,6 +28,9 @@ use fixture::{FixtureAuthority, caller, fixture_files, fixture_wasm_hash, policy
 const BOOT: &str = "component-boot";
 const INITIAL_MS: u64 = 100;
 
+#[path = "restore_tests.rs"]
+mod restore_tests;
+
 struct Signer(BTreeMap<String, String>);
 impl PromotionBoundary for Signer {
     fn prepare(&self, binding: &GateBinding, generation: u64) -> Result<BoundaryIntent> {

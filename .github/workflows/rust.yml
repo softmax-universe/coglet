@@ -466,6 +466,11 @@ jobs:
           else
             echo 'M3 handoff NOT EXECUTED/QUALIFIED: selected legacy source predates proof'
           fi
+      - name: Native M3 retained-LKG automatic restore and crash cuts
+        run: |
+          cargo build --locked -p coglet-runtime --features native-engine --bin cogletd
+          COGLET_TEST_COGLETD="$PWD/target/debug/cogletd" cargo test --locked -p coglet-hub --test operator_saga managed_restart::retained_restore_native:: -- --ignored --nocapture --test-threads=1 2>&1 | tee "$RUNNER_TEMP/m3-handoff-restore.log"
+          python3 -c 'import pathlib, re, os; s=pathlib.Path(os.environ["RUNNER_TEMP"],"m3-handoff-restore.log").read_text(); names=["retained_lkg_restore_native", "retained_lkg_restore_signer_failure_fences_after_reopen", "retained_lkg_restore_late_receipt_after_supersession", "crash::retained_lkg_restore_sigkill_after_reservation"]; assert all(s.count("test managed_restart::retained_restore_native::"+n+" ... ")==1 for n in names) and re.search(r"test result: ok\. 4 passed; 0 failed; 0 ignored;", s), "all four exact native restore tests must execute with zero skips"'
       - name: Retain native M3 handoff execution
         if: always()
         uses: actions/upload-artifact@v4

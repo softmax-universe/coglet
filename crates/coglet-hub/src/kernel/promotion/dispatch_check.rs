@@ -607,6 +607,10 @@ impl Eligibility<'_> {
     }
 
     pub(super) fn check(&self, tx: &Transaction<'_>, receipt: bool) -> Result<CheckedCommand> {
+        #[cfg(unix)]
+        if super::restore::exists(tx, self.operation)? {
+            return super::restore::check(self, tx, receipt);
+        }
         let row = match Retained::load(tx, self.target, self.operation) {
             Ok(row) => row,
             Err(Error::Denied) if tx.query_row(

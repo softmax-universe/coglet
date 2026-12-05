@@ -25,6 +25,8 @@ pub mod local_health;
 pub mod local_restart;
 mod registration;
 mod reservation;
+#[cfg(unix)]
+pub mod restore;
 mod supervisor_clock;
 pub use admission::{
     BoundaryIntent, BuiltCandidate, PromotionAuthority, PromotionBoundary, PromotionCaller,
@@ -42,6 +44,8 @@ pub(crate) fn initialize(db: &rusqlite::Connection) -> Result<()> {
     initial_install::initialize(db)?;
     #[cfg(unix)]
     durable_probation::initialize(db)?;
+    #[cfg(unix)]
+    restore::initialize(db)?;
     Ok(())
 }
 

@@ -92,10 +92,10 @@ pub(super) fn initialize(db: &Connection) -> Result<()> {
 /// check independently verifies original scope and code against hub custody.
 #[derive(Clone)]
 pub struct ProbationSupervisor {
-    operation: String,
+    pub(super) operation: String,
     device: EndpointId,
     applied: AppliedClient,
-    emergency: EmergencyClient,
+    pub(super) emergency: EmergencyClient,
     binding: Vec<u8>,
 }
 
