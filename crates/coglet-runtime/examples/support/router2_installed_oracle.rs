@@ -507,27 +507,12 @@ pub fn corruption_controls(
         drop(source);
         phase("installed:controls-sql", &detail("verify-baseline"))?;
         verify_sql(&copy, expected, global)?;
-        phase("installed:controls-sql", &detail("open-copy"))?;
-        let db = Connection::open(&copy)?;
-        // Original SQL immutability triggers are independently valuable, but
-        // here the observer must reject corruption even after storage damage.
-        // Remove triggers ONLY in this isolated disposable copy.
-        phase("installed:controls-sql", &detail("list-triggers"))?;
-        let triggers: Vec<String> = db
-            .prepare("SELECT name FROM sqlite_master WHERE type='trigger'")?
-            .query_map([], |r| r.get(0))?
-            .collect::<Result<_, _>>()?;
-        for name in triggers {
+        mutate_copy(&copy, sql, |step, trigger| {
             phase(
                 "installed:controls-sql",
-                &json!({"index":index,"sql":sql,"step":"drop-trigger","trigger":name,"copy":copy}),
-            )?;
-            db.execute_batch(&format!("DROP TRIGGER \"{}\"", name.replace('"', "\"\"")))?;
-        }
-        phase("installed:controls-sql", &detail("commit-mutation"))?;
-        db.execute_batch(sql)?;
-        phase("installed:controls-sql", &detail("close-copy"))?;
-        drop(db);
+                &json!({"index":index,"sql":sql,"step":step,"trigger":trigger,"copy":copy}),
+            )
+        })?;
         phase("installed:controls-sql", &detail("verify-rejection"))?;
         if verify_sql(&copy, expected, global).is_ok() {
             return Err(format!("SQL corruption accepted: {sql}").into());
@@ -544,9 +529,94 @@ pub fn corruption_controls(
     Ok(())
 }
 
+/// Mutate ONLY an isolated copy. Commit every corruption before independently
+/// reopening it. Trigger removal and mutation need one transaction, not an
+/// fsync-heavy autocommit per trigger. Original SQL immutability is untouched.
+fn mutate_copy(
+    copy: &Path,
+    sql: &str,
+    phase: impl Fn(&str, Option<&str>) -> Result<(), Error>,
+) -> Result<(), Error> {
+    phase("open-copy", None)?;
+    let mut db = Connection::open(copy)?;
+    phase("begin-mutation", None)?;
+    let tx = db.transaction()?;
+    phase("list-triggers", None)?;
+    let triggers: Vec<String> = tx
+        .prepare("SELECT name FROM sqlite_master WHERE type='trigger'")?
+        .query_map([], |r| r.get(0))?
+        .collect::<Result<_, _>>()?;
+    for name in triggers {
+        phase("drop-trigger", Some(&name))?;
+        tx.execute_batch(&format!("DROP TRIGGER \"{}\"", name.replace('"', "\"\"")))?;
+    }
+    phase("execute-mutation", None)?;
+    tx.execute_batch(sql)?;
+    phase("commit-mutation", None)?;
+    tx.commit()?;
+    phase("close-copy", None)?;
+    drop(db);
+    Ok(())
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+    // Observer helper controls, not receiver admission or wire acceptance.
+    #[test]
+    fn copy_mutation_commits_before_reopen_and_rolls_back_on_phase_failure() {
+        for stop in [
+            None,
+            Some("execute-mutation"),
+            Some("commit-mutation"),
+            Some("close-copy"),
+        ] {
+            let dir = tempfile::tempdir().unwrap();
+            let path = dir.path().join("copy.db");
+            let db = Connection::open(&path).unwrap();
+            db.execute_batch("CREATE TABLE custody(value TEXT); INSERT INTO custody VALUES('original');
+                CREATE TRIGGER \"retain\"\"quoted\" BEFORE UPDATE ON custody BEGIN SELECT RAISE(ABORT,'retained'); END;").unwrap();
+            drop(db);
+            let phases = std::sync::Mutex::new(Vec::new());
+            let result = mutate_copy(
+                &path,
+                "UPDATE custody SET value='changed'",
+                |step, trigger| {
+                    phases
+                        .lock()
+                        .unwrap()
+                        .push((step.to_owned(), trigger.map(str::to_owned)));
+                    if stop == Some(step) {
+                        return Err("injected diagnostic failure".into());
+                    }
+                    Ok(())
+                },
+            );
+            assert_eq!(result.is_err(), stop.is_some());
+            if let Err(error) = result {
+                assert_eq!(error.to_string(), "injected diagnostic failure");
+            }
+            let committed = stop.is_none() || stop == Some("close-copy");
+            let db = Connection::open_with_flags(&path, OpenFlags::SQLITE_OPEN_READ_ONLY).unwrap();
+            let value: String = db
+                .query_row("SELECT value FROM custody", [], |r| r.get(0))
+                .unwrap();
+            assert_eq!(value, if committed { "changed" } else { "original" });
+            let triggers: i64 = db
+                .query_row(
+                    "SELECT count(*) FROM sqlite_master WHERE type='trigger'",
+                    [],
+                    |r| r.get(0),
+                )
+                .unwrap();
+            assert_eq!(triggers, if committed { 0 } else { 1 });
+            let phases = phases.into_inner().unwrap();
+            assert!(phases.contains(&("drop-trigger".into(), Some("retain\"quoted".into()))));
+            if let Some(stop) = stop {
+                assert_eq!(phases.last().unwrap().0, stop);
+            }
+        }
+    }
     #[test]
     fn receipt_message_retryability_and_extra_fields_cannot_drift() {
         let want = json!({"type":"reply","correlation_id":"01".repeat(16),"result":{"state":"failed","error":{"code":"conflict","message":"original","retryable":false}}});
