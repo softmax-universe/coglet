@@ -175,6 +175,37 @@ class FoundationInventoryTests(unittest.TestCase):
             self.assertEqual((root / "split.log").read_bytes(), b"test a ... ok\n")
             self.assertEqual((root / "split.stderr.log").read_bytes(), b"fd2")
 
+    def test_full_unread_stderr_cannot_block_cli_failure_or_timeout(self):
+        for body, failure in (("raise SystemExit(7)", "CalledProcessError"),
+                              ("import time; time.sleep(60)", "TimeoutExpired")):
+            with self.subTest(failure=failure), tempfile.TemporaryDirectory() as directory:
+                root = Path(directory)
+                command = [sys.executable, "-c", "import os; os.write(1,b'partial'); os.write(2,b'raw fd2'); " + body]
+                wrapper = (
+                    "import os,sys; from pathlib import Path; "
+                    f"sys.path.insert(0,{str(Path(__file__).resolve().parent)!r}); "
+                    "import check_private_foundation as checker; "
+                    "os.environ['COGLET_PRIVATE_FOUNDATION_EVIDENCE']=str(Path.cwd()); "
+                    "os.set_blocking(2,False)\n"
+                    "while True:\n"
+                    "    try: os.write(2,b'x'*4096)\n"
+                    "    except BlockingIOError: break\n"
+                    "os.set_blocking(2,True)\n"
+                    f"checker.main=lambda: checker.run_logged('failure',{command!r},cwd=Path.cwd(),env=dict(os.environ),evidence=Path.cwd(),timeout=.2)\n"
+                    "raise SystemExit(checker.cli())"
+                )
+                with subprocess.Popen([sys.executable, "-c", wrapper], cwd=root,
+                                      stdout=subprocess.DEVNULL, stderr=subprocess.PIPE) as process:
+                    try:
+                        self.assertEqual(process.wait(timeout=5), 1)
+                    finally:
+                        if process.poll() is None:
+                            process.kill()
+                self.assertIn(failure, (root / "checker.failure.log").read_text())
+                self.assertEqual((root / "failure.log").read_bytes(), b'partial')
+                self.assertEqual((root / "failure.stderr.log").read_bytes(), b'raw fd2')
+                self.assertFalse((root / "manifest.json").exists())
+
     def test_blocked_source_metadata_never_publishes_manifest(self):
         with tempfile.TemporaryDirectory() as directory, contextlib.redirect_stdout(io.StringIO()):
             root = Path(directory)

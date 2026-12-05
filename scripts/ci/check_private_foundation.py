@@ -13,6 +13,7 @@ import signal
 import subprocess
 import sys
 import time
+import traceback
 
 # Stricter than rust-core's three-hour job limit; leave time to upload evidence.
 COMMAND_TIMEOUT_SECONDS = 30 * 60
@@ -191,6 +192,7 @@ def main():
     evidence.mkdir(parents=True, exist_ok=True)
     # A failed repeat in a reused local directory cannot retain a success claim.
     (evidence / "manifest.json").unlink(missing_ok=True)
+    (evidence / "checker.failure.log").unlink(missing_ok=True)
     deadline = time.monotonic() + FOUNDATION_TIMEOUT_SECONDS
     env = dict(os.environ, CARGO_INCREMENTAL="0", CARGO_PROFILE_DEV_DEBUG="0", CARGO_PROFILE_TEST_DEBUG="0")
 
@@ -230,5 +232,22 @@ def main():
     write_manifest(run, evidence, counts, deadline)
 
 
+def cli():
+    try:
+        main()
+    except (Exception, KeyboardInterrupt) as error:
+        # Python's default traceback writer can itself block forever on an
+        # unread stderr pipe. Retain the traceback as evidence, never replay it.
+        evidence = Path(os.environ.get("COGLET_PRIVATE_FOUNDATION_EVIDENCE", ROOT / "target/private-foundation"))
+        try:
+            evidence.mkdir(parents=True, exist_ok=True)
+            (evidence / "checker.failure.log").write_text(traceback.format_exc())
+        except OSError:
+            pass  # Storage failure still exits nonzero, never qualifies success.
+        progress(f"foundation failed: {type(error).__name__}; see raw evidence")
+        return 130 if isinstance(error, KeyboardInterrupt) else 1
+    return 0
+
+
 if __name__ == "__main__":
-    main()
+    raise SystemExit(cli())

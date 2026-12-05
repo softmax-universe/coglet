@@ -72,7 +72,8 @@ command starts; raw logs alone never qualify a successful foundation run.
 Console output is limited to best-effort nonblocking hints rather than bulk log
 replay, so a stalled console consumer cannot hold up command completion. Final
 Git metadata commands use the same bounded runner; manifest publication rechecks
-the shared deadline.
+the shared deadline. Failure tracebacks go to `checker.failure.log`, not a
+potentially blocked stderr consumer; the command still exits nonzero.
 
 ## Stress runs are not required checks
 
