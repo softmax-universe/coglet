@@ -36,6 +36,8 @@ struct FileConfig {
     targets: BTreeMap<String, TargetPin>,
     #[serde(default)]
     adapter: Option<AdapterConfig>,
+    #[serde(default)]
+    adapters: Vec<AdapterConfig>,
     /// ADR-0033 opt-in local producer interface; absent = legacy behavior.
     #[serde(default)]
     profile: Option<ProducerProfile>,
@@ -55,8 +57,22 @@ pub fn run(path: &str) -> Result<(), String> {
 }
 
 async fn run_async(path: &Path) -> Result<(), String> {
-    let config: FileConfig = serde_json::from_slice(&fs::read(path).map_err(|e| e.to_string())?)
+    let value: Value = serde_json::from_slice(&fs::read(path).map_err(|e| e.to_string())?)
         .map_err(|e| e.to_string())?;
+    // Serde's struct deserializer also accepts sequences. Trusted-local closed
+    // configuration is JSON objects, not positional arrays.
+    if !value.is_object()
+        || value
+            .get("adapter")
+            .is_some_and(|a| !a.is_null() && !a.is_object())
+        || value.get("adapters").is_some_and(|a| {
+            !a.as_array()
+                .is_some_and(|entries| entries.iter().all(Value::is_object))
+        })
+    {
+        return Err("router config and adapter bindings must be objects".into());
+    }
+    let config: FileConfig = serde_json::from_value(value).map_err(|e| e.to_string())?;
     let hub = config.hub.parse().map_err(|e| format!("{e}"))?;
     let device = config.device.parse().map_err(|e| format!("{e}"))?;
     let key = load_key(&config.identity_path)?;
@@ -64,7 +80,7 @@ async fn run_async(path: &Path) -> Result<(), String> {
         return Err("identity does not match pinned device".into());
     }
     let authority = Authority::open(&config.authority_path).map_err(|e| e.to_string())?;
-    let handler = DeviceHandler::new(
+    let handler = DeviceHandler::new_with_adapters(
         DeviceConfig {
             hub,
             device,
@@ -85,6 +101,7 @@ async fn run_async(path: &Path) -> Result<(), String> {
                 .ok()
                 .map(|d| d.as_secs())
         }),
+        config.adapters,
     )?;
     // ADR-0043: validate and bind BOTH producer sockets before recovery can
     // expose an adapter listener; all output gates are already closed.

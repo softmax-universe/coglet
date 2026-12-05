@@ -79,7 +79,7 @@ impl DeviceHandler {
                 }
                 locked.receiver_prepare_native_step(
                     id,
-                    &self.inner.config.grants["operations"],
+                    &self.effective_grants(coglet)?["operations"],
                     &|| {
                         recheck()?;
                         self.require_kill_clear()
