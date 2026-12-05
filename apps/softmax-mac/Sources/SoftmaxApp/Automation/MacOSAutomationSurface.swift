@@ -15,14 +15,14 @@ final class MacOSAutomationSurface: ExtensionSurfaceAuthorizedHandler {
     private let discovery: MacOSAppDiscovery
     private let steps: MacOSStepController
     private let scripts: MacOSScriptRunner
-    private let stepEnabled: () -> Bool
+    private let stepEnabled: @Sendable () -> Bool
     private var resourceOwner: String?
     private var executingStep = false
     private var executingScript = false
     private var emit: (@Sendable (String, CBORValue) -> Void)?
 
     init(discovery: MacOSAppDiscovery, steps: MacOSStepController, scripts: MacOSScriptRunner,
-         stepEnabled: @escaping () -> Bool) {
+         stepEnabled: @escaping @Sendable () -> Bool) {
         self.discovery = discovery
         self.steps = steps
         self.scripts = scripts
@@ -32,7 +32,11 @@ final class MacOSAutomationSurface: ExtensionSurfaceAuthorizedHandler {
     convenience init() {
         let targets = MacOSTargetValidator.live()
         self.init(discovery: MacOSAppDiscovery(), steps: MacOSStepController(targets: targets),
-                  scripts: MacOSScriptRunner(targets: targets), stepEnabled: { MacOSAutomationAllowlist.shared.stepEnabled })
+                  scripts: MacOSScriptRunner(targets: targets), stepEnabled: {
+                      // UserDefaults supports concurrent reads. Do not hop to the
+                      // main actor from the native synthesis authorization gate.
+                      UserDefaults.standard.bool(forKey: "macos.supervisedDrive")
+                  })
     }
 
     func captureReadSnapshot(owner: String) async throws -> [String: CBORValue] {
@@ -78,7 +82,10 @@ final class MacOSAutomationSurface: ExtensionSurfaceAuthorizedHandler {
                 executingStep = false
                 if resourceOwner == nil { Self.desktopLease = nil }
             }
-            try await steps.perform(step, authorized: authorized) { [emit] reason in
+            // Local policy is revocable while the consent card is open and
+            // between any two synthesized events, independently of the grant.
+            let permitted = stepEnabled
+            try await steps.perform(step, authorized: { authorized() && permitted() }) { [emit] reason in
                 emit?("macos.interrupted", .map([.init(key: "action_id", value: .text(actionID)),
                                                 .init(key: "reason", value: .text(reason.rawValue))]))
             }

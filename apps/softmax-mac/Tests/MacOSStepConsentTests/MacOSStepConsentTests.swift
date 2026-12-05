@@ -92,6 +92,31 @@ final class MacOSStepConsentTests: XCTestCase {
         await second.releaseResource(owner: "b")
     }
 
+    func testDisablingDriveWhileConsentIsPendingPreventsSynthesis() async throws {
+        let disabled = Recorder<Bool>()
+        let target = fakeTarget
+        var effects = 0
+        let controller = MacOSStepController(desktop: .init(prepare: { _ in target }, execute: { _, _, _, _ in
+            effects += 1
+        }, arm: { _ in true }), confirm: { _, _, authorized in
+            // The user revokes local policy after the request passed admission,
+            // then approves the already displayed card. Its old grant is valid.
+            XCTAssertTrue(authorized())
+            disabled.append(true)
+            XCTAssertFalse(authorized())
+            return true
+        })
+        let surface = MacOSAutomationSurface(discovery: MacOSAppDiscovery(), steps: controller,
+            scripts: MacOSScriptRunner(targets: validator(app)), stepEnabled: { disabled.values.isEmpty })
+        try await surface.acquireResource(owner: "a")
+        await expectFailure(.cancelled) {
+            _ = try await surface.performAuthorizedAction(operation: "macos.step", args: self.stepArgs(),
+                owner: "a", actionID: self.actionID, authorized: { true })
+        }
+        XCTAssertEqual(effects, 0)
+        await surface.releaseResource(owner: "a")
+    }
+
     func testEscapeSynchronouslyReleasesModifierAndStopsPosting() async throws {
         let posts = Recorder<CGEventType>()
         let reasons = Recorder<MacOSInterruption>()
