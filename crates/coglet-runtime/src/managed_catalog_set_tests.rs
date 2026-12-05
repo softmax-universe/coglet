@@ -137,6 +137,44 @@ fn managed_catalog_set_preserves_all_compose_collision_rules() {
 }
 
 #[test]
+fn managed_catalog_set_preserves_legacy_positional_targets() {
+    for singular in [json!(null), json!([RAW, digest(RAW.as_bytes()), []])] {
+        for len in 6..=8 {
+            let mut fields = vec![
+                json!("surface-0.1"),
+                singular.clone(),
+                json!(null),
+                json!({}),
+                json!(1),
+                json!(1),
+                json!(null),
+                json!(null),
+            ];
+            fields.truncate(len);
+            let pin: TargetPin = serde_json::from_value(json!(fields)).unwrap();
+            assert!(pin.trusted_extension_catalogs.is_none());
+            assert_eq!(pin.trusted_extension_catalog.is_some(), !singular.is_null());
+            assert!(pin.extension_catalog().is_ok());
+        }
+    }
+    assert!(
+        serde_json::from_value::<TargetPin>(json!([
+            "surface-0.1",
+            null,
+            null,
+            {},
+            1,
+            1,
+            null,
+            null,
+            []
+        ]))
+        .is_err(),
+        "plural cannot acquire an unreviewed positional slot"
+    );
+}
+
+#[test]
 fn managed_catalog_set_raw_json_rejects_duplicate_keys_and_sequence_records() {
     let a = record(&unit("home", "camera"));
     // Preserve main's legacy singular decoder, including its positional form;

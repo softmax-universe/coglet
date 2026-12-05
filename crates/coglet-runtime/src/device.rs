@@ -166,6 +166,29 @@ struct TargetPinFields {
     trace_archive: Option<PathBuf>,
 }
 
+// Retain the original positional layout without adding a plural slot. The
+// operator's new catalog-set form is available only in closed JSON objects.
+#[derive(Deserialize)]
+#[serde(remote = "TargetPin")]
+struct LegacyTargetPinFields {
+    #[serde(default)]
+    contract_profile: crate::ContractProfile,
+    #[serde(default)]
+    trusted_extension_catalog: Option<TrustedExtensionCatalogPin>,
+    #[serde(skip)]
+    trusted_extension_catalogs: Option<Vec<TrustedExtensionCatalogPin>>,
+    #[serde(default)]
+    gateway_origin: Option<crate::GatewayOriginPin>,
+    #[serde(default)]
+    manage: ManageLimits,
+    grant_generation: u64,
+    delegation_generation: u64,
+    #[serde(default)]
+    native_schedule: Option<Value>,
+    #[serde(default)]
+    trace_archive: Option<PathBuf>,
+}
+
 /// Closed operator-local record; the hash covers exact UTF-8 bytes.
 #[derive(Clone, Debug, Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -317,6 +340,14 @@ impl<'de> Deserialize<'de> for TargetPin {
             fn expecting(&self, f: &mut std::fmt::Formatter) -> std::fmt::Result {
                 f.write_str("a target pin object")
             }
+            fn visit_seq<A: serde::de::SeqAccess<'de>>(
+                self,
+                seq: A,
+            ) -> std::result::Result<TargetPin, A::Error> {
+                LegacyTargetPinFields::deserialize(serde::de::value::SeqAccessDeserializer::new(
+                    seq,
+                ))
+            }
             fn visit_map<A: serde::de::MapAccess<'de>>(
                 self,
                 map: A,
@@ -328,7 +359,7 @@ impl<'de> Deserialize<'de> for TargetPin {
                 }))
             }
         }
-        d.deserialize_map(Object)
+        d.deserialize_struct("TargetPin", &[], Object)
     }
 }
 
