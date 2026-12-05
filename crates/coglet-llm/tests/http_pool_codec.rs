@@ -326,11 +326,29 @@ impl Gate for DbGate {
         Ok(value)
     }
 }
+struct TestDirectory(std::path::PathBuf);
+impl TestDirectory {
+    fn new() -> Self {
+        let nonce = std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .unwrap()
+            .as_nanos();
+        let path = std::env::temp_dir().join(format!("pool-codec-{}-{nonce}", std::process::id()));
+        std::fs::create_dir(&path).unwrap();
+        Self(path)
+    }
+}
+impl Drop for TestDirectory {
+    fn drop(&mut self) {
+        let _ = std::fs::remove_dir_all(&self.0);
+    }
+}
+
 #[test]
 fn validated_receipt_and_audit_share_actual_sqlite_writer_and_rollback() {
     for suppress in [false, true] {
-        let directory = tempfile::tempdir().unwrap();
-        let path = directory.path().join("fixture.db");
+        let directory = TestDirectory::new();
+        let path = directory.0.join("fixture.db");
         let connection = rusqlite::Connection::open(&path).unwrap();
         connection.execute_batch("PRAGMA journal_mode=WAL; PRAGMA synchronous=FULL; CREATE TABLE retained(reply BLOB NOT NULL,cost INTEGER NOT NULL);CREATE TABLE audit(event TEXT NOT NULL);").unwrap();
         if suppress {
