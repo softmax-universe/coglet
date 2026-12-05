@@ -31,7 +31,7 @@ impl OperationHandler for Peer {
             let step: usize = path.strip_prefix("@step/").unwrap().parse().unwrap();
             let records = self.records.lock().unwrap();
             let Some(record) = records.get(step) else {
-                return json!({"type":"error","correlation_id":request["correlation_id"],"error":{"code":"not_found","message":"absent"}});
+                return json!({"type":"error","correlation_id":request["correlation_id"],"error":{"code":"not_found","message":"absent","retryable":false}});
             };
             let text = serde_json::to_string(record).unwrap();
             let offset = request["params"]["offset"].as_u64().unwrap() as usize;
