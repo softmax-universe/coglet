@@ -73,6 +73,38 @@ retirement/reattach, retained-registry Service loss, live connection closure,
 wrong-role, contention, cancellation and post-effect uncertainty controls.
 They do not execute a compiled memory or fast-loop guest or a real provider.
 
+## Authenticated gateway journal acquisition
+
+The configured ordinary gateway now acquires records through a fixed-source
+journal owner. It pins the actually selected enrolled Session under the existing
+Service lifetime lock, rejects a snapshot/pin race, and serializes every async
+request poll with connection replacement/detach. Pending releases that lock;
+retirement prevents the next poll, while the existing three-second page timer
+bounds a transport that never wakes. This is not an instantaneous revocation or
+proof of remote application processing. The shared Session reset guard remains
+the transport's cancellation mechanism.
+
+Only the authenticated bounded page reader constructs its opaque acquired step.
+It validates the complete fixed code/manifest/target/trace/profile/hash chain;
+self-hashed JSON from an arbitrary caller is not an acquisition constructor.
+Absence, decoded completion and cursor acceptance also check the original live
+source. A consumer binds the original request durably before accepting the step;
+refusal leaves the cursor unchanged, and restart reacquires from step zero with
+original-ID dedup. An acquired step cannot advance another origin or connection.
+The existing 16 MiB aggregate, 64 KiB page, 60-second transfer and three-second
+page limits, readiness checks and public wire contracts remain unchanged.
+
+This is authenticated ordinary-record acquisition, not a sole-Store private
+provider owner. The configured gateway still uses its existing separate ledger.
+Full-union Query/ProviderDisclosure, current readiness/process lifetime,
+Work/memory/receiver/configuration custody, one-shot monetary claim, actual
+socket/receipt writer fencing and compiled private composition remain separate
+requirements. Private Work/provider/manage-read guards remain closed. Four
+`authenticated_journal_*` tests use actual encrypted enrollment and multipage
+requests, MockEngine ABI LLM records, SQLite binding/reopen, malformed/self-hashed
+controls and a genuinely paused transport. They do not run a compiled product
+guest, DeviceHandler or provider, and do not qualify live deployment.
+
 ## ADR-0048 production metadata slice (not private execution qualification)
 
 [memory-boundary.md](memory-boundary.md) describes the normal-build sole-Store
