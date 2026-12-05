@@ -79,6 +79,14 @@ consumes the attempt and its preparation atomically. A crash with only the
 preparation durable recovers as sanitized `unavailable`, without private values
 or another adapter observation.
 
+## Originating native request return
+
+The optional Rust embedding [originating native return](guest-read-return.md)
+contract returns only this original single-query reply to a freshly authorized
+in-process consumer. It adds no guest export, history/manager route, catalog
+operation or second adapter read. Unregistered requests retain the existing
+private guest-only behavior.
+
 ## Private offline archives
 
 The ABI 1.2 trace extends the frozen header with `contract_profile`,

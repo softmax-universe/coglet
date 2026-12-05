@@ -7,6 +7,9 @@ const SURFACE: &str = "surface:bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb
 const OP: &str = "fixture.observe";
 const URI: &str = "https://fixture.invalid/observe";
 
+#[path = "guest_read_return_tests.rs"]
+mod originating_return;
+
 #[test]
 fn guest_read_native_limits_are_fixed_for_authenticated_replay() {
     let (setup, wasm, _) = fixture(false);
@@ -37,7 +40,16 @@ fn build_fixture(
     requested_surface: &str,
     observe_reply: bool,
 ) -> (Value, Vec<u8>, TrustedExtensionCatalog) {
-    let catalog = json!({
+    build_fixture_with_query(abort, requested_surface, observe_reply, false)
+}
+
+fn build_fixture_with_query(
+    abort: bool,
+    requested_surface: &str,
+    observe_reply: bool,
+    query: bool,
+) -> (Value, Vec<u8>, TrustedExtensionCatalog) {
+    let mut catalog = json!({
         "version":1, "namespace":"fixture",
         "rules":{"empty":{"op":"record","fields":[]}},
         "schemas":{URI:"empty"},
@@ -45,6 +57,18 @@ fn build_fixture(
         "operations":{OP:{"entry":"fixture.sensor","direction":"read","input":URI,
             "output":URI,"resources":["fixture.sensor_owner"],"single_owner":true}}
     });
+    if query {
+        catalog["rules"]["text"] = json!({"op":"primitive","name":"tstr"});
+        catalog["rules"]["query"] = json!({"op":"record","fields":
+            (["owner", "source_epoch", "item_id"].map(|name| json!({
+                "name":name,"optional":false,"type":{"op":"ref","name":"text"}})))});
+        catalog["rules"]["answer"] = json!({"op":"record","fields":
+            (["owner", "source_epoch", "answer"].map(|name| json!({
+                "name":name,"optional":false,"type":{"op":"ref","name":"text"}})))});
+        catalog["schemas"][URI] = json!("answer");
+        catalog["schemas"]["https://fixture.invalid/query"] = json!("query");
+        catalog["operations"][OP]["input"] = json!("https://fixture.invalid/query");
+    }
     let raw = serde_json::to_vec(&catalog).unwrap();
     let catalog = TrustedExtensionCatalog::from_pinned_bytes_with_profile(
         &raw,
@@ -64,7 +88,9 @@ fn build_fixture(
     let request = |id: char, correlation: char| {
         cbor(
             &json!({"id":id.to_string().repeat(32),"surface":requested_surface,"capability":OP,
-            "deadline":500_000,"correlation_id":correlation.to_string().repeat(32),"args":{}}),
+            "deadline":500_000,"correlation_id":correlation.to_string().repeat(32),
+            "args":if query { json!({"owner":"synthetic-owner", "source_epoch":"1".repeat(32),
+                "item_id":"synthetic-item"}) } else { json!({}) }}),
         )
         .unwrap()
     };
