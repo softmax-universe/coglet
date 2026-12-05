@@ -746,7 +746,7 @@ fn installed_hub_binary_serves_origin_adapter_against_native_cogletd_without_a_t
 fn installed_autonomous_hubs_and_native_daemons_round_trip_without_test_pump() {
     use coglet_hub::peering::{AuthorityLayer, OriginBinding, PeerLinkPin, PeerRoutePin};
 
-    let dir = tempfile::tempdir().unwrap();
+    let dir = fixture::EvidenceDir::new(tempfile::tempdir().unwrap());
     private(dir.path());
     let root_a = dir.path().join("hub_a");
     let root_b = dir.path().join("hub_b");
@@ -973,12 +973,15 @@ fn installed_autonomous_hubs_and_native_daemons_round_trip_without_test_pump() {
         &hub_a,
         json!([]),
     );
-    let mut child_b = Command::new(hub_bin())
-        .args(["serve", root_b.to_str().unwrap(), conf_b.to_str().unwrap()])
-        .stdin(Stdio::null())
-        .stdout(Stdio::piped())
-        .spawn()
-        .unwrap();
+    let mut child_b = fixture::ChildGuard(
+        Command::new(hub_bin())
+            .args(["serve", root_b.to_str().unwrap(), conf_b.to_str().unwrap()])
+            .stdin(Stdio::null())
+            .stdout(Stdio::piped())
+            .stderr(std::fs::File::create(root_b.join("hub.stderr.log")).unwrap())
+            .spawn()
+            .unwrap(),
+    );
     let mut ready_line_b = String::new();
     BufReader::new(child_b.stdout.take().unwrap())
         .read_line(&mut ready_line_b)
@@ -1006,12 +1009,15 @@ fn installed_autonomous_hubs_and_native_daemons_round_trip_without_test_pump() {
         &hub_b,
         ips_b,
     );
-    let mut child_a = Command::new(hub_bin())
-        .args(["serve", root_a.to_str().unwrap(), conf_a.to_str().unwrap()])
-        .stdin(Stdio::null())
-        .stdout(Stdio::piped())
-        .spawn()
-        .unwrap();
+    let mut child_a = fixture::ChildGuard(
+        Command::new(hub_bin())
+            .args(["serve", root_a.to_str().unwrap(), conf_a.to_str().unwrap()])
+            .stdin(Stdio::null())
+            .stdout(Stdio::piped())
+            .stderr(std::fs::File::create(root_a.join("hub.stderr.log")).unwrap())
+            .spawn()
+            .unwrap(),
+    );
     let mut ready_line_a = String::new();
     BufReader::new(child_a.stdout.take().unwrap())
         .read_line(&mut ready_line_a)
@@ -1028,7 +1034,19 @@ fn installed_autonomous_hubs_and_native_daemons_round_trip_without_test_pump() {
     {
         assert!(
             Instant::now() < until,
-            "autonomous peered work never reached reported state"
+            "autonomous peered work never reached reported state; origin={:?}; executor={:?}; hub_a={:?}; hub_b={:?}; custody={} daemons={},{}",
+            store_a
+                .work_router_state(WorkRole::Origin, &req_id)
+                .unwrap(),
+            Store::open(&db_b)
+                .unwrap()
+                .work_router_state(WorkRole::Executor, &req_id)
+                .unwrap(),
+            child_a.try_wait().unwrap(),
+            child_b.try_wait().unwrap(),
+            dir.path().display(),
+            d_origin.dir.path().display(),
+            d_exec.dir.path().display(),
         );
         std::thread::sleep(Duration::from_millis(50));
     }

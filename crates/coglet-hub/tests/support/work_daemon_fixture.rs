@@ -162,8 +162,57 @@ pub(crate) fn setup(coglet: &str, wasm: &[u8], action: &Value) -> Value {
     s
 }
 
+/// Preserve original synthetic custody on failure, rather than deleting the
+/// only evidence of an installed-path refusal during panic unwinding.
+pub(crate) struct EvidenceDir(tempfile::TempDir);
+impl EvidenceDir {
+    pub(crate) fn new(dir: tempfile::TempDir) -> Self {
+        Self(dir)
+    }
+}
+impl std::ops::Deref for EvidenceDir {
+    type Target = tempfile::TempDir;
+    fn deref(&self) -> &Self::Target {
+        &self.0
+    }
+}
+impl Drop for EvidenceDir {
+    fn drop(&mut self) {
+        if std::thread::panicking() {
+            self.0.disable_cleanup(true);
+            eprintln!(
+                "retained installed-path failure custody: {}",
+                self.0.path().display()
+            );
+        }
+    }
+}
+
+/// Own/reap every installed hub even when a later assertion fails. This is
+/// fixture process custody, not a production transport drain acknowledgment.
+pub(crate) struct ChildGuard(pub(crate) Child);
+impl std::ops::Deref for ChildGuard {
+    type Target = Child;
+    fn deref(&self) -> &Self::Target {
+        &self.0
+    }
+}
+impl std::ops::DerefMut for ChildGuard {
+    fn deref_mut(&mut self) -> &mut Self::Target {
+        &mut self.0
+    }
+}
+impl Drop for ChildGuard {
+    fn drop(&mut self) {
+        if !matches!(self.0.try_wait(), Ok(Some(_))) {
+            let _ = self.0.kill();
+            let _ = self.0.wait();
+        }
+    }
+}
+
 pub(crate) struct Daemon {
-    pub(crate) dir: tempfile::TempDir,
+    pub(crate) dir: EvidenceDir,
     child: Option<Child>,
 }
 impl Daemon {
@@ -217,9 +266,13 @@ impl Daemon {
                 .arg(binding)
                 .arg(unsafe { libc::geteuid() }.to_string());
         }
-        let child = command.stdout(Stdio::null()).spawn().unwrap();
+        let child = command
+            .stdout(Stdio::null())
+            .stderr(std::fs::File::create(p("daemon.stderr.log")).unwrap())
+            .spawn()
+            .unwrap();
         Self {
-            dir,
+            dir: EvidenceDir::new(dir),
             child: Some(child),
         }
     }
