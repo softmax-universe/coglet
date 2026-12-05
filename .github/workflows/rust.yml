@@ -32,6 +32,8 @@ jobs:
       r3-boundary: ${{ steps.select.outputs.r3-boundary }}
       memory-required: ${{ steps.select.outputs.memory-required }}
       memory-boundary: ${{ steps.select.outputs.memory-boundary }}
+      hosted-memory-required: ${{ steps.select.outputs.hosted-memory-required }}
+      hosted-memory-boundary: ${{ steps.select.outputs.hosted-memory-boundary }}
       private-foundation-required: ${{ steps.select.outputs.private-foundation-required }}
       private-foundation-boundary: ${{ steps.select.outputs.private-foundation-boundary }}
       tree-hash: ${{ steps.reuse.outputs.tree-hash }}
@@ -318,6 +320,22 @@ jobs:
         run: |
           python3 coglets/memory/test_check.py
           python3 coglets/memory/check.py --out "$RUNNER_TEMP/memory-native"
+      - name: Report hosted memory generation
+        env:
+          HOSTED_MEMORY_REQUIRED: ${{ needs.source.outputs.hosted-memory-required }}
+          HOSTED_MEMORY_SHA: ${{ needs.source.outputs.sha }}
+          HOSTED_MEMORY_BOUNDARY: ${{ needs.source.outputs.hosted-memory-boundary }}
+        run: |
+          case "$HOSTED_MEMORY_REQUIRED" in
+            true) status="required" ;;
+            false) status="NOT EXECUTED/QUALIFIED (selected source $HOSTED_MEMORY_SHA predates $HOSTED_MEMORY_BOUNDARY)" ;;
+            *) echo "Invalid or missing hosted memory applicability" >&2; exit 1 ;;
+          esac
+          echo "Hosted memory qualification: $status"
+          printf 'Hosted memory: %s\n' "$status" >>"$GITHUB_STEP_SUMMARY"
+      - name: Hosted memory service tests, clippy and format (required)
+        if: needs.source.outputs.hosted-memory-required == 'true'
+        run: |
           cargo test --locked --manifest-path hosted-memory/Cargo.toml
           cargo clippy --locked --manifest-path hosted-memory/Cargo.toml --all-targets -- -D warnings
           cargo fmt --manifest-path hosted-memory/Cargo.toml -- --check
