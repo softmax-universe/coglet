@@ -8,8 +8,12 @@ const PIN: &str = include_str!("../../../spec/catalogs/intent.catalog.v1.sha256"
 
 #[test]
 fn intent_catalog_fixtures_validate_with_production_rust_ir() {
-    TrustedExtensionCatalog::from_pinned_bytes(RAW, PIN.trim()).unwrap();
-    let catalog: Value = serde_json::from_slice(RAW).unwrap();
+    // The shared fixture inventory describes the new catalog. Historical pinned
+    // sessions stay on v1 and are checked separately below, never upgraded.
+    let raw = include_bytes!("../../../spec/catalogs/intent.catalog.v2.json");
+    let pin = include_str!("../../../spec/catalogs/intent.catalog.v2.sha256");
+    TrustedExtensionCatalog::from_pinned_bytes(raw, pin.trim()).unwrap();
+    let catalog: Value = serde_json::from_slice(raw).unwrap();
     let rules = serde_json::to_string(&catalog["rules"]).unwrap();
     let cases: Value =
         serde_json::from_str(include_str!("../../../spec/fixtures/intent/cases.json")).unwrap();
@@ -31,11 +35,40 @@ fn intent_catalog_fixtures_validate_with_production_rust_ir() {
         );
         counts[usize::from(accepted)] += 1;
     }
-    assert_eq!(counts, [147, 44]);
+    assert_eq!(counts, [187, 48]);
     assert_eq!(
         outside_catalog, 4,
         "schema-only public-root fixtures must be accounted separately"
     );
+}
+
+#[test]
+fn historical_intent_catalog_still_accepts_legacy_and_refuses_browser_do() {
+    TrustedExtensionCatalog::from_pinned_bytes(RAW, PIN.trim()).unwrap();
+    let catalog: Value = serde_json::from_slice(RAW).unwrap();
+    let rules = serde_json::to_string(&catalog["rules"]).unwrap();
+    let cases: Value =
+        serde_json::from_str(include_str!("../../../spec/fixtures/intent/cases.json")).unwrap();
+    let mut browser_requests = 0;
+    let mut legacy_requests = 0;
+    for case in cases
+        .as_array()
+        .unwrap()
+        .iter()
+        .filter(|c| c["type"] == "intent-request" && c["valid"] == true)
+    {
+        let value = serde_json::from_value(case["value"].clone()).unwrap();
+        let accepted = coglet_types::validate_with_schema(&rules, "intent-request", &value).is_ok();
+        if case["value"]["kind"] == "do" {
+            browser_requests += 1;
+            assert!(!accepted, "v1 must refuse do: {}", case["name"]);
+        } else {
+            legacy_requests += 1;
+            assert!(accepted, "v1 legacy interpretation: {}", case["name"]);
+        }
+    }
+    assert!(browser_requests > 0);
+    assert!(legacy_requests > 0);
 }
 
 #[test]

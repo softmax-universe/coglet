@@ -16,6 +16,54 @@
         }
       ]
     },
+    "intent-browser-request": {
+      "additionalProperties": false,
+      "properties": {
+        "app": {
+          "const": "browser"
+        },
+        "call": {
+          "$ref": "#/$defs/intent-id"
+        },
+        "deadline": {
+          "$ref": "#/$defs/intent-time"
+        },
+        "epoch": {
+          "$ref": "#/$defs/intent-time"
+        },
+        "executor": {
+          "$ref": "#/$defs/intent-executor"
+        },
+        "kind": {
+          "const": "do"
+        },
+        "owner": {
+          "$ref": "#/$defs/intent-owner"
+        },
+        "request": {
+          "$ref": "#/$defs/intent-id"
+        },
+        "text": {
+          "$ref": "#/$defs/intent-text"
+        },
+        "turn": {
+          "$ref": "#/$defs/intent-id"
+        }
+      },
+      "required": [
+        "request",
+        "owner",
+        "executor",
+        "turn",
+        "call",
+        "epoch",
+        "deadline",
+        "kind",
+        "app",
+        "text"
+      ],
+      "type": "object"
+    },
     "intent-cancel": {
       "additionalProperties": false,
       "properties": {
@@ -327,6 +375,60 @@
         }
       ]
     },
+    "intent-memory-request": {
+      "additionalProperties": false,
+      "properties": {
+        "call": {
+          "$ref": "#/$defs/intent-id"
+        },
+        "deadline": {
+          "$ref": "#/$defs/intent-time"
+        },
+        "epoch": {
+          "$ref": "#/$defs/intent-time"
+        },
+        "executor": {
+          "$ref": "#/$defs/intent-executor"
+        },
+        "kind": {
+          "anyOf": [
+            {
+              "const": "ask"
+            },
+            {
+              "const": "remember"
+            },
+            {
+              "const": "recall"
+            }
+          ]
+        },
+        "owner": {
+          "$ref": "#/$defs/intent-owner"
+        },
+        "request": {
+          "$ref": "#/$defs/intent-id"
+        },
+        "text": {
+          "$ref": "#/$defs/intent-text"
+        },
+        "turn": {
+          "$ref": "#/$defs/intent-id"
+        }
+      },
+      "required": [
+        "request",
+        "owner",
+        "executor",
+        "turn",
+        "call",
+        "epoch",
+        "deadline",
+        "kind",
+        "text"
+      ],
+      "type": "object"
+    },
     "intent-owner": {
       "allOf": [
         {
@@ -402,58 +504,14 @@
       ]
     },
     "intent-request": {
-      "additionalProperties": false,
-      "properties": {
-        "call": {
-          "$ref": "#/$defs/intent-id"
+      "anyOf": [
+        {
+          "$ref": "#/$defs/intent-memory-request"
         },
-        "deadline": {
-          "$ref": "#/$defs/intent-time"
-        },
-        "epoch": {
-          "$ref": "#/$defs/intent-time"
-        },
-        "executor": {
-          "$ref": "#/$defs/intent-executor"
-        },
-        "kind": {
-          "anyOf": [
-            {
-              "const": "ask"
-            },
-            {
-              "const": "remember"
-            },
-            {
-              "const": "recall"
-            }
-          ]
-        },
-        "owner": {
-          "$ref": "#/$defs/intent-owner"
-        },
-        "request": {
-          "$ref": "#/$defs/intent-id"
-        },
-        "text": {
-          "$ref": "#/$defs/intent-text"
-        },
-        "turn": {
-          "$ref": "#/$defs/intent-id"
+        {
+          "$ref": "#/$defs/intent-browser-request"
         }
-      },
-      "required": [
-        "request",
-        "owner",
-        "executor",
-        "turn",
-        "call",
-        "epoch",
-        "deadline",
-        "kind",
-        "text"
-      ],
-      "type": "object"
+      ]
     },
     "intent-success": {
       "additionalProperties": false,

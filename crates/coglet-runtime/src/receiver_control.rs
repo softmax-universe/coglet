@@ -11,6 +11,7 @@ impl RuntimeService {
         ticket: Option<&str>,
         id: &str,
     ) -> Result<Vec<PrivateStamp>> {
+        self.require_uncontained_browser_export()?;
         let op = self
             .state
             .receiver
@@ -55,7 +56,8 @@ impl RuntimeService {
     #[cfg(feature = "native-engine")]
     pub(crate) fn receipt_trace(&self) -> Result<Option<Value>> {
         let runtime = &self.state.runtime;
-        if guest_read::selected(&runtime.manifest)
+        if self.state.browser_custody.contained
+            || guest_read::selected(&runtime.manifest)
             || self.state.staged_boundary.is_some()
             || runtime.unresolved_attempt.is_some()
             || !runtime.pending_llm.is_empty()

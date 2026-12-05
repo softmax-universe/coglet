@@ -342,6 +342,7 @@ async fn catalog_install_flow(
             target.trusted_extension_catalog = Some(coglet_runtime::TrustedExtensionCatalogPin {
                 json: raw.into(),
                 sha256: hash(raw.as_bytes()),
+                additional: Vec::new(),
             });
             if with_catalog == 2 {
                 let second = raw.replace("game", "feature");

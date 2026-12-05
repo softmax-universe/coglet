@@ -1,5 +1,6 @@
 //! Optional ADR-0051 publication mapping. No request/answer text is persisted.
 use super::*;
+use coglet_types::browser_work::{BrowserBinding, INTENT_PIN, SUMMARY, command_url};
 const PATH: &str = "/code/face/work.json";
 const PIN: &str = "7deaacd8a9e63758a25a1a4c8ff47ec994ea104b826d734bd4419e9c12bbe346";
 #[derive(Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -10,6 +11,8 @@ struct Config {
     router_source: String,
     executor: String,
     timeout_us: u64,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    browser: Option<BrowserBinding>,
 }
 #[derive(Default, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -36,12 +39,19 @@ struct Binding {
     epoch: u64,
     correlation: String,
     deadline: u64,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    browser: Option<BrowserBinding>,
+}
+fn executor<'a>(p: &'a Binding, c: &'a Config) -> &'a str {
+    p.browser
+        .as_ref()
+        .map_or(c.executor.as_str(), |b| b.browser_executor.as_str())
 }
 fn tuple(p: &Binding, own: &str, c: &Config) -> BTreeMap<String, Value> {
     BTreeMap::from([
         ("request".into(), Value::Text(p.request.clone())),
         ("owner".into(), Value::Text(own.into())),
-        ("executor".into(), Value::Text(c.executor.clone())),
+        ("executor".into(), Value::Text(executor(p, c).into())),
         ("turn".into(), Value::Text(p.turn.clone())),
         ("call".into(), Value::Text(p.call.clone())),
         ("epoch".into(), Value::Integer(p.epoch.into())),
@@ -138,6 +148,20 @@ fn error_valid(v: &Value, status: &str) -> bool {
             .is_some_and(|s| !s.is_empty() && s.len() <= 4096)
         && matches!(get("retryable"), Some(Value::Bool(_)))
 }
+fn browser_error(v: &Value) -> Value {
+    let mut redacted = v.clone();
+    if let Value::Map(fields) = &mut redacted {
+        for (k, val) in fields {
+            if k.as_text() == Some("message") {
+                *val = Value::Text("Browser work did not complete.".into());
+            }
+            if k.as_text() == Some("retryable") {
+                *val = Value::Bool(false);
+            }
+        }
+    }
+    redacted
+}
 pub(super) fn route<H: Host>(
     ctx: &mut Context<'_, H>,
     own: &str,
@@ -150,8 +174,14 @@ pub(super) fn route<H: Host>(
             if raw.len() > 2048 {
                 return Err(HostError::ResourceExhausted);
             }
+            if raw.iter().find(|b| !b" \t\r\n".contains(b)) != Some(&b'{') {
+                return Err(HostError::InvalidArgument);
+            }
             let c: Config = serde_json::from_slice(&raw).map_err(|_| HostError::InvalidArgument)?;
-            if c.catalog_sha256 != PIN
+            if !matches!(c.catalog_sha256.as_str(), PIN | INTENT_PIN)
+                || c.browser
+                    .as_ref()
+                    .is_some_and(|b| c.catalog_sha256 != INTENT_PIN || !b.valid())
                 || !valid_source(&c.speech_source)
                 || !valid_source(&c.router_source)
                 || c.speech_source == c.router_source
@@ -171,9 +201,14 @@ pub(super) fn route<H: Host>(
         return Err(HostError::InvalidArgument);
     }
     if config != s.config {
-        // Re-provisioning invalidates return authority; never rebind old work.
-        s.pending.clear();
+        // Re-provisioning fences return authority before ordinary cancellation.
         s.fenced = true;
+        if let Some(old) = &s.config {
+            for p in s.pending.values() {
+                cancel(ctx, own, old, p)?;
+            }
+        }
+        s.pending.clear();
         s.config = config.clone();
     }
     let Some(c) = config else {
@@ -278,7 +313,8 @@ pub(super) fn route<H: Host>(
                 return Err(HostError::ResourceExhausted);
             }
             s.ledger.push(call.into());
-            let p = Binding {
+            let mut p = Binding {
+                browser: None,
                 request: ctx.next_id()?,
                 turn: turn.into(),
                 call: call.into(),
@@ -297,9 +333,31 @@ pub(super) fn route<H: Host>(
                 Some(tools::FaceTool::Ask { question }) => ("ask", question),
                 Some(tools::FaceTool::Remember { note }) => ("remember", note),
                 Some(tools::FaceTool::Recall { query }) => ("recall", query),
-                Some(tools::FaceTool::Do { .. }) => {
-                    finish(ctx, own, &p, "failed", tools::error_value("unavailable"))?;
-                    continue;
+                Some(tools::FaceTool::Do { app, request }) => {
+                    if c.catalog_sha256 == PIN {
+                        finish(ctx, own, &p, "failed", tools::error_value("unavailable"))?;
+                        continue;
+                    }
+                    if app != "browser" || command_url(&request).is_none() {
+                        finish(
+                            ctx,
+                            own,
+                            &p,
+                            "failed",
+                            tools::error_value("invalid_argument"),
+                        )?;
+                        continue;
+                    }
+                    let Some(binding) = c
+                        .browser
+                        .as_ref()
+                        .filter(|_| c.catalog_sha256 == INTENT_PIN)
+                    else {
+                        finish(ctx, own, &p, "failed", tools::error_value("unavailable"))?;
+                        continue;
+                    };
+                    p.browser = Some(binding.clone());
+                    ("do", request)
                 }
                 None => {
                     finish(
@@ -325,6 +383,9 @@ pub(super) fn route<H: Host>(
             let mut args = tuple(&p, own, &c);
             args.insert("kind".into(), Value::Text(kind.into()));
             args.insert("text".into(), Value::Text(body));
+            if p.browser.is_some() {
+                args.insert("app".into(), Value::Text("browser".into()));
+            }
             ctx.emit(&Action {
                 id: p.request.clone(),
                 coglet: own.into(),
@@ -357,8 +418,17 @@ pub(super) fn route<H: Host>(
                 if text(&e.payload, "status").ok() != Some("failed") {
                     continue;
                 }
+                let err = if p.browser.is_some() {
+                    e.payload
+                        .get("error")
+                        .filter(|v| error_valid(v, "failed"))
+                        .map(browser_error)
+                        .unwrap_or_else(|| tools::error_value("unavailable"))
+                } else {
+                    tools::error_value("unavailable")
+                };
                 let p = s.pending.remove(id).unwrap();
-                finish(ctx, own, &p, "failed", tools::error_value("unavailable"))?;
+                finish(ctx, own, &p, "failed", err)?;
                 continue;
             }
             let expected = tuple(p, own, &c);
@@ -385,11 +455,21 @@ pub(super) fn route<H: Host>(
             {
                 continue;
             }
+            if p.browser.is_some()
+                && ((status == "succeeded" && summary != SUMMARY)
+                    || (status != "succeeded" && !summary.is_empty()))
+            {
+                continue;
+            }
             if status == "working" {
                 continue;
             }
             let value = if bad {
-                error.unwrap().clone()
+                if p.browser.is_some() {
+                    browser_error(error.unwrap())
+                } else {
+                    error.unwrap().clone()
+                }
             } else {
                 Value::Map(vec![
                     (

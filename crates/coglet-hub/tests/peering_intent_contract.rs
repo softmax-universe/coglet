@@ -18,14 +18,16 @@ fn peering_intent_payloads_use_closed_release_contract() {
         for op in ops {
             assert_eq!(
                 validate_capability_payload(op, &case["value"]).is_ok(),
-                case["valid"].as_bool().unwrap(),
+                // The unconfigured public validator remains on its historical
+                // v1 pin. Only exact installed per-link bindings select v2.
+                case["valid"].as_bool().unwrap() && case["value"]["kind"] != "do",
                 "{} {op}",
                 case["name"]
             );
             compared += 1;
         }
     }
-    assert_eq!(compared, 207, "finite contract inventory changed");
+    assert_eq!(compared, 249, "finite contract inventory changed");
     for op in [
         "intent.shell",
         "intent.write",

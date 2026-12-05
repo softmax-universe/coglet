@@ -113,11 +113,11 @@ fn provider_tool_calls_normalize_to_allowlisted_tools() {
     assert_eq!(
         tools::normalize(
             "do",
-            &map(&[("app", "Calendar"), ("request", " add lunch ")])
+            &map(&[("app", "browser"), ("request", "open https://example.com/")])
         ),
         Some(tools::FaceTool::Do {
-            app: "calendar".into(),
-            request: "add lunch".into()
+            app: "browser".into(),
+            request: "open https://example.com/".into()
         })
     );
     assert!(tools::normalize("ask", &map(&[("question", "what's next?")])).is_some());

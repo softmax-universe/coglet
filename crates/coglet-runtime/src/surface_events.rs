@@ -138,6 +138,18 @@ impl RuntimeService {
             None
         };
         let mut next = self.state.clone();
+        if kind == "browser.stopped" {
+            for work in next.browser_custody.work.values_mut() {
+                if work.registration.binding.browser_adapter == session.surface() {
+                    work.fenced = true;
+                }
+            }
+            for dispatch in next.dispatches.values_mut() {
+                if dispatch.browser_work.is_some() && dispatch.surface == session.surface() {
+                    dispatch.stopped = true;
+                }
+            }
+        }
         Self::advance_surface_sequence(&mut next, event)?;
         let mut deliver =
             next.speech_temporal
@@ -208,6 +220,15 @@ impl RuntimeService {
         #[cfg(feature = "native-engine")]
         self.revoke_execution_source(surface, epoch);
         let mut next = self.state.clone();
+        for work in next.browser_custody.work.values_mut() {
+            if (work.config.router_source == surface && work.router_epoch == epoch)
+                || (work.registration.binding.browser_adapter == surface
+                    && work.browser_epoch == epoch)
+            {
+                work.fenced = true;
+            }
+        }
+        let browser_fenced = next.browser_custody.work.values().any(|w| w.fenced);
         let old_heard = next.heard_pending.len();
         next.heard_pending
             .retain(|_, p| p.surface != surface || p.epoch != epoch);
@@ -218,7 +239,7 @@ impl RuntimeService {
                 (lease.surface == surface && lease.epoch == epoch).then_some(*id)
             })
             .collect();
-        if revoked.is_empty() && old_heard == next.heard_pending.len() {
+        if !browser_fenced && revoked.is_empty() && old_heard == next.heard_pending.len() {
             return Ok(());
         }
         for id in &revoked {

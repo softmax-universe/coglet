@@ -122,6 +122,52 @@ fn managed_catalog_wrong_pin_and_closed_record_refuse_before_wal() {
 }
 
 #[test]
+fn managed_catalog_explicit_flat_composition_retains_individual_browser_and_intent_pins() {
+    use coglet_types::browser_work::{BROWSER_PIN, INTENT_PIN};
+    let browser =
+        include_str!("../../../apps/softmax-mac/Resources/Catalogs/browser.catalog.v1.json");
+    let intent = include_str!("../../../spec/catalogs/intent.catalog.v2.json");
+    let artifact = |raw: &str, hash: &str| json!({"json":raw,"sha256":hash});
+    let configured = |additional: Value| {
+        serde_json::from_value::<TargetPin>(json!({
+            "grant_generation":1,"delegation_generation":1,
+            "trusted_extension_catalog":{"json":intent,"sha256":INTENT_PIN,"additional":additional}
+        }))
+        .unwrap()
+    };
+    let target = configured(json!([artifact(browser, BROWSER_PIN)]));
+    let catalog = target.extension_catalog().unwrap();
+    assert_eq!(catalog.operation_pin("intent.assign"), Some(INTENT_PIN));
+    assert_eq!(catalog.operation_pin("browser.open"), Some(BROWSER_PIN));
+    assert!(
+        pin(None)
+            .extension_catalog()
+            .unwrap()
+            .operation_pin("browser.open")
+            .is_none()
+    );
+    assert!(
+        configured(json!([artifact(browser, &"0".repeat(64))]))
+            .extension_catalog()
+            .is_err()
+    );
+    assert!(
+        configured(json!([artifact(intent, INTENT_PIN)]))
+            .extension_catalog()
+            .is_err(),
+        "duplicate operations cannot shadow a pin"
+    );
+    let mut nested = artifact(browser, BROWSER_PIN);
+    nested["additional"] = json!([artifact(RAW, &digest(RAW.as_bytes()))]);
+    assert!(configured(json!([nested])).extension_catalog().is_err());
+    assert!(
+        configured(json!(vec![artifact(browser, BROWSER_PIN); 8]))
+            .extension_catalog()
+            .is_err()
+    );
+}
+
+#[test]
 fn managed_catalog_no_config_does_not_authorize_extension_actions() {
     let absent = pin(None).extension_catalog().unwrap();
     assert!(absent.binding("game.move", "action").is_err());
