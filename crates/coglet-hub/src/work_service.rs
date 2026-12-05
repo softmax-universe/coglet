@@ -42,6 +42,7 @@
 //!   stays in the runtime's epoch and is never rewritten. The two starting values
 //!   are independent and need not be zero or equal.
 //! * peering `WorkLink.clock_offset` maps router epochs and is not touched here.
+//!
 //! The app-owned supervisor may provide a current helper sample paired with
 //! native continuous time. This opt-in mapping includes launch delay and sleep;
 //! omission retains the historical explicit process-relative configuration.

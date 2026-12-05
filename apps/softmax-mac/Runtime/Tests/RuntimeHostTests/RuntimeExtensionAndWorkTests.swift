@@ -478,8 +478,25 @@ final class RuntimeExtensionAndWorkTests: XCTestCase {
             XCTFail("state=\(host.state) err=\(host.errorMessage ?? "") root=\(root.standardizedFileURL) owner=\(owner) wal=\(root.appendingPathComponent("state.wal").path) binding=\(bText) rtPrefix=\(rtText.prefix(300)) hubLog=\(hubLog) helperLog=\(helperLog)")
         }
         XCTAssertEqual(host.state, .running, host.errorMessage ?? "")
+        func installedClock() throws -> RuntimeWorkClockMapping {
+            let data = try Data(contentsOf: root.appendingPathComponent("helper/work_hub_config.json"))
+            let config = try XCTUnwrap(JSONSerialization.jsonObject(with: data) as? [String: Any])
+            let adapter = try XCTUnwrap(config["work_adapter"] as? [String: Any])
+            let peering = try XCTUnwrap(config["peering"] as? [String: Any])
+            let drive = try XCTUnwrap(peering["drive"] as? [String: Any])
+            let logical = try XCTUnwrap(adapter["runtime_epoch_at_start_us"] as? NSNumber).uint64Value
+            let native = try XCTUnwrap(adapter["runtime_continuous_at_sample_us"] as? NSNumber).uint64Value
+            XCTAssertEqual((drive["initial_logical_us"] as? NSNumber)?.uint64Value, logical)
+            XCTAssertEqual((drive["runtime_continuous_at_sample_us"] as? NSNumber)?.uint64Value, native)
+            return RuntimeWorkClockMapping(runtimeUS: logical, continuousUS: native)
+        }
+        let firstClock = try installedClock()
         await host.restart()
         XCTAssertEqual(host.state, .running, host.errorMessage ?? "")
+        let recoveredClock = try installedClock()
+        XCTAssertGreaterThan(recoveredClock.continuousUS, firstClock.continuousUS)
+        XCTAssertEqual(try firstClock.runtime(at: recoveredClock.continuousUS), recoveredClock.runtimeUS,
+            "a real helper restart must preserve the original durable epoch, including downtime")
         await host.stop()
         XCTAssertEqual(host.state, .stopped)
     }
