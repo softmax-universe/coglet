@@ -6,7 +6,82 @@ use crate::{
     SurfaceSession,
     browser_work::{BrowserDispatchAttempt, BrowserResultAttempt},
 };
+fn permission_failure() -> Value {
+    json!({"code":"permission_denied","message":"work failed","retryable":false})
+}
 impl RuntimeService {
+    /// Trusted-local final writer may refuse an unprepared success. This grants
+    /// no effect/disclosure: it permanently burns that success and journals only
+    /// the existing runtime.action_rejected receipt for compiled Face to handle.
+    /// Caller invokes this only for an actual return-authority denial, not I/O
+    /// uncertainty. A reserved/partially written result is NEVER replaceable.
+    pub fn reject_browser_result_disclosure(
+        &mut self,
+        speech: &SurfaceSession,
+        request: &str,
+        action: &str,
+        now: u64,
+    ) -> Result<()> {
+        if self.state.dispatches.contains_key(action)
+            || self
+                .state
+                .browser_custody
+                .denied_results
+                .contains_key(request)
+            || self.state.browser_custody.denied_results.len() >= 128
+        {
+            return Err("unavailable: browser result already reserved or refused".into());
+        }
+        self.check_browser_result(speech, request, action, now)?;
+        let intent = self
+            .state
+            .runtime
+            .pending_actions
+            .get(action)
+            .ok_or("pending result missing")?;
+        if intent["args"]["status"] != "succeeded" {
+            return Err("permission_denied: only an unstarted success can be refused".into());
+        }
+        let mut next = self.state.clone();
+        next.browser_custody
+            .denied_results
+            .insert(request.into(), action.into());
+        let event = json!({"source":intent["coglet"],"kind":"runtime.action_rejected",
+            "seq":next.runtime.next_source_seq,"logical_time":now,
+            "correlation_id":intent["correlation_id"],
+            "payload":{"id":action,"correlation_id":intent["correlation_id"],
+                "accepted":false,"error":permission_failure()}});
+        Self::stage_terminal(&mut next, event, now)?;
+        self.commit_dispatch(next)
+    }
+    /// Only the compiled original Face's exact public failure after the retained
+    /// pre-publication refusal may bypass private report disclosure. Current
+    /// original speech/lifecycle/epoch checks still run at every cursor poll.
+    pub fn prepare_browser_permission_failure_dispatch(
+        &mut self,
+        speech: &SurfaceSession,
+        request: &str,
+        action: &str,
+        now: u64,
+    ) -> Result<BrowserResultAttempt> {
+        if !self
+            .state
+            .browser_custody
+            .denied_results
+            .contains_key(request)
+            || self
+                .state
+                .runtime
+                .pending_actions
+                .get(action)
+                .is_none_or(|a| {
+                    a["args"]["status"] != "failed" || a["args"]["value"] != permission_failure()
+                })
+        {
+            return Err("permission_denied: no fixed public browser failure".into());
+        }
+        self.prepare_browser_result_dispatch(speech, request, action, now)
+    }
     fn check_browser_result(
         &self,
         session: &SurfaceSession,
@@ -46,6 +121,27 @@ impl RuntimeService {
             .map(|d| &d.intent)
             .or_else(|| self.state.runtime.pending_actions.get(action))
             .ok_or("result missing")?;
+        let denied = self.state.browser_custody.denied_results.get(request);
+        let permission_release = denied.is_some_and(|id| id != action)
+            && result["args"]["status"] == "failed"
+            && result["args"]["value"] == permission_failure()
+            && result["correlation_id"] == original.intent["correlation_id"];
+        if permission_release
+            && self.state.dispatches.iter().any(|(id, d)| {
+                id != action
+                    && d.intent["capability"] == "speech.work_result"
+                    && d.intent["args"]["status"] == "failed"
+                    && d.intent["args"]["value"] == permission_failure()
+                    && ["turn", "call", "epoch"]
+                        .iter()
+                        .all(|k| d.intent["args"][k] == original.intent["args"][k])
+            })
+        {
+            return Err("permission_denied: original public failure already reserved".into());
+        }
+        if denied.is_some() && !permission_release {
+            return Err("permission_denied: original success permanently refused".into());
+        }
         let elapsed = original.intent["args"]["deadline"]
             .as_u64()
             .ok_or("original browser deadline missing")?
@@ -79,7 +175,8 @@ impl RuntimeService {
                 error["retryable"] = json!(false);
                 result["args"]["value"] == error
             });
-        if !timeout && (elapsed || (receipt.is_none() && !admission_failure)) {
+        if !permission_release && !timeout && (elapsed || (receipt.is_none() && !admission_failure))
+        {
             return Err("permission_denied: browser result lacks current joined receipt".into());
         }
         if result["args"]["status"] == "succeeded" {
@@ -95,7 +192,7 @@ impl RuntimeService {
             {
                 return Err("permission_denied: browser success differs from joined report".into());
             }
-        } else if !timeout && receipt.is_some() {
+        } else if !permission_release && !timeout && receipt.is_some() {
             let value = &result["args"]["value"];
             if result["args"]["status"] != "failed"
                 || value["message"] != "Browser work did not complete."
@@ -115,6 +212,7 @@ impl RuntimeService {
             || self.surface_epoch(session.surface()) != pin.speech_epoch
             || self.surface_epoch(&original.surface) != pin.router_epoch
             || (!timeout
+                && !permission_release
                 && receipt.is_some_and(|r| r.tuple["deadline"].as_u64().is_none_or(|d| now >= d)))
         {
             return Err("permission_denied: original browser result authority fenced".into());

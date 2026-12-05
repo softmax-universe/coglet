@@ -7,5 +7,6 @@
   {"case":"cancel-after-header-prefix", "mode":"fence-done", "expect":"no-more-bytes"},
   {"case":"grant-revoke-after-header-prefix", "mode":"fence-revoke", "expect":"no-more-bytes"},
   {"case":"higher-work-epoch-after-header-prefix", "mode":"fence-epoch", "expect":"no-more-bytes"},
+  {"case":"return-disclosure-revoke-before-first-result-byte", "mode":"denied-before-write", "expect":"one-fixed-permission-failure-no-success"},
   {"case":"return-disclosure-revoke-after-header-prefix", "mode":"fence-disclosure", "expect":"no-more-bytes"}
 ]

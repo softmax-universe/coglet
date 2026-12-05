@@ -581,6 +581,73 @@ fn browser_origin_restart_retires_unprepared_and_prepared_requests_before_first_
     }
 }
 #[test]
+fn browser_result_disclosure_refusal_is_before_reservation_only_and_burns_success() {
+    let success = json!({"status":"succeeded","summary":SUMMARY});
+    let mut f = ResultFixture::new("succeeded", success.clone());
+    f.report();
+    let request = f.request["request"].as_str().unwrap();
+    let action = "7".repeat(32);
+    let before = serde_json::to_value(&f.fixture.service.state).unwrap();
+    f.fixture.service.store.before_commit = Some(Box::new(|| {
+        panic!("injected public failure refusal WAL failure")
+    }));
+    assert!(
+        std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| f
+            .fixture
+            .service
+            .reject_browser_result_disclosure(&f.speech, request, &action, 999)))
+        .is_err()
+    );
+    assert_eq!(
+        serde_json::to_value(&f.fixture.service.state).unwrap(),
+        before
+    );
+    f.fixture.service.store.before_commit = None;
+    f.fixture
+        .service
+        .reject_browser_result_disclosure(&f.speech, request, &action, 999)
+        .unwrap();
+    assert!(
+        f.fixture
+            .service
+            .reject_browser_result_disclosure(&f.speech, request, &action, 999)
+            .is_err()
+    );
+    assert!(
+        f.prepare(999).is_err(),
+        "denied success cannot be resurrected"
+    );
+    let mut f = ResultFixture::new("succeeded", success);
+    f.report();
+    let mut attempt = f.prepare(999).unwrap();
+    assert!(
+        f.fixture
+            .service
+            .reject_browser_result_disclosure(
+                &f.speech,
+                f.request["request"].as_str().unwrap(),
+                &action,
+                999
+            )
+            .is_err(),
+        "a reserved/possibly started frame cannot receive another result"
+    );
+    f.fixture
+        .service
+        .state
+        .browser_custody
+        .retired_reports
+        .insert(f.request["request"].as_str().unwrap().into());
+    assert!(
+        f.fixture
+            .service
+            .poll_browser_result_dispatch(&f.speech, &mut attempt, 999, |_| panic!(
+                "fenced original result"
+            ))
+            .is_err()
+    );
+}
+#[test]
 fn browser_result_failed_admission_releases_only_exact_sanitized_error() {
     let mut f = ResultFixture::new("failed", fixed_admission_failure());
     assert!(

@@ -192,6 +192,10 @@ pub(crate) struct BrowserCustody {
     /// Restart/lifecycle publication fences, separate from immutable receipts.
     #[serde(default)]
     pub retired_reports: std::collections::BTreeSet<String>,
+    /// Pre-publication refusal of a success action. No result payload; at most
+    /// one fixed public permission failure may replace that NEVER-started action.
+    #[serde(default)]
+    pub denied_results: std::collections::BTreeMap<String, String>,
     /// Sticky refusal of unqualified debug/history/trace exports. Not an export grant.
     pub contained: bool,
     #[serde(default)]

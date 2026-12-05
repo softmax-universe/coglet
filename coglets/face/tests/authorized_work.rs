@@ -380,32 +380,85 @@ fn recall_and_ask_route_do_stays_unavailable_bad_pin_refuses() {
 #[test]
 fn browser_authenticated_inbox_request_failure_is_single_redacted_and_lifecycle_fenced() {
     let mut admitted = browser_setup();
-    run(&mut admitted, 1, 100, &[browser_intent("browser", "open https://example.com/")]).unwrap();
+    run(
+        &mut admitted,
+        1,
+        100,
+        &[browser_intent("browser", "open https://example.com/")],
+    )
+    .unwrap();
     let request = admitted.actions[0].clone();
     let own = request.coglet.clone();
     let receipt = serde_json::json!({"source":format!("surface:{}","a".repeat(64)),"kind":"action.outcome","seq":1,"logical_time":150,"correlation_id":request.correlation_id,"payload":{"id":request.id,"correlation_id":request.correlation_id,"status":"failed","error":{"code":"unavailable","message":"PRIVATE_RECEIPT_CANARY","retryable":true}}});
-    let wake_event = Event {source:own.clone(),kind:"runtime.inbox".into(),seq:1,logical_time:150,correlation_id:request.correlation_id.clone(),payload:BTreeMap::from([("index".into(),Value::Integer(0.into())),("id".into(),Value::Text("f".repeat(32)))])};
-    for control in ["valid", "wrong-source", "wrong-correlation", "no-wake", "next-turn"] {
+    let wake_event = Event {
+        source: own.clone(),
+        kind: "runtime.inbox".into(),
+        seq: 1,
+        logical_time: 150,
+        correlation_id: request.correlation_id.clone(),
+        payload: BTreeMap::from([
+            ("index".into(), Value::Integer(0.into())),
+            ("id".into(), Value::Text("f".repeat(32))),
+        ]),
+    };
+    for control in [
+        "valid",
+        "wrong-source",
+        "wrong-correlation",
+        "no-wake",
+        "next-turn",
+    ] {
         let mut m = admitted.clone();
         let mut r = receipt.clone();
-        if control == "wrong-source" {r["source"] = serde_json::json!(format!("surface:{}","9".repeat(64)));}
-        if control == "wrong-correlation" {r["correlation_id"] = serde_json::json!("f".repeat(32));}
+        if control == "wrong-source" {
+            r["source"] = serde_json::json!(format!("surface:{}", "9".repeat(64)));
+        }
+        if control == "wrong-correlation" {
+            r["correlation_id"] = serde_json::json!("f".repeat(32));
+        }
         let row = serde_json::json!({"id":"f".repeat(32),"index":0,"sender":r["source"],"event":r});
-        let mut bytes = serde_json::to_vec(&row).unwrap(); bytes.push(b'\n');
-        m.files.insert(coglet_face::INBOX_PATH.into(),bytes);
-        let mut events = if control == "no-wake" {vec![]} else {vec![wake_event.clone()]};
+        let mut bytes = serde_json::to_vec(&row).unwrap();
+        bytes.push(b'\n');
+        m.files.insert(coglet_face::INBOX_PATH.into(), bytes);
+        let mut events = if control == "no-wake" {
+            vec![]
+        } else {
+            vec![wake_event.clone()]
+        };
         if control == "next-turn" {
-            events.push(Event {source:format!("surface:{}","b".repeat(64)),kind:"speech.start".into(),seq:2,logical_time:200,correlation_id:"e".repeat(32),payload:BTreeMap::from([("utterance".into(),Value::Text("e".repeat(32))),("position_ms".into(),Value::Integer(0.into()))])});
+            events.push(Event {
+                source: format!("surface:{}", "b".repeat(64)),
+                kind: "speech.start".into(),
+                seq: 2,
+                logical_time: 200,
+                correlation_id: "e".repeat(32),
+                payload: BTreeMap::from([
+                    ("utterance".into(), Value::Text("e".repeat(32))),
+                    ("position_ms".into(), Value::Integer(0.into())),
+                ]),
+            });
         }
         run(&mut m, 2, 200, &events).unwrap();
-        let results: Vec<_> = m.actions.iter().filter(|a| a.capability == "speech.work_result").collect();
+        let results: Vec<_> = m
+            .actions
+            .iter()
+            .filter(|a| a.capability == "speech.work_result")
+            .collect();
         assert_eq!(results.len(), usize::from(control == "valid"), "{control}");
         if control == "valid" {
             assert_eq!(results[0].args["status"].as_text(), Some("failed"));
-            assert!(!format!("{:?}",results).contains("PRIVATE_RECEIPT_CANARY"));
+            assert!(!format!("{:?}", results).contains("PRIVATE_RECEIPT_CANARY"));
             run(&mut m, 3, 250, &[wake_event.clone()]).unwrap();
-            assert_eq!(m.actions.iter().filter(|a| a.capability == "speech.work_result").count(), 1);
-            assert!(!String::from_utf8_lossy(&m.files[STATE_PATH]).contains("PRIVATE_RECEIPT_CANARY"));
+            assert_eq!(
+                m.actions
+                    .iter()
+                    .filter(|a| a.capability == "speech.work_result")
+                    .count(),
+                1
+            );
+            assert!(
+                !String::from_utf8_lossy(&m.files[STATE_PATH]).contains("PRIVATE_RECEIPT_CANARY")
+            );
         }
     }
 }
@@ -543,4 +596,76 @@ fn browser_binding_replacement_cancels_original_tuple_and_fences_late_report() {
     assert_eq!(m.actions.len(), 2);
     assert_eq!(m.actions[1].capability, "intent.cancel");
     assert_eq!(m.actions[1].args["executor"], a.args["executor"]);
+}
+#[test]
+fn browser_unpublished_success_has_one_fixed_failure_only_on_original_runtime_refusal() {
+    let mut m = browser_setup();
+    run(
+        &mut m,
+        1,
+        100,
+        &[browser_intent("browser", "open https://example.com/")],
+    )
+    .unwrap();
+    let request = m.actions[0].clone();
+    let mut r = report(&request, "succeeded");
+    r.payload.remove("app");
+    r.payload.insert(
+        "summary".into(),
+        Value::Text(coglet_types::browser_work::SUMMARY.into()),
+    );
+    run(&mut m, 2, 200, &[r.clone()]).unwrap();
+    let result = m.actions[1].clone();
+    let rejected = Event {
+        source: result.coglet.clone(),
+        kind: "runtime.action_rejected".into(),
+        seq: 1,
+        logical_time: 300,
+        correlation_id: result.correlation_id.clone(),
+        payload: BTreeMap::from([
+            ("id".into(), Value::Text(result.id.clone())),
+            (
+                "correlation_id".into(),
+                Value::Text(result.correlation_id.clone()),
+            ),
+            ("accepted".into(), Value::Bool(false)),
+            (
+                "error".into(),
+                coglet_face::tools::error_value("permission_denied"),
+            ),
+        ]),
+    };
+    for mutation in ["source", "id", "correlation", "error"] {
+        let mut wrong = rejected.clone();
+        match mutation {
+            "source" => wrong.source = "surface:wrong".into(),
+            "id" => {
+                wrong
+                    .payload
+                    .insert("id".into(), Value::Text(request.id.clone()));
+            }
+            "correlation" => wrong.correlation_id = "0".repeat(32),
+            _ => {
+                wrong
+                    .payload
+                    .insert("error".into(), coglet_face::tools::error_value("internal"));
+            }
+        }
+        run(&mut m, 3, 300, &[wrong]).unwrap();
+        assert_eq!(m.actions.len(), 2);
+    }
+    run(&mut m, 4, 400, &[rejected.clone(), rejected, r]).unwrap();
+    assert_eq!(m.actions.len(), 3);
+    assert_eq!(m.actions[2].args["status"].as_text(), Some("failed"));
+    assert_eq!(
+        m.actions[2].args["value"],
+        coglet_face::tools::error_value("permission_denied")
+    );
+    assert_eq!(m.actions[2].args["call"], request.args["call"]);
+    run(&mut m, 5, 2000, &[]).unwrap();
+    assert_eq!(
+        m.actions.len(),
+        3,
+        "no deadline-generated second terminal result"
+    );
 }

@@ -333,6 +333,91 @@ impl FaceOrigin {
                 .is_err(),
             "generic transport cannot escape the current joined writer"
         );
+        if self.mode == "denied-before-write" {
+            db.execute("UPDATE peering_kill_state SET killed=1 WHERE id=1", [])
+                .unwrap();
+            assert!(
+                store
+                    .work_browser_poll_report(w, id, &mut observe, |_| panic!(
+                        "disclosure denial must precede result reservation"
+                    ))
+                    .is_err()
+            );
+            assert!(
+                service
+                    .prepare_browser_permission_failure_dispatch(&self.speech, id, result_id, 211)
+                    .is_err(),
+                "no manufactured failure before refusal"
+            );
+            service
+                .reject_browser_result_disclosure(&self.speech, id, result_id, 211)
+                .unwrap();
+            assert!(
+                service
+                    .reject_browser_result_disclosure(&self.speech, id, result_id, 211)
+                    .is_err()
+            );
+            assert!(
+                service
+                    .prepare_browser_result_dispatch(&self.speech, id, result_id, 211)
+                    .is_err()
+            );
+            let release = action(
+                &step_granted(&mut service, &self.code, &self.manifest, 212, GRANTS),
+                "speech.work_result",
+            );
+            assert_eq!(
+                release["args"],
+                json!({"turn":report["turn"],"call":report["call"],
+                "epoch":report["epoch"],"status":"failed",
+                "value":{"code":"permission_denied","message":"work failed","retryable":false}})
+            );
+            assert_eq!(
+                release["correlation_id"],
+                self.request_action["correlation_id"]
+            );
+            let release_id = release["id"].as_str().unwrap();
+            let mut cursor = service
+                .prepare_browser_permission_failure_dispatch(&self.speech, id, release_id, 213)
+                .unwrap();
+            let mut bytes = Vec::new();
+            assert!(matches!(
+                service
+                    .poll_browser_result_dispatch(&self.speech, &mut cursor, 213, |frame| {
+                        bytes.extend_from_slice(frame);
+                        std::task::Poll::Ready(Ok(frame.len()))
+                    })
+                    .unwrap(),
+                std::task::Poll::Ready(Ok(true))
+            ));
+            let frame: Value = coglet_types::decode("surface-message", &bytes[4..])
+                .unwrap()
+                .deserialized()
+                .unwrap();
+            assert_eq!(frame["body"]["action"], release);
+            assert!(!frame.to_string().contains("https://"));
+            assert!(!frame.to_string().contains("CANARY"));
+            assert!(
+                service
+                    .prepare_browser_permission_failure_dispatch(&self.speech, id, release_id, 214)
+                    .is_err()
+            );
+            assert!(
+                service
+                    .poll_browser_result_dispatch(&self.speech, &mut cursor, 214, |_| panic!(
+                        "no duplicate fixed failure"
+                    ))
+                    .is_err()
+            );
+            assert!(
+                try_step_granted(&mut service, &self.code, &self.manifest, 214, GRANTS).is_none()
+            );
+            assert_eq!(
+                serde_json::to_value(service.browser_report_receipt(id).unwrap()).unwrap(),
+                saved
+            );
+            return saved;
+        }
         let mut cursor = store
             .work_browser_poll_report(w, id, &mut observe, |_| {
                 service.prepare_browser_result_dispatch(&self.speech, id, result_id, 211)
@@ -625,47 +710,46 @@ impl FaceOrigin {
             .unwrap();
         let raw = json!({"entries":{"speech.work":[]},"operations":{"speech.work_result":{"entry":"speech.work","direction":"action","input":"https://coglet.dev/spec/messages/speech.schema.json#/$defs/work-result"}}}).to_string();
         shared.lock().unwrap().managed_start().unwrap();
-        for epoch in [2] {
-            let router = session_with_grants_epoch(
-                shared.clone(),
-                &router_source,
-                &env.coglet,
-                INTENT,
-                &["intent.report", "intent.request", "intent.cancel"],
-                &["intent.report", "intent.request", "intent.cancel"],
-                epoch,
-            );
-            let _speech = session_with_grants_epoch(
-                shared.clone(),
-                &speech_source,
-                &env.coglet,
-                &raw,
-                &["speech.work_result"],
-                &["speech.work_result"],
-                epoch,
-            );
-            let mut service = shared.lock().unwrap();
-            let id = request_action["id"].as_str().unwrap();
-            let error = service.prepare_dispatch(&router, id, 216).unwrap_err();
+        let epoch = 2;
+        let router = session_with_grants_epoch(
+            shared.clone(),
+            &router_source,
+            &env.coglet,
+            INTENT,
+            &["intent.report", "intent.request", "intent.cancel"],
+            &["intent.report", "intent.request", "intent.cancel"],
+            epoch,
+        );
+        let _speech = session_with_grants_epoch(
+            shared.clone(),
+            &speech_source,
+            &env.coglet,
+            &raw,
+            &["speech.work_result"],
+            &["speech.work_result"],
+            epoch,
+        );
+        let mut service = shared.lock().unwrap();
+        let id = request_action["id"].as_str().unwrap();
+        let error = service.prepare_dispatch(&router, id, 216).unwrap_err();
+        assert!(
+            error.contains("retired")
+                || error.contains("stopped")
+                || error.contains("metadata-only"),
+            "{error}"
+        );
+        if let Some(report) = report {
+            let event = json!({"source":router.surface(),"kind":"intent.report","seq":1,"logical_time":216,"correlation_id":request_action["correlation_id"],"payload":report});
+            let error = service
+                .admit_browser_report(&router, &event, 216)
+                .err()
+                .expect("retired original report must be refused");
             assert!(
-                error.contains("retired")
-                    || error.contains("stopped")
-                    || error.contains("metadata-only"),
+                error.contains("retired") || error.contains("fenced"),
                 "{error}"
             );
-            if let Some(report) = report {
-                let event = json!({"source":router.surface(),"kind":"intent.report","seq":1,"logical_time":216,"correlation_id":request_action["correlation_id"],"payload":report});
-                let error = service
-                    .admit_browser_report(&router, &event, 216)
-                    .err()
-                    .expect("retired original report must be refused");
-                assert!(
-                    error.contains("retired") || error.contains("fenced"),
-                    "{error}"
-                );
-            }
-            assert!(service.browser_report_receipt(id).is_err());
         }
+        assert!(service.browser_report_receipt(id).is_err());
     }
     pub async fn check_recovery(self, expected: Value) {
         let Self {

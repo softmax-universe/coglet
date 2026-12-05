@@ -983,19 +983,24 @@ impl RuntimeService {
             .iter()
             .filter(|(_, a)| a["capability"] == "intent.request" && a["args"]["kind"] == "do")
             .map(|(id, _)| id.clone())
-            .chain(state.dispatches.iter().filter_map(|(id, d)| {
-                (d.browser_origin.is_some()
-                    || (d.intent["capability"] == "intent.request"
-                        && d.intent["args"]["kind"] == "do"))
-                    .then(|| id.clone())
-            }))
+            .chain(
+                state
+                    .dispatches
+                    .iter()
+                    .filter(|(_, d)| {
+                        d.browser_origin.is_some()
+                            || (d.intent["capability"] == "intent.request"
+                                && d.intent["args"]["kind"] == "do")
+                    })
+                    .map(|(id, _)| id.clone()),
+            )
             .collect();
-        for id in retired_origins {
-            if let Some(d) = state.dispatches.get_mut(&id) {
-                if !d.stopped {
-                    d.stopped = true;
-                    normalized = true;
-                }
+        for id in retired_origins.into_iter().filter(|_| !fresh) {
+            if let Some(d) = state.dispatches.get_mut(&id)
+                && !d.stopped
+            {
+                d.stopped = true;
+                normalized = true;
             }
             normalized |= state.browser_custody.retired_reports.insert(id);
         }

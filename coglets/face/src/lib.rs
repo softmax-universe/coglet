@@ -183,7 +183,7 @@ fn say_from_router<H: Host>(
         }
         if index >= state.inbox_cursor && index < end {
             say_row(ctx, own, &row)?;
-            if let Some(receipt) = state.work.browser_receipt(&row["event"]) {
+            if let Some(receipt) = state.work.browser_receipt(own, &row["event"]) {
                 work_events.push(receipt);
             }
         }

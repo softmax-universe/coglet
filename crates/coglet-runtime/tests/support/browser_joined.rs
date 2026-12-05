@@ -547,6 +547,14 @@ async fn browser_face_unavailable_work_tests() {
 }
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 #[ignore = "requires both qualified compiled consumers; portable origin restart gate"]
+async fn browser_face_permission_release_tests() {
+    run_compiled_browser_case(Some(
+        &json!({"with_face":true,"face_mode":"denied-before-write"}),
+    ))
+    .await;
+}
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+#[ignore = "requires both qualified compiled consumers; portable origin restart gate"]
 async fn browser_face_origin_restart_tests() {
     for mode in ["restart-unprepared", "restart-prepared"] {
         run_compiled_browser_case(Some(&json!({"with_face":true,"face_mode":mode}))).await;
@@ -1447,7 +1455,9 @@ async fn run_compiled_browser_case(fault: Option<&Value>) {
             drop(router);
             drop(browser);
             drop(shared);
-            face.check_recovery(saved).await;
+            if face_mode != "denied-before-write" {
+                face.check_recovery(saved).await;
+            }
             return;
         }
         if fault.is_some_and(|c| c["phase"] == "report_recheck") {
