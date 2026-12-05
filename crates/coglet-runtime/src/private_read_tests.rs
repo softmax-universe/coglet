@@ -15,6 +15,20 @@ use iroh::{Endpoint, SecretKey, endpoint::presets};
 use std::time::Duration;
 include!("private_heard_archive_test_support.rs");
 
+// Cold receiver recovery authenticates the original install, independently of
+// the delegated manage methods exercised by these synthetic fixtures.
+fn signed_install_identity(hub: &iroh::SecretKey, target: &str, delegation: Value) -> Value {
+    let statement = json!({"purpose":"hub-ref","hub":hub.public().to_string(),
+        "coglet":target,"ref":"refs/heads/hub","old":null,"new":"a".repeat(40),
+        "archive_sha256":"0".repeat(64),"generation":1});
+    let signature = hex::encode(
+        hub.sign(&signing::preimage("hub-ref", &statement).unwrap())
+            .to_bytes(),
+    );
+    json!({"live_commit":"a".repeat(40),"delegation":delegation,
+        "initial":{"signer":hub.public().to_string(),"statement":statement,"signature":signature}})
+}
+
 struct Enrollment;
 impl OperationHandler for Enrollment {
     fn handle<'a>(
@@ -149,7 +163,7 @@ async fn archive_receiver_trace(private_error: bool) {
     let mut service = RuntimeService::open(&wal, &setup, 128).unwrap();
     service
         .managed_install(
-            &json!({"live_commit":"a".repeat(40),"delegation":delegation}),
+            &signed_install_identity(&hub_key, &coglet, delegation),
             &"f".repeat(32),
         )
         .unwrap();
@@ -192,7 +206,7 @@ async fn archive_receiver_trace(private_error: bool) {
     let mut service = RuntimeService::open(&other_wal, &archive_setup(&other), 128).unwrap();
     service
         .managed_install(
-            &json!({"live_commit":"a".repeat(40),"delegation":other_proof}),
+            &signed_install_identity(&hub_key, &other, other_proof),
             &"e".repeat(32),
         )
         .unwrap();
