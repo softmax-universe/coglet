@@ -426,9 +426,27 @@ fn lost_outcome_is_recovered_for_original_id_with_a_fresh_sequence() {
     assert_eq!(m["body"]["seq"], 2);
     assert_eq!(m["body"]["correlation_id"], json!(corr));
     assert_eq!(m["body"]["payload"]["id"], json!(id));
-    assert!(rt.recv(Duration::from_millis(400)).unwrap().is_none());
+    assert_eq!(m["type"], "event");
+    assert_eq!(m["body"]["source"], SURFACE);
+    // Observe a real periodic heartbeat, not total socket silence: a delayed
+    // reader can cross the adapter's 500 ms heartbeat boundary. Any other frame
+    // (in particular a second action.outcome) must still fail with its contents.
+    let heartbeat = rt.recv(Duration::from_secs(5)).unwrap().expect("heartbeat");
+    assert_eq!(heartbeat["type"], "health", "{heartbeat}");
+    let until = Instant::now() + Duration::from_millis(400);
+    while let Some(frame) = rt
+        .recv(until.saturating_duration_since(Instant::now()))
+        .unwrap()
+    {
+        assert_eq!(frame["type"], "health", "duplicate recovery frame: {frame}");
+    }
     stop.store(true, std::sync::atomic::Ordering::SeqCst);
     h.join().unwrap().unwrap();
+    // A duplicate reservation after the last read must not escape detection.
+    assert_eq!(
+        store.work_adapter_surface_state(SURFACE).unwrap(),
+        Some((2, 2))
+    );
     assert!(
         store
             .work_adapter_outcomes_pending(SURFACE)
