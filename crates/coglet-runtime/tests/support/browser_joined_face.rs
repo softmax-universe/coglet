@@ -341,9 +341,10 @@ impl FaceOrigin {
                 let deadline = self.request_action["args"]["deadline"].as_u64().unwrap();
                 // The report has been consumed but no result reserved. The
                 // original timer must not create a competing result.
+                let wake = step_granted(&mut service, &self.code, &self.manifest, deadline, GRANTS);
                 assert!(
-                    try_step_granted(&mut service, &self.code, &self.manifest, deadline, GRANTS)
-                        .is_none()
+                    wake["journal"]["actions"].as_array().unwrap().is_empty(),
+                    "deadline wake cannot emit a competing result or cancellation"
                 );
                 assert!(
                     service
