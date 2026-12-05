@@ -66,6 +66,12 @@ class SettingsSafetyPolicy(unittest.TestCase):
         self.assertIn('MacOSAutomationSettings(registry: model.appControls, failure: model.appControlFailure)',
                       (APP / 'Windows.swift').read_text())
 
+    def test_automation_copy_uses_opaque_surface_ink(self):
+        source = (APP / 'Automation/MacOSAutomationSettings.swift').read_text()
+        self.assertIn('@Environment(\\.colorScheme) private var scheme', source)
+        self.assertIn('.foregroundColor(scheme == .dark ? SoftmaxDesignTokens.Dark.ink : SoftmaxDesignTokens.Light.ink)', source)
+        self.assertNotIn('.foregroundStyle(.primary)', source)
+
     def test_isolated_automation_tests_exclude_app_settings_ui(self):
         project = (ROOT / 'project.yml').read_text()
         target = project.split('  MacOSStepConsentTests:', 1)[1].split('  ScreenCaptureExclusionTests:', 1)[0]

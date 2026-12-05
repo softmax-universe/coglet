@@ -20,6 +20,7 @@ import SwiftUI
 struct MacOSAutomationSettings: View {
     let registry: ControlRegistry
     let failure: (ControlRegistryFailure) -> Void
+    @Environment(\.colorScheme) private var scheme
     @State private var drive = false
     @State private var finder = false
     private let policy = MacOSAutomationAllowlist.shared
@@ -50,10 +51,10 @@ struct MacOSAutomationSettings: View {
             Text("Shortcuts are unavailable until their immutable workflow effects can be reviewed. Existing name allowlists do not authorize execution.")
                 .softmaxFont(SoftmaxDesignTokens.fontBody, weight: .medium)
         }
-        // Match the neighboring browser policy copy, including text scaling and
-        // opaque ink; default headline/body strokes fail native contrast audits.
+        // Resolve against DesignGroup's opaque surface. Hierarchical primary
+        // style still fails native contrast for this nested policy copy.
         .softmaxFont(SoftmaxDesignTokens.fontBody)
-        .foregroundStyle(.primary)
+        .foregroundColor(scheme == .dark ? SoftmaxDesignTokens.Dark.ink : SoftmaxDesignTokens.Light.ink)
         .onAppear {
             drive = policy.stepEnabled
             finder = policy.templateEnabled
