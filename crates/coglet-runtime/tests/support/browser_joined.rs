@@ -487,290 +487,291 @@ async fn signed_compiled_browser_joins_opaque_store_custody() {
         b.work_router_ingest_inbox(true).unwrap(),
         Ingested::Request(id.into())
     );
-    let mut service = shared.lock().unwrap();
-    service.managed_start().unwrap();
-    service
-        .install_browser_work_boundary(&registration)
-        .unwrap();
-    assert!(
-        b.work_router_assign_for(&wb, id, true, &clock(120))
-            .is_err(),
-        "generic assignment cannot bypass runtime readiness"
-    );
-    let assigned = b
-        .work_browser_assign_for(&wb, id, true, || {
-            Ok((
-                clock(120),
-                service
-                    .browser_execution_readiness(&registration, &router, &browser, 120)
-                    .map_err(|_| coglet_hub::Error::Denied)?,
-            ))
-        })
-        .unwrap();
-    let event = json!({"source":source,"kind":"intent.assign","seq":1,"logical_time":120,"payload":assigned,"correlation_id":id});
-    service
-        .admit_browser_work(&registration, &router, &browser, &event, 120)
-        .unwrap();
-    let opened = action(&step(&mut service, &code, &manifest, 130), "browser.open");
-    dispatch(
-        &mut b,
-        &wb,
-        &mut service,
-        &registration,
-        &router,
-        &browser,
-        id,
-        &opened,
-        140,
-    );
-    receipt(
-        &mut service,
-        &browser,
-        &opened,
-        1,
-        json!({"tab_id":9,"nav_seq":1,"url":"https://example.com/redirect?q=CANARY","title":"PRIVATE_CANARY","nodes":[],"truncated":false}),
-        150,
-    );
-    let kept = action(&step(&mut service, &code, &manifest, 160), "browser.keep");
-    dispatch(
-        &mut b,
-        &wb,
-        &mut service,
-        &registration,
-        &router,
-        &browser,
-        id,
-        &kept,
-        170,
-    );
-    receipt(&mut service, &browser, &kept, 2, json!({}), 180);
-    let complete = action(
-        &step(&mut service, &code, &manifest, 190),
-        "intent.complete",
-    );
-    assert_eq!(complete["args"]["summary"], SUMMARY);
-    // A fabricated string cannot substitute for the missing opaque join.
-    assert!(
-        b.work_browser_complete(&wb, &complete["args"], || Ok((
-            clock(200),
-            service
-                .browser_work_readiness(&registration, &router, &browser, id, 200)
-                .map_err(|_| coglet_hub::Error::Denied)?
-        )))
-        .is_err()
-    );
-    let joined = service
-        .browser_joined_evidence(&registration, id, 200)
-        .unwrap();
-    let projection = serde_json::to_string(&joined).unwrap();
-    assert!(!projection.contains("CANARY"));
-    assert!(!projection.contains("https://"));
-    b.work_browser_retain_joined(WorkRole::Executor, &wb, &joined, &clock(200))
-        .unwrap();
-    a.work_browser_retain_joined(WorkRole::Origin, &wa, &joined, &clock(200))
-        .unwrap();
-    dispatch(
-        &mut b,
-        &wb,
-        &mut service,
-        &registration,
-        &router,
-        &browser,
-        id,
-        &complete,
-        200,
-    );
-    assert_eq!(
-        b.work_browser_complete(&wb, &complete["args"], || Ok((
-            clock(200),
-            service
-                .browser_work_readiness(&registration, &router, &browser, id, 200)
-                .map_err(|_| coglet_hub::Error::Denied)?
-        )))
-        .unwrap(),
-        "terminal"
-    );
-    // Same-process opaque import above is the only evidence bridge used here.
-    // The ordinary peer report alone carries no snapshot or new evidence field.
-    let report_route = json!({"method":"peer.route","correlation_id":"e".repeat(32),"household":la.household,
-        "sender":la.remote_router,"receiver":la.local_router,"origin":la.executor,"target":la.origin,
-        "actor":la.recv_actor,"capability":"intent.report","deadline":30_000_000,"payload":complete["args"]});
-    let report_input = RouteAdmissionInput {
-        mutual_enrollment: true,
-        transport_peer_hub: la.remote_router.clone(),
-        local_router_hub: la.local_router.clone(),
-        authority_current: true,
-        receiver_logical_now: Some(205),
-        limits: PeeringLimits::default(),
-    };
-    assert_eq!(
-        a.peering_admit_route(&report_input, &report_route).unwrap()["method"],
-        "peer.accepted"
-    );
-    assert_eq!(
-        a.work_router_ingest_inbox(true).unwrap(),
-        Ingested::Report {
-            request: id.into(),
-            terminal: true
-        }
-    );
-    let report = a
-        .work_browser_take_report(&wa, id, true, &clock(205), || {
-            Ok((
-                clock(205),
-                service
-                    .browser_work_readiness(&registration, &router, &browser, id, 205)
-                    .map_err(|_| coglet_hub::Error::Denied)?,
-            ))
-        })
-        .unwrap();
-    assert_eq!(report, complete["args"]);
-    let competing = rusqlite::Connection::open(&path_a).unwrap();
-    competing.busy_timeout(Duration::ZERO).unwrap();
-    let published = a
-        .work_browser_poll_report(
-            &wa,
-            id,
-            || {
-                let error = competing
-                    .execute("UPDATE peering_kill_state SET killed=1 WHERE id=1", [])
-                    .unwrap_err();
-                assert_eq!(
-                    error.sqlite_error_code(),
-                    Some(rusqlite::ErrorCode::DatabaseBusy)
-                );
+    {
+        let mut service = shared.lock().unwrap();
+        service.managed_start().unwrap();
+        service
+            .install_browser_work_boundary(&registration)
+            .unwrap();
+        assert!(
+            b.work_router_assign_for(&wb, id, true, &clock(120))
+                .is_err(),
+            "generic assignment cannot bypass runtime readiness"
+        );
+        let assigned = b
+            .work_browser_assign_for(&wb, id, true, || {
                 Ok((
-                    clock(206),
+                    clock(120),
                     service
-                        .browser_work_readiness(&registration, &router, &browser, id, 206)
+                        .browser_execution_readiness(&registration, &router, &browser, 120)
                         .map_err(|_| coglet_hub::Error::Denied)?,
                 ))
-            },
-            |body| {
-                let error = competing
-                    .execute("UPDATE peering_kill_state SET killed=1 WHERE id=1", [])
-                    .unwrap_err();
-                assert_eq!(
-                    error.sqlite_error_code(),
-                    Some(rusqlite::ErrorCode::DatabaseBusy)
-                );
-                cbor(body).unwrap()
-            },
-        )
-        .unwrap();
-    let published: Value = coglet_types::decode_profile(&published)
-        .unwrap()
-        .deserialized()
-        .unwrap();
-    assert_eq!(published["summary"], SUMMARY);
-    assert!(!published.to_string().contains("CANARY"));
-    // Generic public preparation (used by drive::dispatch) must refuse even
-    // before Stop, because it owns no current joined runtime publication guard.
-    assert!(
-        b.work_router_begin_dispatch(
-            WorkRole::Executor,
+            })
+            .unwrap();
+        let event = json!({"source":source,"kind":"intent.assign","seq":1,"logical_time":120,"payload":assigned,"correlation_id":id});
+        service
+            .admit_browser_work(&registration, &router, &browser, &event, 120)
+            .unwrap();
+        let opened = action(&step(&mut service, &code, &manifest, 130), "browser.open");
+        dispatch(
+            &mut b,
+            &wb,
+            &mut service,
+            &registration,
+            &router,
+            &browser,
             id,
-            coglet_hub::work_router::MsgKind::Report,
-            true,
-            Some(0),
-            true,
-            &clock(206)
-        )
-        .is_err()
-    );
-    let mut cancel = complete["args"].clone();
-    cancel.as_object_mut().unwrap().remove("status");
-    cancel.as_object_mut().unwrap().remove("summary");
-    a.work_router_cancel(&wa, &cancel, &clock(207)).unwrap();
-    assert!(
-        a.work_browser_poll_report(
-            &wa,
+            &opened,
+            140,
+        );
+        receipt(
+            &mut service,
+            &browser,
+            &opened,
+            1,
+            json!({"tab_id":9,"nav_seq":1,"url":"https://example.com/redirect?q=CANARY","title":"PRIVATE_CANARY","nodes":[],"truncated":false}),
+            150,
+        );
+        let kept = action(&step(&mut service, &code, &manifest, 160), "browser.keep");
+        dispatch(
+            &mut b,
+            &wb,
+            &mut service,
+            &registration,
+            &router,
+            &browser,
             id,
-            || panic!("ordinary origin cancel must fence before observing runtime"),
-            |_| panic!("cancelled success publication")
-        )
-        .is_err()
-    );
-    let cancel_plan = a
-        .work_router_begin_dispatch(
+            &kept,
+            170,
+        );
+        receipt(&mut service, &browser, &kept, 2, json!({}), 180);
+        let complete = action(
+            &step(&mut service, &code, &manifest, 190),
+            "intent.complete",
+        );
+        assert_eq!(complete["args"]["summary"], SUMMARY);
+        // A fabricated string cannot substitute for the missing opaque join.
+        assert!(
+            b.work_browser_complete(&wb, &complete["args"], || Ok((
+                clock(200),
+                service
+                    .browser_work_readiness(&registration, &router, &browser, id, 200)
+                    .map_err(|_| coglet_hub::Error::Denied)?
+            )))
+            .is_err()
+        );
+        let joined = service
+            .browser_joined_evidence(&registration, id, 200)
+            .unwrap();
+        let projection = serde_json::to_string(&joined).unwrap();
+        assert!(!projection.contains("CANARY"));
+        assert!(!projection.contains("https://"));
+        b.work_browser_retain_joined(WorkRole::Executor, &wb, &joined, &clock(200))
+            .unwrap();
+        a.work_browser_retain_joined(WorkRole::Origin, &wa, &joined, &clock(200))
+            .unwrap();
+        dispatch(
+            &mut b,
+            &wb,
+            &mut service,
+            &registration,
+            &router,
+            &browser,
+            id,
+            &complete,
+            200,
+        );
+        assert_eq!(
+            b.work_browser_complete(&wb, &complete["args"], || Ok((
+                clock(200),
+                service
+                    .browser_work_readiness(&registration, &router, &browser, id, 200)
+                    .map_err(|_| coglet_hub::Error::Denied)?
+            )))
+            .unwrap(),
+            "terminal"
+        );
+        // Same-process opaque import above is the only evidence bridge used here.
+        // The ordinary peer report alone carries no snapshot or new evidence field.
+        let report_route = json!({"method":"peer.route","correlation_id":"e".repeat(32),"household":la.household,
+        "sender":la.remote_router,"receiver":la.local_router,"origin":la.executor,"target":la.origin,
+        "actor":la.recv_actor,"capability":"intent.report","deadline":30_000_000,"payload":complete["args"]});
+        let report_input = RouteAdmissionInput {
+            mutual_enrollment: true,
+            transport_peer_hub: la.remote_router.clone(),
+            local_router_hub: la.local_router.clone(),
+            authority_current: true,
+            receiver_logical_now: Some(205),
+            limits: PeeringLimits::default(),
+        };
+        assert_eq!(
+            a.peering_admit_route(&report_input, &report_route).unwrap()["method"],
+            "peer.accepted"
+        );
+        assert_eq!(
+            a.work_router_ingest_inbox(true).unwrap(),
+            Ingested::Report {
+                request: id.into(),
+                terminal: true
+            }
+        );
+        let report = a
+            .work_browser_take_report(&wa, id, true, &clock(205), || {
+                Ok((
+                    clock(205),
+                    service
+                        .browser_work_readiness(&registration, &router, &browser, id, 205)
+                        .map_err(|_| coglet_hub::Error::Denied)?,
+                ))
+            })
+            .unwrap();
+        assert_eq!(report, complete["args"]);
+        let competing = rusqlite::Connection::open(&path_a).unwrap();
+        competing.busy_timeout(Duration::ZERO).unwrap();
+        let published = a
+            .work_browser_poll_report(
+                &wa,
+                id,
+                || {
+                    let error = competing
+                        .execute("UPDATE peering_kill_state SET killed=1 WHERE id=1", [])
+                        .unwrap_err();
+                    assert_eq!(
+                        error.sqlite_error_code(),
+                        Some(rusqlite::ErrorCode::DatabaseBusy)
+                    );
+                    Ok((
+                        clock(206),
+                        service
+                            .browser_work_readiness(&registration, &router, &browser, id, 206)
+                            .map_err(|_| coglet_hub::Error::Denied)?,
+                    ))
+                },
+                |body| {
+                    let error = competing
+                        .execute("UPDATE peering_kill_state SET killed=1 WHERE id=1", [])
+                        .unwrap_err();
+                    assert_eq!(
+                        error.sqlite_error_code(),
+                        Some(rusqlite::ErrorCode::DatabaseBusy)
+                    );
+                    cbor(body).unwrap()
+                },
+            )
+            .unwrap();
+        let published: Value = coglet_types::decode_profile(&published)
+            .unwrap()
+            .deserialized()
+            .unwrap();
+        assert_eq!(published["summary"], SUMMARY);
+        assert!(!published.to_string().contains("CANARY"));
+        // Generic public preparation (used by drive::dispatch) must refuse even
+        // before Stop, because it owns no current joined runtime publication guard.
+        assert!(
+            b.work_router_begin_dispatch(
+                WorkRole::Executor,
+                id,
+                coglet_hub::work_router::MsgKind::Report,
+                true,
+                Some(0),
+                true,
+                &clock(206)
+            )
+            .is_err()
+        );
+        let mut cancel = complete["args"].clone();
+        cancel.as_object_mut().unwrap().remove("status");
+        cancel.as_object_mut().unwrap().remove("summary");
+        a.work_router_cancel(&wa, &cancel, &clock(207)).unwrap();
+        assert!(
+            a.work_browser_poll_report(
+                &wa,
+                id,
+                || panic!("ordinary origin cancel must fence before observing runtime"),
+                |_| panic!("cancelled success publication")
+            )
+            .is_err()
+        );
+        let cancel_plan = a
+            .work_router_begin_dispatch(
+                WorkRole::Origin,
+                id,
+                coglet_hub::work_router::MsgKind::Cancel,
+                true,
+                Some(0),
+                true,
+                &clock(207),
+            )
+            .unwrap()
+            .unwrap();
+        a.work_router_poll_dispatch(
             WorkRole::Origin,
             id,
-            coglet_hub::work_router::MsgKind::Cancel,
-            true,
+            &cancel_plan,
             Some(0),
-            true,
-            &clock(207),
+            || clock(207),
+            || (),
         )
-        .unwrap()
         .unwrap();
-    a.work_router_poll_dispatch(
-        WorkRole::Origin,
-        id,
-        &cancel_plan,
-        Some(0),
-        || clock(207),
-        || (),
-    )
-    .unwrap();
-    let cancel_route = cancel_plan.route;
-    assert_eq!(cancel_route["payload"], cancel);
-    assert_eq!(
-        b.peering_admit_route(&input, &cancel_route).unwrap()["method"],
-        "peer.accepted"
-    );
-    assert_eq!(
-        b.work_router_ingest_inbox(true).unwrap(),
-        Ingested::Cancel(id.into())
-    );
-    assert!(
-        b.work_browser_complete(&wb, &complete["args"], || Ok((
-            clock(208),
-            service
-                .browser_work_readiness(&registration, &router, &browser, id, 208)
-                .map_err(|_| coglet_hub::Error::Denied)?
-        )))
-        .is_err(),
-        "ordinary executor cancel fences terminal retry publication"
-    );
-    // A later local fence invalidates current readiness, not historical evidence.
-    b.work_browser_fence_local(id, &mut service).unwrap();
-    assert!(
-        b.work_router_begin_dispatch(
-            WorkRole::Executor,
-            id,
-            coglet_hub::work_router::MsgKind::Report,
-            true,
-            Some(0),
-            true,
-            &clock(210)
-        )
-        .is_err()
-    );
-    assert!(
-        a.work_browser_poll_report(
-            &wa,
-            id,
-            || Ok((
-                clock(210),
+        let cancel_route = cancel_plan.route;
+        assert_eq!(cancel_route["payload"], cancel);
+        assert_eq!(
+            b.peering_admit_route(&input, &cancel_route).unwrap()["method"],
+            "peer.accepted"
+        );
+        assert_eq!(
+            b.work_router_ingest_inbox(true).unwrap(),
+            Ingested::Cancel(id.into())
+        );
+        assert!(
+            b.work_browser_complete(&wb, &complete["args"], || Ok((
+                clock(208),
                 service
-                    .browser_work_readiness(&registration, &router, &browser, id, 210)
+                    .browser_work_readiness(&registration, &router, &browser, id, 208)
                     .map_err(|_| coglet_hub::Error::Denied)?
-            )),
-            |_| panic!("fenced report must never be published")
-        )
-        .is_err()
-    );
-    assert!(
-        service
-            .browser_work_readiness(&registration, &router, &browser, id, 210)
+            )))
+            .is_err(),
+            "ordinary executor cancel fences terminal retry publication"
+        );
+        // A later local fence invalidates current readiness, not historical evidence.
+        b.work_browser_fence_local(id, &mut service).unwrap();
+        assert!(
+            b.work_router_begin_dispatch(
+                WorkRole::Executor,
+                id,
+                coglet_hub::work_router::MsgKind::Report,
+                true,
+                Some(0),
+                true,
+                &clock(210)
+            )
             .is_err()
-    );
-    assert!(
-        service
-            .browser_joined_evidence(&registration, id, 210)
-            .is_ok()
-    );
-    drop(service);
+        );
+        assert!(
+            a.work_browser_poll_report(
+                &wa,
+                id,
+                || Ok((
+                    clock(210),
+                    service
+                        .browser_work_readiness(&registration, &router, &browser, id, 210)
+                        .map_err(|_| coglet_hub::Error::Denied)?
+                )),
+                |_| panic!("fenced report must never be published")
+            )
+            .is_err()
+        );
+        assert!(
+            service
+                .browser_work_readiness(&registration, &router, &browser, id, 210)
+                .is_err()
+        );
+        assert!(
+            service
+                .browser_joined_evidence(&registration, id, 210)
+                .is_ok()
+        );
+    } // Retire the synchronous runtime guard before async registration sampling.
     let mut missing = request.clone();
     missing["request"] = json!("4".repeat(32));
     a.work_router_admit_request(&wa, &missing, &clock(220))
