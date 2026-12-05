@@ -13,6 +13,8 @@ struct State {
     cancel: AtomicBool,
     active: AtomicUsize,
     polls: AtomicUsize,
+    io_polls: AtomicUsize,
+    pending: AtomicUsize,
     acknowledged: AtomicUsize,
     dropped: AtomicUsize,
     entered: AtomicBool,
@@ -50,7 +52,11 @@ impl ReplyPublication for Registration {
         if self.0.refuse.load(Ordering::SeqCst) || self.0.cancel.load(Ordering::SeqCst) {
             return Err(PublicationRefused);
         }
+        self.0.io_polls.fetch_add(1, Ordering::SeqCst);
         poll()
+    }
+    fn pending(&self) {
+        self.0.pending.fetch_add(1, Ordering::SeqCst);
     }
     fn acknowledged(&self) {
         self.0.acknowledged.fetch_add(1, Ordering::SeqCst);
@@ -124,12 +130,23 @@ async fn pair(state: Arc<State>, wrong_correlation: bool, failure: bool) -> Peer
     pairs(vec![state], wrong_correlation, failure).await
 }
 async fn pairs(states: Vec<Arc<State>>, wrong_correlation: bool, failure: bool) -> PeerPair {
-    let pair = PeerPair::with_handler(Some(Arc::new(Handler {
-        states,
-        next: AtomicUsize::new(0),
-        wrong_correlation,
-        failure,
-    })))
+    pairs_window(states, wrong_correlation, failure, None).await
+}
+async fn pairs_window(
+    states: Vec<Arc<State>>,
+    wrong_correlation: bool,
+    failure: bool,
+    window: Option<u32>,
+) -> PeerPair {
+    let pair = PeerPair::with_handler_window(
+        Some(Arc::new(Handler {
+            states,
+            next: AtomicUsize::new(0),
+            wrong_correlation,
+            failure,
+        })),
+        window,
+    )
     .await;
     let (a, b) = (pair.a_ep.id(), pair.b_ep.id());
     let reply = pair
@@ -234,6 +251,65 @@ async fn guarded_peering_validates_correlation_before_any_publication_poll() {
     assert_eq!(state.acknowledged.load(Ordering::SeqCst), 0);
     pair.close().await;
 }
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn guarded_peering_pending_wake_rechecks_before_another_actual_write() {
+    for revoke in [false, true] {
+        let state = Arc::new(State::default());
+        // Both limits are fixed BEFORE connection establishment. Even this
+        // compact accepted frame exceeds sixteen bytes; don't assume that a
+        // nonreading peer alone forces Pending.
+        let pair = pairs_window(vec![state.clone()], false, false, Some(16)).await;
+        let mut recv = begin(&pair).await;
+        until(|| state.pending.load(Ordering::SeqCst) > 0).await;
+        if revoke {
+            let _gate = state.hold.lock().unwrap();
+            state.refuse.store(true, Ordering::SeqCst);
+        }
+        let writes_at_revoke = state.io_polls.load(Ordering::SeqCst);
+        if revoke {
+            // Reading makes real flow-control credit available and wakes the
+            // actual publisher. Its fresh check must refuse, never finish.
+            reset(recv).await;
+            assert_eq!(state.io_polls.load(Ordering::SeqCst), writes_at_revoke);
+            assert_eq!(state.acknowledged.load(Ordering::SeqCst), 0);
+        } else {
+            let bytes = tokio::time::timeout(Duration::from_secs(5), recv.read_to_end(4096))
+                .await
+                .unwrap()
+                .unwrap();
+            let mut cursor = std::io::Cursor::new(bytes);
+            assert_eq!(
+                read_frame(&mut cursor).await.unwrap(),
+                peer_accepted(&"d1".repeat(16))
+            );
+            assert_eq!(cursor.position() as usize, cursor.get_ref().len());
+            until(|| state.acknowledged.load(Ordering::SeqCst) == 1).await;
+        }
+        until(|| state.dropped.load(Ordering::SeqCst) == 1).await;
+        pair.close().await;
+    }
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn guarded_peering_pending_cancellation_does_not_need_another_write_wake() {
+    let state = Arc::new(State::default());
+    let pair = pairs_window(vec![state.clone()], false, false, Some(16)).await;
+    let recv = begin(&pair).await;
+    until(|| state.pending.load(Ordering::SeqCst) > 0).await;
+    let writes = {
+        let _gate = state.hold.lock().unwrap();
+        state.cancel.store(true, Ordering::SeqCst);
+        state.io_polls.load(Ordering::SeqCst)
+    };
+    state.cancelled.notify_waiters();
+    // Do NOT read/return credit until registration is already retired.
+    until(|| state.dropped.load(Ordering::SeqCst) == 1).await;
+    assert_eq!(state.io_polls.load(Ordering::SeqCst), writes);
+    assert_eq!(state.acknowledged.load(Ordering::SeqCst), 0);
+    reset(recv).await;
+    pair.close().await;
+}
+
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
 async fn identical_concurrent_routes_keep_separate_invocation_registrations() {
     let refused = Arc::new(State::default());

@@ -117,9 +117,28 @@ impl PeerPair {
     }
 
     async fn with_handler(route_handler: Option<Arc<dyn PeeringHandler>>) -> Self {
+        Self::with_handler_window(route_handler, None).await
+    }
+
+    async fn with_handler_window(
+        route_handler: Option<Arc<dyn PeeringHandler>>,
+        window: Option<u32>,
+    ) -> Self {
+        let transport = || {
+            let builder = iroh::endpoint::QuicTransportConfig::builder();
+            if let Some(window) = window {
+                builder
+                    .send_window(u64::from(window))
+                    .stream_receive_window(window.into())
+                    .build()
+            } else {
+                builder.build()
+            }
+        };
         let household = "22".repeat(16);
         let a_ep = Endpoint::builder(presets::Minimal)
             .alpns(vec![PEERING_ALPN.to_vec()])
+            .transport_config(transport())
             .bind_addr(std::net::SocketAddr::from(([127, 0, 0, 1], 0)))
             .unwrap()
             .bind()
@@ -127,6 +146,7 @@ impl PeerPair {
             .unwrap();
         let b_ep = Endpoint::builder(presets::Minimal)
             .alpns(vec![PEERING_ALPN.to_vec()])
+            .transport_config(transport())
             .bind_addr(std::net::SocketAddr::from(([127, 0, 0, 1], 0)))
             .unwrap()
             .bind()
