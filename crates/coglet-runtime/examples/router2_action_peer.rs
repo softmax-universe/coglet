@@ -31,6 +31,8 @@ use std::{
 use tokio::io::AsyncWriteExt;
 #[path = "../../coglet-mock/examples/support/router2_backend.rs"]
 pub mod backend;
+#[path = "support/router2_handler_trace.rs"]
+mod handler_trace;
 #[allow(dead_code)]
 #[path = "support/router2_native_oracle.rs"]
 mod native_oracle;
@@ -111,7 +113,7 @@ async fn main() -> Result<(), Error> {
         .iter()
         .map(|m| m.as_str().ok_or("method"))
         .collect::<Result<_, _>>()?;
-    let root = tempfile::tempdir()?;
+    let mut root = handler_trace::Custody::new()?;
     // Router-wall seconds the device authority samples; only the final grant-expiry probes move it.
     let authority_clock = Arc::new(AtomicU64::new(NOW));
     if expected["router_wall_seconds"] != NOW {
@@ -221,7 +223,11 @@ async fn main() -> Result<(), Error> {
         device,
         Role::Device,
     )?;
-    let serving = tokio::spawn(device_session.clone().serve(handler.clone()));
+    let observed = Arc::new(handler_trace::Observed {
+        inner: handler.clone(),
+        trace: root.trace.clone(),
+    });
+    let serving = tokio::spawn(device_session.clone().serve(observed));
     let enrolled = device_session.request(json!({"method":"hub.enroll","target":null,"timeout_ms":2000,"correlation_id":"ff".repeat(16),"params":{"invite":invite,"offer":{"versions":["2.0"]}}})).await?;
     if enrolled["result"]["selection"]["version"] != "2.0" {
         return Err("real router enrollment failed".into());
@@ -310,8 +316,28 @@ async fn main() -> Result<(), Error> {
             let (mut send, mut recv) = connection.open_bi().await?;
             wire::write_frame(&mut send, &frame).await?;
             send.finish()?;
-            let reply =
-                tokio::time::timeout(Duration::from_secs(8), wire::read_frame(&mut recv)).await??;
+            let received =
+                tokio::time::timeout(Duration::from_secs(8), wire::read_frame(&mut recv)).await;
+            let reply = match received {
+                Ok(Ok(reply)) => reply,
+                other => {
+                    let error = format!("receiver frame failed for {method} {id}#{nth}: {other:?}");
+                    // Capture original bytes BEFORE serving retirement or any recovery.
+                    if let Err(capture) = root.capture(&wal, &frame, &error) {
+                        eprintln!(
+                            "failure snapshot error (original root still retained): {capture}"
+                        );
+                    }
+                    serving.abort();
+                    let retirement = serving.await;
+                    eprintln!("receiver retirement after failure: {retirement:?}");
+                    let drained = root.trace.drain().await;
+                    eprintln!(
+                        "observed callback futures drained={drained}; native worker retirement NOT established"
+                    );
+                    return Err(error.into());
+                }
+            };
             match &kind {
                 Some(kind) => {
                     let prior = first_reply.get(&id).map(|(_, original)| original);
@@ -386,6 +412,7 @@ async fn main() -> Result<(), Error> {
     tokio::task::spawn_blocking(move || oracle::verify(&verify_wal, &expected)).await??;
     endpoint.close().await;
     router.close().await?;
+    root.success();
     Ok(())
 }
 

@@ -283,6 +283,28 @@ The live deadline is numerically below Unix seconds and returns `unavailable`:
 this rejection-only fixture has no adapter and does not qualify positive action
 admission, Kernel clock mapping or sender policy. Those groups remain pending.
 
+The action peer wraps the actual DeviceHandler with fixture-local callback tracing.
+It preserves manage streaming and reply-publication delegation, records original
+request IDs/methods, callback completion versus future destruction, the actual
+Session deadline state and streaming rejection/transport-error distinctions. On a
+receiver-frame failure it first copies the original WAL bytes and request/error/trace
+into `failure-observed.wal` and `failure-observation.json` under the fixture root,
+BEFORE intentional serving retirement or recovery. A failed WAL copy is recorded
+without suppressing the request/error observation. The raw copy is not an
+exclusive-lock-consistent terminal-state oracle.
+
+After aborting the serving task, the fixture separately waits (boundedly) for the
+observed callback futures to be destroyed: aborting Session's parent task alone
+does not drain its JoinSet children. Underlying callback futures drop before the
+observer guard signals retirement. The retained `handler-trace.json` includes an
+active-callback count, so an undrained early-error snapshot cannot imply retirement.
+Every error/panic keeps the original fixture root, printed as
+`COGLET_ROUTER_FAILURE_CUSTODY`; successful fixtures still clean up. These are local
+files and must be archived before an ephemeral worker workspace is destroyed.
+Completion does not prove transport reply validation/publication, and callback
+future destruction does not establish native blocking-worker retirement. A later
+passing run does not diagnose a previously retained reset failure.
+
 `router2_caps_peer` installs an actual signed patch requiring `test.echo` under
 capable policy, retires the stopped handler, and withdraws only its local catalog
 entry. Refused `hub.start` must preserve exact original WAL bytes, install identity
