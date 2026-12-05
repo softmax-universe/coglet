@@ -37,7 +37,7 @@ impl FaceOrigin {
         env.config.catalog = json!([{"events":["intent.report","speech.work_intent","speech.start","speech.end","speech.barge_in","speech.work_done"],"reads":[],"actions":GRANTS,"exclusive":["audio.mic","audio.speaker"]}]);
         env.config.grants = json!({"coglet":env.coglet,"operations":["intent.request","intent.cancel","intent.report","speech.work_intent","speech.work_result","speech.speak_chunk","speech.start","speech.end","speech.barge_in","speech.work_done"],"resources":["audio.mic","audio.speaker"]});
         env.restart_handler().await;
-        let mut configured = json!({"catalog_sha256":INTENT_PIN,"speech_source":speech_source,"router_source":router_source,"executor":binding.browser_executor,"timeout_us":if matches!(mode, "timeout" | "queued-timeout" | "lost-link") {890} else {29_999_890},"browser":binding});
+        let mut configured = json!({"catalog_sha256":INTENT_PIN,"speech_source":speech_source,"router_source":router_source,"executor":binding.browser_executor,"timeout_us":if matches!(mode, "timeout" | "queued-timeout" | "lost-link" | "denied-after-deadline") {890} else {29_999_890},"browser":binding});
         if mode == "missing-catalog" {
             // A historical selected catalog is NOT silently upgraded to do.
             configured["catalog_sha256"] =
@@ -333,7 +333,27 @@ impl FaceOrigin {
                 .is_err(),
             "generic transport cannot escape the current joined writer"
         );
-        if self.mode == "denied-before-write" {
+        if matches!(
+            self.mode.as_str(),
+            "denied-before-write" | "denied-after-deadline"
+        ) {
+            let now = if self.mode == "denied-after-deadline" {
+                let deadline = self.request_action["args"]["deadline"].as_u64().unwrap();
+                // The report has been consumed but no result reserved. The
+                // original timer must not create a competing result.
+                assert!(
+                    try_step_granted(&mut service, &self.code, &self.manifest, deadline, GRANTS)
+                        .is_none()
+                );
+                assert!(
+                    service
+                        .prepare_browser_result_dispatch(&self.speech, id, result_id, deadline)
+                        .is_err()
+                );
+                deadline
+            } else {
+                211
+            };
             db.execute("UPDATE peering_kill_state SET killed=1 WHERE id=1", [])
                 .unwrap();
             assert!(
@@ -345,25 +365,25 @@ impl FaceOrigin {
             );
             assert!(
                 service
-                    .prepare_browser_permission_failure_dispatch(&self.speech, id, result_id, 211)
+                    .prepare_browser_permission_failure_dispatch(&self.speech, id, result_id, now)
                     .is_err(),
                 "no manufactured failure before refusal"
             );
             service
-                .reject_browser_result_disclosure(&self.speech, id, result_id, 211)
+                .reject_browser_result_disclosure(&self.speech, id, result_id, now)
                 .unwrap();
             assert!(
                 service
-                    .reject_browser_result_disclosure(&self.speech, id, result_id, 211)
+                    .reject_browser_result_disclosure(&self.speech, id, result_id, now)
                     .is_err()
             );
             assert!(
                 service
-                    .prepare_browser_result_dispatch(&self.speech, id, result_id, 211)
+                    .prepare_browser_result_dispatch(&self.speech, id, result_id, now)
                     .is_err()
             );
             let release = action(
-                &step_granted(&mut service, &self.code, &self.manifest, 212, GRANTS),
+                &step_granted(&mut service, &self.code, &self.manifest, now + 1, GRANTS),
                 "speech.work_result",
             );
             assert_eq!(
@@ -378,12 +398,12 @@ impl FaceOrigin {
             );
             let release_id = release["id"].as_str().unwrap();
             let mut cursor = service
-                .prepare_browser_permission_failure_dispatch(&self.speech, id, release_id, 213)
+                .prepare_browser_permission_failure_dispatch(&self.speech, id, release_id, now + 2)
                 .unwrap();
             let mut bytes = Vec::new();
             assert!(matches!(
                 service
-                    .poll_browser_result_dispatch(&self.speech, &mut cursor, 213, |frame| {
+                    .poll_browser_result_dispatch(&self.speech, &mut cursor, now + 2, |frame| {
                         bytes.extend_from_slice(frame);
                         std::task::Poll::Ready(Ok(frame.len()))
                     })
@@ -399,18 +419,24 @@ impl FaceOrigin {
             assert!(!frame.to_string().contains("CANARY"));
             assert!(
                 service
-                    .prepare_browser_permission_failure_dispatch(&self.speech, id, release_id, 214)
+                    .prepare_browser_permission_failure_dispatch(
+                        &self.speech,
+                        id,
+                        release_id,
+                        now + 3
+                    )
                     .is_err()
             );
             assert!(
                 service
-                    .poll_browser_result_dispatch(&self.speech, &mut cursor, 214, |_| panic!(
+                    .poll_browser_result_dispatch(&self.speech, &mut cursor, now + 3, |_| panic!(
                         "no duplicate fixed failure"
                     ))
                     .is_err()
             );
             assert!(
-                try_step_granted(&mut service, &self.code, &self.manifest, 214, GRANTS).is_none()
+                try_step_granted(&mut service, &self.code, &self.manifest, now + 3, GRANTS)
+                    .is_none()
             );
             assert_eq!(
                 serde_json::to_value(service.browser_report_receipt(id).unwrap()).unwrap(),
@@ -424,6 +450,12 @@ impl FaceOrigin {
             })
             .unwrap()
             .unwrap();
+        assert!(
+            service
+                .reject_browser_result_disclosure(&self.speech, id, result_id, 211)
+                .is_err(),
+            "even an unwritten RESERVED success cannot be replaced"
+        );
         let mut bytes = Vec::new();
         if self.mode.starts_with("fence-") {
             // Only a prefix of the ordinary length header has escaped. A fence

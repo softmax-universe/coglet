@@ -548,10 +548,9 @@ async fn browser_face_unavailable_work_tests() {
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 #[ignore = "requires both qualified compiled consumers; portable origin restart gate"]
 async fn browser_face_permission_release_tests() {
-    run_compiled_browser_case(Some(
-        &json!({"with_face":true,"face_mode":"denied-before-write"}),
-    ))
-    .await;
+    for mode in ["denied-before-write", "denied-after-deadline"] {
+        run_compiled_browser_case(Some(&json!({"with_face":true,"face_mode":mode}))).await;
+    }
 }
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 #[ignore = "requires both qualified compiled consumers; portable origin restart gate"]

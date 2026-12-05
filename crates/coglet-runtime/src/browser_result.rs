@@ -13,8 +13,9 @@ impl RuntimeService {
     /// Trusted-local final writer may refuse an unprepared success. This grants
     /// no effect/disclosure: it permanently burns that success and journals only
     /// the existing runtime.action_rejected receipt for compiled Face to handle.
-    /// Caller invokes this only for an actual return-authority denial, not I/O
-    /// uncertainty. A reserved/partially written result is NEVER replaceable.
+    /// Caller invokes this only for an actual return-authority denial (including
+    /// the original deadline), not I/O uncertainty. An expired success may be
+    /// burned, never published. A reserved/partially written result is NEVER replaceable.
     pub fn reject_browser_result_disclosure(
         &mut self,
         speech: &SurfaceSession,
@@ -32,7 +33,9 @@ impl RuntimeService {
         {
             return Err("unavailable: browser result already reserved or refused".into());
         }
-        self.check_browser_result(speech, request, action, now)?;
+        // Expiry may refuse a never-started success too. Do not backdate the
+        // authority check: current speech grants/lifecycle/config still apply.
+        self.check_browser_result_for_refusal(speech, request, action, now, true)?;
         let intent = self
             .state
             .runtime
@@ -88,6 +91,16 @@ impl RuntimeService {
         request: &str,
         action: &str,
         now: u64,
+    ) -> Result<()> {
+        self.check_browser_result_for_refusal(session, request, action, now, false)
+    }
+    fn check_browser_result_for_refusal(
+        &self,
+        session: &SurfaceSession,
+        request: &str,
+        action: &str,
+        now: u64,
+        refusing_unreserved: bool,
     ) -> Result<()> {
         self.require_managed_running()?;
         if !self.store.is_healthy()
@@ -175,7 +188,9 @@ impl RuntimeService {
                 error["retryable"] = json!(false);
                 result["args"]["value"] == error
             });
-        if !permission_release && !timeout && (elapsed || (receipt.is_none() && !admission_failure))
+        if !permission_release
+            && !timeout
+            && ((!refusing_unreserved && elapsed) || (receipt.is_none() && !admission_failure))
         {
             return Err("permission_denied: browser result lacks current joined receipt".into());
         }
@@ -213,6 +228,7 @@ impl RuntimeService {
             || self.surface_epoch(&original.surface) != pin.router_epoch
             || (!timeout
                 && !permission_release
+                && !refusing_unreserved
                 && receipt.is_some_and(|r| r.tuple["deadline"].as_u64().is_none_or(|d| now >= d)))
         {
             return Err("permission_denied: original browser result authority fenced".into());
