@@ -272,6 +272,9 @@ struct ResultFixture {
 }
 impl ResultFixture {
     fn new(status: &str, value: Value) -> Self {
+        Self::new_at_boundary(status, value, true)
+    }
+    fn new_at_boundary(status: &str, value: Value, prepared: bool) -> Self {
         let mut f = Fixture::new();
         let mut setup = f.setup.clone();
         let owner = setup["manifest"]["id"].as_str().unwrap().to_owned();
@@ -336,9 +339,12 @@ impl ResultFixture {
         );
         f.service.record_surface_epoch(router.surface(), 1).unwrap();
         f.service.record_surface_epoch(speech.surface(), 1).unwrap();
-        f.service
-            .prepare_dispatch(&router, request["request"].as_str().unwrap(), 110)
-            .unwrap();
+        if prepared {
+            f.service
+                .prepare_dispatch(&router, request["request"].as_str().unwrap(), 110)
+                .unwrap();
+        }
+        f.setup = setup;
         Self {
             fixture: f,
             router,
@@ -538,6 +544,41 @@ fn browser_stop_fences_before_unresolved_observation_backpressure() {
         .unwrap();
     assert_eq!(f.service.state.surface_sequences[f.browser.surface()].0, 2);
     assert!(f.service.state.browser_custody.work[&id].fenced);
+}
+#[test]
+fn browser_origin_restart_retires_unprepared_and_prepared_requests_before_first_report() {
+    for prepared in [false, true] {
+        let f = ResultFixture::new_at_boundary(
+            "succeeded",
+            json!({"status":"succeeded","summary":SUMMARY}),
+            prepared,
+        );
+        let wal = f.fixture.dir.path().join("face-wal");
+        drop(f.fixture.service);
+        let mut reopened =
+            RuntimeService::open_with_catalog(&wal, &f.fixture.setup, 128, f.fixture.catalog)
+                .unwrap();
+        reopened.managed_start().unwrap();
+        let id = f.request["request"].as_str().unwrap();
+        assert!(reopened.state.browser_custody.retired_reports.contains(id));
+        // Probe-only negotiated sessions retain the original epochs, unlike a
+        // live attached reconnect (which independently requires a newer epoch).
+        assert_eq!(f.router.grant_epoch(), 1);
+        assert!(reopened.prepare_dispatch(&f.router, id, 130).is_err());
+        let mut report = f.request.clone();
+        for key in ["app", "kind", "text"] {
+            report.as_object_mut().unwrap().remove(key);
+        }
+        report["status"] = json!("succeeded");
+        report["summary"] = json!(SUMMARY);
+        let event = event(f.router.surface(), "intent.report", 1, report);
+        assert!(
+            reopened
+                .admit_browser_report(&f.router, &event, 130)
+                .is_err()
+        );
+        assert!(reopened.browser_report_receipt(id).is_err());
+    }
 }
 #[test]
 fn browser_result_failed_admission_releases_only_exact_sanitized_error() {

@@ -625,7 +625,7 @@ impl FaceOrigin {
             .unwrap();
         let raw = json!({"entries":{"speech.work":[]},"operations":{"speech.work_result":{"entry":"speech.work","direction":"action","input":"https://coglet.dev/spec/messages/speech.schema.json#/$defs/work-result"}}}).to_string();
         shared.lock().unwrap().managed_start().unwrap();
-        for epoch in [1, 2] {
+        for epoch in [2] {
             let router = session_with_grants_epoch(
                 shared.clone(),
                 &router_source,
@@ -657,7 +657,8 @@ impl FaceOrigin {
                 let event = json!({"source":router.surface(),"kind":"intent.report","seq":1,"logical_time":216,"correlation_id":request_action["correlation_id"],"payload":report});
                 let error = service
                     .admit_browser_report(&router, &event, 216)
-                    .unwrap_err();
+                    .err()
+                    .expect("retired original report must be refused");
                 assert!(
                     error.contains("retired") || error.contains("fenced"),
                     "{error}"
@@ -695,7 +696,7 @@ impl FaceOrigin {
             &raw,
             &["speech.work_result"],
             &["speech.work_result"],
-            2,
+            3,
         );
         let mut service = shared.lock().unwrap();
         if result_id.is_none() {
