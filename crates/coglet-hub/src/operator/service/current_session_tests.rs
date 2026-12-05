@@ -172,9 +172,17 @@ async fn current_session_reconnect_stale_detach_and_service_restart() {
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn current_session_replacement_serializes_actual_sqlite_callback() {
-    let mut f = Fixture::new().await;
+    let f = Fixture::new().await;
     let old = f.pin();
-    let (next, _) = f.connect(None).await;
+    // A second QUIC connection can retire the first at the transport layer
+    // before this registry-race oracle runs. Use its still-live enrolled Session
+    // with a new service token here; the separate reconnect test covers fresh TLS.
+    let next = f
+        .service
+        .gateway_session(&f.device.id().to_string())
+        .unwrap()
+        .1;
+    assert!(next.channel_binding().is_ok());
     let service = f.service.clone();
     let path = f._root.path().join("callback.db");
     let db = rusqlite::Connection::open(&path).unwrap();
