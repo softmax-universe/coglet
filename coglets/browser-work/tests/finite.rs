@@ -79,6 +79,19 @@ fn setup() -> Memory {
         "owner":format!("coglet:{}","c".repeat(64)),"router_source":router(),"origins":["https://example.com"]})).unwrap());
     m
 }
+#[test]
+fn closed_configuration_refuses_positional_arrays_without_effects() {
+    let mut m = setup();
+    let v: serde_json::Value = serde_json::from_slice(&m.files[CONFIG_PATH]).unwrap();
+    let positional = json!([v["binding"], v["router_source"], v["owner"], v["origins"]]);
+    m.files
+        .insert(CONFIG_PATH.into(), serde_json::to_vec(&positional).unwrap());
+    assert!(matches!(
+        run(&mut m, 1, 100, &[assign()]),
+        Err(HostError::InvalidArgument)
+    ));
+    assert!(m.actions.is_empty());
+}
 fn assign() -> Event {
     event(
         "intent.assign",
@@ -126,7 +139,7 @@ fn opened() -> serde_json::Value {
 fn finite_open_keep_complete_and_no_page_material_in_guest_state_or_completion() {
     let mut m = setup();
     let a = assign();
-    run(&mut m, 1, 100, &[a.clone()]).unwrap();
+    run(&mut m, 1, 100, std::slice::from_ref(&a)).unwrap();
     assert_eq!(m.actions.len(), 1);
     assert_eq!(m.actions[0].capability, "browser.open");
     assert_eq!(m.actions[0].args.len(), 2);

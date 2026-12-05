@@ -43,6 +43,7 @@ use serde_json::{Value, json};
 use sha2::{Digest, Sha256};
 
 mod adapter;
+mod browser;
 mod memory_executor;
 pub use adapter::{
     ActOutcome, ActionRecord, AdapterEpoch, AdapterNow, MAX_ACTION_AHEAD_US, MAX_ACTIONS,
@@ -320,6 +321,7 @@ pub(crate) fn initialize(db: &Connection) -> Result<()> {
     )?;
     adapter::initialize(db)?;
     memory_executor::initialize(db)?;
+    browser::initialize(db)?;
     Ok(())
 }
 
@@ -1400,6 +1402,11 @@ impl Store {
             .db
             .transaction_with_behavior(TransactionBehavior::Immediate)?;
         let (item, link) = guard_item(&tx, WorkRole::Executor, request)?;
+        if browser::guard(&tx, WorkRole::Executor, request)? {
+            // No assignment until the safe private execution/receipt bridge is installed.
+            coglet_runtime::browser_work::require_browser_private_transport()
+                .map_err(|_| Error::Unavailable)?;
+        }
         if consumer.is_some() && link.private.is_some() {
             return Err(Error::Denied);
         }
@@ -1498,7 +1505,12 @@ fn admit_request_tx(
     request: &Value,
     now: &WorkClock,
 ) -> Result<(WorkReceipt, bool)> {
-    intent_contract::validate_payload("intent.request", request)?;
+    // Shape check only: selected per-link catalog below decides interpretation.
+    intent_contract::validate_payload_at_pin(
+        coglet_types_current::browser_work::INTENT_PIN,
+        "intent.request",
+        request,
+    )?;
     let id = field(request, "request")?.to_owned();
     let (owner, executor) = (field(request, "owner")?, field(request, "executor")?);
     let deadline = num(request, "deadline")?;
@@ -1512,6 +1524,7 @@ fn admit_request_tx(
         .optional()?
         .ok_or(Error::Denied)?;
     let link = load_link(tx, &link_id)?;
+    browser::validate(tx, &link_id, "intent.request", request)?;
     check_witness(tx, &link.witness, Some(w), now.unix_s)?;
     let d = digest(request)?;
     if let Some(old) = load_item(tx, WorkRole::Origin, &id)? {
@@ -1536,6 +1549,7 @@ fn admit_request_tx(
         return Err(Error::Full);
     }
     let wd = link.witness.digest()?;
+    browser::retain(tx, WorkRole::Origin, &link_id, request)?;
     tx.execute(
         "INSERT INTO work_router_items(role,request,link,digest,body,state,witness_digest,deadline,local_deadline)
          VALUES('origin',?1,?2,?3,?4,'admitted',?5,?6,?6)",
@@ -1614,6 +1628,11 @@ fn complete_tx(
         }
         return Err(Error::Conflict(0));
     }
+    if browser::guard(tx, WorkRole::Executor, &id)? {
+        // A guest summary is never joined authenticated open/keep evidence.
+        // The forthcoming receipt bridge must replace this refusal, not bypass it.
+        return Err(Error::Unavailable);
+    }
     if item.state != "assigned" || tuple(&skeleton(&item)?)? != tuple(report)? {
         return Err(Error::Denied);
     }
@@ -1683,7 +1702,12 @@ fn apply_inner(tx: &Transaction<'_>, s: &StagedItem) -> Result<Ingested> {
         CAP_REPORT => WorkRole::Origin,
         _ => return Err(Error::Denied),
     };
-    intent_contract::validate_payload(&s.capability, &s.payload)?;
+    // Structural union validation is not catalog negotiation. Exact link pin is checked below.
+    intent_contract::validate_payload_at_pin(
+        coglet_types_current::browser_work::INTENT_PIN,
+        &s.capability,
+        &s.payload,
+    )?;
     let request = field(&s.payload, "request")?.to_owned();
     let (owner, executor) = (field(&s.payload, "owner")?, field(&s.payload, "executor")?);
     // Exact link by every identity the wire asserted (peering already verified
@@ -1718,6 +1742,15 @@ fn apply_inner(tx: &Transaction<'_>, s: &StagedItem) -> Result<Ingested> {
         }
     }
     let (link_id, link) = matched.ok_or(Error::Denied)?;
+    browser::validate(tx, &link_id, &s.capability, &s.payload).map_err(|e| {
+        // Remote missing installation is a bounded semantic refusal, not a local
+        // receipt-write failure which would retain a poison inbox head forever.
+        if matches!(e, Error::Unavailable) {
+            Error::Denied
+        } else {
+            e
+        }
+    })?;
     let wd = link.witness.digest()?;
     match s.capability.as_str() {
         CAP_REQUEST => {
@@ -1738,6 +1771,7 @@ fn apply_inner(tx: &Transaction<'_>, s: &StagedItem) -> Result<Ingested> {
                 .checked_add_signed(link.clock_offset)
                 .filter(|d| *d > 0)
                 .ok_or(Error::DeadlineExceeded)?;
+            browser::retain(tx, role, &link_id, &s.payload)?;
             tx.execute(
                 "INSERT INTO work_router_items(role,request,link,digest,body,state,witness_digest,deadline,local_deadline)
                  VALUES('executor',?1,?2,?3,?4,'claimed',?5,?6,?7)",
@@ -1772,6 +1806,11 @@ fn apply_inner(tx: &Transaction<'_>, s: &StagedItem) -> Result<Ingested> {
                 return Err(Error::Denied);
             }
             let status = field(&s.payload, "status")?;
+            if browser::guard(tx, role, &request)? && status == "succeeded" {
+                // No browser success from an unjoined remote summary. The
+                // authenticated receipt bridge must qualify this return path.
+                return Err(Error::Denied);
+            }
             let terminal = is_terminal_status(status);
             if terminal && item.terminal.is_none() {
                 set_terminal(tx, role, &request, &s.payload, true)?;

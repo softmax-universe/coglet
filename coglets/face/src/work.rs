@@ -174,6 +174,9 @@ pub(super) fn route<H: Host>(
             if raw.len() > 2048 {
                 return Err(HostError::ResourceExhausted);
             }
+            if raw.iter().find(|b| !b" \t\r\n".contains(b)) != Some(&b'{') {
+                return Err(HostError::InvalidArgument);
+            }
             let c: Config = serde_json::from_slice(&raw).map_err(|_| HostError::InvalidArgument)?;
             if !matches!(c.catalog_sha256.as_str(), PIN | INTENT_PIN)
                 || c.browser

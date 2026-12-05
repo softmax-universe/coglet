@@ -54,6 +54,19 @@ fn binding_is_closed_complete_and_pin_exact_not_authority() {
             "{key}"
         );
     }
+    let sequence = json!([
+        b["role"],
+        b["browser_executor"],
+        b["wasm_sha256"],
+        b["browser_adapter"],
+        b["intent_catalog_sha256"],
+        b["browser_catalog_sha256"],
+        b["generation"]
+    ]);
+    assert!(
+        serde_json::from_value::<BrowserBinding>(sequence).is_err(),
+        "binding must be an object, not a positional array"
+    );
     let mut v = b;
     v["grant"] = json!("browser.*");
     assert!(serde_json::from_value::<BrowserBinding>(v).is_err());

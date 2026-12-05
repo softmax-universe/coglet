@@ -310,11 +310,10 @@ fn inbox<H: Host>(
                 .checked_add(1)
                 .ok_or(HostError::ResourceExhausted)?;
             // Page material is never an observation or retained consumer state.
-            if let Some(Value::Map(fields)) = m.event.payload.get_mut("result") {
-                if fields.iter().any(|(k, _)| k.as_text() == Some("nodes")) {
-                    fields
-                        .retain(|(k, _)| matches!(k.as_text(), Some("tab_id" | "nav_seq" | "url")));
-                }
+            if let Some(Value::Map(fields)) = m.event.payload.get_mut("result")
+                && fields.iter().any(|(k, _)| k.as_text() == Some("nodes"))
+            {
+                fields.retain(|(k, _)| matches!(k.as_text(), Some("tab_id" | "nav_seq" | "url")));
             }
             out.push(m.event);
             if out.len() > 1024 {
@@ -344,6 +343,9 @@ pub fn wake<H: Host>(ctx: &mut Context<'_, H>, events: &[Event]) -> Result<(), H
     let c: Option<Config> = match ctx.read_file(CONFIG_PATH)? {
         None => None,
         Some(raw) if raw.len() <= 16384 => {
+            if raw.iter().find(|b| !b" \t\r\n".contains(b)) != Some(&b'{') {
+                return Err(HostError::InvalidArgument);
+            }
             Some(serde_json::from_slice(&raw).map_err(|_| HostError::InvalidArgument)?)
         }
         _ => return Err(HostError::ResourceExhausted),
@@ -424,24 +426,24 @@ pub fn wake<H: Host>(ctx: &mut Context<'_, H>, events: &[Event]) -> Result<(), H
                                     .and_then(Value::as_integer)
                                     .and_then(|n| u64::try_from(n).ok());
                                 let url = get("url").and_then(Value::as_text);
-                                if let (Some(tab), Some(_), Some(url)) = (tab, nav, url) {
-                                    if c.permits_url(url) {
-                                        p.action = ctx.next_id()?;
-                                        p.phase = Phase::Keeping;
-                                        emit(
-                                            ctx,
-                                            &c,
-                                            &p,
-                                            p.action.clone(),
-                                            "browser.keep",
-                                            BTreeMap::from([
-                                                ("tab_id".into(), Value::Integer(tab.into())),
-                                                ("why".into(), Value::Text(KEEP_REASON.into())),
-                                            ]),
-                                        )?;
-                                        s.pending = Some(p);
-                                        continue;
-                                    }
+                                if let (Some(tab), Some(_), Some(url)) = (tab, nav, url)
+                                    && c.permits_url(url)
+                                {
+                                    p.action = ctx.next_id()?;
+                                    p.phase = Phase::Keeping;
+                                    emit(
+                                        ctx,
+                                        &c,
+                                        &p,
+                                        p.action.clone(),
+                                        "browser.keep",
+                                        BTreeMap::from([
+                                            ("tab_id".into(), Value::Integer(tab.into())),
+                                            ("why".into(), Value::Text(KEEP_REASON.into())),
+                                        ]),
+                                    )?;
+                                    s.pending = Some(p);
+                                    continue;
                                 }
                                 complete(ctx, &c, &p, Some(("permission_denied", false)))?;
                             }

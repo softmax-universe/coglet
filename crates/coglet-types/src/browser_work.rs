@@ -19,8 +19,7 @@ pub fn principal(s: &str, prefix: &str) -> bool {
 }
 /// Mandatory, closed trusted deployment record. Syntax validation does NOT prove
 /// that its principal is registered under a signing key or runs the pinned Wasm.
-#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(deny_unknown_fields)]
+#[derive(Clone, Debug, PartialEq, Eq, Serialize)]
 pub struct BrowserBinding {
     pub role: String,
     pub browser_executor: String,
@@ -29,6 +28,37 @@ pub struct BrowserBinding {
     pub intent_catalog_sha256: String,
     pub browser_catalog_sha256: String,
     pub generation: u64,
+}
+// Struct derive accepts positional arrays. The frozen record must be a map on
+// every codec, including trusted JSON configuration and retained CBOR metadata.
+#[derive(Deserialize)]
+#[serde(remote = "BrowserBinding", deny_unknown_fields)]
+struct BindingFields {
+    role: String,
+    browser_executor: String,
+    wasm_sha256: String,
+    browser_adapter: String,
+    intent_catalog_sha256: String,
+    browser_catalog_sha256: String,
+    generation: u64,
+}
+impl<'de> Deserialize<'de> for BrowserBinding {
+    fn deserialize<D: serde::Deserializer<'de>>(d: D) -> Result<Self, D::Error> {
+        struct Object;
+        impl<'de> serde::de::Visitor<'de> for Object {
+            type Value = BrowserBinding;
+            fn expecting(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+                f.write_str("a closed browser binding map")
+            }
+            fn visit_map<M: serde::de::MapAccess<'de>>(
+                self,
+                map: M,
+            ) -> Result<Self::Value, M::Error> {
+                BindingFields::deserialize(serde::de::value::MapAccessDeserializer::new(map))
+            }
+        }
+        d.deserialize_map(Object)
+    }
 }
 impl BrowserBinding {
     pub fn valid(&self) -> bool {

@@ -57,6 +57,9 @@ mod log_stream_forgery_tests;
 #[cfg(test)]
 #[path = "boundary_stage_tests.rs"]
 mod boundary_stage_tests;
+#[cfg(feature = "device")]
+#[path = "browser_runtime.rs"]
+mod browser_runtime;
 #[cfg(feature = "native-engine")]
 #[path = "database_replay.rs"]
 mod database_replay;

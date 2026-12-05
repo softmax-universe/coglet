@@ -103,6 +103,10 @@ impl SurfaceBinding {
 }
 
 #[cfg(test)]
+#[path = "browser_grant_tests.rs"]
+mod browser_grant_tests;
+
+#[cfg(test)]
 type TestPumpHook = Box<dyn FnMut(&SurfaceSession, u64) + Send>;
 
 pub struct SurfaceSession {

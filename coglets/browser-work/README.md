@@ -56,13 +56,22 @@ successful completion. No new evidence field on `intent.complete` is allowed.
 The Store terminal receipt must commit before a report can be published. Lost
 or uncertain entry is nonretryable unknown; late outcomes remain audit-only.
 
-Those runtime/Store integration guards are not supplied by the guest config or
-its native mock-Host tests. Until they are implemented and qualified this guest
-must not be installed/granted as a working Face consumer. Existing WorkRouter
-callers intentionally continue selecting the old intent pin and refuse `do`.
-The later portable joined-custody leaf owns real compiled-guest fault/recovery
-and receiver-ack proof; native enrollment, publisher trust, installation and
-provider proof remain separate qualification obligations.
+These runtime/Store guards are not supplied by the guest config. The opt-in
+`DeviceHandler::authenticate_browser_registration` API authenticates the current
+exact signing-key delegation and installed code history/artifact. Store
+`work_browser_pin_registration` retains immutable per-link binding generations;
+replacement/removal fences pending tuples, and only explicitly pinned new links
+select the new intent catalog. This metadata is not execution authority.
+
+The private execution/receipt bridge is still absent: assignment, operation
+proof projection and successful completion deliberately refuse. The existing
+runtime dispatch record cannot be relabeled with a later installation observation.
+Until admission-time provenance, current effect fences and the Store receipt join
+are implemented and qualified, do not install/grant this as a working Face
+consumer. Unconfigured and historical WorkRouter links retain the old intent pin
+and refuse `do`. The later portable joined-custody leaf owns the full compiled
+guest fault/recovery and receiver-ack matrix; native enrollment, publisher trust,
+installation and provider proof remain separate qualification obligations.
 
 ## Focused development checks
 
@@ -72,3 +81,12 @@ provider proof remain separate qualification obligations.
 
 These exercise a mock transactional Host and syntax/shape rules, not native
 browser effects or a joined authenticated execution path.
+
+    python3 coglets/browser-work/check.py
+
+This additional check builds bounded-memory Wasm, applies the existing R3
+publication transform to a separate artifact and executes that actual guest in
+WAMR against a schema-valid large synthetic snapshot and a later inbox receipt.
+It proves the SDK's bounded WASI seek/read path and guest open/keep/result
+staging, not authenticated receipt delivery, Store joining, enrollment or effects.
+A plain unbounded `cargo build` output is not an admissible consumer artifact.

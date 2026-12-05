@@ -6,6 +6,8 @@ use crate::{
     ContractProfile, DurableStore, Result, RuntimeService, admit_manifest_with_profile, digest,
     validate,
 };
+#[path = "browser_registration.rs"]
+mod browser_registration;
 #[path = "code_recovery.rs"]
 mod code_recovery;
 #[cfg(unix)]

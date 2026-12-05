@@ -2,6 +2,9 @@
 //!
 //! This is dispatch metadata, not a replacement for the immutable ABI intent.
 use super::*;
+#[cfg(feature = "device")]
+#[path = "browser_evidence.rs"]
+mod browser_evidence;
 use crate::{SurfaceSession, TrustedExtensionCatalog};
 #[cfg(test)]
 #[path = "dispatch_tests.rs"]

@@ -42,6 +42,26 @@ fn run(m: &mut Memory, step: u64, now: u64, es: &[Event]) -> Result<(), HostErro
     *m = n;
     Ok(())
 }
+#[test]
+fn closed_work_configuration_refuses_positional_array() {
+    let mut m = setup();
+    let path = "/code/face/work.json";
+    let v: serde_json::Value = serde_json::from_slice(&m.files[path]).unwrap();
+    let positional = serde_json::json!([
+        v["catalog_sha256"],
+        v["speech_source"],
+        v["router_source"],
+        v["executor"],
+        v["timeout_us"]
+    ]);
+    m.files
+        .insert(path.into(), serde_json::to_vec(&positional).unwrap());
+    assert!(matches!(
+        run(&mut m, 1, 100, &[intent(1)]),
+        Err(HostError::InvalidArgument)
+    ));
+    assert!(m.actions.is_empty());
+}
 fn intent(call: u64) -> Event {
     Event {
         source: format!("surface:{}", "b".repeat(64)),
