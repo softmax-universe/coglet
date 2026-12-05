@@ -962,6 +962,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
                 self?.model.appControls.onChange = handler
             })
         }
+        model.runtime.installMacOSSurface(MacOSAutomationSurface())
         model.runtime.installScreenSurface(ScreenSurfaceOwner(adapter: model.screenAdapter))
         model.runtime.installOverlaySurface(OverlaySurfaceOwner { [weak self] in
             guard let self else { return OverlayAdapter() }

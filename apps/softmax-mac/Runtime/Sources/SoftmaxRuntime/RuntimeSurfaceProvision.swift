@@ -16,6 +16,7 @@ struct RuntimeSurfaceProvision {
     let enablesBrowser: Bool
     let enablesScreen: Bool
     let enablesOverlay: Bool
+    let enablesMacOS: Bool
     let faceWork: FaceWorkProvisioning?
 
     init(configuration: Data) throws {
@@ -32,13 +33,14 @@ struct RuntimeSurfaceProvision {
             profile = browser.profile; catalog = browser.catalog; operations = browser.operations
             operationNames = browser.operationNames; resources = browser.resources
             enablesApp = false; enablesScreen = false; enablesOverlay = false; faceWork = nil
+            enablesMacOS = false
             enablesBrowser = browser.operations.contains { $0.name.hasPrefix("browser.") }
         } else {
             let app = try AppSurfaceProvisioning(configuration: configuration)
             profile = app.profile; catalog = app.catalog; operations = app.operations
             operationNames = app.operationNames; resources = app.resources
             enablesApp = app.enablesApp; enablesBrowser = false
-            enablesScreen = app.enablesScreen; enablesOverlay = app.enablesOverlay; faceWork = app.faceWork
+            enablesScreen = app.enablesScreen; enablesOverlay = app.enablesOverlay; enablesMacOS = app.enablesMacOS; faceWork = app.faceWork
         }
     }
 }
