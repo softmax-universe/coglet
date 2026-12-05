@@ -189,6 +189,7 @@ pub struct Custody {
     root: Option<tempfile::TempDir>,
     pub trace: Trace,
     success: bool,
+    started: std::time::Instant,
 }
 impl Custody {
     pub fn new() -> std::io::Result<Self> {
@@ -196,6 +197,7 @@ impl Custody {
             root: Some(tempfile::tempdir()?),
             trace: Trace::default(),
             success: false,
+            started: std::time::Instant::now(),
         })
     }
     pub fn path(&self) -> &std::path::Path {
@@ -203,6 +205,72 @@ impl Custody {
     }
     pub fn success(&mut self) {
         self.success = true;
+    }
+    /// Persist before starting work: an externally killed peer cannot run Drop.
+    /// This is setup/request progress, never proof that a handler was invoked.
+    #[allow(dead_code)] // The action peer currently uses capture directly.
+    pub fn phase(&self, phase: &str, request: &Value) -> std::io::Result<()> {
+        let elapsed_micros = self.started.elapsed().as_micros();
+        let observation = json!({"phase":phase, "request":request, "elapsed_micros":elapsed_micros,
+            "events":self.trace.snapshot(), "active_callbacks":self.trace.active()});
+        std::fs::write(
+            self.path().join("phase-observation.json"),
+            serde_json::to_vec_pretty(&observation)?,
+        )?;
+        eprintln!(
+            "COGLET_ROUTER_PHASE {} elapsed_micros={elapsed_micros} {phase} {request}",
+            self.path().display()
+        );
+        Ok(())
+    }
+    /// Observe the entire real transport operation, including open/write/FIN.
+    /// Keep the primary error even if a pre-install WAL does not exist yet.
+    #[allow(dead_code)] // The action peer currently uses capture directly.
+    pub async fn observe<T>(
+        &self,
+        wal: &std::path::Path,
+        phase: &str,
+        request: &Value,
+        future: impl Future<Output = Result<T, Box<dyn std::error::Error + Send + Sync>>>,
+    ) -> Result<T, Box<dyn std::error::Error + Send + Sync>> {
+        self.phase(phase, request)?;
+        match future.await {
+            Ok(value) => {
+                self.phase(&format!("{phase}:completed"), request)?;
+                Ok(value)
+            }
+            Err(error) => {
+                if let Err(capture) = self.capture(wal, request, &error.to_string()) {
+                    eprintln!("failure snapshot error (original root retained): {capture}");
+                }
+                Err(error)
+            }
+        }
+    }
+    /// Preserve the raw failure first, then await actual callback destruction.
+    /// A drained callback still does not establish native worker retirement.
+    #[allow(dead_code)]
+    pub async fn observe_serving<T, U>(
+        &self,
+        wal: &std::path::Path,
+        phase: &str,
+        request: &Value,
+        serving: &mut tokio::task::JoinHandle<U>,
+        future: impl Future<Output = Result<T, Box<dyn std::error::Error + Send + Sync>>>,
+    ) -> Result<T, Box<dyn std::error::Error + Send + Sync>> {
+        match self.observe(wal, phase, request, future).await {
+            Ok(value) => Ok(value),
+            Err(error) => {
+                serving.abort();
+                let retired = serving.await;
+                let drained = self.trace.drain().await;
+                eprintln!(
+                    "COGLET_ROUTER_FAILURE_DRAIN parent_join_error={} callbacks_drained={drained}; native worker retirement NOT established",
+                    retired.is_err()
+                );
+                Err(error)
+            }
+        }
     }
     pub fn capture(
         &self,
@@ -248,6 +316,84 @@ impl Drop for Custody {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[tokio::test]
+    async fn phase_is_retained_before_pending_setup_is_cancelled() {
+        let mut root = Custody::new().unwrap();
+        let wal = root.path().join("missing-preinstall.wal");
+        let request = json!({"method":"manage.patch","correlation_id":"01".repeat(16)});
+        let mut operation =
+            Box::pin(root.observe::<()>(&wal, "capable:patch", &request, std::future::pending()));
+        assert!(
+            std::future::poll_fn(|cx| std::task::Poll::Ready(
+                operation.as_mut().poll(cx).is_pending()
+            ))
+            .await
+        );
+        drop(operation);
+        let phase: Value = serde_json::from_slice(
+            &std::fs::read(root.path().join("phase-observation.json")).unwrap(),
+        )
+        .unwrap();
+        assert_eq!(phase["phase"], "capable:patch");
+        assert_eq!(phase["request"], request);
+        assert_eq!(phase["active_callbacks"], 0); // Setup is NOT a handler invocation.
+        root.success();
+    }
+    #[tokio::test]
+    async fn observe_keeps_primary_error_when_preinstall_wal_is_absent() {
+        let mut root = Custody::new().unwrap();
+        let wal = root.path().join("missing-preinstall.wal");
+        let request = json!({"method":"manage.patch"});
+        let error = root
+            .observe::<()>(&wal, "denied:patch", &request, async {
+                Err("original transport error".into())
+            })
+            .await
+            .unwrap_err();
+        assert_eq!(error.to_string(), "original transport error");
+        let failure: Value = serde_json::from_slice(
+            &std::fs::read(root.path().join("failure-observation.json")).unwrap(),
+        )
+        .unwrap();
+        assert_eq!(failure["request"], request);
+        assert_eq!(failure["error"], "original transport error");
+        assert!(failure["wal_copy"]["error"].is_string());
+        root.success();
+    }
+    #[tokio::test]
+    async fn observe_failure_copies_original_wal_before_returning_error() {
+        let mut root = Custody::new().unwrap();
+        let wal = root.path().join("original.wal");
+        std::fs::write(&wal, b"unaltered raw WAL bytes").unwrap();
+        let request = json!({"method":"manage.step"});
+        assert!(
+            root.observe::<()>(&wal, "native:neutral-request", &request, async {
+                Err("reset".into())
+            })
+            .await
+            .is_err()
+        );
+        assert_eq!(
+            std::fs::read(root.path().join("failure-observed.wal")).unwrap(),
+            std::fs::read(wal).unwrap()
+        );
+        let reply = root
+            .observe(
+                &root.path().join("unused"),
+                "capable:install",
+                &request,
+                async { Ok(json!({"state":"applied"})) },
+            )
+            .await
+            .unwrap();
+        assert_eq!(reply["state"], "applied");
+        let phase: Value = serde_json::from_slice(
+            &std::fs::read(root.path().join("phase-observation.json")).unwrap(),
+        )
+        .unwrap();
+        assert_eq!(phase["phase"], "capable:install:completed");
+        root.success();
+    }
     use std::{
         sync::atomic::{AtomicUsize, Ordering},
         time::Duration,
@@ -483,8 +629,9 @@ mod tests {
             entered: tokio::sync::Notify::new(),
             dropped: Arc::new(AtomicUsize::new(0)),
         });
-        let trace = Trace::default();
-        let serving = tokio::spawn(hub_session.serve(Arc::new(Observed {
+        let mut root = Custody::new().unwrap();
+        let trace = root.trace.clone();
+        let mut serving = tokio::spawn(hub_session.serve(Arc::new(Observed {
             inner: inner.clone(),
             trace: trace.clone(),
         })));
@@ -496,8 +643,17 @@ mod tests {
             .await
             .unwrap();
         assert_eq!(trace.active(), 1);
-        serving.abort();
-        assert!(serving.await.unwrap_err().is_cancelled());
+        let failure = root
+            .observe_serving::<(), _>(
+                &root.path().join("absent-preinstall.wal"),
+                "actual-session:forced-wire-error",
+                &json!({"method":"hub.health"}),
+                &mut serving,
+                async { Err("original wire failure".into()) },
+            )
+            .await
+            .unwrap_err();
+        assert_eq!(failure.to_string(), "original wire failure");
         assert!(trace.drain().await);
         assert_eq!(trace.active(), 0);
         assert_eq!(inner.dropped.load(Ordering::SeqCst), 1);
@@ -511,6 +667,7 @@ mod tests {
         drop(server_connection);
         device.close().await;
         hub.close().await;
+        root.success();
     }
     #[test]
     fn successful_fixture_cleans_up() {

@@ -30,6 +30,8 @@ use std::{
 use tokio::io::AsyncWriteExt;
 #[path = "../../coglet-mock/examples/support/router2_backend.rs"]
 pub mod backend;
+#[path = "support/router2_handler_trace.rs"]
+mod handler_trace;
 #[allow(dead_code)]
 #[path = "support/router2_native_oracle.rs"]
 mod oracle;
@@ -112,7 +114,8 @@ async fn main() -> Result<(), Error> {
         .iter()
         .map(|m| m.as_str().ok_or("method"))
         .collect::<Result<_, _>>()?;
-    let root = tempfile::tempdir()?;
+    let mut root = handler_trace::Custody::new()?;
+    root.phase("native:router-setup", &json!(case))?;
     let router = Backend::start().await?;
     let hub = router.addr().id;
     let endpoint = Endpoint::builder(presets::Minimal)
@@ -211,7 +214,13 @@ async fn main() -> Result<(), Error> {
         Role::Device,
         Arc::new(move || Some(read_time.load(Ordering::Acquire))),
     )?;
-    let serving = tokio::spawn(device_session.clone().serve(handler.clone()));
+    let mut serving = tokio::spawn(device_session.clone().serve(Arc::new(
+        handler_trace::Observed {
+            inner: handler.clone(),
+            trace: root.trace.clone(),
+        },
+    )));
+    root.phase("native:enrollment", &json!(case))?;
     let enrolled = device_session.request(json!({"method":"hub.enroll","target":null,"timeout_ms":2000,"correlation_id":"ff".repeat(16),"params":{"invite":invite,"offer":{"versions":["2.0"]}}})).await?;
     if enrolled["result"]["selection"]["version"] != "2.0" {
         return Err("real router enrollment failed".into());
@@ -221,28 +230,38 @@ async fn main() -> Result<(), Error> {
         .await
         .ok_or("router lost accepted connection")?;
     let (patch, revision) = signed_patch(&hub.to_string(), &target, &expected)?;
-    let staged = transfer(
-        &connection,
-        json!({"correlation_id":"01".repeat(16),"method":"manage.patch","target":target,"params":{"size":patch.len(),"sha256":hex::encode(Sha256::digest(&patch))},"context":{"actor":actor},"timeout_ms":10000}),
-        &patch,
-    )
-    .await?;
-    if staged["result"]["state"] != "applied" {
-        return Err(format!("trusted-local patch staging failed: {staged}").into());
-    }
-    let installed = unary(
-        &connection,
-        json!({"correlation_id":"02".repeat(16),"method":"hub.install","target":target,"params":{"initial":revision,"delegation":delegation},"context":{"actor":actor},"timeout_ms":10000}),
-    )
-    .await?;
-    if installed["result"]["state"] != "applied" {
-        return Err(format!("trusted-local install failed: {installed}").into());
-    }
     let wal = root
         .path()
         .join("wal")
         .join(digest(target.as_bytes()))
         .join("state.wal");
+    let patch_request = json!({"correlation_id":"01".repeat(16),"method":"manage.patch","target":target,"params":{"size":patch.len(),"sha256":hex::encode(Sha256::digest(&patch))},"context":{"actor":actor},"timeout_ms":10000});
+    let staged = root
+        .observe_serving(
+            &wal,
+            "native:patch",
+            &patch_request,
+            &mut serving,
+            transfer(&connection, patch_request.clone(), &patch),
+        )
+        .await?;
+    if staged["result"]["state"] != "applied" {
+        return Err(format!("trusted-local patch staging failed: {staged}").into());
+    }
+    let install_request = json!({"correlation_id":"02".repeat(16),"method":"hub.install","target":target,"params":{"initial":revision,"delegation":delegation},"context":{"actor":actor},"timeout_ms":10000});
+    let installed = root
+        .observe_serving(
+            &wal,
+            "native:install",
+            &install_request,
+            &mut serving,
+            unary(&connection, install_request.clone()),
+        )
+        .await?;
+    if installed["result"]["state"] != "applied" {
+        return Err(format!("trusted-local install failed: {installed}").into());
+    }
+
     if case == "native-alias-pause-step-canonical-retry" {
         // Independently pinned normative cutoff, not the producer constant.
         session_time.store(1_803_513_599, Ordering::Release);
@@ -263,11 +282,30 @@ async fn main() -> Result<(), Error> {
                 .ok_or("correlation id")?
                 .to_owned();
             let before = std::fs::read(&wal)?;
-            let (mut send, mut recv) = connection.open_bi().await?;
-            wire::write_frame(&mut send, &frame).await?;
-            send.finish()?;
-            let reply =
-                tokio::time::timeout(Duration::from_secs(8), wire::read_frame(&mut recv)).await??;
+            let reply = root
+                .observe_serving(
+                    &wal,
+                    "native:neutral-request",
+                    &frame,
+                    &mut serving,
+                    async {
+                        let (mut send, mut recv) = connection.open_bi().await?;
+                        wire::write_frame(&mut send, &frame).await?;
+                        send.finish()?;
+                        let reply = tokio::time::timeout(
+                            Duration::from_secs(8),
+                            wire::read_frame(&mut recv),
+                        )
+                        .await??;
+                        let eof = tokio::time::timeout(Duration::from_secs(5), recv.read(&mut [0]))
+                            .await??;
+                        if eof.is_some() {
+                            return Err("unexpected trailing receiver bytes".into());
+                        }
+                        Ok(reply)
+                    },
+                )
+                .await?;
             oracle::check_error(&reply)?;
             if let Some(metadata) = expected["reads"].get(&id) {
                 for field in ["step", "snapshot_hash"] {
@@ -283,10 +321,7 @@ async fn main() -> Result<(), Error> {
             if !matches!(reply["type"].as_str(), Some("reply" | "error")) {
                 return Err(format!("non-terminal frame on unary native op: {reply}").into());
             }
-            let eof = tokio::time::timeout(Duration::from_secs(5), recv.read(&mut [0])).await??;
-            if eof.is_some() {
-                return Err("unexpected trailing receiver bytes".into());
-            }
+
             // A rejected request or a pure read may not append to the original WAL.
             let read_only = matches!(method.as_str(), "hub.status" | "manage.read");
             if (reply["type"] == "error" || read_only) && std::fs::read(&wal)? != before {
@@ -328,16 +363,28 @@ async fn main() -> Result<(), Error> {
         )
         .into());
     }
+    root.phase("native:abort-handler", &json!(case))?;
     serving.abort();
     match serving.await {
         Err(e) if e.is_cancelled() => {}
         other => return Err(format!("unexpected native receiver retirement: {other:?}").into()),
     }
+    root.phase("native:drain-callbacks", &json!(case))?;
+    if !root.trace.drain().await {
+        return Err(
+            "native callback futures did not drain; worker retirement not established".into(),
+        );
+    }
+    root.phase("native:drop-handler", &json!(case))?;
     drop(handler);
+    root.phase("native:durable-oracle", &json!(case))?;
     let verify_wal = wal.clone();
     tokio::task::spawn_blocking(move || oracle::verify(&verify_wal, &expected)).await??;
+    root.phase("native:close-device-endpoint", &json!(case))?;
     endpoint.close().await;
+    root.phase("native:close-router", &json!(case))?;
     router.close().await?;
+    root.success();
     Ok(())
 }
 

@@ -18,6 +18,8 @@ use std::{collections::BTreeMap, sync::Arc, time::Duration};
 use tokio::io::AsyncWriteExt;
 #[path = "../../coglet-mock/examples/support/router2_backend.rs"]
 pub mod backend;
+#[path = "support/router2_handler_trace.rs"]
+mod handler_trace;
 #[allow(dead_code)]
 #[path = "support/router2_caps_oracle.rs"]
 mod oracle;
@@ -93,6 +95,8 @@ async fn main() -> Result<(), Error> {
 }
 
 async fn run_phase(case: &str, steps: &[Value], ready: bool) -> Result<(), Error> {
+    let mut root = handler_trace::Custody::new()?;
+    root.phase(&format!("{case}:expectation"), &json!(case))?;
     let wasm_path = counter_wasm_path()?;
     let wasm = std::fs::read(&wasm_path)?;
     let mut expected = expectation(case, &wasm_path)?;
@@ -105,7 +109,7 @@ async fn run_phase(case: &str, steps: &[Value], ready: bool) -> Result<(), Error
         .iter()
         .map(|m| m.as_str().ok_or("method"))
         .collect::<Result<_, _>>()?;
-    let root = tempfile::tempdir()?;
+    root.phase(&format!("{case}:router-setup"), &json!(case))?;
     let router = Backend::start().await?;
     let hub = router.addr().id;
     let endpoint = Endpoint::builder(presets::Minimal)
@@ -200,7 +204,13 @@ async fn run_phase(case: &str, steps: &[Value], ready: bool) -> Result<(), Error
         device,
         Role::Device,
     )?;
-    let mut serving = tokio::spawn(device_session.clone().serve(handler.clone()));
+    let mut serving = tokio::spawn(device_session.clone().serve(Arc::new(
+        handler_trace::Observed {
+            inner: handler.clone(),
+            trace: root.trace.clone(),
+        },
+    )));
+    root.phase(&format!("{case}:enrollment"), &json!(case))?;
     let enrolled = device_session.request(json!({"method":"hub.enroll","target":null,"timeout_ms":2000,"correlation_id":"ff".repeat(16),"params":{"invite":invite,"offer":{"versions":["2.0"]}}})).await?;
     if enrolled["result"]["selection"]["version"] != "2.0" {
         return Err("real router enrollment failed".into());
@@ -211,28 +221,38 @@ async fn run_phase(case: &str, steps: &[Value], ready: bool) -> Result<(), Error
         .ok_or("router lost accepted connection")?;
     let (patch, revision) = signed_patch(&hub.to_string(), &target, &expected)?;
     expected["signed_patch"] = wire::decode(&patch)?;
-    let staged = transfer(
-        &connection,
-        json!({"correlation_id":"01".repeat(16),"method":"manage.patch","target":target,"params":{"size":patch.len(),"sha256":hex::encode(Sha256::digest(&patch))},"context":{"actor":actor},"timeout_ms":10000}),
-        &patch,
-    )
-    .await?;
-    if staged["result"]["state"] != "applied" {
-        return Err(format!("trusted-local patch staging failed: {staged}").into());
-    }
-    let installed = unary(
-        &connection,
-        json!({"correlation_id":"02".repeat(16),"method":"hub.install","target":target,"params":{"initial":revision,"delegation":delegation},"context":{"actor":actor},"timeout_ms":10000}),
-    )
-    .await?;
-    if installed["result"]["state"] != "applied" {
-        return Err(format!("trusted-local install failed: {installed}").into());
-    }
     let wal = root
         .path()
         .join("wal")
         .join(digest(target.as_bytes()))
         .join("state.wal");
+    let patch_request = json!({"correlation_id":"01".repeat(16),"method":"manage.patch","target":target,"params":{"size":patch.len(),"sha256":hex::encode(Sha256::digest(&patch))},"context":{"actor":actor},"timeout_ms":10000});
+    let staged = root
+        .observe_serving(
+            &wal,
+            &format!("{case}:patch"),
+            &patch_request,
+            &mut serving,
+            transfer(&connection, patch_request.clone(), &patch),
+        )
+        .await?;
+    if staged["result"]["state"] != "applied" {
+        return Err(format!("trusted-local patch staging failed: {staged}").into());
+    }
+    let install_request = json!({"correlation_id":"02".repeat(16),"method":"hub.install","target":target,"params":{"initial":revision,"delegation":delegation},"context":{"actor":actor},"timeout_ms":10000});
+    let installed = root
+        .observe_serving(
+            &wal,
+            &format!("{case}:install"),
+            &install_request,
+            &mut serving,
+            unary(&connection, install_request.clone()),
+        )
+        .await?;
+    if installed["result"]["state"] != "applied" {
+        return Err(format!("trusted-local install failed: {installed}").into());
+    }
+
     let baseline = if case == "denied" {
         Some(oracle::Baseline::capture(&authority_path, &wal, &expected)?)
     } else {
@@ -242,22 +262,39 @@ async fn run_phase(case: &str, steps: &[Value], ready: bool) -> Result<(), Error
     // delegations intact. A local adapter capability disappears only AFTER install.
     // Reopening stopped state must not run a guest or manufacture a start receipt.
     if case == "denied" {
+        root.phase("denied:abort-staging-handler", &json!(case))?;
         serving.abort();
         match serving.await {
             Err(e) if e.is_cancelled() => {}
             other => return Err(format!("staging receiver retirement: {other:?}").into()),
         }
+        root.phase("denied:drain-staging-callbacks", &json!(case))?;
+        if !root.trace.drain().await {
+            return Err(
+                "staging callback futures did not drain; worker retirement not established".into(),
+            );
+        }
+        root.phase("denied:drop-staging-handler", &json!(case))?;
         drop(handler);
         let mut missing = config;
         missing.catalog = json!([]);
+        root.phase("denied:open-missing-capability-handler", &json!(case))?;
         handler = Arc::new(DeviceHandler::new(
             missing,
             Authority::open(&authority_path)?,
             root.path().join("unused-validator"),
             Arc::new(|| Some(NOW)),
         )?);
+        root.phase("denied:recover-stopped", &json!(case))?;
         handler.recover_running().await?; // stopped remains stopped: no resume admission
-        serving = tokio::spawn(device_session.clone().serve(handler.clone()));
+        serving = tokio::spawn(
+            device_session
+                .clone()
+                .serve(Arc::new(handler_trace::Observed {
+                    inner: handler.clone(),
+                    trace: root.trace.clone(),
+                })),
+        );
     }
     if let Some(baseline) = &baseline {
         baseline.verify(&authority_path, &wal, &expected)?;
@@ -280,11 +317,30 @@ async fn run_phase(case: &str, steps: &[Value], ready: bool) -> Result<(), Error
                 .ok_or("correlation id")?
                 .to_owned();
             let before = std::fs::read(&wal)?;
-            let (mut send, mut recv) = connection.open_bi().await?;
-            wire::write_frame(&mut send, &frame).await?;
-            send.finish()?;
-            let reply =
-                tokio::time::timeout(Duration::from_secs(8), wire::read_frame(&mut recv)).await??;
+            let reply = root
+                .observe_serving(
+                    &wal,
+                    &format!("{case}:neutral-request"),
+                    &frame,
+                    &mut serving,
+                    async {
+                        let (mut send, mut recv) = connection.open_bi().await?;
+                        wire::write_frame(&mut send, &frame).await?;
+                        send.finish()?;
+                        let reply = tokio::time::timeout(
+                            Duration::from_secs(8),
+                            wire::read_frame(&mut recv),
+                        )
+                        .await??;
+                        let eof = tokio::time::timeout(Duration::from_secs(5), recv.read(&mut [0]))
+                            .await??;
+                        if eof.is_some() {
+                            return Err("unexpected trailing receiver bytes".into());
+                        }
+                        Ok(reply)
+                    },
+                )
+                .await?;
             oracle::check_error(&reply)?;
             if case == "denied" {
                 // Immediately after the actual refusal, before the next request:
@@ -320,10 +376,7 @@ async fn run_phase(case: &str, steps: &[Value], ready: bool) -> Result<(), Error
             if !matches!(reply["type"].as_str(), Some("reply" | "error")) {
                 return Err(format!("non-terminal frame on unary native op: {reply}").into());
             }
-            let eof = tokio::time::timeout(Duration::from_secs(5), recv.read(&mut [0])).await??;
-            if eof.is_some() {
-                return Err("unexpected trailing receiver bytes".into());
-            }
+
             // A rejected request or a pure read may not append to the original WAL.
             let read_only = matches!(method.as_str(), "hub.status" | "manage.read");
             if (reply["type"] == "error" || read_only) && std::fs::read(&wal)? != before {
@@ -356,12 +409,21 @@ async fn run_phase(case: &str, steps: &[Value], ready: bool) -> Result<(), Error
         )
         .into());
     }
+    root.phase(&format!("{case}:abort-handler"), &json!(case))?;
     serving.abort();
     match serving.await {
         Err(e) if e.is_cancelled() => {}
         other => return Err(format!("unexpected native receiver retirement: {other:?}").into()),
     }
+    root.phase(&format!("{case}:drain-callbacks"), &json!(case))?;
+    if !root.trace.drain().await {
+        return Err(
+            "caps callback futures did not drain; worker retirement not established".into(),
+        );
+    }
+    root.phase(&format!("{case}:drop-handler"), &json!(case))?;
     drop(handler);
+    root.phase(&format!("{case}:durable-oracle"), &json!(case))?;
     if case == "denied" {
         baseline
             .as_ref()
@@ -370,8 +432,11 @@ async fn run_phase(case: &str, steps: &[Value], ready: bool) -> Result<(), Error
     } else {
         oracle::verify_capable(&wal, &expected)?;
     }
+    root.phase(&format!("{case}:close-device-endpoint"), &json!(case))?;
     endpoint.close().await;
+    root.phase(&format!("{case}:close-router"), &json!(case))?;
     router.close().await?;
+    root.success();
     Ok(())
 }
 
