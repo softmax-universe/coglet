@@ -215,3 +215,146 @@ fn native_dispatch_rechecks_clock_for_each_new_action() {
         1
     );
 }
+
+#[cfg(unix)]
+#[test]
+fn native_mcp_revocation_while_waiting_for_wamr_keeps_the_batch() {
+    use crate::phase_evidence::Phase;
+    use std::{sync::mpsc, thread};
+
+    const WAIT: Duration = Duration::from_secs(5);
+
+    struct BlockingImport {
+        entered: mpsc::Sender<()>,
+        release: mpsc::Receiver<()>,
+    }
+
+    impl Host for BlockingImport {
+        fn call(
+            &mut self,
+            _: &str,
+            _: &str,
+            _: &[u64],
+            _: &mut dyn GuestMemory,
+            _: &mut StepBudget,
+        ) -> coglet_engine::Result<u32> {
+            self.entered.send(()).unwrap();
+            self.release.recv_timeout(WAIT).unwrap();
+            Ok(0)
+        }
+    }
+
+    let (dir, service, session, _) = fixture();
+    let (approval, revoker) = crate::native_mcp::NativeMcpApproval::from_trusted_supervisor(
+        SurfaceBinding::new(S.into(), vec![C.into()]).unwrap(),
+        &["mcp.accounts"],
+        Duration::from_secs(30),
+    )
+    .unwrap();
+    let (fencing, fence_started) = mpsc::channel();
+    let (mut run, config, mut engine, before, phases) = {
+        let mut locked = service.lock().unwrap();
+        locked.enable_phase_sink();
+        let (config, engine) = locked.native.take().unwrap();
+        let context = json!({"trace_id":config.trace_id,"logical_time":0,"seed":7,
+            "budgets":locked.state.runtime.manifest["budgets"],"grants":[],"boundary":[]});
+        let run = locked.prepare_detached(&context).unwrap().unwrap();
+        let before = locked.store.state().unwrap().clone();
+        locked.test_before_next_commit(move || fencing.send(()).unwrap());
+        (run, config, engine, before, locked.phase_sink().unwrap())
+    };
+    run.native_mcp.push(approval.into_authority());
+
+    let wasm = wat::parse_str(
+        r#"(module
+            (import "coglet_v0" "log" (func $log (param i32 i32) (result i32)))
+            (memory (export "memory") 1 2)
+            (func (export "_initialize") i32.const 0 i32.const 0 call $log drop)
+            (func (export "abi_alloc") (param i32) (result i32) i32.const 0)
+            (func (export "handle") (param i32 i32 i64 i64 i64) (result i32) i32.const 0))"#,
+    )
+    .unwrap();
+    let wamr = Wamr::interpreter();
+    let limits = Limits {
+        compute_mode: coglet_engine_wamr::COMPUTE_MODE.into(),
+        compute: 100_000,
+        memory_pages: 2,
+        host_bytes: 1_000_000,
+        runtime_bytes: 8_388_608,
+        stack_bytes: 65_536,
+        deadline: Instant::now() + 2 * WAIT,
+    };
+    let module = wamr.load(&wasm, &limits).unwrap();
+    let holder = wamr.instantiate(&module, limits).unwrap();
+    let (entered, in_guest) = mpsc::channel();
+    let (release, released) = mpsc::channel();
+    let (starting, started) = mpsc::channel();
+    let (result, fenced_while_blocked) = thread::scope(|scope| {
+        let holder = scope.spawn(move || {
+            holder.handle(
+                StepInput {
+                    events: vec![0x80],
+                    step: 0,
+                    logical_time: 0,
+                    seed: 0,
+                },
+                &mut BlockingImport {
+                    entered,
+                    release: released,
+                },
+            )
+        });
+        in_guest.recv_timeout(WAIT).unwrap();
+        let worker = scope.spawn(|| {
+            starting.send(()).unwrap();
+            RuntimeService::execute_detached_with_entry(
+                &service,
+                run,
+                &mut engine,
+                &|fence| fence(),
+                &|_, _| Ok(()),
+                Some(NativeEngine::execute_at_entry),
+            )
+        });
+        started.recv_timeout(WAIT).unwrap();
+        // A second real WAMR execution cannot reach the fence while the first
+        // one is inside a host import holding the process-wide runtime lock.
+        let fenced_while_blocked = fence_started
+            .recv_timeout(Duration::from_millis(100))
+            .is_ok();
+        if fenced_while_blocked {
+            // Acquiring the coordinator waits out the premature fence and its
+            // post-WAL approval check before revocation.
+            drop(service.lock().unwrap());
+        }
+        revoker.revoke();
+        release.send(()).unwrap();
+        assert_eq!(holder.join().unwrap().result, Ok(()));
+        (worker.join().unwrap(), fenced_while_blocked)
+    });
+    assert!(
+        !fenced_while_blocked,
+        "entry fence ran before acquiring WAMR"
+    );
+    assert_eq!(result, Err("permission_denied".into()));
+    let phases = phases.snapshot();
+    assert!(phases.available);
+    assert!(
+        phases.entries[..phases.count]
+            .iter()
+            .all(|entry| entry.phase != Phase::EngineEnter)
+    );
+    {
+        let mut locked = service.lock().unwrap();
+        assert_eq!(locked.store.state().unwrap(), &before);
+        assert!(locked.records().is_empty());
+        locked.native = Some((config, engine));
+        locked.detached_execution = false;
+    }
+    let wal_copy = dir.path().join("after-refusal.wal");
+    std::fs::copy(dir.path().join("wal"), &wal_copy).unwrap();
+    let reopened = crate::DurableStore::open_completed(&wal_copy).unwrap();
+    assert_eq!(reopened.state().unwrap(), &before);
+    RuntimeService::run_native(&service, &session, 0).unwrap();
+    assert_eq!(service.lock().unwrap().records()[0]["status"], "committed");
+}

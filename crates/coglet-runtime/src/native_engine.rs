@@ -4,7 +4,7 @@ use crate::{Engine, EngineReport, Result, StepHost, cbor, digest, validate};
 use coglet_engine::{
     Engine as SharedEngine, GuestMemory, Host, Instance, Limits, StepBudget, StepInput,
 };
-use coglet_engine_wamr::Wamr;
+use coglet_engine_wamr::{EntryError, Wamr};
 use serde_json::{Value, json};
 use std::time::{Duration, Instant};
 
@@ -179,25 +179,43 @@ impl Engine for NativeEngine {
         self.prepared = Some((instance, input, started, memory_pages));
         Ok(())
     }
-    fn execute(&mut self, inputs: &Value, host: &mut StepHost) -> Result<EngineReport> {
-        self.execute_at_entry(inputs, host, &|| Ok(()))
+    fn execute(&mut self, _inputs: &Value, host: &mut StepHost) -> Result<EngineReport> {
+        self.execute_prepared(host, None)
     }
 }
 
 impl NativeEngine {
+    #[cfg(unix)]
     fn execute_at_entry(
         &mut self,
         _inputs: &Value,
         host: &mut StepHost,
         enter: &dyn Fn() -> Result<()>,
     ) -> Result<EngineReport> {
+        self.execute_prepared(host, Some(enter))
+    }
+
+    fn execute_prepared(
+        &mut self,
+        host: &mut StepHost,
+        enter: Option<&dyn Fn() -> Result<()>>,
+    ) -> Result<EngineReport> {
         let (instance, input, started, memory_pages) = self
             .prepared
             .take()
             .ok_or("native execution requires successful admission")?;
         let mut tx = TransactionHost::new(host)?;
-        enter()?;
-        let outcome = instance.handle(input, &mut tx);
+        let outcome = match enter {
+            // Both errors precede guest execution. Propagate them so detached
+            // execution leaves the batch queued instead of recording an abort.
+            Some(enter) => instance
+                .handle_at_entry(input, &mut tx, enter)
+                .map_err(|error| match error {
+                    EntryError::Setup(error) => error.to_string(),
+                    EntryError::Refused(error) => error,
+                })?,
+            None => instance.handle(input, &mut tx),
+        };
         let failure = outcome.result.err().map(engine_failure);
         if failure.is_none() {
             tx.commit()?;
