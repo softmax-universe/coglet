@@ -270,7 +270,18 @@ impl Journal for WalJournal<'_, '_> {
         // changed after the fence. Derive the successor from the CURRENT WAL
         // state exactly as ABI 0.1 recovery does, then require the prepared
         // runtime and dispatch order to agree with that derivation.
-        let current = self.current()?;
+        let mut current = self.current()?;
+        // Admission-time step provenance is part of the exact prepared artifacts,
+        // not reconstructed by Runtime::reconstruct. Retain ONLY this attempt's
+        // contribution before deriving host completion (including its receipt).
+        // Never restore the prepared binding/actor/epoch maps: they may have been
+        // revoked while publication was held. Legacy missing custody stays absent.
+        let completed_step = projection["step"].as_u64().ok_or("step")?;
+        if let Some(provenance) = state.private_step_provenance.get(&completed_step) {
+            current
+                .private_step_provenance
+                .insert(completed_step, provenance.clone());
+        }
         let mut derived =
             RuntimeService::reconcile_attempt(&current, self.store.records(), &projection)?;
         Self::retain_later_boundary(&current, &mut derived)?;
@@ -882,6 +893,46 @@ mod tests {
             );
             assert!(store.records().is_empty());
             assert_eq!(store.state(), Some(&current));
+        }
+    }
+
+    #[cfg(feature = "private-ownership-foundation")]
+    #[test]
+    fn committed_private_provenance_survives_without_restoring_prepared_authority() {
+        // Journal metadata unit fixture; real admission/WAMR coverage lives in
+        // private_store_database_tests. Later revocation must win over artifacts.
+        let (_dir, mut store, id, record, artifacts) = decision_with_staged(false);
+        let source = format!("surface:{}", "b".repeat(64));
+        let mut prepared: Value = coglet_types::decode_profile(&artifacts)
+            .unwrap()
+            .deserialized()
+            .unwrap();
+        let provenance = json!({"sources":[{"source":source,"owner":id.coglet,
+            "ownership_epoch":1,"kind":"media.intent"}],"tainted":false,"hashes":[]});
+        prepared["private_step_provenance"] = json!({id.step.to_string():provenance});
+        prepared["private_bindings"] = json!({source.clone():{"epoch":1,"export_revision":1,
+            "role":{"role":"owner","kinds":["media.intent"],"actors":["alice"]}}});
+        let mut current = store.state().unwrap().clone();
+        current["private_bindings"] =
+            json!({source:{"epoch":2,"export_revision":7,"role":{"role":"revoked"}}});
+        store.commit(&current, None).unwrap();
+        let artifacts = cbor(&prepared).unwrap();
+        for _ in 0..2 {
+            WalJournal {
+                store: &mut store,
+                gate: None,
+            }
+            .publish_committed(&id, &record, &artifacts)
+            .unwrap();
+            assert_eq!(
+                store.state().unwrap()["private_bindings"],
+                current["private_bindings"]
+            );
+            assert_eq!(
+                store.state().unwrap()["private_step_provenance"][id.step.to_string()],
+                provenance
+            );
+            assert_eq!(store.records().len(), 1);
         }
     }
 

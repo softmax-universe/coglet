@@ -43,8 +43,13 @@ fn database_catalog() -> Catalog {
 }
 
 fn importer() -> Vec<u8> {
-    let request = cbor(&json!({"operation":"statement","statement":"put","mode":"write","params":["one","!!!!!"],"max_rows":64,"max_bytes":65536})).unwrap();
-    let placeholder = request.windows(5).position(|w| w == b"!!!!!").unwrap() + 1024;
+    let request = cbor(&json!({"operation":"statement","statement":"put","mode":"write","params":["!!!!!","!!!!!"],"max_rows":64,"max_bytes":65536})).unwrap();
+    let placeholders: Vec<_> = request
+        .windows(5)
+        .enumerate()
+        .filter_map(|(i, w)| (w == b"!!!!!").then_some(i + 1024))
+        .collect();
+    let (id_placeholder, placeholder) = (placeholders[0], placeholders[1]);
     let data = request
         .iter()
         .map(|b| format!("\\{b:02x}"))
@@ -65,6 +70,7 @@ fn importer() -> Vec<u8> {
           local.get $i i64.load i64.const 72057594037927935 i64.and i64.const {key} i64.eq br_if $found
           local.get $i i32.const 1 i32.add local.set $i br $scan
         end end
+        i32.const {id_placeholder} local.get $i i32.const 7 i32.add i32.const 5 memory.copy
         i32.const {placeholder} local.get $i i32.const 7 i32.add i32.const 5 memory.copy
         i32.const 1024 i32.const {} i32.const 65536 i32.const 65540 call $db if unreachable end
         i32.const 0))"#, request.len())).unwrap()
@@ -103,7 +109,7 @@ fn private_store_native_database_admission_readback_and_wal_provenance() {
         let service = open(&path, &s, ns, true);
         provision(&service, ns);
         let mut session = link(service.clone(), ns, 900);
-        let values = ["mail1", "heal2", "loca3", "pers4"];
+        let values = ["mail1", "heal2", "loca3", "pers4", "inte5", "snap6"];
         let mut input = event(ns, 1);
         input["payload"]["value"] = json!(values[index]);
         assert_eq!(send(&mut session, &input), 0);
@@ -147,10 +153,14 @@ fn private_store_native_database_admission_readback_and_wal_provenance() {
             .unwrap()
             .unwrap();
         assert_eq!(result["journal"]["status"], "committed", "{result}");
+        assert!(result["journal"]["usage"]["compute"].as_u64().unwrap() > 0);
         assert_eq!(
             observer
-                .query_row("SELECT value FROM objects WHERE id='one'", [], |r| r
-                    .get::<_, String>(0))
+                .query_row(
+                    "SELECT value FROM objects WHERE id=?1",
+                    [values[index]],
+                    |r| r.get::<_, String>(0)
+                )
                 .unwrap(),
             values[index]
         );
@@ -158,8 +168,10 @@ fn private_store_native_database_admission_readback_and_wal_provenance() {
         let prov = &guard.state.private_step_provenance[&step];
         assert!(!prov.tainted);
         assert_eq!(prov.sources.len(), 1);
-        assert_eq!(prov.sources[0].kind, format!("{ns}.snapshot"));
+        assert_eq!(prov.sources[0].kind, ns);
         assert_eq!(prov.sources[0].ownership_epoch, 1);
+        assert_eq!(prov.sources[0].source, SOURCE);
+        assert_eq!(prov.sources[0].owner, OWNER);
         assert!(RuntimeService::record_has_private_content(
             &result["journal"]
         ));
@@ -173,6 +185,62 @@ fn private_store_native_database_admission_readback_and_wal_provenance() {
                 .unwrap_err(),
             "permission_denied"
         );
+        // A subsequent ordinary input executes the SAME real guest and inserts
+        // a distinct row. The committed step must still carry the original
+        // private dependency; a public input cannot declassify shared state.
+        guard.enqueue(json!({"source":"hub:cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc",
+            "kind":"sensor.tick","seq":1,"logical_time":2000,"payload":{"value":"publi"},
+            "correlation_id":"5".repeat(32)})).unwrap();
+        context["trace_id"] = guard.state.runtime.trace_id.clone().unwrap();
+        let later = guard
+            .run_next_database(
+                &context,
+                DatabaseStep {
+                    engine: &Wamr::interpreter().allow_db(),
+                    code: &code,
+                    deployment: Deployment {
+                        manifest: &manifest,
+                        grants: &grants,
+                        pins: Pins {
+                            code_hash: digest(&code),
+                            schema_version,
+                            schema_hash: db.schema_pin().unwrap().1,
+                            catalog_hash: cat.digest().unwrap(),
+                            grants: Grants {
+                                read: true,
+                                write: true,
+                            },
+                            intent_kinds: Default::default(),
+                        },
+                    },
+                    db: &mut db,
+                    catalog: &cat,
+                    runtime_bytes: 8 * 1024 * 1024,
+                    stack_bytes: 65536,
+                    gate: None,
+                },
+            )
+            .unwrap()
+            .unwrap();
+        assert_eq!(later["journal"]["status"], "committed", "{later}");
+        assert!(later["journal"]["usage"]["compute"].as_u64().unwrap() > 0);
+        let later_step = later["journal"]["step"].as_u64().unwrap();
+        assert_eq!(
+            guard.state.private_step_provenance[&later_step].sources,
+            guard.state.private_step_provenance[&step].sources
+        );
+        assert_eq!(
+            guard
+                .receiver_read_for("bob", &format!("@step/{later_step}"), 0, 65536)
+                .unwrap_err(),
+            "permission_denied"
+        );
+        assert_eq!(
+            observer
+                .query_row("SELECT count(*) FROM objects", [], |r| r.get::<_, i64>(0))
+                .unwrap(),
+            2
+        );
         let original_records = guard.store.records().len();
         drop(guard);
         drop(session);
@@ -183,6 +251,29 @@ fn private_store_native_database_admission_readback_and_wal_provenance() {
         let mut db = Database::open(dir.path(), OWNER).unwrap();
         let mut guard = reopened.lock().unwrap();
         guard.recover_database(&mut db, None).unwrap();
+        let observer = rusqlite::Connection::open(db.path()).unwrap();
+        assert_eq!(
+            observer
+                .query_row("SELECT count(*) FROM objects", [], |r| r.get::<_, i64>(0))
+                .unwrap(),
+            2
+        );
+        assert_eq!(
+            guard.state.private_step_provenance[&later_step].sources,
+            guard.state.private_step_provenance[&step].sources
+        );
+        assert_eq!(
+            guard.state.private_step_provenance[&step].sources[0].source,
+            SOURCE
+        );
+        assert_eq!(
+            guard.state.private_step_provenance[&step].sources[0].owner,
+            OWNER
+        );
+        assert_eq!(
+            guard.state.private_step_provenance[&step].sources[0].ownership_epoch,
+            1
+        );
         assert_eq!(
             guard.store.records().len(),
             original_records,
