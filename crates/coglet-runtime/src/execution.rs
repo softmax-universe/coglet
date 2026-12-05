@@ -64,6 +64,9 @@ mod log_stream_forgery_tests;
 #[path = "boundary_stage_tests.rs"]
 mod boundary_stage_tests;
 #[cfg(feature = "device")]
+#[path = "browser_report.rs"]
+mod browser_report;
+#[cfg(feature = "device")]
 #[path = "browser_runtime.rs"]
 mod browser_runtime;
 #[cfg(feature = "native-engine")]
@@ -967,6 +970,15 @@ impl RuntimeService {
                 work.fenced = true;
                 normalized = true;
             }
+        }
+        // Report admission is not continuing permission to publish the original
+        // provider result. A successor runtime may query the tombstone, but must
+        // never dispatch even an already-journaled speech.work_result for it.
+        for request in state.browser_custody.reports.keys() {
+            normalized |= state
+                .browser_custody
+                .retired_reports
+                .insert(request.clone());
         }
         let mut service = Self {
             gateway_origin,

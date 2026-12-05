@@ -172,6 +172,13 @@ impl BrowserAssignmentReceipt {
 #[derive(Clone, Default, serde::Serialize, serde::Deserialize)]
 #[serde(deny_unknown_fields)]
 pub(crate) struct BrowserCustody {
+    /// Origin runtime report admission tombstones, bounded independently from
+    /// the executor ledger. No raw report/request/browser payload is retained.
+    #[serde(default)]
+    pub reports: std::collections::BTreeMap<String, ReportReceiptData>,
+    /// Restart/lifecycle publication fences, separate from immutable receipts.
+    #[serde(default)]
+    pub retired_reports: std::collections::BTreeSet<String>,
     /// Sticky refusal of unqualified debug/history/trace exports. Not an export grant.
     pub contained: bool,
     #[serde(default)]
@@ -180,6 +187,28 @@ pub(crate) struct BrowserCustody {
     pub config_sha256: Option<String>,
     pub work: std::collections::BTreeMap<String, BrowserAdmission>,
 }
+#[derive(Clone, serde::Serialize, serde::Deserialize)]
+#[serde(deny_unknown_fields)]
+pub(crate) struct ReportReceiptData {
+    pub tuple: serde_json::Value,
+    pub request_digest: String,
+    pub request_action: String,
+    pub correlation: String,
+    pub report_sha256: String,
+    pub event_sha256: String,
+    pub source: String,
+    pub grant_epoch: u64,
+    pub receiver: String,
+    pub receiver_revision: String,
+    pub receiver_code_generation: u64,
+    pub receiver_wasm_sha256: String,
+    pub binding: BrowserBinding,
+}
+/// Runtime-minted report receiver admission only; no public constructor or
+/// deserializer, and no provider-result/external-effect acknowledgement.
+#[derive(serde::Serialize)]
+#[serde(transparent)]
+pub struct BrowserReportReceipt(pub(crate) ReportReceiptData);
 /// One non-reconstructible original transport attempt. No public bytes, clone,
 /// serialization or reopen recovery: a lost attempt is unknown, never resend.
 #[cfg(feature = "device")]

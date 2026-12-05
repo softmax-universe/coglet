@@ -1,0 +1,325 @@
+//! Compiled, signed Face origin for the joined portable path. No provider SDK,
+//! native browser enrollment or deployment is implied by this test surface.
+use super::*;
+const GRANTS: &[&str] = &["intent.request", "intent.cancel", "speech.work_result"];
+pub(super) struct FaceOrigin {
+    pub env: Env,
+    pub shared: Arc<Mutex<RuntimeService>>,
+    pub router: SurfaceSession,
+    pub speech: SurfaceSession,
+    pub request_action: Value,
+    manifest: Value,
+    code: Vec<u8>,
+    result_id: Option<String>,
+}
+impl FaceOrigin {
+    pub async fn new(binding: &BrowserBinding, seed: u8, mode: &str) -> Self {
+        let code = std::fs::read(
+            std::env::var_os("COGLET_FACE_WASM").expect("qualified compiled Face required"),
+        )
+        .unwrap();
+        let mut env = Env::new(seed, Options::default()).await.unwrap();
+        let router_source = format!("surface:{}", key(seed, 5).public());
+        let speech_source = format!("surface:{}", key(seed, 4).public());
+        env.config
+            .targets
+            .get_mut(&env.coglet)
+            .unwrap()
+            .trusted_extension_catalog =
+            Some(serde_json::from_value(json!({"json":INTENT,"sha256":INTENT_PIN})).unwrap());
+        env.config.catalog = json!([{"events":["intent.report","speech.work_intent"],"reads":[],"actions":GRANTS,"exclusive":["audio.mic","audio.speaker"]}]);
+        env.config.grants = json!({"coglet":env.coglet,"operations":["intent.request","intent.cancel","intent.report","speech.work_intent","speech.work_result"],"resources":["audio.mic","audio.speaker"]});
+        env.restart_handler().await;
+        let config = serde_json::to_vec(&json!({"catalog_sha256":INTENT_PIN,"speech_source":speech_source,"router_source":router_source,"executor":binding.browser_executor,"timeout_us":if mode == "timeout" {890} else {29_999_890},"browser":binding})).unwrap();
+        let manifest = json!({"version":"1.0","id":env.coglet,"subscriptions":["speech.work_intent","intent.report"],"required_capabilities":GRANTS,"exclusive_outputs":["audio.mic","audio.speaker"],"budgets":{"compute":1_000_000_000,"compute_mode":native_compute_mode(),"memory_pages":1024,"wall_time_us":20_000_000,"max_events":16,"host_bytes":64_000_000}});
+        coglet_runtime::admit_manifest(&manifest, &env.config.catalog, &env.config.grants).unwrap();
+        let identity = serde_json::to_vec(&json!({"coglet":env.coglet})).unwrap();
+        let mut files = vec![("face/identity.json", identity.as_slice())];
+        if mode != "unavailable" {
+            files.push(("face/work.json", config.as_slice()));
+        }
+        let patch = env.bundle_code(1, None, &files, &code, &manifest);
+        let pushed = env.push(&patch).await;
+        assert_eq!(pushed["result"]["state"], "applied", "{pushed}");
+        assert_eq!(
+            env.install(&patch.initial, &env.delegation()).await["result"]["state"],
+            "applied"
+        );
+        let shared = env
+            .handler
+            .as_ref()
+            .unwrap()
+            .share_service(&env.coglet)
+            .unwrap();
+        // Real trusted-local initial ownership admission; no actor export or
+        // provider-disclosure grant is inferred from the speech operation grant.
+        env.handler
+            .as_ref()
+            .unwrap()
+            .provision_private_owner(
+                &env.coglet,
+                &speech_source,
+                vec!["speech.work_intent".into()],
+                std::collections::BTreeSet::new(),
+            )
+            .await
+            .unwrap();
+        let router = session_with_grants(
+            shared.clone(),
+            &router_source,
+            &env.coglet,
+            INTENT,
+            &["intent.report", "intent.request", "intent.cancel"],
+            &["intent.report", "intent.request", "intent.cancel"],
+        );
+        // The same schema/grant negotiation path as the browser test adapter.
+        let speech_ir = json!({"entries":{"speech.work":[],"speech.control":["audio.mic","audio.speaker"]},"operations":{
+            "speech.work_intent":{"entry":"speech.work","direction":"event","input":"https://coglet.dev/spec/messages/speech.schema.json#/$defs/work-intent"},
+            "speech.work_result":{"entry":"speech.work","direction":"action","input":"https://coglet.dev/spec/messages/speech.schema.json#/$defs/work-result"}
+        }}).to_string();
+        let mut speech = session_with_grants(
+            shared.clone(),
+            &speech_source,
+            &env.coglet,
+            &speech_ir,
+            &["speech.work_intent", "speech.work_result"],
+            &["speech.work_intent", "speech.work_result"],
+        );
+        shared.lock().unwrap().managed_start().unwrap();
+        let event = json!({"source":speech_source,"kind":"speech.work_intent","seq":1,"logical_time":105,"correlation_id":"d".repeat(32),"payload":{"turn":"2".repeat(32),"call":"3".repeat(32),"epoch":1,"name":"face.do","arguments":{"app":"browser","request":"open https://example.com/"}}});
+        speech.wire_profile().validate("event", &event).unwrap();
+        send(&mut speech, "event", event, 105);
+        let request_action = {
+            let mut service = shared.lock().unwrap();
+            let request = action(
+                &step_granted(&mut service, &code, &manifest, 110, GRANTS),
+                if mode == "unavailable" {
+                    "speech.work_result"
+                } else {
+                    "intent.request"
+                },
+            );
+            if mode == "unavailable" {
+                assert_eq!(request["args"]["status"], "failed");
+                assert_eq!(request["args"]["value"]["code"], "unavailable");
+                drop(service);
+                return Self {
+                    env,
+                    shared: shared.clone(),
+                    router,
+                    speech,
+                    request_action: request,
+                    manifest,
+                    code,
+                    result_id: None,
+                };
+            }
+            let bytes = service
+                .prepare_dispatch(&router, request["id"].as_str().unwrap(), 111)
+                .unwrap();
+            let frame: Value = coglet_types::decode("surface-message", &bytes)
+                .unwrap()
+                .deserialized()
+                .unwrap();
+            assert_eq!(frame["body"]["action"], request);
+            assert_eq!(request["args"]["request"], request["id"]);
+            assert_ne!(
+                request["id"], request["correlation_id"],
+                "exercise distinct original action/correlation"
+            );
+            request
+        };
+        Self {
+            env,
+            shared,
+            router,
+            speech,
+            request_action,
+            manifest,
+            code,
+            result_id: None,
+        }
+    }
+    pub fn check_terminal(
+        &mut self,
+        report: &Value,
+        store: &mut Store,
+        w: &Witness,
+        path: &Path,
+        observe: impl FnMut() -> coglet_hub::Result<(
+            WorkClock,
+            coglet_runtime::browser_work::BrowserExecutionReadiness,
+        )>,
+    ) -> Value {
+        let id = report["request"].as_str().unwrap();
+        let event = json!({"source":self.router.surface(),"kind":"intent.report","seq":1,"logical_time":207,"correlation_id":self.request_action["correlation_id"],"payload":report});
+        let mut service = self.shared.lock().unwrap();
+        assert!(service.browser_report_receipt(id).is_err());
+        let mut wrong = event.clone();
+        wrong["correlation_id"] = report["request"].clone();
+        assert!(
+            service
+                .admit_browser_report(&self.router, &wrong, 207)
+                .is_err(),
+            "request ID is not the original correlation"
+        );
+        let receipt = store
+            .work_browser_poll_report(w, id, observe, |body| {
+                assert_eq!(body, report);
+                service.admit_browser_report(&self.router, &event, 207)
+            })
+            .unwrap()
+            .unwrap();
+        let saved = serde_json::to_value(&receipt).unwrap();
+        assert_eq!(saved["request_action"], self.request_action["id"]);
+        assert_eq!(saved["correlation"], self.request_action["correlation_id"]);
+        assert_eq!(
+            saved["request_digest"],
+            digest(&cbor(&self.request_action["args"]).unwrap())
+        );
+        assert!(!saved.to_string().contains("https://"));
+        assert!(!store.work_browser_report_acknowledged(id).unwrap());
+        let db = rusqlite::Connection::open(path).unwrap();
+        for table in ["work_browser_report_acks", "audit"] {
+            for failure in ["IGNORE", "ABORT,'injected receiver ack failure'"] {
+                db.execute_batch(&format!("CREATE TRIGGER suppress_report_ack BEFORE INSERT ON {table} BEGIN SELECT RAISE({failure}); END;")).unwrap();
+                assert!(
+                    store
+                        .work_browser_ack_report(w, &receipt, &clock(208))
+                        .is_err()
+                );
+                assert!(!store.work_browser_report_acknowledged(id).unwrap());
+                db.execute_batch("DROP TRIGGER suppress_report_ack")
+                    .unwrap();
+            }
+        }
+        // Lost sender-side ack: recover from the receiver's retained original
+        // receipt. Exact delivery retry cannot enqueue a second report.
+        *store = Store::open(path).unwrap();
+        let receipt = service
+            .admit_browser_report(&self.router, &event, 208)
+            .unwrap();
+        store
+            .work_browser_ack_report(w, &receipt, &clock(208))
+            .unwrap();
+        store
+            .work_browser_ack_report(w, &receipt, &clock(208))
+            .unwrap();
+        assert!(store.work_browser_report_acknowledged(id).unwrap());
+        let result = action(
+            &step_granted(&mut service, &self.code, &self.manifest, 210, GRANTS),
+            "speech.work_result",
+        );
+        assert_eq!(result["args"]["status"], "succeeded");
+        assert_eq!(result["args"]["call"], report["call"]);
+        assert_eq!(
+            result["correlation_id"],
+            self.request_action["correlation_id"]
+        );
+        assert!(!result.to_string().contains("https://"));
+        assert!(!result.to_string().contains("CANARY"));
+        self.result_id = Some(result["id"].as_str().unwrap().to_owned());
+        let bytes = service
+            .prepare_dispatch(&self.speech, self.result_id.as_deref().unwrap(), 211)
+            .unwrap();
+        let frame: Value = coglet_types::decode("surface-message", &bytes)
+            .unwrap()
+            .deserialized()
+            .unwrap();
+        assert_eq!(
+            frame["body"]["action"], result,
+            "actual original speech action is prepared; not a provider acknowledgement"
+        );
+        // Duplicate receipt lookup after consumption is metadata only.
+        assert_eq!(
+            serde_json::to_value(
+                service
+                    .admit_browser_report(&self.router, &event, 211)
+                    .unwrap()
+            )
+            .unwrap(),
+            saved
+        );
+        saved
+    }
+    pub fn check_timeout(&mut self, report: &Value) {
+        let mut service = self.shared.lock().unwrap();
+        let result = step_granted(&mut service, &self.code, &self.manifest, 1001, GRANTS);
+        let actions = result["journal"]["actions"].as_array().unwrap();
+        assert_eq!(
+            actions.len(),
+            2,
+            "one timeout result and one ordinary cancellation"
+        );
+        let terminal = actions
+            .iter()
+            .find(|a| a["capability"] == "speech.work_result")
+            .unwrap();
+        assert_eq!(terminal["args"]["status"], "failed");
+        assert_eq!(terminal["args"]["value"]["retryable"], false);
+        assert_eq!(
+            terminal["args"]["value"]["details"],
+            json!({"effect":"unknown"})
+        );
+        assert!(actions.iter().any(|a| a["capability"] == "intent.cancel"));
+        let event = json!({"source":self.router.surface(),"kind":"intent.report","seq":1,"logical_time":1002,"correlation_id":self.request_action["correlation_id"],"payload":report});
+        assert!(
+            service
+                .admit_browser_report(&self.router, &event, 1002)
+                .is_err(),
+            "actual joined success after the original deadline cannot be re-injected"
+        );
+        assert!(
+            service
+                .browser_report_receipt(report["request"].as_str().unwrap())
+                .is_err()
+        );
+        assert!(!serde_json::to_string(actions).unwrap().contains("CANARY"));
+    }
+    pub async fn check_recovery(self, expected: Value) {
+        let Self {
+            mut env,
+            shared,
+            router,
+            speech,
+            request_action,
+            result_id,
+            ..
+        } = self;
+        let speech_source = speech.surface().to_owned();
+        drop(router);
+        drop(speech);
+        drop(shared);
+        env.restart_handler().await;
+        let shared = env
+            .handler
+            .as_ref()
+            .unwrap()
+            .share_service(&env.coglet)
+            .unwrap();
+        let raw = json!({"entries":{"speech.work":[],"speech.control":["audio.mic","audio.speaker"]},"operations":{"speech.work_result":{"entry":"speech.work","direction":"action","input":"https://coglet.dev/spec/messages/speech.schema.json#/$defs/work-result"}}}).to_string();
+        let speech = session_with_grants_epoch(
+            shared.clone(),
+            &speech_source,
+            &env.coglet,
+            &raw,
+            &["speech.work_result"],
+            &["speech.work_result"],
+            2,
+        );
+        let mut service = shared.lock().unwrap();
+        let error = service
+            .prepare_dispatch(&speech, result_id.as_deref().unwrap(), 220)
+            .unwrap_err();
+        assert!(
+            error.contains("original browser report publication retired"),
+            "restart must fence the actual original result before transport: {error}"
+        );
+        let request = request_action["id"].as_str().unwrap();
+        assert_eq!(
+            serde_json::to_value(service.browser_report_receipt(request).unwrap()).unwrap(),
+            expected,
+            "actual receiver-owner restart preserves only original admission metadata"
+        );
+    }
+}

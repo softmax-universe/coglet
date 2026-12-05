@@ -1,7 +1,8 @@
 //! Explicit local custody composition; no new transport or private-export grant.
 use super::*;
 use coglet_runtime::browser_work::{
-    BrowserAssignmentReceipt, BrowserExecutionReadiness, BrowserJoinedEvidence, BrowserRegistration,
+    BrowserAssignmentReceipt, BrowserExecutionReadiness, BrowserJoinedEvidence,
+    BrowserRegistration, BrowserReportReceipt,
 };
 use coglet_runtime::{RuntimeService, SurfaceSession};
 pub(super) fn initialize_join(db: &Connection) -> Result<()> {
@@ -11,6 +12,15 @@ pub(super) fn initialize_join(db: &Connection) -> Result<()> {
         CREATE TABLE IF NOT EXISTS work_browser_operations(
         consumer TEXT NOT NULL,action TEXT NOT NULL,request TEXT NOT NULL,digest TEXT NOT NULL,
         PRIMARY KEY(consumer,action));
+        CREATE TABLE IF NOT EXISTS work_browser_report_acks(
+        request TEXT PRIMARY KEY NOT NULL,body TEXT NOT NULL);
+        CREATE TRIGGER IF NOT EXISTS work_browser_report_acks_i BEFORE INSERT ON work_browser_report_acks
+        WHEN EXISTS(SELECT 1 FROM work_browser_report_acks WHERE request=NEW.request)
+        BEGIN SELECT RAISE(ABORT,'report receiver acknowledgement replacement'); END;
+        CREATE TRIGGER IF NOT EXISTS work_browser_report_acks_u BEFORE UPDATE ON work_browser_report_acks
+        BEGIN SELECT RAISE(ABORT,'report receiver acknowledgement is immutable'); END;
+        CREATE TRIGGER IF NOT EXISTS work_browser_report_acks_d BEFORE DELETE ON work_browser_report_acks
+        BEGIN SELECT RAISE(ABORT,'report receiver acknowledgement is permanent'); END;
         CREATE TABLE IF NOT EXISTS work_browser_assignment_acks(
         request TEXT PRIMARY KEY NOT NULL,body TEXT NOT NULL);
         CREATE TRIGGER IF NOT EXISTS work_browser_assignment_acks_i BEFORE INSERT ON work_browser_assignment_acks
@@ -127,10 +137,84 @@ pub(in crate::work_router) fn check_joined(
     Ok(())
 }
 impl Store {
+    /// Import the actual origin runtime's opaque queue-admission tombstone.
+    /// This cannot deliver/replay a report or acknowledge provider consumption.
+    /// Recovery imports historical metadata without acquiring new disclosure.
+    pub fn work_browser_ack_report(
+        &mut self,
+        w: &Witness,
+        receipt: &BrowserReportReceipt,
+        now: &WorkClock,
+    ) -> Result<()> {
+        let data = serde_json::to_value(receipt)?;
+        let request = field(&data["tuple"], "request")?;
+        let tx = self
+            .db
+            .transaction_with_behavior(TransactionBehavior::Immediate)?;
+        let (item, link) = guard_item(&tx, WorkRole::Origin, request)?;
+        check_witness(&tx, &link.witness, Some(w), now.unix_s)?;
+        let (binding, _) = retained_pin(&tx, WorkRole::Origin, request)?;
+        let terminal = item.terminal.as_ref().ok_or(Error::Unavailable)?;
+        if data["tuple"] != tuple(terminal)?
+            || data["request_digest"] != item.digest
+            || data["request_action"] != request
+            || data["receiver"] != link.owner
+            || data["receiver"] != w.target
+            || data["report_sha256"] != digest(terminal)?
+            || data["binding"] != serde_json::to_value(binding)?
+            || data["grant_epoch"].as_u64().is_none_or(|n| n == 0)
+        {
+            return Err(Error::Denied);
+        }
+        let body = serde_json::to_string(receipt)?;
+        let previous: Option<String> = tx
+            .query_row(
+                "SELECT body FROM work_browser_report_acks WHERE request=?1",
+                [request],
+                |r| r.get(0),
+            )
+            .optional()?;
+        if let Some(old) = previous {
+            return if old == body {
+                Ok(())
+            } else {
+                Err(Error::Conflict(0))
+            };
+        }
+        let count: i64 =
+            tx.query_row("SELECT COUNT(*) FROM work_browser_report_acks", [], |r| {
+                r.get(0)
+            })?;
+        if count >= MAX_ITEMS {
+            return Err(Error::Full);
+        }
+        if tx.execute(
+            "INSERT INTO work_browser_report_acks(request,body) VALUES(?1,?2)",
+            params![request, body],
+        )? != 1
+        {
+            return Err(Error::Unavailable);
+        }
+        audit(
+            &tx,
+            json!({"method":"work_browser.report.receiver_ack","request":request,"outcome":"retained"}),
+        )?;
+        tx.commit()?;
+        Ok(())
+    }
+    /// Historical admission only, never a current publication permit.
+    pub fn work_browser_report_acknowledged(&self, request: &str) -> Result<bool> {
+        Ok(self.db.query_row(
+            "SELECT EXISTS(SELECT 1 FROM work_browser_report_acks WHERE request=?1)",
+            [request],
+            |r| r.get(0),
+        )?)
+    }
+
     /// Trusted-local opaque runtime receiver receipt import. This records only
     /// metadata, never dispatches, changes work status, or authorizes disclosure.
     /// Socket writes/empty outcomes cannot construct this receipt. This local
-    /// composition uses the WorkRouter assignment's request-ID correlation; it
+    /// composition retains the actual assignment's original correlation; it
     /// does not wire a receipt channel into the separately running socket service
     /// and is not a report/provider-result acknowledgement.
     pub fn work_browser_ack_assignment(
@@ -150,7 +234,6 @@ impl Store {
             || item.state == "claimed"
             || item.digest != receipt.request_digest()
             || tuple(&skeleton(&item)?)? != *receipt.tuple()
-            || receipt.correlation() != request
             || binding != *receipt.binding()
             || reg["revision"] != receipt.revision()
             || reg["code_generation"] != receipt.code_generation()

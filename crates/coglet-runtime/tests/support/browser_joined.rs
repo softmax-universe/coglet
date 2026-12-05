@@ -15,6 +15,10 @@ use coglet_hub::{
 };
 use coglet_runtime::{NativeEngine, RuntimeService, SurfaceBinding, SurfaceSession, cbor, digest};
 use coglet_types::browser_work::{BROWSER_PIN, BrowserBinding, INTENT_PIN, SUMMARY};
+#[path = "browser_joined_face.rs"]
+mod face;
+#[path = "browser_joined_faults.rs"]
+mod faults;
 const INTENT: &str = include_str!("../../../../spec/catalogs/intent.catalog.v2.json");
 const BROWSER: &str =
     include_str!("../../../../apps/softmax-mac/Resources/Catalogs/browser.catalog.v1.json");
@@ -38,12 +42,24 @@ fn send(s: &mut SurfaceSession, kind: &str, body: Value, now: u64) {
         "{kind}"
     );
 }
-fn session(
+fn session_with_grants(
     service: Arc<Mutex<RuntimeService>>,
     source: &str,
     target: &str,
     raw: &str,
     ops: &[&str],
+    grants: &[&str],
+) -> SurfaceSession {
+    session_with_grants_epoch(service, source, target, raw, ops, grants, 1)
+}
+fn session_with_grants_epoch(
+    service: Arc<Mutex<RuntimeService>>,
+    source: &str,
+    target: &str,
+    raw: &str,
+    ops: &[&str],
+    grants: &[&str],
+    epoch: u64,
 ) -> SurfaceSession {
     let mut s = SurfaceSession::with_service(
         SurfaceBinding::new(source.into(), vec![target.into()]).unwrap(),
@@ -77,7 +93,7 @@ fn session(
             e[dir].as_array_mut().unwrap().push(json!(op));
             e["schemas"][*op] = spec["input"].clone();
         }
-        if present {
+        if present || !res.as_array().unwrap().is_empty() {
             entries.push(e);
             resources.extend(res.as_array().unwrap().iter().cloned());
         }
@@ -91,7 +107,7 @@ fn session(
     send(
         &mut s,
         "grants",
-        json!({"epoch":1,"entries":[{"coglet":target,"operations":ops,"resources":resources,"expires":30_000_000}],"correlation_id":"c".repeat(32)}),
+        json!({"epoch":epoch,"entries":[{"coglet":target,"operations":grants,"resources":resources,"expires":60_000_000}],"correlation_id":"c".repeat(32)}),
         102,
     );
     s
@@ -192,6 +208,15 @@ fn peer(store: &mut Store, link: &WorkLink) {
     }
 }
 fn step(service: &mut RuntimeService, code: &[u8], manifest: &Value, now: u64) -> Value {
+    step_granted(service, code, manifest, now, OPS)
+}
+fn step_granted(
+    service: &mut RuntimeService,
+    code: &[u8],
+    manifest: &Value,
+    now: u64,
+    grants: &[&str],
+) -> Value {
     let budgets = &manifest["budgets"];
     let mut engine =
         NativeEngine::new(code.to_vec(), budgets, 128 * 1024 * 1024, 256 * 1024).unwrap();
@@ -207,7 +232,7 @@ fn step(service: &mut RuntimeService, code: &[u8], manifest: &Value, now: u64) -
     inputs["coglet"] = manifest["id"].clone();
     inputs["logical_time"] = json!(now);
     inputs["budgets"] = budgets.clone();
-    inputs["grants"] = json!(OPS);
+    inputs["grants"] = json!(grants);
     service
         .run_next(&inputs, &mut engine)
         .unwrap()
@@ -218,7 +243,13 @@ fn action(result: &Value, operation: &str) -> Value {
     let actions = result["journal"]["actions"]
         .as_array()
         .expect("step actions");
-    assert_eq!(actions.len(), 1, "{result}");
+    assert_eq!(
+        actions.len(),
+        1,
+        "operation={operation}, status={}, failure={}",
+        result["journal"]["status"],
+        result["journal"]["failure"]
+    );
     assert_eq!(actions[0]["capability"], operation);
     actions[0].clone()
 }
@@ -443,20 +474,78 @@ async fn compiled_browser_operation_entry_crash_cases() {
         run_compiled_browser_case(Some(case)).await;
     }
 }
+/// IntentWorkAdmissionTests: actual signed compiled artifact, negotiated full
+/// capabilities and independently withheld per-operation grants.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+#[ignore = "requires COGLET_BROWSER_WORK_WASM; portable joined admission gate"]
+async fn browser_intent_work_admission_tests() {
+    let cases: Value = serde_json::from_str(include_str!("browser_admission_cases.json")).unwrap();
+    for case in cases.as_array().unwrap() {
+        run_compiled_browser_case(Some(case)).await;
+    }
+}
+/// IntentWorkReceiptTests: the compiled consumer supplies the original actions;
+/// late authenticated operation outcomes remain audit-only after unknown expiry.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+#[ignore = "requires COGLET_BROWSER_WORK_WASM; portable joined receipt gate"]
+async fn browser_intent_work_receipt_tests() {
+    let cases: Value = serde_json::from_str(include_str!("browser_receipt_cases.json")).unwrap();
+    for case in cases.as_array().unwrap() {
+        run_compiled_browser_case(Some(case)).await;
+    }
+}
+/// FaceIntentReportTests at the portable compiled Face + browser-work boundary.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+#[ignore = "requires qualified compiled browser-work AND Face; not native/provider proof"]
+async fn browser_face_intent_report_tests() {
+    run_compiled_browser_case(Some(&json!({"with_face":true}))).await;
+}
+/// FaceAsyncAcknowledgementTests: actual execution finishes while Face waits;
+/// its original timer wins before receiver delivery, with no started result or
+/// replacement success from the later authenticated joined outcome.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+#[ignore = "requires both qualified compiled consumers; portable timeout gate"]
+async fn browser_face_async_acknowledgement_tests() {
+    run_compiled_browser_case(Some(&json!({"with_face":true,"face_mode":"timeout"}))).await;
+}
+/// FaceUnavailableWorkTests: even a registered installed browser consumer and
+/// grants cannot activate default Face do without its explicit trusted config.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+#[ignore = "requires both qualified compiled consumers; portable unavailable gate"]
+async fn browser_face_unavailable_work_tests() {
+    run_compiled_browser_case(Some(&json!({"with_face":true,"face_mode":"unavailable"}))).await;
+}
 async fn run_compiled_browser_case(fault: Option<&Value>) {
+    // Device Session budgets are per authenticated peer, process-wide, and
+    // survive fixture retirement. Each case needs its own signing identities.
+    static NEXT: std::sync::atomic::AtomicU8 = std::sync::atomic::AtomicU8::new(235);
+    let seed = NEXT.fetch_add(1, Ordering::SeqCst);
+    assert!(
+        seed >= 235,
+        "bounded fixture signing-identity space exhausted"
+    );
     let code = std::fs::read(
         std::env::var_os("COGLET_BROWSER_WORK_WASM").expect("compiled artifact required"),
     )
     .unwrap();
-    let mut env = Env::new(235, Options::default()).await.unwrap();
-    let owner_key = key(235, 6);
+    let mut env = Env::new(seed, Options::default()).await.unwrap();
+    let with_face = fault.is_some_and(|c| c["with_face"] == true);
+    let face_mode = fault
+        .and_then(|c| c["face_mode"].as_str())
+        .unwrap_or("report");
+    let face_seed = seed - 120;
+    let owner_key = if with_face {
+        key(face_seed, 3)
+    } else {
+        key(seed, 6)
+    };
     let owner = format!("coglet:{}", owner_key.public());
-    let source = format!("surface:{}", key(235, 5).public());
+    let source = format!("surface:{}", key(seed, 5).public());
     let pin = BrowserBinding {
         role: "browser-work/v1".into(),
         browser_executor: env.coglet.clone(),
         wasm_sha256: digest(&code),
-        browser_adapter: format!("surface:{}", key(235, 4).public()),
+        browser_adapter: format!("surface:{}", key(seed, 4).public()),
         intent_catalog_sha256: INTENT_PIN.into(),
         browser_catalog_sha256: BROWSER_PIN.into(),
         generation: 1,
@@ -485,26 +574,88 @@ async fn run_compiled_browser_case(fault: Option<&Value>) {
         .authenticate_browser_registration(&pin)
         .await
         .unwrap();
+    let mut changed_registrations = Vec::new();
+    if fault.is_none() {
+        for field in [
+            "browser_executor",
+            "wasm_sha256",
+            "browser_adapter",
+            "intent_catalog_sha256",
+            "browser_catalog_sha256",
+            "generation",
+        ] {
+            let mut changed = serde_json::to_value(&pin).unwrap();
+            changed[field] = match field {
+                "browser_executor" => json!(owner),
+                "browser_adapter" => json!(source),
+                "generation" => json!(2),
+                _ => json!("0".repeat(64)),
+            };
+            let changed: BrowserBinding = serde_json::from_value(changed).unwrap();
+            match env
+                .handler
+                .as_ref()
+                .unwrap()
+                .authenticate_browser_registration(&changed)
+                .await
+            {
+                Ok(registration) => changed_registrations.push(registration),
+                Err(_) => assert!(
+                    matches!(
+                        field,
+                        "browser_executor"
+                            | "wasm_sha256"
+                            | "intent_catalog_sha256"
+                            | "browser_catalog_sha256"
+                    ),
+                    "unexpected auth rejection for {field}"
+                ),
+            }
+        }
+    }
     let shared = env
         .handler
         .as_ref()
         .unwrap()
         .share_service(&env.coglet)
         .unwrap();
-    let router = session(
+    let omitted = fault.and_then(|c| c["missing_grant"].as_str());
+    let router_grants: Vec<_> = ["intent.assign", "intent.complete"]
+        .into_iter()
+        .filter(|op| Some(*op) != omitted)
+        .collect();
+    let browser_grants: Vec<_> = ["browser.open", "browser.keep", "browser.stopped"]
+        .into_iter()
+        .filter(|op| Some(*op) != omitted)
+        .collect();
+    let router = session_with_grants(
         shared.clone(),
         &source,
         &env.coglet,
         INTENT,
         &["intent.assign", "intent.complete"],
+        &router_grants,
     );
-    let browser = session(
+    let browser = session_with_grants(
         shared.clone(),
         &pin.browser_adapter,
         &env.coglet,
         BROWSER,
         &["browser.open", "browser.keep", "browser.stopped"],
+        &browser_grants,
     );
+    let mut face_origin = if with_face {
+        Some(face::FaceOrigin::new(&pin, face_seed, face_mode).await)
+    } else {
+        None
+    };
+    if with_face && face_mode == "unavailable" {
+        assert_eq!(
+            face_origin.as_ref().unwrap().request_action["capability"],
+            "speech.work_result"
+        );
+        return; // Compiled Face refused before creating any WorkRouter request.
+    }
     let path_b = env.root.join("authority.sqlite");
     let mut b = Store::open(&path_b).unwrap();
     // Existing signed hub.start delegation and provisioned scope, not a role hash.
@@ -524,13 +675,13 @@ async fn run_compiled_browser_case(fault: Option<&Value>) {
         },
         delegation_generation: DELEGATION_GEN,
     };
-    let hub_a = key(235, 7).public();
+    let hub_a = key(seed, 7).public();
     let path_a = env.root.join("origin.sqlite");
     let wa = witness(
         &path_a,
         &owner_key,
         hub_a,
-        key(235, 8).public(),
+        key(seed, 8).public(),
         "hub.inbox",
         DELEGATION_GEN,
     );
@@ -566,12 +717,22 @@ async fn run_compiled_browser_case(fault: Option<&Value>) {
         .unwrap();
     // Receiver pin is deliberately withheld until the negative route control.
     let request = json!({"request":"1".repeat(32),"owner":owner,"executor":env.coglet,"turn":"2".repeat(32),"call":"3".repeat(32),"epoch":1,"deadline":30_000_000,"kind":"do","app":"browser","text":"open https://example.com/"});
+    let mut request = face_origin
+        .as_ref()
+        .map_or(request, |f| f.request_action["args"].clone());
+    // Expire work while the separately granted adapter link is still live.
+    if fault.is_some_and(|c| c["phase"] == "late_keep") {
+        request["deadline"] = json!(1000);
+    }
     let id = request["request"].as_str().unwrap();
+    let correlation = face_origin
+        .as_ref()
+        .map_or(id, |f| f.request_action["correlation_id"].as_str().unwrap());
     a.work_router_admit_request(&wa, &request, &clock(110))
         .unwrap();
     // Authenticated ingress fixture: real route admission and inbox claim, but
     // no claim that this direct local call exercises a remote transport.
-    let route = json!({"method":"peer.route","correlation_id":id,"household":la.household,"sender":la.local_router,"receiver":la.remote_router,"origin":la.origin,"target":la.executor,"actor":la.send_actor,"capability":"intent.request","deadline":30_000_000,"payload":request});
+    let route = json!({"method":"peer.route","correlation_id":id,"household":la.household,"sender":la.local_router,"receiver":la.remote_router,"origin":la.origin,"target":la.executor,"actor":la.send_actor,"capability":"intent.request","deadline":request["deadline"],"payload":request});
     assert!(
         coglet_hub::peering::validate_capability_payload("intent.request", &request).is_err(),
         "public legacy validator must not upgrade from payload kind"
@@ -634,11 +795,44 @@ async fn run_compiled_browser_case(fault: Option<&Value>) {
         service
             .install_browser_work_boundary(&registration)
             .unwrap();
+        for changed in &changed_registrations {
+            assert!(
+                service
+                    .browser_execution_readiness(changed, &router, &browser, 120)
+                    .is_err(),
+                "a real installed principal/artifact does not permit an inexact adapter/catalog/generation binding"
+            );
+        }
         assert!(
             b.work_router_assign_for(&wb, id, true, &clock(120))
                 .is_err(),
             "generic assignment cannot bypass runtime readiness"
         );
+        if omitted.is_some() {
+            assert!(
+                service
+                    .browser_execution_readiness(&registration, &router, &browser, 120)
+                    .is_err(),
+                "each operation needs its own grant"
+            );
+            assert!(
+                b.work_browser_assign_for(&wb, id, true, || Ok((
+                    clock(120),
+                    service
+                        .browser_execution_readiness(&registration, &router, &browser, 120)
+                        .map_err(|_| coglet_hub::Error::Denied)?
+                )))
+                .is_err()
+            );
+            assert!(service.browser_assignment_receipt(id).is_err());
+            assert_eq!(
+                b.work_router_state(WorkRole::Executor, id)
+                    .unwrap()
+                    .as_deref(),
+                Some("claimed")
+            );
+            return;
+        }
         let assigned = b
             .work_browser_assign_for(&wb, id, true, || {
                 Ok((
@@ -649,11 +843,40 @@ async fn run_compiled_browser_case(fault: Option<&Value>) {
                 ))
             })
             .unwrap();
-        let event = json!({"source":source,"kind":"intent.assign","seq":1,"logical_time":120,"payload":assigned,"correlation_id":id});
+        let event = json!({"source":source,"kind":"intent.assign","seq":1,"logical_time":120,"payload":assigned,"correlation_id":correlation});
         assert!(
             service.browser_assignment_receipt(id).is_err(),
             "sender assignment transition is not a receiver acknowledgement"
         );
+        if fault.is_none() {
+            for field in ["owner", "executor", "turn", "call", "epoch", "deadline"] {
+                let mut wrong = event.clone();
+                wrong["payload"][field] = match field {
+                    "owner" => json!(env.coglet),
+                    "executor" => json!(owner),
+                    "epoch" => json!(0),
+                    "deadline" => json!(119),
+                    _ => json!("0".repeat(32)),
+                };
+                // turn/call are source-owned tuple choices; use the same Store
+                // assignment but a conflicting retry AFTER the positive control.
+                if !matches!(field, "turn" | "call") {
+                    assert!(
+                        service
+                            .admit_browser_work(&registration, &router, &browser, &wrong, 120)
+                            .is_err()
+                    );
+                    assert!(service.browser_assignment_receipt(id).is_err());
+                }
+            }
+            let mut wrong_source = event.clone();
+            wrong_source["source"] = json!(pin.browser_adapter);
+            assert!(
+                service
+                    .admit_browser_work(&registration, &router, &browser, &wrong_source, 120)
+                    .is_err()
+            );
+        }
         service
             .admit_browser_work(&registration, &router, &browser, &event, 120)
             .unwrap();
@@ -661,7 +884,7 @@ async fn run_compiled_browser_case(fault: Option<&Value>) {
         assert_eq!(ack.binding(), &pin);
         assert_eq!(ack.event_sha256(), digest(&cbor(&event).unwrap()));
         assert_eq!(ack.request_digest(), digest(&cbor(&request).unwrap()));
-        assert_eq!(ack.correlation(), id);
+        assert_eq!(ack.correlation(), correlation);
         assert_eq!(ack.source(), source);
         assert_eq!(ack.grant_epoch(), 1);
         assert_eq!(ack.revision(), patch.tip);
@@ -702,6 +925,20 @@ async fn run_compiled_browser_case(fault: Option<&Value>) {
         service
             .admit_browser_work(&registration, &router, &browser, &event, 121)
             .unwrap();
+        for field in ["turn", "call", "epoch", "deadline"] {
+            let mut wrong = event.clone();
+            wrong["payload"][field] = match field {
+                "epoch" => json!(2),
+                "deadline" => json!(29_000_000),
+                _ => json!("0".repeat(32)),
+            };
+            assert!(
+                service
+                    .admit_browser_work(&registration, &router, &browser, &wrong, 122)
+                    .is_err(),
+                "original-ID reuse with changed {field}"
+            );
+        }
         let mut conflicting = event.clone();
         conflicting["payload"]["text"] = json!("open https://example.com/other");
         assert!(
@@ -752,6 +989,82 @@ async fn run_compiled_browser_case(fault: Option<&Value>) {
             150,
         );
         let kept = action(&step(&mut service, &code, &manifest, 160), "browser.keep");
+        if fault.is_some_and(|c| c["phase"] == "before_keep") {
+            b.work_browser_fence_local(id, &mut service).unwrap();
+            assert!(
+                b.work_browser_prepare_dispatch(
+                    &wb,
+                    id,
+                    kept["id"].as_str().unwrap(),
+                    &mut service,
+                    &registration,
+                    &router,
+                    &browser,
+                    || clock(170)
+                )
+                .is_err(),
+                "a fence after open must forbid keep entry"
+            );
+            assert!(
+                service
+                    .browser_joined_evidence(&registration, id, 170)
+                    .is_err()
+            );
+            return;
+        }
+        if fault.is_some_and(|c| c["phase"] == "keep_poll_fence") {
+            use std::io::{Read, Write};
+            use std::task::Poll;
+            let mut attempt = b
+                .work_browser_prepare_dispatch(
+                    &wb,
+                    id,
+                    kept["id"].as_str().unwrap(),
+                    &mut service,
+                    &registration,
+                    &router,
+                    &browser,
+                    || clock(170),
+                )
+                .unwrap();
+            let (mut sender, mut receiver) = std::os::unix::net::UnixStream::pair().unwrap();
+            assert!(matches!(
+                b.work_browser_poll_dispatch(
+                    &wb,
+                    &service,
+                    &registration,
+                    &router,
+                    &browser,
+                    &mut attempt,
+                    || clock(171),
+                    |bytes| Poll::Ready(sender.write(&bytes[..1]))
+                )
+                .unwrap(),
+                Poll::Ready(Ok(false))
+            ));
+            let mut byte = [0];
+            receiver.read_exact(&mut byte).unwrap();
+            b.work_browser_fence_local(id, &mut service).unwrap();
+            assert!(
+                b.work_browser_poll_dispatch(
+                    &wb,
+                    &service,
+                    &registration,
+                    &router,
+                    &browser,
+                    &mut attempt,
+                    || clock(172),
+                    |_| panic!("fenced final writer must not send even buffered header bytes")
+                )
+                .is_err()
+            );
+            receiver.set_nonblocking(true).unwrap();
+            assert_eq!(
+                receiver.read(&mut byte).unwrap_err().kind(),
+                std::io::ErrorKind::WouldBlock
+            );
+            return;
+        }
         if let Some(case) = fault.filter(|case| case["operation"] == "browser.keep") {
             crash_entry(
                 case,
@@ -785,6 +1098,84 @@ async fn run_compiled_browser_case(fault: Option<&Value>) {
             &kept,
             170,
         );
+        if fault.is_some_and(|c| c["phase"] == "late_keep") {
+            b.work_router_expire(Some(1000)).unwrap();
+            let db = rusqlite::Connection::open(&path_b).unwrap();
+            let unknown = faults::terminal(&db, "executor", id);
+            assert_eq!(unknown["status"], "failed");
+            assert_eq!(unknown["error"]["retryable"], false);
+            assert_eq!(unknown["error"]["details"], json!({"effect":"unknown"}));
+            // The actual original adapter responds after the unknown terminal.
+            receipt(&mut service, &browser, &kept, 2, json!({}), 1002);
+            let joined = service
+                .browser_joined_evidence(&registration, id, 1004)
+                .unwrap();
+            b.work_browser_retain_joined(WorkRole::Executor, &wb, &joined, &clock(1004))
+                .unwrap();
+            assert_eq!(faults::terminal(&db, "executor", id), unknown);
+            let audit = b.audit().unwrap();
+            assert!(
+                audit
+                    .iter()
+                    .any(|a| a["method"] == "work_browser.joined" && a["outcome"] == "audit_only")
+            );
+            let result = step(&mut service, &code, &manifest, 1005);
+            assert!(
+                result["journal"]["actions"]
+                    .as_array()
+                    .unwrap()
+                    .iter()
+                    .all(|a| a["capability"] != "intent.complete"
+                        || a["args"]["status"] != "succeeded"),
+                "late receipt must not yield success"
+            );
+            b = Store::open(&path_b).unwrap();
+            assert_eq!(faults::terminal(&db, "executor", id), unknown);
+            assert!(
+                b.work_browser_prepare_dispatch(
+                    &wb,
+                    id,
+                    kept["id"].as_str().unwrap(),
+                    &mut service,
+                    &registration,
+                    &router,
+                    &browser,
+                    || clock(1006)
+                )
+                .is_err()
+            );
+            return;
+        }
+        if fault.is_some_and(|c| c["phase"] == "keep_failed") {
+            service.record_surface_accept(&browser, &json!({"id":kept["id"],"correlation_id":kept["correlation_id"],"accepted":true}),180).unwrap();
+            service.record_surface_outcome(&browser, &json!({"source":browser.surface(),"kind":"action.outcome","seq":2,"logical_time":181,"correlation_id":kept["correlation_id"],"payload":{"id":kept["id"],"correlation_id":kept["correlation_id"],"status":"failed","error":{"code":"unavailable","message":"PRIVATE_ERROR_CANARY https://example.com/private","retryable":false}}}),181).unwrap();
+            let complete = action(
+                &step(&mut service, &code, &manifest, 190),
+                "intent.complete",
+            );
+            assert_eq!(complete["args"]["status"], "failed");
+            assert_eq!(complete["args"]["summary"], "");
+            assert!(!complete["args"].to_string().contains("CANARY"));
+            assert!(
+                service
+                    .browser_joined_evidence(&registration, id, 200)
+                    .is_err(),
+                "partial open success is not full success"
+            );
+            assert_eq!(
+                b.work_browser_complete(&wb, &complete["args"], || Ok((
+                    clock(200),
+                    service
+                        .browser_work_readiness(&registration, &router, &browser, id, 200)
+                        .map_err(|_| coglet_hub::Error::Denied)?
+                )))
+                .unwrap(),
+                "terminal"
+            );
+            let db = rusqlite::Connection::open(&path_b).unwrap();
+            assert_eq!(faults::terminal(&db, "executor", id)["status"], "failed");
+            return;
+        }
         receipt(&mut service, &browser, &kept, 2, json!({}), 180);
         let complete = action(
             &step(&mut service, &code, &manifest, 190),
@@ -807,6 +1198,7 @@ async fn run_compiled_browser_case(fault: Option<&Value>) {
         let projection = serde_json::to_string(&joined).unwrap();
         assert!(!projection.contains("CANARY"));
         assert!(!projection.contains("https://"));
+        faults::joined_writes(&mut b, &path_b, &wb, &joined);
         b.work_browser_retain_joined(WorkRole::Executor, &wb, &joined, &clock(200))
             .unwrap();
         a.work_browser_retain_joined(WorkRole::Origin, &wa, &joined, &clock(200))
@@ -822,6 +1214,40 @@ async fn run_compiled_browser_case(fault: Option<&Value>) {
             &complete,
             200,
         );
+        if fault.is_some_and(|c| c["phase"] == "terminal_recheck") {
+            let mut calls = 0;
+            assert!(
+                b.work_browser_complete(&wb, &complete["args"], || {
+                    calls += 1;
+                    if calls == 2 {
+                        service.fence_browser_work(id).unwrap();
+                    }
+                    Ok((
+                        clock(200),
+                        service
+                            .browser_work_readiness(&registration, &router, &browser, id, 200)
+                            .map_err(|_| coglet_hub::Error::Denied)?,
+                    ))
+                })
+                .is_err()
+            );
+            assert_eq!(
+                calls, 2,
+                "test must reach final post-persistence observation"
+            );
+            let db = rusqlite::Connection::open(&path_b).unwrap();
+            let absent: bool = db.query_row("SELECT terminal IS NULL FROM work_router_items WHERE role='executor' AND request=?1",[id],|r|r.get(0)).unwrap();
+            assert!(absent, "a final-writer fence rolls back staged success");
+            return;
+        }
+        faults::terminal_writes(&mut b, &path_b, &wb, &complete["args"], || {
+            Ok((
+                clock(200),
+                service
+                    .browser_work_readiness(&registration, &router, &browser, id, 200)
+                    .map_err(|_| coglet_hub::Error::Denied)?,
+            ))
+        });
         assert_eq!(
             b.work_browser_complete(&wb, &complete["args"], || Ok((
                 clock(200),
@@ -867,6 +1293,58 @@ async fn run_compiled_browser_case(fault: Option<&Value>) {
             })
             .unwrap();
         assert_eq!(report, complete["args"]);
+        if let Some(mut face) = face_origin.take() {
+            if face_mode == "timeout" {
+                face.check_timeout(&report);
+                assert!(!a.work_browser_report_acknowledged(id).unwrap());
+                return;
+            }
+            let saved = face.check_terminal(&report, &mut a, &wa, &path_a, || {
+                Ok((
+                    clock(206),
+                    service
+                        .browser_work_readiness(&registration, &router, &browser, id, 206)
+                        .map_err(|_| coglet_hub::Error::Denied)?,
+                ))
+            });
+            drop(service);
+            drop(router);
+            drop(browser);
+            drop(shared);
+            face.check_recovery(saved).await;
+            return;
+        }
+        if fault.is_some_and(|c| c["phase"] == "report_recheck") {
+            let mut calls = 0;
+            assert!(
+                a.work_browser_poll_report(
+                    &wa,
+                    id,
+                    || {
+                        calls += 1;
+                        if calls == 2 {
+                            service.fence_browser_work(id).unwrap();
+                        }
+                        Ok((
+                            clock(206),
+                            service
+                                .browser_work_readiness(&registration, &router, &browser, id, 206)
+                                .map_err(|_| coglet_hub::Error::Denied)?,
+                        ))
+                    },
+                    |_| panic!("disclosure fenced at final writer")
+                )
+                .is_err()
+            );
+            assert_eq!(calls, 2);
+            let db = rusqlite::Connection::open(&path_a).unwrap();
+            assert_eq!(
+                faults::terminal(&db, "origin", id),
+                report,
+                "immutable receipt remains historical evidence only"
+            );
+            return;
+        }
         let competing = rusqlite::Connection::open(&path_a).unwrap();
         competing.busy_timeout(Duration::ZERO).unwrap();
         let published = a

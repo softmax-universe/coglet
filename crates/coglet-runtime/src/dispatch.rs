@@ -325,6 +325,33 @@ impl RuntimeService {
         {
             return Err("unavailable: browser dispatch requires joined current authority".into());
         }
+        let original = self
+            .state
+            .dispatches
+            .get(id)
+            .map(|d| &d.intent)
+            .or_else(|| self.state.runtime.pending_actions.get(id));
+        if original.is_some_and(|action| {
+            action["capability"] == "speech.work_result"
+                && self
+                    .state
+                    .browser_custody
+                    .retired_reports
+                    .iter()
+                    .any(|request| {
+                        self.state
+                            .browser_custody
+                            .reports
+                            .get(request)
+                            .is_some_and(|r| {
+                                ["turn", "call", "epoch"]
+                                    .iter()
+                                    .all(|field| action["args"][field] == r.tuple[field])
+                            })
+                    })
+        }) {
+            return Err("permission_denied: original browser report publication retired".into());
+        }
         if !self.store.is_healthy() {
             return Err("runtime requires WAL recovery".into());
         }
