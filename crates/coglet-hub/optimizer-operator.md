@@ -51,6 +51,37 @@ Policy stays DRAFT; this is not full M3 qualification.
 
 ## Suggested mechanism
 
+### Retained restore permission
+
+`Operator::retained_restore_authority` creates a separate rollback-only local
+authority. Protected `RetainedRestorePin` binds the exact qualified stable rebuild,
+current failed base, repository, policy revision, actor/ticket, OS UID, sole-Store
+epoch and original expiry. It does not reuse the stable build's historical base
+or widen `OperatorAuthority` to arbitrary rollback. The accepted stream supplies
+the OS credentials; serialized actor/ticket strings and old gate reports cannot
+construct this authority. It is bounded by the original Operator's actor/ticket,
+epoch, policy, failed candidate and expiry ceiling, and shares that Operator's
+observation high-water and sticky uncertainty. Reauthentication cannot clear an
+observed error/regression/expiry by creating a new permission object. Every
+callback checks the existing revocation identity, trusted observation clock and
+expiry; `now_ms` returns the single checked observation, not a second unchecked
+sample. The embedding retains the Operator for its lifetime and supplies the
+existing durable supervisor-clock anchor on process restart, never a resettable
+per-permission clock or recreated regressed source.
+
+This authority supplies only fresh exact code/state compatibility permission to
+`restore_retained_lkg` and `check_promotion_probation_and_restore`. Kernel still
+selects the retained stable snapshot and verifies its provenance, current failed
+receipt/basis, burned higher generation, original staged-tip CAS and exact signed
+bytes. Changed complete code, current base or policy revision refuses. This type
+cannot authorize proposals, promotions, approvals, Factory tickets or any gate
+report. Restoring code cannot undo data or world effects and does not re-enable
+outputs. The component tests `retained_restore_authority_authenticates_exact_rebuild_and_only_rollback`
+and `retained_restore_authority_expiry_and_clock_regression_are_fail_closed` do
+not prove an applied restore receipt or the six final native acceptance gates.
+
+### Native journal evaluation and publication
+
 1. Open the existing sole `Store` and `AuthorityEpoch::open` with a stable protected
    authority identifier. Construct the existing R3 `Builder` from protected pins.
 2. On a bounded blocking executor, compile the exact source, call `optimizer_build`,

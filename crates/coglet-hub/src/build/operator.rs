@@ -26,6 +26,9 @@ use std::{
 const FACTORY_DOMAIN: &str = "coglet/optimizer/factory-result/v1";
 const MAX_CERTIFICATE: usize = 64 * 1024;
 
+mod restore;
+pub use restore::{RetainedRestoreAuthority, RetainedRestorePin};
+
 /// Revocation identity retained in the sole router Store. Every observation reads
 /// the committed row; independently reopened services cannot retain a stale cache.
 /// Only Kernel's existing boundary fence may advance it.
@@ -567,7 +570,7 @@ impl OperatorAuthority {
     pub fn report(&self) -> &GateReport {
         &self.report
     }
-    fn current(&self) -> Result<()> {
+    fn current(&self) -> Result<u64> {
         let now = self.clock.now()?;
         if self.epoch.current()? != self.pin.epoch
             || now < self.report.checked_at_ms
@@ -575,7 +578,7 @@ impl OperatorAuthority {
         {
             return Err(Error::Denied);
         }
-        Ok(())
+        Ok(now)
     }
     fn binding(&self, b: &GateBinding, allow_empty_wasm: bool) -> Result<()> {
         self.current()?;
@@ -650,8 +653,7 @@ impl GateAuthority for OperatorAuthority {
 }
 impl PromotionAuthority for OperatorAuthority {
     fn now_ms(&self) -> Result<u64> {
-        self.current()?;
-        self.clock.now()
+        self.current()
     }
     fn authorize(&self, caller: &PromotionCaller, target: &str, operation: &str) -> Result<String> {
         self.current()?;

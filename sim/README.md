@@ -71,3 +71,29 @@ Linux sandbox integration, not hardware, arbitrary guest, reconnect/crash
 recovery, signed deployment, or cross-engine qualification. Test setup bootstraps
 the ABI fixture configuration and pins the built wasm; it is not a production
 source-build attestation or hub enrollment path.
+
+## Exact complete-code acquisition
+
+The trusted local evaluator can additionally accept `evaluate(..., code_files=files)`
+with the builder's complete relative-path to lowercase-hex map. It snapshots that
+map before creating a world/ledger or launching a daemon. The isolated runtime gets
+exactly those `/code/` files, including the original `manifest.json`, executable,
+provenance and auxiliary files; there are no fixture data files, rewritten
+provenance, budget increases or manifest/capability substitutions in this mode.
+Native admission still validates the manifest and executable. The archive contains
+the same complete code and manifest for independent replay and downstream exact
+build comparisons. Returned unsigned acquisition metadata includes its ADR-0035
+code-tree identity, original JSON manifest digest (the builder's `manifest_sha256`)
+and a separate deterministic-CBOR manifest digest. Paths, byte framing,
+file/directory collisions, total bytes and entry count are bounded locally.
+
+`test_native_complete_bundle_preserves_code_and_manifest_in_replayed_archive`
+executes the compiled guest against both worlds, including a failed Cartpole
+behavioral assertion; the native check script selects it explicitly. A separate
+Git SHA-256 oracle verifies the complete-tree hash. Without `code_files`, the
+historical executable-only fixture path is labeled `fixture-executable-only`.
+
+Neither path authenticates a builder or turns Python JSON into production policy
+authority. Complete acquisition is a prerequisite for joined M3 acceptance, not
+that acceptance: fresh protected world evaluation, authentic policy authority,
+actual activation/restore receipts and the six ADR-0019 gates remain required.
