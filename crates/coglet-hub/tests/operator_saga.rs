@@ -270,6 +270,13 @@ async fn exercise_mode(
         Some("gridbot-approval-revoked-before-dispatch") => 9,
         Some("gridbot-reviewed-code-compatibility") => 10,
         Some("gridbot-durable-evidence-session") => 11,
+        Some("gridbot-factory-completion") => 12,
+        Some("gridbot-factory-wrong-key") => 13,
+        Some("gridbot-factory-failed") => 14,
+        Some("gridbot-factory-scope") => 15,
+        Some("gridbot-factory-digest") => 16,
+        Some("gridbot-factory-epoch") => 17,
+        Some("gridbot-factory-report") => 18,
         _ => 0,
     };
     // Private child mode provisions only the original deployment. The parent
@@ -288,7 +295,14 @@ async fn exercise_mode(
         | "gridbot-approval-revoked-before-promote"
         | "gridbot-approval-revoked-before-dispatch"
         | "gridbot-reviewed-code-compatibility"
-        | "gridbot-durable-evidence-session" => "gridbot",
+        | "gridbot-durable-evidence-session"
+        | "gridbot-factory-completion"
+        | "gridbot-factory-wrong-key"
+        | "gridbot-factory-failed"
+        | "gridbot-factory-scope"
+        | "gridbot-factory-digest"
+        | "gridbot-factory-epoch"
+        | "gridbot-factory-report" => "gridbot",
         other => other,
     });
     let root = tempfile::tempdir().unwrap();

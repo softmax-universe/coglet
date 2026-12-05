@@ -26,8 +26,16 @@ use std::{
 const FACTORY_DOMAIN: &str = "coglet/optimizer/factory-result/v1";
 const MAX_CERTIFICATE: usize = 64 * 1024;
 
+// Internal staging only: public pending routes never return OperatorAuthority.
+enum FactoryStage<'a> {
+    Completed(Option<&'a [u8]>),
+    Pending,
+}
+
 mod approval;
 pub use approval::{HumanApproval, HumanApprovalPin, sign_human_approval};
+mod factory;
+pub use factory::PendingFactoryEvaluation;
 mod restore;
 pub use restore::{RetainedRestoreAuthority, RetainedRestorePin};
 mod world;
@@ -454,9 +462,26 @@ impl Operator {
         suite: NativeReplaySuite,
         factory_result: Option<&[u8]>,
     ) -> Result<OperatorAuthority> {
+        self.evaluate_with_factory(
+            store,
+            peer,
+            build,
+            suite,
+            FactoryStage::Completed(factory_result),
+        )
+    }
+
+    fn evaluate_with_factory(
+        &self,
+        store: &mut Store,
+        peer: &tokio::net::UnixStream,
+        build: QualifiedBuild,
+        suite: NativeReplaySuite,
+        factory_stage: FactoryStage<'_>,
+    ) -> Result<OperatorAuthority> {
         suite.validate_build(&build)?;
         let (pin, ticket, key, now) =
-            self.begin_evaluation(store, peer, &build, &suite.pin()?, factory_result)?;
+            self.begin_evaluation(store, peer, &build, &suite.pin()?, factory_stage)?;
         let evidence = suite
             .gate
             .rehearse(&build.wasm, &suite.prediction)
@@ -498,7 +523,7 @@ impl Operator {
         peer: &tokio::net::UnixStream,
         build: &QualifiedBuild,
         suite_pin: &ReplayPin,
-        factory_result: Option<&[u8]>,
+        factory_stage: FactoryStage<'_>,
     ) -> Result<(OperatorPin, Option<FactoryResult>, String, u64)> {
         // Read from the accepted stream itself, never from JSON or PeerIdentity
         // fields synthesized by the requester. This reuses local operator UID trust.
@@ -518,16 +543,25 @@ impl Operator {
             return Err(Error::Denied);
         }
 
-        let ticket: Option<FactoryResult> = factory_result
-            .map(|raw| authenticate(raw, &self.factory, FACTORY_DOMAIN))
-            .transpose()?;
-        if ticket.as_ref().map(|t| &t.ticket) != pin.ticket.as_ref()
-            || ticket.as_ref().is_some_and(|t| {
-                t.scope != build.scope || t.epoch != pin.epoch || t.status != "done"
-            })
-        {
-            return Err(Error::Denied);
-        }
+        let ticket: Option<FactoryResult> = match factory_stage {
+            FactoryStage::Completed(raw) => {
+                let ticket: Option<FactoryResult> = raw
+                    .map(|raw| authenticate(raw, &self.factory, FACTORY_DOMAIN))
+                    .transpose()?;
+                if ticket.as_ref().map(|t| &t.ticket) != pin.ticket.as_ref()
+                    || ticket.as_ref().is_some_and(|t| {
+                        t.scope != build.scope || t.epoch != pin.epoch || t.status != "done"
+                    })
+                {
+                    return Err(Error::Denied);
+                }
+                ticket
+            }
+            // The only callers immediately seal the resulting authority inside
+            // PendingFactoryEvaluation. That type exposes no promotion/signing API.
+            FactoryStage::Pending if pin.ticket.is_some() => None,
+            FactoryStage::Pending => return Err(Error::Denied),
+        };
         // Burn the candidate, not its labels or test configuration. Neither a new
         // policy/prediction/corpus nor actor/epoch rotation rearms failed work.
         let key = hash(

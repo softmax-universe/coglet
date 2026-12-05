@@ -389,8 +389,25 @@ impl Operator {
         suite: NativeWorldSuite,
         factory_result: Option<&[u8]>,
     ) -> Result<OperatorAuthority> {
+        self.evaluate_world_with_factory(
+            store,
+            peer,
+            build,
+            suite,
+            FactoryStage::Completed(factory_result),
+        )
+    }
+
+    pub(super) fn evaluate_world_with_factory(
+        &self,
+        store: &mut Store,
+        peer: &tokio::net::UnixStream,
+        build: QualifiedBuild,
+        suite: NativeWorldSuite,
+        factory_stage: FactoryStage<'_>,
+    ) -> Result<OperatorAuthority> {
         let (pin, ticket, key, now) =
-            self.begin_evaluation(store, peer, &build, &suite.pin()?, factory_result)?;
+            self.begin_evaluation(store, peer, &build, &suite.pin()?, factory_stage)?;
         let (passed, acquisition, blobs) = suite.execute(&build)?;
         self.finish_evaluation(
             store,

@@ -52,6 +52,43 @@ Policy stays DRAFT; this is not full M3 qualification.
 
 ## Suggested mechanism
 
+### Exact Factory completion after native evaluation
+
+For a ticketed proposal, the done certificate signs the complete deterministic
+CBOR request, including the reports' actual checked times and evidence IDs. Do
+not manufacture future reports to supply it before native execution. The existing
+precompleted `evaluate`/`evaluate_world` routes still require a matching done
+certificate up front; callers normally use `evaluate_pending_factory` or
+`evaluate_world_pending_factory` instead.
+
+These trusted-local routes authenticate the original OS peer, protected ticket
+pin, scope, suite, same Store, epoch and fixed expiry, then burn and execute the
+same one native attempt. They return `PendingFactoryEvaluation`, not promotion
+or installed-signing authority. It is neither Clone nor Deserialize and exposes
+only the real reports and a consuming completion method. Build the final propose
+request from those reports and obtain the protected Factory issuer's signature
+outside all Store writers. `with_factory_result` verifies the original pinned
+key, exact ticket/revision/evidence, full build scope, done status, epoch, actual
+report bytes and complete request digest, before moving the original live
+clock/epoch/expiry/build/evidence into `OperatorAuthority`. A refusal consumes the
+pending object; the durable attempt remains burned. No second evaluation,
+recovered authority, report refresh or deadline extension occurs.
+
+Kernel still checks policy, ticket gate/approval ceilings, freshness and the
+complete request digest at admission and dispatch. Signed completion is not
+policy acceptance. A selected approval reference may be included before Factory
+signs; the independently pinned human decision can then be attached to the
+returned original authority before admission. There is no human/Factory
+signature cycle and no Factory authority to issue human consent.
+
+The development-CI replay matrix exercises consuming attachment and terminal
+refusal without claiming protected native acceptance. The separate compiled-world
+Factory parent uses a DEV issuer over actual protected-world reports, then tests
+changed-request refusal, audited admission and same-authority receipt replay
+across Store connections, with no signing/reservation or live/ref movement.
+It does not prove production Factory worker/UI operation, ticketed installed
+activation, all required evidence/ticket negative controls or six-gate acceptance.
+
 ### Signed human decision (trusted-local only)
 
 Approval trust is absent by default. The protected embedding may configure

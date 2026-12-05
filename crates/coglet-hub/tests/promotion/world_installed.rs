@@ -97,6 +97,32 @@ async fn native_world_durable_evidence_session_applies_without_clock_reconstruct
     .expect("bounded original durable evidence-session activation");
 }
 
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+#[ignore = "explicit compiled native world and signed exact post-evaluation Factory completion; admission only"]
+async fn native_world_factory_completion_binds_actual_report_proposal() {
+    for mode in [
+        "gridbot-factory-completion",
+        "gridbot-factory-wrong-key",
+        "gridbot-factory-failed",
+        "gridbot-factory-scope",
+        "gridbot-factory-digest",
+        "gridbot-factory-epoch",
+        "gridbot-factory-report",
+    ] {
+        // Each case has its own Store, build and single native attempt. The
+        // original per-attempt timeout/expiry remains unchanged; no retries.
+        tokio::time::timeout(
+            Duration::from_secs(180),
+            super::exercise_mode(None, false, false, Some(mode)),
+        )
+        .await
+        .expect("bounded post-evaluation native Factory completion case");
+    }
+}
+
+#[path = "world_factory_controls.rs"]
+mod factory_controls;
+
 #[path = "world_compatibility_controls.rs"]
 mod compatibility_controls;
 
@@ -197,6 +223,13 @@ pub async fn exercise(
         9 => "gridbot-approval-revoked-before-dispatch",
         10 => "gridbot-reviewed-code-compatibility",
         11 => "gridbot-durable-evidence-session",
+        12 => "gridbot-factory-completion",
+        13 => "gridbot-factory-wrong-key",
+        14 => "gridbot-factory-failed",
+        15 => "gridbot-factory-scope",
+        16 => "gridbot-factory-digest",
+        17 => "gridbot-factory-epoch",
+        18 => "gridbot-factory-report",
         _ if std::env::var_os(managed_restart::CHILD_ENV).is_some() => "gridbot-restart",
         _ if late_ack => "gridbot-late-ack",
         _ => world,
@@ -259,12 +292,18 @@ pub async fn exercise(
     let expires_at_ms = durable_clock.as_ref().map_or(60_100, |session| {
         session.now_ms().unwrap().checked_add(60_000).unwrap()
     });
+    let ticket =
+        matches!(clock_fault, 12..=18).then(|| coglet_hub::kernel::promotion::TicketLink {
+            ticket_id: "factory:native-gridbot".into(),
+            revision: 1,
+            evidence_ref: "factory:native-completion".into(),
+        });
     let pin = OperatorPin {
         uid,
         actor: actor.clone(),
         scope: scope.clone(),
         replay: suite.pin().unwrap(),
-        ticket: None,
+        ticket: ticket.clone(),
         epoch: 1,
         expires_at_ms,
     };
@@ -290,9 +329,50 @@ pub async fn exercise(
         operator
     };
     let (peer, _other) = tokio::net::UnixStream::pair().unwrap();
-    let authority = operator
-        .evaluate_world(&mut store, &peer, qualified, suite, None)
-        .unwrap();
+    let (authority, factory_proposal) = if matches!(clock_fault, 12..=18) {
+        let pending = operator
+            .evaluate_world_pending_factory(&mut store, &peer, qualified, suite)
+            .unwrap();
+        let proposal = json!({"version":"0.1","op":"propose","correlation_id":"c2".repeat(16),
+            "coglet":target,"candidate":scope.candidate,"base":base,"expected_generation":generation,
+            "policy_revision":revision,"gates":pending.reports().collect::<Vec<_>>()});
+        if clock_fault != 12 {
+            let evidence_ref = pending.reports().next().unwrap().evidence_ref.clone();
+            factory_controls::refused(
+                pending,
+                root,
+                handler,
+                &reader,
+                &original,
+                &scope,
+                ticket.as_ref().unwrap(),
+                &proposal,
+                clock_fault,
+                evidence_label,
+            )
+            .await;
+            let db = rusqlite::Connection::open(root.join("kernel.db")).unwrap();
+            retain_evidence(evidence_label, &store, &db, &proposal, None, &evidence_ref);
+            return;
+        }
+        (
+            factory_controls::complete(
+                pending,
+                &scope,
+                ticket.as_ref().unwrap(),
+                &proposal,
+                evidence_label,
+            ),
+            Some(proposal),
+        )
+    } else {
+        (
+            operator
+                .evaluate_world(&mut store, &peer, qualified, suite, None)
+                .unwrap(),
+            None,
+        )
+    };
     let authority = Arc::new(if matches!(clock_fault, 7..=9) {
         approval_controls::approve(authority, &human, &actor, &scope, evidence_label)
     } else {
@@ -342,11 +422,13 @@ pub async fn exercise(
         .unwrap();
     let caller = PromotionCaller {
         actor: actor.clone(),
-        ticket: None,
+        ticket,
     };
-    let mut proposal = json!({"version":"0.1","op":"propose","correlation_id":"c2".repeat(16),
+    let mut proposal = factory_proposal.unwrap_or_else(|| {
+        json!({"version":"0.1","op":"propose","correlation_id":"c2".repeat(16),
         "coglet":target,"candidate":scope.candidate,"base":base,"expected_generation":generation,
-        "policy_revision":revision,"gates":authority.reports().collect::<Vec<_>>()});
+        "policy_revision":revision,"gates":authority.reports().collect::<Vec<_>>() })
+    });
     if matches!(clock_fault, 7..=9) {
         proposal["approval_ref"] = json!("approval:native-human-decision");
     }
@@ -375,6 +457,19 @@ pub async fn exercise(
             &authority.report().evidence_ref,
         );
         return;
+    }
+    if clock_fault == 12 {
+        factory_controls::changed_request_refuses(
+            kernel,
+            root,
+            handler,
+            &reader,
+            &original,
+            &caller,
+            &proposal,
+            authority.clone(),
+        )
+        .await;
     }
     policy_controls::role_and_tamper(
         kernel,
@@ -442,6 +537,31 @@ pub async fn exercise(
     )
     .unwrap();
     assert_eq!(proposed["ok"], passed, "{proposed}");
+    if clock_fault == 12 {
+        factory_controls::accepted(
+            kernel,
+            root,
+            handler,
+            &reader,
+            &original,
+            &caller,
+            &proposal,
+            &proposed,
+            authority.clone(),
+            evidence_label,
+        )
+        .await;
+        let db = rusqlite::Connection::open(root.join("kernel.db")).unwrap();
+        retain_evidence(
+            evidence_label,
+            &store,
+            &db,
+            &proposal,
+            None,
+            &authority.report().evidence_ref,
+        );
+        return;
+    }
     let db = rusqlite::Connection::open(root.join("kernel.db")).unwrap();
     let records: Vec<Value> = db
         .prepare("SELECT record FROM audit ORDER BY id")
