@@ -27,6 +27,23 @@ use std::{
 type Result<T> = std::result::Result<T, String>;
 mod journal;
 
+// Only read-only acquisition may convert this explicit cancellation into a
+// clean stop. Never convert errors from bind_step, accept or pump: their durable
+// admission/provider outcomes can still require reconciliation.
+const ACQUISITION_CANCELLED: &str = "gateway acquisition cancelled";
+fn acquisition_or_shutdown<T>(result: Result<T>) -> Result<Option<T>> {
+    match result {
+        Err(error) if error == ACQUISITION_CANCELLED => Ok(None),
+        other => other.map(Some),
+    }
+}
+fn acquisition_error(error: coglet_llm::pool_http::Error) -> String {
+    match error {
+        coglet_llm::pool_http::Error::Cancelled => ACQUISITION_CANCELLED.into(),
+        _ => "gateway connection lost or replaced".into(),
+    }
+}
+
 /// Closed operator diagnostic vocabulary. Never return caller, provider, secret,
 /// record, path or transport error bytes to daemon logs.
 pub fn failure_code(error: &str) -> &'static str {
@@ -150,14 +167,16 @@ struct Boundary {
 }
 impl Boundary {
     fn check(&mut self) -> Result<()> {
-        if self.stop.load(Ordering::SeqCst)
-            || self
-                .service
-                .gateway_session(&self.settings.device)
-                .is_none_or(|(token, session)| {
-                    token != self.token
-                        || session.channel_binding().ok() != self.session.channel_binding().ok()
-                })
+        if self.stop.load(Ordering::SeqCst) {
+            return Err(ACQUISITION_CANCELLED.into());
+        }
+        if self
+            .service
+            .gateway_session(&self.settings.device)
+            .is_none_or(|(token, session)| {
+                token != self.token
+                    || session.channel_binding().ok() != self.session.channel_binding().ok()
+            })
         {
             return Err("gateway connection lost or replaced".into());
         }
@@ -168,7 +187,13 @@ impl Boundary {
             &GatewayReadiness::fresh_challenge()?,
             self.instance.as_deref(),
             &self.session,
-        )?;
+        );
+        // A readiness query is read-only. Provider dispatch still has its own
+        // current fence and never receives the clean-stop conversion.
+        if self.stop.load(Ordering::SeqCst) {
+            return Err(ACQUISITION_CANCELLED.into());
+        }
+        let ready = ready?;
         ready.require_origin(&self.settings.origin)?;
         self.instance = Some(ready.daemon_instance);
         Ok(())
@@ -333,8 +358,15 @@ pub fn run(
     if session.local() != hub || session.peer().to_string() != s.device {
         return Err("gateway session identity mismatch".into());
     }
-    let mut journal =
-        journal::Journal::new(&service, session.clone(), s.origin.clone(), stop.clone())?;
+    let Some(mut journal) = acquisition_or_shutdown(journal::Journal::new(
+        &service,
+        session.clone(),
+        s.origin.clone(),
+        stop.clone(),
+    ))?
+    else {
+        return Ok(());
+    };
     let boundary = Arc::new(std::sync::Mutex::new(Boundary {
         settings: s.clone(),
         service,
@@ -343,7 +375,9 @@ pub fn run(
         stop: stop.clone(),
         instance: None,
     }));
-    boundary.lock().map_err(|_| "gateway lock")?.check()?;
+    if acquisition_or_shutdown(boundary.lock().map_err(|_| "gateway lock")?.check())?.is_none() {
+        return Ok(());
+    }
     use std::os::unix::fs::MetadataExt;
     let meta =
         std::fs::symlink_metadata(&s.authority_file).map_err(|_| "gateway authority missing")?;
@@ -414,9 +448,15 @@ pub fn run(
     // Acquisition owns the selected authenticated source and complete origin
     // chain. A cursor advances only after bind_step's durable transaction.
     while !stop.load(Ordering::SeqCst) {
-        boundary.lock().map_err(|_| "gateway lock")?.check()?;
+        if acquisition_or_shutdown(boundary.lock().map_err(|_| "gateway lock")?.check())?.is_none()
+        {
+            return Ok(());
+        }
         authority.authorize(&s.origin.coglet)?;
-        if let Some(acquired) = journal.read_next(&handle, &boundary, &s)? {
+        let Some(next) = acquisition_or_shutdown(journal.read_next(&handle, &boundary, &s))? else {
+            return Ok(());
+        };
+        if let Some(acquired) = next {
             let step = acquired.step();
             let record = acquired.record();
             gateway.bind_step(
@@ -526,6 +566,39 @@ mod tests {
             "readiness_unavailable"
         );
         assert_eq!(failure_code("permission_denied"), "authority_denied");
+    }
+    #[test]
+    fn only_read_only_acquisition_cancellation_is_clean_shutdown() {
+        assert_eq!(acquisition_or_shutdown(Ok(7)).unwrap(), Some(7));
+        assert_eq!(
+            acquisition_or_shutdown::<()>(Err(ACQUISITION_CANCELLED.into())).unwrap(),
+            None
+        );
+        assert_eq!(
+            acquisition_error(coglet_llm::pool_http::Error::Cancelled),
+            ACQUISITION_CANCELLED
+        );
+        for error in [
+            "gateway connection lost or replaced",
+            "readiness refused: unavailable",
+            "gateway record hash mismatch",
+            "permission_denied",
+            "gateway requires operator reconciliation",
+            "gateway lock",
+        ] {
+            assert_eq!(
+                acquisition_or_shutdown::<()>(Err(error.into()))
+                    .err()
+                    .unwrap(),
+                error
+            );
+        }
+        for error in [
+            coglet_llm::pool_http::Error::Denied,
+            coglet_llm::pool_http::Error::Deadline,
+        ] {
+            assert_ne!(acquisition_error(error), ACQUISITION_CANCELLED);
+        }
     }
     #[test]
     fn startup_settings_reject_unsafe_pool_and_pricing_without_io() {

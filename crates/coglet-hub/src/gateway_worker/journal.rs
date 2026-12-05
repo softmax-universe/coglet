@@ -58,7 +58,7 @@ impl Journal {
                 }
                 Ok(())
             })
-            .map_err(|_| "gateway connection lost or replaced")?;
+            .map_err(acquisition_error)?;
         Ok(Self {
             current,
             session,
@@ -78,7 +78,7 @@ impl Journal {
                 },
                 || Ok(()),
             )
-            .map_err(|_| "gateway connection lost or replaced".into())
+            .map_err(acquisition_error)
     }
 
     /// Each actual async transport poll is serialized with attach/detach. A
@@ -99,14 +99,20 @@ impl Journal {
                 Ok(Poll::Ready(result)) => {
                     Poll::Ready(result.map_err(|_| "gateway read unavailable".to_owned()))
                 }
-                Err(_) => Poll::Ready(Err("gateway connection lost or replaced".into())),
+                Err(error) => Poll::Ready(Err(acquisition_error(error))),
             }
         });
         // This outer timer also wakes a transport that never produces another
         // wake. Dropping Session::request invokes the shared stream reset guard.
         tokio::time::timeout_at(tokio::time::Instant::from_std(deadline), result)
             .await
-            .map_err(|_| "gateway read deadline")?
+            .map_err(|_| {
+                if self.stop.load(Ordering::SeqCst) {
+                    ACQUISITION_CANCELLED
+                } else {
+                    "gateway read deadline"
+                }
+            })?
     }
 
     pub(super) fn read_next(
