@@ -54,7 +54,7 @@ tokio = { version = "1", features = ["test-util"] }
 serde_json = { version = "1", features = ["arbitrary_precision"] }
 coglet-memory = { path = "../../sdk/memory" }
 coglet-transform = { path = "../coglet-transform", features = ["test-fixtures"] }
-coglet-mock = { path = "../coglet-mock" }
+coglet-mock = { path = "../coglet-mock", features = ["test-controls"] }
 coglet-runtime = { path = "../coglet-runtime", features = ["native-engine"] }
 tempfile = "3"
 
