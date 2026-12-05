@@ -71,6 +71,9 @@ mod private_read_tests;
 #[cfg(test)]
 #[path = "managed_catalog_tests.rs"]
 mod managed_catalog_tests;
+#[cfg(test)]
+#[path = "wal_handler_admission_tests.rs"]
+mod wal_handler_admission_tests;
 
 #[path = "receiver_actions.rs"]
 mod receiver_actions;
@@ -593,36 +596,18 @@ impl DeviceHandler {
     }
 
     fn peek_identity(&self, coglet: &str) -> Result<Value> {
-        // Keep transient WAL opens under the same custody mutex as open_service.
-        let services = self
-            .inner
-            .services
+        // Recovery installs the sole service while retaining the original WAL
+        // lock. Identity inspection must not do a separate repair/open cycle.
+        if self.original_setup(coglet)?.is_none() {
+            return Err("not_installed".into());
+        }
+        self.share_service(coglet)
+            .ok_or("unavailable")?
             .lock()
-            .map_err(|_| "unavailable".to_owned())?;
-        if let Some(service) = services.get(coglet).cloned() {
-            drop(services);
-            let locked = service.lock().map_err(|_| "unavailable".to_owned())?;
-            return locked
-                .managed_identity()
-                .cloned()
-                .ok_or_else(|| "permission_denied".into());
-        }
-        let path = self.wal(coglet);
-        if !path.is_file() {
-            return Err("not_installed".into());
-        }
-        let store = DurableStore::open(&path)?;
-        let Some(state) = store.state() else {
-            return Err("not_installed".into());
-        };
-        let identity = state
-            .pointer("/managed/identity")
+            .map_err(|_| "unavailable".to_owned())?
+            .managed_identity()
             .cloned()
-            .filter(Value::is_object)
-            .ok_or_else(|| "permission_denied".into());
-        drop(store);
-        drop(services);
-        identity
+            .ok_or_else(|| "permission_denied".into())
     }
 
     fn verify_install_identity(&self, target: &str, identity: &Value) -> Result<()> {
@@ -1083,7 +1068,7 @@ impl DeviceHandler {
 
     /// Original private setup (never the newest pushed ref). Blocking I/O.
     fn original_setup(&self, coglet: &str) -> Result<Option<Value>> {
-        let services = self
+        let mut services = self
             .inner
             .services
             .lock()
@@ -1100,24 +1085,28 @@ impl DeviceHandler {
         if !path.is_file() {
             return Ok(None);
         }
-        let store = DurableStore::open(&path)?;
-        let Some(state) = store.state() else {
-            return Ok(None);
-        };
+        let store = DurableStore::open_pending(&path, false)?;
+        let state = store.state().ok_or("incomplete original WAL")?;
+        if !state["managed"].is_object() {
+            return Err("permission_denied: WAL is unmanaged".into());
+        }
         self.check_setup_profile(coglet, state)?;
-        let setup: Result<Option<Value>> = state
+        let setup = state
             .pointer("/completed_segments/0/initial_setup")
             .or_else(|| state.pointer("/runtime/initial_setup"))
             .cloned()
-            .map(Some)
-            .ok_or_else(|| "unavailable".into());
-        drop(store);
-        drop(services);
-        let setup = setup?;
-        if let Some(value) = &setup {
-            self.check_setup_profile(coglet, value)?;
-        }
-        Ok(setup)
+            .ok_or("unavailable")?;
+        self.check_setup_profile(coglet, &setup)?;
+        let opened = RuntimeService::from_pending_store(
+            &path,
+            store,
+            &setup,
+            QUEUE,
+            self.pin(coglet)?.extension_catalog()?,
+            self.gateway_policy(coglet)?,
+        )?;
+        services.insert(coglet.to_owned(), Arc::new(Mutex::new(opened)));
+        Ok(Some(setup))
     }
 
     fn start_adapter(&self, coglet: &str) {

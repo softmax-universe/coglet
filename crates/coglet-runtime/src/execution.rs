@@ -13,6 +13,9 @@ pub(crate) mod hash_upgrade;
 #[cfg(test)]
 #[path = "hash_upgrade_tests.rs"]
 mod hash_upgrade_tests;
+#[cfg(test)]
+#[path = "wal_admission_tests.rs"]
+mod wal_admission_tests;
 pub use gateway_origin::GatewayOriginPin;
 use hash_upgrade::{database_version, historical_scope, legacy_version};
 #[cfg(feature = "native-engine")]
@@ -617,6 +620,29 @@ impl RuntimeService {
         })
     }
 
+    /// DeviceHandler transfers the still-locked original WAL, never a pathname
+    /// preflight followed by a second open. Same policy checks as every constructor.
+    #[cfg(feature = "device")]
+    pub(crate) fn from_pending_store(
+        path: &Path,
+        store: DurableStore,
+        setup: &Value,
+        queue_capacity: usize,
+        catalog: crate::TrustedExtensionCatalog,
+        policy: Option<GatewayOriginPin>,
+    ) -> Result<Self> {
+        Self::open_configured_store(
+            path,
+            setup,
+            queue_capacity,
+            catalog,
+            None,
+            policy,
+            &|| Ok(0),
+            Some(store),
+        )
+    }
+
     /// Construct and pin the stopped identity in the very first state frame.
     /// Failure/expiry before that frame leaves only an empty WAL, never an
     /// unmanaged service whose code could be rebound to a later install.
@@ -735,8 +761,68 @@ impl RuntimeService {
         let configured_reads = Self::configured_reads(setup, &catalog)?;
         let store = match existing {
             Some(store) => store,
-            None => DurableStore::open(path)?,
+            None => DurableStore::open_pending(path, true)?,
         };
+        if let Some(initial) = store.initial_state() {
+            // Expected origin/catalog must have been established in the first
+            // committed frame, not adopted from a later bootstrap/normalization.
+            let original: ServiceState = historical_scope(
+                legacy_version(&initial["runtime"]["manifest"]["version"]),
+                || serde_json::from_value(initial.clone()).map_err(|e| e.to_string()),
+            )?;
+            if original.gateway_origin != gateway_origin
+                || original.catalog_pin.as_deref() != catalog.pin()
+                || original.contract_profile != catalog.contract_profile()
+            {
+                return Err(
+                    "original WAL origin/catalog/profile pins differ from configuration".into(),
+                );
+            }
+            Self::validate_gateway_origin(&original, &[], gateway_origin.as_ref())?;
+            let mut expected_root = configured.initial_setup.clone();
+            let original_root = original
+                .completed_segments
+                .first()
+                .map(|segment| &segment.initial_setup)
+                .unwrap_or(&original.runtime.initial_setup);
+            if legacy_version(&original_root["manifest"]["version"]) {
+                if hash_upgrade::current_version(&original_root["manifest"]["version"])?
+                    != expected_root["manifest"]["version"]
+                {
+                    return Err("original WAL ABI version mapping differs".into());
+                }
+                expected_root["manifest"]["version"] = original_root["manifest"]["version"].clone();
+            }
+            if *original_root != expected_root {
+                return Err("original WAL setup differs from configuration".into());
+            }
+            if (gateway_origin.is_some() || catalog.pin().is_some())
+                && original.managed.is_none()
+                && store
+                    .state()
+                    .is_some_and(|saved| saved["managed"].is_object())
+            {
+                return Err("original pinned WAL lacks managed bootstrap binding".into());
+            }
+            if let Some(managed) = &original.managed {
+                managed.validate()?;
+                let latest: ServiceState = historical_scope(
+                    legacy_version(
+                        &store.state().ok_or("missing WAL state")?["runtime"]["manifest"]["version"],
+                    ),
+                    || {
+                        serde_json::from_value(store.state().unwrap().clone())
+                            .map_err(|e| e.to_string())
+                    },
+                )?;
+                managed.validate_original_binding(
+                    latest
+                        .managed
+                        .as_ref()
+                        .ok_or("original managed WAL lost install binding")?,
+                )?;
+            }
+        }
         let fresh = store.state().is_none();
         let mut state: ServiceState = if let Some(saved) = store.state() {
             let saved_state: ServiceState = historical_scope(
@@ -887,6 +973,18 @@ impl RuntimeService {
         };
         let upgrading = legacy_version(&service.state.runtime.manifest["version"])
             && service.state.runtime.unresolved_attempt.is_none();
+        // All admission/restore checks precede repair, under this SAME file's
+        // flock. The read-only completed constructor has no repair to finish.
+        service.store.finish_recovery()?;
+        if fresh && let Some((identity, operation_id, scope)) = install {
+            // Even legacy hash migration must not precede the complete managed
+            // bootstrap. The first durable frame owns the original install.
+            gate()?;
+            historical_scope(
+                legacy_version(&service.state.runtime.manifest["version"]),
+                || service.managed_install_scoped(identity, operation_id, scope),
+            )?;
+        }
         service.upgrade_hash_if_ready()?;
         if normalized && !upgrading {
             service.store.commit(
@@ -895,8 +993,10 @@ impl RuntimeService {
             )?;
         }
         if let Some((identity, operation_id, scope)) = install {
-            gate()?;
-            service.managed_install_scoped(identity, operation_id, scope)?;
+            if !fresh {
+                gate()?;
+                service.managed_install_scoped(identity, operation_id, scope)?;
+            }
         } else if fresh {
             service.store.commit(
                 &serde_json::to_value(&service.state).map_err(|e| e.to_string())?,

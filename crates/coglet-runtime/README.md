@@ -5,6 +5,11 @@ private data and reconcile the original push receipt across daemon crashes.
 See [installed push qualification](installed-push-qualification.md) for custody,
 named tests, native/default distinctions and finite storage bounds.
 
+Expected original origin/catalog admission precedes torn-tail repair under the
+same original WAL lock through the receiver-owned service. See the
+[supported recovery seam and named tests](docs/wal-recovery.md); a separate
+consumer preflight/open cycle is not equivalent custody.
+
 This crate is **not yet an M1-qualified runtime**. The current library provides:
 
 - arrival-ordered bounded batching (`Router`);

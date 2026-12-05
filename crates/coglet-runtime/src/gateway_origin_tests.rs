@@ -40,6 +40,9 @@ fn gateway_origin_surface02_is_explicit_and_profile_bound() {
     let legacy: GatewayOriginPin = serde_json::from_value(legacy).unwrap();
     assert!(RuntimeService::open_with_gateway_origin(&p, &s, 8, Some(legacy)).is_err());
     assert!(bytes(&p).is_empty());
+    // An interrupted bootstrap is not adoptable, even with corrected pins.
+    assert!(RuntimeService::open_with_gateway_origin(&p, &s, 8, Some(explicit.clone())).is_err());
+    let p = d.path().join("fresh-wal");
     let service = open(&p, &s);
     assert_eq!(
         service.contract_profile(),
@@ -298,10 +301,20 @@ fn gateway_origin_new_code_refuses_without_wal_effect_and_retains_failed_receipt
         .retain(|path, _| !path.starts_with("/data/"));
     let d = tempfile::tempdir().unwrap();
     let p = d.path().join("wal");
-    let mut service = open(&p, &s);
-    service
-        .managed_install(&json!({"live_commit":"0".repeat(40)}), &"f".repeat(32))
-        .unwrap();
+    let mut service = RuntimeService::open_configured(
+        &p,
+        &s,
+        8,
+        TrustedExtensionCatalog::without_artifact(crate::ContractProfile::Surface01),
+        Some((
+            &json!({"live_commit":"0".repeat(40)}),
+            &"f".repeat(32),
+            None,
+        )),
+        Some(pin(&s)),
+        &|| Ok(0),
+    )
+    .unwrap();
     let revision = CodeRevision {
         patch: None,
         router: None,
