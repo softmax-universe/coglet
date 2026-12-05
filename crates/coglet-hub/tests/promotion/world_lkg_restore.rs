@@ -21,6 +21,7 @@ pub(super) async fn proof(
     stable_files: &BTreeMap<String, String>,
     key: &SecretKey,
     budget_failure: bool,
+    evidence_clock: &coglet_hub::kernel::promotion::SupervisorEvidenceSession,
 ) {
     assert_no_wal_handles(root);
     let uid = unsafe { libc::geteuid() };
@@ -29,7 +30,7 @@ pub(super) async fn proof(
     let db = rusqlite::Connection::open(root.join("router/kernel.db")).unwrap();
     // The reversed executable is a permanent rejected control, never rerun to
     // green. The admitted successor is a different fully qualified executable.
-    reject_reverse(root, config, stable, revision).await;
+    reject_reverse(root, config, stable, revision, evidence_clock).await;
     let (build, _protected) =
         native::live_build_identity_variant("gridbot", target, config["device"].as_str().unwrap());
     let candidate = build.builder.compile(&build.request).unwrap();
@@ -50,8 +51,14 @@ pub(super) async fn proof(
     let suite = native::suite(native::deployment(), "gridbot", 1);
     let mut store = Store::open(root.join("router/kernel.db")).unwrap();
     let epoch = Arc::new(AuthorityEpoch::open(&mut store, "optimizer").unwrap());
-    let anchor = std::time::Instant::now();
-    let operator = Operator::new(
+    // A distinct candidate's fixed deadline, allocated BEFORE its one burn.
+    // The original session/highwater/sticky faults are shared, not reset.
+    let authority_expiry = evidence_clock
+        .now_ms()
+        .unwrap()
+        .checked_add(60_000)
+        .unwrap();
+    let operator = Operator::new_with_supervisor_clock(
         OperatorPin {
             uid,
             actor: actor.clone(),
@@ -59,11 +66,11 @@ pub(super) async fn proof(
             replay: suite.pin().unwrap(),
             ticket: None,
             epoch: 1,
-            expires_at_ms: 60_100,
+            expires_at_ms: authority_expiry,
         },
         ed25519_dalek::SigningKey::from_bytes(&[67; 32]).verifying_key(),
         epoch,
-        Arc::new(move || Ok(100 + u64::try_from(anchor.elapsed().as_millis()).unwrap())),
+        evidence_clock,
     )
     .unwrap();
     let (peer, _other) = tokio::net::UnixStream::pair().unwrap();
@@ -249,7 +256,7 @@ pub(super) async fn proof(
                     scope: stable_qualified.scope().clone(),
                     ticket: None,
                     epoch: 1,
-                    expires_at_ms: 60_100,
+                    expires_at_ms: authority_expiry,
                 },
                 stable_qualified,
             )
@@ -328,7 +335,13 @@ pub(super) async fn proof(
     endpoint.close().await;
 }
 
-async fn reject_reverse(root: &Path, config: &Value, stable: &Value, revision: &str) {
+async fn reject_reverse(
+    root: &Path,
+    config: &Value,
+    stable: &Value,
+    revision: &str,
+    evidence_clock: &coglet_hub::kernel::promotion::SupervisorEvidenceSession,
+) {
     let uid = unsafe { libc::geteuid() };
     let target = config["grants"]["coglet"].as_str().unwrap();
     let actor = format!("hub:{}", config["hub"].as_str().unwrap());
@@ -353,8 +366,14 @@ async fn reject_reverse(root: &Path, config: &Value, stable: &Value, revision: &
     let suite = native::suite(native::deployment(), "gridbot", 1);
     let mut store = Store::open(root.join("router/kernel.db")).unwrap();
     let epoch = Arc::new(AuthorityEpoch::open(&mut store, "optimizer").unwrap());
-    let anchor = std::time::Instant::now();
-    let operator = Operator::new(
+    // A distinct candidate's fixed deadline, allocated BEFORE its one burn.
+    // The original session/highwater/sticky faults are shared, not reset.
+    let authority_expiry = evidence_clock
+        .now_ms()
+        .unwrap()
+        .checked_add(60_000)
+        .unwrap();
+    let operator = Operator::new_with_supervisor_clock(
         OperatorPin {
             uid,
             actor: actor.clone(),
@@ -362,11 +381,11 @@ async fn reject_reverse(root: &Path, config: &Value, stable: &Value, revision: &
             replay: suite.pin().unwrap(),
             ticket: None,
             epoch: 1,
-            expires_at_ms: 60_100,
+            expires_at_ms: authority_expiry,
         },
         ed25519_dalek::SigningKey::from_bytes(&[67; 32]).verifying_key(),
         epoch,
-        Arc::new(move || Ok(100 + u64::try_from(anchor.elapsed().as_millis()).unwrap())),
+        evidence_clock,
     )
     .unwrap();
     let (peer, _other) = tokio::net::UnixStream::pair().unwrap();

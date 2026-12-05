@@ -271,8 +271,16 @@ async fn proof(miss_observation: bool, budget_failure: bool) {
     let suite = native::suite(native::deployment(), "gridbot", 1);
     let mut store = Store::open(router_root.join("kernel.db")).unwrap();
     let epoch = Arc::new(AuthorityEpoch::open(&mut store, "optimizer").unwrap());
-    let anchor = std::time::Instant::now();
-    let operator = Operator::new(
+    // One original OS-domain owner covers every distinct candidate and restore
+    // below, including receiver cold lifecycles. Never reconstruct its source.
+    let evidence_clock =
+        coglet_hub::kernel::promotion::SupervisorEvidenceSession::begin(&mut store).unwrap();
+    let authority_expiry = evidence_clock
+        .now_ms()
+        .unwrap()
+        .checked_add(60_000)
+        .unwrap();
+    let operator = Operator::new_with_supervisor_clock(
         OperatorPin {
             uid,
             actor: actor.clone(),
@@ -280,11 +288,11 @@ async fn proof(miss_observation: bool, budget_failure: bool) {
             replay: suite.pin().unwrap(),
             ticket: None,
             epoch: 1,
-            expires_at_ms: 60_100,
+            expires_at_ms: authority_expiry,
         },
         ed25519_dalek::SigningKey::from_bytes(&[67; 32]).verifying_key(),
         epoch,
-        Arc::new(move || Ok(100 + u64::try_from(anchor.elapsed().as_millis()).unwrap())),
+        &evidence_clock,
     )
     .unwrap();
     let (peer, _other) = tokio::net::UnixStream::pair().unwrap();
@@ -587,8 +595,22 @@ async fn proof(miss_observation: bool, budget_failure: bool) {
         &files,
         &signer.key,
         budget_failure,
+        &evidence_clock,
     )
     .await;
+    // All callbacks retained the same committed pending guard. Teardown is not
+    // healthy retirement or host-death recovery; the child owner leaves pending.
+    let guard: (bool,bool,bool) = db.query_row("SELECT c.pending,c.reported,s.faulted FROM promotion_clock_check c JOIN promotion_supervisor_clock s USING(singleton)",[],|r|Ok((r.get(0)?,r.get(1)?,r.get(2)?))).unwrap();
+    assert_eq!(guard, (true, false, false));
+    let clock_now = evidence_clock.now_ms().unwrap();
+    if let Some(evidence) = std::env::var_os("COGLET_M3_EVIDENCE_DIR") {
+        write(
+            &std::path::PathBuf::from(evidence).join("lifecycle-evidence-clock.json"),
+            &json!({"guard_pending":guard.0,"guard_reported":guard.1,"guard_faulted":guard.2,
+                "last_now_ms":clock_now,"stable_original_expiry_ms":authority_expiry,
+                "limitation":"one live OS-domain session across distinct burned attempts and receiver cold lifecycles; no dead-owner authority reconstruction or clean retirement"}),
+        );
+    }
     router.close().await;
     eprintln!(
         "authentic compiled Gridbot qualified retained LKG generation {generation}; original live Operator/clock across cold native receiver; one evaluation, one signature"

@@ -86,6 +86,11 @@ refusal without claiming protected native acceptance. The separate compiled-worl
 Factory parent uses a DEV issuer over actual protected-world reports, then tests
 changed-request refusal, audited admission and same-authority receipt replay
 across Store connections, with no signing/reservation or live/ref movement.
+Six independent native attempts exercise wrong signer, failed completion, wrong
+full scope, digest, epoch and a valid Factory signature over altered report bytes.
+Attachment refusals leave all sole-Store custody unchanged and expose no authority;
+no nonexistent Kernel receipt is invented. Actual native evidence is retained
+before attachment/admission assertions so a harness failure cannot silently discard it.
 It does not prove production Factory worker/UI operation, ticketed installed
 activation, all required evidence/ticket negative controls or six-gate acceptance.
 
@@ -199,7 +204,7 @@ installs only hash-locked dependencies exported from `sim/uv.lock`, compiles a
 bounded real Rust pilot bound to its actual manifest identity, and constructs
 the R3 Builder through protected live CI acquisition (no fixture CI envelope).
 Fault-injection controls are isolated fixtures, not new candidate attempts in
-one deployment. The command also explicitly executes nine joined native installed
+one deployment. The command also explicitly executes ten joined native installed
 controls (`tests/promotion/world_installed.rs`): a genuine live-CI R3 compiled
 Gridbot candidate uses both authenticated world/replay reports, competes for one
 receiver-created basis reservation and actually applies through encrypted
@@ -278,7 +283,14 @@ Do not reset/rearm it to obtain healthy probation. A genuine cold lifecycle must
 retain code/stop/clock custody and obtain authentic authority without reevaluating
 the burned candidate. `tests/promotion/world_lifecycle.rs` now keeps the genuine
 Operator/authority and its original clock alive in a trusted Optimizer parent
-across a real stock native receiver cold lifecycle. While the receiver is stopped,
+across a real stock native receiver cold lifecycle. These lifecycle controls now
+use one retained `SupervisorEvidenceSession` through stable qualification, the
+separately burned rejected/successor attempts and rollback permission; no
+Instant-relative source is recreated between those stages. Each distinct build's
+original fixed 60s expiry is pinned before its one native evaluation, and restore
+permission retains the failing successor's same expiry. The owner is deliberately
+not retired at child teardown: pending remains, and no host-death recovery or
+changed-supervisor-epoch native proof is claimed. While the receiver is stopped,
 a temporary in-process handler produces the opaque installed basis without binding
 an endpoint; after dropping it, `/proc/self/fd` must show no retained WAL owner
 before native launch. The original applied receipt and code survive a different
