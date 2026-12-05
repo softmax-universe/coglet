@@ -121,7 +121,7 @@ pub async fn run(
         "actual native completion",
     )?;
     // First strict observation precedes all teardown, recovery or new work.
-    verify(&snapshot(shared, wal)?, expected, true)?;
+    verify(&snapshot(shared, wal)?, expected, 0)?;
     // Observe the real recovery driver's first materialization as a positive
     // control for the prefix oracle. No direct apply/drain/recovery invocation.
     let first = &admissions[0]["request"]["correlation_id"];
@@ -136,7 +136,7 @@ pub async fn run(
             tokio::time::sleep(Duration::from_millis(50)).await;
         }
     }).await??;
-    verify(&snapshot(shared, wal)?, expected, true)
+    verify(&snapshot(shared, wal)?, expected, 1)
 }
 
 fn state(state: &Value, expected: &Value) -> Result<(usize, usize, bool), Error> {
@@ -326,11 +326,30 @@ fn state(state: &Value, expected: &Value) -> Result<(usize, usize, bool), Error>
     Ok((n, applied, complete))
 }
 
-pub fn verify(raw: &[u8], expected: &Value, final_state: bool) -> Result<(), Error> {
+fn require_materialized(s: &Value, expected: &Value, minimum: usize) -> Result<(), Error> {
+    if state(s, expected)?.1 < minimum {
+        return Err("applied wire receipt lacks original-WAL materialization custody".into());
+    }
+    Ok(())
+}
+
+pub fn verify(raw: &[u8], expected: &Value, min_applied: usize) -> Result<(), Error> {
     let frames = oracle::native::read_frames(raw)?;
-    check_frames(&frames, expected, final_state)?;
-    // Mutate ACTUAL observed state projections. Never rewrite the source WAL.
+    check_frames(&frames, expected, true)?;
     let last = &frames.last().ok_or("empty WAL")?.state;
+    require_materialized(last, expected, min_applied)?;
+    // Bind the observed applied wire receipt to independent original-WAL proof.
+    // The actual abort-commit frame precedes the recovery driver's first append.
+    let all_queued = &frames
+        .iter()
+        .find(|f| f.journal["status"] == "aborted")
+        .ok_or("missing actual native abort")?
+        .state;
+    if state(all_queued, expected)?.1 != 0 || require_materialized(all_queued, expected, 1).is_ok()
+    {
+        return Err("applied wire receipt paired with all-queued original WAL was accepted".into());
+    }
+    // Mutate ACTUAL observed state projections. Never rewrite the source WAL.
     for field in [
         "operations",
         "pending",
@@ -406,7 +425,7 @@ pub fn verify(raw: &[u8], expected: &Value, final_state: bool) -> Result<(), Err
         .collect();
     journals.last_mut().ok_or("missing native journal")?.journal["record_hash"] =
         json!("ff".repeat(32));
-    if oracle::journal(&journals, expected, if final_state { 2 } else { 1 }).is_ok() {
+    if oracle::journal(&journals, expected, 2).is_ok() {
         return Err("pressure inner journal hash mutant accepted".into());
     }
     let mut mutant = last.clone();

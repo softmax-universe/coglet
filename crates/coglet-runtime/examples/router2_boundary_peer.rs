@@ -282,7 +282,7 @@ async fn main() -> Result<(), Error> {
             other => return Err(format!("pressure receiver retirement: {other:?}").into()),
         }
         drop(handler);
-        pressure::verify(&std::fs::read(&wal)?, &expected, true)?;
+        pressure::verify(&std::fs::read(&wal)?, &expected, 1)?;
         endpoint.close().await;
         router.close().await?;
         return Ok(());
