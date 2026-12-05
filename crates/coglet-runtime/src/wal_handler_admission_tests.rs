@@ -56,15 +56,29 @@ fn handler(dir: &Path, s: &Value, pin: TargetPin) -> DeviceHandler {
     .unwrap()
 }
 fn install(p: &Path, s: &Value, pin: &TargetPin) {
+    let identity = identity(s, 11);
+    install_identity(p, s, pin, &identity);
+}
+
+fn identity(s: &Value, signer: u8) -> Value {
+    let key = iroh::SecretKey::from_bytes(&[signer; 32]);
+    let statement = json!({"purpose":"hub-ref", "hub":key.public().to_string(),
+        "coglet":s["manifest"]["id"], "ref":"refs/heads/hub", "old":null,
+        "new":"0".repeat(40), "archive_sha256":"0".repeat(64), "generation":1});
+    let preimage = coglet_proto::signing::preimage("hub-ref", &statement).unwrap();
+    json!({"initial":{"signer":key.public().to_string(), "statement":statement,
+        "signature":hex::encode(key.sign(&preimage).to_bytes())}, "live_commit":"0".repeat(40)})
+}
+
+fn install_identity(p: &Path, s: &Value, pin: &TargetPin, identity: &Value) {
     create_private_dir(p.parent().unwrap()).unwrap();
-    let identity = json!({"live_commit":"0".repeat(40)});
     let service = RuntimeService::open_for_install_with_catalog(
         p,
         s,
         QUEUE,
         pin.extension_catalog().unwrap(),
         (
-            &identity,
+            identity,
             &"a".repeat(32),
             &ReceiptScope {
                 actor: "local".into(),
@@ -188,6 +202,37 @@ fn wal_admission_install_first_frame_has_complete_original_binding() {
             first["runtime"]["initial_setup"]["manifest"]["id"],
             s["manifest"]["id"]
         );
+    }
+}
+
+#[tokio::test]
+async fn wal_admission_foreign_install_binding_refuses_before_repair_and_cache() {
+    let s = setup();
+    for foreign in ["router", "target"] {
+        let dir = tempfile::tempdir().unwrap();
+        let pin = target(&s, false);
+        let h = handler(dir.path(), &s, pin.clone());
+        let coglet = s["manifest"]["id"].as_str().unwrap();
+        let p = h.wal(coglet);
+        let mut identity_setup = s.clone();
+        if foreign == "target" {
+            identity_setup["manifest"]["id"] = json!(format!("coglet:{}", "f".repeat(64)));
+        }
+        let binding = identity(&identity_setup, if foreign == "router" { 13 } else { 11 });
+        install_identity(&p, &s, &pin, &binding);
+        std::fs::OpenOptions::new()
+            .append(true)
+            .open(&p)
+            .unwrap()
+            .write_all(&[0, 1])
+            .unwrap();
+        let before = std::fs::read(&p).unwrap();
+        for _ in 0..2 {
+            assert!(h.original_setup(coglet).is_err(), "{foreign}");
+            assert!(h.peek_identity(coglet).is_err(), "{foreign}");
+            assert!(h.share_service(coglet).is_none());
+            assert_eq!(std::fs::read(&p).unwrap(), before, "{foreign}");
+        }
     }
 }
 

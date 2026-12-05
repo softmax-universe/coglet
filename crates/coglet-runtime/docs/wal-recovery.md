@@ -34,7 +34,9 @@ Same-UID hostile namespace replacement is outside this existing boundary.
    path, even if a previous bootstrap failed before its first commit.
 3. Validate the first state's exact origin/catalog/profile pins and original
    setup against configuration, and validate the recovered service, retained
-   records and policies. A pinned managed service must have its installation
+   records and policies. DeviceHandler verifies the retained install identity's
+   original router/target signature before repair or cache publication, not
+   only in a later running-recovery check. A pinned managed service must have its installation
    binding in that original frame; a later frame cannot supply missing pins or
    replace the original identity/receipt/scope. Historical unpinned managed
    lifecycles retain their compatibility path; they do not authorize adoption
@@ -79,6 +81,7 @@ not frozen wire corpus names.
 | Separate executed subprocess cannot acquire the original flock before/during/after handoff; can acquire after retirement | `wal_admission_pending_original_flock_survives_owned_service_handoff` |
 | Handler repairs established tails into its one shared service Arc | `wal_admission_handler_established_tails_recover_into_sole_shared_service` |
 | Handler refuses unbound/invalid files without repair or service cache entry | `wal_admission_handler_refusal_does_not_repair_or_cache_unbound_bytes` |
+| Matching setup/catalog with a foreign signed install router or target refuses before repair/cache | `wal_admission_foreign_install_binding_refuses_before_repair_and_cache` |
 | First current/legacy managed frame includes original binding | `wal_admission_install_first_frame_has_complete_original_binding` |
 | Invalid/missing/replaced original managed identity, receipt or scope cannot be supplied later | `wal_admission_original_managed_binding_cannot_be_replaced_by_later_frame` |
 | Ordinary unmanaged empty-file reservation remains compatible, without admitting expected pins or managed constructor bootstrap | `wal_admission_reserved_unpinned_compatibility_cannot_bootstrap_expected_pins` |

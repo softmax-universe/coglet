@@ -1090,6 +1090,9 @@ impl DeviceHandler {
         if !state["managed"].is_object() {
             return Err("permission_denied: WAL is unmanaged".into());
         }
+        // Router/target authentication is part of pending admission, not a
+        // later recover_running check after repair and cache publication.
+        self.verify_install_identity(coglet, &state["managed"]["identity"])?;
         self.check_setup_profile(coglet, state)?;
         let setup = state
             .pointer("/completed_segments/0/initial_setup")
