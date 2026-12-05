@@ -31,9 +31,9 @@ fn run(args: &[String]) -> Result<(), String> {
             .name("app-surface".into())
             .spawn(move || {
                 loop {
-                    if let Err(error) = listener.serve_one() {
+                    let _ = listener.serve_one_reporting(|error| {
                         eprintln!("surface connection: {error}");
-                    }
+                    });
                 }
             })
             .map_err(|e| e.to_string())?;

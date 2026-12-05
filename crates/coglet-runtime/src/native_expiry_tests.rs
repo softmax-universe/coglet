@@ -203,7 +203,7 @@ fn native_unreachable_is_durable_before_app_pump_fails() {
         assert_eq!(record["failure"]["kind"], "trap");
         assert_eq!(
             record["failure"]["error"]["message"],
-            "Exception: unreachable"
+            "Trap(\"Exception: unreachable\")"
         );
         assert_eq!(record["failure"]["error"]["retryable"], false);
         assert_eq!(record["actions"], json!([]));

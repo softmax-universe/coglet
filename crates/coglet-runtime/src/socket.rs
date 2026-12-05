@@ -78,8 +78,14 @@ impl SurfaceListener {
         Ok(result)
     }
     pub fn serve_one(&self) -> Result<()> {
+        self.serve_one_reporting(|_| {})
+    }
+
+    /// Report a terminal diagnostic while the accepted stream is still owned.
+    /// App supervisors use this ordering so peer EOF cannot race their evidence.
+    pub fn serve_one_reporting(&self, report: impl FnOnce(&str)) -> Result<()> {
         let (mut stream, _) = self.listener.accept().map_err(|e| e.to_string())?;
-        serve_with_service_to_until(
+        let result = serve_with_service_to_until(
             &mut stream,
             self.peer_uid,
             self.binding.clone(),
@@ -88,7 +94,11 @@ impl SurfaceListener {
             &mut std::io::stderr(),
             None,
             self.native_mcp_only,
-        )
+        );
+        if let Err(error) = &result {
+            report(error);
+        }
+        result
     }
 
     /// Reserve MCP for the separately authenticated, finite native attachment.
