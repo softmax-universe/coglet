@@ -45,12 +45,47 @@ Policy stays DRAFT; this is not full M3 qualification.
   claim, fresh publication/delegation authority, original staged-tip CAS and exact
   artifact retention. `sign_installed_and_retain` alone still refuses R3.
 - Journal replay and protected fresh-world execution are distinct supported local
-  gates. Human approval remains unsupported and refuses. No R3 smoke run or
+  gates. Human approval requires a separately pinned signed decision (below). No R3 smoke run or
   caller-supplied Python report is relabeled as either behavioral gate.
   Restart supervision, successor execution, retained-LKG automatic restore and the
   six final native acceptance gates remain separate work. No gate is rearmed.
 
 ## Suggested mechanism
+
+### Signed human decision (trusted-local only)
+
+Approval trust is absent by default. The protected embedding may configure
+`Operator::with_human_approval_pin` with `HumanApprovalPin`: an independently
+provisioned human-issuer verifying key (not the Factory key) and a lifetime ceiling
+of at most five minutes. That issuer must authenticate the human decision out of
+band; this library does not implement a human UI or infer consent from a UID,
+Factory flag or approval reference. `sign_human_approval` is for that issuer, not
+the Factory or guest. Test issuer keys are explicitly development-only.
+
+After the one native evaluation, the issuer signs `HumanApproval` with the exact
+actor/ticket, complete build scope, original propose correlation ID, approval
+reference, native evaluation reference, stable authority ID/epoch, public
+`human_approval_challenge()` and bounded issuance/expiry in the original clock
+domain. The random challenge belongs to this live evaluated authority: equal
+Store labels, report bytes or epoch numbers cannot import its decision into a
+new authority. The statement is NOT a signature over every proposal byte.
+`OperatorAuthority::with_human_approval` verifies and attaches one immutable
+decision, retaining the original clock high-water/sticky faults and expiry.
+The attached deadline narrows all authority checks AND all already-issued
+installed qualifications; qualifying a candidate before attachment cannot leave
+a signer with longer permission. Expiry equality refuses. Every approval callback
+binds the retained original proposer; later promote and dispatch revalidate it.
+
+`Kernel::revoke_optimizer_authority` advances the existing sole-Store epoch under
+the boundary fence. This coarsely revokes the whole authority and its approval;
+it is not selective approval-only revocation and does not undo an already sent
+patch. Reconciliation/containment still uses original operation custody. There
+is no decision registry, new grant, socket method, clock reset or evaluation
+rearm. Retained-restore authority still cannot approve a proposal. Reopening
+Store does not recover a dead Operator or human approval from retained reports.
+The private signer-deadline fixture is component proof only; the native approval
+parent separately exercises successful compiled-world apply and revocation before
+promote/dispatch. Neither is complete six-gate or production-human-UI qualification.
 
 ### Retained restore permission
 
@@ -127,7 +162,7 @@ installs only hash-locked dependencies exported from `sim/uv.lock`, compiles a
 bounded real Rust pilot bound to its actual manifest identity, and constructs
 the R3 Builder through protected live CI acquisition (no fixture CI envelope).
 Fault-injection controls are isolated fixtures, not new candidate attempts in
-one deployment. The command also explicitly executes five joined native installed
+one deployment. The command also explicitly executes seven joined native installed
 controls (`tests/promotion/world_installed.rs`): a genuine live-CI R3 compiled
 Gridbot candidate uses both authenticated world/replay reports, competes for one
 receiver-created basis reservation and actually applies through encrypted
@@ -214,7 +249,7 @@ A fresh enabled native observation cannot rescue that gap, and no LKG is retaine
 This is a real elapsed-time overrun, not exact-millisecond timeout equality.
 
 These joined LKG/restore/timeout controls remain separate from the six exact ADR0019
-acceptance gates. Complete timeout-equality/all-counter, approval/compatibility and
+acceptance gates. Complete timeout-equality/all-counter, capability/state compatibility and
 other authority controls, final exact-head independent review, protected native CI
 and merge-queue landing are still required before any qualified policy freeze.
 

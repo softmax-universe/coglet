@@ -26,6 +26,8 @@ use std::{
 const FACTORY_DOMAIN: &str = "coglet/optimizer/factory-result/v1";
 const MAX_CERTIFICATE: usize = 64 * 1024;
 
+mod approval;
+pub use approval::{HumanApproval, HumanApprovalPin, sign_human_approval};
 mod restore;
 pub use restore::{RetainedRestoreAuthority, RetainedRestorePin};
 mod world;
@@ -369,6 +371,7 @@ pub struct Operator {
     factory: VerifyingKey,
     epoch: Arc<AuthorityEpoch>,
     clock: Arc<ObservationClock>,
+    approval_pin: Option<HumanApprovalPin>,
 }
 impl Operator {
     /// Authenticate existing local operator credentials before receiver disclosure.
@@ -425,6 +428,7 @@ impl Operator {
             factory,
             epoch,
             clock,
+            approval_pin: None,
         })
     }
     /// One durable attempt per exact candidate/executable. A crash or
@@ -629,6 +633,10 @@ impl Operator {
             ticket,
             epoch: self.epoch.clone(),
             clock: self.clock.clone(),
+            approval_pin: self.approval_pin.clone(),
+            approval: None,
+            approval_challenge: hex::encode(iroh::SecretKey::generate().to_bytes()),
+            approval_deadline: Arc::new(AtomicU64::new(u64::MAX)),
         })
     }
 }
@@ -649,6 +657,10 @@ pub struct OperatorAuthority {
     ticket: Option<FactoryResult>,
     epoch: Arc<AuthorityEpoch>,
     clock: Arc<ObservationClock>,
+    approval_pin: Option<HumanApprovalPin>,
+    approval: Option<HumanApproval>,
+    approval_challenge: String,
+    approval_deadline: Arc<AtomicU64>,
 }
 impl OperatorAuthority {
     pub fn report(&self) -> &GateReport {
@@ -664,6 +676,7 @@ impl OperatorAuthority {
         if self.epoch.current()? != self.pin.epoch
             || now < self.report.checked_at_ms
             || now >= self.pin.expires_at_ms
+            || now >= self.approval_deadline.load(Ordering::SeqCst)
         {
             return Err(Error::Denied);
         }
@@ -698,16 +711,23 @@ impl OperatorAuthority {
         if rebuilt.scope != self.build.scope || rebuilt.files != self.build.files {
             return Err(Error::Denied);
         }
-        candidate.installed_r3 = Some(InstalledQualification {
+        candidate.installed_r3 = Some(self.installed_qualification()?);
+        Ok(candidate)
+    }
+    fn installed_qualification(&self) -> Result<InstalledQualification> {
+        self.current()?;
+        Ok(InstalledQualification {
             base: self.build.scope.base.clone().ok_or(Error::Denied)?,
             candidate: self.build.scope.candidate.clone(),
             evidence_ref: self.report.evidence_ref.clone(),
             epoch: self.epoch.clone(),
             expected_epoch: self.pin.epoch,
-            expires_at_ms: self.pin.expires_at_ms,
+            expires_at_ms: self.approval.as_ref().map_or(self.pin.expires_at_ms, |a| {
+                a.expires_at_ms.min(self.pin.expires_at_ms)
+            }),
             clock: self.clock.clone(),
-        });
-        Ok(candidate)
+            approval_deadline: self.approval_deadline.clone(),
+        })
     }
 }
 pub(super) struct InstalledQualification {
@@ -718,13 +738,17 @@ pub(super) struct InstalledQualification {
     expected_epoch: u64,
     expires_at_ms: u64,
     clock: Arc<ObservationClock>,
+    approval_deadline: Arc<AtomicU64>,
 }
 impl InstalledQualification {
     pub(super) fn check(&self, base: &str, revision: &str) -> Result<()> {
         if self.base != base
             || self.candidate != revision
             || self.expected_epoch != self.epoch.current()?
-            || self.clock.now()? >= self.expires_at_ms
+            || self.clock.now()?
+                >= self
+                    .expires_at_ms
+                    .min(self.approval_deadline.load(Ordering::SeqCst))
         {
             return Err(Error::Denied);
         }
@@ -766,8 +790,14 @@ impl PromotionAuthority for OperatorAuthority {
             signature_ref: format!("r3:{}", self.build.scope.r3_evidence_sha256),
         })
     }
-    fn approval(&self, _: &PromotionCaller, _: &GateBinding, _: &str, _: &str) -> Result<()> {
-        Err(Error::Denied)
+    fn approval(
+        &self,
+        caller: &PromotionCaller,
+        binding: &GateBinding,
+        request: &str,
+        reference: &str,
+    ) -> Result<()> {
+        self.verify_approval(caller, binding, request, reference)
     }
     fn compatibility(&self, binding: &GateBinding, built: &BuiltCandidate) -> Result<()> {
         self.binding(binding, false)?;

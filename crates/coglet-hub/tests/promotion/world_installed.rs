@@ -19,6 +19,21 @@ pub(super) mod native;
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
 #[ignore = "explicit authentic CI + compiled native world/installed activation"]
+async fn native_world_signed_human_approval_and_revocation() {
+    tokio::time::timeout(Duration::from_secs(540), async {
+        for mode in [
+            "gridbot-human-approved",
+            "gridbot-approval-revoked-before-promote",
+            "gridbot-approval-revoked-before-dispatch",
+        ] {
+            super::exercise_mode(None, false, false, Some(mode)).await;
+        }
+    })
+    .await
+    .expect("bounded authentic native approval controls");
+}
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+#[ignore = "explicit authentic CI + compiled native world/installed activation"]
 async fn native_gridbot_world_authority_applies_installed_candidate() {
     tokio::time::timeout(
         Duration::from_secs(180),
@@ -57,6 +72,8 @@ async fn native_world_stale_evidence_and_generation_overflow_refuse_without_acti
 
 #[path = "world_admission_atomic.rs"]
 mod admission_atomic;
+#[path = "world_approval_controls.rs"]
+mod approval_controls;
 #[path = "world_late_ack.rs"]
 mod late_ack;
 #[path = "world_policy_controls.rs"]
@@ -145,6 +162,9 @@ pub async fn exercise(
         4 => "gridbot-stale-propose",
         5 => "gridbot-stale-promote",
         6 => "gridbot-generation-overflow",
+        7 => "gridbot-human-approved",
+        8 => "gridbot-approval-revoked-before-promote",
+        9 => "gridbot-approval-revoked-before-dispatch",
         _ if std::env::var_os(managed_restart::CHILD_ENV).is_some() => "gridbot-restart",
         _ if late_ack => "gridbot-late-ack",
         _ => world,
@@ -211,19 +231,33 @@ pub async fn exercise(
             expires_at_ms: 60_100,
         },
         ed25519_dalek::SigningKey::from_bytes(&[67; 32]).verifying_key(),
-        epoch,
+        epoch.clone(),
         {
             let clock = clock.clone();
             Arc::new(move || clock.sample())
         },
     )
     .unwrap();
-    let (peer, _other) = tokio::net::UnixStream::pair().unwrap();
-    let authority = Arc::new(
+    let human = ed25519_dalek::SigningKey::from_bytes(&[69; 32]);
+    let operator = if clock_fault >= 7 {
         operator
-            .evaluate_world(&mut store, &peer, qualified, suite, None)
-            .unwrap(),
-    );
+            .with_human_approval_pin(
+                coglet_hub::build::operator::HumanApprovalPin::new(human.verifying_key(), 60_000)
+                    .unwrap(),
+            )
+            .unwrap()
+    } else {
+        operator
+    };
+    let (peer, _other) = tokio::net::UnixStream::pair().unwrap();
+    let authority = operator
+        .evaluate_world(&mut store, &peer, qualified, suite, None)
+        .unwrap();
+    let authority = Arc::new(if clock_fault >= 7 {
+        approval_controls::approve(authority, &human, &actor, &scope, evidence_label)
+    } else {
+        authority
+    });
     assert_eq!(
         authority.report().status,
         if passed { "passed" } else { "rejected" }
@@ -233,7 +267,7 @@ pub async fn exercise(
         .await
         .unwrap();
     let policy = json!({"version":"0.1","status":"DRAFT","coglet":target,"revision":revision,
-        "control_role":"application","human_approval":false,
+        "control_role":"application","human_approval":clock_fault >= 7,
         "gates":[{"kind":"journal_replay","suite":"native-world-v1","max_age_ms":10000},
                  {"kind":"headless_game","suite":"native-world-v1","max_age_ms":10000}],
         "probation":{"window_ms":1000,"health_interval_ms":10,"health_timeout_ms":100,
@@ -246,9 +280,12 @@ pub async fn exercise(
         actor: actor.clone(),
         ticket: None,
     };
-    let proposal = json!({"version":"0.1","op":"propose","correlation_id":"c2".repeat(16),
+    let mut proposal = json!({"version":"0.1","op":"propose","correlation_id":"c2".repeat(16),
         "coglet":target,"candidate":scope.candidate,"base":base,"expected_generation":generation,
         "policy_revision":revision,"gates":authority.reports().collect::<Vec<_>>()});
+    if clock_fault >= 7 {
+        proposal["approval_ref"] = json!("approval:native-human-decision");
+    }
     policy_controls::role_and_tamper(
         kernel,
         root,
@@ -430,6 +467,32 @@ pub async fn exercise(
         );
         return;
     }
+    if clock_fault == 8 {
+        approval_controls::revoke_before_promote(
+            kernel,
+            root,
+            handler,
+            &reader,
+            &original,
+            &caller,
+            &promote,
+            authority.clone(),
+            &operator,
+            &peer,
+            epoch.clone(),
+            evidence_label,
+        )
+        .await;
+        retain_evidence(
+            evidence_label,
+            &store,
+            &db,
+            &proposed,
+            None,
+            &authority.report().evidence_ref,
+        );
+        return;
+    }
     let mut competing = promote.clone();
     competing["correlation_id"] = json!("c5".repeat(16));
     let a = coglet_proto::wire::encode(&promote).unwrap();
@@ -479,6 +542,39 @@ pub async fn exercise(
         key: executor.key.clone(),
         calls: AtomicUsize::new(0),
     });
+    if clock_fault == 9 {
+        let before_requests = boundary.requests.lock().unwrap().clone();
+        approval_controls::revoke_before_dispatch(
+            kernel,
+            root,
+            handler,
+            &reader,
+            &original,
+            target,
+            &operation,
+            session,
+            authority.clone(),
+            signer.clone(),
+            epoch.clone(),
+            evidence_label,
+        )
+        .await;
+        assert_eq!(signer.calls.load(Ordering::SeqCst), 0);
+        assert_eq!(
+            *boundary.requests.lock().unwrap(),
+            before_requests,
+            "revoked authority cannot poll any transport"
+        );
+        retain_evidence(
+            evidence_label,
+            &store,
+            &db,
+            &proposed,
+            None,
+            &authority.report().evidence_ref,
+        );
+        return;
+    }
     if late_ack {
         late_ack::exercise(
             kernel,
