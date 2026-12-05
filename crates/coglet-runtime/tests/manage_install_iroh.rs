@@ -351,6 +351,7 @@ async fn catalog_install_flow(
                     coglet_runtime::TrustedExtensionCatalogPin {
                         sha256: hash(second.as_bytes()),
                         json: second,
+                        additional: Vec::new(),
                     },
                 ]);
             }
@@ -659,6 +660,7 @@ async fn catalog_install_flow(
                         coglet_runtime::TrustedExtensionCatalogPin {
                             sha256: hash(raw.as_bytes()),
                             json: raw,
+                            additional: Vec::new(),
                         },
                     );
                 }

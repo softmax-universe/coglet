@@ -173,7 +173,6 @@ pub struct TrustedExtensionCatalogPin {
     pub sha256: String,
     /// Optional explicit flat composition. Every artifact keeps its own exact
     /// authenticated operation pin. This installs schemas, never any grants.
-    #[serde(default)]
     pub additional: Vec<TrustedExtensionCatalogPin>,
 }
 
@@ -182,31 +181,65 @@ pub struct TrustedExtensionCatalogPin {
 struct CatalogPinFields {
     json: String,
     sha256: String,
+    #[serde(default)]
+    additional: Vec<TrustedExtensionCatalogPin>,
+}
+
+#[derive(Deserialize)]
+#[serde(remote = "TrustedExtensionCatalogPin", deny_unknown_fields)]
+struct ExactPinFields {
+    json: String,
+    sha256: String,
+    #[serde(skip)]
+    additional: Vec<TrustedExtensionCatalogPin>,
 }
 
 impl<'de> Deserialize<'de> for TrustedExtensionCatalogPin {
     fn deserialize<D: serde::Deserializer<'de>>(d: D) -> std::result::Result<Self, D::Error> {
-        struct Object;
-        impl<'de> serde::de::Visitor<'de> for Object {
-            type Value = TrustedExtensionCatalogPin;
-            fn expecting(&self, f: &mut std::fmt::Formatter) -> std::fmt::Result {
-                f.write_str("an exact catalog pin object")
-            }
-            fn visit_map<A: serde::de::MapAccess<'de>>(
-                self,
-                map: A,
-            ) -> std::result::Result<Self::Value, A::Error> {
-                CatalogPinFields::deserialize(serde::de::value::MapAccessDeserializer::new(map))
+        catalog_pin(d, false)
+    }
+}
+
+struct ExactPin(TrustedExtensionCatalogPin);
+impl<'de> Deserialize<'de> for ExactPin {
+    fn deserialize<D: serde::Deserializer<'de>>(d: D) -> std::result::Result<Self, D::Error> {
+        catalog_pin(d, true).map(Self)
+    }
+}
+
+fn catalog_pin<'de, D: serde::Deserializer<'de>>(
+    d: D,
+    exact: bool,
+) -> std::result::Result<TrustedExtensionCatalogPin, D::Error> {
+    struct Object(bool);
+    impl<'de> serde::de::Visitor<'de> for Object {
+        type Value = TrustedExtensionCatalogPin;
+        fn expecting(&self, f: &mut std::fmt::Formatter) -> std::fmt::Result {
+            f.write_str("a catalog pin object")
+        }
+        fn visit_map<A: serde::de::MapAccess<'de>>(
+            self,
+            map: A,
+        ) -> std::result::Result<Self::Value, A::Error> {
+            let d = serde::de::value::MapAccessDeserializer::new(map);
+            if self.0 {
+                ExactPinFields::deserialize(d)
+            } else {
+                CatalogPinFields::deserialize(d)
             }
         }
-        d.deserialize_map(Object)
     }
+    d.deserialize_map(Object(exact))
 }
 
 impl TargetPin {
     fn extension_catalog(&self) -> Result<crate::TrustedExtensionCatalog> {
         if let Some(pins) = &self.trusted_extension_catalogs {
-            if self.trusted_extension_catalog.is_some() || pins.is_empty() || pins.len() > 16 {
+            if self.trusted_extension_catalog.is_some()
+                || pins.is_empty()
+                || pins.len() > 16
+                || pins.iter().any(|p| !p.additional.is_empty())
+            {
                 return Err("invalid managed trusted extension catalog set".into());
             }
             return crate::TrustedExtensionCatalog::compose(
@@ -321,13 +354,13 @@ impl<'de> Deserialize<'de> for TargetPin {
 fn catalog_set<'de, D: serde::Deserializer<'de>>(
     deserializer: D,
 ) -> std::result::Result<Option<Vec<TrustedExtensionCatalogPin>>, D::Error> {
-    let pins = Vec::<TrustedExtensionCatalogPin>::deserialize(deserializer)?;
+    let pins = Vec::<ExactPin>::deserialize(deserializer)?;
     if pins.is_empty() || pins.len() > 16 {
         return Err(serde::de::Error::custom(
             "catalog set must contain 1..=16 pins",
         ));
     }
-    Ok(Some(pins))
+    Ok(Some(pins.into_iter().map(|p| p.0).collect()))
 }
 
 /// Optional local adapter listener for one installed coglet. Sharing the service

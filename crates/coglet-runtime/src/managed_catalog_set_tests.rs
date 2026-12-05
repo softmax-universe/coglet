@@ -64,6 +64,11 @@ fn managed_catalog_set_closed_shape_bounds_and_exact_pins() {
         );
     }
     let mut unknown = target(json!([a.clone()]));
+    for additional in [json!([]), json!([a.clone()])] {
+        let mut extra = a.clone();
+        extra["additional"] = additional;
+        assert!(load(target(json!([extra]))).is_err());
+    }
     unknown["catalogs"] = json!([]);
     assert!(load(unknown).is_err());
     assert!(serde_json::from_value::<TargetPin>(json!([1, 1])).is_err());
@@ -122,7 +127,12 @@ fn managed_catalog_set_preserves_all_compose_collision_rules() {
     pin.trusted_extension_catalogs = Some(vec![TrustedExtensionCatalogPin {
         json: RAW.into(),
         sha256: digest(RAW.as_bytes()),
+        additional: Vec::new(),
     }]);
+    assert!(pin.extension_catalog().is_err());
+    let mut nested = pin.trusted_extension_catalog.take().unwrap();
+    nested.additional = pin.trusted_extension_catalogs.take().unwrap();
+    pin.trusted_extension_catalogs = Some(vec![nested]);
     assert!(pin.extension_catalog().is_err());
 }
 

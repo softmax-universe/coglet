@@ -33,6 +33,10 @@ most 16 closed `{ "json": "<exact UTF-8 JSON>", "sha256": "<lowercase digest>" }
 records. Singular and plural field presence is mutually exclusive (even null);
 plural null, malformed records, unknown fields and empty/oversized sets refuse.
 The legacy singular form and absent-artifact behavior are unchanged.
+This includes the separately landed legacy singular `additional` flat set
+(up to seven children). Plural records remain exact two-field pins: they do not
+accept `additional`, even empty, and Rust callers cannot nest that legacy form
+inside the plural set.
 
 Every artifact is verified under the target's one explicit `contract_profile`,
 then combined by `TrustedExtensionCatalog::compose`. Its existing entry,
