@@ -192,6 +192,7 @@ struct Lease {
     revoked: AtomicBool,
     requests: AtomicU32,
     in_flight: AtomicU32,
+    // Read and written only while holding dispatch.
     mcp_session: Mutex<Option<String>>,
     // Revocation retires this gate outside the global state lock.
     dispatch: Mutex<()>,
@@ -955,12 +956,20 @@ impl Gateway {
         Ok(lease)
     }
 
-    /// The MCP gateway request path. Exactly one upstream attempt; never retried.
+    /// The MCP gateway request path. At most one upstream attempt.
     pub fn handle_gateway(&self, req: GatewayRequest) -> Result<GatewayResponse, GatewayError> {
         // Pre-auth failures must not evict privileged audit records.
-        self.handle_gateway_inner(&req)
+        self.handle_gateway_inner(
+            &req,
+            #[cfg(test)]
+            || {},
+        )
     }
-    fn handle_gateway_inner(&self, req: &GatewayRequest) -> Result<GatewayResponse, GatewayError> {
+    fn handle_gateway_inner(
+        &self,
+        req: &GatewayRequest,
+        #[cfg(test)] before_dispatch: impl FnOnce(),
+    ) -> Result<GatewayResponse, GatewayError> {
         if req.method != "POST" {
             return Err(GatewayError::MethodNotAllowed);
         }
@@ -977,7 +986,16 @@ impl Gateway {
         charge(&lease.in_flight, self.config.max_in_flight_per_lease)?;
         let _guard = InFlight(lease.clone());
 
-        // Bind the MCP session id to the lease: the node cannot inject an arbitrary one.
+        #[cfg(test)]
+        before_dispatch();
+        let _dispatch = lock(&lease.dispatch);
+        let now = self.now();
+        if lease.revoked.load(Ordering::SeqCst) || lease.expires <= now {
+            return Err(GatewayError::Unauthenticated);
+        }
+
+        // Validate and update the session under the same dispatch guard as the
+        // upstream attempt. A queued request must see any preceding reinitialize.
         let upstream_session = if call.method == "initialize" {
             None
         } else {
@@ -987,11 +1005,6 @@ impl Gateway {
             }
             recorded
         };
-        let _dispatch = lock(&lease.dispatch);
-        let now = self.now();
-        if lease.revoked.load(Ordering::SeqCst) || lease.expires <= now {
-            return Err(GatewayError::Unauthenticated);
-        }
         let remaining = lease.expires.saturating_sub(now).max(1);
         let timeout = self
             .config
@@ -1094,6 +1107,10 @@ impl Gateway {
         })
     }
 }
+#[cfg(test)]
+#[path = "session_tests.rs"]
+mod session_tests;
+
 #[cfg(test)]
 mod quota_tests {
     use super::*;
