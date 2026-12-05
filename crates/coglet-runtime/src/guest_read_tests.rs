@@ -567,6 +567,86 @@ fn native_guest_read_commits_binding_once_and_replays_without_surface() {
 }
 
 #[test]
+fn guest_read_segment_replay_refuses_detached_reservation_before_wamr() {
+    use coglet_engine::{Engine as _, GuestMemory, Host, Limits, StepBudget, StepInput};
+    use coglet_engine_wamr::{EntryError, Wamr};
+    use std::time::{Duration, Instant};
+
+    struct NoGuest;
+    impl Host for NoGuest {
+        fn call(
+            &mut self,
+            _: &str,
+            _: &str,
+            _: &[u64],
+            _: &mut dyn GuestMemory,
+            _: &mut StepBudget,
+        ) -> coglet_engine::Result<u32> {
+            panic!("the lock holder must refuse its own guest entry");
+        }
+    }
+
+    let dir = tempfile::tempdir().unwrap();
+    let (mut setup, wasm, catalog) = fixture(true);
+    setup["initial_timers"]
+        .as_array_mut()
+        .unwrap()
+        .push(json!({"id":"e".repeat(32),"at":1}));
+    setup["initial_effect_ids"]["timers"]
+        .as_array_mut()
+        .unwrap()
+        .push(json!("e".repeat(32)));
+    let service = service(&dir.path().join("wal"), &setup, catalog);
+    session(&service, 1).pump_dispatch(0).unwrap();
+    let mut locked = service.lock().unwrap();
+    let trace_id = &setup["inputs"]["trace_id"];
+    let hashes = locked.replay_guest_read_segment(trace_id).unwrap();
+    assert_eq!(hashes.len(), 1);
+    let context = json!({"trace_id":trace_id,"logical_time":1,"seed":7,
+        "budgets":setup["manifest"]["budgets"],"grants":[OP],"boundary":[]});
+    let run = locked.prepare_detached(&context).unwrap().unwrap();
+    assert!(locked.state.runtime.unresolved_attempt.is_none());
+
+    let wamr = Wamr::interpreter().allow_read();
+    let limits = Limits {
+        compute_mode: coglet_engine_wamr::COMPUTE_MODE.into(),
+        compute: 100_000,
+        memory_pages: 2,
+        host_bytes: 100_000,
+        runtime_bytes: 8_388_608,
+        stack_bytes: 65_536,
+        deadline: Instant::now() + Duration::from_secs(5),
+    };
+    let module = wamr.load(&wasm, &limits).unwrap();
+    let holder = wamr.instantiate(&module, limits).unwrap();
+    let result = holder.handle_at_entry(
+        StepInput {
+            events: vec![0x80],
+            step: 0,
+            logical_time: 0,
+            seed: 0,
+        },
+        &mut NoGuest,
+        || {
+            // This callback holds WAMR. Without the reservation guard, replay
+            // reaches WAMR reentry and fails differently on this thread.
+            assert_eq!(
+                locked.replay_guest_read_segment(trace_id),
+                Err("runtime execution already reserved".into())
+            );
+            Err("test lock holder finished")
+        },
+    );
+    assert!(matches!(
+        result,
+        Err(EntryError::Refused("test lock holder finished"))
+    ));
+    drop(run);
+    locked.detached_execution = false;
+    assert_eq!(locked.replay_guest_read_segment(trace_id).unwrap(), hashes);
+}
+
+#[test]
 fn guest_read_recovery_rejects_retained_frame_deadline_substitution() {
     let dir = tempfile::tempdir().unwrap();
     let (setup, _, catalog) = fixture(false);
