@@ -512,6 +512,11 @@ fn outbound_continuous_valid_health_cannot_extend_total_lifetime() {
         error.contains("deadline") || error == "frame timeout",
         "{error}"
     );
+    // The driver already returned at its absolute deadline. Release the
+    // supervisor's duplicate socket before joining a sender: on Darwin, writes
+    // to a shutdown AF_UNIX peer still succeed while that last duplicate is
+    // open. Shutdown is not equivalent to closing every descriptor there.
+    r.stop.take();
     traffic.join().unwrap();
     assert!(
         started.elapsed() >= Duration::from_millis(250),
