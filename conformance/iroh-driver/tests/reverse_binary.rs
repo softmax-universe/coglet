@@ -255,6 +255,7 @@ incoming_stream = 100
     // Do not SIGKILL Python first: its driver is in a separate session. Kill
     // only the recorded driver's group, then require Python to reap and exit.
     // This cleanup bound is separate from the unchanged 20s wire deadline.
+    let cleanup = async {
     if let Some(runner) = child.as_mut() {
         if runner.try_wait()?.is_none() {
             let status = Command::new("python3")
@@ -263,12 +264,12 @@ incoming_stream = 100
                 .arg(root.path().join("driver.pid"))
                 .status().await?;
             anyhow::ensure!(status.success(), "driver cleanup signal failed");
-            if timeout(Duration::from_secs(3), runner.wait())
-                .await
-                .is_err()
-            {
-                runner.kill().await?;
-                anyhow::bail!("runner did not reap driver within cleanup deadline");
+            match timeout(Duration::from_secs(3), runner.wait()).await {
+                Ok(status) => { status?; }
+                Err(_) => {
+                    runner.kill().await?;
+                    anyhow::bail!("runner did not reap driver within cleanup deadline");
+                }
             }
         }
         let status = Command::new("python3")
@@ -278,7 +279,9 @@ incoming_stream = 100
             .status().await?;
         anyhow::ensure!(status.success(), "driver group survived fixture cleanup");
     }
-    result
+    Ok::<_, anyhow::Error>(())
+    }.await;
+    let wire = result
         .context("registry reverse test exceeded 20s")
         .and_then(|result| result)
         .with_context(|| {
@@ -292,7 +295,31 @@ incoming_stream = 100
                 capture(&stderr_path),
                 capture(&root.path().join("result.xml")),
             )
-        })
+        });
+    retain_wire_error(wire, cleanup)
+}
+
+fn retain_wire_error(wire: Result<()>, cleanup: Result<()>) -> Result<()> {
+    match (wire, cleanup) {
+        (Err(wire), Err(cleanup)) => Err(wire.context(format!("cleanup also failed: {cleanup:#}"))),
+        (Err(wire), Ok(())) => Err(wire),
+        (Ok(()), cleanup) => cleanup,
+    }
+}
+
+#[test]
+fn cleanup_failure_cannot_hide_original_wire_failure() {
+    let error = retain_wire_error(
+        Err(anyhow::anyhow!("original wire failure")),
+        Err(anyhow::anyhow!("cleanup failure")),
+    )
+    .unwrap_err();
+    let detail = format!("{error:#}");
+    assert!(
+        detail.contains("original wire failure") && detail.contains("cleanup failure"),
+        "{detail}"
+    );
+    assert!(retain_wire_error(Ok(()), Err(anyhow::anyhow!("cleanup failure"))).is_err());
 }
 
 #[tokio::test]
