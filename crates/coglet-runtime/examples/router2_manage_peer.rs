@@ -188,7 +188,13 @@ async fn main() -> Result<(), Error> {
         None,
     )?;
     let observe = ["manage.read", "hub.status"];
-    let alias_authority = ["manage.read", "manage.write", "manage.pause", "manage.step"];
+    let alias_authority = [
+        "manage.read",
+        "hub.status",
+        "manage.write",
+        "manage.pause",
+        "manage.step",
+    ];
     // Scoped ticket: allowed. Another actor's ticket: provisioned elsewhere.
     grant_for(&authority, hub, &grants, &observe, &target, Some(TICKET_66))?;
     grant_for(
@@ -208,6 +214,31 @@ async fn main() -> Result<(), Error> {
         &target,
         Some(TICKET_88),
     )?;
+    // Setup assertions prevent missing-method grants from masking actor/ticket
+    // isolation, including the pre-existing hub.status acceptance cases.
+    for (owner, ticket) in [(&actor, TICKET_77), (&target, TICKET_88)] {
+        for method in [
+            "manage.read",
+            "hub.status",
+            "manage.write",
+            "manage.pause",
+            "manage.step",
+        ] {
+            let grant = grants
+                .iter()
+                .find(|g| g.method == method)
+                .ok_or("missing fixture method grant")?;
+            authority.authorize_scope(
+                hub,
+                &Scope {
+                    actor: owner.clone(),
+                    ticket: Some(ticket.into()),
+                },
+                grant,
+                Some(NOW),
+            )?;
+        }
+    }
     authority.end_ticket(&Scope {
         actor: target.clone(),
         ticket: Some(TICKET_88.into()),
