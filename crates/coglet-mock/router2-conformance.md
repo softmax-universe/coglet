@@ -382,3 +382,29 @@ observer never repairs or reopens the original WAL. The synthetic local build
 provenance remains only an install prerequisite, not build/replay qualification.
 This is mutation-queue pressure, not reserved-stream fairness or Kernel sender
 relay policy. Eleven separately inventoried acceptance groups remain incomplete.
+
+## Production operator-session adapters
+
+Both router listeners now serve through the production `Service::connection`
+handler, not the bare Kernel. They own a separate `Service::run` task and abort
+and join it during checked shutdown. The trusted-local `with_operator`
+constructors accept explicit provisioning and an Executor whose signing identity
+must match the endpoint. Defaults remain unprovisioned; merely accepting a QUIC
+connection does not make it available for operator dispatch. The raw connection
+accessors remain malformed-wire test seams, never sender-policy qualification.
+
+`router2_service` exercises both listeners with a real DeviceHandler and an
+authenticated Unix operator socket. An idle enrolled device must be dispatchable
+without a later health probe or manual `Service::attach`. A separately reopened
+sole Store checks the exact original status child, actor, omitted ticket and
+uninstalled observation. Reconnect checks use a bounded local teardown watch
+after the old connection's actual `serve`/detach/disconnect path; a stale token
+cannot remove the replacement. The watch retains only the last completed local
+teardown, not an unbounded history or a runtime-effect receipt.
+
+    cargo test --locked -p coglet-runtime --test router2_service
+
+This is adapter and observation proof only. It does not qualify a build, signed
+publication, installed activation, native guest execution, blocking-worker
+retirement, or any of the eleven remaining acceptance groups. Those remain
+pending in the full gate until their own wire and durable oracles exist.

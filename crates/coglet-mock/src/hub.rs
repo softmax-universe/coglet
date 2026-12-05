@@ -3,6 +3,10 @@
 //! Fixed identity and clock are fixture defaults, not deployment credentials.
 //! Enrollment secrets remain OS-random, one-use and bound to a supplied device.
 use coglet_hub::Kernel;
+use coglet_hub::{
+    kernel::saga::Executor,
+    operator::service::{Provisioning, Service},
+};
 use coglet_proto::{
     authority::Grant,
     transport::{ALPN, Role, Session},
@@ -21,8 +25,11 @@ type Sessions = Arc<Mutex<HashMap<EndpointId, (u64, Session, iroh::endpoint::Con
 pub struct MockHub {
     endpoint: Endpoint,
     kernel: Kernel,
+    service: Arc<Service>,
+    execution: JoinHandle<()>,
     serving: JoinHandle<()>,
     sessions: Sessions,
+    retired: tokio::sync::watch::Receiver<Option<(EndpointId, u64)>>,
     _state: tempfile::TempDir,
 }
 
@@ -41,7 +48,34 @@ impl MockHub {
         key: SecretKey,
         clock: Arc<dyn Fn() -> Option<u64> + Send + Sync>,
     ) -> Result<Self> {
+        Self::configured(key, clock, None).await
+    }
+
+    /// Explicit trusted-local saga configuration. The executor must use this
+    /// endpoint's signing identity; no remote method can install configuration.
+    pub async fn with_operator(
+        key: SecretKey,
+        clock: Arc<dyn Fn() -> Option<u64> + Send + Sync>,
+        provisioning: Provisioning,
+        executor: Executor,
+    ) -> Result<Self> {
+        if executor.key.public() != key.public() {
+            return Err("executor identity differs from router endpoint".into());
+        }
+        Self::configured(key, clock, Some((provisioning, executor))).await
+    }
+
+    async fn configured(
+        key: SecretKey,
+        clock: Arc<dyn Fn() -> Option<u64> + Send + Sync>,
+        operator: Option<(Provisioning, Executor)>,
+    ) -> Result<Self> {
         let state = tempfile::tempdir()?;
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::PermissionsExt;
+            std::fs::set_permissions(state.path(), std::fs::Permissions::from_mode(0o700))?;
+        }
         // Test-only QUIC idle timeout: keep live peers alive with 500ms pings,
         // while retiring SIGKILL'd peers in ~3s instead of the 30s QUIC default.
         let transport = iroh::endpoint::QuicTransportConfig::builder()
@@ -58,10 +92,17 @@ impl MockHub {
         let root = state.path().to_owned();
         let id = endpoint.id();
         let kernel = tokio::task::spawn_blocking(move || Kernel::open(root, id, clock)).await??;
+        let service = Arc::new(match operator {
+            Some((p, executor)) => Service::new(kernel.clone(), p.uid, p)?.with_executor(executor),
+            None => Service::unprovisioned(kernel.clone()),
+        });
+        let execution = tokio::spawn(service.clone().run());
         let server = endpoint.clone();
         let handler = kernel.clone();
+        let operator = service.clone();
         let sessions = Sessions::default();
         let active = sessions.clone();
+        let (retirement, retired) = tokio::sync::watch::channel(None);
         let serving = tokio::spawn(async move {
             let mut tasks = JoinSet::new();
             loop {
@@ -73,7 +114,9 @@ impl MockHub {
                         let Some(incoming) = incoming else { break };
                         if tasks.len() >= 128 { drop(incoming); continue; }
                         let kernel = handler.clone();
+                        let service = operator.clone();
                         let active = active.clone();
+                        let retirement = retirement.clone();
                         let local = server.id();
                         tasks.spawn(async move {
                             if let Ok(Ok(connection)) = tokio::time::timeout(Duration::from_secs(10), incoming).await
@@ -81,13 +124,15 @@ impl MockHub {
                                 let peer = session.peer();
                                 if let Ok(token) = kernel.transport_connected(peer).await {
                                     active.lock().await.insert(peer, (token, session.clone(), connection));
-                                    let _ = session.serve(Arc::new(kernel.clone())).await;
+                                    let _ = session.clone().serve(service.connection(session, token)).await;
+                                    service.detach(peer, token);
                                     let mut sessions = active.lock().await;
                                     if sessions.get(&peer).is_some_and(|(current, _, _)| *current == token) {
                                         sessions.remove(&peer);
                                     }
                                     drop(sessions);
-                                    let _ = kernel.transport_disconnected(peer, token).await;
+                                    kernel.transport_disconnected(peer, token).await.expect("mock listener transport teardown");
+                                    retirement.send_replace(Some((peer, token)));
                                 }
                             }
                         });
@@ -103,8 +148,11 @@ impl MockHub {
         Ok(Self {
             endpoint,
             kernel,
+            service,
+            execution,
             serving,
             sessions,
+            retired,
             _state: state,
         })
     }
@@ -118,6 +166,16 @@ impl MockHub {
     /// Local test/operator access; never exposed as an ALPN method.
     pub fn kernel(&self) -> &Kernel {
         &self.kernel
+    }
+    /// Trusted-local operator owner, sharing the actual enrolled sessions. Raw
+    /// accepted connections never attach themselves or confer saga authority.
+    pub fn service(&self) -> &Arc<Service> {
+        &self.service
+    }
+    /// Last completed local listener teardown, for a bounded test barrier. This
+    /// is not a protocol receipt or proof that a blocking device worker retired.
+    pub fn retirements(&self) -> tokio::sync::watch::Receiver<Option<(EndpointId, u64)>> {
+        self.retired.clone()
     }
     /// Trusted local access to the current hub side of a device-opened session.
     /// Useful for reverse-direction session conformance; not a wire method.
@@ -167,7 +225,12 @@ impl MockHub {
     /// cancelled task or incomplete teardown cannot be reported as clean exit.
     pub async fn shutdown_checked(mut self) -> Result<()> {
         self.endpoint.close().await;
-        join_serving(&mut self.serving, Duration::from_secs(12)).await
+        join_serving(&mut self.serving, Duration::from_secs(12)).await?;
+        self.execution.abort();
+        match (&mut self.execution).await {
+            Err(error) if error.is_cancelled() => Ok(()),
+            _ => Err("operator execution ended unexpectedly".into()),
+        }
     }
 
     pub async fn shutdown(self) {
@@ -184,12 +247,82 @@ async fn join_serving(task: &mut JoinHandle<()>, bound: Duration) -> Result<()> 
 impl Drop for MockHub {
     fn drop(&mut self) {
         self.serving.abort();
+        self.execution.abort();
     }
 }
 
 #[cfg(test)]
 mod lifecycle_tests {
     use super::*;
+
+    #[tokio::test]
+    async fn operator_constructor_rejects_foreign_signer_and_invalid_mapping() {
+        let key = SecretKey::from_bytes(&[41; 32]);
+        let p = Provisioning {
+            uid: 1000,
+            actor: format!("hub:{}", key.public()),
+            operations: vec!["status".into()],
+            max_window_ms: 0,
+            grants: vec![],
+            memory_sources: vec![],
+        };
+        assert!(
+            MockHub::with_operator(
+                key.clone(),
+                Arc::new(|| Some(1_800_000_000)),
+                p.clone(),
+                Executor {
+                    key: SecretKey::from_bytes(&[42; 32]),
+                    recipes: vec![]
+                },
+            )
+            .await
+            .is_err()
+        );
+        let mut invalid = p;
+        invalid.actor = "not-a-source-id".into();
+        assert!(
+            MockHub::with_operator(
+                key.clone(),
+                Arc::new(|| Some(1_800_000_000)),
+                invalid,
+                Executor {
+                    key,
+                    recipes: vec![]
+                },
+            )
+            .await
+            .is_err()
+        );
+    }
+
+    #[tokio::test]
+    async fn checked_shutdown_rejects_panicked_operator_executor() {
+        let mut hub = MockHub::with_clock(
+            SecretKey::from_bytes(&[43; 32]),
+            Arc::new(|| Some(1_800_000_000)),
+        )
+        .await
+        .unwrap();
+        hub.execution.abort();
+        let old = std::mem::replace(
+            &mut hub.execution,
+            tokio::spawn(async {
+                panic!("actual operator execution task negative control");
+            }),
+        );
+        let _ = old.await;
+        // Ensure the replacement really panicked before checked shutdown tries
+        // to cancel it; otherwise cancellation could mask the negative control.
+        tokio::time::timeout(Duration::from_secs(2), async {
+            while !hub.execution.is_finished() {
+                tokio::task::yield_now().await;
+            }
+        })
+        .await
+        .unwrap();
+        assert!(hub.shutdown_checked().await.is_err());
+    }
 
     #[tokio::test]
     async fn checked_shutdown_reports_actual_listener_task_failure() {

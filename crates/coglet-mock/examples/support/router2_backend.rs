@@ -1,5 +1,9 @@
 //! Transport-only adapters around the same production router policy.
 use coglet_hub::Kernel;
+use coglet_hub::{
+    kernel::saga::Executor,
+    operator::service::{Provisioning, Service},
+};
 use coglet_mock::hub::{MockHub, Result};
 use coglet_proto::transport::{ALPN, Role, Session};
 use iroh::{Endpoint, EndpointId, SecretKey, endpoint::presets};
@@ -14,13 +18,30 @@ type Sessions = Arc<Mutex<HashMap<EndpointId, (u64, Session, iroh::endpoint::Con
 pub struct Reference {
     endpoint: Endpoint,
     kernel: Kernel,
+    service: Arc<Service>,
+    execution: tokio::task::JoinHandle<()>,
     sessions: Sessions,
+    retired: tokio::sync::watch::Receiver<Option<(EndpointId, u64)>>,
     task: tokio::task::JoinHandle<()>,
     state: tempfile::TempDir,
 }
 impl Reference {
     pub async fn start() -> Result<Self> {
+        Self::configured(None).await
+    }
+    pub async fn with_operator(provisioning: Provisioning, executor: Executor) -> Result<Self> {
+        if executor.key.public() != SecretKey::from_bytes(&[2; 32]).public() {
+            return Err("executor identity differs from router endpoint".into());
+        }
+        Self::configured(Some((provisioning, executor))).await
+    }
+    async fn configured(operator: Option<(Provisioning, Executor)>) -> Result<Self> {
         let state = tempfile::tempdir()?;
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::PermissionsExt;
+            std::fs::set_permissions(state.path(), std::fs::Permissions::from_mode(0o700))?;
+        }
         let endpoint = Endpoint::builder(presets::Minimal)
             .secret_key(SecretKey::from_bytes(&[2; 32]))
             .alpns(vec![ALPN.to_vec()])
@@ -33,10 +54,17 @@ impl Reference {
             Kernel::open(root, id, Arc::new(|| Some(1_800_000_000)))
         })
         .await??;
+        let service = Arc::new(match operator {
+            Some((p, executor)) => Service::new(kernel.clone(), p.uid, p)?.with_executor(executor),
+            None => Service::unprovisioned(kernel.clone()),
+        });
+        let execution = tokio::spawn(service.clone().run());
         let sessions = Sessions::default();
         let active = sessions.clone();
+        let (retirement, retired) = tokio::sync::watch::channel(None);
         let server = endpoint.clone();
         let handler = kernel.clone();
+        let operator = service.clone();
         let task = tokio::spawn(async move {
             let mut tasks = JoinSet::new();
             loop {
@@ -49,7 +77,9 @@ impl Reference {
                         let Some(incoming) = incoming else { break };
                         if tasks.len() >= 16 { drop(incoming); continue; }
                         let kernel = handler.clone();
+                        let service = operator.clone();
                         let sessions = active.clone();
+                        let retirement = retirement.clone();
                         let local = server.id();
                         tasks.spawn(async move {
                             let Ok(Ok(connection)) = tokio::time::timeout(Duration::from_secs(5), incoming).await else { return };
@@ -57,11 +87,13 @@ impl Reference {
                             let peer = session.peer();
                             let Ok(token) = kernel.transport_connected(peer).await else { return };
                             sessions.lock().await.insert(peer, (token, session.clone(), connection));
-                            let _ = session.serve(Arc::new(kernel.clone())).await;
+                            let _ = session.clone().serve(service.connection(session, token)).await;
+                            service.detach(peer, token);
                             let mut active = sessions.lock().await;
                             if active.get(&peer).is_some_and(|(current, _, _)| *current == token) { active.remove(&peer); }
                             drop(active);
-                            let _ = kernel.transport_disconnected(peer, token).await;
+                            kernel.transport_disconnected(peer, token).await.expect("reference listener transport teardown");
+                            retirement.send_replace(Some((peer, token)));
                         });
                     }
                 }
@@ -75,7 +107,10 @@ impl Reference {
         Ok(Self {
             endpoint,
             kernel,
+            service,
+            execution,
             sessions,
+            retired,
             task,
             state,
         })
@@ -84,6 +119,7 @@ impl Reference {
 impl Drop for Reference {
     fn drop(&mut self) {
         self.task.abort();
+        self.execution.abort();
     }
 }
 
@@ -97,6 +133,39 @@ impl Backend {
             "reference" => Ok(Self::Reference(Reference::start().await?)),
             "mock" => Ok(Self::Mock(MockHub::start().await?)),
             _ => Err("unknown router implementation".into()),
+        }
+    }
+    pub async fn with_operator(
+        implementation: &str,
+        provisioning: Provisioning,
+        executor: Executor,
+    ) -> Result<Self> {
+        match implementation {
+            "reference" => Ok(Self::Reference(
+                Reference::with_operator(provisioning, executor).await?,
+            )),
+            "mock" => Ok(Self::Mock(
+                MockHub::with_operator(
+                    SecretKey::from_bytes(&[2; 32]),
+                    Arc::new(|| Some(1_800_000_000)),
+                    provisioning,
+                    executor,
+                )
+                .await?,
+            )),
+            _ => Err("unknown router implementation".into()),
+        }
+    }
+    pub fn service(&self) -> &Arc<Service> {
+        match self {
+            Self::Reference(r) => &r.service,
+            Self::Mock(m) => m.service(),
+        }
+    }
+    pub fn retirements(&self) -> tokio::sync::watch::Receiver<Option<(EndpointId, u64)>> {
+        match self {
+            Self::Reference(r) => r.retired.clone(),
+            Self::Mock(m) => m.retirements(),
         }
     }
     pub fn kernel(&self) -> &Kernel {
@@ -146,6 +215,11 @@ impl Backend {
             Self::Reference(mut r) => {
                 r.endpoint.close().await;
                 tokio::time::timeout(Duration::from_secs(5), &mut r.task).await??;
+                r.execution.abort();
+                match (&mut r.execution).await {
+                    Err(error) if error.is_cancelled() => {}
+                    _ => return Err("operator execution ended unexpectedly".into()),
+                }
             }
             Self::Mock(m) => m.shutdown_checked().await?,
         }
