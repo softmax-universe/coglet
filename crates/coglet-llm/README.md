@@ -72,6 +72,35 @@ it must not export/clandestinely copy the borrowed receipt. Secret-memory
 zeroization is not claimed. No installed service or private guard is changed.
 `http_pool_codec` tests are codec/transport component proof only.
 
+## Caller-owned transaction ledger (component only)
+
+`transaction::{initialize,set_budget,claim,settle}` embeds the existing Gateway
+schema in the host's sole Store transaction; it opens no connection and changes
+no PRAGMAs. The trusted host owns WAL/FULL provisioning and schema namespaces.
+Required invariant: begin IMMEDIATE before reading authority, retain exact
+request/Work/provider/configuration custody and metadata audit in that same writer,
+commit the original full uncertain reservation before any socket operation, and
+settle only an exact original-ID receipt under the actual operation's writer.
+
+Suggested mechanism: claim the named new request with `claim`, using its callback
+for host custody/audit, then pass `settle` to `Prepared::dispatch`'s borrowed
+transaction retention callback. Both helpers use savepoints: ledger/callback
+failure rolls back their work even if unrelated outer work is committed.
+Required monetary writes check exactly one affected row, including IGNORE
+suppression. `AlreadyClaimed`/`Terminal` are observations only, never authority
+to send again. Queued legacy work and configured cache bindings are refused.
+Rate admission and exposure use the existing tables, not a second ledger.
+
+This API neither authenticates committed guest provenance nor supplies the hub's
+full-union ProviderDisclosure/Work/adapter/current live Session gate. The trusted
+host must enforce these, immutable route/configuration links, fresh clocks and
+bounded worker lifetime. Callbacks may not commit, run network/secret operations,
+or export private receipts; callback audit writes must check affected rows.
+No installed gateway wiring or private guard is changed. `transaction_ledger`
+tests prove same-file SQLite accounting/audit rollback, independent-connection
+claim races, abrupt-process recovery, exact bindings, and real TCP codec receipt
+settlement through a fixture writer; not native/private deployment qualification.
+
 ## Hub embedding
 
 1. Run on a bounded **blocking** outbox worker, never inside guest `handle` or on
