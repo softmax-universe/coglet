@@ -14,6 +14,9 @@ struct Fixture {
     kernel: Kernel,
     service: Arc<Service>,
     tasks: Vec<tokio::task::JoinHandle<()>>,
+    // A remote Connection handle must outlive the operation under test. Keeping
+    // only the endpoint does not retain an otherwise abandoned QUIC connection.
+    remotes: Vec<Session>,
 }
 impl Drop for Fixture {
     fn drop(&mut self) {
@@ -48,6 +51,7 @@ impl Fixture {
             kernel,
             service,
             tasks: vec![],
+            remotes: vec![],
         };
         let (local, _) = f.connect(Some(invite)).await;
         f.service.attach_token(local, 1).unwrap();
@@ -92,6 +96,7 @@ impl Fixture {
             local.channel_binding().unwrap(),
             remote.channel_binding().unwrap()
         );
+        self.remotes.push(remote.clone());
         (local, remote)
     }
     fn pin(&self) -> CurrentSession {
@@ -270,6 +275,34 @@ async fn current_session_production_connection_enrollment_and_live_close() {
             .pin_gateway_session(&f.device.id().to_string())
             .is_err()
     );
+    f.hub.close().await;
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn current_session_last_remote_handle_drop_closes_even_with_endpoint_alive() {
+    let mut f = Fixture::new().await;
+    let pin = f.pin();
+    let snapshot = f
+        .service
+        .gateway_session(&f.device.id().to_string())
+        .unwrap()
+        .1;
+    let stop = AtomicBool::new(false);
+    let c = control(&stop);
+    assert!(pin.try_with_current(&c, || Ok(())).is_ok());
+    f.remotes.clear();
+    tokio::time::timeout(Duration::from_secs(5), async {
+        while snapshot.channel_binding().is_ok() {
+            tokio::task::yield_now().await;
+        }
+    })
+    .await
+    .expect("last remote handle drop closes connection without endpoint shutdown");
+    assert_eq!(
+        pin.try_with_current(&control(&stop), || panic!("abandoned peer callback")),
+        Err::<(), _>(PoolError::Denied)
+    );
+    f.device.close().await;
     f.hub.close().await;
 }
 

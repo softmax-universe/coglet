@@ -66,7 +66,7 @@ refusal remains uncertain; TCP bytes already written cannot be revoked.
 
 This API is not runtime readiness/process authority, an outbox owner, a provider
 gate, receipt settlement or private-service enablement. Existing gateway wiring
-and private guards are unchanged. Four named `current_session_*` unit tests use
+and private guards are unchanged. Five named `current_session_*` unit tests use
 real authenticated QUIC enrollment/reconnect, including production
 `Service::connection`, registry serialization against an actual SQLite effect,
 retirement/reattach, retained-registry Service loss, live connection closure,
