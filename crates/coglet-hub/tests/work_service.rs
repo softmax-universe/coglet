@@ -993,8 +993,12 @@ fn installed_autonomous_hubs_and_native_daemons_round_trip_without_test_pump() {
         .iter()
         .filter_map(|v| v.as_str()?.parse::<std::net::SocketAddr>().ok())
         .filter(|a| a.is_ipv4())
-        .take(8)
-        .map(|a| json!(a.to_string()))
+        // Both installed hubs run on THIS host. Use the actual advertised
+        // UDP port through loopback, not LAN/Tailscale hairpin reachability
+        // (which can be denied independently on macOS). This is still real
+        // iroh/QUIC, but deliberately not cross-host network qualification.
+        .take(1)
+        .map(|a| json!(std::net::SocketAddr::from(([127, 0, 0, 1], a.port())).to_string()))
         .collect();
     assert!(!ips_b.as_array().unwrap().is_empty());
 
