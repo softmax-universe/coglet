@@ -19,6 +19,7 @@ pub mod realtime_token;
 pub mod recovery;
 #[cfg(feature = "runtime-authority")]
 pub mod runtime_authority;
+pub mod transaction;
 
 pub type Result<T> = std::result::Result<T, String>;
 fn db(e: rusqlite::Error) -> String {
@@ -148,22 +149,9 @@ impl Gateway {
         let conn = Connection::open(path).map_err(db)?;
         conn.busy_timeout(std::time::Duration::from_secs(5))
             .map_err(db)?;
-        conn.execute_batch(
-            "PRAGMA journal_mode=WAL; PRAGMA synchronous=FULL;
-            CREATE TABLE IF NOT EXISTS accounts (
-                coglet TEXT PRIMARY KEY, budget INTEGER NOT NULL CHECK(budget>=0),
-                spent INTEGER NOT NULL DEFAULT 0 CHECK(spent>=0),
-                reserved INTEGER NOT NULL DEFAULT 0 CHECK(reserved>=0));
-            CREATE TABLE IF NOT EXISTS requests (
-                ordinal INTEGER PRIMARY KEY, coglet TEXT NOT NULL, id TEXT NOT NULL,
-                request BLOB NOT NULL, provider TEXT NOT NULL, ceiling INTEGER NOT NULL,
-                state TEXT NOT NULL CHECK(state IN ('queued','uncertain','terminal')),
-                reply BLOB, cost INTEGER, inbox BLOB, UNIQUE(coglet,id));",
-        )
-        .map_err(db)?;
-        policies::init(&conn)?;
-        delivery::init(&conn)?;
-        driver::init(&conn)?;
+        conn.execute_batch("PRAGMA journal_mode=WAL; PRAGMA synchronous=FULL;")
+            .map_err(db)?;
+        transaction::initialize_schema(&conn)?;
         Ok(Self { conn, routes })
     }
 
@@ -462,7 +450,7 @@ impl Gateway {
 }
 
 fn admit_new(
-    tx: &rusqlite::Transaction<'_>,
+    tx: &Connection,
     coglet: &str,
     id: &str,
     request: &Value,
@@ -485,16 +473,14 @@ fn admit_new(
         return Err("resource_exhausted".into());
     }
     policies::admit(tx, coglet, id, &route.provider, request, now)?;
-    tx.execute(
+    transaction::one(tx.execute(
         "UPDATE accounts SET reserved=reserved+? WHERE coglet=?",
         params![route.ceiling, coglet],
-    )
-    .map_err(db)?;
-    tx.execute(
+    ))?;
+    transaction::one(tx.execute(
         "INSERT INTO requests(coglet,id,request,provider,ceiling,state) VALUES(?,?,?,?,?,'queued')",
         params![coglet, id, raw, route.provider, route.ceiling],
-    )
-    .map_err(db)?;
+    ))?;
     Ok(())
 }
 

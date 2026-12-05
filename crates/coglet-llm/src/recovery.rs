@@ -75,7 +75,7 @@ type Stored = (
     Option<Vec<u8>>,
     Option<Vec<u8>>,
 );
-fn lookup(conn: &Connection, coglet: &str, id: &str) -> Result<Option<RequestRecord>> {
+pub(super) fn lookup(conn: &Connection, coglet: &str, id: &str) -> Result<Option<RequestRecord>> {
     let row: Option<Stored> = conn
         .query_row(
             "SELECT r.request,r.provider,r.ceiling,r.state,r.reply,r.cost,r.inbox,d.message
