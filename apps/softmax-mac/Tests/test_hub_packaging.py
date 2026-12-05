@@ -77,6 +77,7 @@ fi
             env.pop('SOFTMAX_HUB_HELPER_HOST_ONLY', None)
             env.pop('COGLET_HELPER_HOST_ONLY', None)
             env.pop('COGLET_HELPER_DEV_DEBUG', None)
+            env.pop('SOFTMAX_CI_PREBUILT_HELPER_DIR', None)
             result = subprocess.run(['bash', str(SCRIPT), str(destination)], env=env,
                                     text=True, capture_output=True)
             self.assertEqual(result.returncode, 0, result.stderr)
@@ -102,6 +103,7 @@ fi
                 env.pop('SOFTMAX_HUB_HELPER_HOST_ONLY', None)
                 env.pop('COGLET_HELPER_HOST_ONLY', None)
                 env.pop('COGLET_HELPER_DEV_DEBUG', None)
+                env.pop('SOFTMAX_CI_PREBUILT_HELPER_DIR', None)
                 env[flag] = '1'
                 result = subprocess.run(['bash', str(SCRIPT), str(destination)], env=env,
                                         text=True, capture_output=True)
@@ -129,6 +131,7 @@ fi
                            CARGO_TARGET_DIR=str(root / 'target'), BUILD_LOG=str(root / 'build.log'),
                            COGLET_HELPER_HOST_ONLY='1', COGLET_HELPER_DEV_DEBUG='1')
                 env.pop('SOFTMAX_HUB_HELPER_HOST_ONLY', None)
+                env.pop('SOFTMAX_CI_PREBUILT_HELPER_DIR', None)
                 result = subprocess.run(['bash', str(script), str(destination)], env=env,
                                         text=True, capture_output=True)
                 self.assertEqual(result.returncode, 0, result.stderr)
@@ -150,6 +153,7 @@ fi
                            COGLET_HELPER_DEV_DEBUG='1')
                 env.pop('SOFTMAX_HUB_HELPER_HOST_ONLY', None)
                 env.pop('COGLET_HELPER_HOST_ONLY', None)
+                env.pop('SOFTMAX_CI_PREBUILT_HELPER_DIR', None)
                 result = subprocess.run(['bash', str(script), str(destination)], env=env,
                                         text=True, capture_output=True)
                 self.assertEqual(result.returncode, 0, result.stderr)
@@ -158,6 +162,47 @@ fi
                 self.assertTrue(all('--release' in line and '--profile dev' not in line for line in cargo))
                 if script == RUNTIME_SCRIPT:
                     self.assertTrue(all('--bin softmax-runtime' in line for line in cargo))
+
+    def test_ci_prebuilt_helper_dir_used_only_under_host_only_and_fails_closed(self):
+        with tempfile.TemporaryDirectory(dir=os.environ.get('TMPDIR')) as tmp:
+            root = Path(tmp)
+            tools = self._make_fake_tools(root, host_triple='aarch64-apple-darwin')
+            prebuilt = root / 'prebuilt'
+            prebuilt.mkdir()
+            runtime_bin = prebuilt / 'softmax-runtime'
+            runtime_bin.write_text('#!/bin/bash\nif [[ "${1:-}" == "--features" ]]; then printf "engine=wamr prebuilt\\n"; fi\n')
+            runtime_bin.chmod(0o755)
+            destination = root / 'App.app/Contents/Helpers/cogletd'
+            build_log = root / 'build.log'
+            build_log.write_text('')
+
+            # 1. HOST_ONLY=1 installs verified prebuilt helper with zero cargo invocations.
+            env = dict(
+                os.environ,
+                PATH=str(tools) + ':' + os.environ['PATH'],
+                CARGO_TARGET_DIR=str(root / 'target'),
+                BUILD_LOG=str(build_log),
+                COGLET_HELPER_HOST_ONLY='1',
+                SOFTMAX_CI_PREBUILT_HELPER_DIR=str(prebuilt),
+            )
+            res = subprocess.run(['bash', str(RUNTIME_SCRIPT), str(destination)], env=env, text=True, capture_output=True)
+            self.assertEqual(res.returncode, 0, res.stderr)
+            self.assertTrue(destination.is_file())
+            self.assertFalse(any(l.startswith('cargo ') for l in build_log.read_text().splitlines()))
+
+            # 2. Missing prebuilt binary fails closed.
+            missing_dest = root / 'App.app/Contents/Helpers/coglet-hub'
+            res_missing = subprocess.run(['bash', str(WORK_HUB_SCRIPT), str(missing_dest)], env=env, text=True, capture_output=True)
+            self.assertNotEqual(res_missing.returncode, 0)
+
+            # 3. Universal/release mode ignores SOFTMAX_CI_PREBUILT_HELPER_DIR completely.
+            build_log.write_text('')
+            env.pop('COGLET_HELPER_HOST_ONLY', None)
+            env.pop('SOFTMAX_HUB_HELPER_HOST_ONLY', None)
+            res_univ = subprocess.run(['bash', str(RUNTIME_SCRIPT), str(destination)], env=env, text=True, capture_output=True)
+            self.assertEqual(res_univ.returncode, 0, res_univ.stderr)
+            cargo = [l for l in build_log.read_text().splitlines() if l.startswith('cargo ')]
+            self.assertEqual(len(cargo), 2)
 
 
 if __name__ == '__main__':

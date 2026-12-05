@@ -72,9 +72,20 @@ EXTRA_TREE_FILES = frozenset({
 })
 
 REQUIRED_MACOS_STEPS = (
+    "Build and test app (unit bundles)",
+    "Release excludes private app wire proof",
+)
+LEGACY_COMBINED_MACOS_STEPS = (
     "Build and test app (unit + UI smoke)",
     "Release excludes private app wire proof",
     "Compare reviewed native snapshots and build HTML side-by-sides",
+)
+REQUIRED_SNAPSHOT_STEPS = (
+    "Build and test app (UI smoke)",
+    "Compare reviewed native snapshots and build HTML side-by-sides",
+)
+RUNTIME_HOST_STEP_NAME = (
+    "RuntimeHostTests + HelperCrashRecoveryTests (cogletd helper socket, speech echo, guest trap, SIGKILL)"
 )
 ATTESTATION_STEP_NAME = "Record verified Softmax Mac input tree"
 XCFRAMEWORK_STEP_NAME = "Rebuild distributable runtime without fault-injection hooks"
@@ -162,6 +173,7 @@ def write_attestation(
     universal: bool,
     run_id: str,
     run_attempt: str,
+    ui_app: bool = True,
 ) -> dict:
     if not HEX64_RE.fullmatch(tree_hash):
         raise ValueError(f"invalid tree hash: {tree_hash!r}")
@@ -174,6 +186,7 @@ def write_attestation(
         "tree_hash": tree_hash,
         "checked_out_sha": checked_out_sha,
         "event_name": event_name,
+        "ui_app": bool(ui_app),
         "xcframework": bool(xcframework),
         "universal": bool(universal),
         "run_id": str(run_id),
@@ -257,6 +270,7 @@ def verify_run_and_macos_job(
     current_run_id: str,
     require_xcframework: bool,
     require_attestation_step: bool,
+    require_ui_app: bool = True,
 ) -> tuple[bool, str]:
     if current_run_id and str(run_id) == str(current_run_id):
         return False, f"run {run_id} is current run"
@@ -288,9 +302,39 @@ def verify_run_and_macos_job(
     steps = macos_job.get("steps")
     if not isinstance(steps, list):
         return False, f"run {run_id} macos job missing steps"
-    for required_step in REQUIRED_MACOS_STEPS:
-        if not _step_succeeded(steps, required_step):
-            return False, f"run {run_id} macos missing successful step {required_step!r}"
+    if require_ui_app:
+        snapshot_jobs = [
+            j for j in jobs if isinstance(j, dict) and j.get("name") == "macos-snapshots"
+        ]
+        if len(snapshot_jobs) == 1:
+            for required_step in REQUIRED_MACOS_STEPS:
+                if not _step_succeeded(steps, required_step):
+                    return False, f"run {run_id} macos missing successful step {required_step!r}"
+            snap_job = snapshot_jobs[0]
+            if snap_job.get("status") != "completed" or snap_job.get("conclusion") != "success":
+                return (
+                    False,
+                    f"run {run_id} macos-snapshots job status={snap_job.get('status')} conclusion={snap_job.get('conclusion')}",
+                )
+            snap_steps = snap_job.get("steps")
+            if not isinstance(snap_steps, list):
+                return False, f"run {run_id} macos-snapshots job missing steps"
+            for required_snap_step in REQUIRED_SNAPSHOT_STEPS:
+                if not _step_succeeded(snap_steps, required_snap_step):
+                    return (
+                        False,
+                        f"run {run_id} macos-snapshots missing successful step {required_snap_step!r}",
+                    )
+        elif len(snapshot_jobs) == 0:
+            # Backwards-compatible with pre-split runs where UI smoke & snapshots ran inside `macos`.
+            for required_step in LEGACY_COMBINED_MACOS_STEPS:
+                if not _step_succeeded(steps, required_step):
+                    return False, f"run {run_id} macos missing successful step {required_step!r}"
+        else:
+            return False, f"run {run_id} expected at most 1 macos-snapshots job, found {len(snapshot_jobs)}"
+    else:
+        if not _step_succeeded(steps, RUNTIME_HOST_STEP_NAME):
+            return False, f"run {run_id} macos missing successful step {RUNTIME_HOST_STEP_NAME!r}"
     if require_attestation_step and not _step_succeeded(steps, ATTESTATION_STEP_NAME):
         return False, f"run {run_id} macos missing successful step {ATTESTATION_STEP_NAME!r}"
     if require_xcframework and not _step_succeeded(steps, XCFRAMEWORK_STEP_NAME):
@@ -305,6 +349,7 @@ def _verify_attestation_zip(
     expected_tree_hash: str,
     expected_run_id: int | str,
     require_xcframework: bool,
+    require_ui_app: bool = True,
 ) -> tuple[bool, str]:
     try:
         with zipfile.ZipFile(io.BytesIO(raw_zip)) as zf:
@@ -329,6 +374,11 @@ def _verify_attestation_zip(
         return False, "attestation tree_hash mismatch"
     if str(payload.get("run_id")) != str(expected_run_id):
         return False, f"attestation run_id {payload.get('run_id')!r} != {expected_run_id!r}"
+    ui_app_val = payload.get("ui_app", True)
+    if not isinstance(ui_app_val, bool):
+        return False, f"invalid attestation ui_app value: {ui_app_val!r}"
+    if require_ui_app and ui_app_val is not True:
+        return False, "attestation ui_app=false when ui_app is required"
     if require_xcframework and payload.get("xcframework") is not True:
         return False, "attestation xcframework=false when xcframework is required"
     return True, "attestation payload verified"
@@ -342,6 +392,7 @@ def check_reuse(
     repo_dir: Path,
     current_run_id: str = "",
     require_xcframework: bool = False,
+    require_ui_app: bool = True,
     api_base: str = "https://api.github.com",
 ) -> tuple[bool, str]:
     """Check whether `tree_hash` was already verified by a successful Softmax Mac run."""
@@ -391,6 +442,7 @@ def check_reuse(
                     current_run_id=current_run_id,
                     require_xcframework=require_xcframework,
                     require_attestation_step=True,
+                    require_ui_app=require_ui_app,
                 )
                 if not ok_run:
                     sys.stderr.write(f"[softmax-mac-reuse] skipping artifact from run {run_id}: {reason}\n")
@@ -402,6 +454,7 @@ def check_reuse(
                     expected_tree_hash=tree_hash,
                     expected_run_id=run_id,
                     require_xcframework=require_xcframework,
+                    require_ui_app=require_ui_app,
                 )
                 if not ok_zip:
                     sys.stderr.write(f"[softmax-mac-reuse] rejecting artifact {artifact.get('id')}: {zip_reason}\n")
@@ -444,6 +497,7 @@ def check_reuse(
                     current_run_id=current_run_id,
                     require_xcframework=require_xcframework,
                     require_attestation_step=False,
+                    require_ui_app=require_ui_app,
                 )
                 if ok_run:
                     return True, f"reusing verified Softmax Mac commit {head_sha[:12]} from run {run_id}"
@@ -479,6 +533,7 @@ def main(argv: list[str] | None = None) -> int:
     p_att.add_argument("--event", required=True)
     p_att.add_argument("--xcframework", type=_parse_bool, required=True)
     p_att.add_argument("--universal", type=_parse_bool, required=True)
+    p_att.add_argument("--ui-app", type=_parse_bool, default=True)
     p_att.add_argument("--run-id", required=True)
     p_att.add_argument("--run-attempt", default="1")
 
@@ -488,6 +543,7 @@ def main(argv: list[str] | None = None) -> int:
     p_reuse.add_argument("--repo-dir", type=Path, default=Path.cwd())
     p_reuse.add_argument("--current-run-id", default="")
     p_reuse.add_argument("--require-xcframework", action="store_true")
+    p_reuse.add_argument("--require-ui-app", type=_parse_bool, default=True)
     p_reuse.add_argument("--api-base", default=os.environ.get("GITHUB_API_URL", "https://api.github.com"))
 
     args = parser.parse_args(argv)
@@ -502,6 +558,7 @@ def main(argv: list[str] | None = None) -> int:
             event_name=args.event,
             xcframework=args.xcframework,
             universal=args.universal,
+            ui_app=args.ui_app,
             run_id=args.run_id,
             run_attempt=args.run_attempt,
         )
@@ -515,6 +572,7 @@ def main(argv: list[str] | None = None) -> int:
             repo_dir=args.repo_dir,
             current_run_id=args.current_run_id,
             require_xcframework=args.require_xcframework,
+            require_ui_app=args.require_ui_app,
             api_base=args.api_base,
         )
         sys.stderr.write(f"[softmax-mac-reuse] {message}\n")

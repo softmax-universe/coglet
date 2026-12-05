@@ -17,6 +17,7 @@ jobs:
     timeout-minutes: 10
     outputs:
       macos: ${{ steps.paths.outputs.macos }}
+      ui_app: ${{ steps.paths.outputs.ui_app }}
       universal: ${{ steps.paths.outputs.universal }}
       xcframework: ${{ steps.paths.outputs.xcframework }}
       tree_hash: ${{ steps.paths.outputs.tree_hash }}
@@ -39,19 +40,21 @@ jobs:
         run: |
           set -euo pipefail
           build=true
+          ui_app=true
           universal=true
           xcframework=true
           reuse_verified=false
           tree_hash="$(python3 scripts/ci/softmax_mac_tree_hash.py hash --rev HEAD)"
           if [[ ("$EVENT_NAME" == pull_request || "$EVENT_NAME" == merge_group) && -n "$BASE_SHA" && -n "$HEAD_SHA" ]]; then
             build=$(git diff --name-only --no-renames -z "$BASE_SHA...$HEAD_SHA" | python3 scripts/ci/softmax_mac_paths.py)
+            ui_app=$(git diff --name-only --no-renames -z "$BASE_SHA...$HEAD_SHA" | python3 scripts/ci/softmax_mac_paths.py --ui-app)
             # PRs and merge groups execute on Apple Silicon (arm64); keep universal arm64+x86_64
             # helper builds on main pushes and workflow_dispatch, and build CogletRuntime.xcframework
             # on PRs/merge_groups only when FFI/xcframework inputs change.
             universal=false
             xcframework=$(git diff --name-only --no-renames -z "$BASE_SHA...$HEAD_SHA" | python3 scripts/ci/softmax_mac_paths.py --xcframework)
             if [[ "$EVENT_NAME" == merge_group && "$build" == true ]]; then
-              reuse_args=(check-reuse --repo "$REPO_SLUG" --tree-hash "$tree_hash" --current-run-id "$CURRENT_RUN_ID")
+              reuse_args=(check-reuse --repo "$REPO_SLUG" --tree-hash "$tree_hash" --current-run-id "$CURRENT_RUN_ID" --require-ui-app "$ui_app")
               if [[ "$xcframework" == true ]]; then
                 reuse_args+=(--require-xcframework)
               fi
@@ -60,6 +63,7 @@ jobs:
           fi
           {
             echo "macos=$build"
+            echo "ui_app=$ui_app"
             echo "universal=$universal"
             echo "xcframework=$xcframework"
             echo "tree_hash=$tree_hash"
@@ -69,7 +73,7 @@ jobs:
   # tree-hash reuse succeeds, while classifier or native build failures fail closed.
   softmax-mac-gate:
     if: always()
-    needs: [changes, macos]
+    needs: [changes, macos, macos-snapshots]
     runs-on: blacksmith-2vcpu-ubuntu-2404
     timeout-minutes: 10
     steps:
@@ -78,32 +82,40 @@ jobs:
           EVENT_NAME: ${{ github.event_name }}
           PATHS_RESULT: ${{ needs.changes.result }}
           BUILD_SELECTED: ${{ needs.changes.outputs.macos }}
+          UI_APP_SELECTED: ${{ needs.changes.outputs.ui_app }}
           REUSE_VERIFIED: ${{ needs.changes.outputs.reuse_verified }}
           BUILD_RESULT: ${{ needs.macos.result }}
+          SNAPSHOTS_RESULT: ${{ needs.macos-snapshots.result }}
         run: |
           test "$PATHS_RESULT" = success
           reuse="${REUSE_VERIFIED:-false}"
           if [[ "$BUILD_SELECTED" == true && "$reuse" == false ]]; then
             test "$BUILD_RESULT" = success
+            if [[ "$UI_APP_SELECTED" == true ]]; then
+              test "$SNAPSHOTS_RESULT" = success
+            else
+              test "$UI_APP_SELECTED" = false
+              test "$SNAPSHOTS_RESULT" = skipped
+            fi
           elif [[ "$BUILD_SELECTED" == true && "$reuse" == true ]]; then
             test "$EVENT_NAME" = merge_group
             test "$BUILD_RESULT" = skipped
+            test "$SNAPSHOTS_RESULT" = skipped
           else
             test "$BUILD_SELECTED" = false
             test "$reuse" = false
             test "$BUILD_RESULT" = skipped
+            test "$SNAPSHOTS_RESULT" = skipped
           fi
   macos:
     needs: changes
     # A skipped job reports success without reserving a macOS runner. Classifier
     # failures fail the workflow; non-PR events always build the merged tree.
     if: needs.changes.outputs.macos == 'true' && needs.changes.outputs.reuse_verified != 'true'
-    # Keep on GitHub-hosted macos-latest: self-hosted coglet-mac runners are
-    # currently saturated by swift.yml/wamr-platforms.yml and lack macOS 26 GUI
-    # snapshot parity.
-    runs-on: macos-latest
-    # Cold-cache main pushes build universal arm64+x86_64 helpers + xcframework
-    # (~92m before populating CAS/rust-cache; warm runs drop to ~44-55m).
+    # Blacksmith 12-vCPU Apple Silicon macOS runner (aligned with swift.yml,
+    # surface-readiness.yml, and wamr-platforms.yml).
+    runs-on: blacksmith-12vcpu-macos-27
+    # Cold-cache main pushes build universal arm64+x86_64 helpers + xcframework.
     timeout-minutes: 120
     env:
       # Keep Cargo C/ObjC dependency fingerprints consistent across standalone
@@ -326,32 +338,32 @@ jobs:
           python3 apps/softmax-mac/Tests/test_dev_signing.py
           python3 apps/softmax-mac/Tests/test_hub_packaging.py
       - name: Install XcodeGen
+        if: needs.changes.outputs.ui_app == 'true'
         env:
           HOMEBREW_NO_AUTO_UPDATE: '1'
           HOMEBREW_NO_INSTALL_CLEANUP: '1'
         run: brew install xcodegen
       - name: Generate project
+        if: needs.changes.outputs.ui_app == 'true'
         working-directory: apps/softmax-mac
         run: xcodegen generate
-      - name: Build and test app (unit + UI smoke)
+      - name: Build and test app (unit bundles)
+        if: needs.changes.outputs.ui_app == 'true'
         working-directory: apps/softmax-mac
         env:
           COGLET_HELPER_HOST_ONLY: ${{ needs.changes.outputs.universal == 'true' && '0' || '1' }}
           SOFTMAX_HUB_HELPER_HOST_ONLY: ${{ needs.changes.outputs.universal == 'true' && '0' || '1' }}
         run: >-
           xcodebuild test -project Softmax.xcodeproj -scheme Softmax
+          -skip-testing:SoftmaxUITests
           -destination 'platform=macOS' -derivedDataPath build
-          -resultBundlePath TestResults.xcresult
+          -resultBundlePath UnitTestResults.xcresult
           -enableCodeCoverage NO
           CODE_SIGNING_ALLOWED=NO
           COMPILATION_CACHE_ENABLE_CACHING=YES
           COMPILATION_CACHE_LIMIT_SIZE=2147483648
-      - name: Ordinary AppKit and Sparkle installer termination, actual kill/relaunch (real C ABI, isolated ledger)
-        run: >-
-          uv run --python 3.12 --with cbor2 python apps/softmax-mac/scripts/test-runtime-termination.py
-          --app apps/softmax-mac/build/Build/Products/Debug/Softmax.app
-          --fixture "$RUNNER_TEMP/speech-echo"
       - name: Release excludes private app wire proof
+        if: needs.changes.outputs.ui_app == 'true'
         working-directory: apps/softmax-mac
         env:
           COGLET_HELPER_HOST_ONLY: ${{ needs.changes.outputs.universal == 'true' && '0' || '1' }}
@@ -378,23 +390,13 @@ jobs:
             build/Build/Products/Release/Softmax.app \
             build-release/ReleaseEvidence/Softmax-Release.app.zip
       - uses: actions/upload-artifact@v4
-        if: always()
+        if: always() && needs.changes.outputs.ui_app == 'true'
         with:
           name: Softmax-release-wire-proof-exclusion
           path: apps/softmax-mac/build-release/ReleaseEvidence
           if-no-files-found: error
-      - name: Export live accessibility screenshots and audit evidence
-        if: ${{ !cancelled() }}
-        working-directory: apps/softmax-mac
-        run: xcrun xcresulttool export attachments --path TestResults.xcresult --output-path build/LiveWindowAttachments
-      - uses: actions/upload-artifact@v4
-        if: always()
-        with:
-          name: Softmax-live-window-audit-evidence
-          path: apps/softmax-mac/build/LiveWindowAttachments
-          if-no-files-found: warn
       - name: Verify bundled helpers and inside-out signing
-        if: ${{ !cancelled() }}
+        if: ${{ !cancelled() && needs.changes.outputs.ui_app == 'true' }}
         working-directory: apps/softmax-mac
         env:
           FULL_UNIVERSAL: ${{ needs.changes.outputs.universal }}
@@ -417,16 +419,156 @@ jobs:
           codesign --verify --strict --verbose=2 "$helper"
           codesign --verify --strict --verbose=2 "$runtime_helper"
           codesign --verify --deep --strict --verbose=2 "$app"
+      - name: Stage prebuilt Rust helpers and speech-echo fixture for GUI smoke job
+        if: success() && needs.changes.outputs.ui_app == 'true'
+        run: |
+          set -euo pipefail
+          mkdir -p "$RUNNER_TEMP/ui-helpers/speech-echo"
+          cp apps/softmax-mac/build/Build/Products/Debug/Softmax.app/Contents/Helpers/cogletd "$RUNNER_TEMP/ui-helpers/softmax-runtime"
+          cp apps/softmax-mac/build/Build/Products/Debug/Softmax.app/Contents/Helpers/coglet-hub "$RUNNER_TEMP/ui-helpers/coglet-hub"
+          cp apps/softmax-mac/build/Build/Products/Debug/Softmax.app/Contents/Helpers/softmax-hub-link "$RUNNER_TEMP/ui-helpers/softmax-hub-link"
+          cp target/debug/examples/app_surface_peer "$RUNNER_TEMP/ui-helpers/app_surface_peer"
+          cp "$RUNNER_TEMP/speech-echo/binding.json" "$RUNNER_TEMP/ui-helpers/speech-echo/binding.json"
+          cp "$RUNNER_TEMP/speech-echo/runtime.json" "$RUNNER_TEMP/ui-helpers/speech-echo/runtime.json"
+      - uses: actions/upload-artifact@v4
+        if: success() && needs.changes.outputs.ui_app == 'true'
+        with:
+          name: Softmax-ui-helpers
+          path: ${{ runner.temp }}/ui-helpers
+          if-no-files-found: error
+          retention-days: 1
       - name: Package app artifact
-        if: always()
+        if: always() && needs.changes.outputs.ui_app == 'true'
         working-directory: apps/softmax-mac
         run: ditto -c -k --sequesterRsrc --keepParent build/Build/Products/Debug/Softmax.app Softmax.app.zip
       - uses: actions/upload-artifact@v4
-        if: always()
+        if: always() && needs.changes.outputs.ui_app == 'true'
         with:
           name: Softmax-macOS
           path: apps/softmax-mac/Softmax.app.zip
           if-no-files-found: error
+      - name: Record verified Softmax Mac input tree
+        if: success()
+        env:
+          EXPECTED_TREE_HASH: ${{ needs.changes.outputs.tree_hash }}
+          BUILT_UI_APP: ${{ needs.changes.outputs.ui_app }}
+          BUILT_XCFRAMEWORK: ${{ needs.changes.outputs.xcframework }}
+          BUILT_UNIVERSAL: ${{ needs.changes.outputs.universal }}
+        run: |
+          set -euo pipefail
+          actual_hash="$(python3 scripts/ci/softmax_mac_tree_hash.py hash --rev HEAD)"
+          test "$actual_hash" = "$EXPECTED_TREE_HASH"
+          python3 scripts/ci/softmax_mac_tree_hash.py write-attestation \
+            --output "$RUNNER_TEMP/softmax-mac-verified/attestation.json" \
+            --tree-hash "$actual_hash" \
+            --sha "$(git rev-parse HEAD)" \
+            --event "$GITHUB_EVENT_NAME" \
+            --ui-app "$BUILT_UI_APP" \
+            --xcframework "$BUILT_XCFRAMEWORK" \
+            --universal "$BUILT_UNIVERSAL" \
+            --run-id "$GITHUB_RUN_ID" \
+            --run-attempt "$GITHUB_RUN_ATTEMPT"
+      - uses: actions/upload-artifact@v4
+        if: success()
+        with:
+          name: Softmax-mac-verified-${{ needs.changes.outputs.tree_hash }}
+          path: ${{ runner.temp }}/softmax-mac-verified/attestation.json
+          if-no-files-found: error
+          retention-days: 14
+  macos-snapshots:
+    needs: [changes, macos]
+    if: >-
+      needs.changes.outputs.macos == 'true'
+      && needs.changes.outputs.reuse_verified != 'true'
+      && needs.changes.outputs.ui_app == 'true'
+    # XCUITest Accessibility hierarchy (`SoftmaxUITests`), AppleEvent quit, and
+    # reviewed macOS 26 PNG snapshot baselines require GitHub-hosted macos-latest's
+    # unlocked GUI session. Reusing the Rust helpers built on 12-vCPU Blacksmith
+    # avoids all Cargo compilation here (~6-8m total).
+    runs-on: macos-latest
+    timeout-minutes: 30
+    env:
+      MACOSX_DEPLOYMENT_TARGET: '14.0'
+    steps:
+      - uses: actions/checkout@v4
+      - uses: astral-sh/setup-uv@v6
+      - name: Detect Swift/Xcode toolchain and compilation cache support
+        id: toolchain
+        run: |
+          set -euo pipefail
+          swift_ver="$(swift --version)"
+          xcode_ver="$(xcodebuild -version)"
+          printf '%s\n%s\n' "$swift_ver" "$xcode_ver"
+          hash="$(printf '%s\n%s\n' "$swift_ver" "$xcode_ver" | shasum -a 256 | awk '{print substr($1,1,16)}')"
+          echo "swift_xcode_hash=$hash" >> "$GITHUB_OUTPUT"
+      - name: Cache Swift compilation CAS and Xcode packages
+        uses: actions/cache@v4
+        with:
+          path: |
+            apps/softmax-mac/build/CompilationCache.noindex
+            apps/softmax-mac/build/SourcePackages
+          key: softmax-mac-swift-cas-v2-${{ runner.os }}-${{ runner.arch }}-${{ steps.toolchain.outputs.swift_xcode_hash }}-${{ hashFiles('sdk/surface-swift/**', 'surfaces/face-mac/**', 'apps/softmax-mac/project.yml', 'apps/softmax-mac/**/Package.swift', 'apps/softmax-mac/Surface/catalog.v1.json') }}-${{ hashFiles('apps/softmax-mac/Sources/**', 'apps/softmax-mac/Runtime/Sources/**', 'apps/softmax-mac/Surface/Sources/**') }}
+          restore-keys: |
+            softmax-mac-swift-cas-v2-${{ runner.os }}-${{ runner.arch }}-${{ steps.toolchain.outputs.swift_xcode_hash }}-${{ hashFiles('sdk/surface-swift/**', 'surfaces/face-mac/**', 'apps/softmax-mac/project.yml', 'apps/softmax-mac/**/Package.swift', 'apps/softmax-mac/Surface/catalog.v1.json') }}-
+            softmax-mac-swift-cas-v2-${{ runner.os }}-${{ runner.arch }}-${{ steps.toolchain.outputs.swift_xcode_hash }}-
+      - uses: actions/download-artifact@v4
+        with:
+          name: Softmax-ui-helpers
+          path: ${{ runner.temp }}/ui-helpers
+      - name: Install prebuilt Rust helpers for UI test harness
+        run: |
+          set -euo pipefail
+          chmod 755 "$RUNNER_TEMP/ui-helpers/softmax-runtime" \
+            "$RUNNER_TEMP/ui-helpers/coglet-hub" \
+            "$RUNNER_TEMP/ui-helpers/softmax-hub-link" \
+            "$RUNNER_TEMP/ui-helpers/app_surface_peer"
+          mkdir -p target/debug/examples
+          cp "$RUNNER_TEMP/ui-helpers/app_surface_peer" target/debug/examples/app_surface_peer
+          chmod 755 target/debug/examples/app_surface_peer
+      - name: Install XcodeGen
+        env:
+          HOMEBREW_NO_AUTO_UPDATE: '1'
+          HOMEBREW_NO_INSTALL_CLEANUP: '1'
+        run: brew install xcodegen
+      - name: Generate project
+        working-directory: apps/softmax-mac
+        run: xcodegen generate
+      - name: Build and test app (UI smoke)
+        working-directory: apps/softmax-mac
+        env:
+          COGLET_HELPER_HOST_ONLY: '1'
+          SOFTMAX_HUB_HELPER_HOST_ONLY: '1'
+          SOFTMAX_CI_PREBUILT_HELPER_DIR: ${{ runner.temp }}/ui-helpers
+        run: >-
+          xcodebuild test -project Softmax.xcodeproj -scheme Softmax
+          -only-testing:SoftmaxUITests
+          -destination 'platform=macOS' -derivedDataPath build
+          -resultBundlePath TestResults.xcresult
+          -enableCodeCoverage NO
+          CODE_SIGNING_ALLOWED=NO
+          COMPILATION_CACHE_ENABLE_CACHING=YES
+          COMPILATION_CACHE_LIMIT_SIZE=2147483648
+      - name: Ordinary AppKit and Sparkle installer termination, actual kill/relaunch (real C ABI, isolated ledger)
+        run: >-
+          uv run --python 3.12 --with cbor2 python apps/softmax-mac/scripts/test-runtime-termination.py
+          --app apps/softmax-mac/build/Build/Products/Debug/Softmax.app
+          --fixture "$RUNNER_TEMP/ui-helpers/speech-echo"
+      - name: Export live accessibility screenshots and audit evidence
+        if: ${{ !cancelled() }}
+        working-directory: apps/softmax-mac
+        run: xcrun xcresulttool export attachments --path TestResults.xcresult --output-path build/LiveWindowAttachments
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: Softmax-live-window-audit-evidence
+          path: apps/softmax-mac/build/LiveWindowAttachments
+          if-no-files-found: warn
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: Softmax-test-results
+          path: apps/softmax-mac/TestResults.xcresult
+          if-no-files-found: ignore
       - name: Render native design matrix (isolated, no hardware or network)
         if: ${{ !cancelled() }}
         working-directory: apps/softmax-mac
@@ -445,35 +587,3 @@ jobs:
             apps/softmax-mac/build/DesignSnapshots
             apps/softmax-mac/build/DesignComparisons
           if-no-files-found: error
-      - uses: actions/upload-artifact@v4
-        if: always()
-        with:
-          name: Softmax-test-results
-          path: apps/softmax-mac/TestResults.xcresult
-          if-no-files-found: ignore
-      - name: Record verified Softmax Mac input tree
-        if: success()
-        env:
-          EXPECTED_TREE_HASH: ${{ needs.changes.outputs.tree_hash }}
-          BUILT_XCFRAMEWORK: ${{ needs.changes.outputs.xcframework }}
-          BUILT_UNIVERSAL: ${{ needs.changes.outputs.universal }}
-        run: |
-          set -euo pipefail
-          actual_hash="$(python3 scripts/ci/softmax_mac_tree_hash.py hash --rev HEAD)"
-          test "$actual_hash" = "$EXPECTED_TREE_HASH"
-          python3 scripts/ci/softmax_mac_tree_hash.py write-attestation \
-            --output "$RUNNER_TEMP/softmax-mac-verified/attestation.json" \
-            --tree-hash "$actual_hash" \
-            --sha "$(git rev-parse HEAD)" \
-            --event "$GITHUB_EVENT_NAME" \
-            --xcframework "$BUILT_XCFRAMEWORK" \
-            --universal "$BUILT_UNIVERSAL" \
-            --run-id "$GITHUB_RUN_ID" \
-            --run-attempt "$GITHUB_RUN_ATTEMPT"
-      - uses: actions/upload-artifact@v4
-        if: success()
-        with:
-          name: Softmax-mac-verified-${{ needs.changes.outputs.tree_hash }}
-          path: ${{ runner.temp }}/softmax-mac-verified/attestation.json
-          if-no-files-found: error
-          retention-days: 14

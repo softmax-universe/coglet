@@ -31,6 +31,7 @@ jobs:
   validate-inputs:
     if: ${{ github.event_name == 'workflow_dispatch' && inputs.native_simulator && inputs.r3_acquisition }}
     runs-on: blacksmith-2vcpu-ubuntu-2404
+    timeout-minutes: 5
     steps:
       - run: |
           echo 'native_simulator and r3_acquisition are mutually exclusive' >&2
@@ -60,12 +61,16 @@ jobs:
   quarantine-age:
     if: ${{ !inputs.native_simulator && !inputs.r3_acquisition }}
     runs-on: blacksmith-2vcpu-ubuntu-2404
+    timeout-minutes: 10
     steps:
       - uses: actions/checkout@v4
       - name: Every quarantined test has an owner and is under 14 days old
         run: python3 scripts/ci/quarantine.py check --fail-expired
   conformance:
     if: ${{ !inputs.native_simulator && !inputs.r3_acquisition }}
+    permissions:
+      contents: read
+      actions: read
     uses: ./.github/workflows/conformance.yml
     with:
       # workflow_dispatch can preserve numeric inputs as strings; workflow_call
@@ -74,6 +79,7 @@ jobs:
   rust-quarantined:
     if: ${{ !inputs.native_simulator && !inputs.r3_acquisition }}
     runs-on: blacksmith-8vcpu-ubuntu-2404
+    timeout-minutes: 90
     steps:
       - uses: actions/checkout@v4
       # Plain cargo (network allowed): this job is not required, so it skips the
@@ -109,6 +115,7 @@ jobs:
     # Opt-in qualification only; required rust runs the original suite once.
     if: ${{ github.event_name == 'workflow_dispatch' && inputs.native_simulator && !inputs.r3_acquisition }}
     runs-on: blacksmith-4vcpu-ubuntu-2404
+    timeout-minutes: 60
     steps:
       - uses: actions/checkout@v4
         with:

@@ -68,6 +68,9 @@ jobs:
     with:
       bundle-mode: prepare
   prepare-conformance:
+    permissions:
+      contents: read
+      actions: read
     uses: ./.github/workflows/conformance.yml
     with:
       bundle-mode: prepare
@@ -161,6 +164,9 @@ jobs:
       bundle-mode: proof
       bundle-release: ${{ github.event_name == 'pull_request' && format('dependency-candidate-{0}', github.event.pull_request.head.sha) || 'auto' }}
   proof-conformance:
+    permissions:
+      contents: read
+      actions: read
     needs: [candidate, prepare-rust, prepare-conformance, publish]
     if: always() && (github.event_name != 'pull_request' || needs.candidate.outputs.exists == 'true') && needs.prepare-rust.result == 'success' && needs.prepare-conformance.result == 'success' && (needs.publish.result == 'success' || github.event_name == 'pull_request')
     uses: ./.github/workflows/conformance.yml
