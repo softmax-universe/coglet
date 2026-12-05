@@ -269,8 +269,21 @@ and atomically commits high-water/audit/guard release; fault or failed audit lea
 fault/pending terminal. Drop and SIGKILL never release pending. A new sampler/session
 cannot recover an abandoned clock. Ordinary `Kernel::promotion_time` observations
 are mutually exclusive with this session; native probation's separate durable
-claim/clock is unchanged. The native test retains the owner through actual applied
-receipt; its deliberate final drop leaves pending, not a successful retirement.
+claim/clock is unchanged. The installed activation control retains the owner through
+its actual applied receipt, then drops the original Operator, authority and signer
+before terminal `finish`. It requires the original pending guard to clear with an
+atomic retirement audit and a same-epoch nonregressing clock observation; no
+replacement candidate authority or native re-evaluation is created.
+
+A separate compiled candidate control corrupts only the retained supervisor
+high-water after native evaluation and installed admission, before signing. The
+unchanged original OS-domain source must refuse; no signer or transport poll may
+run, and complete non-clock custody plus the receiver's applied receipt must stay
+unchanged. After every source owner is dropped, retirement must retain pending
+and latch faulted, and a fresh Store connection must refuse another source session.
+This is explicit retained-guard corruption, NOT an actual changed OS boot epoch,
+probation recovery, or diagnosis of earlier initial-probation failures.
+
 Private clock tests cover actual SIGKILL, reopen, source lifetime, audit failure,
 injected epoch/regression/sampler refusal and real OS-domain writer-safe reads.
 These controls do NOT qualify changed-epoch native probation recovery, seamless

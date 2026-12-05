@@ -120,6 +120,19 @@ async fn native_world_factory_completion_binds_actual_report_proposal() {
     }
 }
 
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+#[ignore = "explicit compiled native world; original OS-domain source refuses a corrupted retained guard before signing"]
+async fn native_world_unverifiable_evidence_guard_refuses_dispatch_and_retirement() {
+    tokio::time::timeout(
+        Duration::from_secs(180),
+        super::exercise_mode(None, false, false, Some("gridbot-durable-guard-refusal")),
+    )
+    .await
+    .expect("bounded original-source retained-guard refusal");
+}
+
+#[path = "world_evidence_session.rs"]
+mod evidence_session;
 #[path = "world_factory_controls.rs"]
 mod factory_controls;
 
@@ -230,6 +243,7 @@ pub async fn exercise(
         16 => "gridbot-factory-digest",
         17 => "gridbot-factory-epoch",
         18 => "gridbot-factory-report",
+        19 => "gridbot-durable-guard-refusal",
         _ if std::env::var_os(managed_restart::CHILD_ENV).is_some() => "gridbot-restart",
         _ if late_ack => "gridbot-late-ack",
         _ => world,
@@ -286,7 +300,7 @@ pub async fn exercise(
     // Protected monotonic embedding clock; never frozen wall time during the
     // world execution. Bounds are fixed before the candidate's one attempt.
     let clock = Arc::new(NativeClock::new());
-    let durable_clock = (clock_fault == 11).then(|| {
+    let durable_clock = matches!(clock_fault, 11 | 19).then(|| {
         coglet_hub::kernel::promotion::SupervisorEvidenceSession::begin(&mut store).unwrap()
     });
     let expires_at_ms = durable_clock.as_ref().map_or(60_100, |session| {
@@ -790,6 +804,38 @@ pub async fn exercise(
         );
         return;
     }
+    if clock_fault == 19 {
+        // Preserve actual acquisition/replay bytes before injecting the first fault.
+        retain_evidence(
+            evidence_label,
+            &store,
+            &db,
+            &proposed,
+            None,
+            &authority.report().evidence_ref,
+        );
+        evidence_session::refuse_dispatch(
+            kernel,
+            root,
+            handler,
+            &reader,
+            &original,
+            target,
+            &operation,
+            session,
+            authority.clone(),
+            signer.clone(),
+            boundary,
+            durable_clock.as_ref().unwrap(),
+            evidence_label,
+        )
+        .await;
+        drop(signer);
+        drop(authority);
+        drop(operator);
+        evidence_session::finish_refused(durable_clock.unwrap(), &mut store, &db, evidence_label);
+        return;
+    }
     if late_ack {
         late_ack::exercise(
             kernel,
@@ -911,6 +957,15 @@ pub async fn exercise(
         })).unwrap()).unwrap();
     }
     eprintln!("joined native world {world}: applied generation {next}; actual receipt {receipt}");
+    if let Some(clock_session) = durable_clock {
+        // Terminal teardown only: every callback owner must be gone. Never use
+        // historical reports to create replacement authority after finish.
+        drop(signer);
+        drop(authority);
+        drop(operator);
+        evidence_session::finish_applied(clock_session, &mut store, &db, kernel, evidence_label)
+            .await;
+    }
 }
 
 pub(super) fn retain_evidence(
