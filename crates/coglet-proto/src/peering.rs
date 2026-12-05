@@ -6,6 +6,9 @@
 //! snapshots are altered. Enrollment installs no grants; route admission
 //! requires successful enrollment in BOTH directions on this connection.
 mod atomic;
+#[cfg(test)]
+#[path = "peering/publication_validation_tests.rs"]
+mod publication_validation_tests;
 pub use atomic::AtomicRouteFence;
 
 use crate::transport::TransportError;
@@ -283,6 +286,11 @@ pub trait RouteFence: Send + Sync + 'static {
 struct StreamGuard {
     send: Option<iroh::endpoint::SendStream>,
     recv: iroh::endpoint::RecvStream,
+    // Also owns registrations BEFORE response validation. Drop resets first,
+    // then normal field destruction releases registration/capacity.
+    publication: Option<Arc<dyn crate::transport::ReplyPublication>>,
+    #[cfg(test)]
+    reset_observer: Option<Arc<AtomicBool>>,
     completed: bool,
 }
 
@@ -291,6 +299,9 @@ impl StreamGuard {
         Self {
             send: Some(send),
             recv,
+            publication: None,
+            #[cfg(test)]
+            reset_observer: None,
             completed: false,
         }
     }
@@ -303,6 +314,10 @@ impl Drop for StreamGuard {
                 let _ = send.reset(1u32.into());
             }
             let _ = self.recv.stop(1u32.into());
+            #[cfg(test)]
+            if let Some(observer) = &self.reset_observer {
+                observer.store(true, Ordering::SeqCst);
+            }
         }
     }
 }
@@ -560,7 +575,6 @@ impl PeeringSession {
                 .as_str()
                 .ok_or_else(|| err("missing method"))?
                 .to_owned();
-            let mut publication = None;
             let reply = if self.revoked.load(Ordering::Acquire) {
                 peer_failure(&corr, "unauthenticated", false)
             } else {
@@ -581,9 +595,10 @@ impl PeeringSession {
                             };
                             let routed = handler.handle_route_reply(ctx, request).await;
                             let reply = routed.reply;
-                            // Retain registration even if validation refuses. No
-                            // I/O has occurred and StreamGuard still owns reset.
-                            publication = routed.publication;
+                            // Move registration into reset custody BEFORE any
+                            // fallible validation. Refusal must reset before
+                            // deregistration, not merely before future writes.
+                            streams.publication = routed.publication;
                             match reply["method"].as_str() {
                                 Some("peer.accepted") => {
                                     validate_peering("peer-accepted", &reply).map_err(err)?
@@ -603,7 +618,7 @@ impl PeeringSession {
                 }
             };
             let send = streams.send.take().expect("one reply per stream");
-            if let Some(publication) = publication {
+            if let Some(publication) = streams.publication.take() {
                 // Owned publisher resets BEFORE releasing registration, even
                 // when a blocking write outlives this serving future.
                 timeout(
