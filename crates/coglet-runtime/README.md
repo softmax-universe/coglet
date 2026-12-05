@@ -77,7 +77,7 @@ Legacy single-adapter behavior does not honor its new optional `grants` field.
 Producer-profile gates remain independent per target and boot closed on restart.
 Unresolved original emergency-stop obligations still refuse a new output lease;
 composition does not clear them or invent a successful physical outcome.
-The existing required Linux `device_lifecycle` CI target includes both named
+The existing required Linux `device_lifecycle` CI target includes all named
 composition tests; Apple executes their standalone integration target.
 
 Requirement-to-test matrix (operational tests require `native-engine`):
@@ -88,6 +88,7 @@ Requirement-to-test matrix (operational tests require `native-engine`):
 | Two distinct real Wasm guests, signed install/start, one daemon, independent socket/WAL, SIGKILL/restart without fresh start, original receipts and conflicting IDs | `two_native_adapters_signed_install_sigkill_resume_and_startup_refusals` in `tests/multi_adapter_daemon.rs` |
 | Malformed/duplicate/foreign/mismatched binding refusal, unknown fields, owner-policy mismatch before any observed adapter socket | same daemon test (including changed policy on the last recovery target and byte-identical WALs) |
 | Independent physical output leases and both boot-closed after real restart, real guest emits and recovered journals | `two_native_targets_independent_output_leases_and_boot_closed_restart` in `tests/multi_adapter_daemon.rs` |
+| Ordinary (no producer profile) routing publishes new actions from both recovered guests without a new start; exact new journal/dispatch bytes | `two_native_targets_publish_new_actions_after_sigkill_without_profile` in `tests/multi_adapter_daemon.rs` |
 
 These operational targets run on Linux and macOS, not iOS. They are separate
 from frozen negotiation corpus/C-pointer qualification. The native positives

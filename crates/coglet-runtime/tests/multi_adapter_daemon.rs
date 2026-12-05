@@ -496,12 +496,19 @@ use gates::*;
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
 async fn two_native_targets_independent_output_leases_and_boot_closed_restart() {
-    tokio::time::timeout(Duration::from_secs(100), qualify_gates())
+    tokio::time::timeout(Duration::from_secs(100), qualify_gates(true))
         .await
         .unwrap();
 }
 
-async fn qualify_gates() {
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn two_native_targets_publish_new_actions_after_sigkill_without_profile() {
+    tokio::time::timeout(Duration::from_secs(100), qualify_gates(false))
+        .await
+        .unwrap();
+}
+
+async fn qualify_gates(profile: bool) {
     use std::os::unix::fs::PermissionsExt;
     let temp = tempfile::Builder::new().prefix("ma").tempdir().unwrap();
     let root = temp.path();
@@ -629,6 +636,9 @@ async fn qualify_gates() {
         "principal":format!("p{i}"),"uid":unsafe {libc::geteuid()},"actor":actor,"target":coglets[i],
         "stop":{"actor":actor,"operation_id":correlation(0xeeee+i as u64),"params":{}}
     })).collect::<Vec<_>>()});
+    if !profile {
+        config.as_object_mut().unwrap().remove("profile");
+    }
     let path = root.join("router.json");
     save(&path, &config);
     let mut child = Daemon::spawn(&path, &root.join("gates-first.log"));
@@ -686,13 +696,19 @@ async fn qualify_gates() {
     let producer = socket_root.join("p");
     // A's enable cannot open B's gate. Both targets have installed real native
     // engines; every positive observation below comes from guest-emitted acts.
-    let first_instance = enable(&producer, &actor, &coglets[0], 0, &pins[0]).await;
+    let first_instance = if profile {
+        enable(&producer, &actor, &coglets[0], 0, &pins[0]).await
+    } else {
+        Value::Null
+    };
     let (a, act_a) = action_event(&sockets[0], &surfaces[0], &coglets[0], 1, 1).await;
-    closed(&sockets[1], &surfaces[1]).await;
-    assert_eq!(
-        enable(&producer, &actor, &coglets[1], 1, &pins[1]).await,
-        first_instance
-    );
+    if profile {
+        closed(&sockets[1], &surfaces[1]).await;
+        assert_eq!(
+            enable(&producer, &actor, &coglets[1], 1, &pins[1]).await,
+            first_instance
+        );
+    }
     let (b, act_b) = action_event(&sockets[1], &surfaces[1], &coglets[1], 1, 1).await;
     assert_ne!(
         act_a["body"]["action"]["coglet"],
@@ -763,7 +779,43 @@ async fn qualify_gates() {
             status["result"]["state"], "running",
             "no new start: {status}"
         );
-        closed(&sockets[i], &surfaces[i]).await;
+        if profile {
+            closed(&sockets[i], &surfaces[i]).await;
+        }
+    }
+    if !profile {
+        // Ordinary routing has no producer lease to restore. Both recovered
+        // guests must execute and expose a NEW durable action without start.
+        let mut received = vec![];
+        for i in 0..2 {
+            let (link, action) = action_event(&sockets[i], &surfaces[i], &coglets[i], 2, 2).await;
+            assert_ne!(
+                action["body"]["action"]["id"],
+                [&act_a, &act_b][i]["body"]["action"]["id"]
+            );
+            received.push((link, action));
+        }
+        restarted.kill();
+        for (i, (_, action)) in received.iter().enumerate() {
+            let record = action_journal(&wals[i], &wasms[i], &coglets[i], 2);
+            assert!(record["step"].as_u64().unwrap() > original[i]["step"].as_u64().unwrap());
+            let emitted = record["calls"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .find(|c| c["op"] == "emit")
+                .unwrap();
+            let mut projected = emitted["argument"].clone();
+            projected["deadline"] = action["body"]["action"]["deadline"].clone();
+            assert_eq!(projected, action["body"]["action"]);
+            let store = coglet_runtime::DurableStore::open(&wals[i]).unwrap();
+            let id = action["body"]["action"]["id"].as_str().unwrap();
+            assert_eq!(
+                store.state().unwrap()["dispatches"][id]["envelope_hex"],
+                hex::encode(coglet_runtime::cbor(action).unwrap())
+            );
+        }
+        return;
     }
     // Original prearmed stops remain unresolved after SIGKILL. Re-enabling
     // without their reconciliation/fresh stop IDs MUST refuse, not bypass the
