@@ -179,7 +179,7 @@ class Surface:
             raise ProtocolError('frame too large')
         return raw
 
-    def _emit(self, kind, body, *, read_request=None):
+    def _emit(self, kind, body, *, read_request=None, event_authority=None):
         try:
             raw = self._message(kind, body)
             if read_request is not None:
@@ -194,6 +194,10 @@ class Surface:
         except Exception:
             self._abort()
             raise
+        if event_authority is not None:
+            # Validation/encoding and durable sequence/clock writes are over.
+            # A normal authority refusal emits nothing, without aborting the link.
+            self._event_window(*event_authority)
         if len(self.queue) >= 128:
             self._abort()
             raise ProtocolError('resource_exhausted: control queue overflow')
@@ -552,6 +556,7 @@ class Surface:
             raise Rejection('permission_denied')
         self._validate_operation(op, False, payload)
         selected = self._trusted and self._trusted['operations'].get(name, {}).get('selection')
+        read = None
         if selected:
             read = payload.get(selected['operation_field'])
             if read not in selected['reads'] or read not in grant['operations'] or not self._available(read):
@@ -564,7 +569,26 @@ class Surface:
         seq = self._get('seq', -1) + 1
         self._set('seq', seq)
         self._emit('event', dict(source=self.identity, kind=name, seq=seq,
-            logical_time=self.now(), payload=payload, correlation_id=correlation_id()))
+            logical_time=self.now(), payload=payload, correlation_id=correlation_id()),
+            event_authority=(coglet, name, epoch, read))
+
+    def _event_window(self, coglet, name, epoch, read):
+        # Serialized control-thread only. Read durable state BEFORE the final
+        # nonpersisting clock sample; no storage/encoding/callback follows it.
+        current_epoch, killed = self._get('epoch'), self._get('killed')
+        grant = next((g for g in self.grants if g['coglet'] == coglet), None)
+        op = self.operations.get(name)
+        read_op = self.operations.get(read) if read is not None else None
+        now = self._sample()
+        if (self.state != 'ready' or killed or epoch != current_epoch or not grant
+                or grant['expires'] <= now or op is None or op.direction != 'event'
+                or not self._available(name) or name not in grant['operations']
+                or not set(op.resources) <= set(grant['resources'])):
+            raise Rejection('permission_denied')
+        if read is not None and (read_op is None or read_op.direction != 'read'
+                or not self._available(read) or read not in grant['operations']
+                or not set(read_op.resources) <= set(grant['resources'])):
+            raise Rejection('permission_denied')
 
     def remove(self, name):
         if self.state != 'ready' or name not in self.operations:
