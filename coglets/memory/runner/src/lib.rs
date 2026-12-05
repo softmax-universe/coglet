@@ -266,7 +266,9 @@ impl QueryPlan {
         };
         let inbox = inbox_rows(target, &commands, 0)?;
         let wakes: Vec<usize> = (0..commands.len()).collect();
-        let budgets = json!({"compute":100000000,"compute_mode":"wamr-2.4.3-fast-cumulative-v1","memory_pages":256,"wall_time_us":5000000,"max_events":16,"host_bytes":16000000});
+        // Legacy configuration bytes are retained for finite-plan reopen. New
+        // admissions can explicitly select the versioned write policy below.
+        let budgets = legacy_query_budgets();
         let manifest = json!({"version":"1.0","id":target,"subscriptions":[],"required_capabilities":[],"exclusive_outputs":[],"budgets":budgets});
         let mut setup = json!({"operation":"abi.step","manifest":manifest,"initial_files":{
             "/code/bin/step.wasm":hex::encode(&wasm),"/code/build/provenance.cbor":template["initial_files"]["/code/build/provenance.cbor"],
@@ -295,6 +297,20 @@ impl QueryPlan {
             parent: None,
             inbox_base: 0,
         })
+    }
+    /// Explicit NEW-epoch budget policy. Retained configurations are never edited.
+    /// The parent configuration and named policy are part of the command capsule.
+    pub fn with_representative_write_budget(mut self) -> Result<Self> {
+        let parent_configuration = self.parent.as_ref().map(|p| p.configuration.as_str());
+        self.setup["manifest"]["budgets"]["compute"] = json!(2_000_000_000u64);
+        self.setup["inputs"]["budgets"] = self.setup["manifest"]["budgets"].clone();
+        self.setup["initial_files"]["/code/memory/budget-policy.json"] = json!(hex::encode(
+            serde_json::to_vec(
+                &json!({"version":1,"policy":"memory-write-2b-v1","parent_configuration":parent_configuration})
+            )?
+        ));
+        Runtime::from_fixture(&self.setup).map_err(|_| anyhow!("invalid budget policy"))?;
+        Ok(self)
     }
     /// Re-authorize (or first admit) every actor write under its own exact Write
     /// grant generation. Returns the immutable original-ID receipts. Epoch >= 1
@@ -1066,7 +1082,29 @@ impl Runner {
         req: &ContinuationRequest,
     ) -> Result<QueryPlan> {
         let writes: Vec<LocalWriteInput> = req.writes.iter().map(|x| x.write.clone()).collect();
-        let mut index = previous.index.clone();
+        let aborted = last["status"] == "aborted";
+        let mut index = if aborted {
+            let files = &last["output_files"];
+            if let Some(raw) = files["/data/memory-state.json"].as_str() {
+                let state: Value = serde_json::from_slice(&hex::decode(raw)?)?;
+                Index::decode(
+                    state["index"]
+                        .as_str()
+                        .ok_or_else(|| anyhow!("missing index"))?
+                        .as_bytes(),
+                )
+                .map_err(|_| anyhow!("invalid rollback index"))?
+            } else {
+                Index::decode(&hex::decode(
+                    files["/code/memory/seed.json"]
+                        .as_str()
+                        .ok_or_else(|| anyhow!("missing seed"))?,
+                )?)
+                .map_err(|_| anyhow!("invalid rollback seed"))?
+            }
+        } else {
+            previous.index.clone()
+        };
         for (n, x) in writes.iter().enumerate() {
             ensure!(
                 x.record.provenance.origin == Origin::Local,
@@ -1099,9 +1137,28 @@ impl Runner {
                 .and_then(Value::as_str)
                 .ok_or_else(|| anyhow!("missing inbox"))?,
         )?;
+        if aborted {
+            let end = inbox
+                .iter()
+                .enumerate()
+                .filter(|(_, b)| **b == b'\n')
+                .nth(previous.inbox_base.saturating_sub(1) as usize)
+                .map(|(n, _)| n + 1)
+                .unwrap_or(0);
+            if previous.inbox_base == 0 {
+                inbox.clear();
+            } else {
+                inbox.truncate(end);
+            }
+        }
         let base = inbox.iter().filter(|b| **b == b'\n').count() as u64;
         ensure!(
-            base == previous.inbox_base + previous.writes.len() as u64 + 1,
+            base == previous.inbox_base
+                + if aborted {
+                    0
+                } else {
+                    previous.writes.len() as u64 + 1
+                },
             "inbox mismatch"
         );
         let (commands, command_digest) = command_batch(&writes, &req.id, &req.query, req.limit)?;
@@ -1122,6 +1179,9 @@ impl Runner {
         setup["initial_inbox_wakes"] = json!(wakes);
         Runtime::from_fixture(&setup).map_err(|_| anyhow!("invalid runtime configuration"))?;
         let mut records = previous.records.clone();
+        if aborted {
+            records.retain(|r| !previous.writes.iter().any(|w| w.record == *r));
+        }
         records.extend(writes.iter().map(|x| x.record.clone()));
         let mut dependencies = previous.dependencies.clone();
         for x in &writes {
@@ -1273,6 +1333,9 @@ impl Runner {
             work_execution: None,
         })
     }
+}
+fn legacy_query_budgets() -> Value {
+    json!({"compute":100_000_000u64,"compute_mode":"wamr-2.4.3-fast-cumulative-v1","memory_pages":256,"wall_time_us":5_000_000,"max_events":16,"host_bytes":16_000_000})
 }
 /// Result bounds enforced by this runner (count and text size are ALSO enforced
 /// upstream by `coglet_memory::index`; both layers refuse independently).

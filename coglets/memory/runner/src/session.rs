@@ -354,6 +354,63 @@ impl Session {
         };
         Ok((self, records, head))
     }
+    /// Terminalize only a verified single aborted HEAD. The fresh fence ID must
+    /// not be a historical operation. Nothing is replayed, renewed or disclosed.
+    pub fn recover_aborted(
+        mut self,
+        w: &Witness,
+        fence: &SessionRequest,
+        clock: impl Fn() -> Option<u64>,
+    ) -> Result<(Self, SessionHead)> {
+        let history = self.store.memory_session_abort_history(w, fence, &clock)?;
+        let mut previous: Option<(QueryPlan, RuntimePin, Value)> = None;
+        let mut final_pin = None;
+        for (n, epoch) in history.iter().enumerate() {
+            self.store.memory_session_abort_history(w, fence, &clock)?;
+            let plan = preparation::decode_completed(epoch)?;
+            ensure!(
+                digest(&plan.wasm) == self.guest && plan.setup["manifest"]["id"] == w.target,
+                "historical identity mismatch"
+            );
+            if let Some((old, pin, last)) = &previous {
+                check_lineage(old, pin, last, &w.target, &plan, epoch.command())?;
+            }
+            self.store.memory_session_abort_history(w, fence, &clock)?;
+            let wal = self.root.slot(&w.target, plan.epoch, true)?;
+            let mut service = RuntimeService::open_completed(&wal, &plan.setup, 16)
+                .map_err(|_| anyhow!("historical runtime refused"))?;
+            ensure!(
+                service.records().len() == 1,
+                "single terminal step required"
+            );
+            let last = service.records()[0].clone();
+            let pin = Runner::observe(&mut service, &plan)?;
+            if n + 1 == history.len() {
+                validate_abort(&last)?;
+                ensure!(
+                    pin.configuration == epoch.session().runtime.configuration,
+                    "configuration mismatch"
+                );
+                final_pin = Some(pin.clone());
+            } else {
+                ensure!(pin == *epoch.final_pin(), "historical custody mismatch");
+                if epoch.aborted() {
+                    validate_abort(&last)?;
+                } else {
+                    ensure!(last["status"] == "committed", "historical step incomplete");
+                }
+            }
+            previous = Some((plan, pin, last));
+        }
+        self.store.memory_session_abort_history(w, fence, &clock)?;
+        let head = self.store.memory_session_abort(
+            w,
+            fence,
+            &final_pin.ok_or_else(|| anyhow!("empty session"))?,
+            &clock,
+        )?;
+        Ok((self, head))
+    }
     /// Execute B's OWN new command after completed A, including when A expired.
     /// Current Query over the entire retained union is checked before capsules
     /// and before each read-only WAL mount. Historical Write receipts are not
@@ -365,7 +422,7 @@ impl Session {
         req: ContinuationRequest,
         clock: impl Fn() -> Option<u64>,
     ) -> Result<(Self, Vec<LocalRecord>, SessionHead)> {
-        self.advance_inner(w, head, req, &clock, None)
+        self.advance_inner(w, head, req, &clock, None, false)
     }
     pub fn advance_work(
         self,
@@ -375,7 +432,18 @@ impl Session {
         work: &WorkEntry<'_>,
     ) -> Result<(Self, Vec<LocalRecord>, SessionHead)> {
         work.matches(&req.id, &req.query)?;
-        self.advance_inner(w, head, req, &|| (work.clock)().unix_s, Some(work))
+        self.advance_inner(w, head, req, &|| (work.clock)().unix_s, Some(work), false)
+    }
+    /// Opt in explicitly to the pinned memory-write-2b-v1 policy for this NEW
+    /// epoch. Old WAL/command/configuration bytes remain unchanged.
+    pub fn advance_with_write_budget(
+        self,
+        w: &Witness,
+        head: SessionHead,
+        req: ContinuationRequest,
+        clock: impl Fn() -> Option<u64>,
+    ) -> Result<(Self, Vec<LocalRecord>, SessionHead)> {
+        self.advance_inner(w, head, req, &clock, None, true)
     }
     fn advance_inner(
         mut self,
@@ -384,6 +452,7 @@ impl Session {
         req: ContinuationRequest,
         clock: &impl Fn() -> Option<u64>,
         work: Option<&WorkEntry<'_>>,
+        write_budget: bool,
     ) -> Result<(Self, Vec<LocalRecord>, SessionHead)> {
         ensure!(
             req.writes.len() <= MAX_WRITES && req.writes.iter().all(|x| x.grant_generation > 0),
@@ -464,12 +533,7 @@ impl Session {
                 "historical identity mismatch"
             );
             if let Some((old, pin, last)) = &previous {
-                let own_req = request_from_plan(&plan)?;
-                let derived = Runner::derive_next(old, pin, last, &w.target, &own_req)?;
-                ensure!(
-                    derived.atomic_command()? == epoch.command(),
-                    "historical lineage mismatch"
-                );
+                check_lineage(old, pin, last, &w.target, &plan, epoch.command())?;
             }
             work_check(&mut self.store)?;
             self.store.memory_session_check(w, &fence, clock())?;
@@ -482,10 +546,15 @@ impl Session {
                 Runner::observe(&mut service, &plan)? == *epoch.final_pin(),
                 "historical runtime custody mismatch"
             );
-            ensure!(
-                service.records().len() == 1 && service.records()[0]["status"] == "committed",
-                "historical step incomplete"
-            );
+            ensure!(service.records().len() == 1, "historical step incomplete");
+            if epoch.aborted() {
+                validate_abort(&service.records()[0])?;
+            } else {
+                ensure!(
+                    service.records()[0]["status"] == "committed",
+                    "historical step incomplete"
+                );
+            }
             let last = service.records()[0].clone();
             drop(service);
             work_check(&mut self.store)?;
@@ -493,7 +562,10 @@ impl Session {
             previous = Some((plan, epoch.final_pin().clone(), last));
         }
         let (old, pin, last) = previous.ok_or_else(|| anyhow!("empty session"))?;
-        let plan = Runner::derive_next(&old, &pin, &last, &w.target, &req)?;
+        let mut plan = Runner::derive_next(&old, &pin, &last, &w.target, &req)?;
+        if write_budget {
+            plan = plan.with_representative_write_budget()?;
+        }
         self.store.memory_session_check(w, &fence, clock())?;
         let wal = self.root.slot(&w.target, plan.epoch, false)?;
         // The existing atomic admission revalidates current union and new Write
@@ -520,6 +592,34 @@ impl Session {
         drop(runner.service);
         Ok((self, result, head))
     }
+}
+fn validate_abort(last: &Value) -> Result<()> {
+    ensure!(
+        last["status"] == "aborted"
+            && last["output_hash"] == last["input_hash"]
+            && last["calls"].as_array().is_some_and(|v| v.is_empty()),
+        "not a clean aborted step"
+    );
+    Ok(())
+}
+fn check_lineage(
+    old: &QueryPlan,
+    pin: &RuntimePin,
+    last: &Value,
+    target: &str,
+    plan: &QueryPlan,
+    command: &[u8],
+) -> Result<()> {
+    let mut derived = Runner::derive_next(old, pin, last, target, &request_from_plan(plan)?)?;
+    let key = "/code/memory/budget-policy.json";
+    if plan.setup["initial_files"][key] != derived.setup["initial_files"][key] {
+        derived = derived.with_representative_write_budget()?;
+    }
+    ensure!(
+        derived.atomic_command()? == command,
+        "historical lineage mismatch"
+    );
+    Ok(())
 }
 fn request_from_plan(plan: &QueryPlan) -> Result<ContinuationRequest> {
     let raw = plan.setup["initial_files"]["/data/inbox.jsonl"]

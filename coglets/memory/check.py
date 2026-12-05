@@ -17,6 +17,7 @@ import subprocess
 
 ROOT = Path(__file__).resolve().parents[2]
 COMPILED = {
+    "session_history::compiled_session_aborted_head_recovery_preserves_receipts_and_wal_then_advances",
     "work_executor::compiled_work_continuation_new_write_history_recovery_and_replay",
     "work_executor::compiled_work_finish_private_expiry_revoke_and_atomic_rollback",
     "work_executor::compiled_work_new_attempt_completed_original_id_read_only_recovery",

@@ -230,6 +230,9 @@ pub(super) fn epoch_transition_tx(
     action: usize,
     now: Option<u64>,
 ) -> Result<bool> {
+    if super::actor_session::aborted_pin(tx, &w.target, epoch)?.is_some() {
+        return Err(Error::Denied);
+    }
     if epoch == 0 || epoch > MAX_EPOCHS {
         return Err(Error::Denied);
     }

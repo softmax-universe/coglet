@@ -127,6 +127,9 @@ pub(super) fn runtime_transition_tx(
     action: usize,
     now: Option<u64>,
 ) -> Result<bool> {
+    if super::actor_session::aborted_pin(tx, &w.target, 0)?.is_some() {
+        return Err(Error::Denied);
+    }
     for value in [&pin.configuration, &pin.snapshot, &pin.trace] {
         if !valid("hub-hash", value) {
             return Err(Error::Invalid);

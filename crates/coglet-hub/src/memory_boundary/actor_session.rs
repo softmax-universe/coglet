@@ -29,6 +29,11 @@ pub(super) fn initialize(db: &Connection) -> Result<()> {
         CREATE TRIGGER IF NOT EXISTS scoped_memory_actor_sessions_v1_u BEFORE UPDATE ON scoped_memory_actor_sessions_v1 BEGIN SELECT RAISE(ABORT,'immutable actor session'); END;
         CREATE TRIGGER IF NOT EXISTS scoped_memory_actor_sessions_v1_d BEFORE DELETE ON scoped_memory_actor_sessions_v1 BEGIN SELECT RAISE(ABORT,'immutable actor session'); END;
         CREATE TRIGGER IF NOT EXISTS scoped_memory_actor_sessions_v1_i BEFORE INSERT ON scoped_memory_actor_sessions_v1 WHEN EXISTS(SELECT 1 FROM scoped_memory_actor_sessions_v1 WHERE target=NEW.target AND (epoch=NEW.epoch OR key=NEW.key)) BEGIN SELECT RAISE(ABORT,'immutable actor session'); END;")?;
+    db.execute_batch("CREATE TABLE IF NOT EXISTS scoped_memory_aborted_v1(target TEXT NOT NULL, epoch INTEGER NOT NULL, body TEXT NOT NULL, PRIMARY KEY(target,epoch));
+        CREATE TRIGGER IF NOT EXISTS scoped_memory_aborted_v1_u BEFORE UPDATE ON scoped_memory_aborted_v1 BEGIN SELECT RAISE(ABORT,'immutable abort'); END;
+        CREATE TRIGGER IF NOT EXISTS scoped_memory_aborted_v1_d BEFORE DELETE ON scoped_memory_aborted_v1 BEGIN SELECT RAISE(ABORT,'immutable abort'); END;
+        CREATE TRIGGER IF NOT EXISTS scoped_memory_aborted_v1_i BEFORE INSERT ON scoped_memory_aborted_v1 WHEN EXISTS(SELECT 1 FROM scoped_memory_aborted_v1 WHERE target=NEW.target AND epoch=NEW.epoch) BEGIN SELECT RAISE(ABORT,'immutable abort'); END;")?;
+    fence_rowid(db, "scoped_memory_aborted_v1")?;
     fence_rowid(db, "scoped_memory_actor_sessions_v1")?;
     Ok(())
 }
@@ -77,7 +82,26 @@ fn reservation(
         }
         last = pin;
     }
+    if let Some(aborted) = aborted_pin(tx, target, e.session.epoch)?
+        && (rows.len() != 4 || aborted != last)
+    {
+        return Err(Error::Denied);
+    }
     Ok(last)
+}
+pub(super) fn aborted_pin(
+    tx: &Transaction<'_>,
+    target: &str,
+    epoch: u64,
+) -> Result<Option<RuntimePin>> {
+    let body: Option<String> = tx
+        .query_row(
+            "SELECT body FROM scoped_memory_aborted_v1 WHERE target=?1 AND epoch=?2",
+            params![target, epoch as i64],
+            |r| r.get(0),
+        )
+        .optional()?;
+    body.map(|s| decode(&s)).transpose()
 }
 
 impl Store {
@@ -307,7 +331,7 @@ pub(crate) fn completed_original_tx(
     let epochs = completed_tx(tx, w, &current)?;
     epochs
         .into_iter()
-        .find(|e| e.intent == *i)
+        .find(|e| e.intent == *i && !e.aborted)
         .ok_or(Error::Denied)
 }
 pub(crate) fn history_tx(
@@ -324,8 +348,16 @@ fn completed_tx(
     w: &Witness,
     current: &Observation,
 ) -> Result<Vec<CompletedEpoch>> {
+    completed_mode(tx, w, current, false)
+}
+fn completed_mode(
+    tx: &Transaction<'_>,
+    w: &Witness,
+    current: &Observation,
+    pending: bool,
+) -> Result<Vec<CompletedEpoch>> {
     use sha2::{Digest, Sha256};
-    let (entries, _) = chain(tx, &w.target, true)?;
+    let (entries, _) = chain(tx, &w.target, !pending)?;
     let size: i64 = tx.query_row("SELECT COALESCE(SUM(length(c.bytes)+COALESCE(length(p.bytes),c.reserve)),0) FROM scoped_memory_capsule_commands_v1 c LEFT JOIN scoped_memory_capsule_prepared_v1 p ON p.target=c.target AND p.key=c.key WHERE c.target=?1",[&w.target],|v| v.get(0))?;
     if size < 0 || size as u64 > replay_capsules::MAX_TARGET_BYTES {
         return Err(Error::Denied);
@@ -361,8 +393,10 @@ fn completed_tx(
         {
             return Err(Error::Denied);
         }
-        let final_pin = reservation(tx, &w.target, &e, true)?;
+        let final_pin = reservation(tx, &w.target, &e, !pending)?;
+        let aborted = aborted_pin(tx, &w.target, e.session.epoch)?.is_some();
         result.push(CompletedEpoch {
+            aborted,
             session: e.session,
             intent: e.intent,
             receipts: e.receipts,
@@ -595,6 +629,7 @@ pub struct SessionRequest {
 /// Store-issued completed epoch custody. No Deserialize or public constructor.
 /// Private bytes remain local-only and are never a continuing permission lease.
 pub struct CompletedEpoch {
+    aborted: bool,
     session: ActorSession,
     intent: Intent,
     receipts: Vec<WriteReceipt>,
@@ -605,6 +640,10 @@ pub struct CompletedEpoch {
     records: std::sync::Arc<Vec<Record>>,
 }
 impl CompletedEpoch {
+    /// Terminal non-committed attempt; never a successful query/write.
+    pub fn aborted(&self) -> bool {
+        self.aborted
+    }
     pub fn session(&self) -> &ActorSession {
         &self.session
     }
@@ -636,6 +675,15 @@ fn fresh(
     r: &SessionRequest,
     now: Option<u64>,
 ) -> Result<Observation> {
+    fresh_mode(tx, w, r, now, false)
+}
+fn fresh_mode(
+    tx: &Transaction<'_>,
+    w: &Witness,
+    r: &SessionRequest,
+    now: Option<u64>,
+    pending: bool,
+) -> Result<Observation> {
     if !valid("correlation-id", &r.id)
         || r.head.epoch >= MAX_EPOCHS
         || now.is_none_or(|n| n >= r.deadline_unix_s)
@@ -649,7 +697,7 @@ fn fresh(
     if exists {
         return Err(Error::Denied);
     }
-    let (entries, head) = chain(tx, &w.target, true)?;
+    let (entries, head) = chain(tx, &w.target, !pending)?;
     if entries.len() != r.head.epoch as usize + 1 || head.as_ref() != Some(&r.head.pin) {
         return Err(Error::Denied);
     }
@@ -681,6 +729,115 @@ fn fresh(
     Ok(observation)
 }
 impl Store {
+    /// Authenticated recovery fence. Only a begun HEAD is eligible; old deadlines
+    /// are integrity evidence, not authority. No intent or receipt is renewed.
+    pub fn memory_session_abort_history(
+        &mut self,
+        w: &Witness,
+        r: &SessionRequest,
+        clock: impl Fn() -> Option<u64>,
+    ) -> Result<Vec<CompletedEpoch>> {
+        let tx = self
+            .db
+            .transaction_with_behavior(TransactionBehavior::Immediate)?;
+        let current = fresh_mode(&tx, w, r, clock(), true)?;
+        let history = completed_mode(&tx, w, &current, true)?;
+        let head = history.last().ok_or(Error::Denied)?;
+        let table = if head.session.epoch == 0 {
+            "scoped_memory_runtime"
+        } else {
+            "scoped_memory_epochs"
+        };
+        let sql = if head.session.epoch == 0 {
+            format!("SELECT COUNT(*) FROM {table} WHERE target=?1 AND ?2=0")
+        } else {
+            format!("SELECT COUNT(*) FROM {table} WHERE target=?1 AND epoch=?2")
+        };
+        let count: i64 = tx.query_row(&sql, params![w.target, head.session.epoch as i64], |v| {
+            v.get(0)
+        })?;
+        if count != 3 || head.aborted {
+            return Err(Error::Denied);
+        }
+        fresh_mode(&tx, w, r, clock(), true)?;
+        tx.commit()?;
+        Ok(history)
+    }
+    /// Trusted host's verified read-only aborted WAL observation. This method
+    /// does not authenticate WAL bytes itself: Session owns that boundary.
+    pub fn memory_session_abort(
+        &mut self,
+        w: &Witness,
+        r: &SessionRequest,
+        after: &RuntimePin,
+        clock: impl Fn() -> Option<u64>,
+    ) -> Result<SessionHead> {
+        let tx = self
+            .db
+            .transaction_with_behavior(TransactionBehavior::Immediate)?;
+        fresh_mode(&tx, w, r, clock(), true)?;
+        let (entries, _) = chain(&tx, &w.target, false)?;
+        let e = entries.last().ok_or(Error::Denied)?;
+        if e.session.runtime.configuration != after.configuration
+            || [&after.configuration, &after.snapshot, &after.trace]
+                .iter()
+                .any(|s| !valid("hub-hash", s))
+        {
+            return Err(Error::Denied);
+        }
+        let (table, filter) = if e.session.epoch == 0 {
+            ("scoped_memory_runtime", "target=?1 AND ?2=0")
+        } else {
+            ("scoped_memory_epochs", "target=?1 AND epoch=?2")
+        };
+        let count: i64 = tx.query_row(
+            &format!("SELECT COUNT(*) FROM {table} WHERE {filter}"),
+            params![w.target, e.session.epoch as i64],
+            |v| v.get(0),
+        )?;
+        let work: bool = tx.query_row(
+            "SELECT EXISTS(SELECT 1 FROM work_memory_attempts_v1 WHERE target=?1 AND operation=?2)",
+            params![w.target, e.intent.id],
+            |v| v.get(0),
+        )?;
+        if count != 3 || work {
+            return Err(Error::Denied);
+        }
+        let body = if e.session.epoch == 0 {
+            json!({"original":e.original,"pin":after})
+        } else {
+            json!({"original":e.original,"parent":e.session.parent,"pin":after})
+        };
+        require_one(tx.execute(
+            "INSERT INTO scoped_memory_aborted_v1 VALUES(?1,?2,?3)",
+            params![w.target, e.session.epoch as i64, encode(after)?],
+        )?)?;
+        if e.session.epoch == 0 {
+            require_one(tx.execute(
+                "INSERT INTO scoped_memory_runtime VALUES(?1,3,?2)",
+                params![w.target, encode(&body)?],
+            )?)?;
+        } else {
+            require_one(tx.execute(
+                "INSERT INTO scoped_memory_epochs VALUES(?1,?2,3,?3)",
+                params![w.target, e.session.epoch as i64, encode(&body)?],
+            )?)?;
+        }
+        audit(
+            &tx,
+            json!({"method":"memory.session.abort","target":w.target,"operation_id":e.intent.id,"recovery_id":r.id,"epoch":e.session.epoch,"outcome":"aborted"}),
+        )?;
+        let now = clock();
+        if now.is_none_or(|n| n >= r.deadline_unix_s) {
+            return Err(Error::Denied);
+        }
+        observe(&tx, w, &Purpose::Query, now, &r.additions)?;
+        tx.commit()?;
+        Ok(SessionHead {
+            epoch: r.head.epoch,
+            pin: after.clone(),
+        })
+    }
     /// Current entire-union authorization, exact completed-head CAS and fresh ID
     /// check. Never admits/renews an old intent or returns historical bytes.
     pub fn memory_session_check(
