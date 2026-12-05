@@ -662,7 +662,9 @@ fn native_guest_read_refuses_negative_wake_with_materialized_positive_behind_it(
         assert_eq!(request["type"], "read");
         assert_eq!(request["body"]["correlation_id"], correlation.repeat(32));
     }
-    let ordinary = json!({"source":SURFACE,"kind":"speech.partial","seq":0,
+    // This direct router fixture is ordinary, not private speech ingress:
+    // speech.* requires an authenticated owner lease under the private feature.
+    let ordinary = json!({"source":SURFACE,"kind":"test.echo","seq":0,
         "logical_time":now(),"payload":{"text":"ordinary"},"correlation_id":"7".repeat(32)});
     service.lock().unwrap().enqueue(ordinary.clone()).unwrap();
     for (correlation, value) in [("b", json!({"secret":PRIVATE})), ("f", observation())] {
