@@ -1,6 +1,29 @@
 //! Atomic metadata admission only. No historical capsule/WAL reads or execution.
 use super::*;
 
+const MAX_SESSION_METADATA_BYTES: u64 = 128 * 1024 * 1024;
+
+fn metadata_size_allowed(bytes: i64) -> bool {
+    bytes >= 0 && bytes as u64 <= MAX_SESSION_METADATA_BYTES
+}
+
+#[cfg(test)]
+mod metadata_limit_tests {
+    use super::*;
+
+    #[test]
+    fn metadata_ceiling_stays_128m_independent_of_capsule_capacity() {
+        let limit = 128 * 1024 * 1024;
+        assert!(!metadata_size_allowed(-1));
+        assert!(metadata_size_allowed(0));
+        assert!(metadata_size_allowed(limit));
+        assert!(!metadata_size_allowed(limit + 1));
+        assert!(!metadata_size_allowed(
+            replay_capsules::MAX_TARGET_BYTES as i64
+        ));
+    }
+}
+
 /// Immutable per-command session descriptor. Epoch zero has no parent; later
 /// epochs name the exact completed predecessor. `runtime` is the reservation,
 /// not an installed or completed snapshot. Guest identity is an artifact digest.
@@ -508,7 +531,9 @@ fn chain(
         [target],
         |v| v.get(0),
     )?;
-    if metadata_bytes < 0 || metadata_bytes as u64 > replay_capsules::MAX_TARGET_BYTES {
+    // Metadata decoding has an independent, unchanged 128 MiB ceiling; the
+    // capsule payload allowance is not a metadata allocation budget.
+    if !metadata_size_allowed(metadata_bytes) {
         return Err(Error::Denied);
     }
     let entries = {
