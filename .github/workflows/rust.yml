@@ -426,6 +426,24 @@ jobs:
         env:
           COGLET_PARALLEL_PROCESSES: "1"
         run: scripts/ci/cargo-test --locked -p coglet-runtime --features native-engine --test device_lifecycle
+      - name: Native M3 process handoff and healthy stable successor admission
+        run: |
+          if [ -f crates/coglet-hub/tests/promotion/managed_restart.rs ]; then
+            cargo build --locked -p coglet-runtime --features native-engine --bin cogletd
+            COGLET_TEST_COGLETD="$PWD/target/debug/cogletd" cargo test --locked -p coglet-hub --test operator_saga managed_restart::managed_restart_native -- --ignored --exact --nocapture 2>&1 | tee "$RUNNER_TEMP/m3-handoff.log"
+            python3 -c 'import pathlib, re, os; s=pathlib.Path(os.environ["RUNNER_TEMP"],"m3-handoff.log").read_text(); assert s.count("test managed_restart::managed_restart_native ... ok") == 1 and re.search(r"test result: ok\. 1 passed; 0 failed; 0 ignored;", s), "M3 handoff must execute exactly one passing, zero-skip native test"'
+            COGLET_TEST_COGLETD="$PWD/target/debug/cogletd" cargo test --locked -p coglet-hub --test operator_saga managed_restart::managed_restart_missed_health_native -- --ignored --exact --nocapture 2>&1 | tee "$RUNNER_TEMP/m3-handoff-missed-observation.log"
+            python3 -c 'import pathlib, re, os; s=pathlib.Path(os.environ["RUNNER_TEMP"],"m3-handoff-missed-observation.log").read_text(); assert s.count("test managed_restart::managed_restart_missed_health_native ... ok") == 1 and re.search(r"test result: ok\. 1 passed; 0 failed; 0 ignored;", s), "M3 missed-observation control must execute exactly one passing, zero-skip native test"'
+          else
+            echo 'M3 handoff NOT EXECUTED/QUALIFIED: selected legacy source predates proof'
+          fi
+      - name: Retain native M3 handoff execution
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: m3-handoff-${{ inputs.bundle-mode || 'normal' }}-attempt-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/m3-handoff*.log
+          if-no-files-found: warn
       - name: AOT feature fails closed under ABI v0
         run: scripts/ci/cargo-test --locked -p coglet-engine-wamr --no-default-features --features aot
       - uses: astral-sh/setup-uv@v6

@@ -252,12 +252,20 @@ The in-process operator-saga bridge uses fixture gate/build authorization, with
 seeded router burns explicitly labelled allocator controls; an unwitnessed receiver
 watermark is rejected, not forged into usable evidence. Production
 operator authority, installed-R3 replay, durable automatic LKG restore/containment
-and all six native M3 acceptance gates remain separate requirements. Stable
-provenance positives currently use scripted authenticated producer component
-fixtures. The real in-process installed-patch proof confirms that activation
-revokes its daemon's output gate and a same-instance enable refuses. A managed
-restart/lease handoff and real healthy stable-to-successor admission remain
-unqualified; this component must not be reported as that end-to-end proof.
+and all six native M3 acceptance gates remain separate requirements. The real
+in-process installed-patch proof confirms that activation revokes its daemon's
+output gate and a same-instance enable refuses. The explicit native
+`managed_restart::managed_restart_native` test now composes a test-owned kill/reap
+of that trusted embedding with stock `cogletd` recovery of unchanged custody. It
+checks a new closed gate, exact original code provenance, unresolved/reused stop
+refusal, old-stop reconciliation through the original pinned consumer, fresh
+start/new stop ID, enabled authenticated health, real-clock durable stable/LKG,
+and subsequent admission from a reopened producer-owned stable basis. It is not a
+shipped Optimizer restart supervisor or a remote opaque-basis transport. Its gate
+and build authorization remain explicitly fixture-only; empty subscriptions prove
+idle native health, not replacement Wasm effects, physical output, or successor
+activation. Policy remains DRAFT. See [operator-saga.md](operator-saga.md) for the
+explicit invocation; ordinary Cargo runs ignore the binary proof.
 
 `Kernel::promotion_time` is a trusted-local observation API, not a supervisor or
 activation authority. It samples the runtime's existing native BOOTTIME / Apple
