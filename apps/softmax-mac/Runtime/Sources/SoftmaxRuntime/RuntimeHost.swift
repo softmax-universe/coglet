@@ -66,7 +66,8 @@ private extension CBORValue {
     var hostText: String? { if case .text(let value) = self { value } else { nil } }
 }
 
-private struct HostFailure: Swift.Error, CustomStringConvertible {
+// Shared by the runtime supervisor and its private native MCP control channel.
+struct HostFailure: Swift.Error, CustomStringConvertible {
     let description: String
     init(_ description: String) { self.description = description }
 }
@@ -79,6 +80,7 @@ private struct HostFailure: Swift.Error, CustomStringConvertible {
 /// Unix socket whose peer UID is kernel-authenticated on both ends.
 final class RuntimeHelperProcess: @unchecked Sendable {
     let pid: pid_t
+    private(set) var mcpControl: RuntimeMCPControl?
     private var source: DispatchSourceProcess?
     private var reaped = false
     private let lock = NSLock()
@@ -93,11 +95,26 @@ final class RuntimeHelperProcess: @unchecked Sendable {
     }
 
     /// Spawn with the inherited supervision lock as fd 3 (so an orphaned helper
-    /// keeps the directory fenced) and every other descriptor closed.
+    /// keeps the directory fenced) and the app control channel as fd 4. Other descriptors are closed.
     static func spawn(executable: URL, arguments: [String], root: URL, log: URL, lockFD: Int32?,
                       stdoutPipeWriteFD: Int32? = nil, closeFDs: [Int32] = [],
+                      stdinFD: Int32? = nil, control: RuntimeControlPair? = nil,
                       terminationSignal: Int32 = SIGTERM,
                       onExit: @escaping @Sendable (pid_t) -> Void) throws -> RuntimeHelperProcess {
+        var stagedFDs: [Int32] = []
+        defer { stagedFDs.forEach { _ = Darwin.close($0) } }
+        func stage(_ fd: Int32) throws -> Int32 {
+            let copy = fcntl(fd, F_DUPFD_CLOEXEC, 5)
+            guard copy >= 0 else { throw HostFailure("Cannot stage helper descriptor (\(errno))") }
+            stagedFDs.append(copy)
+            return copy
+        }
+        // Keep the original flock's open description, but always remap from a
+        // distinct fd so a CLOEXEC lock opened at fd 3 survives exec on Darwin.
+        let lockSource = try lockFD.map { try stage($0) }
+        // Stage low stdio sources before the first action can overwrite them.
+        let stdinSource = try stdinFD.map { $0 < 5 ? try stage($0) : $0 }
+        let stdoutSource = try stdoutPipeWriteFD.map { $0 < 5 ? try stage($0) : $0 }
         var actions: posix_spawn_file_actions_t? = nil
         var attributes: posix_spawnattr_t? = nil
         guard posix_spawn_file_actions_init(&actions) == 0 else { throw HostFailure("helper spawn setup failed") }
@@ -107,25 +124,41 @@ final class RuntimeHelperProcess: @unchecked Sendable {
         // Close every descriptor not named below; reset signal dispositions; own
         // process group so terminal job control never targets the helper.
         let flags = Int16(POSIX_SPAWN_CLOEXEC_DEFAULT | POSIX_SPAWN_SETSIGDEF | POSIX_SPAWN_SETSIGMASK | POSIX_SPAWN_SETPGROUP)
-        posix_spawnattr_setflags(&attributes, flags)
+        guard posix_spawnattr_setflags(&attributes, flags) == 0 else { throw HostFailure("helper spawn flags failed") }
         var none = sigset_t(); sigemptyset(&none); posix_spawnattr_setsigmask(&attributes, &none)
         var all = sigset_t(); sigfillset(&all); posix_spawnattr_setsigdefault(&attributes, &all)
         posix_spawnattr_setpgroup(&attributes, 0)
-        posix_spawn_file_actions_addopen(&actions, 0, "/dev/null", O_RDONLY, 0)
-        if let pipeFD = stdoutPipeWriteFD {
-            posix_spawn_file_actions_adddup2(&actions, pipeFD, 1)
-            posix_spawn_file_actions_addopen(&actions, 2, log.path, O_WRONLY | O_APPEND | O_CREAT, 0o600)
+        if let stdinSource {
+            guard posix_spawn_file_actions_adddup2(&actions, stdinSource, 0) == 0 else { throw HostFailure("helper stdin setup failed") }
         } else {
-            posix_spawn_file_actions_addopen(&actions, 1, log.path, O_WRONLY | O_APPEND | O_CREAT, 0o600)
-            posix_spawn_file_actions_adddup2(&actions, 1, 2)
+            guard posix_spawn_file_actions_addopen(&actions, 0, "/dev/null", O_RDONLY, 0) == 0 else { throw HostFailure("helper stdin setup failed") }
         }
-        if let lockFD {
-            posix_spawn_file_actions_adddup2(&actions, lockFD, 3)
+        if let stdoutSource {
+            guard posix_spawn_file_actions_adddup2(&actions, stdoutSource, 1) == 0,
+                  posix_spawn_file_actions_addopen(&actions, 2, log.path, O_WRONLY | O_APPEND | O_CREAT, 0o600) == 0
+            else { throw HostFailure("helper output setup failed") }
+        } else {
+            guard posix_spawn_file_actions_addopen(&actions, 1, log.path, O_WRONLY | O_APPEND | O_CREAT, 0o600) == 0,
+                  posix_spawn_file_actions_adddup2(&actions, 1, 2) == 0
+            else { throw HostFailure("helper output setup failed") }
         }
-        for fd in closeFDs {
-            posix_spawn_file_actions_addclose(&actions, fd)
+        if let lockSource {
+            guard posix_spawn_file_actions_adddup2(&actions, lockSource, 3) == 0 else { throw HostFailure("helper lock setup failed") }
         }
-        posix_spawn_file_actions_addchdir_np(&actions, root.path)
+        if let control {
+            guard posix_spawn_file_actions_adddup2(&actions, control.child, 4) == 0 else { throw HostFailure("app control setup failed") }
+        }
+        let controlEndpoint = try control.map { RuntimeMCPControl(descriptor: try $0.retainParent()) }
+        // A close request names the parent's fd. If a remap has already
+        // replaced it, the new child destination must stay open (e.g. when a
+        // work-hub pipe's read end occupied a stdio slot).
+        var childDestinations: Set<Int32> = [0, 1, 2]
+        if lockSource != nil { childDestinations.insert(3) }
+        if control != nil { childDestinations.insert(4) }
+        for fd in closeFDs where !childDestinations.contains(fd) {
+            guard posix_spawn_file_actions_addclose(&actions, fd) == 0 else { throw HostFailure("helper descriptor close setup failed") }
+        }
+        guard posix_spawn_file_actions_addchdir_np(&actions, root.path) == 0 else { throw HostFailure("helper working directory setup failed") }
         // Clean environment: no inherited ambient secrets, proxies or loader knobs.
         let environment = ["PATH=/usr/bin:/bin:/usr/sbin:/sbin", "HOME=" + NSHomeDirectory(),
                            "TMPDIR=" + root.appendingPathComponent("tmp").path + "/", "LANG=C"]
@@ -137,6 +170,8 @@ final class RuntimeHelperProcess: @unchecked Sendable {
         let status = posix_spawn(&pid, executable.path, &actions, &attributes, &cArgs, &cEnv)
         guard status == 0 else { throw HostFailure("runtime helper spawn failed (\(status))") }
         let helper = RuntimeHelperProcess(pid: pid, terminationSignal: terminationSignal)
+        helper.mcpControl = controlEndpoint
+        controlEndpoint?.setFailureHandler { [weak helper] in helper?.terminate(grace: 0) }
         let source = DispatchSource.makeProcessSource(identifier: pid, eventMask: .exit, queue: .global(qos: .userInitiated))
         source.setEventHandler { onExit(pid) }
         helper.source = source
@@ -164,6 +199,7 @@ final class RuntimeHelperProcess: @unchecked Sendable {
     func terminate(grace: TimeInterval = 2) {
         lock.lock(); defer { lock.unlock() }
         source?.cancel(); source = nil
+        mcpControl?.close()
         guard isAliveLocked() else { return }
         _ = kill(pid, terminationSignal)
         let deadline = Date().addingTimeInterval(grace)
@@ -192,6 +228,12 @@ private final class RuntimeHelperCustody: @unchecked Sendable {
         let helper = try create()
         children.append(helper); stopping = false
         return helper
+    }
+    func currentMCPControl() -> RuntimeMCPControl? {
+        lock.withLock {
+            guard !terminating, !stopping else { return nil }
+            return children.compactMap(\.mcpControl).first
+        }
     }
     func requestStop() {
         lock.lock(); defer { lock.unlock() }
@@ -416,7 +458,8 @@ private actor RuntimeExecutor {
         stopping = false
         let child = try custody.spawn {
             try RuntimeHelperProcess.spawn(executable: try RuntimeHelperProcess.executable(), arguments: arguments,
-                root: root, log: root.appendingPathComponent("logs/cogletd.log"), lockFD: lockFD, onExit: onHelperExit)
+                root: root, log: root.appendingPathComponent("logs/cogletd.log"), lockFD: lockFD,
+                control: RuntimeControlPair(), onExit: onHelperExit)
         }
         helper = child
         try? writePrivate(Data("\(child.pid)\n".utf8), root.appendingPathComponent("helper/cogletd.pid"))
@@ -727,9 +770,16 @@ private actor RuntimeExecutor {
         }
         try requireHelper("runtime/guest")
     }
+    private func pumpWithMaintenance(_ surface: SurfaceSession) throws {
+        // Read pending peer frames before checking liveness, then send any
+        // health or expiry frames through the normal connection custody checks.
+        try pump()
+        try surface.tick()
+        try pump()
+    }
     /// Over the helper socket guest output is asynchronous. After delivering an
     /// observation, pump until output arrives and the link goes quiet (bounded).
-    private func pumpSettled(maxWait: TimeInterval? = nil) throws {
+    private func pumpSettled(_ surface: SurfaceSession, maxWait: TimeInterval? = nil) throws {
         #if COGLET_RUNTIME_TEST_HOOKS
         let effectiveMaxWait = maxWait ?? timing.settledMaxWait
         let pollInterval = timing.settledPollMicroseconds
@@ -738,11 +788,22 @@ private actor RuntimeExecutor {
         let pollInterval: useconds_t = 2_000
         #endif
         let before = sink.actions.count
-        let deadline = Date().addingTimeInterval(effectiveMaxWait)
-        try pump()
-        while sink.actions.count == before, Date() < deadline {
+        let started = ContinuousClock.now
+        let deadline = started + .seconds(effectiveMaxWait)
+        // This synchronous wait owns the actor, so the periodic poll cannot
+        // service the shared session while the guest has no output.
+        let maintenanceInterval: Duration = .milliseconds(100)
+        var nextMaintenance = started + maintenanceInterval
+        try pumpWithMaintenance(surface)
+        while sink.actions.count == before, ContinuousClock.now < deadline {
             usleep(pollInterval)
-            try pump()
+            let now = ContinuousClock.now
+            if now >= nextMaintenance {
+                try pumpWithMaintenance(surface)
+                nextMaintenance = now + maintenanceInterval
+            } else {
+                try pump()
+            }
         }
         try pump()
     }
@@ -760,10 +821,9 @@ private actor RuntimeExecutor {
     func tick(generation expected: UInt64) throws -> [RuntimeAction] {
         guard generation == expected, let surface = session else { return [] }
         do {
-            try pump()
             // No in-session renewal: local grants are finite. A healthy start or
             // explicit Restart issues the configured lease; neither expands policy.
-            try surface.tick(); try pump()
+            try pumpWithMaintenance(surface)
             return drainFaceActions()
         } catch { cleanup(); log("runtime fault; restart required"); throw error }
     }
@@ -804,7 +864,7 @@ private actor RuntimeExecutor {
             // this scheduled stream can NEVER acquire a successor lifetime.
             // Its mailbox immediately refuses all later browser effects.
             guard browserLifetime?.isInputCurrent != false else { return [] }
-            try pumpSettled()
+            try pumpSettled(session)
             return drainFaceActions()
         } catch { cleanup(); log("runtime speech delivery fault"); throw error }
     }
@@ -861,6 +921,7 @@ private actor RuntimeExecutor {
         }
         workHub = nil
         if let helper {
+            helper.mcpControl?.revokeActive()
             helper.terminate()
             try? FileManager.default.removeItem(at: root.appendingPathComponent("helper/cogletd.pid"))
         }
@@ -1081,6 +1142,12 @@ private final class HelperExitRelay: @unchecked Sendable {
         fail(HostFailure("Runtime helper exited unexpectedly; use Restart runtime"))
         try? await executor.stop()
     }
+    /// Native Settings uses this only for the currently running app generation.
+    public func mcpControl() -> RuntimeMCPControl? {
+        guard state == .running, !busy, !isTerminating else { return nil }
+        return custody.currentMCPControl()
+    }
+
     public func start() async { await boot(localReset: false) }
     public func restart() async {
         guard !busy, !isTerminating else { return }

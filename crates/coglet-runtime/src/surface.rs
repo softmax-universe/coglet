@@ -8,7 +8,7 @@ use std::collections::{BTreeMap, BTreeSet, VecDeque};
 #[path = "surface_authority.rs"]
 mod authority;
 #[path = "surface_reads.rs"]
-mod reads;
+pub(crate) mod reads;
 
 /// Ephemeral authorization from one authenticated live connection. Never restored
 /// from WAL: reconnect must negotiate fresh grants before native execution.
@@ -21,6 +21,37 @@ pub(crate) struct ExecutionSourceLease {
     pub sampled_at: u64,
     pub until: u64,
     pub reads: BTreeSet<String>,
+    #[cfg(unix)]
+    pub native_mcp: Option<std::sync::Arc<crate::native_mcp::NativeMcpAuthority>>,
+}
+
+#[cfg(feature = "native-engine")]
+impl ExecutionSourceLease {
+    pub(crate) fn is_live(&self, now: u64) -> bool {
+        #[cfg(unix)]
+        if self
+            .native_mcp
+            .as_ref()
+            .is_some_and(|approval| approval.check_live().is_err())
+        {
+            return false;
+        }
+        self.live.load(std::sync::atomic::Ordering::SeqCst)
+            && now >= self.sampled_at
+            && now < self.until
+    }
+}
+
+pub(crate) struct QueuedSurfaceFrame {
+    pub bytes: Vec<u8>,
+    #[cfg(unix)]
+    pub native_grant: Option<NativeFrameGrant>,
+}
+
+#[cfg(unix)]
+pub(crate) struct NativeFrameGrant {
+    pub epoch: u64,
+    pub until: u64,
 }
 
 pub const SURFACE_MAX_FRAME: usize = 1_048_576;
@@ -55,6 +86,17 @@ impl SurfaceBinding {
         let binding: Self = serde_json::from_slice(raw).map_err(|e| e.to_string())?;
         Self::new(binding.surface, binding.permitted_coglets)
     }
+    #[cfg(unix)]
+    pub(crate) fn native_mcp_owner(&self) -> Result<&str> {
+        let [owner] = self.permitted_coglets.as_slice() else {
+            return Err("native MCP binding requires exactly one installed owner".into());
+        };
+        // SurfaceBinding also implements Deserialize; verify trusted input shape.
+        validate("surface-id", &json!(self.surface))?;
+        validate("coglet-id", &json!(owner))?;
+        Ok(owner)
+    }
+
     pub fn surface(&self) -> &str {
         &self.surface
     }
@@ -68,6 +110,8 @@ pub struct SurfaceSession {
     execution_live: std::sync::Arc<std::sync::atomic::AtomicBool>,
     #[cfg(test)]
     test_pump_hook: Option<TestPumpHook>,
+    #[cfg(all(test, unix))]
+    pub(crate) test_before_native_receipt: Option<Box<dyn FnOnce() + Send>>,
     #[cfg(all(test, feature = "native-engine"))]
     pub(crate) test_socket_sends: Option<std::sync::Arc<std::sync::atomic::AtomicU64>>,
     phase: Option<crate::phase_evidence::Sink>,
@@ -86,7 +130,7 @@ pub struct SurfaceSession {
     runtime_clock: u64,
     last_received: u64,
     last_health: u64,
-    output: VecDeque<Vec<u8>>,
+    output: VecDeque<QueuedSurfaceFrame>,
     revision: u64,
     epoch: u64,
     operations: BTreeMap<String, BTreeSet<String>>,
@@ -102,12 +146,20 @@ pub struct SurfaceSession {
     read_result_authority: BTreeMap<String, reads::PendingRead>,
     heard_reads: BTreeSet<String>,
     read_expiry_diagnostics: VecDeque<Value>,
+    read_expiry_stderr: bool,
     service: Option<std::sync::Arc<std::sync::Mutex<crate::RuntimeService>>>,
     sent_dispatches: BTreeSet<String>,
     /// ADR-0033 output custody. `None` is the legacy ungated behavior; with a
     /// gate no new dispatch is even prepared while it is not enabled, and the
     /// transport re-checks it at the physical write (see `socket.rs`).
     gate: Option<std::sync::Arc<crate::output_lease::OutputGate>>,
+    pub(crate) native_mcp_only: bool,
+    #[cfg(unix)]
+    native_mcp: Option<std::sync::Arc<crate::native_mcp::NativeMcpAuthority>>,
+    #[cfg(unix)]
+    attachment: Option<std::sync::Arc<()>>,
+    #[cfg(unix)]
+    native_installed_grants: bool,
 }
 #[cfg(feature = "native-engine")]
 impl Drop for SurfaceSession {
@@ -139,6 +191,127 @@ impl SurfaceSession {
         self.gate = Some(gate);
         self
     }
+    pub(crate) fn owns_surface_epoch(&self) -> bool {
+        #[cfg(unix)]
+        if self.is_native_mcp() {
+            return self.native_installed_grants;
+        }
+        true
+    }
+
+    #[cfg(unix)]
+    pub(crate) fn lock_native_service(
+        &self,
+    ) -> Result<std::sync::MutexGuard<'_, crate::RuntimeService>> {
+        self.service
+            .as_ref()
+            .ok_or("missing native surface coordinator")?
+            .lock()
+            .map_err(|_| "runtime service poisoned".into())
+    }
+
+    #[cfg(unix)]
+    pub(crate) fn native_frame_deadline(
+        &self,
+        service: &crate::RuntimeService,
+        grant: &NativeFrameGrant,
+    ) -> Result<u64> {
+        if grant.epoch != self.epoch {
+            return Err("stale queued native grant epoch".into());
+        }
+        // Pair with a continuous sample taken before sampling logical time.
+        // Waiting for publication or sleeping the host consumes this allowance.
+        let started = crate::execution::continuous_micros()?;
+        let now = self.native_receive_now(service, self.runtime_clock)?;
+        let current = self.native_frame_grant(self.binding.native_mcp_owner()?, now)?;
+        let remaining = grant
+            .until
+            .min(current.until)
+            .checked_sub(now)
+            .filter(|remaining| *remaining > 0)
+            .ok_or("queued native grant expired")?;
+        started
+            .checked_add(remaining)
+            .ok_or_else(|| "native publication cutoff overflow".into())
+    }
+
+    pub(crate) fn is_native_mcp(&self) -> bool {
+        #[cfg(unix)]
+        {
+            self.native_mcp.is_some()
+        }
+        #[cfg(not(unix))]
+        {
+            false
+        }
+    }
+
+    /// Called with the service lock already held. Native receipts use a
+    /// fresh clock and must still belong to this connection's installed epoch.
+    pub(crate) fn native_receive_now(
+        &self,
+        service: &crate::RuntimeService,
+        entry: u64,
+    ) -> Result<u64> {
+        if !self.is_native_mcp() {
+            return Ok(entry);
+        }
+        let now = service.read_publication_now(entry)?;
+        if service.surface_epoch(self.surface()) != self.epoch || !self.owns_surface_epoch() {
+            return Err("stale native surface grant epoch".into());
+        }
+        self.check_transport_authority()?;
+        Ok(now)
+    }
+
+    pub(crate) fn permits_transport_operation(&self, operation: &str) -> bool {
+        #[cfg(unix)]
+        if let Some(authority) = &self.native_mcp {
+            return authority.permits_operation(operation);
+        }
+        self.allows_ordinary_capability(operation)
+    }
+
+    pub(super) fn allows_ordinary_capability(&self, name: &str) -> bool {
+        !self.native_mcp_only || !name.starts_with("mcp.")
+    }
+
+    pub(crate) fn check_transport_dispatch(
+        &self,
+        coglet: &str,
+        operation: &str,
+        now: u64,
+    ) -> Result<()> {
+        #[cfg(unix)]
+        if self.native_mcp.is_some() {
+            // Native approvals are per connection. Reconciliation needs this
+            // connection's live grant in addition to its operation selection.
+            return self.authorize(coglet, operation, "action", now);
+        }
+        let _ = (coglet, operation, now);
+        Ok(())
+    }
+
+    #[cfg(all(unix, feature = "native-engine"))]
+    pub(crate) fn native_mcp_approval(
+        &self,
+    ) -> Option<&std::sync::Arc<crate::native_mcp::NativeMcpAuthority>> {
+        self.native_mcp.as_ref()
+    }
+
+    pub(crate) fn check_transport_authority(&self) -> Result<()> {
+        #[cfg(unix)]
+        if let Some(authority) = &self.native_mcp {
+            authority.check_live()?;
+        }
+        Ok(())
+    }
+
+    /// Bounded outbound drivers retain the existing bounded diagnostic queue
+    /// without waiting on a process-wide stderr lock or pipe capacity.
+    pub(crate) fn buffer_read_diagnostics(&mut self) {
+        self.read_expiry_stderr = false;
+    }
     pub(crate) fn transport_now(&self, probe_clock: std::time::Instant) -> Result<u64> {
         if let Some(service) = &self.service {
             service
@@ -156,6 +329,8 @@ impl SurfaceSession {
             execution_live: std::sync::Arc::new(std::sync::atomic::AtomicBool::new(true)),
             #[cfg(test)]
             test_pump_hook: None,
+            #[cfg(all(test, unix))]
+            test_before_native_receipt: None,
             #[cfg(all(test, feature = "native-engine"))]
             test_socket_sends: None,
             phase: None,
@@ -187,9 +362,17 @@ impl SurfaceSession {
             read_result_authority: BTreeMap::new(),
             heard_reads: BTreeSet::new(),
             read_expiry_diagnostics: VecDeque::new(),
+            read_expiry_stderr: true,
             service: None,
             sent_dispatches: BTreeSet::new(),
             gate: None,
+            native_mcp_only: false,
+            #[cfg(unix)]
+            native_mcp: None,
+            #[cfg(unix)]
+            attachment: None,
+            #[cfg(unix)]
+            native_installed_grants: false,
         }
     }
     pub fn is_closed(&self) -> bool {
@@ -217,6 +400,7 @@ impl SurfaceSession {
         if !self.negotiated || self.closed {
             return Ok(());
         }
+        self.check_transport_authority()?;
         // D1 gates inside the pump, AFTER the transport's tick/sample. The
         // callback cannot renew the already-sampled authority for this read.
         #[cfg(test)]
@@ -246,6 +430,7 @@ impl SurfaceSession {
             return Ok(());
         }
         while self.output.len() < SURFACE_QUEUE {
+            self.check_transport_authority()?;
             // Guest execution and fsync can outlive the admission lease. Native
             // routes recheck the supervised clock for EACH new dispatch, never
             // authorize with the pre-execution transport sample.
@@ -271,7 +456,20 @@ impl SurfaceSession {
             let Some((id, bytes)) = next else {
                 break;
             };
-            self.output.push_back(bytes);
+            #[cfg(unix)]
+            let native_grant = if self.is_native_mcp() {
+                // The retained envelope can carry a historical epoch. Bind
+                // publication to the current grant that authorized this retry.
+                let owner = self.binding.native_mcp_owner()?;
+                Some(self.native_frame_grant(owner, now)?)
+            } else {
+                None
+            };
+            self.output.push_back(QueuedSurfaceFrame {
+                bytes,
+                #[cfg(unix)]
+                native_grant,
+            });
             self.sent_dispatches.insert(id);
         }
         Ok(())
@@ -297,7 +495,7 @@ impl SurfaceSession {
         )
     }
     pub fn front(&self) -> Option<&[u8]> {
-        let frame = self.output.front()?.as_slice();
+        let frame = self.output.front()?.bytes.as_slice();
         #[cfg(feature = "native-engine")]
         if !self.guest_read_frame_allowed(frame) {
             return None;
@@ -308,6 +506,10 @@ impl SurfaceSession {
         self.output.len()
     }
     pub fn pop(&mut self) -> Option<Vec<u8>> {
+        self.pop_queued_frame().map(|frame| frame.bytes)
+    }
+
+    pub(crate) fn pop_queued_frame(&mut self) -> Option<QueuedSurfaceFrame> {
         #[cfg(feature = "native-engine")]
         if self.prune_guest_read_output(self.runtime_clock).is_err() {
             self.disconnect();
@@ -323,14 +525,33 @@ impl SurfaceSession {
         self.output.pop_front();
     }
     pub fn disconnect(&mut self) {
+        #[cfg(unix)]
+        if let Some(authority) = &self.native_mcp {
+            authority.revoke();
+        }
+
         #[cfg(feature = "native-engine")]
         self.execution_live
             .store(false, std::sync::atomic::Ordering::SeqCst);
         crate::phase_evidence::mark(&self.phase, crate::phase_evidence::Phase::DisconnectEnter);
-        if let Some(service) = &self.service
+        #[cfg(unix)]
+        let purge = if self.is_native_mcp() {
+            std::mem::take(&mut self.native_installed_grants)
+        } else {
+            self.attachment.is_some()
+        };
+        #[cfg(not(unix))]
+        let purge = true;
+        if purge
+            && let Some(service) = &self.service
             && let Ok(mut service) = service.lock()
+            && (!self.is_native_mcp() || service.surface_epoch(self.surface()) == self.epoch)
         {
             let _ = service.purge_surface_events(self.surface(), self.epoch);
+        }
+        #[cfg(unix)]
+        {
+            self.attachment = None;
         }
         self.closed = true;
         self.stopped = true;
@@ -353,7 +574,11 @@ impl SurfaceSession {
         if bytes.len() > SURFACE_MAX_FRAME {
             return Err("response too large".into());
         }
-        self.output.push_back(bytes);
+        self.output.push_back(QueuedSurfaceFrame {
+            bytes,
+            #[cfg(unix)]
+            native_grant: None,
+        });
         Ok(())
     }
     fn error(&mut self, code: &str, correlation: &Value) -> Result<()> {
@@ -441,6 +666,7 @@ impl SurfaceSession {
         0
     }
     fn receive(&mut self, raw: &[u8], now: u64) -> Result<()> {
+        self.check_transport_authority()?;
         let decoded = coglet_types::decode_profile(raw)?;
         // Hello is common to both minors; afterwards the selected minor governs.
         crate::profile_codec::validate(self.wire.rule("surface-message"), &decoded)?;
@@ -470,6 +696,10 @@ impl SurfaceSession {
             } else {
                 return self.error("unsupported_version", &body["correlation_id"]);
             };
+            #[cfg(unix)]
+            if self.native_mcp.is_some() && selected != crate::ContractProfile::Surface02 {
+                return self.error("unsupported_version", &body["correlation_id"]);
+            }
             self.wire = selected;
             if self.ceiling == crate::ContractProfile::Surface02
                 && selected == crate::ContractProfile::Surface01
@@ -496,6 +726,7 @@ impl SurfaceSession {
         } else {
             #[cfg(feature = "native-engine")]
             if matches!(kind, "capabilities" | "grants" | "kill")
+                && self.owns_surface_epoch()
                 && let Some(service) = &self.service
             {
                 service
@@ -517,7 +748,9 @@ impl SurfaceSession {
                     self.enqueue(self.health(now, &body["correlation_id"])?)?;
                 }
                 "kill" => {
-                    if let Some(service) = &self.service {
+                    if self.owns_surface_epoch()
+                        && let Some(service) = &self.service
+                    {
                         service
                             .lock()
                             .map_err(|_| "runtime service poisoned")?
@@ -532,6 +765,10 @@ impl SurfaceSession {
                 "capabilities" => self.install_capabilities(body, now)?,
                 "grants" => self.install_grants(body, now)?,
                 "accept" => {
+                    #[cfg(all(test, unix))]
+                    if let Some(hook) = self.test_before_native_receipt.take() {
+                        hook();
+                    }
                     let service = self
                         .service
                         .clone()

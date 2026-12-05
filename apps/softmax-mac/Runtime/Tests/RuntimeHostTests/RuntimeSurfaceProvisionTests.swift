@@ -59,6 +59,21 @@ final class RuntimeSurfaceProvisionTests: XCTestCase {
         XCTAssertFalse(provision.operationNames.contains("overlay.figure"))
     }
 
+    func testMCPManifestAdmissionDoesNotAddOrdinaryGrants() throws {
+        var config = configuration(required: ["speech.speak_chunk", "mcp.accounts", "mcp.call", "mcp.write_call"],
+                                   subscriptions: ["mcp.catalog_changed"])
+        XCTAssertThrowsError(try RuntimeSurfaceProvision(configuration: bytes(config)))
+        let mcp = try record("mcp", pin: AppSurfaceProvisioning.mcpCatalogPin)
+        config["trusted_extension_catalogs"] = [try record("softmax.app", pin: AppSurfaceProvisioning.catalogPin), mcp]
+        let provision = try RuntimeSurfaceProvision(configuration: bytes(config))
+        XCTAssertNotNil(provision.catalog?.operations.first { $0.name == "mcp.write_call" })
+        XCTAssertEqual(provision.operationNames, ["speech.start", "speech.end", "speech.speak_chunk"])
+        XCTAssertFalse(provision.operations.contains { $0.name.hasPrefix("mcp.") })
+        XCTAssertEqual(provision.resources, ["audio.mic", "audio.speaker"])
+        config["trusted_extension_catalogs"] = [["json": mcp["json"]! + " ", "sha256": AppSurfaceProvisioning.mcpCatalogPin]]
+        XCTAssertThrowsError(try RuntimeSurfaceProvision(configuration: bytes(config)))
+    }
+
     func testFaceWorkIsForwardedAndRequiresItsPinnedCatalog() throws {
         var config = try workConfiguration()
         let data = try bytes(config)

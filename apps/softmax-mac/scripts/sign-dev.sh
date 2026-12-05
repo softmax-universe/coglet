@@ -31,11 +31,11 @@ fi
 # Inside out: never --deep-sign the app and hope embedded code was handled.
 shopt -s nullglob
 for code in "$app_dir"/Contents/Frameworks/*.framework "$app_dir"/Contents/Frameworks/*.dylib; do
-  codesign --force --sign "$identity" --timestamp=none "$code"
+  codesign --force --sign "$identity" --options runtime --timestamp=none "$code"
 done
-for helper in softmax-hub-link cogletd coglet-hub; do
+for helper in softmax-hub-link cogletd coglet-hub SoftmaxMCPHost; do
   if [[ -f "$app_dir/Contents/Helpers/$helper" ]]; then
-    codesign --force --sign "$identity" --timestamp=none "$app_dir/Contents/Helpers/$helper"
+    codesign --force --sign "$identity" --options runtime --timestamp=none "$app_dir/Contents/Helpers/$helper"
   fi
 done
 # The browser bridge pins this exact signing identifier (BrowserTrust.hostIdentifier).
@@ -46,7 +46,7 @@ if [[ -f "$app_dir/Contents/Helpers/SoftmaxOverlayWorker" ]]; then
   codesign --force --sign "$identity" --options runtime --identifier com.softmax.overlay-worker --timestamp=none \
     --entitlements "$root/OverlayWorker/worker.entitlements" "$app_dir/Contents/Helpers/SoftmaxOverlayWorker"
 fi
-codesign --force --sign "$identity" --timestamp=none "$app_dir"
+codesign --force --sign "$identity" --options runtime --timestamp=none "$app_dir"
 codesign --verify --deep --strict --verbose=2 "$app_dir"
 codesign -d -r- "$app_dir"
 printf 'Dev identity: %s\n' "$identity"

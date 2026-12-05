@@ -7,6 +7,7 @@ pub mod build;
 pub mod gateway_worker;
 mod intent_contract;
 pub mod kernel;
+pub mod mcp_gateway;
 pub mod memory_boundary;
 pub mod operator;
 pub mod peering;

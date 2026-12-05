@@ -309,8 +309,14 @@ impl RuntimeService {
         Ok(())
     }
 
+    /// Reexecute a stored segment when the service has no detached reservation.
     #[cfg(feature = "native-engine")]
     pub fn replay_guest_read_segment(&self, trace_id: &Value) -> Result<Vec<String>> {
+        // Detached native entry can hold WAMR while waiting for this service's
+        // coordinator, even before it writes an unresolved-attempt fence.
+        if self.detached_execution {
+            return Err("runtime execution already reserved".into());
+        }
         let trace = self.private_guest_read_trace(trace_id)?;
         Runtime::reexecute_guest_read_archive(&trace, self.state.contract_profile)
     }

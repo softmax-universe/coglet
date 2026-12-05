@@ -60,22 +60,35 @@ impl RuntimeService {
     }
     pub(crate) fn record_supervisor_read(
         &mut self,
-        surface: &str,
-        coglet: &str,
-        operation: &str,
-        args: &Value,
+        session: &crate::SurfaceSession,
+        read: &crate::surface::reads::PendingRead,
         body: &Value,
+        entry: u64,
     ) -> Result<()> {
+        #[cfg(unix)]
+        let revalidate = |service: &Self| {
+            let now = session.native_receive_now(service, entry)?;
+            if read.epoch != session.grant_epoch() || now >= read.deadline {
+                return Err("stale or expired native read reply".into());
+            }
+            session.authorize(&read.coglet, &read.operation, "read", now)
+        };
+        #[cfg(unix)]
+        if session.is_native_mcp() {
+            revalidate(self)?;
+        }
+        #[cfg(not(unix))]
+        let _ = entry;
         let id = body["correlation_id"]
             .as_str()
             .ok_or("missing read correlation")?;
         let Some(record) = self.state.supervisor_reads.get(id) else {
             return Ok(());
         };
-        if record.request.surface != surface
-            || record.request.coglet != coglet
-            || record.request.operation != operation
-            || &record.request.args != args
+        if record.request.surface != session.surface()
+            || record.request.coglet != read.coglet
+            || record.request.operation != read.operation
+            || record.request.args != read.args
             || !record.attempted
             || record.response.is_some()
         {
@@ -88,12 +101,11 @@ impl RuntimeService {
         }
         let mut next = self.state.clone();
         next.supervisor_reads.get_mut(id).unwrap().response = Some(body.clone());
-        self.store.commit(
-            &serde_json::to_value(&next).map_err(|e| e.to_string())?,
-            None,
-        )?;
-        self.state = next;
-        Ok(())
+        #[cfg(unix)]
+        if session.is_native_mcp() {
+            return self.commit_native_receipt(next, revalidate);
+        }
+        self.commit_dispatch(next)
     }
 }
 impl RuntimeService {

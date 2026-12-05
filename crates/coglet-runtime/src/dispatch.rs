@@ -98,7 +98,8 @@ impl RuntimeService {
     /// A retained product dispatch is unavailable on a downgraded link; its
     /// stored bytes and identity stay untouched for a later 0.2 reconnect.
     fn dispatch_unavailable(&self, session: &SurfaceSession, operation: &str) -> bool {
-        !session.extensions_enabled() && self.catalog.is_extension_operation(operation)
+        !session.permits_transport_operation(operation)
+            || (!session.extensions_enabled() && self.catalog.is_extension_operation(operation))
     }
     pub(crate) fn admitted_pending(&self, surface: &str) -> usize {
         self.state
@@ -111,7 +112,7 @@ impl RuntimeService {
             })
             .count()
     }
-    /// Retained IDs reconcile before current authority checks. New intents
+    /// Managed retained IDs can reconcile before current grant checks. New intents
     /// without authority block later intents rather than reordering call order.
     pub(crate) fn next_dispatch(
         &mut self,
@@ -131,6 +132,13 @@ impl RuntimeService {
                     || saved.terminal_at.is_some()
                     || saved.surface != session.surface()
                     || self.dispatch_unavailable(session, saved.operation())
+                    || session
+                        .check_transport_dispatch(
+                            saved.intent["coglet"].as_str().unwrap_or_default(),
+                            saved.operation(),
+                            now,
+                        )
+                        .is_err()
                 {
                     continue;
                 }
@@ -276,7 +284,12 @@ impl RuntimeService {
             if saved.surface != session.surface() {
                 return Err("dispatch belongs to another authenticated surface".into());
             }
-            if self.dispatch_unavailable(session, saved.operation()) {
+            if !session.permits_transport_operation(saved.operation()) {
+                return Err("dispatch outside native MCP approval".into());
+            }
+            if !session.extensions_enabled()
+                && self.catalog.is_extension_operation(saved.operation())
+            {
                 return Err("extension dispatch unavailable at negotiated 0.1".into());
             }
             if self.catalog.single_owner(
@@ -287,6 +300,16 @@ impl RuntimeService {
                 session
                     .check_single_owner(saved.intent["coglet"].as_str().ok_or("missing owner")?)?;
             }
+            if session.is_native_mcp()
+                && self.surface_epoch(session.surface()) != session.grant_epoch()
+            {
+                return Err("stale native surface grant epoch".into());
+            }
+            session.check_transport_dispatch(
+                saved.intent["coglet"].as_str().unwrap_or_default(),
+                saved.operation(),
+                now,
+            )?;
             // The exact retained bytes must also be valid under this link's minor.
             let retained = hex::decode(&saved.envelope_hex).map_err(|e| e.to_string())?;
             crate::profile_codec::decode(
@@ -351,6 +374,11 @@ impl RuntimeService {
         body: &Value,
         now: u64,
     ) -> Result<()> {
+        let now = if body["accepted"] == false {
+            session.native_receive_now(self, now)?
+        } else {
+            now
+        };
         session.check_reconciliation_binding(
             self.state.runtime.manifest["id"].as_str().unwrap(),
             now,
@@ -363,6 +391,9 @@ impl RuntimeService {
             .ok_or("accept without retained dispatch")?;
         if dispatch.surface != session.surface() {
             return Err("accept from wrong authenticated surface".into());
+        }
+        if !session.permits_transport_operation(dispatch.operation()) {
+            return Err("receipt outside native MCP approval".into());
         }
         if !session.extensions_enabled()
             && self.catalog.is_extension_operation(dispatch.operation())
@@ -396,6 +427,19 @@ impl RuntimeService {
             dispatch.terminal_at = Some(now);
             let event = json!({"source":next.runtime.manifest["id"],"kind":"runtime.action_rejected","seq":next.runtime.next_source_seq,"logical_time":now,"payload":body,"correlation_id":body["correlation_id"]});
             Self::stage_terminal(&mut next, event, now)?;
+        }
+        #[cfg(unix)]
+        if session.is_native_mcp() && body["accepted"] == false {
+            let original = &self.state.dispatches[id];
+            let operation = original.operation().to_owned();
+            let owner = original.intent["coglet"]
+                .as_str()
+                .ok_or("missing owner")?
+                .to_owned();
+            return self.commit_native_receipt(next, |service| {
+                let fresh = session.native_receive_now(service, now)?;
+                session.authorize(&owner, &operation, "action", fresh)
+            });
         }
         self.commit_dispatch(next)
     }
@@ -434,6 +478,9 @@ impl RuntimeService {
             .ok_or("outcome without retained dispatch")?;
         if dispatch.surface != session.surface() {
             return Err("outcome from wrong authenticated surface".into());
+        }
+        if !session.permits_transport_operation(dispatch.operation()) {
+            return Err("receipt outside native MCP approval".into());
         }
         if !session.extensions_enabled()
             && self.catalog.is_extension_operation(dispatch.operation())
@@ -491,6 +538,21 @@ impl RuntimeService {
         self.commit_dispatch(next)?;
         Ok(true)
     }
+    #[cfg(unix)]
+    pub(super) fn commit_native_receipt(
+        &mut self,
+        next: ServiceState,
+        revalidate: impl FnOnce(&Self) -> Result<()>,
+    ) -> Result<()> {
+        let prepared = self
+            .store
+            .prepare_release(serde_json::to_value(&next).map_err(|e| e.to_string())?)?;
+        revalidate(self)?;
+        self.store.append_release(prepared)?;
+        self.state = next;
+        Ok(())
+    }
+
     pub(super) fn commit_dispatch(&mut self, next: ServiceState) -> Result<()> {
         self.store.commit(
             &serde_json::to_value(&next).map_err(|e| e.to_string())?,

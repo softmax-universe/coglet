@@ -42,6 +42,33 @@ fn fixture_mode(
     SurfaceSession,
     Arc<AtomicU64>,
 ) {
+    fixture_with_wall_budget(complement, work, 5_000_000)
+}
+
+fn fixture_with_wall_budget(
+    complement: bool,
+    work: bool,
+    wall_time_us: u64,
+) -> (
+    tempfile::TempDir,
+    Arc<Mutex<RuntimeService>>,
+    SurfaceSession,
+    Arc<AtomicU64>,
+) {
+    fixture_with_guest(complement, work, wall_time_us, "i32.const 0")
+}
+
+fn fixture_with_guest(
+    complement: bool,
+    work: bool,
+    wall_time_us: u64,
+    tail: &str,
+) -> (
+    tempfile::TempDir,
+    Arc<Mutex<RuntimeService>>,
+    SurfaceSession,
+    Arc<AtomicU64>,
+) {
     let cases: Value =
         serde_json::from_str(include_str!("../../../conformance/abi/cases.json")).unwrap();
     let mut setup = cases
@@ -72,7 +99,7 @@ fn fixture_mode(
         (import \"coglet_v0\" \"emit\" (func $emit (param i32 i32) (result i32)))
         (memory (export \"memory\") 1 2) {data}
         (func (export \"abi_alloc\") (param i32) (result i32) i32.const 8192)
-        (func (export \"handle\") (param i32 i32 i64 i64 i64) (result i32) {calls} i32.const 0))"
+        (func (export \"handle\") (param i32 i32 i64 i64 i64) (result i32) {calls} {tail}))"
     ))
     .unwrap();
     setup["manifest"]["id"] = json!(C);
@@ -93,7 +120,7 @@ fn fixture_mode(
     setup["manifest"]["budgets"]["compute_mode"] = json!(coglet_engine_wamr::COMPUTE_MODE);
     setup["manifest"]["budgets"]["compute"] = json!(100_000);
     setup["manifest"]["budgets"]["memory_pages"] = json!(2);
-    setup["manifest"]["budgets"]["wall_time_us"] = json!(5_000_000);
+    setup["manifest"]["budgets"]["wall_time_us"] = json!(wall_time_us);
     setup["manifest"]["budgets"]["host_bytes"] = json!(1_000_000);
     setup["initial_actions"] = json!([]);
     setup["initial_effect_ids"]["actions"] = json!([]);
@@ -145,6 +172,46 @@ fn fixture_mode(
     assert!(session.pop().is_some()); // hello_reply, not an action
     assert!(session.pop().is_none());
     (dir, service, session, clock)
+}
+
+#[test]
+fn native_unreachable_is_durable_before_app_pump_fails() {
+    for app_owned in [true, false] {
+        let (dir, service, mut session, _) =
+            fixture_with_guest(false, false, 5_000_000, "unreachable");
+        if app_owned {
+            service.lock().unwrap().close_app_links_on_guest_trap();
+            for _ in 0..2 {
+                assert_eq!(session.pump_dispatch(0), Err(APP_GUEST_TRAP.into()));
+            }
+        } else {
+            session.pump_dispatch(0).unwrap();
+        }
+        assert!(session.pop().is_none(), "aborted effects escaped");
+        assert_eq!(
+            service.lock().unwrap().queued(),
+            0,
+            "trap must consume wake"
+        );
+        drop(session);
+        drop(service);
+        let store = crate::DurableStore::open_completed(&dir.path().join("wal")).unwrap();
+        let [record] = store.records() else {
+            panic!("expected exactly one durable attempt");
+        };
+        assert_eq!(record["status"], "aborted");
+        assert_eq!(record["failure"]["kind"], "trap");
+        assert_eq!(
+            record["failure"]["error"]["message"],
+            "Trap(\"Exception: unreachable\")"
+        );
+        assert_eq!(record["failure"]["error"]["retryable"], false);
+        assert_eq!(record["actions"], json!([]));
+        assert_eq!(
+            record["calls"][0]["result"], 0,
+            "guest staged an emit before trapping"
+        );
+    }
 }
 
 #[test]
@@ -214,4 +281,247 @@ fn native_dispatch_rechecks_clock_for_each_new_action() {
             .len(),
         1
     );
+}
+
+#[cfg(unix)]
+const WAMR_WAIT: Duration = Duration::from_secs(10);
+
+#[cfg(unix)]
+fn hold_wamr<'scope, 'env>(
+    scope: &'scope std::thread::Scope<'scope, 'env>,
+) -> (
+    std::sync::mpsc::Sender<()>,
+    std::thread::ScopedJoinHandle<'scope, coglet_engine::StepOutcome>,
+) {
+    use std::sync::mpsc;
+
+    struct BlockingImport {
+        entered: mpsc::Sender<()>,
+        release: mpsc::Receiver<()>,
+    }
+
+    impl Host for BlockingImport {
+        fn call(
+            &mut self,
+            _: &str,
+            _: &str,
+            _: &[u64],
+            _: &mut dyn GuestMemory,
+            _: &mut StepBudget,
+        ) -> coglet_engine::Result<u32> {
+            self.entered.send(()).unwrap();
+            self.release.recv_timeout(WAMR_WAIT).unwrap();
+            Ok(0)
+        }
+    }
+
+    let wasm = wat::parse_str(
+        r#"(module
+            (import "coglet_v0" "log" (func $log (param i32 i32) (result i32)))
+            (memory (export "memory") 1 2)
+            (func (export "_initialize") i32.const 0 i32.const 0 call $log drop)
+            (func (export "abi_alloc") (param i32) (result i32) i32.const 0)
+            (func (export "handle") (param i32 i32 i64 i64 i64) (result i32) i32.const 0))"#,
+    )
+    .unwrap();
+    let wamr = Wamr::interpreter();
+    let limits = Limits {
+        compute_mode: coglet_engine_wamr::COMPUTE_MODE.into(),
+        compute: 100_000,
+        memory_pages: 2,
+        host_bytes: 1_000_000,
+        runtime_bytes: 8_388_608,
+        stack_bytes: 65_536,
+        deadline: Instant::now() + 2 * WAMR_WAIT,
+    };
+    let module = wamr.load(&wasm, &limits).unwrap();
+    let holder = wamr.instantiate(&module, limits).unwrap();
+    let (entered, in_guest) = mpsc::channel();
+    let (release, released) = mpsc::channel();
+    let holder = scope.spawn(move || {
+        holder.handle(
+            StepInput {
+                events: vec![0x80],
+                step: 0,
+                logical_time: 0,
+                seed: 0,
+            },
+            &mut BlockingImport {
+                entered,
+                release: released,
+            },
+        )
+    });
+    in_guest.recv_timeout(WAMR_WAIT).unwrap();
+    (release, holder)
+}
+
+#[cfg(unix)]
+#[test]
+fn native_mcp_revocation_while_waiting_for_wamr_keeps_the_batch() {
+    use crate::phase_evidence::Phase;
+    use std::{sync::mpsc, thread};
+
+    const WAIT: Duration = Duration::from_secs(5);
+
+    let (dir, service, session, _) = fixture();
+    let (approval, revoker) = crate::native_mcp::NativeMcpApproval::from_trusted_supervisor(
+        SurfaceBinding::new(S.into(), vec![C.into()]).unwrap(),
+        &["mcp.accounts"],
+        Duration::from_secs(30),
+    )
+    .unwrap();
+    let (fencing, fence_started) = mpsc::channel();
+    let (mut run, config, mut engine, before, phases) = {
+        let mut locked = service.lock().unwrap();
+        locked.enable_phase_sink();
+        let (config, engine) = locked.native.take().unwrap();
+        let context = json!({"trace_id":config.trace_id,"logical_time":0,"seed":7,
+            "budgets":locked.state.runtime.manifest["budgets"],"grants":[],"boundary":[]});
+        let run = locked.prepare_detached(&context).unwrap().unwrap();
+        let before = locked.store.state().unwrap().clone();
+        locked.test_before_next_commit(move || fencing.send(()).unwrap());
+        (run, config, engine, before, locked.phase_sink().unwrap())
+    };
+    run.native_mcp.push(approval.into_authority());
+
+    let (starting, started) = mpsc::channel();
+    let (result, fenced_while_blocked) = thread::scope(|scope| {
+        let (release, holder) = hold_wamr(scope);
+        let worker = scope.spawn(|| {
+            starting.send(()).unwrap();
+            RuntimeService::execute_detached_with_entry(
+                &service,
+                run,
+                &mut engine,
+                &|fence| fence(),
+                &|_, _| Ok(()),
+                Some(NativeEngine::execute_at_entry),
+            )
+        });
+        started.recv_timeout(WAIT).unwrap();
+        // A second real WAMR execution cannot reach the fence while the first
+        // one is inside a host import holding the process-wide runtime lock.
+        let fenced_while_blocked = fence_started
+            .recv_timeout(Duration::from_millis(100))
+            .is_ok();
+        if fenced_while_blocked {
+            // Acquiring the coordinator waits out the premature fence and its
+            // post-WAL approval check before revocation.
+            drop(service.lock().unwrap());
+        }
+        revoker.revoke();
+        release.send(()).unwrap();
+        assert_eq!(holder.join().unwrap().result, Ok(()));
+        (worker.join().unwrap(), fenced_while_blocked)
+    });
+    assert!(
+        !fenced_while_blocked,
+        "entry fence ran before acquiring WAMR"
+    );
+    assert_eq!(result, Err("permission_denied".into()));
+    let phases = phases.snapshot();
+    assert!(phases.available);
+    assert!(
+        phases.entries[..phases.count]
+            .iter()
+            .all(|entry| entry.phase != Phase::EngineEnter)
+    );
+    {
+        let mut locked = service.lock().unwrap();
+        assert_eq!(locked.store.state().unwrap(), &before);
+        assert!(locked.records().is_empty());
+        locked.native = Some((config, engine));
+        locked.detached_execution = false;
+    }
+    let wal_copy = dir.path().join("after-refusal.wal");
+    std::fs::copy(dir.path().join("wal"), &wal_copy).unwrap();
+    let reopened = crate::DurableStore::open_completed(&wal_copy).unwrap();
+    assert_eq!(reopened.state().unwrap(), &before);
+    RuntimeService::run_native(&service, &session, 0).unwrap();
+    assert_eq!(service.lock().unwrap().records()[0]["status"], "committed");
+}
+
+#[cfg(unix)]
+#[test]
+fn native_mcp_pre_entry_deadline_preserves_live_session_and_batch() {
+    use crate::phase_evidence::Phase;
+    use std::{sync::mpsc, thread};
+
+    const WALL_TIME_US: u64 = 200_000;
+    let (_dir, service, mut session, _) = fixture_with_wall_budget(false, false, WALL_TIME_US);
+    let cached_surface = format!("surface:{}", "c".repeat(64));
+    let (approval, _revoker) = crate::native_mcp::NativeMcpApproval::from_trusted_supervisor(
+        SurfaceBinding::new(cached_surface.clone(), vec![C.into()]).unwrap(),
+        &["mcp.accounts"],
+        Duration::from_secs(30),
+    )
+    .unwrap();
+    let authority = approval.into_authority();
+    let (entering, at_wamr) = mpsc::channel();
+    let (before, phases) = {
+        let mut locked = service.lock().unwrap();
+        locked.close_app_links_on_guest_trap();
+        let cached = crate::surface::ExecutionSourceLease {
+            pin: crate::surface::ExecutionSourcePin {
+                surface: cached_surface.clone(),
+                coglet: C.into(),
+                epoch: locked.surface_epoch(&cached_surface),
+                revision: 1,
+                operations: ["mcp.accounts".into()].into(),
+                resources: Default::default(),
+            },
+            live: Arc::new(true.into()),
+            sampled_at: 0,
+            until: EXPIRES,
+            reads: Default::default(),
+            native_mcp: Some(authority.clone()),
+        };
+        locked.execution_sources.insert(cached_surface, cached);
+        locked.enable_phase_sink();
+        locked.native.as_mut().unwrap().1.test_before_wamr =
+            Some(Box::new(move |started| entering.send(started).unwrap()));
+        (
+            locked.store.state().unwrap().clone(),
+            locked.phase_sink().unwrap(),
+        )
+    };
+    let epoch = session.grant_epoch();
+    thread::scope(|scope| {
+        let (release, holder) = hold_wamr(scope);
+        let pump = scope.spawn(|| session.pump_dispatch(0));
+        let deadline =
+            at_wamr.recv_timeout(WAMR_WAIT).unwrap() + Duration::from_micros(WALL_TIME_US);
+        thread::sleep(deadline.saturating_duration_since(Instant::now()));
+        assert!(!pump.is_finished());
+        authority.check_live().unwrap();
+        release.send(()).unwrap();
+        assert_eq!(holder.join().unwrap().result, Ok(()));
+        pump.join().unwrap().unwrap();
+    });
+
+    let snapshot = phases.snapshot();
+    let entries = &snapshot.entries[..snapshot.count];
+    assert!(
+        entries
+            .iter()
+            .any(|entry| entry.phase == Phase::EngineReturn)
+    );
+    assert!(entries.iter().all(|entry| entry.phase != Phase::FenceEnter));
+    assert!(!session.is_closed());
+    assert_eq!(session.grant_epoch(), epoch);
+    session
+        .authorize(C, "expression.set_expression", "action", 0)
+        .unwrap();
+    assert!(session.front().is_none());
+    authority.check_live().unwrap();
+    {
+        let locked = service.lock().unwrap();
+        assert!(!locked.detached_execution);
+        assert_eq!(locked.store.state().unwrap(), &before);
+        assert!(locked.records().is_empty());
+        assert_eq!(locked.queued(), 1);
+    }
+    session.pump_dispatch(0).unwrap();
+    assert_eq!(service.lock().unwrap().records()[0]["status"], "committed");
 }

@@ -325,6 +325,7 @@ def fixtures(family, rules):
         over('mcp-catalog-args', setp(['limit'], 0), 'catalog-limit-zero')
         over('mcp-catalog-args', setp(['limit'], 8.5), 'catalog-limit-float')
         over('mcp-tool-info', setp(['approval'], 'auto'), 'tool-approval-unknown')
+        over('mcp-tool-info', setp(['approval'], 'kernel'), 'tool-approval-kernel-forbidden')
         over('mcp-tool-info', setp(['oauth_token'], 'secret'), 'tool-secret-field')
         over('mcp-call-result', setp(['result_json'], 'x' * 65537), 'call-result-over')
         over('mcp-catalog-changed', setp(['added_writes'], 4097), 'changed-writes-over')

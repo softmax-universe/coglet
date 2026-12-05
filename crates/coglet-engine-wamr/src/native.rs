@@ -1,3 +1,4 @@
+use super::EntryError;
 use coglet_engine::{Error, GuestMemory, Host, Limits, Result, StepBudget, StepInput, StepOutcome};
 use std::cell::{Cell, RefCell};
 #[cfg(all(test, feature = "interpreter"))]
@@ -342,14 +343,7 @@ impl Drop for Watchdog {
     }
 }
 impl Native {
-    fn call(
-        &mut self,
-        name: &str,
-        argc: u32,
-        args: &mut [u32],
-        deadline: Instant,
-        optional: bool,
-    ) -> Result<()> {
+    fn call(&mut self, name: &str, argc: u32, args: &mut [u32], deadline: Instant) -> Result<()> {
         if Instant::now() >= deadline {
             return Err(Error::DeadlineExceeded);
         }
@@ -361,7 +355,7 @@ impl Native {
         if Instant::now() >= deadline {
             return Err(Error::DeadlineExceeded);
         }
-        if ok == 1 || (ok == -1 && optional) {
+        if ok == 1 {
             return Ok(());
         }
         if unsafe { ce_remaining(self.ctx) } <= 0 {
@@ -386,32 +380,24 @@ impl Native {
         Err(Error::Trap(text))
     }
 }
-pub(super) fn execute(
+pub(super) fn execute<E>(
     lease: &Arc<ModuleLease>,
     bytes: &[u8],
     limits: Limits,
     input: StepInput,
     host: &mut dyn Host,
-    allow_db: bool,
-    allow_read: bool,
-) -> StepOutcome {
-    let failure = |error| StepOutcome {
-        result: Err(error),
-        compute_used: 0,
-        host_bytes_used: 0,
-    };
+    import_policy: i32,
+    enter: impl FnOnce() -> std::result::Result<(), E>,
+) -> std::result::Result<StepOutcome, EntryError<E>> {
     if input.events.is_empty()
         || input.events.len() > u32::MAX as usize
         || input.events.len() as u64 > limits.host_bytes
     {
-        return failure(Error::InvalidArgument);
+        return Err(EntryError::Setup(Error::InvalidArgument));
     }
-    let mut guard = match RuntimeGuard::enter() {
-        Ok(v) => v,
-        Err(e) => return failure(e),
-    };
+    let mut guard = RuntimeGuard::enter().map_err(EntryError::Setup)?;
     if Instant::now() >= limits.deadline {
-        return failure(Error::DeadlineExceeded);
+        return Err(EntryError::Setup(Error::DeadlineExceeded));
     }
     let ctx = unsafe {
         ce_create(
@@ -421,19 +407,17 @@ pub(super) fn execute(
             limits.runtime_bytes,
             limits.stack_bytes,
             limits.memory_pages,
-            i32::from(allow_db) | (i32::from(allow_read) << 1),
+            import_policy,
         )
     };
     if ctx.is_null() {
-        return failure(Error::MemoryExhausted);
+        return Err(EntryError::Setup(Error::MemoryExhausted));
     }
     guard.set_owner(lease);
     let mut native = Native { ctx };
     unsafe { ce_set_budget(ctx, limits.compute as i32) };
-    let budget = match StepBudget::new(limits.compute, limits.host_bytes, limits.deadline) {
-        Ok(v) => v,
-        Err(e) => return failure(e),
-    };
+    let budget = StepBudget::new(limits.compute, limits.host_bytes, limits.deadline)
+        .map_err(EntryError::Setup)?;
     let mut imports = ImportState {
         ctx,
         host,
@@ -444,18 +428,28 @@ pub(super) fn execute(
     unsafe { ce_set_host(ctx, (&mut imports as *mut ImportState<'_>).cast()) };
     // Declared AFTER Native: cancellation and join run before every native drop,
     // including unwinding. The watchdog cannot race freed WAMR instance memory.
-    let _watchdog = match Watchdog::start(ctx, limits.deadline) {
-        Ok(v) => v,
-        Err(_) => return failure(Error::MemoryExhausted),
+    let _watchdog = Watchdog::start(ctx, limits.deadline)
+        .map_err(|_| EntryError::Setup(Error::MemoryExhausted))?;
+    // Admission forbids automatic instantiation hooks. Select the first
+    // explicit call before the fence, using abi_alloc when there is no initializer.
+    let initializer = if unsafe { ce_has(ctx, c"_initialize".as_ptr()) } != 0 {
+        Some("_initialize")
+    } else if unsafe { ce_has(ctx, c"__wasm_call_ctors".as_ptr()) } != 0 {
+        Some("__wasm_call_ctors")
+    } else {
+        None
     };
+    imports
+        .budget
+        .before_guest_call()
+        .map_err(EntryError::Setup)?;
+    enter().map_err(EntryError::Refused)?;
     let result = (|| {
-        if unsafe { ce_has(ctx, c"_initialize".as_ptr()) } != 0 {
-            native.call("_initialize", 0, &mut [0], limits.deadline, false)?;
-        } else {
-            native.call("__wasm_call_ctors", 0, &mut [0], limits.deadline, true)?;
+        if let Some(name) = initializer {
+            native.call(name, 0, &mut [0], limits.deadline)?;
         }
         let mut args = [input.events.len() as u32];
-        native.call("abi_alloc", 1, &mut args, limits.deadline, false)?;
+        native.call("abi_alloc", 1, &mut args, limits.deadline)?;
         let ptr = args[0];
         imports
             .budget
@@ -473,7 +467,7 @@ pub(super) fn execute(
             input.seed as u32,
             (input.seed >> 32) as u32,
         ];
-        native.call("handle", 8, &mut args, limits.deadline, false)?;
+        native.call("handle", 8, &mut args, limits.deadline)?;
         if args[0] != 0 {
             return Err(Error::GuestReturn(args[0]));
         }
@@ -487,9 +481,9 @@ pub(super) fn execute(
     } else {
         result
     };
-    StepOutcome {
+    Ok(StepOutcome {
         result,
         compute_used,
         host_bytes_used: imports.budget.host_bytes_used(),
-    }
+    })
 }

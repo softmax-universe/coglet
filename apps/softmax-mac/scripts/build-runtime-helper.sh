@@ -15,4 +15,4 @@ if [[ "${COGLET_HELPER_HOST_ONLY:-}" == "1" ]]; then
 fi
 # shellcheck source=helper-build-common.sh
 source "$script_dir/helper-build-common.sh"
-package_rust_helper "$root/Cargo.toml" "coglet-runtime" "cogletd" "$destination" "--features,native-engine" 1
+package_rust_helper "$root/Cargo.toml" "coglet-runtime" "softmax-runtime" "$destination" "--no-default-features,--features,native-engine" 1

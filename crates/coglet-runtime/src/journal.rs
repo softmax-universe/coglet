@@ -55,7 +55,7 @@ pub struct DurableStore {
     private_log_records: Vec<(u64, usize)>,
 }
 
-#[cfg(feature = "native-engine")]
+#[cfg(any(unix, feature = "native-engine"))]
 pub(crate) struct PreparedRelease {
     raw: Vec<u8>,
     hash: String,
@@ -386,7 +386,7 @@ impl DurableStore {
 
     /// Encode a metadata-only release before the coordinator checks authority.
     /// The exclusive writer must append immediately or discard the candidate.
-    #[cfg(feature = "native-engine")]
+    #[cfg(any(unix, feature = "native-engine"))]
     pub(crate) fn prepare_release(&mut self, state: Value) -> Result<PreparedRelease> {
         #[cfg(test)]
         if let Some(hook) = &mut self.before_commit {
@@ -404,7 +404,7 @@ impl DurableStore {
         })
     }
 
-    #[cfg(feature = "native-engine")]
+    #[cfg(any(unix, feature = "native-engine"))]
     pub(crate) fn append_release(&mut self, prepared: PreparedRelease) -> Result<()> {
         if self.previous != prepared.previous {
             return Err("stale prepared WAL release".into());

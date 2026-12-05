@@ -57,6 +57,20 @@ class DevSigningTests(unittest.TestCase):
         self.assertLess(helper_lines[0], len(signing) - 1)
         self.assertTrue(signing[-1].endswith('Softmax.app'))
 
+    def test_all_runtime_and_mcp_helpers_are_signed_before_outer_app(self):
+        # Control flow only; fake binaries/codesign do not prove native signatures.
+        names = ('softmax-hub-link', 'cogletd', 'coglet-hub', 'SoftmaxMCPHost')
+        helpers = self.app / 'Contents/Helpers'
+        helpers.mkdir()
+        for name in names:
+            (helpers / name).write_bytes(b'fixture: not Mach-O')
+        result = self.run_sign()
+        self.assertEqual(result.returncode, 0, result.stderr)
+        signing = [line for line in (self.root/'sign.log').read_text().splitlines() if '--force' in line]
+        for name in names:
+            self.assertEqual(sum(line.endswith('/Helpers/'+name) for line in signing), 1)
+        self.assertTrue(signing[-1].endswith('Softmax.app'))
+
     def test_missing_pinned_identity_fails_instead_of_changing_tcc_identity(self):
         self.assertEqual(self.run_sign().returncode, 0)
         self.env['FAKE_IDENTITIES'] = ''

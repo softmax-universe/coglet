@@ -24,6 +24,33 @@ class SteelThreadProvisioningTests(unittest.TestCase):
         self.fake_hub.write_text("#!/bin/sh\necho '{}'\n", encoding="utf-8")
         self.fake_hub.chmod(0o700)
 
+    def test_creates_private_softmax_parent_under_normal_umask(self):
+        runtime = self.tmp / "Application Support" / "Softmax" / "runtime"
+        previous = os.umask(0o022)
+        try:
+            installer._prepare_runtime_directory(runtime)
+        finally:
+            os.umask(previous)
+        self.assertEqual(runtime.parent.stat().st_mode & 0o7777, 0o700)
+        self.assertEqual(runtime.stat().st_mode & 0o7777, 0o700)
+
+    def test_refuses_existing_unsafe_softmax_parent_without_repair(self):
+        parent = self.tmp / "Softmax"
+        parent.mkdir()
+        parent.chmod(0o755)
+        with self.assertRaises(ValueError):
+            installer._prepare_runtime_directory(parent / "runtime")
+        self.assertEqual(parent.stat().st_mode & 0o7777, 0o755)
+        self.assertFalse((parent / "runtime").exists())
+        parent.rmdir()
+        actual = self.tmp / "actual"
+        actual.mkdir(mode=0o700)
+        parent.symlink_to(actual, target_is_directory=True)
+        with self.assertRaises(OSError):
+            installer._prepare_runtime_directory(parent / "runtime")
+        self.assertTrue(parent.is_symlink())
+        self.assertFalse((actual / "runtime").exists())
+
     def test_rejects_bad_identities_and_existing_runtime_without_building(self):
         with self.assertRaises(ValueError):
             installer.install(
@@ -45,6 +72,16 @@ class SteelThreadProvisioningTests(unittest.TestCase):
             )
 
     def test_install_writes_dual_bindings_catalogs_and_work_router(self):
+        self._assert_install_writes_dual_bindings_catalogs_and_work_router()
+
+    def test_install_preserves_aliased_ancestor_in_work_router(self):
+        alias = self.tmp / "alias"
+        alias.symlink_to(self.tmp, target_is_directory=True)
+        self.tmp = alias / "fixtures"
+        self.tmp.mkdir(mode=0o700)
+        self._assert_install_writes_dual_bindings_catalogs_and_work_router()
+
+    def _assert_install_writes_dual_bindings_catalogs_and_work_router(self):
         out = self.tmp / "runtime"
         wal = out / "state.wal"
         hosted_hub = "1" * 64
@@ -113,7 +150,9 @@ class SteelThreadProvisioningTests(unittest.TestCase):
         )
 
         work_router = json.loads((out / "work_router.json").read_text(encoding="utf-8"))
-        self.assertEqual(work_router["hub_state_dir"], str((out / "hub_state").resolve()))
+        # Preserve the lexical path: resolving it here contradicts the installer's
+        # no-follow directory validation (and differs for macOS /var aliases).
+        self.assertEqual(work_router["hub_state_dir"], os.path.abspath(out / "hub_state"))
         self.assertEqual(
             work_router["peering"]["drive"]["peers"][f"hub:{hosted_hub}"]["addresses"],
             ["100.104.201.88:4433"],

@@ -42,6 +42,8 @@ type StagedBoundaryInputs = (
 
 #[path = "clock.rs"]
 mod clock;
+#[cfg(unix)]
+pub(crate) use clock::continuous_micros;
 pub use clock::supervisor_clock_sample;
 
 #[cfg(test)]
@@ -320,6 +322,8 @@ struct StagedBoundary {
 /// Serial durable coordinator. Admission and consumption commit host metadata
 /// together with files/journal; dispatchers may observe only committed state.
 pub struct RuntimeService {
+    #[cfg(unix)]
+    pub(crate) surface_attachments: BTreeMap<String, (std::sync::Weak<()>, bool)>,
     gateway_origin: Option<GatewayOriginPin>,
     /// New identity for each exclusively owned producer open, never restored.
     policy_instance: Option<String>,
@@ -337,7 +341,7 @@ pub struct RuntimeService {
     #[cfg(test)]
     test_clock_sample: Option<clock::TestClockSample>,
     #[cfg(all(test, feature = "native-engine"))]
-    test_native_prepared: Option<Box<dyn FnOnce() + Send>>,
+    pub(crate) test_native_prepared: Option<Box<dyn FnOnce() + Send>>,
     pub(crate) catalog: std::sync::Arc<crate::TrustedExtensionCatalog>,
     state: ServiceState,
     store: DurableStore,
@@ -345,8 +349,20 @@ pub struct RuntimeService {
     configured: Runtime,
     #[cfg(feature = "native-engine")]
     native: Option<(native_engine::NativeSchedule, native_engine::NativeEngine)>,
+    #[cfg(feature = "native-engine")]
+    app_guest_fault: native_engine::AppGuestFault,
 }
 impl RuntimeService {
+    #[cfg(all(test, feature = "native-engine", unix))]
+    pub(crate) fn test_before_next_commit(&mut self, hook: impl FnOnce() + Send + 'static) {
+        let mut hook = Some(hook);
+        self.store.before_commit = Some(Box::new(move || {
+            if let Some(hook) = hook.take() {
+                hook();
+            }
+        }));
+    }
+
     #[cfg(test)]
     pub(crate) fn test_set_clock_sample(&mut self, sample: clock::TestClockSample) {
         self.test_clock_sample = Some(sample);
@@ -381,6 +397,24 @@ impl RuntimeService {
     /// Trusted local provisioning identity, already fenced against the WAL on open.
     pub fn contract_profile(&self) -> crate::ContractProfile {
         self.state.contract_profile
+    }
+
+    #[cfg(unix)]
+    pub(crate) fn check_native_mcp_service(
+        &self,
+        binding: &crate::SurfaceBinding,
+        authority: &crate::native_mcp::NativeMcpAuthority,
+    ) -> Result<()> {
+        if self.state.managed.is_some() {
+            return Err("native MCP requires an app-owned surface service".into());
+        }
+        if self.state.runtime.manifest["id"] != binding.native_mcp_owner()? {
+            return Err("native MCP binding does not own this runtime".into());
+        }
+        if self.contract_profile() != crate::ContractProfile::Surface02 {
+            return Err("native MCP requires surface-0.2".into());
+        }
+        authority.check_catalog(&self.catalog)
     }
 
     /// Validate a saved WAL state against the configured pins and the exact
@@ -817,6 +851,8 @@ impl RuntimeService {
         }
         let mut service = Self {
             gateway_origin,
+            #[cfg(unix)]
+            surface_attachments: BTreeMap::new(),
             policy_instance: {
                 use std::io::Read;
                 let mut bytes = [0u8; 32];
@@ -846,6 +882,8 @@ impl RuntimeService {
             configured,
             #[cfg(feature = "native-engine")]
             native: None,
+            #[cfg(feature = "native-engine")]
+            app_guest_fault: native_engine::AppGuestFault::default(),
         };
         let upgrading = legacy_version(&service.state.runtime.manifest["version"])
             && service.state.runtime.unresolved_attempt.is_none();
