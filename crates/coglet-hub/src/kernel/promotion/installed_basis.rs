@@ -8,23 +8,6 @@ use serde_json::{Value, json};
 
 const MAX_SNAPSHOT: usize = 1024 * 1024;
 
-#[cfg(test)]
-mod tests {
-    use super::*;
-    #[test]
-    fn installed_historical_provenance_has_a_preclone_serialization_bound() {
-        assert!(bounded_applied(&json!("x".repeat(65534))).is_ok());
-        assert!(matches!(
-            bounded_applied(&json!("x".repeat(65535))),
-            Err(Error::Full)
-        ));
-        assert!(matches!(
-            bounded_applied(&json!("\\".repeat(32768))),
-            Err(Error::Full)
-        ));
-    }
-}
-
 pub(super) fn initialize(db: &Connection) -> Result<()> {
     db.execute_batch("CREATE TABLE IF NOT EXISTS promotion_installed_bases_v1(
         operation_id TEXT PRIMARY KEY NOT NULL, target TEXT NOT NULL, device TEXT NOT NULL,
@@ -279,5 +262,21 @@ impl Store {
                 .ok_or(Error::Invalid)?,
             snapshot,
         })
+    }
+}
+#[cfg(test)]
+mod tests {
+    use super::*;
+    #[test]
+    fn installed_historical_provenance_has_a_preclone_serialization_bound() {
+        assert!(bounded_applied(&json!("x".repeat(65534))).is_ok());
+        assert!(matches!(
+            bounded_applied(&json!("x".repeat(65535))),
+            Err(Error::Full)
+        ));
+        assert!(matches!(
+            bounded_applied(&json!("\\".repeat(32768))),
+            Err(Error::Full)
+        ));
     }
 }

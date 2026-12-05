@@ -10,25 +10,6 @@ fn next_generation(live: u64, burned: u64, receiver: u64) -> Option<u64> {
     live.max(burned).max(receiver).checked_add(1)
 }
 
-#[cfg(test)]
-mod tests {
-    use super::*;
-    #[test]
-    fn installed_generation_exceeds_every_independent_floor_and_refuses_overflow() {
-        for (live, burned, receiver, want) in [
-            (1, 10, 50, 51),
-            (1, 100, 50, 101),
-            (200, 100, 50, 201),
-            (0, 0, 0, 1),
-        ] {
-            assert_eq!(next_generation(live, burned, receiver), Some(want));
-        }
-        for (live, burned, receiver) in [(u64::MAX, 0, 0), (0, u64::MAX, 0), (0, 0, u64::MAX)] {
-            assert_eq!(next_generation(live, burned, receiver), None);
-        }
-    }
-}
-
 pub(super) struct Reservation {
     pub generation: u64,
     pub operation_id: String,
@@ -171,4 +152,22 @@ pub(super) fn reserve(
         generation,
         operation_id,
     }))
+}
+#[cfg(test)]
+mod tests {
+    use super::*;
+    #[test]
+    fn installed_generation_exceeds_every_independent_floor_and_refuses_overflow() {
+        for (live, burned, receiver, want) in [
+            (1, 10, 50, 51),
+            (1, 100, 50, 101),
+            (200, 100, 50, 201),
+            (0, 0, 0, 1),
+        ] {
+            assert_eq!(next_generation(live, burned, receiver), Some(want));
+        }
+        for (live, burned, receiver) in [(u64::MAX, 0, 0), (0, u64::MAX, 0), (0, 0, u64::MAX)] {
+            assert_eq!(next_generation(live, burned, receiver), None);
+        }
+    }
 }
