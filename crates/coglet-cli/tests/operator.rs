@@ -264,6 +264,7 @@ async fn exercise(push_only: bool, attach: bool, historical: bool, daemon: bool,
             TargetPin {
                 contract_profile: Default::default(),
                 trusted_extension_catalog: None,
+                trusted_extension_catalogs: None,
                 gateway_origin: None,
                 grant_generation: 1,
                 delegation_generation: 1,
