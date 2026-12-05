@@ -67,14 +67,14 @@ reason to block portable contract/implementation work.
    consume authenticated reports on a storage failure, or erase pending evidence.
    This does not enable any new work kind.
 2. **Browser-only contract review, dependent on the frozen foundation, not S4b.**
-   Preserve the owner's selection of ADR-0049 companion adapters. Define a finite
-   `do` request vocabulary and exact trusted alias-to-consumer mapping in a
-   reviewed amendment before changing catalog bytes. Name the registered coglet
-   that interprets assignments, its independent browser grants, its permitted
-   operation subset, and its result evidence. Typed browser adapter operations
-   are not a natural-language consumer. The existing `fast-loop-work` consumer
-   accepts only ask/remember/recall and does not request browser operations.
-   Unsupported requests must fail honestly, not become a native shell/model loop.
+   The [contract-only browser amendment](face-browser-do-contract.md) selects the
+   exact reserved `browser-work` consumer, alias `browser`, finite `open URL`
+   language, independent open/keep grants and receipt/disclosure policy. It does
+   not register that consumer or enable `do`; historical natural-language
+   do/app/text is not the accepted vocabulary. Preserve the owner's selection of
+   ADR-0049 companion adapters. The existing `fast-loop-work` consumer remains
+   ask/remember/recall-only. Unsupported requests fail honestly, not via a native
+   shell/model loop. Contract review must precede canonical catalog/Face changes.
 3. **Contract/catalog and consumer implementation, dependent on step 2 review.**
    Coordinate canonical `spec/` artifacts and Face `coglets/` changes with their
    owners. A `crates/*`, `docs/*`, `catalog/*` touch-set alone cannot enable Face
