@@ -105,6 +105,7 @@ struct Attach {
 enum Command {
     Attach(Attach),
     Disable,
+    Clock,
     ParentClosed,
 }
 
@@ -154,6 +155,7 @@ impl Inbox {
         };
         let command = match frame {
             [b'D'] => Command::Disable,
+            [b'C'] => Command::Clock,
             [b'A', body @ ..] => Command::Attach(
                 serde_json::from_slice(body).map_err(|_| "invalid app attach command")?,
             ),
@@ -357,28 +359,40 @@ pub(super) fn serve(
     catalog: Option<TrustedExtensionCatalog>,
     installed: Option<SurfaceBinding>,
 ) -> Result<(), String> {
-    supervise(&mut stream, |request| {
-        #[cfg(target_os = "macos")]
-        {
-            start_native(
-                request.0,
-                installed.clone(),
-                catalog.clone(),
-                service.clone(),
-                request.1.try_clone().map_err(|e| e.to_string())?,
-            )
-        }
-        #[cfg(not(target_os = "macos"))]
-        {
-            let _ = (&request, &service, &catalog, &installed);
-            Err("app control signing provenance requires macOS".into())
-        }
-    })
+    let clock_service = service.clone();
+    supervise(
+        &mut stream,
+        |request| {
+            #[cfg(target_os = "macos")]
+            {
+                start_native(
+                    request.0,
+                    installed.clone(),
+                    catalog.clone(),
+                    service.clone(),
+                    request.1.try_clone().map_err(|e| e.to_string())?,
+                )
+            }
+            #[cfg(not(target_os = "macos"))]
+            {
+                let _ = (&request, &service, &catalog, &installed);
+                Err("app control signing provenance requires macOS".into())
+            }
+        },
+        || {
+            // Never block the control/revocation thread behind a native guest.
+            clock_service
+                .try_lock()
+                .map_err(|_| "runtime clock busy")?
+                .supervised_clock_mapping()
+        },
+    )
 }
 
 fn supervise(
     stream: &mut UnixStream,
     mut attach: impl FnMut((Attach, &UnixStream)) -> Result<Driver, String>,
+    mut clock: impl FnMut() -> Result<(u64, u64), String>,
 ) -> Result<(), String> {
     let mut inbox = Inbox::default();
     let mut driver: Option<Driver> = None;
@@ -390,6 +404,21 @@ fn supervise(
             Some(Command::Disable) => {
                 drop(driver.take());
                 reply(stream, DISABLED)?;
+            }
+            Some(Command::Clock) => {
+                // Startup only; never interleave a multi-byte reply with MCP
+                // status/revocation. This command grants no surface operation.
+                if driver.is_some() {
+                    return Err("runtime clock requested during MCP attachment".into());
+                }
+                let (logical, continuous) = clock()?;
+                let mut response = [0; 17];
+                response[0] = b'C';
+                response[1..9].copy_from_slice(&logical.to_be_bytes());
+                response[9..].copy_from_slice(&continuous.to_be_bytes());
+                stream
+                    .write_all(&response)
+                    .map_err(|_| "runtime clock reply failed")?;
             }
             Some(Command::Attach(request)) => {
                 if driver.is_some() {
@@ -441,6 +470,53 @@ mod tests {
     use std::process::{Command, Stdio};
 
     const DRIVER_PROBE: &str = "SOFTMAX_TEST_STUCK_CONTROL_DRIVER";
+
+    #[test]
+    fn startup_clock_reply_is_exact_and_does_not_attach_a_consumer() {
+        let (mut app, mut runtime) = UnixStream::pair().unwrap();
+        runtime.set_nonblocking(true).unwrap();
+        app.set_read_timeout(Some(Duration::from_secs(1))).unwrap();
+        let server = thread::spawn(move || {
+            supervise(
+                &mut runtime,
+                |_| panic!("clock must not attach a consumer"),
+                || Ok((9_001_000, 50_000_000)),
+            )
+        });
+        app.write_all(&[0, 0, 0, 1, b'C']).unwrap();
+        let mut response = [0; 17];
+        app.read_exact(&mut response).unwrap();
+        assert_eq!(response[0], b'C');
+        assert_eq!(
+            u64::from_be_bytes(response[1..9].try_into().unwrap()),
+            9_001_000
+        );
+        assert_eq!(
+            u64::from_be_bytes(response[9..].try_into().unwrap()),
+            50_000_000
+        );
+        drop(app);
+        assert!(server.join().unwrap().is_ok());
+    }
+
+    #[test]
+    fn malformed_clock_command_and_unavailable_mapping_fail_closed() {
+        for payload in [vec![b'C', 0], vec![b'C']] {
+            let (mut app, mut runtime) = UnixStream::pair().unwrap();
+            runtime.set_nonblocking(true).unwrap();
+            app.write_all(&(payload.len() as u32).to_be_bytes())
+                .unwrap();
+            app.write_all(&payload).unwrap();
+            assert!(
+                supervise(
+                    &mut runtime,
+                    |_| panic!("unexpected attach"),
+                    || Err("mapping unavailable".into())
+                )
+                .is_err()
+            );
+        }
+    }
 
     #[test]
     fn app_eof_exits_with_blocked_authentication_or_service_custody() {
@@ -512,29 +588,33 @@ mod tests {
             entered.recv_timeout(Duration::from_secs(1)).unwrap();
             drop(app);
         });
-        let _ = supervise(&mut runtime, |(request, _)| {
-            let worker_started = worker_started.clone();
-            let service = service.clone();
-            Driver::start(cutoff, move |slot, _| {
-                if block_service {
-                    let binding =
-                        SurfaceBinding::new(request.surface, vec![request.owner]).unwrap();
-                    let (approval, revoke) = coglet_runtime::mcp_connector::NativeMcpApproval::
+        let _ = supervise(
+            &mut runtime,
+            |(request, _)| {
+                let worker_started = worker_started.clone();
+                let service = service.clone();
+                Driver::start(cutoff, move |slot, _| {
+                    if block_service {
+                        let binding =
+                            SurfaceBinding::new(request.surface, vec![request.owner]).unwrap();
+                        let (approval, revoke) = coglet_runtime::mcp_connector::NativeMcpApproval::
                         from_trusted_supervisor_until(binding, &["mcp.accounts"], cutoff).unwrap();
-                    slot.lock().unwrap().revoker = Some(revoke);
-                    worker_started.send(()).unwrap();
-                    let service = service.lock().unwrap();
-                    let _ = approval.check_runtime(&service);
-                } else {
-                    // Stand-in for a synchronous Security.framework call. No
-                    // approval or stop handle exists at this stage.
-                    worker_started.send(()).unwrap();
-                    loop {
-                        thread::park();
+                        slot.lock().unwrap().revoker = Some(revoke);
+                        worker_started.send(()).unwrap();
+                        let service = service.lock().unwrap();
+                        let _ = approval.check_runtime(&service);
+                    } else {
+                        // Stand-in for a synchronous Security.framework call. No
+                        // approval or stop handle exists at this stage.
+                        worker_started.send(()).unwrap();
+                        loop {
+                            thread::park();
+                        }
                     }
-                }
-            })
-        });
+                })
+            },
+            || Err("unexpected clock request".into()),
+        );
         peer.join().unwrap();
     }
 }
