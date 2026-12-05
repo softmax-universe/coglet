@@ -44,6 +44,10 @@ struct Config {
     /// Trusted-local fixed-origin LLM worker; absent = disabled.
     #[serde(default)]
     gateway: Option<coglet_hub::gateway_worker::Settings>,
+    /// Additive exact-Work-origin worker. Never rebinds the original gateway or
+    /// its ledger; absent remains disabled. This does not enable private Work.
+    #[serde(default)]
+    work_gateway: Option<coglet_hub::gateway_worker::Settings>,
     /// Trusted host policy for `hub.realtime_token` (ADR-0050); absent = disabled.
     #[serde(default)]
     realtime: Option<coglet_hub::realtime::RealtimeSettings>,
@@ -390,9 +394,11 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
     }
     let state_lock = _state_lock;
     let config: Config = read_private_json(Path::new(&args[3]), service_uid)?;
-    if let Some(settings) = &config.gateway {
-        settings.validate()?;
-    }
+    coglet_hub::gateway_worker::validate_work_gateway(
+        config.gateway.as_ref(),
+        config.work_adapter.as_ref(),
+        config.work_gateway.as_ref(),
+    )?;
     if let Some(policy) = &config.observation {
         policy.validate(service_uid)?;
     }
@@ -501,16 +507,28 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
     );
     std::io::stdout().flush()?;
     let gateway_stop = Arc::new(std::sync::atomic::AtomicBool::new(false));
-    let mut gateway_task = config.gateway.map(|settings| {
+    let mut gateway_tasks = tokio::task::JoinSet::new();
+    for (settings, is_work) in config
+        .gateway
+        .into_iter()
+        .map(|s| (s, false))
+        .chain(config.work_gateway.into_iter().map(|s| (s, true)))
+    {
         let root = root.to_path_buf();
         let hub = endpoint.id();
         let service = service.clone();
         let stop = gateway_stop.clone();
         let handle = tokio::runtime::Handle::current();
-        tokio::task::spawn_blocking(move || {
-            coglet_hub::gateway_worker::run(settings, &root, hub, service, stop, handle)
-        })
-    });
+        gateway_tasks.spawn_blocking(move || {
+            if is_work {
+                coglet_hub::gateway_worker::run_work_gateway(
+                    settings, &root, hub, service, stop, handle,
+                )
+            } else {
+                coglet_hub::gateway_worker::run(settings, &root, hub, service, stop, handle)
+            }
+        });
+    }
     let limit = Arc::new(tokio::sync::Semaphore::new(128));
     let mut tasks = tokio::task::JoinSet::new();
     let console_path = root.join("console.json");
@@ -528,6 +546,7 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
         ))
     });
     let mut gateway_failed = false;
+    let mut operator_ended = false;
     if let Some(peering) = peering.clone() {
         let endpoint = endpoint.clone();
         tasks.spawn(async move {
@@ -537,11 +556,13 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
     loop {
         tokio::select! {
             result=&mut operator_task=> {
-                gateway_stop.store(true, std::sync::atomic::Ordering::SeqCst);
-                if let Some(task) = gateway_task { let _ = task.await?; }
-                result??; return Err("operator listener ended unexpectedly".into());
+                // JoinError is not permission to drop another blocking owner.
+                // Common shutdown drains every gateway before releasing StateLock.
+                let _ = result;
+                operator_ended = true;
+                break;
             },
-            result = async { gateway_task.as_mut().expect("enabled gateway task").await }, if gateway_task.is_some() => {
+            Some(result) = gateway_tasks.join_next(), if !gateway_tasks.is_empty() => {
                 // Do not keep advertising a healthy host after its configured
                 // worker has stopped or panicked. Emit only a closed static code.
                 let code = match result {
@@ -550,7 +571,6 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
                     Err(_) => "worker_panicked",
                 };
                 eprintln!("gateway worker stopped: {code}");
-                gateway_task = None;
                 gateway_failed = true;
                 break;
             },
@@ -582,18 +602,16 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
         }
     }
     gateway_stop.store(true, std::sync::atomic::Ordering::SeqCst);
-    if let Some(task) = gateway_task
-        && !matches!(task.await, Ok(Ok(())))
-    {
-        gateway_failed = true;
-    }
+    gateway_failed |= coglet_hub::gateway_worker::drain_workers(&mut gateway_tasks).await;
     if let Some(running) = work.take() {
         running.shutdown().await;
     }
     saga_task.abort();
     let _ = saga_task.await;
     let _ = operator_stop.send(());
-    operator_task.await??;
+    if !operator_ended {
+        operator_task.await??;
+    }
     tasks.shutdown().await;
     if let Some(task) = console_task {
         task.abort();
@@ -602,6 +620,9 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
     let _ = fs::remove_file(console_path);
     drop(peering);
     let _ = tokio::time::timeout(Duration::from_secs(2), endpoint.close()).await;
+    if operator_ended {
+        return Err("operator listener ended unexpectedly".into());
+    }
     if gateway_failed {
         return Err("gateway worker stopped; operator reconciliation required".into());
     }

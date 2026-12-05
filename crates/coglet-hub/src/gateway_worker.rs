@@ -25,7 +25,9 @@ use std::{
     time::{Duration, SystemTime, UNIX_EPOCH},
 };
 type Result<T> = std::result::Result<T, String>;
+mod composition;
 mod journal;
+pub use composition::{drain_workers, run_work_gateway, validate_work_gateway};
 
 // Only read-only acquisition may convert this explicit cancellation into a
 // clean stop. Never convert errors from bind_step, accept or pump: their durable
@@ -343,9 +345,20 @@ pub fn run(
     stop: Arc<AtomicBool>,
     handle: tokio::runtime::Handle,
 ) -> Result<()> {
-    s.validate()?;
     let ledger_path = root.join("llm-gateway.db");
-    pin_policy(&ledger_path, &s, hub)?;
+    run_at(s, &ledger_path, hub, service, stop, handle)
+}
+
+fn run_at(
+    s: Settings,
+    ledger_path: &Path,
+    hub: iroh::EndpointId,
+    service: Arc<Service>,
+    stop: Arc<AtomicBool>,
+    handle: tokio::runtime::Handle,
+) -> Result<()> {
+    s.validate()?;
+    pin_policy(ledger_path, &s, hub)?;
     let (token, session) = loop {
         if stop.load(Ordering::SeqCst) {
             return Ok(());
