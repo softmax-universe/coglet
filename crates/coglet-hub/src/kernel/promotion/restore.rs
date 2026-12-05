@@ -1,5 +1,7 @@
 //! Retained-LKG recovery for the trusted, in-process optimizer embedding only.
 //! Historical stability is not current permission. Output remains revoked.
+mod signing;
+
 use super::durable_probation::{ProbationSupervisor, SupervisionDecision};
 use super::local_emergency::{Revocation, StopReconciliation};
 use super::{
@@ -581,6 +583,13 @@ impl Kernel {
             );
             let boundary = self.boundary.clone();
             let peer = session.peer();
+            // Share dispatch capacity before burning a one-shot generation.
+            let permit = self
+                .dispatch
+                .clone()
+                .try_acquire_owned()
+                .map_err(|_| Error::Full)?;
+            let deadline = tokio::time::Instant::now() + std::time::Duration::from_secs(5);
             let reserved = self
                 .work(move |s| {
                     let fence = boundary.lock().map_err(|_| Error::Denied)?;
@@ -602,22 +611,33 @@ impl Kernel {
                     Ok(op)
                 })
                 .await?;
-            // One-shot signing is outside all Store/Authority locks. A crash or
-            // failure here burns the generation and cannot invoke the signer again.
+            // One-shot signing is outside all Store/Authority locks and off the
+            // reactor. An abandoned worker retains capacity until its real exit.
             let (operation, binding, generation) = reserved;
-            let signed = signer.prepare(&binding, generation)?;
             let (o, t, a) = (operation.clone(), target.clone(), authority.clone());
             let boundary = self.boundary.clone();
-            self.work(move |s| {
-                let _fence = boundary.lock().map_err(|_|Error::Denied)?;
+            let kernel = self.clone();
+            let restore_signer = signer.clone();
+            let local = session.local();
+            signing::run(permit, deadline, move |guard| {
+                guard.ready()?;
+                let signed = restore_signer.prepare(&binding, generation)?;
+                guard.ready()?;
+                let mut s = kernel.state.lock().map_err(|_| Error::Denied)?;
+                let fence = boundary.lock().map_err(|_|Error::Denied)?;
+                guard.ready()?;
+                require(s.hub == local && !fence.revoked.contains(&peer))?;
+                let hub = s.hub;
+                let clock = s.clock.clone();
                 let tx = s.store.db.transaction_with_behavior(TransactionBehavior::Immediate)?;
                 require(signed.sha256 == hex::encode(Sha256::digest(&signed.patch)))?;
                 let (_,base,_) = load(&tx,&o)?;
                 require(dispatch_check::encode_base(&signed.base_files)? == base)?;
                 written(tx.execute("INSERT INTO promotion_restore_signed_v1 VALUES(?1,?2)",params![o,signed.patch])?)?;
-                let e = Eligibility {target:&t,operation:&o,device:peer,authority:a.as_ref(),hub:s.hub,clock:s.clock.as_ref()};
+                let e = Eligibility {target:&t,operation:&o,device:peer,authority:a.as_ref(),hub,clock:clock.as_ref()};
                 check(&e,&tx,false)?;
                 audit(&tx,json!({"method":"operator.restore_signed","operation_id":o,"outcome":"retained"}))?;
+                guard.ready()?;
                 tx.commit()?;
                 Ok(())
             }).await?;
