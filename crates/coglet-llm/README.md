@@ -51,6 +51,27 @@ qualification. Private Work/peering/provider guards remain closed. The real
 sole-Store owner and production receipt validation/uncertainty integration are
 still required before enabling private dispatch.
 
+`http::pool::Prepared` adds the text-provider codec to this transport. It owns a
+one-shot prepared request and immutable configuration, resolves the secret outside
+any writer, and shares request-body construction and successful-receipt parsing
+with `HttpProvider`. `dispatch` returns only `()`: validated original-ID reply and
+integer cost are borrowed by the synchronous writer-owned retention callback.
+Missing/excessive usage, unsupported output and credential reflection refuse
+retention. All non-2xx responses remain uncertain, rather than inferring zero
+billing from generic HTTP status. The configured timeout starts before secret
+lookup and intersects the caller's whole-operation deadline.
+
+Preparation is not admission or permission. Reserve bounded worker capacity
+before it, pin requester/provider/model/route/configuration in the sole Store,
+commit original-ID claim/exposure before dispatch and reauthorize in the actual
+Gate after secret lookup and at every socket operation and retention. Neither
+this API nor its TCP fixture supplies that production gate, monetary ledger,
+current live Session/readiness fence, committed-guest provenance or recovery.
+The trusted callback must atomically retain and settle in its supplied writer;
+it must not export/clandestinely copy the borrowed receipt. Secret-memory
+zeroization is not claimed. No installed service or private guard is changed.
+`http_pool_codec` tests are codec/transport component proof only.
+
 ## Hub embedding
 
 1. Run on a bounded **blocking** outbox worker, never inside guest `handle` or on
