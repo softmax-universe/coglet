@@ -235,6 +235,9 @@ async fn main() -> Result<(), Error> {
                     ..Default::default()
                 },
                 trace_archive: None,
+                contract_profile: Default::default(),
+                trusted_extension_catalog: None,
+                gateway_origin: None,
             },
         )]),
         adapter: None,
