@@ -39,6 +39,8 @@ mod complete_retry;
 mod installed_slice;
 #[path = "support/work_memory_executor.rs"]
 mod memory_executor;
+#[path = "support/work_receipt_durability.rs"]
+mod receipt_durability;
 
 struct Node {
     _dir: tempfile::TempDir,

@@ -541,13 +541,18 @@ fn set_terminal(
             i64::from(remote)
         ],
     )?;
-    if n == 1 {
-        audit(
-            tx,
-            json!({"method":"work_router.terminal","role":role.as_str(),"request":request,
-                   "status":report["status"],"remote":remote,"outcome":"retained"}),
-        )?;
+    // The caller checked a live, nonterminal item under this same writer.
+    // Zero changed rows is a failed receipt write, not an idempotent success.
+    // Classify it as storage failure so inbox ingestion retains its staged
+    // authenticated report for recovery instead of consuming it as poison.
+    if n != 1 {
+        return Err(Error::Storage(rusqlite::Error::StatementChangedRows(n)));
     }
+    audit(
+        tx,
+        json!({"method":"work_router.terminal","role":role.as_str(),"request":request,
+               "status":report["status"],"remote":remote,"outcome":"retained"}),
+    )?;
     Ok(())
 }
 
@@ -1153,6 +1158,10 @@ impl Store {
                     // Definitive receiver refusal: nothing was admitted remotely.
                     if plan.kind == MsgKind::Request
                         && let Some(item) = load_item(&tx, role, &request)?
+                        // Expiry or a retained terminal report may have won
+                        // while the transport attempt was outstanding. Record
+                        // the refusal metadata without replacing that terminal.
+                        && item.terminal.is_none()
                     {
                         {
                             let code = if matches!(
@@ -1650,6 +1659,10 @@ fn apply_staged(tx: &Transaction<'_>, inbox_id: i64, s: &StagedItem) -> Result<I
     let out = match apply_inner(tx, s) {
         Ok(o) => o,
         Err(Error::Storage(e)) => return Err(Error::Storage(e)),
+        // Audit persistence can refuse without a SQLite exception (for
+        // example a suppressed insert). Do not reinterpret a local durability
+        // failure as malformed remote input and commit partial custody.
+        Err(Error::Unavailable) => return Err(Error::Unavailable),
         Err(_) => {
             audit(
                 tx,
