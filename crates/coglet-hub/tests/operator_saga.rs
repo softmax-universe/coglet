@@ -29,8 +29,10 @@ mod r3;
 use lifecycle::{WAT, sign};
 
 const NOW: u64 = 1_800_000_000;
-const METHODS: [&str; 6] = [
+const METHODS: [&str; 8] = [
     "manage.patch",
+    "manage.pause",
+    "manage.step",
     "hub.install",
     "hub.start",
     "hub.stop",

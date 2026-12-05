@@ -70,6 +70,9 @@ not provide separate-process daemon access, installed R3 build qualification,
 automatic rollback, or full M3 acceptance. The `installed_basis` integration tests
 exercise actual signed receiver operations and exclusive WAL reopen in-process;
 they do not claim cross-process producer or native guest execution qualification.
+The separate [trusted-local restart composition](../coglet-hub/trusted-local-restart.md)
+uses this same in-process basis for actual changed-Wasm successor dispatch and
+native execution; it adds no cross-process basis transport or production build authority.
 
 ## Fixed gateway-origin prerequisite (trusted local opt-in)
 
