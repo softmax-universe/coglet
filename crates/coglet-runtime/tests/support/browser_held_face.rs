@@ -370,7 +370,7 @@ fn run_case(kind: &str) {
             error.contains("retired") || error.contains("fenced"),
             "{error}"
         );
-        assert!(reopened.state.dispatches.get(id).is_none());
+        assert!(!reopened.state.dispatches.contains_key(id));
         return;
     }
     let payload = match kind {
