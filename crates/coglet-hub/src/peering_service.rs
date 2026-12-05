@@ -112,13 +112,17 @@ impl Service {
         for address in driver.dial.clone() {
             let (service, endpoint) = (self.clone(), endpoint.clone());
             tasks.spawn(async move {
-                if let Ok(Ok(connection)) = tokio::time::timeout(
+                match tokio::time::timeout(
                     Duration::from_secs(10),
                     endpoint.connect(address, coglet_proto::peering::PEERING_ALPN),
                 )
                 .await
                 {
-                    service.serve(connection).await;
+                    Ok(Ok(connection)) => service.serve(connection).await,
+                    Ok(Err(error)) => {
+                        eprintln!("coglet-hub: one-shot peering dial refused: {error}")
+                    }
+                    Err(_) => eprintln!("coglet-hub: one-shot peering dial timed out"),
                 }
             });
         }
@@ -152,6 +156,8 @@ impl Service {
             )
             .await;
             if !matches!(result, Ok(Ok(ref reply)) if reply["method"] == "peer.enrolled") {
+                // Metadata-only: never log a response payload or retained route.
+                eprintln!("coglet-hub: one-shot peering enrollment refused or timed out");
                 session.revoke();
                 connection.close(1u32.into(), b"enrollment refused");
             }

@@ -294,7 +294,14 @@ pub(super) async fn run(
                     }
                     pending(&s, &remote)
                 }).await;
-                let Ok(Ok(mut jobs)) = selected else { return; };
+                let mut jobs = match selected {
+                    Ok(Ok(jobs)) => jobs,
+                    // Do not print errors containing request bodies or private data.
+                    _ => {
+                        eprintln!("coglet-hub: peering work selection stopped");
+                        return;
+                    }
+                };
                 // Denied or backpressured work cannot monopolize the four
                 // slots and starve a later independently authorized request.
                 let pivot = jobs.partition_point(|j|j.request <= cursor);
