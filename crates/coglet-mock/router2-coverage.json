@@ -202,9 +202,10 @@
       "method": "hub.health"
     },
     "inbox-boundary-queued": {
-      "status": "pending",
-      "method": "manage.* / hub.*",
-      "requirement": "current canonical methods through real receiver; durable WAL, receipt, audit or native guest oracle on both backends"
+      "status": "implemented",
+      "replacement": "native-inbox-boundary-queued",
+      "method": "hub.inbox / hub.cancel",
+      "requirement": "Actual native WAMR unresolved manage.step fences application on BOTH encrypted Kernel/MockHub links. Full original-WAL receiver ledger/audit checkpoints before healing require queued admission, actor-isolated cancellation and exact retries, no inbox append in ANY intermediate frame; actual native completion then immutable cancel retry before/after real receiver reopen. Raw trusted-local sender seam, not Kernel sender policy."
     },
     "inbox-conflicting-id": {
       "status": "implemented",

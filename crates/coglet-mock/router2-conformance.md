@@ -294,3 +294,36 @@ The legacy identity stays pending; passing this control cannot hide that gap.
 
     cargo test --locked -p coglet-runtime --features native-engine --example router2_action_peer --example router2_caps_peer
     cargo clippy --locked -p coglet-runtime --features native-engine --example router2_action_peer --example router2_caps_peer -- -D warnings
+## Native active-boundary inbox cancellation
+
+`native-inbox-boundary-queued` replaces the original `inbox-boundary-queued`
+identity without using retired methods. `router2_boundary_peer` installs a
+minimal integer-only Wasm guest on the actual DeviceHandler behind either
+backend. Its first native step commits with no host effects; its second enters
+WAMR and runs until its admitted wall budget. Readiness requires the original
+unresolved native attempt, not an artificial sleep or mock Engine latch.
+
+The same neutral schedule sends `hub.inbox`, repeats the original request,
+tries cancellation with a separately authorized foreign actor, and cancels with
+the original actor, including an exact retry. Every complete response and every
+receiver operation, intent, original request, actor scope, message hash,
+cancellation row, pending order and intervention audit is derived independently
+by `generate_router2_boundary_cases.py`. The original strict framed-CBOR WAL is
+observed after EACH response while the native guest remains unresolved, before
+any healing or recovery. All intermediate WAL states must lack an inbox append,
+not merely the final state. Inner journal checksums, chain, exact inputs/files,
+seeds, wake identity, first commit and real deadline abort are checked too.
+
+The peer awaits real guest completion, never aborts it to manufacture a boundary,
+then checks the immutable cancellation before and after a real receiver reopen.
+Corruption controls mutate actual state projections, including a transient inbox
+append in an intermediate non-journal frame. They never write or repair the
+original WAL. HOLD uses an explicit 12-second protocol timeout around a four-second
+native wall budget; the ordinary inbox/cancel requests retain their two-second
+limits. Fixture grants cover the foreign actor too: its refusal proves original
+receipt scope, not merely missing method authority.
+
+This still uses trusted-local raw sender transport. It does not qualify Kernel
+sender policy, all-method relay, queue saturation, daemon crash atomicity, or the
+qualified build/publish/replay groups. The full gate remains incomplete until
+all separately inventoried acceptance groups have real proof.

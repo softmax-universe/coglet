@@ -41,8 +41,9 @@ class Router2GateTests(unittest.TestCase):
 
     def test_full_legacy_inventory_and_explicit_pending(self):
         active, pending = gate.inventory()
-        self.assertEqual(len(active), 71)
-        self.assertEqual(len(pending), 13)
+        self.assertEqual(len(active), 72)
+        self.assertEqual(len(pending), 12)
+        self.assertNotIn("inbox-boundary-queued", pending)
         for migrated in ("pause-single-step", "single-step-requires-pause", "lifecycle-start-stop"):
             self.assertNotIn(migrated, pending)
         self.assertIn("git-push-activate", pending)
@@ -369,6 +370,43 @@ class Router2GateTests(unittest.TestCase):
             self.assertEqual(row['accept']['error']['message'], 'Runtime deadline expired before admission')
         self.assertLess(want['live_deadline'], want['router_wall_seconds'])
         self.assertEqual(len(want['checkpoints']), 5)
+
+    def test_boundary_inputs_preserve_original_ids_and_full_phase_custody(self):
+        import importlib.util
+        from unittest.mock import patch
+        path = ROOT / 'crates/coglet-runtime/tools/generate_router2_boundary_cases.py'
+        spec = importlib.util.spec_from_file_location('boundary_inputs', path)
+        assert spec is not None and spec.loader is not None
+        model = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(model)
+        with tempfile.TemporaryDirectory(prefix='router2-boundary-reproduce-') as directory:
+            destination = Path(directory)
+            with patch.object(model, 'ROOT', destination):
+                model.generate()
+            output = destination / 'conformance/hub2/native-inbox-boundary-queued.json'
+            self.assertEqual(output.read_bytes(), (ROOT / output.relative_to(destination)).read_bytes())
+        want = model.expected(b'\0asm\x01\0\0\0')
+        other = model.expected(b'\0asm\x01\0\0\0changed')
+        self.assertNotEqual(want['code_revision'], other['code_revision'])
+        self.assertNotEqual(want['snapshot_hash'], other['snapshot_hash'])
+        inbox_id = want['requests']['inbox']['correlation_id']
+        cancel_id = want['requests']['cancel']['correlation_id']
+        hold_id = want['requests']['hold']['correlation_id']
+        self.assertEqual(hold_id, '15'*16)
+        self.assertGreater(want['requests']['hold']['timeout_ms'] * 1000, want['manifest']['budgets']['wall_time_us'])
+        held, queued, cancelled, final = [want['receiver'][phase] for phase in ('held', 'queued', 'cancelled', 'final')]
+        self.assertEqual(held['pending'], [hold_id])
+        self.assertEqual(queued['pending'], [hold_id, inbox_id])
+        self.assertEqual(cancelled['pending'], [hold_id])
+        self.assertEqual(final['pending'], [])
+        self.assertEqual(cancelled['cancellations'][cancel_id]['request'], want['requests']['cancel'])
+        self.assertEqual(final['operations'][inbox_id]['receipt'], cancelled['cancellations'][cancel_id]['receipt'])
+        self.assertEqual(final['operations'][inbox_id]['receipt']['state'], 'cancelled')
+        self.assertEqual(queued['operations'][inbox_id]['receipt']['state'], 'queued')
+        self.assertNotIn(inbox_id, held['operations'])
+        self.assertNotIn('/data/inbox.jsonl', want['files'])
+        self.assertEqual(final['operations'][hold_id]['receipt']['state'], 'failed')
+        self.assertEqual([a['outcome'] for a in final['audit']], ['queued', 'applied', 'queued', 'applied', 'queued', 'queued', 'cancelled', 'failed'])
 
     def test_port_changes_only_explicit_protocol_differences(self):
         active, _ = gate.inventory()
