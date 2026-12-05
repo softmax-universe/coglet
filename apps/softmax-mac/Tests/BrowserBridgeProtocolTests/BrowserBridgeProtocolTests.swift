@@ -426,7 +426,12 @@ final class BrowserBridgeProtocolTests: XCTestCase {
         change(store)
         await consent.approve()
         if denied {
-            await expectCode("permission_denied") { _ = try await operation.value }
+            do {
+                _ = try await operation.value
+                XCTFail("revoked policy still committed")
+            } catch let error as BrowserBridgeError {
+                XCTAssertEqual(error.code, "permission_denied")
+            } catch { XCTFail("unexpected error: \(error)") }
             XCTAssertEqual(transport.operations, ["browser.prepare_commit"], "revoked nonce must never reach transport")
         } else {
             _ = try await operation.value
