@@ -3,6 +3,27 @@ use super::*;
 use crate::browser_work::BrowserOriginPin;
 use coglet_types::browser_work::BrowserBinding;
 impl RuntimeService {
+    fn browser_origin_call_key(args: &Value) -> String {
+        digest(&crate::cbor(&json!([args["turn"], args["call"], args["epoch"]])).unwrap())
+    }
+
+    /// Reconciliation must retire newly emitted requests before installing any
+    /// dispatchable successor. The original journal/actions remain immutable.
+    pub(in crate::execution) fn retire_browser_attempt_outputs(next: &mut ServiceState) {
+        for (id, action) in &next.runtime.pending_actions {
+            if action["capability"] == "intent.request"
+                && action["args"]["kind"] == "do"
+                && next
+                    .browser_custody
+                    .retired_origin_attempt_calls
+                    .contains(&Self::browser_origin_call_key(&action["args"]))
+            {
+                next.browser_custody.retired_reports.insert(id.clone());
+            }
+        }
+        next.browser_custody.retired_origin_attempt_calls.clear();
+    }
+
     pub(in crate::execution) fn browser_origin_pin(
         &self,
         session: &SurfaceSession,
@@ -109,6 +130,24 @@ impl RuntimeService {
             .as_ref()
             .is_some_and(|c| c["speech_source"] == source || c["router_source"] == source)
         {
+            // A first request may not exist yet: detached execution owns the
+            // immutable work_intent input, not a pending action. Persist only
+            // matching call metadata now, without admitting the lifecycle event
+            // or consuming its source sequence. Repeated events cannot grow the
+            // set beyond the sole unresolved attempt's input batch.
+            if let Some(attempt) = &next.runtime.unresolved_attempt {
+                for event in attempt["events"].as_array().into_iter().flatten() {
+                    if event["source"] == config.as_ref().unwrap()["speech_source"]
+                        && event["kind"] == "speech.work_intent"
+                        && event["payload"]["name"] == "face.do"
+                        && matches(&event["payload"])
+                    {
+                        next.browser_custody
+                            .retired_origin_attempt_calls
+                            .insert(Self::browser_origin_call_key(&event["payload"]));
+                    }
+                }
+            }
             ids.extend(
                 next.runtime
                     .pending_actions
@@ -127,6 +166,6 @@ impl RuntimeService {
             }
             next.browser_custody.retired_reports.insert(id.clone());
         }
-        !ids.is_empty()
+        !ids.is_empty() || !next.browser_custody.retired_origin_attempt_calls.is_empty()
     }
 }

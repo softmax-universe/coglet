@@ -1,5 +1,8 @@
 //! Trusted-host component fixtures, not signing, compiled-consumer, native
 //! enrollment, provider disclosure or portable crash-matrix qualification.
+#[cfg(all(feature = "native-engine", feature = "private-ownership-foundation"))]
+#[path = "../tests/support/browser_held_face.rs"]
+mod held_face;
 use super::*;
 use crate::browser_work::BrowserBinding;
 use coglet_types::browser_work::{BROWSER_PIN, INTENT_PIN};

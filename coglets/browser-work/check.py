@@ -60,6 +60,10 @@ def main():
          "--", "--ignored", "--nocapture"], env=env)
     if sys.platform == "linux":
         run(["cargo", "test", "--locked", "-p", "coglet-runtime", "--features",
+             "native-engine,private-ownership-foundation", "--lib",
+             "compiled_face_first_request_held_detached_", "--", "--ignored",
+             "--nocapture", "--test-threads=1"], env=env)
+        run(["cargo", "test", "--locked", "-p", "coglet-runtime", "--features",
              "native-engine,private-ownership-foundation", "--test", "device_lifecycle",
              "browser_", "--", "--ignored",
              "--nocapture"], env=env)

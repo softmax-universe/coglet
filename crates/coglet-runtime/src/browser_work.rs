@@ -192,6 +192,11 @@ pub(crate) struct BrowserCustody {
     /// Restart/lifecycle publication fences, separate from immutable receipts.
     #[serde(default)]
     pub retired_reports: std::collections::BTreeSet<String>,
+    /// Retirement of calls still inside the sole unresolved guest attempt.
+    /// Bounded by that immutable input batch; transferred to request IDs when
+    /// the authenticated observation is reconciled. No request text is retained.
+    #[serde(default)]
+    pub retired_origin_attempt_calls: std::collections::BTreeSet<String>,
     /// Pre-publication refusal of a success action. No result payload; at most
     /// one fixed public permission failure may replace that NEVER-started action.
     #[serde(default)]
