@@ -556,7 +556,8 @@ final class SoftmaxUITests: XCTestCase {
         // the complete standard-size page, without exempting any product issue;
         // separately prove policy copy reachable in the original-size window.
         let originalHeight = settings.frame.height
-        resizeSettings(settings, height: originalHeight + 180)
+        let originalWidth = settings.frame.width
+        resizeSettings(settings, height: originalHeight + 180, width: originalWidth + 200)
         for section in ["General", "Hotkey", "Audio", "Hub", "Coglets", "Updates", "Privacy", "Connected Apps"] {
             XCTAssertFalse(onboarding.exists, "Settings must not occlude unfinished onboarding")
             settings.buttons[section].click()
@@ -576,7 +577,7 @@ final class SoftmaxUITests: XCTestCase {
             let image = XCTAttachment(screenshot: settings.screenshot())
             image.name = "\(appearance)-settings-\(section)"; image.lifetime = .keepAlways; add(image)
         }
-        resizeSettings(settings, height: originalHeight)
+        resizeSettings(settings, height: originalHeight, width: originalWidth)
         revealAutomationPolicy(in: settings, attachmentName: "\(appearance)-standard-automation-scrolled")
         settings.typeText("/")
         settings.typeText("microphone")
@@ -589,16 +590,31 @@ final class SoftmaxUITests: XCTestCase {
     }
 
     @MainActor
-    private func resizeSettings(_ settings: XCUIElement, height: CGFloat) {
+    private func resizeSettings(_ settings: XCUIElement, height: CGFloat, width: CGFloat? = nil) {
+        // XCTest uses a top-left screen origin, AppKit a bottom-left origin.
+        // A bottom-edge drag alone stops at the Dock on the small CI display.
+        // Move to the usable top-left first, and never ask for offscreen size.
+        guard let screen = NSScreen.main, let primary = NSScreen.screens.first else {
+            XCTFail("Audit requires a native display"); return
+        }
+        let usable = screen.visibleFrame
+        let visible = CGRect(x: usable.minX, y: primary.frame.maxY - usable.maxY,
+                             width: usable.width, height: usable.height)
+        let targetHeight = min(height, visible.height)
+        let targetWidth = min(width ?? settings.frame.width, visible.width)
+        let titlebar = settings.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0))
+            .withOffset(CGVector(dx: 0, dy: 12))
+        titlebar.press(forDuration: 0.1, thenDragTo: titlebar.withOffset(
+            CGVector(dx: visible.minX - settings.frame.minX, dy: visible.minY - settings.frame.minY)))
         let corner = settings.coordinate(withNormalizedOffset: CGVector(dx: 1, dy: 1))
             .withOffset(CGVector(dx: -2, dy: -2))
         corner.press(forDuration: 0.1, thenDragTo: corner.withOffset(
-            CGVector(dx: 0, dy: height - settings.frame.height)))
+            CGVector(dx: targetWidth - settings.frame.width, dy: targetHeight - settings.frame.height)))
         let resized = XCTNSPredicateExpectation(predicate: NSPredicate { _, _ in
-            abs(settings.frame.height - height) < 5
+            abs(settings.frame.height - targetHeight) < 5 && abs(settings.frame.width - targetWidth) < 5
         }, object: settings)
         XCTAssertEqual(XCTWaiter.wait(for: [resized], timeout: 5), .completed,
-            "Native window must actually reach the requested audit/scrolling size")
+            "Native window must actually reach the display-bounded audit/scrolling size")
     }
 
     @MainActor
@@ -610,8 +626,9 @@ final class SoftmaxUITests: XCTestCase {
             XCTAssertTrue(toggle.waitForExistence(timeout: 5))
             reveal(toggle, in: scroll)
         }
-        let warning = settings.staticTexts[
-            "Shortcuts are unavailable until their immutable workflow effects can be reviewed. Existing name allowlists do not authorize execution."]
+        // Identifier subscripts trap above XCTest's 128-character limit.
+        let warning = settings.staticTexts.matching(NSPredicate(format: "label == %@",
+            "Shortcuts are unavailable until their immutable workflow effects can be reviewed. Existing name allowlists do not authorize execution.")).firstMatch
         XCTAssertTrue(warning.exists)
         reveal(warning, in: scroll)
         let image = XCTAttachment(screenshot: settings.screenshot())

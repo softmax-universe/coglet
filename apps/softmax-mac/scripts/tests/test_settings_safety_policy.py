@@ -75,17 +75,30 @@ class SettingsSafetyPolicy(unittest.TestCase):
     def test_automation_audit_renders_complete_group_and_preserves_scrolling(self):
         source = (ROOT / 'Tests/SoftmaxUITests/SoftmaxUITests.swift').read_text()
         audit = source.split('private func auditOnboardingAndSettings(', 1)[1].split('private func resizeSettings(', 1)[0]
-        self.assertLess(audit.index('resizeSettings(settings, height: originalHeight + 180)'),
+        self.assertLess(audit.index('resizeSettings(settings, height: originalHeight + 180, width: originalWidth + 200)'),
                         audit.index('viewport.contains(settings.groups["Connected Apps settings"].frame)'))
         settings_audit = audit.split('for section in [', 1)[1]
         self.assertLess(settings_audit.index('viewport.contains(settings.groups["Connected Apps settings"].frame)'),
                         settings_audit.index('try app.performAccessibilityAudit'))
         self.assertIn('return self.isSystemChrome(issue)', audit)
-        self.assertIn('resizeSettings(settings, height: originalHeight)', audit)
+        self.assertIn('resizeSettings(settings, height: originalHeight, width: originalWidth)', audit)
+        resize = source.split('private func resizeSettings(', 1)[1].split('private func revealAutomationPolicy(', 1)[0]
+        self.assertIn('screen.visibleFrame', resize)
+        self.assertIn('titlebar.press(', resize)
+        self.assertIn('min(height, visible.height)', resize)
+        self.assertIn('min(width ?? settings.frame.width, visible.width)', resize)
+        self.assertIn('abs(settings.frame.width - targetWidth)', resize)
         self.assertIn('standard-automation-scrolled', audit)
         self.assertIn('largest-automation-scrolled', source)
         chrome = source.split('private func isSystemChrome(', 1)[1].split('func testOnboardingAndEverySettingsSectionAccessibilityAudit', 1)[0]
         self.assertNotIn('.contrast', chrome)
+
+    def test_long_automation_warning_uses_predicate_not_identifier_subscript(self):
+        source = (ROOT / 'Tests/SoftmaxUITests/SoftmaxUITests.swift').read_text()
+        reveal = source.split('private func revealAutomationPolicy(', 1)[1].split('private func reveal(', 1)[0]
+        self.assertIn('settings.staticTexts.matching(NSPredicate(format: "label == %@",', reveal)
+        self.assertNotIn('settings.staticTexts[', reveal)
+        self.assertIn('Existing name allowlists do not authorize execution.', reveal)
 
     def test_isolated_automation_tests_exclude_app_settings_ui(self):
         project = (ROOT / 'project.yml').read_text()
