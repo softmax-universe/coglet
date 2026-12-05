@@ -50,6 +50,11 @@ mod surface;
 #[cfg(feature = "native-engine")]
 mod wasi;
 #[cfg(feature = "native-engine")]
+pub use execution::guest_read_return::{
+    GuestReadOrigin, GuestReadReturnBoundary, GuestReadReturnCancellation, GuestReadReturnConsumer,
+    GuestReadReturnRelease,
+};
+#[cfg(feature = "native-engine")]
 pub use execution::native_engine::{NativeEngine, NativeSchedule};
 pub use execution::supervisor_clock_sample;
 pub use execution::{Engine, EngineReport, GatewayOriginPin, MockEngine, Runtime, RuntimeService};

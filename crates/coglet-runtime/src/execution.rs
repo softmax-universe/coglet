@@ -19,6 +19,9 @@ mod wal_admission_tests;
 pub use gateway_origin::GatewayOriginPin;
 use hash_upgrade::{database_version, historical_scope, legacy_version};
 #[cfg(feature = "native-engine")]
+#[path = "guest_read_return.rs"]
+pub(crate) mod guest_read_return;
+#[cfg(feature = "native-engine")]
 #[path = "guest_read_service.rs"]
 mod guest_read_service;
 #[cfg(all(test, feature = "native-engine"))]
@@ -337,6 +340,9 @@ pub struct RuntimeService {
     execution_sources: BTreeMap<String, crate::surface::ExecutionSourceLease>,
     #[cfg(feature = "native-engine")]
     guest_read_live: BTreeMap<String, std::sync::Arc<std::sync::atomic::AtomicBool>>,
+    /// One-shot callbacks only. Never part of cloned/serialized ServiceState.
+    #[cfg(feature = "native-engine")]
+    guest_read_returns: BTreeMap<String, guest_read_return::Registration>,
     #[cfg(feature = "device")]
     manage_executing: bool,
     #[cfg(feature = "device")]
@@ -959,6 +965,8 @@ impl RuntimeService {
             execution_sources: BTreeMap::new(),
             #[cfg(feature = "native-engine")]
             guest_read_live: BTreeMap::new(),
+            #[cfg(feature = "native-engine")]
+            guest_read_returns: BTreeMap::new(),
             #[cfg(all(test, feature = "native-engine"))]
             test_native_prepared: None,
             #[cfg(feature = "device")]
