@@ -159,6 +159,16 @@ impl OperationHandler for CrashBoundary {
 async fn operator_real_iroh_deploy_running_stop_status() {
     exercise(None, false).await;
 }
+
+#[cfg(feature = "optimizer-operator")]
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn installed_r3_uses_authenticated_operator_and_exact_native_evaluation() {
+    exercise_with_operator(None, false, true).await;
+}
+
+#[cfg(feature = "optimizer-operator")]
+#[path = "promotion/operator_installed.rs"]
+mod operator_installed;
 /// Explicit binary acceptance: build cogletd with native-engine first and supply
 /// COGLET_TEST_COGLETD. Never substitute the in-process handler for this proof.
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
@@ -197,6 +207,14 @@ mod installed_basis;
 mod managed_restart;
 
 async fn exercise(crash: Option<&'static str>, daemon: bool) {
+    exercise_with_operator(crash, daemon, false).await;
+}
+
+async fn exercise_with_operator(
+    crash: Option<&'static str>,
+    daemon: bool,
+    qualified_operator: bool,
+) {
     let root = tempfile::tempdir().unwrap();
     let router_root = root.path().join("router");
     std::fs::create_dir(&router_root).unwrap();
@@ -684,16 +702,36 @@ async fn exercise(crash: Option<&'static str>, daemon: bool) {
     assert_eq!(running["receipt"]["state"], "applied", "{running}");
     assert_eq!(running["result"]["state"], "running", "{running}");
     if crash.is_none() && !daemon {
-        installed_basis::exercise(
-            &kernel,
-            &router_root,
-            root.path(),
-            uid,
-            &handler,
-            &executor,
-            &session,
-        )
-        .await;
+        #[cfg(not(feature = "optimizer-operator"))]
+        assert!(
+            !qualified_operator,
+            "Optimizer operator feature is required"
+        );
+        #[cfg(feature = "optimizer-operator")]
+        if qualified_operator {
+            operator_installed::exercise(
+                &kernel,
+                &router_root,
+                root.path(),
+                uid,
+                &handler,
+                &executor,
+                &session,
+            )
+            .await;
+        }
+        if !qualified_operator {
+            installed_basis::exercise(
+                &kernel,
+                &router_root,
+                root.path(),
+                uid,
+                &handler,
+                &executor,
+                &session,
+            )
+            .await;
+        }
         if let Some(ready) = std::env::var_os(managed_restart::CHILD_ENV) {
             managed_restart::retain_setup(
                 root.path(),

@@ -1,7 +1,9 @@
 #!/usr/bin/env python3
 """Required H-transform publication/runtime inventory and same-run pairing.
 
-No quarantine, filtering, retries, synthetic credentials or zero-test passes.
+No quarantine, retries, synthetic credentials or zero-test passes.
+Publication/runtime suites run unfiltered; the installed operator proof is
+selected by exact name from the separate lifecycle suite.
 The live producer authenticates a protected completed GitHub run. Consumers
 execute its one admitted archive unchanged on two native architectures.
 """
@@ -29,6 +31,10 @@ BUILD_TESTS = {
     "key_isolation_source_scripts_and_repository_hooks_cannot_run",
     "pinned_float_simd_and_ambient_import_sources_remain_unqualified",
     "r3::authenticated_transform_publication_admission",
+    "r3::operator::native_operator_authentication_build_and_gate_bindings_fail_closed",
+    "r3::operator::native_operator_clock_regression_latches_and_deadline_is_not_extended",
+    "r3::operator::native_operator_factory_signature_and_exact_done_result_are_required",
+    "r3::operator::rejected_native_evaluation_is_terminal_and_wrong_environment_refuses",
     "r3::live::protected_r3_configuration_publishes_from_real_ci",
     "r3::r3_authority_races_and_retention_failure_leave_no_signed_artifact",
     "r3::r3_output_gate_failure_and_changed_admission_issuer_refused",
@@ -42,6 +48,7 @@ BUILD_TESTS = {
     "verified_fixture_is_signed_and_restart_returns_identical_artifact",
 }
 RUNTIME_TESTS = {"published_r3_runtime_journal_fs_trap_payload_chain"}
+INSTALLED_TESTS = {"installed_r3_uses_authenticated_operator_and_exact_native_evaluation"}
 RUNTIME_FILES = {"runtime.json", "records.json", "runtime.log", "r3_runtime", "r3_runtime.build.jsonl", "rustc.txt", "Cargo.lock"}
 PUBLICATION_FILES = {"publication.json", "publication.patch", "step.wasm", "runtime-setup.json", "build.log"}
 APPROVED_ENGINE = json.loads((Path(__file__).parent / "tests/build/qualified-ci.json").read_text())["runtime_engine"]
@@ -53,7 +60,7 @@ def publication_files(root):
     assert pins and all(re.fullmatch(r"[a-f0-9]{64}", pin) for pin in pins)
     for pin in pins:
         assert digest(root / "evidence" / pin) == pin
-    return PUBLICATION_FILES | {f"evidence/{pin}" for pin in pins} | {"build", "build.build.jsonl"}
+    return PUBLICATION_FILES | {f"evidence/{pin}" for pin in pins} | {"build", "build.build.jsonl", "operator_saga", "operator_saga.build.jsonl", "operator-installed.log"}
 
 
 def inventory(root):
@@ -65,12 +72,12 @@ def digest(path):
     return hashlib.sha256(path.read_bytes()).hexdigest()
 
 
-def validate_report(text, expected):
+def validate_report(text, expected, filtered=0):
     rows = re.findall(r"^test ([\w:]+) \.\.\. (\w+)$", text, re.M)
     assert len(rows) == len(expected) and {n for n, _ in rows} == expected, rows
     assert all(outcome == "ok" for _, outcome in rows), rows
     summaries = re.findall(r"test result: ok\. (\d+) passed; (\d+) failed; (\d+) ignored; (\d+) measured; (\d+) filtered out", text)
-    assert summaries == [(str(len(expected)), "0", "0", "0", "0")], summaries
+    assert summaries == [(str(len(expected)), "0", "0", "0", str(filtered))], summaries
 
 
 def identity():
@@ -140,7 +147,7 @@ def verify_runtime_pair(root, head, run_id, attempt):
     return left
 
 
-def run_inventory(target, log, expected):
+def run_inventory(target, log, expected, *, exact=False):
     built = subprocess.run(["cargo", "test", "--locked", "-p", "coglet-hub", "--features", "r3-qualification", "--test", target, "--no-run", "--message-format=json"], cwd=ROOT, capture_output=True, text=True)
     print(built.stderr, flush=True)
     built.check_returncode()
@@ -150,11 +157,20 @@ def run_inventory(target, log, expected):
     assert len(bins) == 1, bins
     shutil.copy2(bins[0], log.parent / target)
     (log.parent / f"{target}.build.jsonl").write_text(built.stdout)
-    result = subprocess.run([bins[0], "--test-threads=1"], cwd=ROOT, capture_output=True, text=True)
+    args = [bins[0], "--test-threads=1"]
+    filtered = 0
+    if exact:
+        assert len(expected) == 1
+        listed = subprocess.check_output([bins[0], "--list"], cwd=ROOT, text=True)
+        names = re.findall(r"^([\w:]+): test$", listed, re.M)
+        assert len(names) == len(set(names)) and expected <= set(names), listed
+        filtered = len(names) - len(expected)
+        args += ["--exact", next(iter(expected))]
+    result = subprocess.run(args, cwd=ROOT, capture_output=True, text=True)
     log.write_text(result.stdout + result.stderr)
     print(result.stdout + result.stderr, flush=True)
     result.check_returncode()
-    validate_report(result.stdout, expected)
+    validate_report(result.stdout, expected, filtered)
 
 
 def publication():
@@ -163,6 +179,7 @@ def publication():
     out.mkdir(parents=True, exist_ok=False)
     subprocess.run(["cargo", "build", "--locked", "-p", "coglet-transform", "--bins"], cwd=ROOT, check=True)
     run_inventory("build", out / "build.log", BUILD_TESTS)
+    run_inventory("operator_saga", out / "operator-installed.log", INSTALLED_TESTS, exact=True)
     seal(out, publication_files(out))
 
 

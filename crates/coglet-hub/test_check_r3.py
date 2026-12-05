@@ -6,6 +6,7 @@ import hashlib
 import importlib.util
 import io
 import json
+import os
 from pathlib import Path
 import re
 import subprocess
@@ -180,5 +181,48 @@ class WorkflowDiagnosticTests(unittest.TestCase):
             p=Path(d);PairTests("test_accepts_complete_identical_executed_inventory").pair(p)
             (p/"r3-runtime-x86_64-diagnostics").mkdir()
             with self.assertRaises(AssertionError):check.verify_runtime_pair(p,"a"*40,"123","1")
+
+class OperatorInventoryTests(unittest.TestCase):
+    def test_qualification_enables_default_off_native_authority(self):
+        import tomllib
+        manifest=tomllib.loads(Path(__file__).with_name("Cargo.toml").read_text())
+        self.assertEqual(manifest["features"]["default"], [])
+        self.assertIn("optimizer-operator", manifest["features"]["r3-qualification"])
+        self.assertIn("dep:coglet-gate", manifest["features"]["optimizer-operator"])
+        self.assertIs(manifest["dependencies"]["coglet-gate"]["optional"], True)
+
+    def test_publication_requires_installed_proof_before_sealing(self):
+        with tempfile.TemporaryDirectory() as d, \
+                mock.patch.dict(os.environ, {"COGLET_R3_PUBLICATION_DIR": str(Path(d)/"out")}), \
+                mock.patch.object(check.platform, "system", return_value="Linux"), \
+                mock.patch.object(check.platform, "machine", return_value="x86_64"), \
+                mock.patch.object(check.subprocess, "run"), \
+                mock.patch.object(check, "run_inventory") as run, \
+                mock.patch.object(check, "seal") as seal, \
+                mock.patch.object(check, "publication_files", return_value=set()):
+            run.side_effect = [None, RuntimeError("installed proof failed")]
+            with self.assertRaisesRegex(RuntimeError, "installed proof failed"):
+                check.publication()
+            self.assertEqual(run.call_args_list[-1], mock.call(
+                "operator_saga", Path(d)/"out/operator-installed.log", check.INSTALLED_TESTS, exact=True))
+            seal.assert_not_called()
+
+    def test_exact_inventory_refuses_missing_test(self):
+        with tempfile.TemporaryDirectory() as d:
+            p=Path(d); exe=p/"fixture"; exe.write_bytes(b"synthetic runner control")
+            build=subprocess.CompletedProcess([], 0, json.dumps({"reason":"compiler-artifact", "target":{"name":"operator_saga"}, "executable":str(exe)})+"\n", "")
+            with mock.patch.object(check.subprocess, "run", return_value=build) as run, \
+                    mock.patch.object(check.subprocess, "check_output", return_value="other: test\n"):
+                with self.assertRaises(AssertionError):
+                    check.run_inventory("operator_saga", p/"operator-installed.log", check.INSTALLED_TESTS, exact=True)
+                self.assertEqual(run.call_count, 1)
+                self.assertIn("r3-qualification", run.call_args.args[0])
+
+    def test_filtered_counts_remain_exact(self):
+        name=next(iter(check.INSTALLED_TESTS))
+        report=f"test {name} ... ok\ntest result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 4 filtered out\n"
+        check.validate_report(report, check.INSTALLED_TESTS, 4)
+        with self.assertRaises(AssertionError):
+            check.validate_report(report, check.INSTALLED_TESTS)
 
 if __name__=="__main__":unittest.main()

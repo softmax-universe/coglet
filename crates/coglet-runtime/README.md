@@ -116,8 +116,10 @@ snapshot is not a generation reservation or dispatch lease: a new generation mus
 exceed the applied/receiver floor AND the router's burned allocations, and signing
 and receiving still require fresh authority and the normal base/generation CAS.
 The ordinary policy-local methods and 64 KiB frames are unchanged. This API does
-not provide separate-process daemon access, installed R3 build qualification,
-automatic rollback, or full M3 acceptance. The `installed_basis` integration tests
+not provide separate-process daemon access, automatic rollback, or full M3
+acceptance. Installed R3 additionally requires the Router crate’s
+[trusted-local Optimizer host](../coglet-hub/optimizer-operator.md); a basis alone
+is never build or operator qualification. The `installed_basis` integration tests
 exercise actual signed receiver operations and exclusive WAL reopen in-process;
 they do not claim cross-process producer or native guest execution qualification.
 The separate [trusted-local restart composition](../coglet-hub/trusted-local-restart.md)

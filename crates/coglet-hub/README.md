@@ -246,12 +246,15 @@ operation, generation, target/device/base/router/delegation and requires dispatc
 existing one-shot signing claim before using the retained basis. Preparation stays
 outside the Store writer; runtime CAS, fresh authority, exact signed-byte retention
 and original-scope receipt reconciliation remain mandatory. Installed R3 publication
-still refuses; neither this API nor an exact-output integer fixture qualifies it.
+requires the [trusted-local Optimizer operator](optimizer-operator.md), exact native
+reexecution and the existing one-shot reserved signing claim. Neither this API
+nor an exact-output integer fixture qualifies it.
 No policy-local method, 64 KiB frame, frozen hub schema or startup flag is changed.
 The in-process operator-saga bridge uses fixture gate/build authorization, with
 seeded router burns explicitly labelled allocator controls; an unwitnessed receiver
 watermark is rejected, not forged into usable evidence. Production
-operator authority, installed-R3 replay, durable automatic LKG restore/containment
+operator authority and exact installed-R3 native replay are provided by the
+separate trusted-local embedding above; durable automatic LKG restore/containment
 and all six native M3 acceptance gates remain separate requirements. The real
 in-process installed-patch proof confirms that activation revokes its daemon's
 output gate and a same-instance enable refuses. The explicit native

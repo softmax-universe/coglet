@@ -24,6 +24,8 @@ use std::{
 };
 
 mod evidence;
+#[cfg(feature = "optimizer-operator")]
+pub mod operator;
 mod process;
 mod r3;
 #[cfg(test)]
@@ -167,6 +169,8 @@ pub struct Candidate {
     provenance: Value,
     r3: Option<r3::Built>,
     original: Vec<u8>,
+    #[cfg(feature = "optimizer-operator")]
+    installed_r3: Option<operator::InstalledQualification>,
 }
 impl Candidate {
     pub fn wasm(&self) -> &[u8] {
@@ -319,6 +323,8 @@ impl Builder {
             provenance,
             original,
             r3,
+            #[cfg(feature = "optimizer-operator")]
+            installed_r3: None,
         })
     }
 }
@@ -693,8 +699,8 @@ impl Candidate {
         )
     }
     /// Use only the immutable receiver basis retained with this exact reservation.
-    /// Does not claim dispatch or qualify installed R3; the existing publisher
-    /// still rechecks current delegation and fails R3 installed builds closed.
+    /// Installed R3 additionally requires the exact native Optimizer qualification.
+    /// Current delegation and the one-shot dispatch claim remain mandatory.
     #[allow(clippy::too_many_arguments)]
     pub fn sign_reserved_installed_and_retain(
         self,
@@ -754,10 +760,19 @@ impl Candidate {
             return Err(Error::Denied);
         }
         if let Some(staged) = staged {
-            // r3::Built::admit binds `base`, but has no installed-target replay
-            // qualification in this builder. Do not reuse initial-only proof.
+            // Initial R3 evidence alone never qualifies an installed patch. Only
+            // native evaluation plus the receiver-owned reserved dispatch opens it.
             if self.r3.is_some() {
+                if reserved.is_none() {
+                    return Err(Error::Denied);
+                }
+                #[cfg(not(feature = "optimizer-operator"))]
                 return Err(Error::Denied);
+                #[cfg(feature = "optimizer-operator")]
+                self.installed_r3
+                    .as_ref()
+                    .ok_or(Error::Denied)?
+                    .check(&staged.tree, &self.code_revision()?)?;
             }
             staged.validate()?;
             if request.base.as_deref() != Some(staged.tree.as_str()) {
@@ -778,6 +793,10 @@ impl Candidate {
         if let Some(staged) = staged {
             intent_value["domain"] = json!("coglet/build-intent/manage.patch/installed/v1");
             intent_value["staged"] = serde_json::to_value(staged)?;
+            #[cfg(feature = "optimizer-operator")]
+            if let Some(qualified) = &self.installed_r3 {
+                intent_value["native_evaluation"] = json!(qualified.evidence_ref);
+            }
         }
         let intent = hash(&serde_json::to_vec(&intent_value)?);
         if let Some(artifact) = store.retained_build(request, &intent)? {
@@ -861,6 +880,10 @@ impl Candidate {
             };
             if let Some(staged) = staged {
                 reproduction["staged"] = serde_json::to_value(staged)?;
+                #[cfg(feature = "optimizer-operator")]
+                if let Some(qualified) = &self.installed_r3 {
+                    reproduction["native_evaluation"] = json!(qualified.evidence_ref);
+                }
             }
             // Both metadata and full Patch encoding are bounded BEFORE the
             // real router signs. Preflight has exactly the same encoded shape
@@ -883,6 +906,13 @@ impl Candidate {
             )?;
             if let Some(reserved) = reserved {
                 reserved.check_builder(tx,key.public(),clock().ok_or(Error::Denied)?)?;
+                if self.r3.is_some() {
+                    #[cfg(not(feature = "optimizer-operator"))]
+                    return Err(Error::Denied);
+                    #[cfg(feature = "optimizer-operator")]
+                    self.installed_r3.as_ref().ok_or(Error::Denied)?
+                        .check(&reserved.snapshot.tree, &revision)?;
+                }
             }
             let (patch, patch_bytes) =
                 sign_patch(key, &self.target.coglet, &files, request.generation, staged)?;
