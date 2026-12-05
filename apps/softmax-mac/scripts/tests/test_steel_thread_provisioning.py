@@ -72,6 +72,16 @@ class SteelThreadProvisioningTests(unittest.TestCase):
             )
 
     def test_install_writes_dual_bindings_catalogs_and_work_router(self):
+        self._assert_install_writes_dual_bindings_catalogs_and_work_router()
+
+    def test_install_preserves_aliased_ancestor_in_work_router(self):
+        alias = self.tmp / "alias"
+        alias.symlink_to(self.tmp, target_is_directory=True)
+        self.tmp = alias / "fixtures"
+        self.tmp.mkdir(mode=0o700)
+        self._assert_install_writes_dual_bindings_catalogs_and_work_router()
+
+    def _assert_install_writes_dual_bindings_catalogs_and_work_router(self):
         out = self.tmp / "runtime"
         wal = out / "state.wal"
         hosted_hub = "1" * 64
@@ -140,7 +150,9 @@ class SteelThreadProvisioningTests(unittest.TestCase):
         )
 
         work_router = json.loads((out / "work_router.json").read_text(encoding="utf-8"))
-        self.assertEqual(work_router["hub_state_dir"], str((out / "hub_state").resolve()))
+        # Preserve the lexical path: resolving it here contradicts the installer's
+        # no-follow directory validation (and differs for macOS /var aliases).
+        self.assertEqual(work_router["hub_state_dir"], os.path.abspath(out / "hub_state"))
         self.assertEqual(
             work_router["peering"]["drive"]["peers"][f"hub:{hosted_hub}"]["addresses"],
             ["100.104.201.88:4433"],
