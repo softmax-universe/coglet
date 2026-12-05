@@ -557,11 +557,13 @@ final class SoftmaxUITests: XCTestCase {
         // separately prove policy copy reachable in the original-size window.
         let originalHeight = settings.frame.height
         let originalWidth = settings.frame.width
-        resizeSettings(settings, height: originalHeight + 180, width: originalWidth + 200)
         for section in ["General", "Hotkey", "Audio", "Hub", "Coglets", "Updates", "Privacy", "Connected Apps"] {
             XCTAssertFalse(onboarding.exists, "Settings must not occlude unfinished onboarding")
             settings.buttons[section].click()
             if section == "Connected Apps" {
+                // Only this page needs the enlarged viewport. Audit every other
+                // section at its shipping size, not a different text raster.
+                resizeSettings(settings, height: originalHeight + 180, width: originalWidth + 200)
                 let viewport = settings.scrollViews.firstMatch.frame
                 XCTAssertTrue(viewport.contains(settings.staticTexts["Connected Apps"].firstMatch.frame))
                 XCTAssertTrue(viewport.contains(settings.groups["Connected Apps settings"].frame),
@@ -606,10 +608,16 @@ final class SoftmaxUITests: XCTestCase {
             .withOffset(CGVector(dx: 0, dy: 12))
         titlebar.press(forDuration: 0.1, thenDragTo: titlebar.withOffset(
             CGVector(dx: visible.minX - settings.frame.minX, dy: visible.minY - settings.frame.minY)))
-        let corner = settings.coordinate(withNormalizedOffset: CGVector(dx: 1, dy: 1))
-            .withOffset(CGVector(dx: -2, dy: -2))
-        corner.press(forDuration: 0.1, thenDragTo: corner.withOffset(
-            CGVector(dx: targetWidth - settings.frame.width, dy: targetHeight - settings.frame.height)))
+        // The rounded lower-right corner can be transparent and miss the
+        // resize hit region. Use straight edge midpoints for both directions.
+        let right = settings.coordinate(withNormalizedOffset: CGVector(dx: 1, dy: 0.5))
+            .withOffset(CGVector(dx: -2, dy: 0))
+        right.press(forDuration: 0.1, thenDragTo: right.withOffset(
+            CGVector(dx: targetWidth - settings.frame.width, dy: 0)))
+        let bottom = settings.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 1))
+            .withOffset(CGVector(dx: 0, dy: -2))
+        bottom.press(forDuration: 0.1, thenDragTo: bottom.withOffset(
+            CGVector(dx: 0, dy: targetHeight - settings.frame.height)))
         let resized = XCTNSPredicateExpectation(predicate: NSPredicate { _, _ in
             abs(settings.frame.height - targetHeight) < 5 && abs(settings.frame.width - targetWidth) < 5
         }, object: settings)
@@ -626,10 +634,15 @@ final class SoftmaxUITests: XCTestCase {
             XCTAssertTrue(toggle.waitForExistence(timeout: 5))
             reveal(toggle, in: scroll)
         }
-        // Identifier subscripts trap above XCTest's 128-character limit.
-        let warning = settings.staticTexts.matching(NSPredicate(format: "label == %@",
+        // AppKit exposes SwiftUI Text as value, not necessarily label. Predicate
+        // values also avoid XCTest's 128-character identifier-subscript limit.
+        let warning = settings.staticTexts.matching(NSPredicate(format: "value == %@ OR label == %@",
+            "Shortcuts are unavailable until their immutable workflow effects can be reviewed. Existing name allowlists do not authorize execution.",
             "Shortcuts are unavailable until their immutable workflow effects can be reviewed. Existing name allowlists do not authorize execution.")).firstMatch
-        XCTAssertTrue(warning.exists)
+        guard warning.waitForExistence(timeout: 5) else {
+            XCTFail("The full immutable-workflow warning must be exposed by native accessibility")
+            return
+        }
         reveal(warning, in: scroll)
         let image = XCTAttachment(screenshot: settings.screenshot())
         image.name = attachmentName; image.lifetime = .keepAlways; add(image)

@@ -88,6 +88,12 @@ class SettingsSafetyPolicy(unittest.TestCase):
         self.assertIn('min(height, visible.height)', resize)
         self.assertIn('min(width ?? settings.frame.width, visible.width)', resize)
         self.assertIn('abs(settings.frame.width - targetWidth)', resize)
+        self.assertIn('CGVector(dx: 1, dy: 0.5)', resize)
+        self.assertIn('CGVector(dx: 0.5, dy: 1)', resize)
+        self.assertNotIn('CGVector(dx: 1, dy: 1)', resize)
+        # Every other section retains the shipping-size native contrast audit.
+        self.assertLess(audit.index('if section == "Connected Apps"'),
+                        audit.index('resizeSettings(settings, height: originalHeight + 180'))
         self.assertIn('standard-automation-scrolled', audit)
         self.assertIn('largest-automation-scrolled', source)
         chrome = source.split('private func isSystemChrome(', 1)[1].split('func testOnboardingAndEverySettingsSectionAccessibilityAudit', 1)[0]
@@ -96,7 +102,8 @@ class SettingsSafetyPolicy(unittest.TestCase):
     def test_long_automation_warning_uses_predicate_not_identifier_subscript(self):
         source = (ROOT / 'Tests/SoftmaxUITests/SoftmaxUITests.swift').read_text()
         reveal = source.split('private func revealAutomationPolicy(', 1)[1].split('private func reveal(', 1)[0]
-        self.assertIn('settings.staticTexts.matching(NSPredicate(format: "label == %@",', reveal)
+        self.assertIn('settings.staticTexts.matching(NSPredicate(format: "value == %@ OR label == %@",', reveal)
+        self.assertIn('guard warning.waitForExistence(timeout: 5) else {', reveal)
         self.assertNotIn('settings.staticTexts[', reveal)
         self.assertIn('Existing name allowlists do not authorize execution.', reveal)
 
