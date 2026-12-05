@@ -15,6 +15,28 @@ package_rust_helper() {
   local profile_dir="release"
 
   if [[ "${HOST_ONLY:-0}" == "1" ]]; then
+    if [[ -n "${SOFTMAX_CI_PREBUILT_HELPER_DIR:-}" ]]; then
+      local prebuilt="$SOFTMAX_CI_PREBUILT_HELPER_DIR/$bin_name"
+      [[ -f "$prebuilt" ]] || { echo "missing prebuilt helper: $prebuilt" >&2; exit 1; }
+      mkdir -p "$(dirname "$destination")"
+      local staging
+      staging="$(mktemp "$(dirname "$destination")/.${bin_name}.XXXXXX")"
+      trap 'rm -f "'"$staging"'"' EXIT
+      cp "$prebuilt" "$staging"
+      local host_arch
+      host_arch="$(uname -m)"
+      [[ "$host_arch" == "aarch64" ]] && host_arch="arm64"
+      lipo "$staging" -verify_arch "$host_arch"
+      chmod 755 "$staging"
+      if [[ "$check_wamr" == "1" ]]; then
+        local features
+        features="$("$staging" --features)"
+        [[ "$features" == "engine=wamr "* ]] || { echo "$bin_name lacks the WAMR engine: $features" >&2; exit 1; }
+      fi
+      mv -f "$staging" "$destination"
+      trap - EXIT
+      return 0
+    fi
     # Test / local-dev fast path: single host arch only; release builds never set HOST_ONLY.
     targets=("$(rustc -vV | sed -n 's/^host: //p')")
     if [[ "${COGLET_HELPER_DEV_DEBUG:-}" == "1" ]]; then

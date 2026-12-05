@@ -4,7 +4,16 @@ import sys
 import tempfile
 import unittest
 
-from softmax_mac_paths import FILES, XCFRAMEWORK_FILES, needs_mac, needs_xcframework
+from softmax_mac_paths import (
+    FILES,
+    RUNTIME_ONLY_FILES,
+    UI_APP_FILES,
+    UI_APP_PREFIXES,
+    XCFRAMEWORK_FILES,
+    needs_mac,
+    needs_ui_app,
+    needs_xcframework,
+)
 
 ROOT = pathlib.Path(__file__).resolve().parents[2]
 
@@ -71,34 +80,48 @@ class MacPathsTests(unittest.TestCase):
         gate = workflow.split('  softmax-mac-gate:', 1)[1].split('  macos:', 1)[0]
         script = gate.split('        run: |\n', 1)[1]
         script = '\n'.join(line[10:] for line in script.splitlines())
-        for paths, selected, reuse, event, build, expected in [
-            ('success', 'true', 'false', 'pull_request', 'success', True),
-            ('success', 'false', 'false', 'pull_request', 'skipped', True),
-            ('success', 'true', 'true', 'merge_group', 'skipped', True),
-            # Reuse skip is strictly forbidden outside merge_group or if macos ran/failed.
-            ('success', 'true', 'true', 'pull_request', 'skipped', False),
-            ('success', 'true', 'true', 'push', 'skipped', False),
-            ('success', 'true', 'true', 'workflow_dispatch', 'skipped', False),
-            ('success', 'true', 'true', 'merge_group', 'failure', False),
-            ('success', 'true', 'true', 'merge_group', 'success', False),
-            ('success', 'false', 'true', 'merge_group', 'skipped', False),
+        for paths, selected, ui_app, reuse, event, build, snapshots, expected in [
+            ('success', 'true', 'true', 'false', 'pull_request', 'success', 'success', True),
+            ('success', 'true', 'false', 'false', 'pull_request', 'success', 'skipped', True),
+            ('success', 'false', 'false', 'false', 'pull_request', 'skipped', 'skipped', True),
+            ('success', 'true', 'true', 'true', 'merge_group', 'skipped', 'skipped', True),
+            ('success', 'true', 'false', 'true', 'merge_group', 'skipped', 'skipped', True),
+            # Snapshots must succeed when ui_app=true and be skipped when ui_app=false or reused.
+            ('success', 'true', 'true', 'false', 'pull_request', 'success', 'failure', False),
+            ('success', 'true', 'true', 'false', 'pull_request', 'success', 'skipped', False),
+            ('success', 'true', 'false', 'false', 'pull_request', 'success', 'failure', False),
+            ('success', 'true', 'false', 'false', 'pull_request', 'success', 'success', False),
+            ('success', 'true', '', 'false', 'pull_request', 'success', 'skipped', False),
+            # Reuse skip is strictly forbidden outside merge_group or if macos/snapshots ran/failed.
+            ('success', 'true', 'true', 'true', 'pull_request', 'skipped', 'skipped', False),
+            ('success', 'true', 'true', 'true', 'push', 'skipped', 'skipped', False),
+            ('success', 'true', 'true', 'true', 'workflow_dispatch', 'skipped', 'skipped', False),
+            ('success', 'true', 'true', 'true', 'merge_group', 'failure', 'skipped', False),
+            ('success', 'true', 'true', 'true', 'merge_group', 'skipped', 'failure', False),
+            ('success', 'true', 'true', 'true', 'merge_group', 'success', 'skipped', False),
+            ('success', 'false', 'false', 'true', 'merge_group', 'skipped', 'skipped', False),
             # Classic fail-closed cases.
-            ('failure', '', 'false', 'pull_request', 'skipped', False),
-            ('cancelled', 'false', 'false', 'pull_request', 'skipped', False),
-            ('success', 'true', 'false', 'pull_request', 'failure', False),
-            ('success', 'true', 'false', 'merge_group', 'skipped', False),
-            ('success', '', 'false', 'pull_request', 'skipped', False),
-            ('success', 'false', 'false', 'pull_request', 'success', False),
-            ('success', 'true', 'bogus', 'merge_group', 'skipped', False),
+            ('failure', '', 'true', 'false', 'pull_request', 'skipped', 'skipped', False),
+            ('cancelled', 'false', 'false', 'false', 'pull_request', 'skipped', 'skipped', False),
+            ('success', 'true', 'true', 'false', 'pull_request', 'failure', 'skipped', False),
+            ('success', 'true', 'true', 'false', 'merge_group', 'skipped', 'skipped', False),
+            ('success', '', 'false', 'false', 'pull_request', 'skipped', 'skipped', False),
+            ('success', 'false', 'false', 'false', 'pull_request', 'success', 'skipped', False),
+            ('success', 'true', 'true', 'bogus', 'merge_group', 'skipped', 'skipped', False),
         ]:
-            with self.subTest(paths=paths, selected=selected, reuse=reuse, event=event, build=build):
+            with self.subTest(
+                paths=paths, selected=selected, ui_app=ui_app, reuse=reuse,
+                event=event, build=build, snapshots=snapshots,
+            ):
                 env = dict(
                     os.environ,
                     EVENT_NAME=event,
                     PATHS_RESULT=paths,
                     BUILD_SELECTED=selected,
+                    UI_APP_SELECTED=ui_app,
                     REUSE_VERIFIED=reuse,
                     BUILD_RESULT=build,
+                    SNAPSHOTS_RESULT=snapshots,
                 )
                 result = subprocess.run(['bash', '-e', '-o', 'pipefail', '-c', script], env=env)
                 self.assertEqual(result.returncode == 0, expected)
@@ -135,6 +158,61 @@ class MacPathsTests(unittest.TestCase):
             'sdk/surface-swift/Sources/Surface.swift',
             '.github/workflows/softmax-mac.yml',
         ]))
+
+    def test_ui_app_selector_skips_only_non_ffi_runtime_workspace_inputs(self):
+        # Pure non-FFI Rust runtime/Cargo workspace files still run Softmax Mac
+        # helper/socket tests (needs_mac=True) while skipping Xcode UI/app steps.
+        for path in sorted(RUNTIME_ONLY_FILES):
+            with self.subTest(runtime_only=path):
+                self.assertTrue(needs_mac([path]))
+                self.assertFalse(needs_ui_app([path]))
+        # Every UI/App, FFI header, cbindgen, and CI workflow input selects ui_app=True.
+        for path in sorted(UI_APP_FILES) + [
+            'apps/softmax-mac/Sources/SoftmaxApp/App.swift',
+            'surfaces/face-mac/Sources/Face.swift',
+            'sdk/surface-swift/Sources/Surface.swift',
+            'sdk/surface-python/coglet_surface/surface.py',
+            'crates/coglet-runtime/include/coglet_runtime.h',
+            'coglets/speech-echo/src/lib.rs',
+        ]:
+            with self.subTest(ui_app=path):
+                self.assertTrue(needs_mac([path]))
+                self.assertTrue(needs_ui_app([path]))
+        self.assertEqual(UI_APP_FILES | RUNTIME_ONLY_FILES, FILES)
+        self.assertFalse(UI_APP_FILES & RUNTIME_ONLY_FILES)
+        # CLI --ui-app flag and fail-closed invalid flag handling.
+        out_false = subprocess.check_output(
+            [sys.executable, str(ROOT / 'scripts/ci/softmax_mac_paths.py'), '--ui-app'],
+            input=b'crates/coglet-runtime/src/surface.rs\0crates/coglet-runtime/src/lib.rs\0',
+        )
+        self.assertEqual(out_false, b'false\n')
+        out_true = subprocess.check_output(
+            [sys.executable, str(ROOT / 'scripts/ci/softmax_mac_paths.py'), '--ui-app'],
+            input=b'crates/coglet-runtime/src/lib.rs\0crates/coglet-runtime/src/ffi.rs\0',
+        )
+        self.assertEqual(out_true, b'true\n')
+        bad_flag = subprocess.run(
+            [sys.executable, str(ROOT / 'scripts/ci/softmax_mac_paths.py'), '--unknown'],
+            input=b'',
+            capture_output=True,
+        )
+        self.assertEqual(bad_flag.returncode, 2)
+
+    def test_workflows_use_blacksmith_12vcpu_macos_27_and_ui_app_gates(self):
+        workflow = (ROOT / '.github/workflows/softmax-mac.yml').read_text()
+        release_wf = (ROOT / '.github/workflows/softmax-mac-release.yml').read_text()
+        macos_job = workflow.split('  macos:\n', 1)[1].split('  macos-snapshots:\n', 1)[0]
+        snapshots_job = workflow.split('  macos-snapshots:\n', 1)[1]
+        self.assertIn('runs-on: blacksmith-12vcpu-macos-27', macos_job)
+        self.assertNotIn('runs-on: macos-latest', macos_job)
+        self.assertIn('runs-on: macos-latest', snapshots_job)
+        self.assertIn("&& needs.changes.outputs.ui_app == 'true'", snapshots_job)
+        self.assertEqual(release_wf.count('runs-on: blacksmith-12vcpu-macos-27'), 2)
+        self.assertNotIn('runs-on: macos-latest', release_wf)
+        self.assertIn('ui_app=true', workflow)
+        self.assertIn('softmax_mac_paths.py --ui-app', workflow)
+        self.assertIn('--require-ui-app "$ui_app"', workflow)
+        self.assertIn('--ui-app "$BUILT_UI_APP"', workflow)
 
 
 if __name__ == '__main__':

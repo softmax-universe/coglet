@@ -36,11 +36,17 @@ class ParallelQualification(unittest.TestCase):
 
     def test_required_aggregate_executes_and_rejects_every_non_success(self):
         aggregate = jobs()['rust']
-        shell = aggregate.split('        run: |\n', 1)[1]
+        shell = aggregate.split('        run: |\n', 1)[1].split('\n      - ', 1)[0]
         dependencies = ('source', 'transform-native', 'transform-publication', 'transform-runtime-arm', 'r3-aggregate', 'rust-core', 'rust-e2e', 'factory', 'memory')
         legs = ('transform-native', 'transform-publication', 'transform-runtime-arm', 'r3-aggregate', 'rust-core', 'rust-e2e', 'factory', 'memory')
-        def run(values, run_rust='true'):
-            script = shell.replace('${{ needs.source.outputs.run-rust }}', run_rust)
+        def run(values, run_rust='true', reuse_verified='false', event='pull_request', bundle_mode='normal', workflow='rust'):
+            script = (
+                shell.replace('${{ needs.source.outputs.run-rust }}', run_rust)
+                .replace('${{ needs.source.outputs.reuse-verified }}', reuse_verified)
+                .replace('${{ github.event_name }}', event)
+                .replace("${{ inputs.bundle-mode || 'normal' }}", bundle_mode)
+                .replace('${{ github.workflow }}', workflow)
+            )
             for dep in dependencies:
                 token = '${{ needs.' + dep + '.result }}'
                 self.assertGreaterEqual(script.count(token), 1)
@@ -61,11 +67,23 @@ class ParallelQualification(unittest.TestCase):
             for result in ('failure', 'cancelled', 'success', ''):
                 with self.subTest(run_rust='false', leg=leg, result=result):
                     self.assertNotEqual(run({**skipped_legs, leg: result}, 'false'), 0)
-        # Missing or invalid run-rust output always fails closed.
+        # Verified merge_group reuse: permitted ONLY on merge_group + normal + direct rust workflow.
+        self.assertEqual(run(skipped_legs, 'true', reuse_verified='true', event='merge_group', bundle_mode='normal', workflow='rust'), 0)
+        for bad_event in ('pull_request', 'push', 'workflow_dispatch'):
+            self.assertNotEqual(run(skipped_legs, 'true', reuse_verified='true', event=bad_event), 0)
+        for bad_mode in ('prepare', 'proof'):
+            self.assertNotEqual(run(skipped_legs, 'true', reuse_verified='true', event='merge_group', bundle_mode=bad_mode), 0)
+        self.assertNotEqual(run(skipped_legs, 'true', reuse_verified='true', event='merge_group', bundle_mode='normal', workflow='dependency-mirror'), 0)
+        self.assertNotEqual(run(skipped_legs, 'false', reuse_verified='true', event='merge_group'), 0)
+        self.assertNotEqual(run({}, 'true', reuse_verified='true', event='merge_group'), 0)
+        # Missing or invalid run-rust / reuse-verified output always fails closed.
         for bad in ('', 'TRUE', 'unknown'):
             with self.subTest(run_rust=bad):
                 self.assertNotEqual(run({}, bad), 0)
                 self.assertNotEqual(run(skipped_legs, bad), 0)
+        for bad_reuse in ('TRUE', 'bogus'):
+            with self.subTest(reuse=bad_reuse):
+                self.assertNotEqual(run(skipped_legs, 'true', reuse_verified=bad_reuse, event='merge_group'), 0)
 
     def test_factory_entrypoint_once_and_core_coverage_retained(self):
         workflow = jobs()

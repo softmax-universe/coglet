@@ -19,28 +19,83 @@ on:
         default: 0
 permissions:
   contents: read
+  actions: read
 concurrency:
   group: conformance-${{ github.workflow }}-${{ inputs.bundle-mode || 'normal' }}-${{ github.event.pull_request.number || github.sha }}
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 jobs:
-  # Runs on Linux: the Swift SDK builds against Glibc as well as Darwin, so the
-  # required check does not need a macOS runner. Apple-specific coverage lives in
-  # swift.yml, which only runs when Swift-related paths change.
-  swift-codegen:
-    timeout-minutes: 30
-    runs-on: blacksmith-4vcpu-ubuntu-2404
+  changes:
+    runs-on: blacksmith-2vcpu-ubuntu-2404
+    timeout-minutes: 10
+    outputs:
+      swift-codegen: ${{ steps.paths.outputs.swift-codegen }}
+      conformance: ${{ steps.paths.outputs.conformance }}
+      tree-hash: ${{ steps.paths.outputs.tree-hash }}
+      reuse-verified: ${{ steps.paths.outputs.reuse-verified }}
     steps:
       - uses: actions/checkout@v4
         with:
           fetch-depth: 0
-      - name: Classify changed paths
+      - name: Test CI path classifier and tree-hash reuse
+        run: |
+          python3 scripts/ci/test_ci_paths.py -v
+          python3 scripts/ci/test_ci_tree_hash.py -v
+      - name: Classify changed paths and check merge_group reuse
         id: paths
         env:
           EVENT_NAME: ${{ github.event_name }}
+          WORKFLOW_NAME: ${{ github.workflow }}
           BASE_SHA: ${{ github.event.pull_request.base.sha || github.event.merge_group.base_sha }}
           HEAD_SHA: ${{ github.event.pull_request.head.sha || github.event.merge_group.head_sha }}
           BUNDLE_MODE: ${{ inputs.bundle-mode || 'normal' }}
-        run: echo "run=$(python3 scripts/ci/ci_paths.py swift-codegen)" >> "$GITHUB_OUTPUT"
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          CURRENT_RUN_ID: ${{ github.run_id }}
+          REPO_SLUG: ${{ github.repository }}
+        run: |
+          set -euo pipefail
+          run_swift="$(python3 scripts/ci/ci_paths.py swift-codegen)"
+          run_conf="$(python3 scripts/ci/ci_paths.py conformance)"
+          tree_hash=""
+          reuse_verified=false
+          if [[ "$run_conf" == true ]]; then
+            tree_hash="$(python3 scripts/ci/ci_tree_hash.py hash --suite conformance --rev HEAD)"
+            if [[ "$EVENT_NAME" == merge_group && "$BUNDLE_MODE" == normal && "$WORKFLOW_NAME" == conformance ]]; then
+              reuse_verified="$(python3 scripts/ci/ci_tree_hash.py check-reuse --suite conformance --repo "$REPO_SLUG" --tree-hash "$tree_hash" --current-run-id "$CURRENT_RUN_ID")"
+            fi
+          fi
+          {
+            echo "swift-codegen=$run_swift"
+            echo "conformance=$run_conf"
+            echo "tree-hash=$tree_hash"
+            echo "reuse-verified=$reuse_verified"
+          } >> "$GITHUB_OUTPUT"
+  # Runs on Linux: the Swift SDK builds against Glibc as well as Darwin, so the
+  # required check does not need a macOS runner. Apple-specific coverage lives in
+  # swift.yml, which only runs when Swift-related paths change.
+  swift-codegen:
+    if: always()
+    needs: [changes]
+    timeout-minutes: 30
+    runs-on: blacksmith-4vcpu-ubuntu-2404
+    steps:
+      - name: Require path classification
+        id: paths
+        run: |
+          set -euo pipefail
+          test '${{ needs.changes.result }}' = 'success'
+          case '${{ needs.changes.outputs.swift-codegen }}' in
+            true|false)
+              echo "run=${{ needs.changes.outputs.swift-codegen }}" >> "$GITHUB_OUTPUT"
+              ;;
+            *)
+              echo "Invalid swift-codegen output" >&2
+              exit 1
+              ;;
+          esac
+      - uses: actions/checkout@v4
+        if: steps.paths.outputs.run == 'true'
+        with:
+          fetch-depth: 0
       - name: Swift toolchain present (the emitter compile tests skip without swiftc)
         if: steps.paths.outputs.run == 'true'
         run: swift --version && command -v swiftc
@@ -51,20 +106,40 @@ jobs:
         if: steps.paths.outputs.run == 'true'
         run: swift test --package-path sdk/surface-swift
   conformance:
+    if: always()
+    needs: [changes]
     timeout-minutes: 180
     runs-on: blacksmith-8vcpu-ubuntu-2404
     steps:
+      - name: Require path classification and verify reuse invariants
+        id: paths
+        run: |
+          set -euo pipefail
+          test '${{ needs.changes.result }}' = 'success'
+          reuse='${{ needs.changes.outputs.reuse-verified }}'
+          case "${{ needs.changes.outputs.conformance }}:${reuse:-false}" in
+            true:false)
+              execute=true
+              ;;
+            true:true)
+              test '${{ github.event_name }}' = 'merge_group'
+              test '${{ inputs.bundle-mode || 'normal' }}' = 'normal'
+              test '${{ github.workflow }}' = 'conformance'
+              execute=false
+              ;;
+            false:false)
+              execute=false
+              ;;
+            *)
+              echo "Invalid conformance/reuse-verified state" >&2
+              exit 1
+              ;;
+          esac
+          echo "run=$execute" >> "$GITHUB_OUTPUT"
       - uses: actions/checkout@v4
+        if: steps.paths.outputs.run == 'true'
         with:
           fetch-depth: 0 # Include spec-v0 so the ABI checker verifies the freeze ref offline.
-      - name: Classify changed paths
-        id: paths
-        env:
-          EVENT_NAME: ${{ github.event_name }}
-          BASE_SHA: ${{ github.event.pull_request.base.sha || github.event.merge_group.base_sha }}
-          HEAD_SHA: ${{ github.event.pull_request.head.sha || github.event.merge_group.head_sha }}
-          BUNDLE_MODE: ${{ inputs.bundle-mode || 'normal' }}
-        run: echo "run=$(python3 scripts/ci/ci_paths.py conformance)" >> "$GITHUB_OUTPUT"
       - uses: ./.github/actions/dependency-restore
         if: steps.paths.outputs.run == 'true'
         with:
@@ -213,3 +288,35 @@ jobs:
         if: steps.paths.outputs.run == 'true' && inputs.bundle-mode == 'prepare'
         with:
           job: conformance
+      - name: Record verified Conformance CI input tree
+        if: >-
+          success()
+          && steps.paths.outputs.run == 'true'
+          && github.workflow == 'conformance'
+          && (inputs.bundle-mode || 'normal') == 'normal'
+        env:
+          EXPECTED_TREE_HASH: ${{ needs.changes.outputs.tree-hash }}
+        run: |
+          set -euo pipefail
+          actual_hash="$(python3 scripts/ci/ci_tree_hash.py hash --suite conformance --rev HEAD)"
+          test "$actual_hash" = "$EXPECTED_TREE_HASH"
+          python3 scripts/ci/ci_tree_hash.py write-attestation \
+            --output "$RUNNER_TEMP/ci-verified-conformance/attestation.json" \
+            --suite conformance \
+            --tree-hash "$actual_hash" \
+            --sha "$(git rev-parse HEAD)" \
+            --event "$GITHUB_EVENT_NAME" \
+            --run-id "$GITHUB_RUN_ID" \
+            --run-attempt "$GITHUB_RUN_ATTEMPT"
+      - name: Upload verified Conformance CI attestation
+        if: >-
+          success()
+          && steps.paths.outputs.run == 'true'
+          && github.workflow == 'conformance'
+          && (inputs.bundle-mode || 'normal') == 'normal'
+        uses: actions/upload-artifact@v4
+        with:
+          name: Verified-ci-conformance-${{ needs.changes.outputs.tree-hash }}
+          path: ${{ runner.temp }}/ci-verified-conformance/attestation.json
+          if-no-files-found: error
+          retention-days: 14
