@@ -36,18 +36,27 @@ public protocol BrowserConsentPresenting: Sendable {
 
 /// Origin lists and upload roots from Settings. Default-deny: empty allowlist admits nothing.
 public struct BrowserPolicySnapshot: Sendable, Equatable {
+    /// Native-only revision; never serialized into the extension or guest wire.
+    public var revision: UInt64
     public var allowedOrigins: [String]
     public var blockedOrigins: [String]
     public var sensitiveOrigins: [String]
     public var uploadRoots: [String]
 
     public init(allowedOrigins: [String] = [], blockedOrigins: [String] = [],
-                sensitiveOrigins: [String] = [], uploadRoots: [String] = []) {
+                sensitiveOrigins: [String] = [], uploadRoots: [String] = [], revision: UInt64 = 0) {
+        self.revision = revision
         self.allowedOrigins = allowedOrigins
         self.blockedOrigins = blockedOrigins
         self.sensitiveOrigins = sensitiveOrigins
         self.uploadRoots = uploadRoots
     }
+}
+
+/// Serializes the final synchronous transport send with Settings mutation. A snapshot check
+/// followed by an unlocked send would leave a policy-revocation TOCTOU window.
+public protocol BrowserPolicyAuthority: Sendable {
+    func dispatch(ifCurrent snapshot: BrowserPolicySnapshot, _ send: () throws -> Void) throws
 }
 
 public typealias BrowserEventHandler = @Sendable (String, CBORValue) -> Void
@@ -78,6 +87,7 @@ public actor BrowserBridgeAdapter {
     public static let maxFrameStoreOwners = 64
 
     private let policy: @Sendable () -> BrowserPolicySnapshot
+    private let policyAuthority: (any BrowserPolicyAuthority)?
     private let consent: any BrowserConsentPresenting
     private let frameStore: PrivateFrameStore
     private let requestTimeoutNs: UInt64
@@ -98,9 +108,11 @@ public actor BrowserBridgeAdapter {
         consent: any BrowserConsentPresenting,
         frameStore: PrivateFrameStore = PrivateFrameStore(),
         requestTimeoutNs: UInt64 = BrowserBridgeAdapter.requestTimeoutNs,
-        eventHandler: BrowserEventHandler? = nil
+        eventHandler: BrowserEventHandler? = nil,
+        policyAuthority: (any BrowserPolicyAuthority)? = nil
     ) {
         self.policy = policy
+        self.policyAuthority = policyAuthority
         self.consent = consent
         self.frameStore = frameStore
         self.requestTimeoutNs = requestTimeoutNs
@@ -283,11 +295,17 @@ public actor BrowserBridgeAdapter {
         // Kill / grant replacement / Stop during the card must win: never send the nonce.
         guard authorized() else { throw BrowserBridgeError.cancelled }
 
-        // Phase 3: execute with the host-only authorization nonce.
+        // Revalidate after suspension, including upload-root revocation. Revision equality
+        // prevents remove/re-add from resurrecting an older consent authorization.
+        guard policy() == snapshot else { throw BrowserBridgeError.permissionDenied("browser policy changed during confirmation") }
+        try checkOriginAllowed(originCanonical, policy())
+
+        // Phase 3: execute with the host-only authorization nonce. The production authority
+        // holds the Settings lock through send, not just this preflight check.
         let result = try await request("browser.commit", args: .object([
             "tab_id": tabID, "nav_seq": navSeq, "step": step, "summary": .string(summary),
             "authorization_nonce": .string(nonce)
-        ]), context: context)
+        ]), context: context, dispatchPolicy: snapshot)
         return try sanitize("browser.commit", result)
     }
 
@@ -377,11 +395,11 @@ public actor BrowserBridgeAdapter {
 
     // MARK: Request plumbing
 
-    private func request(_ operation: String, args: BrowserJSON, context: BrowserTaskContext) async throws -> BrowserJSON {
-        try await requestKeepingID(operation, args: args, context: context).1
+    private func request(_ operation: String, args: BrowserJSON, context: BrowserTaskContext, dispatchPolicy: BrowserPolicySnapshot? = nil) async throws -> BrowserJSON {
+        try await requestKeepingID(operation, args: args, context: context, dispatchPolicy: dispatchPolicy).1
     }
 
-    private func requestKeepingID(_ operation: String, args: BrowserJSON, context: BrowserTaskContext) async throws -> (String, BrowserJSON) {
+    private func requestKeepingID(_ operation: String, args: BrowserJSON, context: BrowserTaskContext, dispatchPolicy: BrowserPolicySnapshot? = nil) async throws -> (String, BrowserJSON) {
         guard let transport else { throw BrowserBridgeError.unavailable("browser extension is not connected") }
         let id = try BrowserRandom.hex(bytes: 16)
         let data = try BrowserEnvelope.encodeRequest(id: id, operation: operation, args: args, context: context)
@@ -393,7 +411,18 @@ public actor BrowserBridgeAdapter {
                 pending[id] = continuation
                 pendingOperation[id] = operation
                 if Task.isCancelled { resume(id, .failure(.cancelled)); return }
-                do { try transport.send(data) } catch { resume(id, .failure(.unavailable("send failed"))); return }
+                do {
+                    if let dispatchPolicy, let policyAuthority {
+                        try policyAuthority.dispatch(ifCurrent: dispatchPolicy) { try transport.send(data) }
+                    } else {
+                        if let dispatchPolicy, policy() != dispatchPolicy {
+                            throw BrowserBridgeError.permissionDenied("browser policy changed during confirmation")
+                        }
+                        try transport.send(data)
+                    }
+                } catch let error as BrowserBridgeError {
+                    resume(id, .failure(error)); return
+                } catch { resume(id, .failure(.unavailable("send failed"))); return }
                 Task { [weak self] in
                     try? await Task.sleep(nanoseconds: timeout)
                     await self?.timeoutRequest(id)
