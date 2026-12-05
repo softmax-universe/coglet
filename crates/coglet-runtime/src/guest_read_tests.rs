@@ -181,7 +181,13 @@ fn service(
     setup: &Value,
     catalog: TrustedExtensionCatalog,
 ) -> Arc<Mutex<RuntimeService>> {
-    let mut service = RuntimeService::open_with_catalog(path, setup, 8, catalog).unwrap();
+    configured_service(
+        RuntimeService::open_with_catalog(path, setup, 8, catalog).unwrap(),
+        setup,
+    )
+}
+
+fn configured_service(mut service: RuntimeService, setup: &Value) -> Arc<Mutex<RuntimeService>> {
     service.test_clock_sample = Some(Arc::new(|| Ok(("guest-read-test".into(), 0))));
     service.supervised_now().unwrap();
     service
@@ -1435,7 +1441,6 @@ fn signed_code_cut_denies_old_reply(cut: CodeCut) {
         .unwrap()
         .remove("/data/count");
     let path = dir.path().join("wal");
-    let original = service(&path, &setup, catalog.clone());
     let key = iroh::SecretKey::from_bytes(&[37; 32]);
     let router = key.public().to_string();
     let sign = |mut patch: Value| {
@@ -1463,17 +1468,31 @@ fn signed_code_cut_denies_old_reply(cut: CodeCut) {
         "files":initial_code.iter().map(|(path, bytes)| json!({"path":path,"bytes":bytes}))
             .collect::<Vec<_>>(),
     }));
-    {
-        let mut locked = original.lock().unwrap();
-        locked
-            .managed_install(
+    // Catalog-pinned installed fixtures must establish their managed binding
+    // in the first frame, not adopt an earlier unmanaged pinned bootstrap.
+    let original = configured_service(
+        RuntimeService::open_for_install_with_catalog(
+            &path,
+            &setup,
+            8,
+            catalog.clone(),
+            (
                 &json!({"live_commit":initial_tree,"initial":initial_tree,
-                    "target":OWNER,"router":router,"patch":root_patch}),
+                "target":OWNER,"router":router,"patch":root_patch}),
                 &"0".repeat(32),
-            )
-            .unwrap();
-        locked.managed_start().unwrap();
-    }
+                &ReceiptScope {
+                    actor: "patch-owner".into(),
+                    ticket: None,
+                    method: "hub.install".into(),
+                },
+            ),
+            None,
+            &|| Ok(0),
+        )
+        .unwrap(),
+        &setup,
+    );
+    original.lock().unwrap().managed_start().unwrap();
     let mut adapter = session(&original, 1);
     adapter.pump_dispatch(0).unwrap();
     let dequeued = adapter.pop().unwrap();
