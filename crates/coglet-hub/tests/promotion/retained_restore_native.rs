@@ -5,6 +5,8 @@ use super::*;
 #[path = "retained_restore_signer.rs"]
 mod signer;
 use signer::JoinedSigner;
+#[path = "retained_restore_crash.rs"]
+mod crash;
 #[path = "retained_restore_authority.rs"]
 mod unsafe_authority;
 use coglet_hub::kernel::promotion::{BoundaryIntent, GateBinding, PromotionBoundary};
@@ -546,7 +548,10 @@ async fn proof(fail_signer: bool, late_receipt: bool) {
         .unwrap();
     assert_eq!(enrolled["type"], "reply", "{enrolled}");
     let source = root.join("source");
-    let wat = format!("{WAT}\n;; successor source revision\n");
+    let wat = format!(
+        "{}\n;; successor source revision\n",
+        guest_wat("replacement-wasm-generation-13")
+    );
     std::fs::write(source.join("guest.wat"), &wat).unwrap();
     let manifest = std::fs::read(source.join("manifest.json")).unwrap();
     let builder = coglet_hub::build::Builder::new(
@@ -767,7 +772,13 @@ async fn proof(fail_signer: bool, late_receipt: bool) {
         .unwrap_err();
     assert_eq!(outcome.revocation.lease(), RevokedLease::Revoked);
     assert!(outcome.revocation.in_flight_drained());
-    assert_eq!(outcome.revocation.durability(), RevokeDurability::Recorded);
+    assert!(
+        matches!(
+            outcome.revocation.durability(),
+            RevokeDurability::Recorded | RevokeDurability::NotRequired
+        ),
+        "a repeated revoke of an already revoked lease requires no new durable write"
+    );
     assert!(matches!(
         outcome.stop,
         Ok(StopReconciliation::Stopped { .. })

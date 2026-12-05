@@ -446,8 +446,15 @@ code tree reconstructed from the original signed patch and retained base. Its
 evidence keys identify the original outbox, dispatch receipt, policy and applied
 pins, and the qualifying health observation. A separate pointer selects the
 latest qualified snapshot for the target. The snapshots provide historical
-attested code custody. Installed staged-tip authority, data compatibility,
-dispatch authority, and restore or stop reconciliation require separate work.
+attested code custody. The optimizer-owned trusted-local in-process
+`check_promotion_probation_and_restore` / `restore_retained_lkg` composition now
+intersects that custody with a receiver-owned no-pending installed CAS basis,
+fresh rollback authority and compatibility, burned higher generation, retained
+signed bytes and original receipt reconciliation. Missing or unsafe restore stays
+output-fenced with authentic stop acknowledgement; code restore never undoes
+private data/world effects or rearms output. See
+[`retained-lkg-restore.md`](../../docs/retained-lkg-restore.md) for exact installed
+CAS semantics, terminal signing-gap fallback and native/component proof limits.
 Existing decision-only observations without a matching probation lifecycle fail
 closed. The 64 KiB local frame cap applies to signed attestation evidence.
 The `durable_probation` tests exercise UID-authenticated sockets, independent

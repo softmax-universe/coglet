@@ -547,6 +547,18 @@ impl Kernel {
             })
             .await?;
         let op = if let Some(prior) = prior {
+            // A committed claim without exact signed custody is an abandoned
+            // one-shot attempt. Never call prepare again or invent dispatch.
+            let retained = prior.clone();
+            let signed = self
+                .work(move |s| {
+                    Ok(s.store.db.query_row(
+                "SELECT EXISTS(SELECT 1 FROM promotion_restore_signed_v1 WHERE operation=?1)",
+                [retained], |r| r.get::<_, bool>(0),
+            )?)
+                })
+                .await?;
+            require(signed)?;
             prior
         } else {
             self.reconcile_restore_originals(&target, &caller, &session, authority.clone())

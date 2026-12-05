@@ -55,6 +55,14 @@ impl PromotionBoundary for JoinedSigner {
         }
         let retained = store.restore_signing_snapshot(&binding.coglet, generation)?;
         if self.fail_restore {
+            if let Some(ready) = std::env::var_os("COGLET_TEST_RESTORE_KILL_READY") {
+                std::fs::write(ready, self.root.parent().unwrap().to_str().unwrap()).unwrap();
+                // A real parent SIGKILL cuts the committed reservation before any
+                // signature. Never synthesize process-death success in this child.
+                loop {
+                    std::thread::park();
+                }
+            }
             return Err(coglet_hub::Error::Unavailable);
         }
         assert_eq!(retained.generation, 15);

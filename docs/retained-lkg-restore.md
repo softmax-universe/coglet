@@ -25,7 +25,10 @@ Queued or unknown results refuse a new restore. The in-process DeviceHandler bas
 also refuses pending code. Restore allocation uses the existing router signing
 watermark, taking one above both that allocator and the receiver's witnessed
 floor. A committed signing claim is one-shot: signer failure or process death
-leaves a gap and cannot authorize another signing attempt.
+leaves a gap and cannot authorize another signing attempt. A committed claim
+without retained signed bytes is terminally abandoned for this failed operation:
+reopen returns a fenced refusal, not a second signature. This intentionally
+chooses the acknowledged stop fallback rather than automatic signing retries.
 
 The explicitly provisioned `PromotionBoundary` signer may read
 `Store::restore_signing_snapshot(target, generation)` to obtain both exact full
@@ -36,11 +39,16 @@ signed bytes. No transport poll occurs before that commit. The existing dispatch
 worker then claims one attempt. Subsequent calls only reconcile its original
 receipt; they never resend the patch after an ambiguous attempt.
 
-Restore-specific eligibility is checked before signing retention and before every
-transport poll, including cached receipt lookup: current registration, grants,
-delegation, unended caller ticket, fresh rollback authorization, pinned authority
-revision, current policy/repository, authenticated build, compatibility and
-executable policy. Compatibility must explicitly reject code that cannot safely
+New-effect restore eligibility is checked before signing retention and every
+patch transport poll: current registration, grants, delegation, unended caller
+ticket, fresh rollback authorization, pinned authority revision, current
+policy/repository, authenticated build, compatibility and executable policy.
+Original receipt lookup (including cached replies) still requires fresh current
+registration, receipt grants, delegation, ticket and rollback authority plus exact
+original signed-byte/attempt matching. It validates immutable historical stable
+custody, not the mutable latest-LKG pointer, current build eligibility or the old
+lifecycle. Thus a late original receipt survives supersession without authorizing
+another effect; completion alone performs the matching-generation lifecycle CAS. Compatibility must explicitly reject code that cannot safely
 run against current private state. **Code restore does not undo data or external
 world effects.** There is no permissive authority implementation.
 
@@ -51,11 +59,18 @@ receiver boundary. The existing installed receiver compares a patch's `base`
 against that live code tree and uses the witnessed generation floor. This is the
 installed CAS used here. `PatchStore::staged()` is a **preinstall** row and can
 remain different from live installed code; it is not an independent authoritative
-installed staged-tip producer. This implementation does not claim an independent
-differing installed staged-tip/live-commit proof or add a speculative producer or
-wire extension for one. Any requirement for such an independent installed staged
-queue remains an unavailable producer obligation, not something this bridge
-silently authenticates from caller JSON.
+installed staged-tip producer. For this installed filesystem composition, the
+ADR's authoritative predecessor/staged-tip CAS is the receiver-owned live code
+tree at the serialized no-pending admission boundary: `PatchStore::installed_basis`
+holds the writer guard and rejects queued patch/Git operations;
+`DeviceHandler::installed_patch_basis` intersects exact runtime files/history;
+`manage_patch_receiver` independently compares the signed base against current
+runtime code at admission. The basis is an observation, not a lease: a concurrent
+code change must fail that receiving CAS. No independent installed staging queue,
+Git ref restore, or caller-authenticated JSON tip is claimed or introduced. The
+preinstall staged row can differ and is deliberately not used as the installed
+CAS base. ADR-0019 remains DRAFT; this maps its predecessor invariant to the
+supported installed filesystem mechanism, not a policy-freeze claim.
 
 ## Failure and output semantics
 
@@ -84,6 +99,17 @@ not native activation/probation qualification. Existing runtime
 `installed_basis_tracks_live_aba_not_preinstall_staging_and_reopens` exercises the
 real signed installed receiver CAS, stale-base refusal and retained preinstall/live
 distinction. Neither alone is a native end-to-end automatic LKG restore proof.
-A real healthy-stable -> failed candidate -> automatic retained restore native
-composition, plus full kill-point/authority/unsafe/fallback integration coverage,
-remains required before claiming that qualification or closing M3.
+The explicitly executed `operator_saga` retained-restore native tests join a real
+healthy-stable generation 13, signed installed successor 14, authentic revoked
+health failure, and automatic facade/Store reservation/receiver restore at 15.
+They retain the original applied receipt and exact files, keep outputs revoked,
+and reopen without another signature. Additional modes inject signed-retention
+absence (signer failure after committed reservation), actual SIGKILL while the
+signer is paused after that committed claim with independent Store reopen, and lost receipt custody
+followed by newer lifecycle/current-LKG supersession. Missing-LKG and unsafe
+compatibility controls require authentic fence/stop acknowledgement before refusal.
+These tests require an explicitly built native `COGLET_TEST_COGLETD`; protected
+rust-e2e CI executes all four with a zero-skip inventory. Gate/build authority is
+fixture-owned; initial process handoff is test-owned and the successor changes
+source/tree bytes, not executable behavior. They do not qualify private-state or
+world reversal, generic Git restore, every SIGKILL cut, or the full M3 freeze.
