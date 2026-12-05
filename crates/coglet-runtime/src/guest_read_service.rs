@@ -47,7 +47,7 @@ impl RuntimeService {
             }))
     }
 
-    fn effective_guest_reads(&self) -> &Ledger {
+    pub(super) fn effective_guest_reads(&self) -> &Ledger {
         &self
             .state
             .staged_boundary
@@ -176,6 +176,9 @@ impl RuntimeService {
         if payload["ok"] == true {
             return Err("guest read success requires private release".into());
         }
+        // No private return on negative or uncertain publication, even if the
+        // WAL write below fails. The guest's durable recovery is unchanged.
+        self.guest_read_returns.remove(id);
         let Some(next) = self.guest_read_terminal_candidate(id, payload, now)? else {
             return Ok(());
         };
@@ -339,13 +342,17 @@ impl RuntimeService {
     ) -> Result<()> {
         // Check backpressure and build the exact terminal projection before
         // persisting private custody. This projection cannot reach the guest yet.
+        // Take callback custody BEFORE any fallible persistence: uncertainty
+        // must never leave a native answer available to a later retry/reopen.
+        let registration = self.guest_read_returns.remove(id);
+        let attempt_live = self.guest_read_live.get(id).cloned();
         let Some(next) = self.guest_read_terminal_candidate(id, payload.clone(), now)? else {
             return Ok(());
         };
         let mut prepared = self.state.clone();
         prepared
             .guest_read_preparations
-            .insert(id.to_owned(), payload);
+            .insert(id.to_owned(), payload.clone());
         self.commit_dispatch(prepared)?;
         let encoded = self
             .store
@@ -378,6 +385,16 @@ impl RuntimeService {
         self.store.append_release(encoded)?;
         self.state = next;
         self.guest_read_live.remove(id);
+        if let Some(registration) = registration {
+            self.release_guest_read_return(
+                registration,
+                session,
+                pending,
+                &payload,
+                attempt_live.as_ref(),
+                publication,
+            );
+        }
         Ok(())
     }
 }

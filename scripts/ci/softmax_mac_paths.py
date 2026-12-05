@@ -39,6 +39,23 @@ FILES = {
     ".cargo/config.toml",
 }
 
+# Non-FFI Rust runtime and Cargo workspace inputs that exercise the helper/runtime
+# socket tests (`RuntimeHostTests + HelperCrashRecoveryTests`) without affecting
+# the Xcode app bundle, Swift UI, wire conformance scripts, or C FFI headers.
+RUNTIME_ONLY_FILES = frozenset({
+    "crates/coglet-runtime/examples/qualify_apple_guest.rs",
+    "crates/coglet-runtime/src/surface.rs",
+    "crates/coglet-runtime/src/lib.rs",
+    "spikes/cross-engine-hash/host-wasmtime/src/nancanon.rs",
+    "Cargo.toml",
+    "Cargo.lock",
+    "rust-toolchain.toml",
+    ".cargo/config.toml",
+})
+
+UI_APP_PREFIXES = PREFIXES
+UI_APP_FILES = frozenset(FILES - RUNTIME_ONLY_FILES)
+
 
 XCFRAMEWORK_PREFIXES = (
     "crates/coglet-runtime/include/",
@@ -56,6 +73,12 @@ def is_mac_path(path):
     return bool(path) and (path in FILES or path.startswith(PREFIXES))
 
 
+def is_ui_app_path(path):
+    return bool(path) and (
+        path in UI_APP_FILES or path.startswith(UI_APP_PREFIXES)
+    )
+
+
 def is_xcframework_path(path):
     return bool(path) and (
         path in XCFRAMEWORK_FILES or path.startswith(XCFRAMEWORK_PREFIXES)
@@ -66,6 +89,10 @@ def needs_mac(paths):
     return any(is_mac_path(path) for path in paths)
 
 
+def needs_ui_app(paths):
+    return any(is_ui_app_path(path) for path in paths)
+
+
 def needs_xcframework(paths):
     return any(is_xcframework_path(path) for path in paths)
 
@@ -73,5 +100,14 @@ def needs_xcframework(paths):
 if __name__ == "__main__":
     # NUL-delimited Git names preserve spaces/newlines and include deletions.
     paths = sys.stdin.buffer.read().decode("utf-8", errors="surrogateescape").split("\0")
-    selector = needs_xcframework if "--xcframework" in sys.argv[1:] else needs_mac
+    args = set(sys.argv[1:])
+    if len(args - {"--xcframework", "--ui-app"}) > 0 or len(args) > 1:
+        sys.stderr.write(f"Usage: {sys.argv[0]} [--xcframework | --ui-app]\n")
+        raise SystemExit(2)
+    if "--xcframework" in args:
+        selector = needs_xcframework
+    elif "--ui-app" in args:
+        selector = needs_ui_app
+    else:
+        selector = needs_mac
     print(str(selector(paths)).lower())

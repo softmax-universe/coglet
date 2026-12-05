@@ -84,6 +84,17 @@ impl CurrentSession {
         control: &Control<'_>,
         callback: impl FnOnce() -> coglet_llm::pool_http::Result<T>,
     ) -> coglet_llm::pool_http::Result<T> {
+        self.try_with_selected(control, |_| callback())
+    }
+
+    /// Internal acquisition seam: the Session is selected under the same lifetime
+    /// fence, never paired with a separately sampled gateway_session snapshot.
+    /// The borrowed Session must not escape as an authority lease.
+    pub(crate) fn try_with_selected<T>(
+        &self,
+        control: &Control<'_>,
+        callback: impl FnOnce(&Session) -> coglet_llm::pool_http::Result<T>,
+    ) -> coglet_llm::pool_http::Result<T> {
         control.check()?;
         let service = self.service.upgrade().ok_or(PoolError::Denied)?;
         let sessions = service.sessions.try_lock().map_err(|e| match e {
@@ -114,7 +125,7 @@ impl CurrentSession {
             Ok(())
         };
         check()?;
-        let result = callback()?;
+        let result = callback(&sessions.get(&self.peer).ok_or(PoolError::Denied)?.1)?;
         check()?;
         Ok(result)
     }

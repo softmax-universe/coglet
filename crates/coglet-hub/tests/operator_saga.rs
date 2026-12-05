@@ -29,8 +29,10 @@ mod r3;
 use lifecycle::{WAT, sign};
 
 const NOW: u64 = 1_800_000_000;
-const METHODS: [&str; 6] = [
+const METHODS: [&str; 8] = [
     "manage.patch",
+    "manage.pause",
+    "manage.step",
     "hub.install",
     "hub.start",
     "hub.stop",
@@ -191,6 +193,8 @@ mod emergency_native;
 mod initial_native;
 #[path = "promotion/installed_basis.rs"]
 mod installed_basis;
+#[path = "promotion/managed_restart.rs"]
+mod managed_restart;
 
 async fn exercise(crash: Option<&'static str>, daemon: bool) {
     let root = tempfile::tempdir().unwrap();
@@ -690,6 +694,20 @@ async fn exercise(crash: Option<&'static str>, daemon: bool) {
             &session,
         )
         .await;
+        if let Some(ready) = std::env::var_os(managed_restart::CHILD_ENV) {
+            managed_restart::retain_setup(
+                root.path(),
+                &executor.key,
+                &device_key,
+                &validator,
+                &target,
+                uid,
+            )
+            .await;
+            std::fs::write(ready, root.path().as_os_str().as_encoded_bytes()).unwrap();
+            // The parent kills/reaps this process at a clear-attempt boundary.
+            std::future::pending::<()>().await;
+        }
     }
     if daemon {
         use coglet_hub::kernel::promotion::local_applied::{AppliedBinding, AppliedClient};

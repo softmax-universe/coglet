@@ -20,9 +20,12 @@ fn stop_id() -> String {
     "ef".repeat(16)
 }
 pub fn profile(socket: &Path, uid: u32, actor: &str, target: &str) -> Value {
+    profile_with_stop(socket, uid, actor, target, &stop_id())
+}
+pub fn profile_with_stop(socket: &Path, uid: u32, actor: &str, target: &str, stop: &str) -> Value {
     json!({"socket":socket,"principals":[{"principal":"m3-consumer","uid":uid,
         "actor":actor,"target":target,"ticket":null,
-        "stop":{"actor":actor,"ticket":null,"operation_id":stop_id(),"params":{}}}]})
+        "stop":{"actor":actor,"ticket":null,"operation_id":stop,"params":{}}}]})
 }
 pub fn binding(socket: &Path, uid: u32, actor: &str, target: &str) -> EmergencyBinding {
     EmergencyBinding {
@@ -48,9 +51,25 @@ fn native_reply_frame_bound_includes_newline() {
     assert!(!complete_reply(""));
 }
 
-async fn raw(socket: &Path, actor: &str, target: &str, method: &str, params: Value) -> Value {
+pub(super) async fn raw(
+    socket: &Path,
+    actor: &str,
+    target: &str,
+    method: &str,
+    params: Value,
+) -> Value {
+    raw_principal(socket, actor, target, "m3-consumer", method, params).await
+}
+pub(super) async fn raw_principal(
+    socket: &Path,
+    actor: &str,
+    target: &str,
+    principal: &str,
+    method: &str,
+    params: Value,
+) -> Value {
     let frame = json!({"version":1,"method":method,"nonce":format!("native-{method}"),
-        "principal":"m3-consumer","actor":actor,"target":target,"ticket":null,"params":params});
+        "principal":principal,"actor":actor,"target":target,"ticket":null,"params":params});
     let mut s = UnixStream::connect(socket).await.unwrap();
     let mut bytes = serde_json::to_vec(&frame).unwrap();
     bytes.push(b'\n');

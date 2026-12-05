@@ -107,6 +107,78 @@ success (no injected successful receipts). Its conflicting-install control still
 requires a terminal failure; local grant/enrollment controls still require typed
 errors.
 
+## Native M3 process handoff component proof
+
+`managed_restart::managed_restart_native` is a separate explicit binary test. A
+child test process embeds the real DeviceHandler, signed initial deploy and
+installed-patch dispatch. It enables the old lease before the patch and retains
+the existing same-daemon re-enable refusal. At an authenticated clear-attempt
+boundary the shipped trusted-local `ManagedDaemon` owner revokes/drains and
+kills/reaps that process, then launches stock native `cogletd` once against the
+unchanged Authority, installed WAL, signed artifacts and router Store. Its
+`recover_closed`/`enable_recovered` methods own original stop reconciliation,
+fresh start and explicit new-gate enable, not test-owned lifecycle effects.
+See [trusted-local restart composition](trusted-local-restart.md) for required
+invariants, suggested sequencing and the dedicated single-target boundary.
+It asserts new daemon/closed gate and byte-identical original applied provenance.
+
+The old retained emergency obligation must block enable. A consumer pinned to the
+new configured stop refuses an old-stop reply; the original pinned consumer
+recovers that exact stop and the hub receipt. Only a fresh authorized start plus a
+collision-free configured stop ID enables the new closed gate. Reused stop and
+stale daemon controls refuse. The stock replacement daemon first executes the
+changed generation-13 guest through authorized pause/step, with its committed
+marker/hash/nonzero compute checked after exclusive WAL reopen. The original
+stop and fresh start clear that pause before enable; running/enabled health then
+drives real-clock durable probation to stable, retaining full-code LKG and immutable
+health history. After the owner retires the stock daemon, the trusted embedding
+reopens the same custody and admits AND dispatches a generation-14 successor
+from the real stable generation-13 basis. Unlike admission alone, the receiver
+applies its genuinely different Wasm in the original actor/ticket/method scope.
+Native `manage.step` must commit that executable's guest marker with nonzero
+compute; original-ID retry must not execute again. LKG remains unchanged. The
+basis API is in-process only, not a new socket method, and this successor's guest
+execution is distinct from daemon output-enable/probation qualification.
+
+```sh
+cargo build --locked -p coglet-transform --bins
+cargo build --locked -p coglet-runtime --features native-engine --bin cogletd
+COGLET_TEST_COGLETD="$PWD/target/debug/cogletd" cargo test --locked -p coglet-hub --test operator_saga managed_restart::managed_restart_native -- --ignored --exact --nocapture
+COGLET_TEST_COGLETD="$PWD/target/debug/cogletd" cargo test --locked -p coglet-hub --test operator_saga managed_restart::managed_restart_missed_health_native -- --ignored --exact --nocapture
+```
+
+Required invariant: the pinned 1000ms window, 10ms observation interval and 100ms
+exclusive health timeout remain unchanged. Healthy qualification requires an
+uninterrupted window of authenticated enabled observations and genuine stable/LKG
+retention; a late fresh sample cannot rescue an already expired deadline. The
+negative control deliberately withholds supervisor observations for 100ms (not
+producer heartbeat loss), then checks retained healthy evidence, expired reducer
+state, durable reserved revoke, unchanged applied code, no stable/LKG, and exact
+original configured stop reconciliation. Containment is not automatic code restore.
+
+Suggested mechanism: the healthy test uses one awaited check at a time on a 10ms
+monotonic cadence with missed ticks skipped, rather than completion-relative
+sleep or overlapping catch-up checks. In-memory wait/check timings and retained
+history are printed only after probation terminates; every successful retained
+observation must have gap and producer age below 100ms across the full window.
+Failure reporting preserves the original decision/error even if diagnostic
+collection fails. A diagnostic pass cannot explain a historical refusal whose
+reason was not retained, and must not be substituted for final-source qualification.
+
+The protected Rust core job explicitly executes both selectors and checks one pass,
+zero failures/ignores for each; ordinary Cargo runs ignore them and their private subprocess
+helper. Legacy selected source without this test is reported NOT EXECUTED/QUALIFIED.
+The process owner is shipped host-library orchestration for a trusted-local
+Optimizer embedding, not a router control loop or general OS service manager.
+Gate/build authorization remains fixture-only. The restarted daemon executes
+changed generation-13 Wasm before probation, and the reopened trusted-local
+embedding separately activates/executes a changed generation-14 successor.
+Probation observes health between these explicit guest turns, not continuous
+workload or physical-output liveness. Physical outputs, production
+Optimizer/build authority, installed R3, automatic LKG restore and the six ADR0019
+acceptance gates remain open. No output gate is reset/rearmed and no policy
+freeze/tag is authorized.
+
 ## ADR-0018 security matrix
 
 The ADR's requirement names map to these executable cases, rather than aliases

@@ -1,5 +1,7 @@
 //! Authenticated router→device lifecycle. Authority and accepted refs are never
 //! inferred from a remote proof. Boot admission precedes daemon readiness.
+#[path = "device_adapters.rs"]
+mod device_adapters;
 use crate::output_lease::OutputGate;
 use crate::policy_local::ProducerProfile;
 use crate::{
@@ -8,6 +10,7 @@ use crate::{
 };
 #[path = "browser_registration.rs"]
 mod browser_registration;
+use device_adapters::validate_adapters;
 #[path = "code_recovery.rs"]
 mod code_recovery;
 #[cfg(unix)]
@@ -198,6 +201,10 @@ pub struct AdapterConfig {
     pub binding: PathBuf,
     pub uid: u32,
     pub coglet: String,
+    /// Explicit owner-bound trusted-local policy, only honored by
+    /// `DeviceHandler::new_with_adapters` with a nonempty adapter list.
+    #[serde(default)]
+    pub grants: Option<Value>,
 }
 
 struct Inner {
@@ -210,7 +217,8 @@ struct Inner {
     services: Mutex<BTreeMap<String, Arc<Mutex<RuntimeService>>>>,
     receiver_drains: BTreeMap<String, Arc<tokio::sync::Mutex<()>>>,
     patch_recovery: BTreeMap<String, Arc<tokio::sync::Notify>>,
-    adapter_started: AtomicBool,
+    adapters: BTreeMap<String, (AdapterConfig, crate::SurfaceBinding)>,
+    adapter_started: Mutex<BTreeSet<String>>,
     /// Per-target output gates; empty without a producer profile. Every gate is
     /// created CLOSED here, before any adapter listener exists.
     gates: BTreeMap<String, Arc<OutputGate>>,
@@ -267,6 +275,19 @@ impl DeviceHandler {
         validator: impl AsRef<Path>,
         clock: Arc<dyn Fn() -> Option<u64> + Send + Sync>,
     ) -> Result<Self> {
+        Self::new_with_adapters(config, authority, validator, clock, Vec::new())
+    }
+
+    /// Finite trusted-local composition. Validate the entire set and its
+    /// installed policy before recovery tasks or listeners can expose work.
+    pub fn new_with_adapters(
+        config: DeviceConfig,
+        authority: Authority,
+        validator: impl AsRef<Path>,
+        clock: Arc<dyn Fn() -> Option<u64> + Send + Sync>,
+        adapters: Vec<AdapterConfig>,
+    ) -> Result<Self> {
+        let adapters = validate_adapters(&config, adapters)?;
         if config.hub == config.device {
             return Err("hub and device pins must differ".into());
         }
@@ -319,6 +340,7 @@ impl DeviceHandler {
                 #[cfg(feature = "private-ownership-foundation")]
                 private_pending_reads: Mutex::new(BTreeMap::new()),
                 config,
+                adapters,
                 receiver_drains,
                 patch_recovery,
                 authority,
@@ -327,7 +349,7 @@ impl DeviceHandler {
                 validator: validator.as_ref().to_owned(),
                 clock,
                 services: Mutex::new(BTreeMap::new()),
-                adapter_started: AtomicBool::new(false),
+                adapter_started: Mutex::new(BTreeSet::new()),
                 gates,
                 daemon_instance,
                 retained_here: Mutex::new(BTreeSet::new()),
@@ -353,9 +375,34 @@ impl DeviceHandler {
         for target in handler.inner.config.targets.keys() {
             handler.gateway_policy(target)?;
         }
+        // Nonmutating admission of EVERY original policy precedes any recovery
+        // driver. A bad later target cannot leave an earlier target executing.
+        if !handler.inner.adapters.is_empty() {
+            for target in handler.inner.config.targets.keys() {
+                let path = handler.wal(target);
+                if path.try_exists().map_err(|e| e.to_string())? {
+                    let store = DurableStore::open_pending(&path, false)?;
+                    let state = store.state().ok_or("incomplete original WAL")?;
+                    handler.verify_install_identity(target, &state["managed"]["identity"])?;
+                }
+            }
+        }
         handler.resume_manage_patches()?;
         handler.resume_receiver()?;
         Ok(handler)
+    }
+
+    fn effective_grants(&self, target: &str) -> Result<&Value> {
+        let grants = self
+            .inner
+            .adapters
+            .get(target)
+            .and_then(|(adapter, _)| adapter.grants.as_ref())
+            .unwrap_or(&self.inner.config.grants);
+        if grants["coglet"] != target {
+            return Err("permission_denied".into());
+        }
+        Ok(grants)
     }
 
     pub fn config(&self) -> &DeviceConfig {
@@ -633,6 +680,11 @@ impl DeviceHandler {
     }
 
     fn verify_install_identity(&self, target: &str, identity: &Value) -> Result<()> {
+        if !self.inner.adapters.is_empty()
+            && identity["config"]["grants"] != *self.effective_grants(target)?
+        {
+            return Err("installed target grants mismatch".into());
+        }
         if identity.get("initial").is_some_and(Value::is_string) {
             let router = self.inner.config.hub.to_string();
             let patch = coglet_proto::manage_patch::Patch::from_value(identity["patch"].clone())
@@ -716,7 +768,7 @@ impl DeviceHandler {
         }
         self.admit_target_manifest(coglet, setup)?;
         let catalog = pin.extension_catalog()?;
-        if setup["manifest"]["id"] != coglet || self.inner.config.grants["coglet"] != coglet {
+        if setup["manifest"]["id"] != coglet || self.effective_grants(coglet)?["coglet"] != coglet {
             return Err("permission_denied".into());
         }
         let wasm = hex::decode(
@@ -738,7 +790,7 @@ impl DeviceHandler {
             "live_commit": patch.tree,
             "config": {
                 "catalog": self.inner.config.catalog,
-                "grants": self.inner.config.grants,
+                "grants": self.effective_grants(coglet)?,
                 "wasm_sha256": digest(&wasm)
             }
         });
@@ -914,7 +966,7 @@ impl DeviceHandler {
         admit_manifest_with_profile(
             &setup["manifest"],
             &self.inner.config.catalog,
-            &self.inner.config.grants,
+            self.effective_grants(coglet)?,
             self.pin(coglet)?.contract_profile,
         )
     }
@@ -1153,7 +1205,12 @@ impl DeviceHandler {
     fn start_adapter(&self, coglet: &str) {
         #[cfg(any(target_os = "linux", target_os = "macos", target_os = "ios"))]
         {
-            let Some(adapter) = &self.inner.config.adapter else {
+            let selected = self.inner.adapters.get(coglet);
+            let Some(adapter) =
+                selected
+                    .map(|(adapter, _)| adapter)
+                    .or(self.inner.config.adapter.as_ref())
+            else {
                 return;
             };
             if adapter.coglet != coglet {
@@ -1166,11 +1223,14 @@ impl DeviceHandler {
                 eprintln!("cogletd adapter listener: no output gate for target; not started");
                 return;
             }
-            if self.inner.adapter_started.swap(true, Ordering::SeqCst) {
+            let Ok(mut started) = self.inner.adapter_started.lock() else {
+                return;
+            };
+            if !started.insert(coglet.to_owned()) {
                 return;
             }
             let Some(service) = self.share_service(coglet) else {
-                self.inner.adapter_started.store(false, Ordering::SeqCst);
+                started.remove(coglet);
                 return;
             };
             // Every launch path (including identical install receipt replay)
@@ -1181,14 +1241,15 @@ impl DeviceHandler {
                 .map(|locked| locked.managed_status()["state"] == "faulted")
                 .unwrap_or(true)
             {
-                self.inner.adapter_started.store(false, Ordering::SeqCst);
+                started.remove(coglet);
                 return;
             }
+            let binding = selected.map(|(_, binding)| binding.clone());
             let adapter = adapter.clone();
             let _ = std::thread::Builder::new()
                 .name("cogletd-adapter".into())
                 .spawn(move || {
-                    if let Err(error) = bind_adapter(adapter, service, gate) {
+                    if let Err(error) = bind_adapter(adapter, binding, service, gate) {
                         eprintln!("cogletd adapter listener: {error}");
                     }
                 });
@@ -1497,14 +1558,18 @@ impl DeviceHandler {
 #[allow(unreachable_code)]
 fn bind_adapter(
     adapter: AdapterConfig,
+    binding: Option<crate::SurfaceBinding>,
     service: Arc<Mutex<RuntimeService>>,
     gate: Option<Arc<OutputGate>>,
 ) -> Result<()> {
     #[cfg(any(target_os = "linux", target_os = "macos", target_os = "ios"))]
     {
-        let binding = crate::SurfaceBinding::from_config(
-            &std::fs::read(&adapter.binding).map_err(|e| e.to_string())?,
-        )?;
+        let binding = match binding {
+            Some(binding) => binding,
+            None => crate::SurfaceBinding::from_config(
+                &std::fs::read(&adapter.binding).map_err(|e| e.to_string())?,
+            )?,
+        };
         let mut server =
             crate::socket::SurfaceListener::bind(&adapter.socket, adapter.uid, binding)?
                 .with_service(service)?;
@@ -1519,7 +1584,7 @@ fn bind_adapter(
     }
     #[cfg(not(any(target_os = "linux", target_os = "macos", target_os = "ios")))]
     {
-        let _ = (adapter, service, gate);
+        let _ = (adapter, binding, service, gate);
         Err("adapter listener requires a Unix socket transport".into())
     }
 }

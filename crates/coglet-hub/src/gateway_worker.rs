@@ -25,6 +25,7 @@ use std::{
     time::{Duration, SystemTime, UNIX_EPOCH},
 };
 type Result<T> = std::result::Result<T, String>;
+mod journal;
 
 /// Closed operator diagnostic vocabulary. Never return caller, provider, secret,
 /// record, path or transport error bytes to daemon logs.
@@ -207,71 +208,6 @@ impl Receiver for Transport {
             .map_err(|_| "gateway confirmation unavailable".into())
     }
 }
-/// Reads only committed ordinary records, never settled trace receipts. Only the
-/// exact absent next record is idle; any other refusal terminates this worker.
-fn read_record(
-    session: &Session,
-    handle: &tokio::runtime::Handle,
-    boundary: &Arc<std::sync::Mutex<Boundary>>,
-    s: &Settings,
-    step: u64,
-) -> Result<Option<Value>> {
-    let mut bytes = Vec::new();
-    let mut offset = 0u64;
-    // A record may fill 256 pages (16 MiB). The aggregate transfer allowance
-    // includes fresh per-page readiness/authority checks, not just socket I/O;
-    // the former 10s cap refused valid compiled-product records on slower hosts.
-    // Keep the 3s per-page timeout, bounded bytes and all live boundary fences.
-    let deadline = std::time::Instant::now() + Duration::from_secs(60);
-    loop {
-        boundary.lock().map_err(|_| "gateway lock")?.check()?;
-        let remaining = deadline.saturating_duration_since(std::time::Instant::now());
-        if remaining.is_zero() {
-            return Err("gateway record deadline".into());
-        }
-        let request = json!({"method":"manage.read","target":s.origin.coglet,"correlation_id":hex::encode(&iroh::SecretKey::generate().to_bytes()[..16]),
-            "timeout_ms":3000,"context":{"actor":s.actor},"params":{"path":format!("@step/{step}"),"offset":offset,"limit":65536}});
-        let reply = handle
-            .block_on(async {
-                tokio::time::timeout(
-                    remaining.min(Duration::from_secs(3)),
-                    session.request(request),
-                )
-                .await
-            })
-            .map_err(|_| "gateway read deadline")?
-            .map_err(|_| "gateway read unavailable")?;
-        if offset == 0 && reply["type"] == "error" && reply["error"]["code"] == "not_found" {
-            return Ok(None);
-        }
-        if reply["type"] != "reply" {
-            return Err("gateway record read refused".into());
-        }
-        let result = &reply["result"];
-        let text = result["text"].as_str().ok_or("gateway record text")?;
-        let next = result["next_offset"]
-            .as_u64()
-            .ok_or("gateway record offset")?;
-        let eof = result["eof"].as_bool().ok_or("gateway record eof")?;
-        if next
-            != offset
-                .checked_add(text.len() as u64)
-                .ok_or("record overflow")?
-            || text.len() > 65536
-            || (!eof && text.is_empty())
-            || bytes.len() + text.len() > 16_777_216
-        {
-            return Err("gateway invalid record page".into());
-        }
-        bytes.extend_from_slice(text.as_bytes());
-        if eof {
-            return serde_json::from_slice(&bytes)
-                .map(Some)
-                .map_err(|_| "gateway invalid record JSON".into());
-        }
-        offset = next;
-    }
-}
 fn validate_record(s: &Settings, record: &Value, step: u64, previous: &Value) -> Result<()> {
     // Database/native and boundary records are deliberately unsupported here.
     if record["version"] != "1.0"
@@ -397,6 +333,8 @@ pub fn run(
     if session.local() != hub || session.peer().to_string() != s.device {
         return Err("gateway session identity mismatch".into());
     }
+    let mut journal =
+        journal::Journal::new(&service, session.clone(), s.origin.clone(), stop.clone())?;
     let boundary = Arc::new(std::sync::Mutex::new(Boundary {
         settings: s.clone(),
         service,
@@ -473,15 +411,14 @@ pub fn run(
         inbox,
         handle: handle.clone(),
     });
-    // Cursor is volatile only: restart revalidates the complete chain and rebinds
-    // idempotently. bind_step FULL commit precedes advancement, including pump.
-    let mut step = 0u64;
-    let mut previous = Value::Null;
+    // Acquisition owns the selected authenticated source and complete origin
+    // chain. A cursor advances only after bind_step's durable transaction.
     while !stop.load(Ordering::SeqCst) {
         boundary.lock().map_err(|_| "gateway lock")?.check()?;
         authority.authorize(&s.origin.coglet)?;
-        if let Some(record) = read_record(&session, &handle, &boundary, &s, step)? {
-            validate_record(&s, &record, step, &previous)?;
+        if let Some(acquired) = journal.read_next(&handle, &boundary, &s)? {
+            let step = acquired.step();
+            let record = acquired.record();
             gateway.bind_step(
                 &StepTarget {
                     coglet: &s.origin.coglet,
@@ -489,18 +426,16 @@ pub fn run(
                     target: &s.device,
                     trace: &s.origin.trace_id,
                     step,
-                    seq_floor: committed_seq_floor(&record, &s.actor)?,
+                    seq_floor: committed_seq_floor(record, &s.actor)?,
                 },
-                &record,
+                record,
                 &mut receiver,
             )?;
+            journal.accept(acquired)?;
             if step == 0 {
-                // One content-free startup/recovery milestone, not a grant,
-                // provider outcome or runtime activation statement.
+                // Content-free recovery milestone, never a provider permission.
                 eprintln!("gateway committed origin bound");
             }
-            previous = record["record_hash"].clone();
-            step = step.checked_add(1).ok_or("gateway step overflow")?;
         }
         // Readiness is checked again by the receiver at every dispatch boundary.
         let report = gateway.pump(

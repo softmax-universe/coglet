@@ -17,6 +17,13 @@
 mod browser_joined;
 #[path = "support/browser_registration.rs"]
 mod browser_registration;
+// Keep the finite composition positives in the existing required native Linux
+// lifecycle CI invocation. The standalone target also executes on macOS (the outer
+// Linux gate here is NOT credited as Apple execution).
+#[cfg(feature = "native-engine")]
+#[path = "multi_adapter_daemon.rs"]
+mod multi_adapter_daemon;
+
 #[path = "support/installed_basis.rs"]
 mod installed_basis;
 #[path = "support/patch_receipt_custody.rs"]

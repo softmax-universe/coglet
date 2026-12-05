@@ -663,15 +663,32 @@ async def run_case(impl, suite, case):
     started = time.monotonic()
     error = None
     entered = []
+    phase = 'setup'
+    phase_started = started
+    failure_diagnostic = None
     try:
         async with asyncio.timeout(millis(case.get('timeout_ms', 10000))):
             for label in labels:
                 entered.append(label)
                 await run_hook(hooks[label].get('setup', []), env)
+            phase, phase_started = 'startup', time.monotonic()
             await asyncio.wait_for(peer.start(), millis(impl.get('connect_timeout_ms', 5000)))
+            phase, phase_started = 'timeline', time.monotonic()
             await timeline(peer, case)
     except Exception as exc:
         error = f'{type(exc).__name__}: {exc}'
+        # Sample BEFORE close kills/reaps the child. These are observations, not
+        # attribution: missing readiness cannot identify which startup await hung.
+        observed = time.monotonic()
+        failure_diagnostic = dict(
+            phase=phase, elapsed_ms=round((observed - started) * 1000, 3),
+            phase_elapsed_ms=round((observed - phase_started) * 1000, 3),
+            readiness_required='ready_line' in impl,
+            readiness_observed=(peer.ready is not None and peer.ready.done()
+                                and not peer.ready.cancelled() and peer.ready.exception() is None),
+            child_pid=peer.process.pid if peer.process is not None else None,
+            child_returncode_before_cleanup=(peer.process.returncode
+                                             if peer.process is not None else None))
     finally:
         await peer.close()
         for label in reversed(entered):
@@ -679,6 +696,9 @@ async def run_case(impl, suite, case):
                 await run_hook(hooks[label].get('teardown', []), env)
             except Exception as exc:
                 error = (error + '\n' if error else '') + f'teardown {label}: {exc}'
+    if failure_diagnostic is not None:
+        assert error is not None
+        error += '\ndiagnostic: ' + json.dumps(failure_diagnostic, sort_keys=True)
     if error and peer.stderr:
         error += '\nstderr: ' + peer.stderr.decode(errors='replace')
     return (f'{impl["name"]}.{suite}', case['name'], time.monotonic() - started, error, None)

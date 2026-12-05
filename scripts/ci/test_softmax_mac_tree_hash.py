@@ -28,8 +28,21 @@ def _make_attestation_zip(payload: dict) -> bytes:
     return buf.getvalue()
 
 
-def _macos_steps(*, attestation: bool = True, xcframework: bool = False) -> list[dict]:
-    steps = [{"name": name, "conclusion": "success"} for name in th.REQUIRED_MACOS_STEPS]
+def _macos_steps(
+    *,
+    attestation: bool = True,
+    xcframework: bool = False,
+    ui_app: bool = True,
+    runtime_host: bool = True,
+) -> list[dict]:
+    steps: list[dict] = []
+    if runtime_host:
+        steps.append({"name": th.RUNTIME_HOST_STEP_NAME, "conclusion": "success"})
+    for name in th.REQUIRED_MACOS_STEPS:
+        steps.append({
+            "name": name,
+            "conclusion": "success" if ui_app else "skipped",
+        })
     steps.append({
         "name": th.XCFRAMEWORK_STEP_NAME,
         "conclusion": "success" if xcframework else "skipped",
@@ -248,6 +261,8 @@ class ReuseVerificationTests(unittest.TestCase):
         macos_conclusion: str = "success",
         workflow_path: str = th.WORKFLOW_PATH,
         xcframework: bool = False,
+        ui_app: bool = True,
+        runtime_host: bool = True,
         attestation_tree_hash: str | None = None,
         attestation_run_id: int | None = None,
     ):
@@ -286,6 +301,7 @@ class ReuseVerificationTests(unittest.TestCase):
                 "tree_hash": attestation_tree_hash or self.tree_hash,
                 "checked_out_sha": self.c1,
                 "event_name": "pull_request",
+                "ui_app": ui_app,
                 "xcframework": xcframework,
                 "universal": False,
                 "run_id": str(attestation_run_id if attestation_run_id is not None else run_id),
@@ -314,8 +330,25 @@ class ReuseVerificationTests(unittest.TestCase):
                         "name": "macos",
                         "status": "completed",
                         "conclusion": macos_conclusion,
-                        "steps": _macos_steps(attestation=True, xcframework=xcframework),
-                    }
+                        "steps": _macos_steps(
+                            attestation=True,
+                            xcframework=xcframework,
+                            ui_app=ui_app,
+                            runtime_host=runtime_host,
+                        ),
+                    },
+                    {
+                        "name": "macos-snapshots",
+                        "status": "completed",
+                        "conclusion": "success" if ui_app else "skipped",
+                        "steps": [
+                            {
+                                "name": step_name,
+                                "conclusion": "success" if ui_app else "skipped",
+                            }
+                            for step_name in th.REQUIRED_SNAPSHOT_STEPS
+                        ],
+                    },
                 ]
             },
             {},
@@ -465,6 +498,86 @@ class ReuseVerificationTests(unittest.TestCase):
             )
             self.assertTrue(ok, msg)
 
+    def test_ui_app_requirement_prevents_runtime_only_bypass_while_allowing_runtime_only_reuse(self):
+        # A runtime-only (ui_app=False) attestation MUST NEVER satisfy require_ui_app=True.
+        with _MockGitHubServer() as srv:
+            self._register_valid_artifact_run(srv, ui_app=False, runtime_host=True)
+            ok_ui_required, _ = th.check_reuse(
+                repo_slug=self.repo_slug,
+                tree_hash=self.tree_hash,
+                token="ghs_secret",
+                repo_dir=self.repo,
+                require_ui_app=True,
+                api_base=srv.api_base,
+            )
+            self.assertFalse(ok_ui_required)
+
+            # Even if job steps were forged to look like ui_app=True, payload ui_app=False is rejected.
+            jobs_route = f"/repos/{self.repo_slug}/actions/runs/1001/jobs?per_page=100"
+            srv.routes[jobs_route][1]["jobs"][0]["steps"] = _macos_steps(
+                attestation=True, xcframework=False, ui_app=True, runtime_host=True
+            )
+            ok_forged_steps, _ = th.check_reuse(
+                repo_slug=self.repo_slug,
+                tree_hash=self.tree_hash,
+                token="ghs_secret",
+                repo_dir=self.repo,
+                require_ui_app=True,
+                api_base=srv.api_base,
+            )
+            self.assertFalse(ok_forged_steps)
+
+        # Conversely, a runtime-only merge_group (require_ui_app=False) CAN reuse a
+        # verified runtime-only PR run iff RuntimeHostTests + HelperCrashRecoveryTests succeeded.
+        with _MockGitHubServer() as srv:
+            self._register_valid_artifact_run(srv, ui_app=False, runtime_host=True)
+            ok_runtime_reuse, msg = th.check_reuse(
+                repo_slug=self.repo_slug,
+                tree_hash=self.tree_hash,
+                token="ghs_secret",
+                repo_dir=self.repo,
+                require_ui_app=False,
+                api_base=srv.api_base,
+            )
+            self.assertTrue(ok_runtime_reuse, msg)
+
+        # If RuntimeHostTests was missing/skipped, require_ui_app=False rejects it too.
+        with _MockGitHubServer() as srv:
+            self._register_valid_artifact_run(srv, ui_app=False, runtime_host=False)
+            ok_missing_runtime, _ = th.check_reuse(
+                repo_slug=self.repo_slug,
+                tree_hash=self.tree_hash,
+                token="ghs_secret",
+                repo_dir=self.repo,
+                require_ui_app=False,
+                api_base=srv.api_base,
+            )
+            self.assertFalse(ok_missing_runtime)
+
+        # If macos-snapshots failed or skipped any required step, require_ui_app=True rejects it.
+        for snap_conclusion, step_conclusion in [("failure", "failure"), ("success", "skipped")]:
+            with self.subTest(snap=snap_conclusion, step=step_conclusion), _MockGitHubServer() as srv:
+                self._register_valid_artifact_run(srv, ui_app=True)
+                jobs_route = f"/repos/{self.repo_slug}/actions/runs/1001/jobs?per_page=100"
+                srv.routes[jobs_route][1]["jobs"][1] = {
+                    "name": "macos-snapshots",
+                    "status": "completed",
+                    "conclusion": snap_conclusion,
+                    "steps": [
+                        {"name": step_name, "conclusion": step_conclusion}
+                        for step_name in th.REQUIRED_SNAPSHOT_STEPS
+                    ],
+                }
+                ok_bad_snap, _ = th.check_reuse(
+                    repo_slug=self.repo_slug,
+                    tree_hash=self.tree_hash,
+                    token="ghs_secret",
+                    repo_dir=self.repo,
+                    require_ui_app=True,
+                    api_base=srv.api_base,
+                )
+                self.assertFalse(ok_bad_snap)
+
     def test_commit_fallback_accepts_push_but_never_pull_request_head_sha(self):
         art_name = th.artifact_name_for_hash(self.tree_hash)
         for event, expected in [("pull_request", False), ("push", True)]:
@@ -510,7 +623,10 @@ class ReuseVerificationTests(unittest.TestCase):
                                 "name": "macos",
                                 "status": "completed",
                                 "conclusion": "success",
-                                "steps": _macos_steps(attestation=False, xcframework=False),
+                                "steps": [
+                                    {"name": step_name, "conclusion": "success"}
+                                    for step_name in th.LEGACY_COMBINED_MACOS_STEPS
+                                ],
                             }
                         ]
                     },

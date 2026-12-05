@@ -73,6 +73,38 @@ retirement/reattach, retained-registry Service loss, live connection closure,
 wrong-role, contention, cancellation and post-effect uncertainty controls.
 They do not execute a compiled memory or fast-loop guest or a real provider.
 
+## Authenticated gateway journal acquisition
+
+The configured ordinary gateway now acquires records through a fixed-source
+journal owner. It pins the actually selected enrolled Session under the existing
+Service lifetime lock, rejects a snapshot/pin race, and serializes every async
+request poll with connection replacement/detach. Pending releases that lock;
+retirement prevents the next poll, while the existing three-second page timer
+bounds a transport that never wakes. This is not an instantaneous revocation or
+proof of remote application processing. The shared Session reset guard remains
+the transport's cancellation mechanism.
+
+Only the authenticated bounded page reader constructs its opaque acquired step.
+It validates the complete fixed code/manifest/target/trace/profile/hash chain;
+self-hashed JSON from an arbitrary caller is not an acquisition constructor.
+Absence, decoded completion and cursor acceptance also check the original live
+source. A consumer binds the original request durably before accepting the step;
+refusal leaves the cursor unchanged, and restart reacquires from step zero with
+original-ID dedup. An acquired step cannot advance another origin or connection.
+The existing 16 MiB aggregate, 64 KiB page, 60-second transfer and three-second
+page limits, readiness checks and public wire contracts remain unchanged.
+
+This is authenticated ordinary-record acquisition, not a sole-Store private
+provider owner. The configured gateway still uses its existing separate ledger.
+Full-union Query/ProviderDisclosure, current readiness/process lifetime,
+Work/memory/receiver/configuration custody, one-shot monetary claim, actual
+socket/receipt writer fencing and compiled private composition remain separate
+requirements. Private Work/provider/manage-read guards remain closed. Four
+`authenticated_journal_*` tests use actual encrypted enrollment and multipage
+requests, MockEngine ABI LLM records, SQLite binding/reopen, malformed/self-hashed
+controls and a genuinely paused transport. They do not run a compiled product
+guest, DeviceHandler or provider, and do not qualify live deployment.
+
 ## ADR-0048 production metadata slice (not private execution qualification)
 
 [memory-boundary.md](memory-boundary.md) describes the normal-build sole-Store
@@ -149,6 +181,18 @@ budget; it does not identify a historical host's particular disk/scheduler stall
 The helper is never linked into the peer or any production executable. Run the
 unchanged ten-case gate separately with `python3 crates/coglet-hub/run_conformance.py`.
 
+The required `conformance` job runs these startup controls and the separate
+real-iroh kernel registry once, without quarantine/retries. The default registry
+alone does not cover this kernel subset. Report admission requires every exact
+implementation/case identity once and zero failures/errors/skips. Failure reports
+retain setup/startup/timeline phase, elapsed times, readiness observation and
+child state sampled before cleanup, plus bounded stderr. The fixture emits
+monotonic startup phase markers only on stderr; stdout remains framed wire data.
+These observations localize future failures but do not retrospectively explain
+an earlier timeout. In particular, the retained PR427 pre-readiness timeout at
+5.023347 seconds remains an undetermined failed run, not repaired or erased by
+new instrumentation or later passing qualification.
+
 ## M3 components (not freeze or activation qualification)
 
 `Kernel::adopt_initial_promotion(uid, deploy_id, AppliedClient)` is a trusted-local
@@ -184,8 +228,14 @@ Policy remains DRAFT and no policy-v0 tag is authorized.
 `InstalledPatchBasis`, not caller JSON or preinstall staging. Under the sole Store
 writer it matches the current router/device/grant/delegation and exact reader
 actor/ticket, proposed state/tree/applied generation, original proposal base, and
-this Store's adopted initial applied identity. Later activation provenance refuses
-until separately integrated. The reservation burns strictly above live generation,
+either this Store's adopted initial applied identity or complete stable activation
+custody. The stable branch requires the current LKG generation/operation, immutable
+stable health and applied pins, original stable proposal, unpoisoned check guard,
+full reconstructed code, original signed patch, dispatch attempt and applied
+receipt. It compares the complete original applied lineage; a matching tree or
+applied receipt alone is insufficient. Historical actor/ticket stays original and
+is never remapped to the current reader. Old dispatch eligibility is not renewed.
+The reservation burns strictly above live generation,
 router burned watermark AND receiver floor; bounded immutable basis retention and
 its audit commit in that same transaction. Admission rechecks the basis after the
 reservation cut. A lost reply replays the original receipt without reallocation.
@@ -202,7 +252,22 @@ The in-process operator-saga bridge uses fixture gate/build authorization, with
 seeded router burns explicitly labelled allocator controls; an unwitnessed receiver
 watermark is rejected, not forged into usable evidence. Production
 operator authority, installed-R3 replay, durable automatic LKG restore/containment
-and all six native M3 acceptance gates remain separate requirements.
+and all six native M3 acceptance gates remain separate requirements. The real
+in-process installed-patch proof confirms that activation revokes its daemon's
+output gate and a same-instance enable refuses. The explicit native
+`managed_restart::managed_restart_native` test uses the shipped trusted-local
+`ManagedDaemon` owner for revoke/drain, kill/reap, single replacement launch and
+original-stop/fresh-start/new-gate recovery. It checks unchanged custody/provenance,
+revoked/stale/reused-stop refusal, changed generation-13 Wasm executing in stock
+`cogletd`, real-clock stable/LKG retention, then original-scope generation-14
+successor dispatch and changed Wasm executing in the reopened trusted embedding.
+This is dedicated single-target Optimizer host-library orchestration, not a router
+control loop, general OS service manager or remote opaque-basis transport. Gate/build
+authorization remains fixture-only; physical outputs, production build authority
+and all-six-gate M3 acceptance remain separate. Policy remains DRAFT. See
+[trusted-local restart composition](trusted-local-restart.md) for invariants and
+[operator-saga.md](operator-saga.md) for the
+explicit invocation; ordinary Cargo runs ignore the binary proof.
 
 `Kernel::promotion_time` is a trusted-local observation API, not a supervisor or
 activation authority. It samples the runtime's existing native BOOTTIME / Apple

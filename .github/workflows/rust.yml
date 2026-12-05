@@ -14,6 +14,7 @@ on:
         default: auto
 permissions:
   contents: read
+  actions: read
 concurrency:
   group: rust-${{ github.workflow }}-${{ inputs.bundle-mode || 'normal' }}-${{ github.event.pull_request.number || github.sha }}
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
@@ -33,6 +34,8 @@ jobs:
       memory-boundary: ${{ steps.select.outputs.memory-boundary }}
       private-foundation-required: ${{ steps.select.outputs.private-foundation-required }}
       private-foundation-boundary: ${{ steps.select.outputs.private-foundation-boundary }}
+      tree-hash: ${{ steps.reuse.outputs.tree-hash }}
+      reuse-verified: ${{ steps.reuse.outputs.reuse-verified }}
     steps:
       - uses: actions/checkout@v4
         with:
@@ -48,6 +51,7 @@ jobs:
           python3 scripts/ci/test_rust_parallel.py -v
           python3 scripts/ci/test_cargo_test_parallel.py -v
           python3 scripts/ci/test_ci_paths.py -v
+          python3 scripts/ci/test_ci_tree_hash.py -v
       - name: Select and report immutable qualification source
         id: select
         env:
@@ -58,10 +62,35 @@ jobs:
           SOURCE_HEAD_SHA: ${{ github.event.pull_request.head.sha || github.event.merge_group.head_sha }}
           SOURCE_BUNDLE_MODE: ${{ inputs.bundle-mode || 'normal' }}
         run: python3 scripts/ci/rust_source.py
+      - name: Compute Rust tree hash and check merge_group reuse
+        id: reuse
+        env:
+          EVENT_NAME: ${{ github.event_name }}
+          WORKFLOW_NAME: ${{ github.workflow }}
+          BUNDLE_MODE: ${{ inputs.bundle-mode || 'normal' }}
+          RUN_RUST: ${{ steps.select.outputs.run-rust }}
+          SELECTED_SHA: ${{ steps.select.outputs.sha }}
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          CURRENT_RUN_ID: ${{ github.run_id }}
+          REPO_SLUG: ${{ github.repository }}
+        run: |
+          set -euo pipefail
+          tree_hash=""
+          reuse_verified=false
+          if [[ "$RUN_RUST" == true ]]; then
+            tree_hash="$(python3 scripts/ci/ci_tree_hash.py hash --suite rust --rev "$SELECTED_SHA")"
+            if [[ "$EVENT_NAME" == merge_group && "$BUNDLE_MODE" == normal && "$WORKFLOW_NAME" == rust ]]; then
+              reuse_verified="$(python3 scripts/ci/ci_tree_hash.py check-reuse --suite rust --repo "$REPO_SLUG" --tree-hash "$tree_hash" --current-run-id "$CURRENT_RUN_ID")"
+            fi
+          fi
+          {
+            echo "tree-hash=$tree_hash"
+            echo "reuse-verified=$reuse_verified"
+          } >> "$GITHUB_OUTPUT"
   transform-native:
     needs: [source]
     timeout-minutes: 60
-    if: needs.source.outputs.run-rust == 'true'
+    if: needs.source.outputs.run-rust == 'true' && needs.source.outputs.reuse-verified != 'true'
     name: transform-native (${{ matrix.label }}, ${{ matrix.arch }})
     strategy:
       fail-fast: false
@@ -101,7 +130,7 @@ jobs:
   transform-publication:
     needs: [source]
     timeout-minutes: 90
-    if: needs.source.outputs.run-rust == 'true'
+    if: needs.source.outputs.run-rust == 'true' && needs.source.outputs.reuse-verified != 'true'
     runs-on: blacksmith-8vcpu-ubuntu-2404
     permissions:
       contents: read
@@ -169,7 +198,7 @@ jobs:
   transform-runtime-arm:
     needs: [source, transform-publication]
     timeout-minutes: 180
-    if: needs.source.outputs.run-rust == 'true'
+    if: needs.source.outputs.run-rust == 'true' && needs.source.outputs.reuse-verified != 'true'
     runs-on: blacksmith-4vcpu-ubuntu-2404-arm
     steps:
       - name: Report R3 generation qualification
@@ -217,7 +246,7 @@ jobs:
   factory:
     needs: [source]
     timeout-minutes: 90
-    if: needs.source.outputs.run-rust == 'true'
+    if: needs.source.outputs.run-rust == 'true' && needs.source.outputs.reuse-verified != 'true'
     # Independent runner/private target: preserve the entire owned qualification
     # while removing its serial cost from the core critical path.
     runs-on: blacksmith-8vcpu-ubuntu-2404
@@ -256,7 +285,7 @@ jobs:
   memory:
     needs: [source]
     timeout-minutes: 60
-    if: needs.source.outputs.run-rust == 'true'
+    if: needs.source.outputs.run-rust == 'true' && needs.source.outputs.reuse-verified != 'true'
     # Independent runner/private target: preserve the standalone compiled-memory
     # qualification while removing its serial cost from the rust-core critical path.
     runs-on: blacksmith-8vcpu-ubuntu-2404
@@ -305,7 +334,7 @@ jobs:
   r3-aggregate:
     needs: [source, transform-native, transform-publication, transform-runtime-arm]
     timeout-minutes: 30
-    if: always() && needs.source.outputs.run-rust == 'true'
+    if: always() && needs.source.outputs.run-rust == 'true' && needs.source.outputs.reuse-verified != 'true'
     runs-on: blacksmith-8vcpu-ubuntu-2404
     steps:
       - name: Source selection and both native architecture legs are mandatory
@@ -359,7 +388,7 @@ jobs:
   rust-core:
     needs: [source]
     timeout-minutes: 180
-    if: needs.source.outputs.run-rust == 'true'
+    if: needs.source.outputs.run-rust == 'true' && needs.source.outputs.reuse-verified != 'true'
     runs-on: blacksmith-8vcpu-ubuntu-2404
     steps:
       - uses: actions/checkout@v4
@@ -426,6 +455,24 @@ jobs:
         env:
           COGLET_PARALLEL_PROCESSES: "1"
         run: scripts/ci/cargo-test --locked -p coglet-runtime --features native-engine --test device_lifecycle
+      - name: Native M3 process handoff and healthy stable successor admission
+        run: |
+          if [ -f crates/coglet-hub/tests/promotion/managed_restart.rs ]; then
+            cargo build --locked -p coglet-runtime --features native-engine --bin cogletd
+            COGLET_TEST_COGLETD="$PWD/target/debug/cogletd" cargo test --locked -p coglet-hub --test operator_saga managed_restart::managed_restart_native -- --ignored --exact --nocapture 2>&1 | tee "$RUNNER_TEMP/m3-handoff.log"
+            python3 -c 'import pathlib, re, os; s=pathlib.Path(os.environ["RUNNER_TEMP"],"m3-handoff.log").read_text(); assert s.count("test managed_restart::managed_restart_native ... ok") == 1 and re.search(r"test result: ok\. 1 passed; 0 failed; 0 ignored;", s), "M3 handoff must execute exactly one passing, zero-skip native test"'
+            COGLET_TEST_COGLETD="$PWD/target/debug/cogletd" cargo test --locked -p coglet-hub --test operator_saga managed_restart::managed_restart_missed_health_native -- --ignored --exact --nocapture 2>&1 | tee "$RUNNER_TEMP/m3-handoff-missed-observation.log"
+            python3 -c 'import pathlib, re, os; s=pathlib.Path(os.environ["RUNNER_TEMP"],"m3-handoff-missed-observation.log").read_text(); assert s.count("test managed_restart::managed_restart_missed_health_native ... ok") == 1 and re.search(r"test result: ok\. 1 passed; 0 failed; 0 ignored;", s), "M3 missed-observation control must execute exactly one passing, zero-skip native test"'
+          else
+            echo 'M3 handoff NOT EXECUTED/QUALIFIED: selected legacy source predates proof'
+          fi
+      - name: Retain native M3 handoff execution
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: m3-handoff-${{ inputs.bundle-mode || 'normal' }}-attempt-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/m3-handoff*.log
+          if-no-files-found: warn
       - name: AOT feature fails closed under ABI v0
         run: scripts/ci/cargo-test --locked -p coglet-engine-wamr --no-default-features --features aot
       - uses: astral-sh/setup-uv@v6
@@ -457,7 +504,7 @@ jobs:
   rust-e2e:
     needs: [source]
     timeout-minutes: 120
-    if: needs.source.outputs.run-rust == 'true'
+    if: needs.source.outputs.run-rust == 'true' && needs.source.outputs.reuse-verified != 'true'
     runs-on: blacksmith-8vcpu-ubuntu-2404
     steps:
       - uses: actions/checkout@v4
@@ -559,8 +606,9 @@ jobs:
         run: |
           set -euo pipefail
           test '${{ needs.source.result }}' = 'success'
-          case '${{ needs.source.outputs.run-rust }}' in
-            true)
+          reuse='${{ needs.source.outputs.reuse-verified }}'
+          case "${{ needs.source.outputs.run-rust }}:${reuse:-false}" in
+            true:false)
               test '${{ needs.transform-native.result }}' = 'success'
               test '${{ needs.transform-publication.result }}' = 'success'
               test '${{ needs.transform-runtime-arm.result }}' = 'success'
@@ -570,7 +618,20 @@ jobs:
               test '${{ needs.factory.result }}' = 'success'
               test '${{ needs.memory.result }}' = 'success'
               ;;
-            false)
+            true:true)
+              test '${{ github.event_name }}' = 'merge_group'
+              test '${{ inputs.bundle-mode || 'normal' }}' = 'normal'
+              test '${{ github.workflow }}' = 'rust'
+              test '${{ needs.transform-native.result }}' = 'skipped'
+              test '${{ needs.transform-publication.result }}' = 'skipped'
+              test '${{ needs.transform-runtime-arm.result }}' = 'skipped'
+              test '${{ needs.r3-aggregate.result }}' = 'skipped'
+              test '${{ needs.rust-core.result }}' = 'skipped'
+              test '${{ needs.rust-e2e.result }}' = 'skipped'
+              test '${{ needs.factory.result }}' = 'skipped'
+              test '${{ needs.memory.result }}' = 'skipped'
+              ;;
+            false:false)
               test '${{ needs.transform-native.result }}' = 'skipped'
               test '${{ needs.transform-publication.result }}' = 'skipped'
               test '${{ needs.transform-runtime-arm.result }}' = 'skipped'
@@ -581,7 +642,58 @@ jobs:
               test '${{ needs.memory.result }}' = 'skipped'
               ;;
             *)
-              echo "Invalid or missing run-rust output" >&2
+              echo "Invalid or missing run-rust/reuse-verified output" >&2
               exit 1
               ;;
           esac
+      - name: Record verified Rust CI input tree
+        if: >-
+          success()
+          && github.workflow == 'rust'
+          && (inputs.bundle-mode || 'normal') == 'normal'
+          && needs.source.outputs.run-rust == 'true'
+          && needs.source.outputs.reuse-verified != 'true'
+          && needs.source.outputs.scope == 'exact-head'
+        env:
+          TREE_HASH: ${{ needs.source.outputs.tree-hash }}
+          CHECKED_OUT_SHA: ${{ needs.source.outputs.sha }}
+          EVENT_NAME: ${{ github.event_name }}
+          RUN_ID: ${{ github.run_id }}
+          RUN_ATTEMPT: ${{ github.run_attempt }}
+        run: |
+          set -euo pipefail
+          python3 - <<'PY'
+          import json, os, pathlib, re
+          tree_hash = os.environ["TREE_HASH"]
+          sha = os.environ["CHECKED_OUT_SHA"]
+          run_id = os.environ["RUN_ID"]
+          assert re.fullmatch(r"[0-9a-f]{64}", tree_hash), tree_hash
+          assert re.fullmatch(r"[0-9a-f]{40}([0-9a-f]{24})?", sha), sha
+          assert run_id.isdigit(), run_id
+          out = pathlib.Path(os.environ["RUNNER_TEMP"]) / "ci-verified-rust" / "attestation.json"
+          out.parent.mkdir(parents=True, exist_ok=True)
+          payload = {
+              "schema": 1,
+              "suite": "rust",
+              "tree_hash": tree_hash,
+              "checked_out_sha": sha,
+              "event_name": os.environ["EVENT_NAME"],
+              "run_id": run_id,
+              "run_attempt": os.environ.get("RUN_ATTEMPT", "1"),
+          }
+          out.write_text(json.dumps(payload, indent=2, sort_keys=True) + "\n", encoding="utf-8")
+          PY
+      - name: Upload verified Rust CI attestation
+        if: >-
+          success()
+          && github.workflow == 'rust'
+          && (inputs.bundle-mode || 'normal') == 'normal'
+          && needs.source.outputs.run-rust == 'true'
+          && needs.source.outputs.reuse-verified != 'true'
+          && needs.source.outputs.scope == 'exact-head'
+        uses: actions/upload-artifact@v4
+        with:
+          name: Verified-ci-rust-${{ needs.source.outputs.tree-hash }}
+          path: ${{ runner.temp }}/ci-verified-rust/attestation.json
+          if-no-files-found: error
+          retention-days: 14
