@@ -84,6 +84,17 @@ impl RuntimeService {
         event: &Value,
         now: u64,
     ) -> Result<Option<String>> {
+        self.record_surface_event_joined(session, event, now, |_| Ok(()))
+    }
+    /// Stage receiver-owned metadata in the SAME WAL commit as the ordinary
+    /// authenticated event. The closure must not perform I/O or publish state.
+    pub(super) fn record_surface_event_joined(
+        &mut self,
+        session: &SurfaceSession,
+        event: &Value,
+        now: u64,
+        join: impl FnOnce(&mut ServiceState) -> Result<()>,
+    ) -> Result<Option<String>> {
         if self.state.runtime.unresolved_attempt.is_some() {
             #[cfg(feature = "native-engine")]
             if self.native_observation_deferred() {
@@ -187,6 +198,7 @@ impl RuntimeService {
                 },
             );
         }
+        join(&mut next)?;
         self.commit_surface_state(next)?;
         Ok(heard)
     }

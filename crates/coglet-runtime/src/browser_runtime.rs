@@ -2,8 +2,8 @@
 use super::*;
 use crate::SurfaceSession;
 use crate::browser_work::{
-    BrowserAdmission, BrowserConfig, BrowserDispatchAttempt, BrowserExecutionReadiness,
-    BrowserRegistration, check_browser_grants,
+    AssignmentReceiptData, BrowserAdmission, BrowserAssignmentReceipt, BrowserConfig,
+    BrowserDispatchAttempt, BrowserExecutionReadiness, BrowserRegistration, check_browser_grants,
 };
 use coglet_types::browser_work::{KEEP_REASON, SUMMARY, TASK_LABEL, command_url};
 const CONFIG: &str = "/code/browser-work/config.json";
@@ -20,6 +20,27 @@ impl RuntimeService {
             .get(request)
             .map(|w| w.request.clone())
             .ok_or_else(|| "unavailable: browser work custody missing".into())
+    }
+    /// Historical receiver admission only. No current readiness check is made:
+    /// reconciliation must work after restart/revoke without granting new entry.
+    /// Old WAL custody without this tombstone is deliberately not an ack.
+    pub fn browser_assignment_receipt(&self, request: &str) -> Result<BrowserAssignmentReceipt> {
+        let receipt = self
+            .state
+            .browser_custody
+            .work
+            .get(request)
+            .and_then(|work| work.assignment_receipt.as_ref())
+            .ok_or("unavailable: no retained browser receiver acknowledgement")?;
+        Ok(BrowserAssignmentReceipt {
+            tuple: receipt.tuple.clone(),
+            request_digest: receipt.request_digest.clone(),
+            correlation: receipt.correlation.clone(),
+            event_sha256: receipt.event_sha256.clone(),
+            source: receipt.source.clone(),
+            grant_epoch: receipt.grant_epoch,
+            registration: receipt.registration.clone(),
+        })
     }
     /// Compare against actual authenticated installed history, never a config claim.
     pub fn check_browser_registration(&self, registration: &BrowserRegistration) -> Result<()> {
@@ -224,25 +245,48 @@ impl RuntimeService {
         if self.state.browser_custody.work.len() >= 128 {
             return Err("resource_exhausted: browser work ledger full".into());
         }
-        self.record_surface_event(router, event, now)?;
-        let mut next = self.state.clone();
-        next.browser_custody.work.insert(
-            id.to_owned(),
-            BrowserAdmission {
-                registration: registration.pin(),
-                config: c,
-                request: request.clone(),
-                request_digest: d,
-                correlation: correlation.to_owned(),
-                router_epoch: router.grant_epoch(),
-                browser_epoch: browser.grant_epoch(),
-                admitted_at: now,
-                open: None,
-                keep: None,
-                fenced: false,
-            },
-        );
-        self.commit_dispatch(next)
+        let mut tuple = request.clone();
+        for field in ["kind", "app", "text"] {
+            tuple
+                .as_object_mut()
+                .ok_or("invalid_argument: assignment tuple")?
+                .remove(field);
+        }
+        let assignment_receipt = AssignmentReceiptData {
+            tuple,
+            request_digest: d.clone(),
+            correlation: correlation.to_owned(),
+            event_sha256: digest(&cbor(event)?),
+            source: router.surface().to_owned(),
+            grant_epoch: router.grant_epoch(),
+            registration: registration.pin(),
+        };
+        let admission = BrowserAdmission {
+            registration: registration.pin(),
+            config: c,
+            request: request.clone(),
+            request_digest: d,
+            correlation: correlation.to_owned(),
+            router_epoch: router.grant_epoch(),
+            browser_epoch: browser.grant_epoch(),
+            admitted_at: now,
+            open: None,
+            keep: None,
+            fenced: false,
+            assignment_receipt: Some(assignment_receipt),
+        };
+        // The authenticated wake, source high-water and effect-entry custody
+        // must commit together. Two commits can strand a queued assignment with
+        // no custody, while the sequence ledger refuses its identical retry.
+        self.record_surface_event_joined(router, event, now, |next| {
+            let queued = next.router.entries().any(|(_, e)| e == event);
+            if !queued {
+                return Err("permission_denied: browser assignment was not queued".into());
+            }
+            next.browser_custody.work.insert(id.to_owned(), admission);
+            Ok(())
+        })?;
+        Ok(())
     }
     /// Host calls only under the original WorkRouter writer/current owner fence.
     /// Bytes are emitted once. A retained ID is audit/reconciliation, NOT resend.

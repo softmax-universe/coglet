@@ -102,6 +102,72 @@ pub(crate) struct BrowserAdmission {
     pub open: Option<String>,
     pub keep: Option<String>,
     pub fenced: bool,
+    /// Absent on historical WALs: old custody cannot be promoted to a receiver ack.
+    #[serde(default)]
+    pub assignment_receipt: Option<AssignmentReceiptData>,
+}
+/// Metadata-only receiver admission tombstone. It proves one atomic runtime WAL
+/// admission, not browser entry, external success, or continuing authority.
+#[derive(Clone, serde::Serialize, serde::Deserialize)]
+#[serde(deny_unknown_fields)]
+pub(crate) struct AssignmentReceiptData {
+    pub tuple: serde_json::Value,
+    pub request_digest: String,
+    pub correlation: String,
+    pub event_sha256: String,
+    pub source: String,
+    pub grant_epoch: u64,
+    pub registration: RegistrationPin,
+}
+/// Runtime-minted observation; cannot be deserialized or constructed by a caller.
+/// Historical lookup never enqueues an event or restores execution/disclosure.
+#[derive(Debug, serde::Serialize)]
+pub struct BrowserAssignmentReceipt {
+    pub(crate) tuple: serde_json::Value,
+    pub(crate) request_digest: String,
+    pub(crate) correlation: String,
+    pub(crate) event_sha256: String,
+    pub(crate) source: String,
+    pub(crate) grant_epoch: u64,
+    pub(crate) registration: RegistrationPin,
+}
+impl BrowserAssignmentReceipt {
+    pub fn tuple(&self) -> &serde_json::Value {
+        &self.tuple
+    }
+    pub fn request_digest(&self) -> &str {
+        &self.request_digest
+    }
+    pub fn correlation(&self) -> &str {
+        &self.correlation
+    }
+    pub fn event_sha256(&self) -> &str {
+        &self.event_sha256
+    }
+    pub fn source(&self) -> &str {
+        &self.source
+    }
+    pub fn grant_epoch(&self) -> u64 {
+        self.grant_epoch
+    }
+    pub fn binding(&self) -> &BrowserBinding {
+        &self.registration.binding
+    }
+    pub fn revision(&self) -> &str {
+        &self.registration.revision
+    }
+    pub fn code_generation(&self) -> u64 {
+        self.registration.code_generation
+    }
+    pub fn delegation_generation(&self) -> u64 {
+        self.registration.delegation_generation
+    }
+    pub fn router(&self) -> &str {
+        &self.registration.router
+    }
+    pub fn device(&self) -> &str {
+        &self.registration.device
+    }
 }
 #[derive(Clone, Default, serde::Serialize, serde::Deserialize)]
 #[serde(deny_unknown_fields)]

@@ -300,9 +300,150 @@ fn dispatch(
     assert_eq!(wire["body"]["action"], *action);
     assert_eq!(wire["body"]["grant_epoch"], 1);
 }
+#[allow(clippy::too_many_arguments)]
+fn crash_entry(
+    case: &Value,
+    store: &mut Store,
+    path: &Path,
+    w: &Witness,
+    service: &mut RuntimeService,
+    registration: &coglet_runtime::browser_work::BrowserRegistration,
+    router: &SurfaceSession,
+    browser: &SurfaceSession,
+    request: &str,
+    action: &Value,
+    now: u64,
+) {
+    let frames = match case["entry"].as_str().unwrap() {
+        "before" => {
+            let attempt = store
+                .work_browser_prepare_dispatch(
+                    w,
+                    request,
+                    action["id"].as_str().unwrap(),
+                    service,
+                    registration,
+                    router,
+                    browser,
+                    || clock(now),
+                )
+                .unwrap();
+            drop(attempt); // driver dies before the test adapter receives bytes
+            0
+        }
+        "after" => {
+            // Real framed action consumed by the test adapter; its terminal
+            // response is lost. A sender write alone is not success or an ack.
+            dispatch(
+                store,
+                w,
+                service,
+                registration,
+                router,
+                browser,
+                request,
+                action,
+                now,
+            );
+            1
+        }
+        other => panic!("unknown crash boundary {other}"),
+    };
+    assert_eq!(case["wire_frames"], frames);
+    // New on-disk Store connection simulates driver recovery. No new executor,
+    // forged completion, or replacement action ID is introduced.
+    *store = Store::open(path).unwrap();
+    assert_eq!(
+        store.work_router_expire(Some(30_000_000)).unwrap(),
+        vec![request]
+    );
+    let db = rusqlite::Connection::open(path).unwrap();
+    let raw: String = db
+        .query_row(
+            "SELECT terminal FROM work_router_items WHERE role='executor' AND request=?1",
+            [request],
+            |row| row.get(0),
+        )
+        .unwrap();
+    let terminal: Value = serde_json::from_str(&raw).unwrap();
+    assert_eq!(
+        terminal["status"], case["expected_status"],
+        "{}",
+        case["name"]
+    );
+    assert_eq!(terminal["summary"], "");
+    assert_eq!(terminal["error"]["code"], case["expected_code"]);
+    assert_eq!(terminal["error"]["retryable"], case["retryable"]);
+    assert_eq!(
+        terminal["error"]["details"]["effect"],
+        case["expected_effect"]
+    );
+    store.work_browser_fence_local(request, service).unwrap();
+    assert!(
+        store
+            .work_browser_prepare_dispatch(
+                w,
+                request,
+                action["id"].as_str().unwrap(),
+                service,
+                registration,
+                router,
+                browser,
+                || clock(now + 1)
+            )
+            .is_err(),
+        "original ID must not repeat the browser effect after recovery"
+    );
+    assert!(
+        service
+            .browser_work_readiness(registration, router, browser, request, now + 1)
+            .is_err()
+    );
+    let ack = service.browser_assignment_receipt(request).unwrap();
+    assert_eq!(
+        ack.tuple()["request"],
+        request,
+        "receiver receipt remains metadata only"
+    );
+    assert_eq!(
+        db.query_row(
+            "SELECT terminal FROM work_router_items WHERE role='executor' AND request=?1",
+            [request],
+            |row| row.get::<_, String>(0)
+        )
+        .unwrap(),
+        raw
+    );
+}
+async fn check_recovered_assignment(env: &mut Env, request: &str, receipt: &Value) {
+    env.restart_handler().await;
+    let shared = env
+        .handler
+        .as_ref()
+        .unwrap()
+        .share_service(&env.coglet)
+        .unwrap();
+    let service = shared.lock().unwrap();
+    assert_eq!(
+        serde_json::to_value(service.browser_assignment_receipt(request).unwrap()).unwrap(),
+        *receipt,
+        "receiver tombstone survives actual runtime-owner retirement/reopen"
+    );
+}
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 #[ignore = "requires COGLET_BROWSER_WORK_WASM from check.py; explicit local custody composition"]
 async fn signed_compiled_browser_joins_opaque_store_custody() {
+    run_compiled_browser_case(None).await;
+}
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+#[ignore = "requires compiled browser consumer; ordinary Store/runtime crash boundary fixture"]
+async fn compiled_browser_operation_entry_crash_cases() {
+    let cases: Value = serde_json::from_str(include_str!("browser_entry_crashes.json")).unwrap();
+    for case in cases.as_array().unwrap() {
+        run_compiled_browser_case(Some(case)).await;
+    }
+}
+async fn run_compiled_browser_case(fault: Option<&Value>) {
     let code = std::fs::read(
         std::env::var_os("COGLET_BROWSER_WORK_WASM").expect("compiled artifact required"),
     )
@@ -509,10 +650,88 @@ async fn signed_compiled_browser_joins_opaque_store_custody() {
             })
             .unwrap();
         let event = json!({"source":source,"kind":"intent.assign","seq":1,"logical_time":120,"payload":assigned,"correlation_id":id});
+        assert!(
+            service.browser_assignment_receipt(id).is_err(),
+            "sender assignment transition is not a receiver acknowledgement"
+        );
         service
             .admit_browser_work(&registration, &router, &browser, &event, 120)
             .unwrap();
+        let ack = service.browser_assignment_receipt(id).unwrap();
+        assert_eq!(ack.binding(), &pin);
+        assert_eq!(ack.event_sha256(), digest(&cbor(&event).unwrap()));
+        assert_eq!(ack.request_digest(), digest(&cbor(&request).unwrap()));
+        assert_eq!(ack.correlation(), id);
+        assert_eq!(ack.source(), source);
+        assert_eq!(ack.grant_epoch(), 1);
+        assert_eq!(ack.revision(), patch.tip);
+        assert_eq!(ack.tuple().as_object().unwrap().len(), 7);
+        for field in [
+            "request", "owner", "executor", "turn", "call", "epoch", "deadline",
+        ] {
+            assert_eq!(ack.tuple()[field], request[field]);
+        }
+        assert!(!serde_json::to_string(&ack).unwrap().contains("https://"));
+        assert!(!b.work_browser_assignment_acknowledged(id).unwrap());
+        let ack_db = rusqlite::Connection::open(&path_b).unwrap();
+        for target in ["work_browser_assignment_acks", "audit"] {
+            ack_db.execute_batch(&format!("CREATE TRIGGER suppress_receiver_ack BEFORE INSERT ON {target} BEGIN SELECT RAISE(IGNORE); END;")).unwrap();
+            assert!(
+                b.work_browser_ack_assignment(&wb, &ack, &clock(120))
+                    .is_err(),
+                "suppressed {target} write is not a receiver ack"
+            );
+            assert!(
+                !b.work_browser_assignment_acknowledged(id).unwrap(),
+                "ack/audit must roll back together"
+            );
+            ack_db
+                .execute_batch("DROP TRIGGER suppress_receiver_ack")
+                .unwrap();
+        }
+        b.work_browser_ack_assignment(&wb, &ack, &clock(120))
+            .unwrap();
+        assert!(b.work_browser_assignment_acknowledged(id).unwrap());
+        b = Store::open(&path_b).unwrap();
+        assert!(
+            b.work_browser_assignment_acknowledged(id).unwrap(),
+            "sender acknowledgement survives restart"
+        );
+        b.work_browser_ack_assignment(&wb, &ack, &clock(120))
+            .unwrap();
+        service
+            .admit_browser_work(&registration, &router, &browser, &event, 121)
+            .unwrap();
+        let mut conflicting = event.clone();
+        conflicting["payload"]["text"] = json!("open https://example.com/other");
+        assert!(
+            service
+                .admit_browser_work(&registration, &router, &browser, &conflicting, 122)
+                .is_err()
+        );
         let opened = action(&step(&mut service, &code, &manifest, 130), "browser.open");
+        if let Some(case) = fault.filter(|case| case["operation"] == "browser.open") {
+            crash_entry(
+                case,
+                &mut b,
+                &path_b,
+                &wb,
+                &mut service,
+                &registration,
+                &router,
+                &browser,
+                id,
+                &opened,
+                140,
+            );
+            let ack = serde_json::to_value(&ack).unwrap();
+            drop(service);
+            drop(router);
+            drop(browser);
+            drop(shared);
+            check_recovered_assignment(&mut env, id, &ack).await;
+            return;
+        }
         dispatch(
             &mut b,
             &wb,
@@ -533,6 +752,28 @@ async fn signed_compiled_browser_joins_opaque_store_custody() {
             150,
         );
         let kept = action(&step(&mut service, &code, &manifest, 160), "browser.keep");
+        if let Some(case) = fault.filter(|case| case["operation"] == "browser.keep") {
+            crash_entry(
+                case,
+                &mut b,
+                &path_b,
+                &wb,
+                &mut service,
+                &registration,
+                &router,
+                &browser,
+                id,
+                &kept,
+                170,
+            );
+            let ack = serde_json::to_value(&ack).unwrap();
+            drop(service);
+            drop(router);
+            drop(browser);
+            drop(shared);
+            check_recovered_assignment(&mut env, id, &ack).await;
+            return;
+        }
         dispatch(
             &mut b,
             &wb,

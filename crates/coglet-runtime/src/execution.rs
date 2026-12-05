@@ -959,6 +959,15 @@ impl RuntimeService {
             });
             normalized = true;
         }
+        // Browser receiver receipts survive restart for metadata reconciliation,
+        // never as entry/publication leases. Even an in-process caller retaining
+        // the old SurfaceSession must not use it with this new runtime instance.
+        for work in state.browser_custody.work.values_mut() {
+            if !work.fenced {
+                work.fenced = true;
+                normalized = true;
+            }
+        }
         let mut service = Self {
             gateway_origin,
             #[cfg(unix)]

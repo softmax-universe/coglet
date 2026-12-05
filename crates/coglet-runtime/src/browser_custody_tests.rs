@@ -263,6 +263,140 @@ fn assert_exports_refused(service: &RuntimeService) {
     );
 }
 #[test]
+fn browser_assignment_receiver_queue_and_custody_are_one_commit() {
+    use std::sync::{
+        Arc,
+        atomic::{AtomicUsize, Ordering},
+    };
+    let mut f = Fixture::new();
+    f.service
+        .install_browser_work_boundary(&f.registration)
+        .unwrap();
+    let commits = Arc::new(AtomicUsize::new(0));
+    let count = commits.clone();
+    f.service.store.before_commit = Some(Box::new(move || {
+        count.fetch_add(1, Ordering::SeqCst);
+    }));
+    f.service
+        .admit_browser_work(&f.registration, &f.router, &f.browser, &f.assign, 110)
+        .unwrap();
+    assert_eq!(
+        commits.load(Ordering::SeqCst),
+        1,
+        "queue and entry custody cannot have a crash gap"
+    );
+    let retained = f.service.store.state().unwrap();
+    assert!(retained["browser_custody"]["work"]["1".repeat(32)].is_object());
+    assert!(
+        f.service
+            .state
+            .router
+            .entries()
+            .any(|(_, event)| event == &f.assign)
+    );
+    assert_eq!(
+        f.service
+            .state
+            .surface_sequences
+            .get(&f.router.surface().to_owned()),
+        Some(&(1, 101))
+    );
+    f.service.store.before_commit = None;
+    let wal = f.dir.path().join("wal");
+    drop(f.service);
+    let reopened = RuntimeService::open_with_catalog(&wal, &f.setup, 128, f.catalog).unwrap();
+    assert!(
+        reopened
+            .state
+            .browser_custody
+            .work
+            .contains_key(&"1".repeat(32))
+    );
+    let ack = reopened
+        .browser_assignment_receipt(&"1".repeat(32))
+        .unwrap();
+    assert_eq!(ack.event_sha256(), digest(&cbor(&f.assign).unwrap()));
+    assert_eq!(ack.binding(), f.registration.binding());
+    assert!(
+        reopened.state.router.entries().next().is_none(),
+        "restart purges old-epoch delivery rather than resurrecting it"
+    );
+    assert!(
+        reopened
+            .browser_work_readiness(&f.registration, &f.router, &f.browser, &"1".repeat(32), 120)
+            .is_err(),
+        "retained custody is not a new execution permit"
+    );
+}
+#[test]
+fn browser_assignment_before_commit_failure_leaves_no_receiver_admission() {
+    let mut f = Fixture::new();
+    f.service
+        .install_browser_work_boundary(&f.registration)
+        .unwrap();
+    let before = serde_json::to_value(&f.service.state).unwrap();
+    f.service.store.before_commit =
+        Some(Box::new(|| panic!("injected before receiver WAL commit")));
+    let failed = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+        f.service
+            .admit_browser_work(&f.registration, &f.router, &f.browser, &f.assign, 110)
+    }));
+    assert!(failed.is_err());
+    assert_eq!(serde_json::to_value(&f.service.state).unwrap(), before);
+    assert_eq!(f.service.store.state().unwrap(), &before);
+    f.service.store.before_commit = None;
+    // The identical source sequence remains admissible: no stranded high-water.
+    f.service
+        .admit_browser_work(&f.registration, &f.router, &f.browser, &f.assign, 110)
+        .unwrap();
+    assert!(
+        f.service
+            .state
+            .browser_custody
+            .work
+            .contains_key(&"1".repeat(32))
+    );
+}
+#[test]
+fn browser_assignment_historical_custody_without_tombstone_is_not_an_ack() {
+    let mut f = Fixture::new();
+    f.admit();
+    f.service
+        .state
+        .browser_custody
+        .work
+        .get_mut(&"1".repeat(32))
+        .unwrap()
+        .assignment_receipt = None;
+    assert!(
+        f.service
+            .browser_assignment_receipt(&"1".repeat(32))
+            .is_err()
+    );
+}
+#[test]
+fn browser_assignment_without_receiver_subscription_is_not_acknowledged() {
+    let mut f = Fixture::new();
+    f.service
+        .install_browser_work_boundary(&f.registration)
+        .unwrap();
+    f.service.state.runtime.manifest["subscriptions"] = json!([]);
+    let before = serde_json::to_value(&f.service.state).unwrap();
+    assert!(
+        f.service
+            .admit_browser_work(&f.registration, &f.router, &f.browser, &f.assign, 110)
+            .is_err()
+    );
+    assert_eq!(serde_json::to_value(&f.service.state).unwrap(), before);
+    assert!(
+        !f.service
+            .state
+            .browser_custody
+            .work
+            .contains_key(&"1".repeat(32))
+    );
+}
+#[test]
 fn browser_custody_sticky_export_refusal_covers_consumed_history_and_reopen() {
     let mut f = Fixture::new();
     // Control: the native journal API accepts an ordinary service before containment.
