@@ -14,6 +14,7 @@ fn settings() -> Settings {
         adapter_clock_at_start_us: 777_000,
         grant_expires_us: 777_000 + 30_000_000,
         runtime_epoch_at_start_us: 1_000_000,
+        runtime_continuous_at_sample_us: None,
         lifetime_s: 60,
     }
 }
@@ -55,6 +56,34 @@ fn adapter_and_runtime_clocks_are_distinct_nonzero_and_bounded() {
         edit(&mut s);
         assert!(Clocks::new(&s).is_err());
     }
+}
+
+#[test]
+fn native_mapping_accounts_for_launch_delay_and_refuses_reboot_rollback_and_stale_input() {
+    let (boot, sample) = coglet_runtime::supervisor_clock_sample().unwrap();
+    let epoch = NativeEpoch::new(sample).unwrap();
+    assert_eq!(
+        epoch.elapsed_at(&boot, sample + 9_000_000),
+        Some(Duration::from_secs(9))
+    );
+    assert_eq!(epoch.elapsed_at("foreign-boot", sample + 9_000_000), None);
+    assert_eq!(epoch.elapsed_at(&boot, sample - 1), None);
+    assert!(NativeEpoch::new(u64::MAX).is_err());
+    assert!(NativeEpoch::new(sample - 3_000_000).is_err());
+    let mut s = settings();
+    s.runtime_continuous_at_sample_us = Some(sample - 100_000);
+    let c = Clocks::new(&s).unwrap();
+    assert!(c.now().work.logical_us.unwrap() >= s.runtime_epoch_at_start_us + 100_000);
+    let old_sample = sample - 61_000_000;
+    let expired = Clocks {
+        native: Some(NativeEpoch {
+            boot: epoch.boot,
+            continuous: old_sample,
+        }),
+        ..c
+    };
+    assert!(expired.now().adapter_us.is_none());
+    assert!(expired.now().work.logical_us.is_none());
 }
 
 #[test]

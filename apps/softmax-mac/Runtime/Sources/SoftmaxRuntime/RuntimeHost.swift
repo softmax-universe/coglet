@@ -490,7 +490,10 @@ private actor RuntimeExecutor {
 
     private func launchWorkHub(config: WorkRouterConfig, work: FaceWorkProvisioning, cogletID: String, routerSocket: URL) throws {
         let serveConfigURL = root.appendingPathComponent("helper/work_hub_config.json")
-        let serveData = try config.buildServeConfigJSON(work: work, cogletID: cogletID, routerSocket: routerSocket)
+        guard let control = helper?.mcpControl else { throw HostFailure("Runtime clock control unavailable") }
+        let mapping = try control.sampleWorkClock()
+        let serveData = try config.buildServeConfigJSON(work: work, cogletID: cogletID, routerSocket: routerSocket,
+                                                      runtimeClock: mapping)
         try writePrivate(serveData, serveConfigURL)
         var fds: [Int32] = [0, 0]
         guard pipe(&fds) == 0 else { throw HostFailure("Cannot open work router readiness pipe") }

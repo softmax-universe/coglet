@@ -126,6 +126,7 @@ fn settings(role: WorkRole, coglet: &str, socket: &Path) -> Settings {
         adapter_clock_at_start_us: ADAPTER0,
         grant_expires_us: ADAPTER0 + 40_000_000,
         runtime_epoch_at_start_us: RUNTIME0,
+        runtime_continuous_at_sample_us: None,
         lifetime_s: 120,
     }
 }

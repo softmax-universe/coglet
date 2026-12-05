@@ -78,6 +78,57 @@ public final class RuntimeMCPControl: @unchecked Sendable {
         lock.withLock { onChannelFailure = handler }
     }
 
+    /// Startup-only clock metadata, before any MCP attachment. The anonymous
+    /// inherited channel authenticates the actual child; no file/WAL/key copying.
+    /// A failure retires the channel and helper, never falls back to install time.
+    func sampleWorkClock() throws -> RuntimeWorkClockMapping {
+        do {
+            return try lock.withLock {
+                guard active == nil, fd >= 0 else { throw HostFailure("Runtime clock control unavailable") }
+                do {
+                    let start = try runtimeContinuousMicros()
+                    let frame = try runtimeControlFrame(Data([67]), maximum: 2048)
+                    guard try runtimeControlWrite(fd, frame, from: 0) == frame.count else {
+                        throw HostFailure("Runtime clock request stalled")
+                    }
+                    var response = [UInt8](repeating: 0, count: 17)
+                    var count = 0
+                    while count < response.count {
+                        let now = try runtimeContinuousMicros()
+                        guard now >= start, now - start < 1_000_000 else { throw HostFailure("Runtime clock reply expired") }
+                        let received = try response.withUnsafeMutableBytes { bytes in
+                            try runtimeControlRead(fd, into: bytes.baseAddress!.advanced(by: count), count: bytes.count - count)
+                        }
+                        count += received
+                        if count < response.count {
+                            var descriptor = pollfd(fd: fd, events: Int16(POLLIN), revents: 0)
+                            _ = Darwin.poll(&descriptor, 1, 10)
+                        }
+                    }
+                    let end = try runtimeContinuousMicros()
+                    guard end >= start, end - start < 1_000_000, response[0] == 67 else {
+                        throw HostFailure("Runtime clock reply invalid or late")
+                    }
+                    func uint64(_ range: Range<Int>) -> UInt64 {
+                        response[range].reduce(0) { ($0 << 8) | UInt64($1) }
+                    }
+                    let mapping = RuntimeWorkClockMapping(runtimeUS: uint64(1..<9), continuousUS: uint64(9..<17))
+                    guard mapping.continuousUS >= start, mapping.continuousUS <= end else {
+                        throw HostFailure("Runtime clock reply is not a current same-host sample")
+                    }
+                    _ = try mapping.runtime(at: end)
+                    return mapping
+                } catch {
+                    closeLocked()
+                    throw ChannelFailure(reap: onChannelFailure)
+                }
+            }
+        } catch let error as ChannelFailure {
+            error.reap?()
+            throw HostFailure("Runtime clock control lost")
+        }
+    }
+
     public func attach(_ request: RuntimeMCPRequest) throws -> UUID {
         let lengthPrefixed = try runtimeControlFrame(Data([65]) + JSONEncoder().encode(request), maximum: 2048)
         do {
