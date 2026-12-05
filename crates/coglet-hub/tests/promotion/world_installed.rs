@@ -294,7 +294,7 @@ pub async fn exercise(
     });
     let ticket =
         matches!(clock_fault, 12..=18).then(|| coglet_hub::kernel::promotion::TicketLink {
-            ticket_id: "factory:native-gridbot".into(),
+            ticket_id: "f1".repeat(16),
             revision: 1,
             evidence_ref: "factory:native-completion".into(),
         });
@@ -336,6 +336,11 @@ pub async fn exercise(
         let proposal = json!({"version":"0.1","op":"propose","correlation_id":"c2".repeat(16),
             "coglet":target,"candidate":scope.candidate,"base":base,"expected_generation":generation,
             "policy_revision":revision,"gates":pending.reports().collect::<Vec<_>>()});
+        // Retain the actual native acquisition/replay/Store evidence BEFORE any
+        // attachment/admission assertion can unwind the temporary Store owner.
+        let evidence_ref = pending.reports().next().unwrap().evidence_ref.clone();
+        let db = rusqlite::Connection::open(root.join("kernel.db")).unwrap();
+        retain_evidence(evidence_label, &store, &db, &proposal, None, &evidence_ref);
         if clock_fault != 12 {
             let evidence_ref = pending.reports().next().unwrap().evidence_ref.clone();
             factory_controls::refused(

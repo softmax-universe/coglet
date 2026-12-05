@@ -146,6 +146,13 @@ async fn native_operator_pending_factory_preserves_exact_reports_clocks_and_burn
                     "{field}"
                 );
             }
+            // Prove burn while the ORIGINAL clock/epoch remain valid, before
+            // expiry can provide an unrelated reason for refusal.
+            assert!(
+                operator
+                    .evaluate_pending_factory(&mut store, &peer, build(), suite(&episode))
+                    .is_err()
+            );
             clock.store(1000, Ordering::SeqCst);
             assert!(authority.now_ms().is_err());
         } else {
@@ -167,7 +174,7 @@ async fn native_operator_pending_factory_preserves_exact_reports_clocks_and_burn
             operator
                 .evaluate_pending_factory(&mut store, &peer, build(), suite(&episode))
                 .is_err(),
-            "candidate must remain burned: {case}"
+            "retained attempt stays refused (invalid authority may also deny): {case}"
         );
     }
 }
