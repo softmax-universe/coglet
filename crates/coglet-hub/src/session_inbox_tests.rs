@@ -86,3 +86,27 @@ fn only_matching_applied_receipt_is_terminal_success() {
         );
     }
 }
+
+#[test]
+fn wire_timeout_rounding_never_precedes_absolute_local_deadline() {
+    for nanos in [
+        1,
+        999_999,
+        1_000_000,
+        1_000_001,
+        399_000_001,
+        399_999_999,
+        400_000_000,
+        59_999_999_999,
+        60_000_000_000,
+    ] {
+        let remaining = Duration::from_nanos(nanos);
+        let wire = Duration::from_millis(request_timeout_ms(remaining));
+        assert!(
+            wire >= remaining,
+            "wire timer {wire:?} precedes local remainder {remaining:?}"
+        );
+        assert!(wire.saturating_sub(remaining) < Duration::from_millis(1));
+        assert!((1..=60000).contains(&request_timeout_ms(remaining)));
+    }
+}
