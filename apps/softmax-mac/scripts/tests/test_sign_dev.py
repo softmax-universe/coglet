@@ -1,7 +1,4 @@
-"""Execute development signing orchestration with explicit fake commands.
-
-This verifies argv/policy only, not a real signature or Keychain qualification.
-"""
+"""Exercise sign-dev.sh with a fixture bundle and fake system signing tools."""
 import json
 import os
 from pathlib import Path
@@ -10,47 +7,86 @@ import sys
 import tempfile
 import unittest
 
+from test_release import app_fixture, macho, sparkle_fixture
+
+
 SCRIPT = Path(__file__).resolve().parents[1] / "sign-dev.sh"
+FAKE_CODESIGN = """import json, os, plistlib, sys
+from pathlib import Path
+args = sys.argv[1:]
+target = Path(args[-1])
+with open(os.environ['SIGN_TEST_LOG'], 'a') as log:
+    log.write(json.dumps(args) + '\\n')
+if '--force' in args:
+    identifier = args[args.index('--identifier') + 1] if '--identifier' in args else target.name
+    values = (plistlib.loads(Path(args[args.index('--entitlements') + 1]).read_bytes())
+              if '--entitlements' in args else {})
+    records = Path(os.environ['SIGN_TEST_STATE'])
+    with records.open('a') as state:
+        state.write(json.dumps([str(target), identifier, values]) + '\\n')
+elif '--entitlements' in args:
+    records = Path(os.environ['SIGN_TEST_STATE'])
+    signatures = {path: (identifier, values)
+                  for path, identifier, values in map(json.loads, records.read_text().splitlines())}
+    identifier, values = signatures[str(target)]
+    if os.environ.get('SIGN_TEST_MUTANT') == target.name:
+        values['com.apple.security.cs.allow-jit'] = True
+    sys.stdout.buffer.write(plistlib.dumps(values))
+    print(f'Identifier={identifier}\\nSignature=adhoc\\nCodeDirectory v=20500 flags=0x10000(runtime)',
+          file=sys.stderr)
+"""
 
 
 class DevelopmentSigningTests(unittest.TestCase):
-    def test_every_component_and_outer_app_use_runtime_without_exception_entitlements(self):
-        with tempfile.TemporaryDirectory(prefix="mcp-sign-dev-") as directory:
+    def test_signs_and_verifies_nested_sparkle_and_every_helper(self):
+        with tempfile.TemporaryDirectory(prefix="softmax-sign-dev-") as directory:
             root = Path(directory)
             commands = root / "bin"
             commands.mkdir()
             log = root / "calls.jsonl"
+            state = root / "signatures.jsonl"
             for name, source in {
                 "security": "print('')\n",
-                "codesign": "import json,os,sys\nwith open(os.environ['SIGN_TEST_LOG'],'a') as f: f.write(json.dumps(sys.argv[1:])+'\\n')\n",
+                "lipo": "print('arm64')\n",
+                "codesign": FAKE_CODESIGN,
             }.items():
                 path = commands / name
                 path.write_text("#!" + sys.executable + "\n" + source)
                 path.chmod(0o700)
-            app = root / "Softmax.app"
-            frameworks = app / "Contents" / "Frameworks"
-            helpers = app / "Contents" / "Helpers"
-            frameworks.mkdir(parents=True)
-            helpers.mkdir()
-            (frameworks / "Fixture.framework").mkdir()
-            (frameworks / "libfixture.dylib").touch()
-            for helper in ("softmax-hub-link", "cogletd", "coglet-hub", "SoftmaxMCPHost"):
-                (helpers / helper).touch()
+            app = app_fixture(root)
+            framework, _, installer, _, autoupdate = sparkle_fixture(app)
+            dylib = macho(app / "Contents/Frameworks/libfixture.dylib")
+            helpers = [
+                macho(app / "Contents/Helpers" / name)
+                for name in ("softmax-hub-link", "cogletd", "coglet-hub", "SoftmaxMCPHost",
+                             "SoftmaxBrowserHost", "SoftmaxOverlayWorker", "FutureHelper")
+            ]
             environment = dict(os.environ, PATH=str(commands) + os.pathsep + os.environ["PATH"],
                                SOFTMAX_DEV_SIGNING_IDENTITY="-", SOFTMAX_DEV_IDENTITY_FILE=str(root / "identity"),
-                               SIGN_TEST_LOG=str(log))
-            result = subprocess.run(["bash", str(SCRIPT), str(app)], env=environment, capture_output=True, timeout=10)
+                               SIGN_TEST_LOG=str(log), SIGN_TEST_STATE=str(state))
+            command = ["bash", str(SCRIPT), str(app)]
+            result = subprocess.run(command, env=environment, capture_output=True, timeout=10)
             self.assertEqual(result.returncode, 0, result.stderr.decode())
             calls = [json.loads(line) for line in log.read_text().splitlines()]
             signing = [call for call in calls if "--force" in call]
-            expected = {str(path) for path in [*frameworks.iterdir(), *helpers.iterdir(), app]}
-            self.assertEqual({call[-1] for call in signing}, expected)
-            self.assertEqual(len(signing), len(expected))
+            paths = [Path(call[-1]) for call in signing]
+            self.assertCountEqual(paths, [framework, installer, autoupdate, dylib, *helpers, app])
             for call in signing:
                 self.assertEqual(call[call.index("--options") + 1], "runtime")
-                self.assertNotIn("--entitlements", call)
+                self.assertEqual("--entitlements" in call, Path(call[-1]).name == "SoftmaxOverlayWorker")
                 self.assertNotIn("--deep", call)
-            self.assertEqual(signing[-1][-1], str(app))
+            self.assertLess(paths.index(installer), paths.index(framework))
+            self.assertLess(paths.index(autoupdate), paths.index(framework))
+            self.assertEqual(paths[-1], app)
+            display = [Path(call[-1]) for call in calls if call[:1] == ["-d"] and "--entitlements" in call]
+            self.assertCountEqual(display, paths)
+
+            for name in ("FutureHelper", "Installer.xpc", "Softmax.app"):
+                with self.subTest(name=name):
+                    result = subprocess.run(command, env=dict(environment, SIGN_TEST_MUTANT=name),
+                                            capture_output=True, timeout=10)
+                    self.assertNotEqual(result.returncode, 0)
+                    self.assertIn(f"{name} (arm64)", result.stderr.decode())
 
 
 if __name__ == "__main__":

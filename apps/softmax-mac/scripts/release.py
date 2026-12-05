@@ -11,7 +11,11 @@ import plistlib
 import secrets
 import subprocess
 import sys
-from release_policy import IDENTITY, TEAM, PUBLIC_KEY, configure_bundle, require_mode, version_for_tag, validate_appcast
+import tempfile
+from release_policy import (
+    IDENTITY, JIT, OUTER_ENTITLEMENTS, PUBLIC_KEY, TEAM, configure_bundle, is_macho,
+    require_mode, signature_matches, signed_feed_parts, signing_targets, validate_appcast, version_for_tag,
+)
 
 ROOT = Path(__file__).resolve().parents[1]
 
@@ -28,7 +32,11 @@ def run(*args, input=None, capture=False, sensitive=False):
 
 
 def sign_tree(app, identity, mode):
-    entitlements = ROOT/'release.entitlements'
+    app = app.resolve()
+    entitlements = None if mode == 'development' else ROOT/'release.entitlements'
+    expected = {} if entitlements is None else OUTER_ENTITLEMENTS
+    if entitlements is not None and plistlib.loads(entitlements.read_bytes()) != expected:
+        raise ValueError('Unexpected outer app entitlements')
     generated = None
     if mode == 'developer-id':
         encoded = os.environ.get('PROVISIONING_PROFILE')
@@ -36,7 +44,7 @@ def sign_tree(app, identity, mode):
             raise ValueError('Developer ID Keychain access requires a provisioning profile')
         profile_path = app/'Contents/embedded.provisionprofile'
         profile_path.write_bytes(base64.b64decode(encoded, validate=True))
-        profile = plistlib.loads(run('security','cms','-D','-i',profile_path,capture=True).encode())
+        profile = plistlib.loads(run('security','cms','-D','-i',profile_path,capture=True,sensitive=True).encode())
         app_id = TEAM + '.com.softmax.app'
         authorized = profile.get('Entitlements', {})
         if (profile.get('TeamIdentifier') != [TEAM]
@@ -47,41 +55,62 @@ def sign_tree(app, identity, mode):
             or IDENTITY not in {hashlib.sha1(c).hexdigest().upper() for c in profile.get('DeveloperCertificates', [])}
             or plistlib.loads((app/'Contents/Info.plist').read_bytes()).get('CFBundleIdentifier') != 'com.softmax.app'):
             raise ValueError('Unexpected or expired Softmax provisioning profile')
-        values = plistlib.loads(entitlements.read_bytes())
-        # The profile-authorized application identifier is the private default
-        # Keychain group. Do not enable sharing or grant arbitrary profile keys.
-        values['com.apple.application-identifier'] = app_id
-        values['com.apple.developer.team-identifier'] = TEAM
+        # Add only the private Keychain identity authorized by this profile.
+        expected = {
+            **expected,
+            'com.apple.application-identifier': app_id,
+            'com.apple.developer.team-identifier': TEAM,
+        }
         generated = app.parent/'Softmax-signing.entitlements'
-        generated.write_bytes(plistlib.dumps(values))
         entitlements = generated
-    options = ['--options', 'runtime', '--timestamp'] if mode == 'developer-id' else ['--timestamp=none']
-    # Resolve framework-version symlinks and sign every real Mach-O before its
-    # containing .xpc/.app/.framework, deepest first. Never --deep for signing.
-    candidates = set()
-    for p in app.rglob('*'):
-        if p.is_symlink():
-            continue
-        if p.is_dir() and p.suffix in ('.framework','.app','.xpc'):
-            candidates.add(p)
-        elif p.is_file():
-            with p.open('rb') as f:
-                magic = f.read(4)
-            if magic in (b'\xcf\xfa\xed\xfe', b'\xce\xfa\xed\xfe', b'\xfe\xed\xfa\xcf', b'\xfe\xed\xfa\xce', b'\xca\xfe\xba\xbe', b'\xbe\xba\xfe\xca', b'\xca\xfe\xba\xbf'):
-                candidates.add(p)
-    for p in sorted(candidates, key=lambda x: (-len(x.parts),str(x))):
-        extra = ['--options', 'runtime', '--identifier', 'com.softmax.overlay-worker', '--entitlements', ROOT/'OverlayWorker/worker.entitlements'] if p.name == 'SoftmaxOverlayWorker' else []
-        if p.name == 'cogletd' and p.parent.name == 'Helpers':
-            extra += ['--identifier', 'cogletd']
-        if p.name == 'SoftmaxBrowserHost' and p.parent.name == 'Helpers':
-            extra += ['--identifier', 'com.softmax.browser-host']
-        run('codesign','--force','--sign',identity,*options,*extra,p)
+
+    worker_entitlements = ROOT/'OverlayWorker/worker.entitlements'
+    if plistlib.loads(worker_entitlements.read_bytes()) != JIT:
+        raise ValueError('Unexpected overlay worker entitlements')
+    worker = app/'Contents/Helpers/SoftmaxOverlayWorker'
+    targets = signing_targets(app)
+    if mode != 'development' and targets[-1][2] != 'com.softmax.app':
+        raise ValueError('Unexpected outer app signing identifier')
+    options = ['--options', 'runtime', '--timestamp' if mode == 'developer-id' else '--timestamp=none']
     try:
-        run('codesign','--force','--sign',identity,*options,'--entitlements',entitlements,app)
+        if generated is not None:
+            generated.write_bytes(plistlib.dumps(expected))
+        for target, _, identifier in targets:
+            extra = ['--identifier', identifier] if identifier else []
+            policy = entitlements if target == app else worker_entitlements if target == worker else None
+            if policy is not None:
+                extra += ['--entitlements', policy]
+            run('codesign', '--force', '--sign', identity, *options, *extra, target)
     finally:
         if generated is not None:
             generated.unlink(missing_ok=True)
-    run('codesign','--verify','--deep','--strict','--verbose=2',app)
+
+    run('codesign', '--verify', '--deep', '--strict', '--verbose=2', app)
+    for target, executable, identifier in targets:
+        policy = expected if target == app else JIT if target == worker else {}
+        verify_signature(target, executable, identity, TEAM if mode == 'developer-id' else None,
+                         identifier, policy)
+
+
+def verify_signature(target, executable, identity, team, identifier, expected):
+    # Deep verification doesn't recurse into every location that can contain Mach-O.
+    # Verify the selected leaf certificate, independently of the bundle's own DR.
+    requirement = []
+    if identity != '-':
+        anchor = 'anchor apple generic and ' if team is not None else ''
+        requirement = ['-R', f'{anchor}certificate leaf = H"{identity}"']
+    run('codesign', '--verify', '--strict', *requirement, target)
+    architectures = run('lipo', '-archs', executable, capture=True).split()
+    if not architectures:
+        raise RuntimeError(f'Cannot determine signed architectures: {target}')
+    for arch in architectures:
+        result = subprocess.run(
+            ['codesign', '-d', '--arch', arch, '--verbose=4', '--entitlements', '-', str(target)],
+            capture_output=True, check=True,
+        )
+        values = plistlib.loads(result.stdout) if result.stdout.strip() else {}
+        if not signature_matches(result.stderr.decode(), values, identity, team, identifier, expected):
+            raise RuntimeError(f'Signing policy mismatch: {target} ({arch})')
 
 
 HELPERS = ('softmax-hub-link', 'cogletd', 'coglet-hub', 'SoftmaxOverlayWorker', 'SoftmaxBrowserHost', 'SoftmaxMCPHost')
@@ -93,33 +122,13 @@ def verify_helpers(app):
     # in-process runtime or a single-architecture developer build.
     for name in HELPERS:
         helper = app/'Contents/Helpers'/name
-        if not helper.is_file() or not os.access(helper, os.X_OK):
+        if helper.is_symlink() or not helper.is_file() or not is_macho(helper) or not os.access(helper, os.X_OK):
             raise RuntimeError('Missing bundled helper: ' + name)
         for arch in ('arm64', 'x86_64'):
             run('lipo', helper, '-verify_arch', arch)
     features = run(app/'Contents/Helpers/cogletd', '--features', capture=True)
     if not features.startswith('engine=wamr '):
         raise RuntimeError('Bundled cogletd lacks the WAMR engine')
-
-
-def verify_overlay_signing(app, mode):
-    """Read back actual code signatures, not just the arguments sent to codesign."""
-    helper = app/'Contents/Helpers/SoftmaxOverlayWorker'
-    def inspect(path):
-        result = subprocess.run(['codesign', '-d', '--verbose=4', '--entitlements', ':-', str(path)],
-                                capture_output=True, check=True)
-        entitlements = plistlib.loads(result.stdout) if result.stdout.strip() else {}
-        fields = dict(line.split('=', 1) for line in result.stderr.decode().splitlines() if '=' in line)
-        return entitlements, fields
-    worker_ent, worker = inspect(helper)
-    app_ent, outer = inspect(app)
-    if (worker_ent != {'com.apple.security.cs.allow-jit': True}
-        or worker.get('Identifier') != 'com.softmax.overlay-worker'
-        or (mode == 'developer-id' and (worker.get('TeamIdentifier') != TEAM
-             or outer.get('TeamIdentifier') != TEAM))
-        or 'runtime' not in worker.get('CodeDirectory v', '')
-        or app_ent.get('com.apple.security.cs.allow-jit', False)):
-        raise RuntimeError('Overlay helper signing policy mismatch')
 
 
 def notarize(path, temp):
@@ -150,6 +159,37 @@ def prepare_sparkle_key(mode):
     return base64.b64encode(seed).decode(), public
 
 
+def verify_feed_signature(feed, public):
+    # Independently check the published bytes against the bundled public pin.
+    # Ed25519 is one-shot in OpenSSL, so it needs files with known sizes.
+    content, signature = signed_feed_parts(feed.read_bytes())
+    public_der = bytes.fromhex('302a300506032b6570032100') + base64.b64decode(public, validate=True)
+    with tempfile.TemporaryDirectory() as directory:
+        content_file, signature_file, public_file = (
+            Path(directory)/name for name in ('feed', 'signature', 'public.der')
+        )
+        content_file.write_bytes(content)
+        signature_file.write_bytes(signature)
+        public_file.write_bytes(public_der)
+        run(os.environ['OPENSSL'], 'pkeyutl', '-verify', '-rawin', '-pubin', '-keyform', 'DER',
+            '-inkey', public_file, '-in', content_file, '-sigfile', signature_file, capture=True)
+
+
+def sign_and_verify_appcast(tools, out, dmg, version, build, prefix, private, public):
+    feed = out/'appcast.xml'
+    signer = tools/'sign_update'
+    run(tools/'generate_appcast', '--ed-key-file', '-', '--maximum-versions', '1',
+        '--maximum-deltas', '0', '--download-url-prefix', prefix, out,
+        input=private, sensitive=True)
+    # sign_update signs the XML bytes using Sparkle's signed-feed format.
+    # Verify the feed itself and the enclosed archive independently.
+    run(signer, '--ed-key-file', '-', '-p', feed, input=private, sensitive=True)
+    run(signer, '--ed-key-file', '-', '--verify', feed, input=private, sensitive=True)
+    verify_feed_signature(feed, public)
+    signature = validate_appcast(feed, dmg, version, build, prefix)
+    run(signer, '--ed-key-file', '-', '--verify', dmg, signature, input=private, sensitive=True)
+
+
 def main():
     parser=argparse.ArgumentParser()
     parser.add_argument('--mode',choices=['developer-id','adhoc'],required=True)
@@ -167,7 +207,8 @@ def main():
     try:
         identity='-'
         if args.mode=='developer-id':
-            assert os.environ['TEAM_ID']==TEAM, 'Unexpected Developer ID team'
+            if os.environ['TEAM_ID'] != TEAM:
+                raise ValueError('Unexpected Developer ID team')
             if not os.environ.get('SPARKLE_PRIVATE_KEY'):
                 raise ValueError('Developer ID releases require the production Sparkle key')
             old_keychains=run('security','list-keychains','-d','user',capture=True).replace('"','').split()
@@ -204,11 +245,7 @@ def main():
         private, public = prepare_sparkle_key(args.mode)
         configure_bundle(app,version,build,args.mode,public if args.mode=='adhoc' else None)
         sign_tree(app,identity,args.mode)
-        verify_overlay_signing(app,args.mode)
         if args.mode=='developer-id':
-            details=run('codesign','-d','--verbose=4',app,capture=True)
-            # codesign details are on stderr; verification and policy assessment
-            # below are authoritative, and log their evidence directly.
             zipped=temp/'Softmax-notary.zip'
             run('ditto','-c','-k','--keepParent',app,zipped)
             notarize(zipped,temp)
@@ -239,14 +276,10 @@ def main():
         # Signed feed generated by the actual Sparkle tools, not hand-written XML.
         tools=Path(os.environ['SPARKLE_BIN'])
         prefix=f'https://github.com/softmax-universe/coglet/releases/download/{args.tag}/'
-        run(tools/'sign_update','--ed-key-file','-','-p',dmg,input=private,capture=True)
-        run(tools/'generate_appcast','--ed-key-file','-','--maximum-versions','1','--maximum-deltas','0',
-            '--download-url-prefix',prefix,out,input=private)
-        signature=validate_appcast(out/'appcast.xml',dmg,version,build,prefix)
-        run(tools/'sign_update','--ed-key-file','-','--verify',dmg,signature,input=private)
+        sign_and_verify_appcast(tools, out, dmg, version, build, prefix, private, public)
         (out/'verification.json').write_text(json.dumps({'tag':args.tag,'version':version,'build':build,
             'mode':args.mode,'source':os.environ.get('GITHUB_SHA'),'notarized':args.mode=='developer-id',
-            'sparkle_signature_verified':True,'production_key':bool(os.environ.get('SPARKLE_PRIVATE_KEY'))},indent=2))
+            'sparkle_signature_verified':True,'sparkle_feed_signature_verified':True,'production_key':bool(os.environ.get('SPARKLE_PRIVATE_KEY'))},indent=2))
         print('VERIFIED:',out,flush=True)
     finally:
         if old_keychains:
@@ -258,7 +291,10 @@ def main():
 
 if __name__=='__main__':
     try:
-        main()
+        if sys.argv[1:2] == ['--sign-development'] and len(sys.argv) == 4:
+            sign_tree(Path(sys.argv[2]), sys.argv[3], 'development')
+        else:
+            main()
     except Exception as exc:
         # subprocess exceptions can carry argv with secrets; report type only.
         print('Release failed:',type(exc).__name__,str(exc) if isinstance(exc,(ValueError,RuntimeError,AssertionError)) else '',file=sys.stderr)

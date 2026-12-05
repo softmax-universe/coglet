@@ -16,6 +16,10 @@
     <key>NSPrincipalClass</key><string>NSApplication</string>
     <key>SUFeedURL</key><string>https://github.com/softmax-universe/coglet/releases/download/softmax-mac-updates/appcast.xml</string>
     <key>SUPublicEDKey</key><string>h8Jw7UlhXpjcGFsT8hFwU94cNBXbnjm318bdbw3aPoE=</string>
+    <key>SURequireSignedFeed</key><true/>
+    <key>SUVerifyUpdateBeforeExtraction</key><true/>
+    <key>SUSignedFeedFailureExpirationInterval</key><integer>0</integer>
+    <key>SUAllowsAutomaticUpdates</key><false/>
     <key>SUEnableAutomaticChecks</key><false/>
     <key>NSHighResolutionCapable</key><true/>
 </dict></plist>

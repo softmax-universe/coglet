@@ -2,8 +2,82 @@ import SwiftUI
 import Sparkle
 import SoftmaxAppSurface
 
-@MainActor private final class UpdateAvailability: NSObject, SPUUpdaterDelegate {
+/// Owns one continuation. Re-check native state at the point of handoff so
+/// barge-in and a newly queued buffer cannot slip through an idle notification.
+@MainActor
+final class UpdateAudioDeferral {
+    var audioIsActive = { false }
+    private var continuation: (() -> Void)?
+    private var waiter: Task<Void, Never>?
+
+    func postponeIfActive(_ resume: @escaping () -> Void) -> Bool {
+        // Sparkle owns a single installation session. Keep its first continuation.
+        if continuation != nil { return true }
+        guard audioIsActive() else { return false }
+        continuation = resume
+        waiter = Task { [weak self] in
+            while !Task.isCancelled {
+                do { try await Task.sleep(for: .milliseconds(50)) } catch { return }
+                guard let self else { return }
+                if self.resumeIfIdle() { return }
+            }
+        }
+        return true
+    }
+
+    @discardableResult
+    func resumeIfIdle() -> Bool {
+        guard let resume = continuation, !audioIsActive() else { return false }
+        reset()
+        resume()
+        return true
+    }
+
+    func reset() {
+        waiter?.cancel()
+        waiter = nil
+        continuation = nil
+    }
+}
+
+enum SignedUpdatePolicy {
+    static func requireVerifiedFeed(_ status: SPUAppcastSigningValidationStatus) throws {
+        guard status == .succeeded else {
+            throw NSError(domain: "com.softmax.app.update", code: 1, userInfo: [
+                NSLocalizedDescriptionKey: "The Softmax update feed signature could not be verified."
+            ])
+        }
+    }
+}
+
+@MainActor final class UpdateAvailability: NSObject, SPUUpdaterDelegate {
     var changed: ((Bool) -> Void)?
+    let installation = UpdateAudioDeferral()
+    private(set) var installationCommitted = false
+
+    func updater(_ updater: SPUUpdater, shouldProceedWithUpdate item: SUAppcastItem,
+                 updateCheck: SPUUpdateCheck) throws {
+        try SignedUpdatePolicy.requireVerifiedFeed(item.signingValidationStatus)
+    }
+
+    // For a staged automatic update. Automatic installation is disabled in the
+    // bundle, but retain this gate for an installer already staged by Sparkle.
+    func updater(_ updater: SPUUpdater, willInstallUpdateOnQuit item: SUAppcastItem,
+                 immediateInstallationBlock install: @escaping () -> Void) -> Bool {
+        installation.postponeIfActive(install)
+    }
+
+    // Sparkle 2.10.1 calls this before it sends the installer its finish-stage
+    // message. Holding the block delays the bundle replacement and the relaunch.
+    func updater(_ updater: SPUUpdater, shouldPostponeRelaunchForUpdate item: SUAppcastItem,
+                 untilInvokingBlock install: @escaping () -> Void) -> Bool {
+        installation.postponeIfActive(install)
+    }
+
+    func updater(_ updater: SPUUpdater, willInstallUpdate item: SUAppcastItem) {
+        installationCommitted = true
+    }
+
     // Sparkle ab7d712: both SPUUpdater completion paths clear session state and
     // synchronously deliver abort/finish before returning on main. This delegate
     // and its availability observer never start a new cycle reentrantly. No old
@@ -16,8 +90,15 @@ import SoftmaxAppSurface
     func updaterDidNotFindUpdate(_ updater: SPUUpdater, error: Error) {
         changed?(false); command.noUpdateFound()
     }
-    func updater(_ updater: SPUUpdater, didAbortWithError error: Error) { command.aborted() }
+    func updater(_ updater: SPUUpdater, didAbortWithError error: Error) {
+        installation.reset()
+        installationCommitted = false
+        changed?(false)
+        command.aborted()
+    }
     func updater(_ updater: SPUUpdater, didFinishUpdateCycleFor updateCheck: SPUUpdateCheck, error: Error?) {
+        installation.reset()
+        installationCommitted = false
         command.finishedCycle()
     }
 }
@@ -30,6 +111,7 @@ final class UpdateController: ObservableObject {
     private let availability = UpdateAvailability()
     @Published private(set) var updateAvailable = false
     let enabled: Bool
+    var installationCommitted: Bool { availability.installationCommitted }
     @Published var automaticallyChecks: Bool {
         didSet { if enabled { controller.updater.automaticallyChecksForUpdates = automaticallyChecks } }
     }
@@ -40,6 +122,10 @@ final class UpdateController: ObservableObject {
         controller = SPUStandardUpdaterController(startingUpdater: false, updaterDelegate: availability, userDriverDelegate: nil)
         automaticallyChecks = controller.updater.automaticallyChecksForUpdates
         availability.changed = { [weak self] in self?.updateAvailable = $0 }
+    }
+
+    func start(audioIsActive: @escaping () -> Bool) {
+        availability.installation.audioIsActive = audioIsActive
         if enabled { controller.startUpdater() }
     }
 

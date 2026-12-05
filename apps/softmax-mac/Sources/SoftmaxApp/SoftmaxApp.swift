@@ -358,7 +358,13 @@ final class ShellModel: ObservableObject {
     let keySource = GlobalTalkKey()
     private let cues = SoundCues()
     private let drawingCues = SoundCues()
-    lazy var ptt = PushToTalk(keys: keySource, audio: EngineAudioCapture())
+    private lazy var microphoneCapture = EngineAudioCapture()
+    lazy var ptt = PushToTalk(keys: keySource, audio: microphoneCapture)
+    var updateAudioIsActive: Bool {
+        (ptt.state == .listening && !microphoneCapture.captureFailed)
+            || faceHost.observedPlayback.hasPendingAudio
+            || cues.isPlaying || drawingCues.isPlaying
+    }
     var onTalkChange: (() -> Void)?
     var routePermissions: (() -> Void)?
     /// Runtime/Face installs the actual synchronous playback stop before speaking.
@@ -502,6 +508,7 @@ final class ShellModel: ObservableObject {
         refreshPermissions()
         orbEnabled = !testing && orbPreferences.isEnabled
         updateSubscription = updates.objectWillChange.sink { [weak self] _ in self?.objectWillChange.send() }
+        updates.start { [weak self] in self?.updateAudioIsActive == true }
     }
 
     func refreshPermissions() {
@@ -698,7 +705,24 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
         host: model.runtime,
         quiesce: { [weak self] in self?.model.realtimeVoice?.close(); self?.model.ptt.shutdown(); self?.model.killBrowserIfInitialized() },
         finish: { NSApp.reply(toApplicationShouldTerminate: true) })
+    private lazy var updateTermination = {
+        let deferral = UpdateAudioDeferral()
+        deferral.audioIsActive = { [weak self] in self?.model.updateAudioIsActive == true }
+        return deferral
+    }()
+
     func applicationShouldTerminate(_ sender: NSApplication) -> NSApplication.TerminateReply {
+        // The installer requests termination asynchronously. A new audio turn
+        // can start between the Sparkle continuation and AppKit receiving quit.
+        if model.updates.installationCommitted, updateTermination.postponeIfActive({ [weak self] in
+            if self?.terminateRuntime() == .terminateNow { NSApp.reply(toApplicationShouldTerminate: true) }
+        }) {
+            return .terminateLater
+        }
+        return terminateRuntime()
+    }
+
+    private func terminateRuntime() -> NSApplication.TerminateReply {
         model.mcpSettings.shutdown()
         return runtimeTermination.request() == .terminateNow ? .terminateNow : .terminateLater
     }
