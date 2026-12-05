@@ -21,7 +21,7 @@ fn registration() -> BrowserRegistration {
         device: "fixture".into(),
     }
 }
-fn session(
+pub(crate) fn session(
     surface: &str,
     owner: &str,
     raw: &[u8],

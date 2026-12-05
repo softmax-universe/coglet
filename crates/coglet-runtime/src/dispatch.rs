@@ -13,17 +13,32 @@ mod tests;
 #[derive(Clone, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub(super) struct Dispatch {
-    intent: Value,
-    surface: String,
+    pub(super) intent: Value,
+    pub(super) surface: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub(super) browser_work: Option<crate::browser_work::BrowserAdmission>,
     envelope_hex: String,
     prepared_at: u64,
     terminal_at: Option<u64>,
     accept: Option<Value>,
-    outcome: Option<Value>,
+    pub(super) outcome: Option<Value>,
     #[serde(default)]
     pub(super) stopped: bool,
 }
 impl Dispatch {
+    pub(super) fn browser_success_result(&self) -> Result<&Value> {
+        if self.browser_work.is_none()
+            || self.accept.as_ref().is_none_or(|v| v["accepted"] != true)
+            || self
+                .outcome
+                .as_ref()
+                .is_none_or(|v| v["status"] != "succeeded")
+            || self.terminal_at.is_none()
+        {
+            return Err("unavailable: authenticated browser operation not successful".into());
+        }
+        Ok(&self.outcome.as_ref().unwrap()["result"])
+    }
     pub(super) fn operation(&self) -> &str {
         self.intent["capability"].as_str().unwrap_or_default()
     }
@@ -273,6 +288,26 @@ impl RuntimeService {
         id: &str,
         now: u64,
     ) -> Result<Vec<u8>> {
+        self.prepare_dispatch_with_browser(session, id, now, None)
+    }
+    pub(super) fn prepare_dispatch_with_browser(
+        &mut self,
+        session: &SurfaceSession,
+        id: &str,
+        now: u64,
+        browser_work: Option<crate::browser_work::BrowserAdmission>,
+    ) -> Result<Vec<u8>> {
+        if (self.state.browser_custody.contained
+            || self
+                .state
+                .runtime
+                .files
+                .files()
+                .contains_key("/code/browser-work/config.json"))
+            && browser_work.is_none()
+        {
+            return Err("unavailable: browser dispatch requires joined current authority".into());
+        }
         if !self.store.is_healthy() {
             return Err("runtime requires WAL recovery".into());
         }
@@ -355,6 +390,7 @@ impl RuntimeService {
             );
         }
         let dispatch = Dispatch {
+            browser_work: browser_work.clone(),
             intent: intent.clone(),
             surface: session.surface().to_owned(),
             envelope_hex: hex::encode(&raw),
@@ -365,6 +401,13 @@ impl RuntimeService {
             stopped: false,
         };
         let mut next = self.state.clone();
+        if let Some(work) = browser_work {
+            let request = work.request["request"]
+                .as_str()
+                .ok_or("invalid browser request")?
+                .to_owned();
+            next.browser_custody.work.insert(request, work);
+        }
         next.dispatches.insert(id.into(), dispatch);
         self.commit_dispatch(next)?;
         Ok(raw)
@@ -533,6 +576,19 @@ impl RuntimeService {
         } else {
             true
         };
+        let publish = publish
+            && dispatch.browser_work.as_ref().is_none_or(|w| {
+                !dispatch.stopped
+                    && w.request["deadline"].as_u64().is_some_and(|d| now < d)
+                    && self
+                        .state
+                        .browser_custody
+                        .work
+                        .get(w.request["request"].as_str().unwrap_or_default())
+                        .is_some_and(|current| {
+                            !current.fenced && current.registration == w.registration
+                        })
+            });
         dispatch.outcome = Some(event["payload"].clone());
         dispatch.terminal_at = Some(now);
         if publish {
@@ -725,6 +781,79 @@ impl RuntimeService {
         state: &ServiceState,
         catalog: &TrustedExtensionCatalog,
     ) -> Result<()> {
+        let custody = &state.browser_custody;
+        if !custody.contained
+            && (!custody.work.is_empty()
+                || custody.pin.is_some()
+                || custody.config_sha256.is_some())
+        {
+            return Err("invalid recovered browser containment".into());
+        }
+        if custody.contained {
+            let pin = custody
+                .pin
+                .as_ref()
+                .ok_or("missing recovered browser pin")?;
+            if !pin.binding.valid()
+                || pin.delegation_generation == 0
+                || custody
+                    .config_sha256
+                    .as_ref()
+                    .is_none_or(|v| !coglet_types::browser_work::hex(v, 64))
+                || custody.work.len() > 128
+            {
+                return Err("invalid recovered browser pin".into());
+            }
+            let mut operations = std::collections::BTreeSet::new();
+            for (request, w) in &custody.work {
+                catalog.check("intent.assign", "event", false, &w.request)?;
+                let url = w.request["text"]
+                    .as_str()
+                    .and_then(coglet_types::browser_work::command_url)
+                    .ok_or("invalid recovered browser vocabulary")?;
+                if w.registration != *pin
+                    || w.config.binding != pin.binding
+                    || w.request["request"] != *request
+                    || w.request_digest != digest(&cbor(&w.request)?)
+                    || w.request["owner"] != w.config.owner
+                    || w.request["executor"] != pin.binding.browser_executor
+                    || w.request["kind"] != "do"
+                    || w.request["app"] != "browser"
+                    || !w.config.permits(url)
+                    || w.router_epoch == 0
+                    || w.browser_epoch == 0
+                    || w.request["deadline"]
+                        .as_u64()
+                        .is_none_or(|d| d <= w.admitted_at)
+                    || (w.keep.is_some() && w.open.is_none())
+                {
+                    return Err("invalid recovered browser admission".into());
+                }
+                validate("correlation-id", &json!(w.correlation))?;
+                for (id, op) in [
+                    (w.open.as_ref(), "browser.open"),
+                    (w.keep.as_ref(), "browser.keep"),
+                ] {
+                    if let Some(id) = id {
+                        let d = state
+                            .dispatches
+                            .get(id)
+                            .ok_or("missing recovered browser operation")?;
+                        if !operations.insert(id)
+                            || d.operation() != op
+                            || d.intent["correlation_id"] != w.correlation
+                            || d.browser_work.as_ref().is_none_or(|original| {
+                                original.request_digest != w.request_digest
+                                    || original.request != w.request
+                                    || original.registration != w.registration
+                            })
+                        {
+                            return Err("invalid recovered browser operation join".into());
+                        }
+                    }
+                }
+            }
+        }
         for surface in state.surface_sequences.keys() {
             validate("surface-id", &json!(surface))?;
         }

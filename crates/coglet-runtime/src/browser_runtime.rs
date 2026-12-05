@@ -1,10 +1,27 @@
-//! Registration-to-live-runtime comparison, never a guest-supplied attestation.
+//! Explicit local browser-work custody, with no transport or default activation.
 use super::*;
-use crate::browser_work::BrowserRegistration;
+use crate::SurfaceSession;
+use crate::browser_work::{
+    BrowserAdmission, BrowserConfig, BrowserExecutionReadiness, BrowserRegistration,
+    check_browser_grants,
+};
+use coglet_types::browser_work::{KEEP_REASON, SUMMARY, TASK_LABEL, command_url};
+const CONFIG: &str = "/code/browser-work/config.json";
+#[cfg(all(test, feature = "private-ownership-foundation"))]
+#[path = "browser_custody_tests.rs"]
+mod tests;
 impl RuntimeService {
-    /// Verify this is still the exact authenticated installed code observation.
-    /// DeviceHandler must separately recheck current key delegation. This does
-    /// not confer grants, disclosure, enrollment, or an execution lease.
+    /// Original authenticated assignment, for same-writer host tuple comparison.
+    /// This copy is not an execution or publication permit.
+    pub fn browser_work_request(&self, request: &str) -> Result<Value> {
+        self.state
+            .browser_custody
+            .work
+            .get(request)
+            .map(|w| w.request.clone())
+            .ok_or_else(|| "unavailable: browser work custody missing".into())
+    }
+    /// Compare against actual authenticated installed history, never a config claim.
     pub fn check_browser_registration(&self, registration: &BrowserRegistration) -> Result<()> {
         let b = registration.binding();
         let (files, revision, generation) = self.managed_patch_basis()?;
@@ -22,5 +39,304 @@ impl RuntimeService {
             return Err("permission_denied: stale browser registration".into());
         }
         Ok(())
+    }
+    fn browser_config(&self, registration: &BrowserRegistration) -> Result<BrowserConfig> {
+        self.check_browser_registration(registration)?;
+        let encoded = self
+            .state
+            .runtime
+            .files
+            .files()
+            .get(CONFIG)
+            .ok_or("unavailable: browser configuration missing")?;
+        let raw = hex::decode(encoded).map_err(|_| "invalid_argument: browser configuration")?;
+        if raw.len() > 16384 || raw.iter().find(|b| !b" \r\n\t".contains(b)) != Some(&b'{') {
+            return Err("invalid_argument: browser configuration".into());
+        }
+        let c: BrowserConfig =
+            serde_json::from_slice(&raw).map_err(|_| "invalid_argument: browser configuration")?;
+        if c.binding != *registration.binding()
+            || !coglet_types::browser_work::principal(&c.owner, "coglet:")
+            || c.owner == c.binding.browser_executor
+            || !coglet_types::browser_work::principal(&c.router_source, "surface:")
+            || c.router_source == c.binding.browser_adapter
+            || c.origins.is_empty()
+            || c.origins.len() > 64
+            || c.origins
+                .iter()
+                .any(|o| !c.permits(&format!("{o}/")) || o[8..].contains('/'))
+        {
+            return Err("unavailable: browser configuration binding mismatch".into());
+        }
+        Ok(c)
+    }
+    /// Sticky containment only: this grants no export, operation or enrollment.
+    /// Existing owner-only runtime storage/receipt machinery is reused; debug,
+    /// trace and log exports are refused rather than invented private authority.
+    pub fn install_browser_work_boundary(
+        &mut self,
+        registration: &BrowserRegistration,
+    ) -> Result<()> {
+        if !cfg!(feature = "private-ownership-foundation") {
+            return Err("unavailable: browser private containment not built".into());
+        }
+        self.browser_config(registration)?;
+        let mut next = self.state.clone();
+        if next
+            .browser_custody
+            .pin
+            .as_ref()
+            .is_some_and(|p| *p != registration.pin())
+        {
+            return Err("permission_denied: protected browser runtime cannot be rebound".into());
+        }
+        next.browser_custody.pin = Some(registration.pin());
+        next.browser_custody.config_sha256 =
+            Some(digest(self.state.runtime.files.files()[CONFIG].as_bytes()));
+        next.browser_custody.contained = true;
+        self.commit_dispatch(next)
+    }
+    /// Call inside the WorkRouter writer. A snapshot is not a reusable lease.
+    pub fn browser_execution_readiness(
+        &self,
+        registration: &BrowserRegistration,
+        router: &SurfaceSession,
+        browser: &SurfaceSession,
+        now: u64,
+    ) -> Result<BrowserExecutionReadiness> {
+        if !cfg!(feature = "private-ownership-foundation") || !self.state.browser_custody.contained
+        {
+            return Err("unavailable: browser private containment missing".into());
+        }
+        self.require_managed_running()?;
+        if self.state.browser_custody.pin.as_ref() != Some(&registration.pin()) {
+            return Err("permission_denied: protected browser registration changed".into());
+        }
+        let c = self.browser_config(registration)?;
+        check_browser_grants(
+            registration,
+            router,
+            &c.router_source,
+            router.grant_epoch(),
+            browser,
+            browser.grant_epoch(),
+            now,
+        )?;
+        if self.surface_epoch(router.surface()) != router.grant_epoch()
+            || self.surface_epoch(browser.surface()) != browser.grant_epoch()
+            || self.catalog.operation_pin("intent.assign")
+                != Some(c.binding.intent_catalog_sha256.as_str())
+            || self.catalog.operation_pin("browser.open")
+                != Some(c.binding.browser_catalog_sha256.as_str())
+        {
+            return Err("permission_denied: browser runtime link epoch or catalog".into());
+        }
+        Ok(BrowserExecutionReadiness {
+            pin: registration.pin(),
+            sampled_at: now,
+        })
+    }
+    /// Admit an authenticated ordinary assignment; custody must precede entry.
+    /// A crash between the event frame and custody frame leaves no entry permit.
+    pub fn admit_browser_work(
+        &mut self,
+        registration: &BrowserRegistration,
+        router: &SurfaceSession,
+        browser: &SurfaceSession,
+        event: &Value,
+        now: u64,
+    ) -> Result<()> {
+        self.browser_execution_readiness(registration, router, browser, now)?;
+        let c = self.browser_config(registration)?;
+        let request = &event["payload"];
+        self.catalog
+            .check("intent.assign", "event", false, request)?;
+        let id = request["request"]
+            .as_str()
+            .ok_or("invalid_argument: request")?;
+        let deadline = request["deadline"]
+            .as_u64()
+            .ok_or("invalid_argument: deadline")?;
+        let correlation = event["correlation_id"]
+            .as_str()
+            .ok_or("invalid_argument: correlation")?;
+        crate::validate("correlation-id", &json!(correlation))?;
+        let url = request["text"]
+            .as_str()
+            .and_then(command_url)
+            .ok_or("invalid_argument: browser vocabulary")?;
+        if event["kind"] != "intent.assign"
+            || event["source"] != c.router_source
+            || request["kind"] != "do"
+            || request["app"] != "browser"
+            || request["owner"] != c.owner
+            || request["executor"] != c.binding.browser_executor
+            || request["epoch"].as_u64().is_none_or(|v| v == 0)
+            || deadline <= now
+            || deadline - now > 30_000_000
+            || !c.permits(url)
+            || cbor(request)?.len() > 8192
+        {
+            return Err("permission_denied: browser assignment tuple, origin or deadline".into());
+        }
+        let d = digest(&cbor(request)?);
+        if let Some(old) = self.state.browser_custody.work.get(id) {
+            return if old.request_digest == d
+                && old.correlation == correlation
+                && old.registration == registration.pin()
+            {
+                Ok(()) // exact metadata retry, never a second event or fresh effect
+            } else {
+                Err("conflict: original browser assignment differs".into())
+            };
+        }
+        if self.state.browser_custody.work.len() >= 128 {
+            return Err("resource_exhausted: browser work ledger full".into());
+        }
+        self.record_surface_event(router, event, now)?;
+        let mut next = self.state.clone();
+        next.browser_custody.work.insert(
+            id.to_owned(),
+            BrowserAdmission {
+                registration: registration.pin(),
+                config: c,
+                request: request.clone(),
+                request_digest: d,
+                correlation: correlation.to_owned(),
+                router_epoch: router.grant_epoch(),
+                browser_epoch: browser.grant_epoch(),
+                admitted_at: now,
+                open: None,
+                keep: None,
+                fenced: false,
+            },
+        );
+        self.commit_dispatch(next)
+    }
+    /// Host calls only under the original WorkRouter writer/current owner fence.
+    /// Bytes are emitted once. A retained ID is audit/reconciliation, NOT resend.
+    pub fn prepare_browser_work_dispatch(
+        &mut self,
+        registration: &BrowserRegistration,
+        router: &SurfaceSession,
+        browser: &SurfaceSession,
+        request_id: &str,
+        action_id: &str,
+        now: u64,
+    ) -> Result<Vec<u8>> {
+        self.browser_execution_readiness(registration, router, browser, now)?;
+        let mut work = self
+            .state
+            .browser_custody
+            .work
+            .get(request_id)
+            .cloned()
+            .ok_or("unavailable: browser assignment custody missing")?;
+        let c = self.browser_config(registration)?;
+        if work.fenced
+            || work.registration != registration.pin()
+            || work.config != c
+            || work.router_epoch != router.grant_epoch()
+            || work.browser_epoch != browser.grant_epoch()
+            || now < work.admitted_at
+            || work.request["deadline"].as_u64().is_none_or(|d| now >= d)
+        {
+            return Err("permission_denied: original browser authority fenced".into());
+        }
+        if self.state.dispatches.contains_key(action_id) {
+            return Err(
+                "unavailable: retained browser dispatch is audit-only, effect unknown".into(),
+            );
+        }
+        let action = self
+            .state
+            .runtime
+            .pending_actions
+            .get(action_id)
+            .ok_or("unavailable: browser action not committed")?;
+        if action["coglet"] != c.binding.browser_executor
+            || action["correlation_id"] != work.correlation
+            || action["deadline"] != work.request["deadline"]
+        {
+            return Err("permission_denied: browser action tuple mismatch".into());
+        }
+        let session = match action["capability"].as_str() {
+            Some("browser.open") => {
+                let url = work.request["text"]
+                    .as_str()
+                    .and_then(command_url)
+                    .ok_or("invalid_argument: browser vocabulary")?;
+                if work.open.is_some()
+                    || action["args"] != json!({"url":url,"task_label":TASK_LABEL})
+                {
+                    return Err("permission_denied: browser open reservation or arguments".into());
+                }
+                work.open = Some(action_id.to_owned());
+                browser
+            }
+            Some("browser.keep") => {
+                let open_id = work
+                    .open
+                    .as_ref()
+                    .ok_or("permission_denied: no original open")?;
+                let opened = self
+                    .state
+                    .dispatches
+                    .get(open_id)
+                    .ok_or("unavailable: original open unknown")?;
+                let outcome = opened.browser_success_result()?;
+                if work.keep.is_some()
+                    || !c.permits(outcome["url"].as_str().unwrap_or(""))
+                    || action["args"] != json!({"tab_id":outcome["tab_id"],"why":KEEP_REASON})
+                {
+                    return Err(
+                        "permission_denied: browser keep reservation, origin or arguments".into(),
+                    );
+                }
+                work.keep = Some(action_id.to_owned());
+                browser
+            }
+            Some("intent.complete") => {
+                for key in [
+                    "request", "owner", "executor", "turn", "call", "epoch", "deadline",
+                ] {
+                    if action["args"][key] != work.request[key] {
+                        return Err("permission_denied: browser completion tuple".into());
+                    }
+                }
+                if action["args"]["status"] == "succeeded" {
+                    if action["args"]["summary"] != SUMMARY || !action["args"]["error"].is_null() {
+                        return Err("invalid_argument: browser success vocabulary".into());
+                    }
+                    self.browser_joined_evidence(registration, request_id, now)?;
+                }
+                router
+            }
+            _ => {
+                return Err(
+                    "permission_denied: browser consumer operation outside finite program".into(),
+                );
+            }
+        };
+        self.prepare_dispatch_with_browser(session, action_id, now, Some(work))
+    }
+    /// Fence first; original receipts remain audit facts and are never retargeted.
+    pub fn fence_browser_work(&mut self, request: &str) -> Result<()> {
+        let mut next = self.state.clone();
+        let work = next
+            .browser_custody
+            .work
+            .get_mut(request)
+            .ok_or("unavailable: browser assignment missing")?;
+        work.fenced = true;
+        for d in next.dispatches.values_mut() {
+            if d.browser_work
+                .as_ref()
+                .is_some_and(|w| w.request["request"] == request)
+            {
+                d.stopped = true;
+            }
+        }
+        self.commit_dispatch(next)
     }
 }

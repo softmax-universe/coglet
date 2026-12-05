@@ -63,15 +63,37 @@ exact signing-key delegation and installed code history/artifact. Store
 replacement/removal fences pending tuples, and only explicitly pinned new links
 select the new intent catalog. This metadata is not execution authority.
 
-The private execution/receipt bridge is still absent: assignment, operation
-proof projection and successful completion deliberately refuse. The existing
-runtime dispatch record cannot be relabeled with a later installation observation.
-Until admission-time provenance, current effect fences and the Store receipt join
-are implemented and qualified, do not install/grant this as a working Face
-consumer. Unconfigured and historical WorkRouter links retain the old intent pin
-and refuse `do`. The later portable joined-custody leaf owns the full compiled
-guest fault/recovery and receiver-ack matrix; native enrollment, publisher trust,
-installation and provider proof remain separate qualification obligations.
+The explicit local runtime path now retains authenticated assignment provenance
+and original open/keep reservations in the existing WAL. It checks the installed
+artifact, exact configuration, independent sessions/epochs and finite arguments
+before preparing operation bytes. Retained IDs are audit/reconciliation only,
+not permission to send the operation again. `browser.stopped`, source revocation
+and explicit work fencing prevent continuation; historical receipts remain local
+audit facts. Opaque joined projections contain IDs/digests/tab/nav/policy metadata,
+not page material or URLs, and cannot be deserialized from guest or wire JSON.
+
+The opt-in protected boundary requires `private-ownership-foundation` and refuses
+unqualified receiver reads, status/tail/log and trace exports for the whole target.
+Its reviewed program/configuration pin is sticky: replacing/removing the program
+cannot turn private historical inbox bytes into a model input or public export.
+This is containment/refusal, not a new private-export grant or qualified native
+transport. Existing targets are unchanged.
+
+Store exposes explicit local guarded assignment, pre-dispatch, joined receipt
+import, completion and report-release methods. They compose current Witness,
+original work/binding and actual runtime readiness under the Store writer; the
+ordinary unintegrated adapter path cannot substitute a readiness boolean. A
+terminal summary without the retained open/keep join remains unavailable.
+
+Host integration is not yet acceptance-complete: the installed work-service
+adapter does not call this local bridge, origin/executor delivery and final
+transport-poll fencing still need a joined integration proof, and no protected
+browser target is enabled by default. Do not install/grant this as a working Face
+consumer from component tests alone. Unconfigured and historical WorkRouter links
+retain the old intent pin and refuse `do`. The later portable joined-custody leaf
+owns the full compiled guest fault/recovery and receiver-ack matrix; native
+enrollment, publisher trust, installation and provider proof remain separate
+qualification obligations.
 
 ## Focused development checks
 

@@ -916,6 +916,23 @@ impl RuntimeService {
     }
 
     pub(super) fn managed_running(&self) -> bool {
+        if self.state.browser_custody.contained {
+            let Some(pin) = self.state.browser_custody.pin.as_ref() else {
+                return false;
+            };
+            let files = self.state.runtime.files.files();
+            if self.state.runtime.manifest["id"] != pin.binding.browser_executor
+                || files
+                    .get("/code/bin/step.wasm")
+                    .and_then(|v| hex::decode(v).ok())
+                    .is_none_or(|v| digest(&v) != pin.binding.wasm_sha256)
+                || files.get("/code/browser-work/config.json").is_none_or(|v| {
+                    Some(digest(v.as_bytes())) != self.state.browser_custody.config_sha256
+                })
+            {
+                return false;
+            }
+        }
         self.state
             .managed
             .as_ref()

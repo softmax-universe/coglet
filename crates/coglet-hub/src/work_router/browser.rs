@@ -1,10 +1,17 @@
 //! Browser-only immutable installation pins. No grants, transport or activation.
 //! Historical WorkLinks and intent catalogs are never rewritten by this module.
 use super::*;
+#[cfg(test)]
+#[path = "browser_join_tests.rs"]
+mod join_tests;
+#[path = "browser_join.rs"]
+mod joined;
 use coglet_runtime::browser_work::BrowserRegistration;
 use coglet_types_current::browser_work::{BrowserBinding, INTENT_PIN};
+pub(super) use joined::{check_joined, check_readiness};
 
 pub(super) fn initialize(db: &Connection) -> Result<()> {
+    joined::initialize_join(db)?;
     db.execute_batch(
         "CREATE TABLE IF NOT EXISTS work_browser_bindings(
             link TEXT NOT NULL, generation TEXT NOT NULL, body TEXT NOT NULL,

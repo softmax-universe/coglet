@@ -405,6 +405,9 @@ impl RuntimeService {
     /// staged applied boundary is first sealed in the WAL, without a guest wake.
     /// A resulting sealed trace cannot resume until explicitly segmented.
     pub fn export_trace(&mut self, trace_id: &Value, logical_time: u64) -> Result<Value> {
+        if self.state.browser_custody.contained {
+            return Err("permission_denied".into());
+        }
         if guest_read::selected(&self.state.runtime.manifest) {
             return Err("guest read archive is private".into());
         }

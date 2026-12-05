@@ -748,6 +748,29 @@ impl Store {
         now: &WorkClock,
         guard: impl FnOnce(&Transaction<'_>) -> Result<T>,
     ) -> Result<(Value, T)> {
+        self.work_router_take_report_browser_guarded(
+            w,
+            request,
+            authority_current,
+            now,
+            guard,
+            None,
+        )
+    }
+    fn work_router_take_report_browser_guarded<T>(
+        &mut self,
+        w: &Witness,
+        request: &str,
+        authority_current: bool,
+        now: &WorkClock,
+        guard: impl FnOnce(&Transaction<'_>) -> Result<T>,
+        mut browser_current: Option<
+            &mut dyn FnMut() -> Result<(
+                WorkClock,
+                coglet_runtime::browser_work::BrowserExecutionReadiness,
+            )>,
+        >,
+    ) -> Result<(Value, T)> {
         let (item, link) = {
             let tx = self
                 .db
@@ -777,6 +800,31 @@ impl Store {
         // peering authorization. Materialize only the CURRENT terminal bytes.
         let (item, _) = guard_item(&tx, WorkRole::Origin, request)?;
         let report = item.terminal.clone().ok_or(Error::Unavailable)?;
+        if !item.cancel
+            && report["status"] == "succeeded"
+            && browser::guard(&tx, WorkRole::Origin, request)?
+        {
+            let (fresh, ready) = browser_current.as_mut().ok_or(Error::Unavailable)?()?;
+            if fresh.unix_s < now.unix_s
+                || fresh.logical_us < now.logical_us
+                || fresh.logical_us.ok_or(Error::DeadlineExceeded)? >= item.local_deadline
+            {
+                return Err(Error::DeadlineExceeded);
+            }
+            check_witness(&tx, &link.witness, Some(w), fresh.unix_s)?;
+            browser::check_readiness(&tx, WorkRole::Origin, request, &ready, &fresh)?;
+            browser::check_joined(&tx, WorkRole::Origin, request, &report)?;
+            if item.remote_terminal {
+                crate::peering::authorize_disclosure_in(
+                    &tx,
+                    &inbound_pin(&link, true),
+                    &link.recv_actor,
+                    link.recv_ticket.as_deref(),
+                    private_claim(&link).as_ref(),
+                    authority_current,
+                )?;
+            }
+        }
         tx.execute(
             "UPDATE work_router_items SET state='reported' WHERE role='origin' AND request=?1 AND terminal IS NOT NULL",
             [request],
@@ -1393,7 +1441,19 @@ impl Store {
         consumer: Option<&Witness>,
         request: &str,
         authority_current: bool,
+        observe: impl FnMut(&Transaction<'_>) -> Result<WorkClock>,
+    ) -> Result<Value> {
+        self.work_router_assign_inner_browser(consumer, request, authority_current, observe, None)
+    }
+    fn work_router_assign_inner_browser(
+        &mut self,
+        consumer: Option<&Witness>,
+        request: &str,
+        authority_current: bool,
         mut observe: impl FnMut(&Transaction<'_>) -> Result<WorkClock>,
+        mut browser_current: Option<
+            &mut dyn FnMut() -> Result<coglet_runtime::browser_work::BrowserExecutionReadiness>,
+        >,
     ) -> Result<Value> {
         // ONE writer owns the exact link/item, current Authority, peering and
         // assignment mutation. Separate disclosure/read transactions allow an
@@ -1402,16 +1462,16 @@ impl Store {
             .db
             .transaction_with_behavior(TransactionBehavior::Immediate)?;
         let (item, link) = guard_item(&tx, WorkRole::Executor, request)?;
-        if browser::guard(&tx, WorkRole::Executor, request)? {
-            // No assignment until the safe private execution/receipt bridge is installed.
-            coglet_runtime::browser_work::require_browser_private_transport()
-                .map_err(|_| Error::Unavailable)?;
-        }
+        let browser_work = browser::guard(&tx, WorkRole::Executor, request)?;
         if consumer.is_some() && link.private.is_some() {
             return Err(Error::Denied);
         }
         let now = observe(&tx)?;
         now.logical_us.ok_or(Error::DeadlineExceeded)?;
+        if browser_work {
+            let readiness = browser_current.as_mut().ok_or(Error::Unavailable)?()?;
+            browser::check_readiness(&tx, WorkRole::Executor, request, &readiness, &now)?;
+        }
         check_witness(&tx, &link.witness, consumer, now.unix_s)?;
         crate::peering::authorize_disclosure_in(
             &tx,
@@ -1426,6 +1486,10 @@ impl Store {
             return Err(Error::DeadlineExceeded);
         }
         check_witness(&tx, &link.witness, consumer, fresh.unix_s)?;
+        if browser_work {
+            let readiness = browser_current.as_mut().ok_or(Error::Unavailable)?()?;
+            browser::check_readiness(&tx, WorkRole::Executor, request, &readiness, &fresh)?;
+        }
         if item.cancel
             || !matches!(item.state.as_str(), "claimed" | "assigned")
             || fresh.logical_us.ok_or(Error::DeadlineExceeded)? >= item.local_deadline
@@ -1612,6 +1676,15 @@ fn complete_tx(
     report: &Value,
     now: &WorkClock,
 ) -> Result<(String, bool)> {
+    complete_browser_tx(tx, w, report, now, None)
+}
+fn complete_browser_tx(
+    tx: &Transaction<'_>,
+    w: &Witness,
+    report: &Value,
+    now: &WorkClock,
+    readiness: Option<&coglet_runtime::browser_work::BrowserExecutionReadiness>,
+) -> Result<(String, bool)> {
     intent_contract::validate_payload("intent.complete", report)?;
     let id = field(report, "request")?.to_owned();
     let status = field(report, "status")?.to_owned();
@@ -1629,9 +1702,16 @@ fn complete_tx(
         return Err(Error::Conflict(0));
     }
     if browser::guard(tx, WorkRole::Executor, &id)? {
-        // A guest summary is never joined authenticated open/keep evidence.
-        // The forthcoming receipt bridge must replace this refusal, not bypass it.
-        return Err(Error::Unavailable);
+        browser::check_readiness(
+            tx,
+            WorkRole::Executor,
+            &id,
+            readiness.ok_or(Error::Unavailable)?,
+            now,
+        )?;
+        if status == "succeeded" {
+            browser::check_joined(tx, WorkRole::Executor, &id, report)?;
+        }
     }
     if item.state != "assigned" || tuple(&skeleton(&item)?)? != tuple(report)? {
         return Err(Error::Denied);
@@ -1807,9 +1887,9 @@ fn apply_inner(tx: &Transaction<'_>, s: &StagedItem) -> Result<Ingested> {
             }
             let status = field(&s.payload, "status")?;
             if browser::guard(tx, role, &request)? && status == "succeeded" {
-                // No browser success from an unjoined remote summary. The
-                // authenticated receipt bridge must qualify this return path.
-                return Err(Error::Denied);
+                // A peer summary alone is never evidence. Only an opaque local
+                // runtime receipt import can establish this immutable join.
+                browser::check_joined(tx, role, &request, &s.payload)?;
             }
             let terminal = is_terminal_status(status);
             if terminal && item.terminal.is_none() {

@@ -3,6 +3,7 @@ fn dispatch(id: &str, session: &str, epoch: u64, operation: &str) -> Dispatch {
     let c = format!("coglet:{}", "a".repeat(64));
     let intent = json!({"coglet":c,"id":id,"capability":operation,"args":{"session":session,"route":"test"},"deadline":5000,"correlation_id":id});
     Dispatch {
+        browser_work: None,
         intent: intent.clone(),
         surface: format!("surface:{}", "b".repeat(64)),
         envelope_hex: hex::encode(

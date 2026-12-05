@@ -24,7 +24,7 @@ impl DeviceHandler {
                 self.inner.config.hub,
                 self.inner.config.device,
                 target,
-                "manage.start",
+                "hub.start",
                 self.clock_fn(),
                 pin.delegation_generation,
             )
@@ -66,7 +66,7 @@ impl DeviceHandler {
                 self.inner.config.hub,
                 self.inner.config.device,
                 target,
-                "manage.start",
+                "hub.start",
                 self.clock_fn(),
                 pin.delegation_generation,
             )

@@ -35,11 +35,121 @@ impl BrowserRegistration {
     }
 }
 
+/// Immutable admission-time metadata, stored only in the existing runtime WAL.
+/// No public deserializer can mint a registration or authenticated evidence.
+#[derive(Clone, Debug, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+#[serde(deny_unknown_fields)]
+pub(crate) struct RegistrationPin {
+    pub binding: BrowserBinding,
+    pub revision: String,
+    pub code_generation: u64,
+    pub delegation_generation: u64,
+    pub history_digest: String,
+    pub router: String,
+    pub device: String,
+}
+impl BrowserRegistration {
+    pub(crate) fn pin(&self) -> RegistrationPin {
+        RegistrationPin {
+            binding: self.binding.clone(),
+            revision: self.revision.clone(),
+            code_generation: self.code_generation,
+            delegation_generation: self.delegation_generation,
+            history_digest: self.history_digest.clone(),
+            router: self.router.clone(),
+            device: self.device.clone(),
+        }
+    }
+}
+#[derive(Clone, Debug, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+#[serde(deny_unknown_fields)]
+pub(crate) struct BrowserConfig {
+    pub binding: BrowserBinding,
+    pub router_source: String,
+    pub owner: String,
+    pub origins: Vec<String>,
+}
+impl BrowserConfig {
+    pub(crate) fn permits(&self, url: &str) -> bool {
+        if !url.is_ascii()
+            || url.len() > 2048
+            || url.bytes().any(|b| b <= 0x20 || b == 0x7f || b == b'\\')
+        {
+            return false;
+        }
+        let Some(rest) = url.strip_prefix("https://") else {
+            return false;
+        };
+        let host = rest.split(['/', '?', '#']).next().unwrap_or_default();
+        coglet_types::browser_work::command_url(&format!("open https://{host}/")).is_some()
+            && self.origins.iter().any(|o| o == &format!("https://{host}"))
+    }
+}
+#[derive(Clone, serde::Serialize, serde::Deserialize)]
+#[serde(deny_unknown_fields)]
+pub(crate) struct BrowserAdmission {
+    pub registration: RegistrationPin,
+    pub config: BrowserConfig,
+    pub request: serde_json::Value,
+    pub request_digest: String,
+    pub correlation: String,
+    pub router_epoch: u64,
+    pub browser_epoch: u64,
+    pub admitted_at: u64,
+    pub open: Option<String>,
+    pub keep: Option<String>,
+    pub fenced: bool,
+}
+#[derive(Clone, Default, serde::Serialize, serde::Deserialize)]
+#[serde(deny_unknown_fields)]
+pub(crate) struct BrowserCustody {
+    /// Sticky refusal of unqualified debug/history/trace exports. Not an export grant.
+    pub contained: bool,
+    #[serde(default)]
+    pub pin: Option<RegistrationPin>,
+    #[serde(default)]
+    pub config_sha256: Option<String>,
+    pub work: std::collections::BTreeMap<String, BrowserAdmission>,
+}
+/// Snapshot of actual installed code and current independent sessions, not a lease.
+/// Obtain it inside the original WorkRouter Store writer before releasing work.
+#[derive(Debug)]
+pub struct BrowserExecutionReadiness {
+    pub(crate) pin: RegistrationPin,
+    pub(crate) sampled_at: u64,
+}
+impl BrowserExecutionReadiness {
+    pub fn binding(&self) -> &BrowserBinding {
+        &self.pin.binding
+    }
+    pub fn revision(&self) -> &str {
+        &self.pin.revision
+    }
+    pub fn code_generation(&self) -> u64 {
+        self.pin.code_generation
+    }
+    pub fn delegation_generation(&self) -> u64 {
+        self.pin.delegation_generation
+    }
+    pub fn sampled_at(&self) -> u64 {
+        self.sampled_at
+    }
+    pub fn router(&self) -> &str {
+        &self.pin.router
+    }
+    pub fn device(&self) -> &str {
+        &self.pin.device
+    }
+}
 /// The existing browser receipt schema does not attest redirect-policy checks.
 /// In particular, a successful snapshot is NOT an authenticated policy decision.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, serde::Serialize)]
 pub enum BrowserPolicyOutcome {
     Unattested,
+    /// Authenticated success from the pinned adapter, whose reviewed contract
+    /// enforces redirect policy at every hop; additionally checked against the
+    /// original trusted HTTPS origin set. Not inferred from guest page content.
+    AllowedByAuthenticatedAdapter,
 }
 
 /// Redacted projection of a retained authenticated Dispatch, never guest evidence.
@@ -129,7 +239,55 @@ impl BrowserOperationEvidence {
             && self.arguments_sha256 == args_sha256
     }
     pub fn permits_success(&self) -> bool {
-        false
+        self.accepted
+            && self.status == "succeeded"
+            && self.policy == BrowserPolicyOutcome::AllowedByAuthenticatedAdapter
+    }
+}
+/// Opaque joined local receipt projection. Never accepted from guest or wire JSON.
+/// Request text stays in the original protected admission; serialized joins contain
+/// its digest and tuple only, not page material or browser URLs.
+#[derive(Debug, serde::Serialize)]
+pub struct BrowserJoinedEvidence {
+    #[serde(skip_serializing)]
+    pub(crate) request: serde_json::Value,
+    pub(crate) tuple: serde_json::Value,
+    pub(crate) request_digest: String,
+    pub(crate) correlation_id: String,
+    pub(crate) binding: BrowserBinding,
+    pub(crate) revision: String,
+    pub(crate) code_generation: u64,
+    pub(crate) delegation_generation: u64,
+    pub(crate) open: BrowserOperationEvidence,
+    pub(crate) keep: BrowserOperationEvidence,
+}
+impl BrowserJoinedEvidence {
+    pub fn request(&self) -> &serde_json::Value {
+        &self.request
+    }
+    pub fn request_digest(&self) -> &str {
+        &self.request_digest
+    }
+    pub fn correlation_id(&self) -> &str {
+        &self.correlation_id
+    }
+    pub fn binding(&self) -> &BrowserBinding {
+        &self.binding
+    }
+    pub fn revision(&self) -> &str {
+        &self.revision
+    }
+    pub fn code_generation(&self) -> u64 {
+        self.code_generation
+    }
+    pub fn delegation_generation(&self) -> u64 {
+        self.delegation_generation
+    }
+    pub fn open(&self) -> &BrowserOperationEvidence {
+        &self.open
+    }
+    pub fn keep(&self) -> &BrowserOperationEvidence {
+        &self.keep
     }
 }
 
@@ -182,9 +340,10 @@ pub fn check_browser_grants(
     Ok(())
 }
 
-/// No installed private browser transport has been qualified by this runtime.
-/// Do not substitute a caller boolean, catalog, synthetic test or grant for it.
-/// Call before reserving/dispatching any browser work.
+/// Callers without an actual protected runtime context remain unavailable.
+/// The explicit local custody path instead checks installed code, containment
+/// and real sessions with `RuntimeService::browser_execution_readiness`.
+/// This compatibility refusal is never a transport/disclosure authority.
 pub fn require_browser_private_transport() -> Result<()> {
     Err("unavailable: private browser execution boundary not installed".into())
 }
