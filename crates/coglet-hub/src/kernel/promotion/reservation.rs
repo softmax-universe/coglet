@@ -10,6 +10,33 @@ fn next_generation(live: u64, burned: u64, receiver: u64) -> Option<u64> {
     live.max(burned).max(receiver).checked_add(1)
 }
 
+/// Shared sole-Store allocator for restore. Transaction rollback never releases
+/// a committed burn; receiver and router floors are independent.
+#[cfg(unix)]
+pub(super) fn burn(tx: &rusqlite::Transaction<'_>, target: &str, receiver: u64) -> Result<u64> {
+    let live: Option<String> = tx
+        .query_row(
+            "SELECT generation FROM promotion_state WHERE target=?1",
+            [target],
+            |r| r.get(0),
+        )
+        .optional()?;
+    let burned: Option<String> = tx
+        .query_row(
+            "SELECT generation FROM promotion_signing_watermarks WHERE target=?1",
+            [target],
+            |r| r.get(0),
+        )
+        .optional()?;
+    let parse = |v: Option<String>| -> Result<u64> {
+        v.map_or(Ok(0), |v| v.parse().map_err(|_| Error::Invalid))
+    };
+    let generation =
+        next_generation(parse(live)?, parse(burned)?, receiver).ok_or(Error::Unavailable)?;
+    tx.execute("INSERT INTO promotion_signing_watermarks VALUES(?1,?2) ON CONFLICT(target) DO UPDATE SET generation=excluded.generation", params![target,generation.to_string()])?;
+    Ok(generation)
+}
+
 pub(super) struct Reservation {
     pub generation: u64,
     pub operation_id: String,

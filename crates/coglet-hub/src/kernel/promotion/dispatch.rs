@@ -1,6 +1,6 @@
 //! One-shot signing and transport of exact promotion commands.
 pub(super) mod custody;
-mod fence;
+pub(super) mod fence;
 
 use super::dispatch_check::{self, CheckedCommand, Eligibility, SigningInput};
 use super::{PromotionAuthority, PromotionBoundary};
@@ -172,6 +172,19 @@ impl Driver {
                 });
             }
 
+            #[cfg(unix)]
+            if super::restore::exists(&tx, &self.operation)? {
+                let command = super::restore::check(eligibility, &tx, false)?;
+                let patch = patch_request(&self.target, &self.operation, &command);
+                self.session.channel_binding().map_err(|_| Error::Denied)?;
+                custody::claim(&tx, &patch, &command.sha256)?;
+                self.ready(cancelled)?;
+                tx.commit()?;
+                return Ok(Start::Send {
+                    patch,
+                    bundle: command.bundle,
+                });
+            }
             custody::ensure_fresh(&tx, &self.operation)?;
             let input = eligibility.signing_input(&tx)?;
             self.session.channel_binding().map_err(|_| Error::Denied)?;
@@ -185,6 +198,7 @@ impl Driver {
     async fn run(&self, mut cancelled: watch::Receiver<bool>) -> Result<Value> {
         let mut changed = self.kernel.changed.subscribe();
         let (patch, bundle, receipt, cached) = match self.start(&cancelled)? {
+            Start::Send { patch, bundle } => (patch, bundle, false, None),
             Start::Receipt { patch, cached } => (patch, Vec::new(), true, cached),
             Start::Sign(input) => {
                 self.ready(&cancelled)?;
@@ -277,6 +291,7 @@ impl Driver {
 }
 
 enum Start {
+    Send { patch: Value, bundle: Vec<u8> },
     Receipt { patch: Value, cached: Option<Value> },
     Sign(Box<SigningInput>),
 }

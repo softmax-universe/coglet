@@ -3,7 +3,7 @@ use crate::Result;
 use rusqlite::{Connection, Transaction, TransactionBehavior};
 use std::task::Poll;
 
-pub(super) fn poll_transport<T, U>(
+pub(in crate::kernel::promotion) fn poll_transport<T, U>(
     db: &mut Connection,
     check: impl FnOnce(&Transaction<'_>) -> Result<Option<U>>,
     poll: impl FnOnce() -> Poll<T>,
