@@ -107,6 +107,26 @@ fn target_pin_composition_closed_config_and_individual_identity() {
 }
 
 #[cfg(feature = "private-ownership-foundation")]
+async fn retired_wal(path: &std::path::Path) -> DurableStore {
+    // DeviceHandler's bounded startup recovery pass may still own its service
+    // after the caller drops the handler. Wait for actual OS custody retirement,
+    // not a fixed sleep or a Weak upgrade; no other recovery error is retried.
+    let deadline = std::time::Instant::now() + std::time::Duration::from_secs(2);
+    loop {
+        match DurableStore::open(path) {
+            Ok(store) => return store,
+            Err(error)
+                if error.starts_with("WAL already owned:")
+                    && std::time::Instant::now() < deadline =>
+            {
+                tokio::time::sleep(std::time::Duration::from_millis(5)).await;
+            }
+            Err(error) => panic!("original WAL retirement: {error}"),
+        }
+    }
+}
+
+#[cfg(feature = "private-ownership-foundation")]
 #[tokio::test]
 async fn target_pin_composition_public_owner_session_and_original_wal() {
     let (private, public) = artifacts();
@@ -310,7 +330,7 @@ async fn target_pin_composition_public_owner_session_and_original_wal() {
     drop(service);
     drop(handler);
     {
-        let store = DurableStore::open(&wal).unwrap();
+        let store = retired_wal(&wal).await;
         let state = store.state().unwrap();
         assert_eq!(
             state["catalog_pin"],
@@ -351,6 +371,7 @@ async fn target_pin_composition_public_owner_session_and_original_wal() {
             .is_err()
     );
     drop(handler);
+    drop(retired_wal(&wal).await);
     let before = std::fs::read(&wal).unwrap();
     let mut wrong = target_pin.clone();
     wrong
@@ -366,11 +387,13 @@ async fn target_pin_composition_public_owner_session_and_original_wal() {
         .unwrap_err();
     assert!(error.contains("catalog"), "{error}");
     drop(handler);
+    drop(retired_wal(&wal).await);
     assert_eq!(std::fs::read(&wal).unwrap(), before);
     let mut wrong_profile = target_pin;
     wrong_profile.contract_profile = crate::ContractProfile::Surface02;
     let handler = open(wrong_profile);
     assert!(handler.private_status(&owner, &source).await.is_err());
     drop(handler);
+    drop(retired_wal(&wal).await);
     assert_eq!(std::fs::read(&wal).unwrap(), before);
 }
