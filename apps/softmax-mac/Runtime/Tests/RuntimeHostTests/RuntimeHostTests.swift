@@ -2,7 +2,7 @@ import XCTest
 import CogletTypes
 import CogletSurface
 import SoftmaxCore
-import SoftmaxAppSurface
+import struct SoftmaxAppSurface.AppSurfaceProvisioning
 import FaceMac
 @testable import SoftmaxRuntime
 
