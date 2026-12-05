@@ -82,10 +82,10 @@ fn reservation(
         }
         last = pin;
     }
-    if let Some(aborted) = aborted_pin(tx, target, e.session.epoch)? {
-        if rows.len() != 4 || aborted != last {
-            return Err(Error::Denied);
-        }
+    if let Some(aborted) = aborted_pin(tx, target, e.session.epoch)?
+        && (rows.len() != 4 || aborted != last)
+    {
+        return Err(Error::Denied);
     }
     Ok(last)
 }
