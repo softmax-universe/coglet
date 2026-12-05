@@ -41,6 +41,16 @@ pub trait Host {
     fn read_file(&mut self, _path: &str) -> Result<Option<Vec<u8>>, HostError> {
         Err(HostError::PermissionDenied)
     }
+    /// Optional bounded filesystem read, using the existing filesystem ABI.
+    /// Hosts which cannot support it deny, never read an unbounded file first.
+    fn read_file_range(
+        &mut self,
+        _path: &str,
+        _offset: u64,
+        _limit: usize,
+    ) -> Result<Option<Vec<u8>>, HostError> {
+        Err(HostError::PermissionDenied)
+    }
     fn write_file(&mut self, _path: &str, _bytes: &[u8]) -> Result<(), HostError> {
         Err(HostError::PermissionDenied)
     }
@@ -86,6 +96,29 @@ pub mod __private {
             };
             // SAFETY: synchronous staging copies bytes before returning.
             unsafe { read(bytes.as_ptr() as u32, len) }
+        }
+        fn read_file_range(
+            &mut self,
+            path: &str,
+            offset: u64,
+            limit: usize,
+        ) -> Result<Option<Vec<u8>>, HostError> {
+            use std::io::{Read, Seek, SeekFrom};
+            if limit > 8 * 1024 * 1024 {
+                return Err(HostError::ResourceExhausted);
+            }
+            let mut file = match std::fs::File::open(path) {
+                Ok(f) => f,
+                Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(None),
+                Err(e) => return Err(HostError::FileSystem(e.to_string())),
+            };
+            file.seek(SeekFrom::Start(offset))
+                .map_err(|e| HostError::FileSystem(e.to_string()))?;
+            let mut out = Vec::new();
+            file.take(limit as u64)
+                .read_to_end(&mut out)
+                .map_err(|e| HostError::FileSystem(e.to_string()))?;
+            Ok(Some(out))
         }
         fn read_file(&mut self, path: &str) -> Result<Option<Vec<u8>>, HostError> {
             match std::fs::read(path) {
@@ -197,6 +230,17 @@ impl<'a, H: Host> Context<'a, H> {
     }
     pub fn read_file(&mut self, path: &str) -> Result<Option<Vec<u8>>, HostError> {
         self.host.read_file(path)
+    }
+    pub fn read_file_range(
+        &mut self,
+        path: &str,
+        offset: u64,
+        limit: usize,
+    ) -> Result<Option<Vec<u8>>, HostError> {
+        if limit > 8 * 1024 * 1024 {
+            return Err(HostError::ResourceExhausted);
+        }
+        self.host.read_file_range(path, offset, limit)
     }
     pub fn write_file(&mut self, path: &str, bytes: &[u8]) -> Result<(), HostError> {
         self.host.write_file(path, bytes)
