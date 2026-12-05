@@ -41,6 +41,8 @@ mod installed_slice;
 mod memory_executor;
 #[path = "support/work_receipt_durability.rs"]
 mod receipt_durability;
+#[path = "support/work_return_atomic.rs"]
+mod return_atomic;
 
 struct Node {
     _dir: tempfile::TempDir,

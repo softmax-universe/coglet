@@ -238,10 +238,23 @@ pub(super) fn check_executor_epoch_tx(
     w: &Witness,
     now: &AdapterNow,
 ) -> Result<()> {
+    if pin.role != WorkRole::Executor {
+        return Err(Error::Denied);
+    }
+    check_delivery_epoch_tx(tx, pin, w, now)
+}
+
+fn check_delivery_epoch_tx(
+    tx: &Transaction<'_>,
+    pin: &AdapterEpoch,
+    w: &Witness,
+    now: &AdapterNow,
+) -> Result<()> {
     let surf = load_surface(tx, &pin.surface)?.ok_or(Error::Denied)?;
     let current = load_epoch(tx, &pin.surface, surf.epoch)?.ok_or(Error::Denied)?;
     if current != *pin
-        || surf.role != WorkRole::Executor
+        || surf.role != pin.role
+        || surf.coglet != pin.coglet
         || current.witness != WitnessPin::of(w)
         || now.adapter_us.ok_or(Error::Denied)? >= current.expires_us
     {
@@ -627,6 +640,27 @@ impl Store {
             now,
         )
     }
+    /// Installed report materialization with both clocks sampled under the
+    /// final writer and rechecked after current Authority/peering work.
+    pub fn work_adapter_disclose_report_for_sampled(
+        &mut self,
+        pin: &AdapterEpoch,
+        w: &Witness,
+        request: &str,
+        authority_current: bool,
+        clock: impl FnMut() -> AdapterNow,
+    ) -> Result<(String, Value)> {
+        self.work_adapter_disclose_report_observed_inner(
+            &pin.surface,
+            Some(pin.grant_epoch),
+            Some(pin),
+            w,
+            request,
+            authority_current,
+            clock,
+        )
+    }
+
     fn work_adapter_disclose_report_inner(
         &mut self,
         surface: &str,
@@ -636,18 +670,51 @@ impl Store {
         authority_current: bool,
         now: &AdapterNow,
     ) -> Result<(String, Value)> {
-        let (report, corr) = self.work_router_take_report_guarded(
-            w, request, authority_current, &now.work, |tx| {
-            let surf = load_surface(tx, surface)?.ok_or(Error::Denied)?;
-            let pin = load_epoch(tx, surface, surf.epoch)?.ok_or(Error::Denied)?;
-            let adapter_us = now.adapter_us.ok_or(Error::Denied)?;
-            if surf.role != WorkRole::Origin
-                || expected_epoch.is_some_and(|e| e != surf.epoch)
-                || pin.witness != WitnessPin::of(w)
-                || adapter_us >= pin.expires_us
-            {
-                return Err(Error::Denied);
-            }
+        // The legacy wrapper still checks the supplied exact epoch, but only
+        // sampled installed callers can account for time spent waiting for SQL.
+        self.work_adapter_disclose_report_observed_inner(
+            surface,
+            expected_epoch,
+            None,
+            w,
+            request,
+            authority_current,
+            || *now,
+        )
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    fn work_adapter_disclose_report_observed_inner(
+        &mut self,
+        surface: &str,
+        expected_epoch: Option<u64>,
+        expected_pin: Option<&AdapterEpoch>,
+        w: &Witness,
+        request: &str,
+        authority_current: bool,
+        mut clock: impl FnMut() -> AdapterNow,
+    ) -> Result<(String, Value)> {
+        let mut previous_adapter_us = None;
+        let (report, corr) = self.work_router_take_report_observed(
+            w, request, authority_current, |tx| {
+                let now = clock();
+                let adapter_us = now.adapter_us.ok_or(Error::Denied)?;
+                if previous_adapter_us.is_some_and(|previous| adapter_us < previous) {
+                    return Err(Error::DeadlineExceeded);
+                }
+                previous_adapter_us = Some(adapter_us);
+                let surf = load_surface(tx, surface)?.ok_or(Error::Denied)?;
+                let pin = load_epoch(tx, surface, surf.epoch)?.ok_or(Error::Denied)?;
+                if surf.role != WorkRole::Origin
+                    || expected_epoch.is_some_and(|e| e != surf.epoch)
+                    || expected_pin.is_some_and(|expected| *expected != pin)
+                    || pin.witness != WitnessPin::of(w)
+                    || adapter_us >= pin.expires_us
+                {
+                    return Err(Error::Denied);
+                }
+                Ok(now.work)
+            }, |tx| {
             let (corr, owner_surface): (String, String) = tx.query_row(
                 "SELECT correlation,surface FROM work_adapter_actions WHERE request=?1 AND accepted=1 AND capability='intent.request'",
                 [request],
@@ -659,7 +726,7 @@ impl Store {
                 return Err(Error::Denied);
             }
             Ok(corr)
-        })?;
+        }, None)?;
         Ok((corr, report))
     }
 
@@ -698,6 +765,103 @@ impl Store {
             check_executor_epoch_tx(tx, pin, w, &now)?;
             Ok(now.work)
         })
+    }
+
+    /// Enclose ONE nonblocking adapter write in the sole Store writer. Rebuild
+    /// the exact current delivery and compare its original correlation/payload;
+    /// a cached Value or previous successful write is never a disclosure lease.
+    /// Release all guards before waiting for socket readiness, then call again.
+    /// The trusted callback must not wait or re-enter Store/Authority. This
+    /// fences new writes, not bytes already accepted by the peer's socket.
+    /// Private and browser work remain refused pending their installed consumer
+    /// and synchronous transport-drain qualification.
+    #[allow(clippy::too_many_arguments)]
+    pub fn work_adapter_poll_delivery<T>(
+        &mut self,
+        pin: &AdapterEpoch,
+        w: &Witness,
+        request: &str,
+        correlation: &str,
+        payload: &Value,
+        mut clock: impl FnMut() -> AdapterNow,
+        poll: impl FnOnce() -> T,
+    ) -> Result<T> {
+        let tx = self
+            .db
+            .transaction_with_behavior(TransactionBehavior::Immediate)?;
+        let now = clock();
+        check_delivery_epoch_tx(&tx, pin, w, &now)?;
+        let (item, link) = guard_item(&tx, pin.role, request)?;
+        if link.private.is_some() || browser::guard(&tx, pin.role, request)? {
+            return Err(Error::Denied);
+        }
+        check_witness(&tx, &link.witness, Some(w), now.work.unix_s)?;
+        now.work.logical_us.ok_or(Error::DeadlineExceeded)?;
+        match pin.role {
+            WorkRole::Executor => {
+                if item.cancel
+                    || item.state != "assigned"
+                    || correlation != request
+                    || item.body.as_ref() != Some(payload)
+                {
+                    return Err(Error::Denied);
+                }
+            }
+            WorkRole::Origin => {
+                if item.state != "reported" {
+                    return Err(Error::Denied);
+                }
+                let report = item.terminal.as_ref().ok_or(Error::Unavailable)?;
+                let current = if item.cancel && report["status"] != "cancelled" {
+                    cancelled_report(report, "cancelled; outcome not disclosed")?
+                } else {
+                    report.clone()
+                };
+                if &current != payload {
+                    return Err(Error::Denied);
+                }
+                let original: Option<(String, String)> = tx.query_row(
+                    "SELECT correlation,surface FROM work_adapter_actions WHERE request=?1 AND accepted=1 AND capability='intent.request'",
+                    [request], |r| Ok((r.get(0)?, r.get(1)?)),
+                ).optional()?;
+                if original
+                    .as_ref()
+                    .is_none_or(|(corr, surface)| corr != correlation || surface != &pin.surface)
+                {
+                    return Err(Error::Denied);
+                }
+            }
+        }
+        if pin.role == WorkRole::Executor || item.remote_terminal {
+            crate::peering::authorize_disclosure_in(
+                &tx,
+                &inbound_pin(&link, pin.role == WorkRole::Origin),
+                &link.recv_actor,
+                link.recv_ticket.as_deref(),
+                private_claim(&link).as_ref(),
+                true,
+            )?;
+        }
+        let fresh = clock();
+        if fresh.adapter_us < now.adapter_us
+            || fresh.work.unix_s < now.work.unix_s
+            || fresh.work.logical_us < now.work.logical_us
+        {
+            return Err(Error::DeadlineExceeded);
+        }
+        check_delivery_epoch_tx(&tx, pin, w, &fresh)?;
+        check_witness(&tx, &link.witness, Some(w), fresh.work.unix_s)?;
+        let logical = fresh.work.logical_us.ok_or(Error::DeadlineExceeded)?;
+        if pin.role == WorkRole::Executor && logical >= item.local_deadline {
+            return Err(Error::DeadlineExceeded);
+        }
+        let result = poll();
+        // check_witness advances the durable Unix high-water. Retain that
+        // observation across polls/reopen, including WouldBlock. If COMMIT
+        // fails after a syscall, return the storage failure: the socket owner
+        // must abandon/shutdown this stream, never claim the write was unsent.
+        tx.commit()?;
+        Ok(result)
     }
 
     // ------------------------------------------------------- service support

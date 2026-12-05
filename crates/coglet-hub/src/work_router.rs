@@ -759,12 +759,56 @@ impl Store {
             None,
         )
     }
+    /// Sample the trusted clocks inside the final report writer, including
+    /// after current Authority/peering work. Materialization is not a write lease.
+    pub fn work_router_take_report_sampled(
+        &mut self,
+        w: &Witness,
+        request: &str,
+        authority_current: bool,
+        mut clock: impl FnMut() -> WorkClock,
+    ) -> Result<Value> {
+        self.work_router_take_report_observed(
+            w,
+            request,
+            authority_current,
+            |_| Ok(clock()),
+            |_| Ok(()),
+            None,
+        )
+        .map(|(report, ())| report)
+    }
+
     fn work_router_take_report_browser_guarded<T>(
         &mut self,
         w: &Witness,
         request: &str,
         authority_current: bool,
         now: &WorkClock,
+        guard: impl FnOnce(&Transaction<'_>) -> Result<T>,
+        browser_current: Option<
+            &mut dyn FnMut() -> Result<(
+                WorkClock,
+                coglet_runtime::browser_work::BrowserExecutionReadiness,
+            )>,
+        >,
+    ) -> Result<(Value, T)> {
+        self.work_router_take_report_observed(
+            w,
+            request,
+            authority_current,
+            |_| Ok(*now),
+            guard,
+            browser_current,
+        )
+    }
+
+    fn work_router_take_report_observed<T>(
+        &mut self,
+        w: &Witness,
+        request: &str,
+        authority_current: bool,
+        mut observe: impl FnMut(&Transaction<'_>) -> Result<WorkClock>,
         guard: impl FnOnce(&Transaction<'_>) -> Result<T>,
         mut browser_current: Option<
             &mut dyn FnMut() -> Result<(
@@ -773,19 +817,21 @@ impl Store {
             )>,
         >,
     ) -> Result<(Value, T)> {
-        let (item, link) = {
-            let tx = self
-                .db
-                .transaction_with_behavior(TransactionBehavior::Immediate)?;
-            let (item, link) = guard_item(&tx, WorkRole::Origin, request)?;
-            check_witness(&tx, &link.witness, Some(w), now.unix_s)?;
-            (item, link)
-        };
-        if item.terminal.is_none() {
-            return Err(Error::Unavailable);
-        }
+        let tx = self
+            .db
+            .transaction_with_behavior(TransactionBehavior::Immediate)?;
+        let now = observe(&tx)?;
+        now.logical_us.ok_or(Error::DeadlineExceeded)?;
+        let guarded = guard(&tx)?;
+        // Materialization, current runtime Authority and peering policy share
+        // ONE writer. An earlier independent peering snapshot cannot authorize
+        // bytes loaded after a concurrent policy/revocation commit.
+        let (item, link) = guard_item(&tx, WorkRole::Origin, request)?;
+        check_witness(&tx, &link.witness, Some(w), now.unix_s)?;
+        let report = item.terminal.clone().ok_or(Error::Unavailable)?;
         if item.remote_terminal {
-            self.peering_authorize_disclosure(
+            crate::peering::authorize_disclosure_in(
+                &tx,
                 &inbound_pin(&link, true),
                 &link.recv_actor,
                 link.recv_ticket.as_deref(),
@@ -793,15 +839,19 @@ impl Store {
                 authority_current,
             )?;
         }
-        let tx = self
-            .db
-            .transaction_with_behavior(TransactionBehavior::Immediate)?;
-        check_witness(&tx, &link.witness, Some(w), now.unix_s)?;
-        let guarded = guard(&tx)?;
-        // Cancellation/acknowledgement may have committed during the external
-        // peering authorization. Materialize only the CURRENT terminal bytes.
-        let (item, _) = guard_item(&tx, WorkRole::Origin, request)?;
-        let report = item.terminal.clone().ok_or(Error::Unavailable)?;
+        let fresh = observe(&tx)?;
+        if fresh.unix_s < now.unix_s || fresh.logical_us < now.logical_us {
+            return Err(Error::DeadlineExceeded);
+        }
+        fresh.logical_us.ok_or(Error::DeadlineExceeded)?;
+        check_witness(&tx, &link.witness, Some(w), fresh.unix_s)?;
+        // Public reconciliation may deliver a late terminal; it never grants a
+        // private disclosure beyond the original receiving-runtime deadline.
+        if link.private.is_some()
+            && fresh.logical_us.ok_or(Error::DeadlineExceeded)? >= item.local_deadline
+        {
+            return Err(Error::DeadlineExceeded);
+        }
         if !item.cancel
             && report["status"] == "succeeded"
             && browser::guard(&tx, WorkRole::Origin, request)?
@@ -827,10 +877,12 @@ impl Store {
                 )?;
             }
         }
-        tx.execute(
+        if tx.execute(
             "UPDATE work_router_items SET state='reported' WHERE role='origin' AND request=?1 AND terminal IS NOT NULL",
             [request],
-        )?;
+        )? != 1 {
+            return Err(Error::Denied);
+        }
         audit(
             &tx,
             json!({"method":"work_router.report.disclose","request":request,"status":report["status"],"outcome":"disclosed"}),
@@ -1166,9 +1218,11 @@ impl Store {
             return Err(Error::DeadlineExceeded);
         }
         let result = poll();
-        // Read/recheck only: roll back the zero-row writer fence (no audit or
-        // authority extension is performed). The lock spans exactly the poll.
-        drop(tx);
+        // Retain the current Unix high-water observed by check_witness, even
+        // when I/O returned Pending. A later poll/reopen cannot accept rollback
+        // behind a successful prior poll. COMMIT failure after a poll is an
+        // ambiguous transport effect; callers reset and retain original custody.
+        tx.commit()?;
         Ok(result)
     }
 

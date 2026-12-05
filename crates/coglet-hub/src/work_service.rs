@@ -28,6 +28,13 @@
 //!   action ID/correlation is re-reserved with a FRESH sequence after an unmarked
 //!   send or exact action retry. A marked send is NOT durable receiver admission.
 //!   `intent.assign`/`intent.report` are at-most-once and can be lost on crash.
+//! * assignment/report materialization and EACH nonblocking socket write
+//!   recheck exact current Store Authority, Work/adapter pins and original
+//!   correlation/payload under the sole IMMEDIATE writer. WouldBlock releases
+//!   the writer before readiness waiting; the next syscall reauthorizes.
+//!   A send-time refusal permanently shuts down this one-shot connection,
+//!   including before its first byte. Previously buffered peer bytes are not
+//!   retractable; this is not synchronous private revoke/drain qualification.
 //! * private links stay disabled: the Witness is taken from the single active
 //!   NON-private pinned link; ledger paths also refuse private links.
 //! * the Witness comes from the administrator-pinned `WorkLink`, never the wire.
@@ -405,6 +412,35 @@ impl Link {
         self
     }
     pub fn send(&mut self, message: &Value) -> Result<()> {
+        self.send_guarded(message, |poll| Ok(poll()))
+    }
+
+    /// One fresh writer-bound authorization per actual nonblocking syscall,
+    /// including after WouldBlock/readiness and Interrupted. The gate must run
+    /// `poll` exactly once while holding its authority writer, never wait.
+    /// Any abandonment shuts down this framed connection: a partial prefix
+    /// cannot become a new frame or survive a later authorization attempt.
+    pub fn send_guarded(
+        &mut self,
+        message: &Value,
+        mut gate: impl FnMut(
+            &mut dyn FnMut() -> std::io::Result<usize>,
+        ) -> Result<std::io::Result<usize>>,
+    ) -> Result<()> {
+        let result = self.send_guarded_inner(message, &mut gate);
+        if result.is_err() {
+            let _ = self.stream.shutdown(std::net::Shutdown::Both);
+        }
+        result
+    }
+
+    fn send_guarded_inner(
+        &mut self,
+        message: &Value,
+        mut gate: impl FnMut(
+            &mut dyn FnMut() -> std::io::Result<usize>,
+        ) -> Result<std::io::Result<usize>>,
+    ) -> Result<()> {
         use std::io::Write;
         let raw = coglet_proto::wire::encode(message).map_err(|_| Error::Invalid)?;
         let cbor = coglet_types_current::decode_profile(&raw).map_err(|_| Error::Invalid)?;
@@ -420,9 +456,18 @@ impl Link {
             if Instant::now() >= until {
                 return Err(Error::DeadlineExceeded);
             }
-            match (&self.stream).write(&buf[off..]) {
+            match gate(&mut || {
+                // SQL/authority queueing consumes the SAME frame budget.
+                if Instant::now() >= until {
+                    return Err(std::io::ErrorKind::TimedOut.into());
+                }
+                (&self.stream).write(&buf[off..])
+            })? {
                 Ok(0) => return Err(Error::Unavailable),
                 Ok(n) => off += n,
+                Err(e) if e.kind() == std::io::ErrorKind::TimedOut => {
+                    return Err(Error::DeadlineExceeded);
+                }
                 Err(e) if e.kind() == std::io::ErrorKind::WouldBlock => {
                     if !wait_fd(self.stream.as_raw_fd(), libc::POLLOUT, until)? {
                         return Err(Error::DeadlineExceeded);
@@ -718,7 +763,6 @@ impl Adapter {
         else {
             return Ok(false);
         };
-        let now = self.clocks.now();
         // Reserve BEFORE the state transition so a sequence is never reused.
         // This does NOT give atomic delivery: a crash after the transition can
         // lose assign/report. An event acknowledgement journal remains needed.
@@ -740,12 +784,37 @@ impl Adapter {
                 .map(|p| ("intent.assign", p, request.clone())),
             WorkRole::Origin => self
                 .store
-                .work_adapter_disclose_report_for(&pin, &self.witness, &request, true, &now)
+                .work_adapter_disclose_report_for_sampled(
+                    &pin,
+                    &self.witness,
+                    &request,
+                    true,
+                    || self.clocks.now(),
+                )
                 .map(|(corr, report)| ("intent.report", report, corr)),
         };
         match sent {
-            Ok((kind, payload, corr)) => self.event(kind, seq, payload, &corr)?,
-            // A per-request refusal never disables other requests.
+            Ok((kind, payload, corr)) => {
+                self.heartbeat()?;
+                let logical_time = self.adapter_us()?;
+                let frame = json!({"type":"event","body":{"source":self.cfg.surface,"kind":kind,
+                    "seq":seq,"logical_time":logical_time,"payload":payload,"correlation_id":corr}});
+                self.link.send_guarded(&frame, |poll| {
+                    self.store.work_adapter_poll_delivery(
+                        &pin,
+                        &self.witness,
+                        &request,
+                        &corr,
+                        &payload,
+                        || self.clocks.now(),
+                        poll,
+                    )
+                })?;
+            }
+            // Materialization-only refusals are request-local. Once entering
+            // the write path, any failure (even pre-first-byte) deliberately
+            // retires the one-shot connection; it never resumes a potentially
+            // partial envelope or treats the assigned/reported custody as unsent.
             Err(
                 Error::Denied | Error::DeadlineExceeded | Error::Unavailable | Error::Conflict(_),
             ) => {
