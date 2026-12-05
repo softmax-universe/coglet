@@ -11,7 +11,7 @@ on:
         default: normal
       bundle-release:
         type: string
-        default: dependency-mirror-v1
+        default: auto
 permissions:
   contents: read
 concurrency:
@@ -231,7 +231,7 @@ jobs:
           # standalone Factory fetch. Supported by old exact-source helpers too.
           job: rust
           mode: ${{ inputs.bundle-mode || 'normal' }}
-          release: ${{ inputs.bundle-release || 'dependency-mirror-v1' }}
+          release: ${{ inputs.bundle-release || 'auto' }}
       - name: Install pinned toolchain
         run: rustup show active-toolchain
       - name: Enable fast Linux linker (mold)
@@ -268,7 +268,7 @@ jobs:
         with:
           job: rust
           mode: ${{ inputs.bundle-mode || 'normal' }}
-          release: ${{ inputs.bundle-release || 'dependency-mirror-v1' }}
+          release: ${{ inputs.bundle-release || 'auto' }}
       - name: Install pinned toolchain
         run: rustup show active-toolchain
       - name: Enable fast Linux linker (mold)
@@ -322,7 +322,7 @@ jobs:
         with:
           job: rust
           mode: ${{ inputs.bundle-mode || 'normal' }}
-          release: ${{ inputs.bundle-release || 'dependency-mirror-v1' }}
+          release: ${{ inputs.bundle-release || 'auto' }}
       - name: Install pinned toolchain
         run: rustup show active-toolchain
       - name: Enable fast Linux linker (mold)
@@ -370,7 +370,7 @@ jobs:
         with:
           job: rust
           mode: ${{ inputs.bundle-mode || 'normal' }}
-          release: ${{ inputs.bundle-release || 'dependency-mirror-v1' }}
+          release: ${{ inputs.bundle-release || 'auto' }}
       - name: Install pinned toolchain
         run: |
           rustup show active-toolchain
@@ -467,7 +467,7 @@ jobs:
         with:
           job: rust
           mode: ${{ inputs.bundle-mode || 'normal' }}
-          release: ${{ inputs.bundle-release || 'dependency-mirror-v1' }}
+          release: ${{ inputs.bundle-release || 'auto' }}
       - name: Install pinned toolchain
         run: |
           rustup show active-toolchain

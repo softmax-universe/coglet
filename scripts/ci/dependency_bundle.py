@@ -5,6 +5,7 @@ import hashlib
 import json
 import os
 import platform
+import re
 import subprocess
 import tomllib
 from pathlib import Path
@@ -100,6 +101,28 @@ def restore_one(name, roots, download, required=False):
         return False
 
 
+def mirror_release(name):
+    """One identity per release: two assets, regardless of historical volume."""
+    if not re.fullmatch(r'(rust|conformance)-(cargo|rustup|python|gems)-[a-f0-9]{64}', name):
+        raise ValueError('invalid bundle name')
+    return 'dependency-mirror-v2-' + name
+
+
+def restore_releases(name, roots, repository, release='auto', required=False):
+    # Resolve a whole pair together: never mix a v2 manifest with a v1 archive.
+    releases = [mirror_release(name), 'dependency-mirror-v1'] if release == 'auto' else [release]
+    for location in releases:
+        def download(asset, directory):
+            subprocess.run(['gh', 'release', 'download', location, '--repo', repository,
+                            '--pattern', asset, '--dir', str(directory)], check=True, timeout=180)
+        if restore_one(name, roots, download):
+            print(f'Bundle location: {location}', flush=True)
+            return True
+    if required:
+        raise RuntimeError(f'required dependency bundle {name} unavailable; publish this input set first')
+    return False
+
+
 def install_toolchain_on_miss(channel, restored):
     if not restored:
         # An environment override selects a toolchain, not the file's profile,
@@ -124,7 +147,7 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('operation', choices=['restore', 'pack'])
     parser.add_argument('--job', choices=['rust', 'conformance'], required=True)
-    parser.add_argument('--release', default='dependency-mirror-v1')
+    parser.add_argument('--release', default='auto')
     parser.add_argument('--required', action='store_true')
     args = parser.parse_args()
     root = Path.cwd()
@@ -140,15 +163,13 @@ def main():
     roots = cache_roots(root, channel)
     ecosystems = {'rust': ['cargo', 'rustup', 'python'],
                   'conformance': ['cargo', 'rustup', 'python', 'gems']}[args.job]
-    def download(name, directory):
-        subprocess.run(['gh', 'release', 'download', args.release, '--repo', os.environ['GITHUB_REPOSITORY'],
-                        '--pattern', name, '--dir', str(directory)], check=True, timeout=180)
     out = root / 'dependency-bundles'
     for ecosystem in ecosystems:
         name = f'{args.job}-{ecosystem}-{input_key(root, args.job, ecosystem)}'
         if args.operation == 'restore':
-            restored = restore_one(name, roots[ecosystem], download,
-                                   required=args.required and ecosystem in {'cargo', 'rustup'})
+            restored = restore_releases(name, roots[ecosystem], os.environ['GITHUB_REPOSITORY'],
+                                        release=args.release,
+                                        required=args.required and ecosystem in {'cargo', 'rustup'})
             if ecosystem == 'rustup':
                 install_toolchain_on_miss(channel, restored)
         else:

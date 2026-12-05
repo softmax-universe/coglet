@@ -121,7 +121,7 @@ class ParallelQualification(unittest.TestCase):
             self.assertIn('job: rust\n', job)
             self.assertNotIn('job: factory', job)
             self.assertIn("mode: ${{ inputs.bundle-mode || 'normal' }}", job)
-            self.assertIn("release: ${{ inputs.bundle-release || 'dependency-mirror-v1' }}", job)
+            self.assertIn("release: ${{ inputs.bundle-release || 'auto' }}", job)
             if name != 'memory':
                 self.assertIn("enable-cache: ${{ inputs.bundle-mode != 'proof' }}", job)
         self.assertNotIn('dependency-capture', workflow['factory'])
@@ -140,7 +140,7 @@ class ParallelQualification(unittest.TestCase):
         self.assertIn("if: inputs.mode == 'proof'", restore)
         self.assertIn('scripts/ci/deny_registries.py', restore)
         mirror = (ROOT / '.github/workflows/dependency-mirror.yml').read_text()
-        self.assertIn('needs: [prepare-rust, prepare-conformance]', mirror)
+        self.assertIn('needs: [transport, prepare-rust, prepare-conformance]', mirror)
         self.assertNotIn('continue-on-error', mirror)
 
     def test_memory_locks_are_fetched_on_the_capture_runner(self):
