@@ -169,6 +169,19 @@ impl BrowserAssignmentReceipt {
         &self.registration.device
     }
 }
+#[derive(Clone, serde::Serialize, serde::Deserialize)]
+#[serde(deny_unknown_fields)]
+pub(crate) struct BrowserOriginPin {
+    pub binding: BrowserBinding,
+    pub config_sha256: String,
+    pub speech_source: String,
+    pub speech_epoch: u64,
+    pub router_epoch: u64,
+}
+/// Writer-bound original result cursor. No bytes, clone or deserialization API.
+#[cfg(feature = "device")]
+pub struct BrowserResultAttempt(pub(crate) BrowserDispatchAttempt);
+
 #[derive(Clone, Default, serde::Serialize, serde::Deserialize)]
 #[serde(deny_unknown_fields)]
 pub(crate) struct BrowserCustody {

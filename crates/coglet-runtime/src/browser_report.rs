@@ -47,6 +47,17 @@ impl RuntimeService {
             .dispatches
             .get(id)
             .ok_or("unavailable: original request dispatch missing")?;
+        let origin = original
+            .browser_origin
+            .as_ref()
+            .ok_or("unavailable: original browser binding missing")?;
+        if original.stopped
+            || self.state.browser_custody.retired_reports.contains(id)
+            || self.surface_epoch(&origin.speech_source) != origin.speech_epoch
+            || self.surface_epoch(session.surface()) != origin.router_epoch
+        {
+            return Err("permission_denied: original browser origin retired".into());
+        }
         let action = &original.intent;
         let request = &action["args"];
         let owner = self.state.runtime.manifest["id"]
@@ -68,6 +79,9 @@ impl RuntimeService {
             "request", "owner", "executor", "turn", "call", "epoch", "deadline",
         ];
         if !binding.valid()
+            || binding != origin.binding
+            || digest(self.state.runtime.files.files()["/code/face/work.json"].as_bytes())
+                != origin.config_sha256
             || config["catalog_sha256"] != INTENT_PIN
             || config["router_source"] != session.surface()
             || original.surface != session.surface()

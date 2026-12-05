@@ -329,6 +329,103 @@ fn browser_assignment_receiver_queue_and_custody_are_one_commit() {
     );
 }
 #[test]
+fn browser_report_before_commit_failure_keeps_queue_highwater_and_ack_atomic() {
+    // Component WAL fault control ONLY. No executor outcome is injected and no
+    // compiled/provider qualification is claimed by these initial fixture intents.
+    let f = Fixture::new();
+    let mut setup = f.setup.clone();
+    let owner = setup["manifest"]["id"].as_str().unwrap().to_owned();
+    let router_id = f.router.surface();
+    let speech_id = f.browser.surface();
+    let mut binding = f.registration.binding().clone();
+    binding.browser_executor = format!("coglet:{}", "e".repeat(64));
+    let mut request = f.assign["payload"].clone();
+    request["owner"] = json!(owner);
+    request["executor"] = json!(binding.browser_executor);
+    let id = request["request"].as_str().unwrap();
+    let intent = json!({"id":id,"coglet":owner,"capability":"intent.request","args":request,"deadline":1_000_000,"correlation_id":"d".repeat(32)});
+    setup["manifest"]["subscriptions"] = json!(["intent.report"]);
+    setup["initial_files"]
+        .as_object_mut()
+        .unwrap()
+        .remove("/code/browser-work/config.json");
+    setup["initial_files"]["/code/face/work.json"] = json!(hex::encode(serde_json::to_vec(&json!({"browser":binding,"router_source":router_id,"speech_source":speech_id,"catalog_sha256":INTENT_PIN})).unwrap()));
+    setup["initial_actions"] = json!([intent]);
+    setup["initial_effect_ids"]["actions"] = json!([id]);
+    let dir = tempfile::tempdir().unwrap();
+    let scope = crate::execution::ReceiptScope {
+        actor: "local".into(),
+        ticket: None,
+        method: "hub.install".into(),
+    };
+    let mut service = RuntimeService::open_for_install_with_catalog(
+        &dir.path().join("wal"),
+        &setup,
+        128,
+        f.catalog.clone(),
+        (
+            &json!({"live_commit":"0".repeat(40)}),
+            &"f".repeat(32),
+            &scope,
+        ),
+        None,
+        &|| Ok(1),
+    )
+    .unwrap();
+    service.managed_start().unwrap();
+    let router = crate::surface::browser_test_session(
+        router_id,
+        &owner,
+        include_bytes!("../../../spec/catalogs/intent.catalog.v2.json"),
+        INTENT_PIN,
+        &[("intent.request", "action"), ("intent.report", "event")],
+    );
+    service.record_surface_epoch(router_id, 1).unwrap();
+    service.record_surface_epoch(speech_id, 1).unwrap();
+    service.prepare_dispatch(&router, id, 110).unwrap();
+    let mut report = request.clone();
+    for k in ["app", "kind", "text"] {
+        report.as_object_mut().unwrap().remove(k);
+    }
+    report["status"] = json!("failed");
+    report["summary"] = json!("");
+    report["error"] = json!({"code":"unavailable","message":"Unavailable.","retryable":false});
+    let event = event(router_id, "intent.report", 1, report);
+    let before = serde_json::to_value(&service.state).unwrap();
+    service.store.before_commit = Some(Box::new(|| panic!("injected report receiver WAL failure")));
+    assert!(
+        std::panic::catch_unwind(std::panic::AssertUnwindSafe(
+            || service.admit_browser_report(&router, &event, 120)
+        ))
+        .is_err()
+    );
+    assert_eq!(serde_json::to_value(&service.state).unwrap(), before);
+    assert_eq!(service.store.state().unwrap(), &before);
+    assert!(service.browser_report_receipt(id).is_err());
+    service.store.before_commit = None;
+    service.admit_browser_report(&router, &event, 120).unwrap();
+    assert!(service.browser_report_receipt(id).is_ok());
+    assert_eq!(
+        service
+            .state
+            .router
+            .entries()
+            .filter(|(_, e)| *e == event)
+            .count(),
+        1
+    );
+    service.admit_browser_report(&router, &event, 121).unwrap();
+    assert_eq!(
+        service
+            .state
+            .router
+            .entries()
+            .filter(|(_, e)| *e == event)
+            .count(),
+        1
+    );
+}
+#[test]
 fn browser_assignment_before_commit_failure_leaves_no_receiver_admission() {
     let mut f = Fixture::new();
     f.service

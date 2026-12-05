@@ -1,7 +1,12 @@
 //! Compiled, signed Face origin for the joined portable path. No provider SDK,
 //! native browser enrollment or deployment is implied by this test surface.
 use super::*;
-const GRANTS: &[&str] = &["intent.request", "intent.cancel", "speech.work_result"];
+const GRANTS: &[&str] = &[
+    "intent.request",
+    "intent.cancel",
+    "speech.work_result",
+    "speech.speak_chunk",
+];
 pub(super) struct FaceOrigin {
     pub env: Env,
     pub shared: Arc<Mutex<RuntimeService>>,
@@ -11,6 +16,8 @@ pub(super) struct FaceOrigin {
     manifest: Value,
     code: Vec<u8>,
     result_id: Option<String>,
+    mode: String,
+    playback: Option<Value>,
 }
 impl FaceOrigin {
     pub async fn new(binding: &BrowserBinding, seed: u8, mode: &str) -> Self {
@@ -27,11 +34,11 @@ impl FaceOrigin {
             .unwrap()
             .trusted_extension_catalog =
             Some(serde_json::from_value(json!({"json":INTENT,"sha256":INTENT_PIN})).unwrap());
-        env.config.catalog = json!([{"events":["intent.report","speech.work_intent"],"reads":[],"actions":GRANTS,"exclusive":["audio.mic","audio.speaker"]}]);
-        env.config.grants = json!({"coglet":env.coglet,"operations":["intent.request","intent.cancel","intent.report","speech.work_intent","speech.work_result"],"resources":["audio.mic","audio.speaker"]});
+        env.config.catalog = json!([{"events":["intent.report","speech.work_intent","speech.start","speech.end","speech.barge_in","speech.work_done"],"reads":[],"actions":GRANTS,"exclusive":["audio.mic","audio.speaker"]}]);
+        env.config.grants = json!({"coglet":env.coglet,"operations":["intent.request","intent.cancel","intent.report","speech.work_intent","speech.work_result","speech.speak_chunk","speech.start","speech.end","speech.barge_in","speech.work_done"],"resources":["audio.mic","audio.speaker"]});
         env.restart_handler().await;
         let config = serde_json::to_vec(&json!({"catalog_sha256":INTENT_PIN,"speech_source":speech_source,"router_source":router_source,"executor":binding.browser_executor,"timeout_us":if mode == "timeout" {890} else {29_999_890},"browser":binding})).unwrap();
-        let manifest = json!({"version":"1.0","id":env.coglet,"subscriptions":["speech.work_intent","intent.report"],"required_capabilities":GRANTS,"exclusive_outputs":["audio.mic","audio.speaker"],"budgets":{"compute":1_000_000_000,"compute_mode":native_compute_mode(),"memory_pages":1024,"wall_time_us":20_000_000,"max_events":16,"host_bytes":64_000_000}});
+        let manifest = json!({"version":"1.0","id":env.coglet,"subscriptions":["speech.work_intent","intent.report","speech.start","speech.end","speech.barge_in","speech.work_done"],"required_capabilities":GRANTS,"exclusive_outputs":["audio.mic","audio.speaker"],"budgets":{"compute":1_000_000_000,"compute_mode":native_compute_mode(),"memory_pages":1024,"wall_time_us":20_000_000,"max_events":16,"host_bytes":64_000_000}});
         coglet_runtime::admit_manifest(&manifest, &env.config.catalog, &env.config.grants).unwrap();
         let identity = serde_json::to_vec(&json!({"coglet":env.coglet})).unwrap();
         let mut files = vec![("face/identity.json", identity.as_slice())];
@@ -59,7 +66,13 @@ impl FaceOrigin {
             .provision_private_owner(
                 &env.coglet,
                 &speech_source,
-                vec!["speech.work_intent".into()],
+                vec![
+                    "speech.barge_in".into(),
+                    "speech.end".into(),
+                    "speech.start".into(),
+                    "speech.work_done".into(),
+                    "speech.work_intent".into(),
+                ],
                 std::collections::BTreeSet::new(),
             )
             .await
@@ -75,6 +88,11 @@ impl FaceOrigin {
         // The same schema/grant negotiation path as the browser test adapter.
         let speech_ir = json!({"entries":{"speech.work":[],"speech.control":["audio.mic","audio.speaker"]},"operations":{
             "speech.work_intent":{"entry":"speech.work","direction":"event","input":"https://coglet.dev/spec/messages/speech.schema.json#/$defs/work-intent"},
+            "speech.end":{"entry":"speech.control","direction":"event","input":"https://coglet.dev/spec/messages/speech.schema.json#/$defs/speech-end"},
+            "speech.speak_chunk":{"entry":"speech.control","direction":"action","input":"https://coglet.dev/spec/messages/speech.schema.json#/$defs/speak-chunk"},
+            "speech.start":{"entry":"speech.control","direction":"event","input":"https://coglet.dev/spec/messages/speech.schema.json#/$defs/speech-start"},
+            "speech.barge_in":{"entry":"speech.control","direction":"event","input":"https://coglet.dev/spec/messages/speech.schema.json#/$defs/speech-barge-in"},
+            "speech.work_done":{"entry":"speech.work","direction":"event","input":"https://coglet.dev/spec/messages/speech.schema.json#/$defs/work-done"},
             "speech.work_result":{"entry":"speech.work","direction":"action","input":"https://coglet.dev/spec/messages/speech.schema.json#/$defs/work-result"}
         }}).to_string();
         let mut speech = session_with_grants(
@@ -82,11 +100,55 @@ impl FaceOrigin {
             &speech_source,
             &env.coglet,
             &speech_ir,
-            &["speech.work_intent", "speech.work_result"],
-            &["speech.work_intent", "speech.work_result"],
+            &[
+                "speech.work_intent",
+                "speech.work_result",
+                "speech.start",
+                "speech.end",
+                "speech.speak_chunk",
+                "speech.barge_in",
+                "speech.work_done",
+            ],
+            &[
+                "speech.work_intent",
+                "speech.work_result",
+                "speech.start",
+                "speech.end",
+                "speech.speak_chunk",
+                "speech.barge_in",
+                "speech.work_done",
+            ],
         );
         shared.lock().unwrap().managed_start().unwrap();
-        let event = json!({"source":speech_source,"kind":"speech.work_intent","seq":1,"logical_time":105,"correlation_id":"d".repeat(32),"payload":{"turn":"2".repeat(32),"call":"3".repeat(32),"epoch":1,"name":"face.do","arguments":{"app":"browser","request":"open https://example.com/"}}});
+        let playback = if mode == "fence-barge" {
+            // Actual compiled Face creates a spoken item through ordinary speech
+            // input/output. Adapter acceptance is portable, NOT acoustic/provider proof.
+            send(
+                &mut speech,
+                "event",
+                json!({"source":speech_source,"kind":"speech.start","seq":1,"logical_time":103,"correlation_id":"a".repeat(32),"payload":{"utterance":"a".repeat(32),"position_ms":0}}),
+                103,
+            );
+            send(
+                &mut speech,
+                "event",
+                json!({"source":speech_source,"kind":"speech.end","seq":2,"logical_time":104,"correlation_id":"a".repeat(32),"payload":{"utterance":"a".repeat(32),"revision":1,"text":"Portable playback fixture.","position_ms":1}}),
+                104,
+            );
+            let mut service = shared.lock().unwrap();
+            let spoken = action(
+                &step_granted(&mut service, &code, &manifest, 105, GRANTS),
+                "speech.speak_chunk",
+            );
+            service
+                .prepare_dispatch(&speech, spoken["id"].as_str().unwrap(), 106)
+                .unwrap();
+            service.record_surface_accept(&speech, &json!({"id":spoken["id"],"correlation_id":spoken["correlation_id"],"accepted":true}), 107).unwrap();
+            Some(spoken)
+        } else {
+            None
+        };
+        let event = json!({"source":speech_source,"kind":"speech.work_intent","seq":if playback.is_some() {3} else {1},"logical_time":105,"correlation_id":"d".repeat(32),"payload":{"turn":"2".repeat(32),"call":"3".repeat(32),"epoch":1,"name":"face.do","arguments":{"app":"browser","request":"open https://example.com/"}}});
         speech.wire_profile().validate("event", &event).unwrap();
         send(&mut speech, "event", event, 105);
         let request_action = {
@@ -112,6 +174,8 @@ impl FaceOrigin {
                     manifest,
                     code,
                     result_id: None,
+                    mode: mode.into(),
+                    playback,
                 };
             }
             let bytes = service
@@ -122,6 +186,12 @@ impl FaceOrigin {
                 .deserialized()
                 .unwrap();
             assert_eq!(frame["body"]["action"], request);
+            assert!(
+                service
+                    .prepare_dispatch(&router, request["id"].as_str().unwrap(), 112)
+                    .is_err(),
+                "original browser request ID never grants fresh request disclosure"
+            );
             assert_eq!(request["args"]["request"], request["id"]);
             assert_ne!(
                 request["id"], request["correlation_id"],
@@ -138,6 +208,8 @@ impl FaceOrigin {
             manifest,
             code,
             result_id: None,
+            mode: mode.into(),
+            playback,
         }
     }
     pub fn check_terminal(
@@ -146,7 +218,7 @@ impl FaceOrigin {
         store: &mut Store,
         w: &Witness,
         path: &Path,
-        observe: impl FnMut() -> coglet_hub::Result<(
+        mut observe: impl FnMut() -> coglet_hub::Result<(
             WorkClock,
             coglet_runtime::browser_work::BrowserExecutionReadiness,
         )>,
@@ -164,7 +236,7 @@ impl FaceOrigin {
             "request ID is not the original correlation"
         );
         let receipt = store
-            .work_browser_poll_report(w, id, observe, |body| {
+            .work_browser_poll_report(w, id, &mut observe, |body| {
                 assert_eq!(body, report);
                 service.admit_browser_report(&self.router, &event, 207)
             })
@@ -206,6 +278,9 @@ impl FaceOrigin {
             .work_browser_ack_report(w, &receipt, &clock(208))
             .unwrap();
         assert!(store.work_browser_report_acknowledged(id).unwrap());
+        if self.mode == "restart-before-consume" {
+            return saved;
+        }
         let result = action(
             &step_granted(&mut service, &self.code, &self.manifest, 210, GRANTS),
             "speech.work_result",
@@ -219,10 +294,130 @@ impl FaceOrigin {
         assert!(!result.to_string().contains("https://"));
         assert!(!result.to_string().contains("CANARY"));
         self.result_id = Some(result["id"].as_str().unwrap().to_owned());
-        let bytes = service
-            .prepare_dispatch(&self.speech, self.result_id.as_deref().unwrap(), 211)
+        let result_id = self.result_id.as_deref().unwrap();
+        assert!(
+            service
+                .prepare_dispatch(&self.speech, result_id, 211)
+                .is_err(),
+            "generic transport cannot escape the current joined writer"
+        );
+        let mut cursor = store
+            .work_browser_poll_report(w, id, &mut observe, |_| {
+                service.prepare_browser_result_dispatch(&self.speech, id, result_id, 211)
+            })
+            .unwrap()
             .unwrap();
-        let frame: Value = coglet_types::decode("surface-message", &bytes)
+        let mut bytes = Vec::new();
+        if self.mode.starts_with("fence-") {
+            // Only a prefix of the ordinary length header has escaped. A fence
+            // must stop the continuation before any remaining header/body byte.
+            let partial = store
+                .work_browser_poll_report(w, id, &mut observe, |_| {
+                    service.poll_browser_result_dispatch(&self.speech, &mut cursor, 211, |frame| {
+                        bytes.extend_from_slice(&frame[..2]);
+                        std::task::Poll::Ready(Ok(2))
+                    })
+                })
+                .unwrap()
+                .unwrap();
+            assert!(matches!(partial, std::task::Poll::Ready(Ok(false))));
+            drop(service);
+            if self.mode == "fence-done" {
+                for (seq, call, epoch) in [
+                    (2, "4".repeat(32), 1),
+                    (3, report["call"].as_str().unwrap().to_owned(), 2),
+                ] {
+                    let unrelated = json!({"source":self.speech.surface(),"kind":"speech.work_done","seq":seq,"logical_time":212,"correlation_id":"e".repeat(32),"payload":{"turn":report["turn"],"call":call,"epoch":epoch,"status":"cancelled","value":{"code":"cancelled","message":"Cancelled.","retryable":false}}});
+                    send(&mut self.speech, "event", unrelated, 212);
+                    let mut service = self.shared.lock().unwrap();
+                    let allowed = store
+                        .work_browser_poll_report(w, id, &mut observe, |_| {
+                            service.poll_browser_result_dispatch(
+                                &self.speech,
+                                &mut cursor,
+                                212,
+                                |_| std::task::Poll::Pending,
+                            )
+                        })
+                        .unwrap()
+                        .unwrap();
+                    assert!(
+                        matches!(allowed, std::task::Poll::Pending),
+                        "another call/epoch cannot fence this original result"
+                    );
+                }
+            }
+            match self.mode.as_str() {
+                "fence-epoch" => {
+                    let event = json!({"source":self.speech.surface(),"kind":"speech.work_intent","seq":2,"logical_time":212,"correlation_id":"e".repeat(32),"payload":{"turn":"4".repeat(32),"call":"5".repeat(32),"epoch":2,"name":"face.do","arguments":{"app":"browser","request":"open https://example.com/"}}});
+                    send(&mut self.speech, "event", event, 212);
+                }
+                "fence-start" | "fence-barge" | "fence-done" => {
+                    let (kind, payload) = match self.mode.as_str() {
+                        "fence-start" => (
+                            "speech.start",
+                            json!({"utterance":"a".repeat(32),"position_ms":0}),
+                        ),
+                        "fence-barge" => (
+                            "speech.barge_in",
+                            json!({"utterance":"a".repeat(32),"stream":self.playback.as_ref().unwrap()["args"]["stream"],"item":self.playback.as_ref().unwrap()["id"],"played_ms":0,"position_ms":0,"reflex":"ducked"}),
+                        ),
+                        _ => (
+                            "speech.work_done",
+                            json!({"turn":report["turn"],"call":report["call"],"epoch":1,"status":"cancelled","value":{"code":"cancelled","message":"Cancelled.","retryable":false}}),
+                        ),
+                    };
+                    let event = json!({"source":self.speech.surface(),"kind":kind,"seq":if self.mode == "fence-done" || self.mode == "fence-barge" {4} else {2},"logical_time":212,"correlation_id":"e".repeat(32),"payload":payload});
+                    send(&mut self.speech, "event", event, 212);
+                }
+                "fence-revoke" => send(
+                    &mut self.speech,
+                    "grants",
+                    json!({"epoch":2,"entries":[],"correlation_id":"e".repeat(32)}),
+                    212,
+                ),
+                "fence-disclosure" => {
+                    db.execute("UPDATE peering_kill_state SET killed=1 WHERE id=1", [])
+                        .unwrap();
+                }
+                _ => panic!("unknown result fence case"),
+            }
+            let mut service = self.shared.lock().unwrap();
+            let status = store.work_browser_poll_report(w, id, &mut observe, |_| {
+                service.poll_browser_result_dispatch(&self.speech, &mut cursor, 213, |_| {
+                    panic!("fenced original result body escaped")
+                })
+            });
+            assert!(status.is_err() || status.unwrap().is_err());
+            assert_eq!(bytes.len(), 2);
+            assert!(
+                service
+                    .prepare_dispatch(&self.speech, result_id, 213)
+                    .is_err()
+            );
+            assert_eq!(
+                serde_json::to_value(service.browser_report_receipt(id).unwrap()).unwrap(),
+                saved
+            );
+            return saved;
+        }
+        let status = store
+            .work_browser_poll_report(w, id, &mut observe, |_| {
+                service.poll_browser_result_dispatch(&self.speech, &mut cursor, 211, |frame| {
+                    bytes.extend_from_slice(frame);
+                    std::task::Poll::Ready(Ok(frame.len()))
+                })
+            })
+            .unwrap()
+            .unwrap();
+        assert!(matches!(status, std::task::Poll::Ready(Ok(true))));
+        assert!(
+            service
+                .prepare_browser_result_dispatch(&self.speech, id, result_id, 211)
+                .is_err(),
+            "original ID cannot create a second result attempt"
+        );
+        let frame: Value = coglet_types::decode("surface-message", &bytes[4..])
             .unwrap()
             .deserialized()
             .unwrap();
@@ -241,6 +436,25 @@ impl FaceOrigin {
             saved
         );
         saved
+    }
+    pub fn check_unjoined_report(&mut self, report: &Value) {
+        let event = json!({"source":self.router.surface(),"kind":"intent.report","seq":1,"logical_time":207,"correlation_id":self.request_action["correlation_id"],"payload":report});
+        assert_eq!(
+            self.router
+                .send(&cbor(&json!({"type":"event","body":event})).unwrap(), 207),
+            -2,
+            "ordinary event ingress cannot bypass joined receiver admission"
+        );
+        let mut service = self.shared.lock().unwrap();
+        assert!(
+            service
+                .browser_report_receipt(report["request"].as_str().unwrap())
+                .is_err()
+        );
+        assert!(
+            try_step_granted(&mut service, &self.code, &self.manifest, 210, GRANTS).is_none(),
+            "unjoined terminal report never reaches compiled Face"
+        );
     }
     pub fn check_timeout(&mut self, report: &Value) {
         let mut service = self.shared.lock().unwrap();
@@ -262,6 +476,43 @@ impl FaceOrigin {
             json!({"effect":"unknown"})
         );
         assert!(actions.iter().any(|a| a["capability"] == "intent.cancel"));
+        let result_id = terminal["id"].as_str().unwrap();
+        assert!(
+            service
+                .prepare_dispatch(&self.speech, result_id, 1002)
+                .is_err()
+        );
+        let mut cursor = service
+            .prepare_browser_result_dispatch(
+                &self.speech,
+                report["request"].as_str().unwrap(),
+                result_id,
+                1002,
+            )
+            .unwrap();
+        let mut frame = Vec::new();
+        let written = service
+            .poll_browser_result_dispatch(&self.speech, &mut cursor, 1002, |bytes| {
+                frame.extend_from_slice(bytes);
+                std::task::Poll::Ready(Ok(bytes.len()))
+            })
+            .unwrap();
+        assert!(matches!(written, std::task::Poll::Ready(Ok(true))));
+        let result: Value = coglet_types::decode("surface-message", &frame[4..])
+            .unwrap()
+            .deserialized()
+            .unwrap();
+        assert_eq!(result["body"]["action"], *terminal);
+        assert!(
+            service
+                .prepare_browser_result_dispatch(
+                    &self.speech,
+                    report["request"].as_str().unwrap(),
+                    result_id,
+                    1002
+                )
+                .is_err()
+        );
         let event = json!({"source":self.router.surface(),"kind":"intent.report","seq":1,"logical_time":1002,"correlation_id":self.request_action["correlation_id"],"payload":report});
         assert!(
             service
@@ -308,6 +559,23 @@ impl FaceOrigin {
             2,
         );
         let mut service = shared.lock().unwrap();
+        if result_id.is_none() {
+            assert_eq!(
+                serde_json::to_value(
+                    service
+                        .browser_report_receipt(request_action["id"].as_str().unwrap())
+                        .unwrap()
+                )
+                .unwrap(),
+                expected
+            );
+            service.managed_start().unwrap();
+            assert!(
+                try_step_granted(&mut service, &self.code, &self.manifest, 220, GRANTS).is_none(),
+                "recovered receiver receipt never requeues original report"
+            );
+            return;
+        }
         let error = service
             .prepare_dispatch(&speech, result_id.as_deref().unwrap(), 220)
             .unwrap_err();

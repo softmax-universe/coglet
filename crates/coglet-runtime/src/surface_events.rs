@@ -84,6 +84,22 @@ impl RuntimeService {
         event: &Value,
         now: u64,
     ) -> Result<Option<String>> {
+        if event["kind"] == "intent.report"
+            && event["payload"]["request"].as_str().is_some_and(|id| {
+                self.state
+                    .dispatches
+                    .get(id)
+                    .map(|d| &d.intent)
+                    .or_else(|| self.state.runtime.pending_actions.get(id))
+                    .is_some_and(|a| {
+                        a["capability"] == "intent.request" && a["args"]["kind"] == "do"
+                    })
+            })
+        {
+            return Err(
+                "permission_denied: browser report requires joined receiver custody".into(),
+            );
+        }
         self.record_surface_event_joined(session, event, now, |_| Ok(()))
     }
     /// Stage receiver-owned metadata in the SAME WAL commit as the ordinary
@@ -149,6 +165,22 @@ impl RuntimeService {
             None
         };
         let mut next = self.state.clone();
+        if matches!(kind, "speech.start" | "speech.barge_in") {
+            Self::fence_browser_origins(&mut next, session.surface(), |_| true);
+        } else if kind == "speech.work_done" {
+            Self::fence_browser_origins(&mut next, session.surface(), |args| {
+                ["turn", "call", "epoch"]
+                    .iter()
+                    .all(|k| args[k] == event["payload"][k])
+            });
+        } else if kind == "speech.work_intent" {
+            Self::fence_browser_origins(&mut next, session.surface(), |args| {
+                args["epoch"]
+                    .as_u64()
+                    .zip(event["payload"]["epoch"].as_u64())
+                    .is_some_and(|(old, fresh)| fresh > old)
+            });
+        }
         if kind == "browser.stopped" {
             for work in next.browser_custody.work.values_mut() {
                 if work.registration.binding.browser_adapter == session.surface() {
@@ -207,6 +239,7 @@ impl RuntimeService {
     /// ordinals and all journal/history bytes are preserved; adapter epochs advance.
     #[cfg(feature = "private-ownership-foundation")]
     pub(super) fn purge_source_private_state(next: &mut ServiceState, source: &str) -> Result<()> {
+        Self::fence_browser_origins(next, source, |_| true);
         next.heard_pending.retain(|_, p| p.surface != source);
         // Heard file changes can aggregate several sources. Retire ALL unentered
         // heard changes conservatively, not a guessed per-source JSON subset.
@@ -240,7 +273,8 @@ impl RuntimeService {
                 work.fenced = true;
             }
         }
-        let browser_fenced = next.browser_custody.work.values().any(|w| w.fenced);
+        let origin_fenced = epoch > 0 && Self::fence_browser_origins(&mut next, surface, |_| true);
+        let browser_fenced = origin_fenced || next.browser_custody.work.values().any(|w| w.fenced);
         let old_heard = next.heard_pending.len();
         next.heard_pending
             .retain(|_, p| p.surface != surface || p.epoch != epoch);

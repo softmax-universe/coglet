@@ -67,6 +67,9 @@ mod boundary_stage_tests;
 #[path = "browser_report.rs"]
 mod browser_report;
 #[cfg(feature = "device")]
+#[path = "browser_result.rs"]
+mod browser_result;
+#[cfg(feature = "device")]
 #[path = "browser_runtime.rs"]
 mod browser_runtime;
 #[cfg(feature = "native-engine")]

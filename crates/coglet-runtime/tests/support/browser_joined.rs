@@ -217,6 +217,15 @@ fn step_granted(
     now: u64,
     grants: &[&str],
 ) -> Value {
+    try_step_granted(service, code, manifest, now, grants).expect("admitted ordinary wake")
+}
+fn try_step_granted(
+    service: &mut RuntimeService,
+    code: &[u8],
+    manifest: &Value,
+    now: u64,
+    grants: &[&str],
+) -> Option<Value> {
     let budgets = &manifest["budgets"];
     let mut engine =
         NativeEngine::new(code.to_vec(), budgets, 128 * 1024 * 1024, 256 * 1024).unwrap();
@@ -233,10 +242,7 @@ fn step_granted(
     inputs["logical_time"] = json!(now);
     inputs["budgets"] = budgets.clone();
     inputs["grants"] = json!(grants);
-    service
-        .run_next(&inputs, &mut engine)
-        .unwrap()
-        .expect("admitted ordinary wake")
+    service.run_next(&inputs, &mut engine).unwrap()
 }
 fn action(result: &Value, operation: &str) -> Value {
     // Journal output is actual compiled guest output, not pre-seeded pending actions.
@@ -499,6 +505,10 @@ async fn browser_intent_work_receipt_tests() {
 #[ignore = "requires qualified compiled browser-work AND Face; not native/provider proof"]
 async fn browser_face_intent_report_tests() {
     run_compiled_browser_case(Some(&json!({"with_face":true}))).await;
+    run_compiled_browser_case(Some(
+        &json!({"with_face":true,"face_mode":"generic-report"}),
+    ))
+    .await;
 }
 /// FaceAsyncAcknowledgementTests: actual execution finishes while Face waits;
 /// its original timer wins before receiver delivery, with no started result or
@@ -506,7 +516,13 @@ async fn browser_face_intent_report_tests() {
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 #[ignore = "requires both qualified compiled consumers; portable timeout gate"]
 async fn browser_face_async_acknowledgement_tests() {
-    run_compiled_browser_case(Some(&json!({"with_face":true,"face_mode":"timeout"}))).await;
+    let cases: Value =
+        serde_json::from_str(include_str!("browser_face_lifecycle_cases.json")).unwrap();
+    for case in cases.as_array().unwrap() {
+        let mode = case["mode"].as_str().unwrap();
+        eprintln!("portable Face lifecycle case: {mode}");
+        run_compiled_browser_case(Some(&json!({"with_face":true,"face_mode":mode}))).await;
+    }
 }
 /// FaceUnavailableWorkTests: even a registered installed browser consumer and
 /// grants cannot activate default Face do without its explicit trusted config.
@@ -518,10 +534,10 @@ async fn browser_face_unavailable_work_tests() {
 async fn run_compiled_browser_case(fault: Option<&Value>) {
     // Device Session budgets are per authenticated peer, process-wide, and
     // survive fixture retirement. Each case needs its own signing identities.
-    static NEXT: std::sync::atomic::AtomicU8 = std::sync::atomic::AtomicU8::new(235);
+    static NEXT: std::sync::atomic::AtomicU8 = std::sync::atomic::AtomicU8::new(180);
     let seed = NEXT.fetch_add(1, Ordering::SeqCst);
     assert!(
-        seed >= 235,
+        seed >= 180,
         "bounded fixture signing-identity space exhausted"
     );
     let code = std::fs::read(
@@ -1294,6 +1310,11 @@ async fn run_compiled_browser_case(fault: Option<&Value>) {
             .unwrap();
         assert_eq!(report, complete["args"]);
         if let Some(mut face) = face_origin.take() {
+            if face_mode == "generic-report" {
+                face.check_unjoined_report(&report);
+                assert!(!a.work_browser_report_acknowledged(id).unwrap());
+                return;
+            }
             if face_mode == "timeout" {
                 face.check_timeout(&report);
                 assert!(!a.work_browser_report_acknowledged(id).unwrap());
