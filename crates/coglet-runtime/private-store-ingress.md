@@ -2,8 +2,11 @@
 
 The product seam for M5-PRIVATE-INTEGRATION-v1 is the existing adapter receiver,
 not `manage.write`, initial `/data` files, or data disguised as `/code`.
-`mail.*`, `health.*`, `location.*`, `person.*`, and `media.*` event kinds are private in
-addition to (not aliases of) `speech.*`.
+`mail.*`, `health.*`, `location.*`, `person.*`, `media.*`, `people.*`, and
+`messaging.*` event kinds are private in addition to (not aliases of) `speech.*`.
+The [BB people/messaging catalogs](../../spec/products/babybear/README.md) pin
+the frozen M5.2 payload mapping; `people.*` is distinct from the `person.*`
+private store. Phone chat uses the frozen messaging network enum, not speech.
 
 ## Trusted setup and input
 

@@ -67,6 +67,52 @@ async fn media_initial_owner_public_api_exact_retry_restart_and_actor_fence() {
     denied(host.permit(&coglet(11), "media.intent", "alice"));
 }
 
+#[tokio::test]
+async fn people_messaging_initial_owner_public_api_retry_restart_and_actor_fence() {
+    let hub = key(1);
+    let target = coglet(10);
+    let mut host = Host::new(&hub, 2, &[(target.clone(), 9)]);
+    let exact = kinds(&[
+        "messaging.chat_cursor",
+        "messaging.chat_message",
+        "messaging.chat_receipt",
+        "messaging.chat_send",
+        "people.node_owner_binding",
+        "people.person_forget",
+        "people.person_upsert",
+    ]);
+    for kind in &exact {
+        denied(host.permit(&target, kind, "alice"));
+    }
+    for _ in 0..2 {
+        host.h()
+            .provision_private_owner(&target, &source(), exact.clone(), actors(&["alice"]))
+            .await
+            .unwrap();
+    }
+    host.restart().await;
+    for kind in &exact {
+        let permit = host.permit(&target, kind, "alice").unwrap();
+        assert_eq!(permit.epoch(), 1);
+        host.h().recheck_private_export(&permit).unwrap();
+        denied(host.permit(&target, kind, "bob"));
+    }
+    assert!(
+        host.h()
+            .provision_private_owner(&target, &source(), kinds(&["people.*"]), actors(&["alice"]))
+            .await
+            .is_err()
+    );
+    host.h()
+        .unbind_private_actor(&target, &source(), "alice")
+        .await
+        .unwrap();
+    host.restart().await;
+    for kind in &exact {
+        denied(host.permit(&target, kind, "alice"));
+    }
+}
+
 fn key(n: u8) -> SecretKey {
     SecretKey::from_bytes(&[n; 32])
 }

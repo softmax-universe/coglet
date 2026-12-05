@@ -5,19 +5,28 @@ use std::sync::{Arc, Mutex};
 
 const SOURCE: &str = "surface:bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb";
 const OWNER: &str = "coglet:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa";
-const STORES: [&str; 6] = [
+const STORES: [&str; 13] = [
     "mail.snapshot",
     "health.snapshot",
     "location.snapshot",
     "person.snapshot",
     "media.intent",
     "media.snapshot",
+    "people.person_upsert",
+    "people.node_owner_binding",
+    "people.person_forget",
+    "messaging.chat_message",
+    "messaging.chat_send",
+    "messaging.chat_receipt",
+    "messaging.chat_cursor",
 ];
 #[cfg(all(feature = "private-ownership-foundation", feature = "native-engine"))]
 #[path = "private_store_database_tests.rs"]
 mod database;
 #[path = "media_private_tests.rs"]
 mod media;
+#[path = "people_messaging_private_tests.rs"]
+mod people_messaging;
 #[path = "private_store_refusal_tests.rs"]
 mod refusal;
 
@@ -57,8 +66,15 @@ fn event(kind: &str, seq: u64) -> Value {
         "logical_time":1200+seq,"payload":{"value":"first"},"correlation_id":"4".repeat(32)})
 }
 fn link(service: Arc<Mutex<RuntimeService>>, kind: &str, epoch: u64) -> SurfaceSession {
+    link_with_artifact(service, kind, epoch, &artifact(kind, true))
+}
+fn link_with_artifact(
+    service: Arc<Mutex<RuntimeService>>,
+    kind: &str,
+    epoch: u64,
+    a: &Value,
+) -> SurfaceSession {
     let namespace = kind.split_once('.').unwrap().0;
-    let a = artifact(kind, true);
     let mut session = SurfaceSession::with_service(
         SurfaceBinding::new(SOURCE.into(), vec![OWNER.into()]).unwrap(),
         service,

@@ -109,7 +109,11 @@ fn private_store_native_database_admission_readback_and_wal_provenance() {
         let service = open(&path, &s, ns, true);
         provision(&service, ns);
         let mut session = link(service.clone(), ns, 900);
-        let values = ["mail1", "heal2", "loca3", "pers4", "inte5", "snap6"];
+        let values = [
+            "mail1", "heal2", "loca3", "pers4", "inte5", "snap6", "peop7", "bind8", "forg9",
+            "mes10", "sen11", "rec12", "cur13",
+        ];
+        assert_eq!(values.len(), STORES.len());
         let mut input = event(ns, 1);
         input["payload"]["value"] = json!(values[index]);
         assert_eq!(send(&mut session, &input), 0);

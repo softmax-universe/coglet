@@ -1,6 +1,7 @@
 """Fail-closed cross-spec lexical guards (independent of CDDL codegen).
 
-Patterns use Python/jsonschema's actual search behavior. For every pattern,
+JSON Schema patterns use search behavior; trusted catalog IR regexps use
+whole-string matching, as in coglet-types. For every pattern,
 positive witnesses come from schema/fixture strings and seeded rstr generation;
 no positive witness is a coverage error, not a pass. Each positive is retested
 with LF appended. CDDL occurrence tokens are scanned outside strings/comments.
@@ -82,7 +83,19 @@ def lint(root):
                         # valid regex. Actual fixture witnesses remain usable;
                         # absent matching witnesses still fail closed below.
                         break
-                positives = sorted((example for example in examples if expression.search(example)),
+                # Trusted catalog rules are CDDL IR, not JSON Schema. The
+                # runtime wraps every regexp in \A(?:...)\z (coglet-types).
+                # Restrict this distinction to regexp nodes under catalog rules;
+                # an arbitrary JSON Schema "op" annotation must not waive lint.
+                parent = document
+                for component in location[:-1]:
+                    parent = parent[component]
+                catalog_regexp = (path.name.endswith('.catalog.v1.json')
+                                  and location[0] == 'rules'
+                                  and isinstance(parent, dict)
+                                  and parent.get('op') == 'regexp')
+                matches = expression.fullmatch if catalog_regexp else expression.search
+                positives = sorted((example for example in examples if matches(example)),
                                    key=lambda value: (len(value), value))
                 if not positives:
                     findings.append(dict(ref, kind='pattern-no-positive-witness', pattern=pattern))
@@ -92,7 +105,7 @@ def lint(root):
                     # matching. LF consumed by the grammar (e.g. a filename
                     # character class) is valid, not an anchor bypass.
                     appended = example + '\n'
-                    if expression.search(appended) and not expression.fullmatch(appended):
+                    if matches(appended) and not expression.fullmatch(appended):
                         findings.append(dict(ref, kind='pattern-trailing-newline',
                                              pattern=pattern, example=example))
                         break
