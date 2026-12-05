@@ -1,0 +1,11 @@
+[
+  {"case":"deadline-before-report", "mode":"timeout", "expect":"failed-nonretryable-effect-unknown"},
+  {"case":"report-queued-before-deadline-consumed-after", "mode":"queued-timeout", "expect":"failed-nonretryable-effect-unknown"},
+  {"case":"receiver-owner-loss-before-consume", "mode":"restart-before-consume", "expect":"metadata-only-no-requeue"},
+  {"case":"next-turn-after-header-prefix", "mode":"fence-start", "expect":"no-more-bytes"},
+  {"case":"duck-barge-after-header-prefix", "mode":"fence-barge", "expect":"no-more-bytes"},
+  {"case":"cancel-after-header-prefix", "mode":"fence-done", "expect":"no-more-bytes"},
+  {"case":"grant-revoke-after-header-prefix", "mode":"fence-revoke", "expect":"no-more-bytes"},
+  {"case":"higher-work-epoch-after-header-prefix", "mode":"fence-epoch", "expect":"no-more-bytes"},
+  {"case":"return-disclosure-revoke-after-header-prefix", "mode":"fence-disclosure", "expect":"no-more-bytes"}
+]

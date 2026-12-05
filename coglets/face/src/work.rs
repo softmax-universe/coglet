@@ -26,6 +26,20 @@ pub(super) struct WorkState {
     pending: BTreeMap<String, Binding>,
 }
 impl WorkState {
+    /// Only original browser request receipts from the configured router may
+    /// join host-materialized inbox wakes. Other work owners are unchanged.
+    pub(super) fn browser_receipt(&self, raw: &serde_json::Value) -> Option<Event> {
+        let config = self.config.as_ref()?;
+        if raw["kind"] != "action.outcome" || raw["source"] != config.router_source {
+            return None;
+        }
+        let id = raw["payload"]["id"].as_str()?;
+        let binding = self.pending.get(id)?;
+        if binding.browser.is_none() || raw["correlation_id"] != binding.correlation {
+            return None;
+        }
+        serde_json::from_value(raw.clone()).ok()
+    }
     pub(super) fn is_empty(&self) -> bool {
         self.config.is_none() && self.ledger.is_empty()
     }

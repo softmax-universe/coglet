@@ -102,10 +102,96 @@ pub(crate) struct BrowserAdmission {
     pub open: Option<String>,
     pub keep: Option<String>,
     pub fenced: bool,
+    /// Absent on historical WALs: old custody cannot be promoted to a receiver ack.
+    #[serde(default)]
+    pub assignment_receipt: Option<AssignmentReceiptData>,
 }
+/// Metadata-only receiver admission tombstone. It proves one atomic runtime WAL
+/// admission, not browser entry, external success, or continuing authority.
+#[derive(Clone, serde::Serialize, serde::Deserialize)]
+#[serde(deny_unknown_fields)]
+pub(crate) struct AssignmentReceiptData {
+    pub tuple: serde_json::Value,
+    pub request_digest: String,
+    pub correlation: String,
+    pub event_sha256: String,
+    pub source: String,
+    pub grant_epoch: u64,
+    pub registration: RegistrationPin,
+}
+/// Runtime-minted observation; cannot be deserialized or constructed by a caller.
+/// Historical lookup never enqueues an event or restores execution/disclosure.
+#[derive(Debug, serde::Serialize)]
+pub struct BrowserAssignmentReceipt {
+    pub(crate) tuple: serde_json::Value,
+    pub(crate) request_digest: String,
+    pub(crate) correlation: String,
+    pub(crate) event_sha256: String,
+    pub(crate) source: String,
+    pub(crate) grant_epoch: u64,
+    pub(crate) registration: RegistrationPin,
+}
+impl BrowserAssignmentReceipt {
+    pub fn tuple(&self) -> &serde_json::Value {
+        &self.tuple
+    }
+    pub fn request_digest(&self) -> &str {
+        &self.request_digest
+    }
+    pub fn correlation(&self) -> &str {
+        &self.correlation
+    }
+    pub fn event_sha256(&self) -> &str {
+        &self.event_sha256
+    }
+    pub fn source(&self) -> &str {
+        &self.source
+    }
+    pub fn grant_epoch(&self) -> u64 {
+        self.grant_epoch
+    }
+    pub fn binding(&self) -> &BrowserBinding {
+        &self.registration.binding
+    }
+    pub fn revision(&self) -> &str {
+        &self.registration.revision
+    }
+    pub fn code_generation(&self) -> u64 {
+        self.registration.code_generation
+    }
+    pub fn delegation_generation(&self) -> u64 {
+        self.registration.delegation_generation
+    }
+    pub fn router(&self) -> &str {
+        &self.registration.router
+    }
+    pub fn device(&self) -> &str {
+        &self.registration.device
+    }
+}
+#[derive(Clone, serde::Serialize, serde::Deserialize)]
+#[serde(deny_unknown_fields)]
+pub(crate) struct BrowserOriginPin {
+    pub binding: BrowserBinding,
+    pub config_sha256: String,
+    pub speech_source: String,
+    pub speech_epoch: u64,
+    pub router_epoch: u64,
+}
+/// Writer-bound original result cursor. No bytes, clone or deserialization API.
+#[cfg(feature = "device")]
+pub struct BrowserResultAttempt(pub(crate) BrowserDispatchAttempt);
+
 #[derive(Clone, Default, serde::Serialize, serde::Deserialize)]
 #[serde(deny_unknown_fields)]
 pub(crate) struct BrowserCustody {
+    /// Origin runtime report admission tombstones, bounded independently from
+    /// the executor ledger. No raw report/request/browser payload is retained.
+    #[serde(default)]
+    pub reports: std::collections::BTreeMap<String, ReportReceiptData>,
+    /// Restart/lifecycle publication fences, separate from immutable receipts.
+    #[serde(default)]
+    pub retired_reports: std::collections::BTreeSet<String>,
     /// Sticky refusal of unqualified debug/history/trace exports. Not an export grant.
     pub contained: bool,
     #[serde(default)]
@@ -114,6 +200,28 @@ pub(crate) struct BrowserCustody {
     pub config_sha256: Option<String>,
     pub work: std::collections::BTreeMap<String, BrowserAdmission>,
 }
+#[derive(Clone, serde::Serialize, serde::Deserialize)]
+#[serde(deny_unknown_fields)]
+pub(crate) struct ReportReceiptData {
+    pub tuple: serde_json::Value,
+    pub request_digest: String,
+    pub request_action: String,
+    pub correlation: String,
+    pub report_sha256: String,
+    pub event_sha256: String,
+    pub source: String,
+    pub grant_epoch: u64,
+    pub receiver: String,
+    pub receiver_revision: String,
+    pub receiver_code_generation: u64,
+    pub receiver_wasm_sha256: String,
+    pub binding: BrowserBinding,
+}
+/// Runtime-minted report receiver admission only; no public constructor or
+/// deserializer, and no provider-result/external-effect acknowledgement.
+#[derive(serde::Serialize)]
+#[serde(transparent)]
+pub struct BrowserReportReceipt(pub(crate) ReportReceiptData);
 /// One non-reconstructible original transport attempt. No public bytes, clone,
 /// serialization or reopen recovery: a lost attempt is unknown, never resend.
 #[cfg(feature = "device")]
