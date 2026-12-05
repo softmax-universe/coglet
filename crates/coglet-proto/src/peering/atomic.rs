@@ -3,6 +3,10 @@ use super::*;
 use std::task::{Context, Poll, Wake, Waker};
 use tokio::sync::Notify;
 
+#[cfg(test)]
+#[path = "atomic_custody_tests.rs"]
+mod custody_tests;
+
 /// Trusted local owner of the authorization boundary for one transport poll.
 /// Implementations acquire their writer, rederive current authority and sample
 /// time before calling `poll` exactly once, and release it before returning.
@@ -15,6 +19,35 @@ pub trait AtomicRouteFence: Send + Sync + 'static {
         poll: &mut dyn FnMut() -> Poll<Result<Value, TransportError>>,
     ) -> Result<Poll<Result<Value, TransportError>>, TransportError>;
     fn recheck(&self) -> Duration;
+}
+
+// A Pending worker result owns both the stream future and the fence. A caller
+// may disappear while the result is queued in a JoinHandle. Retaining the fence
+// only in the worker closure releases capacity before that queued I/O is reset.
+// Field order is intentional: destroy/reset I/O BEFORE releasing fence capacity.
+struct OwnedRoute<F> {
+    io: Pin<Box<F>>,
+    fence: Arc<dyn AtomicRouteFence>,
+}
+
+type RoutePoll<F> = (Option<OwnedRoute<F>>, Option<Result<Value, TransportError>>);
+impl<F: Future<Output = Result<Value, TransportError>>> OwnedRoute<F> {
+    fn poll_once(mut self, waker: Waker, mut ready: impl FnMut() -> bool) -> RoutePoll<F> {
+        let gate = self.fence.clone();
+        let mut cx = Context::from_waker(&waker);
+        let result = gate.poll(&mut || {
+            if !ready() {
+                return Poll::Ready(Err(err("atomic peering session expired or revoked")));
+            }
+            self.io.as_mut().poll(&mut cx)
+        });
+        match result {
+            Ok(Poll::Pending) => (Some(self), None),
+            Ok(Poll::Ready(r)) => (None, Some(r)),
+            Err(e) => (None, Some(Err(e))),
+        }
+        // Terminal/refused self drops here: I/O resets before fence capacity.
+    }
 }
 
 struct WakePoll(Notify);
@@ -47,27 +80,19 @@ impl PeeringSession {
         }
         let corr = request["correlation_id"].clone();
         let session = self.clone();
-        let mut io = Box::pin(async move { session.exchange_io(&request).await });
+        let mut owned = OwnedRoute {
+            io: Box::pin(async move { session.exchange_io(&request).await }),
+            fence,
+        };
         let wake = Arc::new(WakePoll(Notify::new()));
         let expires = Instant::now() + DEFAULT_STREAM_TIMEOUT;
         loop {
-            let (gate, session, wake_worker) = (fence.clone(), self.clone(), wake.clone());
+            let (session, wake_worker) = (self.clone(), wake.clone());
             let (next, outcome) = tokio::task::spawn_blocking(move || {
-                let waker = Waker::from(wake_worker);
-                let mut cx = Context::from_waker(&waker);
-                let result = gate.poll(&mut || {
+                owned.poll_once(Waker::from(wake_worker), || {
                     // Recheck after writer acquisition, immediately before I/O.
-                    if !session.is_mutually_enrolled() || Instant::now() >= expires {
-                        return Poll::Ready(Err(err("atomic peering session expired or revoked")));
-                    }
-                    io.as_mut().poll(&mut cx)
-                });
-                match result {
-                    Ok(Poll::Pending) => (Some(io), None),
-                    Ok(Poll::Ready(r)) => (None, Some(r)),
-                    Err(e) => (None, Some(Err(e))),
-                }
-                // io drops here on terminal/refusal, resetting StreamGuard(1).
+                    session.is_mutually_enrolled() && Instant::now() < expires
+                })
             })
             .await
             .map_err(err)?;
@@ -84,10 +109,10 @@ impl PeeringSession {
                 }
                 return Ok(reply);
             }
-            io = next.expect("pending retains I/O");
+            owned = next.expect("pending retains I/O and fence capacity");
             tokio::select! {
                 _ = wake.0.notified() => {},
-                _ = tokio::time::sleep(fence.recheck()) => {},
+                _ = tokio::time::sleep(owned.fence.recheck()) => {},
             }
         }
     }
