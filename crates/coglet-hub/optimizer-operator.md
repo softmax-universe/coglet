@@ -91,8 +91,19 @@ full scope, digest, epoch and a valid Factory signature over altered report byte
 Attachment refusals leave all sole-Store custody unchanged and expose no authority;
 no nonexistent Kernel receipt is invented. Actual native evidence is retained
 before attachment/admission assertions so a harness failure cannot silently discard it.
-It does not prove production Factory worker/UI operation, ticketed installed
-activation, all required evidence/ticket negative controls or six-gate acceptance.
+A separate ticketed activation control provisions only existing method scopes to
+one exact actor/ticket in the original router and receiver Authorities. It keeps
+one original OS-domain evidence owner through the actual native world/replay,
+post-evaluation Factory signature, installed-basis CAS, signing and receiver
+mutation. The applied provenance and admitted request receipts must retain that
+exact ticket. Its original `hub.receipt` request uses the same ticket; an otherwise
+authorized non-ticket scope must receive the existing privacy-preserving
+`not_found`, not the operation's receipt. Raw applied observations are retained
+before assertions, and successful terminal source retirement is required.
+
+These controls do not prove production Factory worker/UI operation, all required
+evidence/ticket/approval negative controls or six-gate acceptance. In particular,
+activation is not healthy probation or changed-epoch recovery.
 
 ### Signed human decision (trusted-local only)
 

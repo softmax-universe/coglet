@@ -52,12 +52,22 @@ pub(super) async fn applied(
     receipt: &Value,
     session: &coglet_proto::transport::Session,
 ) {
+    let db = rusqlite::Connection::open(root.join("kernel.db")).unwrap();
+    let observed = super::admission_atomic::custody(&db);
+    retain_ticketed(
+        label,
+        "ticketed-native-observed.json",
+        &json!({
+            "caller":caller,"proposal":proposal,"operation":operation,"applied":applied,
+            "receipt":receipt,"custody":observed,
+            "limitation":"raw observation retained before assertions; not an acceptance verdict"
+        }),
+    );
     let ticket = caller.ticket.as_ref().unwrap();
     assert_eq!(applied["code"]["scope"]["actor"], caller.actor);
     assert_eq!(applied["code"]["scope"]["ticket"], ticket.ticket_id);
     assert_eq!(applied["code"]["operation_id"], operation);
     assert_eq!(applied["receipt"], receipt["result"]);
-    let db = rusqlite::Connection::open(root.join("kernel.db")).unwrap();
     let winner: String = db
         .query_row(
             "SELECT request_id FROM promotion_signing_reservations WHERE operation_id=?1",
@@ -89,11 +99,14 @@ pub(super) async fn applied(
     let before = super::admission_atomic::custody(&db);
     let wrong = session.request(json!({"method":"hub.receipt","target":applied["target"],"correlation_id":"d4".repeat(16),
         "timeout_ms":10000,"context":{"actor":caller.actor},"params":{"operation_id":operation}})).await.unwrap();
+    retain_ticketed(label, "foreign-scope-receipt.json", &wrong);
     assert_eq!(
         wrong["type"], "error",
         "another scope cannot recover this ticket's receipt: {wrong}"
     );
-    assert_eq!(wrong["error"]["code"], "permission_denied", "{wrong}");
+    // receipt.rs deliberately returns the same not_found for an inaccessible
+    // original scope and a never-admitted ID; do not weaken that privacy rule.
+    assert_eq!(wrong["error"]["code"], "not_found", "{wrong}");
     assert_eq!(super::admission_atomic::custody(&db), before);
     assert_eq!(
         super::admission_atomic::custody(
@@ -109,6 +122,14 @@ pub(super) async fn applied(
             "foreign_scope_receipt":wrong,"custody":before,
             "limitation":"DEV protected Factory signer and authentic local scope; not production Factory worker/UI, native probation, Mac proof or six-gate acceptance"
         })).unwrap()).unwrap();
+    }
+}
+
+fn retain_ticketed(label: &str, name: &str, value: &Value) {
+    if let Some(path) = std::env::var_os("COGLET_M3_EVIDENCE_DIR") {
+        let dir = std::path::PathBuf::from(path).join(label);
+        std::fs::create_dir_all(&dir).unwrap();
+        std::fs::write(dir.join(name), serde_json::to_vec(value).unwrap()).unwrap();
     }
 }
 
