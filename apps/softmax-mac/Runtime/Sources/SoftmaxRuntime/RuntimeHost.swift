@@ -66,7 +66,8 @@ private extension CBORValue {
     var hostText: String? { if case .text(let value) = self { value } else { nil } }
 }
 
-private struct HostFailure: Swift.Error, CustomStringConvertible {
+// Shared by the runtime supervisor and its private native MCP control channel.
+struct HostFailure: Swift.Error, CustomStringConvertible {
     let description: String
     init(_ description: String) { self.description = description }
 }
