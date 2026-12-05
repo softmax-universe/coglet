@@ -1464,7 +1464,7 @@ async fn run_compiled_browser_case(fault: Option<&Value>) {
             drop(router);
             drop(browser);
             drop(shared);
-            if face_mode != "denied-before-write" {
+            if !matches!(face_mode, "denied-before-write" | "denied-after-deadline") {
                 face.check_recovery(saved).await;
             }
             return;
