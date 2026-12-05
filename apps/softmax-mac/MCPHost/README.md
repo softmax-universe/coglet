@@ -36,7 +36,7 @@ never a skipped or successful authentication proof. Do not unlock keychains or
 alter key access policy from this harness. This does not prove a universal signed
 app bundle or native consent during an authenticated helper request.
 
-## Native outbound connector (not daemon attachment)
+## Native outbound connector
 
 `coglet_runtime::mcp_connector::connect_mcp` connects once to the private helper
 socket, validates its UID, fixed `SoftmaxMCPHost` Apple/Team identity, hardened
@@ -67,8 +67,7 @@ passed its MAC check. Darwin's socket-to-`FD_CLOEXEC` interval is not atomic;
 blocking exec (including `POSIX_SPAWN_SETEXEC`) as well as child creation closes
 both inheritance paths. Do not install this policy in the app/embedded host,
 which still needs to launch helpers. It does not prevent deliberate descriptor
-transfer by trusted native code and is not a general sandbox. No daemon/app
-caller is wired yet; the nonempty inventory gate remains closed. Managed callers
+transfer by trusted native code and is not a general sandbox. Managed callers
 hand their returned stream to `OutboundAdapterSession`; the distinct app-owned
 native path below consumes a sealed one-shot connection instead.
 
@@ -91,7 +90,7 @@ uv run --with cbor2 python apps/softmax-mac/MCPHost/Tests/native_runtime_connect
   /path/to/SoftmaxMCPHost --signing-identity <existing-Developer-ID-certificate-SHA1>
 ```
 
-## Outbound runtime session core (not daemon attachment)
+## Managed outbound runtime session core
 
 `coglet_runtime::socket::OutboundAdapterSession::from_authenticated_stream`
 accepts an already connected and authenticated private Unix stream, a
@@ -102,8 +101,7 @@ durable dispatch/read pump and disconnect path; it does not create grants.
 The trusted caller must validate the helper's audit-token-bound Apple signing
 identity/hardened-runtime policy BEFORE sending its 32-byte bearer, finish the
 bearer preface, and only then hand over the stream. This API's kernel UID check
-is defense in depth, not a substitute for either authentication step. Neither
-`cogletd` CLI nor app Settings currently makes this authenticated handoff.
+is defense in depth, not a substitute for either authentication step. Softmax Settings uses the dedicated app-owned path below.
 
 The supervisor owns and joins the thread running `run_for(max_lifetime)`.
 Dropping or cancelling `AdapterSessionStop` shuts down both socket directions;
@@ -115,15 +113,15 @@ service mutex holder. Diagnostics remain in the service phase sink; this driver
 does not write to potentially blocked stderr. These library mechanisms alone do
 not supply installed coglet identities, approved grants, or native integration.
 
-## App-owned native publication core (not app bootstrap wiring)
+## App-owned runtime attachment
 
 The app-owned path does not manufacture a managed `OutputGate`, install receipt
 or emergency obligation. `mcp_connector::NativeMcpApproval::from_trusted_supervisor`
 accepts one explicit singleton installed `SurfaceBinding`, an exact subset of
 the five MCP operations and a positive lifetime of at most 300 seconds. This is
 a trusted-supervisor API, NOT verification of a JSON approval flag or proof of
-AppKit/device-owner authentication. The supervisor must establish native approval
-and account for time already spent since approval before calling it.
+AppKit/device-owner authentication. The signed app establishes native approval and carries its original monotonic
+cutoff through setup using `from_trusted_supervisor_until`.
 
 `connect_native_mcp` consumes that approval once, requires the bootstrap PID
 custody witness, and runs the same fixed helper signer/audit-token/endpoint checks
@@ -143,9 +141,55 @@ The supervisor retains `NativeMcpRevoker` and the socket stop handle. Disable,
 expiry, app-channel loss or runtime/helper fault must sticky-revoke publication,
 cancel socket IO, then join the owned driver thread. Revocation drains the one
 nonblocking publication section without acquiring service/SQL/guest custody.
-No automatic retry, reconnect or re-enable exists. These tested library seams
-still need the dedicated authenticated app-owned bootstrap and Settings handoff;
-existing Settings helper launch alone is not that attachment.
+No automatic retry, reconnect or re-enable exists.
+
+The build packages the dedicated `softmax-runtime` executable as
+`Contents/Helpers/cogletd`, with the existing signing identifier. RuntimeHost
+keeps the supervision lock on fd 3 and passes an anonymous socketpair endpoint
+on fd 4. The runtime installs PID custody on the initial thread and opens the
+same service, WAL, composed catalog and Face/app listeners used by RuntimeHost.
+It admits an attach command only after verifying the actual parent app's UID,
+audit token, reciprocal socket ownership, same Apple Team and
+`com.softmax.app` hardened signing policy. The expected Team comes from the
+runtime's own validated signature. Commands are bounded and expose no filesystem
+configuration or peer-claimed approval flag as an authority source.
+
+Settings authenticates the device owner, revalidates the installed identity,
+operations and pins, and launches the helper with the original approval cutoff.
+The helper opens the reviewed ledger before reporting readiness. Readiness
+returns the random bearer and catalog pin over the inherited app/helper socket.
+The runtime compares the reviewed singleton binding and catalog pin with its
+installed binding and live service, authenticates the helper before publishing
+the bearer, and acknowledges once it installs the exact live helper grant.
+Settings becomes enabled only on that acknowledgement. The runtime revokes,
+cancels and joins on Disable, cutoff, app EOF or driver fault. Settings reaps
+the helper and requires fresh review for another attempt.
+
+The runtime installation must already select `surface-0.2` and include the
+bundled MCP artifact in its trusted catalog configuration. The identity
+installer does not rewrite existing catalog or WAL pins. App-owned helper
+startup rejects nonempty local inventory and managed credentials before
+publishing readiness. Standalone managed provisioning continues to use its
+existing configuration path.
+
+The regular regression starts the real bootstrap and checks both listeners,
+fd 3 custody, unsigned refusal and parent-channel EOF. On a macOS host with an
+existing Developer ID certificate, run the opt-in signed process regression
+against the built helper:
+
+```sh
+SOFTMAX_MCP_HELPER=/absolute/path/to/SoftmaxMCPHost \
+SOFTMAX_MCP_SIGNING_IDENTITY=<existing-Developer-ID-certificate-SHA1> \
+cargo test --locked -p coglet-runtime --features native-engine --test softmax_runtime_bootstrap \
+  -- --ignored --exact signed::app_runtime_signed_attach_disable_expiry_and_parent_loss
+```
+
+The signed test uses a signed parent, the real runtime and the real helper with
+empty inventory. It checks grant acknowledgement, a durable read and refused
+action receipt, disable, expiry, parent loss, helper fault, and refusal of an
+unrelated signing identifier, mismatched pin or wrong bearer. Conditional
+signing success is not inferred from the portable suite. This process regression
+does not exercise AppKit authentication or per-call person consent.
 
 ## Installer-owned app identity and history
 
@@ -185,25 +229,18 @@ reopen a checked pathname or follow a substituted FIFO/symlink. App launches
 always reopen installed history (`newIdentity: false`), never initialize it.
 Missing/corrupt/replaced history fails closed; shutdown does not remove history.
 
-These checks are not a defense against an arbitrary same-UID filesystem writer
-forging an entire installation before native review. Trusted ancestor custody
-and native runtime publication authority remain separate requirements. The
-finite helper operation selection does not enable an output gate or attach the
-daemon. The nonempty server inventory gate remains closed.
+Trusted ancestor custody remains required for installer metadata. Publication
+requires the authenticated app-owned runtime attachment above. The nonempty
+server inventory gate remains closed.
 
 ## Host provisioning
 
-The helper accepts a user-owned, regular `0600` JSON configuration file and an
-optional `--parent-lifeline` switch. Normal app launches always supply that switch
-and a private anonymous read-only pipe as stdin. The app retains the sole writer;
-Disable, termination, or an app crash closes it. The helper checks the nonblocking
-pipe before startup publication and on its control loop (including during native
-consent); EOF, unexpected bytes, and IO errors irreversibly stop the helper,
-cancel consent/backends, reap local children, and remove socket/token state.
-This revocation-only pipe carries no commands or secrets. It does not authenticate
-the app, authorize operations, interrupt blocking OS startup calls, or replace
-runtime peer authentication/PID custody and finite approved grants. The config-only
-form remains for standalone signed diagnostics. `MCPParentLifelineTests` covers
+Standalone provisioning accepts a user-owned, regular `0600` JSON configuration
+file and optional `--parent-lifeline` switch with an anonymous read-only pipe on
+stdin. This revocation-only pipe carries no commands or secrets. Native Settings
+uses `--app-control` with the authenticated inherited socket on stdin instead.
+For either lifeline, EOF, unexpected data or IO errors stop the helper and
+cancel consent/backends, reap local children, and remove its socket state. `MCPParentLifelineTests` covers
 real writer-process SIGKILL, sticky EOF/data refusal and invalid descriptor kinds;
 `native_host_smoke.py` additionally checks executable EOF/startup/cleanup paths on
 macOS (not successful signed auth or native consent).
@@ -216,8 +253,10 @@ grants, runtime UID, Apple Team ID and runtime signing identifier. The helper
 loads `mcp.catalog.v1.json` and its `.sha256` pin from `Contents/Resources`
 (resolved from the helper executable at `Contents/Helpers/SoftmaxMCPHost`, never
 `Softmax.app/Resources` and never via `Bundle.main` for an unbundled tool). It
-creates `mcp.sock` (`0600`) and a fresh raw 32-byte `mcp.token` (`0600`). A client
-writes that token before the first length-prefixed deterministic CBOR frame.
+creates `mcp.sock` (`0600`) and a fresh 32-byte bearer. Standalone startup writes
+`mcp.token` (`0600`), while app-owned startup returns the bearer through its
+inherited socket. The runtime sends the bearer before the first length-prefixed
+deterministic CBOR frame.
 The host checks the kernel peer UID, the Apple Team and runtime signing
 identifier through Security.framework's full-audit-token guest lookup, and the
 runtime's Hardened Runtime and entitlement policy. Darwin's `LOCAL_PEERTOKEN`
@@ -441,9 +480,8 @@ Failures retain non-secret account metadata as `unreachable`, not disconnected.
 
 S4b code acceptance requires more than portable policy tests:
 
-- Wire the app-owned surface-service runtime attachment with the actual installed
+- Verify the app-owned surface-service runtime attachment with the actual installed
   binding, finite native-approved grants, PID custody and revocable publication.
-  Native Settings review and helper launch alone are not runtime attachment.
 - Exercise the macOS-only executable, audit-token/Team ID/token refusal paths,
   native confirmation cancellation, and the bundled helper through native CI.
 - Exercise protocol grants, catalog-changed events and durable receipts over the

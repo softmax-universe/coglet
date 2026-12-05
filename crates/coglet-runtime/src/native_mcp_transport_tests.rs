@@ -273,15 +273,21 @@ fn app_native_selected_read_uses_durable_service_with_managed_gate_closed() {
         r.service.clone(),
     )
     .unwrap();
-    let worker = std::thread::spawn(move || driver.run());
+    let (ready, acknowledged) = std::sync::mpsc::channel();
+    let worker = std::thread::spawn(move || driver.run_with_ready(|| ready.send(()).unwrap()));
     write_hello(&mut peer);
     assert_eq!(read_frame(&mut peer)["body"]["selection"]["version"], "0.2");
     write_capabilities(&mut peer);
+    assert!(matches!(
+        acknowledged.try_recv(),
+        Err(std::sync::mpsc::TryRecvError::Empty)
+    ));
     write_frame(
         &mut peer,
         "grants",
         json!({"epoch":1,"entries":[{"coglet":C,"operations":["mcp.accounts"],"resources":[],"expires":2_000_000}],"correlation_id":"3".repeat(32)}),
     );
+    acknowledged.recv_timeout(TEST_TIMEOUT).unwrap();
     let read = read_frame(&mut peer);
     assert_eq!(read["type"], "read");
     assert_eq!(read["body"]["capability"], "mcp.accounts");

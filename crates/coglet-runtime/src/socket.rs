@@ -280,14 +280,27 @@ impl NativeMcpAdapterSession {
 
     /// Run once using the cutoff sampled when the supervisor minted approval.
     /// The physical send checks that cutoff even after a service or lock wait.
-    pub fn run(mut self) -> Result<()> {
+    pub fn run(self) -> Result<()> {
+        self.run_with_ready(|| {})
+    }
+
+    /// Notify the supervisor once the exact approved live grant has arrived.
+    pub fn run_with_ready(mut self, ready: impl FnOnce()) -> Result<()> {
         self.authority.check_live()?;
+        let mut ready = Some(ready);
         serve_attached_session(
             &mut self.stream,
             &mut self.session,
             Some(Publication::Native(&self.authority)),
             &mut std::io::sink(),
             Some(self.authority.cutoff()),
+            &mut |session, now| {
+                if session.native_mcp_ready(now)
+                    && let Some(ready) = ready.take()
+                {
+                    ready();
+                }
+            },
         )
     }
 }
@@ -366,6 +379,7 @@ fn serve_with_service_to_until(
         gate.as_deref().map(Publication::Managed),
         writer,
         lifetime_deadline,
+        &mut |_, _| {},
     )
 }
 
@@ -375,6 +389,7 @@ fn serve_attached_session(
     wire: Option<Publication<'_>>,
     writer: &mut dyn Write,
     lifetime_deadline: Option<Instant>,
+    on_frame: &mut dyn FnMut(&SurfaceSession, u64),
 ) -> Result<()> {
     stream
         .set_write_timeout(Some(Duration::from_secs(3)))
@@ -392,9 +407,14 @@ fn serve_attached_session(
         armed: lifetime_deadline.is_some(),
     };
     let result = match lifetime_deadline {
-        Some(deadline) => {
-            serve_session_until(stream, disconnect.session, clock, wire, Some(deadline))
-        }
+        Some(deadline) => serve_session_until(
+            stream,
+            disconnect.session,
+            clock,
+            wire,
+            Some(deadline),
+            on_frame,
+        ),
         None => serve_session(stream, disconnect.session, clock, wire),
     };
     let terminal = matches!(result, Ok(ServeEnd::Closed));
@@ -476,7 +496,7 @@ fn serve_session(
     clock: Instant,
     publication: Option<Publication<'_>>,
 ) -> Result<ServeEnd> {
-    serve_session_until(stream, session, clock, publication, None)
+    serve_session_until(stream, session, clock, publication, None, &mut |_, _| {})
 }
 fn serve_session_until(
     stream: &mut UnixStream,
@@ -484,6 +504,7 @@ fn serve_session_until(
     clock: Instant,
     publication: Option<Publication<'_>>,
     lifetime_deadline: Option<Instant>,
+    on_frame: &mut dyn FnMut(&SurfaceSession, u64),
 ) -> Result<ServeEnd> {
     let phase = session.phase_sink();
     loop {
@@ -586,6 +607,7 @@ fn serve_session_until(
         if session.is_closed() {
             return Ok(ServeEnd::Closed);
         }
+        on_frame(session, now);
     }
 }
 fn ensure_outbound_deadline(deadline: Option<Instant>) -> Result<()> {

@@ -520,6 +520,11 @@ impl SurfaceSession {
         self.output.pop_front();
     }
     pub fn disconnect(&mut self) {
+        #[cfg(unix)]
+        if let Some(authority) = &self.native_mcp {
+            authority.revoke();
+        }
+
         #[cfg(feature = "native-engine")]
         self.execution_live
             .store(false, std::sync::atomic::Ordering::SeqCst);

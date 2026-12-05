@@ -236,6 +236,32 @@ impl SurfaceSession {
         Ok(session)
     }
 
+    /// Readiness requires an installed, live grant for the exact reviewed set.
+    #[cfg(unix)]
+    pub(crate) fn native_mcp_ready(&self, now: u64) -> bool {
+        let Some(authority) = &self.native_mcp else {
+            return false;
+        };
+        if self.stopped || self.closed || authority.check_live().is_err() {
+            return false;
+        }
+        let Some(grant) = self
+            .binding
+            .native_mcp_owner()
+            .ok()
+            .and_then(|owner| self.grants.get(owner))
+        else {
+            return false;
+        };
+        self.surface_now(now).is_ok_and(|clock| {
+            grant["expires"]
+                .as_u64()
+                .is_some_and(|expiry| expiry > clock)
+        }) && grant["operations"]
+            .as_array()
+            .is_some_and(|ops| authority.has_operations(ops))
+    }
+
     #[cfg(unix)]
     pub(super) fn native_frame_grant(&self, coglet: &str, now: u64) -> Result<NativeFrameGrant> {
         let clock = self.surface_now(now)?;

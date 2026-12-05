@@ -221,7 +221,7 @@ final class ShellModel: ObservableObject {
         // Never log native values, errors, tokens or text-field input.
         appControlRegistrationFailed = true
     }
-    let mcpSettings = MCPSettingsOwner()
+    lazy var mcpSettings = MCPSettingsOwner(runtime: runtime)
     let updates = UpdateController()
     let runtime: RuntimeHost = {
         #if DEBUG

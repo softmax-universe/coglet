@@ -105,3 +105,8 @@ required-features = ["device"]
 name = "m1"
 path = "../../tests/m1/hello_coglet.rs"
 required-features = ["m1-tests"]
+
+[[bin]]
+name = "softmax-runtime"
+path = "src/bin/softmax_runtime/main.rs"
+required-features = ["native-engine"]

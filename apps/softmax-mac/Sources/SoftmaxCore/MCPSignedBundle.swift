@@ -13,6 +13,7 @@ public enum MCPSignedBundle {
         public let helper: URL
         public let runtime: URL
         public let serverDirectory: URL
+        public let catalogPin: String
     }
     public static func verify(bundle: Bundle = .main) throws -> Verified {
         var own: SecCode?
@@ -51,8 +52,13 @@ public enum MCPSignedBundle {
         // immutable execution boundary, even a signed inventory MUST NOT enable
         // arbitrary code. This gate is executable policy, not README guidance.
         guard inventory.isEmpty else { throw MCPProvisioningError.unsafeConfiguration }
+        let pinURL = resources.appendingPathComponent("mcp.catalog.v1.sha256")
+        let pin = try String(contentsOf: pinURL, encoding: .utf8).trimmingCharacters(in: .whitespacesAndNewlines)
+        guard pin.utf8.count == 64, pin.utf8.allSatisfy({ (48...57).contains($0) || (97...102).contains($0) }) else {
+            throw MCPProvisioningError.unsafeConfiguration
+        }
         return Verified(teamID: team, inventory: inventory, helper: helper, runtime: runtime,
-                        serverDirectory: root.appendingPathComponent("Contents/Helpers/MCPServers"))
+                        serverDirectory: root.appendingPathComponent("Contents/Helpers/MCPServers"), catalogPin: pin)
     }
     private static func check(_ url: URL, team: String, identifier: String, role: MCPSignaturePolicy.Role) throws {
         var requirement: SecRequirement?

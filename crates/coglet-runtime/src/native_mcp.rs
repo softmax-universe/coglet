@@ -43,6 +43,12 @@ impl NativeMcpApproval {
         self.authority
     }
 
+    /// Preflight the target coordinator before any bearer or protocol bytes.
+    pub fn check_runtime(&self, service: &crate::RuntimeService) -> Result<()> {
+        self.authority.check_live()?;
+        service.check_native_mcp_service(&self.authority.binding, &self.authority)
+    }
+
     /// Mint a single-use approval after the trusted app supervisor has obtained
     /// native approval for this installed binding, operation set and lifetime.
     /// The supervisor must source the binding and choices from trusted app
@@ -54,8 +60,23 @@ impl NativeMcpApproval {
         operations: &[&str],
         lifetime: Duration,
     ) -> Result<(Self, NativeMcpRevoker)> {
-        let started = Instant::now();
         if lifetime.is_zero() || lifetime > Duration::from_secs(300) {
+            return Err("native MCP approval lifetime must be in (0, 300s]".into());
+        }
+        let cutoff = Instant::now()
+            .checked_add(lifetime)
+            .ok_or("native MCP approval lifetime overflow")?;
+        Self::from_trusted_supervisor_until(binding, operations, cutoff)
+    }
+
+    /// Preserve an approval's existing monotonic cutoff through setup.
+    pub fn from_trusted_supervisor_until(
+        binding: SurfaceBinding,
+        operations: &[&str],
+        cutoff: Instant,
+    ) -> Result<(Self, NativeMcpRevoker)> {
+        let now = Instant::now();
+        if cutoff <= now || cutoff.duration_since(now) > Duration::from_secs(300) {
             return Err("native MCP approval lifetime must be in (0, 300s]".into());
         }
         binding.native_mcp_owner()?;
@@ -63,9 +84,7 @@ impl NativeMcpApproval {
         let authority = Arc::new(NativeMcpAuthority {
             binding,
             operations,
-            cutoff: started
-                .checked_add(lifetime)
-                .ok_or("native MCP approval lifetime overflow")?,
+            cutoff,
             revoked: AtomicBool::new(false),
             publication: Mutex::new(()),
         });
@@ -82,16 +101,26 @@ impl NativeMcpRevoker {
     /// Refuse queued and future sends, and drain any one send already in the
     /// publication section before returning. Repeated revocation is harmless.
     pub fn revoke(&self) {
-        self.authority.revoked.store(true, Ordering::SeqCst);
-        let _drained = self
-            .authority
-            .publication
-            .lock()
-            .unwrap_or_else(|poisoned| poisoned.into_inner());
+        self.authority.revoke();
     }
 }
 
 impl NativeMcpAuthority {
+    pub(crate) fn revoke(&self) {
+        self.revoked.store(true, Ordering::SeqCst);
+        let _drained = self
+            .publication
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner());
+    }
+
+    pub(crate) fn has_operations(&self, operations: &[serde_json::Value]) -> bool {
+        operations.len() == self.operations.len()
+            && operations
+                .iter()
+                .all(|op| op.as_str().is_some_and(|op| self.operations.contains(op)))
+    }
+
     pub(crate) fn cutoff(&self) -> Instant {
         self.cutoff
     }

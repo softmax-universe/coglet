@@ -136,6 +136,19 @@ final class MCPInstalledContextTests: XCTestCase {
             XCTAssertThrowsError(try MCPInstalledContext.load(runtimeDirectory: root))
         }
     }
+    func testExpectedMcpPinRequiresTheExactInstalledBytes() throws {
+        let root = try installation(); defer { try? FileManager.default.removeItem(at: root) }
+        let resources = URL(fileURLWithPath: #filePath).deletingLastPathComponent().deletingLastPathComponent()
+            .deletingLastPathComponent().deletingLastPathComponent().appendingPathComponent("Resources/Catalogs")
+        let raw = try String(contentsOf: resources.appendingPathComponent("mcp.catalog.v1.json"), encoding: .utf8)
+        let pin = try catalog().pin
+        XCTAssertThrowsError(try MCPInstalledContext.load(runtimeDirectory: root, expectedCatalogPin: pin))
+        let setup: [String: Any] = ["contract_profile": "surface-0.2", "manifest": ["id": coglet]]
+        try put(["setup": setup, "trusted_extension_catalogs": [["json": raw, "sha256": pin]]] as [String: Any], "runtime.json", in: root)
+        XCTAssertEqual(try MCPInstalledContext.load(runtimeDirectory: root, expectedCatalogPin: pin).coglet, coglet)
+        try put(["setup": setup, "trusted_extension_catalogs": [["json": raw + " ", "sha256": pin]]] as [String: Any], "runtime.json", in: root)
+        XCTAssertThrowsError(try MCPInstalledContext.load(runtimeDirectory: root, expectedCatalogPin: pin))
+    }
     func testWrongProfileAndChangedInstalledOwnerRefuse() throws {
         let root = try installation(); defer { try? FileManager.default.removeItem(at: root) }
         for setup: [String: Any] in [

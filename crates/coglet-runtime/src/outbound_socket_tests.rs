@@ -599,6 +599,7 @@ fn outbound_delayed_pump_with_queued_hello_cannot_publish_after_expiry() {
         Instant::now(),
         Some(Publication::Managed(&f.gate)),
         Some(Instant::now() + Duration::from_millis(100)),
+        &mut |_, _| {},
     );
     assert!(result.is_err());
     assert!(

@@ -18,7 +18,7 @@ public struct MCPInstalledContext: Equatable, Sendable {
 
     /// No creation, permission repair, symlink following or missing-history reset.
     /// The caller supplies the same private installation root used by RuntimeHost.
-    public static func load(runtimeDirectory: URL) throws -> Self {
+    public static func load(runtimeDirectory: URL, expectedCatalogPin: String? = nil) throws -> Self {
         guard runtimeDirectory.isFileURL, runtimeDirectory.path.hasPrefix("/") else {
             throw Failure.invalidInstallation
         }
@@ -44,11 +44,11 @@ public struct MCPInstalledContext: Equatable, Sendable {
         let identity = try MCPInstalledLedgerIdentity.checked(directory: ledger, history: history)
         return try parse(binding: binding, speech: speech, router: router, runtime: runtime,
                          ledgerDirectory: runtimeDirectory.appendingPathComponent("mcp-surface", isDirectory: true),
-                         ledgerIdentity: identity)
+                         ledgerIdentity: identity, expectedCatalogPin: expectedCatalogPin)
     }
 
     private static func parse(binding: Data, speech: Data, router: Data, runtime: Data, ledgerDirectory: URL,
-                              ledgerIdentity: MCPInstalledLedgerIdentity) throws -> Self {
+                              ledgerIdentity: MCPInstalledLedgerIdentity, expectedCatalogPin: String?) throws -> Self {
         guard let mcp = try JSONSerialization.jsonObject(with: binding) as? [String: Any],
               Set(mcp.keys) == ["surface", "permitted_coglets"],
               let surface = mcp["surface"] as? String, validID(surface, prefix: "surface:"),
@@ -66,6 +66,22 @@ public struct MCPInstalledContext: Equatable, Sendable {
               workSurface != surface, workSurface != faceSurface,
               work["permitted_coglets"] as? [String] == owners else {
             throw Failure.invalidInstallation
+        }
+        if let pin = expectedCatalogPin {
+            // Match RuntimeHost's installer configuration precedence. The
+            // running service separately checks its actual WAL-fenced catalog.
+            let records: [[String: Any]]
+            if let single = installed["trusted_extension_catalog"] as? [String: Any] {
+                records = [single]
+            } else {
+                records = installed["trusted_extension_catalogs"] as? [[String: Any]] ?? []
+            }
+            let matches = records.filter { $0["sha256"] as? String == pin }
+            guard matches.count == 1, let record = matches.first, record.count == 2,
+                  let raw = record["json"] as? String,
+                  LocalStdioHash.sha256Hex(Data(raw.utf8)) == pin else {
+                throw Failure.invalidInstallation
+            }
         }
         return Self(surface: surface, coglet: owners[0], ledgerDirectory: ledgerDirectory, ledgerIdentity: ledgerIdentity)
     }

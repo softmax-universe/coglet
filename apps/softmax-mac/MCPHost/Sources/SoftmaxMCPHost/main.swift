@@ -20,6 +20,7 @@ struct HostConfiguration: Decodable {
     let ledgerDirectory: String
     let newIdentity: Bool
     let installedLedger: MCPInstalledLedgerIdentity?
+    let approvalDeadlineNS: UInt64?
     let grants: Grant
     let pins: [MCPToolPin]
     let localServers: [LocalServerConfiguration]
@@ -40,7 +41,7 @@ final class AuthenticatedListener {
     private let requirement: SecRequirement
     private var fd: Int32 = -1
     private var pending: (descriptor: Int32, auditToken: [UInt32], handshake: MCPBearerHandshake)?
-    init(config: HostConfiguration) throws {
+    init(config: HostConfiguration, appControl: Bool = false) throws {
         directory = config.runDirectory; path = directory + "/mcp.sock"; uid = config.runtimeUID
         guard config.teamID.range(of: #"^[A-Z0-9]{10}$"#, options: .regularExpression) != nil,
               config.runtimeSigningIdentifier.range(of: #"^[A-Za-z0-9.-]{1,128}$"#, options: .regularExpression) != nil else { throw MCPFailure("invalid_argument") }
@@ -56,10 +57,12 @@ final class AuthenticatedListener {
         guard lstat(parentPath, &parent) == 0, parent.st_uid == getuid(), parent.st_mode & 0o077 == 0,
               parent.st_mode & S_IFMT == S_IFDIR, mkdir(directory, 0o700) == 0 else { throw MCPFailure("permission_denied") }
         do {
-            let tokenFD = open(directory + "/mcp.token", O_CREAT | O_EXCL | O_WRONLY | O_CLOEXEC | O_NOFOLLOW, 0o600)
-            guard tokenFD >= 0 else { throw MCPFailure("unavailable") }
-            let written = bytes.withUnsafeBytes { write(tokenFD, $0.baseAddress, $0.count) }; _ = close(tokenFD)
-            guard written == bytes.count else { throw MCPFailure("unavailable") }
+            if !appControl {
+                let tokenFD = open(directory + "/mcp.token", O_CREAT | O_EXCL | O_WRONLY | O_CLOEXEC | O_NOFOLLOW, 0o600)
+                guard tokenFD >= 0 else { throw MCPFailure("unavailable") }
+                let written = bytes.withUnsafeBytes { write(tokenFD, $0.baseAddress, $0.count) }; _ = close(tokenFD)
+                guard written == bytes.count else { throw MCPFailure("unavailable") }
+            }
             fd = socket(AF_UNIX, SOCK_STREAM, 0)
             guard fd >= 0, fcntl(fd, F_SETFL, O_NONBLOCK) == 0, fcntl(fd, F_SETFD, FD_CLOEXEC) == 0 else { throw MCPFailure("unavailable") }
             var address = sockaddr_un(); address.sun_family = sa_family_t(AF_UNIX)
@@ -69,6 +72,9 @@ final class AuthenticatedListener {
             let bound = withUnsafePointer(to: &address) { $0.withMemoryRebound(to: sockaddr.self, capacity: 1) { bind(fd, $0, socklen_t(MemoryLayout<sockaddr_un>.size)) } }
             guard bound == 0, chmod(path, 0o600) == 0, listen(fd, 1) == 0 else { throw MCPFailure("unavailable") }
         } catch { cleanup(); throw error }
+    }
+    func ready(_ appControl: MCPAppControl, pin: String) throws {
+        try appControl.ready(token: token, pin: pin)
     }
     private func cleanup() { if fd >= 0 { _ = Darwin.close(fd); fd = -1 }; _ = unlink(path); _ = unlink(directory + "/mcp.token"); _ = rmdir(directory) }
     deinit { if let pending { _ = Darwin.close(pending.descriptor) }; cleanup() }
@@ -141,22 +147,33 @@ func run() throws {
     // backends. Spawn additionally refuses a later nonempty table.
     guard mcp_host_drop_registered_ports() == 0 else { throw MCPFailure("permission_denied") }
     let arguments = CommandLine.arguments
-    guard arguments.count == 2 || (arguments.count == 3 && arguments[2] == "--parent-lifeline") else {
-        throw MCPFailure("invalid_argument", "usage: SoftmaxMCPHost PRIVATE_CONFIG.json [--parent-lifeline]")
+    let appControl = arguments.count == 2 && arguments[1] == "--app-control" ? try MCPAppControl() : nil
+    let parentLifeline: MCPParentLifeline?
+    let config: HostConfiguration
+    if let appControl {
+        parentLifeline = nil
+        config = try appControl.configuration()
+    } else {
+        guard arguments.count == 2 || (arguments.count == 3 && arguments[2] == "--parent-lifeline") else {
+            throw MCPFailure("invalid_argument", "usage: SoftmaxMCPHost PRIVATE_CONFIG.json [--parent-lifeline]")
+        }
+        parentLifeline = arguments.count == 3 ? try MCPParentLifeline(descriptor: STDIN_FILENO) : nil
+        guard parentLifeline?.isAlive() != false else { throw MCPFailure("unavailable") }
+        let configURL = URL(fileURLWithPath: arguments[1])
+        var info = stat()
+        guard lstat(configURL.path, &info) == 0, info.st_uid == getuid(), info.st_mode & 0o777 == 0o600,
+              info.st_mode & S_IFMT == S_IFREG, info.st_size <= 1_048_576 else { throw MCPFailure("permission_denied") }
+        config = try JSONDecoder().decode(HostConfiguration.self, from: Data(contentsOf: configURL))
+        guard config.approvalDeadlineNS == nil else { throw MCPFailure("permission_denied") }
     }
-    // Normal app launches always supply this revocation-only pipe. Standalone
-    // signed diagnostics retain the explicit config-only launch form; neither
-    // mode gains grants or bypasses authenticated cogletd peer custody.
-    let parentLifeline = arguments.count == 3 ? try MCPParentLifeline(descriptor: STDIN_FILENO) : nil
+    func ownerLive() -> Bool {
+        parentLifeline?.isAlive() != false && appControl?.isAlive() != false &&
+            (config.approvalDeadlineNS.map { clock_gettime_nsec_np(CLOCK_UPTIME_RAW) < $0 } ?? true)
+    }
     func requireParent() throws {
-        guard parentLifeline?.isAlive() != false else { throw MCPFailure("unavailable", "MCP owner exited") }
+        guard ownerLive() else { throw MCPFailure("unavailable", "MCP owner or approval expired") }
     }
     try requireParent()
-    let configURL = URL(fileURLWithPath: CommandLine.arguments[1])
-    var info = stat()
-    guard lstat(configURL.path, &info) == 0, info.st_uid == getuid(), info.st_mode & 0o777 == 0o600,
-          info.st_mode & S_IFMT == S_IFREG, info.st_size <= 1_048_576 else { throw MCPFailure("permission_denied") }
-    let config = try JSONDecoder().decode(HostConfiguration.self, from: Data(contentsOf: configURL))
     // Private config and byte hashes do not make an executable immutable.
     // Enforce root-controlled physical paths before leasing any credentials.
     try LocalInventoryTrust.validate(config.localServers)
@@ -195,8 +212,18 @@ func run() throws {
         servers += (authorizedDeployment?.managedServers ?? []).map { ComposioMCPBackend(id: $0.id, allowedHosts: Set($0.allowedHosts), provider: provider, transport: BoundedMCPHTTP(), scrubber: scrubber) }
     }
     let confirmation = MCPNativeConfirmation()
-    let origin = DispatchTime.now().uptimeNanoseconds
-    let clock: @Sendable () -> UInt64 = { (DispatchTime.now().uptimeNanoseconds - origin) / 1000 }
+    let clock: @Sendable () -> UInt64
+    let expires: UInt64
+    if let deadline = config.approvalDeadlineNS {
+        let origin = clock_gettime_nsec_np(CLOCK_UPTIME_RAW)
+        guard deadline > origin else { throw MCPFailure("deadline_exceeded") }
+        clock = { (clock_gettime_nsec_np(CLOCK_UPTIME_RAW) - origin) / 1000 }
+        expires = min(config.grants.expires, (deadline - origin) / 1000)
+    } else {
+        let origin = DispatchTime.now().uptimeNanoseconds
+        clock = { (DispatchTime.now().uptimeNanoseconds - origin) / 1000 }
+        expires = config.grants.expires
+    }
     let backend = try MCPAdapterBackend(policy: policy, servers: servers, clock: clock) { try confirmation.request($0, timeout: $1, token: $2) }
 
     let catalogURL = resources.appendingPathComponent("mcp.catalog.v1.json")
@@ -220,7 +247,7 @@ func run() throws {
     }
     let session = try SurfaceSession(identity: config.identity, boundCoglets: [config.owner], operations: catalog.operations,
         store: ledger, backend: backend, contractProfile: .surface02, trustedCatalog: catalog,
-        initialGrants: [.init(coglet: config.owner, operations: Set(config.grants.operations), resources: [], expires: config.grants.expires)], clock: clock)
+        initialGrants: [.init(coglet: config.owner, operations: Set(config.grants.operations), resources: [], expires: expires)], clock: clock)
     defer { confirmation.stop(); confirmation.closeWindows(); backend.stop(owner: nil); supervisor.stopAll(); try? session.close() }
     let app = NSApplication.shared
     app.setActivationPolicy(.accessory)
@@ -245,11 +272,13 @@ func run() throws {
     // handling first, so an immediate owner stop cannot take the default signal
     // disposition and abandon the socket/token before Swift defers run.
     try requireParent()
-    let listener = try AuthenticatedListener(config: config)
+    let listener = try AuthenticatedListener(config: config, appControl: appControl != nil)
     backend.refresh()
+    try requireParent()
+    if let appControl { try listener.ready(appControl, pin: pin) }
     var connection: SurfaceSocketTransport?
     var refreshed = ProcessInfo.processInfo.systemUptime
-    while !stopping && parentLifeline?.isAlive() != false {
+    while !stopping && ownerLive() {
         _ = RunLoop.main.run(mode: .default, before: Date(timeIntervalSinceNow: 0.01))
         // This helper owns its run loop rather than calling NSApplication.run().
         // RunLoop.run alone does not dispatch AppKit mouse/key/window events.
@@ -259,19 +288,19 @@ func run() throws {
             app.sendEvent(event)
         }
         app.updateWindows()
-        if stopping || parentLifeline?.isAlive() == false { break }
+        if stopping || !ownerLive() { break }
         if connection == nil {
             do { connection = try listener.accept(); if connection != nil { try session.start() } }
             catch { continue } // Unauthenticated peers have no state to tear down.
         }
         guard let connection else { continue }
         do {
-            let ownerLive = try MCPControlBatch.drain(parent: parentLifeline) {
-                guard let frame = try connection.receive() else { return false }
+            let batchLive = try MCPControlBatch.drain(parent: parentLifeline) {
+                guard ownerLive(), let frame = try connection.receive() else { return false }
                 try session.receive(frame)
                 return true
             }
-            if !ownerLive { break }
+            if !batchLive || !ownerLive() { break }
             try backend.reconcile(session, owner: config.owner); try session.tick()
             for frame in session.drain() { try connection.enqueue(frame) }
             try MCPControlBatch.flush(connection)

@@ -61,6 +61,7 @@ public struct MCPAppHostConfiguration: Encodable {
     public let installedLedger: MCPInstalledLedgerIdentity
     // History is installed once. Enabling/restarting NEVER creates or resets it.
     public let newIdentity = false
+    public let approvalDeadlineNS: UInt64?
     public let grants: Grant
     public let pins: [MCPToolPin]
     public let localServers: [LocalServerConfiguration]
@@ -68,7 +69,8 @@ public struct MCPAppHostConfiguration: Encodable {
     public let managedServers: [String] = []
     public init(selection: MCPReviewedSelection, installed: MCPInstalledContext,
                 operations: MCPAppOperationSelection, executable: URL, runtimeUID: UInt32,
-                teamID: String, runtimeSigningIdentifier: String, runDirectory: URL) {
+                teamID: String, runtimeSigningIdentifier: String, runDirectory: URL, approvalDeadlineNS: UInt64? = nil) {
+        self.approvalDeadlineNS = approvalDeadlineNS
         identity = installed.surface; owner = installed.coglet
         installedLedger = installed.ledgerIdentity
         grants = Grant(operations: operations.operations, expires: operations.expires)

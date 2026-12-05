@@ -342,6 +342,17 @@ fn native_validate(stream: &UnixStream, policy: &MCPPeerPolicy) -> Result<()> {
     native::validate(stream, policy)
 }
 
+/// Authenticate the app that created the inherited control socketpair.
+/// Neither the caller nor the control payload supplies the expected team.
+#[cfg(target_os = "macos")]
+pub fn authenticate_app_control(
+    custody: &MCPProcessCustody,
+    stream: &UnixStream,
+) -> Result<MCPPeerPolicy> {
+    check_custody(custody)?;
+    native::validate_app(stream)
+}
+
 #[cfg(target_os = "macos")]
 mod native {
     use super::*;
@@ -354,6 +365,13 @@ mod native {
     unsafe extern "C" {
         fn CFRelease(value: CF);
         fn CFGetTypeID(value: CF) -> usize;
+        fn CFStringGetTypeID() -> usize;
+        fn CFStringGetCString(
+            value: CF,
+            buffer: *mut libc::c_char,
+            size: isize,
+            encoding: u32,
+        ) -> u8;
         fn CFStringCreateWithBytes(
             allocator: CF,
             bytes: *const u8,
@@ -382,6 +400,8 @@ mod native {
     unsafe extern "C" {
         static kSecGuestAttributeAudit: CF;
         static kSecCodeInfoFlags: CF;
+        static kSecCodeInfoTeamIdentifier: CF;
+        fn SecCodeCopySelf(flags: u32, result: *mut CF) -> i32;
         static kSecCodeInfoEntitlementsDict: CF;
         fn SecCodeCopyGuestWithAttributes(
             host: CF,
@@ -446,7 +466,7 @@ mod native {
         })
     }
     // Unknown CF types fail closed, including booleans masquerading as numbers.
-    fn signing_policy(info: CF) -> Result<()> {
+    fn signing_policy(info: CF, app: bool) -> Result<()> {
         unsafe {
             if info.is_null() || CFGetTypeID(info) != CFDictionaryGetTypeID() {
                 return Err(denied());
@@ -464,16 +484,95 @@ mod native {
             }
             let entitlements = CFDictionaryGetValue(info, kSecCodeInfoEntitlementsDict);
             // Missing entitlements means none, matching the helper's Swift policy.
-            if !entitlements.is_null()
-                && (CFGetTypeID(entitlements) != CFDictionaryGetTypeID()
-                    || CFDictionaryGetCount(entitlements) != 0)
-            {
-                return Err(denied());
+            if !entitlements.is_null() {
+                if CFGetTypeID(entitlements) != CFDictionaryGetTypeID() {
+                    return Err(denied());
+                }
+                let mut allowed = 0;
+                if app {
+                    for name in [
+                        "com.apple.security.device.audio-input",
+                        "com.apple.security.network.client",
+                        "com.apple.security.network.server",
+                        "com.apple.application-identifier",
+                        "com.apple.developer.team-identifier",
+                    ] {
+                        let key = string(name)?;
+                        if !CFDictionaryGetValue(entitlements, key.0).is_null() {
+                            allowed += 1;
+                        }
+                    }
+                }
+                if CFDictionaryGetCount(entitlements) != allowed {
+                    return Err(denied());
+                }
             }
         }
         Ok(())
     }
     pub(super) fn validate(stream: &UnixStream, policy: &MCPPeerPolicy) -> Result<()> {
+        validate_role(stream, policy, None)
+    }
+
+    fn signing_info(code: &Owned) -> Result<Owned> {
+        let static_code = Owned::copied(|out| unsafe { SecCodeCopyStaticCode(code.0, 0, out) })?;
+        // kSecCSSigningInformation = 1 << 1, from Security/CSCommon.h.
+        Owned::copied(|out| unsafe { SecCodeCopySigningInformation(static_code.0, 2, out) })
+    }
+
+    fn check_requirement(code: &Owned, team: &str, identifier: &str) -> Result<()> {
+        let requirement = string(&format!(
+            "anchor apple generic and certificate leaf[subject.OU] = \"{team}\" and identifier \"{identifier}\""
+        ))?;
+        let requirement =
+            Owned::copied(|out| unsafe { SecRequirementCreateWithString(requirement.0, 0, out) })?;
+        if unsafe { SecCodeCheckValidity(code.0, 0, requirement.0) } != 0 {
+            return Err(denied());
+        }
+        Ok(())
+    }
+
+    pub(super) fn validate_app(stream: &UnixStream) -> Result<MCPPeerPolicy> {
+        let parent = unsafe { libc::getppid() };
+        if parent <= 1 {
+            return Err(denied());
+        }
+        let own = Owned::copied(|out| unsafe { SecCodeCopySelf(0, out) })?;
+        let info = signing_info(&own)?;
+        signing_policy(info.0, false)?;
+        let mut bytes = [0; 11];
+        unsafe {
+            let team = CFDictionaryGetValue(info.0, kSecCodeInfoTeamIdentifier);
+            if team.is_null()
+                || CFGetTypeID(team) != CFStringGetTypeID()
+                || CFStringGetCString(team, bytes.as_mut_ptr(), bytes.len() as isize, 0x08000100)
+                    == 0
+            {
+                return Err(denied());
+            }
+        }
+        let team_id = unsafe { std::ffi::CStr::from_ptr(bytes.as_ptr()) }
+            .to_str()
+            .map_err(|_| denied())?
+            .to_owned();
+        let policy = MCPPeerPolicy {
+            uid: unsafe { libc::getuid() },
+            team_id,
+        };
+        policy.validate()?;
+        check_requirement(&own, &policy.team_id, "cogletd")?;
+        validate_role(stream, &policy, Some(parent))?;
+        if unsafe { libc::getppid() } != parent {
+            return Err(denied());
+        }
+        Ok(policy)
+    }
+
+    fn validate_role(
+        stream: &UnixStream,
+        policy: &MCPPeerPolicy,
+        parent: Option<libc::pid_t>,
+    ) -> Result<()> {
         policy.validate()?;
         let fd = stream.as_raw_fd();
         let (mut uid, mut gid) = (0, 0);
@@ -497,26 +596,26 @@ mod native {
         {
             return Err(denied());
         }
+        if parent.is_some_and(|pid| audit[5] != pid as u32) {
+            return Err(denied());
+        }
         let data =
             Owned::new(unsafe { CFDataCreate(std::ptr::null(), audit.as_ptr().cast(), 32) })?;
         let attrs = dictionary(&[unsafe { kSecGuestAttributeAudit }], &[data.0])?;
         let code = Owned::copied(|out| unsafe {
             SecCodeCopyGuestWithAttributes(std::ptr::null(), attrs.0, 0, out)
         })?;
-        let requirement = string(&format!(
-            "anchor apple generic and certificate leaf[subject.OU] = \"{}\" and identifier \"SoftmaxMCPHost\"",
-            policy.team_id
-        ))?;
-        let requirement =
-            Owned::copied(|out| unsafe { SecRequirementCreateWithString(requirement.0, 0, out) })?;
-        if unsafe { SecCodeCheckValidity(code.0, 0, requirement.0) } != 0 {
-            return Err(denied());
-        }
-        let static_code = Owned::copied(|out| unsafe { SecCodeCopyStaticCode(code.0, 0, out) })?;
-        // kSecCSSigningInformation = 1 << 1, from Security/CSCommon.h.
-        let info =
-            Owned::copied(|out| unsafe { SecCodeCopySigningInformation(static_code.0, 2, out) })?;
-        signing_policy(info.0)?;
+        check_requirement(
+            &code,
+            &policy.team_id,
+            if parent.is_some() {
+                "com.softmax.app"
+            } else {
+                "SoftmaxMCPHost"
+            },
+        )?;
+        let info = signing_info(&code)?;
+        signing_policy(info.0, parent.is_some())?;
         // A queued connection inherits its listener's old PID. Do not publish
         // until that same authenticated process actually owns our accepted peer.
         // The trusted hardened helper never transfers its accepted descriptor.
