@@ -6,13 +6,13 @@ import SwiftUI
 @MainActor
 final class MacOSStepController {
     struct Desktop {
-        let prepare: (MacOSStep) throws -> MacOSStepTarget
-        let execute: (MacOSStep, MacOSStepTarget, MacOSEscapeInterlock, @escaping @Sendable () -> Bool) async throws -> Void
-        let arm: (MacOSEscapeInterlock) async -> Bool
+        let prepare: @MainActor (MacOSStep) throws -> MacOSStepTarget
+        let execute: @MainActor (MacOSStep, MacOSStepTarget, MacOSEscapeInterlock, @escaping @Sendable () -> Bool) async throws -> Void
+        let arm: @MainActor (MacOSEscapeInterlock) async -> Bool
 
-        init(prepare: @escaping (MacOSStep) throws -> MacOSStepTarget,
-             execute: @escaping (MacOSStep, MacOSStepTarget, MacOSEscapeInterlock, @escaping @Sendable () -> Bool) async throws -> Void,
-             arm: @escaping (MacOSEscapeInterlock) async -> Bool = { await $0.start() }) {
+        init(prepare: @escaping @MainActor (MacOSStep) throws -> MacOSStepTarget,
+             execute: @escaping @MainActor (MacOSStep, MacOSStepTarget, MacOSEscapeInterlock, @escaping @Sendable () -> Bool) async throws -> Void,
+             arm: @escaping @MainActor (MacOSEscapeInterlock) async -> Bool = { await $0.start() }) {
             self.prepare = prepare
             self.execute = execute
             self.arm = arm
@@ -20,11 +20,11 @@ final class MacOSStepController {
     }
 
     private let desktop: Desktop
-    private let confirm: (MacOSStep, MacOSStepTarget, @escaping @Sendable () -> Bool) async -> Bool
+    private let confirm: @MainActor (MacOSStep, MacOSStepTarget, @escaping @Sendable () -> Bool) async -> Bool
     private var executing = false
 
     init(desktop: Desktop,
-         confirm: @escaping (MacOSStep, MacOSStepTarget, @escaping @Sendable () -> Bool) async -> Bool) {
+         confirm: @escaping @MainActor (MacOSStep, MacOSStepTarget, @escaping @Sendable () -> Bool) async -> Bool) {
         self.desktop = desktop
         self.confirm = confirm
     }
