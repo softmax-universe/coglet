@@ -107,6 +107,43 @@ success (no injected successful receipts). Its conflicting-install control still
 requires a terminal failure; local grant/enrollment controls still require typed
 errors.
 
+## Native M3 process handoff component proof
+
+`managed_restart::managed_restart_native` is a separate explicit binary test. A
+child test process embeds the real DeviceHandler, signed initial deploy and
+installed-patch dispatch. It enables the old lease before the patch and retains
+the existing same-daemon re-enable refusal. At an authenticated clear-attempt
+boundary the parent kills/reaps that process, then starts stock native `cogletd`
+against the unchanged Authority, installed WAL, signed artifacts and router Store.
+It asserts new daemon/closed gate and byte-identical original applied provenance.
+
+The old retained emergency obligation must block enable. A consumer pinned to the
+new configured stop refuses an old-stop reply; the original pinned consumer
+recovers that exact stop and the hub receipt. Only a fresh authorized start plus a
+collision-free configured stop ID enables the new closed gate. Reused stop and
+stale daemon controls refuse. Authenticated running/enabled idle health then drives
+real-clock durable probation to stable, retaining full-code LKG and immutable
+health history. After killing/reaping the stock daemon, the trusted embedding
+reopens the same custody and admits a generation-14 successor from the real
+stable generation-13 basis; admission does not move runtime live code or replace
+LKG. This last basis API is in-process only, not a new socket method.
+
+```sh
+cargo build --locked -p coglet-transform --bins
+cargo build --locked -p coglet-runtime --features native-engine --bin cogletd
+COGLET_TEST_COGLETD="$PWD/target/debug/cogletd" cargo test --locked -p coglet-hub --test operator_saga managed_restart::managed_restart_native -- --ignored --exact --nocapture
+```
+
+The protected Rust core job explicitly executes this selector and checks one pass,
+zero failures/ignores; ordinary Cargo runs ignore it and its private subprocess
+helper. Legacy selected source without this test is reported NOT EXECUTED/QUALIFIED.
+This is test-owned kill/spawn, not shipped Optimizer restart orchestration. Gate
+and build authorization are fixture-only; empty subscriptions prove idle native
+health, not replacement Wasm execution, physical outputs, installed-R3
+qualification, successor activation or automatic LKG restore. Those and the six
+ADR0019 acceptance gates remain open. No output gate is reset/rearmed and no
+policy freeze/tag is authorized.
+
 ## ADR-0018 security matrix
 
 The ADR's requirement names map to these executable cases, rather than aliases

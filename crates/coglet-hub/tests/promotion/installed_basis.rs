@@ -54,6 +54,19 @@ pub async fn exercise(
         router: hub.to_string(),
     })
     .unwrap();
+    if std::env::var_os(super::managed_restart::CHILD_ENV).is_some() {
+        let original = client.attest().await.unwrap();
+        let enabled = super::emergency_native::raw(
+            &fixture.join("producer"), &reader.actor, target, "enable_output_lease",
+            json!({"generation":original.result()["generation"],"commit":original.result()["commit"],
+                "executable_sha256":original.result()["executable_sha256"],
+                "daemon_instance":original.daemon_instance()}),
+        ).await;
+        assert_eq!(
+            enabled["ok"], true,
+            "arm original stop before patch: {enabled}"
+        );
+    }
     k.adopt_initial_promotion(uid, &"01".repeat(16), client)
         .await
         .unwrap();
@@ -540,6 +553,17 @@ pub async fn exercise(
         .await
         .unwrap();
     assert_eq!(subsequent.applied(), applied.result());
+    if std::env::var_os(super::managed_restart::CHILD_ENV).is_some() {
+        std::fs::write(
+            fixture.join("handoff-applied.json"),
+            serde_json::to_vec(&json!({
+                "applied":applied.result(), "daemon":applied.daemon_instance(),
+                "operation":sign.operation_id, "patch":hex::encode(&artifact.patch)
+            }))
+            .unwrap(),
+        )
+        .unwrap();
+    }
 }
 
 struct InstalledSigner {
