@@ -377,6 +377,39 @@ fn recall_and_ask_route_do_stays_unavailable_bad_pin_refuses() {
     assert!(m.actions.is_empty());
 }
 
+#[test]
+fn browser_authenticated_inbox_request_failure_is_single_redacted_and_lifecycle_fenced() {
+    let mut admitted = browser_setup();
+    run(&mut admitted, 1, 100, &[browser_intent("browser", "open https://example.com/")]).unwrap();
+    let request = admitted.actions[0].clone();
+    let own = request.coglet.clone();
+    let receipt = serde_json::json!({"source":format!("surface:{}","a".repeat(64)),"kind":"action.outcome","seq":1,"logical_time":150,"correlation_id":request.correlation_id,"payload":{"id":request.id,"correlation_id":request.correlation_id,"status":"failed","error":{"code":"unavailable","message":"PRIVATE_RECEIPT_CANARY","retryable":true}}});
+    let wake_event = Event {source:own.clone(),kind:"runtime.inbox".into(),seq:1,logical_time:150,correlation_id:request.correlation_id.clone(),payload:BTreeMap::from([("index".into(),Value::Integer(0.into())),("id".into(),Value::Text("f".repeat(32)))])};
+    for control in ["valid", "wrong-source", "wrong-correlation", "no-wake", "next-turn"] {
+        let mut m = admitted.clone();
+        let mut r = receipt.clone();
+        if control == "wrong-source" {r["source"] = serde_json::json!(format!("surface:{}","9".repeat(64)));}
+        if control == "wrong-correlation" {r["correlation_id"] = serde_json::json!("f".repeat(32));}
+        let row = serde_json::json!({"id":"f".repeat(32),"index":0,"sender":r["source"],"event":r});
+        let mut bytes = serde_json::to_vec(&row).unwrap(); bytes.push(b'\n');
+        m.files.insert(coglet_face::INBOX_PATH.into(),bytes);
+        let mut events = if control == "no-wake" {vec![]} else {vec![wake_event.clone()]};
+        if control == "next-turn" {
+            events.push(Event {source:format!("surface:{}","b".repeat(64)),kind:"speech.start".into(),seq:2,logical_time:200,correlation_id:"e".repeat(32),payload:BTreeMap::from([("utterance".into(),Value::Text("e".repeat(32))),("position_ms".into(),Value::Integer(0.into()))])});
+        }
+        run(&mut m, 2, 200, &events).unwrap();
+        let results: Vec<_> = m.actions.iter().filter(|a| a.capability == "speech.work_result").collect();
+        assert_eq!(results.len(), usize::from(control == "valid"), "{control}");
+        if control == "valid" {
+            assert_eq!(results[0].args["status"].as_text(), Some("failed"));
+            assert!(!format!("{:?}",results).contains("PRIVATE_RECEIPT_CANARY"));
+            run(&mut m, 3, 250, &[wake_event.clone()]).unwrap();
+            assert_eq!(m.actions.iter().filter(|a| a.capability == "speech.work_result").count(), 1);
+            assert!(!String::from_utf8_lossy(&m.files[STATE_PATH]).contains("PRIVATE_RECEIPT_CANARY"));
+        }
+    }
+}
+
 fn browser_setup() -> Memory {
     use coglet_types::browser_work::*;
     let mut m = setup();
