@@ -8,6 +8,8 @@ use coglet_engine_wamr::{EntryError, Wamr};
 use serde_json::{Value, json};
 use std::time::{Duration, Instant};
 
+const PRE_ENTRY_DEADLINE: &str = "native engine deadline expired before guest entry";
+
 pub struct NativeEngine {
     code: Vec<u8>,
     read_profile: bool,
@@ -16,6 +18,8 @@ pub struct NativeEngine {
     runtime_bytes: u32,
     stack_bytes: u32,
     prepared: Option<(coglet_engine_wamr::WamrInstance, StepInput, Instant, u32)>,
+    #[cfg(test)]
+    test_before_wamr: Option<Box<dyn FnOnce(Instant) + Send>>,
 }
 impl NativeEngine {
     pub fn new(
@@ -52,6 +56,8 @@ impl NativeEngine {
             runtime_bytes,
             stack_bytes,
             prepared: None,
+            #[cfg(test)]
+            test_before_wamr: None,
         })
     }
     fn interpreter(read_profile: bool) -> Wamr {
@@ -205,12 +211,19 @@ impl NativeEngine {
             .take()
             .ok_or("native execution requires successful admission")?;
         let mut tx = TransactionHost::new(host)?;
+        #[cfg(test)]
+        if let Some(hook) = self.test_before_wamr.take() {
+            hook(started);
+        }
         let outcome = match enter {
             // Both errors precede guest execution. Propagate them so detached
             // execution leaves the batch queued instead of recording an abort.
             Some(enter) => instance
                 .handle_at_entry(input, &mut tx, enter)
                 .map_err(|error| match error {
+                    EntryError::Setup(coglet_engine::Error::DeadlineExceeded) => {
+                        PRE_ENTRY_DEADLINE.into()
+                    }
                     EntryError::Setup(error) => error.to_string(),
                     EntryError::Refused(error) => error,
                 })?,
@@ -632,12 +645,12 @@ impl crate::RuntimeService {
         let mut locked = service.lock().map_err(|_| "runtime service poisoned")?;
         locked.native = Some((config, engine));
         locked.detached_execution = false;
-        // A changed complementary lease before the durable entry fence is a
-        // retryable scheduling refusal, not a corrupt surface connection.
+        // A pre-entry deadline or authority refusal leaves the batch available
+        // for the next pump on the same connection.
         if result.as_ref().is_err_and(|e| {
             matches!(
                 e.as_str(),
-                "permission_denied" | "detached attempt reservation changed"
+                "permission_denied" | "detached attempt reservation changed" | PRE_ENTRY_DEADLINE
             )
         }) && locked.state.runtime.unresolved_attempt.is_none()
         {

@@ -42,6 +42,19 @@ fn fixture_mode(
     SurfaceSession,
     Arc<AtomicU64>,
 ) {
+    fixture_with_wall_budget(complement, work, 5_000_000)
+}
+
+fn fixture_with_wall_budget(
+    complement: bool,
+    work: bool,
+    wall_time_us: u64,
+) -> (
+    tempfile::TempDir,
+    Arc<Mutex<RuntimeService>>,
+    SurfaceSession,
+    Arc<AtomicU64>,
+) {
     let cases: Value =
         serde_json::from_str(include_str!("../../../conformance/abi/cases.json")).unwrap();
     let mut setup = cases
@@ -93,7 +106,7 @@ fn fixture_mode(
     setup["manifest"]["budgets"]["compute_mode"] = json!(coglet_engine_wamr::COMPUTE_MODE);
     setup["manifest"]["budgets"]["compute"] = json!(100_000);
     setup["manifest"]["budgets"]["memory_pages"] = json!(2);
-    setup["manifest"]["budgets"]["wall_time_us"] = json!(5_000_000);
+    setup["manifest"]["budgets"]["wall_time_us"] = json!(wall_time_us);
     setup["manifest"]["budgets"]["host_bytes"] = json!(1_000_000);
     setup["initial_actions"] = json!([]);
     setup["initial_effect_ids"]["actions"] = json!([]);
@@ -217,12 +230,16 @@ fn native_dispatch_rechecks_clock_for_each_new_action() {
 }
 
 #[cfg(unix)]
-#[test]
-fn native_mcp_revocation_while_waiting_for_wamr_keeps_the_batch() {
-    use crate::phase_evidence::Phase;
-    use std::{sync::mpsc, thread};
+const WAMR_WAIT: Duration = Duration::from_secs(10);
 
-    const WAIT: Duration = Duration::from_secs(5);
+#[cfg(unix)]
+fn hold_wamr<'scope, 'env>(
+    scope: &'scope std::thread::Scope<'scope, 'env>,
+) -> (
+    std::sync::mpsc::Sender<()>,
+    std::thread::ScopedJoinHandle<'scope, coglet_engine::StepOutcome>,
+) {
+    use std::sync::mpsc;
 
     struct BlockingImport {
         entered: mpsc::Sender<()>,
@@ -239,10 +256,59 @@ fn native_mcp_revocation_while_waiting_for_wamr_keeps_the_batch() {
             _: &mut StepBudget,
         ) -> coglet_engine::Result<u32> {
             self.entered.send(()).unwrap();
-            self.release.recv_timeout(WAIT).unwrap();
+            self.release.recv_timeout(WAMR_WAIT).unwrap();
             Ok(0)
         }
     }
+
+    let wasm = wat::parse_str(
+        r#"(module
+            (import "coglet_v0" "log" (func $log (param i32 i32) (result i32)))
+            (memory (export "memory") 1 2)
+            (func (export "_initialize") i32.const 0 i32.const 0 call $log drop)
+            (func (export "abi_alloc") (param i32) (result i32) i32.const 0)
+            (func (export "handle") (param i32 i32 i64 i64 i64) (result i32) i32.const 0))"#,
+    )
+    .unwrap();
+    let wamr = Wamr::interpreter();
+    let limits = Limits {
+        compute_mode: coglet_engine_wamr::COMPUTE_MODE.into(),
+        compute: 100_000,
+        memory_pages: 2,
+        host_bytes: 1_000_000,
+        runtime_bytes: 8_388_608,
+        stack_bytes: 65_536,
+        deadline: Instant::now() + 2 * WAMR_WAIT,
+    };
+    let module = wamr.load(&wasm, &limits).unwrap();
+    let holder = wamr.instantiate(&module, limits).unwrap();
+    let (entered, in_guest) = mpsc::channel();
+    let (release, released) = mpsc::channel();
+    let holder = scope.spawn(move || {
+        holder.handle(
+            StepInput {
+                events: vec![0x80],
+                step: 0,
+                logical_time: 0,
+                seed: 0,
+            },
+            &mut BlockingImport {
+                entered,
+                release: released,
+            },
+        )
+    });
+    in_guest.recv_timeout(WAMR_WAIT).unwrap();
+    (release, holder)
+}
+
+#[cfg(unix)]
+#[test]
+fn native_mcp_revocation_while_waiting_for_wamr_keeps_the_batch() {
+    use crate::phase_evidence::Phase;
+    use std::{sync::mpsc, thread};
+
+    const WAIT: Duration = Duration::from_secs(5);
 
     let (dir, service, session, _) = fixture();
     let (approval, revoker) = crate::native_mcp::NativeMcpApproval::from_trusted_supervisor(
@@ -265,46 +331,9 @@ fn native_mcp_revocation_while_waiting_for_wamr_keeps_the_batch() {
     };
     run.native_mcp.push(approval.into_authority());
 
-    let wasm = wat::parse_str(
-        r#"(module
-            (import "coglet_v0" "log" (func $log (param i32 i32) (result i32)))
-            (memory (export "memory") 1 2)
-            (func (export "_initialize") i32.const 0 i32.const 0 call $log drop)
-            (func (export "abi_alloc") (param i32) (result i32) i32.const 0)
-            (func (export "handle") (param i32 i32 i64 i64 i64) (result i32) i32.const 0))"#,
-    )
-    .unwrap();
-    let wamr = Wamr::interpreter();
-    let limits = Limits {
-        compute_mode: coglet_engine_wamr::COMPUTE_MODE.into(),
-        compute: 100_000,
-        memory_pages: 2,
-        host_bytes: 1_000_000,
-        runtime_bytes: 8_388_608,
-        stack_bytes: 65_536,
-        deadline: Instant::now() + 2 * WAIT,
-    };
-    let module = wamr.load(&wasm, &limits).unwrap();
-    let holder = wamr.instantiate(&module, limits).unwrap();
-    let (entered, in_guest) = mpsc::channel();
-    let (release, released) = mpsc::channel();
     let (starting, started) = mpsc::channel();
     let (result, fenced_while_blocked) = thread::scope(|scope| {
-        let holder = scope.spawn(move || {
-            holder.handle(
-                StepInput {
-                    events: vec![0x80],
-                    step: 0,
-                    logical_time: 0,
-                    seed: 0,
-                },
-                &mut BlockingImport {
-                    entered,
-                    release: released,
-                },
-            )
-        });
-        in_guest.recv_timeout(WAIT).unwrap();
+        let (release, holder) = hold_wamr(scope);
         let worker = scope.spawn(|| {
             starting.send(()).unwrap();
             RuntimeService::execute_detached_with_entry(
@@ -356,5 +385,88 @@ fn native_mcp_revocation_while_waiting_for_wamr_keeps_the_batch() {
     let reopened = crate::DurableStore::open_completed(&wal_copy).unwrap();
     assert_eq!(reopened.state().unwrap(), &before);
     RuntimeService::run_native(&service, &session, 0).unwrap();
+    assert_eq!(service.lock().unwrap().records()[0]["status"], "committed");
+}
+
+#[cfg(unix)]
+#[test]
+fn native_mcp_pre_entry_deadline_preserves_live_session_and_batch() {
+    use crate::phase_evidence::Phase;
+    use std::{sync::mpsc, thread};
+
+    const WALL_TIME_US: u64 = 200_000;
+    let (_dir, service, mut session, _) = fixture_with_wall_budget(false, false, WALL_TIME_US);
+    let cached_surface = format!("surface:{}", "c".repeat(64));
+    let (approval, _revoker) = crate::native_mcp::NativeMcpApproval::from_trusted_supervisor(
+        SurfaceBinding::new(cached_surface.clone(), vec![C.into()]).unwrap(),
+        &["mcp.accounts"],
+        Duration::from_secs(30),
+    )
+    .unwrap();
+    let authority = approval.into_authority();
+    let (entering, at_wamr) = mpsc::channel();
+    let (before, phases) = {
+        let mut locked = service.lock().unwrap();
+        let cached = crate::surface::ExecutionSourceLease {
+            pin: crate::surface::ExecutionSourcePin {
+                surface: cached_surface.clone(),
+                coglet: C.into(),
+                epoch: locked.surface_epoch(&cached_surface),
+                revision: 1,
+                operations: ["mcp.accounts".into()].into(),
+                resources: Default::default(),
+            },
+            live: Arc::new(true.into()),
+            sampled_at: 0,
+            until: EXPIRES,
+            reads: Default::default(),
+            native_mcp: Some(authority.clone()),
+        };
+        locked.execution_sources.insert(cached_surface, cached);
+        locked.enable_phase_sink();
+        locked.native.as_mut().unwrap().1.test_before_wamr =
+            Some(Box::new(move |started| entering.send(started).unwrap()));
+        (
+            locked.store.state().unwrap().clone(),
+            locked.phase_sink().unwrap(),
+        )
+    };
+    let epoch = session.grant_epoch();
+    thread::scope(|scope| {
+        let (release, holder) = hold_wamr(scope);
+        let pump = scope.spawn(|| session.pump_dispatch(0));
+        let deadline =
+            at_wamr.recv_timeout(WAMR_WAIT).unwrap() + Duration::from_micros(WALL_TIME_US);
+        thread::sleep(deadline.saturating_duration_since(Instant::now()));
+        assert!(!pump.is_finished());
+        authority.check_live().unwrap();
+        release.send(()).unwrap();
+        assert_eq!(holder.join().unwrap().result, Ok(()));
+        pump.join().unwrap().unwrap();
+    });
+
+    let snapshot = phases.snapshot();
+    let entries = &snapshot.entries[..snapshot.count];
+    assert!(
+        entries
+            .iter()
+            .any(|entry| entry.phase == Phase::EngineReturn)
+    );
+    assert!(entries.iter().all(|entry| entry.phase != Phase::FenceEnter));
+    assert!(!session.is_closed());
+    assert_eq!(session.grant_epoch(), epoch);
+    session
+        .authorize(C, "expression.set_expression", "action", 0)
+        .unwrap();
+    assert!(session.front().is_none());
+    authority.check_live().unwrap();
+    {
+        let locked = service.lock().unwrap();
+        assert!(!locked.detached_execution);
+        assert_eq!(locked.store.state().unwrap(), &before);
+        assert!(locked.records().is_empty());
+        assert_eq!(locked.queued(), 1);
+    }
+    session.pump_dispatch(0).unwrap();
     assert_eq!(service.lock().unwrap().records()[0]["status"], "committed");
 }
