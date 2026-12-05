@@ -1182,6 +1182,13 @@ impl Session {
             });
             if unknown_method {
                 validate_unknown_envelope(&request)?;
+                let bytes = serde_json::to_vec(&request).map_err(error)?.len() * 2;
+                // A complete envelope is classified bulk work even while FIN
+                // is outstanding. Never retain the two provisional slots for
+                // a caller-controlled operation timeout and starve control RPCs.
+                let _permit = classification
+                    .admit(request["method"].as_str().unwrap(), bytes)
+                    .map_err(error)?;
                 let duration = Duration::from_millis(request["timeout_ms"].as_u64().unwrap());
                 timeout_at(received + duration, async {
                     if recv.read(&mut [0]).await.map_err(error)?.is_some() {
