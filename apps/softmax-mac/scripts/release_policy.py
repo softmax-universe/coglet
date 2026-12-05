@@ -6,7 +6,7 @@ import xml.etree.ElementTree as ET
 from pathlib import Path
 
 SPARKLE = '{http://www.andymatuschak.org/xml-namespaces/sparkle}'
-PUBLIC_KEY = 'EHjimh35CKewwWRhSL0BiMhe6Lx0yqlQ0+j4jDcRSs0='
+PUBLIC_KEY = 'h8Jw7UlhXpjcGFsT8hFwU94cNBXbnjm318bdbw3aPoE='
 IDENTITY = '333D6D009F5B83C7CBB1C21439F7A34F3C070ECD'
 TEAM = 'Z7589R323Y'
 
