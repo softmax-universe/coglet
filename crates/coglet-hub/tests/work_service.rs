@@ -21,6 +21,8 @@ use coglet_proto::{
     signing,
 };
 use fixture::{EXEC, SURFACE};
+#[path = "support/installed_child.rs"]
+mod installed_child;
 use iroh::{EndpointId, SecretKey};
 use serde_json::{Value, json};
 use std::{
@@ -58,7 +60,7 @@ fn installed_fixture_preserves_failure_custody_but_cleans_success() {
 
 #[test]
 fn installed_fixture_reaps_owned_child_on_assertion_failure() {
-    let child = fixture::ChildGuard(Command::new("sleep").arg("60").spawn().unwrap());
+    let child = installed_child::ChildGuard(Command::new("sleep").arg("60").spawn().unwrap());
     let pid = child.id() as i32;
     let failure = std::panic::catch_unwind(move || {
         let _owned = child;
@@ -1014,7 +1016,7 @@ fn installed_autonomous_hubs_and_native_daemons_round_trip_without_test_pump() {
         &hub_a,
         json!([]),
     );
-    let mut child_b = fixture::ChildGuard(
+    let mut child_b = installed_child::ChildGuard(
         Command::new(hub_bin())
             .args(["serve", root_b.to_str().unwrap(), conf_b.to_str().unwrap()])
             .stdin(Stdio::null())
@@ -1054,7 +1056,7 @@ fn installed_autonomous_hubs_and_native_daemons_round_trip_without_test_pump() {
         &hub_b,
         ips_b,
     );
-    let mut child_a = fixture::ChildGuard(
+    let mut child_a = installed_child::ChildGuard(
         Command::new(hub_bin())
             .args(["serve", root_a.to_str().unwrap(), conf_a.to_str().unwrap()])
             .stdin(Stdio::null())
