@@ -1,0 +1,161 @@
+//! Request-associated local binding agreement. Not transport/disclosure authority.
+//! No constructor, Clone or serde implementation: a peer/guest cannot manufacture
+//! an origin pin. Remote transfer remains unavailable without its own reviewed
+//! authenticated custody mechanism.
+use super::*;
+
+pub struct BrowserRequestPin {
+    request: String,
+    tuple: Value,
+    digest: String,
+    origin: WorkLink,
+    binding: BrowserBinding,
+    registration: Value,
+}
+pub(super) fn initialize(db: &Connection) -> Result<()> {
+    db.execute_batch("CREATE TABLE IF NOT EXISTS work_browser_origin_pins(
+        link TEXT NOT NULL, request TEXT NOT NULL, body TEXT NOT NULL,
+        PRIMARY KEY(link,request));
+        CREATE TRIGGER IF NOT EXISTS work_browser_origin_pins_u BEFORE UPDATE ON work_browser_origin_pins
+        BEGIN SELECT RAISE(ABORT,'original browser request pin is immutable'); END;
+        CREATE TRIGGER IF NOT EXISTS work_browser_origin_pins_d BEFORE DELETE ON work_browser_origin_pins
+        BEGIN SELECT RAISE(ABORT,'original browser request pin is immutable'); END;")?;
+    Ok(())
+}
+fn registration(tx: &Connection, link: &str, b: &BrowserBinding) -> Result<Value> {
+    let body: String = tx.query_row(
+        "SELECT registration FROM work_browser_bindings WHERE link=?1 AND generation=?2",
+        params![link, b.generation.to_string()],
+        |r| r.get(0),
+    )?;
+    Ok(serde_json::from_str(&body)?)
+}
+pub(super) fn check(
+    tx: &Transaction<'_>,
+    link: &str,
+    request: &Value,
+    b: &BrowserBinding,
+) -> Result<()> {
+    check_retained(tx, link, request, &digest(request)?, b)
+}
+pub(super) fn check_retained(
+    tx: &Transaction<'_>,
+    link: &str,
+    request: &Value,
+    request_digest: &str,
+    b: &BrowserBinding,
+) -> Result<()> {
+    let body: Option<String> = tx
+        .query_row(
+            "SELECT body FROM work_browser_origin_pins WHERE link=?1 AND request=?2",
+            params![link, field(request, "request")?],
+            |r| r.get(0),
+        )
+        .optional()?;
+    let body: Value = serde_json::from_str(&body.ok_or(Error::Denied)?)?;
+    if body["tuple"] != tuple(request)?
+        || body["digest"] != request_digest
+        || body["binding"] != serde_json::to_value(b)?
+        || body["registration"] != registration(tx, link, b)?
+    {
+        return Err(Error::Denied);
+    }
+    Ok(())
+}
+impl Store {
+    /// Observe the actual admitted origin generation/artifact under its current
+    /// Witness and writer. This immutable metadata is not a current effect lease.
+    pub fn work_browser_request_pin(
+        &mut self,
+        w: &Witness,
+        request: &str,
+        now: &WorkClock,
+    ) -> Result<BrowserRequestPin> {
+        let tx = self
+            .db
+            .transaction_with_behavior(TransactionBehavior::Immediate)?;
+        let (item, origin) = guard_item(&tx, WorkRole::Origin, request)?;
+        check_witness(&tx, &origin.witness, Some(w), now.unix_s)?;
+        if !guard(&tx, WorkRole::Origin, request)?
+            || !item.live()
+            || item.cancel
+            || now.logical_us.ok_or(Error::DeadlineExceeded)? >= item.local_deadline
+        {
+            return Err(Error::Denied);
+        }
+        let binding = binding(&tx, &item.link)?;
+        let registration = registration(&tx, &item.link, &binding)?;
+        Ok(BrowserRequestPin {
+            request: request.into(),
+            tuple: tuple(&skeleton(&item)?)?,
+            digest: item.digest,
+            origin,
+            binding,
+            registration,
+        })
+    }
+    /// Import only an opaque pin from the original Store, BEFORE admitting the
+    /// corresponding executor request. Neither a current local registration nor
+    /// the payload executor alone establishes agreement with a delayed origin.
+    pub fn work_browser_pin_origin_request(
+        &mut self,
+        link: &WorkLink,
+        w: &Witness,
+        pin: &BrowserRequestPin,
+        now: &WorkClock,
+    ) -> Result<()> {
+        let tx = self
+            .db
+            .transaction_with_behavior(TransactionBehavior::Immediate)?;
+        let id = link.id()?;
+        check_witness(&tx, &link.witness, Some(w), now.unix_s)?;
+        if link.role != WorkRole::Executor
+            || load_link(&tx, &id)? != *link
+            || link.household != pin.origin.household
+            || link.origin != pin.origin.origin
+            || link.owner != pin.origin.owner
+            || link.executor != pin.origin.executor
+            || link.local_router != pin.origin.remote_router
+            || link.remote_router != pin.origin.local_router
+            || link.clock_offset != 0
+            || link.private.is_some()
+            || binding(&tx, &id)? != pin.binding
+            || registration(&tx, &id, &pin.binding)? != pin.registration
+            || now.logical_us.ok_or(Error::DeadlineExceeded)? >= num(&pin.tuple, "deadline")?
+        {
+            return Err(Error::Denied);
+        }
+        let body = serde_json::to_string(
+            &json!({"tuple":pin.tuple,"digest":pin.digest,"binding":pin.binding,"registration":pin.registration}),
+        )?;
+        let existing: Option<String> = tx
+            .query_row(
+                "SELECT body FROM work_browser_origin_pins WHERE link=?1 AND request=?2",
+                params![id, pin.request],
+                |r| r.get(0),
+            )
+            .optional()?;
+        if let Some(existing) = existing {
+            return if existing == body {
+                Ok(())
+            } else {
+                Err(Error::Denied)
+            };
+        }
+        let n: i64 = tx.query_row("SELECT COUNT(*) FROM work_browser_origin_pins", [], |r| {
+            r.get(0)
+        })?;
+        if n >= MAX_ITEMS {
+            return Err(Error::Full);
+        }
+        if tx.execute(
+            "INSERT INTO work_browser_origin_pins VALUES(?1,?2,?3)",
+            params![id, pin.request, body],
+        )? != 1
+        {
+            return Err(Error::Unavailable);
+        }
+        tx.commit()?;
+        Ok(())
+    }
+}

@@ -452,7 +452,21 @@ async fn signed_compiled_browser_joins_opaque_store_custody() {
         .peering_prepare_outbound_route(true, route.clone(), Some(0))
         .unwrap();
     assert_eq!(prepared.request, route);
+    a.work_router_begin_dispatch(
+        WorkRole::Origin,
+        id,
+        coglet_hub::work_router::MsgKind::Request,
+        true,
+        Some(0),
+        true,
+        &clock(110),
+    )
+    .unwrap()
+    .unwrap();
     b.work_browser_pin_registration(&lb, &wb, &registration, &clock(110))
+        .unwrap();
+    let original_pin = a.work_browser_request_pin(&wa, id, &clock(110)).unwrap();
+    b.work_browser_pin_origin_request(&lb, &wb, &original_pin, &clock(110))
         .unwrap();
     assert_eq!(
         b.peering_admit_route(
@@ -650,8 +664,88 @@ async fn signed_compiled_browser_joins_opaque_store_custody() {
         .unwrap();
     assert_eq!(published["summary"], SUMMARY);
     assert!(!published.to_string().contains("CANARY"));
+    // Generic public preparation (used by drive::dispatch) must refuse even
+    // before Stop, because it owns no current joined runtime publication guard.
+    assert!(
+        b.work_router_begin_dispatch(
+            WorkRole::Executor,
+            id,
+            coglet_hub::work_router::MsgKind::Report,
+            true,
+            Some(0),
+            true,
+            &clock(206)
+        )
+        .is_err()
+    );
+    let mut cancel = complete["args"].clone();
+    cancel.as_object_mut().unwrap().remove("status");
+    cancel.as_object_mut().unwrap().remove("summary");
+    a.work_router_cancel(&wa, &cancel, &clock(207)).unwrap();
+    assert!(
+        a.work_browser_poll_report(
+            &wa,
+            id,
+            || panic!("ordinary origin cancel must fence before observing runtime"),
+            |_| panic!("cancelled success publication")
+        )
+        .is_err()
+    );
+    let cancel_plan = a
+        .work_router_begin_dispatch(
+            WorkRole::Origin,
+            id,
+            coglet_hub::work_router::MsgKind::Cancel,
+            true,
+            Some(0),
+            true,
+            &clock(207),
+        )
+        .unwrap()
+        .unwrap();
+    a.work_router_poll_dispatch(
+        WorkRole::Origin,
+        id,
+        &cancel_plan,
+        Some(0),
+        || clock(207),
+        || (),
+    )
+    .unwrap();
+    let cancel_route = cancel_plan.route;
+    assert_eq!(cancel_route["payload"], cancel);
+    assert_eq!(
+        b.peering_admit_route(&input, &cancel_route).unwrap()["method"],
+        "peer.accepted"
+    );
+    assert_eq!(
+        b.work_router_ingest_inbox(true).unwrap(),
+        Ingested::Cancel(id.into())
+    );
+    assert!(
+        b.work_browser_complete(&wb, &complete["args"], || Ok((
+            clock(208),
+            service
+                .browser_work_readiness(&registration, &router, &browser, id, 208)
+                .map_err(|_| coglet_hub::Error::Denied)?
+        )))
+        .is_err(),
+        "ordinary executor cancel fences terminal retry publication"
+    );
     // A later local fence invalidates current readiness, not historical evidence.
     b.work_browser_fence_local(id, &mut service).unwrap();
+    assert!(
+        b.work_router_begin_dispatch(
+            WorkRole::Executor,
+            id,
+            coglet_hub::work_router::MsgKind::Report,
+            true,
+            Some(0),
+            true,
+            &clock(210)
+        )
+        .is_err()
+    );
     assert!(
         a.work_browser_poll_report(
             &wa,
@@ -675,5 +769,50 @@ async fn signed_compiled_browser_joins_opaque_store_custody() {
         service
             .browser_joined_evidence(&registration, id, 210)
             .is_ok()
+    );
+    drop(service);
+    let mut missing = request.clone();
+    missing["request"] = json!("4".repeat(32));
+    a.work_router_admit_request(&wa, &missing, &clock(220))
+        .unwrap();
+    let mut missing_route = route.clone();
+    missing_route["correlation_id"] = missing["request"].clone();
+    missing_route["payload"] = missing.clone();
+    assert_eq!(
+        b.peering_admit_route(&input, &missing_route).unwrap()["method"],
+        "peer.accepted"
+    );
+    assert_eq!(
+        b.work_router_ingest_inbox(true).unwrap(),
+        Ingested::Rejected,
+        "no origin binding agreement, no executor admission"
+    );
+    assert_eq!(
+        b.work_router_state(WorkRole::Executor, missing["request"].as_str().unwrap())
+            .unwrap(),
+        None
+    );
+    let mut delayed = request.clone();
+    delayed["request"] = json!("5".repeat(32));
+    a.work_router_admit_request(&wa, &delayed, &clock(220))
+        .unwrap();
+    let delayed_pin = a
+        .work_browser_request_pin(&wa, delayed["request"].as_str().unwrap(), &clock(220))
+        .unwrap();
+    let mut replacement = pin.clone();
+    replacement.generation = 2;
+    let replacement = env
+        .handler
+        .as_ref()
+        .unwrap()
+        .authenticate_browser_registration(&replacement)
+        .await
+        .unwrap();
+    b.work_browser_pin_registration(&lb, &wb, &replacement, &clock(220))
+        .unwrap();
+    assert!(
+        b.work_browser_pin_origin_request(&lb, &wb, &delayed_pin, &clock(220))
+            .is_err(),
+        "a delayed original generation must never be rebound at the executor"
     );
 }

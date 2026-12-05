@@ -44,6 +44,7 @@ use sha2::{Digest, Sha256};
 
 mod adapter;
 mod browser;
+pub use browser::BrowserRequestPin;
 pub(crate) use browser::validate_peering_intent;
 mod memory_executor;
 pub use adapter::{
@@ -932,6 +933,11 @@ impl Store {
                 .transaction_with_behavior(TransactionBehavior::Immediate)?;
             let (item, link) = guard_item(&tx, role, request)?;
             check_witness(&tx, &link.witness, None, now.unix_s)?;
+            if kind == MsgKind::Report && browser::contains(&tx, role, request)? {
+                // No public generic materialization seam may return browser
+                // report bytes without current joined runtime publication custody.
+                return Err(Error::Denied);
+            }
             if let Some(state) = msg_state(&tx, &corr)? {
                 if state == "accepted" {
                     return Ok(None);
@@ -948,7 +954,10 @@ impl Store {
                     item.body.clone().ok_or(Error::Denied)?
                 }
                 MsgKind::Cancel => {
-                    if !item.cancel || !item.attempted || item.terminal.is_some() {
+                    if !item.cancel
+                        || !item.attempted
+                        || (item.terminal.is_some() && !browser::contains(&tx, role, request)?)
+                    {
                         return Err(Error::Denied);
                     }
                     tuple(&skeleton(&item)?)?
@@ -991,7 +1000,10 @@ impl Store {
             check_witness(&tx, &link2.witness, None, now.unix_s)?;
             let fenced = match kind {
                 MsgKind::Request => item.state == "admitted" && !item.cancel,
-                MsgKind::Cancel => item.cancel && item.terminal.is_none(),
+                MsgKind::Cancel => {
+                    item.cancel
+                        && (item.terminal.is_none() || browser::contains(&tx, role, request)?)
+                }
                 MsgKind::Report => item.state == "terminal",
             };
             if !fenced
@@ -1109,7 +1121,10 @@ impl Store {
                 MsgKind::Request if item.state == "admitted" && !item.cancel => {
                     item.body.clone().ok_or(Error::Denied)?
                 }
-                MsgKind::Cancel if item.cancel && item.terminal.is_none() => {
+                MsgKind::Cancel
+                    if item.cancel
+                        && (item.terminal.is_none() || browser::contains(&tx, role, request)?) =>
+                {
                     tuple(&skeleton(&item)?)?
                 }
                 MsgKind::Report if item.state == "terminal" => {
@@ -1656,6 +1671,18 @@ fn cancel_tx(
         return Err(Error::Denied);
     }
     if !item.live() {
+        if browser::contains(tx, WorkRole::Origin, &id)? && !item.cancel {
+            // Preserve terminal evidence, but fence any report not yet exposed.
+            tx.execute(
+                "UPDATE work_router_items SET cancel=1 WHERE role='origin' AND request=?1",
+                [&id],
+            )?;
+            audit(
+                tx,
+                json!({"method":"work_router.cancel","request":id,"outcome":"terminal_publication_fenced"}),
+            )?;
+            return Ok((item.state, true));
+        }
         return Ok((item.state, false));
     }
     tx.execute(
@@ -1874,7 +1901,7 @@ fn apply_inner(tx: &Transaction<'_>, s: &StagedItem) -> Result<Ingested> {
             if item.link != link_id || tuple(&skeleton(&item)?)? != s.payload {
                 return Err(Error::Denied);
             }
-            if item.live() {
+            if item.live() || browser::contains(tx, role, &request)? {
                 tx.execute(
                     "UPDATE work_router_items SET cancel=1 WHERE role='executor' AND request=?1",
                     [&request],

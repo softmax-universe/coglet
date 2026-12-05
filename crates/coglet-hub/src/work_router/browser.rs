@@ -1,17 +1,21 @@
 //! Browser-only immutable installation pins. No grants, transport or activation.
 //! Historical WorkLinks and intent catalogs are never rewritten by this module.
 use super::*;
+#[path = "browser_agreement.rs"]
+mod agreement;
 #[cfg(test)]
 #[path = "browser_join_tests.rs"]
 mod join_tests;
 #[path = "browser_join.rs"]
 mod joined;
+pub use agreement::BrowserRequestPin;
 use coglet_runtime::browser_work::BrowserRegistration;
 use coglet_types_current::browser_work::{BrowserBinding, INTENT_PIN};
 pub(super) use joined::{check_joined, check_readiness, check_work_readiness};
 
 pub(super) fn initialize(db: &Connection) -> Result<()> {
     joined::initialize_join(db)?;
+    agreement::initialize(db)?;
     db.execute_batch(
         "CREATE TABLE IF NOT EXISTS work_browser_bindings(
             link TEXT NOT NULL, generation TEXT NOT NULL, body TEXT NOT NULL,
@@ -146,6 +150,9 @@ pub(super) fn retain(
     if request["executor"] != b.browser_executor {
         return Err(Error::Denied);
     }
+    if role == WorkRole::Executor {
+        agreement::check(tx, link, request, &b)?;
+    }
     let changed = tx.execute(
         "INSERT INTO work_browser_items(role,request,link,generation,request_digest) VALUES(?1,?2,?3,?4,?5)",
         params![role.as_str(),field(request,"request")?,link,b.generation.to_string(),digest(request)?],
@@ -154,6 +161,13 @@ pub(super) fn retain(
         return Err(Error::Unavailable);
     }
     Ok(())
+}
+pub(super) fn contains(tx: &Connection, role: WorkRole, request: &str) -> Result<bool> {
+    Ok(tx.query_row(
+        "SELECT EXISTS(SELECT 1 FROM work_browser_items WHERE role=?1 AND request=?2)",
+        params![role.as_str(), request],
+        |r| r.get(0),
+    )?)
 }
 /// Checks the immutable retained generation. Replacement never retargets work.
 pub(super) fn guard(tx: &Transaction<'_>, role: WorkRole, request: &str) -> Result<bool> {
@@ -172,6 +186,9 @@ pub(super) fn guard(tx: &Transaction<'_>, role: WorkRole, request: &str) -> Resu
         || item.cancel
     {
         return Err(Error::Denied);
+    }
+    if role == WorkRole::Executor {
+        agreement::check_retained(tx, &link, &skeleton(&item)?, &item.digest, &b)?;
     }
     Ok(true)
 }
@@ -360,7 +377,7 @@ mod tests {
             "executor":b.browser_executor,"turn":"2".repeat(32),"call":"3".repeat(32),
             "epoch":1,"deadline":100,"kind":"do","app":"browser","text":"open https://example.com/"});
         db.execute(
-            "INSERT INTO work_browser_bindings VALUES('x','1',?1,'fixture')",
+            "INSERT INTO work_browser_bindings VALUES('x','1',?1,'{}')",
             [serde_json::to_string(&b).unwrap()],
         )
         .unwrap();
@@ -370,6 +387,11 @@ mod tests {
         let tx = db
             .transaction_with_behavior(TransactionBehavior::Immediate)
             .unwrap();
+        assert!(
+            retain(&tx, WorkRole::Executor, "x", &p).is_err(),
+            "missing request-associated origin pin"
+        );
+        tx.execute("INSERT INTO work_browser_origin_pins VALUES('x',?1,?2)",params![p["request"].as_str().unwrap(),serde_json::to_string(&json!({"tuple":tuple(&p).unwrap(),"digest":digest(&p).unwrap(),"binding":b,"registration":{}})).unwrap()]).unwrap();
         retain(&tx, WorkRole::Executor, "x", &p).unwrap();
         tx.execute("INSERT INTO work_router_items(role,request,link,digest,body,state,witness_digest,deadline,local_deadline)
             VALUES('executor',?1,'x',?2,?3,'assigned','fixture','100','100')",
@@ -378,7 +400,7 @@ mod tests {
         tx.commit().unwrap();
         b.generation = 2;
         db.execute(
-            "INSERT INTO work_browser_bindings VALUES('x','2',?1,'fixture')",
+            "INSERT INTO work_browser_bindings VALUES('x','2',?1,'{}')",
             [serde_json::to_string(&b).unwrap()],
         )
         .unwrap();

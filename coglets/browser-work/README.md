@@ -62,6 +62,14 @@ exact signing-key delegation and installed code history/artifact. Store
 `work_browser_pin_registration` retains immutable per-link binding generations;
 replacement/removal fences pending tuples, and only explicitly pinned new links
 select the new intent catalog. This metadata is not execution authority.
+Before executor admission, `work_browser_request_pin` observes the already-admitted
+origin's exact request digest/tuple and original binding/artifact under its writer;
+`work_browser_pin_origin_request` imports that opaque local pin only if the executor
+link and actual registration agree byte-for-byte. The immutable per-request join
+is required again before assignment/effects/publication. A delayed generation-1
+request cannot silently acquire the executor's newer generation-2 binding. These
+non-deserializable pins are local custody metadata, not a new remote transport or
+a source of grants; absent agreement refuses before executor admission.
 
 The explicit local runtime path now retains authenticated assignment provenance
 and original open/keep reservations in the existing WAL. It checks the installed
