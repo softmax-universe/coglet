@@ -9,6 +9,8 @@ newline-delimited JSON-RPC pipes. The bundled executable is named
 
 ```
 swift test --package-path apps/softmax-mac/MCPHost
+# Real stalled subprocesses using the production watchdog (macOS and Linux):
+python3 apps/softmax-mac/MCPHost/Tests/test_native_parent_watchdog.py -v
 # macOS executable refusal/cleanup smoke (no successful signed auth or UI proof):
 python3 apps/softmax-mac/MCPHost/Tests/native_host_smoke.py apps/softmax-mac/MCPHost/.build/debug/SoftmaxMCPHost
 # Portable tests of the C proof peer only (not adapter authentication):
@@ -174,6 +176,15 @@ grant, tool pin, executable or credentials.
 If a Security or service operation fails to return after sticky revocation
 and socket cancellation, the runtime exits after a 250 ms join grace. This
 fallback runs in the runtime process and also covers loss of its app parent.
+
+The helper starts its own watchdog before app authentication. It observes
+socket closure without reading the launch frame, even when unread bytes remain.
+Once the helper has consumed and validated the frame, the watchdog also enforces
+the original approval cutoff and revokes custody on unexpected bytes. The main
+loop can then perform normal cleanup. If synchronous authentication or cleanup
+stalls, the watchdog forces process exit after a 250 ms grace. Forced exit
+closes process descriptors but can leave the private run directory for
+supervisor cleanup.
 
 The runtime installation must already select `surface-0.2` and include the
 bundled MCP artifact in its trusted catalog configuration. The identity

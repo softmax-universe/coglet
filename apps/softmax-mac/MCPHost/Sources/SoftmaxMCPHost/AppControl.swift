@@ -84,10 +84,6 @@ final class MCPAppControl {
         let length = try receive(4).reduce(0) { ($0 << 8) | Int($1) }
         guard (1...1_048_576).contains(length) else { throw MCPFailure("invalid_argument") }
         let payload = try receive(length)
-        let pid = Int32(bitPattern: peer[5])
-        guard getppid() == pid, mcp_peer_owns_socket(0, pid) == 1, try Self.audit() == peer else {
-            throw MCPFailure("unauthenticated")
-        }
         let config = try JSONDecoder().decode(HostConfiguration.self, from: Data(payload))
         let now = clock_gettime_nsec_np(CLOCK_UPTIME_RAW)
         guard config.teamID == team, config.runtimeUID == getuid(), config.runtimeSigningIdentifier == "cogletd",
@@ -97,10 +93,19 @@ final class MCPAppControl {
               config.leaseEndpoint == nil, config.keychainService == nil, config.keychainAccount == nil else {
             throw MCPFailure("permission_denied")
         }
+        // Arm the original approval cutoff before the final synchronous
+        // ownership check. No further reads consume app control bytes.
+        mcp_parent_watchdog_arm(deadline)
+        let pid = Int32(bitPattern: peer[5])
+        guard getppid() == pid, mcp_peer_owns_socket(0, pid) == 1, try Self.audit() == peer else {
+            throw MCPFailure("unauthenticated")
+        }
+        guard isAlive() else { throw MCPFailure("unavailable") }
         return config
     }
 
     func isAlive() -> Bool {
+        guard mcp_parent_watchdog_cancelled() == 0 else { return false }
         var byte: UInt8 = 0
         let got = recv(0, &byte, 1, MSG_PEEK)
         return got < 0 && (errno == EAGAIN || errno == EINTR)

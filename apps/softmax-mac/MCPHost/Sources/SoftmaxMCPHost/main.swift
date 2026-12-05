@@ -142,12 +142,16 @@ func keychainToken(service: String, account: String) throws -> String {
 
 @MainActor
 func run() throws {
+    let arguments = CommandLine.arguments
+    let appOwned = arguments.count == 2 && arguments[1] == "--app-control"
+    if appOwned {
+        guard mcp_parent_watchdog_start(STDIN_FILENO) == 0 else { throw MCPFailure("unavailable") }
+    }
     // This is a dedicated stdio/surface host, not a general app process. Drop
     // inherited legacy Mach registered capabilities permanently before creating
     // backends. Spawn additionally refuses a later nonempty table.
     guard mcp_host_drop_registered_ports() == 0 else { throw MCPFailure("permission_denied") }
-    let arguments = CommandLine.arguments
-    let appControl = arguments.count == 2 && arguments[1] == "--app-control" ? try MCPAppControl() : nil
+    let appControl = appOwned ? try MCPAppControl() : nil
     let parentLifeline: MCPParentLifeline?
     let config: HostConfiguration
     if let appControl {
@@ -290,7 +294,11 @@ func run() throws {
         app.updateWindows()
         if stopping || !ownerLive() { break }
         if connection == nil {
-            do { connection = try listener.accept(); if connection != nil { try session.start() } }
+            do {
+                connection = try listener.accept()
+                if !ownerLive() { break }
+                if connection != nil { try session.start() }
+            }
             catch { continue } // Unauthenticated peers have no state to tear down.
         }
         guard let connection else { continue }
@@ -302,6 +310,7 @@ func run() throws {
             }
             if !batchLive || !ownerLive() { break }
             try backend.reconcile(session, owner: config.owner); try session.tick()
+            if !ownerLive() { break }
             for frame in session.drain() { try connection.enqueue(frame) }
             try MCPControlBatch.flush(connection)
         } catch { connection.close(); session.disconnect(); break }
