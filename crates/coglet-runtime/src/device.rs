@@ -120,22 +120,18 @@ pub struct DeviceConfig {
     pub profile: Option<ProducerProfile>,
 }
 
-#[derive(Clone, Debug, Deserialize)]
-#[serde(deny_unknown_fields)]
+#[derive(Clone, Debug)]
 pub struct TargetPin {
     /// Immutable trusted-local contract selection; never inferred from code or WAL.
-    #[serde(default)]
     pub contract_profile: crate::ContractProfile,
     /// Reviewed local schema bytes, never capability advertisements.
-    #[serde(default)]
     pub trusted_extension_catalog: Option<TrustedExtensionCatalogPin>,
-    #[serde(default)]
+    /// Ordered exact local artifacts for this same managed WAL; at most 16.
+    pub trusted_extension_catalogs: Option<Vec<TrustedExtensionCatalogPin>>,
     pub gateway_origin: Option<crate::GatewayOriginPin>,
-    #[serde(default)]
     pub manage: ManageLimits,
     pub grant_generation: u64,
     pub delegation_generation: u64,
-    #[serde(default)]
     pub native_schedule: Option<Value>,
     /// Trusted-local receipt seam (no hub RPC): after a debug step leaves the
     /// target at a quiescent boundary, its complete trace archive is written
@@ -144,20 +140,81 @@ pub struct TargetPin {
     /// durable state on restart or the next request (original-ID retry), with no
     /// guest step or provider call.
     /// Absent by default: nothing is exported without operator configuration.
-    #[serde(default)]
     pub trace_archive: Option<PathBuf>,
 }
 
+#[derive(Deserialize)]
+#[serde(remote = "TargetPin", deny_unknown_fields)]
+struct TargetPinFields {
+    #[serde(default)]
+    contract_profile: crate::ContractProfile,
+    #[serde(default)]
+    trusted_extension_catalog: Option<TrustedExtensionCatalogPin>,
+    #[serde(default, deserialize_with = "catalog_set")]
+    trusted_extension_catalogs: Option<Vec<TrustedExtensionCatalogPin>>,
+    #[serde(default)]
+    gateway_origin: Option<crate::GatewayOriginPin>,
+    #[serde(default)]
+    manage: ManageLimits,
+    grant_generation: u64,
+    delegation_generation: u64,
+    #[serde(default)]
+    native_schedule: Option<Value>,
+    #[serde(default)]
+    trace_archive: Option<PathBuf>,
+}
+
 /// Closed operator-local record; the hash covers exact UTF-8 bytes.
-#[derive(Clone, Debug, Deserialize)]
-#[serde(deny_unknown_fields)]
+#[derive(Clone, Debug)]
 pub struct TrustedExtensionCatalogPin {
     pub json: String,
     pub sha256: String,
 }
 
+#[derive(Deserialize)]
+#[serde(remote = "TrustedExtensionCatalogPin", deny_unknown_fields)]
+struct CatalogPinFields {
+    json: String,
+    sha256: String,
+}
+
+impl<'de> Deserialize<'de> for TrustedExtensionCatalogPin {
+    fn deserialize<D: serde::Deserializer<'de>>(d: D) -> std::result::Result<Self, D::Error> {
+        struct Object;
+        impl<'de> serde::de::Visitor<'de> for Object {
+            type Value = TrustedExtensionCatalogPin;
+            fn expecting(&self, f: &mut std::fmt::Formatter) -> std::fmt::Result {
+                f.write_str("an exact catalog pin object")
+            }
+            fn visit_map<A: serde::de::MapAccess<'de>>(
+                self,
+                map: A,
+            ) -> std::result::Result<Self::Value, A::Error> {
+                CatalogPinFields::deserialize(serde::de::value::MapAccessDeserializer::new(map))
+            }
+        }
+        d.deserialize_map(Object)
+    }
+}
+
 impl TargetPin {
     fn extension_catalog(&self) -> Result<crate::TrustedExtensionCatalog> {
+        if let Some(pins) = &self.trusted_extension_catalogs {
+            if self.trusted_extension_catalog.is_some() || pins.is_empty() || pins.len() > 16 {
+                return Err("invalid managed trusted extension catalog set".into());
+            }
+            return crate::TrustedExtensionCatalog::compose(
+                pins.iter()
+                    .map(|pin| {
+                        crate::TrustedExtensionCatalog::from_pinned_bytes_with_profile(
+                            pin.json.as_bytes(),
+                            &pin.sha256,
+                            self.contract_profile,
+                        )
+                    })
+                    .collect::<Result<Vec<_>>>()?,
+            );
+        }
         match &self.trusted_extension_catalog {
             Some(pin) => crate::TrustedExtensionCatalog::from_pinned_bytes_with_profile(
                 pin.json.as_bytes(),
@@ -169,6 +226,87 @@ impl TargetPin {
             )),
         }
     }
+}
+
+impl TargetPin {
+    // compose canonicalizes unit order; managed source custody also binds the
+    // operator's ordered pins. Exact bytes are authenticated by each digest.
+    fn catalog_set_identity(&self) -> Value {
+        self.trusted_extension_catalogs
+            .as_ref()
+            .map_or(Value::Null, |pins| {
+                json!({"profile":self.contract_profile,
+                "pins":pins.iter().map(|pin| &pin.sha256).collect::<Vec<_>>()})
+            })
+    }
+}
+
+impl<'de> Deserialize<'de> for TargetPin {
+    fn deserialize<D: serde::Deserializer<'de>>(d: D) -> std::result::Result<Self, D::Error> {
+        // Inspect field presence without a Value intermediary, which would
+        // silently collapse duplicate keys (including nested pin fields).
+        struct Fields<A> {
+            inner: A,
+            singular: bool,
+            plural: bool,
+        }
+        impl<'de, A: serde::de::MapAccess<'de>> serde::de::MapAccess<'de> for Fields<A> {
+            type Error = A::Error;
+            fn next_key_seed<K: serde::de::DeserializeSeed<'de>>(
+                &mut self,
+                seed: K,
+            ) -> std::result::Result<Option<K::Value>, A::Error> {
+                use serde::de::IntoDeserializer;
+                let Some(key) = self.inner.next_key::<String>()? else {
+                    return Ok(None);
+                };
+                self.singular |= key == "trusted_extension_catalog";
+                self.plural |= key == "trusted_extension_catalogs";
+                if self.singular && self.plural {
+                    return Err(serde::de::Error::custom(
+                        "singular and plural catalogs are mutually exclusive",
+                    ));
+                }
+                seed.deserialize(key.into_deserializer()).map(Some)
+            }
+            fn next_value_seed<V: serde::de::DeserializeSeed<'de>>(
+                &mut self,
+                seed: V,
+            ) -> std::result::Result<V::Value, A::Error> {
+                self.inner.next_value_seed(seed)
+            }
+        }
+        struct Object;
+        impl<'de> serde::de::Visitor<'de> for Object {
+            type Value = TargetPin;
+            fn expecting(&self, f: &mut std::fmt::Formatter) -> std::fmt::Result {
+                f.write_str("a target pin object")
+            }
+            fn visit_map<A: serde::de::MapAccess<'de>>(
+                self,
+                map: A,
+            ) -> std::result::Result<TargetPin, A::Error> {
+                TargetPinFields::deserialize(serde::de::value::MapAccessDeserializer::new(Fields {
+                    inner: map,
+                    singular: false,
+                    plural: false,
+                }))
+            }
+        }
+        d.deserialize_map(Object)
+    }
+}
+
+fn catalog_set<'de, D: serde::Deserializer<'de>>(
+    deserializer: D,
+) -> std::result::Result<Option<Vec<TrustedExtensionCatalogPin>>, D::Error> {
+    let pins = Vec::<TrustedExtensionCatalogPin>::deserialize(deserializer)?;
+    if pins.is_empty() || pins.len() > 16 {
+        return Err(serde::de::Error::custom(
+            "catalog set must contain 1..=16 pins",
+        ));
+    }
+    Ok(Some(pins))
 }
 
 /// Optional local adapter listener for one installed coglet. Sharing the service
@@ -659,6 +797,11 @@ impl DeviceHandler {
     }
 
     fn verify_install_identity(&self, target: &str, identity: &Value) -> Result<()> {
+        if identity["config"]["trusted_extension_catalogs"]
+            != self.pin(target)?.catalog_set_identity()
+        {
+            return Err("installed target catalog set mismatch".into());
+        }
         if !self.inner.adapters.is_empty()
             && identity["config"]["grants"] != *self.effective_grants(target)?
         {
@@ -773,6 +916,9 @@ impl DeviceHandler {
                 "wasm_sha256": digest(&wasm)
             }
         });
+        if pin.trusted_extension_catalogs.is_some() {
+            identity["config"]["trusted_extension_catalogs"] = pin.catalog_set_identity();
+        }
         let mut code_scope = json!({"actor":patch.actor,"method":"manage.patch"});
         if let Some(ticket) = &patch.ticket {
             code_scope["ticket"] = json!(ticket);

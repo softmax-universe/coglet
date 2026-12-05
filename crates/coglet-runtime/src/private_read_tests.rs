@@ -229,6 +229,7 @@ async fn archive_receiver_trace(private_error: bool) {
                 contract_profile: Default::default(),
                 gateway_origin: None,
                 trusted_extension_catalog: None,
+                trusted_extension_catalogs: None,
                 trace_archive: None,
                 manage: ManageLimits {
                     read_paths: vec![
@@ -515,6 +516,7 @@ async fn archive_receiver_trace(private_error: bool) {
                 contract_profile: Default::default(),
                 gateway_origin: None,
                 trusted_extension_catalog: None,
+                trusted_extension_catalogs: None,
                 trace_archive: None,
                 manage: ManageLimits {
                     read_paths: vec![

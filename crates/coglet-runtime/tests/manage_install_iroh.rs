@@ -123,6 +123,7 @@ fn config(
             TargetPin {
                 contract_profile: profile,
                 trusted_extension_catalog: None,
+                trusted_extension_catalogs: None,
                 gateway_origin: None,
                 trace_archive: None,
                 manage: Default::default(),
@@ -191,18 +192,32 @@ async fn managed_catalog_production_patch_install_recovery_and_native_start() {
         .await;
 }
 
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn managed_catalog_set_production_install_recovery_and_native_step() {
+    catalog_install_flow(false, ContractProfile::Surface02, false, 2).await;
+}
+
 async fn patch_install_status_successor_reopen_and_start(
     aliases: bool,
     profile: ContractProfile,
     gateway_origin: bool,
     with_catalog: bool,
 ) {
+    catalog_install_flow(aliases, profile, gateway_origin, usize::from(with_catalog)).await;
+}
+
+async fn catalog_install_flow(
+    aliases: bool,
+    profile: ContractProfile,
+    gateway_origin: bool,
+    with_catalog: usize,
+) {
     let root = tempfile::tempdir().unwrap();
     // Distinct fixture endpoint identities keep the process-wide scheduler isolated.
     let identity = if gateway_origin {
         32
-    } else if with_catalog {
-        42
+    } else if with_catalog != 0 {
+        42 + with_catalog as u8
     } else if profile == ContractProfile::Surface02 {
         22
     } else if aliases {
@@ -322,12 +337,22 @@ async fn patch_install_status_successor_reopen_and_start(
         let mut configured = config(root.path(), &hub, &device, &coglet, profile);
         let target = configured.targets.get_mut(&coglet).unwrap();
         target.gateway_origin = origin.clone();
-        if with_catalog {
+        if with_catalog != 0 {
             let raw = include_str!("../examples/trusted-extension-catalog.json");
             target.trusted_extension_catalog = Some(coglet_runtime::TrustedExtensionCatalogPin {
                 json: raw.into(),
                 sha256: hash(raw.as_bytes()),
             });
+            if with_catalog == 2 {
+                let second = raw.replace("game", "feature");
+                target.trusted_extension_catalogs = Some(vec![
+                    target.trusted_extension_catalog.take().unwrap(),
+                    coglet_runtime::TrustedExtensionCatalogPin {
+                        sha256: hash(second.as_bytes()),
+                        json: second,
+                    },
+                ]);
+            }
         }
         configured
     };
@@ -578,6 +603,80 @@ async fn patch_install_status_successor_reopen_and_start(
     let _ = (&mut serving_hub).await;
     let _ = serving_device.await;
     drop(first);
+    if with_catalog == 2 {
+        let wal = root
+            .path()
+            .join("wal")
+            .join(hash(coglet.as_bytes()))
+            .join("state.wal");
+        let mut retired = false;
+        for _ in 0..100 {
+            match coglet_runtime::DurableStore::open_completed(&wal) {
+                Ok(store) => {
+                    drop(store);
+                    retired = true;
+                    break;
+                }
+                Err(e) if e.starts_with("WAL already owned:") => {
+                    tokio::time::sleep(Duration::from_millis(50)).await
+                }
+                Err(e) => panic!("unexpected retirement failure: {e}"),
+            }
+        }
+        assert!(retired, "original WAL owner must retire");
+        use std::io::Write;
+        std::fs::OpenOptions::new()
+            .append(true)
+            .open(&wal)
+            .unwrap()
+            .write_all(&[0, 1])
+            .unwrap();
+        let before = std::fs::read(&wal).unwrap();
+        for mutation in 0..6 {
+            let mut changed = configured();
+            let target = changed.targets.get_mut(&coglet).unwrap();
+            match mutation {
+                0 => target
+                    .trusted_extension_catalogs
+                    .as_mut()
+                    .unwrap()
+                    .reverse(),
+                1 => {
+                    target.trusted_extension_catalogs.as_mut().unwrap().pop();
+                }
+                2 => {
+                    let pin = &mut target.trusted_extension_catalogs.as_mut().unwrap()[1];
+                    pin.json.push(' ');
+                    pin.sha256 = hash(pin.json.as_bytes());
+                }
+                3 => target.contract_profile = ContractProfile::Surface01,
+                4 => target.trusted_extension_catalogs = None,
+                5 => {
+                    let raw = include_str!("../examples/trusted-extension-catalog.json")
+                        .replace("game", "extra");
+                    target.trusted_extension_catalogs.as_mut().unwrap().push(
+                        coglet_runtime::TrustedExtensionCatalogPin {
+                            sha256: hash(raw.as_bytes()),
+                            json: raw,
+                        },
+                    );
+                }
+                _ => unreachable!(),
+            }
+            let error = match handler(changed, &authority, root.path()) {
+                Err(e) => e,
+                Ok(h) => h
+                    .recover_running()
+                    .await
+                    .expect_err("changed source must refuse"),
+            };
+            assert_eq!(
+                error, "installed target catalog set mismatch",
+                "mutation {mutation}"
+            );
+            assert_eq!(std::fs::read(&wal).unwrap(), before, "mutation {mutation}");
+        }
+    }
     let mut second = None;
     for _ in 0..100 {
         match handler(configured(), &authority, root.path()) {
@@ -728,7 +827,7 @@ async fn patch_install_status_successor_reopen_and_start(
             assert_eq!(locked.contract_profile(), profile);
             assert_eq!(locked.records().last(), Some(&journal));
         }
-        if with_catalog {
+        if with_catalog != 0 {
             let wal_path = root
                 .path()
                 .join("wal")
@@ -740,7 +839,19 @@ async fn patch_install_status_successor_reopen_and_start(
             std::fs::copy(wal_path, &snapshot).unwrap();
             let wal = coglet_runtime::DurableStore::open(&snapshot).unwrap();
             let raw = include_str!("../examples/trusted-extension-catalog.json");
-            assert_eq!(wal.state().unwrap()["catalog_pin"], hash(raw.as_bytes()));
+            if with_catalog == 2 {
+                let pins = configured().targets[&coglet]
+                    .trusted_extension_catalogs
+                    .clone()
+                    .unwrap();
+                assert_eq!(
+                    wal.state().unwrap()["managed"]["identity"]["config"]["trusted_extension_catalogs"],
+                    json!({"profile":profile,"pins":[pins[0].sha256,pins[1].sha256]})
+                );
+                assert_ne!(wal.state().unwrap()["catalog_pin"], hash(raw.as_bytes()));
+            } else {
+                assert_eq!(wal.state().unwrap()["catalog_pin"], hash(raw.as_bytes()));
+            }
         }
         hub.close().await;
         device.close().await;

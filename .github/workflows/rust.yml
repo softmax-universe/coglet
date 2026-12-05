@@ -477,7 +477,8 @@ jobs:
       - name: Device lifecycle and ADR-0027 real-daemon restart admission
         env:
           COGLET_PARALLEL_PROCESSES: "1"
-        run: scripts/ci/cargo-test --locked -p coglet-runtime --features native-engine --test device_lifecycle
+          RUST_TEST_THREADS: "1"
+        run: scripts/ci/cargo-test --locked -p coglet-runtime --features native-engine --test device_lifecycle --test manage_install_iroh --test gateway_origin_daemon
       - name: Native M3 process handoff and healthy stable successor admission
         run: |
           if [ -f crates/coglet-hub/tests/promotion/managed_restart.rs ]; then

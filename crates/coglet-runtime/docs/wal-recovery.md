@@ -3,7 +3,8 @@
 ## Supported construction seam
 
 Products continue to configure `DeviceHandler` with the original `TargetPin`
-(`contract_profile`, exact `trusted_extension_catalog` bytes/SHA-256 and, when
+(`contract_profile`, exact `trusted_extension_catalog` bytes/SHA-256 or the
+ordered `trusted_extension_catalogs` set and, when
 selected, `gateway_origin` plus `native_schedule`). Initial installation uses
 existing managed `hub.install` admission. It is not a two-stage unmanaged
 `RuntimeService::open` followed by metadata adoption. The complete original
@@ -24,6 +25,45 @@ on the original WAL inode/open file description, not a sidecar or another DB.
 Same-UID hostile namespace replacement is outside this existing boundary.
 
 ## Admission order
+
+### Managed trusted-local catalog sets
+
+Each target may configure `trusted_extension_catalogs` as a nonempty list of at
+most 16 closed `{ "json": "<exact UTF-8 JSON>", "sha256": "<lowercase digest>" }`
+records. Singular and plural field presence is mutually exclusive (even null);
+plural null, malformed records, unknown fields and empty/oversized sets refuse.
+The legacy singular form and absent-artifact behavior are unchanged.
+
+Every artifact is verified under the target's one explicit `contract_profile`,
+then combined by `TrustedExtensionCatalog::compose`. Its existing entry,
+operation, resource and schema-URI collision checks remain unchanged; disjoint
+units may share a namespace and schema-rule names stay artifact-local. No
+merged artifact is manufactured. Capability advertisements, guest code and
+network requests cannot supply pins or grant authority.
+
+Install retains the ordered digest list and profile in the original managed
+identity, in addition to the canonical composed runtime catalog pin. Recovery
+checks that identity before WAL repair or service publication. Reordering,
+removing, replacing or adding a unit, removing the set, or changing profile
+refuses; the canonical composite hash alone deliberately does not bind order.
+All units share the same managed service, native scheduler and WAL. This is
+local provisioning, not an SDK wire change or additional permission.
+
+| Requirement | Named test |
+| --- | --- |
+| Closed records, 1/16 boundaries, bad digests, conflicting selectors, shared profile | `managed_catalog_set_closed_shape_bounds_and_exact_pins` |
+| Duplicate units and each existing compose collision; disjoint same namespace allowed | `managed_catalog_set_preserves_all_compose_collision_rules` |
+| Installed catalog resolves two namespaces and their distinct schemas after WAL reopen | `managed_catalog_set_installed_service_resolves_both_namespaces_after_reopen` |
+| Duplicate raw JSON fields, sequence records and mixed compose profiles refuse | `managed_catalog_set_raw_json_rejects_duplicate_keys_and_sequence_records` |
+| Encrypted loopback signed patch/install, successor, unchanged ordered-set reopen, six changed-source refusals preserving a torn original WAL before normal recovery, native step and journal reopen | `managed_catalog_set_production_install_recovery_and_native_step` |
+| Legacy singular managed install/recovery/native start | `managed_catalog_production_patch_install_recovery_and_native_start` |
+| Actual Linux `cogletd --router-service` signed install, native journal, SIGKILL/restart, original receipts and torn-WAL source refusals | `managed_catalog_set_daemon_signed_install_sigkill_recovery_and_source_refusal` |
+| No artifact does not authorize extensions | `managed_catalog_no_config_does_not_authorize_extension_actions` |
+
+The native step is synthetic Linux execution, not product guest/HA/provider or
+device qualification. Default-build runs assert native-start refusal separately.
+
+### Original store ownership
 
 1. Open/create-new the original WAL and acquire its exclusive flock. An
    existing file is opened without creation or symlink following. A missing

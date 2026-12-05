@@ -37,6 +37,9 @@ use support::{Daemon, correlation, hash, identity, patch_at, session};
 mod configured_host;
 
 const TICKET: &str = "abababababababababababababababab";
+
+#[path = "support/managed_catalog_daemon.rs"]
+mod managed_catalog_daemon;
 const METHODS: [&str; 9] = [
     "manage.patch",
     "hub.install",
