@@ -102,16 +102,29 @@ public struct MCPAppHostConfiguration: Encodable {
 public final class MCPPrivateStore {
     public let directory: URL
     private let descriptor: Int32
-    public init(directory: URL) throws {
+    public init(directory: URL, createIfMissing: Bool = true) throws {
         self.directory = directory
-        if mkdir(directory.path, 0o700) != 0 && errno != EEXIST { throw MCPProvisioningError.unsafeFilesystem }
+        if createIfMissing && mkdir(directory.path, 0o700) != 0 && errno != EEXIST { throw MCPProvisioningError.unsafeFilesystem }
         descriptor = open(directory.path, O_RDONLY | O_DIRECTORY | O_NOFOLLOW | O_CLOEXEC)
         var info = stat()
         guard descriptor >= 0 else { throw MCPProvisioningError.unsafeFilesystem }
-        guard fstat(descriptor, &info) == 0, info.st_uid == getuid(), info.st_mode & 0o777 == 0o700 else {
+        guard fstat(descriptor, &info) == 0, info.st_uid == getuid(), info.st_mode & 0o7777 == 0o700 else {
             close(descriptor); throw MCPProvisioningError.unsafeFilesystem
         }
     }
+    /// Validate the same parent before review that launch will use. The run
+    /// directory may be absent until launch, but an existing unsafe one fails.
+    public static func runDirectory(in root: URL, createIfMissing: Bool) throws -> URL {
+        _ = try MCPPrivateStore(directory: root, createIfMissing: false)
+        let run = root.appendingPathComponent("run")
+        if !createIfMissing {
+            var info = stat()
+            if lstat(run.path, &info) != 0 && errno == ENOENT { return run }
+        }
+        _ = try MCPPrivateStore(directory: run, createIfMissing: createIfMissing)
+        return run
+    }
+
     deinit { close(descriptor) }
     public func write(_ data: Data, name: String = "mcp-pins.json") throws {
         guard !name.isEmpty, !name.contains("/"), name != ".", name != "..", data.count <= 1_048_576 else {

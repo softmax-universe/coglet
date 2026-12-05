@@ -81,6 +81,25 @@ fn hello(path: &Path, surface: &str) -> UnixStream {
     stream
 }
 
+fn send_surface(stream: &mut UnixStream, value: &Value) {
+    let raw = coglet_runtime::cbor(value).unwrap();
+    stream.write_all(&(raw.len() as u32).to_be_bytes()).unwrap();
+    stream.write_all(&raw).unwrap();
+}
+
+fn receive_surface(stream: &mut UnixStream) -> Value {
+    let mut size = [0; 4];
+    stream.read_exact(&mut size).unwrap();
+    let size = u32::from_be_bytes(size) as usize;
+    assert!((1..=coglet_runtime::SURFACE_MAX_FRAME).contains(&size));
+    let mut raw = vec![0; size];
+    stream.read_exact(&mut raw).unwrap();
+    coglet_types::decode_profile(&raw)
+        .unwrap()
+        .deserialized()
+        .unwrap()
+}
+
 fn persist_epoch(path: &Path, surface: &str, epoch: u64) {
     let mut stream = hello(path, surface);
     for value in [
@@ -321,6 +340,64 @@ fn app_bootstrap_serves_both_bindings_and_refuses_unsigned_control_without_relea
         catalog,
     )
     .unwrap();
+}
+
+#[test]
+fn ordinary_app_listeners_refuse_mcp_capabilities_and_grants_and_dispatch_speech() {
+    let mut install = Installation::new();
+    let blocked = "7".repeat(32);
+    let speech = "8".repeat(32);
+    install.setup["initial_actions"] = json!([
+        {"coglet":OWNER,"id":blocked,"capability":"mcp.call","deadline":50_000_000,
+         "correlation_id":blocked,"args":{"server":"absent","tool":"absent","args_json":"{}"}},
+        {"coglet":OWNER,"id":speech,"capability":"speech.speak_chunk","deadline":50_000_000,
+         "correlation_id":speech,"args":{"stream":"1".repeat(32),"chunk":0,"text":"hello","final":true}}
+    ]);
+    install.setup["initial_effect_ids"]["actions"] = json!([blocked, speech]);
+    std::fs::write(
+        install.root().join("setup.json"),
+        serde_json::to_vec(&install.setup).unwrap(),
+    )
+    .unwrap();
+    let (mut process, control) = install.start(Path::new(env!("CARGO_BIN_EXE_softmax-runtime")));
+    let speech_caps = json!({"type":"capabilities","body":{"revision":1,"clock":1000,
+        "entries":[{"name":"speech.control","events":[],"reads":[],"actions":["speech.speak_chunk"],
+          "exclusive":["audio.speaker"],"schemas":{"speech.speak_chunk":"https://coglet.dev/spec/messages/speech.schema.json#/$defs/speak-chunk"}}],
+        "correlation_id":"2".repeat(32)}});
+    let mcp_caps = json!({"type":"capabilities","body":{"revision":1,"clock":1000,
+        "entries":[{"name":"mcp.bridge","events":[],"reads":["mcp.accounts"],"actions":[],
+          "exclusive":[],"schemas":{"mcp.accounts":"https://softmax.com/schemas/mcp/v1#mcp-accounts-result"}}],
+        "correlation_id":"2".repeat(32)}});
+    let grant = |operation, resources: &[&str]| {
+        json!({"type":"grants","body":{"epoch":1,
+        "entries":[{"coglet":OWNER,"operations":[operation],"resources":resources,"expires":10_000_000}],
+        "correlation_id":"3".repeat(32)}})
+    };
+    for (path, identity) in [("run/f", FACE), ("run/a", APP)] {
+        let path = install.root().join(path);
+        let mut peer = hello(&path, identity);
+        send_surface(&mut peer, &mcp_caps);
+        // A terminal capability refusal closes immediately, without a grant
+        // or a half-close from the peer.
+        assert_eq!(peer.read(&mut [0]).unwrap(), 0);
+        let mut peer = hello(&path, identity);
+        send_surface(&mut peer, &speech_caps);
+        send_surface(&mut peer, &grant("mcp.accounts", &[]));
+        assert_eq!(peer.read(&mut [0]).unwrap(), 0);
+    }
+
+    let mut peer = hello(&install.root().join("run/f"), FACE);
+    send_surface(&mut peer, &speech_caps);
+    send_surface(&mut peer, &grant("speech.speak_chunk", &["audio.speaker"]));
+    // The earlier MCP action is for a different attachment. It must neither
+    // be dispatched nor head-of-line block valid speech on this listener.
+    let action = receive_surface(&mut peer);
+    assert_eq!(action["type"], "act");
+    assert_eq!(action["body"]["action"]["id"], speech);
+    drop((peer, control));
+    wait(&mut process);
+    let wal = coglet_runtime::DurableStore::open(&install.root().join("state.wal")).unwrap();
+    assert!(wal.state().unwrap()["dispatches"][blocked].is_null());
 }
 
 mod signed {

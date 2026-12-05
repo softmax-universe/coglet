@@ -153,6 +153,7 @@ pub struct SurfaceSession {
     /// gate no new dispatch is even prepared while it is not enabled, and the
     /// transport re-checks it at the physical write (see `socket.rs`).
     gate: Option<std::sync::Arc<crate::output_lease::OutputGate>>,
+    pub(crate) native_mcp_only: bool,
     #[cfg(unix)]
     native_mcp: Option<std::sync::Arc<crate::native_mcp::NativeMcpAuthority>>,
     #[cfg(unix)]
@@ -268,8 +269,11 @@ impl SurfaceSession {
         if let Some(authority) = &self.native_mcp {
             return authority.permits_operation(operation);
         }
-        let _ = operation;
-        true
+        self.allows_ordinary_capability(operation)
+    }
+
+    pub(super) fn allows_ordinary_capability(&self, name: &str) -> bool {
+        !self.native_mcp_only || !name.starts_with("mcp.")
     }
 
     pub(crate) fn check_transport_dispatch(
@@ -362,6 +366,7 @@ impl SurfaceSession {
             service: None,
             sent_dispatches: BTreeSet::new(),
             gate: None,
+            native_mcp_only: false,
             #[cfg(unix)]
             native_mcp: None,
             #[cfg(unix)]

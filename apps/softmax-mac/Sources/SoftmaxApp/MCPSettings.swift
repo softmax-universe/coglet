@@ -25,6 +25,11 @@ final class MCPSettingsOwner: ObservableObject {
     private var authentication: LAContext?
     private var reviewAlert: NSAlert?
 
+    private var supportRoot: URL {
+        FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0]
+            .appendingPathComponent("Softmax")
+    }
+
     init(runtime: RuntimeHost) { self.runtime = runtime }
 
     func loadReviewInventory() {
@@ -34,8 +39,11 @@ final class MCPSettingsOwner: ObservableObject {
             let verified = try MCPSignedBundle.verify()
             guard verified.inventory.isEmpty else { throw MCPProvisioningError.unsafeConfiguration }
             _ = try MCPInstalledContext.load(runtimeDirectory: runtime.directory, expectedCatalogPin: verified.catalogPin)
+            _ = try MCPPrivateStore.runDirectory(in: supportRoot, createIfMissing: false)
             installationChecked = true
             status = "Off — no MCP servers or accounts configured"
+        } catch MCPProvisioningError.unsafeFilesystem {
+            status = "Off — the Softmax support directory and any existing run directory must be private"
         } catch {
             status = "Off — a signed app and a pinned MCP runtime installation are required"
         }
@@ -54,6 +62,7 @@ final class MCPSettingsOwner: ObservableObject {
                 guard let control = runtime.mcpControl() else { throw MCPProvisioningError.unavailable }
                 let runtimeGeneration = runtime.generation
                 let installed = try MCPInstalledContext.load(runtimeDirectory: runtime.directory, expectedCatalogPin: verified.catalogPin)
+                _ = try MCPPrivateStore.runDirectory(in: supportRoot, createIfMissing: false)
                 let operations = MCPAppOperationSelection.unconfigured
                 let alert = NSAlert()
                 alert.messageText = "Review MCP metadata access"
@@ -70,6 +79,7 @@ final class MCPSettingsOwner: ObservableObject {
                 }
                 if reviewAlert === alert { reviewAlert = nil }
                 guard response == .alertFirstButtonReturn, generation == current else { return }
+                _ = try MCPPrivateStore.runDirectory(in: supportRoot, createIfMissing: false)
                 let context = LAContext(); authentication = context
                 guard try await context.evaluatePolicy(.deviceOwnerAuthentication,
                     localizedReason: "Approve the displayed installed coglet's finite MCP operations for 5 minutes"),
@@ -86,6 +96,10 @@ final class MCPSettingsOwner: ObservableObject {
                 }
                 try await start(installed: installed, verified: fresh,
                                 control: control, deadline: deadline, epoch: current)
+            } catch MCPProvisioningError.unsafeFilesystem {
+                guard generation == current else { return }
+                shutdown()
+                status = "Off — the Softmax support directory and any existing run directory must be private"
             } catch {
                 guard generation == current else { return }
                 shutdown()
@@ -96,11 +110,8 @@ final class MCPSettingsOwner: ObservableObject {
 
     private func start(installed: MCPInstalledContext, verified: MCPSignedBundle.Verified,
                        control: RuntimeMCPControl, deadline: UInt64, epoch: UUID) async throws {
-        let support = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0]
-        let root = support.appendingPathComponent("Softmax")
-        _ = try MCPPrivateStore(directory: root)
-        let run = root.appendingPathComponent("run")
-        _ = try MCPPrivateStore(directory: run)
+        let root = supportRoot
+        let run = try MCPPrivateStore.runDirectory(in: root, createIfMissing: true)
         let session = run.appendingPathComponent("mcp-" + UUID().uuidString.prefix(8))
         let socket = session.path + "/mcp.sock"
         guard socket.utf8.count < 104 else { throw MCPProvisioningError.unsafeFilesystem }

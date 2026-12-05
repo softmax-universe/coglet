@@ -164,6 +164,7 @@ pub(super) fn open(args: &[String]) -> Result<AppService, String> {
         .into_iter()
         .map(|(path, binding, uid)| {
             SurfaceListener::bind(std::path::Path::new(path), uid, binding)?
+                .with_native_mcp_only()
                 .with_service(service.clone())
         })
         .collect::<Result<Vec<_>, String>>()?;

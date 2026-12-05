@@ -354,6 +354,9 @@ impl SurfaceSession {
             {
                 return Err("sandbox requires exactly one supervisor-bound pilot".into());
             }
+            if !self.allows_ordinary_capability(name) {
+                return Err("MCP capability requires native attachment".into());
+            }
             if self.withholds(name) {
                 return Err("extension entry unavailable at negotiated 0.1".into());
             }
@@ -374,6 +377,9 @@ impl SurfaceSession {
                     if self.native_mcp.is_some() && crate::native_mcp::mcp_operation(name).is_none()
                     {
                         return Err("non-MCP operation on native MCP link".into());
+                    }
+                    if !self.allows_ordinary_capability(name) {
+                        return Err("MCP operation requires native attachment".into());
                     }
                     if self.withholds(name) {
                         return Err("extension operation unavailable at negotiated 0.1".into());

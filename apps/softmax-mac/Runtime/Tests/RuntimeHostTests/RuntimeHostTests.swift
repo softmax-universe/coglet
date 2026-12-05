@@ -34,34 +34,42 @@ final class RuntimeHostTests: XCTestCase {
     @MainActor func testNativeRuntimeBootsWithMCPManifestAndControlWithoutMCPOnFace() async throws {
         let source = try XCTUnwrap(ProcessInfo.processInfo.environment["SOFTMAX_ECHO_INSTALL"])
         let root = FileManager.default.temporaryDirectory.appendingPathComponent("runtime-mcp-" + UUID().uuidString)
-        try Self.provision(root, from: source)
-        let host = RuntimeHost(directory: root)
         addTeardownBlock { try? FileManager.default.removeItem(at: root) }
-        addTeardownBlock { @MainActor in await Self.stopForTeardown(host) }
-        let configuration = root.appendingPathComponent("runtime.json")
-        var config = try XCTUnwrap(JSONSerialization.jsonObject(with: Data(contentsOf: configuration)) as? [String: Any])
-        var setup = try XCTUnwrap(config["setup"] as? [String: Any])
-        var manifest = try XCTUnwrap(setup["manifest"] as? [String: Any])
-        var required = try XCTUnwrap(manifest["required_capabilities"] as? [String])
-        required += ["mcp.accounts", "mcp.write_call"]
-        manifest["required_capabilities"] = required
-        setup["manifest"] = manifest
-        setup["contract_profile"] = "surface-0.2"
-        config["setup"] = setup
-        let resources = URL(fileURLWithPath: #filePath)
-            .deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent()
-            .deletingLastPathComponent().appendingPathComponent("Resources/Catalogs")
-        config["trusted_extension_catalog"] = ["json": try String(contentsOf: resources.appendingPathComponent("mcp.catalog.v1.json"), encoding: .utf8),
-                                               "sha256": AppSurfaceProvisioning.mcpCatalogPin]
-        try JSONSerialization.data(withJSONObject: config).write(to: configuration)
-        host.automaticallyPolls = false
-        await host.start()
-        XCTAssertEqual(host.state, .running, host.errorMessage ?? "")
-        XCTAssertNotNil(host.mcpControl())
-        await host.submitTranscript("Face still runs", generation: host.generation)
-        XCTAssertEqual(host.actions.first?.capability, "speech.speak_chunk")
-        await host.stop()
-        XCTAssertNil(host.mcpControl())
+        for needsMCP in [true, false] {
+            let directory = root.appendingPathComponent(needsMCP ? "requires-mcp" : "speech-only")
+            try Self.provision(directory, from: source)
+            let host = RuntimeHost(directory: directory)
+            addTeardownBlock { @MainActor in await Self.stopForTeardown(host) }
+            let configuration = directory.appendingPathComponent("runtime.json")
+            var config = try XCTUnwrap(JSONSerialization.jsonObject(with: Data(contentsOf: configuration)) as? [String: Any])
+            var setup = try XCTUnwrap(config["setup"] as? [String: Any])
+            var manifest = try XCTUnwrap(setup["manifest"] as? [String: Any])
+            var required = try XCTUnwrap(manifest["required_capabilities"] as? [String])
+            if needsMCP { required += ["mcp.accounts", "mcp.write_call"] }
+            manifest["required_capabilities"] = required
+            setup["manifest"] = manifest
+            setup["contract_profile"] = "surface-0.2"
+            config["setup"] = setup
+            let resources = URL(fileURLWithPath: #filePath)
+                .deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent()
+                .deletingLastPathComponent().appendingPathComponent("Resources/Catalogs")
+            config["trusted_extension_catalog"] = ["json": try String(contentsOf: resources.appendingPathComponent("mcp.catalog.v1.json"), encoding: .utf8),
+                                                   "sha256": AppSurfaceProvisioning.mcpCatalogPin]
+            try JSONSerialization.data(withJSONObject: config).write(to: configuration)
+            host.automaticallyPolls = false
+            await host.start()
+            XCTAssertEqual(host.state, .running, host.errorMessage ?? "")
+            XCTAssertNotNil(host.mcpControl())
+            await host.submitTranscript("Test Face scheduling", generation: host.generation)
+            XCTAssertEqual(host.state, .running, host.errorMessage ?? "")
+            if needsMCP {
+                XCTAssertTrue(host.actions.isEmpty, "required MCP grants cannot be satisfied by Face")
+            } else {
+                XCTAssertEqual(host.actions.first?.capability, "speech.speak_chunk")
+            }
+            await host.stop()
+            XCTAssertNil(host.mcpControl())
+        }
     }
 
     @MainActor func testNativeEarlyBoundaryFailureReleasesRuntimeForFreshHost() async throws {

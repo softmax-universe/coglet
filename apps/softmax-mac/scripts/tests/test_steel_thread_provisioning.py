@@ -24,6 +24,33 @@ class SteelThreadProvisioningTests(unittest.TestCase):
         self.fake_hub.write_text("#!/bin/sh\necho '{}'\n", encoding="utf-8")
         self.fake_hub.chmod(0o700)
 
+    def test_creates_private_softmax_parent_under_normal_umask(self):
+        runtime = self.tmp / "Application Support" / "Softmax" / "runtime"
+        previous = os.umask(0o022)
+        try:
+            installer._prepare_runtime_directory(runtime)
+        finally:
+            os.umask(previous)
+        self.assertEqual(runtime.parent.stat().st_mode & 0o7777, 0o700)
+        self.assertEqual(runtime.stat().st_mode & 0o7777, 0o700)
+
+    def test_refuses_existing_unsafe_softmax_parent_without_repair(self):
+        parent = self.tmp / "Softmax"
+        parent.mkdir()
+        parent.chmod(0o755)
+        with self.assertRaises(ValueError):
+            installer._prepare_runtime_directory(parent / "runtime")
+        self.assertEqual(parent.stat().st_mode & 0o7777, 0o755)
+        self.assertFalse((parent / "runtime").exists())
+        parent.rmdir()
+        actual = self.tmp / "actual"
+        actual.mkdir(mode=0o700)
+        parent.symlink_to(actual, target_is_directory=True)
+        with self.assertRaises(OSError):
+            installer._prepare_runtime_directory(parent / "runtime")
+        self.assertTrue(parent.is_symlink())
+        self.assertFalse((actual / "runtime").exists())
+
     def test_rejects_bad_identities_and_existing_runtime_without_building(self):
         with self.assertRaises(ValueError):
             installer.install(

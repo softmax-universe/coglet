@@ -95,6 +95,26 @@ final class MCPProvisioningTests: XCTestCase {
         XCTAssertEqual(s.st_mode & 0o777, 0o600); XCTAssertEqual(s.st_mode & S_IFMT, S_IFREG)
         XCTAssertThrowsError(try store.write(Data(), name: "../escape"))
     }
+    func testPreAuthRunDirectoryCheckRefusesUnsafeParentWithoutChangingIt() throws {
+        let base = try temporary(); defer { try? FileManager.default.removeItem(at: base) }
+        let root = base.appendingPathComponent("Softmax")
+        XCTAssertThrowsError(try MCPPrivateStore.runDirectory(in: root, createIfMissing: false))
+        XCTAssertFalse(FileManager.default.fileExists(atPath: root.path))
+        XCTAssertEqual(mkdir(root.path, 0o755), 0)
+        XCTAssertEqual(chmod(root.path, 0o755), 0)
+        XCTAssertThrowsError(try MCPPrivateStore.runDirectory(in: root, createIfMissing: false))
+        var info = stat()
+        XCTAssertEqual(lstat(root.path, &info), 0)
+        XCTAssertEqual(info.st_mode & 0o7777, 0o755)
+        XCTAssertEqual(chmod(root.path, 0o700), 0)
+        let run = try MCPPrivateStore.runDirectory(in: root, createIfMissing: false)
+        XCTAssertFalse(FileManager.default.fileExists(atPath: run.path))
+        XCTAssertEqual(try MCPPrivateStore.runDirectory(in: root, createIfMissing: true), run)
+        XCTAssertEqual(chmod(run.path, 0o755), 0)
+        XCTAssertThrowsError(try MCPPrivateStore.runDirectory(in: root, createIfMissing: false))
+        XCTAssertThrowsError(try MCPPrivateStore.runDirectory(in: root, createIfMissing: true))
+    }
+
     func testUnsafeDirectoryAndSymlinkAreRefused() throws {
         let root = try temporary(); defer { try? FileManager.default.removeItem(at: root) }
         XCTAssertThrowsError(try MCPPrivateStore(directory: root))

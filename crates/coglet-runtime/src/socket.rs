@@ -34,6 +34,7 @@ pub struct SurfaceListener {
     inode: u64,
     device: u64,
     peer_uid: u32,
+    native_mcp_only: bool,
     binding: SurfaceBinding,
     service: Option<std::sync::Arc<std::sync::Mutex<crate::RuntimeService>>>,
     gate: Option<Arc<OutputGate>>,
@@ -68,6 +69,7 @@ impl SurfaceListener {
             inode: meta.ino(),
             device: meta.dev(),
             peer_uid,
+            native_mcp_only: false,
             binding,
             service: None,
             gate: None,
@@ -76,15 +78,25 @@ impl SurfaceListener {
         Ok(result)
     }
     pub fn serve_one(&self) -> Result<()> {
-        let (stream, _) = self.listener.accept().map_err(|e| e.to_string())?;
-        serve_with_service(
-            stream,
+        let (mut stream, _) = self.listener.accept().map_err(|e| e.to_string())?;
+        serve_with_service_to_until(
+            &mut stream,
             self.peer_uid,
             self.binding.clone(),
             self.service.clone(),
             self.gate.clone(),
+            &mut std::io::stderr(),
+            None,
+            self.native_mcp_only,
         )
     }
+
+    /// Reserve MCP for the separately authenticated, finite native attachment.
+    pub fn with_native_mcp_only(mut self) -> Self {
+        self.native_mcp_only = true;
+        self
+    }
+
     /// ADR-0033: every byte this listener writes passes the output gate at the
     /// moment of exposure. Without a gate the legacy behavior is unchanged.
     pub fn with_output_gate(mut self, gate: Arc<OutputGate>) -> Self {
@@ -213,6 +225,7 @@ impl OutboundAdapterSession {
             // joining; listener diagnostics retain their existing behavior.
             &mut std::io::sink(),
             Some(deadline),
+            false,
         )
     }
 }
@@ -338,7 +351,9 @@ fn serve_with_service_to(
     gate: Option<Arc<OutputGate>>,
     writer: &mut dyn Write,
 ) -> Result<()> {
-    serve_with_service_to_until(stream, peer_uid, binding, service, gate, writer, None)
+    serve_with_service_to_until(
+        stream, peer_uid, binding, service, gate, writer, None, false,
+    )
 }
 #[allow(clippy::too_many_arguments)]
 fn serve_with_service_to_until(
@@ -349,6 +364,7 @@ fn serve_with_service_to_until(
     gate: Option<Arc<OutputGate>>,
     writer: &mut dyn Write,
     lifetime_deadline: Option<Instant>,
+    native_mcp_only: bool,
 ) -> Result<()> {
     // Authenticate kernel-supplied credentials, not a claimed hello identity.
     #[cfg(target_os = "linux")]
@@ -370,6 +386,7 @@ fn serve_with_service_to_until(
     } else {
         SurfaceSession::new(binding)
     };
+    session.native_mcp_only = native_mcp_only;
     if let Some(gate) = &gate {
         session = session.with_output_gate(gate.clone());
     }
