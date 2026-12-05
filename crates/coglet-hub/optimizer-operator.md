@@ -162,7 +162,7 @@ installs only hash-locked dependencies exported from `sim/uv.lock`, compiles a
 bounded real Rust pilot bound to its actual manifest identity, and constructs
 the R3 Builder through protected live CI acquisition (no fixture CI envelope).
 Fault-injection controls are isolated fixtures, not new candidate attempts in
-one deployment. The command also explicitly executes seven joined native installed
+one deployment. The command also explicitly executes nine joined native installed
 controls (`tests/promotion/world_installed.rs`): a genuine live-CI R3 compiled
 Gridbot candidate uses both authenticated world/replay reports, competes for one
 receiver-created basis reservation and actually applies through encrypted
@@ -194,6 +194,45 @@ restore, live authority recovery after restart, healthy native probation, native
 Mac execution or policy freeze. In
 particular, the existing R3 publication CI inventory does not yet seal this
 separate world target as the final six-gate acceptance proof.
+
+The eighth control retains one genuine compiled Gridbot evaluation and calls the
+original live authority's production `executable_policy`/`compatibility` boundaries
+with an expanded-capability manifest or an additional state-migration plan. Both
+code maps pass the existing structural code validator, but differ from the exact
+protected reviewed tree. Keeping the old binding and rebinding to each actual
+changed tree both refuse. Each changed identity also reaches actual Kernel proposal
+admission and retains an exact rejected audit/receipt pair; no changed build is
+imported. Complete sole-Store contents and receiver boundary remain unchanged
+except those two pairs, with no reservations, signing or dispatch.
+This qualifies exact reviewed-code substitution refusal only: it does not execute
+or authenticate a replacement candidate, infer arbitrary state incompatibility,
+prove admission-level rejection of a reviewed incompatible build, or undo data.
+Those semantic/migration qualification gaps remain explicit.
+
+The ninth control uses `SupervisorEvidenceSession` and
+`Operator::new_with_supervisor_clock`, binding the original authority to the same
+sole Store and real OS boot/continuous-ms domain. The session uses the EXISTING
+supervisor clock anchor and committed write-ahead pending guard; no second clock
+registry or authority-report recovery is introduced. Callback sampling serializes
+behind a local mutex and only READS the committed guard/anchor, so it can execute
+inside an existing Store writer without writer reentry. Boot drift, regression,
+sampler/read errors or guard uncertainty latch refusal. Pending remains committed
+through every source user, including installed qualification and restore permission.
+Connection reopen retains the same live Operator/source, not a fresh Instant.
+
+Retire ALL source users before consuming `session.finish(&mut store)` on the
+bounded executor outside a Kernel/Store transaction. Reference accounting refuses
+retirement while any callback can run. Healthy retirement samples under the writer
+and atomically commits high-water/audit/guard release; fault or failed audit leaves
+fault/pending terminal. Drop and SIGKILL never release pending. A new sampler/session
+cannot recover an abandoned clock. Ordinary `Kernel::promotion_time` observations
+are mutually exclusive with this session; native probation's separate durable
+claim/clock is unchanged. The native test retains the owner through actual applied
+receipt; its deliberate final drop leaves pending, not a successful retirement.
+Private clock tests cover actual SIGKILL, reopen, source lifetime, audit failure,
+injected epoch/regression/sampler refusal and real OS-domain writer-safe reads.
+These controls do NOT qualify changed-epoch native probation recovery, seamless
+host authority restart, or arbitrary concurrent promotion-time observers.
 
 The existing receiver unconditionally revokes its output gate before applying a
 code patch (`../coglet-runtime/src/manage_patch_receiver.rs`). Even a gate never enabled before the

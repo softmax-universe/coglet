@@ -70,6 +70,36 @@ async fn native_world_stale_evidence_and_generation_overflow_refuse_without_acti
     .expect("bounded native freshness and allocator controls");
 }
 
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+#[ignore = "explicit authentic CI + compiled native world; exact reviewed-code compatibility controls"]
+async fn native_world_reviewed_code_substitutions_refuse_without_activation() {
+    tokio::time::timeout(
+        Duration::from_secs(180),
+        super::exercise_mode(
+            None,
+            false,
+            false,
+            Some("gridbot-reviewed-code-compatibility"),
+        ),
+    )
+    .await
+    .expect("bounded native reviewed-code compatibility controls");
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+#[ignore = "explicit compiled native world; original OS-domain evidence session across Store reopen and actual activation"]
+async fn native_world_durable_evidence_session_applies_without_clock_reconstruction() {
+    tokio::time::timeout(
+        Duration::from_secs(180),
+        super::exercise_mode(None, false, false, Some("gridbot-durable-evidence-session")),
+    )
+    .await
+    .expect("bounded original durable evidence-session activation");
+}
+
+#[path = "world_compatibility_controls.rs"]
+mod compatibility_controls;
+
 #[path = "world_admission_atomic.rs"]
 mod admission_atomic;
 #[path = "world_approval_controls.rs"]
@@ -165,6 +195,8 @@ pub async fn exercise(
         7 => "gridbot-human-approved",
         8 => "gridbot-approval-revoked-before-promote",
         9 => "gridbot-approval-revoked-before-dispatch",
+        10 => "gridbot-reviewed-code-compatibility",
+        11 => "gridbot-durable-evidence-session",
         _ if std::env::var_os(managed_restart::CHILD_ENV).is_some() => "gridbot-restart",
         _ if late_ack => "gridbot-late-ack",
         _ => world,
@@ -210,6 +242,7 @@ pub async fn exercise(
         .optimizer_build("repo:game", Some(base.clone()), &revision)
         .unwrap();
     let scope = qualified.scope().clone();
+    let reviewed_files = qualified.files().clone();
     assert_ne!(scope.candidate, base);
     assert_ne!(json!(scope.wasm_sha256), original["executable_sha256"]);
     let passed = world == "gridbot";
@@ -220,26 +253,33 @@ pub async fn exercise(
     // Protected monotonic embedding clock; never frozen wall time during the
     // world execution. Bounds are fixed before the candidate's one attempt.
     let clock = Arc::new(NativeClock::new());
-    let operator = Operator::new(
-        OperatorPin {
-            uid,
-            actor: actor.clone(),
-            scope: scope.clone(),
-            replay: suite.pin().unwrap(),
-            ticket: None,
-            epoch: 1,
-            expires_at_ms: 60_100,
-        },
-        ed25519_dalek::SigningKey::from_bytes(&[67; 32]).verifying_key(),
-        epoch.clone(),
-        {
+    let durable_clock = (clock_fault == 11).then(|| {
+        coglet_hub::kernel::promotion::SupervisorEvidenceSession::begin(&mut store).unwrap()
+    });
+    let expires_at_ms = durable_clock.as_ref().map_or(60_100, |session| {
+        session.now_ms().unwrap().checked_add(60_000).unwrap()
+    });
+    let pin = OperatorPin {
+        uid,
+        actor: actor.clone(),
+        scope: scope.clone(),
+        replay: suite.pin().unwrap(),
+        ticket: None,
+        epoch: 1,
+        expires_at_ms,
+    };
+    let factory = ed25519_dalek::SigningKey::from_bytes(&[67; 32]).verifying_key();
+    let operator = if let Some(session) = &durable_clock {
+        Operator::new_with_supervisor_clock(pin, factory, epoch.clone(), session)
+    } else {
+        Operator::new(pin, factory, epoch.clone(), {
             let clock = clock.clone();
             Arc::new(move || clock.sample())
-        },
-    )
+        })
+    }
     .unwrap();
     let human = ed25519_dalek::SigningKey::from_bytes(&[69; 32]);
-    let operator = if clock_fault >= 7 {
+    let operator = if matches!(clock_fault, 7..=9) {
         operator
             .with_human_approval_pin(
                 coglet_hub::build::operator::HumanApprovalPin::new(human.verifying_key(), 60_000)
@@ -253,11 +293,35 @@ pub async fn exercise(
     let authority = operator
         .evaluate_world(&mut store, &peer, qualified, suite, None)
         .unwrap();
-    let authority = Arc::new(if clock_fault >= 7 {
+    let authority = Arc::new(if matches!(clock_fault, 7..=9) {
         approval_controls::approve(authority, &human, &actor, &scope, evidence_label)
     } else {
         authority
     });
+    if let Some(session) = &durable_clock {
+        let mut reopened = rusqlite::Connection::open(root.join("kernel.db")).unwrap();
+        let tx = reopened
+            .transaction_with_behavior(rusqlite::TransactionBehavior::Immediate)
+            .unwrap();
+        use coglet_hub::kernel::promotion::PromotionAuthority;
+        assert!(authority.now_ms().unwrap() >= authority.report().checked_at_ms);
+        tx.commit().unwrap();
+        assert!(session.now_ms().unwrap() >= authority.report().checked_at_ms);
+        let (boot, micros) = coglet_runtime::supervisor_clock_sample().unwrap();
+        let retained: (String, bool, bool) = reopened.query_row(
+            "SELECT s.boot,c.pending,s.faulted FROM promotion_supervisor_clock s JOIN promotion_clock_check c ON c.singleton=s.singleton", [],
+            |r| Ok((r.get(0)?,r.get(1)?,r.get(2)?)),
+        ).unwrap();
+        assert_eq!(retained, (boot, true, false));
+        assert!(micros / 1000 >= authority.report().checked_at_ms);
+        if let Some(evidence) = std::env::var_os("COGLET_M3_EVIDENCE_DIR") {
+            let directory = std::path::PathBuf::from(evidence).join(evidence_label);
+            std::fs::create_dir_all(&directory).unwrap();
+            std::fs::write(directory.join("durable-evidence-session.json"), serde_json::to_vec(&json!({
+                "boot":retained.0,"pending":retained.1,"faulted":retained.2,"expires_at_ms":expires_at_ms,
+                "report":authority.report(),"limitation":"same live Operator/source retained across Store reopen; no authority recovery after host death; owner drop leaves pending"})).unwrap()).unwrap();
+        }
+    }
     assert_eq!(
         authority.report().status,
         if passed { "passed" } else { "rejected" }
@@ -267,7 +331,7 @@ pub async fn exercise(
         .await
         .unwrap();
     let policy = json!({"version":"0.1","status":"DRAFT","coglet":target,"revision":revision,
-        "control_role":"application","human_approval":clock_fault >= 7,
+        "control_role":"application","human_approval":matches!(clock_fault, 7..=9),
         "gates":[{"kind":"journal_replay","suite":"native-world-v1","max_age_ms":10000},
                  {"kind":"headless_game","suite":"native-world-v1","max_age_ms":10000}],
         "probation":{"window_ms":1000,"health_interval_ms":10,"health_timeout_ms":100,
@@ -283,8 +347,34 @@ pub async fn exercise(
     let mut proposal = json!({"version":"0.1","op":"propose","correlation_id":"c2".repeat(16),
         "coglet":target,"candidate":scope.candidate,"base":base,"expected_generation":generation,
         "policy_revision":revision,"gates":authority.reports().collect::<Vec<_>>()});
-    if clock_fault >= 7 {
+    if matches!(clock_fault, 7..=9) {
         proposal["approval_ref"] = json!("approval:native-human-decision");
+    }
+    if clock_fault == 10 {
+        compatibility_controls::prove(
+            kernel,
+            root,
+            handler,
+            &reader,
+            &original,
+            authority.clone(),
+            &caller,
+            &proposal,
+            &scope,
+            &reviewed_files,
+            evidence_label,
+        )
+        .await;
+        let db = rusqlite::Connection::open(root.join("kernel.db")).unwrap();
+        retain_evidence(
+            evidence_label,
+            &store,
+            &db,
+            &proposal,
+            None,
+            &authority.report().evidence_ref,
+        );
+        return;
     }
     policy_controls::role_and_tamper(
         kernel,

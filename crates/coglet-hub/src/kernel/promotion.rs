@@ -28,11 +28,15 @@ mod reservation;
 #[cfg(unix)]
 pub mod restore;
 mod supervisor_clock;
+#[cfg(all(unix, feature = "optimizer-operator"))]
+mod supervisor_evidence;
 pub use admission::{
     BoundaryIntent, BuiltCandidate, PromotionAuthority, PromotionBoundary, PromotionCaller,
     TicketLink, TicketRules,
 };
 pub use supervisor_clock::SupervisorTime;
+#[cfg(all(unix, feature = "optimizer-operator"))]
+pub use supervisor_evidence::SupervisorEvidenceSession;
 
 impl crate::Kernel {
     /// Trusted-local Optimizer revocation: serialize with dispatch's existing

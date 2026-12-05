@@ -13,6 +13,13 @@ pub struct SupervisorTime {
     continuous_ms: u64,
 }
 impl SupervisorTime {
+    #[cfg(all(unix, feature = "optimizer-operator"))]
+    pub(super) fn from_evidence(boot: String, continuous_ms: u64) -> Self {
+        Self {
+            boot,
+            continuous_ms,
+        }
+    }
     pub fn boot_identity(&self) -> &str {
         &self.boot
     }
@@ -47,7 +54,7 @@ pub(super) fn initialize(db: &Connection) -> Result<()> {
     Ok(())
 }
 
-fn integer(s: &str) -> Result<u64> {
+pub(super) fn integer(s: &str) -> Result<u64> {
     let n = s.parse::<u64>().map_err(|_| Error::Invalid)?;
     if n.to_string() != s {
         return Err(Error::Invalid);
@@ -61,7 +68,7 @@ fn integer(s: &str) -> Result<u64> {
 /// observed regression just because its diagnostic could not be persisted.
 /// A competing observation may refuse while the owner is in flight; it cannot
 /// clear the guard or manufacture a definitive crash diagnosis.
-fn begin_check(db: &mut Connection) -> Result<()> {
+pub(super) fn begin_check(db: &mut Connection) -> Result<()> {
     let tx = db.transaction_with_behavior(TransactionBehavior::Immediate)?;
     let check: Option<(bool, bool)> = tx
         .query_row(
@@ -108,7 +115,7 @@ fn begin_check(db: &mut Connection) -> Result<()> {
 /// Sampling occurs AFTER IMMEDIATE writer admission, so blocked writers cannot
 /// bring a stale pre-lock sample into the retained high-water. Exposed only within
 /// this module until a transition can share this exact transaction and audit.
-fn sample_and_commit(
+pub(super) fn sample_and_commit(
     db: &mut Connection,
     sample: impl FnOnce() -> Result<(String, u64)>,
 ) -> Result<SupervisorTime> {

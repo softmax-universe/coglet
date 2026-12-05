@@ -403,6 +403,18 @@ impl Operator {
         }
         Ok(basis)
     }
+    /// Trusted-local OS-domain clock bound to the SAME sole Store as the existing
+    /// authority epoch. Retain the session and this original Operator; no report
+    /// import or new source after process death can recover a pending session.
+    pub fn new_with_supervisor_clock(
+        pin: OperatorPin,
+        factory: VerifyingKey,
+        epoch: Arc<AuthorityEpoch>,
+        session: &crate::kernel::promotion::SupervisorEvidenceSession,
+    ) -> Result<Self> {
+        let source = session.source_for_store_path(&epoch.path)?;
+        Self::new(pin, factory, epoch, source)
+    }
     pub fn new(
         pin: OperatorPin,
         factory: VerifyingKey,
