@@ -18,22 +18,31 @@ provider-to-native shortcut or direct coglet invocation is introduced.
 
 ## Exact consumer and trusted binding
 
-The reserved consumer is `browser-work` version 1, a deterministic sandboxed
-coglet, with exact principal:
+The reserved consumer role is `browser-work` version 1, a deterministic
+sandboxed coglet. Its registered identity is the exact deployment-pinned
+`coglet:<64 lowercase hex public-key bytes>` principal, called `browser_executor`
+in this contract. It MUST equal the public key of the provisioned consumer's
+signing key, with authenticated delegation/registration under existing WorkRouter
+rules. A hash of the role name, artifact digest, speaker label or manifest ID is
+NOT a substitute for that identity; no private key may be derived from this
+public role name. This contract-only change creates no key or registration and
+therefore supplies no fictional enrolled principal.
 
-`coglet:25bfb91144ffa6151146272bb9f4465539baeae63c0810a4eff5e0b5559bccd6`
-
-This is a reserved protocol identity (SHA-256 of UTF-8 `coglet/browser-work/v1`),
-not a code digest, publisher certificate, enrollment proof or an assertion that
-this consumer already exists. The implementation must install reviewed Wasm,
-retain its separate artifact digest, authenticate registration of this exact
-principal, and reject any existing conflicting registration. A name/string or
-manifest alone is not registration. The principal may not be rebound to a
-memory/fast-loop, MCP, macOS or arbitrary replacement executor.
+Required Invariant: trusted startup configuration must carry one complete closed
+binding record: role `browser-work/v1`, exact `browser_executor`, reviewed Wasm
+SHA-256, exact authenticated browser adapter principal, intent/browser catalog
+SHA-256 pins and positive binding generation. All values are mandatory and
+byte-exact, never wildcards or runtime discovery. Registration must associate
+that exact key-backed principal with the reviewed Wasm artifact and reject
+conflicting registrations. Both origin and executor sides must pin the same
+record before admission. There is one browser executor per binding generation;
+its concrete key is deployment data, not a second contract design decision.
+A name/string or manifest alone is not registration. The principal may not be
+rebound to a memory/fast-loop, MCP, macOS or arbitrary replacement executor.
 
 Required Invariant: the only accepted provider alias is exact ASCII `browser`.
-Trusted startup binding maps it to the principal above, the reviewed consumer
-artifact and the exact authenticated S4a adapter identity/catalog pin. No case
+Trusted startup binding maps it to that exact `browser_executor`, the reviewed
+consumer artifact and the authenticated S4a adapter identity/catalog pin. No case
 folding, trimming, wildcard, endpoint discovery or provider-selected principal is
 allowed. Face resolves the alias once before admission; WorkRouter independently
 checks the installed binding and retains its generation. A mismatch refuses
@@ -53,7 +62,7 @@ ask/remember/recall alternative is unchanged:
 The seven identity/deadline fields retain exactly the types and meaning in
 [the current intent CDDL](../spec/messages/intent.cddl). `request` equals the
 original action ID; owner is runtime-stamped and must match the payload. The
-resolved executor must equal the reserved principal. `app` is forbidden on all
+resolved executor must equal the binding's exact `browser_executor`. `app` is forbidden on all
 other kinds. `intent.assign` carries this same request, not a rewritten command.
 No new fields are added to report/complete/cancel; they keep their existing
 closed tuple/status/error shapes. The encoded request remains bounded by 8,192
