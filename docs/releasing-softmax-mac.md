@@ -27,10 +27,16 @@ backup; notarization uses the existing ASC key selected by
 `~/.appstoreconnect/asc.env`, independently validated with `notarytool history`
 before provision. The initial app-specific-password probe failed; it is not used.
 Do not export other identities or rotate shared Apple credentials for this app.
-The separate Ed25519 key is backed up at AWS Secrets Manager (softmax-org,
-`us-east-1`) **`coglet/softmax-mac/sparkle-ed25519`**, JSON `private_key` and
-`public_key`. Its public half is pinned in `Info.plist` and `release_policy.py`.
-Re-run provisioning by reusing that secret, never silently generating a replacement.
+Keep the Ed25519 backup in Nexus Secrets as
+`company/COGLET_SOFTMAX_MAC_SPARKLE_ED25519` with JSON fields `private_key` and
+`public_key`. For routine provisioning, recover the current key there and verify
+its public half against `Info.plist` and `release_policy.py`.
+
+For an intentional rotation, update both public pins in one reviewed PR. Update
+`SOFTMAX_MAC_SPARKLE_PRIVATE_KEY` to the matching seed after the PR merges and before
+pushing the next release tag. Use the existing Apple Developer ID for the rotation
+release and verify the new DMG before sharing it with users. Retire the superseded
+backup after checking its consumers.
 
 Only the tag job receives signing secrets; pull-request proof jobs use disposable
 update keys. The temporary keychain and P12 are removed in `finally`, and the prior

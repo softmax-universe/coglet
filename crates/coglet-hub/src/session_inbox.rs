@@ -169,17 +169,22 @@ impl SessionInbox {
             });
             // Deadline is checked inside the fence after writer acquisition.
             // Outer timeout cancels the waiter, not an already running worker.
-            timeout_at(
-                deadline,
+            bounded_reply(
                 fenced::drive(request, io, fence, deadline, Arc::new(permit)),
+                deadline,
             )
-            .await
-            .map_err(|_| InboxError::Deadline)??
+            .await?
         } else {
-            timeout_at(deadline, self.session.request(request))
-                .await
-                .map_err(|_| InboxError::Deadline)?
-                .map_err(|_| InboxError::Unavailable)?
+            bounded_reply(
+                async {
+                    self.session
+                        .request(request)
+                        .await
+                        .map_err(|_| InboxError::Unavailable)
+                },
+                deadline,
+            )
+            .await?
         };
         if reply["type"] != "reply" {
             return Err(InboxError::Refused);
@@ -284,6 +289,26 @@ impl SessionInbox {
         }
     }
 }
+fn request_timeout_ms(remaining: Duration) -> u64 {
+    // Session owns a relative millisecond timeout. Flooring can expire it before
+    // our absolute deadline and turn deadline exhaustion into Unavailable.
+    remaining.as_nanos().div_ceil(1_000_000).clamp(1, 60000) as u64
+}
+
+async fn bounded_reply(
+    io: impl std::future::Future<Output = Result<Value>>,
+    deadline: Instant,
+) -> Result<Value> {
+    let result = timeout_at(deadline, io).await;
+    // Tokio polls the inner future before its timer. A ready Session error or
+    // fenced worker result can therefore win even when observed after expiry.
+    // Keep deadline precedence for both errors and late successful replies.
+    if Instant::now() >= deadline {
+        return Err(InboxError::Deadline);
+    }
+    result.map_err(|_| InboxError::Deadline)?
+}
+
 // Convert numbers explicitly: workspace feature unification may enable JSON's
 // arbitrary_precision private Serialize representation, which is not profile CBOR.
 fn profile(

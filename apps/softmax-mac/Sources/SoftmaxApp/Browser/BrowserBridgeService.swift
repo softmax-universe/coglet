@@ -9,33 +9,60 @@ import SoftmaxScreen
 
 /// Settings-backed policy. Default-deny: nothing is enabled and no origin is allowed until the
 /// person opts in. Stored values are canonical http(s) origins only.
-public final class BrowserPolicyStore: @unchecked Sendable {
+public final class BrowserPolicyStore: BrowserPolicyAuthority, @unchecked Sendable {
     private let defaults: UserDefaults
+    // Settings mutation, coherent snapshots, and the final nonce send share one lock.
+    // Recursive only for the property's read/modify/write helpers below; no async work
+    // or consent UI runs while holding it.
+    private let lock = NSRecursiveLock()
+    private var revision: UInt64 = 0
     public init(defaults: UserDefaults = .standard) { self.defaults = defaults }
 
-    private func list(_ key: String) -> [String] { (defaults.stringArray(forKey: key) ?? []).filter { BrowserOrigin.canonicalOrigin($0) == $0 } }
+    private func list(_ key: String) -> [String] {
+        lock.withLock { (defaults.stringArray(forKey: key) ?? []).filter { BrowserOrigin.canonicalOrigin($0) == $0 } }
+    }
+    private func set(_ value: [String], forKey key: String) {
+        lock.withLock {
+            guard (defaults.stringArray(forKey: key) ?? []) != value else { return }
+            revision &+= 1
+            defaults.set(value, forKey: key)
+        }
+    }
 
     public var enabledBrowsers: Set<BrowserKind> {
-        get { Set((defaults.stringArray(forKey: "browser.enabled") ?? []).compactMap(BrowserKind.init(rawValue:))) }
-        set { defaults.set(newValue.map(\.rawValue).sorted(), forKey: "browser.enabled") }
+        get { lock.withLock { Set((defaults.stringArray(forKey: "browser.enabled") ?? []).compactMap(BrowserKind.init(rawValue:))) } }
+        set { set(newValue.map(\.rawValue).sorted(), forKey: "browser.enabled") }
     }
-    public var allowedOrigins: [String] { get { list("browser.allowed") } set { defaults.set(newValue, forKey: "browser.allowed") } }
-    public var blockedOrigins: [String] { get { list("browser.blocked") } set { defaults.set(newValue, forKey: "browser.blocked") } }
-    public var sensitiveOrigins: [String] { get { list("browser.sensitive") } set { defaults.set(newValue, forKey: "browser.sensitive") } }
-    public var uploadRoots: [String] { get { defaults.stringArray(forKey: "browser.uploadRoots") ?? [] } set { defaults.set(newValue, forKey: "browser.uploadRoots") } }
+    public var allowedOrigins: [String] { get { list("browser.allowed") } set { set(newValue, forKey: "browser.allowed") } }
+    public var blockedOrigins: [String] { get { list("browser.blocked") } set { set(newValue, forKey: "browser.blocked") } }
+    public var sensitiveOrigins: [String] { get { list("browser.sensitive") } set { set(newValue, forKey: "browser.sensitive") } }
+    public var uploadRoots: [String] { get { lock.withLock { defaults.stringArray(forKey: "browser.uploadRoots") ?? [] } } set { set(newValue, forKey: "browser.uploadRoots") } }
 
     public func snapshot() -> BrowserPolicySnapshot {
-        BrowserPolicySnapshot(allowedOrigins: allowedOrigins, blockedOrigins: blockedOrigins,
-                              sensitiveOrigins: sensitiveOrigins, uploadRoots: uploadRoots)
+        lock.withLock {
+            BrowserPolicySnapshot(allowedOrigins: allowedOrigins, blockedOrigins: blockedOrigins,
+                                  sensitiveOrigins: sensitiveOrigins, uploadRoots: uploadRoots, revision: revision)
+        }
+    }
+
+    public func dispatch(ifCurrent snapshot: BrowserPolicySnapshot, _ send: () throws -> Void) throws {
+        try lock.withLock {
+            guard self.snapshot() == snapshot else {
+                throw BrowserBridgeError.permissionDenied("browser policy changed during confirmation")
+            }
+            // Linearization point: a Settings revocation either wins before this send,
+            // or follows an already-dispatched effect (which cannot be rolled back).
+            try send()
+        }
     }
 
     @discardableResult
     public func addAllowedOrigin(_ text: String) -> Bool {
         guard let origin = BrowserOrigin.canonicalOrigin(text.trimmingCharacters(in: .whitespacesAndNewlines)) else { return false }
-        if !allowedOrigins.contains(origin) { allowedOrigins.append(origin) }
+        lock.withLock { if !allowedOrigins.contains(origin) { allowedOrigins.append(origin) } }
         return true
     }
-    public func removeAllowedOrigin(_ origin: String) { allowedOrigins.removeAll { $0 == origin } }
+    public func removeAllowedOrigin(_ origin: String) { lock.withLock { allowedOrigins.removeAll { $0 == origin } } }
 }
 
 /// Writes/removes `com.softmax.browser.json` for ONE browser, only on explicit opt-in, listing
@@ -122,7 +149,7 @@ public final class BrowserBridgeService: ObservableObject {
         self.installer = manifestInstaller ?? BrowserManifestInstaller(hostExecutable: hostExecutable)
         self.enabled = store.enabledBrowsers
         let policy = store
-        self.adapter = BrowserBridgeAdapter(policy: { policy.snapshot() }, consent: consent, eventHandler: eventHandler)
+        self.adapter = BrowserBridgeAdapter(policy: { policy.snapshot() }, consent: consent, eventHandler: eventHandler, policyAuthority: policy)
     }
 
     public func unavailableReason(_ kind: BrowserKind) -> String? {
