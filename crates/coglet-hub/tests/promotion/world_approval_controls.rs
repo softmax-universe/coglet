@@ -129,10 +129,11 @@ pub(super) async fn revoke_before_promote(
             authority,
         )
         .await;
-    // The reservation bridge itself may reject before creating a receipt. Such
-    // an error is not invented into an audited admission response.
+    // Generation reservation intentionally precedes authority admission. A
+    // revoked authority can burn one value, never sign/dispatch. If the final
+    // audit clock refuses, do not invent an admission receipt for that error.
     let result = match result {
-        Err(coglet_hub::Error::Denied) => json!({"reservation":"permission_denied"}),
+        Err(coglet_hub::Error::Denied) => json!({"admission":"permission_denied"}),
         Ok(bytes) => {
             let reply = coglet_proto::wire::decode(&bytes).unwrap();
             super::policy_controls::rejected_record(
@@ -150,11 +151,31 @@ pub(super) async fn revoke_before_promote(
     let after = super::admission_atomic::custody(&db);
     for ((table, old), (other, new)) in before.iter().zip(&after) {
         assert_eq!(table, other);
-        if !matches!(table.as_str(), "audit" | "promotion_receipts") {
+        if !matches!(
+            table.as_str(),
+            "audit"
+                | "promotion_receipts"
+                | "promotion_signing_watermarks"
+                | "promotion_signing_reservations"
+                | "promotion_installed_bases_v1"
+        ) {
             assert_eq!(old, new, "revoked promote changed {table}");
         }
     }
     assert_eq!(before.len(), after.len());
+    let (count, burned, reserved, installed): (i64, String, String, String) = db.query_row(
+        "SELECT count(*),w.generation,r.generation,b.generation FROM promotion_signing_watermarks w JOIN promotion_signing_reservations r ON r.target=w.target JOIN promotion_installed_bases_v1 b ON b.operation_id=r.operation_id WHERE r.request_id=?1",
+        [request["correlation_id"].as_str().unwrap()], |r|Ok((r.get(0)?,r.get(1)?,r.get(2)?,r.get(3)?))).unwrap();
+    let next = original["generation"]
+        .as_u64()
+        .unwrap()
+        .checked_add(1)
+        .unwrap()
+        .to_string();
+    assert_eq!(
+        (count, burned, reserved, installed),
+        (1, next.clone(), next.clone(), next)
+    );
     assert_eq!(
         db.query_row(
             "SELECT count(*) FROM promotion_unsigned_intents_v1",
@@ -174,7 +195,7 @@ pub(super) async fn revoke_before_promote(
     retain(
         root,
         label,
-        json!({"phase":"before_promote","request":request,"result":result,"receiver":original,"epoch":2,"signing_calls":0}),
+        json!({"phase":"before_promote","request":request,"result":result,"receiver":original,"epoch":2,"signing_calls":0,"burned_reservations":1}),
     );
 }
 
