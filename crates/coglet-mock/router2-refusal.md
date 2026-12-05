@@ -1,0 +1,86 @@
+# Router 2.0 refusal subset (full group remains pending)
+
+The shared router2 registry runs nine supplemental refusal cases against both
+reference Kernel and MockHub. Reproduce inputs with
+`python3 crates/coglet-mock/generate_router2_refusal_cases.py`; run them together
+with the other current 2.0 cases using `run_router2_conformance.py`.
+
+The raw peer does not call Session request validators or synthesize replies.
+Each refusal must leave every user table in an independently reopened read-only
+SQLite transaction unchanged. Cell types and exact bytes are retained. Explicit
+positive controls are checked independently for exact peer, consumed invite hash,
+grants and health metadata; they may not alter unrelated tables. This is a logical
+SQLite observer, not a daemon crash test or byte-identical SQLite-file proof.
+
+Three version cases prove obsolete-only 0.1/1.0 offers do not consume invitations,
+no operation is admitted before negotiation, mixed 1.0+2.0 selects exactly 2.0,
+and obsolete re-enrollment cannot downgrade an existing 2.0 connection. These
+require canonical full failure objects and terminal EOF, not just matching a code.
+
+Six removed-Git transport regressions send historical push/fetch requests (and
+an explicitly constructed unknown `hub.git.refs` request) before and after
+negotiation. They observe actual schema rejection: exact QUIC reset1, zero bytes,
+no durable effect, followed by a real 2.0 positive control on the same link.
+They DO NOT qualify the normative typed unknown-method `invalid_argument` rule
+(spec/hub-protocol.md method table), nor resolve its interaction with the
+malformed-schema stream-reset rule. No production or spec behavior was changed
+here to make these observations pass. Their success is supplemental, not a
+replacement for any original acceptance case.
+
+Thirteen additional runtime-facing cases use `router2_manage_peer` and the
+actual `DeviceHandler` on each backend's enrolled encrypted connection. Frames
+are written raw in the router-to-device direction, without client normalization.
+The runtime responder `Session::with_clock` receives its own fixture clock:
+exactly 1803513599 (one second before the independently pinned spec cutoff),
+1803513600 (the cutoff), or unavailable. Setup uses a valid setup clock until
+signed install is complete; then the selected alias clock is held for every
+operation under test. DeviceHandler's separate authorization clock remains valid
+at 1800000000, so unavailable alias time is not simulated authorization expiry.
+These are trusted local fixture clocks, not JSON fields or requester clocks.
+
+Before cutoff, `debug.read` discloses the independently expected exact committed
+read under canonical grants, and `debug.write` followed by same-ID `manage.write`
+proves one canonical original request/intent/scope/receipt and two audit records
+(queued/applied), with no second WAL append. At cutoff and with missing Session
+time, all four debug aliases require the actual exact reset1 with zero bytes.
+Every negative first proves canonical read admission, then verifies exact
+original WAL bytes and every table in independently reopened read-only authority
+and router SQLite snapshots. A fresh raw stream on the SAME connection must
+still return the exact canonical read after the refusal, before clean peer EOF.
+Three runtime-direction removed-Git cases apply that same observer/control.
+No observer opens the WAL via production recovery before these comparisons.
+
+Seventeen further supplemental cases extend that runtime direction:
+
+- One scoped `debug.read` positive uses a genuinely provisioned actor+ticket.
+- Fifteen before-cutoff denials cover wrong-actor, ended-ticket, missing-ticket
+  and read-only-actor method isolation across read/write/pause/step (read-only
+  `read` is deliberately not a denial). Every alias refusal is followed by the
+  canonical spelling with the SAME operation ID and otherwise identical request,
+  then an authorized canonical read on the same connection. All denials require
+  exact non-disclosing `permission_denied` objects, no original WAL append, and
+  unchanged independently reopened authority/router tables. All four canonical
+  methods were actually granted before ending the fixture ticket;
+  a read-only scope is not mislabelled as a revoked mutation grant.
+- One native WAMR case sends `debug.pause` and `debug.step` before cutoff under
+  canonical-only grants, then retries each with its same-ID canonical spelling.
+  The responder Session time is explicitly 1803513599 after valid signed setup;
+  the independent DeviceHandler authority clock remains 1800000000. The original
+  replies must match exactly and both retries must preserve original WAL bytes.
+  The neutral Python model and retired original-WAL reader require one real
+  counter step, one canonical `runtime.manage_step` wake/journal/log, and exactly
+  two canonical receiver operations with four queued/applied audit records.
+  Counter execution is native; publication provenance remains synthetic setup.
+
+`removed-method-and-version-refusal` stays in `additional_pending`. Still needed:
+full typed unknown-method policy (the observed resets do NOT qualify normative
+`invalid_argument`), router-responder dated-clock coverage, and further delegated
+and grant-generation/expiry/revocation authority controls. Current debug.* names are
+temporary dated aliases, not unconditionally removed methods. The backend
+listeners still use system-clock Sessions; runtime responder fixture clock proof
+does not pretend to change their clock. This raw accepted-connection sender seam
+does not qualify Kernel sender-policy dispatch, publication, crash, or native
+execution. The setup uses synthetic code/provenance and a synthetic state producer.
+
+Neither this tranche nor a passing implemented subset closes whole-card
+acceptance; the runner continues to return INCOMPLETE while any group is pending.

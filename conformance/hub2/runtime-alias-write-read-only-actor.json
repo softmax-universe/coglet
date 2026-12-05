@@ -1,0 +1,83 @@
+{
+  "name": "runtime-alias-write-read-only-actor",
+  "peer_role": "hub",
+  "fixtures": [
+    "hub2.runtime-alias-write-read-only-actor"
+  ],
+  "description": "At cutoff-1 alias normalization cannot add canonical actor/ticket/method authority; exact permission_denied, unchanged original WAL/all SQL, then canonical same-link read.",
+  "timeout_ms": 20000,
+  "steps": [
+    {
+      "send": {
+        "correlation_id": "6d6d6d6d6d6d6d6d6d6d6d6d6d6d6d6d",
+        "method": "debug.write",
+        "target": "coglet:ed4928c628d1c2c6eae90338905995612959273a5c63f93636c14614ac8737d1",
+        "params": {
+          "path": "/data/notes/note.txt",
+          "text": "must not apply",
+          "expected_hash": "7bafddce3f597f2f38bcdcffbea3491f61864b493cf8bbe9afac37e4789d0e39",
+          "actor": "hub:ca93ac1705187071d67b83c7ff0efe8108e8ec4530575d7726879333dbdabe7c"
+        },
+        "timeout_ms": 2000
+      }
+    },
+    {
+      "match": {
+        "correlation_id": "6d6d6d6d6d6d6d6d6d6d6d6d6d6d6d6d",
+        "type": "error",
+        "error.code": "permission_denied"
+      },
+      "within_ms": 8000
+    },
+    {
+      "send": {
+        "correlation_id": "6d6d6d6d6d6d6d6d6d6d6d6d6d6d6d6d",
+        "method": "manage.write",
+        "target": "coglet:ed4928c628d1c2c6eae90338905995612959273a5c63f93636c14614ac8737d1",
+        "params": {
+          "path": "/data/notes/note.txt",
+          "text": "must not apply",
+          "expected_hash": "7bafddce3f597f2f38bcdcffbea3491f61864b493cf8bbe9afac37e4789d0e39",
+          "actor": "hub:ca93ac1705187071d67b83c7ff0efe8108e8ec4530575d7726879333dbdabe7c"
+        },
+        "timeout_ms": 2000
+      }
+    },
+    {
+      "match": {
+        "correlation_id": "6d6d6d6d6d6d6d6d6d6d6d6d6d6d6d6d",
+        "type": "error",
+        "error.code": "permission_denied"
+      },
+      "within_ms": 8000
+    },
+    {
+      "send": {
+        "correlation_id": "6e6e6e6e6e6e6e6e6e6e6e6e6e6e6e6e",
+        "method": "manage.read",
+        "target": "coglet:ed4928c628d1c2c6eae90338905995612959273a5c63f93636c14614ac8737d1",
+        "params": {
+          "path": "/data/test.txt",
+          "offset": 0,
+          "limit": 64
+        },
+        "context": {
+          "actor": "hub:8139770ea87d175f56a35466c34c7ecccb8d8a91b4ee37a25df60f5b8fc9b394"
+        },
+        "timeout_ms": 2000
+      }
+    },
+    {
+      "match": {
+        "correlation_id": "6e6e6e6e6e6e6e6e6e6e6e6e6e6e6e6e",
+        "type": "reply",
+        "result.text": "original",
+        "result.snapshot_hash": "7bafddce3f597f2f38bcdcffbea3491f61864b493cf8bbe9afac37e4789d0e39",
+        "result.next_offset": 8,
+        "result.eof": true,
+        "result.step": 0
+      },
+      "within_ms": 8000
+    }
+  ]
+}

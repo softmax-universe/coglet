@@ -1,5 +1,6 @@
 //! Trusted-local in-process receiver basis -> authenticated Optimizer authority ->
-//! reserved installed R3 publication. No transport/apply/restart qualification.
+//! reserved installed R3 publication -> real encrypted receiver activation.
+//! Dev-only provisioning evidence; not hosted qualification or daemon restart.
 use coglet_hub::{
     Kernel, Store,
     build::operator::{AuthorityEpoch, Operator, OperatorPin},
@@ -38,6 +39,34 @@ pub async fn exercise(
     handler: &DeviceHandler,
     executor: &Executor,
     session: &coglet_proto::transport::Session,
+) {
+    exercise_control(k, root, fixture, uid, handler, executor, session, false).await;
+}
+
+// Used by the separate dual-listener integration target.
+#[allow(dead_code)]
+pub async fn exercise_lost_ack(
+    k: &Kernel,
+    root: &Path,
+    fixture: &Path,
+    uid: u32,
+    handler: &DeviceHandler,
+    executor: &Executor,
+    session: &coglet_proto::transport::Session,
+) {
+    exercise_control(k, root, fixture, uid, handler, executor, session, true).await;
+}
+
+#[allow(clippy::too_many_arguments)]
+async fn exercise_control(
+    k: &Kernel,
+    root: &Path,
+    fixture: &Path,
+    uid: u32,
+    handler: &DeviceHandler,
+    executor: &Executor,
+    session: &coglet_proto::transport::Session,
+    lost_ack: bool,
 ) {
     let recipe = &executor.recipes[0];
     let target = &recipe.target.coglet;
@@ -217,7 +246,7 @@ pub async fn exercise(
     let snapshot = store
         .installed_promotion_snapshot(&sign.operation_id)
         .unwrap();
-    let signer = Arc::new(PublicationOnly {
+    let signer = Arc::new(InstalledBoundary {
         candidate: Mutex::new(Some(candidate)),
         root: root.into(),
         sign: sign.clone(),
@@ -225,19 +254,53 @@ pub async fn exercise(
         key: executor.key.clone(),
         calls: AtomicUsize::new(0),
     });
-    // Dispatch owns the real signing claim. The test-owned boundary deliberately
-    // refuses transmission AFTER publication: successor activation belongs to B.
-    assert!(
+    // Dispatch owns the one-shot signing claim and sends the retained bytes to
+    // the actual DeviceHandler. Queued is not an activation observation.
+    let first = k
+        .dispatch_promotion(
+            target,
+            &sign.operation_id,
+            session.clone(),
+            authority.clone(),
+            signer.clone(),
+        )
+        .await;
+    let mut result = if lost_ack {
+        assert!(
+            matches!(first, Err(coglet_hub::Error::Unavailable)),
+            "lost receiver reply must remain uncertain: {first:?}"
+        );
+        // Same operation and exact retained bytes: dispatch queries the
+        // receiver receipt instead of signing or transmitting another patch.
         k.dispatch_promotion(
             target,
             &sign.operation_id,
             session.clone(),
-            authority,
-            signer.clone()
+            authority.clone(),
+            signer.clone(),
         )
         .await
-        .is_err()
-    );
+        .unwrap()
+    } else {
+        first.unwrap()
+    };
+    let deadline = tokio::time::Instant::now() + std::time::Duration::from_secs(20);
+    while result["result"]["state"] == "queued" {
+        assert!(tokio::time::Instant::now() < deadline, "{result}");
+        tokio::task::yield_now().await;
+        result = k
+            .dispatch_promotion(
+                target,
+                &sign.operation_id,
+                session.clone(),
+                authority.clone(),
+                signer.clone(),
+            )
+            .await
+            .unwrap();
+    }
+    assert_eq!(result["type"], "reply", "{result}");
+    assert_eq!(result["result"]["state"], "applied", "{result}");
     assert_eq!(signer.calls.load(Ordering::SeqCst), 1);
     let artifact = store
         .build_artifact(uid, &sign.operation_id)
@@ -272,14 +335,70 @@ pub async fn exercise(
         .unwrap()
         .unwrap();
     assert_eq!(artifact, reopened);
+    let installed = handler
+        .installed_patch_basis(target, &reader)
+        .await
+        .unwrap();
+    assert_ne!(installed.tree(), base);
     assert_eq!(
-        handler
-            .installed_patch_basis(target, &reader)
-            .await
+        installed.tree(),
+        artifact.signed["revision"].as_str().unwrap()
+    );
+    assert_eq!(installed.applied_generation(), generation);
+    assert_eq!(installed.files(), prepared.files());
+    let applied = AppliedClient::new(AppliedBinding {
+        socket: fixture.join("producer"),
+        producer_uid: uid,
+        principal: "m3-consumer".into(),
+        actor: reader.actor.clone(),
+        target: target.clone(),
+        ticket: None,
+        generation,
+        commit: installed.tree().into(),
+        executable_sha256: scope.wasm_sha256.clone(),
+        router: hub.to_string(),
+    })
+    .unwrap()
+    .attest()
+    .await
+    .unwrap();
+    assert_eq!(applied.result(), installed.applied());
+    assert_eq!(applied.result()["code"]["operation_id"], sign.operation_id);
+    assert_eq!(
+        applied.result()["code"]["scope"],
+        json!({"actor":reader.actor,"method":"manage.patch"})
+    );
+    // Unlike the coordinator's cached terminal retry below, this MUST traverse
+    // encrypted transport and query the receiver under the original actor/ID.
+    let receipt = session
+        .request(json!({"method":"hub.receipt","target":target,
+        "timeout_ms":2000,"correlation_id":"c2".repeat(16),
+        "context":{"actor":reader.actor},"params":{"operation_id":sign.operation_id}}))
+        .await
+        .unwrap();
+    assert_eq!(receipt["type"], "reply", "{receipt}");
+    assert_eq!(receipt["result"], applied.result()["receipt"]);
+    // A freshly opened coordinator reconciles the same operation without a
+    // second signing callback, and exact publication bytes remain unchanged.
+    let recovered = Kernel::open(root, hub, Arc::new(|| Some(super::NOW))).unwrap();
+    let retried = recovered
+        .dispatch_promotion(
+            target,
+            &sign.operation_id,
+            session.clone(),
+            authority,
+            signer.clone(),
+        )
+        .await
+        .unwrap();
+    assert_eq!(retried, result);
+    assert_eq!(signer.calls.load(Ordering::SeqCst), 1);
+    assert_eq!(
+        store
+            .build_artifact(uid, &sign.operation_id)
             .unwrap()
-            .tree(),
-        base,
-        "no transmitted or applied outcome is fabricated"
+            .unwrap(),
+        artifact
     );
     std::fs::write(recipe.target.source_root.join("guest.wat"), original_source).unwrap();
     std::fs::write(
@@ -288,7 +407,7 @@ pub async fn exercise(
     )
     .unwrap();
 }
-struct PublicationOnly {
+struct InstalledBoundary {
     candidate: Mutex<Option<Candidate>>,
     root: PathBuf,
     sign: SignRequest,
@@ -296,7 +415,7 @@ struct PublicationOnly {
     key: iroh::SecretKey,
     calls: AtomicUsize,
 }
-impl PromotionBoundary for PublicationOnly {
+impl PromotionBoundary for InstalledBoundary {
     fn prepare(
         &self,
         binding: &GateBinding,
@@ -306,8 +425,10 @@ impl PromotionBoundary for PublicationOnly {
         assert_eq!(generation, self.sign.generation);
         assert_eq!(binding.base, self.sign.base);
         let mut store = Store::open(self.root.join("kernel.db"))?;
+        let retained = store.installed_promotion_snapshot(&self.sign.operation_id)?;
         let authority = Authority::open(self.root.join("kernel.db"))?;
-        self.candidate
+        let artifact = self
+            .candidate
             .lock()
             .unwrap()
             .take()
@@ -320,6 +441,10 @@ impl PromotionBoundary for PublicationOnly {
                 &authority,
                 || Some(super::NOW),
             )?;
-        Err(coglet_hub::Error::Denied)
+        Ok(BoundaryIntent {
+            sha256: super::hash(&artifact.patch),
+            patch: artifact.patch,
+            base_files: retained.snapshot().files.clone(),
+        })
     }
 }
