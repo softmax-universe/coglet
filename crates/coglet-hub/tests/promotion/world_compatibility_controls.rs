@@ -112,8 +112,14 @@ pub(super) async fn prove(
             original,
             "permission_denied",
         );
+        let encode_binding = |b: &GateBinding| {
+            json!({
+                "coglet":b.coglet,"repo":b.repo,"candidate":b.candidate,"base":b.base,
+                "policy_revision":b.policy_revision,"wasm_sha256":b.wasm_sha256,
+            })
+        };
         controls.push(json!({"request":request,"response":response,"audit":audit,"mode":mode,"changed_code":changed,"changed_tree":changed_tree,
-            "original_binding":binding,"changed_binding":wrong_binding,"result":"permission_denied"}));
+            "original_binding":encode_binding(&binding),"changed_binding":encode_binding(&wrong_binding),"result":"permission_denied"}));
     }
     assert_eq!(
         handler

@@ -735,6 +735,25 @@ pub async fn exercise(
         artifact
     );
     assert_eq!(current.applied()["code"]["patch"], artifact.signed);
+    if let Some(clock_session) = &durable_clock {
+        let final_now = clock_session.now_ms().unwrap();
+        let guard: (bool, bool, bool) = db.query_row(
+            "SELECT c.pending,c.reported,s.faulted FROM promotion_clock_check c JOIN promotion_supervisor_clock s ON s.singleton=c.singleton", [],
+            |r| Ok((r.get(0)?,r.get(1)?,r.get(2)?)),
+        ).unwrap();
+        assert_eq!(
+            guard,
+            (true, false, false),
+            "actual activation never clears the evidence-session guard"
+        );
+        assert!(final_now >= authority.report().checked_at_ms && final_now < expires_at_ms);
+        if let Some(evidence) = std::env::var_os("COGLET_M3_EVIDENCE_DIR") {
+            let directory = std::path::PathBuf::from(evidence).join(evidence_label);
+            std::fs::write(directory.join("post-activation-clock.json"), serde_json::to_vec(&json!({
+                "pending":guard.0,"reported":guard.1,"faulted":guard.2,"now_ms":final_now,"operation":operation,
+                "generation":next,"receipt":receipt["result"],"limitation":"original session remains live; deliberate owner drop does not retire pending"})).unwrap()).unwrap();
+        }
+    }
     retain_evidence(
         evidence_label,
         &store,
