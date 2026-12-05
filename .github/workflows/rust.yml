@@ -289,6 +289,9 @@ jobs:
         run: |
           python3 coglets/memory/test_check.py
           python3 coglets/memory/check.py --out "$RUNNER_TEMP/memory-native"
+          cargo test --locked --manifest-path hosted-memory/Cargo.toml
+          cargo clippy --locked --manifest-path hosted-memory/Cargo.toml --all-targets -- -D warnings
+          cargo fmt --manifest-path hosted-memory/Cargo.toml -- --check
       - name: Retain standalone memory native evidence
         if: always() && needs.source.outputs.memory-required == 'true'
         uses: actions/upload-artifact@v4

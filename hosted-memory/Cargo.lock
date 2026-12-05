@@ -427,6 +427,7 @@ dependencies = [
  "anyhow",
  "coglet-hub",
  "coglet-memory",
+ "coglet-proto",
  "coglet-runtime",
  "hex",
  "libc",
