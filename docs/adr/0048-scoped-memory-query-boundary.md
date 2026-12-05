@@ -293,7 +293,7 @@ index state. They are immutable integrity-pinned data, never authorization. No
 second database, upstream push, automatic deletion, new key, external disclosure,
 rollback resistance or physical SQLite file-size ceiling is implied.
 
-Hard logical limits are **8 MiB per capsule, 128 MiB per target and 512 MiB across
+Hard logical limits are **8 MiB per capsule, 256 MiB per target and 512 MiB across
 the Store, including outstanding reservations**. Admission reserves capacity for
 both the admitted command and its maximum prepared capsule **before consuming a
 permanent command ID**, in the same Immediate transaction as intent and audit.
@@ -304,6 +304,16 @@ no timeout, failed step, restart or expired grant releases them. Retained histor
 is not deleted to make room. Refuse at capacity without consuming the new ID.
 Retain the 1,024-continuation-epoch bound and guest/index bounds; this is bounded
 custody, not an indefinite-runtime claim.
+
+The target allowance is increased from the original 128 MiB to 256 MiB: the
+representative hosted workload retains approximately 16 MiB of actual command
+and prepared payload per epoch, exhausting the old allowance after eight epochs.
+This explicitly changes only the target logical-byte allowance, not its accounting
+semantics. The 512 MiB Store ceiling, 8 MiB capsule ceiling, independent row limits,
+reservation-before-ID admission, and immutable no-delete history remain unchanged.
+No persisted configuration, profile digest, identity or existing capsule is
+rewritten; existing targets retain exact custody. This bounded allowance provides
+additional continuation headroom, not unbounded long-lived operation.
 
 A **genuinely new command** with a new ID and current full-union Query authority
 may validate and mount a **complete** historical state after its predecessor's
