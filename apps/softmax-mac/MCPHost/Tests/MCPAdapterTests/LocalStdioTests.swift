@@ -429,6 +429,38 @@ final class LocalStdioTests: MCPHostTestCase {
         XCTAssertNotNil(try call(s, c, "info")["pid"] as? Int)
     }
 
+    func testDeadlineAfterPollFollowingPartialWriteRetiresReusedChild() throws {
+        let armed = Latch(false), expired = Latch(false), prefixSize = Latch(0)
+        let supervisor = LocalStdioSupervisor(unconfinedForTesting: true, writeSizeForTesting: { offset, remaining in
+            guard armed.value else { return remaining }
+            if offset == 0 { return 1 }
+            prefixSize.value = offset
+            expired.value = true
+            return remaining
+        })
+        supervisors.append(supervisor)
+        let c = try config()
+        let oldPID = try XCTUnwrap(try call(supervisor, c, "info")["pid"] as? Int)
+        let token = MCPCancellationToken {
+            if expired.value { throw MCPFailure("deadline_exceeded") }
+        }
+
+        armed.value = true
+        XCTAssertThrowsError(try supervisor.request(configuration: c, method: "tools/call",
+            params: Data(#"{"name":"echo","arguments":{}}"#.utf8), timeout: 5, token: token)) {
+            XCTAssertEqual(($0 as? MCPFailure)?.code, "deadline_exceeded")
+        }
+        armed.value = false
+        XCTAssertEqual(prefixSize.value, 1, "the reused child received a nonempty prefix before the deadline cutoff")
+        XCTAssertTrue(supervisor.runningServerIDs.isEmpty)
+        let oldProcess = kill(pid_t(oldPID), 0)
+        let oldProcessError = errno
+        XCTAssertEqual(oldProcess, -1)
+        XCTAssertEqual(oldProcessError, ESRCH, "the failed exchange must reap the old child")
+        let newPID = try XCTUnwrap(try call(supervisor, c, "info")["pid"] as? Int)
+        XCTAssertNotEqual(newPID, oldPID)
+    }
+
     func testIdleServersAreReapedAndRespawned() throws {
         let s = makeSupervisor(idle: 0.3)
         let c = try config()

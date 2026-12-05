@@ -201,6 +201,7 @@ public final class LocalStdioSupervisor: @unchecked Sendable {
     private let maxFrameBytes: Int
     private let scrub: @Sendable (String) -> String
     private let unconfinedForTesting: Bool
+    private let writeSizeForTesting: (@Sendable (Int, Int) -> Int)?
 
     private let tableLock = NSLock()
     private var table: [String: Slot] = [:]
@@ -233,10 +234,12 @@ public final class LocalStdioSupervisor: @unchecked Sendable {
         maxFrameBytes: Int = 4 * 1024 * 1024,
         scrub: @escaping @Sendable (String) -> String = { $0 },
         unconfinedForTesting: Bool,
-        reapQueue: DispatchQueue = DispatchQueue(label: "softmax.mcphost.localstdio.stop", qos: .utility)
+        reapQueue: DispatchQueue = DispatchQueue(label: "softmax.mcphost.localstdio.stop", qos: .utility),
+        writeSizeForTesting: (@Sendable (Int, Int) -> Int)? = nil
     ) {
         self.unconfinedForTesting = unconfinedForTesting
         self.reapQueue = reapQueue
+        self.writeSizeForTesting = writeSizeForTesting
         let idle = idleSeconds.isFinite ? max(0, idleSeconds) : 300
         self.idleNanos = UInt64(min(idle, 86_400 * 30) * 1_000_000_000)
         self.maxFrameBytes = max(1024, maxFrameBytes)
@@ -294,14 +297,14 @@ public final class LocalStdioSupervisor: @unchecked Sendable {
         }
         let deadline = Deadline(seconds: timeout)
         let prepared = try Prepared(configuration: configuration, method: method, params: params, maxFrameBytes: maxFrameBytes)
-        try cancelled(token)
+        try checkCancellation(token)
 
         let slot = try lockedSlot(for: prepared.config.id, deadline: deadline, token: token)
         defer { slot.io.unlock() }
         // Runs before the unlock above: a one-shot (secret-bearing) child dies inside
         // this slot's critical section, never touching a successor's child.
         defer { if terminateAfter { terminate(slot) } }
-        try cancelled(token) // stop may have landed while queued behind another request
+        try checkCancellation(token) // stop may have landed while queued behind another request
         let epoch = slot.stopEpoch
 
         // Fingerprint (config) change, on-disk executable change, or a dead child:
@@ -317,7 +320,7 @@ public final class LocalStdioSupervisor: @unchecked Sendable {
         if let existing = slot.process {
             // A reused child is guarded by this request's token too.
             do { guardRegistration = try token.register { [existing] in existing.killGroup() } }
-            catch { throw LocalStdioError.stopped }
+            catch let failure as MCPFailure where failure.code == "cancelled" { throw LocalStdioError.stopped }
             process = existing
         } else {
             let (spawned, registration) = try spawnAndInitialize(prepared, deadline: deadline, token: token, slot: slot, epoch: epoch)
@@ -325,28 +328,32 @@ public final class LocalStdioSupervisor: @unchecked Sendable {
             process = spawned
             slot.lastUsed = monotonicNanos()
         }
-        do {
-            if let verify {
-                let tools = try exchange(process, method: "tools/list", params: Array("{}".utf8), deadline: deadline, token: token)
-                try verify(tools)
+        func exchangeOnProcess(method: String, params: [UInt8]?) throws -> Data {
+            do {
+                let result = try exchange(process, method: method, params: params, deadline: deadline, token: token)
                 slot.lastUsed = monotonicNanos()
-            }
-            let result = try exchange(process, method: prepared.method, params: prepared.params, deadline: deadline, token: token)
-            slot.lastUsed = monotonicNanos()
-            return result
-        } catch let error as LocalStdioError {
-            if case .rpcError = error {
-                slot.lastUsed = monotonicNanos()
+                return result
+            } catch {
+                if let local = error as? LocalStdioError, case .rpcError = local {
+                    slot.lastUsed = monotonicNanos()
+                    throw error
+                }
+                // A failed exchange can leave a partial frame in the pipes.
+                // We still own slot.io, so no successor can have been published.
+                terminate(slot)
                 throw error
             }
-            let wasStopped = process.killRequested || token.isRevoked
-            terminate(slot)
-            throw wasStopped ? LocalStdioError.stopped : error
         }
+        if let verify {
+            let tools = try exchangeOnProcess(method: "tools/list", params: Array("{}".utf8))
+            try verify(tools)
+        }
+        return try exchangeOnProcess(method: prepared.method, params: prepared.params)
     }
 
-    private func cancelled(_ token: MCPCancellationToken) throws {
-        if token.isRevoked { throw LocalStdioError.stopped }
+    private func checkCancellation(_ token: MCPCancellationToken) throws {
+        do { try token.check() }
+        catch let failure as MCPFailure where failure.code == "cancelled" { throw LocalStdioError.stopped }
     }
 
     /// Terminates children idle for at least `idleSeconds` (and any that already
@@ -451,7 +458,7 @@ public final class LocalStdioSupervisor: @unchecked Sendable {
 
     private func lockedSlot(for id: String, deadline: Deadline, token: MCPCancellationToken) throws -> Slot {
         while true {
-            try cancelled(token)
+            try checkCancellation(token)
             guard deadline.remainingMilliseconds() != nil else { throw LocalStdioError.timeout }
             let slot = try tableLock.withLock { () throws -> Slot in
                 guard !shuttingDown else { throw LocalStdioError.stopped }
@@ -506,9 +513,8 @@ public final class LocalStdioSupervisor: @unchecked Sendable {
             return (process, admitted.registration)
         } catch {
             admitted.registration.release()
-            let wasStopped = process.killRequested || token.isRevoked
             terminate(slot)
-            throw wasStopped ? LocalStdioError.stopped : error
+            throw error
         }
     }
 
@@ -613,9 +619,13 @@ public final class LocalStdioSupervisor: @unchecked Sendable {
         var offset = 0
         while offset < bytes.count {
             try wait(p, fd: p.stdinFD, events: Int16(POLLOUT), deadline: deadline, token: token)
+            let remaining = bytes.count - offset
+            // The internal fixture can force a short write and drive its clock
+            // after poll reports writable, before the token admits the syscall.
+            let count = min(remaining, max(1, writeSizeForTesting?(offset, remaining) ?? remaining))
             // The write itself is admitted under the process lock that `killGroup()` also
             // takes: either it precedes the kill, or it is refused. Never after.
-            let (n, err) = try p.admittedWrite(bytes, from: offset, deadline: deadline, token: token)
+            let (n, err) = try p.admittedWrite(bytes, from: offset, count: count, deadline: deadline, token: token)
             if n > 0 {
                 offset += n
             } else if n < 0 && err != EAGAIN && err != EINTR && err != EWOULDBLOCK {
@@ -629,7 +639,8 @@ public final class LocalStdioSupervisor: @unchecked Sendable {
     /// to notice `killGroup()`.
     private func wait(_ p: ServerProcess, fd: Int32, events: Int16, deadline: Deadline, token: MCPCancellationToken) throws {
         while true {
-            if p.killRequested || token.isRevoked { throw LocalStdioError.stopped }
+            if p.killRequested { throw LocalStdioError.stopped }
+            try checkCancellation(token)
             guard let ms = deadline.remainingMilliseconds() else { throw LocalStdioError.timeout }
             var pfd = pollfd(fd: fd, events: events, revents: 0)
             let r = poll(&pfd, 1, min(ms, 100))
@@ -883,13 +894,13 @@ private final class ServerProcess: @unchecked Sendable {
 
     /// One non-blocking write(2) admitted under the lock `killGroup()` takes, so a
     /// write can never begin after a kill or after the token was revoked.
-    func admittedWrite(_ bytes: [UInt8], from offset: Int, deadline: Deadline, token: MCPCancellationToken) throws -> (Int, Int32) {
+    func admittedWrite(_ bytes: [UInt8], from offset: Int, count: Int, deadline: Deadline, token: MCPCancellationToken) throws -> (Int, Int32) {
         do {
             return try token.withAdmission {
                 try stateLock.withLock {
                     if _killRequested || fdsClosed { throw LocalStdioError.stopped }
                     guard deadline.remainingMilliseconds() != nil else { throw LocalStdioError.timeout }
-                    let n = bytes.withUnsafeBytes { write(stdinFD, $0.baseAddress! + offset, bytes.count - offset) }
+                    let n = bytes.withUnsafeBytes { write(stdinFD, $0.baseAddress! + offset, count) }
                     return (n, n < 0 ? errno : 0)
                 }
             }
