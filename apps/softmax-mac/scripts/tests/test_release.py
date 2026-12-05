@@ -30,7 +30,7 @@ def macho(path):
 
 
 def app_fixture(directory):
-    app = Path(directory)/'Softmax.app'
+    app = Path(directory).resolve()/'Softmax.app'
     macho(app/'Contents/MacOS/Softmax')
     (app/'Contents/Info.plist').write_bytes(plistlib.dumps({
         'CFBundleIdentifier': 'com.softmax.app', 'CFBundleExecutable': 'Softmax',
@@ -155,6 +155,25 @@ class ReleasePolicyTests(unittest.TestCase):
             self.assertEqual(readbacks[worker][-1], JIT)
             self.assertEqual(readbacks[impostor][-1], {})
             self.assertEqual(readbacks[helper][-2], 'com.softmax.browser-host')
+
+    def test_signing_with_aliased_temporary_root_preserves_jit_boundary(self):
+        # macOS /var -> /private/var must not change the inventory or policy.
+        with tempfile.TemporaryDirectory() as directory:
+            real = Path(directory).resolve()/'real'
+            real.mkdir()
+            alias = real.with_name('alias')
+            alias.symlink_to(real, target_is_directory=True)
+            app = app_fixture(alias)
+            self.assertEqual(app, real/'Softmax.app')
+            worker = macho(app/'Contents/Helpers/SoftmaxOverlayWorker')
+            impostor = macho(app/'Contents/MacOS/SoftmaxOverlayWorker')
+            with patch.object(release, 'run'), patch.object(release, 'verify_signature') as verify:
+                release.sign_tree(alias/'Softmax.app', '-', 'adhoc')
+            policies = {call.args[0]: call.args[-1] for call in verify.call_args_list}
+            self.assertEqual(set(policies), {app, worker, impostor})
+            self.assertEqual(policies[worker], JIT)
+            self.assertEqual(policies[impostor], {})
+            self.assertEqual(policies[app], release.OUTER_ENTITLEMENTS)
 
     def test_main_executable_alias_cannot_escape_its_bundle(self):
         with tempfile.TemporaryDirectory() as directory:

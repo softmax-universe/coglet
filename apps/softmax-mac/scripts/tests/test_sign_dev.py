@@ -40,7 +40,7 @@ elif '--entitlements' in args:
 class DevelopmentSigningTests(unittest.TestCase):
     def test_signs_and_verifies_nested_sparkle_and_every_helper(self):
         with tempfile.TemporaryDirectory(prefix="softmax-sign-dev-") as directory:
-            root = Path(directory)
+            root = Path(directory).resolve()
             commands = root / "bin"
             commands.mkdir()
             log = root / "calls.jsonl"
