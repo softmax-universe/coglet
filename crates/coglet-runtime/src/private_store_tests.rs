@@ -5,15 +5,24 @@ use std::sync::{Arc, Mutex};
 
 const SOURCE: &str = "surface:bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb";
 const OWNER: &str = "coglet:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa";
-const STORES: [&str; 4] = ["mail", "health", "location", "person"];
+const STORES: [&str; 6] = [
+    "mail.snapshot",
+    "health.snapshot",
+    "location.snapshot",
+    "person.snapshot",
+    "media.intent",
+    "media.snapshot",
+];
 #[cfg(all(feature = "private-ownership-foundation", feature = "native-engine"))]
 #[path = "private_store_database_tests.rs"]
 mod database;
+#[path = "media_private_tests.rs"]
+mod media;
 #[path = "private_store_refusal_tests.rs"]
 mod refusal;
 
-fn artifact(namespace: &str, single_owner: bool) -> Value {
-    let kind = format!("{namespace}.snapshot");
+fn artifact(kind: &str, single_owner: bool) -> Value {
+    let namespace = kind.split_once('.').unwrap().0;
     let uri = format!("https://example.invalid/{namespace}#snapshot");
     json!({"version":1,"namespace":namespace,"entries":{format!("{namespace}.store"):[]},
         "schemas":{uri.clone():"snapshot"},"operations":{kind:{"entry":format!("{namespace}.store"),
@@ -25,7 +34,7 @@ fn pinned(namespace: &str, single_owner: bool) -> TrustedExtensionCatalog {
     let raw = serde_json::to_vec(&artifact(namespace, single_owner)).unwrap();
     TrustedExtensionCatalog::from_pinned_bytes(&raw, &digest(&raw)).unwrap()
 }
-fn setup(namespace: &str) -> Value {
+fn setup(kind: &str) -> Value {
     let cases: Value =
         serde_json::from_str(include_str!("../../../conformance/abi/cases.json")).unwrap();
     let mut s = cases
@@ -36,20 +45,20 @@ fn setup(namespace: &str) -> Value {
         .unwrap()["steps"][0]["send"]
         .clone();
     s["manifest"]["id"] = json!(OWNER);
-    s["manifest"]["subscriptions"] = json!([format!("{namespace}.snapshot"), "sensor.tick"]);
+    s["manifest"]["subscriptions"] = json!([kind, "sensor.tick"]);
     s["initial_files"]
         .as_object_mut()
         .unwrap()
         .retain(|p, _| p.starts_with("/code/"));
     s
 }
-fn event(namespace: &str, seq: u64) -> Value {
-    json!({"source":SOURCE,"kind":format!("{namespace}.snapshot"),"seq":seq,
+fn event(kind: &str, seq: u64) -> Value {
+    json!({"source":SOURCE,"kind":kind,"seq":seq,
         "logical_time":1200+seq,"payload":{"value":"first"},"correlation_id":"4".repeat(32)})
 }
-fn link(service: Arc<Mutex<RuntimeService>>, namespace: &str, epoch: u64) -> SurfaceSession {
-    let a = artifact(namespace, true);
-    let kind = format!("{namespace}.snapshot");
+fn link(service: Arc<Mutex<RuntimeService>>, kind: &str, epoch: u64) -> SurfaceSession {
+    let namespace = kind.split_once('.').unwrap().0;
+    let a = artifact(kind, true);
     let mut session = SurfaceSession::with_service(
         SurfaceBinding::new(SOURCE.into(), vec![OWNER.into()]).unwrap(),
         service,
@@ -63,7 +72,7 @@ fn link(service: Arc<Mutex<RuntimeService>>, namespace: &str, epoch: u64) -> Sur
         (
             "capabilities",
             json!({"revision":1,"clock":1000,"entries":[{"name":format!("{namespace}.store"),
-            "events":[kind.clone()],"reads":[],"actions":[],"exclusive":[],"schemas":{kind.clone():a["operations"][&kind]["input"]}}],"correlation_id":"2".repeat(32)}),
+            "events":[kind],"reads":[],"actions":[],"exclusive":[],"schemas":{kind:a["operations"][kind]["input"]}}],"correlation_id":"2".repeat(32)}),
         ),
         (
             "grants",
@@ -102,7 +111,10 @@ fn private_store_ingress_never_uses_generic_enqueue() {
         let service = Arc::new(Mutex::new(
             RuntimeService::open(&dir.path().join("wal"), &setup(ns), 128).unwrap(),
         ));
-        assert!(service.lock().unwrap().enqueue(event(ns, 1)).is_err());
+        assert!(
+            service.lock().unwrap().enqueue(event(ns, 1)).is_err(),
+            "{ns}"
+        );
         assert!(
             service
                 .lock()
@@ -134,7 +146,7 @@ fn provision(service: &Arc<Mutex<RuntimeService>>, ns: &str) {
     service
         .lock()
         .unwrap()
-        .private_provision_owner(SOURCE, vec![format!("{ns}.snapshot")], Default::default())
+        .private_provision_owner(SOURCE, vec![ns.to_owned()], Default::default())
         .unwrap();
 }
 
@@ -159,7 +171,7 @@ fn private_store_exact_owner_admission_and_cumulative_derived_exports() {
                     .unwrap()
                     .private_provision_owner(
                         SOURCE,
-                        vec![format!("{ns}.other")],
+                        vec![format!("{}.other", ns.split_once('.').unwrap().0)],
                         Default::default(),
                     )
                     .unwrap(),
@@ -183,7 +195,7 @@ fn private_store_exact_owner_admission_and_cumulative_derived_exports() {
         assert_eq!(saved["epoch"], 900);
         assert_eq!(
             saved["provenance"],
-            json!({"source":SOURCE,"owner":OWNER,"ownership_epoch":1,"kind":format!("{ns}.snapshot")})
+            json!({"source":SOURCE,"owner":OWNER,"ownership_epoch":1,"kind":ns})
         );
         let mut context = s["inputs"].clone();
         context["budgets"] = s["manifest"]["budgets"].clone();

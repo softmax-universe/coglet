@@ -6,6 +6,67 @@ use coglet_proto::private_ownership::{Ack, Commit, Preparation, Terms};
 use iroh::SecretKey;
 use std::time::Duration;
 
+#[tokio::test]
+async fn media_initial_owner_public_api_exact_retry_restart_and_actor_fence() {
+    let hub = key(1);
+    let target = coglet(10);
+    let mut host = Host::new(&hub, 2, &[(target.clone(), 9)]);
+    let media = kinds(&["media.intent", "media.snapshot"]);
+    denied(host.permit(&target, "media.intent", "alice"));
+    assert!(
+        host.h()
+            .provision_private_owner(&target, &source(), kinds(&["media.*"]), actors(&[]))
+            .await
+            .is_err()
+    );
+    host.h()
+        .provision_private_owner(&target, &source(), media.clone(), actors(&["alice"]))
+        .await
+        .unwrap();
+    host.h()
+        .provision_private_owner(&target, &source(), media.clone(), actors(&["alice"]))
+        .await
+        .unwrap();
+    for kind in &media {
+        let permit = host.permit(&target, kind, "alice").unwrap();
+        assert_eq!(permit.epoch(), 1);
+        host.h().recheck_private_export(&permit).unwrap();
+        denied(host.permit(&target, kind, "bob"));
+    }
+    host.restart().await;
+    assert_eq!(host.status(&target).await.unwrap().epoch, 1);
+    assert!(
+        host.h()
+            .provision_private_observer(&target, &source(), 2)
+            .await
+            .is_err()
+    );
+    assert!(
+        host.h()
+            .provision_private_owner(
+                &target,
+                &source(),
+                kinds(&["media.intent"]),
+                actors(&["alice"])
+            )
+            .await
+            .is_err()
+    );
+    // A permit owns a short publication critical section: release it before
+    // awaiting the revoke/drain operation (never self-deadlock across await).
+    let permit = host.permit(&target, "media.snapshot", "alice").unwrap();
+    host.h().recheck_private_export(&permit).unwrap();
+    drop(permit);
+    host.h()
+        .unbind_private_actor(&target, &source(), "alice")
+        .await
+        .unwrap();
+    denied(host.permit(&target, "media.snapshot", "alice"));
+    host.restart().await;
+    denied(host.permit(&target, "media.snapshot", "alice"));
+    denied(host.permit(&coglet(11), "media.intent", "alice"));
+}
+
 fn key(n: u8) -> SecretKey {
     SecretKey::from_bytes(&[n; 32])
 }

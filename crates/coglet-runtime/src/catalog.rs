@@ -13,7 +13,7 @@ fn operations() -> &'static Value {
 /// Reserved private-store ingress namespaces. Catalog pinning authenticates the
 /// schema, not privacy: these can never fall back to public event admission.
 pub(crate) fn private_store_kind(kind: &str) -> bool {
-    ["mail.", "health.", "location.", "person."]
+    ["mail.", "health.", "location.", "person.", "media."]
         .iter()
         .any(|prefix| kind.starts_with(prefix))
 }

@@ -476,9 +476,11 @@ impl RuntimeService {
             "hub.inbox" => {
                 let message = &request["params"]["message"];
                 if message["sender"] != message["event"]["source"]
-                    || message["event"]["kind"]
-                        .as_str()
-                        .is_none_or(|k| k.starts_with("runtime.") || k == "action.outcome")
+                    || message["event"]["kind"].as_str().is_none_or(|k| {
+                        k.starts_with("runtime.")
+                            || k == "action.outcome"
+                            || crate::catalog::private_store_kind(k)
+                    })
                 {
                     return Err("permission_denied".into());
                 }

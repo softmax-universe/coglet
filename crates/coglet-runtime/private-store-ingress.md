@@ -2,7 +2,7 @@
 
 The product seam for M5-PRIVATE-INTEGRATION-v1 is the existing adapter receiver,
 not `manage.write`, initial `/data` files, or data disguised as `/code`.
-`mail.*`, `health.*`, `location.*`, and `person.*` event kinds are private in
+`mail.*`, `health.*`, `location.*`, `person.*`, and `media.*` event kinds are private in
 addition to (not aliases of) `speech.*`.
 
 ## Trusted setup and input
@@ -27,7 +27,8 @@ addition to (not aliases of) `speech.*`.
    epoch and kind in `EventLease::provenance`, atomically with the event and
    source highwater in the existing WAL. An adapter grant epoch is not an
    ownership epoch. Generic `RuntimeService::enqueue` refuses store namespaces,
-   even without a provisioned catalog. Feature-off builds refuse store ingress.
+   even without a provisioned catalog. `hub.inbox` also refuses these event kinds;
+   it cannot manufacture surface provenance. Feature-off builds refuse store ingress.
 
 ## Runtime database and derived outputs
 
@@ -53,6 +54,15 @@ records through this event path, never a bulk plaintext initial-file bypass.
 
 ## Limits
 
+The media consumer uses exact `media.intent` / `media.snapshot` kinds and its own
+closed, digest-pinned payload catalog. The tests here use a synthetic closed
+`{value: tstr}` schema, NOT the product media schema. Payload owner/epoch fields
+are not authority. The legacy Babybear `babybear.media_intent` synthetic route
+is public only and supplies no private provenance; products must separately
+qualify the `media.*` ingress and guest composition. No feature or deployment
+is enabled by adding this reservation. Both runtime and receiver foundation
+features remain opt-in; native execution additionally needs `native-engine`.
+
 This is initial-owner ingress, not a new store transfer protocol. Existing signed
 ADR-0038 transfer artifacts remain speech-only, with unchanged speech semantics.
 Do not transfer/rebind store ownership by deleting/reprovisioning a WAL. Unknown,
@@ -62,3 +72,30 @@ shared-memory retention permission. Products retain private data on the mini.
 Synthetic tests exercise real event admission, real Wasm/SQLite/WAL commit and
 reopen plus receiver classification. They do not activate a product deployment,
 perform a live migration, or prove installed mini backup/residency/cutover.
+
+## Named media qualification matrix
+
+These tests cover both exact media kinds as well as the four existing store
+kinds. They are implementation tests of the existing pinned in-process receiver,
+not a new frozen wire corpus or product deployment gate.
+
+| Requirement | Named test | Applicability |
+| --- | --- | --- |
+| No catalog/generic enqueue cannot fall back public | `private_store_ingress_never_uses_generic_enqueue` | default and foundation |
+| No private-kind `hub.inbox` admission or receipt | `media_private_hub_inbox_cannot_supply_surface_provenance` | default and foundation |
+| Feature off refuses negotiated exact kinds | `private_store_feature_off_refuses_instead_of_public_fallback` | default only; feature-on counterpart below |
+| Owner positive; absent/observer/wrong kind; atomic provenance/highwater; cumulative output/read authority and actor revoke | `private_store_exact_owner_admission_and_cumulative_derived_exports` | foundation |
+| Wrong source/target/kind, closed schema, stale adapter, expired/revoked grant | `media_private_receiver_rejects_wrong_source_target_schema_and_adapter_authority` | foundation |
+| Original-WAL corrupt/foreign/reseeded metadata refusal, missing lease provenance purge | `media_private_original_wal_reopen_refuses_foreign_or_reseeded_provenance` | foundation |
+| Initial imports stay unavailable | `private_store_unknown_file_origin_stays_tainted_and_unexportable` | foundation |
+| Legacy public/unleased entries purged; current ownership epoch required | `private_store_unleased_legacy_events_are_never_deliverable`, `private_store_lease_delivery_and_recovered_metadata_require_exact_current_binding` | default / foundation, and foundation respectively |
+| Compiled Wasm consumes actual event, typed SQL readback, cumulative ordinary next turn, original-WAL recovery/no repeat | `private_store_native_database_admission_readback_and_wal_provenance` | foundation + native-engine |
+| Public DeviceHandler exact-kind provision/retry, restart, actor unbind/final permit fence | `media_initial_owner_public_api_exact_retry_restart_and_actor_fence` | foundation + daemon |
+
+The native DB fixture compiles bounded WAT and executes WAMR, with nonzero
+measured compute; it is not the Babybear guest, provider/device execution or an
+installed daemon pilot. Reopen tests retire and open the same original WAL;
+DeviceHandler restart is a library host restart, not a claimed SIGKILL test.
+Existing private receiver/publication/FIN suites remain required regression
+gates. They are not rebranded as all-export M5 media integration. The consuming
+product owns schemas, guest composition, import/parity and installed cutover.
