@@ -97,6 +97,8 @@ fn install_identity(p: &Path, s: &Value, pin: &TargetPin, identity: &Value) {
 async fn wal_admission_cold_install_retry_checks_identity_and_scope_before_repair() {
     use coglet_proto::manage_patch::{Patch, code_tree_hash};
     let mut s = setup();
+    s["manifest"]["required_capabilities"] = json!([]);
+    s["manifest"]["exclusive_outputs"] = json!([]);
     s["initial_files"]["/code/bin/step.wasm"] = json!(hex::encode(
         wat::parse_str("(module (memory (export \"memory\") 1 2) (func (export \"abi_alloc\") (param i32) (result i32) i32.const 0) (func (export \"handle\") (param i32 i32 i64 i64 i64) (result i32) i32.const 0))").unwrap()
     ));
@@ -113,7 +115,7 @@ async fn wal_admission_cold_install_retry_checks_identity_and_scope_before_repai
         .collect();
     let make_patch = |generation| {
         let tree = code_tree_hash(&files).unwrap();
-        let mut signed = json!({"base":null,"revision":tree,"generation":generation,
+        let mut signed = json!({"revision":tree,"generation":generation,
             "signature":"00".repeat(64),"files":files.iter().map(|(p,b)|json!({"path":p,"bytes":b})).collect::<Vec<_>>()});
         let preimage = Patch::from_value(signed.clone())
             .unwrap()
@@ -176,13 +178,34 @@ async fn wal_admission_cold_install_retry_checks_identity_and_scope_before_repai
                 assert!(cold.share_service(coglet).is_none(), "{mode}");
                 assert_eq!(std::fs::read(&p).unwrap(), before, "{mode}");
             }
+            // A pre-admission deadline refusal also preserves the pending tail.
+            assert!(
+                cold.apply_install(coglet, &request, &s, &proof, &make_patch(1), &|| Err(
+                    "unavailable".into()
+                ))
+                .is_err()
+            );
+            assert_eq!(std::fs::read(&p).unwrap(), before);
+            assert!(cold.share_service(coglet).is_none());
+            // Admission is sampled once, before repair. A hypothetical later
+            // expired reply gate cannot turn the admitted recovery into refusal.
+            let samples = std::cell::Cell::new(0);
+            let gate = || {
+                samples.set(samples.get() + 1);
+                if samples.get() == 1 {
+                    Ok(1)
+                } else {
+                    Err("unavailable".into())
+                }
+            };
             // The same cold handler still admits the original retry and owns
             // the repaired WAL continuously through its sole cached service.
             assert_eq!(
-                cold.apply_install(coglet, &request, &s, &proof, &make_patch(1), &|| Ok(1))
+                cold.apply_install(coglet, &request, &s, &proof, &make_patch(1), &gate)
                     .unwrap(),
                 original
             );
+            assert_eq!(samples.get(), 1);
             assert!(cold.share_service(coglet).is_some());
             assert_eq!(std::fs::read(&p).unwrap().len() + tail.len(), before.len());
         }

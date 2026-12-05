@@ -1005,12 +1005,9 @@ impl RuntimeService {
                 None,
             )?;
         }
-        if let Some((identity, operation_id, scope)) = install {
-            if !fresh {
-                gate()?;
-                service.managed_install_scoped(identity, operation_id, scope)?;
-            }
-        } else if fresh {
+        // Existing-install admission is final before repair. A caller's reply
+        // deadline must not retroactively turn admitted recovery into refusal.
+        if install.is_none() && fresh {
             service.store.commit(
                 &serde_json::to_value(&service.state).map_err(|e| e.to_string())?,
                 None,
