@@ -30,7 +30,7 @@ const BUSY: &str = r#"(module (memory (export "memory") 1 2)
     (func (export "abi_alloc") (param i32) (result i32) i32.const 0)
     (func (export "handle") (param i32 i32 i64 i64 i64) (result i32)
       local.get 2 i64.const 0 i64.gt_u
-      if (loop $busy i32.const 0 memory.grow drop br $busy) end i32.const 0))"#;
+      if (loop $busy i32.const 0 i32.const 0 i32.const 65536 memory.fill br $busy) end i32.const 0))"#;
 
 /// Independent Python expectation for this case over the exact counter bytes.
 fn expectation(case: &str, wasm: &std::path::Path) -> Result<Value, Error> {
@@ -77,17 +77,9 @@ async fn main() -> Result<(), Error> {
         serde_json::from_slice(&std::fs::read(format!("conformance/hub2/{case}.json"))?)?;
     let steps = fixture["steps"].as_array().ok_or("missing steps")?;
     let module = tempfile::NamedTempFile::new()?;
-    let guest = if case == "native-queue-backpressure" {
-        // Actual bounded work per opcode; the cheap memory.grow(0) loop can
-        // exhaust WAMR compute before pressure setup on a fast host.
-        BUSY.replace(
-            "i32.const 0 memory.grow drop",
-            "i32.const 0 i32.const 0 i32.const 65536 memory.fill",
-        )
-    } else {
-        BUSY.to_owned()
-    };
-    let wasm = wat::parse_str(&guest)?;
+    // Bulk-memory work keeps both real native holds wall-bound within WAMR's
+    // admitted compute range; a cheap spin can exhaust compute on faster hosts.
+    let wasm = wat::parse_str(BUSY)?;
     std::fs::write(module.path(), &wasm)?;
     let wasm_path = module.path().to_owned();
     let mut expected = expectation(&case, &wasm_path)?;
