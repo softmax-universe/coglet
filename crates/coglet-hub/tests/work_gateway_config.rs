@@ -103,3 +103,11 @@ fn cli_work_gateway_requires_executor_adapter() {
         "Work executor and gateway origin mismatch",
     );
 }
+
+#[test]
+fn cli_valid_composition_with_invalid_original_custody_refuses_before_admission() {
+    refused(
+        &json!({"gateway":gateway('2','1'),"work_gateway":gateway('3','4'),"work_adapter":adapter()}),
+        "Work gateway original custody unavailable",
+    );
+}

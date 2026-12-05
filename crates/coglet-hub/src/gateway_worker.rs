@@ -27,7 +27,9 @@ use std::{
 type Result<T> = std::result::Result<T, String>;
 mod composition;
 mod journal;
-pub use composition::{drain_workers, run_work_gateway, validate_work_gateway};
+pub use composition::{
+    drain_workers, preflight_work_gateway, run_work_gateway, validate_work_gateway,
+};
 
 // Only read-only acquisition may convert this explicit cancellation into a
 // clean stop. Never convert errors from bind_step, accept or pump: their durable

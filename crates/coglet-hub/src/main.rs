@@ -394,7 +394,9 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
     }
     let state_lock = _state_lock;
     let config: Config = read_private_json(Path::new(&args[3]), service_uid)?;
-    coglet_hub::gateway_worker::validate_work_gateway(
+    coglet_hub::gateway_worker::preflight_work_gateway(
+        root,
+        key.public(),
         config.gateway.as_ref(),
         config.work_adapter.as_ref(),
         config.work_gateway.as_ref(),

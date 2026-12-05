@@ -48,7 +48,7 @@ pub fn validate_work_gateway(
     Ok(())
 }
 
-fn check_retained_original(root: &Path, work: &Settings, hub: iroh::EndpointId) -> Result<()> {
+fn retained_original(root: &Path, hub: iroh::EndpointId) -> Result<(Vec<u8>, Settings)> {
     // An omitted or edited startup `gateway` must not let the additive ledger
     // resurrect an original origin/sender whose uncertain IDs live elsewhere.
     // Read only: never create, normalize or repair an absent legacy policy.
@@ -71,8 +71,40 @@ fn check_retained_original(root: &Path, work: &Settings, hub: iroh::EndpointId) 
     }
     let original: Settings = serde_json::from_value(policy["settings"].clone())
         .map_err(|_| "Work gateway original custody invalid")?;
+    original.validate()?;
+    Ok((bytes, original))
+}
+
+fn check_retained_original(root: &Path, work: &Settings, hub: iroh::EndpointId) -> Result<()> {
+    let (_, original) = retained_original(root, hub)?;
     if original.origin.coglet == work.origin.coglet || original.actor == work.actor {
         return Err("Work gateway collides with original gateway custody".into());
+    }
+    Ok(())
+}
+
+/// Check the retained ORIGINAL policy before either worker or Work adapter can
+/// start. Otherwise the additive worker can dispatch while the legacy worker is
+/// still discovering an invalid edited configuration on another blocking task.
+/// Read-only: this never bootstraps a ledger or replaces retained policy bytes.
+pub fn preflight_work_gateway(
+    root: &Path,
+    hub: iroh::EndpointId,
+    original: Option<&Settings>,
+    work: Option<&work_service::Settings>,
+    additional: Option<&Settings>,
+) -> Result<()> {
+    validate_work_gateway(original, work, additional)?;
+    if let Some(additional) = additional {
+        let (retained, _) = retained_original(root, hub)?;
+        let expected = serde_json::to_vec(&json!({
+            "version":1,"hub":hub.to_string(),"settings":original
+        }))
+        .map_err(|_| "gateway policy encoding")?;
+        if retained != expected {
+            return Err("gateway retained host policy mismatch".into());
+        }
+        check_retained_original(root, additional, hub)?;
     }
     Ok(())
 }
@@ -233,5 +265,50 @@ mod tests {
         // Wrong-policy attempts do not rewrite either original policy.
         pin_policy(&legacy, &original, hub).unwrap();
         pin_policy(&path, &work, hub).unwrap();
+    }
+
+    #[test]
+    fn preflight_requires_exact_retained_original_before_any_worker_starts() {
+        let (original, work) = pair();
+        let adapter = adapter(&work.origin.coglet);
+        let root = tempfile::tempdir().unwrap();
+        let hub = iroh::SecretKey::generate().public();
+        let check = |original: &Settings| {
+            preflight_work_gateway(
+                root.path(),
+                hub,
+                Some(original),
+                Some(&adapter),
+                Some(&work),
+            )
+        };
+        assert!(check(&original).is_err());
+        assert_eq!(std::fs::read_dir(root.path()).unwrap().count(), 0);
+        let legacy = root.path().join("llm-gateway.db");
+        pin_policy(&legacy, &original, hub).unwrap();
+        let before = std::fs::read(&legacy).unwrap();
+        check(&original).unwrap();
+        let mut edited = original.clone();
+        edited.route = "changed-but-individually-valid".into();
+        assert_eq!(
+            check(&edited),
+            Err("gateway retained host policy mismatch".into())
+        );
+        edited.origin.coglet = format!("coglet:{}", "5".repeat(64));
+        edited.actor = format!("hub:{}", "6".repeat(64));
+        assert!(check(&edited).is_err());
+        assert!(
+            preflight_work_gateway(
+                root.path(),
+                iroh::SecretKey::generate().public(),
+                Some(&original),
+                Some(&adapter),
+                Some(&work)
+            )
+            .is_err()
+        );
+        assert_eq!(std::fs::read(&legacy).unwrap(), before);
+        assert!(!ledger_path(root.path(), &work.origin).unwrap().exists());
+        check(&original).unwrap();
     }
 }
