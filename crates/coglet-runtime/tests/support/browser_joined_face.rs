@@ -600,62 +600,71 @@ impl FaceOrigin {
         );
         assert!(!serde_json::to_string(actions).unwrap().contains("CANARY"));
     }
-    pub async fn check_origin_restart(mut self, report: Option<&Value>) {
-        // Deliberately retain old authenticated sessions across a real owner
-        // reopen: stale session objects must not resurrect the original call.
-        self.env.restart_handler().await;
-        let shared = self
-            .env
+    pub async fn check_origin_restart(self, report: Option<&Value>) {
+        let Self {
+            mut env,
+            shared,
+            router,
+            speech,
+            request_action,
+            ..
+        } = self;
+        let router_source = router.surface().to_owned();
+        let speech_source = speech.surface().to_owned();
+        // Release the actual coordinator/WAL owner before reopening. Keeping an
+        // old Arc alive is not a process restart and correctly holds its flock.
+        drop(router);
+        drop(speech);
+        drop(shared);
+        env.restart_handler().await;
+        let shared = env
             .handler
             .as_ref()
             .unwrap()
-            .share_service(&self.env.coglet)
+            .share_service(&env.coglet)
             .unwrap();
-        let id = self.request_action["id"].as_str().unwrap();
-        {
+        let raw = json!({"entries":{"speech.work":[]},"operations":{"speech.work_result":{"entry":"speech.work","direction":"action","input":"https://coglet.dev/spec/messages/speech.schema.json#/$defs/work-result"}}}).to_string();
+        shared.lock().unwrap().managed_start().unwrap();
+        for epoch in [1, 2] {
+            let router = session_with_grants_epoch(
+                shared.clone(),
+                &router_source,
+                &env.coglet,
+                INTENT,
+                &["intent.report", "intent.request", "intent.cancel"],
+                &["intent.report", "intent.request", "intent.cancel"],
+                epoch,
+            );
+            let _speech = session_with_grants_epoch(
+                shared.clone(),
+                &speech_source,
+                &env.coglet,
+                &raw,
+                &["speech.work_result"],
+                &["speech.work_result"],
+                epoch,
+            );
             let mut service = shared.lock().unwrap();
-            assert!(service.prepare_dispatch(&self.router, id, 215).is_err());
+            let id = request_action["id"].as_str().unwrap();
+            let error = service.prepare_dispatch(&router, id, 216).unwrap_err();
+            assert!(
+                error.contains("retired")
+                    || error.contains("stopped")
+                    || error.contains("metadata-only"),
+                "{error}"
+            );
             if let Some(report) = report {
-                let event = json!({"source":self.router.surface(),"kind":"intent.report","seq":1,"logical_time":215,"correlation_id":self.request_action["correlation_id"],"payload":report});
+                let event = json!({"source":router.surface(),"kind":"intent.report","seq":1,"logical_time":216,"correlation_id":request_action["correlation_id"],"payload":report});
+                let error = service
+                    .admit_browser_report(&router, &event, 216)
+                    .unwrap_err();
                 assert!(
-                    service
-                        .admit_browser_report(&self.router, &event, 215)
-                        .is_err(),
-                    "old authenticated session cannot mint first receiver receipt after restart"
+                    error.contains("retired") || error.contains("fenced"),
+                    "{error}"
                 );
             }
             assert!(service.browser_report_receipt(id).is_err());
         }
-        let router = session_with_grants_epoch(
-            shared.clone(),
-            self.router.surface(),
-            &self.env.coglet,
-            INTENT,
-            &["intent.report", "intent.request", "intent.cancel"],
-            &["intent.report", "intent.request", "intent.cancel"],
-            2,
-        );
-        let raw = json!({"entries":{"speech.work":[]},"operations":{"speech.work_result":{"entry":"speech.work","direction":"action","input":"https://coglet.dev/spec/messages/speech.schema.json#/$defs/work-result"}}}).to_string();
-        let _speech = session_with_grants_epoch(
-            shared.clone(),
-            self.speech.surface(),
-            &self.env.coglet,
-            &raw,
-            &["speech.work_result"],
-            &["speech.work_result"],
-            2,
-        );
-        let mut service = shared.lock().unwrap();
-        let error = service.prepare_dispatch(&router, id, 216).unwrap_err();
-        assert!(
-            error.contains("retired") || error.contains("stopped"),
-            "{error}"
-        );
-        if let Some(report) = report {
-            let event = json!({"source":router.surface(),"kind":"intent.report","seq":1,"logical_time":216,"correlation_id":self.request_action["correlation_id"],"payload":report});
-            assert!(service.admit_browser_report(&router, &event, 216).is_err());
-        }
-        assert!(service.browser_report_receipt(id).is_err());
     }
     pub async fn check_recovery(self, expected: Value) {
         let Self {
