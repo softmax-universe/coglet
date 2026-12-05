@@ -100,9 +100,6 @@ async fn wal_admission_cold_install_retry_checks_identity_and_scope_before_repai
     s["manifest"]["subscriptions"] = json!([]);
     s["manifest"]["required_capabilities"] = json!([]);
     s["manifest"]["exclusive_outputs"] = json!([]);
-    s["initial_files"]["/code/bin/step.wasm"] = json!(hex::encode(
-        wat::parse_str("(module (memory (export \"memory\") 1 2) (func (export \"abi_alloc\") (param i32) (result i32) i32.const 0) (func (export \"handle\") (param i32 i32 i64 i64 i64) (result i32) i32.const 0))").unwrap()
-    ));
     let coglet = s["manifest"]["id"].as_str().unwrap();
     let key = iroh::SecretKey::from_bytes(&[11; 32]);
     let files: BTreeMap<String, String> = s["initial_files"]
