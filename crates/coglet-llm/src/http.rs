@@ -1,6 +1,7 @@
 //! Non-streaming, text-only provider adapters. All configuration is trusted host policy.
 //! Invoke on a bounded blocking outbox worker, never an async reactor or guest handle.
 use crate::{Call, Completion, Provider, Result, failure};
+pub mod pool;
 use reqwest::{
     Url,
     blocking::Client,
@@ -164,11 +165,10 @@ impl<S: SecretStore> HttpProvider<S> {
             _ => return rejected("unavailable", "provider secret invalid"),
         };
         secret.set_sensitive(true);
-        let mut body = json!({"model":self.config.model,"messages":[{"role":"user","content":prompt}],"stream":false});
+        let body = request_body(&self.config, prompt);
         let mut builder = self.client.post(self.endpoint.clone());
         match self.config.api {
             Api::OpenAi => {
-                body["max_completion_tokens"] = json!(self.config.max_output_tokens);
                 let mut bearer = HeaderValue::from_str(&format!(
                     "Bearer {}",
                     secret.to_str().map_err(|_| "invalid provider secret")?
@@ -178,7 +178,6 @@ impl<S: SecretStore> HttpProvider<S> {
                 builder = builder.header(AUTHORIZATION, bearer);
             }
             Api::Anthropic => {
-                body["max_tokens"] = json!(self.config.max_output_tokens);
                 builder = builder
                     .header("x-api-key", secret)
                     .header("anthropic-version", "2023-06-01");
@@ -211,77 +210,97 @@ impl<S: SecretStore> HttpProvider<S> {
         if raw.len() > 1_048_576 {
             return Err("oversized provider receipt".into());
         }
-        let value: Value = serde_json::from_slice(&raw).map_err(|_| "invalid provider receipt")?;
-        let (text, input, output) = match self.config.api {
-            Api::OpenAi => {
-                let choices = value["choices"]
-                    .as_array()
-                    .ok_or("missing provider choices")?;
-                if choices.len() != 1 || !choices[0]["message"]["tool_calls"].is_null() {
-                    return Err("unsupported provider choices".into());
-                }
-                (
-                    choices[0]["message"]["content"]
-                        .as_str()
-                        .ok_or("missing provider text")?
-                        .to_owned(),
-                    value["usage"]["prompt_tokens"].as_u64(),
-                    value["usage"]["completion_tokens"].as_u64(),
-                )
-            }
-            Api::Anthropic => {
-                for key in ["cache_creation_input_tokens", "cache_read_input_tokens"] {
-                    if value["usage"]
-                        .get(key)
-                        .is_some_and(|n| n.as_u64() != Some(0))
-                    {
-                        return Err("unsupported cache billing".into());
-                    }
-                }
-                let blocks = value["content"]
-                    .as_array()
-                    .ok_or("missing provider content")?;
-                let mut text = String::new();
-                for block in blocks {
-                    if block["type"] != "text" {
-                        return Err("unsupported provider content".into());
-                    }
-                    text.push_str(block["text"].as_str().ok_or("missing provider text")?);
-                }
-                (
-                    text,
-                    value["usage"]["input_tokens"].as_u64(),
-                    value["usage"]["output_tokens"].as_u64(),
-                )
-            }
-        };
-        // A provider/proxy may reflect its authentication header into otherwise
-        // valid successful text. Never turn that into a durable gateway reply.
-        // Billing remains uncertain: retain exposure for actual-receipt
-        // reconciliation rather than inventing an unbilled terminal failure.
-        if text.contains(&secret_value) {
-            return Err("provider receipt contains credential".into());
-        }
-        let input = input.ok_or("missing provider usage")?;
-        let output = output.ok_or("missing provider usage")?;
-        if input > u64::from(self.config.max_prompt_bytes) + 1024
-            || output > u64::from(self.config.max_output_tokens)
-        {
-            return Err("provider exceeded token contract".into());
-        }
-        let cost = i64::try_from(input)
-            .ok()
-            .and_then(|n| n.checked_mul(self.config.input_micro_per_token))
-            .and_then(|x| {
-                i64::try_from(output)
-                    .ok()
-                    .and_then(|n| n.checked_mul(self.config.output_micro_per_token))
-                    .and_then(|y| x.checked_add(y))
-            })
-            .ok_or("provider cost overflow")?;
-        Ok(Completion {
-            reply: json!({"request_id":id,"status":"succeeded","output":{"text":text,"input_tokens":input,"output_tokens":output}}),
-            cost,
-        })
+        decode_receipt(&self.config, id, &raw, &secret_value)
     }
+}
+
+// Shared by ordinary HTTP and synchronous writer-gated pool transport.
+fn decode_receipt(
+    config: &HttpConfig,
+    id: &str,
+    raw: &[u8],
+    secret_value: &str,
+) -> Result<Completion> {
+    let value: Value = serde_json::from_slice(raw).map_err(|_| "invalid provider receipt")?;
+    let (text, input, output) = match config.api {
+        Api::OpenAi => {
+            let choices = value["choices"]
+                .as_array()
+                .ok_or("missing provider choices")?;
+            if choices.len() != 1 || !choices[0]["message"]["tool_calls"].is_null() {
+                return Err("unsupported provider choices".into());
+            }
+            (
+                choices[0]["message"]["content"]
+                    .as_str()
+                    .ok_or("missing provider text")?
+                    .to_owned(),
+                value["usage"]["prompt_tokens"].as_u64(),
+                value["usage"]["completion_tokens"].as_u64(),
+            )
+        }
+        Api::Anthropic => {
+            for key in ["cache_creation_input_tokens", "cache_read_input_tokens"] {
+                if value["usage"]
+                    .get(key)
+                    .is_some_and(|n| n.as_u64() != Some(0))
+                {
+                    return Err("unsupported cache billing".into());
+                }
+            }
+            let blocks = value["content"]
+                .as_array()
+                .ok_or("missing provider content")?;
+            let mut text = String::new();
+            for block in blocks {
+                if block["type"] != "text" {
+                    return Err("unsupported provider content".into());
+                }
+                text.push_str(block["text"].as_str().ok_or("missing provider text")?);
+            }
+            (
+                text,
+                value["usage"]["input_tokens"].as_u64(),
+                value["usage"]["output_tokens"].as_u64(),
+            )
+        }
+    };
+    // A provider/proxy may reflect its authentication header into otherwise
+    // valid successful text. Never turn that into a durable gateway reply.
+    // Billing remains uncertain: retain exposure for actual-receipt
+    // reconciliation rather than inventing an unbilled terminal failure.
+    if text.contains(secret_value) {
+        return Err("provider receipt contains credential".into());
+    }
+    let input = input.ok_or("missing provider usage")?;
+    let output = output.ok_or("missing provider usage")?;
+    if input > u64::from(config.max_prompt_bytes) + 1024
+        || output > u64::from(config.max_output_tokens)
+    {
+        return Err("provider exceeded token contract".into());
+    }
+    let cost = i64::try_from(input)
+        .ok()
+        .and_then(|n| n.checked_mul(config.input_micro_per_token))
+        .and_then(|x| {
+            i64::try_from(output)
+                .ok()
+                .and_then(|n| n.checked_mul(config.output_micro_per_token))
+                .and_then(|y| x.checked_add(y))
+        })
+        .ok_or("provider cost overflow")?;
+    Ok(Completion {
+        reply: json!({"request_id":id,"status":"succeeded","output":{"text":text,"input_tokens":input,"output_tokens":output}}),
+        cost,
+    })
+}
+fn request_body(config: &HttpConfig, prompt: &str) -> Value {
+    let mut body =
+        json!({"model":config.model,"messages":[{"role":"user","content":prompt}],"stream":false});
+    let key = match config.api {
+        Api::OpenAi => "max_completion_tokens",
+        Api::Anthropic => "max_tokens",
+    };
+    body[key] = json!(config.max_output_tokens);
+    body
 }
