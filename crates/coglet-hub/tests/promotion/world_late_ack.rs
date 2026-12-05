@@ -35,9 +35,41 @@ pub(super) async fn exercise(
                 .await
         }
     });
-    tokio::time::timeout(Duration::from_secs(10), boundary.reached.notified())
+    if tokio::time::timeout(Duration::from_secs(10), boundary.reached.notified())
         .await
-        .expect("actual receiver applied patch before holding its acknowledgement");
+        .is_err()
+    {
+        // Terminal diagnostics only. Preserve the original timeout, never extend
+        // the dispatch deadline or rerun the failed candidate to obtain green.
+        let finished = pending.is_finished();
+        if !finished {
+            pending.abort();
+        }
+        let outcome = format!("{:?}", pending.await);
+        let db = rusqlite::Connection::open(root.join("kernel.db")).unwrap();
+        let custody = super::admission_atomic::custody(&db);
+        let diagnostics = json!({"operation":operation,"clock_mode":clock_fault,
+            "dispatch_finished":finished,"dispatch_outcome":outcome,
+            "signer_calls":signer.calls.load(Ordering::SeqCst),
+            "authority_now":format!("{:?}",authority.now_ms()),
+            "evaluation":authority.report(),
+            "requests":boundary.requests.lock().unwrap().clone(),
+            "receipts":boundary.receipts.lock().unwrap().clone(),
+            "custody":format!("{custody:?}")});
+        if let Some(path) = std::env::var_os("COGLET_M3_EVIDENCE_DIR") {
+            let path = std::path::PathBuf::from(path)
+                .join(format!("failed-native-dispatch-{clock_fault}"));
+            std::fs::create_dir_all(&path).unwrap();
+            std::fs::write(
+                path.join("diagnostics.json"),
+                serde_json::to_vec(&diagnostics).unwrap(),
+            )
+            .unwrap();
+        }
+        panic!(
+            "actual receiver did not reach held acknowledgement within original deadline: {diagnostics}"
+        );
+    }
     assert!(
         !pending.is_finished(),
         "transport acknowledgement remains held"
