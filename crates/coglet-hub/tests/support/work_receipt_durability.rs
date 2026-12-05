@@ -102,6 +102,59 @@ async fn intent_work_admission_tests_browser_adapter_does_not_widen_frozen_reque
     env.close().await;
 }
 
+#[tokio::test]
+async fn receipt_tests_late_dispatch_refusal_reconciles_without_replacing_unknown() {
+    let env = Env::new().await;
+    let req = env.request("a9", 500);
+    let id = req["request"].as_str().unwrap();
+    env.a()
+        .work_router_admit_request(&env.a.witness, &req, &NOW)
+        .unwrap();
+    let plan = env
+        .a()
+        .work_router_begin_dispatch(
+            WorkRole::Origin,
+            id,
+            MsgKind::Request,
+            true,
+            Some(0),
+            true,
+            &NOW,
+        )
+        .unwrap()
+        .unwrap();
+    // The attempt is outstanding when a separate lifecycle tick expires it.
+    env.a().work_router_expire(Some(500)).unwrap();
+    let unknown = env
+        .a()
+        .work_router_take_report(&env.a.witness, id, true, &NOW)
+        .unwrap();
+    assert_eq!(unknown["error"]["details"], json!({"effect":"unknown"}));
+    let refusal = json!({"method":"peer.failure","correlation_id":plan.corr,
+        "error":{"code":"permission_denied","message":"refused","retryable":false}});
+    assert_eq!(
+        env.a()
+            .work_router_record_dispatch(WorkRole::Origin, &plan, Some(&refusal))
+            .unwrap(),
+        "refused"
+    );
+    *env.a.store.lock().unwrap() = Store::open(&env.a.path).unwrap();
+    assert!(
+        !env.a()
+            .work_router_recover()
+            .unwrap()
+            .iter()
+            .any(|p| p.corr == plan.corr)
+    );
+    assert_eq!(
+        env.a()
+            .work_router_take_report(&env.a.witness, id, true, &NOW)
+            .unwrap(),
+        unknown
+    );
+    env.close().await;
+}
+
 fn suppress_terminal(db: &Connection) {
     db.execute_batch(
         "CREATE TRIGGER suppress_work_terminal BEFORE UPDATE ON work_router_items
@@ -221,7 +274,7 @@ async fn receipt_tests_failed_return_persistence_retains_staged_recovery() {
             env.a().work_router_ingest_inbox(true).is_err(),
             "a storage refusal is not malformed remote input to consume"
         );
-        assert_eq!(retained(&db, "origin", id).1, false);
+        assert!(!retained(&db, "origin", id).1);
         // Peering dequeue is already durable; the inert staged row must remain
         // for recovery, rather than losing the authenticated terminal report.
         let staged: i64 = db

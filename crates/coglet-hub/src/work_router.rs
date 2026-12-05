@@ -1158,6 +1158,10 @@ impl Store {
                     // Definitive receiver refusal: nothing was admitted remotely.
                     if plan.kind == MsgKind::Request
                         && let Some(item) = load_item(&tx, role, &request)?
+                        // Expiry or a retained terminal report may have won
+                        // while the transport attempt was outstanding. Record
+                        // the refusal metadata without replacing that terminal.
+                        && item.terminal.is_none()
                     {
                         {
                             let code = if matches!(
