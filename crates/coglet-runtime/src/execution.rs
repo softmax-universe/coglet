@@ -349,6 +349,8 @@ pub struct RuntimeService {
     configured: Runtime,
     #[cfg(feature = "native-engine")]
     native: Option<(native_engine::NativeSchedule, native_engine::NativeEngine)>,
+    #[cfg(feature = "native-engine")]
+    app_guest_fault: native_engine::AppGuestFault,
 }
 impl RuntimeService {
     #[cfg(all(test, feature = "native-engine", unix))]
@@ -880,6 +882,8 @@ impl RuntimeService {
             configured,
             #[cfg(feature = "native-engine")]
             native: None,
+            #[cfg(feature = "native-engine")]
+            app_guest_fault: native_engine::AppGuestFault::default(),
         };
         let upgrading = legacy_version(&service.state.runtime.manifest["version"])
             && service.state.runtime.unresolved_attempt.is_none();

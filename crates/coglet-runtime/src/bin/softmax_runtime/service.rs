@@ -142,8 +142,12 @@ pub(super) fn open(args: &[String]) -> Result<AppService, String> {
     };
     if let Some(schedule) = setup.get("native_schedule") {
         #[cfg(feature = "native-engine")]
-        service
-            .enable_native(serde_json::from_value(schedule.clone()).map_err(|e| e.to_string())?)?;
+        {
+            service.enable_native(
+                serde_json::from_value(schedule.clone()).map_err(|e| e.to_string())?,
+            )?;
+            service.close_app_links_on_guest_trap();
+        }
         #[cfg(not(feature = "native-engine"))]
         {
             let _ = schedule;

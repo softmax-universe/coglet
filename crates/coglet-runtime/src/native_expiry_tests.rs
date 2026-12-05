@@ -55,6 +55,20 @@ fn fixture_with_wall_budget(
     SurfaceSession,
     Arc<AtomicU64>,
 ) {
+    fixture_with_guest(complement, work, wall_time_us, "i32.const 0")
+}
+
+fn fixture_with_guest(
+    complement: bool,
+    work: bool,
+    wall_time_us: u64,
+    tail: &str,
+) -> (
+    tempfile::TempDir,
+    Arc<Mutex<RuntimeService>>,
+    SurfaceSession,
+    Arc<AtomicU64>,
+) {
     let cases: Value =
         serde_json::from_str(include_str!("../../../conformance/abi/cases.json")).unwrap();
     let mut setup = cases
@@ -85,7 +99,7 @@ fn fixture_with_wall_budget(
         (import \"coglet_v0\" \"emit\" (func $emit (param i32 i32) (result i32)))
         (memory (export \"memory\") 1 2) {data}
         (func (export \"abi_alloc\") (param i32) (result i32) i32.const 8192)
-        (func (export \"handle\") (param i32 i32 i64 i64 i64) (result i32) {calls} i32.const 0))"
+        (func (export \"handle\") (param i32 i32 i64 i64 i64) (result i32) {calls} {tail}))"
     ))
     .unwrap();
     setup["manifest"]["id"] = json!(C);
@@ -158,6 +172,46 @@ fn fixture_with_wall_budget(
     assert!(session.pop().is_some()); // hello_reply, not an action
     assert!(session.pop().is_none());
     (dir, service, session, clock)
+}
+
+#[test]
+fn native_unreachable_is_durable_before_app_pump_fails() {
+    for app_owned in [true, false] {
+        let (dir, service, mut session, _) =
+            fixture_with_guest(false, false, 5_000_000, "unreachable");
+        if app_owned {
+            service.lock().unwrap().close_app_links_on_guest_trap();
+            for _ in 0..2 {
+                assert_eq!(session.pump_dispatch(0), Err(APP_GUEST_TRAP.into()));
+            }
+        } else {
+            session.pump_dispatch(0).unwrap();
+        }
+        assert!(session.pop().is_none(), "aborted effects escaped");
+        assert_eq!(
+            service.lock().unwrap().queued(),
+            0,
+            "trap must consume wake"
+        );
+        drop(session);
+        drop(service);
+        let store = crate::DurableStore::open_completed(&dir.path().join("wal")).unwrap();
+        let [record] = store.records() else {
+            panic!("expected exactly one durable attempt");
+        };
+        assert_eq!(record["status"], "aborted");
+        assert_eq!(record["failure"]["kind"], "trap");
+        assert_eq!(
+            record["failure"]["error"]["message"],
+            "Exception: unreachable"
+        );
+        assert_eq!(record["failure"]["error"]["retryable"], false);
+        assert_eq!(record["actions"], json!([]));
+        assert_eq!(
+            record["calls"][0]["result"], 0,
+            "guest staged an emit before trapping"
+        );
+    }
 }
 
 #[test]
@@ -407,6 +461,7 @@ fn native_mcp_pre_entry_deadline_preserves_live_session_and_batch() {
     let (entering, at_wamr) = mpsc::channel();
     let (before, phases) = {
         let mut locked = service.lock().unwrap();
+        locked.close_app_links_on_guest_trap();
         let cached = crate::surface::ExecutionSourceLease {
             pin: crate::surface::ExecutionSourcePin {
                 surface: cached_surface.clone(),

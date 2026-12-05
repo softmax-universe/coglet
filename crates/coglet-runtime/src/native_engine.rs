@@ -9,6 +9,15 @@ use serde_json::{Value, json};
 use std::time::{Duration, Instant};
 
 const PRE_ENTRY_DEADLINE: &str = "native engine deadline expired before guest entry";
+const APP_GUEST_TRAP: &str = "app guest trapped (recorded in WAL)";
+
+#[derive(Default, PartialEq, Eq)]
+pub(super) enum AppGuestFault {
+    #[default]
+    Disabled,
+    Armed,
+    Trapped,
+}
 
 pub struct NativeEngine {
     code: Vec<u8>,
@@ -484,6 +493,7 @@ impl crate::RuntimeService {
     ) -> Result<()> {
         let Some((run, config, mut engine, source_pins, authority_until)) = ({
             let mut locked = service.lock().map_err(|_| "runtime service poisoned")?;
+            locked.check_app_guest_fault()?;
             // Read publication can advance the durable boundary after the
             // socket's arrival sample and before its post-receive pump.
             let now = if crate::guest_read::selected(&locked.state.runtime.manifest) {
@@ -656,6 +666,31 @@ impl crate::RuntimeService {
         {
             return Ok(());
         }
-        result
+        result?;
+        locked.check_app_guest_fault()
+    }
+
+    /// Only the bundled app supervisor treats a guest trap as a terminal
+    /// connection fault. Opening a fresh service clears the in-memory latch.
+    pub fn close_app_links_on_guest_trap(&mut self) {
+        if self.app_guest_fault == AppGuestFault::Disabled {
+            self.app_guest_fault = AppGuestFault::Armed;
+        }
+    }
+
+    pub(super) fn observe_durable_guest_result(&mut self, record: &Value) {
+        if self.app_guest_fault == AppGuestFault::Armed
+            && record["status"] == "aborted"
+            && record["failure"]["kind"] == "trap"
+        {
+            self.app_guest_fault = AppGuestFault::Trapped;
+        }
+    }
+
+    fn check_app_guest_fault(&self) -> Result<()> {
+        if self.app_guest_fault == AppGuestFault::Trapped {
+            return Err(APP_GUEST_TRAP.into());
+        }
+        Ok(())
     }
 }

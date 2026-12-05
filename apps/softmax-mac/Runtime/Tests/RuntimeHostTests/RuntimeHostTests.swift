@@ -359,9 +359,34 @@ final class RuntimeHostTests: XCTestCase {
 
         let (faultHost, _, _) = try await makeHost("trap", from: trap, wireSpeech: false, automaticallyPolls: true)
         let bad = faultHost.directory
+        func trapJournal() throws -> [CBORValue] {
+            let bytes = Array(try Data(contentsOf: bad.appendingPathComponent("state.wal")))
+            var records: [CBORValue] = []
+            var offset = 0
+            while offset < bytes.count {
+                guard bytes.count - offset >= 4 else { throw NativeRuntimeBoundaryFailure() }
+                let length = bytes[offset..<(offset + 4)].reduce(0) { ($0 << 8) | Int($1) }
+                offset += 4
+                guard length > 0, length <= bytes.count - offset else { throw NativeRuntimeBoundaryFailure() }
+                let frame = try CBORCodec.decodeProfile(Array(bytes[offset..<(offset + length)]))
+                if let record = frame["journal"], record != .null { records.append(record) }
+                offset += length
+            }
+            return records
+        }
         await faultHost.start()
         try await requireRunning(faultHost, boundary: "trap host expected running")
-        await faultHost.submitTranscript("This executes unreachable in the guest", generation: faultHost.generation)
+        let trapText = "This executes unreachable in the guest"
+        await faultHost.submitTranscript(trapText, generation: faultHost.generation)
+        let failedAttempts = try trapJournal()
+        XCTAssertEqual(failedAttempts.count, 1, "The submitted transcript must execute and record one failed attempt")
+        let failed = try XCTUnwrap(failedAttempts.first)
+        XCTAssertEqual(failed["status"], .text("aborted"))
+        XCTAssertEqual(failed["failure"]?["kind"], .text("trap"))
+        XCTAssertEqual(failed["failure"]?["error"]?["message"], .text("Exception: unreachable"))
+        XCTAssertEqual(failed["actions"], .array([]))
+        guard case .array(let events) = failed["events"] else { throw NativeRuntimeBoundaryFailure() }
+        XCTAssertTrue(events.contains { $0["kind"] == .text("speech.end") && $0["payload"]?["text"] == .text(trapText) })
         XCTAssertEqual(faultHost.state, .error)
         try await stopOnAssertionFailure(faultHost)
         XCTAssertTrue(faultHost.actions.isEmpty)
@@ -371,7 +396,7 @@ final class RuntimeHostTests: XCTestCase {
         XCTAssertTrue(faultHost.actions.isEmpty, "Restart must not replay a failed batch")
         try await stopOnAssertionFailure(faultHost)
         await faultHost.stop()
-        XCTAssertTrue(FileManager.default.fileExists(atPath: bad.appendingPathComponent("state.wal").path))
+        XCTAssertEqual(try trapJournal(), failedAttempts, "Restart must preserve the trap record without replaying its input")
         try await stopOnAssertionFailure(faultHost)
         XCTAssertTrue(FileManager.default.fileExists(atPath: bad.appendingPathComponent("logs/runtime.log").path))
         try await stopOnAssertionFailure(faultHost)

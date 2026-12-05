@@ -235,7 +235,12 @@ impl RuntimeService {
                 // The original worker's own ordered appends: explicit custody,
                 // validated against the derived output by the recovery commit.
                 let logs = std::mem::take(&mut run.runtime.step_logs);
-                locked.recover_detached_attempt_with_logs(&result["journal"], &logs)
+                let record = &result["journal"];
+                locked.recover_detached_attempt_with_logs(record, &logs)?;
+                // Publish the app fault under the same coordinator lock so a
+                // sibling pump can observe it as soon as the abort is durable.
+                locked.observe_durable_guest_result(record);
+                Ok(())
             }
             Err(error) => Err(error),
         }
