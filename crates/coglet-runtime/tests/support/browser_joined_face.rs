@@ -37,7 +37,14 @@ impl FaceOrigin {
         env.config.catalog = json!([{"events":["intent.report","speech.work_intent","speech.start","speech.end","speech.barge_in","speech.work_done"],"reads":[],"actions":GRANTS,"exclusive":["audio.mic","audio.speaker"]}]);
         env.config.grants = json!({"coglet":env.coglet,"operations":["intent.request","intent.cancel","intent.report","speech.work_intent","speech.work_result","speech.speak_chunk","speech.start","speech.end","speech.barge_in","speech.work_done"],"resources":["audio.mic","audio.speaker"]});
         env.restart_handler().await;
-        let config = serde_json::to_vec(&json!({"catalog_sha256":INTENT_PIN,"speech_source":speech_source,"router_source":router_source,"executor":binding.browser_executor,"timeout_us":if matches!(mode, "timeout" | "queued-timeout") {890} else {29_999_890},"browser":binding})).unwrap();
+        let mut configured = json!({"catalog_sha256":INTENT_PIN,"speech_source":speech_source,"router_source":router_source,"executor":binding.browser_executor,"timeout_us":if matches!(mode, "timeout" | "queued-timeout" | "lost-link") {890} else {29_999_890},"browser":binding});
+        if mode == "missing-catalog" {
+            // A historical selected catalog is NOT silently upgraded to do.
+            configured["catalog_sha256"] =
+                json!("7deaacd8a9e63758a25a1a4c8ff47ec994ea104b826d734bd4419e9c12bbe346");
+            configured.as_object_mut().unwrap().remove("browser");
+        }
+        let config = serde_json::to_vec(&configured).unwrap();
         let manifest = json!({"version":"1.0","id":env.coglet,"subscriptions":["speech.work_intent","intent.report","speech.start","speech.end","speech.barge_in","speech.work_done"],"required_capabilities":GRANTS,"exclusive_outputs":["audio.mic","audio.speaker"],"budgets":{"compute":1_000_000_000,"compute_mode":native_compute_mode(),"memory_pages":1024,"wall_time_us":20_000_000,"max_events":16,"host_bytes":64_000_000}});
         coglet_runtime::admit_manifest(&manifest, &env.config.catalog, &env.config.grants).unwrap();
         let identity = serde_json::to_vec(&json!({"coglet":env.coglet})).unwrap();
@@ -165,15 +172,30 @@ impl FaceOrigin {
             let mut service = shared.lock().unwrap();
             let request = action(
                 &step_granted(&mut service, &code, &manifest, 110, GRANTS),
-                if mode == "unavailable" {
+                if matches!(mode, "unavailable" | "missing-catalog") {
                     "speech.work_result"
                 } else {
                     "intent.request"
                 },
             );
-            if mode == "unavailable" {
+            if matches!(mode, "unavailable" | "missing-catalog") {
                 assert_eq!(request["args"]["status"], "failed");
                 assert_eq!(request["args"]["value"]["code"], "unavailable");
+                drop(service);
+                return Self {
+                    env,
+                    shared: shared.clone(),
+                    router,
+                    speech,
+                    request_action: request,
+                    manifest,
+                    code,
+                    result_id: None,
+                    mode: mode.into(),
+                    playback,
+                };
+            }
+            if mode == "restart-unprepared" {
                 drop(service);
                 return Self {
                     env,
@@ -577,6 +599,63 @@ impl FaceOrigin {
             self.mode == "queued-timeout"
         );
         assert!(!serde_json::to_string(actions).unwrap().contains("CANARY"));
+    }
+    pub async fn check_origin_restart(mut self, report: Option<&Value>) {
+        // Deliberately retain old authenticated sessions across a real owner
+        // reopen: stale session objects must not resurrect the original call.
+        self.env.restart_handler().await;
+        let shared = self
+            .env
+            .handler
+            .as_ref()
+            .unwrap()
+            .share_service(&self.env.coglet)
+            .unwrap();
+        let id = self.request_action["id"].as_str().unwrap();
+        {
+            let mut service = shared.lock().unwrap();
+            assert!(service.prepare_dispatch(&self.router, id, 215).is_err());
+            if let Some(report) = report {
+                let event = json!({"source":self.router.surface(),"kind":"intent.report","seq":1,"logical_time":215,"correlation_id":self.request_action["correlation_id"],"payload":report});
+                assert!(
+                    service
+                        .admit_browser_report(&self.router, &event, 215)
+                        .is_err(),
+                    "old authenticated session cannot mint first receiver receipt after restart"
+                );
+            }
+            assert!(service.browser_report_receipt(id).is_err());
+        }
+        let router = session_with_grants_epoch(
+            shared.clone(),
+            self.router.surface(),
+            &self.env.coglet,
+            INTENT,
+            &["intent.report", "intent.request", "intent.cancel"],
+            &["intent.report", "intent.request", "intent.cancel"],
+            2,
+        );
+        let raw = json!({"entries":{"speech.work":[]},"operations":{"speech.work_result":{"entry":"speech.work","direction":"action","input":"https://coglet.dev/spec/messages/speech.schema.json#/$defs/work-result"}}}).to_string();
+        let _speech = session_with_grants_epoch(
+            shared.clone(),
+            self.speech.surface(),
+            &self.env.coglet,
+            &raw,
+            &["speech.work_result"],
+            &["speech.work_result"],
+            2,
+        );
+        let mut service = shared.lock().unwrap();
+        let error = service.prepare_dispatch(&router, id, 216).unwrap_err();
+        assert!(
+            error.contains("retired") || error.contains("stopped"),
+            "{error}"
+        );
+        if let Some(report) = report {
+            let event = json!({"source":router.surface(),"kind":"intent.report","seq":1,"logical_time":216,"correlation_id":self.request_action["correlation_id"],"payload":report});
+            assert!(service.admit_browser_report(&router, &event, 216).is_err());
+        }
+        assert!(service.browser_report_receipt(id).is_err());
     }
     pub async fn check_recovery(self, expected: Value) {
         let Self {

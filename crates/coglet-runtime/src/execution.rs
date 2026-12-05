@@ -974,6 +974,31 @@ impl RuntimeService {
                 normalized = true;
             }
         }
+        // Origin restart fences work even BEFORE request preparation/report
+        // admission. Otherwise a pending request could acquire fresh adapter
+        // epochs, or a retained old session could admit its first report.
+        let retired_origins: Vec<_> = state
+            .runtime
+            .pending_actions
+            .iter()
+            .filter(|(_, a)| a["capability"] == "intent.request" && a["args"]["kind"] == "do")
+            .map(|(id, _)| id.clone())
+            .chain(state.dispatches.iter().filter_map(|(id, d)| {
+                (d.browser_origin.is_some()
+                    || (d.intent["capability"] == "intent.request"
+                        && d.intent["args"]["kind"] == "do"))
+                    .then(|| id.clone())
+            }))
+            .collect();
+        for id in retired_origins {
+            if let Some(d) = state.dispatches.get_mut(&id) {
+                if !d.stopped {
+                    d.stopped = true;
+                    normalized = true;
+                }
+            }
+            normalized |= state.browser_custody.retired_reports.insert(id);
+        }
         // Report admission is not continuing permission to publish the original
         // provider result. A successor runtime may query the tombstone, but must
         // never dispatch even an already-journaled speech.work_result for it.

@@ -535,8 +535,21 @@ async fn browser_face_barge_writer_tests() {
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 #[ignore = "requires both qualified compiled consumers; portable unavailable gate"]
 async fn browser_face_unavailable_work_tests() {
-    for mode in ["unavailable", "missing-consumer", "missing-grant"] {
+    for mode in [
+        "unavailable",
+        "missing-catalog",
+        "missing-consumer",
+        "missing-grant",
+        "lost-link",
+    ] {
         run_compiled_browser_case(Some(&json!({"with_face":true,"face_mode":mode,"missing_grant":if mode == "missing-grant" {Some("browser.keep")} else {None}}))).await;
+    }
+}
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+#[ignore = "requires both qualified compiled consumers; portable origin restart gate"]
+async fn browser_face_origin_restart_tests() {
+    for mode in ["restart-unprepared", "restart-prepared"] {
+        run_compiled_browser_case(Some(&json!({"with_face":true,"face_mode":mode}))).await;
     }
 }
 async fn run_compiled_browser_case(fault: Option<&Value>) {
@@ -660,7 +673,7 @@ async fn run_compiled_browser_case(fault: Option<&Value>) {
         &["intent.assign", "intent.complete"],
         &router_grants,
     );
-    let browser = session_with_grants(
+    let mut browser = session_with_grants(
         shared.clone(),
         &pin.browser_adapter,
         &env.coglet,
@@ -673,12 +686,16 @@ async fn run_compiled_browser_case(fault: Option<&Value>) {
     } else {
         None
     };
-    if with_face && face_mode == "unavailable" {
+    if with_face && matches!(face_mode, "unavailable" | "missing-catalog") {
         assert_eq!(
             face_origin.as_ref().unwrap().request_action["capability"],
             "speech.work_result"
         );
         return; // Compiled Face refused before creating any WorkRouter request.
+    }
+    if with_face && face_mode == "restart-unprepared" {
+        face_origin.take().unwrap().check_origin_restart(None).await;
+        return;
     }
     let path_b = env.root.join("authority.sqlite");
     let mut b = Store::open(&path_b).unwrap();
@@ -1042,8 +1059,20 @@ async fn run_compiled_browser_case(fault: Option<&Value>) {
             150,
         );
         let kept = action(&step(&mut service, &code, &manifest, 160), "browser.keep");
-        if fault.is_some_and(|c| c["phase"] == "before_keep") {
-            b.work_browser_fence_local(id, &mut service).unwrap();
+        if fault.is_some_and(|c| {
+            matches!(
+                c["phase"].as_str(),
+                Some("before_keep" | "stop_before_keep")
+            )
+        }) {
+            if fault.is_some_and(|c| c["phase"] == "stop_before_keep") {
+                let stopped = json!({"source":browser.surface(),"kind":"browser.stopped","seq":2,"logical_time":165,"correlation_id":correlation,"payload":{"reason":"user_toolbar_stop"}});
+                drop(service);
+                send(&mut browser, "event", stopped, 165);
+                service = shared.lock().unwrap();
+            } else {
+                b.work_browser_fence_local(id, &mut service).unwrap();
+            }
             assert!(
                 b.work_browser_prepare_dispatch(
                     &wb,
@@ -1065,7 +1094,12 @@ async fn run_compiled_browser_case(fault: Option<&Value>) {
             );
             return;
         }
-        if fault.is_some_and(|c| c["phase"] == "keep_poll_fence") {
+        if fault.is_some_and(|c| {
+            matches!(
+                c["phase"].as_str(),
+                Some("keep_poll_fence" | "keep_poll_stop")
+            )
+        }) {
             use std::io::{Read, Write};
             use std::task::Poll;
             let mut attempt = b
@@ -1097,7 +1131,14 @@ async fn run_compiled_browser_case(fault: Option<&Value>) {
             ));
             let mut byte = [0];
             receiver.read_exact(&mut byte).unwrap();
-            b.work_browser_fence_local(id, &mut service).unwrap();
+            if fault.is_some_and(|c| c["phase"] == "keep_poll_stop") {
+                let stopped = json!({"source":browser.surface(),"kind":"browser.stopped","seq":2,"logical_time":171,"correlation_id":correlation,"payload":{"reason":"user_toolbar_stop"}});
+                drop(service);
+                send(&mut browser, "event", stopped, 171);
+                service = shared.lock().unwrap();
+            } else {
+                b.work_browser_fence_local(id, &mut service).unwrap();
+            }
             assert!(
                 b.work_browser_poll_dispatch(
                     &wb,
@@ -1347,12 +1388,19 @@ async fn run_compiled_browser_case(fault: Option<&Value>) {
             .unwrap();
         assert_eq!(report, complete["args"]);
         if let Some(mut face) = face_origin.take() {
+            if face_mode == "restart-prepared" {
+                drop(service);
+                face.check_origin_restart(Some(&report)).await;
+                return;
+            }
             if face_mode == "generic-report" {
                 face.check_unjoined_report(&report);
                 assert!(!a.work_browser_report_acknowledged(id).unwrap());
                 return;
             }
-            if matches!(face_mode, "timeout" | "queued-timeout") {
+            // lost-link deliberately drops the retained local report delivery;
+            // it proves finite no-report failure, NOT a reliable socket channel.
+            if matches!(face_mode, "timeout" | "queued-timeout" | "lost-link") {
                 if face_mode == "queued-timeout" {
                     let event = json!({"source":face.router.surface(),"kind":"intent.report","seq":1,"logical_time":207,"correlation_id":face.request_action["correlation_id"],"payload":report});
                     a.work_browser_poll_report(
