@@ -342,7 +342,12 @@ def fixtures(family, rules):
         add('step-description-over', 'macos-step-args', False, dict(click, description='x' * 257))
         add('step-type-text-over', 'macos-step-args', False,
             dict(sample(rules, steps[1]), text='x' * 1025))
-        over('macos-script', setp(['script'], 'x' * 8193), 'script-over')
+        over('macos-script', setp(['template_id'], 'x' * 129), 'template-id-over')
+        over('macos-script', setp(['template_id'], ''), 'template-id-empty')
+        script = sample(rules, rules['macos-script']['items'][0])
+        add('script-with-source', 'macos-script', False, dict(script, script='return 1'))
+        del script['template_id']
+        add('script-legacy-source', 'macos-script', False, dict(script, script='return 1'))
         add('script-shortcut-with-script', 'macos-script', False,
             dict(sample(rules, rules['macos-script']['items'][1]), script='x'))
         over('macos-script', setp(['args'], ['a'] * 17), 'script-args-over')

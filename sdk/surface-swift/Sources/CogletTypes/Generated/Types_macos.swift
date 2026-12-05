@@ -11,8 +11,8 @@ extension GeneratedSchema {
         rules["macos-interrupted"] = .record([.init(name: "action_id", optional: false, node: .intersection([.text, .regexp("^[0-9a-f]{32}$")])), .init(name: "reason", optional: false, node: .union([.literal(.text("user_escape")), .literal(.text("focus_lost")), .literal(.text("tcc_revoked")), .literal(.text("kill"))]))])
         rules["@MacosInterruptedReason"] = .union([.literal(.text("user_escape")), .literal(.text("focus_lost")), .literal(.text("tcc_revoked")), .literal(.text("kill"))])
         rules["macos-milli"] = .range(.unsigned(0), .unsigned(10000))
-        rules["macos-script"] = .union([.record([.init(name: "kind", optional: false, node: .literal(.text("applescript"))), .init(name: "target_bundle_id", optional: false, node: .reference("macos::macos-bundle-id")), .init(name: "script", optional: false, node: .intersection([.text, .size(1, 8192)])), .init(name: "args", optional: true, node: .reference("macos::macos-script-args"))]), .record([.init(name: "kind", optional: false, node: .literal(.text("shortcut"))), .init(name: "shortcut_name", optional: false, node: .intersection([.text, .size(1, 256)])), .init(name: "args", optional: true, node: .reference("macos::macos-script-args"))])])
-        rules["@MacosScriptVariant1"] = .record([.init(name: "kind", optional: false, node: .literal(.text("applescript"))), .init(name: "target_bundle_id", optional: false, node: .reference("macos::macos-bundle-id")), .init(name: "script", optional: false, node: .intersection([.text, .size(1, 8192)])), .init(name: "args", optional: true, node: .reference("macos::macos-script-args"))])
+        rules["macos-script"] = .union([.record([.init(name: "kind", optional: false, node: .literal(.text("applescript"))), .init(name: "target_bundle_id", optional: false, node: .reference("macos::macos-bundle-id")), .init(name: "template_id", optional: false, node: .intersection([.text, .size(1, 128)])), .init(name: "args", optional: true, node: .reference("macos::macos-script-args"))]), .record([.init(name: "kind", optional: false, node: .literal(.text("shortcut"))), .init(name: "shortcut_name", optional: false, node: .intersection([.text, .size(1, 256)])), .init(name: "args", optional: true, node: .reference("macos::macos-script-args"))])])
+        rules["@MacosScriptVariant1"] = .record([.init(name: "kind", optional: false, node: .literal(.text("applescript"))), .init(name: "target_bundle_id", optional: false, node: .reference("macos::macos-bundle-id")), .init(name: "template_id", optional: false, node: .intersection([.text, .size(1, 128)])), .init(name: "args", optional: true, node: .reference("macos::macos-script-args"))])
         rules["@MacosScriptVariant2"] = .record([.init(name: "kind", optional: false, node: .literal(.text("shortcut"))), .init(name: "shortcut_name", optional: false, node: .intersection([.text, .size(1, 256)])), .init(name: "args", optional: true, node: .reference("macos::macos-script-args"))])
         rules["macos-script-args"] = .boundedArray(0, 16, .intersection([.text, .size(0, 1024)]))
         rules["macos-script-result"] = .record([.init(name: "exit_status", optional: false, node: .range(.unsigned(0), .unsigned(255))), .init(name: "output", optional: false, node: .intersection([.text, .size(0, 65536)])), .init(name: "truncated", optional: false, node: .boolean)])
@@ -31,8 +31,8 @@ extension GeneratedSchema {
         rules["macos::macos-interrupted"] = .record([.init(name: "action_id", optional: false, node: .intersection([.text, .regexp("^[0-9a-f]{32}$")])), .init(name: "reason", optional: false, node: .union([.literal(.text("user_escape")), .literal(.text("focus_lost")), .literal(.text("tcc_revoked")), .literal(.text("kill"))]))])
         rules["@MacosMacosInterruptedReason"] = .union([.literal(.text("user_escape")), .literal(.text("focus_lost")), .literal(.text("tcc_revoked")), .literal(.text("kill"))])
         rules["macos::macos-milli"] = .range(.unsigned(0), .unsigned(10000))
-        rules["macos::macos-script"] = .union([.record([.init(name: "kind", optional: false, node: .literal(.text("applescript"))), .init(name: "target_bundle_id", optional: false, node: .reference("macos::macos-bundle-id")), .init(name: "script", optional: false, node: .intersection([.text, .size(1, 8192)])), .init(name: "args", optional: true, node: .reference("macos::macos-script-args"))]), .record([.init(name: "kind", optional: false, node: .literal(.text("shortcut"))), .init(name: "shortcut_name", optional: false, node: .intersection([.text, .size(1, 256)])), .init(name: "args", optional: true, node: .reference("macos::macos-script-args"))])])
-        rules["@MacosMacosScriptVariant1"] = .record([.init(name: "kind", optional: false, node: .literal(.text("applescript"))), .init(name: "target_bundle_id", optional: false, node: .reference("macos::macos-bundle-id")), .init(name: "script", optional: false, node: .intersection([.text, .size(1, 8192)])), .init(name: "args", optional: true, node: .reference("macos::macos-script-args"))])
+        rules["macos::macos-script"] = .union([.record([.init(name: "kind", optional: false, node: .literal(.text("applescript"))), .init(name: "target_bundle_id", optional: false, node: .reference("macos::macos-bundle-id")), .init(name: "template_id", optional: false, node: .intersection([.text, .size(1, 128)])), .init(name: "args", optional: true, node: .reference("macos::macos-script-args"))]), .record([.init(name: "kind", optional: false, node: .literal(.text("shortcut"))), .init(name: "shortcut_name", optional: false, node: .intersection([.text, .size(1, 256)])), .init(name: "args", optional: true, node: .reference("macos::macos-script-args"))])])
+        rules["@MacosMacosScriptVariant1"] = .record([.init(name: "kind", optional: false, node: .literal(.text("applescript"))), .init(name: "target_bundle_id", optional: false, node: .reference("macos::macos-bundle-id")), .init(name: "template_id", optional: false, node: .intersection([.text, .size(1, 128)])), .init(name: "args", optional: true, node: .reference("macos::macos-script-args"))])
         rules["@MacosMacosScriptVariant2"] = .record([.init(name: "kind", optional: false, node: .literal(.text("shortcut"))), .init(name: "shortcut_name", optional: false, node: .intersection([.text, .size(1, 256)])), .init(name: "args", optional: true, node: .reference("macos::macos-script-args"))])
         rules["macos::macos-script-args"] = .boundedArray(0, 16, .intersection([.text, .size(0, 1024)]))
         rules["macos::macos-script-result"] = .record([.init(name: "exit_status", optional: false, node: .range(.unsigned(0), .unsigned(255))), .init(name: "output", optional: false, node: .intersection([.text, .size(0, 65536)])), .init(name: "truncated", optional: false, node: .boolean)])
@@ -300,7 +300,7 @@ public indirect enum MacosScript: CBORMessage, Sendable {
     case variant2(MacosScriptVariant2)
     public init(cborValue: CBORValue, depth: Swift.Int = 0) throws {
         try CBORCodec.checkDepth(depth)
-        if (try? CBORCodec.validateNode(.record([.init(name: "kind", optional: false, node: .literal(.text("applescript"))), .init(name: "target_bundle_id", optional: false, node: .reference("macos::macos-bundle-id")), .init(name: "script", optional: false, node: .intersection([.text, .size(1, 8192)])), .init(name: "args", optional: true, node: .reference("macos::macos-script-args"))]), cborValue)) != nil {
+        if (try? CBORCodec.validateNode(.record([.init(name: "kind", optional: false, node: .literal(.text("applescript"))), .init(name: "target_bundle_id", optional: false, node: .reference("macos::macos-bundle-id")), .init(name: "template_id", optional: false, node: .intersection([.text, .size(1, 128)])), .init(name: "args", optional: true, node: .reference("macos::macos-script-args"))]), cborValue)) != nil {
             self = .variant1(try MacosScriptVariant1.init(cborValue: cborValue, depth: depth))
             return
         }
@@ -316,7 +316,7 @@ public indirect enum MacosScript: CBORMessage, Sendable {
         switch self {
         case .variant1(let v):
             value = try v.cborValue(depth: depth)
-            try CBORCodec.validateNode(.record([.init(name: "kind", optional: false, node: .literal(.text("applescript"))), .init(name: "target_bundle_id", optional: false, node: .reference("macos::macos-bundle-id")), .init(name: "script", optional: false, node: .intersection([.text, .size(1, 8192)])), .init(name: "args", optional: true, node: .reference("macos::macos-script-args"))]), value)
+            try CBORCodec.validateNode(.record([.init(name: "kind", optional: false, node: .literal(.text("applescript"))), .init(name: "target_bundle_id", optional: false, node: .reference("macos::macos-bundle-id")), .init(name: "template_id", optional: false, node: .intersection([.text, .size(1, 128)])), .init(name: "args", optional: true, node: .reference("macos::macos-script-args"))]), value)
         case .variant2(let v):
             value = try v.cborValue(depth: depth)
             try CBORCodec.validateNode(.record([.init(name: "kind", optional: false, node: .literal(.text("shortcut"))), .init(name: "shortcut_name", optional: false, node: .intersection([.text, .size(1, 256)])), .init(name: "args", optional: true, node: .reference("macos::macos-script-args"))]), value)
@@ -330,12 +330,12 @@ public struct MacosScriptVariant1: CBORMessage, Sendable {
     public static let schemaRule = "@MacosScriptVariant1"
     public var `kind`: Swift.String
     public var `target_bundle_id`: MacosMacosBundleId
-    public var `script`: CBORValue
+    public var `template_id`: CBORValue
     public var `args`: MacosMacosScriptArgs?
-    public init(`kind`: Swift.String, `target_bundle_id`: MacosMacosBundleId, `script`: CBORValue, `args`: MacosMacosScriptArgs? = nil) {
+    public init(`kind`: Swift.String, `target_bundle_id`: MacosMacosBundleId, `template_id`: CBORValue, `args`: MacosMacosScriptArgs? = nil) {
         self.`kind` = `kind`
         self.`target_bundle_id` = `target_bundle_id`
-        self.`script` = `script`
+        self.`template_id` = `template_id`
         self.`args` = `args`
     }
     public init(cborValue: CBORValue, depth: Swift.Int = 0) throws {
@@ -344,7 +344,7 @@ public struct MacosScriptVariant1: CBORMessage, Sendable {
         let entries = try cborValue.requireMap()
         self.`kind` = try Swift.String.init(cborValue: CBORCodec.required(CBORCodec.field(entries, "kind")), depth: depth + 1)
         self.`target_bundle_id` = try MacosMacosBundleId.init(cborValue: CBORCodec.required(CBORCodec.field(entries, "target_bundle_id")), depth: depth + 1)
-        self.`script` = try CBORValue.init(cborValue: CBORCodec.required(CBORCodec.field(entries, "script")), depth: depth + 1)
+        self.`template_id` = try CBORValue.init(cborValue: CBORCodec.required(CBORCodec.field(entries, "template_id")), depth: depth + 1)
         self.`args` = try CBORCodec.field(entries, "args").map { try MacosMacosScriptArgs.init(cborValue: $0, depth: depth + 1) }
     }
     public func cborValue(depth: Swift.Int = 0) throws -> CBORValue {
@@ -352,7 +352,7 @@ public struct MacosScriptVariant1: CBORMessage, Sendable {
         var entries: [CBORMapEntry] = []
         entries.append(.init("kind", try self.`kind`.cborValue(depth: depth + 1)))
         entries.append(.init("target_bundle_id", try self.`target_bundle_id`.cborValue(depth: depth + 1)))
-        entries.append(.init("script", try self.`script`.cborValue(depth: depth + 1)))
+        entries.append(.init("template_id", try self.`template_id`.cborValue(depth: depth + 1)))
         if let v = self.`args` { entries.append(.init("args", try v.cborValue(depth: depth + 1))) }
         let value = CBORValue.map(entries)
         try CBORCodec.validate(Self.schemaRule, value)
@@ -942,7 +942,7 @@ public indirect enum MacosMacosScript: CBORMessage, Sendable {
     case variant2(MacosMacosScriptVariant2)
     public init(cborValue: CBORValue, depth: Swift.Int = 0) throws {
         try CBORCodec.checkDepth(depth)
-        if (try? CBORCodec.validateNode(.record([.init(name: "kind", optional: false, node: .literal(.text("applescript"))), .init(name: "target_bundle_id", optional: false, node: .reference("macos::macos-bundle-id")), .init(name: "script", optional: false, node: .intersection([.text, .size(1, 8192)])), .init(name: "args", optional: true, node: .reference("macos::macos-script-args"))]), cborValue)) != nil {
+        if (try? CBORCodec.validateNode(.record([.init(name: "kind", optional: false, node: .literal(.text("applescript"))), .init(name: "target_bundle_id", optional: false, node: .reference("macos::macos-bundle-id")), .init(name: "template_id", optional: false, node: .intersection([.text, .size(1, 128)])), .init(name: "args", optional: true, node: .reference("macos::macos-script-args"))]), cborValue)) != nil {
             self = .variant1(try MacosMacosScriptVariant1.init(cborValue: cborValue, depth: depth))
             return
         }
@@ -958,7 +958,7 @@ public indirect enum MacosMacosScript: CBORMessage, Sendable {
         switch self {
         case .variant1(let v):
             value = try v.cborValue(depth: depth)
-            try CBORCodec.validateNode(.record([.init(name: "kind", optional: false, node: .literal(.text("applescript"))), .init(name: "target_bundle_id", optional: false, node: .reference("macos::macos-bundle-id")), .init(name: "script", optional: false, node: .intersection([.text, .size(1, 8192)])), .init(name: "args", optional: true, node: .reference("macos::macos-script-args"))]), value)
+            try CBORCodec.validateNode(.record([.init(name: "kind", optional: false, node: .literal(.text("applescript"))), .init(name: "target_bundle_id", optional: false, node: .reference("macos::macos-bundle-id")), .init(name: "template_id", optional: false, node: .intersection([.text, .size(1, 128)])), .init(name: "args", optional: true, node: .reference("macos::macos-script-args"))]), value)
         case .variant2(let v):
             value = try v.cborValue(depth: depth)
             try CBORCodec.validateNode(.record([.init(name: "kind", optional: false, node: .literal(.text("shortcut"))), .init(name: "shortcut_name", optional: false, node: .intersection([.text, .size(1, 256)])), .init(name: "args", optional: true, node: .reference("macos::macos-script-args"))]), value)
@@ -972,12 +972,12 @@ public struct MacosMacosScriptVariant1: CBORMessage, Sendable {
     public static let schemaRule = "@MacosMacosScriptVariant1"
     public var `kind`: Swift.String
     public var `target_bundle_id`: MacosMacosBundleId
-    public var `script`: CBORValue
+    public var `template_id`: CBORValue
     public var `args`: MacosMacosScriptArgs?
-    public init(`kind`: Swift.String, `target_bundle_id`: MacosMacosBundleId, `script`: CBORValue, `args`: MacosMacosScriptArgs? = nil) {
+    public init(`kind`: Swift.String, `target_bundle_id`: MacosMacosBundleId, `template_id`: CBORValue, `args`: MacosMacosScriptArgs? = nil) {
         self.`kind` = `kind`
         self.`target_bundle_id` = `target_bundle_id`
-        self.`script` = `script`
+        self.`template_id` = `template_id`
         self.`args` = `args`
     }
     public init(cborValue: CBORValue, depth: Swift.Int = 0) throws {
@@ -986,7 +986,7 @@ public struct MacosMacosScriptVariant1: CBORMessage, Sendable {
         let entries = try cborValue.requireMap()
         self.`kind` = try Swift.String.init(cborValue: CBORCodec.required(CBORCodec.field(entries, "kind")), depth: depth + 1)
         self.`target_bundle_id` = try MacosMacosBundleId.init(cborValue: CBORCodec.required(CBORCodec.field(entries, "target_bundle_id")), depth: depth + 1)
-        self.`script` = try CBORValue.init(cborValue: CBORCodec.required(CBORCodec.field(entries, "script")), depth: depth + 1)
+        self.`template_id` = try CBORValue.init(cborValue: CBORCodec.required(CBORCodec.field(entries, "template_id")), depth: depth + 1)
         self.`args` = try CBORCodec.field(entries, "args").map { try MacosMacosScriptArgs.init(cborValue: $0, depth: depth + 1) }
     }
     public func cborValue(depth: Swift.Int = 0) throws -> CBORValue {
@@ -994,7 +994,7 @@ public struct MacosMacosScriptVariant1: CBORMessage, Sendable {
         var entries: [CBORMapEntry] = []
         entries.append(.init("kind", try self.`kind`.cborValue(depth: depth + 1)))
         entries.append(.init("target_bundle_id", try self.`target_bundle_id`.cborValue(depth: depth + 1)))
-        entries.append(.init("script", try self.`script`.cborValue(depth: depth + 1)))
+        entries.append(.init("template_id", try self.`template_id`.cborValue(depth: depth + 1)))
         if let v = self.`args` { entries.append(.init("args", try v.cborValue(depth: depth + 1))) }
         let value = CBORValue.map(entries)
         try CBORCodec.validate(Self.schemaRule, value)
