@@ -90,7 +90,8 @@ not a new frozen wire corpus or product deployment gate.
 | Initial imports stay unavailable | `private_store_unknown_file_origin_stays_tainted_and_unexportable` | foundation |
 | Legacy public/unleased entries purged; current ownership epoch required | `private_store_unleased_legacy_events_are_never_deliverable`, `private_store_lease_delivery_and_recovered_metadata_require_exact_current_binding` | default / foundation, and foundation respectively |
 | Compiled Wasm consumes actual event, typed SQL readback, cumulative ordinary next turn, original-WAL recovery/no repeat | `private_store_native_database_admission_readback_and_wal_provenance` | foundation + native-engine |
-| Public DeviceHandler exact-kind provision/retry, restart, actor unbind/final permit fence | `media_initial_owner_public_api_exact_retry_restart_and_actor_fence` | foundation + daemon |
+| Prepared step provenance persists without restoring pre-revocation authority; identical publication is idempotent | `committed_private_provenance_survives_without_restoring_prepared_authority` | foundation + native-engine; journal metadata unit control |
+| Public DeviceHandler exact-kind provision/retry, restart, actor unbind/final permit fence | `media_initial_owner_public_api_exact_retry_restart_and_actor_fence` | foundation (enables `device`) |
 
 The native DB fixture compiles bounded WAT and executes WAMR, with nonzero
 measured compute; it is not the Babybear guest, provider/device execution or an
