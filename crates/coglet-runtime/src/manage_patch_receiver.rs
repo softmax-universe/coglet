@@ -70,7 +70,7 @@ impl DeviceHandler {
         if manifest["id"] != target {
             return Err(PatchError::Invalid("manifest_identity"));
         }
-        admit_manifest_with_profile(
+        crate::admission::admit_manifest_typed(
             &manifest,
             &self.inner.config.catalog,
             self.effective_grants(target)
@@ -79,7 +79,14 @@ impl DeviceHandler {
                 .map_err(|_| PatchError::Invalid("target"))?
                 .contract_profile,
         )
-        .map_err(|_| PatchError::Invalid("manifest_policy"))?;
+        .map_err(|error| match error {
+            crate::admission::ManifestAdmissionError::PermissionDenied(reason) => {
+                PatchError::PermissionDenied(reason)
+            }
+            crate::admission::ManifestAdmissionError::Invalid(_) => {
+                PatchError::Invalid("manifest_policy")
+            }
+        })?;
         // Shared engine-independent ABI gate: no instantiation/guest execution
         // and no copies of the required import/export and NaN rules here.
         let budgets = &manifest["budgets"];
