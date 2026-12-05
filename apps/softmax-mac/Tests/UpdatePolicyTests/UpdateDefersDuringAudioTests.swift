@@ -1,17 +1,39 @@
 import Sparkle
 import XCTest
-@testable import SoftmaxApp
+@testable import Softmax
 
 final class UpdateDefersDuringAudioTests: XCTestCase {
     @MainActor
-    func testSparkleInstallationAndRelaunchCallbacksAreExported() {
+    func testSparkleInstallationAndRelaunchCallbacksPostponeUntilAudioStops() {
+        final class Audio {
+            var active = true
+            var resumed = 0
+        }
+        let audio = Audio()
         let delegate = UpdateAvailability()
-        XCTAssertTrue(delegate.responds(
-            to: #selector(SPUUpdaterDelegate.updater(_:willInstallUpdateOnQuit:immediateInstallationBlock:))))
-        XCTAssertTrue(delegate.responds(
-            to: #selector(SPUUpdaterDelegate.updater(_:shouldPostponeRelaunchForUpdate:untilInvokingBlock:))))
-        XCTAssertTrue(delegate.responds(
-            to: #selector(SPUUpdaterDelegate.updater(_:willInstallUpdate:))))
+        let sparkleDelegate: any SPUUpdaterDelegate = delegate
+        let controller = SPUStandardUpdaterController(
+            startingUpdater: false, updaterDelegate: sparkleDelegate, userDriverDelegate: nil)
+        let updater = controller.updater
+        let update = SUAppcastItem.empty()
+        delegate.installation.audioIsActive = { audio.active }
+
+        XCTAssertEqual(sparkleDelegate.updater?(updater, willInstallUpdateOnQuit: update,
+            immediateInstallationBlock: { audio.resumed += 1 }), true)
+        XCTAssertEqual(audio.resumed, 0)
+        audio.active = false
+        XCTAssertTrue(delegate.installation.resumeIfIdle())
+
+        audio.active = true
+        XCTAssertEqual(sparkleDelegate.updater?(updater, shouldPostponeRelaunchForUpdate: update,
+            untilInvokingBlock: { audio.resumed += 1 }), true)
+        XCTAssertEqual(audio.resumed, 1)
+        audio.active = false
+        XCTAssertTrue(delegate.installation.resumeIfIdle())
+        XCTAssertEqual(audio.resumed, 2)
+
+        sparkleDelegate.updater?(updater, willInstallUpdate: update)
+        XCTAssertTrue(delegate.installationCommitted)
     }
 
     @MainActor

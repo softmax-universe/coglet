@@ -114,7 +114,7 @@ def is_macho(path):
 
 def signing_targets(app):
     """Map each Mach-O to exactly one signing target, then order inside out."""
-    bundle_mains = {}
+    bundle_mains = set()
     targets = []
     nested = sorted(p for p in app.rglob('*') if not p.is_symlink() and p.is_dir()
                     and p.suffix in ('.app', '.framework', '.xpc', '.appex', '.plugin', '.bundle'))
@@ -133,7 +133,8 @@ def signing_targets(app):
         if not isinstance(name, str) or Path(name).name != name or name in ('', '.', '..'):
             raise ValueError(f'Invalid bundle executable: {bundle}')
         main = (bundle / (name if framework else 'Contents/MacOS/' + name)).resolve(strict=True)
-        if not main.is_relative_to(bundle.resolve()) or not main.is_file() or not is_macho(main):
+        executable_dir = bundle if framework else bundle / 'Contents/MacOS'
+        if not main.is_relative_to(executable_dir) or not main.is_file() or not is_macho(main):
             raise ValueError(f'Invalid Mach-O bundle executable: {bundle}')
         # Follow the framework's Current alias only if it is the sole version.
         # Otherwise a single framework signature would leave a version unsealed.
@@ -145,7 +146,7 @@ def signing_targets(app):
         identifier = metadata.get('CFBundleIdentifier')
         if not isinstance(identifier, str) or not identifier or main in bundle_mains:
             raise ValueError(f'Invalid bundle signing identity: {bundle}')
-        bundle_mains[main] = bundle
+        bundle_mains.add(main)
         targets.append((bundle, main, identifier))
 
     for path in app.rglob('*'):

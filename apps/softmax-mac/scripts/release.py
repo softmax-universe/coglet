@@ -18,12 +18,22 @@ from release_policy import (
 )
 
 ROOT = Path(__file__).resolve().parents[1]
+SECRET_ENV = {
+    'ASC_ISSUER_ID', 'ASC_KEY_ID', 'ASC_PRIVATE_KEY', 'CERTIFICATE_P12',
+    'CERTIFICATE_PASSWORD', 'PROVISIONING_PROFILE', 'SPARKLE_PRIVATE_KEY',
+}
+
+
+def child_environment():
+    # Xcode and its build phases must never inherit release credentials.
+    return {key: value for key, value in os.environ.items() if key not in SECRET_ENV}
 
 def run(*args, input=None, capture=False, sensitive=False):
     # Never print commands containing credentials, including on subprocess failure.
     if not sensitive:
         print('+', ' '.join(map(str,args)), flush=True)
-    p = subprocess.run(list(map(str,args)), input=input, text=True, capture_output=capture or sensitive)
+    p = subprocess.run(list(map(str,args)), input=input, text=True,
+                       capture_output=capture or sensitive, env=child_environment())
     if p.returncode:
         if capture and not sensitive:
             print(p.stdout, p.stderr, file=sys.stderr)
@@ -99,14 +109,14 @@ def verify_signature(target, executable, identity, team, identifier, expected):
     if identity != '-':
         anchor = 'anchor apple generic and ' if team is not None else ''
         requirement = ['-R', f'{anchor}certificate leaf = H"{identity}"']
-    run('codesign', '--verify', '--strict', *requirement, target)
+    run('codesign', '--verify', '--strict', '--all-architectures', *requirement, target)
     architectures = run('lipo', '-archs', executable, capture=True).split()
     if not architectures:
         raise RuntimeError(f'Cannot determine signed architectures: {target}')
     for arch in architectures:
         result = subprocess.run(
             ['codesign', '-d', '--arch', arch, '--verbose=4', '--entitlements', '-', str(target)],
-            capture_output=True, check=True,
+            capture_output=True, check=True, env=child_environment(),
         )
         values = plistlib.loads(result.stdout) if result.stdout.strip() else {}
         if not signature_matches(result.stderr.decode(), values, identity, team, identifier, expected):
@@ -152,7 +162,7 @@ def prepare_sparkle_key(mode):
     if len(seed) != 32:
         raise ValueError('Sparkle requires a base64 32-byte Ed25519 seed')
     der=b'\x30\x2e\x02\x01\x00\x30\x05\x06\x03\x2b\x65\x70\x04\x22\x04\x20'+seed
-    result=subprocess.run([os.environ['OPENSSL'],'pkey','-inform','DER','-pubout','-outform','DER'],input=der,capture_output=True,check=True)
+    result=subprocess.run([os.environ['OPENSSL'],'pkey','-inform','DER','-pubout','-outform','DER'],input=der,capture_output=True,check=True,env=child_environment())
     public=base64.b64encode(result.stdout[-32:]).decode()
     if mode == 'developer-id' and public != PUBLIC_KEY:
         raise ValueError('Production Sparkle private/public key mismatch')

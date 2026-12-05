@@ -1,7 +1,7 @@
 import Foundation
 import Sparkle
 import XCTest
-@testable import SoftmaxApp
+@testable import Softmax
 
 final class SignedUpdateVerificationTests: XCTestCase {
     func testPackagedAppRequiresEdDSAVerificationWithoutFallback() throws {
@@ -20,7 +20,10 @@ final class SignedUpdateVerificationTests: XCTestCase {
         XCTAssertNoThrow(try SignedUpdatePolicy.requireVerifiedFeed(.succeeded))
         XCTAssertThrowsError(try SignedUpdatePolicy.requireVerifiedFeed(.skipped))
         XCTAssertThrowsError(try SignedUpdatePolicy.requireVerifiedFeed(.failed))
-        XCTAssertTrue(UpdateAvailability().responds(
-            to: #selector(SPUUpdaterDelegate.updater(_:shouldProceedWithUpdate:updateCheck:))))
+        let delegate: any SPUUpdaterDelegate = UpdateAvailability()
+        let controller = SPUStandardUpdaterController(
+            startingUpdater: false, updaterDelegate: delegate, userDriverDelegate: nil)
+        XCTAssertThrowsError(try delegate.updater?(
+            controller.updater, shouldProceedWithUpdate: SUAppcastItem.empty(), updateCheck: .updates))
     }
 }

@@ -1,6 +1,8 @@
 import base64
+import contextlib
 import datetime
 import hashlib
+import io
 import os
 from pathlib import Path
 import plistlib
@@ -345,23 +347,38 @@ class ReleasePolicyTests(unittest.TestCase):
             with self.subTest(mutant=mutant), self.assertRaisesRegex(RuntimeError, r'Signing policy mismatch.*x86_64'):
                 verify(result(), mutant)
 
-    @unittest.skipUnless(shutil.which('openssl'), 'OpenSSL is needed for the Ed25519 fixture')
+    def test_credentials_are_not_inherited_or_echoed_by_failed_tools(self):
+        secret = 'fake-secret-that-must-not-reach-the-log'
+        environment = {name: secret for name in release.SECRET_ENV}
+        out, err = io.StringIO(), io.StringIO()
+        with patch.dict(os.environ, environment), contextlib.redirect_stdout(out), contextlib.redirect_stderr(err):
+            self.assertEqual(release.run(sys.executable, '-c',
+                'import os; print("SPARKLE_PRIVATE_KEY" in os.environ)', capture=True).strip(), 'False')
+            with self.assertRaises(RuntimeError):
+                release.run(sys.executable, '-c',
+                    'import sys; print(sys.stdin.read(), file=sys.stderr); sys.exit(1)',
+                    input=secret, sensitive=True)
+        self.assertNotIn(secret, out.getvalue() + err.getvalue())
+
     def test_signed_feed_verifies_real_bytes_and_rejects_cryptographic_mutants(self):
+        openssl = os.environ.get('OPENSSL') or shutil.which('openssl')
+        if not openssl or not subprocess.check_output([openssl, 'version']).startswith(b'OpenSSL 3.'):
+            self.skipTest('OpenSSL 3 is needed for the Ed25519 fixture')
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)
             key, content, signature, feed = (root/name for name in ('key.der', 'content', 'sig', 'appcast.xml'))
             key.write_bytes(bytes.fromhex('302e020100300506032b657004220420') + bytes(range(32)))
             public_der = subprocess.check_output(
-                ['openssl', 'pkey', '-in', key, '-inform', 'DER', '-pubout', '-outform', 'DER'])
+                [openssl, 'pkey', '-in', key, '-inform', 'DER', '-pubout', '-outform', 'DER'])
             public = base64.b64encode(public_der[-32:]).decode()
             xml = b'<rss><channel><title>Softmax</title></channel></rss>\n'
             content.write_bytes(xml)
-            subprocess.run(['openssl', 'pkeyutl', '-sign', '-rawin', '-keyform', 'DER',
+            subprocess.run([openssl, 'pkeyutl', '-sign', '-rawin', '-keyform', 'DER',
                             '-inkey', key, '-in', content, '-out', signature], check=True)
             encoded = base64.b64encode(signature.read_bytes())
             footer = (b'<!-- sparkle-signatures:\nedSignature: ' + encoded +
                       b'\nlength: ' + str(len(xml)).encode() + b'\n-->\n')
-            with patch.dict(os.environ, {'OPENSSL': 'openssl'}):
+            with patch.dict(os.environ, {'OPENSSL': openssl}):
                 feed.write_bytes(xml + footer)
                 release.verify_feed_signature(feed, public)
                 for altered in (xml.replace(b'Softmax', b'BadFeed') + footer,
