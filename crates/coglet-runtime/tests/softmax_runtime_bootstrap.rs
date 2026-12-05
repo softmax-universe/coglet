@@ -368,9 +368,9 @@ fn ordinary_app_listeners_refuse_mcp_capabilities_and_grants_and_dispatch_speech
         "entries":[{"name":"mcp.bridge","events":[],"reads":["mcp.accounts"],"actions":[],
           "exclusive":[],"schemas":{"mcp.accounts":"https://softmax.com/schemas/mcp/v1#mcp-accounts-result"}}],
         "correlation_id":"2".repeat(32)}});
-    let grant = |operation, resources: &[&str]| {
+    let grant = |operations: &[&str]| {
         json!({"type":"grants","body":{"epoch":1,
-        "entries":[{"coglet":OWNER,"operations":[operation],"resources":resources,"expires":10_000_000}],
+        "entries":[{"coglet":OWNER,"operations":operations,"resources":["audio.speaker"],"expires":10_000_000}],
         "correlation_id":"3".repeat(32)}})
     };
     for (path, identity) in [("run/f", FACE), ("run/a", APP)] {
@@ -382,13 +382,18 @@ fn ordinary_app_listeners_refuse_mcp_capabilities_and_grants_and_dispatch_speech
         assert_eq!(peer.read(&mut [0]).unwrap(), 0);
         let mut peer = hello(&path, identity);
         send_surface(&mut peer, &speech_caps);
-        send_surface(&mut peer, &grant("mcp.accounts", &[]));
+        // Neither ordinary listener can advertise MCP, so the unknown-operation
+        // check also rejects this mixed snapshot. The signed overgrant case
+        // exercises the grant fence with an advertised operation.
+        send_surface(&mut peer, &grant(&["speech.speak_chunk", "mcp.accounts"]));
         assert_eq!(peer.read(&mut [0]).unwrap(), 0);
     }
 
+    // Refusal must leave epoch 1 available on both bindings.
+    persist_epoch(&install.root().join("run/a"), APP, 1);
     let mut peer = hello(&install.root().join("run/f"), FACE);
     send_surface(&mut peer, &speech_caps);
-    send_surface(&mut peer, &grant("speech.speak_chunk", &["audio.speaker"]));
+    send_surface(&mut peer, &grant(&["speech.speak_chunk"]));
     // The earlier MCP action is for a different attachment. It must neither
     // be dispatched nor head-of-line block valid speech on this listener.
     let action = receive_surface(&mut peer);
@@ -398,6 +403,8 @@ fn ordinary_app_listeners_refuse_mcp_capabilities_and_grants_and_dispatch_speech
     wait(&mut process);
     let wal = coglet_runtime::DurableStore::open(&install.root().join("state.wal")).unwrap();
     assert!(wal.state().unwrap()["dispatches"][blocked].is_null());
+    assert_eq!(wal.state().unwrap()["surface_epochs"][APP], 1);
+    assert_eq!(wal.state().unwrap()["surface_epochs"][FACE], 1);
 }
 
 mod signed {
@@ -411,7 +418,8 @@ mod signed {
 
     const ACTION: &str = "44444444444444444444444444444444";
     const READ: &str = "33333333333333333333333333333333";
-    const OPS: &[&str] = &[
+    const SETTINGS_OPS: &[&str] = &["mcp.accounts", "mcp.catalog"];
+    const BROAD_OPS: &[&str] = &[
         "mcp.accounts",
         "mcp.call",
         "mcp.catalog",
@@ -493,6 +501,7 @@ mod signed {
         executable: &Path,
         team: &str,
         deadline: u64,
+        operations: &[&str],
     ) -> (Runtime, UnixStream, PathBuf, [u8; 32]) {
         let (mut parent, child) = UnixStream::pair().unwrap();
         parent
@@ -522,7 +531,7 @@ mod signed {
             "teamID":team,"runtimeSigningIdentifier":"cogletd","runDirectory":directory,
             "ledgerDirectory":install.root().join("mcp-surface"),"installedLedger":history,
             "newIdentity":false,"pins":[],"localServers":[],"managedServers":[],
-            "approvalDeadlineNS":deadline,"grants":{"operations":OPS,"expires":300_000_000}
+            "approvalDeadlineNS":deadline,"grants":{"operations":operations,"expires":300_000_000}
         }))
         .unwrap();
         parent
@@ -559,11 +568,12 @@ mod signed {
 
     fn signed_session(runtime: &Path, mcp: &Path, mode: &str) {
         let mut install = Installation::new();
-        install.setup["initial_actions"] = json!([{
+        let action = json!({
             "coglet":OWNER,"id":ACTION,"capability":"mcp.call",
             "args":{"server":"absent","tool":"absent","args_json":"{}"},
             "deadline":60_000_000,"correlation_id":ACTION
-        }]);
+        });
+        install.setup["initial_actions"] = json!([action]);
         install.setup["initial_effect_ids"]["actions"] = json!([ACTION]);
         install.setup["supervisor_reads"] = json!([{
             "surface":MCP,"coglet":OWNER,"operation":"mcp.accounts","args":{},
@@ -585,7 +595,7 @@ mod signed {
                 &mut control,
                 b'A',
                 Some(json!({
-                    "surface":MCP,"owner":OWNER,"operations":OPS,"catalog_pin":install.pin,
+                    "surface":MCP,"owner":OWNER,"operations":BROAD_OPS,"catalog_pin":install.pin,
                     "deadline_ns":uptime_ns() + 5_000_000_000,"socket":path,"token":vec![0;32]
                 })),
                 b'X',
@@ -607,7 +617,20 @@ mod signed {
             } else {
                 15_000_000_000
             };
-        let (mut helper, lifeline, path, token) = helper(&install, mcp, &team(runtime), deadline);
+        let metadata_only = mode == "settings-metadata";
+        let overgrant = mode == "helper-overgrant";
+        let reviewed_operations = if metadata_only || overgrant {
+            SETTINGS_OPS
+        } else {
+            BROAD_OPS
+        };
+        let helper_operations = if overgrant {
+            BROAD_OPS
+        } else {
+            reviewed_operations
+        };
+        let (mut helper, lifeline, path, token) =
+            helper(&install, mcp, &team(runtime), deadline, helper_operations);
         let pin = if mode == "wrong-pin" {
             "0".repeat(64)
         } else {
@@ -617,9 +640,9 @@ mod signed {
         if mode == "wrong-bearer" {
             token[0] ^= 1;
         }
-        let request = json!({"surface":MCP,"owner":OWNER,"operations":OPS,"catalog_pin":pin,
+        let request = json!({"surface":MCP,"owner":OWNER,"operations":reviewed_operations,"catalog_pin":pin,
             "deadline_ns":deadline,"socket":path,"token":token});
-        let admitted = !matches!(mode, "wrong-pin" | "wrong-bearer");
+        let admitted = !overgrant && !matches!(mode, "wrong-pin" | "wrong-bearer");
         command(
             &mut control,
             b'A',
@@ -630,20 +653,18 @@ mod signed {
             let until = Instant::now() + Duration::from_secs(2);
             loop {
                 let snapshot = state(&install);
-                if snapshot["dispatches"][ACTION]["accept"]["accepted"] == false
-                    && snapshot["supervisor_reads"][READ]["response"]["ok"] == true
+                if snapshot["supervisor_reads"][READ]["response"]["ok"] == true
+                    && (metadata_only
+                        || snapshot["dispatches"][ACTION]["accept"]["accepted"] == false)
                 {
                     break;
                 }
-                assert!(
-                    Instant::now() < until,
-                    "missing durable read or refused action"
-                );
+                assert!(Instant::now() < until, "missing durable effects for {mode}");
                 thread::sleep(Duration::from_millis(10));
             }
         }
         match mode {
-            "disable" => command(&mut control, b'D', None, b'D'),
+            "disable" | "settings-metadata" => command(&mut control, b'D', None, b'D'),
             "expiry" => expect(&mut control, b'X'),
             "helper-fault" => {
                 helper.0.kill().unwrap();
@@ -659,7 +680,7 @@ mod signed {
             // had to cancel the helper-facing socket before exiting.
             wait(&mut helper);
         } else {
-            if admitted && mode != "helper-fault" {
+            if overgrant || (admitted && mode != "helper-fault") {
                 // No reconnect, even with the app lifeline open.
                 wait(&mut helper);
             } else if !admitted {
@@ -677,10 +698,35 @@ mod signed {
             drop(control);
             wait(&mut runtime_process);
         }
-        if !admitted {
-            let final_state = state(&install);
+        let final_state = state(&install);
+        if metadata_only {
+            let reply = &final_state["supervisor_reads"][READ]["response"];
+            assert_eq!(reply["ok"], true);
+            assert_eq!(reply["value"], json!({"servers":[]}));
+            // An ungranted intent remains pending. No translated envelope or
+            // adapter receipt should exist on either side of the connection.
+            assert_eq!(final_state["runtime"]["pending_actions"][ACTION], action);
+            assert!(final_state["dispatches"][ACTION].is_null());
+            let bytes = fs::read(install.root().join("mcp-surface/ledger.cbor")).unwrap();
+            let ledger: Value = coglet_types::decode_profile(&bytes)
+                .unwrap()
+                .deserialized()
+                .unwrap();
+            assert_eq!(ledger["records"], json!({}));
+        } else if admitted {
+            assert_eq!(
+                final_state["dispatches"][ACTION]["accept"]["error"]["code"],
+                "invalid_argument"
+            );
+        } else {
             assert!(final_state["dispatches"][ACTION]["accept"].is_null());
             assert!(final_state["supervisor_reads"][READ]["response"].is_null());
+            if overgrant {
+                // The helper advertises its catalog separately from its grant.
+                // The same broader grant succeeds in "disable" when reviewed.
+                assert!(final_state["surface_epochs"][MCP].is_null());
+                assert_eq!(final_state["supervisor_reads"][READ]["attempted"], false);
+            }
         }
     }
 
@@ -731,6 +777,8 @@ mod signed {
         fs::copy(std::env::current_exe().unwrap(), &wrong).unwrap();
         sign(&wrong, &signing, "com.softmax.unrelated");
         for mode in [
+            "settings-metadata",
+            "helper-overgrant",
             "disable",
             "expiry",
             "parent-loss",
