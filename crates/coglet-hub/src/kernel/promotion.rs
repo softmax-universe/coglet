@@ -29,6 +29,28 @@ pub use admission::{
     TicketLink, TicketRules,
 };
 pub use supervisor_clock::SupervisorTime;
+
+impl crate::Kernel {
+    /// Trusted-local Optimizer revocation: serialize with dispatch's existing
+    /// boundary fence and commit the witness and audit in the sole Store.
+    pub async fn revoke_optimizer_authority(
+        &self,
+        epoch: std::sync::Arc<crate::build::operator::AuthorityEpoch>,
+    ) -> crate::Result<u64> {
+        let boundary = self.boundary.clone();
+        self.work(move |state| {
+            let _fence = boundary.lock().map_err(|_| crate::Error::Denied)?;
+            let tx = state
+                .store
+                .db
+                .transaction_with_behavior(rusqlite::TransactionBehavior::Immediate)?;
+            let next = epoch.revoke_in(&tx)?;
+            tx.commit()?;
+            Ok(next)
+        })
+        .await
+    }
+}
 pub(crate) fn initialize(db: &rusqlite::Connection) -> Result<()> {
     installation::initialize(db)?;
     reservation::initialize(db)?;

@@ -84,6 +84,10 @@ pub struct Gate {
     corpus_hash: String,
 }
 impl Gate {
+    /// Identity of the operator-selected corpus, not permission to retrieve it.
+    pub fn corpus_hash(&self) -> &str {
+        &self.corpus_hash
+    }
     pub fn new(corpus: Vec<Episode>) -> Result<Self, String> {
         let corpus_hash = hash_value(&corpus)?;
         Ok(Self {

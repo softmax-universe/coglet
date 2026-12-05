@@ -1,0 +1,86 @@
+# Optimizer trusted-local operator embedding
+
+This is a trusted-local, in-process host adapter. It is not a new Router wire
+service, socket method, capability grant, second registry or remote basis
+transport. The pure `coglet-optimizer` scheduler remains independent of Router and
+engine crates. The Optimizer owns Factory tickets and `manage.patch` decisions;
+the host adapter composes the existing Router kernel/Store and runtime producer.
+Policy stays DRAFT; this is not full M3 qualification.
+
+## Required invariants
+
+- Authenticate the operator before reading a private installed basis. Actor and
+  ticket strings are labels, never credentials. `Operator::evaluate` reads the
+  OS UID from an existing accepted Unix stream and compares the protected UID pin;
+  it does not accept a serialized UID or identity assertion. Same-UID processes
+  are inside the existing trusted-local operator boundary.
+- Provision `OperatorPin`, Factory verifying key, source/profile/output pins,
+  compatibility scope, replay corpus/prediction identities and supervisor clock
+  outside candidate/request control. The exact manifest/code allowlist is the
+  compatibility decision; it is not automatic capability or data-migration review.
+- Only `Candidate::optimizer_build` creates a non-deserializable qualified build.
+  It requires the existing R3 verifier's authenticated CI/tool/issuer evidence;
+  integer-only fixtures and caller build records cannot qualify. Native replay
+  independently executes the exact rewritten module, exact code tree, manifest
+  and budgets from an isolated candidate recording. A different baseline manifest
+  or extra guest-visible code file refuses. No live adapter is available.
+- `FactoryResult` is independently signed by the protected Factory identity and
+  binds the exact done result, ticket revision, candidate/base/repository/policy,
+  executable, original proposal digest and gate/approval ceilings. Failed or
+  cancelled tickets never become done. No ticket means no Factory authority claim.
+- `AuthorityEpoch` retains revocation generation in the sole Store. Reopen reads
+  the committed generation, not a caller counter. Use
+  `Kernel::revoke_optimizer_authority` to advance it under the existing boundary
+  fence and atomically audit it. Never reset the authority ID to evade revocation.
+  Replacement configuration uses the newly read generation. Current authority is
+  rechecked at admission, dispatch and immediately before installed signing.
+- Native evaluation burns a durable content identity before execution. A failure,
+  lost waiter or pending crash cannot be rerun by changing actor, policy revision,
+  base, epoch, corpus, prediction or suite name. A repeated verify reads the retained typed evidence,
+  not a new native execution. Observation errors/regression latch closed; expiry
+  is never extended. Retain the Store, not a cloned/deleted attempt database.
+- Only a passed native evaluation can qualify an exact recompilation for installed
+  R3. Publication also requires the original receiver-created `InstalledPatchBasis`,
+  retained exact reservation, strictly greater generation, one-shot dispatch signing
+  claim, fresh publication/delegation authority, original staged-tip CAS and exact
+  artifact retention. `sign_installed_and_retain` alone still refuses R3.
+- Journal replay is the supported production gate here. Headless-game evidence and
+  human approval are unsupported and refuse; no R3 smoke run is relabeled as either.
+  Restart supervision, successor execution, retained-LKG automatic restore and the
+  six final native acceptance gates remain separate work. No gate is rearmed.
+
+## Suggested mechanism
+
+1. Open the existing sole `Store` and `AuthorityEpoch::open` with a stable protected
+   authority identifier. Construct the existing R3 `Builder` from protected pins.
+2. On a bounded blocking executor, compile the exact source, call `optimizer_build`,
+   and provision the operator-reviewed compatibility and `NativeReplaySuite` pins.
+   The corpus consists of authorized isolated recordings of that complete bundle;
+   selection is not delegated to candidate output. The source ancestry and native
+   WAMR implementation must be pinned with the host build. No live deployment is
+   required to compile or test this embedding.
+3. Call `Operator::evaluate` with the already authenticated accepted local stream,
+   build and suite. It uses the same Store for attempt/audit custody, releasing the
+   writer during native execution. Keep the returned `OperatorAuthority` pinned
+   in the embedding. Do not reconstruct a passing service from serialized reports.
+4. Use its report at propose and the runtime's opaque installed basis at promote.
+   Pass the same authority to dispatch. Within the existing one-shot boundary
+   preparation callback, qualify the exact recompilation and call
+   `sign_reserved_installed_and_retain`. Retain/transmit/reconcile the resulting
+   patch using the existing command/receipt path. Publication is not activation.
+5. Supply a trusted supervisor observation callback with the existing durable
+   clock identity/high-water. It must be bounded/local and must not reenter Kernel,
+   acquire Store writers or perform network I/O from authority callbacks.
+
+## Verification boundary
+
+`cargo build --locked -p coglet-transform --bins` prepares the real transform and
+native smoke evaluator. `cargo test --locked -p coglet-hub --test build` exercises
+operator UID, exact bindings, Factory signature/done status, revoked epochs,
+clock regression, terminal evaluations and wrong-environment refusal.
+`cargo test --locked -p coglet-hub --test operator_saga
+installed_r3_uses_authenticated_operator_and_exact_native_evaluation` composes a
+real signed receiver basis and one-shot reserved installed-R3 publication. It
+intentionally refuses transmission after retention; it does not fabricate apply,
+restart, probation or world-effect results. Test CI metadata is explicitly
+DEV-ONLY; hosted protected R3 qualification remains the real CI provenance gate.
