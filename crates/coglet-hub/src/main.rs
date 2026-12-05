@@ -401,6 +401,14 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
         config.work_adapter.as_ref(),
         config.work_gateway.as_ref(),
     )?;
+    // Finish fallible stale-export cleanup before any adapter/task can own I/O.
+    // An early return after spawn_blocking cannot abort its already-running owner.
+    let console_path = root.join("console.json");
+    match fs::remove_file(&console_path) {
+        Ok(()) => {}
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => {}
+        Err(e) => return Err(e.into()),
+    }
     if let Some(policy) = &config.observation {
         policy.validate(service_uid)?;
     }
@@ -533,13 +541,6 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
     }
     let limit = Arc::new(tokio::sync::Semaphore::new(128));
     let mut tasks = tokio::task::JoinSet::new();
-    let console_path = root.join("console.json");
-    // Retire an earlier export even when this startup disables the exporter.
-    match fs::remove_file(&console_path) {
-        Ok(()) => {}
-        Err(e) if e.kind() == std::io::ErrorKind::NotFound => {}
-        Err(e) => return Err(e.into()),
-    }
     let console_task = config.console.map(|settings| {
         tokio::spawn(coglet_hub::kernel::console::run(
             kernel.clone(),

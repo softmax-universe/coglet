@@ -186,3 +186,20 @@ fn malformed_gateway_is_rejected_before_bootstrap_or_ledger_creation() {
     assert!(fs::read(root.join("bootstrap.json")).unwrap().is_empty());
     assert!(!root.join("llm-gateway.db").exists());
 }
+
+#[test]
+fn console_cleanup_failure_refuses_before_starting_gateway_owner() {
+    let dir = tempfile::tempdir().unwrap();
+    let root = dir.path();
+    // An operator-owned non-file entry cannot be removed as a stale export.
+    // Startup must fail before spawning a blocking worker that waits forever
+    // for enrollment, not release StateLock while that worker still owns I/O.
+    fs::create_dir(root.join("console.json")).unwrap();
+    let mut child = start(root, &json!({"gateway":settings()}));
+    assert!(!wait(&mut child).success());
+    assert!(fs::read(root.join("bootstrap.json")).unwrap().is_empty());
+    assert!(!root.join("kernel.db").exists());
+    assert!(!root.join("operator.sock").exists());
+    assert!(!root.join("llm-gateway.db").exists());
+    assert!(root.join("console.json").is_dir());
+}
