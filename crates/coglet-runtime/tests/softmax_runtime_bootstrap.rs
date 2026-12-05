@@ -156,11 +156,8 @@ impl Installation {
         let root = directory.path();
         // tempfile directories follow the process umask. The native MCP
         // listener requires an owner-only installation parent in every domain.
-        std::fs::set_permissions(
-            root,
-            std::os::unix::fs::PermissionsExt::from_mode(0o700),
-        )
-        .unwrap();
+        std::fs::set_permissions(root, std::os::unix::fs::PermissionsExt::from_mode(0o700))
+            .unwrap();
         let binding = |surface| json!({"surface":surface,"permitted_coglets":[OWNER]});
         private_file(&root.join("binding.json"), &binding(FACE));
         private_file(&root.join("router_binding.json"), &binding(APP));
