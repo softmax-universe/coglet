@@ -67,8 +67,13 @@ def manifest():
     return value
 
 
-def expected(wasm):
+def expected(wasm, case=CASE):
     m = manifest()
+    if case == 'native-queue-backpressure':
+        m['budgets']['wall_time_us'] = 8000000
+        # WAMR's admitted compute range is <= i32::MAX. The pressure guest
+        # does real bulk-memory work per charged opcode, not a cheap spin.
+        m['budgets']['compute'] = 2000000000
     record = dict(version='2.0', source_tree='ab'*32, recipe_sha256='11'*32,
                   policy_sha256='22'*32, transform_sha256='33'*32,
                   original_sha256=native.sha(wasm), rewritten_sha256=native.sha(wasm))
@@ -124,7 +129,7 @@ def expected(wasm):
                                                 receipt=receipt(START, 'applied', 0))},
                    recovery=dict(operation_id=cid(START), intent=native.intent(start, HUB), scope=scope('hub.start'),
                                  grant_generation=native.GRANT_GENERATION, delegation_generation=native.DELEGATION_GENERATION))
-    return dict(target=TARGET, actor=ACTOR, hub=HUB, schedule=native.SCHEDULE,
+    result = dict(target=TARGET, actor=ACTOR, hub=HUB, schedule=native.SCHEDULE,
                 lifecycle_methods=METHODS, generation=native.PATCH_GENERATION,
                 grant_generation=native.GRANT_GENERATION, delegation_generation=native.DELEGATION_GENERATION,
                 code_files={p: raw.hex() for p, raw in code.items()},
@@ -136,6 +141,37 @@ def expected(wasm):
                              manifest_hash=native.sha(native.wire.encode(m)), before_hash=snapshot, input_hash=snapshot,
                              output_hash=snapshot, budgets=m['budgets'], grants=[], boundary=[], calls=[], actions=[],
                              timers=[], llm_requests=[], logs=[], input_files=native.hexed(files), output_files=native.hexed(files)))
+    if case == 'native-queue-backpressure':
+        pressure(result, files)
+    return result
+
+
+def pressure(result, files):
+    """Original neutral admissions, not responses or production state."""
+    rec = json.loads(json.dumps(result['receiver']['held']))
+    admissions, hashes = [], [native.snapshot_tree(files)]
+    raw = b''
+    for i in range(255):
+        op, mid = f'{0x1000+i:032x}', f'{0x2000+i:032x}'
+        event = dict(source=ACTOR, kind='hub.note', seq=i, logical_time=0,
+                     payload=dict(n=i), correlation_id=mid)
+        req: dict[str, Any] = dict(method='hub.inbox', target=TARGET, correlation_id=op, timeout_ms=2000,
+                   params=dict(message=dict(id=mid, sender=ACTOR, event=event), actor=ACTOR))
+        queued = dict(operation_id=op, state='queued', step=None, error=None)
+        saved = dict(response=None, intent=native.intent(req), request=req,
+                     scope=dict(actor=ACTOR, method='hub.inbox'), receipt=queued)
+        audit = dict(operation_id=op, actor=ACTOR, ticket=None, method='hub.inbox',
+                     target=TARGET, step=0, before_hash=hashes[0], after_hash=hashes[0], outcome='queued')
+        rec['operations'][op] = saved
+        rec['pending'].append(op)
+        rec['messages'][mid] = native.sha(native.wire.encode(req['params']['message']))
+        rec['audit'].append(audit)
+        line = json.dumps(dict(**req['params']['message'], index=i), ensure_ascii=False,
+                          sort_keys=True, separators=(',', ':')).encode()+b'\n'
+        raw += line
+        hashes.append(native.snapshot_tree({**files, '/data/inbox.jsonl':raw}))
+        admissions.append(dict(request=req, saved=saved, audit=audit, line=line.hex()))
+    result['pressure'] = dict(admissions=admissions, hashes=hashes, full_receiver=rec)
 
 
 def generate():
@@ -143,13 +179,19 @@ def generate():
                 description='Actual native WAMR unresolved step fences inbox application. Original-WAL checkpoints before healing prove queued custody, actor-isolated cancellation, exact retries and no inbox append; guest really completes before reopen. Raw trusted-local sender seam, not Kernel sender policy.',
                 steps=schedules())
     base.dump(ROOT/'conformance/hub2'/f'{CASE}.json', body)
+    pressure_case = 'native-queue-backpressure'
+    body = dict(name=pressure_case, peer_role='hub', fixtures=['hub2.'+pressure_case], timeout_ms=60000,
+                description='255 real QUIC inbox admissions plus an actual native WAMR step occupy all 256 mutation slots. Overflow returns retryable resource_exhausted without any WAL change; independent original-WAL custody and materialization checks before and after actual guest completion. Not sender relay or stream fairness qualification.',
+                steps=[base.send(inbox()), native.error(INBOX, 'resource_exhausted')])
+    base.dump(ROOT/'conformance/hub2'/f'{pressure_case}.json', body)
 
 
 if __name__ == '__main__':
     parser = argparse.ArgumentParser()
     parser.add_argument('--wasm')
+    parser.add_argument('--case', choices=[CASE, 'native-queue-backpressure'], default=CASE)
     args = parser.parse_args()
     if args.wasm:
-        json.dump(expected(Path(args.wasm).read_bytes()), sys.stdout, sort_keys=True)
+        json.dump(expected(Path(args.wasm).read_bytes(), args.case), sys.stdout, sort_keys=True)
     else:
         generate()

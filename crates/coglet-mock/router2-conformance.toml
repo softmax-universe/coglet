@@ -5,6 +5,8 @@ peer_roles = ["device", "hub"]
 transport = "stdio"
 command = ["python3", "crates/coglet-mock/router2_peer.py"]
 ready_line = "COGLET_ROUTER_READY"
+# Setup includes 255 durable QUIC admissions; operation deadlines are unchanged.
+connect_timeout_ms = 20000
 finish_on_eof = true
 
 [implementations.fixtures."hub2.enroll-reconnect".env]
@@ -224,6 +226,9 @@ COGLET_FIXTURE_IMPLEMENTATION = "reference"
 COGLET_FIXTURE_IMPLEMENTATION = "reference"
 
 [implementations.fixtures."hub2.native-inbox-boundary-queued".env]
+COGLET_FIXTURE_IMPLEMENTATION = "reference"
+
+[implementations.fixtures."hub2.native-queue-backpressure".env]
 COGLET_FIXTURE_IMPLEMENTATION = "reference"
 
 [[implementations]]
@@ -233,6 +238,8 @@ peer_roles = ["device", "hub"]
 transport = "stdio"
 command = ["python3", "crates/coglet-mock/router2_peer.py"]
 ready_line = "COGLET_ROUTER_READY"
+# Setup includes 255 durable QUIC admissions; operation deadlines are unchanged.
+connect_timeout_ms = 20000
 finish_on_eof = true
 
 [implementations.fixtures."hub2.enroll-reconnect".env]
@@ -447,4 +454,7 @@ COGLET_FIXTURE_IMPLEMENTATION = "mock"
 COGLET_FIXTURE_IMPLEMENTATION = "mock"
 
 [implementations.fixtures."hub2.native-inbox-boundary-queued".env]
+COGLET_FIXTURE_IMPLEMENTATION = "mock"
+
+[implementations.fixtures."hub2.native-queue-backpressure".env]
 COGLET_FIXTURE_IMPLEMENTATION = "mock"

@@ -6,7 +6,7 @@ use serde_json::{Value, json};
 use sha2::{Digest, Sha256};
 #[allow(dead_code)]
 #[path = "router2_native_oracle.rs"]
-mod native;
+pub(crate) mod native;
 type Error = Box<dyn std::error::Error + Send + Sync>;
 
 fn same(got: &Value, want: &Value, what: &str) -> Result<(), Error> {
@@ -32,7 +32,7 @@ pub fn check_baseline(raw: &[u8], expected: &Value) -> Result<(), Error> {
     journal(&frames, expected, 1)
 }
 
-fn common(state: &Value, expected: &Value) -> Result<(), Error> {
+pub(crate) fn common(state: &Value, expected: &Value) -> Result<(), Error> {
     same(
         &state["runtime"]["files"],
         &expected["files"],
@@ -146,7 +146,11 @@ pub fn checkpoint(raw: &[u8], expected: &Value, phase: &str) -> Result<(), Error
     check(&native::read_frames(raw)?, expected, phase)
 }
 
-fn journal(frames: &[native::Frame], expected: &Value, count: usize) -> Result<(), Error> {
+pub(crate) fn journal(
+    frames: &[native::Frame],
+    expected: &Value,
+    count: usize,
+) -> Result<(), Error> {
     let records: Vec<_> = frames.iter().filter(|f| !f.journal.is_null()).collect();
     if records.len() != count || frames.iter().any(|f| f.log_stream.is_some()) {
         return Err("native no-op journal count/log effects differ".into());

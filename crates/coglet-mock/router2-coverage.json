@@ -247,9 +247,10 @@
       "requirement": "qualified build/sign/patch/replay through actual receiver and retained artifact custody"
     },
     "queue-backpressure": {
-      "status": "pending",
-      "method": "manage.* / hub.*",
-      "requirement": "current canonical methods through real receiver; durable WAL, receipt, audit or native guest oracle on both backends"
+      "status": "implemented",
+      "replacement": "native-queue-backpressure",
+      "method": "hub.inbox",
+      "requirement": "255 actual QUIC inbox admissions plus native WAMR step occupy 256 slots; complete retryable overflow refusal with unchanged original WAL; independent all-frame original custody, FIFO materialization, receipt and audit oracle before/after actual guest completion on both backends"
     },
     "read-actor-isolation": {
       "status": "implemented",

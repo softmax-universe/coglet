@@ -39,10 +39,46 @@ class Router2GateTests(unittest.TestCase):
             with self.subTest(rows=mutant), self.assertRaises(ValueError):
                 gate.verify_report(self.report(mutant), ("a", "b"))
 
+    def test_pressure_inputs_are_independent_and_regenerate_wire_case(self):
+        import importlib.util
+        spec = importlib.util.spec_from_file_location('pressure_inputs', ROOT / 'crates/coglet-runtime/tools/generate_router2_boundary_cases.py')
+        assert spec is not None and spec.loader is not None
+        inputs = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(inputs)
+        expected = inputs.expected(b'data-only generator control, not native proof', 'native-queue-backpressure')
+        rows = expected['pressure']['admissions']
+        self.assertEqual(len(rows), 255)
+        ids = [row['request']['correlation_id'] for row in rows]
+        mids = [row['request']['params']['message']['id'] for row in rows]
+        self.assertEqual(len(set(ids + mids + [inputs.cid(inputs.HOLD), inputs.cid(inputs.INBOX)])), 512)
+        full = expected['pressure']['full_receiver']
+        self.assertEqual(full['pending'], [inputs.cid(inputs.HOLD)] + ids)
+        self.assertEqual(len(full['operations']), 258)
+        self.assertEqual(len(full['messages']), 255)
+        self.assertEqual(len(expected['pressure']['hashes']), 256)
+        self.assertEqual(len(set(expected['pressure']['hashes'])), 256)
+        self.assertEqual(expected['manifest']['budgets']['wall_time_us'], 8000000)
+        for i, row in enumerate(rows):
+            request = row['request']
+            self.assertEqual(request['timeout_ms'], 2000)
+            self.assertEqual(row['saved']['request'], request)
+            self.assertEqual(row['saved']['intent'], inputs.native.intent(request))
+            self.assertEqual(full['messages'][mids[i]], inputs.native.sha(inputs.native.wire.encode(request['params']['message'])))
+            line = bytes.fromhex(row['line'])
+            self.assertEqual(line.count(b'\n'), 1)
+            self.assertEqual(json.loads(line), dict(**request['params']['message'], index=i))
+        from unittest.mock import patch
+        with tempfile.TemporaryDirectory() as directory, patch.object(inputs, 'ROOT', Path(directory)):
+            inputs.generate()
+            for name in (inputs.CASE, 'native-queue-backpressure'):
+                relative = Path('conformance/hub2') / (name + '.json')
+                self.assertEqual((Path(directory) / relative).read_bytes(), (ROOT / relative).read_bytes())
+
     def test_full_legacy_inventory_and_explicit_pending(self):
         active, pending = gate.inventory()
-        self.assertEqual(len(active), 72)
-        self.assertEqual(len(pending), 12)
+        self.assertEqual(len(active), 73)
+        self.assertEqual(len(pending), 11)
+        self.assertNotIn("queue-backpressure", pending)
         self.assertNotIn("inbox-boundary-queued", pending)
         for migrated in ("pause-single-step", "single-step-requires-pause", "lifecycle-start-stop"):
             self.assertNotIn(migrated, pending)

@@ -18,10 +18,12 @@ pub mod backend;
 #[allow(dead_code)]
 #[path = "support/router2_boundary_oracle.rs"]
 mod oracle;
+#[path = "support/router2_pressure.rs"]
+mod pressure;
 use backend::Backend;
 type Error = Box<dyn std::error::Error + Send + Sync>;
 const NOW: u64 = 1_800_000_000;
-const CASES: &[&str] = &["native-inbox-boundary-queued"];
+const CASES: &[&str] = &["native-inbox-boundary-queued", "native-queue-backpressure"];
 // Step zero commits without host effects. A later step really enters native
 // WAMR and runs until its admitted wall budget; no synthetic engine or latch.
 const BUSY: &str = r#"(module (memory (export "memory") 1 2)
@@ -31,9 +33,11 @@ const BUSY: &str = r#"(module (memory (export "memory") 1 2)
       if (loop $busy i32.const 0 memory.grow drop br $busy) end i32.const 0))"#;
 
 /// Independent Python expectation for this case over the exact counter bytes.
-fn expectation(_case: &str, wasm: &std::path::Path) -> Result<Value, Error> {
+fn expectation(case: &str, wasm: &std::path::Path) -> Result<Value, Error> {
     let out = std::process::Command::new("python3")
         .arg("crates/coglet-runtime/tools/generate_router2_boundary_cases.py")
+        .arg("--case")
+        .arg(case)
         .arg("--wasm")
         .arg(wasm)
         .output()?;
@@ -73,7 +77,17 @@ async fn main() -> Result<(), Error> {
         serde_json::from_slice(&std::fs::read(format!("conformance/hub2/{case}.json"))?)?;
     let steps = fixture["steps"].as_array().ok_or("missing steps")?;
     let module = tempfile::NamedTempFile::new()?;
-    let wasm = wat::parse_str(BUSY)?;
+    let guest = if case == "native-queue-backpressure" {
+        // Actual bounded work per opcode; the cheap memory.grow(0) loop can
+        // exhaust WAMR compute before pressure setup on a fast host.
+        BUSY.replace(
+            "i32.const 0 memory.grow drop",
+            "i32.const 0 i32.const 0 i32.const 65536 memory.fill",
+        )
+    } else {
+        BUSY.to_owned()
+    };
+    let wasm = wat::parse_str(&guest)?;
     std::fs::write(module.path(), &wasm)?;
     let wasm_path = module.path().to_owned();
     let mut expected = expectation(&case, &wasm_path)?;
@@ -259,6 +273,20 @@ async fn main() -> Result<(), Error> {
         }
     })
     .await??;
+    if case == "native-queue-backpressure" {
+        pressure::run(&connection, &shared, &wal, &expected, steps, hold).await?;
+        drop(shared);
+        serving.abort();
+        match serving.await {
+            Err(e) if e.is_cancelled() => {}
+            other => return Err(format!("pressure receiver retirement: {other:?}").into()),
+        }
+        drop(handler);
+        pressure::verify(&std::fs::read(&wal)?, &expected, true)?;
+        endpoint.close().await;
+        router.close().await?;
+        return Ok(());
+    }
     // No repair/reopen/valid successor is allowed before this strict observation.
     oracle::checkpoint(&std::fs::read(&wal)?, &expected, "held")?;
     eprintln!("COGLET_ROUTER_READY");

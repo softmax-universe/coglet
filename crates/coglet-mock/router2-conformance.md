@@ -324,6 +324,39 @@ limits. Fixture grants cover the foreign actor too: its refusal proves original
 receipt scope, not merely missing method authority.
 
 This still uses trusted-local raw sender transport. It does not qualify Kernel
-sender policy, all-method relay, queue saturation, daemon crash atomicity, or the
+sender policy, all-method relay, saturated-stream control fairness, daemon crash atomicity, or the
 qualified build/publish/replay groups. The full gate remains incomplete until
 all separately inventoried acceptance groups have real proof.
+
+## Native mutation-queue backpressure
+
+`native-queue-backpressure` now replaces the original `queue-backpressure`
+identity on both backends. The peer installs the same integer-only guest with an
+explicit eight-second wall budget and actual bulk-memory work (`memory.fill`),
+then sends 255 distinct inbox admissions over the enrolled encrypted QUIC
+connection. Together with the unresolved native step these occupy all 256 slots.
+Readiness requires both authenticated status `pending: 256` and the complete
+independently generated original receiver ledger, not a count or fabricated fill.
+The registry allows 20 seconds for setup only; ordinary wire operations retain
+their two-second deadlines. No production scheduling/queue limit is changed.
+
+The neutral overflow request must return the exact nondisclosing retryable
+`resource_exhausted` error and leave original WAL bytes unchanged while native
+execution is still unresolved. The real guest must finish itself. Before any
+teardown, the strict independent observer checks every original WAL frame and
+both native journals. All admitted requests, intents, actor scopes, message
+hashes, pending FIFO, original receipts and audit rows remain exact. Any naturally
+materialized inbox prefix must have byte-exact independently serialized JSONL,
+contiguous indices, chained boundary changes, snapshot hashes and one correctly
+bound wake per line. The runtime-owned recovery driver must actually apply the
+first original admission; the fixture observes its original receipt over QUIC,
+never calls a direct drain/apply seam. Any unexpected admission failure fails
+this stronger fixture rather than being relabelled acceptable pressure.
+
+Mutation controls use actual observed projections, including missing original
+custody, actor/intent/receipt/audit corruption, staged file/change/wake corruption,
+transient admission-frame appends and inner journal checksum corruption. The
+observer never repairs or reopens the original WAL. The synthetic local build
+provenance remains only an install prerequisite, not build/replay qualification.
+This is mutation-queue pressure, not reserved-stream fairness or Kernel sender
+relay policy. Eleven separately inventoried acceptance groups remain incomplete.
