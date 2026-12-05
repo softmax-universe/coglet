@@ -30,8 +30,15 @@ pub(super) fn initialize(db: &Connection) -> Result<()> {
     ) WITHOUT ROWID;
     CREATE TABLE IF NOT EXISTS promotion_restore_signed_v1(
         operation TEXT PRIMARY KEY NOT NULL, bundle BLOB NOT NULL CHECK(length(bundle) BETWEEN 1 AND 67108864)
+    ) WITHOUT ROWID;
+    CREATE TABLE IF NOT EXISTS promotion_restore_completed_v1(
+        operation TEXT PRIMARY KEY NOT NULL
     ) WITHOUT ROWID;")?;
-    for table in ["promotion_restore_v1", "promotion_restore_signed_v1"] {
+    for table in [
+        "promotion_restore_v1",
+        "promotion_restore_signed_v1",
+        "promotion_restore_completed_v1",
+    ] {
         db.execute_batch(&format!(
             "CREATE TRIGGER IF NOT EXISTS {table}_no_replace BEFORE INSERT ON {table}
             WHEN EXISTS(SELECT 1 FROM {table} WHERE operation=NEW.operation)
@@ -42,6 +49,14 @@ pub(super) fn initialize(db: &Connection) -> Result<()> {
             BEGIN SELECT RAISE(ABORT,'retained restore'); END;"
         ))?;
     }
+    // Immutable named-key custody must also survive REPLACE on the secondary
+    // unique failed-operation key when recursive triggers are disabled.
+    db.execute_batch(
+        "CREATE TRIGGER IF NOT EXISTS promotion_restore_failed_no_replace
+        BEFORE INSERT ON promotion_restore_v1
+        WHEN EXISTS(SELECT 1 FROM promotion_restore_v1 WHERE failed=NEW.failed)
+        BEGIN SELECT RAISE(ABORT,'retained failed restore'); END;",
+    )?;
     Ok(())
 }
 
@@ -95,6 +110,15 @@ fn authorize(
     }
     let revision = e.authority.authorize(caller, e.target, "rollback")?;
     require(!revision.is_empty())?;
+    // A bounded local callback can still cross grant/delegation expiry. Never
+    // let its earlier clock sample authorize the subsequent transport poll.
+    let after = (e.clock)()
+        .filter(|after| *after >= now)
+        .ok_or(Error::Denied)?;
+    registration::check(tx, e.hub, &r, after)?;
+    if receipt {
+        registration::check_receipt(tx, &r, after)?;
+    }
     Ok(revision)
 }
 
@@ -201,13 +225,22 @@ pub(super) fn check(
     if let Some(ticket) = caller.ticket {
         context["ticket"] = json!(ticket.ticket_id);
     }
-    Ok(CheckedCommand {
+    let command = CheckedCommand {
         context,
         sha256: hex::encode(Sha256::digest(&bundle)),
         bundle,
         policy,
         policy_document: document,
-    })
+    };
+    match custody::attempt(tx, e.operation)? {
+        Some(attempt) => attempt.matches(
+            &super::dispatch::patch_request(e.target, e.operation, &command),
+            &command.sha256,
+        )?,
+        None if receipt => return Err(Error::Denied),
+        None => {}
+    }
+    Ok(command)
 }
 fn number(i: &Value, key: &str) -> Result<u64> {
     i[key]
@@ -501,7 +534,7 @@ impl Kernel {
                 require(signed.sha256 == hex::encode(Sha256::digest(&signed.patch)))?;
                 let (_,base,_) = load(&tx,&o)?;
                 require(dispatch_check::encode_base(&signed.base_files)? == base)?;
-                tx.execute("INSERT INTO promotion_restore_signed_v1 VALUES(?1,?2)",params![o,signed.patch])?;
+                written(tx.execute("INSERT INTO promotion_restore_signed_v1 VALUES(?1,?2)",params![o,signed.patch])?)?;
                 let e = Eligibility {target:&t,operation:&o,device:peer,authority:a.as_ref(),hub:s.hub,clock:s.clock.as_ref()};
                 check(&e,&tx,false)?;
                 audit(&tx,json!({"method":"operator.restore_signed","operation_id":o,"outcome":"retained"}))?;
@@ -516,18 +549,61 @@ impl Kernel {
         if reply["result"]["state"] == "applied" {
             let (o, t) = (op.clone(), target.clone());
             self.work(move |s| {
-                let tx = s.store.db.transaction_with_behavior(TransactionBehavior::Immediate)?;
-                let (i,_,_) = load(&tx,&o)?;
-                require(custody::terminal(&tx,&o)?.is_some_and(|r|r["result"]["state"] == "applied"))?;
-                tx.execute("UPDATE promotion_state SET generation=?2,live_commit=?3,proposal=NULL WHERE target=?1 AND state='rollback_required' AND generation=?4",
-                    params![t,i["generation"].as_str(),i["candidate"].as_str(),i["failed_generation"].as_str()])?;
-                audit(&tx,json!({"method":"operator.restore_complete","operation_id":o,"outcome":"code_applied_outputs_fenced"}))?;
+                let tx = s
+                    .store
+                    .db
+                    .transaction_with_behavior(TransactionBehavior::Immediate)?;
+                complete(&tx, &t, &o)?;
                 tx.commit()?;
                 Ok(())
-            }).await?;
+            })
+            .await?;
         }
         Ok(reply)
     }
+}
+
+fn written(count: usize) -> Result<()> {
+    if count != 1 {
+        return Err(Error::Unavailable);
+    }
+    Ok(())
+}
+
+/// A retained late receipt can be historical without moving newer lifecycle.
+/// Completion, its marker and audit share the exact caller-owned transaction.
+pub(super) fn complete(tx: &Transaction<'_>, target: &str, operation: &str) -> Result<()> {
+    let (i, _, _) = load(tx, operation)?;
+    require(i["target"] == target)?;
+    require(custody::terminal(tx, operation)?.is_some_and(|r| r["result"]["state"] == "applied"))?;
+    let completed: bool = tx.query_row(
+        "SELECT EXISTS(SELECT 1 FROM promotion_restore_completed_v1 WHERE operation=?1)",
+        [operation],
+        |r| r.get(0),
+    )?;
+    if completed {
+        return Ok(());
+    }
+    let current: bool = tx.query_row(
+        "SELECT EXISTS(SELECT 1 FROM promotion_state WHERE target=?1 AND state='rollback_required' AND generation=?2)",
+        params![target, i["failed_generation"].as_str()], |r| r.get(0),
+    )?;
+    if !current {
+        // Receipt custody is retained, but no claim of changing this lifecycle.
+        return Ok(());
+    }
+    written(tx.execute(
+        "UPDATE promotion_state SET generation=?2,live_commit=?3,proposal=NULL WHERE target=?1 AND state='rollback_required' AND generation=?4",
+        params![target, i["generation"].as_str(), i["candidate"].as_str(), i["failed_generation"].as_str()],
+    )?)?;
+    written(tx.execute(
+        "INSERT INTO promotion_restore_completed_v1 VALUES(?1)",
+        [operation],
+    )?)?;
+    audit(
+        tx,
+        json!({"method":"operator.restore_complete","operation_id":operation,"outcome":"code_applied_outputs_fenced"}),
+    )
 }
 
 fn reserve(
@@ -561,7 +637,8 @@ fn reserve(
         AND NOT EXISTS(SELECT 1 FROM promotion_dispatch_receipts r WHERE r.operation_id=a.operation_id AND r.terminal=1))", [e.target], |r|r.get(0))?;
     require(!unresolved)?;
     let failed_generation: String = tx.query_row("SELECT s.generation FROM promotion_state s
-        JOIN promotion_probation_history h ON h.operation=?2 AND h.decision='rollback_required'
+        JOIN promotion_outbox o ON o.target=s.target AND o.proposal=s.proposal AND o.generation=s.generation AND o.operation_id=?2
+        JOIN promotion_probation_history h ON h.operation=o.operation_id AND h.decision='rollback_required'
         JOIN promotion_probation_checks k ON k.operation=h.operation AND k.pending IS NULL AND k.poisoned=0
         WHERE s.target=?1 AND s.state='rollback_required'", params![e.target,failed], |r|r.get(0)).optional()?.ok_or(Error::Denied)?;
     require(number(&json!({"g":failed_generation}), "g")? == basis.applied_generation())?;
@@ -604,7 +681,7 @@ fn reserve(
         "delegation_generation":basis.delegation_generation()});
     let intent = serde_json::to_vec(&i)?;
     require(intent.len() <= 1048576)?;
-    tx.execute(
+    written(tx.execute(
         "INSERT INTO promotion_restore_v1 VALUES(?1,?2,?3,?4,?5,?6)",
         params![
             operation,
@@ -614,7 +691,7 @@ fn reserve(
             dispatch_check::encode_base(basis.files())?,
             files
         ],
-    )?;
+    )?)?;
     custody::claim_signing(tx, e.target, &operation, generation)?;
     require(authorize(e, tx, caller, false)? == revision)?;
     audit(

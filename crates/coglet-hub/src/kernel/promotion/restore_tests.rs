@@ -115,6 +115,25 @@ async fn retained_restore_signed_bytes_reopen_and_fresh_authority_not_ordinary_p
     assert_eq!(command.bundle, patch);
     assert!(custody::attempt(&tx, &operation).unwrap().is_none());
     assert!(custody::terminal(&tx, &operation).unwrap().is_none());
+    assert!(
+        restore::check(&e, &tx, true).is_err(),
+        "lookup cannot invent an original attempt"
+    );
+    let samples = std::cell::Cell::new(0u8);
+    let regressing = || {
+        let n = samples.get();
+        samples.set(n + 1);
+        Some(if n == 0 { 10 } else { 9 })
+    };
+    let regressing_eligibility = dispatch_check::Eligibility {
+        target,
+        operation: &operation,
+        device: rig.device,
+        authority: &FixtureAuthority,
+        hub: rig.hub,
+        clock: &regressing,
+    };
+    assert!(restore::check(&regressing_eligibility, &tx, false).is_err());
     tx.rollback().unwrap();
     // Crash cut after one attempted command: reopening may observe ONLY the
     // original operation. A late applied ack never causes a second patch send.
@@ -139,10 +158,97 @@ async fn retained_restore_signed_bytes_reopen_and_fresh_authority_not_ordinary_p
         "UPDATE promotion_restore_v1 SET target='other'",
         "DELETE FROM promotion_restore_v1",
         "INSERT OR REPLACE INTO promotion_restore_v1 SELECT * FROM promotion_restore_v1",
+        "INSERT OR REPLACE INTO promotion_restore_v1 SELECT 'eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee',failed,target,intent,base,files FROM promotion_restore_v1",
         "UPDATE promotion_restore_signed_v1 SET bundle=x'00'",
     ] {
         assert!(db.execute(sql, []).is_err(), "{sql}");
     }
+    // Completion must not manufacture a durable success when a writer silently
+    // suppresses the required lifecycle write. Its receipt remains historical.
+    db.execute_batch("CREATE TRIGGER suppress_restore_state BEFORE UPDATE ON promotion_state BEGIN SELECT RAISE(IGNORE); END;").unwrap();
+    let tx = db.transaction().unwrap();
+    assert!(restore::complete(&tx, target, &operation).is_err());
+    tx.rollback().unwrap();
+    db.execute_batch("DROP TRIGGER suppress_restore_state;")
+        .unwrap();
+    db.execute_batch("CREATE TRIGGER suppress_restore_audit BEFORE INSERT ON audit BEGIN SELECT RAISE(IGNORE); END;").unwrap();
+    let tx = db.transaction().unwrap();
+    assert!(restore::complete(&tx, target, &operation).is_err());
+    tx.rollback().unwrap();
+    db.execute_batch("DROP TRIGGER suppress_restore_audit;")
+        .unwrap();
+    let generation: String = db
+        .query_row(
+            "SELECT generation FROM promotion_state WHERE target=?1",
+            [target],
+            |r| r.get(0),
+        )
+        .unwrap();
+    assert_eq!(generation, "3");
+    let markers: i64 = db
+        .query_row(
+            "SELECT count(*) FROM promotion_restore_completed_v1",
+            [],
+            |r| r.get(0),
+        )
+        .unwrap();
+    assert_eq!(markers, 0);
+
+    // A late original receipt cannot overwrite a superseding generation or
+    // append a completion claim. Restore the fixture only to test the positive CAS.
+    db.execute(
+        "UPDATE promotion_state SET generation='102' WHERE target=?1",
+        [target],
+    )
+    .unwrap();
+    let before: i64 = db
+        .query_row("SELECT count(*) FROM audit", [], |r| r.get(0))
+        .unwrap();
+    let tx = db.transaction().unwrap();
+    restore::complete(&tx, target, &operation).unwrap();
+    tx.commit().unwrap();
+    let after: i64 = db
+        .query_row("SELECT count(*) FROM audit", [], |r| r.get(0))
+        .unwrap();
+    assert_eq!(before, after);
+    let generation: String = db
+        .query_row(
+            "SELECT generation FROM promotion_state WHERE target=?1",
+            [target],
+            |r| r.get(0),
+        )
+        .unwrap();
+    assert_eq!(generation, "102");
+    db.execute(
+        "UPDATE promotion_state SET generation='3' WHERE target=?1",
+        [target],
+    )
+    .unwrap();
+    let tx = db.transaction().unwrap();
+    restore::complete(&tx, target, &operation).unwrap();
+    tx.commit().unwrap();
+    let after: i64 = db
+        .query_row("SELECT count(*) FROM audit", [], |r| r.get(0))
+        .unwrap();
+    assert_eq!(after, before + 1);
+    drop(db);
+    let mut db = rig.db();
+    let tx = db.transaction().unwrap();
+    restore::complete(&tx, target, &operation).unwrap();
+    tx.commit().unwrap();
+    let duplicate: i64 = db
+        .query_row("SELECT count(*) FROM audit", [], |r| r.get(0))
+        .unwrap();
+    assert_eq!(duplicate, after);
+    let state: (String, String) = db
+        .query_row(
+            "SELECT generation,state FROM promotion_state WHERE target=?1",
+            [target],
+            |r| Ok((r.get(0)?, r.get(1)?)),
+        )
+        .unwrap();
+    assert_eq!(state, ("101".into(), "rollback_required".into()));
+
     // Current registration revocation refuses even exact historically retained
     // signed code. Cached receipt paths use this same eligibility check.
     db.execute("DELETE FROM registry", []).unwrap();
@@ -194,4 +300,25 @@ fn retained_restore_allocator_burns_gaps_and_audit_failure_is_atomic() {
         )
         .unwrap();
     assert_eq!(value, "52");
+
+    db.execute_batch("DROP TRIGGER restore_audit_fail;
+        CREATE TRIGGER suppress_restore_burn BEFORE UPDATE ON promotion_signing_watermarks BEGIN SELECT RAISE(IGNORE); END;").unwrap();
+    let tx = db.transaction().unwrap();
+    assert!(crate::kernel::promotion::reservation::burn(&tx, "target", 3).is_err());
+    tx.rollback().unwrap();
+    db.execute_batch("DROP TRIGGER suppress_restore_burn;")
+        .unwrap();
+    for invalid in ["052", "18446744073709551615"] {
+        db.execute(
+            "UPDATE promotion_signing_watermarks SET generation=?1",
+            [invalid],
+        )
+        .unwrap();
+        let tx = db.transaction().unwrap();
+        assert!(
+            crate::kernel::promotion::reservation::burn(&tx, "target", 3).is_err(),
+            "{invalid}"
+        );
+        tx.rollback().unwrap();
+    }
 }

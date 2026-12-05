@@ -65,7 +65,11 @@ both, including stop-reconciliation failure, even when code restore is refused.
 No ack means `Unavailable`, not a synthesized closed/stopped claim. Missing LKG,
 unsafe compatibility, changed authority, unknown operations and failed audit
 writes do not rearm outputs. Exact code receipts remain historical; success leaves
-promotion lifecycle `rollback_required` and output revoked. The facade never
+promotion lifecycle `rollback_required` and output revoked. Completion publishes
+its original-operation marker, matching-generation CAS and audit atomically;
+repeated completion after reopen appends no audit, and a late superseded receipt
+cannot change newer lifecycle state. Suppressed required writes are failures,
+not successful transitions. The facade never
 extends probation, retries to green, enables an output lease, or certifies that
 private effects were reversed. Stop `None` and revoke durability uncertainty are
 preserved and never presented as a durable stopped receipt.

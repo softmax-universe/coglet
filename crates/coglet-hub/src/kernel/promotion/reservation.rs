@@ -29,11 +29,19 @@ pub(super) fn burn(tx: &rusqlite::Transaction<'_>, target: &str, receiver: u64) 
         )
         .optional()?;
     let parse = |v: Option<String>| -> Result<u64> {
-        v.map_or(Ok(0), |v| v.parse().map_err(|_| Error::Invalid))
+        v.map_or(Ok(0), |v| {
+            let parsed: u64 = v.parse().map_err(|_| Error::Invalid)?;
+            if parsed.to_string() != v {
+                return Err(Error::Invalid);
+            }
+            Ok(parsed)
+        })
     };
     let generation =
         next_generation(parse(live)?, parse(burned)?, receiver).ok_or(Error::Unavailable)?;
-    tx.execute("INSERT INTO promotion_signing_watermarks VALUES(?1,?2) ON CONFLICT(target) DO UPDATE SET generation=excluded.generation", params![target,generation.to_string()])?;
+    if tx.execute("INSERT INTO promotion_signing_watermarks VALUES(?1,?2) ON CONFLICT(target) DO UPDATE SET generation=excluded.generation", params![target,generation.to_string()])? != 1 {
+        return Err(Error::Unavailable);
+    }
     Ok(generation)
 }
 
