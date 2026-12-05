@@ -11,7 +11,7 @@ enum MCPNativeControlCensus {
     static let allIDs: Set<String> = [
         "settings.coglets.mcp.server", "settings.coglets.mcp.pins",
         "settings.coglets.mcp.review_enable", "settings.coglets.mcp.check_installed",
-        "settings.coglets.mcp.disable"
+        "settings.coglets.mcp.disable", "settings.coglets.mcp.request_writes"
     ]
 
     // Only the actual default-off/empty-inventory presentation is qualified by
@@ -20,6 +20,11 @@ enum MCPNativeControlCensus {
         guard owner == "settings", route == "coglets" else { return [] }
         return [Node(id: "settings.coglets.mcp.check_installed", role: "button", enabled: true),
                 Node(id: "settings.coglets.mcp.disable", role: "button", enabled: false)]
+    }
+
+    static func expectedChecked(runtimeRunning: Bool) -> [Node] {
+        expectedDefault(owner: "settings", route: "coglets") +
+            [Node(id: "settings.coglets.mcp.review_enable", role: "button", enabled: runtimeRunning)]
     }
 
     static func failures(actual: [Node], allRegisteredIDs: Set<String>, expected: [Node]) -> [String] {

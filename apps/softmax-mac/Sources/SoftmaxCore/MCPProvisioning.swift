@@ -67,6 +67,20 @@ public struct MCPAppHostConfiguration: Encodable {
     public let localServers: [LocalServerConfiguration]
     public let localSecretServers: [String] = []
     public let managedServers: [String] = []
+    /// Production Settings can attach the installer-owned identity with no
+    /// backend inventory. Its only grants are the explicitly reviewed metadata reads.
+    public init(unconfigured installed: MCPInstalledContext, runtimeUID: UInt32,
+                teamID: String, runDirectory: URL, approvalDeadlineNS: UInt64) {
+        let operations = MCPAppOperationSelection.unconfigured
+        self.approvalDeadlineNS = approvalDeadlineNS
+        identity = installed.surface; owner = installed.coglet
+        installedLedger = installed.ledgerIdentity
+        grants = Grant(operations: operations.operations, expires: operations.expires)
+        self.runtimeUID = runtimeUID; self.teamID = teamID; runtimeSigningIdentifier = "cogletd"
+        self.runDirectory = runDirectory.path; ledgerDirectory = installed.ledgerDirectory.path
+        pins = []; localServers = []
+    }
+
     public init(selection: MCPReviewedSelection, installed: MCPInstalledContext,
                 operations: MCPAppOperationSelection, executable: URL, runtimeUID: UInt32,
                 teamID: String, runtimeSigningIdentifier: String, runDirectory: URL, approvalDeadlineNS: UInt64? = nil) {

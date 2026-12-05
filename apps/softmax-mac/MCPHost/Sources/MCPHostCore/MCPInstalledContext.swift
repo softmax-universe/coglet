@@ -124,6 +124,14 @@ public struct MCPAppOperationSelection: Equatable, Sendable {
     public let operations: [String]
     /// Relative to the helper's new monotonic session origin, in microseconds.
     public let expires: UInt64
+    /// With no configured backend, review only finite metadata reads.
+    public static let unconfigured = Self(operations: ["mcp.accounts", "mcp.catalog"], expires: 300_000_000)
+
+    private init(operations: [String], expires: UInt64) {
+        self.operations = operations
+        self.expires = expires
+    }
+
     public init(allowWrites: Bool, lifetimeSeconds: UInt64 = 300) throws {
         guard (1...300).contains(lifetimeSeconds) else { throw MCPInstalledContext.Failure.invalidInstallation }
         operations = ["mcp.accounts", "mcp.call", "mcp.catalog", "mcp.catalog_changed"] + (allowWrites ? ["mcp.write_call"] : [])

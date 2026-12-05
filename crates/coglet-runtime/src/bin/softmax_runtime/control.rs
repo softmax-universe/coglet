@@ -2,8 +2,7 @@
 use super::service::installed_binding;
 #[cfg(target_os = "macos")]
 use coglet_runtime::mcp_connector::{
-    MCPPeerPolicy, MCPProcessCustody, NativeMcpApproval, authenticate_app_control,
-    connect_native_mcp,
+    NativeMcpApproval, authenticate_app_control, connect_native_mcp,
 };
 #[cfg(target_os = "macos")]
 use coglet_runtime::socket::NativeMcpAdapterSession;
@@ -31,6 +30,9 @@ const CONTROL_FD: i32 = 4;
 const MAX_COMMAND: usize = 2048;
 const CONTROL_TIMEOUT: Duration = Duration::from_secs(3);
 const POLL_MS: i32 = 10;
+// Keep this below the app's one-second revoke acknowledgement deadline.
+const DRIVER_JOIN_GRACE: Duration = Duration::from_millis(250);
+const STUCK_DRIVER_EXIT: libc::c_int = 70;
 const ATTACHED: u8 = b'A';
 const OFF: u8 = b'X';
 const DISABLED: u8 = b'D';
@@ -169,6 +171,7 @@ impl Inbox {
 struct DriverSocket {
     cancelled: bool,
     stop: Option<AdapterSessionStop>,
+    revoker: Option<NativeMcpRevoker>,
 }
 
 struct Driver {
@@ -176,32 +179,44 @@ struct Driver {
     establishment: Instant,
     notified: bool,
     ready: Arc<AtomicBool>,
-    revoker: NativeMcpRevoker,
     socket: Arc<Mutex<DriverSocket>>,
     thread: Option<JoinHandle<()>>,
 }
 
 impl Drop for Driver {
     fn drop(&mut self) {
-        self.revoker.revoke();
-        {
+        let (revoker, stop) = {
             let mut socket = self.socket.lock().unwrap_or_else(|e| e.into_inner());
             socket.cancelled = true;
-            if let Some(stop) = socket.stop.take() {
-                let _ = stop.cancel();
-            }
+            (socket.revoker.take(), socket.stop.take())
+        };
+        if let Some(revoker) = revoker {
+            revoker.begin_revocation();
+        }
+        if let Some(stop) = stop {
+            let _ = stop.cancel();
         }
         if let Some(thread) = self.thread.take() {
+            let deadline = Instant::now() + DRIVER_JOIN_GRACE;
+            while !thread.is_finished() {
+                if Instant::now() >= deadline {
+                    // There is no surviving app to reap us on parent loss. A
+                    // stuck native call/guest may hold the WAL or a socket.
+                    // Close the entire process, without running exit handlers
+                    // that can themselves wait on the stuck thread.
+                    unsafe { libc::_exit(STUCK_DRIVER_EXIT) };
+                }
+                thread::sleep(Duration::from_millis(5));
+            }
             let _ = thread.join();
         }
     }
 }
 
 impl Driver {
-    #[cfg(target_os = "macos")]
+    #[cfg(any(target_os = "macos", test))]
     fn start(
         cutoff: Instant,
-        revoker: NativeMcpRevoker,
         run: impl FnOnce(Arc<Mutex<DriverSocket>>, Arc<AtomicBool>) + Send + 'static,
     ) -> Result<Self, String> {
         let mut driver = Self {
@@ -209,7 +224,6 @@ impl Driver {
             establishment: Instant::now() + CONTROL_TIMEOUT,
             notified: false,
             ready: Arc::default(),
-            revoker,
             socket: Arc::default(),
             thread: None,
         };
@@ -261,12 +275,11 @@ fn prepare<'a>(
 #[cfg(target_os = "macos")]
 fn start_native(
     request: Attach,
-    installed: Option<&SurfaceBinding>,
-    catalog: Option<&TrustedExtensionCatalog>,
+    installed: Option<SurfaceBinding>,
+    catalog: Option<TrustedExtensionCatalog>,
     service: Arc<Mutex<RuntimeService>>,
-    policy: MCPPeerPolicy,
+    app_control: UnixStream,
 ) -> Result<Driver, String> {
-    let (binding, operations) = prepare(&request, installed, catalog)?;
     let sampled = Instant::now();
     let mut clock = libc::timespec {
         tv_sec: 0,
@@ -284,16 +297,30 @@ fn start_native(
         return Err("MCP approval deadline exceeds five minutes".into());
     }
     let cutoff = sampled + Duration::from_nanos(remaining);
-    let (approval, revoker) =
-        NativeMcpApproval::from_trusted_supervisor_until(binding.clone(), &operations, cutoff)?;
-    Driver::start(cutoff, revoker, move |socket, ready| {
+    Driver::start(cutoff, move |socket, ready| {
         let run = || -> Result<(), String> {
+            // Security.framework and libproc can block. Keep authentication
+            // off the thread that owns SIGTERM, app EOF and driver shutdown.
+            let custody = coglet_runtime::mcp_connector::install_process_custody()?;
+            let policy = authenticate_app_control(&custody, &app_control)?;
+            let (binding, operations) = prepare(&request, installed.as_ref(), catalog.as_ref())?;
+            let (approval, revoker) = NativeMcpApproval::from_trusted_supervisor_until(
+                binding.clone(),
+                &operations,
+                cutoff,
+            )?;
+            {
+                let mut slot = socket.lock().map_err(|_| "MCP stop custody poisoned")?;
+                if slot.cancelled {
+                    revoker.revoke();
+                    return Err("MCP driver cancelled during startup".into());
+                }
+                slot.revoker = Some(revoker);
+            }
             {
                 let service = service.lock().map_err(|_| "MCP runtime service poisoned")?;
                 approval.check_runtime(&service)?;
             }
-            // Retrieve the cached initial-thread witness within this same PID.
-            let custody = coglet_runtime::mcp_connector::install_process_custody()?;
             let connection = connect_native_mcp(
                 &custody,
                 &request.socket,
@@ -329,18 +356,16 @@ pub(super) fn serve(
     service: Arc<Mutex<RuntimeService>>,
     catalog: Option<TrustedExtensionCatalog>,
     installed: Option<SurfaceBinding>,
-    #[cfg(target_os = "macos")] custody: &MCPProcessCustody,
 ) -> Result<(), String> {
     supervise(&mut stream, |request| {
         #[cfg(target_os = "macos")]
         {
-            let policy = authenticate_app_control(custody, &request.1)?;
             start_native(
                 request.0,
-                installed.as_ref(),
-                catalog.as_ref(),
+                installed.clone(),
+                catalog.clone(),
                 service.clone(),
-                policy,
+                request.1.try_clone().map_err(|e| e.to_string())?,
             )
         }
         #[cfg(not(target_os = "macos"))]
@@ -408,4 +433,108 @@ fn reply(stream: &mut UnixStream, code: u8) -> Result<(), String> {
     stream
         .write_all(&[code])
         .map_err(|_| "app control reply failed".into())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::process::{Command, Stdio};
+
+    const DRIVER_PROBE: &str = "SOFTMAX_TEST_STUCK_CONTROL_DRIVER";
+
+    #[test]
+    fn app_eof_exits_with_blocked_authentication_or_service_custody() {
+        if let Some(mode) = std::env::var_os(DRIVER_PROBE) {
+            blocked_driver_child(mode == "service");
+            panic!("app EOF unexpectedly returned with a blocked driver");
+        }
+        for mode in ["auth", "service"] {
+            let scratch = tempfile::tempdir().unwrap();
+            let mut child = Command::new(std::env::current_exe().unwrap())
+                .args([
+                    "--exact",
+                    "control::tests::app_eof_exits_with_blocked_authentication_or_service_custody",
+                ])
+                .env(DRIVER_PROBE, mode)
+                .current_dir(scratch.path())
+                .stdout(Stdio::null())
+                .spawn()
+                .unwrap();
+            // Well below the client's three-second establishment deadline:
+            // a timeout-based teardown by itself would fail this regression.
+            let deadline = Instant::now() + Duration::from_secs(2);
+            let status = loop {
+                if let Some(status) = child.try_wait().unwrap() {
+                    break status;
+                }
+                if Instant::now() >= deadline {
+                    child.kill().unwrap();
+                    child.wait().unwrap();
+                    panic!("driver held the runtime alive after app EOF ({mode})");
+                }
+                thread::sleep(Duration::from_millis(10));
+            };
+            assert_eq!(status.code(), Some(STUCK_DRIVER_EXIT), "{mode}");
+        }
+    }
+
+    fn blocked_driver_child(block_service: bool) {
+        let (mut app, mut runtime) = UnixStream::pair().unwrap();
+        runtime.set_nonblocking(true).unwrap();
+        let (worker_started, entered) = std::sync::mpsc::channel();
+        let cases: serde_json::Value =
+            serde_json::from_str(include_str!("../../../../../conformance/abi/cases.json"))
+                .unwrap();
+        let setup = &cases
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|case| case["name"] == "no-effects")
+            .unwrap()["steps"][0]["send"];
+        let wal = std::env::current_dir().unwrap().join("test.wal");
+        let service = Arc::new(Mutex::new(RuntimeService::open(&wal, setup, 128).unwrap()));
+        let _held = service.lock().unwrap();
+        let cutoff = Instant::now() + Duration::from_secs(10);
+        let mut request = vec![b'A'];
+        request.extend(
+            serde_json::to_vec(&serde_json::json!({
+                "surface": format!("surface:{}", "a".repeat(64)),
+                "owner": format!("coglet:{}", "b".repeat(64)),
+                "operations": ["mcp.accounts"], "catalog_pin": "0".repeat(64),
+                "deadline_ns": 1, "socket": "/unused/mcp.sock", "token": vec![0; 32]
+            }))
+            .unwrap(),
+        );
+        let peer = thread::spawn(move || {
+            app.write_all(&(request.len() as u32).to_be_bytes())
+                .unwrap();
+            app.write_all(&request).unwrap();
+            entered.recv_timeout(Duration::from_secs(1)).unwrap();
+            drop(app);
+        });
+        let _ = supervise(&mut runtime, |(request, _)| {
+            let worker_started = worker_started.clone();
+            let service = service.clone();
+            Driver::start(cutoff, move |slot, _| {
+                if block_service {
+                    let binding =
+                        SurfaceBinding::new(request.surface, vec![request.owner]).unwrap();
+                    let (approval, revoke) = coglet_runtime::mcp_connector::NativeMcpApproval::
+                        from_trusted_supervisor_until(binding, &["mcp.accounts"], cutoff).unwrap();
+                    slot.lock().unwrap().revoker = Some(revoke);
+                    worker_started.send(()).unwrap();
+                    let service = service.lock().unwrap();
+                    let _ = approval.check_runtime(&service);
+                } else {
+                    // Stand-in for a synchronous Security.framework call. No
+                    // approval or stop handle exists at this stage.
+                    worker_started.send(()).unwrap();
+                    loop {
+                        thread::park();
+                    }
+                }
+            })
+        });
+        peer.join().unwrap();
+    }
 }

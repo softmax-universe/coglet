@@ -13,9 +13,10 @@ import Darwin
 final class MCPSettingsOwner: ObservableObject {
     @Published private(set) var status = "Off — local MCP is disabled"
     @Published private(set) var enabled = false
-    @Published private(set) var servers: [MCPBundledServer] = []
+    @Published private(set) var installationChecked = false
+    var canReview: Bool { installationChecked && !enabled && !busy && runtime.state == .running }
     @Published private(set) var busy = false
-    private let runtime: RuntimeHost
+    fileprivate let runtime: RuntimeHost
     private var helper: RuntimeMCPHelper?
     private var attachment: (control: RuntimeMCPControl, attempt: UUID)?
     private var monitor: Task<Void, Never>?
@@ -28,17 +29,20 @@ final class MCPSettingsOwner: ObservableObject {
 
     func loadReviewInventory() {
         guard !enabled, !busy else { return }
+        installationChecked = false
         do {
-            servers = try MCPSignedBundle.verify().inventory
-            status = servers.isEmpty ? "No qualified bundled local MCP servers are installed. Arbitrary commands, scripts and package runners are blocked." : "Off — choose a bundled server and review its tool pins"
+            let verified = try MCPSignedBundle.verify()
+            guard verified.inventory.isEmpty else { throw MCPProvisioningError.unsafeConfiguration }
+            _ = try MCPInstalledContext.load(runtimeDirectory: runtime.directory, expectedCatalogPin: verified.catalogPin)
+            installationChecked = true
+            status = "Off — no MCP servers or accounts configured"
         } catch {
-            servers = []
-            status = "Off — MCP requires a valid Apple-signed, administrator-installed immutable app and signed helpers"
+            status = "Off — a signed app and a pinned MCP runtime installation are required"
         }
     }
 
-    func reviewAndEnable(serverID: String, pinsJSON: String, allowWrites: Bool) {
-        guard !busy, !enabled else { return }
+    func reviewAndEnable() {
+        guard canReview else { return }
         busy = true
         let current = UUID(); generation = current
         Task { @MainActor [weak self] in
@@ -46,21 +50,14 @@ final class MCPSettingsOwner: ObservableObject {
             defer { if generation == current { busy = false; authentication = nil } }
             do {
                 let verified = try MCPSignedBundle.verify()
-                guard let server = verified.inventory.first(where: { $0.id == serverID }), pinsJSON.utf8.count <= 262_144 else {
-                    throw MCPProvisioningError.unsafeConfiguration
-                }
-                let pins = try JSONDecoder().decode([MCPToolPin].self, from: Data(pinsJSON.utf8))
-                let selection = MCPReviewedSelection(server: server, pins: pins)
-                try selection.validate(inventory: verified.inventory)
+                guard verified.inventory.isEmpty else { throw MCPProvisioningError.unsafeConfiguration }
                 guard let control = runtime.mcpControl() else { throw MCPProvisioningError.unavailable }
                 let runtimeGeneration = runtime.generation
                 let installed = try MCPInstalledContext.load(runtimeDirectory: runtime.directory, expectedCatalogPin: verified.catalogPin)
-                let operations = try MCPAppOperationSelection(allowWrites: allowWrites)
+                let operations = MCPAppOperationSelection.unconfigured
                 let alert = NSAlert()
-                alert.messageText = "Review local MCP authority"
-                alert.informativeText = "Server: \(server.id)\nExecutable SHA-256: \(server.executableSHA256)\nNo arguments or environment.\n\n" + pins.map {
-                    "\($0.tool): \($0.effect.rawValue)\nSchema SHA-256: \($0.schemaSHA256)\n\($0.schemaJSON)"
-                }.joined(separator: "\n\n") + "\n\nInstalled coglet: \(installed.coglet)\nMCP surface: \(installed.surface)\nOperations: \(operations.operations.joined(separator: ", "))\nCatalog SHA-256: \(verified.catalogPin)\nDuration: Up to 5 minutes from authentication.\nWrite tools require separate per-call person consent."
+                alert.messageText = "Review MCP metadata access"
+                alert.informativeText = "No servers or accounts are configured. This approval allows only metadata reads.\n\nInstalled coglet: \(installed.coglet)\nMCP surface: \(installed.surface)\nOperations: \(operations.operations.joined(separator: ", "))\nCatalog SHA-256: \(verified.catalogPin)\nDuration: Up to 5 minutes from authentication."
                 alert.addButton(withTitle: "Continue to authentication")
                 alert.addButton(withTitle: "Cancel")
                 alert.buttons[0].keyEquivalent = ""; alert.buttons[1].keyEquivalent = "\r"
@@ -80,14 +77,14 @@ final class MCPSettingsOwner: ObservableObject {
                 let deadline = clock_gettime_nsec_np(CLOCK_UPTIME_RAW) + operations.expires * 1000
                 // Revalidate after user/auth delay, immediately before launch.
                 let fresh = try MCPSignedBundle.verify()
-                try selection.validate(inventory: fresh.inventory)
-                guard try MCPInstalledContext.load(runtimeDirectory: runtime.directory, expectedCatalogPin: fresh.catalogPin) == installed,
+                guard fresh.inventory.isEmpty,
+                      try MCPInstalledContext.load(runtimeDirectory: runtime.directory, expectedCatalogPin: fresh.catalogPin) == installed,
                       fresh.catalogPin == verified.catalogPin, fresh.teamID == verified.teamID,
                       runtime.generation == runtimeGeneration, runtime.mcpControl() === control,
                       clock_gettime_nsec_np(CLOCK_UPTIME_RAW) < deadline else {
                     throw MCPProvisioningError.unsafeConfiguration
                 }
-                try await start(selection, installed: installed, operations: operations, verified: fresh,
+                try await start(installed: installed, verified: fresh,
                                 control: control, deadline: deadline, epoch: current)
             } catch {
                 guard generation == current else { return }
@@ -97,8 +94,7 @@ final class MCPSettingsOwner: ObservableObject {
         }
     }
 
-    private func start(_ selection: MCPReviewedSelection, installed: MCPInstalledContext,
-                       operations: MCPAppOperationSelection, verified: MCPSignedBundle.Verified,
+    private func start(installed: MCPInstalledContext, verified: MCPSignedBundle.Verified,
                        control: RuntimeMCPControl, deadline: UInt64, epoch: UUID) async throws {
         let support = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0]
         let root = support.appendingPathComponent("Softmax")
@@ -108,10 +104,8 @@ final class MCPSettingsOwner: ObservableObject {
         let session = run.appendingPathComponent("mcp-" + UUID().uuidString.prefix(8))
         let socket = session.path + "/mcp.sock"
         guard socket.utf8.count < 104 else { throw MCPProvisioningError.unsafeFilesystem }
-        let config = MCPAppHostConfiguration(selection: selection, installed: installed, operations: operations,
-            executable: verified.serverDirectory.appendingPathComponent(selection.server.executableName),
-            runtimeUID: getuid(), teamID: verified.teamID, runtimeSigningIdentifier: "cogletd",
-            runDirectory: session, approvalDeadlineNS: deadline)
+        let config = MCPAppHostConfiguration(unconfigured: installed, runtimeUID: getuid(),
+            teamID: verified.teamID, runDirectory: session, approvalDeadlineNS: deadline)
         status = "Starting the reviewed MCP helper…"
         let child = try RuntimeMCPHelper(executable: verified.helper, root: root)
         helper = child
@@ -124,7 +118,7 @@ final class MCPSettingsOwner: ObservableObject {
             throw MCPProvisioningError.unavailable
         }
         let attempt = try control.attach(.init(surface: installed.surface, owner: installed.coglet,
-            operations: operations.operations, catalogPin: ready.catalogPin, deadlineNS: deadline,
+            operations: config.grants.operations, catalogPin: ready.catalogPin, deadlineNS: deadline,
             socket: socket, token: ready.token))
         attachment = (control, attempt)
         let attachUntil = min(deadline, clock_gettime_nsec_np(CLOCK_UPTIME_RAW) + 4_000_000_000)
@@ -137,7 +131,7 @@ final class MCPSettingsOwner: ObservableObject {
                 throw MCPProvisioningError.unavailable
             case .attached:
                 enabled = true
-                status = "Enabled for the reviewed operations until approval expires"
+                status = "Attached — no MCP servers or accounts configured"
                 watch(control, attempt: attempt, child: child, deadline: deadline, epoch: epoch)
                 return
             }
@@ -181,29 +175,21 @@ final class MCPSettingsOwner: ObservableObject {
 
 struct MCPSettings: View {
     @ObservedObject var owner: MCPSettingsOwner
-    @State private var serverID = ""
-    @State private var pinsJSON = ""
-    @State private var allowWrites = false
+    @ObservedObject private var runtime: RuntimeHost
+
+    init(owner: MCPSettingsOwner) {
+        self.owner = owner
+        self.runtime = owner.runtime
+    }
+
     var body: some View {
         VStack(alignment: .leading, spacing: 10) {
             Text("Local MCP servers").fontWeight(.semibold)
             Text(owner.status).textSelection(.enabled)
             Text("Default off. Native review and macOS device-owner authentication are required. Managed OAuth connections are not available.")
-            if !owner.servers.isEmpty {
-                Picker("Bundled server", selection: $serverID) {
-                    Text("Choose a server").tag("")
-                    ForEach(owner.servers, id: \.id) { Text($0.id).tag($0.id) }
-                }.disabled(owner.enabled || owner.busy)
-                    .accessibilityIdentifier("settings.coglets.mcp.server")
-                Text("Reviewed tool pins (JSON array: server, tool, schemaJSON, schemaSHA256, effect). Never paste credentials.")
-                TextEditor(text: $pinsJSON).frame(minHeight: 100).disabled(owner.enabled || owner.busy)
-                    .accessibilityLabel("Reviewed tool pins JSON")
-                    .accessibilityIdentifier("settings.coglets.mcp.pins")
-                Toggle("Request write access for 5 minutes (each write still requires person consent)", isOn: $allowWrites)
-                    .disabled(owner.enabled || owner.busy)
-                    .accessibilityIdentifier("settings.coglets.mcp.request_writes")
-                Button("Review and enable…") { owner.reviewAndEnable(serverID: serverID, pinsJSON: pinsJSON, allowWrites: allowWrites) }
-                    .disabled(serverID.isEmpty || pinsJSON.isEmpty || owner.enabled || owner.busy)
+            if owner.installationChecked {
+                Button("Review metadata access…") { owner.reviewAndEnable() }
+                    .disabled(!owner.canReview)
                     .accessibilityIdentifier("settings.coglets.mcp.review_enable")
             }
             // AX identifiers are for native accessibility/census only. These

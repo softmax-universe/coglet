@@ -53,6 +53,17 @@ final class MCPProvisioningTests: XCTestCase {
         // Payload-only fixture; the separate MCPAdapterTests exercise SDK ledger decoding.
         try history.write(Data([0xa1, 0x61, 0x78, 0xf6]), name: "ledger.cbor")
         let installed = try MCPInstalledContext.load(runtimeDirectory: base)
+        let empty = MCPAppHostConfiguration(unconfigured: installed, runtimeUID: 501, teamID: "ABCDEFGHIJ",
+            runDirectory: base, approvalDeadlineNS: 123)
+        let emptyJSON = try XCTUnwrap(JSONSerialization.jsonObject(with: JSONEncoder().encode(empty)) as? [String: Any])
+        for key in ["pins", "localServers", "localSecretServers", "managedServers"] {
+            XCTAssertEqual((emptyJSON[key] as? [Any])?.count, 0, key)
+        }
+        XCTAssertEqual((emptyJSON["grants"] as? [String: Any])?["operations"] as? [String], ["mcp.accounts", "mcp.catalog"])
+        XCTAssertEqual(emptyJSON["approvalDeadlineNS"] as? UInt64, 123)
+        XCTAssertEqual(emptyJSON["owner"] as? String, owner)
+        XCTAssertEqual(emptyJSON["identity"] as? String, surface)
+        XCTAssertEqual(emptyJSON["newIdentity"] as? Bool, false)
         let operations = try MCPAppOperationSelection(allowWrites: false)
         let config = MCPAppHostConfiguration(selection: value, installed: installed, operations: operations,
             executable: base.appendingPathComponent("Server"), runtimeUID: 501, teamID: "ABCDEFGHIJ",

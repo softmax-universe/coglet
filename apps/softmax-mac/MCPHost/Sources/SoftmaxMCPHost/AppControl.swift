@@ -93,7 +93,7 @@ final class MCPAppControl {
         guard config.teamID == team, config.runtimeUID == getuid(), config.runtimeSigningIdentifier == "cogletd",
               let deadline = config.approvalDeadlineNS, deadline > now, deadline - now <= 300_000_000_000,
               config.installedLedger != nil, !config.newIdentity,
-              config.localServers.isEmpty, (config.localSecretServers ?? []).isEmpty, config.managedServers.isEmpty,
+              config.pins.isEmpty, config.localServers.isEmpty, (config.localSecretServers ?? []).isEmpty, config.managedServers.isEmpty,
               config.leaseEndpoint == nil, config.keychainService == nil, config.keychainAccount == nil else {
             throw MCPFailure("permission_denied")
         }

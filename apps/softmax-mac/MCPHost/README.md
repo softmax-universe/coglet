@@ -165,6 +165,16 @@ Settings becomes enabled only on that acknowledgement. The runtime revokes,
 cancels and joins on Disable, cutoff, app EOF or driver fault. Settings reaps
 the helper and requires fresh review for another attempt.
 
+In Settings, **Check installed servers** validates the signed installation.
+**Review metadata access…** then offers a finite, native-authenticated session
+for `mcp.accounts` and `mcp.catalog`. The attached state reports that no
+servers or accounts are configured. Empty inventory exposes no call or write
+grant, tool pin, executable or credentials.
+
+If a Security or service operation fails to return after sticky revocation
+and socket cancellation, the runtime exits after a 250 ms join grace. This
+fallback runs in the runtime process and also covers loss of its app parent.
+
 The runtime installation must already select `surface-0.2` and include the
 bundled MCP artifact in its trusted catalog configuration. The identity
 installer does not rewrite existing catalog or WAL pins. App-owned helper
@@ -190,6 +200,14 @@ action receipt, disable, expiry, parent loss, helper fault, and refusal of an
 unrelated signing identifier, mismatched pin or wrong bearer. Conditional
 signing success is not inferred from the portable suite. This process regression
 does not exercise AppKit authentication or per-call person consent.
+
+The Swift RuntimeHost suite boots a fresh pinned MCP installation with the real
+runtime and Face session. The opt-in UI test
+`testSignedInstalledMCPSettingsAttachesUnconfiguredMetadata` requires
+`SOFTMAX_MCP_NATIVE_UI=1` in the test runner, an administrator-installed signed
+app with a fresh pinned runtime, and a person to open Settings and complete
+device-owner authentication. It exercises the actual Settings review, cancel,
+attach acknowledgement and Disable controls.
 
 ## Installer-owned app identity and history
 
@@ -217,10 +235,9 @@ explicit reconciliation; never delete the reservation or supply an old surface
 ID to obtain a blank ledger. This is installation metadata, not signed native
 approval or proof that a server dependency closure is safe.
 
-Native review displays the exact installed IDs, pinned tools, operation set and
-five-minute duration, then requires device-owner authentication. Write access is
-a separate default-off selection and still requires person confirmation for each
-write. The app rereads the installation after authentication and before launch;
+Native review displays the exact installed IDs, catalog pin, metadata operations
+and five-minute duration, then requires device-owner authentication. The app
+rereads the installation after authentication and before launch;
 configuration carries the reviewed ledger directory/file identity and metadata.
 The helper's `MCPInstalledLedger` checks those at actual descriptor acquisition,
 keeps descriptor-relative custody, refuses empty-map history, and uses an

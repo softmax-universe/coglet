@@ -8,6 +8,7 @@ public struct AppSurfaceProvisioning {
     public static let catalogPin = "c8f4f18356dabc47996b520fff2d8a3190de2fb61fd02fea227b1f31cfdd4e5f"
     public static let screenCatalogPin = "8ccf3072cf5cefb5e4836099801bd73493a0c627f597bbe87fa21fa7b8c7ddf5"
     public static let overlayCatalogPin = "54e9877093c91e48ef34493db1945b784b0a3b264c2f6d91506e0299ad4191ef"
+    public static let mcpCatalogPin = "614cc845aaafee6d6b881b8b5738d5e4174dc91987a0e347a10dd458f57dbfc1"
     public let faceWork: FaceWorkProvisioning?
     public let profile: SurfaceContractProfile
     public let catalog: TrustedExtensionCatalog?
@@ -44,15 +45,18 @@ public struct AppSurfaceProvisioning {
         } else {
             rawCatalogRecords = []
         }
-        let allowedPins: Set<String> = [Self.catalogPin, FaceWorkProvisioning.catalogPin, Self.screenCatalogPin, Self.overlayCatalogPin]
+        let allowedPins: Set<String> = [Self.catalogPin, FaceWorkProvisioning.catalogPin, Self.screenCatalogPin, Self.overlayCatalogPin, Self.mcpCatalogPin]
         var loadedCatalogs: [TrustedExtensionCatalog] = []
         var loadedPins: Set<String> = []
         for record in rawCatalogRecords {
             guard Set(record.keys) == ["json", "sha256"],
                   let json = record["json"] as? String, let pin = record["sha256"] as? String,
-                  allowedPins.contains(pin) else { throw AppSurfaceFailure.permissionDenied }
+                  allowedPins.contains(pin),
+                  pin != Self.mcpCatalogPin || profile == .surface02 else {
+                throw AppSurfaceFailure.permissionDenied
+            }
             if let workPin = faceWork?.catalogSHA256, rawCatalogRecords.count == 1, pin != workPin,
-               !([Self.catalogPin, Self.screenCatalogPin, Self.overlayCatalogPin].contains(pin)) {
+               !([Self.catalogPin, Self.screenCatalogPin, Self.overlayCatalogPin, Self.mcpCatalogPin].contains(pin)) {
                 throw AppSurfaceFailure.permissionDenied
             }
             let parsed = try TrustedExtensionCatalog(json: Array(json.utf8), sha256: pin, contractProfile: profile)
@@ -96,8 +100,14 @@ public struct AppSurfaceProvisioning {
         // Capture a local value, not partially initialized self, in the filter.
         let hasFaceWork = faceWork != nil
         let requested = Set(subscriptions.filter { $0 != "action.outcome" && ($0 != "intent.report" || hasFaceWork) } + required)
-        guard requested.isSubset(of: Set(available.map(\.name))) else { throw AppSurfaceFailure.unsupported }
-        let selected = requested.union(["speech.start", "speech.end"])
+        let mcpNames = loadedPins.contains(Self.mcpCatalogPin)
+            ? Set(catalog?.operations.filter { $0.name.hasPrefix("mcp.") }.map(\.name) ?? []) : []
+        guard requested.isSubset(of: Set(available.map(\.name)).union(mcpNames)) else {
+            throw AppSurfaceFailure.unsupported
+        }
+        // MCP is admitted to the shared service but always obtains its own
+        // finite grant on the authenticated helper connection.
+        let selected = requested.subtracting(mcpNames).union(["speech.start", "speech.end"])
         operationNames = selected
         operations = available.filter { selected.contains($0.name) }
         // Existing audio permissions remain unchanged. App/overlay/screen resources

@@ -76,8 +76,49 @@ final class SoftmaxUITests: XCTestCase {
         let unmounted = "settings.coglets.mcp.review_enable"
         XCTAssertEqual(failures(good + [Node(id: unmounted, role: "button", enabled: false)]),
             ["unexpected-native-only:" + unmounted, "unregistered:" + unmounted])
+        let checked = MCPNativeControlCensus.expectedChecked(runtimeRunning: true)
+        let reviewed = Node(id: unmounted, role: "button", enabled: true)
+        XCTAssertEqual(failures(good + [reviewed], expected: checked), [])
+        XCTAssertEqual(failures(good + [reviewed], registered: [ordinary.id, reviewed.id], expected: checked),
+            ["native-only-registered:" + reviewed.id])
         XCTAssertEqual(MCPNativeControlCensus.expectedDefault(owner: "settings", route: "general"), [])
         XCTAssertEqual(MCPNativeControlCensus.expectedDefault(owner: "onboarding", route: "coglets"), [])
+    }
+
+    /// macOS proof for an administrator-installed signed app with a fresh pinned
+    /// runtime. The operator opens Settings and completes real device-owner auth.
+    @MainActor func testSignedInstalledMCPSettingsAttachesUnconfiguredMetadata() throws {
+        try XCTSkipUnless(ProcessInfo.processInfo.environment["SOFTMAX_MCP_NATIVE_UI"] == "1",
+                          "requires the signed installed app and a person to authenticate")
+        let app = XCUIApplication(bundleIdentifier: "com.softmax.app")
+        app.activate()
+        let settings = app.windows["Softmax Settings"]
+        XCTAssertTrue(settings.waitForExistence(timeout: 20), "Open Settings in the installed app")
+        settings.buttons["settings.tab.coglets"].click()
+        let check = settings.buttons["settings.coglets.mcp.check_installed"]
+        let review = settings.buttons["settings.coglets.mcp.review_enable"]
+        let disable = settings.buttons["settings.coglets.mcp.disable"]
+        XCTAssertFalse(review.exists)
+        XCTAssertFalse(disable.isEnabled)
+        check.click()
+        XCTAssertTrue(review.waitForExistence(timeout: 5))
+        XCTAssertTrue(review.isEnabled, "the pinned runtime must be running")
+        XCTAssertFalse(settings.buttons["settings.coglets.mcp.request_writes"].exists)
+        review.click()
+        let sheet = settings.sheets.firstMatch
+        XCTAssertTrue(sheet.buttons["Continue to authentication"].waitForExistence(timeout: 5))
+        XCTAssertTrue(sheet.staticTexts.containing(NSPredicate(format: "label CONTAINS %@", "mcp.accounts, mcp.catalog")).firstMatch.exists)
+        XCTAssertFalse(settings.staticTexts["Attached — no MCP servers or accounts configured"].exists)
+        sheet.buttons["Cancel"].click()
+        XCTAssertFalse(disable.isEnabled)
+        review.click()
+        sheet.buttons["Continue to authentication"].click()
+        let status = settings.staticTexts["Attached — no MCP servers or accounts configured"]
+        XCTAssertTrue(status.waitForExistence(timeout: 60), "Complete device-owner authentication when prompted")
+        XCTAssertTrue(disable.isEnabled)
+        disable.click()
+        XCTAssertTrue(settings.staticTexts["Off — local MCP is disabled"].waitForExistence(timeout: 5))
+        XCTAssertFalse(disable.isEnabled)
     }
 
     /// Capture a fresh native presentation, never a mutation of prior evidence.

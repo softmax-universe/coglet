@@ -23,7 +23,7 @@ fn main() {
 fn run(args: &[String]) -> Result<(), String> {
     // Install before service initialization, Security IPC, or any thread spawn.
     #[cfg(target_os = "macos")]
-    let custody = coglet_runtime::mcp_connector::install_process_custody()?;
+    coglet_runtime::mcp_connector::install_process_custody()?;
     let stream = control::inherited_socket()?;
     let app = service::open(args)?;
     for listener in app.listeners {
@@ -38,12 +38,5 @@ fn run(args: &[String]) -> Result<(), String> {
             })
             .map_err(|e| e.to_string())?;
     }
-    control::serve(
-        stream,
-        app.service,
-        app.catalog,
-        app.mcp_binding,
-        #[cfg(target_os = "macos")]
-        &custody,
-    )
+    control::serve(stream, app.service, app.catalog, app.mcp_binding)
 }

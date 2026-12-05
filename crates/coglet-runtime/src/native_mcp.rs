@@ -98,6 +98,13 @@ impl NativeMcpApproval {
 }
 
 impl NativeMcpRevoker {
+    /// Permanently refuse new publication without waiting on the wire.
+    /// A supervisor using this fence must cancel the driver and join it or
+    /// terminate the process before acknowledging shutdown.
+    pub fn begin_revocation(&self) {
+        self.authority.revoked.store(true, Ordering::SeqCst);
+    }
+
     /// Refuse queued and future sends, and drain any one send already in the
     /// publication section before returning. Repeated revocation is harmless.
     pub fn revoke(&self) {
