@@ -21,6 +21,8 @@ use std::{collections::BTreeMap, sync::Arc, time::Duration};
 use tokio::io::AsyncWriteExt;
 #[path = "../../coglet-mock/examples/support/router2_backend.rs"]
 pub mod backend;
+#[path = "support/router2_handler_trace.rs"]
+mod handler_trace;
 #[path = "support/router2_installed_oracle.rs"]
 mod oracle;
 use backend::Backend;
@@ -49,7 +51,9 @@ async fn main() -> Result<(), Error> {
     if expected.is_null() || global["now"] != NOW {
         return Err("case has no independent expected state".into());
     }
-    let root = tempfile::tempdir()?;
+    let mut root = Arc::new(handler_trace::Custody::new()?);
+    let fixture_context = json!({"case":case});
+    root.phase("installed:router-setup", &fixture_context)?;
     let router = Backend::start().await?;
     let hub = router.addr().id;
     let endpoint = Endpoint::builder(presets::Minimal)
@@ -151,7 +155,13 @@ async fn main() -> Result<(), Error> {
         device,
         Role::Device,
     )?;
-    let mut serving = tokio::spawn(device_session.clone().serve(handler.clone()));
+    let observed = |handler: Arc<DeviceHandler>| {
+        Arc::new(handler_trace::Observed {
+            inner: handler,
+            trace: root.trace.clone(),
+        })
+    };
+    let mut serving = tokio::spawn(device_session.clone().serve(observed(handler.clone())));
     let enrolled = device_session.request(json!({"method":"hub.enroll","target":null,"timeout_ms":2000,"correlation_id":"ff".repeat(16),"params":{"invite":invite,"offer":{"versions":["2.0"]}}})).await?;
     if enrolled["result"]["selection"]["version"] != "2.0" {
         return Err("real router enrollment failed".into());
@@ -172,10 +182,14 @@ async fn main() -> Result<(), Error> {
     let mut active: Option<(iroh::endpoint::SendStream, iroh::endpoint::RecvStream, bool)> = None;
     let mut completed = 0u64;
     let mut reopened = 0usize;
+    let mut request = fixture_context;
     for step in steps {
         if step.get("send").is_some() {
+            root.phase("installed:stdin-read", &request)?;
             let frame = wire::read_frame(&mut input).await?;
             if frame.get("method").is_some() {
+                request = frame.clone();
+                root.phase("installed:open-stream", &request)?;
                 if active.is_some() {
                     return Err("fixture opened overlapping operation".into());
                 }
@@ -185,6 +199,7 @@ async fn main() -> Result<(), Error> {
             let (send, _, finished) = active.as_mut().ok_or("frame without request")?;
             // No client-side method/offset/signature validation: the receiving
             // runtime must itself accept or refuse what the neutral bytes say.
+            root.phase("installed:send-frame", &request)?;
             wire::write_frame(send, &frame).await?;
             if frame["type"] == "end"
                 || (frame.get("method").is_some() && frame["method"] != "manage.patch")
@@ -193,9 +208,22 @@ async fn main() -> Result<(), Error> {
                 *finished = true;
             }
         } else if step.get("match").is_some() {
+            root.phase("installed:reply-read", &request)?;
             let (send, recv, finished) = active.as_mut().ok_or("read without request")?;
-            let reply =
-                tokio::time::timeout(Duration::from_secs(10), wire::read_frame(recv)).await??;
+            let reply = root
+                .observe_serving(
+                    &wal,
+                    "installed:reply-read",
+                    &request,
+                    &mut serving,
+                    async {
+                        Ok(
+                            tokio::time::timeout(Duration::from_secs(10), wire::read_frame(recv))
+                                .await??,
+                        )
+                    },
+                )
+                .await?;
             let terminal = matches!(reply["type"].as_str(), Some("reply" | "error"));
             if terminal {
                 if !*finished {
@@ -209,7 +237,9 @@ async fn main() -> Result<(), Error> {
                 active.take();
                 completed += 1;
                 if let Some(checkpoint) = expected["checkpoints"].get(completed.to_string()) {
+                    root.phase("installed:checkpoint-oracle", &request)?;
                     observe(&authority_path, &wal, checkpoint, &global)?;
+                    root.phase("installed:checkpoint-oracle:completed", &request)?;
                 }
                 if let Some(want) = step["match"].get("result") {
                     oracle::check_reply(
@@ -219,17 +249,27 @@ async fn main() -> Result<(), Error> {
                 }
                 if reopen_after.contains(&completed) {
                     // Retire original handler/Authority/WAL custody, reopen same files.
+                    root.phase("installed:reopen-read-original-wal", &request)?;
                     let before = std::fs::read(&wal)?;
+                    root.phase("installed:reopen-retire-serving", &request)?;
                     retire(&mut serving).await?;
+                    root.phase("installed:reopen-drain-callbacks", &request)?;
+                    if !root.trace.drain().await {
+                        return Err("installed callbacks did not retire before reopen".into());
+                    }
+                    root.phase("installed:reopen-drop-handler", &request)?;
                     drop(handler);
+                    root.phase("installed:reopen-new-handler", &request)?;
                     handler = new_handler()?;
                     // Recovery may append an equivalent durable snapshot; observe
                     // BOTH original strict WAL and independently expected state.
                     if let Some(checkpoint) = expected["checkpoints"].get(completed.to_string()) {
+                        root.phase("installed:reopen-oracle", &request)?;
                         oracle::verify(&authority_path, &wal, checkpoint, &global, None)?;
                         oracle::verify_wal(&before, checkpoint, &global)?;
                     }
-                    serving = tokio::spawn(device_session.clone().serve(handler.clone()));
+                    serving = tokio::spawn(device_session.clone().serve(observed(handler.clone())));
+                    root.phase("installed:reopen:completed", &request)?;
                     reopened += 1;
                 }
             }
@@ -245,9 +285,16 @@ async fn main() -> Result<(), Error> {
     if reopened != reopen_after.len() {
         return Err("fixture/expectation reopen schedule drifted".into());
     }
+    root.phase("installed:final-retire-serving", &request)?;
     retire(&mut serving).await?;
+    root.phase("installed:final-drain-callbacks", &request)?;
+    if !root.trace.drain().await {
+        return Err("installed callbacks did not retire before final oracle".into());
+    }
+    root.phase("installed:final-drop-handler", &request)?;
     drop(handler);
     // Final independent observation: read-only SQL + the ORIGINAL strict WAL.
+    root.phase("installed:final-read-original-wal", &request)?;
     let wal_before = std::fs::read(&wal)?;
     let (path, wal2, expected2, global2) = (
         authority_path.clone(),
@@ -255,19 +302,42 @@ async fn main() -> Result<(), Error> {
         expected.clone(),
         global.clone(),
     );
+    let controls_root = root.clone();
+    let controls_context = request.clone();
+    root.phase("installed:oracle-worker-queued", &request)?;
     tokio::task::spawn_blocking(move || {
+        controls_root.phase("installed:final-oracle", &controls_context)?;
         oracle::verify(&path, &wal2, &expected2, &global2, Some(&wal_before))?;
-        oracle::corruption_controls(&path, &wal2, &expected2, &global2)
+        controls_root.phase("installed:final-oracle:completed", &controls_context)?;
+        oracle::corruption_controls(
+            &path,
+            &wal2,
+            &expected2,
+            &global2,
+            controls_root.path(),
+            |phase, detail| {
+                controls_root
+                    .phase(phase, &json!({"request":controls_context,"control":detail}))?;
+                Ok(())
+            },
+        )
     })
     .await??;
+    root.phase("installed:quarantine-check", &request)?;
     if std::fs::read_dir(root.path().join("quarantine"))?
         .next()
         .is_some()
     {
         return Err("receiver leaked temporary upload storage".into());
     }
+    root.phase("installed:endpoint-close", &request)?;
     endpoint.close().await;
+    root.phase("installed:router-close", &request)?;
     router.close().await?;
+    root.phase("installed:completed", &request)?;
+    Arc::get_mut(&mut root)
+        .ok_or("installed diagnostic custody still shared")?
+        .success();
     Ok(())
 }
 

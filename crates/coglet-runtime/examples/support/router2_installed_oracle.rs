@@ -342,9 +342,14 @@ pub fn corruption_controls(
     wal: &Path,
     expected: &Value,
     global: &Value,
+    control_root: &Path,
+    phase: impl Fn(&str, &Value) -> Result<(), Error>,
 ) -> Result<(), Error> {
+    phase("installed:controls-read-wal", &json!({}))?;
     let raw = std::fs::read(wal)?;
+    phase("installed:controls-parse-wal", &json!({"bytes":raw.len()}))?;
     let state = read_wal(&raw)?;
+    phase("installed:controls-baseline-wal", &json!({}))?;
     check_wal(&state, expected, global)?;
     let mutations = [
         ("/managed/identity/initial", json!("00".repeat(32))),
@@ -389,10 +394,18 @@ pub fn corruption_controls(
     ];
     let mut count = 0;
     for (pointer, value) in mutations {
+        phase(
+            "installed:controls-wal-mutation",
+            &json!({"pointer":pointer,"step":"clone"}),
+        )?;
         let mut mutant = state.clone();
         *mutant
             .pointer_mut(pointer)
             .ok_or("missing mutation target")? = value;
+        phase(
+            "installed:controls-wal-mutation",
+            &json!({"pointer":pointer,"step":"verify"}),
+        )?;
         if check_wal(&mutant, expected, global).is_ok() {
             return Err(format!("WAL corruption accepted: {pointer}").into());
         }
@@ -403,6 +416,10 @@ pub fn corruption_controls(
         .as_object()
         .ok_or("operations")?
     {
+        phase(
+            "installed:controls-receipt-mutation",
+            &json!({"operation_id":id,"step":"clone"}),
+        )?;
         let mut changed = state.clone();
         changed["managed"]["operations"][id]["intent"] = json!("changed");
         receipt_mutants.push(changed);
@@ -412,12 +429,17 @@ pub fn corruption_controls(
             receipt_mutants.push(changed);
         }
     }
-    for mutant in receipt_mutants {
+    for (index, mutant) in receipt_mutants.into_iter().enumerate() {
+        phase(
+            "installed:controls-receipt-mutation",
+            &json!({"index":index,"step":"verify"}),
+        )?;
         if check_wal(&mutant, expected, global).is_ok() {
             return Err("WAL receipt intent/message mutant accepted".into());
         }
         count += 1;
     }
+    phase("installed:controls-duplicate-cut", &json!({}))?;
     let mut duplicate = state.clone();
     let segment = duplicate["completed_segments"][0].clone();
     duplicate["completed_segments"]
@@ -428,6 +450,7 @@ pub fn corruption_controls(
         return Err("duplicate code cut accepted".into());
     }
     count += 1;
+    phase("installed:controls-partial-wal", &json!({}))?;
     for mutant in [
         [raw.as_slice(), &[0u8]].concat(),
         raw[..raw.len() - 1].to_vec(),
@@ -437,6 +460,7 @@ pub fn corruption_controls(
         }
         count += 1;
     }
+    phase("installed:controls-corrupt-wal", &json!({}))?;
     let mut corrupt = raw.clone();
     let last = corrupt.len() - 1;
     corrupt[last] ^= 1;
@@ -447,7 +471,10 @@ pub fn corruption_controls(
         }
         count += 1;
     }
-    let dir = tempfile::tempdir()?;
+    // Retain partial SQL mutants with the original fixture on error or process
+    // death. Only the successful peer removes this entire custody root.
+    let dir = control_root.join("installed-oracle-mutants");
+    std::fs::create_dir(&dir)?;
     for (index, sql) in [
         "UPDATE proto_patch_staging SET files='{}'",
         "UPDATE proto_patch_staging SET generation='0'",
@@ -470,33 +497,50 @@ pub fn corruption_controls(
     .iter()
     .enumerate()
     {
-        let copy = dir.path().join(format!("mutant-{index}.db"));
+        let copy = dir.join(format!("mutant-{index}.db"));
+        let detail = |step: &str| json!({"index":index,"sql":sql,"step":step,"copy":copy});
+        phase("installed:controls-sql", &detail("open-source"))?;
         let source = Connection::open_with_flags(path, OpenFlags::SQLITE_OPEN_READ_ONLY)?;
+        phase("installed:controls-sql", &detail("vacuum-copy"))?;
         source.execute("VACUUM main INTO ?1", [copy.to_str().ok_or("copy path")?])?;
+        phase("installed:controls-sql", &detail("close-source"))?;
         drop(source);
+        phase("installed:controls-sql", &detail("verify-baseline"))?;
         verify_sql(&copy, expected, global)?;
+        phase("installed:controls-sql", &detail("open-copy"))?;
         let db = Connection::open(&copy)?;
         // Original SQL immutability triggers are independently valuable, but
         // here the observer must reject corruption even after storage damage.
         // Remove triggers ONLY in this isolated disposable copy.
+        phase("installed:controls-sql", &detail("list-triggers"))?;
         let triggers: Vec<String> = db
             .prepare("SELECT name FROM sqlite_master WHERE type='trigger'")?
             .query_map([], |r| r.get(0))?
             .collect::<Result<_, _>>()?;
         for name in triggers {
+            phase(
+                "installed:controls-sql",
+                &json!({"index":index,"sql":sql,"step":"drop-trigger","trigger":name,"copy":copy}),
+            )?;
             db.execute_batch(&format!("DROP TRIGGER \"{}\"", name.replace('"', "\"\"")))?;
         }
+        phase("installed:controls-sql", &detail("commit-mutation"))?;
         db.execute_batch(sql)?;
+        phase("installed:controls-sql", &detail("close-copy"))?;
         drop(db);
+        phase("installed:controls-sql", &detail("verify-rejection"))?;
         if verify_sql(&copy, expected, global).is_ok() {
             return Err(format!("SQL corruption accepted: {sql}").into());
         }
         count += 1;
+        phase("installed:controls-sql", &detail("completed"))?;
     }
+    phase("installed:controls-recheck-original-wal", &json!({}))?;
     if std::fs::read(wal)? != raw {
         return Err("corruption controls modified original WAL".into());
     }
     eprintln!("COGLET_INSTALLED_CORRUPTION_CONTROLS:{count}");
+    phase("installed:controls:completed", &json!({"count":count}))?;
     Ok(())
 }
 
