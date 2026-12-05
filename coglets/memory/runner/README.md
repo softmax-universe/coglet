@@ -423,3 +423,58 @@ Focused controls are `work_memory_executor.rs` in the hub tests and
 `work_executor::compiled_work_new_attempt_completed_original_id_read_only_recovery`
 in the runner. The latter seeds already-received synthetic Work custody; it does
 not qualify remote private admission, a daemon or the complete fault matrix.
+
+## Explicit aborted-head recovery (offline local administrator)
+
+`Session::recover_aborted` is separate from retry/reopen and successful Work
+reconciliation. It accepts a fresh `SessionRequest` fence over the exact pending
+head reservation, with current whole-union Query authority. It validates the
+entire prepared-command lineage, independently imports every read-only WAL trace,
+and accepts ONLY a single `aborted` step with equal input/output filesystem hashes
+and no effects. Missing/torn/corrupt/committed/uncertain WALs refuse unchanged.
+Work-managed attempts are deliberately refused (their independent custody is not
+reconciled by this tool). Original intent expiry is never renewed or ignored by
+any original-live API.
+
+The sole Store atomically appends the terminal pin plus an immutable
+`scoped_memory_aborted_v1` marker and metadata-only audit. Original admission,
+write operation IDs/receipts, configuration, identity and WAL bytes remain exact.
+The marker explicitly means NON-COMMITTED; legacy execute/check and successful
+original-result recovery refuse it. Fresh session commands may follow it. Their
+files/index/cursor are the verified rolled-back state; failed inbox rows are
+removed only in the NEW epoch, so they cannot be replayed by the fresh guest.
+Failed record revisions remain reserved in Store: use new record IDs rather than
+trying to recycle an aborted write's ID/revision. This bounded fix does not add
+revision compensation or general crash repair.
+
+`Session::advance_with_write_budget` explicitly selects `memory-write-2b-v1` for a
+NEW epoch (`QueryPlan::with_representative_write_budget` also permits explicit
+selection before a NEW epoch-zero admission): compute 2,000,000,000 cumulative WAMR units, other bounds unchanged
+(5 seconds, 256 pages, 16 events, 16,000,000 host bytes). The named policy and
+exact parent configuration digest are included in the new command/configuration
+pin. Ordinary `advance` retains inherited policy. Historical configurations are
+never silently edited. This budget is bounded and must be qualified against the
+deployment's representative write workload; it is not a promise that every legal
+maximum corpus fits.
+
+Offline CLI (service stopped; same protected directory lease as the service):
+
+```
+memory-session recover-aborted /absolute/kernel.db /absolute/protected-root /absolute/admin.json
+```
+
+`admin.json` must be effective-UID-owned, private 0600, regular/unaliased, <=64 KiB,
+and opened without following symlinks. Protect its parent namespace and ACLs too;
+exclude hostile same-UID/root writers. It is authenticated LOCAL administrator
+configuration, NEVER an unauthenticated remote request. Exact fields:
+`hub`, `device`, `target`, `actor`, `ticket` (optional), `grant` (shared Authority
+Grant), `delegation_generation`, `approved_guest` (deployment artifact digest),
+`recovery_id` (fresh correlation ID), `deadline_unix_s`, `epoch`, `reservation`
+(the pending head's exact RuntimePin). CLI uses trusted system time and prints
+only the recovered head/pin. Provision current Authority/private Query grants
+through the existing authenticated administration path; the CLI never mints one.
+Resume service using the returned terminal head and opt into the named write
+policy for new writes. Do not alter retained budget rows or delete old WALs.
+
+Regression selector:
+`compiled_session_aborted_head_recovery_preserves_receipts_and_wal_then_advances`.

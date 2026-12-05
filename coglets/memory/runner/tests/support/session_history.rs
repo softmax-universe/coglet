@@ -412,3 +412,176 @@ fn compiled_session_protected_owner_and_expiry_during_history_refuse() {
     std::fs::set_permissions(f.root.path(), std::fs::Permissions::from_mode(0o755)).unwrap();
     assert!(unsafe { ProtectedRoot::open(&f.root.path().canonicalize().unwrap()) }.is_err());
 }
+#[test]
+fn compiled_session_aborted_head_recovery_preserves_receipts_and_wal_then_advances() {
+    let _guard = NATIVE.lock().unwrap_or_else(|e| e.into_inner());
+    let mut f = Fixture::new();
+    for n in 0..192 {
+        let mut record = f.records[0].clone();
+        record.id = format!("padding-{n}");
+        record.text = "padding ".repeat(100);
+        f.records.push(record);
+    }
+    let (session, head) = start(&f);
+    let mut req = request("a1", "bulk");
+    for n in 0..8 {
+        let mut record = f.records[0].clone();
+        record.id = format!("aborted-bulk-{n}");
+        record.text = format!(
+            "bulk {}",
+            (0..127)
+                .map(|term| format!("term{n}x{term}"))
+                .collect::<Vec<_>>()
+                .join(" ")
+        );
+        record.provenance.origin = Origin::Local;
+        req.writes.push(ActorWriteInput {
+            write: LocalWriteInput {
+                id: format!("{:032x}", 1000 + n),
+                record,
+                expected_revision: None,
+            },
+            grant_generation: 1,
+        });
+    }
+    let error = session
+        .advance(&f.w, head, req, || Some(12))
+        .err()
+        .expect("legacy budget must abort");
+    eprintln!("legacy write failure: {error:#}");
+    let wal = DurableStore::open_completed(&slot(&f, 1)).unwrap();
+    assert_eq!(wal.records().len(), 1);
+    assert_eq!(wal.records()[0]["status"], "aborted");
+    assert_eq!(wal.records()[0]["failure"]["kind"], "compute");
+    drop(wal);
+    let bytes = std::fs::read(slot(&f, 1)).unwrap();
+    let session_body: String = f
+        .db()
+        .query_row(
+            "SELECT body FROM scoped_memory_actor_sessions_v1 WHERE epoch=1",
+            [],
+            |r| r.get(0),
+        )
+        .unwrap();
+    let entry: Value = serde_json::from_str(&session_body).unwrap();
+    let original_intent = entry["intent"].clone();
+    let receipts = entry["receipts"].clone();
+    let fence = SessionRequest {
+        id: "a2".repeat(16),
+        deadline_unix_s: 99,
+        head: SessionHead {
+            epoch: 1,
+            pin: serde_json::from_value(entry["session"]["runtime"].clone()).unwrap(),
+        },
+        additions: vec![],
+    };
+    // Wrong current actor never mounts the historical WAL.
+    let mut foreign = f.w.scope.clone();
+    foreign.actor = "foreign".into();
+    let wrong = Witness {
+        hub: f.w.hub,
+        device: f.w.device,
+        target: f.w.target.clone(),
+        scope: foreign,
+        grant: f.w.grant.clone(),
+        delegation_generation: 1,
+    };
+    assert!(
+        Session::open(f.store(), root(&f), &digest(&f.wasm))
+            .recover_aborted(&wrong, &fence, || Some(95))
+            .is_err()
+    );
+    // Corrupt WAL is refused without normalization/repair.
+    std::fs::write(slot(&f, 1), b"corrupt").unwrap();
+    assert!(
+        Session::open(f.store(), root(&f), &digest(&f.wasm))
+            .recover_aborted(&f.w, &fence, || Some(95))
+            .is_err()
+    );
+    assert_eq!(std::fs::read(slot(&f, 1)).unwrap(), b"corrupt");
+    std::fs::write(slot(&f, 1), &bytes).unwrap();
+    let (session, recovered) = Session::open(f.store(), root(&f), &digest(&f.wasm))
+        .recover_aborted(&f.w, &fence, || Some(95))
+        .unwrap();
+    assert_eq!(recovered.epoch, 1);
+    assert!(
+        f.db()
+            .execute("UPDATE scoped_memory_aborted_v1 SET body='corrupt'", [])
+            .is_err()
+    );
+    assert!(
+        f.db()
+            .execute("DELETE FROM scoped_memory_aborted_v1", [])
+            .is_err()
+    );
+    assert_eq!(std::fs::read(slot(&f, 1)).unwrap(), bytes);
+    let unchanged: String = f
+        .db()
+        .query_row(
+            "SELECT body FROM scoped_memory_actor_sessions_v1 WHERE epoch=1",
+            [],
+            |r| r.get(0),
+        )
+        .unwrap();
+    let unchanged: Value = serde_json::from_str(&unchanged).unwrap();
+    assert_eq!(unchanged["intent"], original_intent);
+    assert_eq!(unchanged["receipts"], receipts);
+    drop(session);
+    // Already terminal (and independently, completed) heads cannot be recovered.
+    assert!(
+        Session::open(f.store(), root(&f), &digest(&f.wasm))
+            .recover_aborted(&f.w, &fence, || Some(95))
+            .is_err()
+    );
+    let mut fresh = request("a3", "bulk");
+    for n in 0..8 {
+        let mut record = f.records[0].clone();
+        record.id = format!("new-after-abort-{n}");
+        record.text = format!(
+            "bulk {}",
+            (0..127)
+                .map(|term| format!("term{n}x{term}"))
+                .collect::<Vec<_>>()
+                .join(" ")
+        );
+        record.provenance.origin = Origin::Local;
+        fresh.writes.push(ActorWriteInput {
+            write: LocalWriteInput {
+                id: format!("{:032x}", 2000 + n),
+                record,
+                expected_revision: None,
+            },
+            grant_generation: 2,
+        });
+    }
+    // Renew CURRENT write authority, not the old admission or its receipts.
+    let mut grant = f.write_grant();
+    grant.generation = 2;
+    grant.expires_unix_s = 99;
+    f.store().memory_provision_grant(&grant, Some(95)).unwrap();
+    let (session, output, head) = Session::open(f.store(), root(&f), &digest(&f.wasm))
+        .advance_with_write_budget(&f.w, recovered, fresh, || Some(95))
+        .unwrap();
+    assert_eq!(head.epoch, 2);
+    assert_eq!(output.len(), 8);
+    assert!(output.iter().all(|r| r.id.starts_with("new-after-abort-")));
+    drop(session);
+    let completed_fence = SessionRequest {
+        id: "a5".repeat(16),
+        deadline_unix_s: 99,
+        head: head.clone(),
+        additions: vec![],
+    };
+    assert!(
+        Session::open(f.store(), root(&f), &digest(&f.wasm))
+            .recover_aborted(&f.w, &completed_fence, || Some(96))
+            .is_err()
+    );
+    let (_, output, next) = Session::open(f.store(), root(&f), &digest(&f.wasm))
+        .advance(&f.w, head, request("a6", "bulk"), || Some(96))
+        .unwrap();
+    assert_eq!(next.epoch, 3);
+    assert_eq!(output.len(), 8);
+    assert!(output.iter().all(|r| r.id.starts_with("new-after-abort-")));
+    assert_eq!(std::fs::read(slot(&f, 1)).unwrap(), bytes);
+}
