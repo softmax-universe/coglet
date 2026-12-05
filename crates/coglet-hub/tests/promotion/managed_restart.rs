@@ -218,7 +218,7 @@ async fn proof() {
         .bind()
         .await
         .unwrap();
-    let kernel = Kernel::open(&root.join("router"), router.id(), Arc::new(|| Some(NOW))).unwrap();
+    let kernel = Kernel::open(root.join("router"), router.id(), Arc::new(|| Some(NOW))).unwrap();
     config["hub_addr"] = json!(router.addr().ip_addrs().next().unwrap());
     std::fs::write(
         root.join("handoff-config.json"),
