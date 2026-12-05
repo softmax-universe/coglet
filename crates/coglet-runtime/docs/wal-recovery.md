@@ -30,8 +30,8 @@ Same-UID hostile namespace replacement is outside this existing boundary.
    file may bootstrap only on the initial writable constructor path.
 2. Decode and verify every complete frame and the checksum chain without
    changing bytes. Retain the first committed state and the last complete
-   offset. Existing empty or torn-first-frame files refuse, even if a previous
-   bootstrap failed before its first commit.
+   offset. Existing empty or torn-first-frame files refuse on this protected
+   path, even if a previous bootstrap failed before its first commit.
 3. Validate the first state's exact origin/catalog/profile pins and original
    setup against configuration, and validate the recovered service, retained
    records and policies. A pinned managed service must have its installation
@@ -51,6 +51,13 @@ Refused existing bytes remain byte-for-byte unchanged. This is not a guarantee
 of rollback after an admitted repair encounters an I/O failure, nor permission
 to clear an unknown guest-attempt fence. It does not change grant, private
 ownership, guest-read, managed lifecycle or executable replay policy.
+
+`RuntimeService::open` without origin, catalog or managed-install policy retains
+its ordinary unmanaged empty-file reservation compatibility (used by the
+memory runner's application-owned `create_new` reservation). That path is not
+admission for expected origin/catalog pins or an initial DeviceHandler install;
+nonempty torn first frames still refuse. It is not the supported receiver
+construction seam.
 
 `DurableStore::open_completed` and `RuntimeService::open_completed` remain
 existing-only/read-only inspection paths. They refuse incomplete WALs and
@@ -74,6 +81,7 @@ not frozen wire corpus names.
 | Handler refuses unbound/invalid files without repair or service cache entry | `wal_admission_handler_refusal_does_not_repair_or_cache_unbound_bytes` |
 | First current/legacy managed frame includes original binding | `wal_admission_install_first_frame_has_complete_original_binding` |
 | Invalid/missing/replaced original managed identity, receipt or scope cannot be supplied later | `wal_admission_original_managed_binding_cannot_be_replaced_by_later_frame` |
+| Ordinary unmanaged empty-file reservation remains compatible, without admitting expected pins or managed constructor bootstrap | `wal_admission_reserved_unpinned_compatibility_cannot_bootstrap_expected_pins` |
 | Read-only completed inspection creates nothing and preserves an intact file | `wal_admission_completed_inspection_is_read_only_and_existing_only` |
 | A historical migration-first frame retains the original root for intact/torn recovery | `wal_admission_migration_first_frame_retains_original_setup_recovery` |
 | Native-configured handler recovers matching original origin/catalog header/body tails | `wal_admission_handler_matching_origin_and_catalog_recover_torn_tails` |

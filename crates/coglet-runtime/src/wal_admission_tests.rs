@@ -165,6 +165,43 @@ fn wal_admission_unpinned_first_frame_cannot_be_rebound_by_later_frame() {
 }
 
 #[test]
+fn wal_admission_reserved_unpinned_compatibility_cannot_bootstrap_expected_pins() {
+    let dir = tempfile::tempdir().unwrap();
+    let s = setup();
+    let reserved = dir.path().join("unmanaged-reservation");
+    std::fs::write(&reserved, []).unwrap();
+    drop(RuntimeService::open(&reserved, &s, 8).unwrap());
+    assert!(!std::fs::read(&reserved).unwrap().is_empty());
+    unchanged(&reserved, || open(&reserved, &s));
+    for mode in ["origin", "catalog", "install"] {
+        let p = dir.path().join(mode);
+        std::fs::write(&p, []).unwrap();
+        unchanged(&p, || {
+            RuntimeService::open_configured(
+                &p,
+                &s,
+                8,
+                if mode == "catalog" {
+                    catalog(RAW)
+                } else {
+                    TrustedExtensionCatalog::without_artifact(crate::ContractProfile::Surface01)
+                },
+                (mode == "install").then_some((
+                    &json!({"live_commit":"0".repeat(40)}),
+                    "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+                    None,
+                )),
+                (mode == "origin").then_some(origin(&s)),
+                &|| Ok(0),
+            )
+        });
+    }
+    let torn = dir.path().join("unmanaged-torn");
+    std::fs::write(&torn, [0, 1]).unwrap();
+    unchanged(&torn, || RuntimeService::open(&torn, &s, 8));
+}
+
+#[test]
 fn wal_admission_completed_inspection_is_read_only_and_existing_only() {
     let dir = tempfile::tempdir().unwrap();
     let p = dir.path().join("wal");

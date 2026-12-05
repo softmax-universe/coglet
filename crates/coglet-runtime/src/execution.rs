@@ -761,6 +761,9 @@ impl RuntimeService {
         let configured_reads = Self::configured_reads(setup, &catalog)?;
         let store = match existing {
             Some(store) => store,
+            None if install.is_none() && gateway_origin.is_none() && catalog.pin().is_none() => {
+                DurableStore::open_unpinned_pending(path)?
+            }
             None => DurableStore::open_pending(path, true)?,
         };
         if let Some(initial) = store.initial_state() {

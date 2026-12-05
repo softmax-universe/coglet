@@ -105,17 +105,24 @@ impl DurableStore {
             .get_or_insert_with(crate::phase_evidence::Recorder::new);
     }
     pub fn open(path: &Path) -> Result<Self> {
-        Self::open_mode(path, false, false, true)
+        Self::open_mode(path, false, false, true, false)
     }
     /// Existing-only, read-only historical inspection. Refuses empty or torn WALs
     /// instead of repairing/truncating them. Parent namespace must be protected.
     pub fn open_completed(path: &Path) -> Result<Self> {
-        Self::open_mode(path, true, false, false)
+        Self::open_mode(path, true, false, false, false)
     }
     /// Nonmutating admission under the original WAL lock. Only a newly created
     /// file may bootstrap; an interrupted empty/first-frame WAL is not adopted.
     pub(crate) fn open_pending(path: &Path, create: bool) -> Result<Self> {
-        Self::open_mode(path, false, true, create)
+        Self::open_mode(path, false, true, create, false)
+    }
+
+    /// Compatibility for the ordinary unmanaged/unpinned constructor, whose
+    /// callers may reserve an empty file with create_new under their own
+    /// application custody. Never used for managed install or expected pins.
+    pub(crate) fn open_unpinned_pending(path: &Path) -> Result<Self> {
+        Self::open_mode(path, false, true, true, true)
     }
 
     pub(crate) fn initial_state(&self) -> Option<&Value> {
@@ -141,7 +148,13 @@ impl DurableStore {
         Ok(())
     }
 
-    fn open_mode(path: &Path, strict: bool, pending: bool, create: bool) -> Result<Self> {
+    fn open_mode(
+        path: &Path,
+        strict: bool,
+        pending: bool,
+        create: bool,
+        reserved_empty: bool,
+    ) -> Result<Self> {
         let mut options = OpenOptions::new();
         options
             .read(true)
@@ -370,7 +383,10 @@ impl DurableStore {
                 return Err("incomplete historical WAL".into());
             }
         } else if pending {
-            if !created && state.is_none() {
+            if !created
+                && state.is_none()
+                && (!reserved_empty || file.metadata().map_err(|e| e.to_string())?.len() != 0)
+            {
                 return Err("incomplete original WAL; cannot adopt interrupted bootstrap".into());
             }
         } else {
