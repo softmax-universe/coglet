@@ -364,6 +364,22 @@ class ReleasePolicyTests(unittest.TestCase):
             with self.subTest(output=output), self.assertRaises(ValueError):
                 release.parse_entitlements(output)
 
+    @unittest.skipUnless(sys.platform == 'darwin', 'requires native codesign')
+    def test_native_entitlement_readback_uses_machine_readable_xml(self):
+        # Modern codesign defaults to a human-readable [Dict] display, not a
+        # plist. Exercise the real command on disposable code, never the app.
+        with tempfile.TemporaryDirectory() as directory:
+            executable = Path(directory)/'SoftmaxOverlayWorker'
+            shutil.copyfile('/usr/bin/true', executable)
+            executable.chmod(0o755)
+            entitlements = Path(directory)/'worker.plist'
+            entitlements.write_bytes(plistlib.dumps(JIT))
+            subprocess.run(['codesign', '--force', '--sign', '-', '--options', 'runtime',
+                            '--timestamp=none', '--identifier', 'com.softmax.overlay-worker',
+                            '--entitlements', str(entitlements), str(executable)], check=True)
+            release.verify_signature(executable, executable, '-', None,
+                                     'com.softmax.overlay-worker', JIT)
+
     def test_signature_readback_checks_every_slice_and_the_pinned_leaf(self):
         from types import SimpleNamespace
         details = ('Identifier=com.softmax.overlay-worker\n'
@@ -385,6 +401,8 @@ class ReleasePolicyTests(unittest.TestCase):
                 self.assertIn(f'anchor apple generic and certificate leaf = H"{release.IDENTITY}"',
                               run.call_args_list[0].args)
                 self.assertEqual([call.args[0][3] for call in display.call_args_list], ['arm64', 'x86_64'])
+                self.assertTrue(all('--xml' in call.args[0] for call in display.call_args_list),
+                                'codesign must emit a plist, not its default human-readable display')
 
         verify(result(), result())
         verify(result(framed=True), result(framed=True, fmt=plistlib.FMT_BINARY))

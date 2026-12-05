@@ -136,7 +136,8 @@ def verify_signature(target, executable, identity, team, identifier, expected):
         raise RuntimeError(f'Cannot determine signed architectures: {target}')
     for arch in architectures:
         result = subprocess.run(
-            ['codesign', '-d', '--arch', arch, '--verbose=4', '--entitlements', '-', str(target)],
+            # Modern codesign defaults to a human-readable [Dict] display.
+            ['codesign', '-d', '--arch', arch, '--verbose=4', '--entitlements', '-', '--xml', str(target)],
             capture_output=True, check=True, env=child_environment(),
         )
         values = parse_entitlements(result.stdout)
