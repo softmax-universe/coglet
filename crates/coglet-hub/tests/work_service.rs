@@ -35,6 +35,47 @@ use std::{
 const ADAPTER0: u64 = 777_000;
 const RUNTIME0: u64 = 1_000_000;
 
+#[test]
+fn installed_fixture_preserves_failure_custody_but_cleans_success() {
+    let dir = fixture::EvidenceDir::new(tempfile::tempdir().unwrap());
+    let path = dir.path().to_owned();
+    std::fs::write(path.join("synthetic-marker"), b"original custody").unwrap();
+    let failure = std::panic::catch_unwind(move || {
+        let _owned = dir;
+        panic!("injected installed fixture assertion");
+    });
+    assert!(failure.is_err());
+    assert_eq!(
+        std::fs::read(path.join("synthetic-marker")).unwrap(),
+        b"original custody"
+    );
+    std::fs::remove_dir_all(path).unwrap();
+    let dir = fixture::EvidenceDir::new(tempfile::tempdir().unwrap());
+    let path = dir.path().to_owned();
+    drop(dir);
+    assert!(!path.exists());
+}
+
+#[test]
+fn installed_fixture_reaps_owned_child_on_assertion_failure() {
+    let child = fixture::ChildGuard(Command::new("sleep").arg("60").spawn().unwrap());
+    let pid = child.id() as i32;
+    let failure = std::panic::catch_unwind(move || {
+        let _owned = child;
+        panic!("injected installed fixture assertion");
+    });
+    assert!(failure.is_err());
+    let mut status = 0;
+    assert_eq!(
+        unsafe { libc::waitpid(pid, &mut status, libc::WNOHANG) },
+        -1
+    );
+    assert_eq!(
+        std::io::Error::last_os_error().raw_os_error(),
+        Some(libc::ECHILD)
+    );
+}
+
 fn uid() -> u32 {
     unsafe { libc::geteuid() }
 }
