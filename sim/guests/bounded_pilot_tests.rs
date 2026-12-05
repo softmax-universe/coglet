@@ -1,0 +1,83 @@
+use super::*;
+fn event(done: bool) -> Vec<u8> {
+    let mut out = Output {
+        raw: [0; 512],
+        used: 0,
+    };
+    out.unsigned(4, 1).unwrap();
+    out.unsigned(5, 3).unwrap();
+    out.text(b"kind").unwrap();
+    out.text(b"sim.gridbot_state").unwrap();
+    out.text(b"payload").unwrap();
+    out.unsigned(5, 5).unwrap();
+    out.text(b"x").unwrap();
+    out.unsigned(0, 0).unwrap();
+    out.text(b"y").unwrap();
+    out.unsigned(0, 0).unwrap();
+    out.text(b"done").unwrap();
+    out.append(&[if done { 0xf5 } else { 0xf4 }]).unwrap();
+    out.text(b"goal_x").unwrap();
+    out.unsigned(0, 1).unwrap();
+    out.text(b"goal_y").unwrap();
+    out.unsigned(0, 0).unwrap();
+    out.text(b"correlation_id").unwrap();
+    out.text(&[b'a'; 32]).unwrap();
+    out.raw[..out.used].to_vec()
+}
+#[test]
+fn compiled_pilot_emits_exact_bound_action_and_seed_changes_identity() {
+    let input = event(false);
+    let invoke = |seed| {
+        let mut emitted = Vec::new();
+        assert!(
+            run(&input, 7, 100, seed, |raw| {
+                emitted.push(raw.to_vec());
+                true
+            })
+            .is_some()
+        );
+        assert_eq!(emitted.len(), 1);
+        emitted.remove(0)
+    };
+    let first = invoke(42);
+    let action = Item(&first);
+    assert_eq!(action.field(b"coglet").unwrap().text().unwrap(), ID);
+    assert_eq!(
+        action.field(b"capability").unwrap().text().unwrap(),
+        b"sim.gridbot_move"
+    );
+    assert_eq!(
+        action
+            .field(b"args")
+            .unwrap()
+            .field(b"direction")
+            .unwrap()
+            .text()
+            .unwrap(),
+        b"east"
+    );
+    assert_eq!(
+        action.field(b"deadline").unwrap().integer().unwrap(),
+        10_000_100
+    );
+    assert_eq!(
+        action.field(b"correlation_id").unwrap().text().unwrap(),
+        &[b'a'; 32]
+    );
+    assert_ne!(first, invoke(43));
+}
+#[test]
+fn compiled_pilot_terminal_event_has_no_action() {
+    assert!(run(&event(true), 0, 100, 42, |_| panic!("terminal action")).is_some());
+}
+#[test]
+fn compiled_pilot_refuses_truncation_bounds_and_denied_emit() {
+    let input = event(false);
+    for end in 0..input.len() {
+        assert!(run(&input[..end], 0, 100, 42, |_| true).is_none());
+    }
+    assert!(run(&input, 0, 100, 42, |_| false).is_none());
+    assert!(run(&input, u64::MAX, 100, 42, |_| true).is_none());
+    assert!(run(&input, 0, u64::MAX, 42, |_| true).is_none());
+    assert!(run(&[0x98, 17], 0, 100, 42, |_| true).is_none());
+}

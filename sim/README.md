@@ -97,3 +97,14 @@ Neither path authenticates a builder or turns Python JSON into production policy
 authority. Complete acquisition is a prerequisite for joined M3 acceptance, not
 that acceptance: fresh protected world evaluation, authentic policy authority,
 actual activation/restore receipts and the six ADR-0019 gates remain required.
+
+`sim/guests/bounded_pilot.rs` is a second, qualification-only compiled Rust pilot.
+It uses a bounded ABI-event reader and deterministic-CBOR action writer instead
+of linking the SDK's generated schema tables. It fits the existing R3 builder's
+64 KiB executable/two-page manifest bounds without increasing them. The native
+check also invokes `sim/check-bounded-pilot.sh`: host-side parser/action controls,
+real Wasm compilation, then fresh Gridbot/Cartpole episodes and independent WAMR
+reexecution under a two-page manifest. It is not a replacement SDK, a general
+CBOR decoder, production build signing or joined policy/restore acceptance. Its
+effect IDs assume a fresh sandbox episode with bounded step/event indices; no
+cross-trace lifetime or world recovery claim is made.
