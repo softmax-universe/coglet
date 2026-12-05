@@ -5,6 +5,102 @@ Trusted in-process outbox gateway for the frozen ABI `llm.complete` boundary in
 Mock providers remain the default: opening a gateway performs no network I/O.
 No legacy/product code was ported.
 
+## Loopback socket transport component (not private dispatch qualification)
+
+`pool_http` is a separate synchronous HTTP/1.1 transport for a future sole-Store
+subscription-pool owner. Ordinary `HttpProvider` and installed gateway wiring are
+unchanged. Wrapping a reqwest send future is insufficient: its independent
+connection driver can continue socket writes without another caller poll.
+
+Required invariant: current authorization and the actual bounded nonblocking
+socket operation execute under the same Store writer. `Gate::with_writer` is a
+trusted local implementation contract, not authentication. It must acquire and
+reauthorize under that writer, synchronously invoke the callback, and retain it
+through commit. The final borrowed response is passed only to a synchronous
+writer-owned retention callback; the overall return contains no response bytes.
+`Gate::Writer<'writer>` supports a real borrowed `rusqlite::Transaction`, so
+existing transaction-local Store checks and final retention can use that exact
+caller-owned transaction rather than independently committing connections. No
+production Store gate is installed by this component.
+
+Suggested mechanism: run `exchange` on an already-reserved bounded blocking
+worker and hold its capacity until this synchronous invocation and all owned
+socket/buffer destruction finish. Resolve secrets beforehand; commit the exact
+original uncertain request/exposure before invoking transport. Recheck the full
+Work/adapter/session/provider policy and `ProviderDisclosure` dependency union in
+the real gate, including cache hits if caching is later added. Never run readiness
+RPCs or secret lookup under the Store writer. Cancellation/deadline are resampled
+inside every callback after writer acquisition; waiting happens without it.
+Already-written TCP bytes cannot be revoked. Timeout, denial or failed retention
+after sending remains uncertain and must not trigger a fresh provider request.
+
+The deliberately narrow profile uses one literal-loopback socket, POST,
+Connection: close, no reconnect/retry/redirect/proxy/TLS, at most one 4 KiB socket
+read/write per gate call, bounded headers/body/wire bytes and strict
+Content-Length or chunked framing followed by EOF. Unsupported framing remains
+uncertain; compatibility with an installed pool is not established here.
+
+`pool_http` tests use real local TCP fakes and a mutex-backed gate for framing,
+partial-send/revoke, post-decoding denial, cancellation and deadline controls.
+`pool_http_sqlite` additionally exercises two independent SQLite connections,
+actual busy-handler-observed writer contention before revocation, durable
+response retention/reopen, and audit INSERT failure rolling retention back.
+These are transport/gate composition controls, not the production hub authority
+union, original-ID monetary ledger, compiled guest, live provider or hosted
+qualification. Private Work/peering/provider guards remain closed. The real
+sole-Store owner and production receipt validation/uncertainty integration are
+still required before enabling private dispatch.
+
+`http::pool::Prepared` adds the text-provider codec to this transport. It owns a
+one-shot prepared request and immutable configuration, resolves the secret outside
+any writer, and shares request-body construction and successful-receipt parsing
+with `HttpProvider`. `dispatch` returns only `()`: validated original-ID reply and
+integer cost are borrowed by the synchronous writer-owned retention callback.
+Missing/excessive usage, unsupported output and credential reflection refuse
+retention. All non-2xx responses remain uncertain, rather than inferring zero
+billing from generic HTTP status. The configured timeout starts before secret
+lookup and intersects the caller's whole-operation deadline.
+
+Preparation is not admission or permission. Reserve bounded worker capacity
+before it, pin requester/provider/model/route/configuration in the sole Store,
+commit original-ID claim/exposure before dispatch and reauthorize in the actual
+Gate after secret lookup and at every socket operation and retention. Neither
+this API nor its TCP fixture supplies that production gate, monetary ledger,
+current live Session/readiness fence, committed-guest provenance or recovery.
+The trusted callback must atomically retain and settle in its supplied writer;
+it must not export/clandestinely copy the borrowed receipt. Secret-memory
+zeroization is not claimed. No installed service or private guard is changed.
+`http_pool_codec` tests are codec/transport component proof only.
+
+## Caller-owned transaction ledger (component only)
+
+`transaction::{initialize,set_budget,claim,settle}` embeds the existing Gateway
+schema in the host's sole Store transaction; it opens no connection and changes
+no PRAGMAs. The trusted host owns WAL/FULL provisioning and schema namespaces.
+Required invariant: begin IMMEDIATE before reading authority, retain exact
+request/Work/provider/configuration custody and metadata audit in that same writer,
+commit the original full uncertain reservation before any socket operation, and
+settle only an exact original-ID receipt under the actual operation's writer.
+
+Suggested mechanism: claim the named new request with `claim`, using its callback
+for host custody/audit, then pass `settle` to `Prepared::dispatch`'s borrowed
+transaction retention callback. Both helpers use savepoints: ledger/callback
+failure rolls back their work even if unrelated outer work is committed.
+Required monetary writes check exactly one affected row, including IGNORE
+suppression. `AlreadyClaimed`/`Terminal` are observations only, never authority
+to send again. Queued legacy work and configured cache bindings are refused.
+Rate admission and exposure use the existing tables, not a second ledger.
+
+This API neither authenticates committed guest provenance nor supplies the hub's
+full-union ProviderDisclosure/Work/adapter/current live Session gate. The trusted
+host must enforce these, immutable route/configuration links, fresh clocks and
+bounded worker lifetime. Callbacks may not commit, run network/secret operations,
+or export private receipts; callback audit writes must check affected rows.
+No installed gateway wiring or private guard is changed. `transaction_ledger`
+tests prove same-file SQLite accounting/audit rollback, independent-connection
+claim races, abrupt-process recovery, exact bindings, and real TCP codec receipt
+settlement through a fixture writer; not native/private deployment qualification.
+
 ## Hub embedding
 
 1. Run on a bounded **blocking** outbox worker, never inside guest `handle` or on

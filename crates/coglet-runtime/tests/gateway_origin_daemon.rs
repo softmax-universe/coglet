@@ -569,7 +569,10 @@ async fn fixed_origin_daemon_adopts_pin_refuses_successors_and_stays_fixed_acros
         rig.write_config();
         let error = rig.refused_start("disabled.log");
         eprintln!("DISABLE REFUSED: {error}");
-        assert!(error.contains("gateway origin"), "{error}");
+        assert!(
+            error.contains("original WAL origin/catalog/profile pins differ from configuration"),
+            "{error}"
+        );
         assert_eq!(std::fs::read(rig.wal()).unwrap(), wal);
         rig.config = good.clone();
         let mut rebound = pin.clone();
@@ -578,7 +581,10 @@ async fn fixed_origin_daemon_adopts_pin_refuses_successors_and_stays_fixed_acros
         rig.write_config();
         let error = rig.refused_start("rebound.log");
         eprintln!("REBIND REFUSED: {error}");
-        assert!(error.contains("gateway origin"), "{error}");
+        assert!(
+            error.contains("original WAL origin/catalog/profile pins differ from configuration"),
+            "{error}"
+        );
         assert_eq!(std::fs::read(rig.wal()).unwrap(), wal);
 
         // The exact original config is still adoptable after both refused starts.

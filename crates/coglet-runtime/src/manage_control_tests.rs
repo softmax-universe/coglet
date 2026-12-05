@@ -27,6 +27,20 @@ fn open_retired_wal(path: &Path) -> DurableStore {
     }
 }
 
+// Cold receiver recovery authenticates the original install, independently of
+// the delegated manage methods exercised by these synthetic fixtures.
+fn signed_install_identity(hub: &iroh::SecretKey, target: &str, delegation: Value) -> Value {
+    let statement = json!({"purpose":"hub-ref","hub":hub.public().to_string(),
+        "coglet":target,"ref":"refs/heads/hub","old":null,"new":"a".repeat(40),
+        "archive_sha256":"0".repeat(64),"generation":1});
+    let signature = hex::encode(
+        hub.sign(&signing::preimage("hub-ref", &statement).unwrap())
+            .to_bytes(),
+    );
+    json!({"live_commit":"a".repeat(40),"delegation":delegation,
+        "initial":{"signer":hub.public().to_string(),"statement":statement,"signature":signature}})
+}
+
 struct Enrollment;
 impl OperationHandler for Enrollment {
     fn handle<'a>(
@@ -246,7 +260,7 @@ async fn exercise_manage_control(aliases: bool, abi: &str) {
         let mut service = RuntimeService::open(&wal, &setup, QUEUE).unwrap();
         service
             .managed_install(
-                &json!({"live_commit":"a".repeat(40),"delegation":proof}),
+                &signed_install_identity(&hub_key, &coglet, proof),
                 &"f".repeat(32),
             )
             .unwrap();
@@ -565,7 +579,7 @@ async fn production_installed_patch_cas_private_files_and_interrupted_sql_mirror
         let mut service = RuntimeService::open(&wal, &setup, QUEUE).unwrap();
         service
             .managed_install(
-                &json!({"live_commit":"a".repeat(40),"delegation":proof,"initial":{"signer":hub.id().to_string(),"statement":{"new":"a".repeat(40),"generation":1}}}),
+                &signed_install_identity(&hub_key, &coglet, proof),
                 &"f".repeat(32),
             )
             .unwrap();

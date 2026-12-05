@@ -34,6 +34,45 @@ fencing, full native qualification or hosted acceptance. Production private
 Work/peering/provider guards remain closed. No provider, live brain, native guest,
 hosted deployment or cross-host application proof is implied.
 
+## Current enrolled-session lifetime fence (not private-provider qualification)
+
+`operator::service::Service::pin_gateway_session` pins the actual currently
+attached, live, enrolled Hub-role connection. Its opaque `CurrentSession` cannot
+be reconstructed from a saved token or channel binding. It holds only a weak
+reference to the owning Service. Replacement and detach retire the exact local
+lifetime permanently; reattaching the same connection/token cannot revive an old
+pin. Dropping the owning Service also refuses old pins even if a registry Arc
+survives in another worker.
+
+`CurrentSession::try_with_current` holds the existing session registry through
+one synchronous bounded callback and checks exact current token, local/peer,
+role, TLS channel binding, lifetime and caller cancellation/deadline before and
+after it. Replacement/detach therefore cannot interleave with that callback.
+Contention/poison refuses immediately; there is no lock wait while a Store writer
+is held. Equal-token reattachment conservatively retires old pins; lower-token
+attachment and stale-token detach leave the selected successor intact. The
+lifetime map has one entry per selected connection, bounded by the existing
+128-peer registry; it is not persistent authority or a second database.
+
+The trusted provider owner must acquire its sole-Store IMMEDIATE writer and
+validate full current Query/ProviderDisclosure dependency union, Work, adapter,
+configuration and actual committed request provenance first, then enter this
+fence and sample fresh trusted time immediately before the actual socket syscall
+or receipt COMMIT. Never acquire Kernel State from inside the callback, await,
+query readiness, resolve secrets, perform blocking I/O or call attach/detach.
+The lock order is Store writer -> session registry -> local lifetime map. No
+registry mutation acquires a Store writer. A callback effect followed by a
+refusal remains uncertain; TCP bytes already written cannot be revoked.
+
+This API is not runtime readiness/process authority, an outbox owner, a provider
+gate, receipt settlement or private-service enablement. Existing gateway wiring
+and private guards are unchanged. Five named `current_session_*` unit tests use
+real authenticated QUIC enrollment/reconnect, including production
+`Service::connection`, registry serialization against an actual SQLite effect,
+retirement/reattach, retained-registry Service loss, live connection closure,
+wrong-role, contention, cancellation and post-effect uncertainty controls.
+They do not execute a compiled memory or fast-loop guest or a real provider.
+
 ## ADR-0048 production metadata slice (not private execution qualification)
 
 [memory-boundary.md](memory-boundary.md) describes the normal-build sole-Store

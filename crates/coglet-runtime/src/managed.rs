@@ -144,6 +144,16 @@ fn validate_patch_identity(identity: &Value, live_commit: &Value) -> Result<()> 
 }
 
 impl ManagedState {
+    pub(super) fn validate_original_binding(&self, latest: &Self) -> Result<()> {
+        if self.identity != latest.identity
+            || self.install_receipt != latest.install_receipt
+            || self.install_scope != latest.install_scope
+        {
+            return Err("original WAL install binding differs from recovered state".into());
+        }
+        Ok(())
+    }
+
     pub(super) fn identity(&self) -> &Value {
         &self.identity
     }

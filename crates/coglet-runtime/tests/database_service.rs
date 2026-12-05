@@ -1393,7 +1393,12 @@ fn real_wamr_database_runtime_is_refused_by_fixed_gateway_origin_without_wal_eff
     let error = RuntimeService::open_with_gateway_origin(&fx.wal, &fx.setup, 4, Some(pin.clone()))
         .err()
         .expect("database runtime must be refused");
-    assert!(error.contains("gateway origin"), "{error}");
+    // Existing unpinned bytes fail original-pin admission before the later
+    // database/gateway policy check; neither refusal may repair or adopt them.
+    assert_eq!(
+        error,
+        "original WAL origin/catalog/profile pins differ from configuration"
+    );
     assert_eq!(std::fs::read(&fx.wal).unwrap(), before);
     // A fresh WAL is refused before any initial frame is written.
     let fresh = fx.root.path().join("fresh.wal");

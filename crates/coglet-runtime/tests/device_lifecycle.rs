@@ -2111,7 +2111,9 @@ async fn subprocess_lifecycle(resume: bool, tamper: bool) {
             let stderr = std::fs::read_to_string(&log).unwrap();
             assert!(!status.success(), "{stderr}");
             assert!(
-                stderr.contains("policy install admission differs from retained identity"),
+                // Retained signatures are now authenticated before publishing
+                // the recovered service or checking its later policy binding.
+                stderr.contains("cogletd router service: invalid installed identity"),
                 "{stderr}"
             );
             assert!(

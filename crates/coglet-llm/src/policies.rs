@@ -38,7 +38,7 @@ type PolicyRow = (
 );
 
 pub(super) fn admit(
-    tx: &rusqlite::Transaction<'_>,
+    tx: &Connection,
     coglet: &str,
     id: &str,
     provider: &str,
@@ -56,7 +56,7 @@ pub(super) fn admit(
             if count >= max {
                 return Err("resource_exhausted: rate limit".into());
             }
-            tx.execute(
+            crate::transaction::one(tx.execute(
                 "UPDATE policies SET start_ms=?,last_ms=?,calls=? WHERE coglet=?",
                 params![
                     if reset { now } else { start.unwrap() },
@@ -64,15 +64,14 @@ pub(super) fn admit(
                     count + 1,
                     coglet
                 ],
-            )
-            .map_err(db)?;
+            ))?;
         }
         if let Some(revision) = revision {
             let mut normalized = request.clone();
             normalized["id"] = json!("0".repeat(32));
             normalized["correlation_id"] = json!("0".repeat(32));
             let key = encode_json("llm-request", &normalized)?;
-            tx.execute("INSERT INTO cache_bindings(coglet,id,provider,revision,cache_key) VALUES(?,?,?,?,?)",params![coglet,id,provider,revision,key]).map_err(db)?;
+            crate::transaction::one(tx.execute("INSERT INTO cache_bindings(coglet,id,provider,revision,cache_key) VALUES(?,?,?,?,?)",params![coglet,id,provider,revision,key]))?;
         }
     }
     Ok(())

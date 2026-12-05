@@ -4,6 +4,15 @@ use super::*;
 const T: &str = "surface:cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc";
 
 fn observation_session(service: &Arc<Mutex<RuntimeService>>) -> SurfaceSession {
+    // Ingress authority is distinct from operation grants. Under the private
+    // profile these speech observations require a trusted-local owner binding,
+    // otherwise the retry only exercises permission denial after contention.
+    #[cfg(feature = "private-ownership-foundation")]
+    service
+        .lock()
+        .unwrap()
+        .private_provision_owner(T, vec!["speech.start".into()], Default::default())
+        .unwrap();
     let mut session = SurfaceSession::with_service(
         SurfaceBinding::new(T.into(), vec![C.into()]).unwrap(),
         service.clone(),
