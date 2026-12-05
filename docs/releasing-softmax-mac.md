@@ -81,6 +81,13 @@ only the three base entitlements and cannot prove production Keychain access.
 See Apple's [TN3137](https://developer.apple.com/documentation/technotes/tn3137-on-mac-keychains).
 All embedded Mach-O code, then nested bundles,
 then the outer app are signed inside-out with `--options runtime --timestamp`.
+This includes every code leaf in `Contents/Helpers/` (the current hub transport
+is named `softmax-hub-link`, not the older `HubTransport`) and Sparkle's nested
+framework, app, and XPC bundles. The release rejects missing required helpers,
+escaping code symlinks, or ambiguous main-executable aliases. After deep/strict
+verification, each code object is independently verified in every architecture
+against the signing certificate, hardened runtime, Team ID, identifier policy,
+and exact permitted entitlements. Only the overlay worker receives JIT.
 `--deep` is used for **verification only**, not for signing. Project generation
 remains unsigned for ordinary CI and development; do not alter development-only
 `build-dev.sh` / `sign-dev.sh` to implement release signing.
@@ -152,7 +159,10 @@ tools are pinned to 2.10.1; the tools tarball is SHA-256 checked.
    `-t install` is the PKG policy, not the DMG gate. Both app and DMG signatures must verify.
 6. Run actual Sparkle `sign_update` and `generate_appcast`, validate XML/version/
    URL/length/signature fields, then use `sign_update --verify` on the generated
-   enclosure signature. Publish only after every check passes.
+   enclosure signature. Sign the feed itself with Sparkle 2.10.1's signed-feed
+   format and independently verify both its Ed25519 signature and the enclosed
+   archive signature against the expected public key. Publish only after every
+   check passes.
 
 First production proof: create tag **`softmax-mac-v0.0.1-rc1`** on the independently
 reviewed/green commit and push it. The release is a prerelease; download its DMG,
@@ -185,7 +195,17 @@ The menu and Settings Updates tab share one `SPUStandardUpdaterController`.
 Automatic checks default **off**; users can opt in. UI tests, local development
 and ad-hoc builds never start the updater or make update requests. Only the
 `developer-id` release marker enables it. EdDSA signatures are mandatory via the
-pinned `SUPublicEDKey`.
+pinned `SUPublicEDKey`. The app additionally rejects feeds unless Sparkle reports
+successful feed-signature validation; an unsigned feed is not a fallback.
+
+Installation/relaunch handoffs are deferred while microphone capture, queued
+native playback, or app sound cues are active. The updater rechecks activity
+before resuming; AppKit termination also rechecks audio to cover a new turn
+between the Sparkle handoff and the quit request. The normal runtime shutdown
+custody remains authoritative once termination proceeds. `SignedUpdateVerificationTests`
+and `UpdateDefersDuringAudioTests` exercise the real delegate dispatch and deferral
+policy in the native app test target. Portable release policy tests do not prove
+Apple notarization or a real installed update.
 
 Stable feed:
 `https://github.com/softmax-universe/coglet/releases/download/softmax-mac-updates/appcast.xml`
