@@ -302,6 +302,15 @@ async fn proof(miss_observation: bool, budget_failure: bool) {
             .unwrap(),
     );
     assert_eq!(authority.report().status, "passed");
+    let native_db = rusqlite::Connection::open(router_root.join("kernel.db")).unwrap();
+    super::world_installed::retain_evidence(
+        "gridbot-pre-probation",
+        &store,
+        &native_db,
+        &json!({"status":"evaluated","admission":false}),
+        None,
+        &authority.report().evidence_ref,
+    );
     // No daemon is alive here. This is trusted-local in-process embedding of the
     // unchanged receiver custody, NOT a basis RPC or deserialized caller report.
     let handler = stopped_handler(&root, &config);
@@ -483,13 +492,31 @@ async fn proof(miss_observation: bool, budget_failure: bool) {
     .unwrap();
     // SAME Arc authority, SAME original Operator and live monotonic source. No
     // persisted-report import, re-evaluation, fresh clock or deadline extension.
-    assert!(matches!(
-        kernel
-            .begin_promotion_probation(&supervisor, authority.clone())
-            .await
-            .unwrap(),
-        SupervisionDecision::Observing
-    ));
+    let begin_started = std::time::Instant::now();
+    let begin = kernel
+        .begin_promotion_probation(&supervisor, authority.clone())
+        .await;
+    let begin_elapsed = begin_started.elapsed().as_micros();
+    if !matches!(begin, Ok(SupervisionDecision::Observing)) {
+        // Failure-only diagnostics, AFTER the original decision. Never extend a
+        // timeout, repeat probation begin or replace an authority to get green.
+        let _ = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+            history::retain_refusal(&db, &operation);
+            let guard: (String,String,String,bool,bool,bool) = db.query_row(
+                "SELECT s.boot,s.origin_ms,s.high_ms,c.pending,c.reported,s.faulted FROM promotion_clock_check c JOIN promotion_supervisor_clock s USING(singleton)",[],
+                |r|Ok((r.get(0)?,r.get(1)?,r.get(2)?,r.get(3)?,r.get(4)?,r.get(5)?))).unwrap();
+            if let Some(evidence) = std::env::var_os("COGLET_M3_EVIDENCE_DIR") {
+                write(
+                    &std::path::PathBuf::from(evidence).join("probation-begin-refused.json"),
+                    &json!({"decision":format!("{begin:?}"),"elapsed_micros":begin_elapsed,
+                        "operation":operation,"report":authority.report(),"original_expiry_ms":authority_expiry,
+                        "evidence_guard":guard,"source_after_decision":format!("{:?}",evidence_clock.now_ms()),
+                        "limitation":"failure-only observation after original decision; no diagnosis of older runs lacking retained reason"}),
+                );
+            }
+        }));
+        panic!("authentic native probation begin refused after {begin_elapsed}us: {begin:?}");
+    }
     if miss_observation {
         history::missed_observation(&kernel, &supervisor, &db, &operation).await;
         daemon.retire(&stop).await.unwrap();

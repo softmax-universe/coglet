@@ -295,8 +295,10 @@ a temporary in-process handler produces the opaque installed basis without bindi
 an endpoint; after dropping it, `/proc/self/fd` must show no retained WAL owner
 before native launch. The original applied receipt and code survive a different
 daemon identity, original-stop reconciliation and enable of only the fresh Closed
-gate. Actual current native observations qualify the full unchanged probation
-window and retain the exact qualified code as LKG. This is idle healthy probation;
+gate. The tests require actual current native observations to qualify the full
+unchanged probation window and retain the exact qualified code as LKG; an
+initial refusal or diagnostic capture is NOT successful OS-domain qualification.
+Successful completion here is idle healthy probation;
 it does not claim new Gridbot actions during that probation window.
 
 A distinct compiled action-ID variant then passes its own single fresh world/replay
@@ -316,7 +318,7 @@ first commits a terminal no-op, so committed and attempted counters are actual
 native outcomes too. An independent candidate/Store branch tightens only the
 runtime-supported effective compute allowance to 1 (never above the installed
 manifest), obtains a real native compute abort, and reaches the unchanged budget
-violation limit exactly at 1. Both branches restore the retained stable code with
+violation limit exactly at 1. Both branches require restoration of the retained stable code with
 actual receipts. Declared and effective budgets are retained separately; no new
 manifest allowance or policy threshold is introduced. The exact installed engine
 is prepared before the single probation start, not during its measured deadline.
