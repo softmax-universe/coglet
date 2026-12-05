@@ -235,6 +235,18 @@ async fn authenticated_journal_acquires_actual_request_and_retries_before_durabl
     gateway
         .bind_step(&target, step.record(), &mut Receiver)
         .unwrap();
+    restarted.stop.store(true, Ordering::SeqCst);
+    assert_eq!(restarted.accept(step).err().unwrap(), ACQUISITION_CANCELLED);
+    assert_eq!(
+        restarted.next, 0,
+        "post-bind cancellation is not acceptance"
+    );
+    // The original binding is still recoverable, not erased or reallocated.
+    let (mut restarted, step) = read(f.journal(), f.settings.clone()).await;
+    let step = step.unwrap().unwrap();
+    gateway
+        .bind_step(&target, step.record(), &mut Receiver)
+        .unwrap();
     restarted.accept(step).unwrap();
     let sql = rusqlite::Connection::open(path).unwrap();
     assert_eq!(
@@ -343,13 +355,35 @@ async fn authenticated_journal_pending_poll_and_decoded_accept_refuse_retired_so
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn authenticated_journal_pending_read_cancellation_is_not_cursor_acceptance() {
+    let f = Fixture::new().await;
+    let j = f.journal();
+    f.peer.mode.store(5, Ordering::SeqCst);
+    let request = json!({"method":"manage.read","target":f.settings.origin.coglet,"correlation_id":"ab".repeat(16),"timeout_ms":5000,"context":{"actor":f.settings.actor},"params":{"path":"@step/0","offset":0,"limit":65536}});
+    let pending = j.request(request, Instant::now() + Duration::from_secs(3));
+    tokio::pin!(pending);
+    tokio::select! {
+        _ = &mut pending => panic!("peer must actually hold the read"),
+        _ = f.peer.entered.notified() => {}
+    }
+    j.stop.store(true, Ordering::SeqCst);
+    // No transport wake: the owned page deadline must release shutdown itself.
+    assert_eq!(pending.await.err().unwrap(), ACQUISITION_CANCELLED);
+    assert_eq!(j.next, 0);
+    assert_eq!(f.peer.seen.lock().unwrap().len(), 1);
+    f.peer.release.notify_one();
+    f.device.close().await;
+    f.hub.close().await;
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn authenticated_journal_cancel_deadline_and_consumer_failure_never_advance() {
     let f = Fixture::new().await;
     let j = f.journal();
     assert!(j.check(Instant::now()).is_err());
     j.stop.store(true, Ordering::SeqCst);
     let (j, result) = read(j, f.settings.clone()).await;
-    assert!(result.is_err());
+    assert_eq!(result.err().unwrap(), "gateway acquisition cancelled");
     assert_eq!(j.next, 0);
     assert!(f.peer.seen.lock().unwrap().is_empty());
     let j = f.journal();

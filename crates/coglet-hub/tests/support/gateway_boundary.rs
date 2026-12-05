@@ -69,7 +69,7 @@ fn readiness(s: &Settings, binding: String, changed: Arc<AtomicBool>) -> Ready {
         join: Some(join),
     }
 }
-async fn fence_loss(process: bool) {
+async fn fence_loss(process: bool, cancel: bool) {
     let pair = binding_support::Pair::new(if process { 0x75 } else { 0x77 }, true).await;
     let dir = tempfile::tempdir().unwrap();
     // Held directory descriptor gives a short owned Unix pathname without
@@ -92,12 +92,13 @@ async fn fence_loss(process: bool) {
         crate::Kernel::open(dir.path().join("hub"), pair.hub.local(), Arc::new(now)).unwrap();
     let service = Arc::new(Service::unprovisioned(kernel));
     service.attach(pair.hub.clone()).unwrap();
+    let cancelled = Arc::new(AtomicBool::new(false));
     let boundary = Arc::new(std::sync::Mutex::new(Boundary {
         settings: s.clone(),
         service: service.clone(),
         session: pair.hub.clone(),
         token: 0,
-        stop: Arc::new(AtomicBool::new(false)),
+        stop: cancelled.clone(),
         instance: None,
     }));
     boundary.lock().unwrap().check().unwrap();
@@ -172,7 +173,9 @@ async fn fence_loss(process: bool) {
         pool.complete(&call)
     });
     waiting.recv_timeout(Duration::from_secs(10)).unwrap();
-    if process {
+    if cancel {
+        cancelled.store(true, Ordering::SeqCst);
+    } else if process {
         changed.store(true, Ordering::SeqCst);
     } else {
         service.detach(device, 0);
@@ -190,9 +193,13 @@ async fn fence_loss(process: bool) {
 }
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn actual_host_pool_fences_session_detach_during_secret_lookup() {
-    fence_loss(false).await;
+    fence_loss(false, false).await;
 }
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn actual_host_pool_fences_readiness_process_change_during_secret_lookup() {
-    fence_loss(true).await;
+    fence_loss(true, false).await;
+}
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn actual_host_pool_cancellation_during_secret_lookup_never_becomes_success() {
+    fence_loss(false, true).await;
 }
