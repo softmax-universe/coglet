@@ -59,6 +59,8 @@ local provisioning, not an SDK wire change or additional permission.
 | Duplicate units and each existing compose collision; disjoint same namespace allowed | `managed_catalog_set_preserves_all_compose_collision_rules` |
 | Installed catalog resolves two namespaces and their distinct schemas after WAL reopen | `managed_catalog_set_installed_service_resolves_both_namespaces_after_reopen` |
 | Duplicate raw JSON fields, sequence records and mixed compose profiles refuse | `managed_catalog_set_raw_json_rejects_duplicate_keys_and_sequence_records` |
+| Original positional target layout, optional tails and singular/absent artifact remain supported, without a plural positional slot | `managed_catalog_set_preserves_legacy_positional_targets` |
+| Length-driven struct deserializers retain the original eight-field inventory | `managed_catalog_set_legacy_length_driven_struct_decoder` |
 | Encrypted loopback signed patch/install, successor, unchanged ordered-set reopen, six changed-source refusals preserving a torn original WAL before normal recovery, native step and journal reopen | `managed_catalog_set_production_install_recovery_and_native_step` |
 | Legacy singular managed install/recovery/native start | `managed_catalog_production_patch_install_recovery_and_native_start` |
 | Actual Linux `cogletd --router-service` signed install, native journal, SIGKILL/restart, original receipts and torn-WAL source refusals | `managed_catalog_set_daemon_signed_install_sigkill_recovery_and_source_refusal` |

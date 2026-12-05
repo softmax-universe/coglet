@@ -175,6 +175,52 @@ fn managed_catalog_set_preserves_legacy_positional_targets() {
 }
 
 #[test]
+fn managed_catalog_set_legacy_length_driven_struct_decoder() {
+    // Like compact non-self-describing formats, this decoder derives the
+    // sequence length from deserialize_struct's supplied field inventory.
+    struct LengthDriven(Vec<Value>);
+    impl<'de> serde::Deserializer<'de> for LengthDriven {
+        type Error = serde_json::Error;
+        fn deserialize_any<V: serde::de::Visitor<'de>>(
+            self,
+            _: V,
+        ) -> std::result::Result<V::Value, Self::Error> {
+            Err(serde::de::Error::custom("struct decoder required"))
+        }
+        fn deserialize_struct<V: serde::de::Visitor<'de>>(
+            self,
+            _: &'static str,
+            fields: &'static [&'static str],
+            visitor: V,
+        ) -> std::result::Result<V::Value, Self::Error> {
+            visitor.visit_seq(serde::de::value::SeqDeserializer::new(
+                self.0.into_iter().take(fields.len()),
+            ))
+        }
+        serde::forward_to_deserialize_any! {
+            bool i8 i16 i32 i64 u8 u16 u32 u64 f32 f64 char str string bytes
+            byte_buf option unit unit_struct newtype_struct seq tuple tuple_struct
+            map enum identifier ignored_any
+        }
+    }
+    let fields = vec![
+        json!("surface-0.1"),
+        json!([RAW, digest(RAW.as_bytes()), []]),
+        json!(null),
+        json!({}),
+        json!(1),
+        json!(2),
+        json!(null),
+        json!(null),
+    ];
+    let pin = TargetPin::deserialize(LengthDriven(fields)).unwrap();
+    assert_eq!(pin.grant_generation, 1);
+    assert_eq!(pin.delegation_generation, 2);
+    assert!(pin.trusted_extension_catalogs.is_none());
+    assert!(pin.extension_catalog().is_ok());
+}
+
+#[test]
 fn managed_catalog_set_raw_json_rejects_duplicate_keys_and_sequence_records() {
     let a = record(&unit("home", "camera"));
     // Preserve main's legacy singular decoder, including its positional form;

@@ -359,7 +359,20 @@ impl<'de> Deserialize<'de> for TargetPin {
                 }))
             }
         }
-        d.deserialize_struct("TargetPin", &[], Object)
+        d.deserialize_struct(
+            "TargetPin",
+            &[
+                "contract_profile",
+                "trusted_extension_catalog",
+                "gateway_origin",
+                "manage",
+                "grant_generation",
+                "delegation_generation",
+                "native_schedule",
+                "trace_archive",
+            ],
+            Object,
+        )
     }
 }
 
