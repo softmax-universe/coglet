@@ -189,6 +189,8 @@ async fn operator_saga_crash_each_stage() {
 mod emergency_native;
 #[path = "promotion/initial_native.rs"]
 mod initial_native;
+#[path = "promotion/installed_basis.rs"]
+mod installed_basis;
 
 async fn exercise(crash: Option<&'static str>, daemon: bool) {
     let root = tempfile::tempdir().unwrap();
@@ -266,8 +268,30 @@ async fn exercise(crash: Option<&'static str>, daemon: bool) {
     let validator = real_validator;
     let kill = root.path().join("kill.json");
     std::fs::write(&kill, b"{\"latched\":false}").unwrap();
+    // SAFETY: geteuid has no arguments or mutable memory.
+    let uid = unsafe { libc::geteuid() };
+    let profile = if crash.is_none() && !daemon {
+        Some(
+            serde_json::from_value(emergency_native::profile(
+                &root.path().join("producer"),
+                uid,
+                &actor,
+                &target,
+            ))
+            .unwrap(),
+        )
+    } else {
+        None
+    };
     let handler=DeviceHandler::new(DeviceConfig {hub:router.id(),device,wal_root:root.path().join("wal"),quarantine:root.path().join("device-quarantine"),catalog:json!([]),grants:json!({"coglet":target,"operations":[],"resources":[]}),kill_switch:Some(kill),
-  targets:BTreeMap::from([(target.clone(),TargetPin{trusted_extension_catalog:None,contract_profile: Default::default(),gateway_origin:None,grant_generation:1,delegation_generation:1,native_schedule:Some(json!({"trace_id":"11".repeat(16),"seed":1,"runtime_bytes":8388608,"stack_bytes":65536})),manage:Default::default(),trace_archive:None})]),adapter:None,profile:None},authority.clone(),&validator,Arc::new(||Some(NOW))).unwrap();
+  targets:BTreeMap::from([(target.clone(),TargetPin{trusted_extension_catalog:None,contract_profile: Default::default(),gateway_origin:None,grant_generation:1,delegation_generation:1,native_schedule:Some(json!({"trace_id":"11".repeat(16),"seed":1,"runtime_bytes":8388608,"stack_bytes":65536})),manage:Default::default(),trace_archive:None})]),adapter:None,profile},authority.clone(),&validator,Arc::new(||Some(NOW))).unwrap();
+    if crash.is_none() && !daemon {
+        handler
+            .bind_producer_endpoint(tokio::runtime::Handle::current())
+            .unwrap()
+            .start()
+            .unwrap();
+    }
     let boundary = Arc::new(CrashBoundary {
         handler: handler.clone(),
         method: crash,
@@ -286,8 +310,6 @@ async fn exercise(crash: Option<&'static str>, daemon: bool) {
     std::fs::write(source.join("guest.wat"), WAT).unwrap();
     std::fs::write(source.join("manifest.json"), &manifest).unwrap();
     let tree = source_tree(&source);
-    // SAFETY: geteuid has no arguments or mutable memory.
-    let uid = unsafe { libc::geteuid() };
     let p = Provisioning {
         uid,
         actor,
@@ -657,6 +679,18 @@ async fn exercise(crash: Option<&'static str>, daemon: bool) {
     let running = call(&router_root, &status).await;
     assert_eq!(running["receipt"]["state"], "applied", "{running}");
     assert_eq!(running["result"]["state"], "running", "{running}");
+    if crash.is_none() && !daemon {
+        installed_basis::exercise(
+            &kernel,
+            &router_root,
+            root.path(),
+            uid,
+            &handler,
+            &executor,
+            &session,
+        )
+        .await;
+    }
     if daemon {
         use coglet_hub::kernel::promotion::local_applied::{AppliedBinding, AppliedClient};
         let db = rusqlite::Connection::open(router_root.join("kernel.db")).unwrap();

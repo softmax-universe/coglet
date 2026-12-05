@@ -6,6 +6,10 @@ use crate::{Error, Result, audit};
 use rusqlite::{Connection, OptionalExtension, TransactionBehavior, params};
 use serde_json::json;
 
+fn next_generation(live: u64, burned: u64, receiver: u64) -> Option<u64> {
+    live.max(burned).max(receiver).checked_add(1)
+}
+
 pub(super) struct Reservation {
     pub generation: u64,
     pub operation_id: String,
@@ -40,6 +44,14 @@ pub(super) fn initialize(db: &Connection) -> Result<()> {
 /// SQL IMMEDIATE also serializes independent Kernel instances/processes. The
 /// expected generation is still the existing promotion_state CAS, not a license
 /// to reuse a burned signing generation. Refused requests may leave legal gaps.
+pub(super) struct InstalledReservation<'a> {
+    pub hub: iroh::EndpointId,
+    pub caller: &'a super::PromotionCaller,
+    pub request: &'a serde_json::Value,
+    pub basis: &'a coglet_runtime::InstalledPatchBasis,
+    pub clock: &'a dyn Fn() -> Option<u64>,
+}
+
 pub(super) fn reserve(
     db: &mut Connection,
     actor: &str,
@@ -47,6 +59,7 @@ pub(super) fn reserve(
     request_id: &str,
     input: &[u8],
     context: &str,
+    installed: Option<InstalledReservation<'_>>,
 ) -> Result<Outcome> {
     let tx = db.transaction_with_behavior(TransactionBehavior::Immediate)?;
     let receipt: Option<(Vec<u8>, String, Vec<u8>)> = tx.query_row(
@@ -73,6 +86,13 @@ pub(super) fn reserve(
             Ok(Outcome::Conflict)
         };
     }
+    let observed = if let Some(i) = &installed {
+        let now = (i.clock)().ok_or(Error::Denied)?;
+        super::installed_basis::check(&tx, i.hub, i.caller, i.request, i.basis, now)?;
+        Some(now)
+    } else {
+        None
+    };
     let live: Option<String> = tx
         .query_row(
             "SELECT generation FROM promotion_state WHERE target=?1",
@@ -90,7 +110,8 @@ pub(super) fn reserve(
     let parse = |s: Option<String>| -> Result<u64> {
         s.map_or(Ok(0), |s| s.parse().map_err(|_| Error::Invalid))
     };
-    let Some(generation) = parse(live)?.max(parse(reserved)?).checked_add(1) else {
+    let floor = installed.as_ref().map_or(0, |i| i.basis.generation_floor());
+    let Some(generation) = next_generation(parse(live)?, parse(reserved)?, floor) else {
         return Ok(Outcome::Exhausted);
     };
     let operation_id = super::admission::id();
@@ -113,6 +134,13 @@ pub(super) fn reserve(
     {
         return Err(Error::Unavailable);
     }
+    if let Some(i) = &installed {
+        super::installed_basis::retain(&tx, &operation_id, generation, i.basis)?;
+        let now = (i.clock)()
+            .filter(|now| observed.is_some_and(|prior| *now >= prior))
+            .ok_or(Error::Denied)?;
+        super::installed_basis::check(&tx, i.hub, i.caller, i.request, i.basis, now)?;
+    }
     audit(
         &tx,
         json!({"method":"operator.promotion_reserve","target":target,
@@ -124,4 +152,22 @@ pub(super) fn reserve(
         generation,
         operation_id,
     }))
+}
+#[cfg(test)]
+mod tests {
+    use super::*;
+    #[test]
+    fn installed_generation_exceeds_every_independent_floor_and_refuses_overflow() {
+        for (live, burned, receiver, want) in [
+            (1, 10, 50, 51),
+            (1, 100, 50, 101),
+            (200, 100, 50, 201),
+            (0, 0, 0, 1),
+        ] {
+            assert_eq!(next_generation(live, burned, receiver), Some(want));
+        }
+        for (live, burned, receiver) in [(u64::MAX, 0, 0), (0, u64::MAX, 0), (0, 0, u64::MAX)] {
+            assert_eq!(next_generation(live, burned, receiver), None);
+        }
+    }
 }

@@ -13,6 +13,8 @@ pub mod durable_probation;
 #[cfg(unix)]
 mod initial_install;
 mod installation;
+mod installed_basis;
+pub use installed_basis::InstalledPromotionSnapshot;
 #[cfg(unix)]
 pub mod local_applied;
 #[cfg(unix)]
@@ -30,6 +32,7 @@ pub use supervisor_clock::SupervisorTime;
 pub(crate) fn initialize(db: &rusqlite::Connection) -> Result<()> {
     installation::initialize(db)?;
     reservation::initialize(db)?;
+    installed_basis::initialize(db)?;
     supervisor_clock::initialize(db)?;
     admission::initialize(db)?;
     dispatch::initialize(db)?;

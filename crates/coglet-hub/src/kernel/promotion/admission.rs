@@ -329,6 +329,29 @@ impl Kernel {
         bytes: Vec<u8>,
         authority: Arc<dyn PromotionAuthority>,
     ) -> Result<Vec<u8>> {
+        self.promotion_request_inner(caller, bytes, authority, None)
+            .await
+    }
+    /// Trusted-local embedding only: sample the opaque basis outside the Store
+    /// writer. Original adopted installation provenance must match exactly.
+    /// This is unsigned admission, not a signing claim or runtime acceptance.
+    pub async fn promotion_request_installed(
+        &self,
+        caller: PromotionCaller,
+        bytes: Vec<u8>,
+        basis: coglet_runtime::InstalledPatchBasis,
+        authority: Arc<dyn PromotionAuthority>,
+    ) -> Result<Vec<u8>> {
+        self.promotion_request_inner(caller, bytes, authority, Some(basis))
+            .await
+    }
+    async fn promotion_request_inner(
+        &self,
+        caller: PromotionCaller,
+        bytes: Vec<u8>,
+        authority: Arc<dyn PromotionAuthority>,
+        basis: Option<coglet_runtime::InstalledPatchBasis>,
+    ) -> Result<Vec<u8>> {
         if bytes.len() > 65536 {
             return Err(Error::Full);
         }
@@ -376,7 +399,10 @@ impl Kernel {
             let (tx, reservation) = if op == "promote" && validate(&v).is_ok() {
                 drop(tx);
                 let reservation = match super::reservation::reserve(&mut s.store.db, &caller.actor, target,
-                    text(&v,"correlation_id")?, &bytes, &context) {
+                    text(&v,"correlation_id")?, &bytes, &context,
+                    basis.as_ref().map(|basis| super::reservation::InstalledReservation {
+                        hub:s.hub, caller:&caller, request:&v, basis, clock:&*s.clock,
+                    })) {
                     Ok(super::reservation::Outcome::Reserved(r)) => Some(r),
                     Ok(super::reservation::Outcome::Replay(reply)) => return Ok(reply),
                     Ok(super::reservation::Outcome::Conflict) => return wire::encode(&response(&v,Err("conflict"))).map_err(|_|Error::Invalid),
@@ -397,6 +423,9 @@ impl Kernel {
                 let r = registration::load(&tx,target)?;
                 let initial_now = (s.clock)().ok_or(Error::Denied)?;
                 registration::check(&tx,s.hub,&r,initial_now)?;
+                if let Some(basis) = &basis {
+                    super::installed_basis::check(&tx,s.hub,&caller,&v,basis,initial_now)?;
+                }
                 let witness = authority.authorize(&caller,target,op)?;
                 if witness.is_empty() { return Err(Error::Denied); }
                 if let Some(t) = &caller.ticket {

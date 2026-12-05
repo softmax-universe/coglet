@@ -12,8 +12,9 @@ use rusqlite::params;
 use serde_json::{Value, json};
 use std::{path::Path, sync::Arc};
 
-struct FixtureAuthority {
-    wasm: String,
+pub(super) struct FixtureAuthority {
+    pub(super) wasm: String,
+    pub(super) installed: bool,
 }
 impl GateAuthority for FixtureAuthority {
     fn verify(&self, _: &GateReport, _: &GateBinding) -> Result<()> {
@@ -43,9 +44,18 @@ impl PromotionAuthority for FixtureAuthority {
         &self,
         _: &GateBinding,
         _: &BuiltCandidate,
-        _: &std::collections::BTreeMap<String, String>,
+        files: &std::collections::BTreeMap<String, String>,
     ) -> Result<()> {
-        Err(Error::Denied)
+        if self.installed
+            && files.get("bin/step.wasm").is_some_and(|b| {
+                use sha2::{Digest, Sha256};
+                hex::decode(b).is_ok_and(|b| hex::encode(Sha256::digest(b)) == self.wasm)
+            })
+        {
+            Ok(())
+        } else {
+            Err(Error::Denied)
+        }
     }
     fn ticket(
         &self,
@@ -275,6 +285,7 @@ pub async fn exercise(
         ticket: None,
     };
     let authority = Arc::new(FixtureAuthority {
+        installed: false,
         wasm: applied["executable_sha256"].as_str().unwrap().into(),
     });
     let generation = applied["generation"].as_u64().unwrap();
