@@ -26,6 +26,7 @@ pub(super) struct Dispatch {
     pub(super) stopped: bool,
 }
 impl Dispatch {
+    #[cfg(feature = "device")]
     pub(super) fn browser_success_result(&self) -> Result<&Value> {
         if self.browser_work.is_none()
             || self.accept.as_ref().is_none_or(|v| v["accepted"] != true)
@@ -87,6 +88,22 @@ impl Dispatch {
             self.check_outcome(outcome, catalog)?;
         }
         Ok(())
+    }
+    /// Retained bytes for one writer-bound continuation poll, not redispatch.
+    #[cfg(feature = "device")]
+    pub(super) fn browser_poll_bytes(&self, request: &str, now: u64) -> Result<Vec<u8>> {
+        if self.stopped
+            || self.accept.is_some()
+            || self.terminal_at.is_some()
+            || self
+                .browser_work
+                .as_ref()
+                .is_none_or(|w| w.request["request"] != request)
+            || self.intent["deadline"].as_u64().is_none_or(|d| now >= d)
+        {
+            return Err("permission_denied: browser dispatch publication fenced".into());
+        }
+        hex::decode(&self.envelope_hex).map_err(|_| "invalid retained browser envelope".into())
     }
     fn check_accept(&self, body: &Value) -> Result<()> {
         validate("action-accept", body)?;

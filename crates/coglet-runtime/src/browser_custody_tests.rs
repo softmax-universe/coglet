@@ -28,7 +28,7 @@ impl Fixture {
             .find(|c| c["name"] == "no-effects")
             .unwrap()["steps"][0]["send"]
             .clone();
-        let owner = format!("coglet:{}", "a".repeat(64));
+        let owner = format!("coglet:{}", iroh::SecretKey::from_bytes(&[10; 32]).public());
         let router_id = format!("surface:{}", "b".repeat(64));
         let adapter = format!("surface:{}", "c".repeat(64));
         let wasm = hex::decode(
@@ -114,8 +114,8 @@ impl Fixture {
             code_generation: generation,
             delegation_generation: 1,
             history_digest: digest(&cbor(&service.managed_code_history().unwrap()).unwrap()),
-            router: "fixture".into(),
-            device: "fixture".into(),
+            router: iroh::SecretKey::from_bytes(&[11; 32]).public().to_string(),
+            device: iroh::SecretKey::from_bytes(&[12; 32]).public().to_string(),
         };
         service.managed_start().unwrap();
         let router = crate::surface::browser_test_session(
@@ -163,7 +163,11 @@ impl Fixture {
             )
             .unwrap();
     }
-    fn dispatch(&mut self, id: &str, now: u64) -> Result<Vec<u8>> {
+    fn dispatch(
+        &mut self,
+        id: &str,
+        now: u64,
+    ) -> Result<crate::browser_work::BrowserDispatchAttempt> {
         self.service.prepare_browser_work_dispatch(
             &self.registration,
             &self.router,
@@ -192,6 +196,288 @@ impl Fixture {
         self.dispatch("4", 120).unwrap();
         self.receipt("4",1,json!({"tab_id":9,"nav_seq":1,"url":"https://example.com/redirect?q=CANARY","title":"PRIVATE_CANARY","nodes":[],"truncated":false}),130);
     }
+    fn consume(&mut self) {
+        let mut context = self.setup["inputs"].clone();
+        context["coglet"] = json!(self.registration.binding().browser_executor);
+        context["logical_time"] = json!(170);
+        let mut engine = crate::MockEngine::new(self.setup["guest_script"].clone());
+        self.service
+            .run_next(&context, &mut engine)
+            .unwrap()
+            .unwrap();
+        assert!(!self.service.store.records().is_empty());
+        let retained = serde_json::to_string(self.service.store.records()).unwrap();
+        assert!(
+            retained.contains("PRIVATE_CANARY")
+                || retained.contains(&hex::encode("PRIVATE_CANARY")),
+            "test must journal actual private snapshot bytes before asserting export refusal"
+        );
+    }
+}
+fn assert_exports_refused(service: &RuntimeService) {
+    assert!(service.records().is_empty());
+    #[cfg(feature = "native-engine")]
+    {
+        let mut output = Vec::new();
+        assert_eq!(
+            service.export_journal(&mut output).unwrap_err(),
+            "permission_denied"
+        );
+        assert!(output.is_empty(), "not even a prefix may escape");
+    }
+    let trace = json!("5".repeat(32));
+    assert_eq!(
+        service.export_segment(&trace).unwrap_err(),
+        "permission_denied"
+    );
+    let called = std::cell::Cell::new(false);
+    assert_eq!(
+        service
+            .guest_read_records(&trace, &|_, _| {
+                called.set(true);
+                Ok(())
+            })
+            .unwrap_err(),
+        "permission_denied"
+    );
+    assert!(
+        !called.get(),
+        "unrelated archive authority cannot bypass containment"
+    );
+    #[cfg(feature = "native-engine")]
+    {
+        assert!(service.receipt_trace().unwrap().is_none());
+        assert_eq!(
+            service
+                .export_guest_read_archive(&trace, &|_, _| Ok(()))
+                .unwrap_err(),
+            "permission_denied"
+        );
+    }
+    #[cfg(feature = "device")]
+    assert_eq!(
+        service
+            .private_step_export_gate("local", None, &"8".repeat(32))
+            .unwrap_err(),
+        "permission_denied"
+    );
+}
+#[test]
+fn browser_custody_sticky_export_refusal_covers_consumed_history_and_reopen() {
+    let mut f = Fixture::new();
+    // Control: the native journal API accepts an ordinary service before containment.
+    #[cfg(feature = "native-engine")]
+    {
+        let mut ordinary = Vec::new();
+        f.service.export_journal(&mut ordinary).unwrap();
+    }
+    f.admit();
+    f.open();
+    f.consume();
+    assert_exports_refused(&f.service);
+    let wal = f.dir.path().join("wal");
+    drop(f.service);
+    let reopened = RuntimeService::open_with_catalog(&wal, &f.setup, 128, f.catalog).unwrap();
+    assert_exports_refused(&reopened);
+}
+#[test]
+fn browser_custody_fenced_work_has_audit_but_no_current_publication_authority() {
+    let mut f = Fixture::new();
+    f.admit();
+    f.open();
+    f.dispatch("5", 140).unwrap();
+    f.receipt("5", 2, json!({}), 150);
+    let id = "1".repeat(32);
+    assert_eq!(
+        f.service
+            .browser_work_readiness(&f.registration, &f.router, &f.browser, &id, 160)
+            .unwrap()
+            .request(),
+        Some(id.as_str())
+    );
+    assert_eq!(
+        f.service
+            .browser_execution_readiness(&f.registration, &f.router, &f.browser, 160)
+            .unwrap()
+            .request(),
+        None
+    );
+    f.service.fence_browser_work(&id).unwrap();
+    assert!(
+        f.service
+            .browser_execution_readiness(&f.registration, &f.router, &f.browser, 160)
+            .is_ok()
+    );
+    assert!(
+        f.service
+            .browser_work_readiness(&f.registration, &f.router, &f.browser, &id, 160)
+            .is_err()
+    );
+    assert!(
+        f.service
+            .browser_joined_evidence(&f.registration, &id, 160)
+            .is_ok(),
+        "audit remains available without a publication lease"
+    );
+    assert!(f.dispatch("6", 160).is_err());
+}
+#[test]
+fn browser_custody_poll_attempt_is_monotone_fenced_and_cannot_survive_reopen() {
+    use std::task::Poll;
+    let mut f = Fixture::new();
+    f.admit();
+    let mut attempt = f.dispatch("4", 120).unwrap();
+    let original = attempt.bytes.clone(); // trusted-test-only oracle, not public API
+    let mut sent = Vec::new();
+    let mut poll =
+        |s: &RuntimeService, a: &mut crate::browser_work::BrowserDispatchAttempt, n: usize| {
+            s.poll_browser_work_dispatch(&f.registration, &f.router, &f.browser, a, 125, |bytes| {
+                let n = n.min(bytes.len());
+                sent.extend_from_slice(&bytes[..n]);
+                Poll::Ready(Ok(n))
+            })
+        };
+    assert!(matches!(
+        poll(&f.service, &mut attempt, 7).unwrap(),
+        Poll::Ready(Ok(false))
+    ));
+    assert!(matches!(
+        poll(&f.service, &mut attempt, usize::MAX).unwrap(),
+        Poll::Ready(Ok(true))
+    ));
+    assert_eq!(sent, original);
+    assert!(
+        f.service
+            .poll_browser_work_dispatch(
+                &f.registration,
+                &f.router,
+                &f.browser,
+                &mut attempt,
+                126,
+                |_| panic!("finished attempt cannot poll")
+            )
+            .is_err()
+    );
+    assert!(f.dispatch("4", 126).is_err());
+
+    let mut f = Fixture::new();
+    f.admit();
+    let mut attempt = f.dispatch("4", 120).unwrap();
+    assert!(matches!(
+        f.service
+            .poll_browser_work_dispatch(
+                &f.registration,
+                &f.router,
+                &f.browser,
+                &mut attempt,
+                125,
+                |_| Poll::Pending
+            )
+            .unwrap(),
+        Poll::Pending
+    ));
+    let wal = f.dir.path().join("wal");
+    drop(f.service);
+    let reopened = RuntimeService::open_with_catalog(&wal, &f.setup, 128, f.catalog).unwrap();
+    assert!(
+        reopened
+            .poll_browser_work_dispatch(
+                &f.registration,
+                &f.router,
+                &f.browser,
+                &mut attempt,
+                126,
+                |_| panic!("reopen cannot resume unknown attempt")
+            )
+            .is_err()
+    );
+}
+#[test]
+fn browser_custody_pending_poll_rechecks_fence_before_transport() {
+    use std::task::Poll;
+    let mut f = Fixture::new();
+    f.admit();
+    let mut attempt = f.dispatch("4", 120).unwrap();
+    assert!(matches!(
+        f.service
+            .poll_browser_work_dispatch(
+                &f.registration,
+                &f.router,
+                &f.browser,
+                &mut attempt,
+                125,
+                |_| Poll::Ready(Ok(7))
+            )
+            .unwrap(),
+        Poll::Ready(Ok(false))
+    ));
+    f.service.fence_browser_work(&"1".repeat(32)).unwrap();
+    assert!(
+        f.service
+            .poll_browser_work_dispatch(
+                &f.registration,
+                &f.router,
+                &f.browser,
+                &mut attempt,
+                126,
+                |_| panic!("fence precedes next socket poll")
+            )
+            .is_err()
+    );
+    assert!(
+        attempt.finished(),
+        "a refused continuation cannot be revived"
+    );
+}
+/// Actual kernel partial-write probe for the opaque payload cursor. This is
+/// deliberately NOT a framed SurfaceSession/installed adapter transport test.
+#[cfg(unix)]
+#[test]
+fn browser_custody_real_socket_partial_write_fences_before_next_poll() {
+    use std::{
+        io::{Read, Write},
+        task::Poll,
+    };
+    let mut f = Fixture::new();
+    f.admit();
+    let mut attempt = f.dispatch("4", 120).unwrap();
+    let original = attempt.bytes.clone(); // test-only oracle
+    let (mut sender, mut receiver) = std::os::unix::net::UnixStream::pair().unwrap();
+    sender.set_nonblocking(true).unwrap();
+    receiver.set_nonblocking(true).unwrap();
+    assert!(matches!(
+        f.service
+            .poll_browser_work_dispatch(
+                &f.registration,
+                &f.router,
+                &f.browser,
+                &mut attempt,
+                125,
+                |bytes| Poll::Ready(sender.write(&bytes[..7]))
+            )
+            .unwrap(),
+        Poll::Ready(Ok(false))
+    ));
+    let mut got = [0; 7];
+    receiver.read_exact(&mut got).unwrap();
+    assert_eq!(got.as_slice(), &original[..7]);
+    f.service.fence_browser_work(&"1".repeat(32)).unwrap();
+    assert!(
+        f.service
+            .poll_browser_work_dispatch(
+                &f.registration,
+                &f.router,
+                &f.browser,
+                &mut attempt,
+                126,
+                |_| panic!("fence must precede continuation socket write")
+            )
+            .is_err()
+    );
+    assert_eq!(
+        receiver.read(&mut got).unwrap_err().kind(),
+        std::io::ErrorKind::WouldBlock
+    );
 }
 #[test]
 fn browser_custody_real_receipts_join_original_operations_and_redact_projection() {

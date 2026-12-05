@@ -58,6 +58,18 @@ pub(in crate::work_router) fn check_readiness(
     }
     Ok(())
 }
+pub(in crate::work_router) fn check_work_readiness(
+    tx: &Transaction<'_>,
+    role: WorkRole,
+    request: &str,
+    ready: &BrowserExecutionReadiness,
+    now: &WorkClock,
+) -> Result<()> {
+    if ready.request() != Some(request) {
+        return Err(Error::Denied);
+    }
+    check_readiness(tx, role, request, ready, now)
+}
 pub(in crate::work_router) fn check_joined(
     tx: &Transaction<'_>,
     role: WorkRole,
@@ -125,6 +137,54 @@ impl Store {
             Some(&mut observe),
         )
         .map(|(report, ())| report)
+    }
+    /// Final report transport poll, separate from receipt materialization.
+    /// The caller must retain its original event envelope/partial-write cursor
+    /// and perform one nonblocking poll only; Face independently fences injection.
+    /// This does not grant provider disclosure or acknowledge receiver custody.
+    pub fn work_browser_poll_report<T>(
+        &mut self,
+        w: &Witness,
+        request: &str,
+        mut observe: impl FnMut() -> Result<(WorkClock, BrowserExecutionReadiness)>,
+        poll: impl FnOnce(&Value) -> T,
+    ) -> Result<T> {
+        let tx = self
+            .db
+            .transaction_with_behavior(TransactionBehavior::Immediate)?;
+        let (item, link) = guard_item(&tx, WorkRole::Origin, request)?;
+        let report = item.terminal.as_ref().ok_or(Error::Unavailable)?;
+        if item.cancel || item.state != "reported" {
+            return Err(Error::Denied);
+        }
+        let (now, ready) = observe()?;
+        check_witness(&tx, &link.witness, Some(w), now.unix_s)?;
+        check_work_readiness(&tx, WorkRole::Origin, request, &ready, &now)?;
+        if report["status"] == "succeeded" {
+            check_joined(&tx, WorkRole::Origin, request, report)?;
+        }
+        if item.remote_terminal {
+            crate::peering::authorize_disclosure_in(
+                &tx,
+                &inbound_pin(&link, true),
+                &link.recv_actor,
+                link.recv_ticket.as_deref(),
+                private_claim(&link).as_ref(),
+                true,
+            )?;
+        }
+        let (fresh, ready) = observe()?;
+        if fresh.unix_s < now.unix_s
+            || fresh.logical_us < now.logical_us
+            || fresh.logical_us.ok_or(Error::DeadlineExceeded)? >= item.local_deadline
+        {
+            return Err(Error::DeadlineExceeded);
+        }
+        check_witness(&tx, &link.witness, Some(w), fresh.unix_s)?;
+        check_work_readiness(&tx, WorkRole::Origin, request, &ready, &fresh)?;
+        let result = poll(report);
+        drop(tx);
+        Ok(result)
     }
     /// Actual current runtime readiness is sampled INSIDE the original writer.
     /// No adapter/wire caller can supply a readiness boolean or deserialize one.
@@ -257,7 +317,7 @@ impl Store {
             return Err(Error::DeadlineExceeded);
         }
         let id = field(report, "request")?;
-        check_readiness(&tx, WorkRole::Executor, id, &ready, &fresh)?;
+        check_work_readiness(&tx, WorkRole::Executor, id, &ready, &fresh)?;
         let (item, link) = guard_item(&tx, WorkRole::Executor, id)?;
         if fresh.logical_us.ok_or(Error::DeadlineExceeded)? >= item.local_deadline {
             return Err(Error::DeadlineExceeded);
@@ -268,8 +328,98 @@ impl Store {
         }
         Ok(state)
     }
+    /// The actual browser transport poll stays inside the sole Store writer.
+    /// `attempt` is minted once by preparation, cannot be cloned/deserialized,
+    /// and owns a monotone byte cursor. Call only on bounded blocking execution.
+    /// `poll` must perform one nonblocking write to the original connection;
+    /// no waiting, Store re-entry, replacement socket or copying the slice out.
+    #[allow(clippy::too_many_arguments)]
+    pub fn work_browser_poll_dispatch(
+        &mut self,
+        w: &Witness,
+        runtime: &RuntimeService,
+        registration: &BrowserRegistration,
+        router: &SurfaceSession,
+        browser: &SurfaceSession,
+        attempt: &mut coglet_runtime::browser_work::BrowserDispatchAttempt,
+        mut clock: impl FnMut() -> WorkClock,
+        poll: impl FnOnce(&[u8]) -> std::task::Poll<std::io::Result<usize>>,
+    ) -> Result<std::task::Poll<std::io::Result<bool>>> {
+        let tx = self
+            .db
+            .transaction_with_behavior(TransactionBehavior::Immediate)?;
+        let request = attempt.request();
+        let (item, link) = guard_item(&tx, WorkRole::Executor, request)?;
+        let now = clock();
+        check_witness(&tx, &link.witness, Some(w), now.unix_s)?;
+        if item.cancel
+            || item.terminal.is_some()
+            || item.state != "assigned"
+            || link.clock_offset != 0
+            || item.body.as_ref()
+                != Some(
+                    &runtime
+                        .browser_work_request(request)
+                        .map_err(|_| Error::Denied)?,
+                )
+        {
+            return Err(Error::Denied);
+        }
+        let fresh = clock();
+        if fresh.unix_s < now.unix_s
+            || fresh.logical_us < now.logical_us
+            || fresh.logical_us.ok_or(Error::DeadlineExceeded)? >= item.local_deadline
+        {
+            return Err(Error::DeadlineExceeded);
+        }
+        check_witness(&tx, &link.witness, Some(w), fresh.unix_s)?;
+        let time = fresh.logical_us.ok_or(Error::DeadlineExceeded)?;
+        let ready = runtime
+            .browser_work_readiness(registration, router, browser, request, time)
+            .map_err(|_| Error::Denied)?;
+        check_work_readiness(&tx, WorkRole::Executor, request, &ready, &fresh)?;
+        // Runtime/session immutable borrows prevent a local concurrent grant or
+        // Stop mutation; the IMMEDIATE writer prevents Store cancellation/revoke.
+        // Neither lock purports to fence remote Stop or already-buffered bytes.
+        let result = runtime
+            .poll_browser_work_dispatch(registration, router, browser, attempt, time, poll)
+            .map_err(|_| Error::Denied)?;
+        drop(tx);
+        Ok(result)
+    }
+    /// Trusted-local cancellation bridge: runtime publication is durably fenced
+    /// before committing Store cancellation or returning for ordinary delivery.
+    /// A Store commit failure leaves the stricter runtime fence in place.
+    pub fn work_browser_fence_local(
+        &mut self,
+        request: &str,
+        runtime: &mut RuntimeService,
+    ) -> Result<()> {
+        let tx = self
+            .db
+            .transaction_with_behavior(TransactionBehavior::Immediate)?;
+        let (item, _) = guard_item(&tx, WorkRole::Executor, request)?;
+        if item.body.as_ref()
+            != Some(
+                &runtime
+                    .browser_work_request(request)
+                    .map_err(|_| Error::Denied)?,
+            )
+        {
+            return Err(Error::Denied);
+        }
+        runtime
+            .fence_browser_work(request)
+            .map_err(|_| Error::Unavailable)?;
+        tx.execute(
+            "UPDATE work_router_items SET cancel=1 WHERE role='executor' AND request=?1",
+            [request],
+        )?;
+        tx.commit()?;
+        Ok(())
+    }
     /// The Store writer fences original owner/turn/delegation before runtime
-    /// reserves bytes. The callback/transport must never resend returned bytes.
+    /// reserves an opaque original attempt. No raw bytes are returned to callers.
     #[allow(clippy::too_many_arguments)]
     pub fn work_browser_prepare_dispatch(
         &mut self,
@@ -281,7 +431,7 @@ impl Store {
         router: &SurfaceSession,
         browser: &SurfaceSession,
         mut clock: impl FnMut() -> WorkClock,
-    ) -> Result<Vec<u8>> {
+    ) -> Result<coglet_runtime::browser_work::BrowserDispatchAttempt> {
         let tx = self
             .db
             .transaction_with_behavior(TransactionBehavior::Immediate)?;
@@ -289,10 +439,11 @@ impl Store {
         let now = clock();
         check_witness(&tx, &link.witness, Some(w), now.unix_s)?;
         let ready = runtime
-            .browser_execution_readiness(
+            .browser_work_readiness(
                 registration,
                 router,
                 browser,
+                request,
                 now.logical_us.ok_or(Error::DeadlineExceeded)?,
             )
             .map_err(|_| Error::Denied)?;
@@ -316,10 +467,11 @@ impl Store {
         }
         check_witness(&tx, &link.witness, Some(w), fresh.unix_s)?;
         let ready = runtime
-            .browser_execution_readiness(
+            .browser_work_readiness(
                 registration,
                 router,
                 browser,
+                request,
                 fresh.logical_us.ok_or(Error::DeadlineExceeded)?,
             )
             .map_err(|_| Error::Denied)?;

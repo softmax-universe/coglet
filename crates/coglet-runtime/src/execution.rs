@@ -1307,13 +1307,22 @@ impl RuntimeService {
         Ok(record)
     }
 
+    /// Sticky containment refuses all history exports, even on device-less
+    /// reopen or after a code cut. Another archive API grants no disclosure.
+    pub(crate) fn require_uncontained_browser_export(&self) -> Result<()> {
+        if self.state.browser_custody.contained {
+            return Err("permission_denied".into());
+        }
+        Ok(())
+    }
     pub fn queued(&self) -> usize {
         self.state.router.len()
     }
-    /// Generic journal access excludes private ABI 1.2 histories. Use
-    /// `guest_read_records` with trace-scoped private-data authorization.
+    /// Generic journal access excludes contained browser and private ABI 1.2 histories.
+    /// `guest_read_records` separately authorizes ABI 1.2, never browser export.
     pub fn records(&self) -> &[Value] {
-        if guest_read::selected(&self.state.runtime.manifest)
+        if self.state.browser_custody.contained
+            || guest_read::selected(&self.state.runtime.manifest)
             || self
                 .state
                 .completed_segments
@@ -1331,6 +1340,7 @@ impl RuntimeService {
         trace_id: &Value,
         authorize: &dyn Fn(&Value, &Value) -> Result<()>,
     ) -> Result<&[Value]> {
+        self.require_uncontained_browser_export()?;
         validate("correlation-id", trace_id)?;
         let mut offset = 0;
         for segment in &self.state.completed_segments {

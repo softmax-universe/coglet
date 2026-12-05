@@ -16,10 +16,19 @@ def run(args, **kwargs):
 
 def main():
     run(["cargo", "test", "--locked", "--manifest-path", str(GUEST / "Cargo.toml")])
+    # Freeze path remapping for the artifact build, including dependencies:
+    # panic locations otherwise embed each worker's absolute checkout/Cargo home
+    # and identical reviewed source produces a different deployment digest.
+    guest_env = dict(os.environ)
+    guest_env.pop("RUSTFLAGS", None)
+    guest_env["CARGO_ENCODED_RUSTFLAGS"] = "\x1f".join([
+        f"--remap-path-prefix={ROOT}=/coglet",
+        f"--remap-path-prefix={Path(os.environ.get('CARGO_HOME', Path.home() / '.cargo')).resolve()}=/cargo",
+    ])
     # A plain cargo build leaves Wasm memory unbounded and is NOT admissible.
     run(["cargo", "rustc", "--locked", "--manifest-path", str(GUEST / "Cargo.toml"),
          "--release", "--target", "wasm32-wasip1", "--lib", "--", "-C",
-         "link-arg=--max-memory=16777216"])
+         "link-arg=--max-memory=16777216"], env=guest_env)
     target = Path(os.environ.get("CARGO_TARGET_DIR", GUEST / "target"))
     if not target.is_absolute():
         target = ROOT / target

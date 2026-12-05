@@ -338,6 +338,7 @@ impl RuntimeService {
 
     #[cfg(feature = "native-engine")]
     fn private_guest_read_trace(&self, trace_id: &Value) -> Result<Value> {
+        self.require_uncontained_browser_export()?;
         if !self.store.is_healthy() || self.state.runtime.unresolved_attempt.is_some() {
             return Err("runtime requires recovery before guest read archive".into());
         }
@@ -379,6 +380,7 @@ impl RuntimeService {
     /// Export a retained sealed predecessor. Caller separately authorizes
     /// private-data release and authenticates the cutoff and complete header.
     pub fn export_segment(&self, trace_id: &Value) -> Result<Value> {
+        self.require_uncontained_browser_export()?;
         if !self.store.is_healthy() {
             return Err("WAL requires recovery before segment export".into());
         }

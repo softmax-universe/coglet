@@ -2,8 +2,8 @@
 use super::*;
 use crate::SurfaceSession;
 use crate::browser_work::{
-    BrowserAdmission, BrowserConfig, BrowserExecutionReadiness, BrowserRegistration,
-    check_browser_grants,
+    BrowserAdmission, BrowserConfig, BrowserDispatchAttempt, BrowserExecutionReadiness,
+    BrowserRegistration, check_browser_grants,
 };
 use coglet_types::browser_work::{KEEP_REASON, SUMMARY, TASK_LABEL, command_url};
 const CONFIG: &str = "/code/browser-work/config.json";
@@ -134,7 +134,38 @@ impl RuntimeService {
         Ok(BrowserExecutionReadiness {
             pin: registration.pin(),
             sampled_at: now,
+            request: None,
         })
+    }
+    /// Current original-work authority, distinct from installation readiness and
+    /// historical evidence. Obtain under the final writer for each actual poll.
+    pub fn browser_work_readiness(
+        &self,
+        registration: &BrowserRegistration,
+        router: &SurfaceSession,
+        browser: &SurfaceSession,
+        request: &str,
+        now: u64,
+    ) -> Result<BrowserExecutionReadiness> {
+        let mut ready = self.browser_execution_readiness(registration, router, browser, now)?;
+        let work = self
+            .state
+            .browser_custody
+            .work
+            .get(request)
+            .ok_or("unavailable: original browser work missing")?;
+        if work.fenced
+            || work.registration != registration.pin()
+            || work.config != self.browser_config(registration)?
+            || work.router_epoch != router.grant_epoch()
+            || work.browser_epoch != browser.grant_epoch()
+            || now < work.admitted_at
+            || work.request["deadline"].as_u64().is_none_or(|d| now >= d)
+        {
+            return Err("permission_denied: original browser work fenced".into());
+        }
+        ready.request = Some(request.to_owned());
+        Ok(ready)
     }
     /// Admit an authenticated ordinary assignment; custody must precede entry.
     /// A crash between the event frame and custody frame leaves no entry permit.
@@ -223,8 +254,12 @@ impl RuntimeService {
         request_id: &str,
         action_id: &str,
         now: u64,
-    ) -> Result<Vec<u8>> {
-        self.browser_execution_readiness(registration, router, browser, now)?;
+    ) -> Result<BrowserDispatchAttempt> {
+        let instance = self
+            .policy_instance
+            .clone()
+            .ok_or("unavailable: live runtime instance missing")?;
+        self.browser_work_readiness(registration, router, browser, request_id, now)?;
         let mut work = self
             .state
             .browser_custody
@@ -318,7 +353,66 @@ impl RuntimeService {
                 );
             }
         };
-        self.prepare_dispatch_with_browser(session, action_id, now, Some(work))
+        let bytes = self.prepare_dispatch_with_browser(session, action_id, now, Some(work))?;
+        Ok(BrowserDispatchAttempt {
+            instance,
+            request: request_id.to_owned(),
+            action: action_id.to_owned(),
+            bytes,
+            written: 0,
+            abandoned: false,
+        })
+    }
+    /// Exactly one nonblocking write poll, called while the Store writer and
+    /// both actual SurfaceSession/runtime owners remain held. A Pending poll
+    /// releases custody; the next poll rechecks everything. Never creates a new
+    /// attempt or restarts a partial write. Errors abandon the original token.
+    #[allow(clippy::too_many_arguments)]
+    pub fn poll_browser_work_dispatch(
+        &self,
+        registration: &BrowserRegistration,
+        router: &SurfaceSession,
+        browser: &SurfaceSession,
+        attempt: &mut BrowserDispatchAttempt,
+        now: u64,
+        poll: impl FnOnce(&[u8]) -> std::task::Poll<std::io::Result<usize>>,
+    ) -> Result<std::task::Poll<std::io::Result<bool>>> {
+        use std::task::Poll;
+        if attempt.finished() || self.policy_instance.as_ref() != Some(&attempt.instance) {
+            return Err("unavailable: original browser transport attempt retired".into());
+        }
+        let checked = (|| {
+            self.browser_work_readiness(registration, router, browser, &attempt.request, now)?;
+            let d = self
+                .state
+                .dispatches
+                .get(&attempt.action)
+                .ok_or("unavailable: original browser dispatch missing")?;
+            if d.browser_poll_bytes(&attempt.request, now)? != attempt.bytes {
+                return Err("permission_denied: original browser transport bytes differ".into());
+            }
+            Ok(())
+        })();
+        if let Err(e) = checked {
+            attempt.abandoned = true;
+            return Err(e);
+        }
+        match poll(&attempt.bytes[attempt.written..]) {
+            Poll::Pending => Ok(Poll::Pending),
+            Poll::Ready(Ok(n)) if n > 0 && n <= attempt.bytes.len() - attempt.written => {
+                attempt.written += n;
+                Ok(Poll::Ready(Ok(attempt.finished())))
+            }
+            Poll::Ready(result) => {
+                attempt.abandoned = true;
+                Ok(Poll::Ready(Err(result.err().unwrap_or_else(|| {
+                    std::io::Error::new(
+                        std::io::ErrorKind::WriteZero,
+                        "browser transport made invalid progress",
+                    )
+                }))))
+            }
+        }
     }
     /// Fence first; original receipts remain audit facts and are never retargeted.
     pub fn fence_browser_work(&mut self, request: &str) -> Result<()> {

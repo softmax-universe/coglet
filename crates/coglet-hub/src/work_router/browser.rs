@@ -8,7 +8,7 @@ mod join_tests;
 mod joined;
 use coglet_runtime::browser_work::BrowserRegistration;
 use coglet_types_current::browser_work::{BrowserBinding, INTENT_PIN};
-pub(super) use joined::{check_joined, check_readiness};
+pub(super) use joined::{check_joined, check_readiness, check_work_readiness};
 
 pub(super) fn initialize(db: &Connection) -> Result<()> {
     joined::initialize_join(db)?;
@@ -153,6 +153,9 @@ impl Store {
             || (link.role == WorkRole::Executor
                 && (registration.device() != link.witness.device
                     || registration.delegation_generation() != link.witness.delegation_generation))
+            // Until a separate runtime clock projection is qualified, refuse
+            // incompatible domains before installing or admitting browser work.
+            || link.clock_offset != 0
             || link.private.is_some()
         {
             return Err(Error::Denied);

@@ -130,6 +130,94 @@ async fn signed_install_requires_installed_consumer_not_just_staged_code() {
     }
 }
 
+/// Real signed installation with explicitly composed catalogs and sticky local
+/// containment. This fixture guest does not execute the browser program; no
+/// browser peer/enrollment, joined effect receipt or provider claim is made.
+#[cfg(feature = "private-ownership-foundation")]
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn signed_install_composed_browser_catalogs_and_containment_reopen() {
+    let mut env = environment(234).await;
+    let intent = include_str!("../../../../spec/catalogs/intent.catalog.v2.json");
+    let browser =
+        include_str!("../../../../apps/softmax-mac/Resources/Catalogs/browser.catalog.v1.json");
+    env.config
+        .targets
+        .get_mut(&env.coglet)
+        .unwrap()
+        .trusted_extension_catalog = Some(
+        serde_json::from_value(json!({"json":intent,"sha256":INTENT_PIN,
+            "additional":[{"json":browser,"sha256":BROWSER_PIN}]}))
+        .unwrap(),
+    );
+    // Independent operator-local install admission snapshot. The schema pins
+    // above confer none of these grants, nor live SurfaceSession authority.
+    env.config.catalog = json!([{"events":["intent.assign","browser.stopped"],
+        "reads":[],"actions":["browser.open","browser.keep","intent.complete"],"exclusive":[]}]);
+    env.config.grants = json!({"coglet":env.coglet,
+        "operations":["intent.assign","intent.complete","browser.open","browser.keep","browser.stopped"],"resources":[]});
+    env.restart_handler().await;
+    let pin = binding(&env, WASM_WAT);
+    let config = serde_json::to_vec(&json!({"binding":pin,
+        "router_source":format!("surface:{}",key(234,5).public()),
+        "owner":format!("coglet:{}",key(234,6).public()),
+        "origins":["https://example.com"]}))
+    .unwrap();
+    let manifest = json!({"version":"1.0","id":env.coglet,
+        "subscriptions":["intent.assign","browser.stopped"],
+        "required_capabilities":["browser.open","browser.keep","intent.complete"],
+        "exclusive_outputs":[],"budgets":{"compute":10000,"compute_mode":native_compute_mode(),
+        "memory_pages":2,"wall_time_us":2_000_000,"max_events":16,"host_bytes":65536}});
+    let patch = env.bundle_code(
+        1,
+        None,
+        &[("browser-work/config.json", &config)],
+        &wat::parse_str(WASM_WAT).unwrap(),
+        &manifest,
+    );
+    let pushed = env.push(&patch).await;
+    assert_eq!(pushed["result"]["state"], "applied", "{pushed}");
+    let installed = env.install(&patch.initial, &env.delegation()).await;
+    assert_eq!(installed["result"]["state"], "applied", "{installed}");
+    let registration = env
+        .handler
+        .as_ref()
+        .unwrap()
+        .authenticate_browser_registration(&pin)
+        .await
+        .unwrap();
+    {
+        let service = env
+            .handler
+            .as_ref()
+            .unwrap()
+            .share_service(&env.coglet)
+            .unwrap();
+        let mut service = service.lock().unwrap();
+        service
+            .install_browser_work_boundary(&registration)
+            .unwrap();
+        assert_eq!(service.read_log(0, 100).unwrap_err(), "permission_denied");
+    }
+    env.restart_handler().await;
+    let reopened = env
+        .handler
+        .as_ref()
+        .unwrap()
+        .authenticate_browser_registration(&pin)
+        .await
+        .unwrap();
+    assert_eq!(reopened.revision(), registration.revision());
+    let service = env
+        .handler
+        .as_ref()
+        .unwrap()
+        .share_service(&env.coglet)
+        .unwrap();
+    let service = service.lock().unwrap();
+    service.check_browser_registration(&registration).unwrap();
+    assert_eq!(service.read_log(0, 100).unwrap_err(), "permission_denied");
+}
+
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn signed_code_replacement_fences_old_registration_and_rejects_stale_base() {
     let mut env = environment(233).await;

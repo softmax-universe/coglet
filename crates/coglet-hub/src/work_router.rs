@@ -812,7 +812,7 @@ impl Store {
                 return Err(Error::DeadlineExceeded);
             }
             check_witness(&tx, &link.witness, Some(w), fresh.unix_s)?;
-            browser::check_readiness(&tx, WorkRole::Origin, request, &ready, &fresh)?;
+            browser::check_work_readiness(&tx, WorkRole::Origin, request, &ready, &fresh)?;
             browser::check_joined(&tx, WorkRole::Origin, request, &report)?;
             if item.remote_terminal {
                 crate::peering::authorize_disclosure_in(
@@ -1080,6 +1080,11 @@ impl Store {
         let kind = plan.kind;
         let (payload, link, deadline) = {
             let (item, link) = guard_item(&tx, role, request)?;
+            // The generic peering driver has no current runtime/browser custody.
+            // A retained completion is not a lease for later report transmission.
+            if kind == MsgKind::Report && browser::guard(&tx, role, request)? {
+                return Err(Error::Unavailable);
+            }
             check_witness(&tx, &link.witness, None, now.unix_s)?;
             let corr = match kind {
                 MsgKind::Request => request.to_owned(),
@@ -1702,7 +1707,7 @@ fn complete_browser_tx(
         return Err(Error::Conflict(0));
     }
     if browser::guard(tx, WorkRole::Executor, &id)? {
-        browser::check_readiness(
+        browser::check_work_readiness(
             tx,
             WorkRole::Executor,
             &id,

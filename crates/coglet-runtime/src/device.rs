@@ -150,16 +150,35 @@ pub struct TargetPin {
 pub struct TrustedExtensionCatalogPin {
     pub json: String,
     pub sha256: String,
+    /// Optional explicit flat composition. Every artifact keeps its own exact
+    /// authenticated operation pin. This installs schemas, never any grants.
+    #[serde(default)]
+    pub additional: Vec<TrustedExtensionCatalogPin>,
 }
 
 impl TargetPin {
     fn extension_catalog(&self) -> Result<crate::TrustedExtensionCatalog> {
         match &self.trusted_extension_catalog {
-            Some(pin) => crate::TrustedExtensionCatalog::from_pinned_bytes_with_profile(
-                pin.json.as_bytes(),
-                &pin.sha256,
-                self.contract_profile,
-            ),
+            Some(pin) => {
+                if pin.additional.len() > 7
+                    || pin.additional.iter().any(|p| !p.additional.is_empty())
+                {
+                    return Err(
+                        "invalid_argument: catalog composition must be flat and bounded".into(),
+                    );
+                }
+                let catalogs = std::iter::once(pin)
+                    .chain(pin.additional.iter())
+                    .map(|p| {
+                        crate::TrustedExtensionCatalog::from_pinned_bytes_with_profile(
+                            p.json.as_bytes(),
+                            &p.sha256,
+                            self.contract_profile,
+                        )
+                    })
+                    .collect::<Result<Vec<_>>>()?;
+                crate::TrustedExtensionCatalog::compose(catalogs)
+            }
             None => Ok(crate::TrustedExtensionCatalog::without_artifact(
                 self.contract_profile,
             )),

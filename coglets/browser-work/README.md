@@ -66,8 +66,12 @@ select the new intent catalog. This metadata is not execution authority.
 The explicit local runtime path now retains authenticated assignment provenance
 and original open/keep reservations in the existing WAL. It checks the installed
 artifact, exact configuration, independent sessions/epochs and finite arguments
-before preparing operation bytes. Retained IDs are audit/reconciliation only,
-not permission to send the operation again. `browser.stopped`, source revocation
+before reserving an opaque original transport attempt. It never returns public
+operation bytes: one nonblocking poll under current Store/runtime/session custody
+advances the attempt's monotone byte cursor. Pending releases the writer and the
+next poll rechecks authority; lost/reopened attempts cannot recreate a sender.
+Retained IDs are audit/reconciliation only, not permission to send again.
+`browser.stopped`, source revocation
 and explicit work fencing prevent continuation; historical receipts remain local
 audit facts. Opaque joined projections contain IDs/digests/tab/nav/policy metadata,
 not page material or URLs, and cannot be deserialized from guest or wire JSON.
@@ -84,6 +88,13 @@ import, completion and report-release methods. They compose current Witness,
 original work/binding and actual runtime readiness under the Store writer; the
 ordinary unintegrated adapter path cannot substitute a readiness boolean. A
 terminal summary without the retained open/keep join remains unavailable.
+Installation-only readiness cannot substitute for request-specific live authority
+at completion/publication. `work_browser_fence_local` durably fences runtime
+publication before Store cancellation and ordinary cancel delivery. Browser
+registration refuses nonzero pinned WorkLink clock offsets: translating only the
+outer deadline while rewriting the original tuple is not supported or inferred.
+The managed TargetPin loader supports an explicit bounded flat catalog composition
+for independently authenticated intent/browser pins; omission is unchanged.
 
 Host integration is not yet acceptance-complete: the installed work-service
 adapter does not call this local bridge, origin/executor delivery and final

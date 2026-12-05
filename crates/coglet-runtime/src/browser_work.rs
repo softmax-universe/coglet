@@ -10,6 +10,8 @@ pub struct BrowserRegistration {
     pub(crate) revision: String,
     pub(crate) code_generation: u64,
     pub(crate) delegation_generation: u64,
+    // Registration authentication exists only in the device producer profile.
+    #[cfg_attr(not(feature = "device"), allow(dead_code))]
     pub(crate) history_digest: String,
     pub(crate) router: String,
     pub(crate) device: String,
@@ -49,6 +51,7 @@ pub(crate) struct RegistrationPin {
     pub device: String,
 }
 impl BrowserRegistration {
+    #[cfg(any(feature = "device", test))]
     pub(crate) fn pin(&self) -> RegistrationPin {
         RegistrationPin {
             binding: self.binding.clone(),
@@ -111,14 +114,44 @@ pub(crate) struct BrowserCustody {
     pub config_sha256: Option<String>,
     pub work: std::collections::BTreeMap<String, BrowserAdmission>,
 }
+/// One non-reconstructible original transport attempt. No public bytes, clone,
+/// serialization or reopen recovery: a lost attempt is unknown, never resend.
+#[cfg(feature = "device")]
+pub struct BrowserDispatchAttempt {
+    pub(crate) instance: String,
+    pub(crate) request: String,
+    pub(crate) action: String,
+    pub(crate) bytes: Vec<u8>,
+    pub(crate) written: usize,
+    pub(crate) abandoned: bool,
+}
+#[cfg(feature = "device")]
+impl BrowserDispatchAttempt {
+    pub fn request(&self) -> &str {
+        &self.request
+    }
+    pub fn action(&self) -> &str {
+        &self.action
+    }
+    /// Retired cursor only (fully written OR abandoned), never an adapter receipt
+    /// or successful effect/completion claim.
+    pub fn finished(&self) -> bool {
+        self.abandoned || self.written == self.bytes.len()
+    }
+}
 /// Snapshot of actual installed code and current independent sessions, not a lease.
 /// Obtain it inside the original WorkRouter Store writer before releasing work.
 #[derive(Debug)]
 pub struct BrowserExecutionReadiness {
     pub(crate) pin: RegistrationPin,
     pub(crate) sampled_at: u64,
+    pub(crate) request: Option<String>,
 }
 impl BrowserExecutionReadiness {
+    /// Present only after checking the original request-specific live fence.
+    pub fn request(&self) -> Option<&str> {
+        self.request.as_deref()
+    }
     pub fn binding(&self) -> &BrowserBinding {
         &self.pin.binding
     }
