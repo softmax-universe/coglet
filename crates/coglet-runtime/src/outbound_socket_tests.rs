@@ -171,7 +171,13 @@ impl Running {
         self.grants(1, json!([{"coglet":C,"operations":["expression.state"],"resources":["display.face"],"expires":2_000_000}]));
     }
     fn finish(&mut self) -> Result<()> {
-        self.worker.take().unwrap().join().unwrap()
+        let result = self.worker.take().unwrap().join().unwrap();
+        // The driver already returned. On Darwin a shutdown AF_UNIX socket
+        // with a retained duplicate neither rejects every peer write nor
+        // guarantees EOF after unread data. Release the supervisor's final
+        // descriptor before observing peer EOF or joining a traffic sender.
+        self.stop.take();
+        result
     }
     fn eof(&mut self) {
         self.peer.shutdown(std::net::Shutdown::Write).unwrap();
@@ -512,11 +518,6 @@ fn outbound_continuous_valid_health_cannot_extend_total_lifetime() {
         error.contains("deadline") || error == "frame timeout",
         "{error}"
     );
-    // The driver already returned at its absolute deadline. Release the
-    // supervisor's duplicate socket before joining a sender: on Darwin, writes
-    // to a shutdown AF_UNIX peer still succeed while that last duplicate is
-    // open. Shutdown is not equivalent to closing every descriptor there.
-    r.stop.take();
     traffic.join().unwrap();
     assert!(
         started.elapsed() >= Duration::from_millis(250),
