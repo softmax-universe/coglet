@@ -365,6 +365,37 @@ fn capsule_limits_refuse_before_id_and_preparation_releases_only_reserved_capaci
     );
 }
 #[test]
+fn capsule_ninth_near_max_epoch_fits_bounded_256m_target_after_reopen() {
+    let mut f = configured();
+    // Representative live shape: eight immutable commands and preparations
+    // retain about 131.7 MB. No fake rows, reservation release or history edits.
+    let command = vec![b'x'; 8_231_580];
+    let prepared = vec![b'y'; 8_231_812];
+    for k in 0..8 {
+        let i = intent(&f, k, &command);
+        f.store
+            .memory_capsule_admit(&f.witness, &i, &"12".repeat(32), &command, Some(11))
+            .unwrap();
+        f.store
+            .memory_capsule_prepare(&f.witness, &i, &"34".repeat(32), &prepared, Some(11))
+            .unwrap();
+    }
+    let retained = 8 * (command.len() as u64 + prepared.len() as u64);
+    let admission = command.len() as u64 + MAX_CAPSULE_BYTES;
+    assert!(retained + admission > 128 * 1024 * 1024);
+    assert!(retained + admission <= 256 * 1024 * 1024);
+    let ninth = intent(&f, 8, &command);
+    let mut reopened = f.second();
+    reopened
+        .memory_capsule_admit(&f.witness, &ninth, &"12".repeat(32), &command, Some(11))
+        .unwrap();
+    assert_eq!(counts(&f), (9, 9, 8));
+    assert_eq!(MAX_TARGET_BYTES, 256 * 1024 * 1024);
+    assert_eq!(MAX_STORE_BYTES, 512 * 1024 * 1024);
+    assert_eq!(MAX_CAPSULE_BYTES, 8 * 1024 * 1024);
+}
+
+#[test]
 fn capsule_independent_connection_competing_final_target_slot() {
     let mut f = configured();
     let full = vec![b'x'; MAX_CAPSULE_BYTES as usize];

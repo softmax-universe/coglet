@@ -107,7 +107,7 @@ itself a new way to authenticate a caller or classify private data.
 `memory_capsule_prepare` retains a second immutable BLOB, linked to admission and
 its exact configuration digest. No serialization through a JSON integer array.
 Each BLOB is 1 byte..8 MiB; the sum of command bytes plus actual prepared bytes (or the
-full 8 MiB reservation when absent) is at most 128 MiB/target and 512 MiB/Store.
+full 8 MiB reservation when absent) is at most 256 MiB/target and 512 MiB/Store.
 Unfulfilled reservations never expire; no automatic deletion. Admission also
 bounds row work to 1,025 commands/target and 65,536/Store. Capacity is checked
 under the Immediate writer fence before consuming an ID, across independent

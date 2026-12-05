@@ -8,7 +8,7 @@ use super::*;
 use sha2::{Digest, Sha256};
 
 pub const MAX_CAPSULE_BYTES: u64 = 8 * 1024 * 1024;
-pub const MAX_TARGET_BYTES: u64 = 128 * 1024 * 1024;
+pub const MAX_TARGET_BYTES: u64 = 256 * 1024 * 1024;
 pub const MAX_STORE_BYTES: u64 = 512 * 1024 * 1024;
 /// Epoch zero plus the existing bounded continuation profile; not an epoch allocator.
 pub const MAX_COMMANDS_PER_TARGET: u64 = MAX_EPOCHS + 1;
