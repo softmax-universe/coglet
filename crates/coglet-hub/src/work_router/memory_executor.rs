@@ -1,8 +1,10 @@
 //! Trusted-local memory executor custody. Never used by the transport drivers.
 use super::*;
+mod completed_inbox;
 use crate::memory_boundary::{
     self as memory, ActorSession, ActorWrite, Intent, Record, SourceBinding, WriteReceipt,
 };
+pub use completed_inbox::{CompletedMemoryDelivery, completed_memory_inbox};
 
 /// A new admission's unique execution custody. Deliberately not Clone or serde.
 /// Dropping it permanently abandons this attempt; no loader can recreate it.
@@ -30,7 +32,11 @@ pub struct MemoryExecution {
 }
 
 pub(super) fn initialize(db: &Connection) -> Result<()> {
-    db.execute_batch("CREATE TABLE IF NOT EXISTS work_memory_attempts_v1(request TEXT PRIMARY KEY NOT NULL, target TEXT NOT NULL, operation TEXT NOT NULL, body TEXT NOT NULL, UNIQUE(target,operation));
+    db.execute_batch("CREATE TABLE IF NOT EXISTS work_memory_deliveries_v1(request TEXT PRIMARY KEY NOT NULL,target TEXT NOT NULL,delivery TEXT NOT NULL,body TEXT NOT NULL,UNIQUE(target,delivery));
+    CREATE TRIGGER IF NOT EXISTS work_memory_deliveries_u BEFORE UPDATE ON work_memory_deliveries_v1 BEGIN SELECT RAISE(ABORT,'immutable delivery'); END;
+    CREATE TRIGGER IF NOT EXISTS work_memory_deliveries_d BEFORE DELETE ON work_memory_deliveries_v1 BEGIN SELECT RAISE(ABORT,'immutable delivery'); END;
+    CREATE TRIGGER IF NOT EXISTS work_memory_deliveries_i BEFORE INSERT ON work_memory_deliveries_v1 WHEN EXISTS(SELECT 1 FROM work_memory_deliveries_v1 WHERE request=NEW.request OR (target=NEW.target AND delivery=NEW.delivery) OR rowid=NEW.rowid) BEGIN SELECT RAISE(ABORT,'immutable delivery'); END;
+    CREATE TABLE IF NOT EXISTS work_memory_attempts_v1(request TEXT PRIMARY KEY NOT NULL, target TEXT NOT NULL, operation TEXT NOT NULL, body TEXT NOT NULL, UNIQUE(target,operation));
     CREATE TABLE IF NOT EXISTS work_memory_consumed_v1(request TEXT PRIMARY KEY NOT NULL);
     CREATE TRIGGER IF NOT EXISTS work_memory_attempts_v1_u BEFORE UPDATE ON work_memory_attempts_v1 BEGIN SELECT RAISE(ABORT,'immutable attempt'); END;
     CREATE TRIGGER IF NOT EXISTS work_memory_attempts_v1_d BEFORE DELETE ON work_memory_attempts_v1 BEGIN SELECT RAISE(ABORT,'immutable attempt'); END;

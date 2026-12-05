@@ -1,5 +1,26 @@
 # coglet-hub — kernel part 1 (in progress)
 
+## Completed-memory receiver fence (draft, not private-service qualification)
+
+`work_router::completed_memory_inbox` pairs a channel with sole-Store completed
+Work/memory custody and an immutable original receiver delivery binding. Each
+actual transport poll checks the exact completed attempt, current dependency
+union, exact execution/receiver audience, adapter epoch, shared Authority and
+peering state under the same IMMEDIATE writer. Pending releases that writer;
+clock observations and first-delivery metadata audit commit in the same Store.
+Executed append requires current Write authority; Reconciled permits only
+lookup of already-retained delivery custody, never a first append or new ID.
+Pure final expiry comparisons follow expensive chain/signature/SQL validation.
+An installed fence cannot be replaced through `SessionInbox::with_fence`.
+
+This API remains unqualified for private serving. In particular, the final
+async decoded-result handoff still needs an ownership/retention contract that
+cannot release private bytes after the final writer is dropped and a revocation
+commits. This unresolved independent-review finding is not waived by Store-only
+callbacks, a scripted encrypted peer, or passing component tests. Production
+private Work/peering/provider guards remain closed. No provider, live brain,
+native guest, hosted deployment or cross-host application proof is implied.
+
 ## ADR-0048 production metadata slice (not private execution qualification)
 
 [memory-boundary.md](memory-boundary.md) describes the normal-build sole-Store

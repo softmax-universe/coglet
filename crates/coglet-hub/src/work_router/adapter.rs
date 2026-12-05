@@ -232,6 +232,24 @@ fn load_epoch(tx: &Transaction<'_>, surface: &str, epoch: u64) -> Result<Option<
     .map(|b| Ok(serde_json::from_str(&b)?))
     .transpose()
 }
+pub(super) fn check_executor_epoch_tx(
+    tx: &Transaction<'_>,
+    pin: &AdapterEpoch,
+    w: &Witness,
+    now: &AdapterNow,
+) -> Result<()> {
+    let surf = load_surface(tx, &pin.surface)?.ok_or(Error::Denied)?;
+    let current = load_epoch(tx, &pin.surface, surf.epoch)?.ok_or(Error::Denied)?;
+    if current != *pin
+        || surf.role != WorkRole::Executor
+        || current.witness != WitnessPin::of(w)
+        || now.adapter_us.ok_or(Error::Denied)? >= current.expires_us
+    {
+        return Err(Error::Denied);
+    }
+    Ok(())
+}
+
 struct Row {
     digest: String,
     accepted: bool,
@@ -677,15 +695,7 @@ impl Store {
                 return Err(Error::DeadlineExceeded);
             }
             previous_adapter_us = Some(adapter_us);
-            let surf = load_surface(tx, &pin.surface)?.ok_or(Error::Denied)?;
-            let current = load_epoch(tx, &pin.surface, surf.epoch)?.ok_or(Error::Denied)?;
-            if current != *pin
-                || surf.role != WorkRole::Executor
-                || current.witness != WitnessPin::of(w)
-                || now.adapter_us.ok_or(Error::Denied)? >= current.expires_us
-            {
-                return Err(Error::Denied);
-            }
+            check_executor_epoch_tx(tx, pin, w, &now)?;
             Ok(now.work)
         })
     }
