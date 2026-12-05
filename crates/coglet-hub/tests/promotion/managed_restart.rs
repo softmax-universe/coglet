@@ -1,5 +1,5 @@
-//! Test-owned process handoff, not a production restart supervisor or gate authority.
-//! Empty subscriptions prove idle native health only, never replacement Wasm effects.
+//! Trusted-local Optimizer process owner, native daemon recovery, then in-process
+//! installed successor dispatch. Fixture gate/build authority is not M3 freeze.
 use super::*;
 use coglet_hub::kernel::promotion::{
     durable_probation::{ProbationSupervisor, SupervisionDecision},
@@ -15,6 +15,21 @@ const NEW_STOP: &str = "eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee";
 
 #[path = "retained_restore_native.rs"]
 mod retained_restore_native;
+pub(super) fn guest_wat(message: &str) -> String {
+    let marker = json!({"level":"info","message":message,"fields":{}});
+    let marker_bytes = coglet_runtime::cbor(&marker).unwrap();
+    let escaped: String = marker_bytes.iter().map(|b| format!("\\{b:02x}")).collect();
+    format!(
+        r#"(module
+      (import "coglet_v0" "log" (func $log (param i32 i32) (result i32)))
+      (memory (export "memory") 1 2)
+      (data (i32.const 1024) "{escaped}")
+      (func (export "abi_alloc") (param i32) (result i32) i32.const 4096)
+      (func (export "handle") (param i32 i32 i64 i64 i64) (result i32)
+        i32.const 1024 i32.const {} call $log))"#,
+        marker_bytes.len()
+    )
+}
 
 fn read_json(path: &Path) -> Value {
     serde_json::from_slice(&std::fs::read(path).unwrap()).unwrap()
@@ -157,7 +172,7 @@ async fn proof(miss_health: bool) {
     let ready = rendezvous.path().join("ready");
     let log = rendezvous.path().join("A.log");
     let child_log = std::fs::File::create(&log).unwrap();
-    let mut a = Daemon(
+    let mut a = coglet_hub::kernel::promotion::local_restart::ManagedDaemon::spawn(
         Command::new(std::env::current_exe().unwrap())
             .args([
                 "--ignored",
@@ -176,14 +191,13 @@ async fn proof(miss_health: bool) {
                     .unwrap(),
             )
             .stdout(child_log.try_clone().unwrap())
-            .stderr(child_log)
-            .spawn()
-            .unwrap(),
-    );
+            .stderr(child_log),
+    )
+    .unwrap();
     tokio::time::timeout(Duration::from_secs(70), async {
         while !ready.exists() {
             assert!(
-                a.0.try_wait().unwrap().is_none(),
+                a.try_wait().unwrap().is_none(),
                 "A exited: {}",
                 std::fs::read_to_string(&log).unwrap()
             );
@@ -193,9 +207,6 @@ async fn proof(miss_health: bool) {
     .await
     .unwrap_or_else(|e| panic!("A boundary {e}: {}", std::fs::read_to_string(&log).unwrap()));
     let root = std::path::PathBuf::from(std::fs::read_to_string(&ready).unwrap());
-    // Kill/reap is explicit, not graceful handler reconstruction. All custody stays put.
-    a.0.kill().unwrap();
-    assert!(!a.0.wait().unwrap().success());
     struct Custody(std::path::PathBuf);
     impl Drop for Custody {
         fn drop(&mut self) {
@@ -207,6 +218,45 @@ async fn proof(miss_health: bool) {
     let original = &saved["applied"];
     let operation = saved["operation"].as_str().unwrap();
     let mut config = read_json(&root.join("handoff-config.json"));
+    let uid = unsafe { libc::geteuid() };
+    let actor = format!("hub:{}", config["hub"].as_str().unwrap());
+    let target = config["grants"]["coglet"].as_str().unwrap();
+    let old_client = applied_client(
+        &root,
+        uid,
+        &actor,
+        target,
+        original,
+        config["hub"].as_str().unwrap(),
+    );
+    let old_emergency = EmergencyClient::new(emergency_native::binding(
+        &root.join("producer"),
+        uid,
+        &actor,
+        target,
+    ))
+    .unwrap();
+    // A mismatched scope is denied before any signal or replacement spawn.
+    let mut wrong = emergency_native::binding(&root.join("producer"), uid, &actor, target);
+    wrong.ticket = Some("foreign-ticket".into());
+    assert!(
+        a.retire_for_restart(
+            old_client.clone(),
+            config["device"].as_str().unwrap().parse().unwrap(),
+            EmergencyClient::new(wrong).unwrap()
+        )
+        .await
+        .is_err()
+    );
+    assert!(a.try_wait().unwrap().is_none());
+    // Product code owns revoke/drain, kill and reap. No test-owned process kill.
+    a.retire_for_restart(
+        old_client,
+        config["device"].as_str().unwrap().parse().unwrap(),
+        old_emergency,
+    )
+    .await
+    .unwrap();
     let wal_path = root
         .join("wal")
         .join(hash(
@@ -270,15 +320,19 @@ async fn proof(miss_health: bool) {
     .unwrap();
     // Stock startup performs its own stale-listener recovery; no custody reset.
     let b_log = rendezvous.path().join("B.log");
-    let mut b = Daemon(
+    let mut b = a;
+    b.launch_replacement(
         Command::new(binary)
             .arg("--router-service")
             .arg(root.join("handoff-config.json"))
             .env("TOKIO_WORKER_THREADS", "2")
             .stdout(std::process::Stdio::null())
-            .stderr(std::fs::File::create(&b_log).unwrap())
-            .spawn()
-            .unwrap(),
+            .stderr(std::fs::File::create(&b_log).unwrap()),
+    )
+    .unwrap();
+    assert!(
+        b.launch_replacement(&mut Command::new("/never-spawn-a-second-replacement"))
+            .is_err()
     );
     let connection = tokio::time::timeout(Duration::from_secs(20), async {
         router.accept().await.unwrap().await.unwrap()
@@ -287,7 +341,7 @@ async fn proof(miss_health: bool) {
     .unwrap_or_else(|e| {
         panic!(
             "B connection {e}; status {:?}; {}",
-            b.0.try_wait().unwrap(),
+            b.try_wait().unwrap(),
             std::fs::read_to_string(&b_log).unwrap()
         )
     });
@@ -371,6 +425,32 @@ async fn proof(miss_health: bool) {
         emergency_native::raw(&socket, &actor, target, "enable_output_lease", stale).await;
     assert_eq!(refused["ok"], false);
     assert_eq!(refused["error"]["code"], "conflict");
+    // Qualify changed generation-13 Wasm executing in the STOCK replacement
+    // daemon, not idle health or tree equality. The original stop/start below
+    // resets the authorized pause before probation; no extra start ID is minted.
+    assert_ne!(
+        original["executable_sha256"],
+        hash(&wat::parse_str(WAT).unwrap())
+    );
+    let paused13 = session
+        .request(
+            json!({"method":"manage.pause","target":target,"correlation_id":"c8".repeat(16),
+        "timeout_ms":10000,"context":{"actor":actor},"params":{}}),
+        )
+        .await
+        .unwrap();
+    assert_eq!(paused13["result"]["state"], "applied", "{paused13}");
+    let executed13 = session
+        .request(
+            json!({"method":"manage.step","target":target,"correlation_id":"c9".repeat(16),
+        "timeout_ms":10000,"context":{"actor":actor},"params":{}}),
+        )
+        .await
+        .unwrap();
+    assert_eq!(
+        executed13["result"]["receipt"]["state"], "applied",
+        "{executed13}"
+    );
     let mut binding = emergency_native::binding(&socket, uid, &actor, target);
     binding.stop_operation_id = NEW_STOP.into();
     let emergency = EmergencyClient::new(binding).unwrap();
@@ -398,19 +478,19 @@ async fn proof(miss_health: bool) {
         .unwrap();
     assert_eq!(receipt["result"]["state"], "applied", "{receipt}");
     assert_eq!(receipt["result"]["operation_id"], "ef".repeat(16));
-    let started = session
-        .request(
-            json!({"method":"hub.start","target":target,"correlation_id":"d1".repeat(16),
-        "timeout_ms":10000,"context":{"actor":actor},"params":{}}),
-        )
-        .await
-        .unwrap();
-    assert_eq!(started["result"]["state"], "applied", "{started}");
+
     assert_eq!(
         client.attest().await.unwrap().result(),
         original,
         "fresh start never replaces code provenance"
     );
+    // Shipped recovery reconciles the original stop and applies the fresh start,
+    // keeping the replacement gate closed until the explicit enable boundary.
+    let recovered = b
+        .recover_closed(&session, &emergency, &"d1".repeat(16))
+        .await
+        .unwrap();
+    assert_eq!(recovered.result(), original);
     let reused = emergency_native::raw_principal(
         &socket,
         &actor,
@@ -422,11 +502,14 @@ async fn proof(miss_health: bool) {
     .await;
     assert_eq!(reused["ok"], false);
     assert_eq!(reused["error"]["code"], "conflict", "{reused}");
-    let enabled =
-        emergency_native::raw(&socket, &actor, target, "enable_output_lease", enable).await;
-    assert_eq!(
-        enabled["ok"], true,
-        "new closed gate/new stop ID: {enabled}"
+    let recovered = b.enable_recovered().await.unwrap();
+    assert_eq!(recovered.result(), original);
+    assert_eq!(recovered.daemon_instance(), attested.daemon_instance());
+    // Same instance is already enabled, never reset/rearmed by another recovery.
+    assert!(
+        b.recover_closed(&session, &emergency, &"d5".repeat(16))
+            .await
+            .is_err()
     );
     let current = health.observe().await.unwrap();
     assert_eq!(current.result().lifecycle, Lifecycle::Running);
@@ -497,7 +580,7 @@ async fn proof(miss_health: bool) {
         assert_eq!(retained["code_pending"], false);
         assert_eq!(
             retained["counters"],
-            json!({"attempted":0,"committed":0,"failed":0,"budget_exceeded":0})
+            json!({"attempted":1,"committed":1,"failed":0,"budget_exceeded":0})
         );
         let now: u64 = snapshot["last_now"].as_str().unwrap().parse().unwrap();
         let last: u64 = snapshot["last_sample"]["at"]
@@ -662,8 +745,7 @@ async fn proof(miss_health: bool) {
         .unwrap()
         .unwrap();
     assert_eq!(reopened.patch, artifact.patch);
-    b.0.kill().unwrap();
-    b.0.wait().unwrap();
+    b.retire(&emergency).await.unwrap();
     let final_wal = coglet_runtime::DurableStore::open_completed(&wal_path).unwrap();
     let final_state = final_wal.state().unwrap();
     let stopped = &final_state["managed"]["operations"]["ef".repeat(16)];
@@ -714,8 +796,28 @@ async fn proof(miss_health: bool) {
         .unwrap();
     assert_eq!(basis.applied(), original);
     assert_eq!(basis.files(), &files);
+    let service13 = handler.share_service(target).unwrap();
+    let records13 = service13.lock().unwrap().records().to_vec();
+    let record13 = records13
+        .last()
+        .expect("stock restarted daemon executed replacement Wasm");
+    assert_eq!(record13["status"], "committed", "{record13}");
+    assert_eq!(record13["code_hash"], original["executable_sha256"]);
+    assert!(record13["usage"]["compute"].as_u64().unwrap() > 0);
+    assert_eq!(
+        record13["calls"][0]["argument"]["message"], "replacement-wasm-generation-13",
+        "real stock daemon guest marker after restart"
+    );
     let source = root.join("source");
-    let wat = format!("{WAT}\n;; successor source revision\n");
+    let marker = json!({"level":"info","message":"replacement-wasm-generation-14","fields":{}});
+    let wat = guest_wat("replacement-wasm-generation-14");
+    let successor_wasm = wat::parse_str(&wat).unwrap();
+    let successor_hash = hash(&successor_wasm);
+    assert_ne!(
+        json!(successor_hash),
+        original["executable_sha256"],
+        "actual changed executable, not comment/tree equality"
+    );
     std::fs::write(source.join("guest.wat"), &wat).unwrap();
     let manifest = std::fs::read(source.join("manifest.json")).unwrap();
     let builder = coglet_hub::build::Builder::new(
@@ -728,18 +830,15 @@ async fn proof(miss_health: bool) {
             "successor-fixture",
             hash(wat.as_bytes()),
             hash(&manifest),
-            original["executable_sha256"].as_str().unwrap().into(),
+            successor_hash.clone(),
         ),
     )
     .unwrap();
-    let candidate = builder
-        .compile(&coglet_hub::build::BuildRequest {
-            source_tree: source_tree(&source),
-            profile_id: "successor-fixture".into(),
-        })
-        .unwrap()
-        .code_revision()
-        .unwrap();
+    let request = coglet_hub::build::BuildRequest {
+        source_tree: source_tree(&source),
+        profile_id: "successor-fixture".into(),
+    };
+    let candidate = builder.compile(&request).unwrap().code_revision().unwrap();
     assert_ne!(json!(candidate), original["commit"]);
     let revision: String = db
         .query_row(
@@ -750,7 +849,7 @@ async fn proof(miss_health: bool) {
         .unwrap();
     let authority = Arc::new(initial_native::FixtureAuthority {
         installed: true,
-        wasm: original["executable_sha256"].as_str().unwrap().into(),
+        wasm: successor_hash.clone(),
     });
     let caller = coglet_hub::kernel::promotion::PromotionCaller {
         actor,
@@ -783,7 +882,7 @@ async fn proof(miss_health: bool) {
             "proposal_id":proposed["result"]["proposal_id"],"expected_generation":13}))
                 .unwrap(),
                 basis,
-                authority,
+                authority.clone(),
             )
             .await
             .unwrap(),
@@ -822,5 +921,223 @@ async fn proof(miss_health: bool) {
         1
     );
     server.abort();
+    let _ = server.await;
+    // The sole-Store snapshot above crossed only the trusted in-process API.
+    // Connect the freshly reopened receiver normally; no basis socket RPC.
+    handler.recover_running().await.unwrap();
+    handler
+        .bind_producer_endpoint(tokio::runtime::Handle::current())
+        .unwrap()
+        .start()
+        .unwrap();
+    let device_key = SecretKey::from_bytes(
+        &std::fs::read(root.join("device.key"))
+            .unwrap()
+            .try_into()
+            .unwrap(),
+    );
+    let endpoint = LifecyclePeer::bind(device_key).await.unwrap();
+    let (embedded, device_session, session) =
+        LifecyclePeer::connect(endpoint.clone(), &router, Arc::new(handler.clone()))
+            .await
+            .unwrap();
+    let incoming = session.clone();
+    let serving_kernel = kernel.clone();
+    let embedded_server = tokio::spawn(async move {
+        let _ = incoming.serve(Arc::new(serving_kernel)).await;
+    });
+    let enrolled = device_session
+        .request(json!({"method":"hub.enroll","target":null,
+        "correlation_id":"d7".repeat(16),"timeout_ms":10000,
+        "params":{"invite":null,"offer":{"versions":["2.0"]}}}))
+        .await
+        .unwrap();
+    assert_eq!(enrolled["type"], "reply", "{enrolled}");
+    let successor_operation: String = db
+        .query_row(
+            "SELECT operation_id FROM promotion_signing_reservations WHERE request_id=?1",
+            ["d4".repeat(16)],
+            |r| r.get(0),
+        )
+        .unwrap();
+    let delegation: String = db
+        .query_row(
+            "SELECT signed FROM proto_delegations WHERE coglet=?1",
+            [target],
+            |r| r.get(0),
+        )
+        .unwrap();
+    let signer = Arc::new(SuccessorSigner {
+        builder,
+        request,
+        sign: coglet_hub::build::SignRequest {
+            uid,
+            operation_id: successor_operation.clone(),
+            delegation_id: "fixture".into(),
+            base: Some(original["commit"].as_str().unwrap().into()),
+            generation: 14,
+        },
+        delegation: Delegation {
+            id: "fixture".into(),
+            signed: serde_json::from_str(&delegation).unwrap(),
+        },
+        key: SecretKey::from_bytes(
+            &std::fs::read(root.join("hub.key"))
+                .unwrap()
+                .try_into()
+                .unwrap(),
+        ),
+        root: root.join("router"),
+    });
+    let mut received = kernel
+        .dispatch_promotion(
+            target,
+            &successor_operation,
+            session.clone(),
+            authority.clone(),
+            signer.clone(),
+        )
+        .await
+        .unwrap();
+    let deadline = tokio::time::Instant::now() + Duration::from_secs(20);
+    while received["result"]["state"] == "queued" {
+        assert!(tokio::time::Instant::now() < deadline, "{received}");
+        tokio::task::yield_now().await;
+        received = kernel
+            .dispatch_promotion(
+                target,
+                &successor_operation,
+                session.clone(),
+                authority.clone(),
+                signer.clone(),
+            )
+            .await
+            .unwrap();
+    }
+    assert_eq!(received["result"]["state"], "applied", "{received}");
+    let basis14 = handler
+        .installed_patch_basis(target, &reader)
+        .await
+        .unwrap();
+    assert_eq!(basis14.applied_generation(), 14);
+    assert_eq!(basis14.applied()["executable_sha256"], successor_hash);
+    assert_eq!(
+        basis14.applied()["code"]["operation_id"],
+        successor_operation
+    );
+    assert_eq!(
+        basis14.applied()["code"]["scope"],
+        original["code"]["scope"],
+        "exact original actor/ticket/method scope, not admission alone"
+    );
+    assert_eq!(
+        hex::decode(&basis14.files()["bin/step.wasm"]).unwrap(),
+        successor_wasm
+    );
+    let paused = session
+        .request(
+            json!({"method":"manage.pause","target":target,"correlation_id":"d8".repeat(16),
+        "timeout_ms":10000,"context":{"actor":reader.actor},"params":{}}),
+        )
+        .await
+        .unwrap();
+    assert_eq!(
+        paused["result"]["state"], "applied",
+        "manage.step requires an authorized pause: {paused}"
+    );
+    let step_id = "d6".repeat(16);
+    let step = session
+        .request(
+            json!({"method":"manage.step","target":target,"correlation_id":step_id,
+        "timeout_ms":10000,"context":{"actor":reader.actor},"params":{}}),
+        )
+        .await
+        .unwrap();
+    assert_eq!(
+        step["result"]["receipt"]["state"], "applied",
+        "actual replacement guest: {step}"
+    );
+    let service = handler.share_service(target).unwrap();
+    let records = service.lock().unwrap().records().to_vec();
+    let record = records
+        .last()
+        .expect("native replacement produced a journal");
+    assert_eq!(record["status"], "committed", "{record}");
+    assert_eq!(record["code_hash"], successor_hash, "{record}");
+    assert!(
+        record["usage"]["compute"].as_u64().unwrap() > 0,
+        "measured native execution: {record}"
+    );
+    assert_eq!(record["calls"][0]["op"], "log", "{record}");
+    assert_eq!(
+        record["calls"][0]["argument"], marker,
+        "new guest's observable effect, absent from no-op predecessor"
+    );
+    assert_eq!(record["calls"][0]["result"], 0);
+    let after_retry = session
+        .request(
+            json!({"method":"manage.step","target":target,"correlation_id":step_id,
+        "timeout_ms":10000,"context":{"actor":reader.actor},"params":{}}),
+        )
+        .await
+        .unwrap();
+    assert_eq!(after_retry["result"], step["result"]);
+    assert_eq!(
+        service.lock().unwrap().records(),
+        records,
+        "original receipt retry never executes again"
+    );
+    assert_eq!(
+        db.query_row("SELECT count(*) FROM promotion_lkg_snapshots", [], |r| r
+            .get::<_, i64>(0))
+            .unwrap(),
+        1,
+        "activation does not silently overwrite retained stable LKG"
+    );
+    eprintln!(
+        "replacement native Wasm executed: generation 14, original scope, changed hash {successor_hash}, guest marker, nonzero compute, original step receipt dedup"
+    );
+    embedded_server.abort();
+    let _ = embedded_server.await;
+    embedded.close().await;
+    endpoint.close().await;
     router.close().await;
+}
+
+struct SuccessorSigner {
+    builder: coglet_hub::build::Builder,
+    request: coglet_hub::build::BuildRequest,
+    sign: coglet_hub::build::SignRequest,
+    delegation: Delegation,
+    key: SecretKey,
+    root: std::path::PathBuf,
+}
+impl coglet_hub::kernel::promotion::PromotionBoundary for SuccessorSigner {
+    fn prepare(
+        &self,
+        binding: &coglet_hub::kernel::promotion::GateBinding,
+        generation: u64,
+    ) -> coglet_hub::Result<coglet_hub::kernel::promotion::BoundaryIntent> {
+        assert_eq!(generation, self.sign.generation);
+        assert_eq!(binding.base, self.sign.base);
+        let mut store = coglet_hub::Store::open(self.root.join("kernel.db"))?;
+        let retained = store.installed_promotion_snapshot(&self.sign.operation_id)?;
+        let authority = Authority::open(self.root.join("kernel.db"))?;
+        let artifact = self
+            .builder
+            .compile(&self.request)?
+            .sign_reserved_installed_and_retain(
+                &mut store,
+                &self.sign,
+                &self.delegation,
+                &self.key,
+                &authority,
+                || Some(NOW),
+            )?;
+        Ok(coglet_hub::kernel::promotion::BoundaryIntent {
+            sha256: hash(&artifact.patch),
+            patch: artifact.patch,
+            base_files: retained.snapshot().files.clone(),
+        })
+    }
 }

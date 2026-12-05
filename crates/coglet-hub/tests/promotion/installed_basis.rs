@@ -131,22 +131,40 @@ pub async fn exercise(
         actor,
         ticket: None,
     };
+    let manifest = std::fs::read(recipe.target.source_root.join("manifest.json")).unwrap();
+    let mut installed_target = recipe.target.clone();
+    let installed_wat = if std::env::var_os(super::managed_restart::CHILD_ENV).is_some() {
+        // Real replacement guest; leave the initial R3 source/profile unchanged
+        // so its installed-signing refusal remains an independent control.
+        installed_target.source_root = fixture.join("source13");
+        std::fs::create_dir(&installed_target.source_root).unwrap();
+        let wat = super::managed_restart::guest_wat("replacement-wasm-generation-13");
+        std::fs::write(installed_target.source_root.join("guest.wat"), &wat).unwrap();
+        std::fs::write(
+            installed_target.source_root.join("manifest.json"),
+            &manifest,
+        )
+        .unwrap();
+        wat
+    } else {
+        super::WAT.into()
+    };
+    let installed_hash = super::hash(&wat::parse_str(&installed_wat).unwrap());
     let authority = Arc::new(super::initial_native::FixtureAuthority {
         installed: true,
-        wasm: super::hash(&wat::parse_str(super::WAT).unwrap()),
+        wasm: installed_hash.clone(),
     });
-    let manifest = std::fs::read(recipe.target.source_root.join("manifest.json")).unwrap();
     let profile = Profile::integer_wat(
         "installed-fixture",
-        super::hash(super::WAT.as_bytes()),
+        super::hash(installed_wat.as_bytes()),
         super::hash(&manifest),
-        super::hash(&wat::parse_str(super::WAT).unwrap()),
+        installed_hash.clone(),
     );
-    let builder = Builder::new(recipe.target.clone(), profile).unwrap();
     let request = BuildRequest {
-        source_tree: super::source_tree(&recipe.target.source_root),
+        source_tree: super::source_tree(&installed_target.source_root),
         profile_id: "installed-fixture".into(),
     };
+    let builder = Builder::new(installed_target, profile).unwrap();
     let candidate = builder.compile(&request).unwrap().code_revision().unwrap();
     let proposed = json!({"version":"0.1","op":"propose","correlation_id":"b0".repeat(16),"coglet":target,
         "candidate":candidate,"base":base,"expected_generation":live,"policy_revision":revision,
@@ -520,7 +538,7 @@ pub async fn exercise(
         ticket: None,
         generation: 13,
         commit: artifact.signed["revision"].as_str().unwrap().into(),
-        executable_sha256: super::hash(&wat::parse_str(super::WAT).unwrap()),
+        executable_sha256: installed_hash,
         router: hub.to_string(),
     })
     .unwrap()

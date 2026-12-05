@@ -21,6 +21,8 @@ pub mod local_applied;
 pub mod local_emergency;
 #[cfg(unix)]
 pub mod local_health;
+#[cfg(unix)]
+pub mod local_restart;
 mod registration;
 mod reservation;
 #[cfg(unix)]
