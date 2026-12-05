@@ -177,7 +177,8 @@ class FoundationInventoryTests(unittest.TestCase):
 
     def test_full_unread_stderr_cannot_block_cli_failure_or_timeout(self):
         for body, failure in (("raise SystemExit(7)", "CalledProcessError"),
-                              ("import time; time.sleep(60)", "TimeoutExpired")):
+                              ("import time; time.sleep(60)", "TimeoutExpired"),
+                              ("raise SystemExit(7)", "ClosedStdout")):
             with self.subTest(failure=failure), tempfile.TemporaryDirectory() as directory:
                 root = Path(directory)
                 command = [sys.executable, "-c", "import os; os.write(1,b'partial'); os.write(2,b'raw fd2'); " + body]
@@ -191,6 +192,7 @@ class FoundationInventoryTests(unittest.TestCase):
                     "    try: os.write(2,b'x'*4096)\n"
                     "    except BlockingIOError: break\n"
                     "os.set_blocking(2,True)\n"
+                    + ("os.close(1)\n" if failure == "ClosedStdout" else "") +
                     f"checker.main=lambda: checker.run_logged('failure',{command!r},cwd=Path.cwd(),env=dict(os.environ),evidence=Path.cwd(),timeout=.2)\n"
                     "raise SystemExit(checker.cli())"
                 )
@@ -201,7 +203,8 @@ class FoundationInventoryTests(unittest.TestCase):
                     finally:
                         if process.poll() is None:
                             process.kill()
-                self.assertIn(failure, (root / "checker.failure.log").read_text())
+                expected = "CalledProcessError" if failure == "ClosedStdout" else failure
+                self.assertIn(expected, (root / "checker.failure.log").read_text())
                 self.assertEqual((root / "failure.log").read_bytes(), b'partial')
                 self.assertEqual((root / "failure.stderr.log").read_bytes(), b'raw fd2')
                 self.assertFalse((root / "manifest.json").exists())

@@ -120,15 +120,21 @@ def progress(message):
         fd = sys.stdout.fileno()
     except (AttributeError, OSError):
         return
-    blocking = os.get_blocking(fd)
     try:
+        blocking = os.get_blocking(fd)
         os.set_blocking(fd, False)
+    except OSError:
+        return
+    try:
         try:
             os.write(fd, (message + "\n").encode("utf-8")[:4096])
         except OSError:
             pass
     finally:
-        os.set_blocking(fd, blocking)
+        try:
+            os.set_blocking(fd, blocking)
+        except OSError:
+            pass
 
 
 def run_logged(label, args, *, cwd, env, evidence,
