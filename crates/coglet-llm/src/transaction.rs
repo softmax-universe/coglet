@@ -80,6 +80,19 @@ fn account(conn: &Connection, coglet: &str) -> Result<Ledger> {
     {
         return Err("inconsistent ledger exposure".into());
     }
+    let (reserved, spent, invalid): (i64, i64, i64) = conn.query_row(
+        "SELECT COALESCE(SUM(CASE WHEN state IN ('queued','uncertain') THEN ceiling ELSE 0 END),0),
+                COALESCE(SUM(CASE WHEN state='terminal' THEN cost ELSE 0 END),0),
+                COALESCE(SUM(CASE WHEN ceiling<=0 OR state NOT IN ('queued','uncertain','terminal')
+                    OR (state='terminal' AND (cost IS NULL OR cost<0 OR cost>ceiling)) THEN 1 ELSE 0 END),0)
+         FROM requests WHERE coglet=?",
+        [coglet], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)),
+    ).map_err(db)?;
+    // SUM overflow/type failure is a refusal, never a saturating/float balance.
+    // An individual reserved>=ceiling check can spend another request's money.
+    if invalid != 0 || reserved != ledger.reserved || spent != ledger.spent {
+        return Err("ledger request exposure mismatch".into());
+    }
     Ok(ledger)
 }
 

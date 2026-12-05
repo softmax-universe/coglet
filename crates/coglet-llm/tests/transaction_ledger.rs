@@ -482,6 +482,107 @@ fn independent_corruption_cannot_become_typed_retry_success() {
 }
 
 #[test]
+fn aggregate_exposure_corruption_refuses_claim_settlement_and_budget_change() {
+    for outstanding in [1, 2] {
+        let db = Db::new();
+        let mut c = db.open();
+        setup(&mut c);
+        for n in 1..=outstanding {
+            claim(&mut c, &call(n));
+        }
+        // Multiple requests leave reserved >= the target ceiling; an individual
+        // comparison cannot detect that another request's reservation was lost.
+        db.open()
+            .execute("UPDATE accounts SET reserved=reserved-10", [])
+            .unwrap();
+        let before = counts(&c);
+        let mut tx = c
+            .transaction_with_behavior(TransactionBehavior::Immediate)
+            .unwrap();
+        assert!(
+            transaction::claim(&mut tx, &call(3), 100, |_| panic!(
+                "under-reserved new claim"
+            ))
+            .is_err(),
+            "new claim admitted under-reserved aggregate"
+        );
+        assert!(transaction::claim(&mut tx, &call(1), 100, |_| panic!("retry callback")).is_err());
+        assert!(
+            transaction::settle(&mut tx, &call(1), &answer(&call(1)), |_| panic!(
+                "foreign reservation released"
+            ))
+            .is_err()
+        );
+        assert!(transaction::set_budget(&mut tx, &call(1).coglet, 30).is_err());
+        tx.execute("INSERT INTO unrelated VALUES(1)", []).unwrap();
+        tx.commit().unwrap();
+        assert_eq!(counts(&c), before);
+    }
+}
+
+#[test]
+fn aggregate_cost_overflow_and_foreign_outstanding_corruption_fail_closed() {
+    for damage in 0..4 {
+        let db = Db::new();
+        let mut c = db.open();
+        setup(&mut c);
+        claim(&mut c, &call(1));
+        claim(&mut c, &call(2));
+        match damage {
+            0 => {
+                db.open()
+                    .execute("UPDATE accounts SET reserved=30", [])
+                    .unwrap();
+            }
+            1 => {
+                db.open()
+                    .execute("UPDATE requests SET ceiling=9223372036854775807", [])
+                    .unwrap();
+            }
+            2 => {
+                db.open()
+                    .execute(
+                        "UPDATE requests SET ceiling=0 WHERE id=?",
+                        [call(2).request["id"].as_str().unwrap()],
+                    )
+                    .unwrap();
+            }
+            _ => {
+                let mut tx = c
+                    .transaction_with_behavior(TransactionBehavior::Immediate)
+                    .unwrap();
+                transaction::settle(&mut tx, &call(1), &answer(&call(1)), |c| {
+                    audit(c, "receipt")
+                })
+                .unwrap();
+                tx.commit().unwrap();
+                db.open()
+                    .execute("UPDATE accounts SET spent=0", [])
+                    .unwrap();
+            }
+        }
+        let before = counts(&c);
+        let mut tx = c
+            .transaction_with_behavior(TransactionBehavior::Immediate)
+            .unwrap();
+        assert!(
+            transaction::claim(&mut tx, &call(3), 100, |_| panic!(
+                "corrupt aggregate admitted"
+            ))
+            .is_err()
+        );
+        assert!(
+            transaction::settle(&mut tx, &call(2), &answer(&call(2)), |_| panic!(
+                "corrupt aggregate settled"
+            ))
+            .is_err()
+        );
+        tx.commit().unwrap();
+        assert_eq!(counts(&c), before);
+    }
+}
+
+#[test]
 fn tcp_codec_receipt_settles_only_in_the_actual_writer() {
     use coglet_llm::{
         http::{Api, HttpConfig, pool::Prepared},
