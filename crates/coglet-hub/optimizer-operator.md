@@ -74,11 +74,15 @@ Policy stays DRAFT; this is not full M3 qualification.
 
 ## Verification boundary
 
+The trusted-local host explicitly enables the default-off `optimizer-operator`
+feature; the default Router build does not link the native evaluator. The required
+`r3-qualification` feature enables it and `check_r3.py --publication` requires both
+the complete build suite and the named installed publication proof before sealing.
 `cargo build --locked -p coglet-transform --bins` prepares the real transform and
-native smoke evaluator. `cargo test --locked -p coglet-hub --test build` exercises
+native smoke evaluator. `cargo test --locked -p coglet-hub --features optimizer-operator --test build` exercises
 operator UID, exact bindings, Factory signature/done status, revoked epochs,
 clock regression, terminal evaluations and wrong-environment refusal.
-`cargo test --locked -p coglet-hub --test operator_saga
+`cargo test --locked -p coglet-hub --features optimizer-operator --test operator_saga
 installed_r3_uses_authenticated_operator_and_exact_native_evaluation` composes a
 real signed receiver basis and one-shot reserved installed-R3 publication. It
 intentionally refuses transmission after retention; it does not fabricate apply,

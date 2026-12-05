@@ -158,11 +158,13 @@ async fn operator_real_iroh_deploy_running_stop_status() {
     exercise(None, false).await;
 }
 
+#[cfg(feature = "optimizer-operator")]
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
 async fn installed_r3_uses_authenticated_operator_and_exact_native_evaluation() {
     exercise_with_operator(None, false, true).await;
 }
 
+#[cfg(feature = "optimizer-operator")]
 #[path = "promotion/operator_installed.rs"]
 mod operator_installed;
 /// Explicit binary acceptance: build cogletd with native-engine first and supply
@@ -698,6 +700,12 @@ async fn exercise_with_operator(
     assert_eq!(running["receipt"]["state"], "applied", "{running}");
     assert_eq!(running["result"]["state"], "running", "{running}");
     if crash.is_none() && !daemon {
+        #[cfg(not(feature = "optimizer-operator"))]
+        assert!(
+            !qualified_operator,
+            "Optimizer operator feature is required"
+        );
+        #[cfg(feature = "optimizer-operator")]
         if qualified_operator {
             operator_installed::exercise(
                 &kernel,
@@ -709,7 +717,8 @@ async fn exercise_with_operator(
                 &session,
             )
             .await;
-        } else {
+        }
+        if !qualified_operator {
             installed_basis::exercise(
                 &kernel,
                 &router_root,

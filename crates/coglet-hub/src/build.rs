@@ -24,6 +24,7 @@ use std::{
 };
 
 mod evidence;
+#[cfg(feature = "optimizer-operator")]
 pub mod operator;
 mod process;
 mod r3;
@@ -168,6 +169,7 @@ pub struct Candidate {
     provenance: Value,
     r3: Option<r3::Built>,
     original: Vec<u8>,
+    #[cfg(feature = "optimizer-operator")]
     installed_r3: Option<operator::InstalledQualification>,
 }
 impl Candidate {
@@ -321,6 +323,7 @@ impl Builder {
             provenance,
             original,
             r3,
+            #[cfg(feature = "optimizer-operator")]
             installed_r3: None,
         })
     }
@@ -763,6 +766,9 @@ impl Candidate {
                 if reserved.is_none() {
                     return Err(Error::Denied);
                 }
+                #[cfg(not(feature = "optimizer-operator"))]
+                return Err(Error::Denied);
+                #[cfg(feature = "optimizer-operator")]
                 self.installed_r3
                     .as_ref()
                     .ok_or(Error::Denied)?
@@ -787,6 +793,7 @@ impl Candidate {
         if let Some(staged) = staged {
             intent_value["domain"] = json!("coglet/build-intent/manage.patch/installed/v1");
             intent_value["staged"] = serde_json::to_value(staged)?;
+            #[cfg(feature = "optimizer-operator")]
             if let Some(qualified) = &self.installed_r3 {
                 intent_value["native_evaluation"] = json!(qualified.evidence_ref);
             }
@@ -873,6 +880,7 @@ impl Candidate {
             };
             if let Some(staged) = staged {
                 reproduction["staged"] = serde_json::to_value(staged)?;
+                #[cfg(feature = "optimizer-operator")]
                 if let Some(qualified) = &self.installed_r3 {
                     reproduction["native_evaluation"] = json!(qualified.evidence_ref);
                 }
@@ -899,6 +907,9 @@ impl Candidate {
             if let Some(reserved) = reserved {
                 reserved.check_builder(tx,key.public(),clock().ok_or(Error::Denied)?)?;
                 if self.r3.is_some() {
+                    #[cfg(not(feature = "optimizer-operator"))]
+                    return Err(Error::Denied);
+                    #[cfg(feature = "optimizer-operator")]
                     self.installed_r3.as_ref().ok_or(Error::Denied)?
                         .check(&reserved.snapshot.tree, &revision)?;
                 }

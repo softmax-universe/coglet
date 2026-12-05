@@ -2,6 +2,7 @@
 //! through the real verifier; production rewrite and signed-archive admission
 //! execute for real. These are not native cross-architecture CI receipts.
 use super::*;
+#[cfg(feature = "optimizer-operator")]
 #[path = "operator.rs"]
 mod operator;
 use coglet_hub::build::R3Profile;

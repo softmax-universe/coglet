@@ -9,7 +9,9 @@ publish.workspace = true
 default = []
 test-controls = ["coglet-proto/test-controls"]
 # Required CI explicitly selects live GitHub provisioning and native replay proofs.
-r3-qualification = []
+r3-qualification = ["optimizer-operator"]
+# Trusted-local native Optimizer authority; keep SDK-less hub builds native-free.
+optimizer-operator = ["dep:coglet-gate"]
 # Synthetic Store + compiled memory runner qualification; no production endpoint.
 scoped-memory-fixture = []
 # ADR-0038 default-OFF router/runtime foundation. Joined local saga tests do not
@@ -22,7 +24,7 @@ coglet-proto = { path = "../coglet-proto" }
 coglet-types-current = { package = "coglet-types", path = "../coglet-types" }
 coglet-engine = { path = "../coglet-engine" }
 # Trusted-local Optimizer host: native replay evidence, never caller pass flags.
-coglet-gate = { path = "../coglet-gate" }
+coglet-gate = { path = "../coglet-gate", optional = true }
 # Host-only realtime token minting (ADR-0050); AwsSecretStore + RealtimeTokenMinter.
 coglet-llm = { path = "../coglet-llm", features = ["runtime-authority"] }
 coglet-runtime = { path = "../coglet-runtime", default-features = false, features = ["device"] }
