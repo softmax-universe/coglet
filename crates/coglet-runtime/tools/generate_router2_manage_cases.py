@@ -282,6 +282,37 @@ def generate():
     add('runtime-alias-write-canonical-retry',
         'At cutoff-1 debug.write is admitted under canonical grant; same-ID manage.write retry preserves canonical original intent/receipt/audit exactly once.',
         [send(alias_write), applied_match, send(write_req), applied_match] + changed(102), applied)
+    # Before-cutoff normalization is not authorization. Keep an authorized
+    # canonical read on the same link after every negative, and retain the exact
+    # baseline receiver/WAL. Tickets are genuinely provisioned (or ended), not
+    # syntactically invalid stand-ins for an authority decision.
+    scoped_alias_read = read_ok(107, TARGET, T66)
+    scoped_alias_read[0]['send']['method'] = 'debug.read'
+    add('runtime-alias-read-scoped-allowed',
+        'At cutoff-1 a real actor+ticket canonical read grant admits the alias without changing WAL/SQL.',
+        scoped_alias_read + quiescent_read(108), baseline)
+    for suffix in ('read', 'write', 'pause', 'step'):
+        for authority_case, actor, ticket in (
+                ('actor-isolation', TARGET, T77),
+                ('ended-ticket', TARGET, T88),
+                ('missing-ticket', TARGET, None),
+                ('read-only-actor', FOREIGN, None)):
+            # A read-only actor is an authorized read positive, not a denial.
+            if suffix == 'read' and authority_case == 'read-only-actor':
+                continue
+            if suffix == 'write':
+                raw = write(109, NOTE, 'must not apply', h0, actor, ticket)
+            else:
+                raw = read(109, actor, ticket) if suffix == 'read' else dict(
+                    correlation_id=cid(109), method='manage.' + suffix, target=TARGET,
+                    params={}, context=ctx(actor, ticket), timeout_ms=2000)
+            raw['method'] = 'debug.' + suffix
+            add(f'runtime-alias-{suffix}-{authority_case}',
+                'At cutoff-1 alias normalization cannot add canonical actor/ticket/method authority; '
+                'exact permission_denied, unchanged original WAL/all SQL, then canonical same-link read.',
+                [send(raw), match(error(109, 'permission_denied')),
+                 send(dict(raw, method='manage.' + suffix)), match(error(109, 'permission_denied'))]
+                + quiescent_read(110), baseline)
     for clock in ('cutoff', 'missing-clock'):
         for suffix, params, context in (
                 ('read', read(103, ACTOR)['params'], ctx(ACTOR)),

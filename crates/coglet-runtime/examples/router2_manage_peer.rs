@@ -57,7 +57,7 @@ const CASES: &[&str] = &[
 const TICKET_66: &str = "66666666666666666666666666666666";
 const TICKET_77: &str = "77777777777777777777777777777777";
 const TICKET_88: &str = "88888888888888888888888888888888";
-const METHODS: [&str; 8] = [
+const METHODS: [&str; 9] = [
     "manage.patch",
     "hub.install",
     "hub.receipt",
@@ -65,6 +65,7 @@ const METHODS: [&str; 8] = [
     "manage.read",
     "manage.write",
     "hub.inbox",
+    "manage.pause",
     "manage.step",
 ];
 
@@ -187,11 +188,26 @@ async fn main() -> Result<(), Error> {
         None,
     )?;
     let observe = ["manage.read", "hub.status"];
+    let alias_authority = ["manage.read", "manage.write", "manage.pause", "manage.step"];
     // Scoped ticket: allowed. Another actor's ticket: provisioned elsewhere.
     grant_for(&authority, hub, &grants, &observe, &target, Some(TICKET_66))?;
-    grant_for(&authority, hub, &grants, &observe, &actor, Some(TICKET_77))?;
-    // Ended ticket: really granted, then ended in the authority database.
-    grant_for(&authority, hub, &grants, &observe, &target, Some(TICKET_88))?;
+    grant_for(
+        &authority,
+        hub,
+        &grants,
+        &alias_authority,
+        &actor,
+        Some(TICKET_77),
+    )?;
+    // Ended ticket: every alias's canonical grant was really live, then ended.
+    grant_for(
+        &authority,
+        hub,
+        &grants,
+        &alias_authority,
+        &target,
+        Some(TICKET_88),
+    )?;
     authority.end_ticket(&Scope {
         actor: target.clone(),
         ticket: Some(TICKET_88.into()),

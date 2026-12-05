@@ -31,7 +31,8 @@ HUB, TARGET, ACTOR = base.HUB, base.TARGET, base.ACTOR
 cid, ctx, send = base.cid, base.ctx, base.send
 snapshot_tree, obj = base.snapshot_tree, base.obj
 
-CASES = ('native-pause-single-step', 'native-single-step-requires-pause', 'native-lifecycle-start-stop')
+CASES = ('native-pause-single-step', 'native-single-step-requires-pause', 'native-lifecycle-start-stop',
+         'native-alias-pause-step-canonical-retry')
 TRACE = '11' * 16
 SCHEDULE = dict(trace_id=TRACE, seed=1, runtime_bytes=33554432, stack_bytes=65536)
 LIFECYCLE_METHODS = ('manage.patch', 'hub.install', 'hub.receipt', 'hub.status', 'hub.start', 'hub.stop',
@@ -154,10 +155,25 @@ def schedules():
         send(request(0x30, 'hub.start')), applied(0x30, 0),
         *status(0x34, 'stopped', 0),
     ]
+    out['native-alias-pause-step-canonical-retry'] = [
+        send(start), applied(0x10, 0),
+        send(dict(pause, method='debug.pause')), applied(0x12, 0),
+        send(pause), applied(0x12, 0),
+        *status(0x11, 'paused', 0),
+        send(dict(step0, method='debug.step')), stepped(0x13, 0),
+        send(step0), stepped(0x13, 0),
+        *read(0x14, '/data/count', counter_text(1)),
+        *read(0x18, '/logs/events.jsonl', log_text(1)),
+        *status(0x19, 'paused', 0),
+    ]
     return out
 
 
 DESCRIPTIONS = {
+    'native-alias-pause-step-canonical-retry': (
+        'At responder Session cutoff-1 debug.pause/debug.step use canonical-only grants and retain canonical '
+        'original intents/receipts/audit/wake. Same-ID manage retries are WAL-read-only, return exact original '
+        'replies and execute no second native counter step. Synthetic build provenance, not publication proof.'),
     'native-pause-single-step': (
         'Actual hub.start/manage.pause/manage.step execute the qualified coglet-counter through native WAMR twice; '
         'exact retry returns the original receipt without a third guest step. Independent original-WAL oracle checks '
@@ -220,6 +236,8 @@ def expected(case, wasm):
         req = item.get('send')
         if req is None:
             continue
+        req = dict(req, method={'debug.pause': 'manage.pause', 'debug.step': 'manage.step'}.get(
+            req['method'], req['method']))
         op, method = req['correlation_id'], req['method']
         if op in seen:
             if seen[op] != req:

@@ -50,10 +50,32 @@ still return the exact canonical read after the refusal, before clean peer EOF.
 Three runtime-direction removed-Git cases apply that same observer/control.
 No observer opens the WAL via production recovery before these comparisons.
 
+Seventeen further supplemental cases extend that runtime direction:
+
+- One scoped `debug.read` positive uses a genuinely provisioned actor+ticket.
+- Fifteen before-cutoff denials cover wrong-actor, ended-ticket, missing-ticket
+  and read-only-actor method isolation across read/write/pause/step (read-only
+  `read` is deliberately not a denial). Every alias refusal is followed by the
+  canonical spelling with the SAME operation ID and otherwise identical request,
+  then an authorized canonical read on the same connection. All denials require
+  exact non-disclosing `permission_denied` objects, no original WAL append, and
+  unchanged independently reopened authority/router tables. All four canonical
+  methods were actually granted before ending the fixture ticket;
+  a read-only scope is not mislabelled as a revoked mutation grant.
+- One native WAMR case sends `debug.pause` and `debug.step` before cutoff under
+  canonical-only grants, then retries each with its same-ID canonical spelling.
+  The responder Session time is explicitly 1803513599 after valid signed setup;
+  the independent DeviceHandler authority clock remains 1800000000. The original
+  replies must match exactly and both retries must preserve original WAL bytes.
+  The neutral Python model and retired original-WAL reader require one real
+  counter step, one canonical `runtime.manage_step` wake/journal/log, and exactly
+  two canonical receiver operations with four queued/applied audit records.
+  Counter execution is native; publication provenance remains synthetic setup.
+
 `removed-method-and-version-refusal` stays in `additional_pending`. Still needed:
 full typed unknown-method policy (the observed resets do NOT qualify normative
-`invalid_argument`), router-responder dated-clock coverage, and the remaining
-positive/authority matrix for all dated aliases. Current debug.* names are
+`invalid_argument`), router-responder dated-clock coverage, and further delegated
+and grant-generation/expiry/revocation authority controls. Current debug.* names are
 temporary dated aliases, not unconditionally removed methods. The backend
 listeners still use system-clock Sessions; runtime responder fixture clock proof
 does not pretend to change their clock. This raw accepted-connection sender seam

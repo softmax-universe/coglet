@@ -76,7 +76,7 @@ class Router2GateTests(unittest.TestCase):
 
     def test_full_legacy_inventory_and_explicit_pending(self):
         active, pending = gate.inventory()
-        self.assertEqual(len(active), 86)
+        self.assertEqual(len(active), 103)
         self.assertEqual(len(pending), 11)
         self.assertNotIn("queue-backpressure", pending)
         self.assertNotIn("inbox-boundary-queued", pending)
@@ -181,7 +181,7 @@ class Router2GateTests(unittest.TestCase):
             with patch.object(generator, "ROOT", destination):
                 generator.generate()
             generated = sorted(destination.rglob("*.json"))
-            self.assertEqual(len(generated), 32)  # 18 manage + 13 runtime refusal cases + expected state
+            self.assertEqual(len(generated), 48)  # 18 manage + 29 runtime cases + expected state
             for item in generated:
                 relative = item.relative_to(destination)
                 self.assertEqual(item.read_bytes(), (ROOT / relative).read_bytes(), str(relative))
@@ -196,7 +196,7 @@ class Router2GateTests(unittest.TestCase):
             methods = {s["send"]["method"] for s in body["steps"] if "send" in s}
             if name.startswith("runtime-"):
                 self.assertLessEqual(methods, {"manage.read", "manage.write", "debug.read", "debug.write",
-                                               "debug.pause", "debug.step", "hub.git.push", "hub.git.fetch", "hub.git.refs"})
+                                               "debug.pause", "debug.step", "manage.pause", "manage.step", "hub.git.push", "hub.git.fetch", "hub.git.refs"})
                 continue  # historical/alias requests intentionally are not canonical new-client inputs
             self.assertLessEqual(methods, {"manage.read", "manage.write", "hub.status", "hub.inbox", "manage.step"}, name)
             self.assertFalse(any("debug" in m for m in methods), name)
@@ -220,7 +220,7 @@ class Router2GateTests(unittest.TestCase):
         active, pending = gate.inventory()
         self.assertIn("removed-method-and-version-refusal", pending)
         names = {n for n in active if n.startswith("runtime-")}
-        self.assertEqual(len(names), 13)
+        self.assertEqual(len(names), 29)
         expected = json.loads((ROOT / "crates/coglet-runtime/examples/support/router2-manage-expected.json").read_text())
         for name in names:
             body = json.loads((ROOT / f"conformance/hub2/{name}.json").read_text())
@@ -241,6 +241,54 @@ class Router2GateTests(unittest.TestCase):
         self.assertEqual(original['scope']['method'], 'manage.write')
         self.assertTrue(all(a['method'] == 'manage.write' for a in want['audit']))
         self.assertEqual(len(want['audit']), 2)
+
+    def test_alias_authority_cases_keep_original_scope_and_native_canonical_custody(self):
+        expected = json.loads((ROOT / 'crates/coglet-runtime/examples/support/router2-manage-expected.json').read_text())
+        suffixes = ('read', 'write', 'pause', 'step')
+        denied = []
+        for suffix in suffixes:
+            for scope in ('actor-isolation', 'ended-ticket', 'missing-ticket', 'read-only-actor'):
+                if suffix == 'read' and scope == 'read-only-actor':
+                    continue
+                name = f'runtime-alias-{suffix}-{scope}'
+                denied.append(name)
+                body = json.loads((ROOT / f'conformance/hub2/{name}.json').read_text())
+                sends = [step['send'] for step in body['steps'] if 'send' in step]
+                self.assertEqual([r['method'] for r in sends], ['debug.' + suffix, 'manage.' + suffix, 'manage.read'])
+                self.assertEqual(dict(sends[0], method='manage.' + suffix), sends[1])
+                where = sends[0]['params'] if suffix == 'write' else sends[0]['context']
+                self.assertEqual(where['actor'], expected['foreign_actor'] if scope == 'read-only-actor' else expected['target'])
+                if scope == 'actor-isolation':
+                    self.assertEqual(where['ticket'], '77' * 16)
+                elif scope == 'ended-ticket':
+                    self.assertEqual(where['ticket'], '88' * 16)
+                else:
+                    self.assertNotIn('ticket', where)
+                matches = [s['match'] for s in body['steps'] if 'match' in s]
+                self.assertEqual([m['error.code'] for m in matches[:2]], ['permission_denied'] * 2)
+                want = expected['cases'][name]
+                self.assertEqual(want['operations'], {})
+                self.assertEqual(want['audit'], [])
+                self.assertEqual(want['changes'], [])
+                self.assertEqual(want['files'], want['base_files'])
+        self.assertEqual(len(denied), 15)
+        import importlib.util
+        spec = importlib.util.spec_from_file_location('native_alias_model', ROOT / 'crates/coglet-runtime/tools/generate_router2_native_cases.py')
+        assert spec is not None and spec.loader is not None
+        model = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(model)
+        want = model.expected('native-alias-pause-step-canonical-retry', b'component model control only')
+        self.assertEqual(want['steps'], 1)
+        self.assertEqual(len(want['records']), 1)
+        self.assertEqual(want['records'][0]['event']['kind'], 'runtime.manage_step')
+        self.assertEqual(len(want['receiver']['operations']), 2)
+        self.assertEqual(len(want['receiver']['audit']), 4)
+        self.assertEqual(want['managed']['operations'].keys(), {model.cid(0x10)})
+        for op in want['receiver']['operations'].values():
+            self.assertIn(op['scope']['method'], ('manage.pause', 'manage.step'))
+            self.assertEqual(op['request']['method'], op['scope']['method'])
+            self.assertEqual(op['intent'], model.intent(op['request']))
+        self.assertTrue(all('debug' not in a['method'] for a in want['receiver']['audit']))
 
     def test_inbox_original_identity_and_wake_are_independently_expected(self):
         expected = json.loads((ROOT / "crates/coglet-runtime/examples/support/router2-manage-expected.json").read_text())
@@ -355,7 +403,7 @@ class Router2GateTests(unittest.TestCase):
             with patch.object(generator, "ROOT", destination):
                 generator.generate()
             generated = sorted(destination.rglob("*.json"))
-            self.assertEqual(len(generated), 3)
+            self.assertEqual(len(generated), 4)
             for item in generated:
                 relative = item.relative_to(destination)
                 self.assertEqual(item.read_bytes(), (ROOT / relative).read_bytes(), str(relative))
@@ -363,10 +411,12 @@ class Router2GateTests(unittest.TestCase):
         for name in generator.CASES:
             body = json.loads((ROOT / f"conformance/hub2/{name}.json").read_text())
             sends = [s["send"] for s in body["steps"] if "send" in s]
-            self.assertLessEqual({s["method"] for s in sends}, allowed, name)
+            self.assertLessEqual({s["method"] for s in sends},
+                                 allowed | {"debug.pause", "debug.step"} if name == "native-alias-pause-step-canonical-retry" else allowed, name)
             for request in sends:
                 self.assertIn("actor", request["context"], name)
-                self.assertNotIn("debug", request["method"], name)
+                if name != "native-alias-pause-step-canonical-retry":
+                    self.assertNotIn("debug", request["method"], name)
             # Wasm-dependent hashes/ids must not be baked into committed wire cases.
             self.assertNotIn("snapshot_hash", json.dumps(body), name)
             self.assertNotIn("live_tree", json.dumps(body), name)

@@ -19,7 +19,14 @@ use coglet_runtime::{DeviceConfig, DeviceHandler, TargetPin, digest};
 use iroh::{Endpoint, SecretKey, endpoint::presets};
 use serde_json::{Value, json};
 use sha2::{Digest, Sha256};
-use std::{collections::BTreeMap, sync::Arc, time::Duration};
+use std::{
+    collections::BTreeMap,
+    sync::{
+        Arc,
+        atomic::{AtomicU64, Ordering},
+    },
+    time::Duration,
+};
 use tokio::io::AsyncWriteExt;
 #[path = "../../coglet-mock/examples/support/router2_backend.rs"]
 pub mod backend;
@@ -33,6 +40,7 @@ const CASES: &[&str] = &[
     "native-pause-single-step",
     "native-single-step-requires-pause",
     "native-lifecycle-start-stop",
+    "native-alias-pause-step-canonical-retry",
 ];
 
 fn counter_wasm_path() -> Result<std::path::PathBuf, Error> {
@@ -194,10 +202,14 @@ async fn main() -> Result<(), Error> {
         root.path().join("unused-git-validator"),
         Arc::new(|| Some(NOW)),
     )?);
-    let device_session = Session::new(
+    // Setup and alias-acceptance clocks are distinct from receiver authority time.
+    let session_time = Arc::new(AtomicU64::new(NOW));
+    let read_time = session_time.clone();
+    let device_session = Session::with_clock(
         endpoint.connect(router.addr(), ALPN).await?,
         device,
         Role::Device,
+        Arc::new(move || Some(read_time.load(Ordering::Acquire))),
     )?;
     let serving = tokio::spawn(device_session.clone().serve(handler.clone()));
     let enrolled = device_session.request(json!({"method":"hub.enroll","target":null,"timeout_ms":2000,"correlation_id":"ff".repeat(16),"params":{"invite":invite,"offer":{"versions":["2.0"]}}})).await?;
@@ -231,6 +243,10 @@ async fn main() -> Result<(), Error> {
         .join("wal")
         .join(digest(target.as_bytes()))
         .join("state.wal");
+    if case == "native-alias-pause-step-canonical-retry" {
+        // Independently pinned normative cutoff, not the producer constant.
+        session_time.store(1_803_513_599, Ordering::Release);
+    }
     eprintln!("COGLET_ROUTER_READY");
     let mut input = tokio::io::stdin();
     let mut output = tokio::io::stdout();
@@ -282,7 +298,16 @@ async fn main() -> Result<(), Error> {
                     if std::fs::read(&wal)? != before {
                         return Err("exact retry appended to original WAL".into());
                     }
-                    if request != &frame || original != &reply {
+                    let canonical = |request: &Value| {
+                        let mut request = request.clone();
+                        request["method"] = match request["method"].as_str() {
+                            Some("debug.pause") => json!("manage.pause"),
+                            Some("debug.step") => json!("manage.step"),
+                            _ => request["method"].clone(),
+                        };
+                        request
+                    };
+                    if canonical(request) != canonical(&frame) || original != &reply {
                         return Err("original-ID retry did not reuse the original receipt".into());
                     }
                 }
