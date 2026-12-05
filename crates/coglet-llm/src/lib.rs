@@ -14,6 +14,7 @@ pub mod delivery;
 pub mod driver;
 pub mod http;
 mod policies;
+pub mod pool_http;
 pub mod realtime_token;
 pub mod recovery;
 #[cfg(feature = "runtime-authority")]
