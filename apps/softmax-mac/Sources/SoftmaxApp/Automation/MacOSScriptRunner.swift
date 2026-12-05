@@ -279,7 +279,8 @@ enum MacOSBoundedProcess {
             throw ExtensionSurfaceFailure.unavailable
         }
         var argv: [UnsafeMutablePointer<CChar>?] = ([path] + arguments).map { strdup($0) }
-        var env: [UnsafeMutablePointer<CChar>?] = ["PATH=/usr/bin:/bin", "HOME=\(NSHomeDirectory())", "LANG=en_US.UTF-8"].map { strdup($0) }
+        let environment: [String] = ["PATH=/usr/bin:/bin", "HOME=\(NSHomeDirectory())", "LANG=en_US.UTF-8"]
+        var env: [UnsafeMutablePointer<CChar>?] = environment.map { strdup($0) }
         defer { argv.forEach { free($0) }; env.forEach { free($0) } }
         guard argv.allSatisfy({ $0 != nil }), env.allSatisfy({ $0 != nil }) else { throw ExtensionSurfaceFailure.exhausted }
         argv.append(nil)
