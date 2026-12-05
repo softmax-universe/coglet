@@ -73,7 +73,8 @@ impl DeviceHandler {
         admit_manifest_with_profile(
             &manifest,
             &self.inner.config.catalog,
-            &self.inner.config.grants,
+            self.effective_grants(target)
+                .map_err(|_| PatchError::Invalid("grants owner"))?,
             self.pin(target)
                 .map_err(|_| PatchError::Invalid("target"))?
                 .contract_profile,

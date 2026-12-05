@@ -13,6 +13,13 @@
 //! guest through the handler's shared RuntimeService (not an adapter socket).
 #![cfg(target_os = "linux")]
 
+// Keep the finite composition positives in the existing required native Linux
+// lifecycle CI invocation. The standalone target also executes on macOS (the outer
+// Linux gate here is NOT credited as Apple execution).
+#[cfg(feature = "native-engine")]
+#[path = "multi_adapter_daemon.rs"]
+mod multi_adapter_daemon;
+
 #[path = "support/installed_basis.rs"]
 mod installed_basis;
 #[path = "support/patch_receipt_custody.rs"]
