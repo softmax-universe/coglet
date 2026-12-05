@@ -49,6 +49,14 @@ fn people_messaging_catalog_pins_closed_schemas_and_composes() {
         assert!(catalog.single_owner(kind));
         assert!(catalog.operation_pin(kind).is_some());
         catalog.check(kind, "event", false, &payload(kind)).unwrap();
+        if matches!(*kind, "messaging.chat_send" | "messaging.chat_receipt") {
+            let mut bad = payload(kind);
+            bad["request_id"] = json!(format!("{}\n", "1".repeat(32)));
+            assert!(
+                catalog.check(kind, "event", false, &bad).is_err(),
+                "newline {kind}"
+            );
+        }
         let mut bad = payload(kind);
         bad["owner"] = json!(OWNER);
         assert!(catalog.check(kind, "event", false, &bad).is_err(), "{kind}");

@@ -45,6 +45,25 @@ class SchemaLintTests(unittest.TestCase):
             path.write_text(r'{"pattern":"^[a-z]+(?![\\s\\S])"}')
             self.assertEqual(lint(root), [])
 
+    def test_catalog_ir_regexp_uses_whole_string_semantics(self):
+        import json
+        with tempfile.TemporaryDirectory() as td:
+            root = Path(td)
+            (root / 'spec').mkdir()
+            path = root / 'spec/messaging.catalog.v1.json'
+            rule = {'op': 'regexp', 'pattern': '^[0-9a-f]{32}$'}
+            path.write_text(json.dumps({'rules': {'correlation-id': rule}}))
+            self.assertEqual(lint(root), [])
+            # No-witness IR still fails closed, rather than skipping catalog rules.
+            path.write_text(json.dumps({'rules': {'id': {'op': 'regexp', 'pattern': '(?!)'}}}))
+            self.assertEqual(lint(root)[0]['kind'], 'pattern-no-positive-witness')
+            # JSON Schema annotations cannot opt into IR matching semantics.
+            path.write_text(json.dumps({'$defs': {'id': rule}}))
+            self.assertEqual(lint(root)[0]['kind'], 'pattern-trailing-newline')
+            path.unlink()
+            (root / 'spec/ordinary.schema.json').write_text(json.dumps({'rules': {'id': rule}}))
+            self.assertEqual(lint(root)[0]['kind'], 'pattern-trailing-newline')
+
     def test_intrinsic_lf_is_not_an_anchor_bypass(self):
         import json
         with tempfile.TemporaryDirectory() as td:
