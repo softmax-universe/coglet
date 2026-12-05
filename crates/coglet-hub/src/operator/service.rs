@@ -170,11 +170,16 @@ impl Provisioning {
         })
     }
 }
+mod current_session;
+pub use current_session::CurrentSession;
+
 pub struct Service {
     kernel: Kernel,
     provisioning: Option<Provisioning>,
     executor: Option<Executor>,
     sessions: Arc<Mutex<BTreeMap<String, (u64, Session)>>>,
+    // Access only under sessions, in that order. Retirement is irreversible.
+    session_lifetimes: Mutex<BTreeMap<String, Arc<std::sync::atomic::AtomicBool>>>,
     observers: Arc<Mutex<Observers>>,
     observation_observers: Arc<Mutex<ObservationObservers>>,
     observation: Option<Arc<ObservationPolicy>>,
@@ -191,6 +196,7 @@ impl Service {
             provisioning: Some(provisioning),
             executor: None,
             sessions: Arc::new(Mutex::new(BTreeMap::new())),
+            session_lifetimes: Mutex::default(),
             observers: Arc::new(Mutex::new(BTreeMap::new())),
             observation_observers: Arc::default(),
             observation: None,
@@ -207,6 +213,7 @@ impl Service {
             provisioning: None,
             executor: None,
             sessions: Arc::new(Mutex::new(BTreeMap::new())),
+            session_lifetimes: Mutex::default(),
             observers: Arc::new(Mutex::new(BTreeMap::new())),
             observation_observers: Arc::default(),
             observation: None,
@@ -233,6 +240,13 @@ impl Service {
             .get(&session.peer().to_string())
             .is_none_or(|(old, _)| *old <= token)
         {
+            let mut lifetimes = self.session_lifetimes.lock().map_err(|_| Error::Denied)?;
+            if let Some(old) = lifetimes.insert(
+                session.peer().to_string(),
+                Arc::new(std::sync::atomic::AtomicBool::new(true)),
+            ) {
+                old.store(false, std::sync::atomic::Ordering::Release);
+            }
             sessions.insert(session.peer().to_string(), (token, session));
         }
         self.wake.notify_one();
@@ -254,6 +268,15 @@ impl Service {
                 .get(&peer.to_string())
                 .is_some_and(|(old, _)| *old == token)
         {
+            // Poison is a refusal for consumers. Still retire all pins before
+            // removing the entry; no callback runs under this second mutex.
+            let mut lifetimes = self
+                .session_lifetimes
+                .lock()
+                .unwrap_or_else(|e| e.into_inner());
+            if let Some(old) = lifetimes.remove(&peer.to_string()) {
+                old.store(false, std::sync::atomic::Ordering::Release);
+            }
             sessions.remove(&peer.to_string());
         }
     }
