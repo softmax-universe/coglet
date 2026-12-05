@@ -11,6 +11,7 @@ import os
 import re
 import signal
 import subprocess
+import sys
 import time
 
 # Stricter than rust-core's three-hour job limit; leave time to upload evidence.
@@ -112,6 +113,23 @@ def validate_run(output, names):
         raise ValueError("foundation execution missing, duplicated, filtered, skipped or failed")
 
 
+def progress(message):
+    """Best-effort bounded console hint; raw files, not console, are evidence."""
+    try:
+        fd = sys.stdout.fileno()
+    except (AttributeError, OSError):
+        return
+    blocking = os.get_blocking(fd)
+    try:
+        os.set_blocking(fd, False)
+        try:
+            os.write(fd, (message + "\n").encode("utf-8")[:4096])
+        except OSError:
+            pass
+    finally:
+        os.set_blocking(fd, blocking)
+
+
 def run_logged(label, args, *, cwd, env, evidence,
                timeout: float = COMMAND_TIMEOUT_SECONDS):
     """Retain raw, separate streams *during* execution, including partial writes.
@@ -122,7 +140,7 @@ def run_logged(label, args, *, cwd, env, evidence,
     existing always() artifact upload. Bytes still buffered inside a child
     cannot be recovered. Only successfully completed stdout is validated.
     """
-    print("+ " + " ".join(args), flush=True)
+    progress("+ " + " ".join(args))
     stdout_path = evidence / f"{label}.log"
     stderr_path = evidence / f"{label}.stderr.log"
 
@@ -147,15 +165,25 @@ def run_logged(label, args, *, cwd, env, evidence,
                     pass
                 # Do not let even cleanup turn into an unbounded wait.
                 child.wait(timeout=5)
-        output = stdout_path.read_bytes().decode("utf-8")
-        print(output, end="", flush=True)
-        # Diagnostics never supply or repair a validated libtest stdout line.
-        print(stderr_path.read_bytes().decode("utf-8"), end="", flush=True)
+        # Never bulk-replay logs to a potentially stalled console pipe.
+        # Diagnostics remain separate and cannot supply validated outcomes.
         if child.returncode:
             raise subprocess.CalledProcessError(child.returncode, args)
-        return output
+        return stdout_path.read_bytes().decode("utf-8")
     finally:
         signal.signal(signal.SIGTERM, previous)
+
+
+def write_manifest(run, evidence, counts, deadline):
+    head = run("source-head", ["git", "rev-parse", "HEAD"]).strip()
+    dirty = bool(run("source-status", ["git", "status", "--porcelain", "--untracked-files=no"]))
+    if os.environ.get("GITHUB_ACTIONS") == "true" and dirty:
+        raise ValueError("foundation CI source changed during execution")
+    manifest = {"head": head, "dirty": dirty, "counts": counts, "qualification": "foundation-only; H-private withheld"}
+    if time.monotonic() >= deadline:
+        raise subprocess.TimeoutExpired("foundation manifest", FOUNDATION_TIMEOUT_SECONDS)
+    (evidence / "manifest.json").write_text(json.dumps(manifest, indent=2) + "\n")
+    progress(json.dumps(manifest))
 
 
 def main():
@@ -199,13 +227,7 @@ def main():
     run("wire-build", ["cargo", "build", "--locked", "-p", "coglet-runtime",
                        "--features", "private-ownership-foundation", "--example", "private_observation_peer"])
     run("wire", ["python3", "scripts/ci/check_private_wire.py", "--evidence", str(evidence / "wire")])
-    head = subprocess.check_output(["git", "rev-parse", "HEAD"], cwd=ROOT, text=True).strip()
-    dirty = bool(subprocess.check_output(["git", "status", "--porcelain", "--untracked-files=no"], cwd=ROOT, text=True))
-    if os.environ.get("GITHUB_ACTIONS") == "true" and dirty:
-        raise ValueError("foundation CI source changed during execution")
-    manifest = {"head": head, "dirty": dirty, "counts": counts, "qualification": "foundation-only; H-private withheld"}
-    (evidence / "manifest.json").write_text(json.dumps(manifest, indent=2) + "\n")
-    print(json.dumps(manifest), flush=True)
+    write_manifest(run, evidence, counts, deadline)
 
 
 if __name__ == "__main__":

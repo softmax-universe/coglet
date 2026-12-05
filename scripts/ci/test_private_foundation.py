@@ -139,6 +139,32 @@ class FoundationInventoryTests(unittest.TestCase):
             self.assertEqual((root / "killed.log").read_bytes(), b"test killed ... ")
             self.assertEqual((root / "killed.stderr.log").read_bytes(), b"raw failure")
 
+    def test_stalled_console_cannot_block_retention_or_failure(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            code = "import os; os.write(1,b'x'*1048576); os.write(2,b'raw stderr'); raise SystemExit(7)"
+            wrapper = (
+                "import os,sys; from pathlib import Path; "
+                f"sys.path.insert(0,{str(Path(__file__).resolve().parent)!r}); "
+                "from check_private_foundation import run_logged; "
+                # Fill our unread stdout pipe before run_logged emits its hint.
+                "os.set_blocking(1,False)\n"
+                "while True:\n"
+                "    try: os.write(1,b'x'*4096)\n"
+                "    except BlockingIOError: break\n"
+                "os.set_blocking(1,True)\n"
+                f"run_logged('console',{[sys.executable, '-c', code]!r},cwd=Path.cwd(),env=dict(os.environ),evidence=Path.cwd(),timeout=.5)"
+            )
+            with subprocess.Popen([sys.executable, "-c", wrapper], cwd=root,
+                                  stdout=subprocess.PIPE, stderr=subprocess.DEVNULL) as child:
+                try:
+                    self.assertNotEqual(child.wait(timeout=5), 0)
+                finally:
+                    if child.poll() is None:
+                        child.kill()
+            self.assertEqual((root / "console.log").read_bytes(), b'x' * 1048576)
+            self.assertEqual((root / "console.stderr.log").read_bytes(), b'raw stderr')
+
     def test_success_retains_unmodified_split_writes(self):
         with tempfile.TemporaryDirectory() as root, contextlib.redirect_stdout(io.StringIO()):
             root = Path(root)
@@ -148,6 +174,34 @@ class FoundationInventoryTests(unittest.TestCase):
             self.assertEqual(output, "test a ... ok\n")
             self.assertEqual((root / "split.log").read_bytes(), b"test a ... ok\n")
             self.assertEqual((root / "split.stderr.log").read_bytes(), b"fd2")
+
+    def test_blocked_source_metadata_never_publishes_manifest(self):
+        with tempfile.TemporaryDirectory() as directory, contextlib.redirect_stdout(io.StringIO()):
+            root = Path(directory)
+            # A real deliberately blocked git executable, not a mocked wait.
+            git = root / "git"
+            git.write_text(f"#!{sys.executable}\nimport os,time\nos.write(1,b'partial source metadata')\ntime.sleep(60)\n")
+            git.chmod(0o700)
+            env = dict(os.environ, PATH=str(root) + os.pathsep + os.environ["PATH"])
+
+            def run(label, args):
+                return run_logged(label, args, cwd=root, env=env, evidence=root, timeout=.2)
+
+            with self.assertRaises(subprocess.TimeoutExpired):
+                checker.write_manifest(run, root, {}, time.monotonic() + 1)
+            self.assertEqual((root / "source-head.log").read_bytes(), b'partial source metadata')
+            self.assertFalse((root / "manifest.json").exists())
+
+    def test_expired_deadline_refuses_manifest_after_metadata(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            # Real completed metadata commands; no foundation success claimed.
+            def run(label, args):
+                return run_logged(label, args, cwd=checker.ROOT, env=dict(os.environ), evidence=root)
+
+            with self.assertRaises(subprocess.TimeoutExpired):
+                checker.write_manifest(run, root, {}, time.monotonic() - 1)
+            self.assertFalse((root / "manifest.json").exists())
 
     def test_failed_repeat_removes_old_manifest_and_deadline_is_finite(self):
         with tempfile.TemporaryDirectory() as root:

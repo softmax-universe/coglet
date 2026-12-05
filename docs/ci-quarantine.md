@@ -69,6 +69,10 @@ but already-written raw files survive and runner orphan cleanup remains required
 Child-internal buffered bytes and destroyed runners cannot be recovered by this
 mechanism. A failed repeat removes an old top-level success manifest before any
 command starts; raw logs alone never qualify a successful foundation run.
+Console output is limited to best-effort nonblocking hints rather than bulk log
+replay, so a stalled console consumer cannot hold up command completion. Final
+Git metadata commands use the same bounded runner; manifest publication rechecks
+the shared deadline.
 
 ## Stress runs are not required checks
 
