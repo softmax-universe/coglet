@@ -502,7 +502,12 @@ async fn proof(miss_observation: bool, budget_failure: bool) {
         match kernel.check_promotion_probation(&supervisor).await.unwrap() {
             SupervisionDecision::Observing => {}
             SupervisionDecision::Stable => break,
-            other => panic!("authentic native probation refused: {other:?}"),
+            other => {
+                let _ = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+                    history::retain_refusal(&db, &operation);
+                }));
+                panic!("authentic native probation refused: {other:?}");
+            }
         }
     }
     let state: (String, String, String) = db

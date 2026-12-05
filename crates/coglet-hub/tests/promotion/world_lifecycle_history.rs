@@ -69,6 +69,44 @@ pub(super) async fn missed_observation(
     );
 }
 
+pub(super) fn retain_refusal(db: &rusqlite::Connection, operation: &str) {
+    // Terminal-only diagnostics: no I/O in a measured healthy observation path.
+    let mut query = db.prepare("SELECT decision,snapshot,health FROM promotion_probation_history WHERE operation=?1 ORDER BY sequence").unwrap();
+    let rows: Vec<Value> = query
+        .query_map([operation], |r| {
+            let snapshot: Option<Vec<u8>> = r.get(1)?;
+            let health: Option<Vec<u8>> = r.get(2)?;
+            Ok(json!({"decision":r.get::<_,String>(0)?,
+            "snapshot":snapshot.map(|v|serde_json::from_slice::<Value>(&v).unwrap()),
+            "health":health.map(|v|serde_json::from_slice::<Value>(&v).unwrap())}))
+        })
+        .unwrap()
+        .map(Result::unwrap)
+        .collect();
+    let mut query = db
+        .prepare(
+            "SELECT record FROM audit WHERE json_extract(record,'$.operation_id')=?1 ORDER BY id",
+        )
+        .unwrap();
+    let audit: Vec<Value> = query
+        .query_map([operation], |r| r.get::<_, String>(0))
+        .unwrap()
+        .map(|r| serde_json::from_str(&r.unwrap()).unwrap())
+        .collect();
+    eprintln!(
+        "native probation terminal refusal: last={:?}; audit={:?}",
+        rows.last(),
+        audit.last()
+    );
+    if let Some(root) = std::env::var_os("COGLET_M3_EVIDENCE_DIR") {
+        std::fs::create_dir_all(&root).unwrap();
+        super::write(
+            &std::path::PathBuf::from(root).join("probation-refused.json"),
+            &json!({"operation":operation,"history":rows,"audit":audit}),
+        );
+    }
+}
+
 pub(super) fn healthy_history(db: &rusqlite::Connection, operation: &str) -> Vec<Value> {
     let mut query = db.prepare("SELECT decision,snapshot,health FROM promotion_probation_history WHERE operation=?1 ORDER BY sequence").unwrap();
     let history: Vec<Value> = query
@@ -89,8 +127,40 @@ pub(super) fn healthy_history(db: &rusqlite::Connection, operation: &str) -> Vec
     let mut previous = start;
     let mut max_gap = 0;
     let mut max_age = 0;
+    let mut sequence = 0;
+    let producer = &history[0]["health"]["result"]["producer_instance"];
     for row in &history {
         let reducer = &row["snapshot"]["reducer"];
+        let sample = &row["health"]["result"];
+        let water = &row["snapshot"]["water"];
+        assert_eq!(sample["target"], reducer["coglet"]);
+        assert_eq!(
+            sample["generation"].as_u64().unwrap(),
+            decimal(&reducer["generation"])
+        );
+        assert_eq!(sample["commit"], reducer["commit"]);
+        assert_eq!(sample["producer_instance"], *producer);
+        assert_eq!(water["producer"], *producer);
+        let next_sequence = sample["observation_sequence"].as_u64().unwrap();
+        assert!(next_sequence > sequence);
+        assert_eq!(decimal(&water["sequence"]), next_sequence);
+        sequence = next_sequence;
+        for field in ["attempted", "committed", "failed", "budget_exceeded"] {
+            assert_eq!(
+                sample["counters"][field], 0,
+                "idle native health, not workload qualification"
+            );
+            assert_eq!(decimal(&water[field]), 0);
+        }
+        assert_eq!(sample["lifecycle"], "running");
+        assert_eq!(sample["output_lease_state"], "enabled");
+        assert_eq!(sample["attempt_fence"], "clear");
+        assert_eq!(sample["code_pending"], false);
+        assert_eq!(reducer["last_sample"]["healthy"], true);
+        assert_eq!(
+            decimal(&reducer["last_sample"]["at"]),
+            decimal(&reducer["last_now"])
+        );
         assert_eq!(reducer["limits"]["window_ms"], 1000);
         assert_eq!(reducer["limits"]["health_interval_ms"], 10);
         assert_eq!(reducer["limits"]["health_timeout_ms"], 100);

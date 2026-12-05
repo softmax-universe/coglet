@@ -1,8 +1,39 @@
-//! Native counter equality through the installed shared RuntimeService. This
-//! deliberate host seam bypasses surface authentication/native scheduling and
-//! cannot establish production streaming; it never injects producer counters.
+//! Real commits use the authenticated surface and normal native scheduler.
+//! Deliberate malformed-input/compute aborts use the direct installed host seam;
+//! these failure controls do NOT establish surface-qualified failure injection.
 use super::*;
-use coglet_runtime::NativeEngine;
+use coglet_runtime::{NativeEngine, RuntimeService};
+#[path = "world_surface.rs"]
+mod surface;
+
+async fn native_attempt(
+    pilot: &mut Option<surface::Pilot>,
+    service: &Arc<Mutex<RuntimeService>>,
+    engine: &mut NativeEngine,
+    context: &Value,
+    target: &str,
+    sequence: usize,
+    payload: Value,
+) -> Value {
+    if payload["done"] == true
+        && let Some(pilot) = pilot
+    {
+        return pilot.attempt(service, sequence, payload).await;
+    }
+    let mut service = service.lock().unwrap();
+    let now = service.supervised_now().unwrap();
+    let mut context = context.clone();
+    context["logical_time"] = json!(now);
+    service
+        .enqueue(json!({"source":target,"seq":sequence,"logical_time":now,
+        "kind":"sim.gridbot_state","payload":payload,
+        "correlation_id":format!("{sequence:032x}")}))
+        .unwrap();
+    service
+        .run_next(&context, engine)
+        .unwrap()
+        .expect("actual installed native guest entry")
+}
 
 fn require_decision(
     decision: SupervisionDecision,
@@ -68,7 +99,7 @@ pub(super) async fn cold_embedding(
             grants: config["grants"].clone(),
             kill_switch: Some(root.join("kill.json")),
             targets: serde_json::from_value(config["targets"].clone()).unwrap(),
-            adapter: None,
+            adapter: Some(surface::adapter(root, target)),
             profile: Some(serde_json::from_value(config["profile"].clone()).unwrap()),
         },
         Authority::open(root.join("device.db")).unwrap(),
@@ -194,7 +225,12 @@ pub(super) async fn exercise(
         .unwrap();
     assert_eq!(first.result().counters().failed, 0);
     assert_eq!(first.result().counters().budget_exceeded, 0);
-    // Prepare the exact installed engine before starting the single unchanged
+    let mut pilot = if budget_failure {
+        None
+    } else {
+        Some(surface::Pilot::connect(handler, target).await)
+    };
+    // Prepare the exact installed engine and surface before the single unchanged
     // probation deadline. This is not a fresh authority or a restarted window.
     assert!(matches!(
         kernel
@@ -206,19 +242,18 @@ pub(super) async fn exercise(
     let mut journals = Vec::new();
     // First produce an actual committed no-op in this same installed generation.
     // No output grant is needed; this is a terminal event for the existing pilot.
-    {
-        let mut service = service.lock().unwrap();
-        let now = service.supervised_now().unwrap();
-        let mut context = context.clone();
-        context["logical_time"] = json!(now);
-        service
-            .enqueue(json!({"source":target,"seq":1,"logical_time":now,
-            "kind":"sim.gridbot_state","payload":{"done":true},"correlation_id":"01".repeat(16)}))
-            .unwrap();
-        let result = service.run_next(&context, &mut engine).unwrap().unwrap();
-        assert_eq!(result["journal"]["status"], "committed", "{result}");
-        journals.push(result);
-    }
+    let result = native_attempt(
+        &mut pilot,
+        &service,
+        &mut engine,
+        &context,
+        target,
+        1,
+        json!({"done":true}),
+    )
+    .await;
+    assert_eq!(result["journal"]["status"], "committed", "{result}");
+    journals.push(result);
     tokio::time::sleep(Duration::from_millis(10)).await;
     require_decision(
         kernel.check_promotion_probation(supervisor).await.unwrap(),
@@ -235,21 +270,16 @@ pub(super) async fn exercise(
         context["budgets"]["compute"] = json!(1);
     }
     for failed in 1..=failures {
-        let result = {
-            let mut service = service.lock().unwrap();
-            let now = service.supervised_now().unwrap();
-            let mut context = context.clone();
-            context["logical_time"] = json!(now);
-            service
-                .enqueue(json!({"source":target,"seq":failed+1,"logical_time":now,
-                "kind":"sim.gridbot_state","payload":{},
-                "correlation_id":format!("{:032x}",failed+1)}))
-                .unwrap();
-            service
-                .run_next(&context, &mut engine)
-                .unwrap()
-                .expect("actual guest entry")
-        };
+        let result = native_attempt(
+            &mut pilot,
+            &service,
+            &mut engine,
+            &context,
+            target,
+            journals.len() + 1,
+            json!({}),
+        )
+        .await;
         assert_eq!(result["journal"]["status"], "aborted", "{result}");
         assert_eq!(
             result["journal"]["failure"]["kind"],
@@ -264,7 +294,31 @@ pub(super) async fn exercise(
         tokio::time::sleep(Duration::from_millis(10)).await;
         let decision = kernel.check_promotion_probation(supervisor).await.unwrap();
         require_decision(decision, failed == failures, db, operation);
+        if failed == 1 && !budget_failure {
+            // A later real commit must not reset prior native failures. Keep
+            // the original single window and cumulative threshold unchanged.
+            let result = native_attempt(
+                &mut pilot,
+                &service,
+                &mut engine,
+                &context,
+                target,
+                journals.len() + 1,
+                json!({"done":true}),
+            )
+            .await;
+            assert_eq!(result["journal"]["status"], "committed", "{result}");
+            journals.push(result);
+            tokio::time::sleep(Duration::from_millis(10)).await;
+            require_decision(
+                kernel.check_promotion_probation(supervisor).await.unwrap(),
+                false,
+                db,
+                operation,
+            );
+        }
     }
+    let committed = if budget_failure { 1 } else { 2 };
     let (reason, snapshot, health): (String, Vec<u8>, Vec<u8>) = db.query_row(
         "SELECT json_extract(a.record,'$.reason'),h.snapshot,h.health FROM promotion_probation_history h JOIN audit a ON json_extract(a.record,'$.operation_id')=h.operation AND json_extract(a.record,'$.method')='operator.promotion_probation' WHERE h.operation=?1 ORDER BY h.sequence DESC,a.id DESC LIMIT 1",
         [operation], |r| Ok((r.get(0)?,r.get(1)?,r.get(2)?))).unwrap();
@@ -277,8 +331,11 @@ pub(super) async fn exercise(
         if budget_failure { "1" } else { "0" }
     );
     assert_eq!(health["result"]["counters"]["failed"], failures);
-    assert_eq!(health["result"]["counters"]["attempted"], failures + 1);
-    assert_eq!(health["result"]["counters"]["committed"], 1);
+    assert_eq!(
+        health["result"]["counters"]["attempted"],
+        failures + committed
+    );
+    assert_eq!(health["result"]["counters"]["committed"], committed);
     assert_eq!(
         health["result"]["counters"]["budget_exceeded"],
         u64::from(budget_failure)
@@ -286,10 +343,49 @@ pub(super) async fn exercise(
     assert_eq!(health["result"]["output_lease_state"], "enabled");
     assert_eq!(health["result"]["lifecycle"], "running");
     assert_eq!(health["result"]["attempt_fence"], "clear");
+    let mut query = db.prepare("SELECT snapshot,health FROM promotion_probation_history WHERE operation=?1 ORDER BY sequence").unwrap();
+    let history: Vec<Value> = query
+        .query_map([operation], |r| {
+            let snapshot: Vec<u8> = r.get(0)?;
+            let health: Vec<u8> = r.get(1)?;
+            Ok(
+                json!({"snapshot":serde_json::from_slice::<Value>(&snapshot).unwrap(),
+            "health":serde_json::from_slice::<Value>(&health).unwrap()}),
+            )
+        })
+        .unwrap()
+        .map(Result::unwrap)
+        .collect();
+    let expected: &[[u64; 4]] = if budget_failure {
+        &[[0, 0, 0, 0], [1, 1, 0, 0], [2, 1, 1, 1]]
+    } else {
+        &[
+            [0, 0, 0, 0],
+            [1, 1, 0, 0],
+            [2, 1, 1, 0],
+            [3, 2, 1, 0],
+            [4, 2, 2, 0],
+            [5, 2, 3, 0],
+        ]
+    };
+    assert_eq!(history.len(), expected.len());
+    for (row, expected) in history.iter().zip(expected) {
+        for (field, expected) in ["attempted", "committed", "failed", "budget_exceeded"]
+            .into_iter()
+            .zip(expected)
+        {
+            assert_eq!(row["health"]["result"]["counters"][field], *expected);
+            assert_eq!(row["snapshot"]["water"][field], expected.to_string());
+        }
+        assert_eq!(
+            row["snapshot"]["reducer"]["consecutive_failures"], "0",
+            "running enabled health is distinct from cumulative native step failures"
+        );
+    }
     eprintln!(
         "actual native failures reached exactly {failures}, budget_failure={budget_failure}; durable probation_limit, not revoked health"
     );
-    json!({"reason":reason,"snapshot":snapshot,"health":health,"journals":journals,
+    json!({"reason":reason,"snapshot":snapshot,"health":health,"journals":journals,"history":history,
         "effective_budgets":context["budgets"],"declared_budgets":manifest["budgets"],
-        "entry":"direct shared installed RuntimeService; no surface or scheduler claim"})
+        "entry":if budget_failure {"direct shared installed RuntimeService; budget surface/scheduler gap retained"} else {"commits via UID-authenticated surface/native scheduler; guest-return failures via direct installed host seam"}})
 }

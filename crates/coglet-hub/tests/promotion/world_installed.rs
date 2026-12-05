@@ -38,6 +38,8 @@ async fn native_cartpole_world_rejection_preserves_receiver_basis() {
     .expect("bounded fresh world and installed refusal");
 }
 
+#[path = "world_admission_atomic.rs"]
+mod admission_atomic;
 #[path = "world_late_ack.rs"]
 mod late_ack;
 
@@ -259,6 +261,19 @@ pub async fn exercise(
             &original
         );
     }
+    admission_atomic::prove(
+        kernel,
+        root,
+        handler,
+        target,
+        &reader,
+        &original,
+        &caller,
+        &proposal,
+        authority.clone(),
+        evidence_label,
+    )
+    .await;
     let proposed = coglet_proto::wire::decode(
         &kernel
             .promotion_request(

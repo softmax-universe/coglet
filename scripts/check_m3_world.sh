@@ -40,14 +40,17 @@ export COGLET_SANDBOX_PROOF="$private/tools/coglet-sandbox-proof"
 export COGLET_TEST_COGLETD="$private/tools/cogletd"
 export COGLET_R3_GITHUB_CLIENT="${COGLET_R3_GITHUB_CLIENT:-$(command -v gh)}"
 cargo test --locked -p coglet-hub --features r3-qualification --test m3_world -- --nocapture
-cargo test --locked -p coglet-hub --features r3-qualification --test operator_saga world_installed:: -- --list > "$private/installed.list"
+# Storage-snapshot regression is a helper control, never a native acceptance case.
+cargo test --locked -p coglet-hub --features r3-qualification --test operator_saga \
+  world_installed::admission_atomic::custody_snapshot_includes_without_rowid_and_exact_values
+cargo test --locked -p coglet-hub --features r3-qualification --test operator_saga world_installed::native_ -- --list > "$private/installed.list"
 "$private/python/bin/python" -I -B -c '
 import pathlib, sys
 actual = set(line.removesuffix(": test") for line in pathlib.Path(sys.argv[1]).read_text().splitlines() if line.endswith(": test"))
 expected = {"world_installed::native_gridbot_world_authority_applies_installed_candidate", "world_installed::native_cartpole_world_rejection_preserves_receiver_basis", "world_installed::native_world_late_ack_reconciles_without_resigning_or_reexecution", "world_installed::native_world_clock_failures_cannot_revive_cached_receipt", "world_installed::native_world_applied_receipt_and_audit_survive_process_death"}
 assert actual == expected, (actual, expected)
 ' "$private/installed.list"
-cargo test --locked -p coglet-hub --features r3-qualification --test operator_saga world_installed:: -- --ignored --nocapture --test-threads=1 | tee "$private/installed.log"
+cargo test --locked -p coglet-hub --features r3-qualification --test operator_saga world_installed::native_ -- --ignored --nocapture --test-threads=1 | tee "$private/installed.log"
 "$private/python/bin/python" -I -B -c '
 import pathlib, sys
 assert "test result: ok. 5 passed; 0 failed; 0 ignored;" in pathlib.Path(sys.argv[1]).read_text()

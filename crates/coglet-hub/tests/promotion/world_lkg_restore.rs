@@ -1,6 +1,6 @@
 //! Authentic retained-LKG restore after real native threshold equality.
-//! Events enter the installed shared RuntimeService directly: this proves native
-//! outcomes/counters, NOT authenticated surface ingestion or native scheduling.
+//! Actual commits use authenticated surface/native scheduling. Deliberate step
+//! and budget failure controls retain the direct installed host-seam limitation.
 use super::*;
 use coglet_hub::build::operator::RetainedRestorePin;
 use coglet_hub::build::{BuildRequest, Builder};
@@ -316,7 +316,7 @@ pub(super) async fn proof(
             &evidence.join("restore.json"),
             &json!({"failed":failed_basis.applied(),"restored":basis.applied(),"receipt":actual,
             "stable_files":stable_files,"threshold":threshold_evidence,
-            "limitation":"direct installed RuntimeService native attempts; NOT authenticated surface ingestion, scheduling, or full six-gate qualification"}),
+            "limitation":if budget_failure {"direct installed RuntimeService native budget control; NOT budget surface scheduling or full six-gate qualification"} else {"surface/native commits with direct-host step-failure equality; NOT surface-qualified failure injection or full six-gate qualification"}}),
         );
     }
     eprintln!(
