@@ -172,6 +172,16 @@ impl Candidate {
     pub fn wasm(&self) -> &[u8] {
         &self.wasm
     }
+    /// Deterministic resulting /code identity before signing. This is build
+    /// output identity only, not evaluation, activation or installed-R3 proof.
+    pub fn code_revision(&self) -> Result<String> {
+        let policy = if self.r3.is_some() {
+            coglet_transform::profile_bytes()
+        } else {
+            POLICY
+        };
+        code_tree_hash(&self.tree(policy)?).map_err(patch_error)
+    }
     pub fn provenance(&self) -> &Value {
         &self.provenance
     }
@@ -342,7 +352,7 @@ pub struct StagedCodeSnapshot {
     pub generation_high_water: u64,
 }
 impl StagedCodeSnapshot {
-    fn validate(&self) -> Result<()> {
+    pub(crate) fn validate(&self) -> Result<()> {
         checked("hub-hash", &json!(self.tree))?;
         if self.files.len() > 4096 {
             return Err(Error::Full);
@@ -654,7 +664,7 @@ impl Candidate {
         authority: &coglet_proto::authority::Authority,
         clock: impl Fn() -> Option<u64>,
     ) -> Result<Artifact> {
-        self.publish(store, request, provision, key, authority, clock, None)
+        self.publish(store, request, provision, key, authority, clock, None, None)
     }
     /// Publish a differential installed-target patch from a protected staged
     /// snapshot, not a live commit. Does not reserve a generation, attest runtime
@@ -679,6 +689,52 @@ impl Candidate {
             authority,
             clock,
             Some(staged),
+            None,
+        )
+    }
+    /// Use only the immutable receiver basis retained with this exact reservation.
+    /// Does not claim dispatch or qualify installed R3; the existing publisher
+    /// still rechecks current delegation and fails R3 installed builds closed.
+    #[allow(clippy::too_many_arguments)]
+    pub fn sign_reserved_installed_and_retain(
+        self,
+        store: &mut Store,
+        request: &SignRequest,
+        provision: &Delegation,
+        key: &iroh::SecretKey,
+        authority: &coglet_proto::authority::Authority,
+        clock: impl Fn() -> Option<u64>,
+    ) -> Result<Artifact> {
+        // Only dispatch's one-shot, audited claim can open this bridge. The
+        // opaque snapshot alone is never permission to sign an abandoned ID.
+        let claimed: bool = store.db.query_row(
+            "SELECT EXISTS(SELECT 1 FROM promotion_dispatch_signing_v1 WHERE operation_id=?1)",
+            [&request.operation_id],
+            |r| r.get(0),
+        )?;
+        if !claimed {
+            return Err(Error::Denied);
+        }
+        let retained = store.installed_promotion_snapshot(&request.operation_id)?;
+        if retained.target != self.target.coglet
+            || retained.device != self.target.device
+            || retained.router != key.public().to_string()
+            || retained.generation != request.generation
+            || request.base.as_deref() != Some(retained.snapshot.tree.as_str())
+            || provision.signed["statement"]["generation"].as_u64()
+                != Some(retained.delegation_generation)
+        {
+            return Err(Error::Denied);
+        }
+        self.publish(
+            store,
+            request,
+            provision,
+            key,
+            authority,
+            clock,
+            Some(&retained.snapshot),
+            Some(&retained),
         )
     }
     #[allow(clippy::too_many_arguments)]
@@ -691,6 +747,7 @@ impl Candidate {
         authority: &coglet_proto::authority::Authority,
         clock: impl Fn() -> Option<u64>,
         staged: Option<&StagedCodeSnapshot>,
+        reserved: Option<&crate::kernel::promotion::InstalledPromotionSnapshot>,
     ) -> Result<Artifact> {
         checked("correlation-id", &json!(request.operation_id))?;
         if request.delegation_id != provision.id || provision.id.is_empty() {
@@ -824,6 +881,9 @@ impl Candidate {
                 tx, key.public(), self.target.device.parse().map_err(|_| Error::Invalid)?,
                 &self.target.coglet, &provision.signed, &clock,
             )?;
+            if let Some(reserved) = reserved {
+                reserved.check_builder(tx,key.public(),clock().ok_or(Error::Denied)?)?;
+            }
             let (patch, patch_bytes) =
                 sign_patch(key, &self.target.coglet, &files, request.generation, staged)?;
             if patch.value()["revision"] != revision {

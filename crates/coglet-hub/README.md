@@ -107,6 +107,30 @@ build/dispatch, current staged-tip authority, automatic rollback, or the six M3
 end-to-end gates. Retained applied evidence is never treated as a staged-tip lease.
 Policy remains DRAFT and no policy-v0 tag is authorized.
 
+`Kernel::promotion_request_installed` accepts only the runtime's opaque in-process
+`InstalledPatchBasis`, not caller JSON or preinstall staging. Under the sole Store
+writer it matches the current router/device/grant/delegation and exact reader
+actor/ticket, proposed state/tree/applied generation, original proposal base, and
+this Store's adopted initial applied identity. Later activation provenance refuses
+until separately integrated. The reservation burns strictly above live generation,
+router burned watermark AND receiver floor; bounded immutable basis retention and
+its audit commit in that same transaction. Admission rechecks the basis after the
+reservation cut. A lost reply replays the original receipt without reallocation.
+
+`Store::installed_promotion_snapshot` recovers that historical bounded input, not
+a lease. `Candidate::sign_reserved_installed_and_retain` matches the original
+operation, generation, target/device/base/router/delegation and requires dispatch's
+existing one-shot signing claim before using the retained basis. Preparation stays
+outside the Store writer; runtime CAS, fresh authority, exact signed-byte retention
+and original-scope receipt reconciliation remain mandatory. Installed R3 publication
+still refuses; neither this API nor an exact-output integer fixture qualifies it.
+No policy-local method, 64 KiB frame, frozen hub schema or startup flag is changed.
+The in-process operator-saga bridge uses fixture gate/build authorization, with
+seeded router burns explicitly labelled allocator controls; an unwitnessed receiver
+watermark is rejected, not forged into usable evidence. Production
+operator authority, installed-R3 replay, durable automatic LKG restore/containment
+and all six native M3 acceptance gates remain separate requirements.
+
 `Kernel::promotion_time` is a trusted-local observation API, not a supervisor or
 activation authority. It samples the runtime's existing native BOOTTIME / Apple
 continuous-clock implementation after acquiring an IMMEDIATE writer transaction,
