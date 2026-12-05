@@ -53,15 +53,16 @@ enum SignedUpdatePolicy {
 @MainActor final class UpdateAvailability: NSObject, SPUUpdaterDelegate {
     var changed: ((Bool) -> Void)?
     let installation = UpdateAudioDeferral()
-    private(set) var installationCommitted = false
+    private var verifiedUpdate = false
+    private(set) var installationToken: UUID?
 
     func updater(_ updater: SPUUpdater, shouldProceedWithUpdate item: SUAppcastItem,
                  updateCheck: SPUUpdateCheck) throws {
         try SignedUpdatePolicy.requireVerifiedFeed(item.signingValidationStatus)
     }
 
-    // For a staged automatic update. Automatic installation is disabled in the
-    // bundle, but retain this gate for an installer already staged by Sparkle.
+    // Sparkle calls this after preparing an automatic update. Retain its
+    // immediate-install handoff only when audio is active.
     func updater(_ updater: SPUUpdater, willInstallUpdateOnQuit item: SUAppcastItem,
                  immediateInstallationBlock install: @escaping () -> Void) -> Bool {
         installation.postponeIfActive(install)
@@ -74,8 +75,14 @@ enum SignedUpdatePolicy {
         installation.postponeIfActive(install)
     }
 
+    // Sparkle skips shouldProceedWithUpdate when resuming a staged update.
+    // 2.10.1 checks this veto before instructing the installer to replace the app.
+    func updaterShouldRelaunchApplication(_ updater: SPUUpdater) -> Bool {
+        verifiedUpdate
+    }
+
     func updater(_ updater: SPUUpdater, willInstallUpdate item: SUAppcastItem) {
-        installationCommitted = true
+        installationToken = UUID()
     }
 
     // Sparkle ab7d712: both SPUUpdater completion paths clear session state and
@@ -85,20 +92,26 @@ enum SignedUpdatePolicy {
     // that ordering on a Sparkle upgrade; these callbacks have no cycle id.
     let command = UpdateCheckCommand()
     func updater(_ updater: SPUUpdater, didFindValidUpdate item: SUAppcastItem) {
-        changed?(true); command.foundUpdate()
+        verifiedUpdate = item.signingValidationStatus == .succeeded
+        changed?(verifiedUpdate)
+        if verifiedUpdate { command.foundUpdate() } else { command.aborted() }
     }
     func updaterDidNotFindUpdate(_ updater: SPUUpdater, error: Error) {
-        changed?(false); command.noUpdateFound()
+        verifiedUpdate = false
+        changed?(false)
+        command.noUpdateFound()
     }
     func updater(_ updater: SPUUpdater, didAbortWithError error: Error) {
         installation.reset()
-        installationCommitted = false
+        verifiedUpdate = false
+        installationToken = nil
         changed?(false)
         command.aborted()
     }
     func updater(_ updater: SPUUpdater, didFinishUpdateCycleFor updateCheck: SPUUpdateCheck, error: Error?) {
         installation.reset()
-        installationCommitted = false
+        verifiedUpdate = false
+        installationToken = nil
         command.finishedCycle()
     }
 }
@@ -111,7 +124,7 @@ final class UpdateController: ObservableObject {
     private let availability = UpdateAvailability()
     @Published private(set) var updateAvailable = false
     let enabled: Bool
-    var installationCommitted: Bool { availability.installationCommitted }
+    var installationToken: UUID? { availability.installationToken }
     @Published var automaticallyChecks: Bool {
         didSet { if enabled { controller.updater.automaticallyChecksForUpdates = automaticallyChecks } }
     }

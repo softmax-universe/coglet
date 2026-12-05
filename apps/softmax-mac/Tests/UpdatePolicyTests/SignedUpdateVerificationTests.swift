@@ -10,7 +10,6 @@ final class SignedUpdateVerificationTests: XCTestCase {
         XCTAssertEqual(app.object(forInfoDictionaryKey: "SURequireSignedFeed") as? Bool, true)
         XCTAssertEqual(app.object(forInfoDictionaryKey: "SUVerifyUpdateBeforeExtraction") as? Bool, true)
         XCTAssertEqual(app.object(forInfoDictionaryKey: "SUSignedFeedFailureExpirationInterval") as? Int, 0)
-        XCTAssertEqual(app.object(forInfoDictionaryKey: "SUAllowsAutomaticUpdates") as? Bool, false)
         let key = try XCTUnwrap(app.object(forInfoDictionaryKey: "SUPublicEDKey") as? String)
         XCTAssertEqual(Data(base64Encoded: key)?.count, 32)
     }
@@ -23,7 +22,12 @@ final class SignedUpdateVerificationTests: XCTestCase {
         let delegate: any SPUUpdaterDelegate = UpdateAvailability()
         let controller = SPUStandardUpdaterController(
             startingUpdater: false, updaterDelegate: delegate, userDriverDelegate: nil)
+        let item = SUAppcastItem.empty()
         XCTAssertThrowsError(try delegate.updater?(
-            controller.updater, shouldProceedWithUpdate: SUAppcastItem.empty(), updateCheck: .updates))
+            controller.updater, shouldProceedWithUpdate: item, updateCheck: .updates))
+        // Sparkle sends didFindValidUpdate for resumed installers without
+        // invoking shouldProceedWithUpdate first.
+        delegate.updater?(controller.updater, didFindValidUpdate: item)
+        XCTAssertEqual(delegate.updaterShouldRelaunchApplication?(controller.updater), false)
     }
 }

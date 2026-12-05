@@ -714,8 +714,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
     func applicationShouldTerminate(_ sender: NSApplication) -> NSApplication.TerminateReply {
         // The installer requests termination asynchronously. A new audio turn
         // can start between the Sparkle continuation and AppKit receiving quit.
-        if model.updates.installationCommitted, updateTermination.postponeIfActive({ [weak self] in
-            if self?.terminateRuntime() == .terminateNow { NSApp.reply(toApplicationShouldTerminate: true) }
+        if let token = model.updates.installationToken, updateTermination.postponeIfActive({ [weak self] in
+            guard let self, self.model.updates.installationToken == token else {
+                NSApp.reply(toApplicationShouldTerminate: false)
+                return
+            }
+            if self.terminateRuntime() == .terminateNow { NSApp.reply(toApplicationShouldTerminate: true) }
         }) {
             return .terminateLater
         }

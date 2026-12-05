@@ -15,7 +15,6 @@ UPDATE_POLICY = {
     'SURequireSignedFeed': True,
     'SUVerifyUpdateBeforeExtraction': True,
     'SUSignedFeedFailureExpirationInterval': 0,
-    'SUAllowsAutomaticUpdates': False,
 }
 
 def version_for_tag(tag):

@@ -19,7 +19,6 @@
     <key>SURequireSignedFeed</key><true/>
     <key>SUVerifyUpdateBeforeExtraction</key><true/>
     <key>SUSignedFeedFailureExpirationInterval</key><integer>0</integer>
-    <key>SUAllowsAutomaticUpdates</key><false/>
     <key>SUEnableAutomaticChecks</key><false/>
     <key>NSHighResolutionCapable</key><true/>
 </dict></plist>

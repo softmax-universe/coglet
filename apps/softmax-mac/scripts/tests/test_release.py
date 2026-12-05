@@ -113,7 +113,7 @@ class ReleasePolicyTests(unittest.TestCase):
             info = app/'Contents/Info.plist'
             for key, mutant in (
                 ('SURequireSignedFeed', False), ('SUVerifyUpdateBeforeExtraction', False),
-                ('SUSignedFeedFailureExpirationInterval', 60), ('SUAllowsAutomaticUpdates', True),
+                ('SUSignedFeedFailureExpirationInterval', 60),
                 ('SUFeedURL', 'https://other.test/feed.xml'),
             ):
                 with self.subTest(key=key):

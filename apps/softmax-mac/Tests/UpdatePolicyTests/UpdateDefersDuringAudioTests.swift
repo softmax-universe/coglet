@@ -33,7 +33,9 @@ final class UpdateDefersDuringAudioTests: XCTestCase {
         XCTAssertEqual(audio.resumed, 2)
 
         sparkleDelegate.updater?(updater, willInstallUpdate: update)
-        XCTAssertTrue(delegate.installationCommitted)
+        XCTAssertNotNil(delegate.installationToken)
+        sparkleDelegate.updater?(updater, didFinishUpdateCycleFor: .updates, error: nil)
+        XCTAssertNil(delegate.installationToken)
     }
 
     @MainActor
