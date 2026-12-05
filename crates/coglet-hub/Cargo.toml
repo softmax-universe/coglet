@@ -62,3 +62,8 @@ tempfile = "3"
 name = "r3_runtime"
 path = "tests/build/r3_runtime.rs"
 required-features = ["r3-qualification"]
+
+[[test]]
+name = "m3_world"
+path = "tests/build/operator_world.rs"
+required-features = ["r3-qualification"]

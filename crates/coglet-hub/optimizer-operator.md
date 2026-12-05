@@ -10,8 +10,8 @@ Policy stays DRAFT; this is not full M3 qualification.
 ## Required invariants
 
 - Authenticate the operator before reading a private installed basis. Actor and
-  ticket strings are labels, never credentials. `Operator::evaluate` reads the
-  OS UID from an existing accepted Unix stream and compares the protected UID pin;
+  ticket strings are labels, never credentials. Both Operator evaluation routes read the
+  OS UID from an existing accepted Unix stream and compare the protected UID pin;
   it does not accept a serialized UID or identity assertion. Same-UID processes
   are inside the existing trusted-local operator boundary.
 - Provision `OperatorPin`, Factory verifying key, source/profile/output pins,
@@ -44,8 +44,9 @@ Policy stays DRAFT; this is not full M3 qualification.
   retained exact reservation, strictly greater generation, one-shot dispatch signing
   claim, fresh publication/delegation authority, original staged-tip CAS and exact
   artifact retention. `sign_installed_and_retain` alone still refuses R3.
-- Journal replay is the supported production gate here. Headless-game evidence and
-  human approval are unsupported and refuse; no R3 smoke run is relabeled as either.
+- Journal replay and protected fresh-world execution are distinct supported local
+  gates. Human approval remains unsupported and refuses. No R3 smoke run or
+  caller-supplied Python report is relabeled as either behavioral gate.
   Restart supervision, successor execution, retained-LKG automatic restore and the
   six final native acceptance gates remain separate work. No gate is rearmed.
 
@@ -79,6 +80,57 @@ report. Restoring code cannot undo data or world effects and does not re-enable
 outputs. The component tests `retained_restore_authority_authenticates_exact_rebuild_and_only_rollback`
 and `retained_restore_authority_expiry_and_clock_regression_are_fail_closed` do
 not prove an applied restore receipt or the six final native acceptance gates.
+
+### Fresh headless-world evaluation (Linux)
+
+`Operator::evaluate_world` consumes a non-deserializable `QualifiedBuild` and
+`NativeWorldSuite`, not a serialized pass flag, archive or Python report. The
+embedding provisions the world/seed/assertions and `WorldDeployment` outside
+request control. Deployment identity covers the complete fixed evaluator/SDK
+source trees (including readable bytecode caches), setup template, dedicated
+Python venv/dependencies, interpreter and actual daemon/replay binaries. The OS
+stdlib/shared libraries and host are trusted. Files must not be group/world
+writable. Identity checks detect drift; they do not defend against a malicious
+trusted host changing and restoring code during execution.
+
+The existing `OperatorPin.replay` field pins this world/deployment/seed identity
+and assertion set; no second registry or wire schema is added. The same sole-Store
+candidate/executable burn used by journal evaluation is committed before any
+helper/native execution. Changing suite, source/tool identity, world, assertions,
+actor or epoch cannot rerun a burned candidate. The helper gets a private
+host-owned request/output directory, isolated Python environment, no inherited
+credentials and the exact complete code tree/manifest/budgets/provenance. It runs
+a fresh native daemon/world and independent guest and world replay. It has no
+live deployment access. An EOF-only lifecycle watchdog kills the private helper
+process group if its supervising host crashes; this pipe carries no installed
+basis or authority. Normal timeout/error cleanup reuses the existing bounded
+Linux supervisor, including its kill-before-reap PID/PGID custody.
+
+The host verifies exact request/result/archive digests, complete archived code,
+manifest and scope, then retains request, result and replay archive in the
+existing immutable evidence store, atomically with the typed `HeadlessGame`
+report and completion audit. One world attempt retains both `HeadlessGame` and
+`JournalReplay` reports from the actual fresh episode and independent native
+reexecution. `OperatorAuthority::reports()` supplies both to the unchanged policy,
+which always requires journal replay; it does not execute the candidate twice or
+rename a smoke run. A behavioral rejection still has an independently passed
+journal replay, but fails the required world gate and cannot qualify installed
+publication. Final clock/epoch checks occur after writer
+acquisition and audit, before commit. Infrastructure failure, lost supervisor,
+late/regressed clock or failed finish leaves the original NULL attempt burned.
+A completed behavioral rejection remains rejected. No failure yields installed
+qualification. Repeated verification does not execute the guest again.
+
+Suggested component-proof command: `bash scripts/check_m3_world.sh`. It creates
+private protected source/tool/venv copies under the runtime's managed `TMPDIR`,
+installs only hash-locked dependencies exported from `sim/uv.lock`, compiles a
+bounded real Rust pilot bound to its actual manifest identity, and constructs
+the R3 Builder through protected live CI acquisition (no fixture CI envelope).
+Fault-injection controls are isolated fixtures, not new candidate attempts in
+one deployment. These controls do not qualify installed application, automatic
+restore, final M3 acceptance, native Mac execution or policy freeze. In
+particular, the existing R3 publication CI inventory does not yet seal this
+separate world target as the final six-gate acceptance proof.
 
 ### Native journal evaluation and publication
 

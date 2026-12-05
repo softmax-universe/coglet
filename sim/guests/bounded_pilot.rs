@@ -9,7 +9,12 @@ fn panic(_: &core::panic::PanicInfo<'_>) -> ! {
     core::arch::wasm32::unreachable()
 }
 
-const ID: &[u8] = b"coglet:bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb";
+// The trusted test build binds the guest's output actor to its manifest. The
+// historical acquisition-only default remains explicit for SDK fixture tests.
+const ID: &[u8] = match option_env!("COGLET_PILOT_ID") {
+    Some(id) => id.as_bytes(),
+    None => b"coglet:bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+};
 #[cfg(target_arch = "wasm32")]
 const CAPACITY: usize = 65536;
 #[cfg(target_arch = "wasm32")]
@@ -149,6 +154,11 @@ impl Output {
     }
 }
 fn action(event: Item<'_>, step: u64, time: u64, seed: u64, index: u64) -> Option<Option<Output>> {
+    // Empty events are harmless no-ops, including the fixed native R3 smoke
+    // input. No payload/action/default direction is invented for missing data.
+    if event.0 == [0xa0] {
+        return Some(None);
+    }
     let kind = event.field(b"kind")?.text()?;
     if kind != b"sim.gridbot_state" && kind != b"sim.cartpole_state" {
         return Some(None);

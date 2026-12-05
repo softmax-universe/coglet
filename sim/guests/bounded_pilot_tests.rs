@@ -67,6 +67,11 @@ fn compiled_pilot_emits_exact_bound_action_and_seed_changes_identity() {
     assert_ne!(first, invoke(43));
 }
 #[test]
+fn compiled_pilot_empty_smoke_event_is_noop_not_malformed_input() {
+    assert!(run(&[0x81, 0xa0], 0, 0, 0, |_| panic!("empty action")).is_some());
+    assert!(run(&[0x81, 0xa1], 0, 0, 0, |_| true).is_none());
+}
+#[test]
 fn compiled_pilot_terminal_event_has_no_action() {
     assert!(run(&event(true), 0, 100, 42, |_| panic!("terminal action")).is_some());
 }
