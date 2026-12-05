@@ -13,13 +13,26 @@ lookup of already-retained delivery custody, never a first append or new ID.
 Pure final expiry comparisons follow expensive chain/signature/SQL validation.
 An installed fence cannot be replaced through `SessionInbox::with_fence`.
 
-This API remains unqualified for private serving. In particular, the final
-async decoded-result handoff still needs an ownership/retention contract that
-cannot release private bytes after the final writer is dropped and a revocation
-commits. This unresolved independent-review finding is not waived by Store-only
-callbacks, a scripted encrypted peer, or passing component tests. Production
-private Work/peering/provider guards remain closed. No provider, live brain,
-native guest, hosted deployment or cross-host application proof is implied.
+The constructor returns opaque `CompletedMemoryInbox`, never a raw `SessionInbox`
+or decoded line. Its `retain_inbox_line()` keeps the actual receiver-allocated
+canonical JSONL private and retains it as a bounded immutable BLOB with metadata
+audit in the same IMMEDIATE Store transaction that rechecks the complete current
+authority. No private-byte handoff occurs after that writer is released; the async
+return is `()` without a presence bit. Absence is an authorized no-op (not a
+negative receipt); absence after retained positive evidence refuses. A future
+consumer needs its own current-authority transaction, not a getter/export lease.
+The four shared worker slots remain owned with decoded bytes until blocking
+retention retires, even if its async waiter times out or is dropped. Already
+started local retention is not cancelled by abandoning that waiter; same-ID
+recovery remains authorized, exact and idempotent. Rows are at most 65,536 bytes,
+with at most the existing 4,096 immutable delivery bindings; no separate database
+or registry is introduced.
+
+This API remains unqualified for private serving. Store and scripted encrypted
+Session controls are not real DeviceHandler/compiled-memory execution, provider
+fencing, full native qualification or hosted acceptance. Production private
+Work/peering/provider guards remain closed. No provider, live brain, native guest,
+hosted deployment or cross-host application proof is implied.
 
 ## ADR-0048 production metadata slice (not private execution qualification)
 

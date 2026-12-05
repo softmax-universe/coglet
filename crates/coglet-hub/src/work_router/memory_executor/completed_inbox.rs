@@ -53,6 +53,77 @@ struct CompletedWorkInboxFence {
     binding: String,
 }
 
+/// Opaque receiver channel: private decoded bytes never cross the async public
+/// return boundary. Results are retained with current authority and audit in the
+/// sole Store. This is not an export/read lease or a private-service opt-in.
+/// ```compile_fail
+/// use coglet_hub::work_router::CompletedMemoryInbox;
+/// async fn raw(c: CompletedMemoryInbox) { c.inbox_line("id").await; }
+/// ```
+pub struct CompletedMemoryInbox {
+    channel: SessionInbox,
+    fence: Arc<CompletedWorkInboxFence>,
+    timeout: Duration,
+}
+// Fields drop in order: private bytes are destroyed before capacity is released,
+// including when a blocking worker outlives its abandoned async waiter.
+struct RetainedLine {
+    line: Option<Vec<u8>>,
+    _permit: tokio::sync::OwnedSemaphorePermit,
+}
+impl RetainedLine {
+    fn retain(
+        self,
+        fence: &CompletedWorkInboxFence,
+        deadline: tokio::time::Instant,
+    ) -> InboxResult<()> {
+        fence.retain_line(self.line.as_deref(), deadline)
+    }
+}
+impl CompletedMemoryInbox {
+    /// Send only the immutable original intent; no caller substitution or new ID.
+    pub async fn deliver(&self) -> InboxResult<()> {
+        self.channel.deliver(&self.fence.pin.message).await
+    }
+    /// Read and atomically retain the exact receiver-allocated line locally.
+    /// Returns no bytes/presence bit. Absence is a checked no-op, not a durable
+    /// negative receipt. Once the retention worker starts, waiter timeout/drop
+    /// does not cancel its authorized local transaction; retry uses the same ID.
+    pub async fn retain_inbox_line(&self) -> InboxResult<()> {
+        let deadline = tokio::time::Instant::now() + self.timeout;
+        let id = self.fence.pin.message["id"]
+            .as_str()
+            .ok_or(InboxError::Invalid)?;
+        let line = self.channel.inbox_line(id).await?;
+        self.retain_decoded(line, deadline).await
+    }
+    // Internal only: no raw result escapes the opaque channel. Kept as a seam
+    // for deterministic decoded-read/revocation and abandoned-waiter controls.
+    async fn retain_decoded(
+        &self,
+        line: Option<Vec<u8>>,
+        deadline: tokio::time::Instant,
+    ) -> InboxResult<()> {
+        let retained = RetainedLine {
+            line,
+            _permit: self.channel.reserve_worker()?,
+        };
+        let fence = self.fence.clone();
+        tokio::time::timeout_at(
+            deadline,
+            tokio::task::spawn_blocking(move || {
+                if tokio::time::Instant::now() >= deadline {
+                    return Err(InboxError::Deadline);
+                }
+                retained.retain(&fence, deadline)
+            }),
+        )
+        .await
+        .map_err(|_| InboxError::Deadline)?
+        .map_err(|_| InboxError::Unavailable)?
+    }
+}
+
 /// Constructs the pinned channel AND fence together. The supplied Session must
 /// be the enrolled connection owned by the trusted local embedding. No new ID is
 /// allocated here, including after uncertainty. This does not enable private ingress.
@@ -62,7 +133,7 @@ pub fn completed_memory_inbox(
     pin: CompletedMemoryDelivery,
     timeout: Duration,
     clock: impl Fn() -> adapter::AdapterNow + Send + Sync + 'static,
-) -> Result<SessionInbox> {
+) -> Result<CompletedMemoryInbox> {
     let receiver = &pin.receiver[0];
     for (w, method) in pin
         .receiver
@@ -125,7 +196,14 @@ pub fn completed_memory_inbox(
     if fence.pin.message["id"] != id {
         return Err(Error::Denied);
     }
-    channel.with_fence(fence).map_err(|_| Error::Denied)
+    let channel = channel
+        .with_fence(fence.clone())
+        .map_err(|_| Error::Denied)?;
+    Ok(CompletedMemoryInbox {
+        channel,
+        fence,
+        timeout,
+    })
 }
 fn adapter_message_valid(v: &Value) -> bool {
     encode(v).is_ok_and(|b| {
@@ -134,6 +212,78 @@ fn adapter_message_valid(v: &Value) -> bool {
     })
 }
 impl CompletedWorkInboxFence {
+    fn retain_line(&self, line: Option<&[u8]>, deadline: tokio::time::Instant) -> InboxResult<()> {
+        let mut owner = self.owner.lock().map_err(|_| InboxError::Unavailable)?;
+        if self.failed.load(std::sync::atomic::Ordering::Acquire) {
+            return Err(InboxError::Refused);
+        }
+        let result = (|| -> Result<()> {
+            let Owner { store, high } = &mut *owner;
+            let tx = store
+                .db
+                .transaction_with_behavior(TransactionBehavior::Immediate)?;
+            let bounds = self.gate(&tx, high)?;
+            bounds.check(self.sample(high)?)?;
+            if tokio::time::Instant::now() >= deadline {
+                return Err(Error::Denied);
+            }
+            let binding: String = tx.query_row(
+                "SELECT body FROM work_memory_deliveries_v1 WHERE request=?1",
+                [&self.pin.request],
+                |r| r.get(0),
+            )?;
+            if binding != self.binding {
+                return Err(Error::Denied);
+            }
+            self.check_line(line).map_err(|_| Error::Denied)?;
+            let old: Option<Vec<u8>> = tx
+                .query_row(
+                    "SELECT line FROM work_memory_delivery_results_v1 WHERE request=?1",
+                    [&self.pin.request],
+                    |r| r.get(0),
+                )
+                .optional()?;
+            match (old, line) {
+                (Some(old), Some(line)) if old == line => {}
+                (None, Some(line)) => {
+                    // Canonical indexed JSONL only, never a reconstructed index.
+                    if line.len() > 65536 {
+                        return Err(Error::Full);
+                    }
+                    let v: Value = serde_json::from_slice(line)?;
+                    let mut canonical = serde_json::to_vec(&v)?;
+                    canonical.push(b'\n');
+                    if canonical != line {
+                        return Err(Error::Denied);
+                    }
+                    one(tx.execute(
+                        "INSERT INTO work_memory_delivery_results_v1(request,line) VALUES(?1,?2)",
+                        params![self.pin.request, line],
+                    )?)?;
+                    audit(
+                        &tx,
+                        json!({"method":"work.memory.delivery.result","request":self.pin.request,"target":self.pin.receiver[0].target,"delivery":self.pin.message["id"],"outcome":"retained"}),
+                    )?;
+                }
+                (None, None) => {} // Absence is not a retained terminal claim.
+                _ => return Err(Error::Denied),
+            }
+            // Retention is the only private-byte handoff. Authorization, bytes,
+            // metadata audit and final fresh time all share this exact writer.
+            let bounds = self.gate(&tx, high)?;
+            bounds.check(self.sample(high)?)?;
+            if tokio::time::Instant::now() >= deadline {
+                return Err(Error::Denied);
+            }
+            tx.commit()?;
+            Ok(())
+        })();
+        result.map_err(|_| {
+            self.failed
+                .store(true, std::sync::atomic::Ordering::Release);
+            InboxError::Refused
+        })
+    }
     fn sample(&self, high: &mut Option<adapter::AdapterNow>) -> Result<adapter::AdapterNow> {
         let n = (self.clock)();
         if n.adapter_us.is_none()

@@ -96,6 +96,13 @@ impl SessionInbox {
         Ok(self)
     }
 
+    pub(crate) fn reserve_worker(&self) -> Result<tokio::sync::OwnedSemaphorePermit> {
+        self.capacity
+            .clone()
+            .try_acquire_owned()
+            .map_err(|_| InboxError::Unavailable)
+    }
+
     async fn check_return(&self, id: &str, deadline: Instant) -> Result<()> {
         let Some(fence) = self.fence.clone() else {
             return Ok(());

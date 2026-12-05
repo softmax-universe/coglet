@@ -49,7 +49,8 @@ pub use adapter::{
     MAX_ENVELOPE_BYTES, MAX_EPOCHS, MAX_SEQ_RESERVE, MAX_SURFACES,
 };
 pub use memory_executor::{
-    CompletedMemoryDelivery, MemoryAttempt, MemoryExecution, MemoryFinish, completed_memory_inbox,
+    CompletedMemoryDelivery, CompletedMemoryInbox, MemoryAttempt, MemoryExecution, MemoryFinish,
+    completed_memory_inbox,
 };
 
 pub const CAP_REQUEST: &str = "intent.request";

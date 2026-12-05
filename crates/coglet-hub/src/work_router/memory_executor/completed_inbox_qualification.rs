@@ -1,5 +1,7 @@
 use super::*;
 include!("completed_inbox_tests.rs");
+#[path = "completed_inbox_retention.rs"]
+mod retention;
 #[path = "completed_inbox_wire.rs"]
 mod wire;
 
@@ -7,6 +9,16 @@ mod wire;
 #[tokio::test]
 async fn completed_inbox_store_positive_pending_release_and_sticky_revocation() {
     for mode in [
+        "retain_positive",
+        "retain_revoke",
+        "retain_absent_revoke",
+        "retain_audit",
+        "retain_audit_ignore",
+        "retain_insert_ignore",
+        "retain_blocked_revoke",
+        "retain_serialize",
+        "retain_absent",
+        "retain_expiry",
         "positive",
         "wire",
         "query",
@@ -196,6 +208,11 @@ async fn completed_inbox_store_positive_pending_release_and_sticky_revocation() 
         let _ = fence
             .observe(None, None, true)
             .expect("real completed Store + preparation positive");
+        if mode.starts_with("retain_") {
+            retention::exercise(&env, &case, fence, mode);
+            env.close().await;
+            continue;
+        }
         let mut request = json!({"method":"hub.inbox","target":fence.pin.receiver[0].target,"correlation_id":message["id"],"timeout_ms":5000,"params":{"actor":fence.pin.receiver[0].scope.actor,"message":message}});
         assert!(matches!(
             fence.poll(&request, &mut || Poll::Pending).unwrap(),

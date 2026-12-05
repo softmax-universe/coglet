@@ -106,9 +106,18 @@ pub(super) async fn exercise(env: &Env, pin: CompletedMemoryDelivery) {
         )
     };
     let inbox = tokio::task::spawn_blocking(make).await.unwrap().unwrap();
-    inbox.deliver(&message).await.unwrap();
-    let id = message["id"].as_str().unwrap();
-    let line = inbox.inbox_line(id).await.unwrap().unwrap();
+    inbox.deliver().await.unwrap();
+    inbox.retain_inbox_line().await.unwrap();
+    let load = || -> Vec<u8> {
+        let db = rusqlite::Connection::open(&env.b.path).unwrap();
+        db.query_row(
+            "SELECT line FROM work_memory_delivery_results_v1 WHERE request=?1",
+            [&inbox.fence.pin.request],
+            |r| r.get(0),
+        )
+        .unwrap()
+    };
+    let line = load();
     let mut expected = message.clone();
     expected["index"] = json!(7);
     assert_eq!(serde_json::from_slice::<Value>(&line).unwrap(), expected);
@@ -129,7 +138,90 @@ pub(super) async fn exercise(env: &Env, pin: CompletedMemoryDelivery) {
     .await
     .unwrap()
     .unwrap();
-    assert_eq!(reopened.inbox_line(id).await.unwrap().unwrap(), line);
+    reopened.retain_inbox_line().await.unwrap();
+    assert_eq!(load(), line);
+    // A late revoke after transport completion cannot release bytes publicly,
+    // and even retained-id retries must recheck current authority.
+    let db = rusqlite::Connection::open(&env.b.path).unwrap();
+    // Acquire actual decoded bytes before the independent revocation. The
+    // public API never exposes them; exercise its internal retention continuation.
+    let decoded = reopened
+        .channel
+        .inbox_line(message["id"].as_str().unwrap())
+        .await
+        .unwrap();
+    assert_eq!(decoded.as_deref(), Some(line.as_slice()));
+    // Four abandoned async waiters retain all shared slots in real blocking
+    // workers. One is observed in SQLite's busy handler, the others may wait for
+    // the same fence owner. Writer release, not a sleep, permits retirement.
+    static WAITING: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+    WAITING.store(false, std::sync::atomic::Ordering::SeqCst);
+    reopened
+        .fence
+        .owner
+        .lock()
+        .unwrap()
+        .store
+        .db
+        .busy_handler(Some(|_| {
+            WAITING.store(true, std::sync::atomic::Ordering::SeqCst);
+            std::thread::yield_now();
+            true
+        }))
+        .unwrap();
+    db.execute_batch("BEGIN IMMEDIATE;").unwrap();
+    let deadline = tokio::time::Instant::now() + Duration::from_secs(10);
+    let mut waiters: Vec<_> = (0..4)
+        .map(|_| Box::pin(reopened.retain_decoded(decoded.clone(), deadline)))
+        .collect();
+    std::future::poll_fn(|cx| {
+        for waiter in &mut waiters {
+            assert!(waiter.as_mut().poll(cx).is_pending());
+        }
+        std::task::Poll::Ready(())
+    })
+    .await;
+    tokio::time::timeout(Duration::from_secs(5), async {
+        while !WAITING.load(std::sync::atomic::Ordering::SeqCst) {
+            tokio::task::yield_now().await;
+        }
+    })
+    .await
+    .expect("actual worker contends on independent SQLite writer");
+    assert!(reopened.channel.reserve_worker().is_err());
+    drop(waiters);
+    assert!(
+        reopened.channel.reserve_worker().is_err(),
+        "abandoning waiters must not free worker slots"
+    );
+    db.execute(
+        "UPDATE work_router_items SET cancel=1 WHERE role='executor'",
+        [],
+    )
+    .unwrap();
+    db.execute_batch("COMMIT;").unwrap();
+    let mut permits = Vec::new();
+    tokio::time::timeout(Duration::from_secs(5), async {
+        while permits.len() < 4 {
+            if let Ok(p) = reopened.channel.reserve_worker() {
+                permits.push(p);
+            } else {
+                tokio::task::yield_now().await;
+            }
+        }
+    })
+    .await
+    .expect("all abandoned workers and their owned private buffers retire");
+    drop(permits);
+    assert!(
+        reopened
+            .fence
+            .failed
+            .load(std::sync::atomic::Ordering::Acquire)
+    );
+    assert!(reopened.retain_decoded(decoded, deadline).await.is_err());
+    assert!(reopened.retain_inbox_line().await.is_err());
+    assert_eq!(load(), line);
     assert_eq!(
         peer.seen
             .lock()
