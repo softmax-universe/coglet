@@ -45,7 +45,9 @@ fn real_cf_empty_or_absent_entitlements_accept_hardened_runtime() {
     let empty = dictionary(&[], &[]).unwrap();
     for entitlements in [None, Some(empty.0)] {
         let details = info(flags.0, entitlements);
-        assert!(signing_policy(details.0).is_ok());
+        for app in [false, true] {
+            assert!(signing_policy(details.0, app).is_ok());
+        }
     }
 }
 #[test]
@@ -54,18 +56,20 @@ fn real_cf_unknown_types_missing_runtime_and_any_entitlement_fail_closed() {
     let text = string("not a number or entitlement dictionary").unwrap();
     let key = string("com.apple.security.get-task-allow").unwrap();
     let populated = dictionary(&[key.0], &[unsafe { kCFBooleanTrue }]).unwrap();
-    for entitlement in [text.0, unsafe { kCFBooleanTrue }, populated.0] {
-        assert!(signing_policy(info(flags.0, Some(entitlement)).0).is_err());
+    for app in [false, true] {
+        for entitlement in [text.0, unsafe { kCFBooleanTrue }, populated.0] {
+            assert!(signing_policy(info(flags.0, Some(entitlement)).0, app).is_err());
+        }
+        for raw in [text.0, unsafe { kCFBooleanTrue }] {
+            assert!(signing_policy(info(raw, None).0, app).is_err());
+        }
+        for value in [0, -1, 0x100000000i64 + 0x10000] {
+            let bad = number(value);
+            assert!(signing_policy(info(bad.0, None).0, app).is_err());
+        }
+        assert!(signing_policy(dictionary(&[], &[]).unwrap().0, app).is_err());
+        assert!(signing_policy(text.0, app).is_err());
     }
-    for raw in [text.0, unsafe { kCFBooleanTrue }] {
-        assert!(signing_policy(info(raw, None).0).is_err());
-    }
-    for value in [0, -1, 0x100000000i64 + 0x10000] {
-        let bad = number(value);
-        assert!(signing_policy(info(bad.0, None).0).is_err());
-    }
-    assert!(signing_policy(dictionary(&[], &[]).unwrap().0).is_err());
-    assert!(signing_policy(text.0).is_err());
 }
 #[test]
 fn actual_security_code_object_cannot_match_helper_identifier() {

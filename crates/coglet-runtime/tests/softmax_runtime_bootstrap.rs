@@ -739,10 +739,9 @@ mod signed {
     #[test]
     #[ignore = "requires macOS, an existing Developer ID certificate and built SoftmaxMCPHost"]
     fn app_runtime_signed_attach_disable_expiry_and_parent_loss() {
-        assert!(
-            cfg!(target_os = "macos"),
-            "signed app bootstrap requires macOS"
-        );
+        if std::env::consts::OS != "macos" {
+            panic!("signed app bootstrap requires macOS");
+        }
         if let Some(root) = std::env::var_os("SOFTMAX_SIGNED_BOOTSTRAP_CHILD") {
             let root = PathBuf::from(root);
             let mode = std::env::var("SOFTMAX_SIGNED_BOOTSTRAP_MODE").unwrap();
