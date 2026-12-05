@@ -97,6 +97,7 @@ fn install_identity(p: &Path, s: &Value, pin: &TargetPin, identity: &Value) {
 async fn wal_admission_cold_install_retry_checks_identity_and_scope_before_repair() {
     use coglet_proto::manage_patch::{Patch, code_tree_hash};
     let mut s = setup();
+    s["manifest"]["subscriptions"] = json!([]);
     s["manifest"]["required_capabilities"] = json!([]);
     s["manifest"]["exclusive_outputs"] = json!([]);
     s["initial_files"]["/code/bin/step.wasm"] = json!(hex::encode(
