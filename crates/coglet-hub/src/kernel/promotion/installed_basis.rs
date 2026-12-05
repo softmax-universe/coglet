@@ -115,6 +115,19 @@ pub(super) fn stable_provenance(
     applied: &Value,
     files: &std::collections::BTreeMap<String, String>,
 ) -> Result<()> {
+    stable_provenance_at(tx, device, applied, files, true)
+}
+
+/// Receipt reconciliation authenticates retained history, not the mutable latest
+/// pointer. This does not grant permission for another code effect.
+#[cfg(unix)]
+pub(super) fn stable_provenance_at(
+    tx: &Transaction<'_>,
+    device: &str,
+    applied: &Value,
+    files: &std::collections::BTreeMap<String, String>,
+    current: bool,
+) -> Result<()> {
     use super::{dispatch::custody, dispatch_check};
     use coglet_proto::authority::patches::PatchOperation;
     use sha2::{Digest, Sha256};
@@ -143,7 +156,7 @@ pub(super) fn stable_provenance(
     // original applied pins, original stable proposal and unpoisoned check guard.
     let (proposal, saved_files, pinned, bundle): (String, Vec<u8>, Vec<u8>, Vec<u8>) = tx.query_row(
         "SELECT s.proposal,s.files,p.applied,o.bundle
-         FROM promotion_lkg_current c JOIN promotion_lkg_snapshots s USING(target,generation)
+         FROM promotion_lkg_snapshots s
          JOIN promotion_probation_history h ON h.operation=s.operation AND h.token=s.health_token AND h.decision='stable'
          JOIN promotion_probation_pins p ON p.operation=s.operation
          JOIN promotion_probation_checks k ON k.operation=s.operation AND k.pending IS NULL AND k.poisoned=0
@@ -151,9 +164,10 @@ pub(super) fn stable_provenance(
          JOIN promotion_outbox o ON o.operation_id=s.operation AND o.proposal=s.proposal AND o.target=s.target AND o.generation=s.generation
          WHERE s.target=?1 AND s.generation=?2 AND s.commit_hash=?3 AND s.operation=?4
            AND length(s.files) BETWEEN 2 AND ?5 AND length(p.applied) BETWEEN 1 AND 65536
-           AND length(o.bundle) BETWEEN 1 AND ?6",
+           AND length(o.bundle) BETWEEN 1 AND ?6
+           AND (?7=0 OR EXISTS(SELECT 1 FROM promotion_lkg_current c WHERE c.target=s.target AND c.generation=s.generation))",
         params![target, generation.to_string(), binding.commit, operation,
-            dispatch_check::MAX_BASE_JSON as i64, wire::MAX_FRAME as i64],
+            dispatch_check::MAX_BASE_JSON as i64, wire::MAX_FRAME as i64, current],
         |r| Ok((r.get(0)?,r.get(1)?,r.get(2)?,r.get(3)?)),
     ).optional()?.ok_or(Error::Denied)?;
     let pinned: Value = serde_json::from_slice(&pinned)?;

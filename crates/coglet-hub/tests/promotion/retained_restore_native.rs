@@ -2,18 +2,39 @@
 //! Initial process handoff is test-owned, with fixture gate/build authority.
 //! Empty subscriptions prove code custody and idle health, not guest/world reversal.
 use super::*;
+#[path = "retained_restore_signer.rs"]
+mod signer;
+use signer::JoinedSigner;
+#[path = "retained_restore_authority.rs"]
+mod unsafe_authority;
 use coglet_hub::kernel::promotion::{BoundaryIntent, GateBinding, PromotionBoundary};
 use std::sync::atomic::{AtomicUsize, Ordering};
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
 #[ignore = "requires explicitly built native COGLET_TEST_COGLETD; real native stable/restore"]
 async fn retained_lkg_restore_native() {
-    tokio::time::timeout(Duration::from_secs(150), proof())
+    tokio::time::timeout(Duration::from_secs(150), proof(false, false))
         .await
         .expect("bounded native restore proof");
 }
 
-async fn proof() {
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+#[ignore = "requires explicitly built native COGLET_TEST_COGLETD; crash-before-signature fallback"]
+async fn retained_lkg_restore_signer_failure_fences_after_reopen() {
+    tokio::time::timeout(Duration::from_secs(150), proof(true, false))
+        .await
+        .unwrap();
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+#[ignore = "requires explicitly built native COGLET_TEST_COGLETD; ambiguous original receipt"]
+async fn retained_lkg_restore_late_receipt_after_supersession() {
+    tokio::time::timeout(Duration::from_secs(150), proof(false, true))
+        .await
+        .unwrap();
+}
+
+async fn proof(fail_signer: bool, late_receipt: bool) {
     let binary = std::env::var_os("COGLET_TEST_COGLETD").expect("explicit native cogletd path");
     let rendezvous = tempfile::tempdir().unwrap();
     let ready = rendezvous.path().join("ready");
@@ -614,6 +635,7 @@ async fn proof() {
         source: source.clone(),
         operation: successor.clone(),
         calls: AtomicUsize::new(0),
+        fail_restore: fail_signer,
     });
     let mut receipt = kernel
         .dispatch_promotion(
@@ -671,6 +693,66 @@ async fn proof() {
             .unwrap(),
         SupervisionDecision::RollbackRequired(_)
     ));
+    db.execute(
+        "DELETE FROM promotion_lkg_current WHERE target=?1",
+        [target],
+    )
+    .unwrap();
+    let missing = kernel
+        .restore_retained_lkg(
+            &failed,
+            &handler,
+            caller.clone(),
+            session.clone(),
+            authority.clone(),
+            signer.clone(),
+        )
+        .await
+        .unwrap();
+    assert_eq!(missing.revocation.lease(), RevokedLease::Revoked);
+    assert!(matches!(
+        missing.stop,
+        Ok(StopReconciliation::Stopped { .. })
+    ));
+    assert!(missing.restore.is_err());
+    assert_eq!(signer.calls.load(Ordering::SeqCst), 1);
+    assert_eq!(
+        db.query_row("SELECT count(*) FROM promotion_restore_v1", [], |r| r
+            .get::<_, i64>(0))
+            .unwrap(),
+        0
+    );
+    db.execute(
+        "INSERT INTO promotion_lkg_current(target,generation) VALUES(?1,'13')",
+        [target],
+    )
+    .unwrap();
+    let unsafe_restore = kernel
+        .restore_retained_lkg(
+            &failed,
+            &handler,
+            caller.clone(),
+            session.clone(),
+            Arc::new(unsafe_authority::Unsafe(initial_native::FixtureAuthority {
+                installed: true,
+                wasm: original["executable_sha256"].as_str().unwrap().into(),
+            })),
+            signer.clone(),
+        )
+        .await
+        .unwrap();
+    assert_eq!(unsafe_restore.revocation.lease(), RevokedLease::Revoked);
+    assert!(unsafe_restore.restore.is_err());
+    assert_eq!(signer.calls.load(Ordering::SeqCst), 1);
+    assert_eq!(
+        db.query_row("SELECT count(*) FROM promotion_restore_v1", [], |r| r
+            .get::<_, i64>(0))
+            .unwrap(),
+        0
+    );
+    if late_receipt {
+        db.execute_batch("CREATE TRIGGER lose_restore_ack BEFORE INSERT ON promotion_dispatch_receipts WHEN EXISTS(SELECT 1 FROM promotion_restore_v1 WHERE operation=NEW.operation_id) BEGIN SELECT RAISE(ABORT,'injected lost ack custody'); END;").unwrap();
+    }
     let outcome = kernel
         .check_promotion_probation_and_restore(
             &failed,
@@ -690,6 +772,134 @@ async fn proof() {
         outcome.stop,
         Ok(StopReconciliation::Stopped { .. })
     ));
+    if late_receipt {
+        assert!(
+            outcome.restore.is_err(),
+            "receiver effect without committed ack"
+        );
+        db.execute_batch("DROP TRIGGER lose_restore_ack;").unwrap();
+        let deadline = tokio::time::Instant::now() + Duration::from_secs(10);
+        loop {
+            if handler
+                .installed_patch_basis(target, &reader)
+                .await
+                .is_ok_and(|b| b.applied_generation() == 15)
+            {
+                break;
+            }
+            assert!(tokio::time::Instant::now() < deadline);
+            tokio::task::yield_now().await;
+        }
+        db.execute(
+            "UPDATE promotion_state SET generation='16',state='stable' WHERE target=?1",
+            [target],
+        )
+        .unwrap();
+        db.execute(
+            "DELETE FROM promotion_lkg_current WHERE target=?1",
+            [target],
+        )
+        .unwrap();
+        let reopened =
+            Kernel::open(root.join("router"), router.id(), Arc::new(|| Some(NOW))).unwrap();
+        let late = reopened
+            .restore_retained_lkg(
+                &failed,
+                &handler,
+                caller.clone(),
+                session.clone(),
+                authority.clone(),
+                signer.clone(),
+            )
+            .await
+            .unwrap();
+        assert_eq!(late.revocation.lease(), RevokedLease::Revoked);
+        let receipt = late.restore.unwrap();
+        assert_eq!(receipt["result"]["state"], "applied");
+        assert_eq!(
+            db.query_row(
+                "SELECT count(*) FROM promotion_restore_completed_v1",
+                [],
+                |r| r.get::<_, i64>(0)
+            )
+            .unwrap(),
+            0
+        );
+        assert_eq!(
+            db.query_row(
+                "SELECT generation FROM promotion_state WHERE target=?1",
+                [target],
+                |r| r.get::<_, String>(0)
+            )
+            .unwrap(),
+            "16"
+        );
+        assert_eq!(
+            signer.calls.load(Ordering::SeqCst),
+            2,
+            "original receipt only; no resend/sign"
+        );
+        server.abort();
+        peer.close().await;
+        router.close().await;
+        return;
+    }
+    if fail_signer {
+        assert!(outcome.restore.is_err());
+        assert_eq!(signer.calls.load(Ordering::SeqCst), 2);
+        let reopened =
+            Kernel::open(root.join("router"), router.id(), Arc::new(|| Some(NOW))).unwrap();
+        let retry = reopened
+            .restore_retained_lkg(
+                &failed,
+                &handler,
+                caller.clone(),
+                session.clone(),
+                authority.clone(),
+                signer.clone(),
+            )
+            .await
+            .unwrap();
+        assert_eq!(retry.revocation.lease(), RevokedLease::Revoked);
+        assert!(retry.restore.is_err(), "burned claim cannot sign again");
+        assert_eq!(signer.calls.load(Ordering::SeqCst), 2);
+        assert_eq!(
+            db.query_row("SELECT count(*) FROM promotion_restore_v1", [], |r| r
+                .get::<_, i64>(0))
+                .unwrap(),
+            1
+        );
+        assert_eq!(
+            db.query_row(
+                "SELECT count(*) FROM promotion_restore_signed_v1",
+                [],
+                |r| r.get::<_, i64>(0)
+            )
+            .unwrap(),
+            0
+        );
+        assert_eq!(
+            db.query_row(
+                "SELECT count(*) FROM promotion_restore_completed_v1",
+                [],
+                |r| r.get::<_, i64>(0)
+            )
+            .unwrap(),
+            0
+        );
+        assert_eq!(
+            handler
+                .installed_patch_basis(target, &reader)
+                .await
+                .unwrap()
+                .applied_generation(),
+            14
+        );
+        server.abort();
+        peer.close().await;
+        router.close().await;
+        return;
+    }
     let mut restored = outcome.restore.expect("retained restore dispatch");
     // Queued acknowledgement is not code success: reconcile the SAME operation.
     while restored["result"]["state"] == "queued" {
@@ -825,111 +1035,4 @@ async fn proof() {
     server.abort();
     peer.close().await;
     router.close().await;
-}
-
-struct JoinedSigner {
-    root: std::path::PathBuf,
-    key: SecretKey,
-    builder: coglet_hub::build::Builder,
-    source: std::path::PathBuf,
-    operation: String,
-    calls: AtomicUsize,
-}
-impl PromotionBoundary for JoinedSigner {
-    fn prepare(
-        &self,
-        binding: &GateBinding,
-        generation: u64,
-    ) -> coglet_hub::Result<BoundaryIntent> {
-        self.calls.fetch_add(1, Ordering::SeqCst);
-        let mut store = coglet_hub::Store::open(self.root.join("kernel.db"))?;
-        if generation == 14 {
-            let retained = store.installed_promotion_snapshot(&self.operation)?;
-            let compiled = self.builder.compile(&coglet_hub::build::BuildRequest {
-                source_tree: source_tree(&self.source),
-                profile_id: "successor-fixture".into(),
-            })?;
-            let db = rusqlite::Connection::open(self.root.join("kernel.db"))?;
-            let registration: String = db.query_row(
-                "SELECT config FROM registry WHERE target=?1",
-                [&binding.coglet],
-                |r| r.get(0),
-            )?;
-            let registration: Value = serde_json::from_str(&registration)?;
-            let delegation = Delegation {
-                id: "fixture".into(),
-                signed: registration["delegation"].clone(),
-            };
-            let artifact = compiled.sign_reserved_installed_and_retain(
-                &mut store,
-                &coglet_hub::build::SignRequest {
-                    uid: unsafe { libc::geteuid() },
-                    operation_id: self.operation.clone(),
-                    delegation_id: "fixture".into(),
-                    base: binding.base.clone(),
-                    generation,
-                },
-                &delegation,
-                &self.key,
-                &Authority::open(self.root.join("kernel.db"))?,
-                || Some(NOW),
-            )?;
-            return Ok(BoundaryIntent {
-                sha256: hash(&artifact.patch),
-                patch: artifact.patch,
-                base_files: retained.snapshot().files.clone(),
-            });
-        }
-        let retained = store.restore_signing_snapshot(&binding.coglet, generation)?;
-        assert_eq!(retained.generation, 15);
-        assert_eq!(
-            binding.base.as_deref(),
-            Some(
-                coglet_proto::manage_patch::code_tree_hash(&retained.base_files)
-                    .unwrap()
-                    .as_str()
-            )
-        );
-        Ok(sign_delta(
-            &self.key,
-            binding,
-            generation,
-            &retained.base_files,
-            &retained.files,
-        ))
-    }
-}
-fn sign_delta(
-    key: &SecretKey,
-    binding: &GateBinding,
-    generation: u64,
-    base: &BTreeMap<String, String>,
-    files: &BTreeMap<String, String>,
-) -> BoundaryIntent {
-    let mut edits: Vec<Value> = files
-        .iter()
-        .filter(|(p, b)| base.get(*p) != Some(*b))
-        .map(|(p, b)| json!({"path":p,"bytes":b}))
-        .collect();
-    edits.extend(
-        base.keys()
-            .filter(|p| !files.contains_key(*p))
-            .map(|p| json!({"path":p})),
-    );
-    let mut value = json!({"revision":binding.candidate,"generation":generation,"base":binding.base,"files":edits,"signature":"0".repeat(128)});
-    let patch = coglet_proto::manage_patch::Patch::from_value(value.clone()).unwrap();
-    value["signature"] = json!(hex::encode(
-        key.sign(
-            &patch
-                .preimage(&key.public().to_string(), &binding.coglet)
-                .unwrap()
-        )
-        .to_bytes()
-    ));
-    let patch = coglet_proto::wire::encode(&value).unwrap();
-    BoundaryIntent {
-        sha256: hash(&patch),
-        patch,
-        base_files: base.clone(),
-    }
 }

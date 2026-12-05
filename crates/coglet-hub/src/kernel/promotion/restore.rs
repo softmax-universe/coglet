@@ -166,28 +166,37 @@ pub(super) fn check(
             && i["delegation_generation"] == registration.delegation["statement"]["generation"],
     )?;
     let (policy, document, repo) = current_policy(tx, e.target)?;
-    require(i["policy"] == policy.revision() && i["repo"] == repo)?;
+    if !receipt {
+        require(i["policy"] == policy.revision() && i["repo"] == repo)?;
+    }
     let state: (String, String) = tx.query_row(
         "SELECT generation,state FROM promotion_state WHERE target=?1",
         [e.target],
         |r| Ok((r.get(0)?, r.get(1)?)),
     )?;
-    require(
-        state.1 == "rollback_required"
-            && (i["failed_generation"] == state.0 || i["generation"] == state.0),
-    )?;
+    if !receipt {
+        require(
+            state.1 == "rollback_required"
+                && (i["failed_generation"] == state.0 || i["generation"] == state.0),
+        )?;
+    }
     let binding = binding(&i)?;
-    let built = e.authority.built_candidate(&binding)?;
-    require(built.wasm_sha256 == binding.wasm_sha256 && i["signature_ref"] == built.signature_ref)?;
-    e.authority.compatibility(&binding, &built)?;
-    e.authority.executable_policy(&binding, &built, &files)?;
+    if !receipt {
+        let built = e.authority.built_candidate(&binding)?;
+        require(
+            built.wasm_sha256 == binding.wasm_sha256 && i["signature_ref"] == built.signature_ref,
+        )?;
+        e.authority.compatibility(&binding, &built)?;
+        e.authority.executable_policy(&binding, &built, &files)?;
+    }
     // Immutable stable provenance is rechecked; the pointer must still name the
     // selected stable snapshot, not a caller-selected rollback destination.
-    super::installed_basis::stable_provenance(
+    super::installed_basis::stable_provenance_at(
         tx,
         &e.device.to_string(),
         &i["stable_applied"],
         &files,
+        !receipt,
     )?;
     let bundle: Vec<u8> = tx.query_row(
         "SELECT bundle FROM promotion_restore_signed_v1 WHERE operation=?1",
@@ -217,7 +226,7 @@ pub(super) fn check(
         &base,
         binding.base.as_deref(),
         number(&i, "floor")?,
-        &built.wasm_sha256,
+        &binding.wasm_sha256,
     )?;
     require(candidate.files() == &files)?;
     require(authorize(e, tx, &caller, receipt)? == revision)?;
@@ -364,14 +373,64 @@ impl Kernel {
         target: &str,
         caller: &PromotionCaller,
         session: &Session,
+        authority: Arc<dyn PromotionAuthority>,
+    ) -> Result<()> {
+        // The receipt-only driver shares bounded dispatch admission. Synchronous
+        // Store/Authority work must never run on the async reactor. The worker
+        // owns its permit until the actual I/O future has been destroyed.
+        let permit = self
+            .dispatch
+            .clone()
+            .try_acquire_owned()
+            .map_err(|_| Error::Full)?;
+        let (cancel, cancelled) = tokio::sync::watch::channel(false);
+        struct Cancel(tokio::sync::watch::Sender<bool>);
+        impl Drop for Cancel {
+            fn drop(&mut self) {
+                self.0.send_replace(true);
+            }
+        }
+        let _cancel = Cancel(cancel);
+        let (kernel, target, caller, session) = (
+            self.clone(),
+            target.to_owned(),
+            caller.clone(),
+            session.clone(),
+        );
+        let runtime = tokio::runtime::Handle::current();
+        let deadline = tokio::time::Instant::now() + std::time::Duration::from_secs(5);
+        let child = tokio::task::spawn_blocking(move || {
+            let _permit = permit;
+            runtime.block_on(kernel.reconcile_restore_originals_driver(
+                &target,
+                &caller,
+                &session,
+                authority.as_ref(),
+                cancelled,
+                deadline,
+            ))
+        });
+        tokio::time::timeout_at(deadline, child)
+            .await
+            .map_err(|_| Error::DeadlineExceeded)?
+            .map_err(|_| Error::Unavailable)?
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    async fn reconcile_restore_originals_driver(
+        &self,
+        target: &str,
+        caller: &PromotionCaller,
+        session: &Session,
         authority: &dyn PromotionAuthority,
+        cancelled: tokio::sync::watch::Receiver<bool>,
+        deadline: tokio::time::Instant,
     ) -> Result<()> {
         use std::{
             future::{Future, poll_fn},
             task::Poll,
             time::Duration,
         };
-        let deadline = tokio::time::Instant::now() + Duration::from_secs(5);
         let t = target.to_owned();
         let attempts = self.work(move |s| {
             let mut q = s.store.db.prepare("SELECT a.operation_id FROM promotion_dispatch_attempts a
@@ -387,6 +446,12 @@ impl Kernel {
                     .ok_or(Error::Denied)?
                     .request()?
             };
+            require(
+                patch["target"] == target
+                    && patch["context"]["actor"] == caller.actor
+                    && patch["context"].get("ticket").and_then(Value::as_str)
+                        == caller.ticket.as_ref().map(|t| t.ticket_id.as_str()),
+            )?;
             let request = json!({"method":"hub.receipt","target":target,"correlation_id":admission::id(),
                 "timeout_ms":5000,"context":patch["context"],"params":{"operation_id":operation}});
             let mut sending = Box::pin(session.request(request.clone()));
@@ -412,7 +477,9 @@ impl Kernel {
                         super::dispatch::fence::poll_transport(
                             &mut s.store.db,
                             |tx| {
-                                require(tokio::time::Instant::now() < deadline)?;
+                                require(
+                                    !*cancelled.borrow() && tokio::time::Instant::now() < deadline,
+                                )?;
                                 authorize(&e, tx, caller, true)?;
                                 Ok(None)
                             },
@@ -421,6 +488,7 @@ impl Kernel {
                                 let reply = reply.map_err(|_| Error::Unavailable)?;
                                 require(
                                     reply["correlation_id"] == request["correlation_id"]
+                                        && !*cancelled.borrow()
                                         && tokio::time::Instant::now() < deadline,
                                 )?;
                                 authorize(&e, tx, caller, true)?;
@@ -481,7 +549,7 @@ impl Kernel {
         let op = if let Some(prior) = prior {
             prior
         } else {
-            self.reconcile_restore_originals(&target, &caller, &session, authority.as_ref())
+            self.reconcile_restore_originals(&target, &caller, &session, authority.clone())
                 .await?;
             // Observe only after original-operation reconciliation. Both producer
             // and Store refuse any remaining queue/unknown effect.
