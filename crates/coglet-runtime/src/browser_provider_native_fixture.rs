@@ -23,6 +23,13 @@ pub(crate) struct Peer {
     pub done: thread::JoinHandle<Vec<u8>>,
 }
 pub(crate) fn pair(provider: &str) -> (NativeBrowserProviderConnection, Peer) {
+    pair_with_ingress_wait(provider, Duration::from_secs(10))
+}
+
+pub(crate) fn pair_with_ingress_wait(
+    provider: &str,
+    ingress_wait: Duration,
+) -> (NativeBrowserProviderConnection, Peer) {
     let dir = tempfile::tempdir().unwrap();
     let p = dir.path();
     std::fs::write(p.join("openssl.cnf"), "[req]\ndistinguished_name=dn\nx509_extensions=v3\n[dn]\n[v3]\nsubjectAltName=DNS:localhost\nbasicConstraints=critical,CA:FALSE\nkeyUsage=critical,digitalSignature\n").unwrap();
@@ -139,7 +146,7 @@ pub(crate) fn pair(provider: &str) -> (NativeBrowserProviderConnection, Peer) {
         frame.extend(payload);
         stream.write_all(&frame).unwrap();
         stream.flush().unwrap();
-        let raw = rx.recv_timeout(Duration::from_secs(10)).unwrap();
+        let raw = rx.recv_timeout(ingress_wait).unwrap();
         let mut captured = Vec::new();
         let mut buf = [0; 16_384];
         loop {

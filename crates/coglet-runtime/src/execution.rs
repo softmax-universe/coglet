@@ -75,6 +75,14 @@ pub mod browser_provider_ingress;
 #[cfg(all(unix, feature = "browser-provider-native"))]
 #[path = "browser_provider_native.rs"]
 pub mod browser_provider_native;
+#[cfg(all(
+    test,
+    target_os = "linux",
+    feature = "native-engine",
+    feature = "browser-provider-native"
+))]
+#[path = "browser_provider_signed_fixture.rs"]
+mod browser_provider_signed_fixture;
 #[cfg(feature = "device")]
 #[path = "browser_report.rs"]
 mod browser_report;
