@@ -33,6 +33,7 @@ mod evidence;
 #[path = "../support/operator_native.rs"]
 mod native;
 
+#[allow(clippy::too_many_arguments)] // Joined fixture keeps each real custody owner explicit.
 pub async fn exercise(
     k: &Kernel,
     root: &Path,
