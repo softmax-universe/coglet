@@ -29,6 +29,56 @@ async fn signed_device_original_tls_pending_then_kill() {
     run("kill", 143).await;
 }
 
+macro_rules! signed_pending_control {
+    ($name:ident, $mode:literal, $seed:literal) => {
+        #[ignore = "requires qualified Face/browser Wasm and COGLET_SIGNED_TEST_VALIDATOR"]
+        #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+        async fn $name() {
+            run($mode, $seed).await;
+        }
+    };
+}
+signed_pending_control!(
+    signed_device_original_tls_pending_then_owner_stop,
+    "owner-stop",
+    144
+);
+signed_pending_control!(
+    signed_device_original_tls_pending_then_executor_stop,
+    "executor-stop",
+    145
+);
+signed_pending_control!(
+    signed_device_original_tls_pending_then_execution_revoke,
+    "execution-revoke",
+    146
+);
+signed_pending_control!(
+    signed_device_original_tls_pending_then_disclosure_revoke,
+    "disclosure-revoke",
+    147
+);
+signed_pending_control!(
+    signed_device_original_tls_pending_then_speech_disconnect,
+    "speech-disconnect",
+    148
+);
+signed_pending_control!(
+    signed_device_original_tls_pending_then_browser_disconnect,
+    "browser-disconnect",
+    149
+);
+signed_pending_control!(
+    signed_device_original_tls_pending_then_expiry,
+    "expiry",
+    150
+);
+signed_pending_control!(
+    signed_device_original_tls_pending_then_binding_replacement,
+    "binding",
+    151
+);
+
 async fn run(mode: &str, seed: u8) {
     let mut env = Env::new(seed, Options::default()).await.unwrap();
     use std::os::unix::fs::PermissionsExt;
@@ -264,6 +314,9 @@ async fn run(mode: &str, seed: u8) {
         .unwrap()
         .bind_native_browser_provider_request(receipt, id)
         .unwrap();
+    if mode != "success" {
+        connection.test_limit_write(1);
+    }
     let mut writer = connection.bind_original_call(proof).unwrap();
     let report = {
         let mut s = consumer.lock().unwrap();
@@ -357,28 +410,91 @@ async fn run(mode: &str, seed: u8) {
         assert!(!text.contains("CANARY"));
         assert!(!text.contains("https://"));
     } else {
-        let filler = writer.test_fill_tcp();
-        assert!(matches!(
-            handler
+        let mut filler = 0;
+        let until = std::time::Instant::now() + Duration::from_secs(3);
+        loop {
+            filler += writer.test_fill_tcp();
+            let polled = handler
                 .poll_native_browser_provider_result(
                     &owner,
                     &speech.lock().unwrap(),
                     &mut attempt,
                     &mut writer,
-                    &mut cx
+                    &mut cx,
                 )
-                .unwrap(),
-            Poll::Pending
-        ));
-        assert!(writer.test_actual_would_block());
-        assert_eq!(writer.test_ciphertext_written(), 0);
-        if mode == "kill" {
-            std::fs::write(env.root.join("kill.json"), b"{\"latched\":true}").unwrap();
-        } else {
-            Authority::open(&authority_path)
+                .unwrap();
+            assert!(
+                polled.is_pending(),
+                "expected actual backpressure: {polled:?}"
+            );
+            if writer.test_actual_would_block() {
+                break;
+            }
+            assert!(
+                std::time::Instant::now() < until,
+                "no actual TCP WouldBlock"
+            );
+        }
+        // The current DeviceHandler guard takes SQL/runtime locks between fill
+        // and write. An ACK can reopen the window during that interval; count
+        // every authorized partial ciphertext byte before the actual Pending.
+        let before_fence = filler + writer.test_ciphertext_written();
+        peer.start.send(true).unwrap();
+        assert!(writer.wait_writable(Duration::from_secs(1)).unwrap());
+        match mode {
+            "kill" => std::fs::write(env.root.join("kill.json"), b"{\"latched\":true}").unwrap(),
+            "revoke" => Authority::open(&authority_path)
                 .unwrap()
                 .revoke_delegation(env.hub.id(), &executor)
-                .unwrap();
+                .unwrap(),
+            "owner-stop" => {
+                let mut s = origin.lock().unwrap();
+                let now = s.supervised_clock_mapping().unwrap().0;
+                s.managed_stop(now).unwrap();
+            }
+            "executor-stop" => {
+                let mut s = consumer.lock().unwrap();
+                let now = s.supervised_clock_mapping().unwrap().0;
+                s.managed_stop(now).unwrap();
+            }
+            "execution-revoke" => consumer
+                .lock()
+                .unwrap()
+                .revoke_browser_private_execution(id)
+                .unwrap(),
+            "disclosure-revoke" => origin
+                .lock()
+                .unwrap()
+                .revoke_browser_provider_disclosure(id)
+                .unwrap(),
+            "speech-disconnect" => {
+                let guard = speech.lock().unwrap();
+                origin
+                    .lock()
+                    .unwrap()
+                    .purge_surface_events(guard.surface(), guard.grant_epoch())
+                    .unwrap();
+            }
+            "browser-disconnect" => consumer
+                .lock()
+                .unwrap()
+                .purge_surface_events(browser.surface(), browser.grant_epoch())
+                .unwrap(),
+            "expiry" => {
+                let end = request["deadline"].as_u64().unwrap();
+                while origin.lock().unwrap().supervised_clock_mapping().unwrap().0 < end {
+                    std::thread::sleep(Duration::from_millis(10));
+                }
+            }
+            "binding" => {
+                // Trusted-local replacement of the installed config projection;
+                // not a publisher/enrollment or UI activation fixture.
+                let mut s = consumer.lock().unwrap();
+                let mut files = s.state.runtime.files.files().clone();
+                files.remove("/code/browser-work/config.json");
+                s.state.runtime.files = crate::filesystem::Snapshot::new(files).unwrap();
+            }
+            _ => panic!("unknown fence {mode}"),
         }
         assert!(
             handler
@@ -392,10 +508,8 @@ async fn run(mode: &str, seed: u8) {
                 .is_err()
         );
         drop(writer);
-        peer.start.send(true).unwrap();
         let wire = peer.done.join().unwrap();
-        assert_eq!(wire.len(), filler);
-        assert!(wire.iter().all(|b| *b == 0x5a));
+        assert_eq!(wire.len(), before_fence, "post-fence ciphertext escaped");
     }
 }
 fn decode_client_frames(mut bytes: &[u8]) -> String {

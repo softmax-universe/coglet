@@ -77,7 +77,7 @@ pub mod browser_provider_ingress;
 pub mod browser_provider_native;
 #[cfg(all(
     test,
-    target_os = "linux",
+    unix,
     feature = "native-engine",
     feature = "browser-provider-native"
 ))]
