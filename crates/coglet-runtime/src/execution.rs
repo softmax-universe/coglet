@@ -64,6 +64,12 @@ mod log_stream_forgery_tests;
 #[path = "boundary_stage_tests.rs"]
 mod boundary_stage_tests;
 #[cfg(feature = "device")]
+#[path = "browser_private.rs"]
+mod browser_private;
+#[cfg(feature = "device")]
+#[path = "browser_provider.rs"]
+mod browser_provider;
+#[cfg(feature = "device")]
 #[path = "browser_report.rs"]
 mod browser_report;
 #[cfg(feature = "device")]

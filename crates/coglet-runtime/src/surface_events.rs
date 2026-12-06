@@ -186,6 +186,11 @@ impl RuntimeService {
             });
         }
         if kind == "browser.stopped" {
+            for grant in next.browser_custody.private_execution.values_mut() {
+                if grant.registration.binding.browser_adapter == session.surface() {
+                    grant.revoked = true;
+                }
+            }
             for work in next.browser_custody.work.values_mut() {
                 if work.registration.binding.browser_adapter == session.surface() {
                     work.fenced = true;

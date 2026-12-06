@@ -6,6 +6,10 @@ mod held_face;
 use super::*;
 use crate::browser_work::BrowserBinding;
 use coglet_types::browser_work::{BROWSER_PIN, INTENT_PIN};
+#[path = "browser_private_tests.rs"]
+mod private_authority;
+#[path = "browser_provider_tests.rs"]
+mod provider_disclosure;
 fn event(source: &str, kind: &str, seq: u64, payload: Value) -> Value {
     json!({"source":source,"kind":kind,"seq":seq,"logical_time":seq+100,"payload":payload,"correlation_id":"d".repeat(32)})
 }
@@ -152,10 +156,23 @@ impl Fixture {
             assign,
         }
     }
+    fn approve(&mut self) {
+        // Explicit ephemeral trusted-local fixture consent, not config authority.
+        self.service
+            .provision_browser_private_execution(
+                &self.registration,
+                &self.router,
+                &self.browser,
+                &self.assign,
+                109,
+            )
+            .unwrap();
+    }
     fn admit(&mut self) {
         self.service
             .install_browser_work_boundary(&self.registration)
             .unwrap();
+        self.approve();
         self.service
             .admit_browser_work(
                 &self.registration,
@@ -890,6 +907,7 @@ fn browser_assignment_receiver_queue_and_custody_are_one_commit() {
     f.service
         .install_browser_work_boundary(&f.registration)
         .unwrap();
+    f.approve();
     let commits = Arc::new(AtomicUsize::new(0));
     let count = commits.clone();
     f.service.store.before_commit = Some(Box::new(move || {
@@ -1046,6 +1064,7 @@ fn browser_assignment_before_commit_failure_leaves_no_receiver_admission() {
     f.service
         .install_browser_work_boundary(&f.registration)
         .unwrap();
+    f.approve();
     let before = serde_json::to_value(&f.service.state).unwrap();
     f.service.store.before_commit =
         Some(Box::new(|| panic!("injected before receiver WAL commit")));

@@ -174,6 +174,68 @@ codes and unknown-effect details in the existing report/status mapping; do not
 strip `details.effect: "unknown"`. A missing/denied browser dependency must never
 be echoed as success.
 
+## Browser-private authority seam (L4b prerequisite)
+
+The browser-only authority vocabulary is `browser.private_execution` and
+`browser.provider_disclosure` (`BrowserPrivateAuthorityKind`). Neither is a
+speech kind, actor label, surface operation grant, containment bit, registration
+receipt, bridge enrollment or ownership-transfer export permit. In particular,
+`DeviceHandler::authorize_private_export` is unchanged and does not confer
+browser authority. No browser namespace is added to its private-kind fallback.
+
+`RuntimeService::provision_browser_private_execution` is an explicit trusted-local
+administrator API. It approves one exact original assignment: request digest
+(including original owner/executor/turn/call/work epoch/deadline and exact URL),
+correlation, authenticated installed registration/artifact/code/delegation,
+consumer, adapter/router sessions and epochs, and the exact configured origin
+policy. The grant lives only in the existing runtime WAL, with a bounded
+128-request ledger and no eviction/regrant of tombstoned IDs. Configuration or
+signed installation alone cannot create it. Absent consent denies assignment
+admission; the current grant is checked again at each actual effect write poll.
+`revoke_browser_private_execution` durably fences before cancellation, retains
+local evidence and cannot be undone by an identical original-ID retry.
+
+Provider disclosure is separately provisioned by
+`provision_browser_provider_disclosure` for the original request and an exact
+`BrowserProviderDestination`: provider, canonical endpoint, provider session,
+original provider call and unique authenticated connection incarnation. These
+fields are connection metadata, not authority; the host must obtain them from
+the actual authenticated writer and original native/provider call mapping,
+never provider payload claims or an alias. The independent grant binds the
+original request digest/correlation and browser origin/binding/speech epochs.
+`revoke_browser_provider_disclosure` commits denial before cancel/reset.
+
+`prepare_browser_provider_result` returns only an opaque, single original
+`BrowserProviderAttempt`. The provider payload is constructed from the existing
+verified minimal result, not caller-supplied page material. It is NOT the
+length-prefixed Surface `BrowserResultAttempt`.
+`poll_browser_provider_result` rechecks independent disclosure, immutable
+original result/report, current speech authority/deadline/lifecycle and exact
+writer destination at EACH actual nonblocking write and Pending wake. OpenAI's
+`response.create` is part of the same fenced cursor. No cloned permit, cached
+authorized Value, raw-byte getter, reconnect replay or queued MainActor handoff
+is allowed. Revocation retains local receipts; a NEVER-reserved success may be
+burned with `reject_browser_result_disclosure`, then only the exact fixed public
+permission failure may use `prepare_browser_provider_permission_failure` under
+current original speech/epoch checks. A reserved/partial/uncertain result is not
+replaceable and must not be replayed as a new success or second terminal.
+
+`BrowserProviderWriter` is a trusted final-egress contract, NOT an automatic
+implementation for any async sink. It must bind the actual authenticated socket,
+perform one nonblocking wire-progress poll under the original Store/runtime and
+current-delegation guards, and retain NO autonomous queued write/flush after
+returning. Accepted kernel/network bytes cannot be recalled; fences prohibit
+further application progress, then reset/drain that original connection. The
+current `URLSessionRealtimeSocket.send` queues a Task and awaits Foundation's
+internal writer; it does not expose per-Pending progress and is INELIGIBLE.
+An implementation of the trait without a qualified real final writer does not
+qualify native/provider disclosure. Default browser activation remains OFF,
+and RuntimeHost's browserWork refusal remains until the separately qualified
+installed join supplies the real writer, signed consumer and enrolled adapter.
+Local raw-socket fixtures are not TLS/provider acceptance or user enrollment.
+No key, publisher, enrollment, release or public/private ingress guard changes
+are authorized by this seam.
+
 ## Joined lifecycle and terminal custody
 
 Required Invariant: preserve original owner/turn/call/work epoch, original action

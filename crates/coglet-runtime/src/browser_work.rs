@@ -169,7 +169,7 @@ impl BrowserAssignmentReceipt {
         &self.registration.device
     }
 }
-#[derive(Clone, serde::Serialize, serde::Deserialize)]
+#[derive(Clone, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 #[serde(deny_unknown_fields)]
 pub(crate) struct BrowserOriginPin {
     pub binding: BrowserBinding,
@@ -182,9 +182,114 @@ pub(crate) struct BrowserOriginPin {
 #[cfg(feature = "device")]
 pub struct BrowserResultAttempt(pub(crate) BrowserDispatchAttempt);
 
+/// Trusted-host connection metadata, NOT an authorization token. The operator
+/// must approve it independently; the writer must bind it to its actual socket.
+#[derive(Clone, Debug, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct BrowserProviderDestination {
+    pub provider: String,
+    pub endpoint: String,
+    pub session: String,
+    pub call: String,
+    pub connection: String,
+}
+impl BrowserProviderDestination {
+    pub(crate) fn valid(&self) -> bool {
+        let endpoint = match self.provider.as_str() {
+            "openai" => "wss://api.openai.com/v1/realtime",
+            "gemini" => {
+                "wss://generativelanguage.googleapis.com/ws/google.ai.generativelanguage.v1alpha.GenerativeService.BidiGenerateContentConstrained"
+            }
+            _ => return false,
+        };
+        self.endpoint == endpoint
+            && [&self.session, &self.call, &self.connection]
+                .iter()
+                .all(|s| {
+                    (1..=256).contains(&s.len())
+                        && s.bytes()
+                            .all(|b| b.is_ascii_graphic() && b != b'"' && b != b'\\')
+                })
+    }
+}
+#[derive(Clone, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+#[serde(deny_unknown_fields)]
+pub(crate) struct BrowserProviderDisclosure {
+    pub instance: String,
+    pub kind: BrowserPrivateAuthorityKind,
+    pub request_digest: String,
+    pub correlation: String,
+    pub binding: BrowserOriginPin,
+    pub destination: BrowserProviderDestination,
+    pub approved_at: u64,
+    pub revoked: bool,
+}
+/// Final provider egress only. A buffered WebSocket enqueue is NOT this writer.
+///
+/// # Safety
+/// Implementations must bind destination to the actual authenticated connection,
+/// perform at most one nonblocking wire-progress poll, and MUST NOT retain bytes
+/// or flush them in a detached task after returning Pending or Ready. The owner
+/// must hold the original Store/runtime/current-delegation guards through poll.
+/// Revoke/fence must precede reset/cancel; never reuse a connection incarnation.
+/// URLSessionWebSocketTask.send cannot meet this contract and is ineligible.
+#[cfg(feature = "device")]
+pub unsafe trait BrowserProviderWriter {
+    fn destination(&self) -> &BrowserProviderDestination;
+    fn poll_write(
+        &mut self,
+        cx: &mut std::task::Context<'_>,
+        bytes: &[u8],
+    ) -> std::task::Poll<std::io::Result<usize>>;
+}
+/// Opaque, original, non-reconstructible provider cursor. No raw byte/Value API.
+#[cfg(feature = "device")]
+pub struct BrowserProviderAttempt {
+    pub(crate) original: BrowserResultAttempt,
+    pub(crate) destination: BrowserProviderDestination,
+    pub(crate) frames: Vec<u8>,
+    pub(crate) written: usize,
+    pub(crate) abandoned: bool,
+    pub(crate) public_failure: bool,
+}
+#[cfg(feature = "device")]
+impl BrowserProviderAttempt {
+    pub fn finished(&self) -> bool {
+        self.abandoned || self.written == self.frames.len()
+    }
+}
+/// Browser-only authority vocabulary. Not a surface operation or speech kind.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum BrowserPrivateAuthorityKind {
+    #[serde(rename = "browser.private_execution")]
+    Execution,
+    #[serde(rename = "browser.provider_disclosure")]
+    ProviderDisclosure,
+}
+#[derive(Clone, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+#[serde(deny_unknown_fields)]
+pub(crate) struct BrowserPrivateExecution {
+    pub instance: String,
+    pub router_source: String,
+    pub kind: BrowserPrivateAuthorityKind,
+    pub registration: RegistrationPin,
+    pub config_sha256: String,
+    pub request_digest: String,
+    pub correlation: String,
+    pub router_epoch: u64,
+    pub browser_epoch: u64,
+    pub approved_at: u64,
+    pub revoked: bool,
+}
 #[derive(Clone, Default, serde::Serialize, serde::Deserialize)]
 #[serde(deny_unknown_fields)]
 pub(crate) struct BrowserCustody {
+    /// Explicit trusted-local request grants. Old WAL/config has none; deny.
+    #[serde(default, skip_serializing_if = "std::collections::BTreeMap::is_empty")]
+    pub private_execution: std::collections::BTreeMap<String, BrowserPrivateExecution>,
+    #[serde(default, skip_serializing_if = "std::collections::BTreeMap::is_empty")]
+    pub provider_disclosure: std::collections::BTreeMap<String, BrowserProviderDisclosure>,
     /// Origin runtime report admission tombstones, bounded independently from
     /// the executor ledger. No raw report/request/browser payload is retained.
     #[serde(default)]
