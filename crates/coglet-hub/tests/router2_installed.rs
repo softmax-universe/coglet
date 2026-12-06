@@ -352,7 +352,9 @@ async fn exercise(implementation: &str) {
         targets: BTreeMap::from([(target.clone(), TargetPin {
             grant_generation: 1, delegation_generation: 1,
             native_schedule: Some(json!({"trace_id":"11".repeat(16),"seed":1,"runtime_bytes":8388608,"stack_bytes":65536})),
-            manage: Default::default(), trace_archive: None, contract_profile: Default::default(),
+            manage: if protected { coglet_runtime::ManageLimits {
+                read_paths: vec!["@step/0".into(), "@step/1".into(), "@step/2".into()], write_paths: vec![]
+            }} else { Default::default() }, trace_archive: None, contract_profile: Default::default(),
             trusted_extension_catalog: None, gateway_origin: None,
         })]),
     }, authority, env!("CARGO_BIN_EXE_coglet-hub-build-validator"), Arc::new(|| Some(NOW))).unwrap());

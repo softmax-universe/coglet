@@ -123,7 +123,9 @@ controls operate on actual exported evidence, never manufactured executions.
 
 The receiving enrolled encrypted Session now acquires each public ABI 0.1
 record using the existing granted `manage.read @step/<n>` method, in bounded
-16-KiB chunks. Before each record, the same link must refuse an ungranted foreign
+16-KiB chunks. Local `ManageLimits` explicitly permits only `@step/0`, `@step/1`
+and `@step/2`, independently of the exact method grant and signed delegation.
+Before each record, the same link must refuse an ungranted foreign
 actor with the exact canonical non-disclosing error; the authorized read then
 succeeds. Every acquired byte must equal the corresponding original-WAL record,
 including the trapped host-call observation. Native replay consumes these actual
