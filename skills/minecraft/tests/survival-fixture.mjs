@@ -50,11 +50,17 @@ export class SurvivalAide extends FixtureAide {
     const failure = this.failures.shift(); if (failure instanceof Error) throw failure; if (failure) return failure;
     const a = payload.args, evidence = {};
     if (op === 'mc.craft') {
-      const costs = { 'minecraft:stick': { 'minecraft:oak_planks': 2 }, 'minecraft:crafting_table': { 'minecraft:oak_planks': 4 } };
+      const planks = Object.keys(this.items).find(k => /^minecraft:[a-z_]+_planks$/.test(k) && this.items[k] > 0) || 'minecraft:oak_planks';
+      const costs = { 'minecraft:stick': { [planks]: 2 }, 'minecraft:crafting_table': { [planks]: 4 } };
       const tool = /^minecraft:(wooden|stone|iron|diamond)_(pickaxe|axe|sword|shovel|hoe)$/.exec(a.item);
-      let cost = costs[a.item] || {};
-      if (tool) { const mat = { wooden: 'oak_planks', stone: 'cobblestone', iron: 'iron_ingot', diamond: 'diamond' }[tool[1]]; cost = { [`minecraft:${mat}`]: { pickaxe: 3, axe: 3, sword: 2, shovel: 1, hoe: 2 }[tool[2]], 'minecraft:stick': tool[2] === 'sword' ? 1 : 2 }; }
-      if (a.item === 'minecraft:oak_planks') cost = { 'minecraft:oak_log': 1 };
+      let cost = costs[a.item];
+      if (tool) { const mat = { wooden: planks, stone: 'minecraft:cobblestone', iron: 'minecraft:iron_ingot', diamond: 'minecraft:diamond' }[tool[1]]; cost = { [mat]: { pickaxe: 3, axe: 3, sword: 2, shovel: 1, hoe: 2 }[tool[2]], 'minecraft:stick': tool[2] === 'sword' ? 1 : 2 }; }
+      const species = /^minecraft:(oak|spruce|birch|jungle|acacia|dark_oak|mangrove|cherry|pale_oak|crimson|warped)_planks$/.exec(a.item)?.[1];
+      if (species) {
+        const log = Object.keys(this.items).find(k => new RegExp(`^minecraft:(stripped_)?${species}_(log|stem)$`).test(k) && this.items[k] > 0);
+        cost = { [log || `minecraft:${species}_log`]: 1 };
+      }
+      if (!cost) return { status: 'rejected', code: 'unsupported', note: 'fixture has no such recipe', evidence: {} };
       if (Object.entries(cost).some(([k,n]) => (this.items[k] || 0) < n)) return { status: 'rejected', code: 'missing_materials', note: 'fixture recipe shortage', evidence: {} };
       for (const [k,n] of Object.entries(cost)) this.items[k] -= n;
       this.items[a.item] = (this.items[a.item] || 0) + a.count; Object.assign(evidence, { item: a.item, count: a.count });

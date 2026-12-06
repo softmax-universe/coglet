@@ -8,7 +8,9 @@ export function policy(o, m) {
     if (!m.a._tag && !r.failed && m.planting) { m.sown = (m.sown || 0) + 1; m.planting = false; }
     return r;
   }
-  const have = h.count(o, FOOD); m.base ??= have;
+  // Harvest can gather a raw ingredient (wheat/potato), not an immediately edible
+  // food. Judge that requested crop's gain, otherwise a successful harvest loops.
+  const have = how === 'harvest' ? (o.items[p.crop || 'minecraft:carrot'] || 0) : h.count(o, FOOD); m.base ??= have;
   if (how !== 'sow' && have >= m.base + count || how === 'sow' && (m.sown || 0) >= count) return { done: true };
   if (o.own.hp < 6) return { failed: 'too_hurt: eat and rest first' };
   const stalled = progress(o, m, JSON.stringify(o.items)); if (stalled) return stalled;

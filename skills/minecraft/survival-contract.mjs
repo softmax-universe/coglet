@@ -5,12 +5,19 @@ const d = contract('defs.json').$defs;
 const integer = (minimum, maximum) => ({ type: 'integer', minimum, maximum });
 const object = (properties, required = []) => ({ type: 'object', additionalProperties: false, properties, required });
 const xyz = d.pos.properties;
-export const hostilePattern = '^minecraft:(zombie|husk|drowned|skeleton|stray|wither_skeleton|creeper|spider|cave_spider|witch|slime|magma_cube|silverfish|endermite|pillager|vindicator|evoker|phantom|blaze|ghast|hoglin|zoglin|piglin_brute|warden|wither)$';
+// State has no aggression bit. Exclude conditionally hostile spiders as well as
+// wolves/endermen/piglins rather than infer aggression from species or daylight.
+export const hostilePattern = '^minecraft:(zombie|husk|drowned|skeleton|stray|wither_skeleton|creeper|witch|slime|magma_cube|silverfish|endermite|pillager|vindicator|evoker|phantom|blaze|ghast|hoglin|zoglin|piglin_brute|warden|wither)$';
+export const smeltOutputs = Object.freeze(Object.fromEntries([
+  ['raw_iron', 'iron_ingot'], ['beef', 'cooked_beef'], ['porkchop', 'cooked_porkchop'],
+  ['chicken', 'cooked_chicken'], ['mutton', 'cooked_mutton'], ['rabbit', 'cooked_rabbit'],
+  ['cod', 'cooked_cod'], ['salmon', 'cooked_salmon'], ['potato', 'baked_potato'],
+].map(([a, b]) => [`minecraft:${a}`, `minecraft:${b}`])));
 export const optionalArgs = Object.freeze({
   'mc.craft': object({ item: d.resource_id, count: integer(1, 64) }, ['item', 'count']),
-  'mc.smelt': object({ item: d.resource_id, count: integer(1, 64) }, ['item', 'count']),
+  'mc.smelt': object({ item: { enum: Object.keys(smeltOutputs) }, count: integer(1, 64) }, ['item', 'count']),
   'mc.torch': object(xyz, ['x', 'y', 'z']),
-  'mc.harvest': object({ crop: d.resource_id, count: integer(1, 64) }, ['crop', 'count']),
+  'mc.harvest': object({ crop: { enum: ['minecraft:wheat', 'minecraft:carrot', 'minecraft:potato', 'minecraft:beetroot'] }, count: integer(1, 64) }, ['crop', 'count']),
   'mc.till_sow': object({ ...xyz, seed: d.resource_id }, ['x', 'y', 'z', 'seed']),
   'mc.explore': object({ goal: { enum: ['search', 'descend', 'surface'] }, y: xyz.y, distance: integer(1, 32) }, ['goal', 'distance']),
   'mc.attack': object({ mob: { type: 'string', pattern: hostilePattern } }, ['mob']),
@@ -29,9 +36,10 @@ export function validateOptionalReceipt(r, op, payload) {
   if (r.status === 'rejected' && Object.keys(e).length) throw new Error('rejected optional receipt cannot claim progress');
   if (r.status === 'done' && r.code !== op.slice(3)) throw new Error('optional receipt belongs to another operation');
   if (['mc.craft', 'mc.smelt', 'mc.harvest'].includes(op) && (r.status === 'done' || e.item !== undefined || e.count !== undefined)) {
-    // Smelt/harvest outputs differ from their inputs. Fresh state, not receipt count,
-    // determines strategy progress. Counts must still be bounded by this request.
-    if (!e.item || !Number.isSafeInteger(e.count) || e.count < 1 || e.count > a.count || (op === 'mc.craft' && e.item !== a.item) || r.status === 'rejected') throw new Error('optional receipt contradicts item/count intent');
+    // Bind output to the exact recipe/crop, including partial non-success progress.
+    // Fresh inventory still determines strategy progress, not this claimed count.
+    const expected = op === 'mc.smelt' ? smeltOutputs[a.item] : op === 'mc.harvest' ? a.crop : a.item;
+    if (e.item !== expected || !Number.isSafeInteger(e.count) || e.count < 1 || e.count > a.count || r.status === 'rejected') throw new Error('optional receipt contradicts item/count intent');
   }
   if (op === 'mc.attack' && (r.status === 'done' || e.mob !== undefined) && e.mob !== a.mob) throw new Error('optional receipt contradicts attack intent');
   if (['mc.eat', 'mc.till_sow'].includes(op) && (r.status === 'done' || e.item !== undefined || e.count !== undefined)) {

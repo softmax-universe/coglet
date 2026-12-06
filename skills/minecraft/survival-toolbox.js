@@ -37,7 +37,8 @@ export function makeSpec(o, item) {
   const plank = Object.keys(o.items).find(k => /_planks$/.test(k) && o.items[k] > 0);
   const log = Object.keys(o.items).find(k => wood(k) && o.items[k] > 0);
   const planks = h.count(o, /^minecraft:[a-z_]+_planks$/);
-  const needPlanks = n => planks >= n ? null : log ? craft(log.replace(/_(log|stem)$/, '_planks'), Math.min(64, n - planks)) : collect(o, /^minecraft:[a-z_]+_(log|stem)$/, 4);
+  const plankFromLog = log?.replace('minecraft:stripped_', 'minecraft:').replace(/_(log|stem)$/, '_planks');
+  const needPlanks = n => planks >= n ? null : log ? craft(plankFromLog, Math.min(64, n - planks)) : collect(o, /^minecraft:[a-z_]+_(log|stem)$/, 4);
   if (!tool) return craft(item);
   const [, tier, kind] = tool, heads = { pickaxe: 3, axe: 3, sword: 2, shovel: 1, hoe: 2 }[kind];
   if ((o.items['minecraft:stick'] || 0) < (kind === 'sword' ? 1 : 2)) return needPlanks(2) || craft('minecraft:stick', 4);

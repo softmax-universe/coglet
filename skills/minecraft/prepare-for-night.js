@@ -12,6 +12,8 @@ export function policy(o, m) {
     return r;
   }
   if (m.done) return { done: true };
+  // A newly visible bed must not bypass a nested shelter terminal receipt.
+  if (m.shelter?.build?._tag || m.shelter?.gather?._tag) return shelter(o, m.shelter);
   if (o.own.food !== undefined && o.own.food < 16 && !m.ate) {
     const item = Object.keys(o.items).find(k => FOOD.test(k) && o.items[k] > 0);
     if (item) { m.ate = true; return step(o, m.a ||= {}, { kind: 'eat', item, timeout: 30 }); }

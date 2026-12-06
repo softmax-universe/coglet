@@ -192,7 +192,7 @@ are namespaced, all coordinates integers. Exact `args`:
 Optional receipts are `{status, code, note, evidence}`. Status is
 done/failed/rejected/timed_out; done code is the verb (`craft`, `sleep`, etc.).
 Evidence has only `item`, `count`, `pos`, `mob` as applicable: craft/smelt/harvest
-require output item and 1..requested count; eat requires matching item/count=1;
+require the recipe/crop-matching output item and 1..requested count; eat requires matching item/count=1;
 till_sow requires matching seed/count=1/position; sleep/torch require matching
 position; explore requires terminal position; attack requires matching species.
 Rejected item-moving evidence is refused. Contradictory or missing terminal
@@ -228,6 +228,9 @@ Wave 2 behavior and bounds:
 - `eat-when-hungry`: below 15 by default (params.below 1..20); consume one carried
   supported food. No food or unknown hunger produces an actionable failure.
 - `get-food`: harvest (default), cook or sow; count 1..64, namespaced crop/seed.
+  Supported harvests are wheat/carrot/potato/beetroot; cooking accepts raw iron
+  only in the mining chain, and beef/porkchop/chicken/mutton/rabbit/cod/salmon/potato
+  in the food chain. Recipe outputs are explicit, not arbitrary item claims.
   Sow only into explicitly observed clear soil and count confirmed plantings.
   Hunting, breeding and fishing are not emulated through hostile-only attack.
 - `fight-hostile`: nearest allowlisted hostile, optional namespaced target,
