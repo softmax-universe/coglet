@@ -64,7 +64,6 @@ final class NativeSpeechIngressTests: XCTestCase {
         XCTAssertTrue(s.drain().isEmpty)
         XCTAssertTrue(try ack(s, r)); XCTAssertTrue(s.drain().isEmpty)
         XCTAssertTrue(try s.settleNativeSpeechWork(token, expectedEpoch: s.workEpoch, turn: id, call: id))
-
         XCTAssertTrue(try s.publishObservation(token, kind: "speech.start", payload: .record([
             ("utterance", .text(String(repeating: "2", count: 32))), ("position_ms", .unsigned(0))])))
         let after = try s.drain().map { try SurfaceWire.decode($0, from: .surface) }

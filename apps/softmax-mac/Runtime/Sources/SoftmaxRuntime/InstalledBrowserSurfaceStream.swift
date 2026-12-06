@@ -43,7 +43,7 @@ final class InstalledBrowserSurfaceStream {
     private let transport: SurfaceSocketTransport
     private let mailbox: BrowserSurfaceMailbox
     private let task: BrowserTaskLifetime
-    private var sameTurn: Bool { !mailbox.isControlClosed && mailbox.taskLifetime === task }
+    private var sameTurn: Bool { !mailbox.isControlClosed && mailbox.taskLifetime === task && (connection == nil || task.isInputCurrent) }
     private let backend: BrowserSurfaceBackend
     private let session: SurfaceSession
     private let grant: EffectiveSurfaceGrant
