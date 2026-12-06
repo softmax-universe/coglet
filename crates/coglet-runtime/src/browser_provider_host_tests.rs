@@ -69,6 +69,10 @@ pub(super) async fn run_host(
     assert_eq!(work.turn, "2".repeat(32));
     assert_eq!(work.epoch, 1);
     assert_eq!(work.source, speech.lock().unwrap().surface());
+    assert_eq!(
+        work.source_grant_epoch,
+        speech.lock().unwrap().grant_epoch()
+    );
     assert_eq!(work.sequence, 1);
     assert_eq!(work.logical_time, 105);
     assert_eq!(work.correlation_id, "d".repeat(32));

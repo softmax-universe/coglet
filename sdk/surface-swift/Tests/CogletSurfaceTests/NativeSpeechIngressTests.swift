@@ -41,8 +41,9 @@ final class NativeSpeechIngressTests: XCTestCase {
     private func ack(_ s: SurfaceSession, _ r: NativeSpeechIngressReservation,
                      source: String? = nil, sequence: UInt64? = nil, time: UInt64? = nil,
                      correlation: String? = nil, call: String? = nil, owner: String? = nil,
-                     epoch: UInt64? = nil, turn: String? = nil, name: String = "face.do") throws -> Bool {
+                     epoch: UInt64? = nil, turn: String? = nil, name: String = "face.do", grantEpoch: UInt64? = nil) throws -> Bool {
         try s.acknowledgeNativeSpeechIngress(r, owner: owner ?? r.owner, workEpoch: epoch ?? r.workEpoch,
+            grantEpoch: grantEpoch ?? r.grantEpoch,
             source: source ?? r.source, sequence: sequence ?? r.sequence,
             logicalTime: time ?? r.logicalTime, correlationID: correlation ?? r.correlationID,
             turn: turn ?? id, call: call ?? id, name: name)
@@ -108,7 +109,7 @@ final class NativeSpeechIngressTests: XCTestCase {
         }
     }
     func testMismatchedSourcePositionOrDuplicateAckIsFatal() throws {
-        for mismatch in 0...9 {
+        for mismatch in 0...10 {
             let s = try setup(IngressStore())
             let token = try s.openNativeObservationSession(owner: owner, epoch: s.grantEpoch)
             let r = try s.reserveNativeSpeechIngress(token, expectedEpoch: s.workEpoch, turn: id)
@@ -129,7 +130,8 @@ final class NativeSpeechIngressTests: XCTestCase {
                     owner: mismatch == 6 ? "coglet:" + String(repeating: "c", count: 64) : nil,
                     epoch: mismatch == 7 ? r.workEpoch + 1 : nil,
                     turn: mismatch == 8 ? String(repeating: "3", count: 32) : nil,
-                    name: mismatch == 9 ? "face.ask" : "face.do"))
+                    name: mismatch == 9 ? "face.ask" : "face.do",
+                    grantEpoch: mismatch == 10 ? r.grantEpoch + 1 : nil))
             }
             XCTAssertTrue(s.drain().isEmpty)
             XCTAssertFalse(try ack(s, r))

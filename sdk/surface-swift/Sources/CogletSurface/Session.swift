@@ -79,6 +79,7 @@ public struct NativeObservationToken: Equatable, Sendable {
 public struct NativeSpeechIngressReservation: Equatable, Sendable {
     public let source: String
     public var owner: String { token.owner }
+    public var grantEpoch: UInt64 { token.epoch }
     public let turn: String
     public let workEpoch: UInt64
     public let sequence: UInt64
@@ -448,7 +449,7 @@ public final class SurfaceSession {
     /// fatal; an interrupted reservation has no retry or rollback path.
     @discardableResult
     public func acknowledgeNativeSpeechIngress(_ reservation: NativeSpeechIngressReservation,
-                                              owner: String, workEpoch: UInt64,
+                                              owner: String, workEpoch: UInt64, grantEpoch: UInt64,
                                               source: String, sequence: UInt64, logicalTime: UInt64,
                                               correlationID: String, turn: String, call: String,
                                               name: String) throws -> Bool {
@@ -457,6 +458,7 @@ public final class SurfaceSession {
         try guarded {
             guard nativeSpeechIngress == reservation, source == reservation.source,
                   owner == reservation.owner, workEpoch == reservation.workEpoch,
+                  grantEpoch == reservation.grantEpoch,
                   turn == reservation.turn, name == "face.do",
                   sequence == reservation.sequence, logicalTime == reservation.logicalTime,
                   correlationID == reservation.correlationID,
