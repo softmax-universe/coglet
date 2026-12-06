@@ -6,6 +6,7 @@ from pathlib import Path
 import subprocess
 import sys
 import signal
+from unittest.mock import patch
 
 import pytest
 from coglet_sim.evaluation import C, ROOT
@@ -31,6 +32,24 @@ def run_owned(command, timeout=60):
         raise subprocess.CalledProcessError(status, command)
 
 
+def _descendant_terminated(stat_path: Path) -> bool:
+    try:
+        return stat_path.read_text().rsplit(') ', 1)[1][0] == 'Z'
+    except (FileNotFoundError, ProcessLookupError):
+        return True
+
+
+def test_descendant_terminated(tmp_path):
+    stat = tmp_path / 'stat'
+    assert _descendant_terminated(stat) is True
+    stat.write_text('123 (python) Z ...')
+    assert _descendant_terminated(stat) is True
+    stat.write_text('123 (python) S ...')
+    assert _descendant_terminated(stat) is False
+    with patch.object(Path, 'read_text', side_effect=ProcessLookupError(3, 'No such process')):
+        assert _descendant_terminated(stat) is True
+
+
 @pytest.mark.skipif(sys.platform != 'linux', reason='Linux process custody; no native Mac proof')
 def test_owned_caller_timeout_kills_descendant(tmp_path):
     import time
@@ -40,13 +59,9 @@ def test_owned_caller_timeout_kills_descendant(tmp_path):
             "pathlib.Path(sys.argv[1]).write_text(str(p.pid)); time.sleep(60)")
     with pytest.raises(subprocess.TimeoutExpired):
         run_owned([sys.executable, '-c', code, str(marker)], timeout=1)
-    pid = int(marker.read_text())
+    stat = Path(f'/proc/{int(marker.read_text())}/stat')
     for _ in range(100):
-        try:
-            state = Path(f'/proc/{pid}/stat').read_text().split(') ', 1)[1][0]
-        except FileNotFoundError:
-            break
-        if state == 'Z':
+        if _descendant_terminated(stat):
             break
         time.sleep(.01)
     else:
