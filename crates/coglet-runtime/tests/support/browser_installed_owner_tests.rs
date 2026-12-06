@@ -179,7 +179,8 @@ pub(super) async fn run_owner(
             "idle compiled guests manufacture no work/result"
         );
         if mode == "owner-unapproved" {
-            denial::deny_without_execution_approval(env, handler, owner, &mut router).await;
+            denial::deny_without_execution_approval(env, handler, owner, &mut router, &mut peer)
+                .await;
         }
         if matches!(mode, "owner-stop" | "owner-executor-stop") {
             env.coglet = if mode == "owner-stop" {

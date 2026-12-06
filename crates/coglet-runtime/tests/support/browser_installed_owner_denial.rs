@@ -40,6 +40,7 @@ pub(super) async fn deny_without_execution_approval(
     handler: &DeviceHandler,
     owner: &str,
     router: &mut coglet_hub::browser_installed_router::BrowserInstalledRouter,
+    peer: &mut std::os::unix::net::UnixStream,
 ) {
     let runtime = handler.share_service(owner).unwrap();
     // The exact source is signed in Face's installed config (fixture seed 175).
@@ -78,13 +79,25 @@ pub(super) async fn deny_without_execution_approval(
         "capabilities",
         json!({"revision":1,"clock":now(),"entries":[{"name":"speech.work","events":["speech.work_intent"],"reads":[],"actions":["speech.work_result"],"exclusive":[],"schemas":{
         "speech.work_intent":"https://coglet.dev/spec/messages/speech.schema.json#/$defs/work-intent",
-        "speech.work_result":"https://coglet.dev/spec/messages/speech.schema.json#/$defs/work-result"}}, {"name":"speech.control","events":[],"reads":[],"actions":[],"exclusive":["audio.mic","audio.speaker"],"schemas":{}}],"correlation_id":"b".repeat(32)}),
+        "speech.work_result":"https://coglet.dev/spec/messages/speech.schema.json#/$defs/work-result"}}, {"name":"speech.control","events":["speech.start","speech.end","speech.barge_in"],"reads":[],"actions":["speech.speak_chunk"],"exclusive":["audio.mic","audio.speaker"],"schemas":{
+        "speech.start":"https://coglet.dev/spec/messages/speech.schema.json#/$defs/speech-start",
+        "speech.end":"https://coglet.dev/spec/messages/speech.schema.json#/$defs/speech-end",
+        "speech.barge_in":"https://coglet.dev/spec/messages/speech.schema.json#/$defs/speech-barge-in",
+        "speech.speak_chunk":"https://coglet.dev/spec/messages/speech.schema.json#/$defs/speak-chunk"}}],"correlation_id":"b".repeat(32)}),
     );
     send_speech(
         &mut speech,
         &runtime,
         "grants",
-        json!({"epoch":1,"entries":[{"coglet":owner,"operations":["speech.work_intent","speech.work_result"],"resources":["audio.mic","audio.speaker"],"expires":now()+30_000_000}],"correlation_id":"c".repeat(32)}),
+        json!({"epoch":1,"entries":[{"coglet":owner,"operations":["speech.work_intent","speech.work_result","speech.start","speech.end","speech.barge_in","speech.speak_chunk"],"resources":["audio.mic","audio.speaker"],"expires":now()+30_000_000}],"correlation_id":"c".repeat(32)}),
+    );
+    // Native aggregation requires the complete live speech contributor as well
+    // as the router, even when this wake uses only speech.work_intent.
+    send_speech(
+        &mut speech,
+        &runtime,
+        "health",
+        json!({"state":"ready","clock":now(),"pending":0,"correlation_id":"e".repeat(32)}),
     );
     let logical = now();
     send_speech(
@@ -94,12 +107,22 @@ pub(super) async fn deny_without_execution_approval(
         json!({"source":source,"kind":"speech.work_intent","seq":1,"logical_time":logical,"correlation_id":"d".repeat(32),"payload":{"turn":"2".repeat(32),"call":"3".repeat(32),"epoch":1,"name":"face.do","arguments":{"app":"browser","request":"open https://example.com/"}}}),
     );
     let mut denied = false;
-    // run_native owns a detached real compiled wake; eight immediate polls do
-    // not prove the guest has completed. Bound elapsed time without injecting
-    // an action, completion, clock value or provider result.
+    // The real wake releases coordinator custody but this poll still waits for
+    // its bounded execution; repeated polling is not a substitute for source
+    // leases. Maintain both actual fixture peers, never extend production leases.
     let until = std::time::Instant::now() + Duration::from_secs(15);
     while std::time::Instant::now() < until {
-        if router.poll().is_err() {
+        send_speech(
+            &mut speech,
+            &runtime,
+            "health",
+            json!({"state":"ready","clock":now(),"pending":0,"correlation_id":"e".repeat(32)}),
+        );
+        let bytes = coglet_runtime::cbor(&json!({"type":"health","body":{"state":"ready","clock":now(),"pending":0,"correlation_id":"f".repeat(32)}})).unwrap();
+        peer.write_all(&(bytes.len() as u32).to_be_bytes()).unwrap();
+        peer.write_all(&bytes).unwrap();
+        if let Err(error) = router.poll() {
+            eprintln!("unapproved owner retired: {error:?}");
             denied = true;
             break;
         }
