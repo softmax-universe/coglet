@@ -7,8 +7,8 @@ use std::sync::{
 
 fn services(name: &str) -> (std::path::PathBuf, Value, RuntimeService, RuntimeService) {
     let (dir, setup) = fixture(name);
-    let parent = RuntimeService::open(dir.join("parent.wal"), &setup, 128).unwrap();
-    let child = RuntimeService::open(dir.join("child.wal"), &setup, 128).unwrap();
+    let parent = RuntimeService::open(&dir.join("parent.wal"), &setup, 128).unwrap();
+    let child = RuntimeService::open(&dir.join("child.wal"), &setup, 128).unwrap();
     (dir, setup, parent, child)
 }
 
@@ -20,8 +20,8 @@ fn nested_mapping_uses_one_sample_and_both_original_recovered_epochs() {
     parent.supervised_at("boot-a".into(), 100).unwrap();
     child.supervised_at("boot-a".into(), 500).unwrap();
     drop((parent, child));
-    let mut parent = RuntimeService::open(dir.join("parent.wal"), &setup, 128).unwrap();
-    let mut child = RuntimeService::open(dir.join("child.wal"), &setup, 128).unwrap();
+    let mut parent = RuntimeService::open(&dir.join("parent.wal"), &setup, 128).unwrap();
+    let mut child = RuntimeService::open(&dir.join("child.wal"), &setup, 128).unwrap();
     let samples = Arc::new(AtomicUsize::new(0));
     let calls = samples.clone();
     parent.test_clock_sample = Some(Arc::new(move || {
@@ -165,8 +165,8 @@ fn nested_mapping_resamples_actual_native_clock_across_two_owned_wals() {
     parent.supervised_now().unwrap();
     child.supervised_now().unwrap();
     drop((parent, child));
-    let parent = RuntimeService::open(dir.join("parent.wal"), &setup, 128).unwrap();
-    let child = RuntimeService::open(dir.join("child.wal"), &setup, 128).unwrap();
+    let parent = RuntimeService::open(&dir.join("parent.wal"), &setup, 128).unwrap();
+    let child = RuntimeService::open(&dir.join("child.wal"), &setup, 128).unwrap();
     let before_parent = std::fs::read(dir.join("parent.wal")).unwrap();
     let before_child = std::fs::read(dir.join("child.wal")).unwrap();
     let first = parent.supervised_clock_pair(&child).unwrap();
