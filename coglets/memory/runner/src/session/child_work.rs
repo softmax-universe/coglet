@@ -167,8 +167,9 @@ impl<'a> ChildWorkEntry<'a> {
 
     /// Continue a completed original Session locally under a NEW parent and child
     /// command. No results, Session handle, receipts or success authority escape.
-    /// Currently recall/ask over query-shaped completed history only; write-only
-    /// remember and aborted histories refuse rather than rewriting any command.
+    /// Recall/ask may read query-shaped or exactly ONE-write remember history;
+    /// every old command remains byte-identical. New writes and aborted histories
+    /// still refuse rather than rewriting any command.
     #[allow(clippy::too_many_arguments)]
     pub fn execute_continuation(
         &self,
@@ -216,9 +217,7 @@ impl<'a> ChildWorkEntry<'a> {
                                     && old.setup["manifest"]["id"] == child.target,
                                 "historical identity mismatch"
                             );
-                            // This explicitly refuses write-only history until its
-                            // continuation grammar/lineage is separately qualified.
-                            request_from_plan(&old)?;
+                            history_command_count(&old)?;
                             if let Some((p, pin, last)) = &previous {
                                 check_lineage(p, pin, last, &child.target, &old, epoch.command())?;
                             }

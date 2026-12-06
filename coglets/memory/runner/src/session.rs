@@ -2,6 +2,8 @@
 //! Not a peer/provider adapter; results remain local-only.
 use super::*;
 mod child_work;
+#[cfg(test)]
+mod history_tests;
 pub use child_work::ChildWorkEntry;
 use coglet_hub::memory_boundary::{SessionHead, SessionRequest};
 #[cfg(unix)]
@@ -623,6 +625,67 @@ fn check_lineage(
     );
     Ok(())
 }
+// Decode only the finite batch appended by this epoch. A completed remember
+// has one write and NO query; its original intent ID names the epoch, not an
+// extra inbox row. Never fabricate a query just to count/continue that history.
+pub(super) fn history_command_count(plan: &QueryPlan) -> Result<u64> {
+    ensure!(
+        plan.actor_generations
+            .as_ref()
+            .is_some_and(|g| { g.len() == plan.writes.len() && g.iter().all(|n| *n > 0) }),
+        "actor history required"
+    );
+    let target = plan.setup["manifest"]["id"]
+        .as_str()
+        .ok_or_else(|| anyhow!("missing target"))?;
+    let bytes = hex::decode(
+        plan.setup["initial_files"]["/data/inbox.jsonl"]
+            .as_str()
+            .ok_or_else(|| anyhow!("missing inbox"))?,
+    )?;
+    let start = if plan.inbox_base == 0 {
+        0
+    } else {
+        bytes
+            .iter()
+            .enumerate()
+            .filter(|(_, b)| **b == b'\n')
+            .nth(usize::try_from(plan.inbox_base - 1)?)
+            .map(|(n, _)| n + 1)
+            .ok_or_else(|| anyhow!("missing inbox prefix"))?
+    };
+    let commands = if let Ok(req) = request_from_plan(plan) {
+        command_batch(&plan.writes, &req.id, &req.query, req.limit)?.0
+    } else {
+        ensure!(
+            plan.actor_generations
+                .as_ref()
+                .is_some_and(|g| g.len() == 1)
+                && plan.writes.len() == 1,
+            "invalid remember history"
+        );
+        let w = &plan.writes[0];
+        ensure!(w.id != plan.intent.id, "distinct write ID required");
+        vec![(
+            w.id.clone(),
+            json!({"version":1,"command":{"op":"write","record":w.record,"expected_revision":w.expected_revision}}),
+        )]
+    };
+    let end = plan
+        .inbox_base
+        .checked_add(commands.len() as u64)
+        .ok_or_else(|| anyhow!("inbox index overflow"))?;
+    ensure!(
+        plan.setup["initial_inbox_wakes"] == json!((plan.inbox_base..end).collect::<Vec<_>>()),
+        "historical command wakes mismatch"
+    );
+    ensure!(
+        bytes[start..] == inbox_rows(target, &commands, plan.inbox_base)?,
+        "historical command batch mismatch"
+    );
+    Ok(commands.len() as u64)
+}
+
 fn request_from_plan(plan: &QueryPlan) -> Result<ContinuationRequest> {
     let raw = plan.setup["initial_files"]["/data/inbox.jsonl"]
         .as_str()

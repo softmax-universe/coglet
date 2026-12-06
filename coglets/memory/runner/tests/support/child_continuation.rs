@@ -51,6 +51,28 @@ fn original(f: &Fixture, root: &std::path::Path) -> SessionHead {
     head
 }
 
+fn original_remember(f: &Fixture, root: &std::path::Path, p: &Witness) -> SessionHead {
+    f.store()
+        .memory_provision_grant(&f.write_grant(), Some(10))
+        .unwrap();
+    let first = super::super::work_executor::claim_for(
+        f,
+        p,
+        &"d5".repeat(16),
+        "synthetic child blue moon note",
+        "remember",
+    );
+    let entry = unsafe { ChildWorkEntry::authenticated(p, &first, true, 900_000, &now) };
+    execute(
+        f,
+        &entry,
+        unsafe { ProtectedRoot::open(root).unwrap() },
+        "remember",
+    )
+    .unwrap();
+    head(f, 0)
+}
+
 #[test]
 fn compiled_child_continuation_preserves_original_session_after_old_deadline_and_write_revoke() {
     let _guard = NATIVE.lock().unwrap_or_else(|e| e.into_inner());
@@ -210,32 +232,42 @@ fn compiled_child_continuation_new_parent_uses_completed_child_history_without_o
 #[test]
 fn compiled_child_continuation_refusals_never_touch_original_wal_or_reserve_new_epoch() {
     let _guard = NATIVE.lock().unwrap_or_else(|e| e.into_inner());
-    for mode in [
-        "parent-revoke",
-        "child-revoke",
-        "query-revoke",
-        "wrong-head",
-        "wrong-guest",
-        "wrong-text",
-        "missing-clock",
-        "clock-loss-after-history",
-        "clock-loss-after-replay",
-        "clock-rollback-after-history",
-        "child-expiry-after-history",
-        "audit-rollback",
-        "attempted",
-        "corrupt-wal",
-    ] {
-        let f = Fixture::new();
-        f.actor_seed();
-        let root = path(&f);
-        let mut old_head = original(&f, &root);
-        let p = parent(&f);
-        let request =
-            super::super::work_executor::claim_for(&f, &p, &"d7".repeat(16), "blue moon", "recall");
-        let mut req = next();
-        let mut guest = digest(&f.wasm);
-        match mode {
+    for history_kind in ["query", "remember"] {
+        for mode in [
+            "parent-revoke",
+            "child-revoke",
+            "query-revoke",
+            "wrong-head",
+            "wrong-guest",
+            "wrong-text",
+            "missing-clock",
+            "clock-loss-after-history",
+            "clock-loss-after-replay",
+            "clock-rollback-after-history",
+            "child-expiry-after-history",
+            "audit-rollback",
+            "attempted",
+            "corrupt-wal",
+        ] {
+            let f = Fixture::new();
+            f.actor_seed();
+            let root = path(&f);
+            let p = parent(&f);
+            let mut old_head = if history_kind == "remember" {
+                original_remember(&f, &root, &p)
+            } else {
+                original(&f, &root)
+            };
+            let request = super::super::work_executor::claim_for(
+                &f,
+                &p,
+                &"d7".repeat(16),
+                "blue moon",
+                "recall",
+            );
+            let mut req = next();
+            let mut guest = digest(&f.wasm);
+            match mode {
             "parent-revoke" => Authority::open(f.root.path().join("kernel.db")).unwrap().revoke_delegation(p.hub, &p.target).unwrap(),
             "child-revoke" => Authority::open(f.root.path().join("kernel.db"))
                 .unwrap().revoke_delegation(f.w.hub, &f.w.target).unwrap(),
@@ -248,74 +280,76 @@ fn compiled_child_continuation_refusals_never_touch_original_wal_or_reserve_new_
             "corrupt-wal" => { let mut bytes=std::fs::read(epoch_slot(&f,&root,0)).unwrap(); bytes.push(0xff); std::fs::write(epoch_slot(&f,&root,0),bytes).unwrap(); },
             _ => (),
         }
-        let old = std::fs::read(epoch_slot(&f, &root, 0)).unwrap();
-        let tables = [
-            "audit",
-            "work_memory_children_v1",
-            "work_memory_child_clocks_v1",
-            "scoped_memory_actor_sessions_v1",
-            "scoped_memory_intents",
-            "scoped_memory_epochs",
-            "scoped_memory_writes",
-        ];
-        let before: Vec<_> = tables.iter().map(|t| count(&f, t)).collect();
-        let samples = std::cell::Cell::new(0);
-        let clock = || {
-            let n = samples.get() + 1;
-            samples.set(n);
-            if mode == "missing-clock"
-                || (mode == "clock-loss-after-history" && n >= 2)
-                || (mode == "clock-loss-after-replay" && n >= 9)
-            {
-                return MemoryChildClock::default();
+            let old = std::fs::read(epoch_slot(&f, &root, 0)).unwrap();
+            let tables = [
+                "audit",
+                "work_memory_children_v1",
+                "work_memory_child_clocks_v1",
+                "scoped_memory_actor_sessions_v1",
+                "scoped_memory_intents",
+                "scoped_memory_epochs",
+                "scoped_memory_writes",
+            ];
+            let before: Vec<_> = tables.iter().map(|t| count(&f, t)).collect();
+            let samples = std::cell::Cell::new(0);
+            let clock = || {
+                let n = samples.get() + 1;
+                samples.set(n);
+                if mode == "missing-clock"
+                    || (mode == "clock-loss-after-history" && n >= 2)
+                    || (mode == "clock-loss-after-replay" && n >= 9)
+                {
+                    return MemoryChildClock::default();
+                }
+                MemoryChildClock {
+                    unix_s: Some(13),
+                    parent_logical_us: Some(if mode == "clock-rollback-after-history" && n >= 2 {
+                        99
+                    } else {
+                        100
+                    }),
+                    child_logical_us: Some(if mode == "child-expiry-after-history" && n >= 2 {
+                        900_000
+                    } else {
+                        300
+                    }),
+                }
+            };
+            let entry =
+                unsafe { ChildWorkEntry::authenticated(&p, &request, true, 900_000, &clock) };
+            assert!(
+                entry
+                    .execute_continuation(
+                        f.store(),
+                        unsafe { ProtectedRoot::open(&root).unwrap() },
+                        &f.w,
+                        old_head,
+                        req,
+                        &guest
+                    )
+                    .is_err(),
+                "{mode}"
+            );
+            for (t, b) in tables.iter().zip(before) {
+                assert_eq!(count(&f, t), b, "{mode}: {t}");
             }
-            MemoryChildClock {
-                unix_s: Some(13),
-                parent_logical_us: Some(if mode == "clock-rollback-after-history" && n >= 2 {
-                    99
-                } else {
-                    100
-                }),
-                child_logical_us: Some(if mode == "child-expiry-after-history" && n >= 2 {
-                    900_000
-                } else {
-                    300
-                }),
+            assert_eq!(
+                std::fs::read(epoch_slot(&f, &root, 0)).unwrap(),
+                old,
+                "{mode}"
+            );
+            assert!(!epoch_slot(&f, &root, 1).exists(), "{mode}");
+            if mode == "clock-loss-after-replay" {
+                assert_eq!(samples.get(), 9, "post-replay same-writer boundary reached");
             }
-        };
-        let entry = unsafe { ChildWorkEntry::authenticated(&p, &request, true, 900_000, &clock) };
-        assert!(
-            entry
-                .execute_continuation(
-                    f.store(),
-                    unsafe { ProtectedRoot::open(&root).unwrap() },
-                    &f.w,
-                    old_head,
-                    req,
-                    &guest
-                )
-                .is_err(),
-            "{mode}"
-        );
-        for (t, b) in tables.iter().zip(before) {
-            assert_eq!(count(&f, t), b, "{mode}: {t}");
-        }
-        assert_eq!(
-            std::fs::read(epoch_slot(&f, &root, 0)).unwrap(),
-            old,
-            "{mode}"
-        );
-        assert!(!epoch_slot(&f, &root, 1).exists(), "{mode}");
-        if mode == "clock-loss-after-replay" {
-            assert_eq!(samples.get(), 9, "post-replay same-writer boundary reached");
-        }
-        if mode.ends_with("after-history") {
-            assert!(samples.get() >= 2, "actual post-history clock sampled");
+            if mode.ends_with("after-history") {
+                assert!(samples.get() >= 2, "actual post-history clock sampled");
+            }
         }
     }
 }
 #[test]
-fn compiled_child_continuation_write_only_history_refuses_without_hidden_query_or_adoption() {
+fn compiled_child_continuation_preserves_write_only_history() {
     let _guard = NATIVE.lock().unwrap_or_else(|e| e.into_inner());
     let f = Fixture::new();
     f.actor_seed();
@@ -342,21 +376,105 @@ fn compiled_child_continuation_write_only_history_refuses_without_hidden_query_o
     let request =
         super::super::work_executor::claim_for(&f, &p, &"d7".repeat(16), "blue moon", "recall");
     let old = std::fs::read(epoch_slot(&f, &root, 0)).unwrap();
-    let before = count(&f, "scoped_memory_actor_sessions_v1");
-    let entry = unsafe { ChildWorkEntry::authenticated(&p, &request, true, 900_000, &now) };
-    assert!(
-        entry
-            .execute_continuation(
-                f.store(),
-                unsafe { ProtectedRoot::open(&root).unwrap() },
-                &f.w,
-                head(&f, 0),
-                next(),
-                &digest(&f.wasm)
-            )
-            .is_err()
+    let old_head = head(&f, 0);
+    let original = DurableStore::open_completed(&epoch_slot(&f, &root, 0)).unwrap();
+    let original_files = original.records()[0]["output_files"].clone();
+    let inbox = |files: &Value| -> Vec<Value> {
+        hex::decode(files["/data/inbox.jsonl"].as_str().unwrap())
+            .unwrap()
+            .split(|b| *b == b'\n')
+            .filter(|row| !row.is_empty())
+            .map(|row| serde_json::from_slice(row).unwrap())
+            .collect()
+    };
+    let original_inbox = inbox(&original_files);
+    assert_eq!(original_inbox.len(), 1);
+    assert_eq!(
+        original_inbox[0]["event"]["payload"]["command"]["op"],
+        "write"
     );
+    drop(original);
+    // The old write's deadline/Write grant are integrity, not a fresh write
+    // lease. A distinct NEW read must still possess its current Query union.
+    f.store()
+        .memory_revoke_grant(&f.write_grant(), 2, Some(12))
+        .unwrap();
+    let clock = || MemoryChildClock {
+        unix_s: Some(91),
+        ..now()
+    };
+    let entry = unsafe { ChildWorkEntry::authenticated(&p, &request, true, 900_000, &clock) };
+    entry
+        .execute_continuation(
+            f.store(),
+            unsafe { ProtectedRoot::open(&root).unwrap() },
+            &f.w,
+            old_head,
+            next(),
+            &digest(&f.wasm),
+        )
+        .unwrap();
+    let epoch1 = std::fs::read(epoch_slot(&f, &root, 1)).unwrap();
+    let durable = DurableStore::open_completed(&epoch_slot(&f, &root, 1)).unwrap();
+    let files = &durable.records()[0]["output_files"];
+    let rows = inbox(files);
+    assert_eq!(
+        rows.len(),
+        2,
+        "one old write, one new query; no synthetic query"
+    );
+    assert_eq!(rows[0], original_inbox[0]);
+    assert_eq!(rows[1]["id"], next().id);
+    assert_eq!(rows[1]["event"]["payload"]["command"]["op"], "query");
+    assert_eq!(rows[1]["event"]["seq"], 1);
+    for key in [
+        "/code/bin/step.wasm",
+        "/code/build/provenance.cbor",
+        "/code/memory/seed.json",
+    ] {
+        assert_eq!(files[key], original_files[key], "{key}");
+    }
+    let state: Value = serde_json::from_slice(
+        &hex::decode(files["/data/memory-state.json"].as_str().unwrap()).unwrap(),
+    )
+    .unwrap();
+    assert!(state["index"].as_str().unwrap().contains("remembered"));
+    drop(durable);
+    // A third epoch forces full lineage reconstruction across write-only epoch0
+    // and read epoch1, rather than merely special-casing the initial count.
+    let request2 =
+        super::super::work_executor::claim_for(&f, &p, &"d8".repeat(16), "blue moon", "ask");
+    let entry = unsafe { ChildWorkEntry::authenticated(&p, &request2, true, 900_000, &clock) };
+    let mut req = next();
+    req.id = "e8".repeat(16);
+    entry
+        .execute_continuation(
+            f.store(),
+            unsafe { ProtectedRoot::open(&root).unwrap() },
+            &f.w,
+            head(&f, 1),
+            req,
+            &digest(&f.wasm),
+        )
+        .unwrap();
+    assert_eq!(head(&f, 2).epoch, 2);
     assert_eq!(std::fs::read(epoch_slot(&f, &root, 0)).unwrap(), old);
-    assert_eq!(count(&f, "scoped_memory_actor_sessions_v1"), before);
-    assert!(!epoch_slot(&f, &root, 1).exists());
+    assert_eq!(std::fs::read(epoch_slot(&f, &root, 1)).unwrap(), epoch1);
+    assert_eq!(count(&f, "scoped_memory_actor_sessions_v1"), 3);
+    assert_eq!(
+        count(&f, "scoped_memory_writes"),
+        1,
+        "old write never reapplied"
+    );
+    assert_eq!(count(&f, "work_memory_children_v1"), 3);
+    assert_eq!(
+        f.db()
+            .query_row(
+                "SELECT COUNT(*) FROM work_router_items WHERE terminal IS NOT NULL",
+                [],
+                |r| r.get::<_, i64>(0)
+            )
+            .unwrap(),
+        0
+    );
 }

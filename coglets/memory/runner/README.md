@@ -505,3 +505,37 @@ provider/disclosure union, authenticated receipt join, remote request admission,
 hosted rollout or full ask/remember/recall acceptance. Existing private/provider
 and direct-success guards remain closed. Existing installed roots cannot be
 reset or adopted by this fresh entry.
+
+### Completed history under a fresh read-only child (inactive)
+
+Required invariant: an independently current NEW parent and NEW child command
+must authorize the entire retained dependency union. Old completed commands,
+deadlines and Write grants are integrity evidence, not renewed effect leases.
+Keep original target/manifest/guest/Session/head/code/seed/WAL bytes. A pending,
+begun, aborted or uncertain command cannot be retried or adopted through this API.
+
+Suggested mechanism: `ChildWorkEntry::execute_continuation` composes completed
+history loading, local derivation and fresh admission in ONE Store writer. A
+supplied transaction-local checker resamples both receiving clocks before each
+historical WAL mount/replay and after blocking WAL open/engine preparation.
+Every old epoch is opened existing-only/read-only and independently compiled-
+replayed against its original pin. New epoch installation uses exclusive creation.
+
+The historical grammar accepts an exact write-only remember batch (one original
+write ID, no query row) or an exact query batch with its original optional writes.
+It validates the complete canonical suffix at the original inbox base, including
+IDs, source, index, sequence, text, record and revision. Counting a remember as
+`writes + 1` would invent a query and corrupt the retained cursor; the count is
+instead derived from that exact batch. A distinct new recall/ask appends only its
+own query and preserves the old write and guest cursor. Further recall/ask epochs
+reconstruct the full lineage. The old Write grant may expire/be revoked, but the
+fresh Query union must remain live. New remember continuations remain refused;
+this does not silently translate remember into recall or confer Write authority.
+
+`compiled_child_continuation_preserves_write_only_history`
+exercises real compiled remember -> recall -> ask with old Write revoked and old
+deadline expired, unchanged old WALs/code/seed, one write receipt and no parent
+completion. The refusal matrix runs both query-shaped and write-only predecessors.
+Grammar-only unit tests are not authority/native proof. All APIs still return only
+`()`: there is no private result export, authenticated child receipt, finite parent
+join, provider authority, installed caller or private-service qualification here.

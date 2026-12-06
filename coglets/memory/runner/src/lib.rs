@@ -1175,7 +1175,7 @@ impl Runner {
                 + if aborted {
                     0
                 } else {
-                    previous.writes.len() as u64 + 1
+                    session::history_command_count(previous)?
                 },
             "inbox mismatch"
         );
