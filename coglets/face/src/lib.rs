@@ -143,6 +143,7 @@ fn say_from_router<H: Host>(
     own: &str,
     state: &mut State,
     events: &[Event],
+    work_events: &mut Vec<Event>,
 ) -> Result<(), HostError> {
     let mut upto: Option<u64> = None;
     for e in events
@@ -182,6 +183,9 @@ fn say_from_router<H: Host>(
         }
         if index >= state.inbox_cursor && index < end {
             say_row(ctx, own, &row)?;
+            if let Some(receipt) = state.work.browser_receipt(own, &row["event"]) {
+                work_events.push(receipt);
+            }
         }
         index += 1;
     }
@@ -392,8 +396,9 @@ pub fn wake<H: Host>(ctx: &mut Context<'_, H>, events: &[Event]) -> Result<(), H
             }
         }
     }
-    say_from_router(ctx, &own, &mut state, events)?;
-    route_tools(ctx, &own, &mut state, events)?;
+    let mut work_events = events.to_vec();
+    say_from_router(ctx, &own, &mut state, events, &mut work_events)?;
+    route_tools(ctx, &own, &mut state, &work_events)?;
     for event in events {
         if !matches!(
             event.kind.as_str(),

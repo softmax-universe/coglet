@@ -1,0 +1,10 @@
+[
+  {"name":"open success then cancellation before keep", "phase":"before_keep"},
+  {"name":"authenticated toolbar Stop after open before keep entry", "phase":"stop_before_keep"},
+  {"name":"authenticated toolbar Stop between partial keep writes", "phase":"keep_poll_stop"},
+  {"name":"lost keep outcome then late authenticated receipt", "phase":"late_keep"},
+  {"name":"open success is not keep success", "phase":"keep_failed"},
+  {"name":"fence between partial framed keep writes", "phase":"keep_poll_fence"},
+  {"name":"fence after staged terminal before commit", "phase":"terminal_recheck"},
+  {"name":"fence at final report writer observation", "phase":"report_recheck"}
+]

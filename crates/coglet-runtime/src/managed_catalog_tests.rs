@@ -1,6 +1,9 @@
 use super::*;
 use crate::execution::ReceiptScope;
 
+#[path = "target_pin_composition_tests.rs"]
+mod target_pin_composition;
+
 const RAW: &str = include_str!("../examples/trusted-extension-catalog.json");
 
 fn pin(raw: Option<&str>) -> TargetPin {

@@ -215,6 +215,7 @@ impl RuntimeService {
         recovered.retained_blobs = state.runtime.retained_blobs.clone();
         let mut next = state.clone();
         next.runtime = recovered;
+        Self::retire_browser_attempt_outputs(&mut next);
         if let Some(managed) = &mut next.managed {
             // The actual begin is already durable: reconcile only its outcome.
             managed.policy_result(record)?;
