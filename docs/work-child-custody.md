@@ -73,17 +73,41 @@ getter, provider dispatch or success-completion API. Trusted-local fresh-child
 execution now joins both Witnesses in the same writer for preparation, WAL
 installation, unresolved begin and compiled step/full-WAL replay/completion. Its
 unsafe Store callbacks are restricted to the reviewed embedding and are NOT
-execution receipts. The compiled entry returns only `()`; its typed remember planner emits exactly
-one write and NO query. Raw public capsule/runtime/materialization/session entry
+execution receipts. They now receive a same-writer current-authority check that
+must run after blocking preparation and immediately before private observation,
+actual guest execution and compiled replay. The compiled entry returns only `()`;
+its typed remember planner emits exactly one write and NO query. Raw public
+capsule/runtime/materialization/session entry
 points conservatively reject child-owned targets, even with valid child grants.
 Only combined transaction-local helpers may enter that custody. A local
-recall/ask continuation now validates query-shaped completed original Session
-history and full compiled WAL replay under both NEW operation Witnesses. Its
+recall/ask continuation now validates query-shaped OR exactly one-write remember
+completed original Session history and full compiled WAL replay under both NEW
+operation Witnesses. Its
 read-only history loading, derivation and new actor admission share ONE writer;
 there is no persisted planning-only credential or check/admit gap. Existing
 WALs/code/seed are unchanged, and the next epoch uses a fresh exclusive WAL.
-Write-only remember history, aborted history, authenticated child receipts and
-installed routing remain unqualified. The compiled continuation returns only `()`.
+NEW write-only remember continuation, aborted history, live runtime ownership,
+provider composition and installed routing remain unqualified. The compiled
+continuation returns only `()`.
+
+Original local completion now persists an immutable receipt in the SAME commit
+as actor-session sequence 3, after compiled execution and complete WAL replay.
+It binds the original parent/child/request/link/plan hash, command and preparation
+hashes, original epoch/guest and final configuration/snapshot/trace. Receipt insert
+or completion-audit failure leaves the already-committed unresolved begin; actual
+WAL effects can exist and must not be retried or adopted. A missing receipt is
+never synthesized from sequence 3, an audit row or a caller success claim.
+`Store::work_child_memory_receipt` reconciles only the original fully committed
+receipt under both independently current authorities, full Query/Write union,
+independent clocks and exact latest head. It does not open or mutate the WAL,
+execute, return private results or complete Work. Clock/authority metadata may
+advance; "read-only reconciliation" is not a promise of zero SQLite writes.
+The opaque `MemoryChildReceipt` is NOT proof of a currently retained native WAL
+owner, a provider receipt or a publication lease. Its crate-private supplied-
+transaction `receipt::authorize_in` must be joined with actual owned runtime and
+provider/disclosure gates at every real poll/materialization. It opens no nested
+writer and accepts no foreign callback/cached observation as authority. No
+installed serving guard or parent-success guard is relaxed by this local seam.
 Parent and child logical epochs/deadlines remain independent. Both Witnesses
 must use ONE trusted Unix observation at the sole Store/Authority receiver per
 sample: its pre-existing global Unix high-water cannot accept separate wall-clock

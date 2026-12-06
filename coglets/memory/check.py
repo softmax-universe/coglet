@@ -17,6 +17,21 @@ import subprocess
 
 ROOT = Path(__file__).resolve().parents[2]
 COMPILED = {
+    'child_work::compiled_fresh_child_never_resets_or_adopts_existing_original_session',
+    'child_work::compiled_child_completed_history_refuses_fresh_same_target_work_after_parent_revoke',
+    'child_work::compiled_independent_child_remember_recall_replay_and_no_parent_success',
+    'child_work::compiled_child_semantics_and_independent_grant_refuse_before_admission_or_wal',
+    'child_work::compiled_child_clock_loss_after_install_and_begin_never_reexecutes',
+    'child_work::compiled_child_completion_audit_failure_retains_original_uncertainty',
+    'child_work::compiled_child_post_engine_check_precedes_new_guest_wal_effect',
+    'child_work::compiled_child_original_receipt_rechecks_current_authorities_without_wal_effects',
+    'child_work::compiled_child_receipt_insert_failure_never_reconciles_or_retries_uncertain_effect',
+    'child_work::continuation::compiled_child_continuation_preserves_original_session_after_old_deadline_and_write_revoke',
+    'child_work::continuation::compiled_child_continuation_new_parent_uses_completed_child_history_without_old_parent_lease',
+    'child_work::continuation::compiled_child_continuation_refusals_never_touch_original_wal_or_reserve_new_epoch',
+    'child_work::continuation::compiled_child_continuation_preserves_write_only_history',
+    'child_legacy::compiled_legacy_creation_refuses_child_owned_id_before_private_admission_or_wal',
+
     "session_history::compiled_session_aborted_head_recovery_preserves_receipts_and_wal_then_advances",
     "work_executor::compiled_work_continuation_new_write_history_recovery_and_replay",
     "work_executor::compiled_work_finish_private_expiry_revoke_and_atomic_rollback",

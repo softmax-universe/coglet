@@ -1,5 +1,12 @@
 # Trusted-local compiled-memory runner: bounded query gate
 
+Local child completion now has immutable original receipt persistence and
+current-authority reconciliation in Store (`docs/work-child-custody.md`). This
+metadata seam does not retain a native runtime owner or authorize provider use,
+private results, installed routing or Work success. The child install/run
+callbacks receive same-writer checks after blocking preparation, including
+native engine construction, and before actual guest execution/replay.
+
 Normal-build standalone library (`coglet-memory-runner`), independent workspace and
 lockfile. Composes **production** `coglet_hub::Store::memory_*` with real
 `coglet_runtime::RuntimeService` + `NativeEngine`; no runtime→hub dependency, root

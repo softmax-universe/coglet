@@ -659,3 +659,306 @@ fn compiled_child_completion_audit_failure_retains_original_uncertainty() {
     );
     assert_eq!(seq(&f), 2);
 }
+#[test]
+fn compiled_child_post_engine_check_precedes_new_guest_wal_effect() {
+    use std::cell::Cell;
+    let _guard = NATIVE.lock().unwrap_or_else(|e| e.into_inner());
+    for kind in ["remember", "recall"] {
+        let f = Fixture::new();
+        f.actor_seed();
+        f.store()
+            .memory_provision_grant(&f.write_grant(), Some(10))
+            .unwrap();
+        let parent = parent(&f);
+        let request = super::work_executor::claim_for(
+            &f,
+            &parent,
+            &"d5".repeat(16),
+            if kind == "remember" {
+                "synthetic child blue moon note"
+            } else {
+                "blue moon"
+            },
+            kind,
+        );
+        let root = path(&f);
+        let run_samples = Cell::new(0);
+        let expired = Cell::new(false);
+        // Count ONLY after the real unresolved begin has committed. The actual
+        // execution callback has samples: live, clocks, outer check, pre-engine,
+        // POST-engine. Expire at the latter, not at admission/begin. Removing
+        // only checked_preparation's post check moves refusal AFTER run_next;
+        // this test then catches a real compiled write in the WAL.
+        let clock = || {
+            let mut n = now();
+            if seq(&f) == 2 {
+                run_samples.set(run_samples.get() + 1);
+                if run_samples.get() >= 5 {
+                    expired.set(true);
+                    n.child_logical_us = Some(900_000);
+                }
+            }
+            n
+        };
+        let entry =
+            unsafe { ChildWorkEntry::authenticated(&parent, &request, true, 900_000, &clock) };
+        assert!(
+            execute(
+                &f,
+                &entry,
+                unsafe { ProtectedRoot::open(&root).unwrap() },
+                kind
+            )
+            .is_err()
+        );
+        assert!(expired.get(), "{kind}: reach actual post-engine boundary");
+        assert_eq!(run_samples.get(), 5, "{kind}: no later callback boundary");
+        assert_eq!(seq(&f), 2, "original unresolved begin remains");
+        let wal = slot(&f, &root);
+        let durable = DurableStore::open_completed(&wal).unwrap();
+        assert!(
+            durable.records().is_empty(),
+            "{kind}: post-engine refusal must precede actual guest WAL effects"
+        );
+        drop(durable);
+        let original = std::fs::read(&wal).unwrap();
+        let entry =
+            unsafe { ChildWorkEntry::authenticated(&parent, &request, true, 900_000, &now) };
+        assert!(
+            execute(
+                &f,
+                &entry,
+                unsafe { ProtectedRoot::open(&root).unwrap() },
+                kind
+            )
+            .is_err()
+        );
+        assert_eq!(
+            std::fs::read(&wal).unwrap(),
+            original,
+            "no retry of original uncertain attempt"
+        );
+        assert_eq!(
+            f.store()
+                .work_router_state(WorkRole::Executor, request["request"].as_str().unwrap())
+                .unwrap()
+                .as_deref(),
+            Some("assigned")
+        );
+    }
+}
+#[test]
+fn compiled_child_original_receipt_rechecks_current_authorities_without_wal_effects() {
+    let _guard = NATIVE.lock().unwrap_or_else(|e| e.into_inner());
+    for mode in [
+        "valid",
+        "parent-revoked",
+        "child-revoked",
+        "query-revoked",
+        "write-revoked",
+        "deadline",
+        "parent-clock",
+        "child-clock",
+        "changed-request",
+        "missing-receipt",
+        "wrong-receipt",
+        "postload-clock",
+        "stale-head",
+    ] {
+        let f = Fixture::new();
+        f.actor_seed();
+        f.store()
+            .memory_provision_grant(&f.write_grant(), Some(10))
+            .unwrap();
+        let parent = parent(&f);
+        let mut request = super::work_executor::claim_for(
+            &f,
+            &parent,
+            &"d5".repeat(16),
+            "synthetic child blue moon note",
+            "remember",
+        );
+        let root = path(&f);
+        let entry =
+            unsafe { ChildWorkEntry::authenticated(&parent, &request, true, 900_000, &now) };
+        execute(
+            &f,
+            &entry,
+            unsafe { ProtectedRoot::open(&root).unwrap() },
+            "remember",
+        )
+        .unwrap();
+        assert_eq!(count(&f, "work_memory_child_receipts_v1"), 1);
+        let wal = slot(&f, &root);
+        let before = std::fs::read(&wal).unwrap();
+        let mut time = now();
+        match mode {
+            "parent-revoked" | "child-revoked" => {
+                Authority::open(f.root.path().join("kernel.db"))
+                    .unwrap()
+                    .revoke_delegation(
+                        parent.hub,
+                        if mode == "parent-revoked" {
+                            &parent.target
+                        } else {
+                            &f.w.target
+                        },
+                    )
+                    .unwrap();
+            }
+            "query-revoked" => {
+                f.store()
+                    .memory_revoke_grant(&f.access, 2, Some(11))
+                    .unwrap();
+            }
+            "write-revoked" => {
+                f.store()
+                    .memory_revoke_grant(&f.write_grant(), 2, Some(11))
+                    .unwrap();
+            }
+            "deadline" => time.unix_s = Some(90),
+            "parent-clock" => time.parent_logical_us = None,
+            "child-clock" => time.child_logical_us = Some(900_000),
+            "changed-request" => request["text"] = json!("different"),
+            "missing-receipt" => {
+                f.db().execute_batch("DROP TRIGGER work_memory_child_receipts_d; DELETE FROM work_memory_child_receipts_v1;").unwrap();
+            }
+            "wrong-receipt" => {
+                f.db().execute_batch("DROP TRIGGER work_memory_child_receipts_u; UPDATE work_memory_child_receipts_v1 SET body='{}';").unwrap();
+            }
+            "stale-head" => {
+                let next = super::work_executor::claim_for(
+                    &f,
+                    &parent,
+                    &"d7".repeat(16),
+                    "blue moon",
+                    "recall",
+                );
+                let entry =
+                    unsafe { ChildWorkEntry::authenticated(&parent, &next, true, 900_000, &now) };
+                entry
+                    .execute_continuation(
+                        f.store(),
+                        unsafe { ProtectedRoot::open(&root).unwrap() },
+                        &f.w,
+                        continuation::head(&f, 0),
+                        coglet_memory_runner::ContinuationRequest {
+                            id: "e7".repeat(16),
+                            deadline_unix_s: 90,
+                            query: "blue moon".into(),
+                            limit: 8,
+                            writes: vec![],
+                        },
+                        &digest(&f.wasm),
+                    )
+                    .unwrap();
+                assert!(
+                    f.store()
+                        .work_child_memory_receipt(&parent, &f.w, &next, true, &now)
+                        .is_ok()
+                );
+            }
+            _ => {}
+        }
+        let samples = std::cell::Cell::new(0);
+        let result = f
+            .store()
+            .work_child_memory_receipt(&parent, &f.w, &request, true, || {
+                samples.set(samples.get() + 1);
+                if mode == "postload-clock" && samples.get() > 1 {
+                    MemoryChildClock {
+                        child_logical_us: Some(900_000),
+                        ..time
+                    }
+                } else {
+                    time
+                }
+            });
+        assert_eq!(result.is_ok(), mode == "valid", "{mode}");
+        if mode == "valid" {
+            for sql in [
+                "UPDATE work_memory_child_receipts_v1 SET body=body",
+                "DELETE FROM work_memory_child_receipts_v1",
+                "INSERT OR REPLACE INTO work_memory_child_receipts_v1 SELECT * FROM work_memory_child_receipts_v1",
+            ] {
+                assert!(f.db().execute_batch(sql).is_err(), "immutable: {sql}");
+            }
+            for _ in 0..2 {
+                assert!(
+                    f.store()
+                        .work_child_memory_receipt(&parent, &f.w, &request, true, &now)
+                        .is_ok()
+                );
+            }
+            assert!(!before.is_empty());
+        }
+        assert_eq!(
+            seq(&f),
+            3,
+            "{mode}: no runtime transition from receipt readback"
+        );
+        assert_eq!(
+            std::fs::read(&wal).unwrap(),
+            before,
+            "{mode}: no native execution or WAL mutation"
+        );
+        assert_eq!(
+            f.store()
+                .work_router_state(WorkRole::Executor, request["request"].as_str().unwrap())
+                .unwrap()
+                .as_deref(),
+            Some("assigned")
+        );
+    }
+}
+
+#[test]
+fn compiled_child_receipt_insert_failure_never_reconciles_or_retries_uncertain_effect() {
+    let _guard = NATIVE.lock().unwrap_or_else(|e| e.into_inner());
+    let f = Fixture::new();
+    f.actor_seed();
+    let parent = parent(&f);
+    let request =
+        super::work_executor::claim_for(&f, &parent, &"d5".repeat(16), "blue moon", "recall");
+    let root = path(&f);
+    f.db().execute_batch("CREATE TRIGGER fail_receipt BEFORE INSERT ON work_memory_child_receipts_v1 BEGIN SELECT RAISE(ABORT,'injected original receipt failure'); END;").unwrap();
+    let entry = unsafe { ChildWorkEntry::authenticated(&parent, &request, true, 900_000, &now) };
+    assert!(
+        execute(
+            &f,
+            &entry,
+            unsafe { ProtectedRoot::open(&root).unwrap() },
+            "recall"
+        )
+        .is_err()
+    );
+    assert_eq!(seq(&f), 2);
+    assert_eq!(count(&f, "work_memory_child_receipts_v1"), 0);
+    let wal = slot(&f, &root);
+    let durable = DurableStore::open_completed(&wal).unwrap();
+    assert_eq!(
+        durable.records().len(),
+        1,
+        "actual compiled effect preceded failed receipt commit"
+    );
+    drop(durable);
+    let before = std::fs::read(&wal).unwrap();
+    f.db().execute_batch("DROP TRIGGER fail_receipt").unwrap();
+    assert!(
+        f.store()
+            .work_child_memory_receipt(&parent, &f.w, &request, true, &now)
+            .is_err()
+    );
+    assert!(
+        execute(
+            &f,
+            &entry,
+            unsafe { ProtectedRoot::open(&root).unwrap() },
+            "recall"
+        )
+        .is_err()
+    );
+    assert_eq!(std::fs::read(&wal).unwrap(), before);
+    assert_eq!(seq(&f), 2);
+    assert_eq!(count(&f, "work_memory_child_receipts_v1"), 0);
+}

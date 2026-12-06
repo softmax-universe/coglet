@@ -46,7 +46,7 @@ mod adapter;
 mod browser;
 pub use browser::BrowserRequestPin;
 pub(crate) use browser::validate_peering_intent;
-mod child_memory;
+pub(crate) mod child_memory;
 mod memory_executor;
 pub use adapter::{
     ActOutcome, ActionRecord, AdapterEpoch, AdapterNow, MAX_ACTION_AHEAD_US, MAX_ACTIONS,
@@ -54,7 +54,7 @@ pub use adapter::{
 };
 pub use child_memory::{
     MemoryChildAttempt, MemoryChildClock, MemoryChildExecution, MemoryChildInstalled,
-    MemoryChildPlan,
+    MemoryChildPlan, MemoryChildReceipt,
 };
 pub use memory_executor::{
     CompletedMemoryDelivery, CompletedMemoryInbox, MemoryAttempt, MemoryExecution, MemoryFinish,

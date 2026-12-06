@@ -4,6 +4,8 @@
 use super::*;
 mod continuation;
 mod execution;
+pub(crate) mod receipt;
+pub use receipt::MemoryChildReceipt;
 
 /// Independent trusted receiving-runtime observations. Neither epoch is derived
 /// from the other or recovered from a persisted envelope.
@@ -118,6 +120,7 @@ pub(super) fn initialize(db: &Connection) -> Result<()> {
         CREATE TRIGGER IF NOT EXISTS work_memory_children_consumed_d BEFORE DELETE ON work_memory_children_consumed_v1 BEGIN SELECT RAISE(ABORT,'immutable child consumption'); END;
         CREATE TRIGGER IF NOT EXISTS work_memory_children_consumed_i BEFORE INSERT ON work_memory_children_consumed_v1 WHEN EXISTS(SELECT 1 FROM work_memory_children_consumed_v1 WHERE request=NEW.request) BEGIN SELECT RAISE(ABORT,'immutable child consumption'); END;")?;
     execution::initialize(db)?;
+    receipt::initialize(db)?;
     Ok(())
 }
 fn one(n: usize) -> Result<()> {

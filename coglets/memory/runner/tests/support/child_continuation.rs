@@ -12,7 +12,7 @@ fn next() -> ContinuationRequest {
         writes: vec![],
     }
 }
-fn head(f: &Fixture, epoch: u64) -> SessionHead {
+pub(super) fn head(f: &Fixture, epoch: u64) -> SessionHead {
     let sql = if epoch == 0 {
         "SELECT body FROM scoped_memory_runtime WHERE sequence=3"
     } else {

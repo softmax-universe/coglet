@@ -73,7 +73,7 @@ fn live(
     Ok(binding)
 }
 
-fn phase(
+pub(super) fn phase(
     tx: &Transaction<'_>,
     child: &Witness,
     plan: &MemoryChildPlan,
@@ -103,6 +103,8 @@ impl Store {
     /// child's protected runtime reservation, retain its WAL owner on return, and
     /// verify the installed pin equals the bound reservation. Never reenter Store
     /// or Authority, disclose private bytes, call providers, or perform other effects.
+    /// Invoke the supplied same-writer check before private observation and after
+    /// blocking preparation; it is the only permitted transaction reentry.
     #[allow(clippy::too_many_arguments)]
     pub unsafe fn work_child_memory_install(
         &mut self,
@@ -113,7 +115,7 @@ impl Store {
         prepared: &[u8],
         authority: bool,
         clock: impl Fn() -> MemoryChildClock,
-        install: impl FnOnce() -> Result<()>,
+        install: impl FnOnce(&dyn Fn() -> Result<()>) -> Result<()>,
     ) -> Result<MemoryChildInstalled> {
         let clock = monotonic(clock);
         let tx = self
@@ -131,7 +133,13 @@ impl Store {
         )?;
         live(&tx, &execution, parent, child, request, authority, clock())?;
         clocks(&tx, request, &binding.plan, clock(), false)?;
-        install()?;
+        let check = || {
+            live(&tx, &execution, parent, child, request, authority, clock())?;
+            phase(&tx, child, &binding.plan, 0)
+        };
+        check()?;
+        install(&check)?;
+        check()?;
         live(&tx, &execution, parent, child, request, authority, clock())?;
         memory::actor_session::transition_tx(
             &tx,
@@ -150,7 +158,8 @@ impl Store {
 
     /// Commit unresolved begin first, then hold both authorities under the SAME
     /// writer through the one actual compiled step, WAL verification and completion.
-    /// Does not issue a child execution receipt or complete the parent Work item.
+    /// Atomically retains original completion evidence, never parent Work success
+    /// or current native-runtime/provider/publication authority.
     ///
     /// # Safety
     /// Trusted embedding must own the exact installed child WAL and execute its
@@ -158,6 +167,9 @@ impl Store {
     /// guest output, replay the complete WAL with the approved compiled engine and
     /// return its observed final pin, never a caller-supplied receipt. No Store or
     /// Authority reentry, network/provider I/O or private result export is permitted.
+    /// Invoke the supplied same-writer check after every blocking preparation and
+    /// immediately before guest execution, replay or private observation. A check
+    /// is not an authorization lease. Failure leaves the original begin unresolved.
     #[allow(clippy::too_many_arguments)]
     pub unsafe fn work_child_memory_run(
         &mut self,
@@ -167,7 +179,7 @@ impl Store {
         request: &Value,
         authority: bool,
         clock: impl Fn() -> MemoryChildClock,
-        run: impl FnOnce() -> Result<RuntimePin>,
+        run: impl FnOnce(&dyn Fn() -> Result<()>) -> Result<RuntimePin>,
     ) -> Result<()> {
         let execution = installed.execution;
         let clock = monotonic(clock);
@@ -196,7 +208,13 @@ impl Store {
         let binding = live(&tx, &execution, parent, child, request, authority, clock())?;
         clocks(&tx, request, &binding.plan, clock(), false)?;
         phase(&tx, child, &binding.plan, 2)?;
-        let pin = run()?;
+        let check = || {
+            live(&tx, &execution, parent, child, request, authority, clock())?;
+            phase(&tx, child, &binding.plan, 2)
+        };
+        check()?;
+        let pin = run(&check)?;
+        check()?;
         live(&tx, &execution, parent, child, request, authority, clock())?;
         memory::actor_session::transition_tx(
             &tx,
@@ -217,6 +235,7 @@ impl Store {
         if completed.session() != &binding.plan.session || completed.final_pin() != &pin {
             return Err(Error::Denied);
         }
+        super::receipt::record_in(&tx, &execution, &completed)?;
         audit(
             &tx,
             json!({"method":"work.child.memory.runtime","request":execution.attempt.request,"target":child.target,"operation_id":binding.plan.intent.id,"outcome":"completed-locally"}),

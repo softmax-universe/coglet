@@ -4,11 +4,11 @@ use coglet_hub::work_router::{MemoryChildAttempt, MemoryChildClock, MemoryChildP
 
 // Preparation may block/compile. Authorization before it is not a lease to use
 // its result: sample again immediately before the actual replay callback.
-fn checked_preparation<T, R>(
+fn checked_preparation<T, R, E: From<coglet_hub::Error>>(
     check: &dyn Fn() -> coglet_hub::Result<()>,
-    prepare: impl FnOnce() -> Result<T>,
-    use_prepared: impl FnOnce(T) -> Result<R>,
-) -> Result<R> {
+    prepare: impl FnOnce() -> std::result::Result<T, E>,
+    use_prepared: impl FnOnce(T) -> std::result::Result<R, E>,
+) -> std::result::Result<R, E> {
     check()?;
     let prepared = prepare()?;
     check()?;
@@ -367,7 +367,8 @@ impl<'a> ChildWorkEntry<'a> {
                 prepared.bytes(),
                 self.authority,
                 self.clock,
-                || {
+                |check| {
+                    check()?;
                     let wal = root
                         .slot(&child.target, plan.epoch, false)
                         .map_err(|_| coglet_hub::Error::Denied)?;
@@ -380,8 +381,10 @@ impl<'a> ChildWorkEntry<'a> {
                             .custom_flags(libc::O_NOFOLLOW | libc::O_CLOEXEC);
                     }
                     drop(options.open(&wal).map_err(|_| coglet_hub::Error::Denied)?);
+                    check()?;
                     let mut service = RuntimeService::open(&wal, &plan.setup, 16)
                         .map_err(|_| coglet_hub::Error::Denied)?;
+                    check()?;
                     if Runner::observe(&mut service, &plan)
                         .map_err(|_| coglet_hub::Error::Denied)?
                         != pin
@@ -391,6 +394,7 @@ impl<'a> ChildWorkEntry<'a> {
                     root.directory
                         .sync_all()
                         .map_err(|_| coglet_hub::Error::Denied)?;
+                    check()?;
                     installed = Some((service, wal));
                     Ok(())
                 },
@@ -407,7 +411,7 @@ impl<'a> ChildWorkEntry<'a> {
                 self.request,
                 self.authority,
                 self.clock,
-                || {
+                |check| {
                     let engine = || {
                         NativeEngine::new(
                             plan.wasm.clone(),
@@ -417,10 +421,13 @@ impl<'a> ChildWorkEntry<'a> {
                         )
                         .map_err(|_| coglet_hub::Error::Denied)
                     };
-                    let result = service
-                        .run_next(&plan.setup["inputs"], &mut engine()?)
-                        .map_err(|_| coglet_hub::Error::Denied)?
-                        .ok_or(coglet_hub::Error::Denied)?;
+                    let result = checked_preparation(check, engine, |mut engine| {
+                        service
+                            .run_next(&plan.setup["inputs"], &mut engine)
+                            .map_err(|_| coglet_hub::Error::Denied)?
+                            .ok_or(coglet_hub::Error::Denied)
+                    })?;
+                    check()?;
                     if result["journal"]["status"] != "committed"
                         || !result["journal"]["calls"]
                             .as_array()
@@ -428,18 +435,24 @@ impl<'a> ChildWorkEntry<'a> {
                     {
                         return Err(coglet_hub::Error::Denied);
                     }
+                    check()?;
                     let after = Runner::observe(&mut service, &plan)
                         .map_err(|_| coglet_hub::Error::Denied)?;
                     // Release the runtime's WAL flock only after retaining its exact
                     // final pin, then reopen completed bytes without truncation.
                     drop(service);
+                    check()?;
                     let durable = coglet_runtime::DurableStore::open_completed(&wal)
                         .map_err(|_| coglet_hub::Error::Denied)?;
                     let mut replay = Runtime::from_fixture(&plan.setup)
                         .map_err(|_| coglet_hub::Error::Denied)?;
-                    let hashes = replay
-                        .replay(durable.records(), &mut engine()?)
-                        .map_err(|_| coglet_hub::Error::Denied)?;
+                    check()?;
+                    let hashes = checked_preparation(check, engine, |mut engine| {
+                        replay
+                            .replay(durable.records(), &mut engine)
+                            .map_err(|_| coglet_hub::Error::Denied)
+                    })?;
+                    check()?;
                     if durable.records().len() != 1
                         || hashes
                             != vec![
