@@ -55,7 +55,7 @@ pub(super) fn exercise(
                 runtime.fence_browser_work(request).unwrap();
             }
             let logical = if calls == 2 && mode == "work_expiry" {
-                1000
+                complete["args"]["deadline"].as_u64().unwrap()
             } else {
                 200
             };
