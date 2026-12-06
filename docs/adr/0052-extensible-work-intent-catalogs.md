@@ -1,7 +1,7 @@
 # ADR-0052: Opt-in WorkRouter intent catalog registration
 
 - Status: Proposed (implementation and acceptance reviewed in the accompanying PR)
-- Related: [ADR-0051](0051-face-authorized-work-handoff.md), [extension profile](../../spec/messages/intent-extension.cddl)
+- Related: [ADR-0051](0051-face-authorized-work-handoff.md), [extension profile](../../spec/extensions/intent-work.cddl)
 
 ## Decision and required invariants
 

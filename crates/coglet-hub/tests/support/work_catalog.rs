@@ -2,7 +2,7 @@
 use super::*;
 use coglet_hub::work_router::WorkCatalogBinding;
 use sha2::{Digest, Sha256};
-const RAW: &[u8] = include_bytes!("../../../../spec/fixtures/intent-work/example.catalog.json");
+const RAW: &[u8] = include_bytes!("../../../../spec/extensions/example.intent.catalog.json");
 fn binding() -> WorkCatalogBinding {
     WorkCatalogBinding {
         pin: hex::encode(Sha256::digest(RAW)),
@@ -80,7 +80,7 @@ async fn intent_catalog_contract_tests_registration_is_digest_pinned_and_grant_g
         .expect("same catalog must install in the real runtime loader");
     assert_eq!(
         b.pin,
-        include_str!("../../../../spec/fixtures/intent-work/example.catalog.sha256").trim()
+        include_str!("../../../../spec/extensions/example.intent.catalog.sha256").trim()
     );
     let mut bad = b.clone();
     bad.pin = "0".repeat(64);
