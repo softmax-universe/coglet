@@ -7,6 +7,8 @@ use coglet_proto::{authority::Scope, manage_patch::Patch};
 use std::{io::Write, os::unix::fs::OpenOptionsExt};
 #[path = "router2_publication_refusal.rs"]
 mod refusals;
+#[path = "../../../coglet-mock/examples/support/router2_sql_snapshot.rs"]
+mod sql;
 pub use refusals::{baseline, verify_refusal};
 #[path = "router2_publication_device.rs"]
 mod device;

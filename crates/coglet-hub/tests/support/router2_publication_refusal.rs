@@ -1,7 +1,6 @@
 //! Refusal oracles: real local operator, protected Builder and original stores.
+use super::sql;
 use super::*;
-#[path = "../../../coglet-mock/examples/support/router2_sql_snapshot.rs"]
-mod sql;
 pub struct Baseline {
     router: sql::Dump,
     device: sql::Dump,

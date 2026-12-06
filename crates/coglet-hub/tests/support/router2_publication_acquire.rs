@@ -1,9 +1,8 @@
 //! Acquire actual original records through the enrolled encrypted Session.
 //! No trace-store RPC, signed export, private-data qualification or Kernel relay
 //! policy is inferred from this public ABI 0.1 fixture's granted manage.read.
+use super::super::sql;
 use super::*;
-#[path = "../../../coglet-mock/examples/support/router2_sql_snapshot.rs"]
-mod sql;
 
 #[allow(clippy::too_many_arguments)]
 pub async fn read(
