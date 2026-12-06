@@ -432,7 +432,14 @@ mod tests {
             let gate = gate.clone();
             std::thread::spawn(move || {
                 entered.send(()).unwrap();
-                gate.poll_browser_write(&mut stream, b"expired original bytes", deadline)
+                let result =
+                    gate.poll_browser_write(&mut stream, b"expired original bytes", deadline);
+                // Publish EOF before returning the thread result. Relying on
+                // eventual capture destruction can race a nonblocking peer read
+                // even after join; that is not an expired-byte publication.
+                stream.shutdown(std::net::Shutdown::Both).unwrap();
+                drop(stream);
+                result
             })
         };
         ready.recv_timeout(Duration::from_secs(1)).unwrap();
