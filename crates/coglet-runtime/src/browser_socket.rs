@@ -203,14 +203,9 @@ impl BrowserWorkAdapterSession {
             poisoned: false,
         })
     }
-    /// Actual negotiated receiver, borrowed from its sole transport owner.
-    /// No reconstructed session/hello/grants or independent copy is returned.
     pub fn session(&self) -> &SurfaceSession {
         &self.session
     }
-    /// Control backpressure only, not execution authority. While an original
-    /// action frame is in flight, queued control waits until that SAME frame
-    /// finishes; no control bytes may interleave it.
     pub fn has_pending_control(&self) -> bool {
         self.control.is_some() || (self.inflight.is_none() && self.session.has_queued_output())
     }
@@ -279,8 +274,6 @@ impl BrowserWorkAdapterSession {
             let _ = self.stream.shutdown(std::net::Shutdown::Both);
         }
     }
-    /// On cancellation/uncertainty retire the ORIGINAL connection; never finish
-    /// a partial action frame or substitute a fresh connection/attempt.
     pub fn close(&mut self) {
         self.retire();
     }

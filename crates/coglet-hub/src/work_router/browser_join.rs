@@ -514,7 +514,10 @@ impl Store {
         browser: &SurfaceSession,
         attempt: &mut coglet_runtime::browser_work::BrowserDispatchAttempt,
         mut clock: impl FnMut() -> WorkClock,
-        poll: impl FnOnce(&[u8]) -> std::task::Poll<std::io::Result<usize>>,
+        poll: impl FnOnce(
+            &[u8],
+            &mut dyn FnMut() -> std::io::Result<()>,
+        ) -> std::task::Poll<std::io::Result<usize>>,
     ) -> Result<std::task::Poll<std::io::Result<bool>>> {
         let tx = self
             .db
@@ -552,9 +555,32 @@ impl Store {
         // Runtime/session immutable borrows prevent a local concurrent grant or
         // Stop mutation; the IMMEDIATE writer prevents Store cancellation/revoke.
         // Neither lock purports to fence remote Stop or already-buffered bytes.
-        let result = runtime
-            .poll_browser_work_dispatch(registration, router, browser, attempt, time, poll)
-            .map_err(|_| Error::Denied);
+        let (result, observed) = {
+            let window = check_witness_window(&tx, &link.witness, Some(w), fresh.unix_s)?;
+            let mut observed = fresh;
+            let mut recheck = || {
+                let current = clock();
+                let valid = current.unix_s >= observed.unix_s
+                    && current.logical_us >= observed.logical_us
+                    && current.logical_us.is_some_and(|t| t < item.local_deadline)
+                    && window.check_at(current.unix_s).is_ok();
+                observed.unix_s = observed.unix_s.max(current.unix_s);
+                observed.logical_us = observed.logical_us.max(current.logical_us);
+                if valid {
+                    Ok(())
+                } else {
+                    Err(std::io::Error::from(std::io::ErrorKind::PermissionDenied))
+                }
+            };
+            let result = runtime
+                .poll_browser_work_dispatch(registration, router, browser, attempt, time, |bytes| {
+                    poll(bytes, &mut recheck)
+                })
+                .map_err(|_| Error::Denied);
+            (result, observed)
+        };
+        // Persist even a physical-poll sample, outside publication custody.
+        let result = crate::memory_boundary::clock(&tx, observed.unix_s).and(result);
         let result = commit_dispatch_boundary(tx, result);
         if result.is_err() {
             attempt.retire();

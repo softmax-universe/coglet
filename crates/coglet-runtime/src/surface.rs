@@ -106,8 +106,6 @@ impl SurfaceBinding {
 #[path = "browser_grant_tests.rs"]
 mod browser_grant_tests;
 #[cfg(all(test, feature = "private-ownership-foundation"))]
-pub(crate) use browser_grant_tests::expires as browser_test_grant_expires;
-#[cfg(all(test, feature = "private-ownership-foundation"))]
 pub(crate) use browser_grant_tests::session as browser_test_session;
 
 #[cfg(test)]

@@ -320,7 +320,9 @@ fn dispatch(
                     browser,
                     &mut attempt,
                     || clock(now),
-                    |bytes| Poll::Ready(sender.write(&bytes[..bytes.len().min(17)]))
+                    |bytes, check| Poll::Ready(
+                        check().and_then(|()| sender.write(&bytes[..bytes.len().min(17)]))
+                    )
                 )
                 .unwrap(),
             Poll::Ready(Ok(_))
@@ -471,7 +473,7 @@ async fn check_recovered_assignment(env: &mut Env, request: &str, receipt: &Valu
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 #[ignore = "requires COGLET_BROWSER_WORK_WASM from check.py; explicit local custody composition"]
 async fn browser_store_authorization_highwater() {
-    for stage in ["prepare", "pending", "write"] {
+    for stage in ["prepare", "pending", "write", "physical", "expiry"] {
         run_compiled_browser_case(Some(&json!({"clock_stage":stage}))).await;
     }
 }
@@ -1105,6 +1107,7 @@ async fn run_compiled_browser_case(fault: Option<&Value>) {
                 .unwrap();
             let (mut sender, _receiver) = std::os::unix::net::UnixStream::pair().unwrap();
             if stage != "prepare" {
+                let mut samples = 0;
                 let result = b
                     .work_browser_poll_dispatch(
                         &wb,
@@ -1113,17 +1116,30 @@ async fn run_compiled_browser_case(fault: Option<&Value>) {
                         &router,
                         &browser,
                         &mut attempt,
-                        || sample(5),
-                        |bytes| {
-                            if stage == "pending" {
+                        || {
+                            samples += 1;
+                            sample(if samples < 3 {
+                                0
+                            } else if stage == "expiry" {
+                                1000
+                            } else {
+                                5
+                            })
+                        },
+                        |bytes, check| {
+                            let result = check();
+                            if stage == "pending" && result.is_ok() {
                                 Poll::Pending
                             } else {
-                                Poll::Ready(sender.write(&bytes[..1]))
+                                Poll::Ready(result.and_then(|()| sender.write(&bytes[..1])))
                             }
                         },
                     )
                     .unwrap();
                 assert_eq!(result.is_pending(), stage == "pending");
+                if stage == "expiry" {
+                    assert!(matches!(result, Poll::Ready(Err(_))));
+                }
             }
             for reopened in [false, true] {
                 if reopened {
@@ -1139,7 +1155,7 @@ async fn run_compiled_browser_case(fault: Option<&Value>) {
                         &browser,
                         &mut attempt,
                         || sample(3),
-                        |_| panic!("clock rollback reached physical writer")
+                        |_, _| panic!("clock rollback reached physical writer")
                     )
                     .is_err()
                 );
@@ -1212,7 +1228,7 @@ async fn run_compiled_browser_case(fault: Option<&Value>) {
                     &browser,
                     &mut attempt,
                     || clock(171),
-                    |bytes| Poll::Ready(sender.write(&bytes[..1]))
+                    |bytes, check| Poll::Ready(check().and_then(|()| sender.write(&bytes[..1])))
                 )
                 .unwrap(),
                 Poll::Ready(Ok(false))
@@ -1237,7 +1253,7 @@ async fn run_compiled_browser_case(fault: Option<&Value>) {
                     &browser,
                     &mut attempt,
                     || clock(172),
-                    |_| panic!("fenced final writer must not send even buffered header bytes")
+                    |_, _| panic!("fenced final writer must not send even buffered header bytes")
                 )
                 .is_err()
             );
