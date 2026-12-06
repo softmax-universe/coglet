@@ -1,6 +1,91 @@
 //! Signed artifact/WAL fixture proof, not a daemon or native guest qualification.
 use super::*;
 
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn installed_required_operation_grant_denial_preserves_code_through_recovery() {
+    use coglet_proto::manage_patch::PatchError;
+    let f = Fixture::with_profile(ContractProfile::Surface02);
+    let (history, _) = f.seed(true).await;
+    let files = code_projection(&history["revisions"][1]["setup"]).unwrap();
+    f.handler.verify_patch_code(&f.target, &files).unwrap();
+    // Catalog availability is not authority: preserve its existing recovery
+    // diagnostic/fallback rather than relabeling every admission failure.
+    let mut absent_catalog = f.handler.config().clone();
+    absent_catalog.catalog = json!([]);
+    let unavailable = DeviceHandler::new(
+        absent_catalog,
+        f.handler.inner.authority.clone(),
+        &f.handler.inner.validator,
+        Arc::new(|| Some(10)),
+    )
+    .unwrap();
+    assert_eq!(
+        unavailable
+            .verify_patch_code(&f.target, &files)
+            .unwrap_err(),
+        PatchError::Invalid("manifest_policy")
+    );
+    assert_eq!(
+        unavailable
+            .authenticate_code_history(&f.target, &history)
+            .await
+            .unwrap_err(),
+        "manifest_policy"
+    );
+    // Withdraw only operation authority; retain identity, profile and catalog.
+    let mut config = f.handler.config().clone();
+    config.grants["operations"] = json!([]);
+    let handler = DeviceHandler::new(
+        config,
+        f.handler.inner.authority.clone(),
+        &f.handler.inner.validator,
+        Arc::new(|| Some(10)),
+    )
+    .unwrap();
+    assert_eq!(
+        handler
+            .admit_target_manifest(&f.target, &history["revisions"][1]["setup"])
+            .unwrap_err(),
+        "permission_denied"
+    );
+    assert_eq!(
+        handler.verify_patch_code(&f.target, &files).unwrap_err(),
+        PatchError::PermissionDenied("missing operation grant")
+    );
+    assert_eq!(
+        handler
+            .authenticate_code_history(&f.target, &history)
+            .await
+            .unwrap_err(),
+        "permission_denied"
+    );
+    // A valid catalog with an unrecognized required operation stays invalid.
+    let mut malformed = files.clone();
+    let mut manifest: Value =
+        serde_json::from_slice(&hex::decode(&files["manifest.json"]).unwrap()).unwrap();
+    manifest["required_capabilities"] = json!(["unknown.operation"]);
+    malformed.insert(
+        "manifest.json".into(),
+        hex::encode(serde_json::to_vec(&manifest).unwrap()),
+    );
+    assert_eq!(
+        handler
+            .verify_patch_code(&f.target, &malformed)
+            .unwrap_err()
+            .code(),
+        "invalid_argument"
+    );
+    let mut bad_module = files.clone();
+    bad_module.insert("bin/step.wasm".into(), "00".into());
+    assert_eq!(
+        handler
+            .verify_patch_code(&f.target, &bad_module)
+            .unwrap_err()
+            .code(),
+        "invalid_argument"
+    );
+}
+
 #[test]
 fn installed_profile_config_is_explicit_and_fail_closed() {
     let base = json!({"grant_generation":1,"delegation_generation":1});

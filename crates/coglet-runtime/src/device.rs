@@ -4,10 +4,7 @@
 mod device_adapters;
 use crate::output_lease::OutputGate;
 use crate::policy_local::ProducerProfile;
-use crate::{
-    ContractProfile, DurableStore, Result, RuntimeService, admit_manifest_with_profile, digest,
-    validate,
-};
+use crate::{ContractProfile, DurableStore, Result, RuntimeService, digest, validate};
 #[path = "browser_registration.rs"]
 mod browser_registration;
 use device_adapters::validate_adapters;
@@ -963,12 +960,18 @@ impl DeviceHandler {
 
     fn admit_target_manifest(&self, coglet: &str, setup: &Value) -> Result<()> {
         self.check_setup_profile(coglet, setup)?;
-        admit_manifest_with_profile(
+        crate::admission::admit_manifest_typed(
             &setup["manifest"],
             &self.inner.config.catalog,
             self.effective_grants(coglet)?,
             self.pin(coglet)?.contract_profile,
         )
+        .map_err(|error| match error {
+            crate::admission::ManifestAdmissionError::PermissionDenied(_) => {
+                "permission_denied".into()
+            }
+            crate::admission::ManifestAdmissionError::Invalid(reason) => reason,
+        })
     }
 
     fn open_service(&self, coglet: &str, setup: &Value) -> Result<Arc<Mutex<RuntimeService>>> {

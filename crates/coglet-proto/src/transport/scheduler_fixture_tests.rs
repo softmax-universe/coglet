@@ -4,6 +4,78 @@ use super::*;
 use iroh::{Endpoint, SecretKey, endpoint::presets};
 use std::sync::atomic::AtomicUsize;
 
+async fn wait_usage(scheduler: &PeerScheduler, streams: usize) {
+    timeout(Duration::from_secs(2), async {
+        loop {
+            let (used, unclassified, bytes) = scheduler.usage();
+            if used == streams && unclassified == 0 {
+                assert_eq!(bytes == 0, streams == 0);
+                return;
+            }
+            tokio::task::yield_now().await;
+        }
+    })
+    .await
+    .expect("scheduler custody did not transition");
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn unknown_method_without_fin_preserves_control_and_releases_capacity() {
+    timeout(Duration::from_secs(15), async {
+        let p = pair("unknown-fin").await;
+        let scheduler = p.server.scheduler.clone();
+        let serving = tokio::spawn(
+            p.server
+                .clone()
+                .serve(Arc::new(CountEnroll(AtomicUsize::new(0)))),
+        );
+        let mut held = Vec::new();
+        for n in 1..=2 {
+            let (mut send, recv) = p.client.connection.open_bi().await.unwrap();
+            write_frame(
+                &mut send,
+                &json!({"method":"unknown.method","target":null,
+                "correlation_id":format!("{n:032x}"),"timeout_ms":300000,"params":{}}),
+            )
+            .await
+            .unwrap();
+            held.push((send, recv));
+            // Actual receiver admission, not a delay or synthetic permit.
+            wait_usage(&scheduler, n).await;
+        }
+        let health = json!({"method":"hub.health","target":null,"correlation_id":"ca".repeat(16),
+            "timeout_ms":1000,"params":{"device":p.device.id().to_string(),"uptime_ms":0,
+                "queue_depth":0,"available_bytes":0,"coglets":[]}});
+        assert_eq!(
+            p.client.request(health).await.unwrap()["error"]["code"],
+            "unauthenticated"
+        );
+        for (mut send, _) in held {
+            send.reset(1u32.into()).unwrap();
+        }
+        wait_usage(&scheduler, 0).await;
+        // Deadline expiry also returns stream, classification and byte custody.
+        let (mut send, mut recv) = p.client.connection.open_bi().await.unwrap();
+        write_frame(
+            &mut send,
+            &json!({"method":"unknown.method","target":null,
+            "correlation_id":"dc".repeat(16),"timeout_ms":100,"params":{}}),
+        )
+        .await
+        .unwrap();
+        wait_usage(&scheduler, 1).await;
+        assert!(read_frame(&mut recv).await.is_err());
+        wait_usage(&scheduler, 0).await;
+        assert_eq!(p.client.request(enroll()).await.unwrap()["type"], "reply");
+        serving.abort();
+        let _ = serving.await;
+        p.device.close().await;
+        p.hub.close().await;
+    })
+    .await
+    .unwrap();
+}
+
 struct CountEnroll(AtomicUsize);
 impl OperationHandler for CountEnroll {
     fn handle<'a>(

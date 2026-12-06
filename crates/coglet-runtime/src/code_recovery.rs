@@ -134,7 +134,12 @@ impl DeviceHandler {
             tokio::task::spawn_blocking(move || {
                 handler
                     .verify_patch_code(&target, &files)
-                    .map_err(|e| e.reason().to_owned())
+                    .map_err(|e| match e {
+                        coglet_proto::manage_patch::PatchError::PermissionDenied(_) => {
+                            e.code().to_owned()
+                        }
+                        _ => e.reason().to_owned(),
+                    })
             })
             .await
             .map_err(|_| "code policy task failed")??;

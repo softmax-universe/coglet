@@ -125,6 +125,31 @@ pub fn admit_manifest(manifest: &Value, catalog: &Value, grant: &Value) -> Resul
     admit_manifest_with_profile(manifest, catalog, grant, crate::ContractProfile::Surface01)
 }
 
+/// Admission authority failures remain distinct from malformed policy/artifacts.
+#[derive(Debug)]
+pub(crate) enum ManifestAdmissionError {
+    Invalid(String),
+    PermissionDenied(&'static str),
+}
+impl std::fmt::Display for ManifestAdmissionError {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            Self::Invalid(reason) => f.write_str(reason),
+            Self::PermissionDenied(reason) => f.write_str(reason),
+        }
+    }
+}
+impl From<String> for ManifestAdmissionError {
+    fn from(reason: String) -> Self {
+        Self::Invalid(reason)
+    }
+}
+impl From<&str> for ManifestAdmissionError {
+    fn from(reason: &str) -> Self {
+        Self::Invalid(reason.into())
+    }
+}
+
 /// Trusted-local profile selection never supplies operation or resource authority.
 pub fn admit_manifest_with_profile(
     manifest: &Value,
@@ -132,6 +157,15 @@ pub fn admit_manifest_with_profile(
     grant: &Value,
     profile: crate::ContractProfile,
 ) -> Result<()> {
+    admit_manifest_typed(manifest, catalog, grant, profile).map_err(|e| e.to_string())
+}
+
+pub(crate) fn admit_manifest_typed(
+    manifest: &Value,
+    catalog: &Value,
+    grant: &Value,
+    profile: crate::ContractProfile,
+) -> std::result::Result<(), ManifestAdmissionError> {
     if manifest.get("version") == Some(&serde_json::json!("1.1")) {
         profile.validate_manifest(manifest)?;
         return Err(
@@ -163,7 +197,9 @@ pub fn admit_manifest_with_profile(
     operations.extend(events.iter().cloned());
     let same_owner = grant["coglet"] == manifest["id"];
     if !same_owner {
-        return Err("missing operation grant".into());
+        return Err(ManifestAdmissionError::PermissionDenied(
+            "missing operation grant",
+        ));
     }
     for name in manifest["subscriptions"].as_array().unwrap() {
         if !events.contains(name.as_str().unwrap()) {
@@ -187,7 +223,9 @@ pub fn admit_manifest_with_profile(
                     .as_array()
                     .is_some_and(|names| names.contains(name))
             {
-                return Err("missing operation grant".into());
+                return Err(ManifestAdmissionError::PermissionDenied(
+                    "missing operation grant",
+                ));
             }
         }
     }
@@ -197,7 +235,9 @@ pub fn admit_manifest_with_profile(
                 .as_array()
                 .is_some_and(|names| names.contains(name))
         {
-            return Err("missing resource lease".into());
+            return Err(ManifestAdmissionError::PermissionDenied(
+                "missing resource lease",
+            ));
         }
     }
     Ok(())

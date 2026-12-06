@@ -62,17 +62,43 @@ async fn operator_no_remote_listener() {
         "enrollment.invite",
     ] {
         // Bypass Session's caller-side schema check: observe the actual receiver
-        // reject the closed wire union, even after authenticated enrollment.
+        // reject remote administration without dispatch. Bare operator verbs
+        // violate method-name grammar and reset; well-framed dotted unknown
+        // names receive the normative typed invalid_argument refusal.
         let (mut send, mut recv) = outgoing.open_bi().await.unwrap();
         coglet_proto::wire::write_frame(&mut send,&json!({"method":method,"target":null,"correlation_id":"22".repeat(16),"timeout_ms":5000,"params":{}})).await.unwrap();
         let _ = send.finish();
-        let result = tokio::time::timeout(Duration::from_secs(5), recv.read(&mut [0; 1]))
+        if method.contains('.') {
+            let reply = tokio::time::timeout(
+                Duration::from_secs(5),
+                coglet_proto::wire::read_frame(&mut recv),
+            )
             .await
+            .unwrap()
             .unwrap();
-        assert!(
-            matches!(result,Err(iroh::endpoint::ReadError::Reset(code)) if code==1u32.into()),
-            "remote {method} was not reset before dispatch: {result:?}"
-        );
+            assert_eq!(reply["type"], "error");
+            assert_eq!(reply["correlation_id"], "22".repeat(16));
+            assert_eq!(
+                reply["error"]["code"], "invalid_argument",
+                "{method}: {reply}"
+            );
+            assert_eq!(reply["error"]["retryable"], false);
+            assert!(
+                tokio::time::timeout(Duration::from_secs(5), recv.read(&mut [0; 1]))
+                    .await
+                    .unwrap()
+                    .unwrap()
+                    .is_none()
+            );
+        } else {
+            let result = tokio::time::timeout(Duration::from_secs(5), recv.read(&mut [0; 1]))
+                .await
+                .unwrap();
+            assert!(
+                matches!(result,Err(iroh::endpoint::ReadError::Reset(code)) if code==1u32.into()),
+                "malformed remote {method} was not reset before dispatch: {result:?}"
+            );
+        }
     }
     assert_eq!(
         kernel.audit().await.unwrap(),
