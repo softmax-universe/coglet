@@ -362,7 +362,7 @@ async fn exercise(implementation: &str) {
             manage: if protected { coglet_runtime::ManageLimits {
                 read_paths: vec!["@step/0".into(), "@step/1".into(), "@step/2".into()], write_paths: vec![]
             }} else { Default::default() }, trace_archive: None, contract_profile: Default::default(),
-            trusted_extension_catalog: None, gateway_origin: None,
+            trusted_extension_catalog: None, trusted_extension_catalogs: None, gateway_origin: None,
         })]),
     }, authority, env!("CARGO_BIN_EXE_coglet-hub-build-validator"), Arc::new(|| Some(NOW))).unwrap());
     handler
