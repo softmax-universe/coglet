@@ -1,0 +1,64 @@
+{
+  "archive": "run-evidence.tar.gz",
+  "bytes": 295199496,
+  "chunks": [
+    {
+      "bytes": 33554432,
+      "name": "part-000",
+      "oid": "e96ab1894ea080219f70eee55fa7c78a42b7c259",
+      "sha256": "2464843e87b90ee84606b432db2985569aebce4a881c69189f637a1e76c0bbcf"
+    },
+    {
+      "bytes": 33554432,
+      "name": "part-001",
+      "oid": "476f64971ef9b0232c832beafd750c5a99ee833b",
+      "sha256": "0fe10bfd028041c4c685205a2866a8a4d2e70dee55cd9bc3f9e17d2b1024a702"
+    },
+    {
+      "bytes": 33554432,
+      "name": "part-002",
+      "oid": "58ccb66fc09793af1558ae99cb93389e94903d11",
+      "sha256": "0b65ba9b2395a50008c11e8dfdbd91a2f012dea9dc64585e973d49427be6a06c"
+    },
+    {
+      "bytes": 33554432,
+      "name": "part-003",
+      "oid": "c3cd7203c53a24868895b72a36d49ffc8e9a4864",
+      "sha256": "5268a44830728cc87f9630b4e45f7cedb933d66daa2334c9db8be0cad6823d40"
+    },
+    {
+      "bytes": 33554432,
+      "name": "part-004",
+      "oid": "1af23f619aa1316008515e4dacf86923cc68936e",
+      "sha256": "3f56eb6e7296a3ec0da221262ed2900105b1c1e5f89cb80f6511c6473a85eab6"
+    },
+    {
+      "bytes": 33554432,
+      "name": "part-005",
+      "oid": "1bf08d3ef242d14a03c4dbcff773e9af42c49d50",
+      "sha256": "79c5d7079622878d6909e9b8b7158a771c2ff36b33af24d7112ffc98d371fd26"
+    },
+    {
+      "bytes": 33554432,
+      "name": "part-006",
+      "oid": "ddaabcdfab82495c96895c946ad236c75e3cf632",
+      "sha256": "57a833a4cacb8c8b790c771b31b58f47b195050fb19fc46df3e86e2fc6fc71d9"
+    },
+    {
+      "bytes": 33554432,
+      "name": "part-007",
+      "oid": "d3a3265db10cc7a7c7a7520e9b270af1620abcc9",
+      "sha256": "938463af94a888e68a91a80655584cba473b5f71d0fafb3e7d74ddf0a78900e7"
+    },
+    {
+      "bytes": 26764040,
+      "name": "part-008",
+      "oid": "66c4ed03e6459ae0b5579b63ce842dde5ec97d6a",
+      "sha256": "36c66e0b4026006c17f04c388a8934a94c50bf45354ce3c839d53cbbe007653f"
+    }
+  ],
+  "files": 403,
+  "head": "5a8e546d66baa4e8ef15c9e415776c939e1bb053",
+  "sha256": "5a2e3ffe4ce6c0c05ac0969d49ab92457cb491452bfef58c06b96fcb9d5f4d1e",
+  "unique_blobs": 193
+}
