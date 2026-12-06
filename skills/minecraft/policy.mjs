@@ -37,6 +37,8 @@ export function commandTask(command, config) {
 export async function runPolicy({ io, config, taskFile, dataDir, once = false, signal }) {
   checkConfig(config);
   await mkdir(dataDir, { recursive: true, mode: 0o700 });
+  const tasksDir = join(dataDir, 'tasks');
+  await mkdir(tasksDir, { recursive: true, mode: 0o700 });
   const lockPath = join(dataDir, 'policy.lock');
   // Never steal a stale lock automatically: a prior daemon may still own an act child.
   const lock = await open(lockPath, 'wx', 0o600);
@@ -46,8 +48,10 @@ export async function runPolicy({ io, config, taskFile, dataDir, once = false, s
     const currentFile = join(dataDir, 'current.json');
     let active = await readJSON(currentFile, true), runner = null, subscriptionError = null;
     if (active) {
-      const saved = await readJSON(join(dataDir, `${active.id}.json`));
+      if (typeof active.id !== 'string' || !/^[a-zA-Z0-9_-]{1,80}$/.test(active.id)) throw new Error('invalid active-task pointer');
+      const saved = await readJSON(join(tasksDir, `${active.id}.json`));
       if (['in_flight', 'outcome_unknown'].includes(saved.status)) throw new Error('outcome unknown: inspect checkpoint and reconcile body before clearing current.json');
+      active.saved = saved;
     }
     const app = registration(await io.registry(config.app), config);
     capability(app, 'subscribe', config.state);
@@ -64,10 +68,17 @@ export async function runPolicy({ io, config, taskFile, dataDir, once = false, s
       const task = commandTask(await readJSON(taskFile, !once), config);
       if (task && (!runner || runner.task.id !== task.id)) {
         if (runner?.state.status === 'running') { runner.state.status = 'superseded'; await runner.checkpoint(); }
-        const snapshotFile = join(dataDir, `${task.id}.json`);
+        // A restart has no in-memory runner yet. Retire the previous owner's
+        // running checkpoint before switching IDs, just as in a live switch.
+        if (!runner && active?.id !== task.id && active?.saved?.status === 'running') {
+          active.saved.status = 'superseded';
+          await atomicJSON(join(tasksDir, `${active.id}.json`), active.saved);
+        }
+        const snapshotFile = join(tasksDir, `${task.id}.json`);
         const snapshot = await readJSON(snapshotFile, true);
         runner = new MinecraftRunner({ io, config, task, snapshot, save: state => atomicJSON(snapshotFile, state) });
         if (runner.result().unknown) throw new Error('outcome unknown: reconcile the existing task checkpoint');
+        await runner.checkpoint(); // The active pointer must never name a missing checkpoint.
         await atomicJSON(currentFile, { id: task.id });
         active = { id: task.id };
       } else if (runner && task && JSON.stringify(task) !== JSON.stringify(runner.task)) throw new Error('task IDs are immutable; use a new ID');

@@ -159,12 +159,12 @@ one policy owner per body, including across data directories; this pack cannot
 arbitrate independent Cogents. Checkpoints are atomic, fsynced replacements:
 
 - `current.json` points to the current task ID.
-- `ID.json` retains the immutable task, memory, last terminal receipt, and status.
+- `tasks/ID.json` retains the immutable task, memory, last terminal receipt, and status.
   Checkpoints are bound to the configured app, helper body, owner and mappings;
   changing that identity refuses resume. Use separate data directories per world.
   Completed/failed/superseded IDs do not run again. Always use a fresh ID for a
   deliberate retry. Do not delete these records and then reuse their IDs.
-- Before an act, `ID.json` records `in_flight` and its exact intent. Transport
+- Before an act, `tasks/ID.json` records `in_flight` and its exact intent. Transport
   timeout/closed errors, malformed receipts or interruption become
   `outcome_unknown`; on restart, persisted `in_flight` is treated the same way.
   Even a new task is blocked until reconciliation. An AIDE exit code 0 is not

@@ -22,7 +22,7 @@ async function setupCLI(t, task) {
   await mkdir(data); await chmod(fake, 0o755); await symlink(fake, join(dir, 'aide'));
   await writeFile(join(dir, 'config.json'), JSON.stringify({ ...config, intervalMs: 1 }));
   await writeFile(join(dir, 'task.json'), JSON.stringify(task));
-  const env = { ...process.env, PATH: dir + delimiter + process.env.PATH, MC_FIXTURE_WORLD: join(dir, 'world.json'), MC_FIXTURE_TRACE: join(dir, 'trace.jsonl'), MC_FIXTURE_CHECKPOINT: join(data, `${task.id}.json`) };
+  const env = { ...process.env, PATH: dir + delimiter + process.env.PATH, MC_FIXTURE_WORLD: join(dir, 'world.json'), MC_FIXTURE_TRACE: join(dir, 'trace.jsonl'), MC_FIXTURE_CHECKPOINT: join(data, 'tasks', `${task.id}.json`) };
   const args = [policy, '--config', join(dir, 'config.json'), '--task', join(dir, 'task.json'), '--data', data, '--once'];
   return { dir, data, env, args };
 }
@@ -40,13 +40,13 @@ test('actual daemon entrypoint runs subscribe/pull/act/chat via spawned aide CLI
   assert.equal((await exec(process.execPath, setup.args, { env: setup.env, timeout: 30000 })).stderr, '');
   const after = (await readFile(join(setup.dir, 'trace.jsonl'), 'utf8')).trim().split('\n').map(JSON.parse);
   assert.equal(after.filter(t => t.verb === 'act').length, 1);
-  assert.equal(JSON.parse(await readFile(join(setup.data, 'cli.json'))).status, 'done');
+  assert.equal(JSON.parse(await readFile(join(setup.data, 'tasks', 'cli.json'))).status, 'done');
 });
 
 test('lost CLI receipt persists unknown outcome and blocks even a different task after restart', async t => {
   const setup = await setupCLI(t, { id: 'unknown', skill: 'go-to', params: { player: config.owner } });
   await assert.rejects(exec(process.execPath, setup.args, { env: { ...setup.env, MC_FIXTURE_ACT_ERROR: 'yes' }, timeout: 30000 }), /outcome unknown/);
-  assert.equal(JSON.parse(await readFile(join(setup.data, 'unknown.json'))).status, 'outcome_unknown');
+  assert.equal(JSON.parse(await readFile(join(setup.data, 'tasks', 'unknown.json'))).status, 'outcome_unknown');
   await writeFile(join(setup.dir, 'task.json'), JSON.stringify({ id: 'newtask', skill: 'unstick', params: {} }));
   await assert.rejects(exec(process.execPath, setup.args, { env: setup.env, timeout: 30000 }), /outcome unknown/);
   const trace = (await readFile(join(setup.dir, 'trace.jsonl'), 'utf8')).trim().split('\n').map(JSON.parse);
@@ -87,8 +87,8 @@ test('daemon cleanup closes subscription on malformed sensor line', async t => {
 });
 
 test('interrupted persisted intent blocks daemon before starting a subscription', async t => {
-  const dir = await sandbox(t), dataDir = join(dir, 'data'); await mkdir(dataDir);
+  const dir = await sandbox(t), dataDir = join(dir, 'data'); await mkdir(join(dataDir, 'tasks'), { recursive: true });
   await atomicJSON(join(dataDir, 'current.json'), { id: 'prior' });
-  await atomicJSON(join(dataDir, 'prior.json'), { status: 'in_flight' });
+  await atomicJSON(join(dataDir, 'tasks', 'prior.json'), { status: 'in_flight' });
   await assert.rejects(runPolicy({ io: new FixtureAide(), config, taskFile: join(dir, 'unused'), dataDir, once: true }), /outcome unknown/);
 });
