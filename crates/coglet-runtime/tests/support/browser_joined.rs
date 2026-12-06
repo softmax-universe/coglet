@@ -1141,6 +1141,20 @@ async fn run_compiled_browser_case(fault: Option<&Value>) {
                 )
                 .unwrap();
             assert_eq!(recovered.event_sha256(), ack.event_sha256());
+            let mut replacement_event = event.clone();
+            replacement_event["seq"] = json!(2);
+            assert!(
+                b.work_browser_receive_assignment(
+                    &wb,
+                    &registration,
+                    &mut service,
+                    &router,
+                    &browser,
+                    &replacement_event,
+                    || clock(120),
+                )
+                .is_err()
+            );
         }
         service
             .admit_browser_work(&registration, &router, &browser, &event, 121)

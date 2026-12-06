@@ -82,6 +82,14 @@ impl Store {
             let receipt = runtime
                 .browser_assignment_receipt(request)
                 .map_err(|_| Error::Unavailable)?;
+            if receipt.event_sha256()
+                != coglet_runtime::digest(&coglet_runtime::cbor(event).map_err(|_| Error::Invalid)?)
+            {
+                // Runtime exact-ID retries return historical metadata. They
+                // cannot bless a replacement event sequence/envelope as a new
+                // delivery, even when the request tuple and correlation agree.
+                return Err(Error::Denied);
+            }
             // Retain the authorization clock high-water used for the external
             // WAL admission. A failed commit is reconciliation-only: the actual
             // receiver receipt, not a retransmission, resolves that uncertainty.
