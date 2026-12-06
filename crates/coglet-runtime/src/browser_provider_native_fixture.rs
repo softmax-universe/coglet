@@ -3,6 +3,12 @@
 use super::*;
 use std::{net::TcpListener, process::Command, sync::mpsc, thread};
 
+impl NativeBrowserProviderWriter<'_> {
+    pub(crate) fn test_fill_tcp(&mut self) -> usize {
+        self.connection.test_fill_tcp()
+    }
+}
+
 pub(crate) struct Peer {
     pub start: mpsc::Sender<bool>,
     pub done: thread::JoinHandle<Vec<u8>>,
@@ -167,14 +173,20 @@ impl NativeBrowserProviderConnection {
         );
         let mut n = 0;
         let until = Instant::now() + Duration::from_secs(3);
+        let mut chunk = 16_384;
         loop {
-            match inner.socket.write(&[0x5a; 16_384]) {
+            match inner.socket.write(&vec![0x5a; chunk]) {
                 Ok(k) => n += k,
                 Err(e) if e.kind() == io::ErrorKind::WouldBlock => {
-                    // Recheck after ACK progress before returning a stable full
-                    // window. Server is still paused and sends no application I/O.
+                    if chunk > 1 {
+                        chunk = 1;
+                        continue;
+                    }
+                    // Some native stacks reject a large write while a smaller
+                    // write still fits. Saturate the window down to one byte,
+                    // then recheck after ACK progress with the peer still paused.
                     thread::sleep(Duration::from_millis(100));
-                    match inner.socket.write(&[0x5a; 16_384]) {
+                    match inner.socket.write(&[0x5a]) {
                         Ok(k) => n += k,
                         Err(e) if e.kind() == io::ErrorKind::WouldBlock => break,
                         Err(e) => panic!("{e}"),

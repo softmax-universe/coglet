@@ -68,7 +68,6 @@ fn browser_native_tls_original_call_fixed_frames_and_partial_ciphertext() {
 #[test]
 fn browser_native_tls_actual_tcp_pending_revoke_no_later_ciphertext() {
     let (mut connection, peer) = pair("openai");
-    let filled = connection.test_fill_tcp();
     let mut writer = connection
         .bind_original_call("fixture-original-call")
         .unwrap();
@@ -86,6 +85,7 @@ fn browser_native_tls_actual_tcp_pending_revoke_no_later_ciphertext() {
         .prepare_browser_provider_result(&f.speech, &id, &"7".repeat(32), &d, 999)
         .unwrap();
     let mut cx = Context::from_waker(Waker::noop());
+    let filled = writer.test_fill_tcp();
     assert!(
         f.fixture
             .service
