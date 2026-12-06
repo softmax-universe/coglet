@@ -1,0 +1,672 @@
+//! Genuine installed R3 evaluation/activation -> cold healthy LKG -> changed
+//! native successor -> threshold-equality failure -> Kernel-selected restore.
+//! Trusted-local host scheduler injection, not adapter/world behavior or freeze.
+use super::*;
+use coglet_hub::kernel::promotion::{
+    BoundaryIntent, GateBinding, PromotionBoundary, PromotionCaller, RestoreSignOnce,
+    RestoreSigningKey,
+    durable_probation::{ProbationSupervisor, SupervisionDecision},
+    local_applied::{AppliedBinding, AppliedClient},
+    local_emergency::{EmergencyClient, RevokedLease, StopReconciliation},
+    local_health::HealthClient,
+};
+use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
+
+#[allow(clippy::too_many_arguments)]
+pub async fn run(
+    kernel: &Kernel,
+    router_root: &Path,
+    root: &Path,
+    uid: u32,
+    cold: DeviceHandler,
+    retire_workers: impl FnOnce() + Send + 'static,
+    first: operator_installed::HeldOperator,
+    prepared: operator_installed::PreparedInstalled,
+    executor: &Executor,
+    router: &Endpoint,
+    device_key: SecretKey,
+    validator: &Path,
+    mode: u8,
+) {
+    let target = &executor.recipes[0].target.coglet;
+    let actor = format!("hub:{}", router.id());
+    let reader = Scope {
+        actor: actor.clone(),
+        ticket: None,
+    };
+    let (peer, session, server) = connect(kernel, router, &cold, device_key.clone()).await;
+    let initial_client = client(root, uid, &actor, target, &first.applied, router);
+    enable(root, &actor, target, &initial_client).await;
+    let emergency = EmergencyClient::new(emergency_native::binding(
+        &root.join("producer"),
+        uid,
+        &actor,
+        target,
+    ))
+    .unwrap();
+    let stable = ProbationSupervisor::new(
+        &first.operation,
+        session.peer(),
+        initial_client,
+        emergency.clone(),
+    )
+    .unwrap();
+    assert!(matches!(
+        kernel
+            .begin_promotion_probation(&stable, first.authority.clone())
+            .await
+            .unwrap(),
+        SupervisionDecision::Observing
+    ));
+    let mut cadence = tokio::time::interval(Duration::from_millis(10));
+    cadence.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Skip);
+    let deadline = tokio::time::Instant::now() + Duration::from_secs(5);
+    let mut timings = Vec::new();
+    loop {
+        assert!(
+            tokio::time::Instant::now() < deadline,
+            "bounded healthy probation"
+        );
+        cadence.tick().await;
+        let checking = std::time::Instant::now();
+        let decision = kernel.check_promotion_probation(&stable).await;
+        timings.push(checking.elapsed().as_micros());
+        match decision {
+            Ok(SupervisionDecision::Observing) => {}
+            Ok(SupervisionDecision::Stable) => break,
+            other => {
+                retain(
+                    root,
+                    mode,
+                    "stable-refusal",
+                    &json!({"decision":format!("{other:?}"),"check_micros":timings}),
+                );
+                panic!("healthy probation refused: {other:?}");
+            }
+        }
+    }
+    retain(root, mode, "stable", &first.applied);
+    let db = rusqlite::Connection::open(router_root.join("kernel.db")).unwrap();
+    let lkg: Vec<u8> = db
+        .query_row(
+            "SELECT files FROM promotion_lkg_snapshots WHERE operation=?1",
+            [&first.operation],
+            |r| r.get(0),
+        )
+        .unwrap();
+    let lkg: BTreeMap<String, String> = serde_json::from_slice(&lkg).unwrap();
+    assert_eq!(
+        coglet_proto::manage_patch::code_tree_hash(&lkg).unwrap(),
+        first.applied["commit"]
+    );
+    assert_eq!(
+        hash(&hex::decode(&lkg["bin/step.wasm"]).unwrap()),
+        first.applied["executable_sha256"]
+    );
+    // Prepared BEFORE A's cold lifecycle: consume that same original B owner
+    // only after A's native healthy probation establishes the Kernel LKG.
+    let mut second = operator_installed::activate_joined(
+        kernel,
+        router_root,
+        root,
+        uid,
+        &cold,
+        executor,
+        &session,
+        prepared,
+        mode,
+    )
+    .await;
+    assert_ne!(
+        second.applied["executable_sha256"],
+        first.applied["executable_sha256"]
+    );
+    assert!(
+        second.applied["generation"].as_u64().unwrap()
+            > first.applied["generation"].as_u64().unwrap()
+    );
+    let mut config = cold.config().clone();
+    server.abort();
+    let _ = server.await;
+    peer.close().await;
+    drop(session);
+    drop(cold);
+    tokio::task::spawn_blocking(retire_workers).await.unwrap();
+    released(root).await;
+    // A fresh receiver gets its own collision-free stop obligation. Never rearm A.
+    config.profile = Some(
+        serde_json::from_value(emergency_native::profile_with_stop(
+            &root.join("producer"),
+            uid,
+            &actor,
+            target,
+            &"ee".repeat(16),
+        ))
+        .unwrap(),
+    );
+    let cold = DeviceHandler::new(
+        config,
+        Authority::open(root.join("device.db")).unwrap(),
+        validator,
+        Arc::new(|| Some(NOW)),
+    )
+    .unwrap();
+    let listeners = cold
+        .bind_producer_endpoint(tokio::runtime::Handle::current())
+        .unwrap();
+    cold.recover_running().await.unwrap();
+    let workers = listeners.start_owned().unwrap();
+    let (peer, session, server) = connect(kernel, router, &cold, device_key).await;
+    // Reconcile A's actual original obligation; this stops the current receiver.
+    assert!(
+        matches!(emergency.reconcile_stop().await.unwrap(), StopReconciliation::Stopped { operation_id } if operation_id == "ef".repeat(16))
+    );
+    let start = session.request(json!({"method":"hub.start","target":target,"correlation_id":"e1".repeat(16),"timeout_ms":10000,"context":{"actor":actor},"params":{}})).await.unwrap();
+    assert_eq!(start["result"]["state"], "applied", "{start}");
+    let current_client = client(root, uid, &actor, target, &second.applied, router);
+    enable(root, &actor, target, &current_client).await;
+    second.attach_reverse(&cold).await;
+    let mut binding = emergency_native::binding(&root.join("producer"), uid, &actor, target);
+    binding.stop_operation_id = "ee".repeat(16);
+    let failed = ProbationSupervisor::new(
+        &second.operation,
+        session.peer(),
+        current_client.clone(),
+        EmergencyClient::new(binding).unwrap(),
+    )
+    .unwrap();
+    let basis = cold.installed_patch_basis(target, &reader).await.unwrap();
+    let manifest: Value =
+        serde_json::from_slice(&hex::decode(&basis.files()["manifest.json"]).unwrap()).unwrap();
+    let cases: Value =
+        serde_json::from_str(include_str!("../../../../conformance/abi/cases.json")).unwrap();
+    let mut input = cases
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|c| c["name"] == "no-effects")
+        .unwrap()["steps"][0]["send"]["inputs"]
+        .clone();
+    input["budgets"] = manifest["budgets"].clone();
+    input["budgets"]["compute"] = json!(1);
+    input["grants"] = json!([]);
+    input["trace_id"] = basis.applied()["boundary"]["trace_id"].clone();
+    let mut engine = coglet_runtime::NativeEngine::new(
+        hex::decode(&basis.files()["bin/step.wasm"]).unwrap(),
+        &input["budgets"],
+        8_388_608,
+        65_536,
+    )
+    .unwrap();
+    let shared = cold.share_service(target).unwrap();
+    // Compile/prepare before the one probation begin, never inside its health window.
+    assert!(matches!(
+        kernel
+            .begin_promotion_probation(&failed, second.authority.clone())
+            .await
+            .unwrap(),
+        SupervisionDecision::Observing
+    ));
+    let journal = {
+        let mut service = shared.lock().unwrap();
+        let now = service.supervised_now().unwrap();
+        input["logical_time"] = json!(now);
+        input["events"][0]["logical_time"] = json!(now);
+        input["events"][0]["seq"] = json!(0);
+        assert_eq!(service.queued(), 0);
+        service.enqueue(input["events"][0].clone()).unwrap();
+        let result = service.run_next(&input, &mut engine).unwrap().unwrap();
+        assert_eq!(result["journal"]["status"], "aborted", "{result}");
+        assert_eq!(result["journal"]["failure"]["kind"], "compute", "{result}");
+        result["journal"].clone()
+    };
+    drop(shared);
+    let attested = current_client.attest().await.unwrap();
+    let mut health = HealthClient::new(&attested);
+    let observed = health.observe().await.unwrap();
+    assert_eq!(observed.result().counters().budget_exceeded, 1);
+    assert_eq!(observed.result().counters().failed, 1);
+    assert_eq!(manifest["budgets"]["compute"], 10000);
+    // Exactly one failure equals the ORIGINAL policy's budget limit, below its
+    // step/consecutive limits. No synthetic producer frame or elapsed clock edit.
+    assert!(matches!(
+        kernel.check_promotion_probation(&failed).await.unwrap(),
+        SupervisionDecision::RollbackRequired(_)
+    ));
+    let snapshot: Vec<u8> = db.query_row("SELECT snapshot FROM promotion_probation_history WHERE operation=?1 AND decision='rollback_required'", [&second.operation], |r| r.get(0)).unwrap();
+    let snapshot: Value = serde_json::from_slice(&snapshot).unwrap();
+    assert_eq!(snapshot["reducer"]["budget_violations"], "1");
+    assert_eq!(snapshot["reducer"]["limits"]["max_budget_violations"], 1);
+    assert_eq!(snapshot["reducer"]["step_failures"], "1");
+    assert_eq!(snapshot["reducer"]["consecutive_failures"], "0");
+    retain(
+        root,
+        mode,
+        "threshold",
+        &json!({"journal":journal,"applied":basis.applied()}),
+    );
+    let signer = Arc::new(RestoreBoundary {
+        key: RestoreSigningKey::new(executor.key.clone()),
+        hub: executor.key.public(),
+        root: router_root.into(),
+        mode,
+        entered: AtomicUsize::new(0),
+        committed: AtomicBool::new(false),
+        refused: AtomicBool::new(false),
+    });
+    if mode == 4 {
+        db.execute_batch("CREATE TRIGGER lose_joined_ack BEFORE INSERT ON promotion_dispatch_receipts WHEN EXISTS(SELECT 1 FROM promotion_restore_v1 WHERE operation=NEW.operation_id) BEGIN SELECT RAISE(ABORT,'joined lost ack custody'); END;").unwrap();
+    }
+    let caller = PromotionCaller {
+        actor: actor.clone(),
+        ticket: None,
+    };
+    let authority = Arc::new(second.restore);
+    let outcome = kernel
+        .restore_retained_lkg(
+            &failed,
+            &cold,
+            caller.clone(),
+            session.clone(),
+            authority.clone(),
+            signer.clone(),
+        )
+        .await
+        .unwrap();
+    assert_eq!(outcome.revocation.lease(), RevokedLease::Revoked);
+    assert!(matches!(
+        outcome.stop,
+        Ok(StopReconciliation::Stopped { .. })
+    ));
+    // The restore authority is moved ONCE into an Arc, retaining original custody.
+    // No reconstruction or witness refresh is available for reconciliation.
+    let final_evidence = finish(
+        kernel,
+        router_root,
+        root,
+        uid,
+        target,
+        &reader,
+        &cold,
+        &session,
+        router,
+        &failed,
+        caller,
+        signer.clone(),
+        authority.clone(),
+        outcome.restore,
+        &first.applied,
+        &lkg,
+        mode,
+    )
+    .await;
+    retain(root, mode, "final", &final_evidence);
+    server.abort();
+    let _ = server.await;
+    peer.close().await;
+    drop(session);
+    drop(cold);
+    tokio::task::spawn_blocking(move || workers.retire())
+        .await
+        .unwrap()
+        .unwrap();
+    released(root).await;
+}
+
+struct RestoreBoundary {
+    key: RestoreSigningKey,
+    hub: iroh::EndpointId,
+    root: std::path::PathBuf,
+    mode: u8,
+    entered: AtomicUsize,
+    committed: AtomicBool,
+    refused: AtomicBool,
+}
+impl PromotionBoundary for RestoreBoundary {
+    fn prepare(&self, _: &GateBinding, _: u64) -> coglet_hub::Result<BoundaryIntent> {
+        Err(coglet_hub::Error::Denied)
+    }
+    fn prepare_restore(
+        &self,
+        binding: &GateBinding,
+        _: u64,
+        sign: RestoreSignOnce<'_>,
+    ) -> coglet_hub::Result<()> {
+        assert_eq!(self.entered.fetch_add(1, Ordering::SeqCst), 0);
+        if self.mode == 2 || self.mode == 3 {
+            let root = self.root.clone();
+            let target = binding.coglet.clone();
+            let hub = self.hub;
+            let mode = self.mode;
+            std::thread::spawn(move || {
+                if mode == 2 {
+                    Authority::open(root.join("kernel.db"))
+                        .unwrap()
+                        .revoke_delegation(hub, &target)
+                        .unwrap();
+                } else {
+                    fault_policy(&root, &target);
+                }
+            })
+            .join()
+            .unwrap();
+            self.committed.store(true, Ordering::SeqCst);
+        }
+        let result = sign(&self.key);
+        if self.mode == 2 || self.mode == 3 {
+            assert!(
+                matches!(result, Err(coglet_hub::Error::Denied)),
+                "{result:?}"
+            );
+            self.refused.store(true, Ordering::SeqCst);
+        }
+        result
+    }
+}
+
+#[allow(clippy::too_many_arguments)]
+async fn finish(
+    kernel: &Kernel,
+    router_root: &Path,
+    _root: &Path,
+    _uid: u32,
+    target: &str,
+    reader: &Scope,
+    cold: &DeviceHandler,
+    session: &coglet_proto::transport::Session,
+    router: &Endpoint,
+    failed: &ProbationSupervisor,
+    caller: PromotionCaller,
+    signer: Arc<RestoreBoundary>,
+    authority: Arc<coglet_hub::build::operator::RetainedRestoreAuthority>,
+    mut result: coglet_hub::Result<Value>,
+    original: &Value,
+    lkg: &BTreeMap<String, String>,
+    mode: u8,
+) -> Value {
+    assert_eq!(signer.entered.load(Ordering::SeqCst), 1);
+    let deadline = tokio::time::Instant::now() + Duration::from_secs(10);
+    while Arc::strong_count(&signer) != 2 {
+        assert!(
+            tokio::time::Instant::now() < deadline,
+            "restore dispatch owner not quiescent"
+        );
+        tokio::task::yield_now().await;
+    }
+    let db = rusqlite::Connection::open(router_root.join("kernel.db")).unwrap();
+    if mode == 2 || mode == 3 {
+        assert!(result.is_err());
+        assert!(signer.committed.load(Ordering::SeqCst));
+        assert!(signer.refused.load(Ordering::SeqCst));
+        assert_eq!(signer.key.invocations(), 0);
+        assert_eq!(
+            db.query_row(
+                "SELECT count(*) FROM promotion_restore_signed_v1",
+                [],
+                |r| r.get::<_, i64>(0)
+            )
+            .unwrap(),
+            0
+        );
+        let reopened = Kernel::open(router_root, router.id(), Arc::new(|| Some(NOW))).unwrap();
+        let retry = reopened
+            .restore_retained_lkg(
+                failed,
+                cold,
+                caller,
+                session.clone(),
+                authority,
+                signer.clone(),
+            )
+            .await
+            .unwrap();
+        assert!(
+            retry.restore.is_err(),
+            "consumed claim must not sign on reopen"
+        );
+        assert_eq!(signer.key.invocations(), 0);
+        assert_eq!(signer.entered.load(Ordering::SeqCst), 1);
+        return json!({"key_invocations":0,"independent_mutation_committed":true,"checked_callback_refused":true,"reopen_refused":true});
+    }
+    if mode != 4 {
+        while result.as_ref().unwrap()["result"]["state"] == "queued" {
+            assert!(tokio::time::Instant::now() < deadline);
+            result = kernel
+                .restore_retained_lkg(
+                    failed,
+                    cold,
+                    caller.clone(),
+                    session.clone(),
+                    authority.clone(),
+                    signer.clone(),
+                )
+                .await
+                .unwrap()
+                .restore;
+        }
+    }
+    assert_eq!(signer.key.invocations(), 1);
+    if mode == 4 {
+        assert!(result.is_err());
+    } else {
+        assert_eq!(result.unwrap()["result"]["state"], "applied");
+    }
+    let restored = loop {
+        let b = cold.installed_patch_basis(target, reader).await.unwrap();
+        if b.tree() == original["commit"] {
+            break b;
+        }
+        assert!(tokio::time::Instant::now() < deadline);
+        tokio::task::yield_now().await;
+    };
+    assert_eq!(restored.files(), lkg);
+    assert_eq!(restored.tree(), original["commit"]);
+    assert_eq!(
+        restored.applied()["executable_sha256"],
+        original["executable_sha256"]
+    );
+    assert!(restored.applied_generation() > original["generation"].as_u64().unwrap() + 1);
+    let operation = restored.applied()["code"]["operation_id"].as_str().unwrap();
+    let receipt = session.request(json!({"method":"hub.receipt","target":target,"correlation_id":"e2".repeat(16),"timeout_ms":2000,"context":{"actor":reader.actor},"params":{"operation_id":operation}})).await.unwrap();
+    assert_eq!(receipt["result"], restored.applied()["receipt"]);
+    assert_eq!(
+        restored.applied()["code"]["scope"],
+        json!({"actor":reader.actor,"method":"manage.patch"})
+    );
+    let reopened = Kernel::open(router_root, router.id(), Arc::new(|| Some(NOW))).unwrap();
+    if mode == 4 {
+        db.execute_batch("DROP TRIGGER lose_joined_ack;").unwrap();
+        let superseding = (restored.applied_generation() + 1).to_string();
+        db.execute(
+            "UPDATE promotion_state SET generation=?2,state='stable' WHERE target=?1",
+            rusqlite::params![target, superseding],
+        )
+        .unwrap();
+        db.execute(
+            "DELETE FROM promotion_lkg_current WHERE target=?1",
+            [target],
+        )
+        .unwrap();
+        let retry = reopened
+            .restore_retained_lkg(
+                failed,
+                cold,
+                caller,
+                session.clone(),
+                authority,
+                signer.clone(),
+            )
+            .await
+            .unwrap();
+        assert_eq!(retry.restore.unwrap()["result"]["state"], "applied");
+        assert_eq!(
+            db.query_row(
+                "SELECT generation FROM promotion_state WHERE target=?1",
+                [target],
+                |r| r.get::<_, String>(0)
+            )
+            .unwrap(),
+            superseding
+        );
+        assert_eq!(
+            db.query_row(
+                "SELECT count(*) FROM promotion_restore_completed_v1",
+                [],
+                |r| r.get::<_, i64>(0)
+            )
+            .unwrap(),
+            0
+        );
+    } else {
+        let retry = reopened
+            .restore_retained_lkg(
+                failed,
+                cold,
+                caller,
+                session.clone(),
+                authority,
+                signer.clone(),
+            )
+            .await
+            .unwrap();
+        assert_eq!(retry.restore.unwrap()["result"]["state"], "applied");
+        assert_eq!(
+            db.query_row(
+                "SELECT count(*) FROM promotion_restore_completed_v1",
+                [],
+                |r| r.get::<_, i64>(0)
+            )
+            .unwrap(),
+            1
+        );
+    }
+    assert_eq!(signer.key.invocations(), 1);
+    assert_eq!(signer.entered.load(Ordering::SeqCst), 1);
+    json!({"key_invocations":1,"applied":restored.applied(),"files":restored.files(),"receipt":receipt,"late_ack_supersession":mode == 4})
+}
+
+fn fault_policy(root: &Path, target: &str) {
+    let mut db = rusqlite::Connection::open(root.join("kernel.db")).unwrap();
+    let tx = db
+        .transaction_with_behavior(rusqlite::TransactionBehavior::Immediate)
+        .unwrap();
+    let (revision, bytes): (String, Vec<u8>) = tx.query_row("SELECT c.revision,p.document FROM policy_current c JOIN policy_revisions p ON p.target=c.target AND p.revision=c.revision WHERE c.target=?1", [target], |r| Ok((r.get(0)?,r.get(1)?))).unwrap();
+    let mut policy = coglet_proto::wire::decode(&bytes).unwrap();
+    let next = "ee".repeat(16);
+    policy["revision"] = json!(next);
+    tx.execute(
+        "INSERT INTO policy_revisions VALUES(?1,?2,?3,?4)",
+        rusqlite::params![
+            target,
+            next,
+            coglet_proto::wire::encode(&policy).unwrap(),
+            revision
+        ],
+    )
+    .unwrap();
+    assert_eq!(
+        tx.execute(
+            "UPDATE policy_current SET revision=?2 WHERE target=?1",
+            rusqlite::params![target, next]
+        )
+        .unwrap(),
+        1
+    );
+    tx.commit().unwrap();
+}
+
+fn client(
+    root: &Path,
+    uid: u32,
+    actor: &str,
+    target: &str,
+    applied: &Value,
+    router: &Endpoint,
+) -> AppliedClient {
+    AppliedClient::new(AppliedBinding {
+        socket: root.join("producer"),
+        producer_uid: uid,
+        principal: "m3-consumer".into(),
+        actor: actor.into(),
+        target: target.into(),
+        ticket: None,
+        generation: applied["generation"].as_u64().unwrap(),
+        commit: applied["commit"].as_str().unwrap().into(),
+        executable_sha256: applied["executable_sha256"].as_str().unwrap().into(),
+        router: router.id().to_string(),
+    })
+    .unwrap()
+}
+async fn enable(root: &Path, actor: &str, target: &str, client: &AppliedClient) {
+    let attested = client.attest().await.unwrap();
+    let a = attested.result();
+    let reply = emergency_native::raw(&root.join("producer"), actor, target, "enable_output_lease", json!({"generation":a["generation"],"commit":a["commit"],"executable_sha256":a["executable_sha256"],"daemon_instance":attested.daemon_instance()})).await;
+    assert_eq!(reply["ok"], true, "{reply}");
+}
+async fn connect(
+    kernel: &Kernel,
+    router: &Endpoint,
+    handler: &DeviceHandler,
+    key: SecretKey,
+) -> (
+    LifecyclePeer,
+    coglet_proto::transport::Session,
+    tokio::task::JoinHandle<()>,
+) {
+    let endpoint = LifecyclePeer::bind(key).await.unwrap();
+    let (peer, device_session, session) =
+        LifecyclePeer::connect(endpoint, router, Arc::new(handler.clone()))
+            .await
+            .unwrap();
+    let incoming = session.clone();
+    let k = kernel.clone();
+    let server = tokio::spawn(async move {
+        let _ = incoming.serve(Arc::new(k)).await;
+    });
+    let reply = device_session.request(json!({"method":"hub.enroll","target":null,"correlation_id":"e0".repeat(16),"timeout_ms":10000,"params":{"invite":null,"offer":{"versions":["2.0"]}}})).await.unwrap();
+    assert_eq!(reply["type"], "reply", "{reply}");
+    (peer, session, server)
+}
+async fn released(root: &Path) {
+    let deadline = tokio::time::Instant::now() + Duration::from_secs(3);
+    loop {
+        if !std::fs::read_dir("/proc/self/fd")
+            .unwrap()
+            .filter_map(|e| std::fs::read_link(e.unwrap().path()).ok())
+            .any(|p| p.starts_with(root.join("wal")))
+        {
+            break;
+        }
+        assert!(
+            tokio::time::Instant::now() < deadline,
+            "receiver still owns WAL"
+        );
+        tokio::time::sleep(Duration::from_millis(10)).await;
+    }
+}
+fn retain(root: &Path, mode: u8, stage: &str, value: &Value) {
+    let base = std::path::PathBuf::from(
+        std::env::var_os("COGLET_M3_EVIDENCE_DIR").expect("explicit evidence directory"),
+    );
+    let dir = base.join(format!("rollback-{mode}"));
+    std::fs::create_dir_all(&dir).unwrap();
+    let db = rusqlite::Connection::open(root.join("router/kernel.db")).unwrap();
+    let mut rows = Vec::new();
+    for table in ["promotion_probation_history", "audit"] {
+        let sql = if table == "audit" {
+            "SELECT record FROM audit ORDER BY rowid"
+        } else {
+            "SELECT json_object('operation',operation,'decision',decision,'snapshot',CAST(snapshot AS TEXT),'health',CAST(health AS TEXT)) FROM promotion_probation_history ORDER BY sequence"
+        };
+        rows.push((
+            table,
+            db.prepare(sql)
+                .unwrap()
+                .query_map([], |r| r.get::<_, String>(0))
+                .unwrap()
+                .collect::<Result<Vec<_>, _>>()
+                .unwrap(),
+        ));
+    }
+    std::fs::write(dir.join(format!("{stage}.json")), serde_json::to_vec(&json!({"observation":value,"retained":rows,"limitation":"trusted-local native host scheduling; not adapter/world effects or six-gate freeze"})).unwrap()).unwrap();
+}

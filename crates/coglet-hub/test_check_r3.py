@@ -184,12 +184,12 @@ class WorkflowDiagnosticTests(unittest.TestCase):
             with self.assertRaises(AssertionError):check.verify_runtime_pair(p,"a"*40,"123","1")
 
 class OperatorInventoryTests(unittest.TestCase):
-    def test_m3_inventory_requires_two_executed_gates_and_exact_raw_bytes(self):
+    def test_m3_inventory_requires_three_executed_gates_and_exact_raw_bytes(self):
         with tempfile.TemporaryDirectory() as d:
             root = Path(d)
             for name in ("operator_saga", "operator_saga.build.jsonl"):
                 (root / name).write_text("synthetic parser control only")
-            for control in check.M3_SEAM_TESTS:
+            for control in check.M3_SEAM_TESTS | check.M3_ROLLBACK_TESTS:
                 log = root / f"{control}.log"
                 log.write_text(f"test {control} ... ok\ntest result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 9 filtered out\n")
             for world, gate in check.M3_TESTS.items():
@@ -204,9 +204,17 @@ class OperatorInventoryTests(unittest.TestCase):
                 for name in (("applied.json", "patch.json") if world == "gridbot" else ("rejected.json",)):
                     (p / name).write_text("synthetic parser control only")
                 (root / f"{gate}.log").write_text(f"test {gate} ... ok\ntest result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 9 filtered out\n")
+            # Synthetic parser bytes, never native qualification evidence.
+            for mode in range(1, 5):
+                p = root / f"rollback-{mode}"; p.mkdir()
+                for name in ("stable", "threshold", "final", "native-A", "native-B"):
+                    record = {"synthetic": True, "raw": "01", "patch": "01", "corpus": {"synthetic": True},
+                              "evaluation": {"report": {"status": "passed"}, "scorecard": {"synthetic": True}},
+                              "observation": {"key_invocations": 0 if mode in (2, 3) else 1}}
+                    (p / f"{name}.json").write_text(json.dumps(record))
             check.m3_files(root)
-            # The separate seam is required evidence, never a third ADR gate.
-            for control in check.M3_SEAM_TESTS:
+            # Every seam and real rollback selector must execute exactly once.
+            for control in check.M3_SEAM_TESTS | check.M3_ROLLBACK_TESTS:
                 log = root / f"{control}.log"; original = log.read_text()
                 log.unlink()
                 with self.assertRaises(FileNotFoundError): check.m3_files(root)

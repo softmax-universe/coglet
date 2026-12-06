@@ -238,14 +238,27 @@ async fn exercise_mode(
     qualified_operator: bool,
     world: Option<&str>,
 ) {
-    exercise_lifecycle(crash, daemon, qualified_operator, world, false).await;
+    exercise_lifecycle(crash, daemon, qualified_operator, world, false, 0).await;
 }
 
 #[cfg(all(target_os = "linux", feature = "optimizer-operator"))]
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
 #[ignore = "explicit native tools; lifecycle seam only, not ADR rollback gate"]
 async fn original_operator_survives_receiver_retirement() {
-    exercise_lifecycle(None, false, true, None, true).await;
+    exercise_lifecycle(None, false, true, None, true, 0).await;
+}
+
+#[cfg(all(target_os = "linux", feature = "optimizer-operator"))]
+#[path = "promotion/joined_rollback.rs"]
+mod joined_rollback;
+
+#[cfg(all(target_os = "linux", feature = "optimizer-operator"))]
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+#[ignore = "explicit native tools; joined installed rollback qualification"]
+async fn rollback_restores_last_known_good_with_new_generation() {
+    for mode in 1..=4 {
+        exercise_lifecycle(None, false, true, None, true, mode).await;
+    }
 }
 
 async fn exercise_lifecycle(
@@ -254,9 +267,12 @@ async fn exercise_lifecycle(
     qualified_operator: bool,
     world: Option<&str>,
     retire_receiver: bool,
+    rollback_gate: u8,
 ) {
     #[cfg(not(feature = "optimizer-operator"))]
     assert!(!retire_receiver);
+    #[cfg(not(all(target_os = "linux", feature = "optimizer-operator")))]
+    assert_eq!(rollback_gate, 0);
     let root = tempfile::tempdir().unwrap();
     let router_root = root.path().join("router");
     std::fs::create_dir(&router_root).unwrap();
@@ -775,19 +791,54 @@ async fn exercise_lifecycle(
         );
         #[cfg(feature = "optimizer-operator")]
         if qualified_operator {
-            let held = operator_installed::exercise(
-                &kernel,
-                &router_root,
-                root.path(),
-                uid,
-                &handler,
-                &executor,
-                &session,
-                world,
-            )
-            .await;
+            let held = if rollback_gate != 0 {
+                Some(
+                    operator_installed::exercise_joined(
+                        &kernel,
+                        &router_root,
+                        root.path(),
+                        uid,
+                        &handler,
+                        &executor,
+                        &session,
+                        None,
+                        rollback_gate,
+                    )
+                    .await,
+                )
+            } else {
+                operator_installed::exercise(
+                    &kernel,
+                    &router_root,
+                    root.path(),
+                    uid,
+                    &handler,
+                    &executor,
+                    &session,
+                    world,
+                )
+                .await
+            };
             if retire_receiver {
                 let mut held = held.expect("accepted original Operator");
+                let prepared = if rollback_gate != 0 {
+                    Some(
+                        operator_installed::prepare_joined(
+                            &kernel,
+                            &router_root,
+                            root.path(),
+                            uid,
+                            &handler,
+                            &executor,
+                            &session,
+                            &held,
+                            rollback_gate,
+                        )
+                        .await,
+                    )
+                } else {
+                    None
+                };
                 let config = handler.config().clone();
                 assert!(
                     handler
@@ -842,6 +893,27 @@ async fn exercise_lifecycle(
                     .unwrap();
                 cold.recover_running().await.unwrap();
                 let workers = listeners.start_owned().unwrap();
+                #[cfg(target_os = "linux")]
+                if rollback_gate != 0 {
+                    joined_rollback::run(
+                        &kernel,
+                        &router_root,
+                        root.path(),
+                        uid,
+                        cold,
+                        move || workers.retire().unwrap(),
+                        held,
+                        prepared.unwrap(),
+                        &executor,
+                        &router,
+                        device_key,
+                        &validator,
+                        rollback_gate,
+                    )
+                    .await;
+                    router.close().await;
+                    return;
+                }
                 held.attach_reverse(&cold).await;
                 // No enable, probation begin, Kernel rollback, or ADR gate claim.
                 tokio::task::spawn_blocking(move || workers.retire())

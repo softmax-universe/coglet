@@ -43,7 +43,14 @@ pub struct HeldOperator {
     _remote: tokio::net::UnixStream,
     _authority: Arc<coglet_hub::build::operator::OperatorAuthority>,
     _initial_deploy: Executor,
-    files: std::collections::BTreeMap<String, String>,
+    pub files: std::collections::BTreeMap<String, String>,
+    pub authority: Arc<coglet_hub::build::operator::OperatorAuthority>,
+    pub operation: String,
+    pub applied: serde_json::Value,
+    builder: Arc<Builder>,
+    request: BuildRequest,
+    source: Vec<u8>,
+    manifest: Vec<u8>,
 }
 impl HeldOperator {
     #[allow(dead_code)]
@@ -84,9 +91,28 @@ pub async fn exercise(
     world: Option<&str>,
 ) -> Option<HeldOperator> {
     exercise_control(
-        k, root, fixture, uid, handler, executor, session, false, world,
+        k, root, fixture, uid, handler, executor, session, false, world, 0, None,
     )
     .await
+}
+
+#[allow(dead_code, clippy::too_many_arguments)]
+pub async fn exercise_joined(
+    k: &Kernel,
+    root: &Path,
+    fixture: &Path,
+    uid: u32,
+    handler: &DeviceHandler,
+    executor: &Executor,
+    session: &coglet_proto::transport::Session,
+    previous: Option<&HeldOperator>,
+    mode: u8,
+) -> HeldOperator {
+    exercise_control(
+        k, root, fixture, uid, handler, executor, session, false, None, mode, previous,
+    )
+    .await
+    .unwrap()
 }
 
 // Used by the separate dual-listener integration target.
@@ -101,9 +127,80 @@ pub async fn exercise_lost_ack(
     session: &coglet_proto::transport::Session,
 ) {
     let _ = exercise_control(
-        k, root, fixture, uid, handler, executor, session, true, None,
+        k, root, fixture, uid, handler, executor, session, true, None, 0, None,
     )
     .await;
+}
+
+// Key-free preparation plus the ONE live original authority and reverse decision.
+// No receiver owner or forward admission is retained across cold retirement.
+#[allow(dead_code)]
+pub struct PreparedInstalled {
+    operator: Operator,
+    authority: coglet_hub::build::operator::OperatorAuthority,
+    restore: Option<coglet_hub::build::operator::RetainedRestoreAuthority>,
+    candidate: Candidate,
+    peer: tokio::net::UnixStream,
+    remote: tokio::net::UnixStream,
+    base: String,
+    basis: coglet_runtime::InstalledPatchBasis,
+    scope: coglet_hub::build::operator::BuildScope,
+    reader: Scope,
+    ticket: Option<coglet_hub::kernel::promotion::TicketLink>,
+    files: std::collections::BTreeMap<String, String>,
+    candidate_files: std::collections::BTreeMap<String, String>,
+    store: Store,
+    source: Vec<u8>,
+    manifest: Vec<u8>,
+    builder: Arc<Builder>,
+    request: BuildRequest,
+    corpus: serde_json::Value,
+    successor: bool,
+}
+#[allow(dead_code, clippy::too_many_arguments)]
+pub async fn prepare_joined(
+    k: &Kernel,
+    root: &Path,
+    fixture: &Path,
+    uid: u32,
+    handler: &DeviceHandler,
+    executor: &Executor,
+    session: &coglet_proto::transport::Session,
+    previous: &HeldOperator,
+    mode: u8,
+) -> PreparedInstalled {
+    prepare_control(
+        k,
+        root,
+        fixture,
+        uid,
+        handler,
+        executor,
+        session,
+        false,
+        None,
+        mode,
+        Some(previous),
+    )
+    .await
+}
+#[allow(dead_code, clippy::too_many_arguments)]
+pub async fn activate_joined(
+    k: &Kernel,
+    root: &Path,
+    fixture: &Path,
+    uid: u32,
+    handler: &DeviceHandler,
+    executor: &Executor,
+    session: &coglet_proto::transport::Session,
+    prepared: PreparedInstalled,
+    mode: u8,
+) -> HeldOperator {
+    activate_control(
+        k, root, fixture, uid, handler, executor, session, false, None, mode, prepared,
+    )
+    .await
+    .unwrap()
 }
 
 #[allow(clippy::too_many_arguments)]
@@ -117,7 +214,32 @@ async fn exercise_control(
     session: &coglet_proto::transport::Session,
     lost_ack: bool,
     world: Option<&str>,
+    joined: u8,
+    previous: Option<&HeldOperator>,
 ) -> Option<HeldOperator> {
+    let prepared = prepare_control(
+        k, root, fixture, uid, handler, executor, session, lost_ack, world, joined, previous,
+    )
+    .await;
+    activate_control(
+        k, root, fixture, uid, handler, executor, session, lost_ack, world, joined, prepared,
+    )
+    .await
+}
+#[allow(clippy::too_many_arguments)]
+async fn prepare_control(
+    k: &Kernel,
+    root: &Path,
+    fixture: &Path,
+    uid: u32,
+    handler: &DeviceHandler,
+    executor: &Executor,
+    session: &coglet_proto::transport::Session,
+    lost_ack: bool,
+    world: Option<&str>,
+    joined: u8,
+    previous: Option<&HeldOperator>,
+) -> PreparedInstalled {
     let recipe = &executor.recipes[0];
     let target = &recipe.target.coglet;
     let hub = executor.key.public();
@@ -130,28 +252,30 @@ async fn exercise_control(
         .installed_patch_basis(target, &reader)
         .await
         .unwrap();
-    k.adopt_initial_promotion(
-        uid,
-        &"01".repeat(16),
-        AppliedClient::new(AppliedBinding {
-            socket: fixture.join("producer"),
-            producer_uid: uid,
-            principal: "m3-consumer".into(),
-            actor: actor.clone(),
-            target: target.clone(),
-            ticket: None,
-            generation: basis.applied_generation(),
-            commit: basis.tree().into(),
-            executable_sha256: basis.applied()["executable_sha256"]
-                .as_str()
-                .unwrap()
-                .into(),
-            router: hub.to_string(),
-        })
-        .unwrap(),
-    )
-    .await
-    .unwrap();
+    if previous.is_none() {
+        k.adopt_initial_promotion(
+            uid,
+            &"01".repeat(16),
+            AppliedClient::new(AppliedBinding {
+                socket: fixture.join("producer"),
+                producer_uid: uid,
+                principal: "m3-consumer".into(),
+                actor: actor.clone(),
+                target: target.clone(),
+                ticket: None,
+                generation: basis.applied_generation(),
+                commit: basis.tree().into(),
+                executable_sha256: basis.applied()["executable_sha256"]
+                    .as_str()
+                    .unwrap()
+                    .into(),
+                router: hub.to_string(),
+            })
+            .unwrap(),
+        )
+        .await
+        .unwrap();
+    }
     let base = basis.tree().to_owned();
     let ticket = world.map(|_| coglet_hub::kernel::promotion::TicketLink {
         ticket_id: "f1".repeat(16),
@@ -184,9 +308,27 @@ async fn exercise_control(
         }
     }
     let live = basis.applied_generation();
+    if let Some(previous) = previous {
+        std::fs::write(
+            recipe.target.source_root.join("guest.wat"),
+            &previous.source,
+        )
+        .unwrap();
+        std::fs::write(
+            recipe.target.source_root.join("manifest.json"),
+            &previous.manifest,
+        )
+        .unwrap();
+    }
     let original_source = std::fs::read(recipe.target.source_root.join("guest.wat")).unwrap();
     let original_manifest = std::fs::read(recipe.target.source_root.join("manifest.json")).unwrap();
     let source = "(module (memory (export \"memory\") 1 2) (func (export \"abi_alloc\") (param i32) (result i32) i32.const 0) (func (export \"handle\") (param i32 i32 i64 i64 i64) (result i32) f32.const nan:0x12345 f32.const 1 f32.add drop i32.const 0))";
+    let source = if previous.is_some() {
+        source.replace("f32.const 1", "f32.const 2")
+    } else {
+        source.into()
+    };
+    let source = source.as_str();
     std::fs::write(recipe.target.source_root.join("guest.wat"), source).unwrap();
     let mut manifest: serde_json::Value = serde_json::from_slice(
         &std::fs::read(recipe.target.source_root.join("manifest.json")).unwrap(),
@@ -235,33 +377,25 @@ async fn exercise_control(
         super::hash(&manifest),
         super::hash(&rewritten),
     );
-    let builder = Builder::new_r3(recipe.target.clone(), profile, r3).unwrap();
+    let builder = Arc::new(Builder::new_r3(recipe.target.clone(), profile, r3).unwrap());
     let request = BuildRequest {
         source_tree: super::source_tree(&recipe.target.source_root),
         profile_id: "operator-r3".into(),
     };
+    let retained_builder = builder.clone();
     let world_build = world.map(|w| world_native::live_build(w, target, &recipe.target.device));
     let (builder, request) = world_build
         .as_ref()
-        .map_or((&builder, &request), |(f, _)| (&f.builder, &f.request));
+        .map_or((builder.as_ref(), &request), |(f, _)| {
+            (&f.builder, &f.request)
+        });
     let candidate = builder.compile(request).unwrap();
     let revision = "a2".repeat(16);
     let qualified = candidate
         .optimizer_build("repo:fixture", Some(base.clone()), &revision)
         .unwrap();
     let scope = qualified.scope().clone();
-    let admission = Arc::new(
-        handler
-            .admit_installed_patch(
-                handler
-                    .installed_patch_basis(target, &reader)
-                    .await
-                    .unwrap(),
-                qualified.files().clone(),
-            )
-            .await
-            .unwrap(),
-    );
+    let candidate_files = qualified.files().clone();
     let episode = native::corpus(qualified.files());
     let suite = native::suite(&episode);
     let world_suite = world.map(|w| {
@@ -274,7 +408,7 @@ async fn exercise_control(
     let mut store = Store::open(root.join("kernel.db")).unwrap();
     let epoch = Arc::new(AuthorityEpoch::open(&mut store, "optimizer").unwrap());
     let start = std::time::Instant::now();
-    let world_clock = world.is_some();
+    let world_clock = world.is_some() || joined != 0;
     let operator = Operator::new(
         OperatorPin {
             uid,
@@ -295,7 +429,7 @@ async fn exercise_control(
     )
     .unwrap();
     let (peer, _remote) = tokio::net::UnixStream::pair().unwrap();
-    let mut authority = if let Some(suite) = world_suite {
+    let authority = if let Some(suite) = world_suite {
         let pending = operator
             .evaluate_world_pending_factory(&mut store, &peer, qualified, suite)
             .unwrap();
@@ -332,6 +466,138 @@ async fn exercise_control(
             .evaluate(&mut store, &peer, qualified, suite, None)
             .unwrap()
     };
+    std::fs::write(
+        recipe.target.source_root.join("guest.wat"),
+        &original_source,
+    )
+    .unwrap();
+    std::fs::write(
+        recipe.target.source_root.join("manifest.json"),
+        &original_manifest,
+    )
+    .unwrap();
+    let (restore, files) = if lost_ack || world == Some("cartpole") {
+        (None, std::collections::BTreeMap::new())
+    } else {
+        let fallback = Builder::new(recipe.target.clone(), recipe.profile.clone()).unwrap();
+        let base_builder = previous.map_or(&fallback, |p| p.builder.as_ref());
+        let base_request = previous.map_or(
+            BuildRequest {
+                source_tree: super::source_tree(&recipe.target.source_root),
+                profile_id: "fixture".into(),
+            },
+            |p| p.request.clone(),
+        );
+        let rebuilt = base_builder
+            .compile(&base_request)
+            .unwrap()
+            .optimizer_build("repo:fixture", Some(scope.candidate.clone()), &revision)
+            .unwrap();
+        assert_eq!(
+            rebuilt.files(),
+            basis.files(),
+            "entire authenticated original code tree"
+        );
+        assert_eq!(rebuilt.scope().candidate, base);
+        let reverse_scope = rebuilt.scope().clone();
+        let files = rebuilt.files().clone();
+        let restore = operator.retained_restore_authority(&store, &peer,
+        coglet_hub::build::operator::RetainedRestorePin {
+            uid, actor: reader.actor.clone(), ticket: ticket.clone(), scope: reverse_scope.clone(),
+            state_preservation: Some(coglet_hub::build::operator::PrivateStateReview {
+                scope: reverse_scope, evidence_ref: "review:reverse-fixture-stateless".into(),
+                decision: coglet_hub::build::operator::PrivateStateDecision::PreserveSurvivingStateWithoutUndo,
+            }), epoch: 1, expires_at_ms: if world_clock { 60_100 } else { 1000 },
+        }, rebuilt).unwrap();
+        (Some(restore), files)
+    };
+    if joined != 0 {
+        retain_joined(
+            root,
+            joined,
+            previous.is_some(),
+            &store,
+            &authority,
+            &episode.archive,
+            None,
+        );
+    }
+    PreparedInstalled {
+        operator,
+        authority,
+        candidate,
+        restore,
+        peer,
+        remote: _remote,
+        base,
+        basis,
+        scope,
+        reader,
+        ticket,
+        files,
+        candidate_files,
+        store,
+        source: source.as_bytes().to_vec(),
+        manifest,
+        builder: retained_builder,
+        request: request.clone(),
+        corpus: episode.archive,
+        successor: previous.is_some(),
+    }
+}
+#[allow(clippy::too_many_arguments)]
+async fn activate_control(
+    k: &Kernel,
+    root: &Path,
+    fixture: &Path,
+    uid: u32,
+    handler: &DeviceHandler,
+    executor: &Executor,
+    session: &coglet_proto::transport::Session,
+    lost_ack: bool,
+    world: Option<&str>,
+    joined: u8,
+    prepared: PreparedInstalled,
+) -> Option<HeldOperator> {
+    let PreparedInstalled {
+        operator,
+        mut authority,
+        candidate,
+        restore,
+        peer,
+        remote: _remote,
+        base,
+        basis,
+        scope,
+        reader,
+        ticket,
+        files,
+        candidate_files,
+        store,
+        source,
+        manifest,
+        builder: retained_builder,
+        request,
+        corpus,
+        successor,
+    } = prepared;
+    let recipe = &executor.recipes[0];
+    let target = &recipe.target.coglet;
+    let hub = executor.key.public();
+    let actor = format!("hub:{hub}");
+    let live = basis.applied_generation();
+    let revision = scope.policy_revision.clone();
+    // Original Operator chooses its exact unchanged base on the actually live
+    // receiver. Attach the first forward witness only now; never replace one.
+    let admission = Arc::new(
+        handler
+            .admit_installed_patch(
+                operator.installed_basis(&peer, handler).await.unwrap(),
+                candidate_files,
+            )
+            .await
+            .unwrap(),
+    );
     authority
         .attach_installed_manifest(admission.clone())
         .unwrap();
@@ -357,19 +623,28 @@ async fn exercise_control(
     let mut policy = json!({"version":"0.1","status":"DRAFT","coglet":target,"revision":revision,"control_role":"application","human_approval":false,
         "gates":[{"kind":"journal_replay","suite":"native-replay-v1","max_age_ms":100}],
         "probation":{"window_ms":1000,"health_interval_ms":10,"health_timeout_ms":100,"max_consecutive_failures":2,"max_step_failures":3,"max_budget_violations":1}});
+    if joined != 0 {
+        // Pin the native proof's gate freshness before proposal; never amend it
+        // during cold recovery. Health's original 100ms timeout stays unchanged.
+        policy["gates"][0]["max_age_ms"] = json!(10000);
+    }
     if world.is_some() {
         policy["gates"] = json!([
             {"kind":"journal_replay","suite":"native-world-v1","max_age_ms":10000},
             {"kind":"headless_game","suite":"native-world-v1","max_age_ms":10000}]);
     }
-    k.install_policy(wire::encode(&policy).unwrap(), None)
-        .await
-        .unwrap();
+    if !successor {
+        k.install_policy(wire::encode(&policy).unwrap(), None)
+            .await
+            .unwrap();
+    }
+    let propose_id = if successor { "c3" } else { "c0" }.repeat(16);
+    let promote_id = if successor { "c4" } else { "c1" }.repeat(16);
     let caller = PromotionCaller {
         actor,
         ticket: ticket.clone(),
     };
-    let proposal = json!({"version":"0.1","op":"propose","correlation_id":"c0".repeat(16),"coglet":target,"candidate":scope.candidate,"base":base,
+    let proposal = json!({"version":"0.1","op":"propose","correlation_id":propose_id,"coglet":target,"candidate":scope.candidate,"base":base,
         "expected_generation":live,"policy_revision":revision,"gates":authority.reports().collect::<Vec<_>>()});
     let response = wire::decode(
         &k.promotion_request(
@@ -407,12 +682,6 @@ async fn exercise_control(
             .unwrap(),
             0
         );
-        std::fs::write(recipe.target.source_root.join("guest.wat"), original_source).unwrap();
-        std::fs::write(
-            recipe.target.source_root.join("manifest.json"),
-            original_manifest,
-        )
-        .unwrap();
         return None;
     }
     assert_eq!(authority.report().status, "passed");
@@ -427,7 +696,7 @@ async fn exercise_control(
         basis.applied(),
         "proposal is not receiver activation"
     );
-    let promote = json!({"version":"0.1","op":"promote","correlation_id":"c1".repeat(16),"coglet":target,"proposal_id":response["result"]["proposal_id"],"expected_generation":live});
+    let promote = json!({"version":"0.1","op":"promote","correlation_id":promote_id,"coglet":target,"proposal_id":response["result"]["proposal_id"],"expected_generation":live});
     let response = wire::decode(
         &k.promotion_request_installed(
             caller,
@@ -441,7 +710,7 @@ async fn exercise_control(
     .unwrap();
     assert_eq!(response["ok"], true, "{response}");
     let db = rusqlite::Connection::open(root.join("kernel.db")).unwrap();
-    let(operation,generation):(String,String)=db.query_row("SELECT operation_id,generation FROM promotion_signing_reservations WHERE request_id=?1",["c1".repeat(16)],|r|Ok((r.get(0)?,r.get(1)?))).unwrap();
+    let(operation,generation):(String,String)=db.query_row("SELECT operation_id,generation FROM promotion_signing_reservations WHERE request_id=?1",[&promote_id],|r|Ok((r.get(0)?,r.get(1)?))).unwrap();
     let generation: u64 = generation.parse().unwrap();
     assert!(generation > live);
     let sign = SignRequest {
@@ -456,7 +725,8 @@ async fn exercise_control(
         .unwrap();
     let signer = Arc::new(InstalledBoundary {
         candidate: Mutex::new(Some(candidate)),
-        root: root.into(),
+        store: Mutex::new(Store::open(root.join("kernel.db")).unwrap()),
+        authority: Authority::open(root.join("kernel.db")).unwrap(),
         sign: sign.clone(),
         delegation: recipe.delegation.clone(),
         key: executor.key.clone(),
@@ -520,6 +790,17 @@ async fn exercise_control(
             &artifact.patch,
         )
         .unwrap();
+    }
+    if joined != 0 {
+        retain_joined(
+            root,
+            joined,
+            successor,
+            &store,
+            &authority,
+            &corpus,
+            Some(&artifact.patch),
+        );
     }
     assert_eq!(artifact.signed["base"], base);
     assert_eq!(artifact.signed["generation"], generation);
@@ -634,12 +915,14 @@ async fn exercise_control(
             .unwrap(),
         artifact
     );
-    std::fs::write(recipe.target.source_root.join("guest.wat"), original_source).unwrap();
-    std::fs::write(
-        recipe.target.source_root.join("manifest.json"),
-        original_manifest,
-    )
-    .unwrap();
+    let deadline = tokio::time::Instant::now() + std::time::Duration::from_secs(3);
+    while Arc::strong_count(&signer) != 1 {
+        assert!(
+            tokio::time::Instant::now() < deadline,
+            "dispatch owner not quiescent"
+        );
+        tokio::task::yield_now().await;
+    }
     // Reuse INITIAL protected profile/source, including its exact R3 tool
     // evidence. The later operator-r3 profile has different provenance bytes.
     // The separate lost-ack fixture deliberately starts from integer-WAT, not
@@ -647,40 +930,58 @@ async fn exercise_control(
     if lost_ack {
         return None;
     }
-    let rebuilt = Builder::new(recipe.target.clone(), recipe.profile.clone())
-        .unwrap()
-        .compile(&BuildRequest {
-            source_tree: super::source_tree(&recipe.target.source_root),
-            profile_id: "fixture".into(),
-        })
-        .unwrap()
-        .optimizer_build("repo:fixture", Some(scope.candidate.clone()), &revision)
-        .unwrap();
-    assert_eq!(
-        rebuilt.files(),
-        basis.files(),
-        "entire authenticated original code tree"
-    );
-    assert_eq!(rebuilt.scope().candidate, base);
-    let reverse_scope = rebuilt.scope().clone();
-    let files = rebuilt.files().clone();
-    let restore = operator.retained_restore_authority(&store, &peer,
-        coglet_hub::build::operator::RetainedRestorePin {
-            uid, actor: reader.actor, ticket, scope: reverse_scope.clone(),
-            state_preservation: Some(coglet_hub::build::operator::PrivateStateReview {
-                scope: reverse_scope, evidence_ref: "review:reverse-fixture-stateless".into(),
-                decision: coglet_hub::build::operator::PrivateStateDecision::PreserveSurvivingStateWithoutUndo,
-            }), epoch: 1, expires_at_ms: if world_clock { 60_100 } else { 1000 },
-        }, rebuilt).unwrap();
     Some(HeldOperator {
         operator,
-        restore,
+        restore: restore.unwrap(),
         peer,
         _remote,
-        _authority: authority,
+        _authority: authority.clone(),
+        authority,
+        operation: sign.operation_id,
+        applied: installed.applied().clone(),
+        builder: retained_builder,
+        request,
+        source,
+        manifest,
         _initial_deploy: executor.clone(),
         files,
     })
+}
+#[allow(clippy::too_many_arguments)]
+fn retain_joined(
+    store_root: &Path,
+    mode: u8,
+    successor: bool,
+    store: &Store,
+    authority: &coglet_hub::build::operator::OperatorAuthority,
+    corpus: &serde_json::Value,
+    patch: Option<&[u8]>,
+) {
+    let root = PathBuf::from(
+        std::env::var_os("COGLET_M3_EVIDENCE_DIR").expect("explicit native evidence directory"),
+    );
+    let dir = root.join(format!("rollback-{mode}"));
+    std::fs::create_dir_all(&dir).unwrap();
+    let raw = authority.report();
+
+    // The exact authenticated evaluation ID selects this attempt, never first row.
+    let id = raw.evidence_ref.strip_prefix("optimizer-native:").unwrap();
+    // Store exposes evidence bytes, while its connection remains private.
+    let db = rusqlite::Connection::open(store_root.join("kernel.db")).unwrap();
+    let evaluation: Vec<u8> = db
+        .query_row(
+            "SELECT report FROM optimizer_native_evaluations_v1 WHERE id=?1",
+            [id],
+            |r| r.get(0),
+        )
+        .unwrap();
+    let record = wire::decode(&evaluation).unwrap();
+    assert!(
+        record.get("scorecard").is_some(),
+        "real native replay scorecard"
+    );
+    let _ = store;
+    std::fs::write(dir.join(if successor { "native-B.json" } else { "native-A.json" }), serde_json::to_vec(&json!({"evaluation":record,"raw":hex::encode(evaluation),"corpus":corpus,"patch":patch.map(hex::encode)})).unwrap()).unwrap();
 }
 fn evidence_directory(world: &str) -> PathBuf {
     let dir = PathBuf::from(
@@ -735,7 +1036,8 @@ fn retain_world(
 
 struct InstalledBoundary {
     candidate: Mutex<Option<Candidate>>,
-    root: PathBuf,
+    store: Mutex<Store>,
+    authority: Authority,
     sign: SignRequest,
     delegation: Delegation,
     key: iroh::SecretKey,
@@ -750,9 +1052,12 @@ impl PromotionBoundary for InstalledBoundary {
         assert_eq!(self.calls.fetch_add(1, Ordering::SeqCst), 0);
         assert_eq!(generation, self.sign.generation);
         assert_eq!(binding.base, self.sign.base);
-        let mut store = Store::open(self.root.join("kernel.db"))?;
+        let mut store = self
+            .store
+            .lock()
+            .map_err(|_| coglet_hub::Error::Unavailable)?;
         let retained = store.installed_promotion_snapshot(&self.sign.operation_id)?;
-        let authority = Authority::open(self.root.join("kernel.db"))?;
+
         let artifact = self
             .candidate
             .lock()
@@ -764,7 +1069,7 @@ impl PromotionBoundary for InstalledBoundary {
                 &self.sign,
                 &self.delegation,
                 &self.key,
-                &authority,
+                &self.authority,
                 || Some(super::NOW),
             )?;
         Ok(BoundaryIntent {
