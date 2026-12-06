@@ -401,7 +401,7 @@ pub(crate) fn handle_emergency_frame(
 }
 
 #[cfg(any(target_os = "linux", target_os = "macos", target_os = "ios"))]
-pub(crate) use unix::LocalListener;
+pub(crate) use unix::{LocalListener, LocalWorkers};
 
 #[cfg(any(target_os = "linux", target_os = "macos", target_os = "ios"))]
 mod unix {
@@ -414,7 +414,7 @@ mod unix {
         },
         sync::{
             Arc,
-            atomic::{AtomicUsize, Ordering},
+            atomic::{AtomicBool, AtomicUsize, Ordering},
         },
         time::{Duration, Instant},
     };
@@ -507,6 +507,58 @@ mod unix {
     }
 
     type Go = (std::sync::Mutex<Option<bool>>, std::sync::Condvar);
+    /// Drop requests shutdown; only retire proves that all callbacks released custody.
+    pub(crate) struct LocalWorkers {
+        stop: Arc<AtomicBool>,
+        workers: Vec<std::thread::JoinHandle<Result<()>>>,
+        detached: bool,
+    }
+    impl LocalWorkers {
+        pub(crate) fn retire(mut self) -> Result<()> {
+            self.stop.store(true, Ordering::SeqCst);
+            let mut failed = false;
+            for worker in self.workers.drain(..) {
+                failed |= !matches!(worker.join(), Ok(Ok(())));
+            }
+            if failed {
+                Err("producer worker failed during retirement".into())
+            } else {
+                Ok(())
+            }
+        }
+    }
+    impl Drop for LocalWorkers {
+        fn drop(&mut self) {
+            if !self.detached {
+                self.stop.store(true, Ordering::SeqCst);
+            }
+        }
+    }
+    #[derive(Default)]
+    struct Connections {
+        workers: Vec<std::thread::JoinHandle<()>>,
+        failed: bool,
+    }
+    impl Connections {
+        fn reap(&mut self, all: bool) {
+            let mut i = 0;
+            while i < self.workers.len() {
+                if all || self.workers[i].is_finished() {
+                    self.failed |= self.workers.swap_remove(i).join().is_err();
+                } else {
+                    i += 1;
+                }
+            }
+        }
+        fn finish(mut self) -> Result<()> {
+            self.reap(true);
+            if self.failed {
+                Err("producer connection panicked".into())
+            } else {
+                Ok(())
+            }
+        }
+    }
     fn wait_go(go: &Go) -> bool {
         let mut state = go.0.lock().unwrap_or_else(|e| e.into_inner());
         loop {
@@ -560,50 +612,89 @@ mod unix {
         /// signal, so a failed spawn drops (and unlinks) both sockets before any
         /// connection is served.
         pub(crate) fn start(self) -> Result<()> {
+            let mut workers = self.start_owned()?;
+            workers.detached = true;
+            Ok(())
+        }
+
+        pub(crate) fn start_owned(self) -> Result<LocalWorkers> {
             let Self {
                 ordinary,
                 emergency,
                 profile,
                 ops,
             } = self;
+            ordinary
+                .listener
+                .set_nonblocking(true)
+                .map_err(|e| e.to_string())?;
+            emergency
+                .listener
+                .set_nonblocking(true)
+                .map_err(|e| e.to_string())?;
+            let stop = Arc::new(AtomicBool::new(false));
             let go: Arc<Go> = Arc::new((std::sync::Mutex::new(None), std::sync::Condvar::new()));
             let signal = |run: bool| {
                 *go.0.lock().unwrap_or_else(|e| e.into_inner()) = Some(run);
                 go.1.notify_all();
             };
             let (wait, lane_profile, lane_ops) = (go.clone(), profile.clone(), ops.clone());
+            let lane_stop = stop.clone();
             let lane = std::thread::Builder::new()
                 .name("cogletd-emerg-accept".into())
                 .spawn(move || {
                     if wait_go(&wait) {
-                        serve_emergency(emergency, lane_profile, lane_ops);
+                        serve_emergency(emergency, lane_profile, lane_ops, lane_stop)
+                    } else {
+                        Ok(())
                     }
                 })
                 .map_err(|e| e.to_string())?;
             let wait = go.clone();
+            let ordinary_stop = stop.clone();
             let spawned = std::thread::Builder::new()
                 .name("cogletd-producer".into())
                 .spawn(move || {
                     if wait_go(&wait) {
-                        serve_ordinary(ordinary, profile, ops);
+                        serve_ordinary(ordinary, profile, ops, ordinary_stop)
+                    } else {
+                        Ok(())
                     }
                 });
             signal(spawned.is_ok());
-            if spawned.is_err() {
-                // The sibling is unlinked before startup reports the failure.
-                let _ = lane.join();
+            match spawned {
+                Ok(ordinary) => Ok(LocalWorkers {
+                    stop,
+                    workers: vec![lane, ordinary],
+                    detached: false,
+                }),
+                Err(error) => {
+                    // The sibling is unlinked before startup reports the failure.
+                    let _ = lane.join();
+                    Err(error.to_string())
+                }
             }
-            spawned.map(drop).map_err(|e| e.to_string())
         }
     }
 
-    /// Accept forever. Each connection has its own thread, bounded at 16. This
+    /// Each connection has its own thread, bounded at 16. This
     /// pool alone gives revoke NO liveness under ordinary saturation (ADR-0043).
-    fn serve_ordinary(bound: Bound, profile: Arc<ProducerProfile>, ops: Arc<dyn LocalOps>) {
+    fn serve_ordinary(
+        bound: Bound,
+        profile: Arc<ProducerProfile>,
+        ops: Arc<dyn LocalOps>,
+        stop: Arc<AtomicBool>,
+    ) -> Result<()> {
         let active = Arc::new(AtomicUsize::new(0));
-        loop {
+        let mut connections = Connections::default();
+        while !stop.load(Ordering::SeqCst) {
+            connections.reap(false);
             let stream = match bound.listener.accept() {
                 Ok((stream, _)) => stream,
+                Err(error) if error.kind() == std::io::ErrorKind::WouldBlock => {
+                    std::thread::sleep(Duration::from_millis(10));
+                    continue;
+                }
                 Err(error) => {
                     eprintln!("cogletd producer accept: {error}");
                     std::thread::sleep(Duration::from_millis(100));
@@ -617,24 +708,39 @@ mod unix {
             // The guard releases on completion, error, panic and failed spawn.
             let slot = Slot(active.clone());
             let (profile, ops) = (profile.clone(), ops.clone());
-            let _ = std::thread::Builder::new()
+            if let Ok(worker) = std::thread::Builder::new()
                 .name("cogletd-producer".into())
                 .spawn(move || {
                     let _slot = slot;
                     if let Err(error) = serve_connection(stream, &profile, ops.as_ref()) {
                         eprintln!("cogletd producer connection: {error}");
                     }
-                });
+                })
+            {
+                connections.workers.push(worker);
+            }
         }
+        connections.finish()
     }
 
     /// The reserved lane: its own accept loop, counter and four workers. A full
     /// pool closes the new connection; it never borrows ordinary capacity.
-    fn serve_emergency(bound: Bound, profile: Arc<ProducerProfile>, ops: Arc<dyn LocalOps>) {
+    fn serve_emergency(
+        bound: Bound,
+        profile: Arc<ProducerProfile>,
+        ops: Arc<dyn LocalOps>,
+        stop: Arc<AtomicBool>,
+    ) -> Result<()> {
         let active = Arc::new(AtomicUsize::new(0));
-        loop {
+        let mut connections = Connections::default();
+        while !stop.load(Ordering::SeqCst) {
+            connections.reap(false);
             let stream = match bound.listener.accept() {
                 Ok((stream, _)) => stream,
+                Err(error) if error.kind() == std::io::ErrorKind::WouldBlock => {
+                    std::thread::sleep(Duration::from_millis(10));
+                    continue;
+                }
                 Err(error) => {
                     eprintln!("cogletd emergency accept: {error}");
                     std::thread::sleep(Duration::from_millis(100));
@@ -654,7 +760,7 @@ mod unix {
             let slot = Slot(active.clone());
             let (profile, ops) = (profile.clone(), ops.clone());
             // A failed spawn drops the closure, which releases the slot.
-            let _ = std::thread::Builder::new()
+            if let Ok(worker) = std::thread::Builder::new()
                 .name("cogletd-emerg".into())
                 .spawn(move || {
                     let _slot = slot;
@@ -663,8 +769,12 @@ mod unix {
                     {
                         eprintln!("cogletd emergency connection: {error}");
                     }
-                });
+                })
+            {
+                connections.workers.push(worker);
+            }
         }
+        connections.finish()
     }
 
     /// One request, one reply attempt, immediate close (no lingering drain).
@@ -1049,6 +1159,7 @@ mod tests {
         use std::io::{BufRead, BufReader, Write};
         use std::os::unix::net::UnixStream;
         use std::sync::Arc;
+        use std::time::Duration;
 
         fn euid() -> u32 {
             // SAFETY: geteuid has no preconditions.
@@ -1070,6 +1181,83 @@ mod tests {
         }
         fn sibling(socket: &std::path::Path) -> PathBuf {
             PathBuf::from(format!("{}.revoke", socket.display()))
+        }
+        #[test]
+        fn owned_retirement_drains_both_lanes_before_releasing_ops() {
+            struct Held {
+                entered: std::sync::mpsc::Sender<()>,
+                release: std::sync::Mutex<std::sync::mpsc::Receiver<()>>,
+            }
+            impl LocalOps for Held {
+                fn daemon_instance(&self) -> &str {
+                    "inst"
+                }
+                fn call(
+                    &self,
+                    _: &PrincipalBinding,
+                    _: &Request,
+                ) -> std::result::Result<Value, &'static str> {
+                    self.entered.send(()).unwrap();
+                    self.release.lock().unwrap().recv().unwrap();
+                    Ok(json!({}))
+                }
+            }
+            for emergency in [false, true] {
+                let dir = tempfile::tempdir().unwrap();
+                let socket = dir.path().join("p/s");
+                let mut profile = profile(euid());
+                profile.socket = socket.clone();
+                let profile = Arc::new(profile);
+                let (entered, ready) = std::sync::mpsc::channel();
+                let (release, wait) = std::sync::mpsc::channel();
+                let ops = Arc::new(Held {
+                    entered,
+                    release: std::sync::Mutex::new(wait),
+                });
+                let weak = Arc::downgrade(&ops);
+                let workers = unix::LocalListener::bind(profile.clone(), ops.clone())
+                    .unwrap()
+                    .start_owned()
+                    .unwrap();
+                drop(ops);
+                let mut stream = UnixStream::connect(if emergency {
+                    sibling(&socket)
+                } else {
+                    socket.clone()
+                })
+                .unwrap();
+                let mut request: Value = serde_json::from_slice(&frame(|_| {})).unwrap();
+                if emergency {
+                    request["method"] = json!("revoke_output_lease");
+                    request["params"] = json!({});
+                }
+                writeln!(stream, "{}", request).unwrap();
+                ready.recv_timeout(Duration::from_secs(3)).unwrap();
+                let (done, finished) = std::sync::mpsc::channel();
+                let retiring = std::thread::spawn(move || done.send(workers.retire()).unwrap());
+                assert!(
+                    finished.recv_timeout(Duration::from_millis(50)).is_err(),
+                    "active callback must hold retirement"
+                );
+                assert!(weak.upgrade().is_some());
+                // Close the ordinary persistent connection after releasing its
+                // callback; retirement may not detach it to claim success.
+                drop(stream);
+                release.send(()).unwrap();
+                finished
+                    .recv_timeout(Duration::from_secs(3))
+                    .unwrap()
+                    .unwrap();
+                retiring.join().unwrap();
+                assert!(weak.upgrade().is_none());
+                assert!(!socket.exists() && !sibling(&socket).exists());
+                unix::LocalListener::bind(profile, Arc::new(Echo))
+                    .unwrap()
+                    .start_owned()
+                    .unwrap()
+                    .retire()
+                    .unwrap();
+            }
         }
         /// Counts dispatched calls; `hold` keeps every call blocked until released.
         #[derive(Default)]

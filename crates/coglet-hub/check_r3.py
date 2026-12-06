@@ -54,6 +54,9 @@ RUNTIME_TESTS = {"published_r3_runtime_journal_fs_trap_payload_chain"}
 INSTALLED_TESTS = {"installed_r3_uses_authenticated_operator_and_exact_native_evaluation"}
 M3_TESTS = {"gridbot": "gridbot_candidate_promotes_after_native_evaluation",
             "cartpole": "cartpole_candidate_rejects_failed_evaluation"}
+# Component seam only. rollback_restores_last_known_good_with_new_generation
+# remains PENDING; neither this control nor fixture restore counts as that gate.
+M3_SEAM_TESTS = {"original_operator_survives_receiver_retirement"}
 RUNTIME_FILES = {"runtime.json", "records.json", "runtime.log", "r3_runtime", "r3_runtime.build.jsonl", "rustc.txt", "Cargo.lock"}
 PUBLICATION_FILES = {"publication.json", "publication.patch", "step.wasm", "runtime-setup.json", "build.log", "m3-world.log", "m3-component.log"}
 APPROVED_ENGINE = json.loads((Path(__file__).parent / "tests/build/qualified-ci.json").read_text())["runtime_engine"]
@@ -70,6 +73,12 @@ def publication_files(root):
 
 def m3_files(root):
     expected = {"operator_saga", "operator_saga.build.jsonl"}
+    for control in M3_SEAM_TESTS:
+        text = (root / f"{control}.log").read_text()
+        counts = re.findall(r"(\d+) filtered out", text)
+        assert len(counts) == 1
+        validate_report(text, {control}, int(counts[0]))
+        expected.add(f"{control}.log")
     for world, gate in M3_TESTS.items():
         text = (root / f"{gate}.log").read_text()
         counts = re.findall(r"(\d+) filtered out", text)
