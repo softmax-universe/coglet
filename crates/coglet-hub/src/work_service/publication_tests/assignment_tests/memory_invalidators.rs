@@ -52,9 +52,24 @@ fn current(path: &Path) -> AccessGrant {
         .unwrap();
     serde_json::from_str(&body).unwrap()
 }
+fn observe_eof(peer: &Link) {
+    use std::io::Read;
+    let deadline = Instant::now() + Duration::from_secs(5);
+    let mut stream = &peer.stream;
+    loop {
+        match stream.read(&mut [0]) {
+            Ok(0) => return,
+            Ok(n) => panic!("unexpected {n} assignment bytes before EOF"),
+            Err(e) if e.kind() == std::io::ErrorKind::WouldBlock => {
+                assert!(Instant::now() < deadline, "actual EOF not observed");
+                std::thread::yield_now();
+            }
+            Err(e) => panic!("EOF observation failed: {e}"),
+        }
+    }
+}
 #[test]
 fn executor_memory_revoke_after_entry_denies_first_byte_before_original_receipt() {
-    use std::io::Read;
     let (root, mut adapter, peer, witness, _) = ready_executor();
     let path = root.path().join("kernel.db");
     let (grant, operator, request) = memory(root.path(), &witness);
@@ -81,17 +96,7 @@ fn executor_memory_revoke_after_entry_denies_first_byte_before_original_receipt(
         assert_eq!(current(&p), original, "no premature configuration effect");
     }));
     assert!(matches!(adapter.deliver_one(), Err(Error::Unavailable)));
-    peer.stream.set_nonblocking(false).unwrap();
-    peer.stream
-        .set_read_timeout(Some(Duration::from_secs(5)))
-        .unwrap();
-    let mut byte = [0];
-    let mut stream = &peer.stream;
-    assert_eq!(
-        stream.read(&mut byte).unwrap(),
-        0,
-        "actual closed fd, no first assignment byte"
-    );
+    observe_eof(&peer);
     assert_eq!(
         active(&path),
         1,
@@ -112,7 +117,6 @@ fn executor_memory_revoke_after_entry_denies_first_byte_before_original_receipt(
 
 #[test]
 fn executor_memory_revoke_waits_for_closed_fd_and_extra_owner_after_terminal() {
-    use std::io::Read;
     let (root, mut adapter, mut peer, witness, work) = ready_executor();
     let path = root.path().join("kernel.db");
     let (grant, operator, request) = memory(root.path(), &witness);
@@ -138,16 +142,7 @@ fn executor_memory_revoke_waits_for_closed_fd_and_extra_owner_after_terminal() {
     assert_eq!(current(&path), grant);
     assert!(adapter.link.check_publications().is_err());
     drop(adapter);
-    peer.stream.set_nonblocking(false).unwrap();
-    peer.stream
-        .set_read_timeout(Some(Duration::from_secs(5)))
-        .unwrap();
-    let mut stream = &peer.stream;
-    assert_eq!(
-        stream.read(&mut [0]).unwrap(),
-        0,
-        "observe actual EOF before last-owner retirement"
-    );
+    observe_eof(&peer);
     assert_eq!(active(&path), 1);
     assert_eq!(operator.call(&request), queued);
     assert_eq!(current(&path), grant);
