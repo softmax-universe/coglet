@@ -3,6 +3,7 @@ use super::*;
 
 fn clean_setup() -> Value {
     let (_, mut setup) = fixture("browser-epoch-setup");
+    setup["initial_files"].as_object_mut().unwrap().retain(|p, _| !p.starts_with("/data/"));
     setup["initial_actions"] = json!([]);
     setup["initial_effect_ids"]["actions"] = json!([]);
     setup
