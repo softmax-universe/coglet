@@ -16,6 +16,8 @@ use coglet_hub::{
 };
 use coglet_runtime::{NativeEngine, RuntimeService, SurfaceBinding, SurfaceSession, cbor, digest};
 use coglet_types::browser_work::{BROWSER_PIN, BrowserBinding, INTENT_PIN, SUMMARY};
+#[path = "browser_adapter_completion.rs"]
+mod adapter_completion;
 #[path = "browser_joined_face.rs"]
 mod face;
 #[path = "browser_joined_faults.rs"]
@@ -1630,6 +1632,20 @@ async fn run_compiled_browser_case(fault: Option<&Value>) {
             &complete,
             200,
         );
+        if fault.is_some_and(|c| c["phase"] == "adapter_complete") {
+            adapter_completion::exercise(
+                &mut b,
+                &path_b,
+                &wb,
+                &mut service,
+                &registration,
+                &router,
+                &browser,
+                &complete,
+                fault.unwrap()["mode"].as_str().unwrap(),
+            );
+            return;
+        }
         if fault.is_some_and(|c| c["phase"] == "terminal_recheck") {
             let mut calls = 0;
             assert!(
