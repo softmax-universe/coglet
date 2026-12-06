@@ -22,6 +22,11 @@ async fn signed_device_original_tls_final_writer_success() {
 }
 #[ignore = "requires qualified Face/browser Wasm and COGLET_SIGNED_TEST_VALIDATOR"]
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn signed_browser_shared_epoch_authorized_start_and_original_tls() {
+    run("common-epoch", 154).await;
+}
+#[ignore = "requires qualified Face/browser Wasm and COGLET_SIGNED_TEST_VALIDATOR"]
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
 async fn signed_device_original_tls_pending_then_delegation_revoke() {
     run("revoke", 142).await;
 }
@@ -292,15 +297,63 @@ async fn run(mode: &str, seed: u8) {
     }
     let mut heartbeat = SpeechHeartbeat::new(origin.clone(), speech);
     let speech = heartbeat.session.clone();
-    {
-        let mut s = consumer.lock().unwrap();
-        s.managed_start().unwrap();
-        s.supervised_now().unwrap();
+    if mode == "common-epoch" {
+        let before = serde_json::to_value(&consumer.lock().unwrap().state).unwrap();
+        handler
+            .select_browser_clock_origin(&owner, &pin)
+            .await
+            .unwrap();
+        assert_eq!(
+            serde_json::to_value(&consumer.lock().unwrap().state).unwrap(),
+            before,
+            "selection is metadata, not start or WAL initialization"
+        );
+        assert!(
+            handler
+                .verify_browser_clock_origin(&owner, &pin)
+                .await
+                .is_err(),
+            "a selection is not established runtime continuity"
+        );
+        let req = env.request("hub.start", json!({}));
+        let reply = env.call(req).await;
+        assert_eq!(reply["result"]["state"], "applied", "{reply}");
+        handler
+            .verify_browser_clock_origin(&owner, &pin)
+            .await
+            .unwrap();
+        handler
+            .select_browser_clock_origin(&owner, &pin)
+            .await
+            .unwrap();
+        assert_eq!(
+            serde_json::to_value(&origin.lock().unwrap().state.clock_anchor).unwrap(),
+            serde_json::to_value(&consumer.lock().unwrap().state.clock_anchor).unwrap()
+        );
+    } else {
+        {
+            let mut s = consumer.lock().unwrap();
+            s.managed_start().unwrap();
+            s.supervised_now().unwrap();
+        }
+        assert_ne!(
+            serde_json::to_value(&origin.lock().unwrap().state.clock_anchor).unwrap(),
+            serde_json::to_value(&consumer.lock().unwrap().state.clock_anchor).unwrap()
+        );
+        assert!(
+            handler
+                .select_browser_clock_origin(&owner, &pin)
+                .await
+                .is_err(),
+            "already-independent epochs must stay unavailable, never rebase"
+        );
+        assert!(
+            handler
+                .verify_browser_clock_origin(&owner, &pin)
+                .await
+                .is_err()
+        );
     }
-    assert_ne!(
-        serde_json::to_value(&origin.lock().unwrap().state.clock_anchor).unwrap(),
-        serde_json::to_value(&consumer.lock().unwrap().state.clock_anchor).unwrap()
-    );
     let playback = if mode == "barge" {
         let guard = speech.lock().unwrap();
         let mut s = origin.lock().unwrap();
@@ -470,7 +523,7 @@ async fn run(mode: &str, seed: u8) {
         .unwrap()
     };
     let mut cx = Context::from_waker(Waker::noop());
-    if mode == "success" {
+    if matches!(mode, "success" | "common-epoch") {
         peer.start.send(false).unwrap();
         let deadline = std::time::Instant::now() + Duration::from_secs(5);
         loop {

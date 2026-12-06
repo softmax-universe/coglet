@@ -31,7 +31,9 @@ impl DeviceHandler {
             .ok_or("unavailable: browser origin not running")?;
         let epoch = {
             let source = source.lock().map_err(|_| "unavailable")?;
-            source.require_managed_running()?;
+            if source.managed_status()["state"] != "running" {
+                return Err("unavailable: browser origin not running".into());
+            }
             source.browser_clock_epoch()?
         };
         let target = self
@@ -81,14 +83,18 @@ impl DeviceHandler {
         let source = self.share_service(owner).ok_or("unavailable")?;
         let epoch = {
             let source = source.lock().map_err(|_| "unavailable")?;
-            source.require_managed_running()?;
+            if source.managed_status()["state"] != "running" {
+                return Err("unavailable: browser origin not running".into());
+            }
             source.browser_clock_epoch()?
         };
         let target = self
             .share_service(&binding.browser_executor)
             .ok_or("unavailable")?;
         let target = target.lock().map_err(|_| "unavailable")?;
-        target.require_managed_running()?;
+        if target.managed_status()["state"] != "running" {
+            return Err("unavailable: browser consumer not running".into());
+        }
         if target.browser_clock_epoch()? != epoch {
             return Err("unavailable: incompatible browser runtime clock epoch".into());
         }
