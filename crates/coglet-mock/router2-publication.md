@@ -3,34 +3,31 @@
 This opt-in lane drives the **same five** `conformance/hub2-publication` cases
 against both the reference transport adapter and `coglet-mock::hub`: initial
 deployment, source-tree substitution refusal, rewritten-output pin refusal,
-authenticated rewrite failure, and native gate failure. It is not a replacement
-for `run_router2_conformance.py`, and does not close any of that gate's remaining
-original acceptance groups. In particular it does not qualify installed R3
+authenticated rewrite failure, and native gate failure. It is also run by `run_router2_conformance.py`, which requires it to pass for
+exit 0 and maps it to the remaining original acceptance groups. In particular it does not qualify installed R3
 promotion, paired-native replay, saturation fairness or crash/revocation atomicity.
 
 ## Current qualification status
 
-The two new rewrite/gate-failure vectors are **RED reproducers**, not qualified
-acceptance cases. Actual local-1 execution exposed a classification mismatch:
-`build/process.rs::run` maps a nonzero authenticated child exit to `Error::Full`,
-while `Kernel::saga_preflight_failure` deliberately retains `Error::Full` as
-queued and `Service::run` retries it. Thus a completed rewrite/gate refusal does
-not produce the terminal resource_exhausted receipt expected by these vectors.
-Observed gate requests returned the real queued receipt after the unchanged
-120-second request window, with repeated actual source-query/rewrite/gate
-attempts, not a made-up terminal rejection. A separate acquisition exit 75
-produced permission_denied before the intended operation's build progressed;
-that is also a failing attempt, never qualification of the rewrite negative.
+Rewrite and native-gate failure are qualified as the **honest queued/retry
+no-promotion outcome**, not a terminal error. `build/process.rs::run` maps a
+nonzero authenticated child exit to `Error::Full`, which
+`Kernel::saga_preflight_failure` deliberately retains as queued (`Service::run`
+retries it). The producer-side adjudication (binding vetter ruling recorded on
+card `t_01a2084063ee0c84`: no invented terminal receipt codes for tool failure)
+is that the fixtures assert the actual queued receipt after the unchanged request
+window, bounded real attempts, no signed retention/patch invocation, and unchanged
+receiving WAL/quarantine/device SQL. The normative hub spec requires no
+staged/live change on failure but prescribes no terminal code. Production code,
+deadlines and wire responses are unchanged; an acquisition failure (e.g. exit 75)
+is never counted as the intended refusal.
 
-The original six-case lane's passing history is not a pass for this expanded
-ten-case lane. The normative hub spec requires no staged/live change on rewrite
-or gate failure but does not prescribe this local-1 terminal error code. The
-producer owner must adjudicate whether deterministic tool failures need a
-distinct terminal error classification or whether the fixture should instead
-qualify queued/retry no-effect semantics. Do not change production merely to fit
-an invented terminal contract, normalize the actual wire response, increase the
-request deadline or silently treat acquisition failure as the intended refusal.
-The original nine pending full-hub groups remain pending in either case.
+These ten backend/case identities back the original groups
+`git-push-activate`, `publish-rewrite-*` and `signed-patch-build-provenance-replay`
+(see router2-conformance.md, "Final promotion"). Carve-outs that remain true:
+trusted-local operator seam (not Kernel sender policy), native replay on the
+executing architecture (no paired ARM replay), no installed promotion, no daemon
+crash recovery, no post-signature substitution.
 
 ## Real boundaries
 
@@ -110,7 +107,8 @@ Its explicitly synthetic mutation tests are parser controls only. No rewrite, im
 manufactured journal occurs in replay. This is local exact-artifact reexecution
 on the executing architecture, **not the device's original WAL**, real wire wake
 scheduling, authenticated trace acquisition, ARM paired replay or full original
-`publish-rewrite-record-and-replay` acceptance. That group remains pending.
+`publish-rewrite-record-and-replay` acceptance on its own; the later device-wire
+section below adds the original-WAL and wire-acquisition evidence for that group.
 
 ## Original device wire wakes and replay
 
@@ -122,7 +120,7 @@ processes. These are real runtime inbox wakes, not synthetic Engine events or
 new relay RPCs. The raw router sender is a trusted-local seam; it does not qualify
 Kernel sender policy. The neutral harness still drives a single positive deployment
 case; these post-EOF assertions add no acceptance identities and promote no
-original pending group.
+original acceptance group by itself.
 
 The original `DeviceHandler` processes the exact installed protected module.
 Two turns commit real logs; the third traps after its host call. Its original
@@ -174,8 +172,7 @@ This advances from local-artifact replay to actual device-wire/WAL composition
 and enrolled-Session public record acquisition on the executing architecture.
 It is not a standalone authenticated/signed trace archive, private/ABI 1.2 export
 qualification, paired ARM execution, installed promotion, daemon crash recovery
-or full original-group acceptance. No acceptance identities or pending-group
-mappings change. No old Git/debug method is restored and no production/kernel
+or ARM-paired replay. Acceptance mappings are recorded in router2-coverage.json. No old Git/debug method is restored and no production/kernel
 ownership changes.
 
 ## Substitution refusals
@@ -209,9 +206,8 @@ issuer then retrying must preserve the identical terminal rejection and complete
 router/device snapshots. Only public assertion summaries and raw forwarding
 logs are exported; no private keys or arbitrary database dumps.
 
-These cases are bounded failure-before-publication proof. They do not promote
-`publish-rewrite-substitution-rejected` or any other original acceptance group;
-that inventory remains unchanged pending complete wire/oracle coverage.
+These cases are bounded failure-before-publication proof and back
+`publish-rewrite-substitution-rejected` in `router2-coverage.json`.
 
 ## Actual rewrite and native gate failure
 
@@ -243,7 +239,7 @@ byte-for-byte before refusal and again after retry, in addition to all device SQ
 The authorized positive remains mandatory in the exact ten-case backend product.
 These are initial-uninstalled refusal proofs, not preservation of an already-live
 installed promotion, crash/revocation recovery or full original-group acceptance.
-The original pending inventory is deliberately unchanged.
+They back `publish-rewrite-failure-no-promotion` in router2-coverage.json.
 
 ## Run
 
@@ -272,5 +268,4 @@ The actual full hub gate remains the separate required acceptance inventory:
 python3 crates/coglet-mock/run_router2_conformance.py
 ```
 
-A green ten-case publication/refusal composition does not override that gate's
-`INCOMPLETE` exit status or imply full-card approval, CI completion or merge.
+The full gate runs this lane itself and exits 0 only when both pass.

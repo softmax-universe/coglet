@@ -338,5 +338,7 @@ Mutation check: removing `hub.cancel` from `scheduler::is_control` fails all fou
 backend/case identities. Qualifies device-side stream admission over raw
 trusted-local transport only; it does not qualify rate-limit windows, the
 two-second unclassified-stream deadline, router-side (device-to-hub) saturation,
-Kernel sender policy or DeviceHandler effects. One pending group remains
-(`signed-patch-build-provenance-replay`).
+Kernel sender policy or DeviceHandler effects.
+
+The final promotion of the remaining groups is recorded in router2-conformance.md
+("Final promotion").

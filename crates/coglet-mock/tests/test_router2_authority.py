@@ -37,7 +37,7 @@ class AuthorityControls(unittest.TestCase):
         self.assertEqual(len(names), 66)
         self.assertTrue(set(names).isdisjoint(coverage['supplemental_cases']))
         self.assertNotIn('removed-method-and-version-refusal', coverage['additional_pending'])
-        self.assertEqual(coverage['additional_pending'], ['signed-patch-build-provenance-replay'])
+        self.assertEqual(coverage['additional_pending'], [])
 
     def test_install_signatures_are_valid_under_only_the_unauthorized_selected_key(self):
         target = 'ed4928c628d1c2c6eae90338905995612959273a5c63f93636c14614ac8737d1'

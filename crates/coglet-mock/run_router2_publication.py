@@ -1,9 +1,9 @@
 #!/usr/bin/env python3
-"""Run the protected initial-deploy composition lane, not full hub qualification.
+"""Run the protected deployment/publication lane (a required part of the full router2 gate).
 
 Requires real protected CI acquisition and native WAMR; never falls back to dev
-CI fixtures or SKIP. The complete original router2 gate remains independently
-INCOMPLETE until its unchanged pending obligations are implemented.
+CI fixtures or SKIP. `run_router2_conformance.py` invokes `run()` and exits 0 only
+when this lane passes on both backends alongside the hub2 suite.
 """
 import argparse
 import json
@@ -30,12 +30,9 @@ def verify_report(report):
     return len(cases)
 
 
-def main():
-    parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--evidence-dir", type=Path, required=True,
-                        help="fresh directory for real public publications, raw logs and JUnit")
-    args = parser.parse_args()
-    out = args.evidence_dir.resolve()
+def run(evidence_dir):
+    """Run the protected lane into a fresh directory; return the verified case count."""
+    out = Path(evidence_dir).resolve()
     out.mkdir(parents=True, exist_ok=False)
     env = {**os.environ, "CARGO_INCREMENTAL": "0", "CARGO_PROFILE_DEV_DEBUG": "0",
            "CARGO_PROFILE_TEST_DEBUG": "0"}
@@ -70,7 +67,16 @@ def main():
                       for backend in ("reference", "mock")}
     (out / "independent-device-oracles.json").write_text(json.dumps(device_oracles, indent=2) + "\n")
     print(f"Protected deployment and refusal lane: {count} exact dual-listener cases PASS; zero skips.")
-    print("Scoped composition only; NOT full hub acceptance, promotion, or paired-native journal replay.")
+    return count
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--evidence-dir", type=Path, required=True,
+                        help="fresh directory for real public publications, raw logs and JUnit")
+    args = parser.parse_args()
+    run(args.evidence_dir)
+    print("Standalone lane run; the full gate is run_router2_conformance.py, which also requires this lane.")
     return 0
 
 

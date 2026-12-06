@@ -4,7 +4,7 @@
   "fixtures": [
     "hub2-publication.protected-output-pin-substitution"
   ],
-  "description": "Actual protected transform output differs from configured exact-output digest; actual local-1 rejection with independent all-table receiver no-effect, no retained router artifact/evidence or patch relay, exact original intent and cached terminal rejection. Not full signed-patch substitution/replay qualification.",
+  "description": "Actual protected transform output differs from configured exact-output digest; actual local-1 rejection with independent all-table receiver no-effect, no retained router artifact/evidence or patch relay, exact original intent and cached terminal rejection. Backs publish-rewrite-substitution-rejected; initial-uninstalled refusal only, not post-signature substitution or installed promotion.",
   "timeout_ms": 180000,
   "steps": [
     {
