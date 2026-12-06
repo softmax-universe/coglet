@@ -3,6 +3,7 @@ import CogletSurface
 import struct SoftmaxAppSurface.AppSurfaceProvisioning
 import struct SoftmaxAppSurface.FaceWorkProvisioning
 import struct SoftmaxAppSurface.BrowserBinding
+import enum SoftmaxAppSurface.ClosedWorkJSON
 import CryptoKit
 
 /// Selects the installer's pinned catalogs, never peer/guest advertisements.
@@ -23,7 +24,7 @@ struct RuntimeSurfaceProvision {
     let browserWork: BrowserBinding?
 
     init(configuration: Data) throws {
-        guard let root = try JSONSerialization.jsonObject(with: configuration) as? [String: Any],
+        guard let root = try ClosedWorkJSON.object(configuration),
               let setup = root["setup"] as? [String: Any] else { throw NativeSurfaceError("invalid_argument") }
         if let files = setup["initial_files"] as? [String: Any], files[BrowserWorkProvision.path] != nil {
             let consumer = try BrowserWorkProvision(root: root, setup: setup, files: files)
@@ -76,9 +77,10 @@ private struct BrowserWorkProvision {
 
     init(root: [String: Any], setup: [String: Any], files: [String: Any]) throws {
         guard files[FaceWorkProvisioning.path] == nil,
+              files["/code/face/identity.json"] == nil, files["/code/face/realtime.json"] == nil,
               setup["contract_profile"] as? String == "surface-0.2",
               let raw = files[Self.path] as? String,
-              let config = try JSONSerialization.jsonObject(with: Self.decode(raw, maximum: 16384)) as? [String: Any],
+              let config = try ClosedWorkJSON.object(Self.decode(raw, maximum: 16384)),
               Set(config.keys) == ["binding", "router_source", "owner", "origins"],
               let owner = config["owner"] as? String, Self.principal(owner, prefix: "coglet:"),
               let router = config["router_source"] as? String, Self.principal(router, prefix: "surface:"),
@@ -132,7 +134,12 @@ private struct BrowserWorkProvision {
         let host = String(value.dropFirst(8)), labels = host.split(separator: ".", omittingEmptySubsequences: false)
         func alnum(_ b: UInt8) -> Bool { (48...57).contains(b) || (97...122).contains(b) }
         return host.utf8.count <= 253 && labels.count >= 2 &&
-            !labels.allSatisfy { $0.utf8.allSatisfy { (48...57).contains($0) } || $0.hasPrefix("0x") } &&
+            !labels.allSatisfy { label in
+                label.utf8.allSatisfy { (48...57).contains($0) } ||
+                    (label.hasPrefix("0x") && label.count > 2 && label.dropFirst(2).utf8.allSatisfy {
+                        (48...57).contains($0) || (97...102).contains($0)
+                    })
+            } &&
             labels.allSatisfy { label in
                 let b = Array(label.utf8)
                 return !b.isEmpty && b.count <= 63 && alnum(b[0]) && alnum(b[b.count - 1]) && b.allSatisfy { alnum($0) || $0 == 45 }

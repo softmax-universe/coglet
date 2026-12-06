@@ -4,6 +4,42 @@
   "type": "object",
   "additionalProperties": false,
   "required": ["wal", "setup", "native_schedule"],
+  "allOf": [
+    {"not": {"required": ["trusted_extension_catalog", "trusted_extension_catalogs"]}},
+    {
+      "if": {"properties": {"setup": {"properties": {"initial_files": {"required": ["/code/browser-work/config.json"]}}, "required": ["initial_files"]}}, "required": ["setup"]},
+      "then": {
+        "required": ["trusted_extension_catalogs"],
+        "properties": {
+          "trusted_extension_catalogs": {
+            "minItems": 2, "maxItems": 2,
+            "allOf": [
+              {"contains": {"properties": {"sha256": {"const": "c0ee1bb0d9c26c3ba75628ca62214f830ae68110dac4a1dd21869575eea16ea7"}}, "required": ["sha256"]}},
+              {"contains": {"properties": {"sha256": {"const": "2df861732ad08d678789647fa34249f291f66a497e72d442c469a39f802ab91e"}}, "required": ["sha256"]}}
+            ]
+          },
+          "setup": {
+            "required": ["contract_profile"],
+            "properties": {
+              "contract_profile": {"const": "surface-0.2"},
+              "initial_files": {"not": {"anyOf": [
+                {"required": ["/code/face/work.json"]},
+                {"required": ["/code/face/identity.json"]},
+                {"required": ["/code/face/realtime.json"]}
+              ]}},
+              "manifest": {"properties": {
+                "subscriptions": {"type": "array", "minItems": 3, "maxItems": 3, "uniqueItems": true,
+                  "items": {"enum": ["intent.assign", "browser.stopped", "action.outcome"]}},
+                "required_capabilities": {"type": "array", "minItems": 3, "maxItems": 3, "uniqueItems": true,
+                  "items": {"enum": ["intent.complete", "browser.open", "browser.keep"]}},
+                "exclusive_outputs": {"const": []}
+              }}
+            }
+          }
+        }
+      }
+    }
+  ],
   "properties": {
     "wal": {"type": "string", "pattern": "^/", "description": "Absolute private writable WAL path; parent must exist"},
     "trusted_extension_catalog": {

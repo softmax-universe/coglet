@@ -123,6 +123,30 @@ final class RuntimeBrowserWorkProvisioningTests: XCTestCase {
             XCTAssertThrowsError(try RuntimeSurfaceProvision(configuration: bytes(c)))
         }
     }
+    func testDuplicateEscapedKeysAndMixedProvisioningSlotsAreRefused() throws {
+        for face in [true, false] {
+            var c = try configuration(face: face)
+            try editSetup(&c) { setup in
+                var files = setup["initial_files"] as! [String: Any]
+                let slot = face ? FaceWorkProvisioning.path : "/code/browser-work/config.json"
+                let encoded = Array((files[slot] as! String).utf8)
+                let decoded = try stride(from: 0, to: encoded.count, by: 2).map {
+                    try XCTUnwrap(UInt8(String(decoding: encoded[$0...($0 + 1)], as: UTF8.self), radix: 16))
+                }
+                let raw = String(decoding: decoded, as: UTF8.self)
+                files[slot] = hex(Data(raw.replacingOccurrences(of: "\"generation\":1", with: "\"generation\":0,\"gener\\u0061tion\":1").utf8))
+                setup["initial_files"] = files
+            }
+            XCTAssertThrowsError(try RuntimeSurfaceProvision(configuration: bytes(c)))
+        }
+        var c = try configuration(face: false)
+        editSetup(&c) { setup in
+            var files = setup["initial_files"] as! [String: Any]; files[FaceWorkProvisioning.path] = "7b7d"; setup["initial_files"] = files
+        }
+        XCTAssertThrowsError(try RuntimeSurfaceProvision(configuration: bytes(c)))
+        XCTAssertThrowsError(try ClosedWorkJSON.object(Data("{\"setup\":{},\"set\\u0075p\":{}}".utf8)))
+        XCTAssertNoThrow(try ClosedWorkJSON.object(Data("{\"a\":[{\"x\":1},{\"x\":2}],\"b\":\"{}: \\\"quoted\\\"\"}".utf8)))
+    }
     @MainActor func testConfigurationAloneCannotLaunchNativeBrowserWork() async throws {
         for face in [true, false] {
             let root = FileManager.default.temporaryDirectory.appendingPathComponent("browser-provision-" + UUID().uuidString)

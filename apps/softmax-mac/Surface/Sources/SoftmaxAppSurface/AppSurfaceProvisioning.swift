@@ -23,7 +23,7 @@ public struct AppSurfaceProvisioning {
     public var enablesMacOS: Bool { operations.contains { $0.name.hasPrefix("macos.") } }
 
     public init(configuration: Data) throws {
-        guard let root = try JSONSerialization.jsonObject(with: configuration) as? [String: Any],
+        guard let root = try ClosedWorkJSON.object(configuration),
               let setup = root["setup"] as? [String: Any], let manifest = setup["manifest"] as? [String: Any],
               let subscriptions = manifest["subscriptions"] as? [String],
               let required = manifest["required_capabilities"] as? [String],

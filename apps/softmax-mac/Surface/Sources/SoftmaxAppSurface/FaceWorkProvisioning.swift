@@ -18,7 +18,7 @@ public struct FaceWorkProvisioning: Equatable, Sendable {
 
     public init(json: Data) throws {
         guard json.count <= 2048,
-              let value = try JSONSerialization.jsonObject(with: json) as? [String: Any],
+              let value = try ClosedWorkJSON.object(json),
               Set(value.keys).subtracting(["browser"]) == ["catalog_sha256", "speech_source", "router_source", "executor", "timeout_us"],
               let pin = value["catalog_sha256"] as? String,
               let speech = value["speech_source"] as? String, Self.source(speech),
@@ -108,5 +108,43 @@ public struct BrowserBinding: Equatable, Sendable {
         }
         browserExecutor = executor; wasmSHA256 = wasm; browserAdapter = adapter
         self.generation = generation
+    }
+}
+
+/// Foundation collapses duplicate JSON keys. Check the original validated token
+/// stream too, including escaped keys and nested maps, before trusting a binding.
+public enum ClosedWorkJSON {
+    public static func object(_ data: Data) throws -> [String: Any]? {
+        let value = try JSONSerialization.jsonObject(with: data)
+        let bytes = Array(data)
+        var stack: [Set<String>?] = []
+        var i = 0
+        func whitespace(_ b: UInt8) -> Bool { [9, 10, 13, 32].contains(b) }
+        while i < bytes.count {
+            switch bytes[i] {
+            case 123: stack.append(Set<String>())
+            case 91: stack.append(nil)
+            case 125, 93: _ = stack.popLast()
+            case 34:
+                let start = i
+                i += 1
+                while i < bytes.count {
+                    if bytes[i] == 92 { i += 2; continue }
+                    if bytes[i] == 34 { break }
+                    i += 1
+                }
+                var next = i + 1
+                while next < bytes.count && whitespace(bytes[next]) { next += 1 }
+                if next < bytes.count, bytes[next] == 58, !stack.isEmpty,
+                   var keys = stack[stack.count - 1],
+                   let key = try JSONSerialization.jsonObject(with: Data(bytes[start...i]), options: [.fragmentsAllowed]) as? String {
+                    guard keys.insert(key).inserted else { throw AppSurfaceFailure.invalidArguments }
+                    stack[stack.count - 1] = keys
+                }
+            default: break
+            }
+            i += 1
+        }
+        return value as? [String: Any]
     }
 }
