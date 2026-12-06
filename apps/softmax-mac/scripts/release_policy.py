@@ -6,7 +6,7 @@ import xml.etree.ElementTree as ET
 from pathlib import Path
 
 SPARKLE = '{http://www.andymatuschak.org/xml-namespaces/sparkle}'
-PUBLIC_KEY = 'h8Jw7UlhXpjcGFsT8hFwU94cNBXbnjm318bdbw3aPoE='
+PUBLIC_KEY = 'wqqPlN6h4M2gm0N8cRpfGkUQe/bBns+xvxuqgVkyJjo='
 IDENTITY = '333D6D009F5B83C7CBB1C21439F7A34F3C070ECD'
 TEAM = 'Z7589R323Y'
 FEED_URL = 'https://github.com/softmax-universe/coglet/releases/download/softmax-mac-updates/appcast.xml'
