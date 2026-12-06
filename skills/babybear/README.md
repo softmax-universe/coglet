@@ -42,6 +42,9 @@ Every write needs an exact current-request effect, e.g.:
 The effect's `args` must exactly equal the proposed arguments except for its
 primary discovered reference (`id`, `entity`, or `thread_id`). `selection` must
 exactly equal the discovery call that returned that reference in this episode.
+The latest result for that selector must contain exactly one distinct ID; a
+strategy cannot use untrusted notes to select another result from an ambiguous
+search. Clarify and issue a new exact owner request with a narrower selector.
 For create/notify/haptics, supply every argument in `args` and omit selection.
 For `assets.show`, include the selected display's `on` ID in `args`; both asset
 and display IDs must have been discovered. The runner also requires `assets.get`
@@ -110,6 +113,10 @@ Receipts retain provider state and expose `receipt.status`: pending/running mean
 scheduled; queued/suspended/push/saved means queued; absent confirmation means
 unknown. A registered `when` always means scheduled, never triggered. Push is not
 proof of display, nor is a haptic acknowledgement proof the owner felt it. The
+runner considers both `status` and `state`, with any failure or pending marker
+reducing certainty. Non-completed measurement/file payloads are withheld from
+strategies, not merely hidden by the shipped health strategy's final summary.
+The
 runner owns final effect wording, overriding strategy claims. Email delivery
 requires `delivered: true`; a `sent` status means sent, not delivered. Explicit
 provider failures stop the episode without leaking provider error text.

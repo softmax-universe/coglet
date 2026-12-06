@@ -75,14 +75,17 @@ function validate(tool, args) {
   check(args);
 }
 export function normalizeReceipt(tool, result) {
-  if (result?.ok === false || ['failed', 'error', 'denied'].includes(result?.status ?? result?.state)) return 'failed';
-  const state = result?.status ?? result?.state;
-  if (state === 'queued' || result?.suspended === true || state === 'push' || state === 'saved') return 'queued';
-  if (['pending', 'running', 'scheduled'].includes(state)) return 'scheduled';
+  const states = [result?.status, result?.state].filter(state => state !== undefined);
+  if (result?.ok === false || states.some(state => ['failed', 'error', 'denied'].includes(state))) return 'failed';
+  if (result?.suspended === true || states.some(state => ['queued', 'push', 'saved'].includes(state))) return 'queued';
+  if (states.some(state => ['pending', 'running', 'scheduled'].includes(state))) return 'scheduled';
+  // Conflicting or unrecognized fields can only reduce certainty, never
+  // upgrade another field's acknowledgement into a completed measurement.
+  if (states.some(state => !['completed', 'success', 'live', 'registered', 'sent'].includes(state))) return 'unknown';
   // A transition registration is never evidence that the transition fired.
-  if (tool === 'when') return state === 'registered' || state === 'completed' || state === 'success' ? 'scheduled' : 'unknown';
-  if (sends.has(tool)) return result?.delivered === true ? 'delivered' : state === 'sent' ? 'sent' : 'unknown';
-  return ['completed', 'success', 'live'].includes(state) ? 'completed' : 'unknown';
+  if (tool === 'when') return states.length && states.every(state => ['registered', 'completed', 'success'].includes(state)) ? 'scheduled' : 'unknown';
+  if (sends.has(tool)) return states.includes('registered') ? 'unknown' : result?.delivered === true ? 'delivered' : states.includes('sent') ? 'sent' : 'unknown';
+  return states.length && states.every(state => ['completed', 'success', 'live'].includes(state)) ? 'completed' : 'unknown';
 }
 
 /** Host-only authority context. Never construct it from skill memory/tool text.
@@ -92,6 +95,7 @@ export function normalizeReceipt(tool, result) {
 export function createEpisode({ surface, request, grants, call, maxSteps = 40 }) {
   const authority = freeze(copy({ surface, request, grants }));
   const seen = new Map();
+  const discoveries = [];
   const displayRows = new Map();
   const fetchedAssets = new Set();
   const pending = new Map();
@@ -120,7 +124,10 @@ export function createEpisode({ surface, request, grants, call, maxSteps = 40 })
       if (usedIntents.has(i) || canonical(intent.tool) !== tool || !isDeepStrictEqual(intent.args, withoutRef)) return false;
       // Dynamic references must be bound to the exact discovery selector, not
       // merely any object that happened to appear in the same episode.
-      return !ref || isDeepStrictEqual(intent.selection, seen.get(`${ref[0]}:${args[ref[1]]}`));
+      if (!ref) return true;
+      const selector = seen.get(`${ref[0]}:${args[ref[1]]}`);
+      const inventory = discoveries.findLast(row => isDeepStrictEqual(row.selection, selector));
+      return isDeepStrictEqual(intent.selection, selector) && inventory?.ids.length === 1 && inventory.ids[0] === args[ref[1]];
     });
     if (index < 0) refuse('untrusted_instruction');
     usedIntents.add(index);
@@ -159,7 +166,7 @@ export function createEpisode({ surface, request, grants, call, maxSteps = 40 })
     let result;
     try { result = copy(await call(tool, copy(args))); }
     catch { refuse(writes.has(tool) ? 'outcome_unknown' : 'tool_unavailable'); }
-    if (result?.ok === false || ['failed', 'error', 'denied'].includes(result?.status ?? result?.state)) refuse('tool_failed');
+    if (normalizeReceipt(tool, result) === 'failed') refuse('tool_failed');
     if (discovery[tool]) {
       // A partial/pending discovery response is not an observed ID inventory.
       if (result?.suspended === true || ((result?.status ?? result?.state) !== undefined &&
@@ -170,10 +177,16 @@ export function createEpisode({ surface, request, grants, call, maxSteps = 40 })
         seen.set(`${discovery[tool]}:${item.id}`, { tool, args: copy(args) });
         if (tool === 'displays.list') displayRows.set(item.id, copy(item));
       }
+      discoveries.push({ selection: { tool, args: copy(args) }, ids: [...new Set(result.items.map(item => item.id))] });
     }
     if (tool === 'assets.get' && normalizeReceipt(tool, result) === 'completed') fetchedAssets.add(args.id);
     const status = normalizeReceipt(tool, result);
     if (writes.has(tool)) effects.push({ tool, status });
+    if (['ios.health.read', 'eight_sleep.snapshot', 'assets.get'].includes(tool) && status !== 'completed') {
+      // Pending data is not a measurement or a retrieved file. Withhold stale
+      // payloads even from an errant editable strategy, not just from speech.
+      return freeze({ status: result?.status, state: result?.state, suspended: result?.suspended, receipt: { status } });
+    }
     return freeze({ ...wrap(result, tool), receipt: { status } });
   }
   async function perform(action) {
