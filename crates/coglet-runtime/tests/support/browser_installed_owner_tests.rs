@@ -25,6 +25,11 @@ owner_case!(
     172
 );
 owner_case!(installed_router_rechecks_stopped_origin, "owner-stop", 173);
+owner_case!(
+    installed_router_rechecks_stopped_executor,
+    "owner-executor-stop",
+    174
+);
 
 fn witness(env: &Env, target: &str) -> Witness {
     Witness {
@@ -165,8 +170,12 @@ pub(super) async fn run_owner(
             !router.poll().unwrap(),
             "idle compiled guests manufacture no work/result"
         );
-        if mode == "owner-stop" {
-            env.coglet = owner.into();
+        if matches!(mode, "owner-stop" | "owner-executor-stop") {
+            env.coglet = if mode == "owner-stop" {
+                owner.into()
+            } else {
+                binding.browser_executor.clone()
+            };
             let request = env.request("hub.stop", json!({}));
             let reply = env.call(request).await;
             assert_eq!(reply["result"]["state"], "applied", "{reply}");

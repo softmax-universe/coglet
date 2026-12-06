@@ -133,10 +133,24 @@ impl BrowserRouterSession {
         }
         Ok(())
     }
-    pub fn run_guest(&self) -> Result<()> {
-        if self.closed {
-            return Err("unavailable".into());
+    /// Current actual owner liveness, including when no work is pending. This
+    /// is not per-effect authorization or a substitute for final writer guards.
+    pub fn check_current(&self) -> Result<()> {
+        if self.closed
+            || self.session.is_closed()
+            || self.gate.as_ref().is_some_and(|gate| !gate.is_open())
+        {
+            return Err("unavailable: browser router retired".into());
         }
+        let runtime = self.service.lock().map_err(|_| "unavailable")?;
+        runtime.require_managed_running()?;
+        if runtime.code_pending() {
+            return Err("unavailable: browser router code changing".into());
+        }
+        Ok(())
+    }
+    pub fn run_guest(&self) -> Result<()> {
+        self.check_current()?;
         #[cfg(feature = "native-engine")]
         {
             let now = self

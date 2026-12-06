@@ -283,11 +283,7 @@ impl BrowserInstalledRouter {
         // observe Stop or a code transition. Retire before receiving/publishing
         // anything even in that case; a no-op guest wake is not liveness proof.
         for session in [&self.origin, &self.executor] {
-            let service = session.service();
-            let runtime = service.lock().map_err(|_| Error::Unavailable)?;
-            if runtime.managed_status()["state"] != "running" || runtime.code_pending() {
-                return Err(Error::Unavailable);
-            }
+            session.check_current().map_err(|_| Error::Unavailable)?;
         }
         // These methods acquire their own runtime locks. Never call under es/os.
         let _ = self
