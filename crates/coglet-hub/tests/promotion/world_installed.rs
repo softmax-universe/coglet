@@ -1262,7 +1262,9 @@ pub async fn exercise(
             principal: "m3-consumer".into(),
             actor: actor.clone(),
             target: target.clone(),
-            ticket: reader.ticket.clone(),
+            // The protected local observation principal is provisioned without
+            // a ticket. This is separate from the mutation's retained ticket.
+            ticket: None,
             generation: next,
             commit: scope.candidate.clone(),
             executable_sha256: scope.wasm_sha256.clone(),

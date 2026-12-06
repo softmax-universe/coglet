@@ -311,7 +311,10 @@ BLOB bytes and duplicate rows, not just counts) for promotion/build/evaluation
 custody and exact audit records before SIGKILL. Both killed-owner readback and cold
 native daemon readback must preserve those bindings, the original ticket/context,
 actual applied receipt, evidence and single signing/dispatch claims. A no-ticket
-receipt lookup remains inaccessible after restart. This is receiver/custody
+receipt lookup remains inaccessible after restart. The protected local observation
+principal remains the original no-ticket reader; its identity is distinct from
+the retained mutation ticket and ticket-scoped `hub.receipt` request. The ticketed
+evidence session retires before the crash, so this is post-retirement receiver/custody
 recovery only: original Operator authority is never reconstructed. The Factory
 issuer and bootstrap are protected test provisioning, not production Factory UI
 or worker qualification. The remaining rollback, policy and probation named gates,

@@ -140,8 +140,10 @@ async fn proof_mode(ticketed: bool) {
         )
     });
     let root = std::path::PathBuf::from(std::fs::read_to_string(&ready).unwrap());
-    // Kill/reap the actual owner of all receiver WAL handles and live authority.
-    // No destructor, graceful stop or reconstruction of that authority is used.
+    // Kill/reap the actual owner of all receiver WAL handles. The ticketed
+    // source has already retired; this proves post-retirement receiver custody,
+    // not recovery of live Operator authority or an abandoned clock session.
+    // No receiver destructor or graceful stop is used.
     a.0.kill().unwrap();
     assert!(!a.0.wait().unwrap().success());
     struct Custody(std::path::PathBuf);
@@ -263,7 +265,9 @@ async fn proof_mode(ticketed: bool) {
         principal: "m3-consumer".into(),
         actor: actor.clone(),
         target: target.into(),
-        ticket: ticket.clone(),
+        // Original no-ticket local reader; the mutation ticket is verified in
+        // retained code/context and used on the hub.receipt wire request below.
+        ticket: None,
         generation: original["generation"].as_u64().unwrap(),
         commit: original["commit"].as_str().unwrap().into(),
         executable_sha256: original["executable_sha256"].as_str().unwrap().into(),
