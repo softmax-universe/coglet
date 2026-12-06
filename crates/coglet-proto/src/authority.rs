@@ -38,6 +38,7 @@ mod operator;
 pub mod patches;
 #[cfg(test)]
 mod patches_tests;
+pub mod publication;
 mod runtime_boundary;
 pub use operator::{LocalConfiguration, LocalInvite};
 
@@ -156,6 +157,7 @@ impl Authority {
           CREATE TABLE IF NOT EXISTS proto_scopes(peer TEXT NOT NULL, actor TEXT NOT NULL, ticket TEXT NOT NULL, method TEXT NOT NULL, target TEXT NOT NULL, expires TEXT NOT NULL, generation TEXT NOT NULL, PRIMARY KEY(peer,actor,ticket,method,target));
           CREATE TABLE IF NOT EXISTS proto_ended_tickets(actor TEXT NOT NULL, ticket TEXT NOT NULL, PRIMARY KEY(actor,ticket));
           CREATE TABLE IF NOT EXISTS proto_grants(peer TEXT NOT NULL, method TEXT NOT NULL, target TEXT NOT NULL, expires TEXT NOT NULL, generation TEXT NOT NULL, PRIMARY KEY(peer,method,target));")?;
+        publication::initialize(&mut db)?;
         patches::initialize(&mut db).map_err(|_| AuthorityError::Storage)?;
         Ok(Self(Arc::new(Mutex::new(State {
             db,
