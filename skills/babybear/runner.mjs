@@ -95,6 +95,7 @@ export function normalizeReceipt(tool, result) {
 export function createEpisode({ surface, request, grants, call, maxSteps = 40 }) {
   const authority = freeze(copy({ surface, request, grants }));
   const seen = new Map();
+  const historicalIds = new Set();
   const discoveries = [];
   const displayRows = new Map();
   const fetchedAssets = new Set();
@@ -108,7 +109,7 @@ export function createEpisode({ surface, request, grants, call, maxSteps = 40 })
   const owner = () => authority.surface?.audience === 'owner' && authority.request?.owner === true;
   const safeText = value => {
     let text = typeof value === 'string' ? value : '';
-    for (const id of [...seen.keys()].map(key => key.slice(key.indexOf(':') + 1)).sort((a, b) => b.length - a.length)) {
+    for (const id of [...historicalIds].sort((a, b) => b.length - a.length)) {
       text = text.split(id).join('[private reference]');
     }
     // Also remove common opaque IDs that a strategy may have invented.
@@ -126,7 +127,8 @@ export function createEpisode({ surface, request, grants, call, maxSteps = 40 })
       // Dynamic references must be bound to the exact discovery selector, not
       // merely any object that happened to appear in the same episode.
       if (!ref) return true;
-      const selector = seen.get(`${ref[0]}:${args[ref[1]]}`);
+      const selector = seen.get(`${ref[0]}:${args[ref[1]]}`)?.find(source => isDeepStrictEqual(intent.selection, source));
+      if (!selector) return false;
       const inventory = discoveries.findLast(row => isDeepStrictEqual(row.selection, selector));
       return isDeepStrictEqual(intent.selection, selector) && inventory?.ids.length === 1 && inventory.ids[0] === args[ref[1]];
     });
@@ -177,16 +179,19 @@ export function createEpisode({ surface, request, grants, call, maxSteps = 40 })
       const selector = { tool, args: copy(args) };
       // A refreshed inventory replaces, rather than accumulates, that selector's
       // observations. In particular, a missing display is not still eligible.
-      for (const [key, source] of seen) {
-        if (isDeepStrictEqual(source, selector)) {
+      for (const [key, sources] of seen) {
+        const remaining = sources.filter(source => !isDeepStrictEqual(source, selector));
+        if (remaining.length === 0) {
           seen.delete(key);
           if (discovery[tool] === 'asset') fetchedAssets.delete(key.slice('asset:'.length));
-        }
+        } else seen.set(key, remaining);
       }
       if (tool === 'displays.list') displayRows.clear();
       for (const item of result.items) {
         if (typeof item?.id !== 'string' || !item.id) refuse('invalid_result');
-        seen.set(`${discovery[tool]}:${item.id}`, { tool, args: copy(args) });
+        const key = `${discovery[tool]}:${item.id}`;
+        seen.set(key, [...(seen.get(key) ?? []), copy(selector)]);
+        historicalIds.add(item.id);
         if (tool === 'displays.list') displayRows.set(item.id, copy(item));
       }
       discoveries.push({ selection: { tool, args: copy(args) }, ids: [...new Set(result.items.map(item => item.id))] });

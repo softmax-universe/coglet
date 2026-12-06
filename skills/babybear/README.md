@@ -116,10 +116,15 @@ proof of display, nor is a haptic acknowledgement proof the owner felt it. The
 runner considers both `status` and `state`, with any failure or pending marker
 reducing certainty. Non-completed measurement/file payloads are withheld from
 strategies, not merely hidden by the shipped health strategy's final summary.
-The
-runner owns final effect wording, overriding strategy claims. Email delivery
+The runner owns final effect wording, overriding strategy claims. Email delivery
 requires `delivered: true`; a `sent` status means sent, not delivered. Explicit
 provider failures stop the episode without leaking provider error text.
+
+Refreshed inventories replace the same selector's old observations while keeping
+independent live selectors for the same ID. A new file fetch invalidates its old
+readiness until completion. Speech redaction retains all IDs ever observed in
+the episode, even after their action eligibility expires. Only runner-created
+approval results can produce an approval prompt; adapter status fields cannot.
 
 ## Strategy inputs
 
