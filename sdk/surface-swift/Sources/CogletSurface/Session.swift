@@ -154,6 +154,8 @@ public final class SurfaceSession {
     private var normalizers: [String: SpeechObservations] = [:]
     private let speechWork = SpeechWork()
     private var nativeSpeechIngress: NativeSpeechIngressReservation?
+    // Covers the WHOLE output-preparation window, including injected callbacks
+    // evaluated before emitEvent (not only persistence/enqueue itself).
     private var emittingEvent = false
     private var savingLedger = false
     public var workEpoch: UInt64 { ledger.workEpoch }
@@ -220,6 +222,8 @@ public final class SurfaceSession {
     deinit { if !retired { backend.stop(owner: nil) } }
 
     public func start() throws {
+        let wasEmitting = emittingEvent; emittingEvent = true
+        defer { emittingEvent = wasEmitting }
         try guarded {
             guard connected, !helloSent else { throw SurfaceFailure.protocolViolation("duplicate start") }
             let now = try sample()
@@ -312,6 +316,8 @@ public final class SurfaceSession {
 
     @discardableResult
     public func publishExtensionObservation(_ token: ExtensionObservationToken, payload: CBORValue) throws -> Bool {
+        let wasEmitting = emittingEvent; emittingEvent = true
+        defer { emittingEvent = wasEmitting }
         guard extensionObservationIsCurrent(token) else { return false }
         try guarded {
             let now = try sample()
@@ -343,6 +349,8 @@ public final class SurfaceSession {
     /// Uses the SAME durable sequence allocator and bounded queue as outcomes.
     @discardableResult
     public func publishObservation(_ token: NativeObservationToken, kind: String, payload: CBORValue) throws -> Bool {
+        let wasEmitting = emittingEvent; emittingEvent = true
+        defer { emittingEvent = wasEmitting }
         guard connected, negotiated, !ledger.killed, token.epoch == ledger.epoch,
               observationTokens[token.owner] == token else { return false }
         guard kind != "speech.work_intent", kind != "speech.work_done" else { throw NativeSurfaceError("permission_denied") }
@@ -372,6 +380,8 @@ public final class SurfaceSession {
     /// The caller captures expectedEpoch when its provider generation starts.
     @discardableResult
     public func stageSpeechWork(_ token: NativeObservationToken, expectedEpoch: UInt64, requests: [CBORValue]) throws -> Bool {
+        let wasEmitting = emittingEvent; emittingEvent = true
+        defer { emittingEvent = wasEmitting }
         guard connected, negotiated, !ledger.killed, observationTokens[token.owner] == token,
               token.epoch == ledger.epoch, expectedEpoch == ledger.workEpoch else { return false }
         let now = try sample()
@@ -545,6 +555,8 @@ public final class SurfaceSession {
     /// Fence before notifying callbacks. Durable epoch is never reused, including
     /// after an orderly restart; uncertain restart still requires reconciliation.
     public func fenceSpeechWork(_ token: NativeObservationToken, deliver: Bool = true) throws {
+        let wasEmitting = emittingEvent; emittingEvent = true
+        defer { emittingEvent = wasEmitting }
         guard observationTokens[token.owner] == token else { return }
         if nativeSpeechIngress != nil {
             // Admission may already have committed in another process. Do not
@@ -568,6 +580,8 @@ public final class SurfaceSession {
     }
 
     public func receive(_ bytes: [UInt8]) throws {
+        let wasEmitting = emittingEvent; emittingEvent = true
+        defer { emittingEvent = wasEmitting }
         try guarded {
             guard connected, helloSent else { throw SurfaceFailure.closed }
             let message = try SurfaceWire.decode(bytes, from: .runtime, contractProfile: wireProfile)
@@ -601,6 +615,8 @@ public final class SurfaceSession {
     /// Install authenticated local policy intersected with OS/privacy permissions.
     /// Invalid replacements leave the prior snapshot intact. Epoch always advances.
     public func installGrants(_ replacement: [EffectiveSurfaceGrant]) throws {
+        let wasEmitting = emittingEvent; emittingEvent = true
+        defer { emittingEvent = wasEmitting }
         let admissionTime = clock()
         // Local configuration failure is atomic, not a peer protocol failure.
         try validateGrants(replacement, now: admissionTime)
@@ -620,6 +636,8 @@ public final class SurfaceSession {
         }
     }
     public func tick() throws {
+        let wasEmitting = emittingEvent; emittingEvent = true
+        defer { emittingEvent = wasEmitting }
         try guarded {
             guard connected else { throw SurfaceFailure.closed }
             let now = try sample()
@@ -644,6 +662,8 @@ public final class SurfaceSession {
     /// Callback carries the epoch captured at begin; delayed callbacks cannot
     /// complete an action under a replacement owner. Exactly one terminal result.
     public func complete(owner: String, id: String, epoch: UInt64, result: NativeSurfaceResult) throws {
+        let wasEmitting = emittingEvent; emittingEvent = true
+        defer { emittingEvent = wasEmitting }
         try guarded {
             guard connected, !ledger.killed, epoch == ledger.epoch else { return }
             let key = owner + "/" + id
@@ -678,6 +698,8 @@ public final class SurfaceSession {
         }
     }
     public func kill(reason: String) throws {
+        let wasEmitting = emittingEvent; emittingEvent = true
+        defer { emittingEvent = wasEmitting }
         guard !retired else { throw SurfaceFailure.closed }
         egressCustody = UUID()
         // Native hardware stop must ALREADY have happened, independently of the
@@ -704,6 +726,8 @@ public final class SurfaceSession {
     /// Stop external callbacks before calling. This instance is retired even if
     /// the final save throws: reopen to recover, never reuse it.
     public func close() throws {
+        let wasEmitting = emittingEvent; emittingEvent = true
+        defer { emittingEvent = wasEmitting }
         guard !retired else { throw SurfaceFailure.closed }
         disconnect()
         retired = true

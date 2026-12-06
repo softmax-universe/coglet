@@ -169,6 +169,34 @@ final class NativeSpeechIngressTests: XCTestCase {
         try s.close()
     }
 
+    func testNativeIngressCannotCompleteInsideAnOrdinaryObservationCallback() throws {
+        for staging in [false, true] {
+            var now: UInt64 = 0, onCorrelation: (() -> Void)?
+            let s = try setup(IngressStore(), clock: { now }, correlation: { onCorrelation?(); return self.id })
+            let t = try s.openNativeObservationSession(owner: owner, epoch: s.grantEpoch)
+            var rejected = false
+            onCorrelation = {
+                onCorrelation = nil; now = 10
+                do {
+                    let r = try s.reserveNativeSpeechIngress(t, expectedEpoch: s.workEpoch, turn: self.id)
+                    _ = try self.ack(s, r)
+                    XCTFail("native ingress must not enter an in-flight ordinary observation")
+                } catch { rejected = true; XCTAssertEqual((error as? NativeSurfaceError)?.code, "conflict") }
+            }
+            if staging {
+                XCTAssertTrue(try s.stageSpeechWork(t, expectedEpoch: s.workEpoch, requests: [.record([
+                    ("turn", .text(id)), ("call", .text(String(repeating: "2", count: 32))),
+                    ("epoch", .unsigned(s.workEpoch)), ("name", .text("face.ask")), ("arguments", .map([]))])]))
+            } else { try start(s, t) }
+            XCTAssertTrue(rejected)
+            XCTAssertEqual(s.drain().count, 1)
+            let r = try s.reserveNativeSpeechIngress(t, expectedEpoch: s.workEpoch, turn: id)
+            XCTAssertEqual(r.logicalTime, 10)
+            XCTAssertTrue(try ack(s, r))
+            try s.close()
+        }
+    }
+
     func testLifecycleSaveCannotReturnANativeReservationBeforeItsSnapshotCommits() throws {
         let store = IngressStore(), s = try setup(store)
         let t = try s.openNativeObservationSession(owner: owner, epoch: s.grantEpoch)
