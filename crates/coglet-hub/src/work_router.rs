@@ -1635,12 +1635,10 @@ fn cancel_tx(
         return Err(Error::Denied);
     }
     if !item.live() {
-        if browser::contains(tx, WorkRole::Origin, &id)? && !item.cancel {
-            // Preserve terminal evidence, but fence any report not yet exposed.
-            tx.execute(
-                "UPDATE work_router_items SET cancel=1 WHERE role='origin' AND request=?1",
-                [&id],
-            )?;
+        if !item.cancel {
+            // Terminal work can still own a report/assignment connection. Keep
+            // original evidence, but deny its next poll; this is NOT drain ACK.
+            fence_cancel_in(tx, WorkRole::Origin, &id)?;
             audit(
                 tx,
                 json!({"method":"work_router.cancel","request":id,"outcome":"terminal_publication_fenced"}),
@@ -1649,10 +1647,7 @@ fn cancel_tx(
         }
         return Ok((item.state, false));
     }
-    tx.execute(
-        "UPDATE work_router_items SET cancel=1 WHERE role='origin' AND request=?1",
-        [&id],
-    )?;
+    fence_cancel_in(tx, WorkRole::Origin, &id)?;
     let state = if item.attempted {
         audit(
             tx,
@@ -1665,6 +1660,19 @@ fn cancel_tx(
         "terminal"
     };
     Ok((state.into(), true))
+}
+
+// Caller holds the sole Store writer through cancellation custody/audit. A
+// suppressed UPDATE must not consume the original inbox or acknowledge a fence.
+fn fence_cancel_in(tx: &Transaction<'_>, role: WorkRole, request: &str) -> Result<()> {
+    if tx.execute(
+        "UPDATE work_router_items SET cancel=1 WHERE role=?1 AND request=?2",
+        params![role.as_str(), request],
+    )? != 1
+    {
+        return Err(Error::Unavailable);
+    }
+    Ok(())
 }
 
 fn complete_tx(
@@ -1978,15 +1986,19 @@ fn apply_inner(tx: &Transaction<'_>, s: &StagedItem) -> Result<Ingested> {
             if item.link != link_id || tuple(&skeleton(&item)?)? != s.payload {
                 return Err(Error::Denied);
             }
-            if item.live() || browser::contains(tx, role, &request)? {
-                tx.execute(
-                    "UPDATE work_router_items SET cancel=1 WHERE role='executor' AND request=?1",
-                    [&request],
-                )?;
+            if !item.cancel {
+                // Completion/return does not retire the actual connection.
+                // Preserve its terminal, and fence retained transport ownership.
+                fence_cancel_in(tx, role, &request)?;
                 if item.state == "claimed" {
                     let rep = cancelled_report(&skeleton(&item)?, "cancelled before execution")?;
                     set_terminal(tx, role, &request, &rep, false)?;
                 }
+                audit(
+                    tx,
+                    json!({"method":"work_router.cancel","role":"executor",
+                    "request":request,"outcome":"publication_fenced"}),
+                )?;
             }
             Ok(Ingested::Cancel(request))
         }

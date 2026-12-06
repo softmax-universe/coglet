@@ -340,6 +340,34 @@ report registrations share the existing per-connection encoded-byte/row bounds.
 This is nonprivate transport custody, not receiving application drain, execution
 revocation, private assignment, provider currency or consumer composition.
 
+## Late Work cancellation and retained connection owners
+
+A terminal/returned Work item can still own its original assignment or report
+connection. Exact-tuple cancellation therefore retains the cancellation fence
+even after terminalization, for ordinary work as well as browser work. It never
+replaces original terminal bytes/digest, restores a scrubbed body, changes the
+Work state, or claims an external effect was undone. Report registration pins
+its cancellation state under the same writer and rejects a subsequent transition
+independently of payload equality, including originally `cancelled` reports.
+Initial delivery of a legitimate cancellation report is still allowed. Existing per-poll/idle
+publication checks deny that retained connection; actual fd destruction still
+precedes registration retirement, and additional owners still delay a pending
+operator mutation. Cancellation admission is NOT successful transport drain or
+remote application acknowledgment.
+
+Both origin cancellation and receiving executor cancellation require exactly one
+affected cancellation UPDATE in their original sole-Store writer. Suppressed
+updates and cancellation-audit failures roll back; receiving failure retains the
+original inbox bytes for same-ID retry. Already-fenced retries preserve original
+terminal evidence. Foreign tuples still refuse before mutation.
+
+Local actual Adapter/AF_UNIX controls cover successful terminal assignment plus
+completion accept/outcome, terminal origin report, exact late cancellation,
+suppressed receiving UPDATE and retry, origin audit rollback, silent actual EOF,
+and an additional registration owner delaying the real operator revoke. These
+are synthetic NONPRIVATE Work fixtures, not compiled private consumer, provider,
+remote cancellation, or hosted product qualification.
+
 ## Unqualified integrations
 
 The mechanism presently guards ONLY opted-in registrations, the five named

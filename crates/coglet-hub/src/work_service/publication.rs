@@ -3,7 +3,7 @@
 use super::*;
 use coglet_proto::authority::{Authority, AuthorityError, publication::DurablePublication};
 use std::sync::{
-    Arc,
+    Arc, OnceLock,
     atomic::{AtomicBool, Ordering},
 };
 
@@ -90,10 +90,23 @@ pub(super) fn register_report(
         }))
         .map_err(|_| Error::Invalid)?,
     ));
+    // Pin cancellation in the SAME registration writer. Payload equality alone
+    // misses a later cancellation of an originally status=cancelled report.
+    // Initial legitimate cancellation delivery is still permitted.
+    let cancellation = OnceLock::<bool>::new();
     Ok(
         authority.register_publication_pending_transport(incarnation, &custody, move |tx| {
-            // This callback owns no Store connection. The existing exact current
-            // delivery checks and actual syscall share THIS SAME Authority writer.
+            // This callback owns no Store connection. The cancellation pin,
+            // current delivery checks and syscall share this SAME writer.
+            let current: bool = tx.query_row(
+                "SELECT cancel FROM work_router_items WHERE role='origin' AND request=?1",
+                [&request],
+                |row| row.get(0),
+            )?;
+            if *cancellation.get_or_init(|| current) != current {
+                return Err(AuthorityError::PermissionDenied);
+            }
+            // Keep the existing final fresh-clock check after SQL custody work.
             authorize_delivery_in(tx, &pin, &witness, &request, &correlation, &payload, || {
                 clocks.now()
             })

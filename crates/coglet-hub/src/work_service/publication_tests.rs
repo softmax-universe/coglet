@@ -473,6 +473,14 @@ fn pending_reports(revoke_on_pending: bool, corrupt_link: bool) {
 /// Open and negotiate the actual authenticated Adapter, admit the original act,
 /// then create its terminal via the public durable expiry path.
 fn ready_origin() -> (tempfile::TempDir, Adapter, Link, Witness, String) {
+    ready_origin_terminal(|adapter, _| {
+        adapter.store.work_router_expire(Some(5_000_000)).unwrap();
+    })
+}
+
+fn ready_origin_terminal(
+    terminal: impl FnOnce(&mut Adapter, &Value),
+) -> (tempfile::TempDir, Adapter, Link, Witness, String) {
     let root = tests::private_dir();
     let (cfg, request, witness) = seed(root.path());
     let listener = UnixListener::bind(&cfg.socket).unwrap();
@@ -503,7 +511,7 @@ fn ready_origin() -> (tempfile::TempDir, Adapter, Link, Witness, String) {
         peer.recv(Duration::from_secs(5)).unwrap().unwrap()["type"],
         "accept"
     );
-    adapter.store.work_router_expire(Some(5_000_000)).unwrap();
+    terminal(&mut adapter, &request);
     // Test raw reads use a bounded blocking socket; the production writer stays
     // nonblocking. No reader exists before the observed actual WouldBlock.
     peer.stream.set_nonblocking(false).unwrap();
