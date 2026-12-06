@@ -42,6 +42,33 @@ pub struct BrowserWorkSocketWriter<'a> {
     used: bool,
 }
 impl<'a> BrowserWorkSocketWriter<'a> {
+    #[cfg(all(test, feature = "private-ownership-foundation"))]
+    pub(crate) fn for_dispatch_test(
+        stream: &'a mut UnixStream,
+        gate: &'a OutputGate,
+        inflight: &'a mut Option<(String, String, usize)>,
+        poisoned: &'a mut bool,
+        attempt: &crate::browser_work::BrowserDispatchAttempt,
+    ) -> Self {
+        let bytes = &attempt.bytes[attempt.written..];
+        Self {
+            stream,
+            gate: Some(gate),
+            until: Instant::now() + Duration::from_secs(30),
+            inflight,
+            poisoned,
+            identity: (
+                attempt.request.clone(),
+                attempt.action.clone(),
+                attempt.instance.clone(),
+                attempt.written,
+            ),
+            expected: Sha256::digest(bytes).into(),
+            remaining: bytes.len(),
+            used: false,
+        }
+    }
+
     /// The Store-created guard must be forwarded unchanged. It performs only
     /// fresh clock/bound checks and must not block, acquire application locks or
     /// re-enter SQL. It runs after physical gate acquisition, on EVERY poll.
