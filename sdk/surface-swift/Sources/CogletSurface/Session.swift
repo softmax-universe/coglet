@@ -409,13 +409,10 @@ public final class SurfaceSession {
         return true
     }
 
-    /// Suspend the serialized SDK pump at one durably burned event sequence.
-    /// Call only when its output queue is empty and the host has recipient-acked
-    /// all previously drained frames. This method cannot prove that host-side
-    /// ordering. It emits no speech.work_intent; the ORIGINAL native TLS owner
-    /// admits that event with this reservation. Never await while holding a
-    /// native effect permit. Any need to emit/replace/fence before ack retires the
-    /// SDK link; the installed owner must fence runtime publication FIRST.
+    /// Burn one sequence with an empty queue and all drained frames recipient-acked
+    /// by the trusted host (not provable here). Only the ORIGINAL TLS owner admits
+    /// speech.work_intent. Never await with a native effect permit. Emission or
+    /// fencing before ack retires this link; fence runtime publication FIRST.
     public func reserveNativeSpeechIngress(_ token: NativeObservationToken,
                                            expectedEpoch: UInt64, turn: String) throws -> NativeSpeechIngressReservation {
         guard connected, negotiated, !ledger.killed, !retired,
@@ -433,8 +430,7 @@ public final class SurfaceSession {
                           deadline: now == UInt64.max ? now : now + 1, now: now)
             try CBORCodec.validate("common::correlation-id", .text(id))
             try CBORCodec.validate("common::correlation-id", .text(turn))
-            // Injected callbacks may synchronously publish, reserve or fence.
-            // Recheck AFTER both callbacks, before consuming the source slot.
+            // Recheck after injected callbacks, before consuming the source slot.
             guard connected, !retired, !ledger.killed,
                   observationTokens[token.owner] == token, token.epoch == ledger.epoch,
                   expectedEpoch == ledger.workEpoch else { throw SurfaceFailure.closed }
@@ -448,8 +444,7 @@ public final class SurfaceSession {
                 turn: turn, workEpoch: expectedEpoch,
                 sequence: ledger.sequence, logicalTime: now, correlationID: id,
                 token: token, nonce: UUID())
-            // Install BEFORE save so a reentrant store callback cannot publish
-            // a later source frame, or replace the observation and reuse this slot.
+            // Install before save to exclude callback publication/reuse.
             nativeSpeechIngress = reservation
             ledger.sequence += 1
             try saveLedger()
@@ -465,13 +460,10 @@ public final class SurfaceSession {
         return result!
     }
 
-    /// Reconcile the real native recipient's atomic ingress acknowledgement.
-    /// The host passes ONLY metadata read from that original owner, never a socket
-    /// write completion. Echo fields bind the acknowledgement to the outstanding
-    /// reservation; they are not a grant or cryptographic receipt. This trusted
-    /// local API must not be exposed to a provider/guest. It neither sends an
-    /// event nor admits a provider result. Duplicate/foreign/mismatched ack is
-    /// fatal; an interrupted reservation has no retry or rollback path.
+    /// Trusted-local recipient atomic-ingress metadata, NOT socket-write success,
+    /// authority or a cryptographic receipt. Never expose to providers/guests.
+    /// Sends no event/result. Duplicate/foreign/mismatched ack is fatal;
+    /// interrupted reservations have no retry or rollback path.
     @discardableResult
     public func acknowledgeNativeSpeechIngress(_ reservation: NativeSpeechIngressReservation,
                                               owner: String, workEpoch: UInt64, grantEpoch: UInt64,
@@ -731,6 +723,7 @@ public final class SurfaceSession {
     /// Stop external callbacks before calling. This instance is retired even if
     /// the final save throws: reopen to recover, never reuse it.
     public func close() throws {
+        guard !disconnecting, !savingLedger else { throw NativeSurfaceError("conflict") }
         let wasEmitting = emittingEvent; emittingEvent = true
         defer { emittingEvent = wasEmitting }
         guard !retired else { throw SurfaceFailure.closed }
@@ -782,6 +775,7 @@ public final class SurfaceSession {
     }
 
     private func saveLedger() throws {
+        guard !savingLedger else { throw NativeSurfaceError("conflict") }
         // Even a lifecycle save can synchronously reenter before its encoded
         // snapshot commits. Never let native ingress escape from that callback.
         let previouslySaving = savingLedger; savingLedger = true
@@ -790,6 +784,7 @@ public final class SurfaceSession {
     }
 
     private func guarded(_ operation: () throws -> Void) throws {
+        guard !savingLedger else { throw NativeSurfaceError("conflict") }
         do { try operation() }
         catch { disconnect(); throw error }
     }

@@ -20,7 +20,6 @@ private final class IngressBackend: SurfaceNativeBackend {
     func read(operation: String, args: CBORValue, owner: String, now: UInt64) throws -> CBORValue { .map([]) }
     func stop(owner: String?) { onStop?() }
 }
-
 /// Trusted-host SDK fixtures; not runtime admission, TLS or installation proof.
 final class NativeSpeechIngressTests: XCTestCase {
     private let owner = "coglet:" + String(repeating: "b", count: 64)
@@ -68,8 +67,7 @@ final class NativeSpeechIngressTests: XCTestCase {
         XCTAssertTrue(try ack(s, r))
         XCTAssertTrue(s.drain().isEmpty)
         XCTAssertTrue(try s.settleNativeSpeechWork(token, expectedEpoch: s.workEpoch, turn: id, call: id))
-        // Ordinary event keeps its own new sequence; the reserved event never
-        // appears in SDK output before OR after acknowledgement.
+
         XCTAssertTrue(try s.publishObservation(token, kind: "speech.start", payload: .record([
             ("utterance", .text(String(repeating: "2", count: 32))), ("position_ms", .unsigned(0))])))
         let after = try s.drain().map { try SurfaceWire.decode($0, from: .surface) }
@@ -132,7 +130,6 @@ final class NativeSpeechIngressTests: XCTestCase {
             try s.close()
         }
     }
-
     func testSettlementRejectsObservationReplacementDuringClockCallback() throws {
         var onClock: (() -> Void)?
         let s = try setup(IngressStore(), clock: { onClock?(); return 0 })
@@ -146,7 +143,6 @@ final class NativeSpeechIngressTests: XCTestCase {
         XCTAssertTrue(s.drain().isEmpty)
         try s.close()
     }
-
     func testReservationTimeFollowsAnEarlierFramePublishedAndDrainedByCorrelationCallback() throws {
         var now: UInt64 = 0, onCorrelation: (() -> Void)?
         let s = try setup(IngressStore(), clock: { now }, correlation: {
@@ -166,7 +162,6 @@ final class NativeSpeechIngressTests: XCTestCase {
         XCTAssertTrue(try ack(s, r))
         try s.close()
     }
-
     func testNativeIngressCannotCompleteInsideAnOrdinaryObservationCallback() throws {
         for staging in [false, true] {
             var now: UInt64 = 0, onCorrelation: (() -> Void)?
@@ -194,7 +189,6 @@ final class NativeSpeechIngressTests: XCTestCase {
             try s.close()
         }
     }
-
     func testStopCallbackCannotReserveOrAcknowledgeDuringLifecycleFencing() throws {
         for fence in 0...2 {
             let backend = IngressBackend(), s = try setup(IngressStore(), backend: backend)
@@ -216,23 +210,42 @@ final class NativeSpeechIngressTests: XCTestCase {
             try s.close()
         }
     }
-
     func testDisconnectStopCannotResetAndOverwriteSuccessorLedger() throws {
-        let store = IngressStore(), backend = IngressBackend(), s = try setup(store, backend: backend)
-        let t = try s.openNativeObservationSession(owner: owner, epoch: s.grantEpoch)
-        let r = try s.reserveNativeSpeechIngress(t, expectedEpoch: s.workEpoch, turn: id)
-        var called = false
-        backend.onStop = {
-            backend.onStop = nil; called = true
-            do { try s.localOperatorResetForNextConnection(); XCTFail("reset during teardown") } catch {}
+        for close in [false, true] {
+            let store = IngressStore(), backend = IngressBackend(), s = try setup(store, backend: backend)
+            let t = try s.openNativeObservationSession(owner: owner, epoch: s.grantEpoch)
+            let r = try s.reserveNativeSpeechIngress(t, expectedEpoch: s.workEpoch, turn: id)
+            var called = false
+            backend.onStop = {
+                backend.onStop = nil; called = true
+                do {
+                    if close { try s.close() } else { try s.localOperatorResetForNextConnection() }
+                    XCTFail("retirement during teardown")
+                } catch {}
+            }
+            s.disconnect()
+            XCTAssertTrue(called); XCTAssertFalse(try ack(s, r))
+            try s.localOperatorResetForNextConnection()
+            let next = try setup(store)
+            XCTAssertGreaterThan(next.workEpoch, r.workEpoch)
+            XCTAssertGreaterThan(try store.sequence, r.sequence)
+            try next.close()
         }
-        s.disconnect()
-        XCTAssertTrue(called); XCTAssertFalse(try ack(s, r))
-        try s.localOperatorResetForNextConnection()
-        let next = try setup(store)
-        XCTAssertGreaterThan(next.workEpoch, r.workEpoch)
-        XCTAssertGreaterThan(try store.sequence, r.sequence)
-        try next.close()
+    }
+    func testStoreCallbackCannotPublishAndRollBackSourceSequence() throws {
+        let store = IngressStore(), s = try setup(store)
+        let t = try s.openNativeObservationSession(owner: owner, epoch: s.grantEpoch)
+        let before = try store.sequence
+        var called = false
+        store.beforeSave = {
+            store.beforeSave = nil; called = true
+            XCTAssertThrowsError(try self.start(s, t))
+            XCTAssertThrowsError(try s.close())
+        }
+        try start(s, t)
+        XCTAssertTrue(called); XCTAssertEqual(try store.sequence, before + 1)
+        XCTAssertEqual(s.drain().count, 1)
+        try s.close()
     }
     func testLifecycleSaveCannotReturnANativeReservationBeforeItsSnapshotCommits() throws {
         let store = IngressStore(), s = try setup(store)
@@ -258,7 +271,6 @@ final class NativeSpeechIngressTests: XCTestCase {
         XCTAssertTrue(try ack(s, r))
         try s.close()
     }
-
     func testReservationCannotOvertakeAnEventInsideItsPersistenceCallback() throws {
         let store = IngressStore(), s = try setup(store)
         let t = try s.openNativeObservationSession(owner: owner, epoch: s.grantEpoch)
@@ -284,7 +296,6 @@ final class NativeSpeechIngressTests: XCTestCase {
         XCTAssertTrue(try ack(s, r))
         try s.close()
     }
-
     func testQueuedFramesAndSecondReservationCannotOverwriteBarrier() throws {
         let store = IngressStore(), s = try setup(store)
         let token = try s.openNativeObservationSession(owner: owner, epoch: s.grantEpoch)
@@ -366,8 +377,7 @@ final class NativeSpeechIngressTests: XCTestCase {
             let burned = try store.sequence
             XCTAssertGreaterThan(burned, r.sequence)
             try s.close()
-            // This is orderly cleanup after a lost ack. The old reservation
-            // still cannot attach to the new session even with equal identities.
+
             if fence != 4 {
                 let restarted = try setup(store)
                 XCTAssertGreaterThan(restarted.workEpoch, oldEpoch)
@@ -390,8 +400,7 @@ final class NativeSpeechIngressTests: XCTestCase {
             XCTAssertThrowsError(try s.publishObservation(token, kind: "speech.start", payload: .record([
                 ("utterance", .text(id)), ("position_ms", .unsigned(0))])))
             store.onSave = nil
-            // The disconnect cleanup saves too. In the pending case it must
-            // already see connected=false: no event frame is allocated/saved.
+
             XCTAssertEqual(try store.sequence, pending ? before : before + 1)
             XCTAssertTrue(s.drain().isEmpty)
             XCTAssertFalse(try s.publishObservation(token, kind: "speech.start", payload: .record([
@@ -399,7 +408,6 @@ final class NativeSpeechIngressTests: XCTestCase {
             try s.close()
         }
     }
-
     func testSaveFailureAndReentrantDisconnectNeverReturnReservationOrReuseSequence() throws {
         for mode in 0...1 {
             let store = IngressStore(), s = try setup(store)
@@ -434,7 +442,6 @@ final class NativeSpeechIngressTests: XCTestCase {
             try s.close()
         }
     }
-
     func testRealProcessLossBurnsReservationAndReopenCannotResume() throws {
 #if os(macOS)
         let envKey = "COGLET_TEST_NATIVE_SPEECH_INGRESS_CHILD"
@@ -443,8 +450,7 @@ final class NativeSpeechIngressTests: XCTestCase {
             let s = try setup(FileSurfaceLedger(directory: root.appendingPathComponent("identity"), newIdentity: true))
             let t = try s.openNativeObservationSession(owner: owner, epoch: s.grantEpoch)
             let r = try s.reserveNativeSpeechIngress(t, expectedEpoch: s.workEpoch, turn: id)
-            // Only test synchronization metadata; the actual reservation was
-            // already fsynced by FileSurfaceLedger before this file is visible.
+            // Synchronization metadata only; FileSurfaceLedger already fsynced.
             try Data("\(r.sequence) \(s.workEpoch)".utf8).write(to: root.appendingPathComponent("ready"), options: .atomic)
             _ = Darwin.kill(getpid(), SIGSTOP)
             _exit(91) // Parent must kill, not resume or cleanly close this SDK.
@@ -484,7 +490,6 @@ final class NativeSpeechIngressTests: XCTestCase {
         throw XCTSkip("real native SDK process-loss proof requires Mac mini XCTest")
 #endif
     }
-
     func testExpiredGrantRollbackAndSequenceExhaustionFailClosed() throws {
         for mode in 0...2 {
             let store = IngressStore(); var now: UInt64 = 1
@@ -495,8 +500,7 @@ final class NativeSpeechIngressTests: XCTestCase {
             } else if mode == 1 {
                 now = 0
             } else {
-                // Actual allocator exhaustion via the internal fixture ledger.
-                // Reopening a seeded orderly snapshot is not a deployment reset.
+                // Fixture-only allocator exhaustion, not a deployment reset.
                 try s.close()
                 let original = try CBORCodec.decodeProfile(store.bytes)
                 guard case .map(let entries) = original else { return XCTFail("map") }
