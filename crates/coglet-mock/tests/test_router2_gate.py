@@ -112,7 +112,7 @@ class Router2GateTests(unittest.TestCase):
 
     def test_full_legacy_inventory_and_explicit_pending(self):
         active, pending = gate.inventory()
-        self.assertEqual(len(active), 128)
+        self.assertEqual(len(active), 130)
         self.assertEqual(len(pending), 9)
         self.assertIn("original-actor-ticket-receipt-reopen", active)
         self.assertNotIn("original-actor-ticket-receipt-reopen", pending)
@@ -676,7 +676,8 @@ class Router2GateTests(unittest.TestCase):
         names = {n for n in active if n.startswith("sender-")}
         self.assertEqual(names, {"sender-write-receipt-retry", "sender-inbox-receipt-retry",
             "sender-ticketed-write-receipt", "sender-ticketed-inbox-receipt",
-            "sender-native-pause-step-receipt", "sender-native-inbox-cancel", "sender-native-observe-read-tail"})
+            "sender-native-pause-step-receipt", "sender-native-inbox-cancel", "sender-native-observe-read-tail",
+            "sender-action-semantic-relay", "sender-action-ticketed-semantic-relay"})
         self.assertIn("all-method-positive-relay-and-exact-grants", pending)
         expected = json.loads((ROOT / "crates/coglet-runtime/examples/support/router2-manage-expected.json").read_text())
         for name in names:
@@ -705,6 +706,32 @@ class Router2GateTests(unittest.TestCase):
                 self.assertNotIn('context', local[0])  # policy asserts configured actor, not client JSON
                 matches = [s['match'] for s in body['steps'] if 'match' in s]
                 self.assertTrue(any(m.get('version') == 'local-2' and m.get('error.code') == 'permission_denied' for m in matches))
+
+    def test_positive_action_neutral_original_identity_and_semantic_effect(self):
+        import importlib.util
+        spec = importlib.util.spec_from_file_location('positive_action_inputs', ROOT / 'crates/coglet-runtime/tools/generate_router2_positive_action.py')
+        assert spec is not None and spec.loader is not None
+        module = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(module)
+        body = json.loads((ROOT / f'conformance/hub2/{module.CASE}.json').read_text())
+        self.assertEqual(body, module.fixture())
+        sends = [step['send'] for step in body['steps'] if 'send' in step]
+        self.assertEqual(len(sends), 2)
+        self.assertEqual(sends[0], sends[1])
+        request = sends[0]
+        action = request['params']['action']
+        self.assertEqual(request['correlation_id'], action['id'])
+        self.assertEqual(request['target'], action['coglet'])
+        self.assertNotIn('ticket', request['context'])
+        ticketed = module.fixture(module.CASES[1])
+        self.assertEqual(ticketed, json.loads((ROOT / f'conformance/hub2/{module.CASES[1]}.json').read_text()))
+        ticketed_request = ticketed['steps'][0]['send']
+        self.assertEqual(ticketed_request['context'], dict(request['context'], ticket='77' * 16))
+        ticketed_request['context'].pop('ticket')
+        self.assertEqual(ticketed_request, request)
+        self.assertEqual(action['capability'], 'expression.set_expression')
+        self.assertEqual(action['args'], dict(expression='happy', intensity=500, duration_ms=60000))
+        self.assertEqual(body['steps'][1]['match']['result.accepted'], True)
 
     def test_port_changes_only_explicit_protocol_differences(self):
         active, _ = gate.inventory()

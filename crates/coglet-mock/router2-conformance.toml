@@ -12,6 +12,12 @@ finish_on_eof = true
 [implementations.fixtures."hub2.enroll-reconnect".env]
 COGLET_FIXTURE_IMPLEMENTATION = "reference"
 
+[implementations.fixtures."hub2.sender-action-semantic-relay".env]
+COGLET_FIXTURE_IMPLEMENTATION = "reference"
+
+[implementations.fixtures."hub2.sender-action-ticketed-semantic-relay".env]
+COGLET_FIXTURE_IMPLEMENTATION = "reference"
+
 [implementations.fixtures."hub2.health-minimal".env]
 COGLET_FIXTURE_IMPLEMENTATION = "reference"
 
@@ -411,6 +417,12 @@ connect_timeout_ms = 20000
 finish_on_eof = true
 
 [implementations.fixtures."hub2.enroll-reconnect".env]
+COGLET_FIXTURE_IMPLEMENTATION = "mock"
+
+[implementations.fixtures."hub2.sender-action-semantic-relay".env]
+COGLET_FIXTURE_IMPLEMENTATION = "mock"
+
+[implementations.fixtures."hub2.sender-action-ticketed-semantic-relay".env]
 COGLET_FIXTURE_IMPLEMENTATION = "mock"
 
 [implementations.fixtures."hub2.health-minimal".env]

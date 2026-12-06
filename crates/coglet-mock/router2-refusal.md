@@ -117,7 +117,7 @@ acceptance; the runner continues to return INCOMPLETE while any group is pending
 Wave 2a work-in-progress: production sender integration
 -----------------------------------------------------
 
-Seven `sender-*` cases are supplemental while the complete all-method group is
+Nine `sender-*` cases are supplemental while the complete all-method group is
 still pending. They consume the landed production sender API, not raw receiver
 vectors relabelled as sender proof:
 
@@ -143,6 +143,24 @@ vectors relabelled as sender proof:
   data and tails the exact ordered log stream. Local-2 replies remain local-2,
   never fabricated hub replies. Exact-path denial has no receiver callback;
   every observation preserves original receiver WAL bytes.
+- `sender-action-semantic-relay`, `sender-action-ticketed-semantic-relay`:
+  production Kernel prepare/dispatch preserves the neutral action, actor and
+  ticket absence or exact ticket into the actual DeviceHandler. The authenticated
+  Unix socket adapter is the real Rust SDK Surface with SemanticBackend, not a
+  hand-written acceptance/outcome responder. Independent semantic state must
+  contain the requested expression, intensity and duration. The original runtime
+  outcome must traverse DeviceHandler's production durable event relay into the
+  router's original SQL. Cached original-ID sending creates no second receiver
+  WAL append. Strict original framed-CBOR/checksum/chain parsing binds the exact
+  incoming request, authority generations, adapter dispatch/accept/outcome,
+  original receipt and event cursor; corrupt cloned custody must fail the oracle.
+  Read-only SQL separately binds original intent, request, attempted bit, reply
+  and terminal event. Sender actor/ticket/capability/target controls return typed
+  local errors with no callback, original WAL/SQL or semantic-state change. A
+  receiver-only exact hub.actions grant withdrawal leaves sender authority live,
+  requires a real callback and canonical permission_denied, and changes neither
+  original receiver WAL/authority SQL nor semantic state. The SDK's test-local
+  clock is fixed; sender deadlines use the fresh receiving-runtime clock.
 
 The write/inbox peers isolate local sender denials (missing/foreign actor,
 wrong or omitted ticket, independent method mapping) from real receiver-only
@@ -156,8 +174,9 @@ UID, intent, attempted state, actor and optional ticket; receipts create no rows
 
 Lifecycle setup, independent raw read/status controls, synthetic manage-state
 provenance and native hold setup remain explicitly distinct from production
-lifecycle/build/action sender qualification. No complete all-method acceptance,
-qualified production action-adapter admission, publication replay, sender crash
+lifecycle/build sender qualification. The action cases qualify finite semantic
+adapter admission and relay, not hardware effects. No complete all-method acceptance,
+publication replay, sender crash
 or daemon restart claim is made by these supplemental cases. The all-method
 pending obligation must only move after the remaining complete matrix is proven
 on both listeners; other pending groups are unchanged.
