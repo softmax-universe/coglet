@@ -240,11 +240,16 @@ async fn actual_secret_read_holds_revocation_custody_but_actual_provider_does_no
         tokio::spawn(async move { f.kernel.revoke_peer(f.device).await })
     };
     // Poll the actual revocation to Pending while SecretStore::get is held.
-    let pending = tokio::time::timeout(Duration::from_millis(100), &mut revoke)
-        .await
-        .is_err();
+    let pending = match tokio::time::timeout(Duration::from_millis(100), &mut revoke).await {
+        Err(_) => true,
+        Ok(result) => {
+            result.unwrap().unwrap();
+            false
+        }
+    };
     secret_release.send(()).unwrap();
     if !pending {
+        let _ = provider_release.send(());
         let _ = tokio::time::timeout(Duration::from_secs(2), task).await;
         panic!("revocation committed inside actual SecretStore::get");
     }
