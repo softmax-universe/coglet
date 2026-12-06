@@ -94,11 +94,16 @@ pub(super) async fn deny_without_execution_approval(
         json!({"source":source,"kind":"speech.work_intent","seq":1,"logical_time":logical,"correlation_id":"d".repeat(32),"payload":{"turn":"2".repeat(32),"call":"3".repeat(32),"epoch":1,"name":"face.do","arguments":{"app":"browser","request":"open https://example.com/"}}}),
     );
     let mut denied = false;
-    for _ in 0..8 {
+    // run_native owns a detached real compiled wake; eight immediate polls do
+    // not prove the guest has completed. Bound elapsed time without injecting
+    // an action, completion, clock value or provider result.
+    let until = std::time::Instant::now() + Duration::from_secs(15);
+    while std::time::Instant::now() < until {
         if router.poll().is_err() {
             denied = true;
             break;
         }
+        tokio::time::sleep(Duration::from_millis(10)).await;
     }
     assert!(
         denied,
