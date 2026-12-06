@@ -112,8 +112,8 @@ class Router2GateTests(unittest.TestCase):
 
     def test_full_legacy_inventory_and_explicit_pending(self):
         active, pending = gate.inventory()
-        self.assertEqual(len(active), 142)
-        self.assertEqual(len(pending), 7)
+        self.assertEqual(len(active), 145)
+        self.assertEqual(len(pending), 6)
         self.assertIn("original-actor-ticket-receipt-reopen", active)
         self.assertNotIn("original-actor-ticket-receipt-reopen", pending)
         self.assertNotIn("queue-backpressure", pending)
@@ -448,8 +448,9 @@ class Router2GateTests(unittest.TestCase):
             self.assertEqual(state["staging"][0]["files"], state["root_files"])
         for legacy in ("fetch-published-identical", "fetch-published-older", "fetch-published-equal-conflict", "fetch-published-catch-up"):
             self.assertNotIn(legacy, pending)
-        for name in ("git-push-activate", "signed-patch-build-provenance-replay", "queued-revocation-and-crash-atomicity"):
+        for name in ("git-push-activate", "signed-patch-build-provenance-replay"):
             self.assertIn(name, pending)
+        self.assertNotIn("queued-revocation-and-crash-atomicity", pending)
 
     def test_original_receipt_matrix_keeps_independent_authority_and_every_checkpoint(self):
         name = 'original-actor-ticket-receipt-reopen'
@@ -738,10 +739,50 @@ class Router2GateTests(unittest.TestCase):
         self.assertEqual(action['args'], dict(expression='happy', intensity=500, duration_ms=60000))
         self.assertEqual(body['steps'][1]['match']['result.accepted'], True)
 
+    def test_queued_revocation_inputs_are_independent_and_closed(self):
+        import importlib.util
+        path = ROOT / 'crates/coglet-runtime/tools/generate_router2_atomicity_cases.py'
+        spec = importlib.util.spec_from_file_location('atomicity_inputs', path)
+        inputs = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(inputs)
+        wasm = b'data-only generator control, not native proof'
+        coverage = json.loads((HERE / "router2-coverage.json").read_text())
+        self.assertEqual(coverage["additional_implemented"]["queued-revocation-and-crash-atomicity"], list(inputs.CASES))
+        self.assertNotIn("queued-revocation-and-crash-atomicity", coverage["additional_pending"])
+        ticket_end = inputs.expected(wasm, 'queued-revocation-ticket-end')
+        ticketed, plain = (inputs.cid(inputs.W_TICKETED), inputs.cid(inputs.W_PLAIN))
+        final = ticket_end['phases']['final']
+        # The exact ended ticket is cancelled (never failed/applied); the other scope applies once.
+        self.assertEqual(final['receiver']['operations'][ticketed]['receipt']['state'], 'cancelled')
+        self.assertEqual(final['receiver']['operations'][ticketed]['scope']['ticket'], inputs.TICKET)
+        self.assertEqual(final['receiver']['operations'][plain]['receipt']['state'], 'applied')
+        self.assertEqual([c['path'] for c in final['staged']['changes']], [inputs.PATH_PLAIN])
+        self.assertEqual(ticket_end['never_applied'], [inputs.PATH_TICKETED])
+        revoked = inputs.expected(wasm, 'queued-revocation-grant-revoked')['phases']['final']
+        receipt = revoked['receiver']['operations'][ticketed]['receipt']
+        self.assertEqual((receipt['state'], receipt['error']['code']), ('failed', 'permission_denied'))
+        self.assertIsNone(revoked['staged'])
+        crash = inputs.expected(wasm, 'queued-revocation-crash-atomicity')
+        self.assertEqual(crash['final_phase'], 'recovered')
+        self.assertEqual(crash['phases']['recovered']['receiver'], crash['phases']['queued']['receiver'])
+        self.assertTrue(crash['phases']['recovered']['fenced'])
+        # Every committed state is checked from independent inputs; fixtures hold wire frames only.
+        for name in inputs.CASES:
+            body = json.loads((ROOT / f'conformance/hub2/{name}.json').read_text())
+            self.assertEqual(body['fixtures'], ['hub2.' + name])
+            sends = [s['send'] for s in body['steps'] if 'send' in s]
+            self.assertTrue(all(r['method'] in ('manage.write', 'hub.receipt') for r in sends))
+            self.assertEqual(body['peer_role'], 'hub')
+        crash_text = json.loads((ROOT / 'conformance/hub2/queued-revocation-crash-atomicity.json').read_text())['description']
+        self.assertNotIn('publishes', crash_text)
+        self.assertIn('not exercised', crash_text)
+        for name in inputs.CASES:
+            self.assertEqual(json.loads((ROOT / f'conformance/hub2/{name}.json').read_text())['description'], inputs.DESCRIPTIONS[name])
+
     def test_port_changes_only_explicit_protocol_differences(self):
         active, _ = gate.inventory()
         for name in active:
-            if name in ("action-expired-current", "original-actor-ticket-receipt-reopen") or name.startswith(("authority-", "patch-", "receipt-", "tail-", "manage-", "refusal-", "installed-", "native-", "runtime-", "sender-")):
+            if name in ("action-expired-current", "original-actor-ticket-receipt-reopen") or name.startswith(("authority-", "patch-", "receipt-", "tail-", "manage-", "refusal-", "installed-", "native-", "runtime-", "sender-", "queued-revocation-")):
                 continue  # ADR-0031 replacement vectors, not renamed legacy Git.
             original = json.loads((ROOT / f"conformance/hub/{name}.json").read_text())
             ported = json.loads((ROOT / f"conformance/hub2/{name}.json").read_text())

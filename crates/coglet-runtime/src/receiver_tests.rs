@@ -494,3 +494,108 @@ fn inbox_id_from_another_append_path_cannot_hide_different_content() {
     .unwrap();
     assert_eq!(messages, vec![line]);
 }
+
+#[test]
+fn ended_ticket_cleanup_cancels_queued_ticketed_writes_without_applying() {
+    let dir = tempfile::tempdir().unwrap();
+    let setup = setup();
+    let wal = dir.path().join("state.wal");
+    let mut service = service(&wal, &setup, 8);
+    let ticket = "ab".repeat(16);
+    let mut ticketed = write(&service, &setup, 1, "ticketed");
+    ticketed["params"]["ticket"] = json!(ticket);
+    let mut ticketless = write(&service, &setup, 2, "ticketless");
+    ticketless["params"]["expected_hash"] = ticketed["params"]["expected_hash"].clone();
+    service.receiver_admit(&ticketed).unwrap();
+    let before = service.receiver_snapshot().files.tree_hash().unwrap();
+    let id = ticketed["correlation_id"].as_str().unwrap();
+    service.receiver_cancel_ended_ticket(id).unwrap();
+    // Original operation and scope are retained; only that scope may read it.
+    let scope = receiver_scope(&ticketed);
+    let receipt = service
+        .receiver_receipt_for(id, &scope.actor, scope.ticket.as_deref())
+        .unwrap()
+        .1;
+    assert_eq!(receipt["state"], "cancelled");
+    assert!(receipt["error"].is_null());
+    assert!(receipt["step"].is_null());
+    assert!(
+        service
+            .receiver_receipt_for(id, &scope.actor, None)
+            .is_none()
+    );
+    assert_eq!(service.receiver_pending_len(), 0);
+    assert_eq!(
+        service.receiver_snapshot().files.tree_hash().unwrap(),
+        before
+    );
+    // Recovery from the durable WAL preserves the same terminal receipt.
+    drop(service);
+    let reopened = RuntimeService::open(&wal, &setup, 8).unwrap();
+    assert_eq!(
+        reopened
+            .receiver_receipt_for(id, &scope.actor, scope.ticket.as_deref())
+            .unwrap()
+            .1["state"],
+        "cancelled"
+    );
+    // A ticketless queued write is never reclassified: it fails like any denial.
+    let mut service = reopened;
+    service.receiver_admit(&ticketless).unwrap();
+    let id = ticketless["correlation_id"].as_str().unwrap();
+    service.receiver_cancel_ended_ticket(id).unwrap();
+    let failed = service.receiver_admit(&ticketless).unwrap();
+    assert_eq!(failed["state"], "failed");
+    assert_eq!(failed["error"]["code"], "permission_denied");
+}
+
+#[test]
+fn ended_ticket_cleanup_cancels_queued_ticketed_inbox_without_materializing() {
+    let dir = tempfile::tempdir().unwrap();
+    let setup = setup();
+    let wal = dir.path().join("state.wal");
+    let mut service = service(&wal, &setup, 8);
+    let mut ticketed = inbox(&setup, 1, 0x77);
+    ticketed["params"]["ticket"] = json!("cd".repeat(16));
+    service.receiver_admit(&ticketed).unwrap();
+    let before = service.receiver_snapshot().files.tree_hash().unwrap();
+    let id = ticketed["correlation_id"].as_str().unwrap();
+    service.receiver_cancel_ended_ticket(id).unwrap();
+    let scope = receiver_scope(&ticketed);
+    let receipt = service
+        .receiver_receipt_for(id, &scope.actor, scope.ticket.as_deref())
+        .unwrap()
+        .1;
+    assert_eq!(receipt["state"], "cancelled");
+    assert!(receipt["error"].is_null());
+    // Original ticket scope retained; the ticketless actor cannot see it.
+    assert!(
+        service
+            .receiver_receipt_for(id, &scope.actor, None)
+            .is_none()
+    );
+    assert_eq!(service.receiver_pending_len(), 0);
+    assert!(service.state.staged_boundary.is_none());
+    // The admitted message identity stays (as after an ordinary cancel); nothing materializes.
+    assert_eq!(service.state.receiver.messages.len(), 1);
+    assert!(
+        !service
+            .receiver_snapshot()
+            .files
+            .files()
+            .contains_key("/data/inbox.jsonl")
+    );
+    assert_eq!(
+        service.receiver_snapshot().files.tree_hash().unwrap(),
+        before
+    );
+    drop(service);
+    let reopened = RuntimeService::open(&wal, &setup, 8).unwrap();
+    assert_eq!(
+        reopened
+            .receiver_receipt_for(id, &scope.actor, scope.ticket.as_deref())
+            .unwrap()
+            .1["state"],
+        "cancelled"
+    );
+}

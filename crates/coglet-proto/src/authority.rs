@@ -40,6 +40,7 @@ pub mod patches;
 #[cfg(test)]
 mod patches_tests;
 mod runtime_boundary;
+mod ticket_cleanup;
 pub use operator::{LocalConfiguration, LocalInvite};
 pub use runtime_boundary::RuntimeAuthorizationWindow;
 

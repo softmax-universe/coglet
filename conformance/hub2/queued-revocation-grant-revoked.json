@@ -1,0 +1,112 @@
+{
+  "name": "queued-revocation-grant-revoked",
+  "peer_role": "hub",
+  "fixtures": [
+    "hub2.queued-revocation-grant-revoked"
+  ],
+  "timeout_ms": 60000,
+  "description": "Control: a durable higher-generation tombstone of exactly manage.write (ticket NOT ended) while the real native step stays live. Ordinary grant revocation fails the queued ticketed write permission_denied with no file effect; exact retry is denied, receipt scope isolation holds and the original WAL is unchanged.",
+  "steps": [
+    {
+      "send": {
+        "correlation_id": "30303030303030303030303030303030",
+        "method": "manage.write",
+        "target": "coglet:ed4928c628d1c2c6eae90338905995612959273a5c63f93636c14614ac8737d1",
+        "params": {
+          "path": "/data/ticketed.txt",
+          "text": "ticketed\n",
+          "expected_hash": "9a7c9cc13f2613b72a0fbf097c5a53831ada625e0c0a2a998a8c0bbeb86a07e3",
+          "actor": "hub:8139770ea87d175f56a35466c34c7ecccb8d8a91b4ee37a25df60f5b8fc9b394",
+          "ticket": "abababababababababababababababab"
+        },
+        "timeout_ms": 2000
+      }
+    },
+    {
+      "match": {
+        "correlation_id": "30303030303030303030303030303030",
+        "type": "reply",
+        "result": {
+          "operation_id": "30303030303030303030303030303030",
+          "state": "queued",
+          "step": null,
+          "error": null
+        }
+      },
+      "within_ms": 8000
+    },
+    {
+      "send": {
+        "correlation_id": "30303030303030303030303030303030",
+        "method": "manage.write",
+        "target": "coglet:ed4928c628d1c2c6eae90338905995612959273a5c63f93636c14614ac8737d1",
+        "params": {
+          "path": "/data/ticketed.txt",
+          "text": "ticketed\n",
+          "expected_hash": "9a7c9cc13f2613b72a0fbf097c5a53831ada625e0c0a2a998a8c0bbeb86a07e3",
+          "actor": "hub:8139770ea87d175f56a35466c34c7ecccb8d8a91b4ee37a25df60f5b8fc9b394",
+          "ticket": "abababababababababababababababab"
+        },
+        "timeout_ms": 2000
+      }
+    },
+    {
+      "match": {
+        "correlation_id": "30303030303030303030303030303030",
+        "type": "reply",
+        "result": {
+          "operation_id": "30303030303030303030303030303030",
+          "state": "queued",
+          "step": null,
+          "error": null
+        }
+      },
+      "within_ms": 8000
+    },
+    {
+      "send": {
+        "correlation_id": "30303030303030303030303030303030",
+        "method": "manage.write",
+        "target": "coglet:ed4928c628d1c2c6eae90338905995612959273a5c63f93636c14614ac8737d1",
+        "params": {
+          "path": "/data/ticketed.txt",
+          "text": "ticketed\n",
+          "expected_hash": "9a7c9cc13f2613b72a0fbf097c5a53831ada625e0c0a2a998a8c0bbeb86a07e3",
+          "actor": "hub:8139770ea87d175f56a35466c34c7ecccb8d8a91b4ee37a25df60f5b8fc9b394",
+          "ticket": "abababababababababababababababab"
+        },
+        "timeout_ms": 2000
+      }
+    },
+    {
+      "match": {
+        "correlation_id": "30303030303030303030303030303030",
+        "type": "error",
+        "error.code": "permission_denied"
+      },
+      "within_ms": 30000
+    },
+    {
+      "send": {
+        "correlation_id": "32323232323232323232323232323232",
+        "method": "hub.receipt",
+        "target": "coglet:ed4928c628d1c2c6eae90338905995612959273a5c63f93636c14614ac8737d1",
+        "params": {
+          "operation_id": "30303030303030303030303030303030"
+        },
+        "context": {
+          "actor": "hub:8139770ea87d175f56a35466c34c7ecccb8d8a91b4ee37a25df60f5b8fc9b394"
+        },
+        "timeout_ms": 2000
+      }
+    },
+    {
+      "match": {
+        "correlation_id": "32323232323232323232323232323232",
+        "type": "error",
+        "error.code": "not_found"
+      },
+      "within_ms": 8000
+    }
+  ]
+}

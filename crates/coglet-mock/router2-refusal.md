@@ -266,5 +266,46 @@ synthetic manage-state provenance and native hold setup remain explicitly
 distinct from the production lifecycle sender case. The action cases qualify finite semantic
 adapter admission and relay, not hardware effects. This group qualifies its
 finite dual-listener relay/exact-authority matrix, not publication replay,
-sender crash or daemon restart. All seven other pending obligations are unchanged;
+sender crash or daemon restart. The other pending obligations are unchanged;
 the overall runner still returns INCOMPLETE until those separate groups pass.
+
+## Queued revocation and crash atomicity
+
+`queued-revocation-and-crash-atomicity` is implemented by three real-wire cases
+on both `router2-reference` and `router2-mock` (zero skips): `queued-revocation-ticket-end`,
+`queued-revocation-grant-revoked` and `queued-revocation-crash-atomicity`.
+`router2_atomicity_peer` installs the busy WAMR counter, holds a real native
+step (unresolved attempt) and queues ticketed and ticketless `manage.write`
+frames behind it over the raw trusted-local transport. An operator handle (a
+second `Authority` on the same SQLite file) then acts; every expectation comes
+from `generate_router2_atomicity_cases.py` and is compared against the ORIGINAL
+framed-CBOR WAL before any reopen or repair.
+
+Rules proven (spec/hub-protocol.md): a ticket ending cancels its exact
+(actor, ticket) unapplied writes; every other revocation fails them
+`permission_denied`; nothing is applied for a revoked scope; other scopes keep
+their own custody.
+
+- `ticket-end`: the exact ticket tombstone is durable, the operator action alone
+  appends nothing to the WAL, and after the guest's real wall-budget failure the
+  driver publishes the ticketed write as `cancelled` (original scope retained,
+  never `failed`) while the ticketless sibling applies once as a staged boundary
+  change. Ended-ticket retry is `permission_denied` with no WAL change; the
+  ticketless actor reading the ticketed operation id gets `not_found`.
+- `grant-revoked`: a durable higher-generation `manage.write` grant tombstone with
+  the ticket NOT ended fails the queued write `permission_denied`, no tombstone,
+  no file effect. This pins that cancellation is ticket-specific.
+- `crash-atomicity`: the peer process is killed with SIGKILL after the ticket
+  tombstone is durable and before any receipt publication. Original-WAL bytes
+  still hold the queued custody and unresolved native fence. A reopened receiver
+  keeps unknown guest attempts fenced (`receiver_pending` never re-selects them),
+  so it invents no receipt, applies nothing and appends nothing across several
+  driver ticks; a second reopen is idempotent. Cancellation publication itself is
+  proven by the live `ticket-end` case. A crash *during* publication is not exercised: the crash case proves crash-durability of queued custody, the ticket tombstone and fence persistence, while cancellation publication is proven only by the live `ticket-end` case.
+
+The production fix this proof required: a queued ticketed write whose exact
+ticket had ended previously became `failed/permission_denied` on both hubs. The
+denial path now consults `Authority::ticket_terminal_cleanup`, which cancels with
+the original-scope receiver primitive only for a tombstoned exact ticket and
+grants nothing. Not a Kernel sender-relay, daemon-restart or mock-engine
+qualification. The two remaining pending groups are unchanged.
