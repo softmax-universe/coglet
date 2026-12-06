@@ -235,6 +235,7 @@ async fn exercise_manage_control(aliases: bool, abi: &str) {
             TargetPin {
                 contract_profile: Default::default(),
                 trusted_extension_catalog: None,
+                trusted_extension_catalogs: None,
                 gateway_origin: None,
                 trace_archive: None,
                 manage: ManageLimits {
@@ -554,6 +555,7 @@ async fn production_installed_patch_cas_private_files_and_interrupted_sql_mirror
             TargetPin {
                 contract_profile: Default::default(),
                 trusted_extension_catalog: None,
+                trusted_extension_catalogs: None,
                 gateway_origin: None,
                 trace_archive: None,
                 manage: ManageLimits {

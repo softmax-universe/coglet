@@ -1,0 +1,140 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://softmax.com/craftmax/spec/v0.1/ops/mc.goto.json",
+  "title": "mc.goto params",
+  "description": "Move within r blocks of integer coordinates or the visible owner (player), however the body moves.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "body",
+    "deadline_s",
+    "args"
+  ],
+  "properties": {
+    "body": {
+      "$ref": "../defs.json#/$defs/body_id"
+    },
+    "deadline_s": {
+      "$ref": "../defs.json#/$defs/deadline_s"
+    },
+    "args": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "r": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 8,
+          "default": 1
+        },
+        "x": {
+          "type": "integer",
+          "minimum": -30000000,
+          "maximum": 30000000
+        },
+        "y": {
+          "type": "integer",
+          "minimum": -2048,
+          "maximum": 2047
+        },
+        "z": {
+          "type": "integer",
+          "minimum": -30000000,
+          "maximum": 30000000
+        },
+        "player": {
+          "$ref": "../defs.json#/$defs/player_id"
+        }
+      },
+      "oneOf": [
+        {
+          "required": [
+            "x",
+            "y",
+            "z"
+          ],
+          "not": {
+            "required": [
+              "player"
+            ],
+            "properties": {
+              "player": {}
+            }
+          },
+          "properties": {
+            "x": {},
+            "y": {},
+            "z": {}
+          }
+        },
+        {
+          "required": [
+            "player"
+          ],
+          "not": {
+            "anyOf": [
+              {
+                "required": [
+                  "x"
+                ],
+                "properties": {
+                  "x": {}
+                }
+              },
+              {
+                "required": [
+                  "y"
+                ],
+                "properties": {
+                  "y": {}
+                }
+              },
+              {
+                "required": [
+                  "z"
+                ],
+                "properties": {
+                  "z": {}
+                }
+              }
+            ]
+          },
+          "properties": {
+            "player": {}
+          }
+        }
+      ]
+    }
+  },
+  "$defs": {
+    "done": {
+      "description": "The result when status is done.",
+      "type": "object",
+      "required": [
+        "status",
+        "code",
+        "evidence"
+      ],
+      "properties": {
+        "status": {
+          "const": "done"
+        },
+        "code": {
+          "const": "arrived"
+        },
+        "evidence": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "pos"
+          ],
+          "properties": {
+            "pos": {
+              "$ref": "../defs.json#/$defs/pos"
+            }
+          }
+        }
+      }
+    }
+  }
+}

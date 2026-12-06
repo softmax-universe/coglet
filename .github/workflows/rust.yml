@@ -477,7 +477,8 @@ jobs:
       - name: Device lifecycle and ADR-0027 real-daemon restart admission
         env:
           COGLET_PARALLEL_PROCESSES: "1"
-        run: scripts/ci/cargo-test --locked -p coglet-runtime --features native-engine --test device_lifecycle
+          RUST_TEST_THREADS: "1"
+        run: scripts/ci/cargo-test --locked -p coglet-runtime --features native-engine --test device_lifecycle --test manage_install_iroh --test gateway_origin_daemon
       - name: Native M3 process handoff and healthy stable successor admission
         run: |
           if [ -f crates/coglet-hub/tests/promotion/managed_restart.rs ]; then
@@ -530,7 +531,7 @@ jobs:
       - name: Complete standalone Factory Cargo closure for both runners
         if: inputs.bundle-mode == 'prepare'
         run: cargo fetch --locked --manifest-path coglets/factory/Cargo.toml
-      - name: Complete standalone Memory Cargo closure for all three workspaces
+      - name: Complete Memory Cargo closure for all four workspaces
         if: inputs.bundle-mode == 'prepare'
         # The memory job has a private runner/cache. Its successful prepare build
         # does not contribute to the shared rust bundle captured here.
@@ -538,6 +539,7 @@ jobs:
           cargo fetch --locked --manifest-path coglets/memory/Cargo.toml
           cargo fetch --locked --manifest-path coglets/memory/host/Cargo.toml
           cargo fetch --locked --manifest-path coglets/memory/runner/Cargo.toml
+          cargo fetch --locked --manifest-path hosted-memory/Cargo.toml
       - uses: ./.github/actions/dependency-capture
         if: inputs.bundle-mode == 'prepare'
         with:

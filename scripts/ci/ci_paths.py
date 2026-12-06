@@ -121,6 +121,7 @@ def is_skip_safe(suite: str, path: str) -> bool:
             "sdk/surface-go/",
             "sdk/surface-swift/",
             "deploy/",
+            "skills/",
         ))
 
     if suite == "apple-check":
@@ -136,6 +137,7 @@ def is_skip_safe(suite: str, path: str) -> bool:
             "deploy/",
             "release/",
             "spikes/",
+            "skills/",
         ))
 
     if suite == "go":
@@ -156,6 +158,7 @@ def is_skip_safe(suite: str, path: str) -> bool:
             "deploy/",
             "release/",
             "spikes/",
+            "skills/",
         ))
 
     if suite == "python":
@@ -167,6 +170,7 @@ def is_skip_safe(suite: str, path: str) -> bool:
             "sdk/surface-swift/",
             "deploy/",
             "spikes/",
+            "skills/",
         ))
 
     if suite == "swift-codegen":
@@ -188,17 +192,19 @@ def is_skip_safe(suite: str, path: str) -> bool:
             "deploy/",
             "release/",
             "spikes/",
+            "skills/",
         ))
 
     if suite == "conformance":
         # Conformance touches spec/, codegen/, conformance/, Rust/Go/Python SDKs,
         # crates/, and apps/softmax-mac/Surface/ fixtures. Skip only pure docs,
-        # standalone surface apps, release scripts, and deploy manifests.
+        # standalone surface apps, release scripts, deploy manifests, and JS skills.
         return path.startswith((
             "surfaces/",
             "deploy/",
             "release/",
             "spikes/",
+            "skills/",
         ))
 
     raise ValueError(f"Unknown CI suite: {suite}")

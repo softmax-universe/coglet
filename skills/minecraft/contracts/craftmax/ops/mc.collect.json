@@ -1,0 +1,80 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://softmax.com/craftmax/spec/v0.1/ops/mc.collect.json",
+  "title": "mc.collect params",
+  "description": "Optional collection from one normal visible nearest_blocks query snapshot (max 256 observations): filter block, deduplicate, descending y then x,z, max 96 candidates. Break up to count matching blocks via protected dig; drops go into the helper hand. No navigation or hidden search. Count counts blocks, not item drops. Snapshot exhaustion completes with explicit shortfall note. Foreign candidates skip before target reads; other failures stop with confirmed progress. New ID takes a fresh snapshot; duplicate ID replays.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "body",
+    "deadline_s",
+    "args"
+  ],
+  "properties": {
+    "body": {
+      "$ref": "../defs.json#/$defs/body_id"
+    },
+    "deadline_s": {
+      "$ref": "../defs.json#/$defs/deadline_s"
+    },
+    "args": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "block",
+        "count"
+      ],
+      "properties": {
+        "block": {
+          "$ref": "../defs.json#/$defs/resource_id"
+        },
+        "count": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 64
+        }
+      }
+    }
+  },
+  "$defs": {
+    "done": {
+      "type": "object",
+      "required": [
+        "status",
+        "code",
+        "evidence"
+      ],
+      "properties": {
+        "status": {
+          "const": "done"
+        },
+        "code": {
+          "const": "collected"
+        },
+        "evidence": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "changed",
+            "skipped",
+            "completed"
+          ],
+          "properties": {
+            "changed": {
+              "$ref": "../defs.json#/$defs/changed"
+            },
+            "skipped": {
+              "$ref": "../defs.json#/$defs/skipped"
+            },
+            "completed": {
+              "$ref": "../defs.json#/$defs/completed"
+            },
+            "held": {
+              "$ref": "../defs.json#/$defs/held_or_null"
+            }
+          }
+        }
+      }
+    }
+  }
+}
