@@ -400,6 +400,27 @@ impl FaceOrigin {
             )
             .unwrap();
         assert_eq!(serde_json::to_value(joined).unwrap(), saved);
+        let mut samples = 0;
+        assert!(matches!(
+            store.work_browser_receive_report(
+                w,
+                id,
+                executor,
+                registration,
+                executor_router,
+                browser,
+                &mut service,
+                &self.router,
+                &event,
+                || {
+                    samples += 1;
+                    clock(if samples == 3 { 209 } else { 210 })
+                },
+                || Ok(209),
+            ),
+            Err(coglet_hub::Error::DeadlineExceeded)
+        ));
+        assert_eq!(samples, 3);
         if self.mode == "restart-before-consume" {
             return saved;
         }

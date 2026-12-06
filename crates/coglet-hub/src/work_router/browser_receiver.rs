@@ -123,6 +123,7 @@ impl Store {
         mut clock: impl FnMut() -> WorkClock,
         mut origin_clock: impl FnMut() -> Result<u64>,
     ) -> Result<BrowserReportReceipt> {
+        let observed = std::cell::Cell::new(None);
         let receipt = self.work_browser_poll_report(
             witness,
             request,
@@ -132,6 +133,7 @@ impl Store {
                 let ready = executor
                     .browser_work_readiness(registration, executor_router, browser, request, time)
                     .map_err(|_| Error::Denied)?;
+                observed.set(Some(now));
                 Ok((now, ready))
             },
             |report| {
@@ -146,7 +148,14 @@ impl Store {
                     .map_err(|_| Error::Denied)
             },
         )??;
-        self.work_browser_ack_report(witness, &receipt, &clock())?;
+        let ack_clock = clock();
+        let admitted_clock = observed.get().ok_or(Error::Unavailable)?;
+        if ack_clock.unix_s < admitted_clock.unix_s
+            || ack_clock.logical_us < admitted_clock.logical_us
+        {
+            return Err(Error::DeadlineExceeded);
+        }
+        self.work_browser_ack_report(witness, &receipt, &ack_clock)?;
         Ok(receipt)
     }
 
