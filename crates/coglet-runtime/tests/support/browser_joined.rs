@@ -1141,6 +1141,15 @@ async fn run_compiled_browser_case(fault: Option<&Value>) {
                     assert!(matches!(result, Poll::Ready(Err(_))));
                 }
             }
+            let db = rusqlite::Connection::open(&path_b).unwrap();
+            let high: String = db
+                .query_row("SELECT high FROM scoped_memory_clock", [], |r| r.get(0))
+                .unwrap();
+            assert_eq!(
+                high,
+                (T0 + if stage == "expiry" { 1000 } else { 5 }).to_string()
+            );
+            drop(db);
             for reopened in [false, true] {
                 if reopened {
                     drop(b);

@@ -80,6 +80,10 @@ impl OutputGate {
     pub(crate) fn release_recorder(&self) {
         self.recorder.store(false, Ordering::SeqCst);
     }
+    #[cfg(all(test, feature = "private-ownership-foundation"))]
+    pub(crate) fn hold_browser_publication_for_test(&self) -> std::sync::MutexGuard<'_, ()> {
+        self.publication.lock().unwrap()
+    }
     pub fn state(&self) -> LeaseState {
         match self.state.load(Ordering::SeqCst) {
             CLOSED => LeaseState::Closed,
