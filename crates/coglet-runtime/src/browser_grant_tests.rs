@@ -21,6 +21,7 @@ fn registration() -> BrowserRegistration {
         device: "fixture".into(),
     }
 }
+#[cfg(all(unix, feature = "private-ownership-foundation"))]
 pub(crate) fn expires(session: &mut SurfaceSession, owner: &str, deadline: u64) {
     session.grants.get_mut(owner).unwrap()["expires"] = json!(deadline);
 }
