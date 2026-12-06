@@ -520,9 +520,19 @@ one real signed/apply operation and actual weak-owner retirement plus Linux WAL
 handle quiescence. It then uses cold native daemons, with each fresh Closed gate
 enabled only once under its own original stop obligation, to qualify healthy LKG.
 The SAME original Operator, authority, epoch and OS-domain source remain live.
-Its installed native probation is idle health (zero attempted/committed counters),
-not new surface-action execution during probation. This separate LKG-only control
+Its installed probation sends one schema-valid Gridbot event through the actual
+UID-bound surface and stock native scheduler, observes the emitted action, and
+requires attempted/committed counters to advance from zero to one while all
+failure counters remain zero through a current healthy completion. This proves
+publication, not physical-world execution or result delivery. This LKG-only control
 does not itself prove restore, crash recovery, Mac execution or final acceptance.
+`world_lifecycle::native_world_surface_lkg_then_budget_equality_restores_retained_code`
+joins that surface-driven stable LKG to a distinct compiled successor, native
+budget-threshold equality and an actual higher-generation retained-code restore
+receipt. The retired stable receiver's surface is not reused by the successor;
+its no-adapter cold composition retains the same effective grants. Deliberate
+budget failure still uses the direct installed-host seam, not surface-qualified
+failure injection; private-state preservation remains a protected fixture assertion.
 An initial composition failed at cold `recover_closed` before probation; its
 reports/applied receipt and failure log remain separate evidence, not retroactive
 success. Do not repin, reconstruct authority or rearm a consumed gate.

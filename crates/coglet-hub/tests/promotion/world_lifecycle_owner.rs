@@ -19,6 +19,9 @@ pub(super) async fn isolated_timeout_proof() {
 pub(super) async fn isolated_budget_proof() {
     isolated("world_lifecycle::budget_child").await;
 }
+pub(super) async fn isolated_surface_restore_proof() {
+    isolated("world_lifecycle::surface_restore_child").await;
+}
 async fn isolated(selector: &str) {
     let rendezvous = tempfile::tempdir().unwrap();
     let custody_path = rendezvous.path().join("custody");

@@ -40,7 +40,7 @@ async fn native_world_live_authority_qualifies_lkg_across_cold_receiver() {
 #[ignore = "private proof child; parent must reap producer threads before custody cleanup"]
 async fn proof_child() {
     assert!(std::env::var_os("COGLET_TEST_WORLD_LKG_CUSTODY").is_some());
-    proof(false, false, true).await;
+    proof(false, false, true, false).await;
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
@@ -55,7 +55,7 @@ async fn native_world_fresh_health_cannot_rescue_missed_probation_timeout() {
 #[ignore = "private timeout child; parent owns process-group cleanup"]
 async fn timeout_child() {
     assert!(std::env::var_os("COGLET_TEST_WORLD_LKG_CUSTODY").is_some());
-    proof(true, false, true).await;
+    proof(true, false, true, false).await;
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
@@ -70,7 +70,7 @@ async fn native_world_budget_equality_restores_retained_lkg() {
 #[ignore = "private budget child; parent owns process-group cleanup"]
 async fn budget_child() {
     assert!(std::env::var_os("COGLET_TEST_WORLD_LKG_CUSTODY").is_some());
-    proof(false, true, true).await;
+    proof(false, true, true, false).await;
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
@@ -88,7 +88,25 @@ async fn native_world_same_owner_apply_qualifies_healthy_lkg() {
 #[ignore = "private same-owner LKG proof child; parent owns process-group cleanup"]
 async fn same_owner_lkg_child() {
     assert!(std::env::var_os("COGLET_TEST_WORLD_LKG_CUSTODY").is_some());
-    proof(false, false, false).await;
+    proof(false, false, false, true).await;
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+#[ignore = "compiled surface-driven stable LKG followed by budget equality and actual retained restore; private-state review remains asserted"]
+async fn native_world_surface_lkg_then_budget_equality_restores_retained_code() {
+    tokio::time::timeout(
+        Duration::from_secs(240),
+        owner::isolated_surface_restore_proof(),
+    )
+    .await
+    .expect("bounded surface LKG and retained budget restore");
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+#[ignore = "private surface-restore child; parent owns process-group cleanup"]
+async fn surface_restore_child() {
+    assert!(std::env::var_os("COGLET_TEST_WORLD_LKG_CUSTODY").is_some());
+    proof(false, true, true, true).await;
 }
 
 #[path = "world_lifecycle_owner.rs"]
@@ -214,8 +232,13 @@ async fn connect(
     .expect("stock native enrollment");
     (session, server)
 }
-async fn proof(miss_observation: bool, budget_failure: bool, restore_after_lkg: bool) {
-    let exercise_surface = !miss_observation && !restore_after_lkg;
+async fn proof(
+    miss_observation: bool,
+    budget_failure: bool,
+    restore_after_lkg: bool,
+    exercise_surface: bool,
+) {
+    assert!(!exercise_surface || !miss_observation);
     let rendezvous = tempfile::tempdir().unwrap();
     let ready = rendezvous.path().join("ready");
     let child_log = std::fs::File::create(rendezvous.path().join("bootstrap.log")).unwrap();
@@ -353,6 +376,7 @@ async fn proof(miss_observation: bool, budget_failure: bool, restore_after_lkg: 
         .unwrap()
         .attach_installed_manifest(admission.clone())
         .unwrap();
+    let timed = Arc::new(authority_timing::TimedAuthority::new(authority.clone()));
     // Keep this ORIGINAL receiver live through all NEW-effect checks, signing,
     // encrypted send and actual receipt. No producer listener is bound here.
     let device_key = SecretKey::from_bytes(
@@ -421,7 +445,7 @@ async fn proof(miss_observation: bool, budget_failure: bool, restore_after_lkg: 
             "gates":authority.reports().collect::<Vec<_>>()}),
                 )
                 .unwrap(),
-                authority.clone(),
+                timed.clone(),
             )
             .await
             .unwrap(),
@@ -439,7 +463,7 @@ async fn proof(miss_observation: bool, budget_failure: bool, restore_after_lkg: 
                 )
                 .unwrap(),
                 basis,
-                authority.clone(),
+                timed.clone(),
             )
             .await
             .unwrap(),
@@ -482,7 +506,7 @@ async fn proof(miss_observation: bool, budget_failure: bool, restore_after_lkg: 
             &target,
             &operation,
             session.clone(),
-            authority.clone(),
+            timed.clone(),
             signer.clone(),
         )
         .await;
@@ -500,6 +524,7 @@ async fn proof(miss_observation: bool, budget_failure: bool, restore_after_lkg: 
         "original dispatch driver did not retire; SQL diagnostics deliberately skipped: {first_dispatch:?}"
     );
     let diagnostic = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+        timed.retain("dispatch");
         dispatch_observation::retain(
             &root,
             &db,
@@ -527,7 +552,7 @@ async fn proof(miss_observation: bool, budget_failure: bool, restore_after_lkg: 
                 &target,
                 &operation,
                 session.clone(),
-                authority.clone(),
+                timed.clone(),
                 signer.clone(),
             )
             .await
@@ -668,13 +693,14 @@ async fn proof(miss_observation: bool, budget_failure: bool, restore_after_lkg: 
     // persisted-report import, re-evaluation, fresh clock or deadline extension.
     let begin_started = std::time::Instant::now();
     let begin = kernel
-        .begin_promotion_probation(&supervisor, authority.clone())
+        .begin_promotion_probation(&supervisor, timed.clone())
         .await;
     let begin_elapsed = begin_started.elapsed().as_micros();
     if !matches!(begin, Ok(SupervisionDecision::Observing)) {
         // Failure-only diagnostics, AFTER the original decision. Never extend a
         // timeout, repeat probation begin or replace an authority to get green.
         let _ = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+            timed.retain("begin-refused");
             history::retain_refusal(&db, &operation);
             let guard: (String,String,String,bool,bool,bool) = db.query_row(
                 "SELECT s.boot,s.origin_ms,s.high_ms,c.pending,c.reported,s.faulted FROM promotion_clock_check c JOIN promotion_supervisor_clock s USING(singleton)",[],
@@ -693,6 +719,7 @@ async fn proof(miss_observation: bool, budget_failure: bool, restore_after_lkg: 
     }
     if miss_observation {
         history::missed_observation(&kernel, &supervisor, &db, &operation).await;
+        timed.retain("missed-observation");
         daemon.retire(&stop).await.unwrap();
         server.abort();
         let _ = server.await;
@@ -721,12 +748,14 @@ async fn proof(miss_observation: bool, budget_failure: bool, restore_after_lkg: 
             SupervisionDecision::Stable => break,
             other => {
                 let _ = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+                    timed.retain("check-refused");
                     history::retain_refusal(&db, &operation);
                 }));
                 panic!("authentic native probation refused: {other:?}");
             }
         }
     }
+    timed.retain("stable");
     let state: (String, String, String) = db
         .query_row(
             "SELECT generation,live_commit,state FROM promotion_state WHERE target=?1",
@@ -792,10 +821,16 @@ async fn proof(miss_observation: bool, budget_failure: bool, restore_after_lkg: 
             write(&evidence.join("surface-action.json"), surface_evidence);
         }
     }
+    drop(pilot);
     daemon.retire(&stop).await.unwrap();
     server.abort();
     let _ = server.await;
     if restore_after_lkg {
+        // B is killed and reaped above; its authenticated surface/WAL owner is
+        // gone. The successor uses the existing no-adapter cold composition,
+        // with IDENTICAL effective grants. Do not reuse B's stale socket or
+        // pretend that the deliberate direct-host failure is a surface action.
+        config.as_object_mut().unwrap().remove("adapter");
         restore::proof(
             &root,
             &config,
@@ -830,6 +865,8 @@ async fn proof(miss_observation: bool, budget_failure: bool, restore_after_lkg: 
         "authentic compiled Gridbot qualified retained LKG generation {generation}; original live Operator/clock across cold native receiver; one evaluation, one signature"
     );
 }
+#[path = "world_authority_timing.rs"]
+mod authority_timing;
 #[path = "world_cold_surface.rs"]
 mod cold_surface;
 #[path = "world_dispatch_observation.rs"]
