@@ -34,6 +34,7 @@ BUILD_TESTS = {
     "r3::operator::native_operator_authentication_build_and_gate_bindings_fail_closed",
     "r3::operator::native_operator_clock_regression_latches_and_deadline_is_not_extended",
     "r3::operator::native_operator_factory_signature_and_exact_done_result_are_required",
+    "r3::operator::native_operator_pending_factory_preserves_exact_reports_clocks_and_burn",
     "r3::operator::rejected_native_evaluation_is_terminal_and_wrong_environment_refuses",
     "r3::live::protected_r3_configuration_publishes_from_real_ci",
     "r3::r3_authority_races_and_retention_failure_leave_no_signed_artifact",
@@ -50,7 +51,7 @@ BUILD_TESTS = {
 RUNTIME_TESTS = {"published_r3_runtime_journal_fs_trap_payload_chain"}
 INSTALLED_TESTS = {"installed_r3_uses_authenticated_operator_and_exact_native_evaluation"}
 RUNTIME_FILES = {"runtime.json", "records.json", "runtime.log", "r3_runtime", "r3_runtime.build.jsonl", "rustc.txt", "Cargo.lock"}
-PUBLICATION_FILES = {"publication.json", "publication.patch", "step.wasm", "runtime-setup.json", "build.log"}
+PUBLICATION_FILES = {"publication.json", "publication.patch", "step.wasm", "runtime-setup.json", "build.log", "m3-world.log"}
 APPROVED_ENGINE = json.loads((Path(__file__).parent / "tests/build/qualified-ci.json").read_text())["runtime_engine"]
 
 
@@ -180,6 +181,11 @@ def publication():
     subprocess.run(["cargo", "build", "--locked", "-p", "coglet-transform", "--bins"], cwd=ROOT, check=True)
     run_inventory("build", out / "build.log", BUILD_TESTS)
     run_inventory("operator_saga", out / "operator-installed.log", INSTALLED_TESTS, exact=True)
+    world = subprocess.run(["bash", "scripts/check_m3_world.sh"], cwd=ROOT, capture_output=True, text=True)
+    (out / "m3-world.log").write_text(world.stdout + world.stderr)
+    print(world.stdout + world.stderr, flush=True)
+    world.check_returncode()
+    validate_report(world.stdout, {"native_world_operator_exact_build_rejection_and_immutable_custody"})
     seal(out, publication_files(out))
 
 

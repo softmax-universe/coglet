@@ -156,6 +156,7 @@ jobs:
       - uses: actions/checkout@v4
         with:
           ref: ${{ needs.source.outputs.sha }}
+      - uses: astral-sh/setup-uv@v6
       - name: Live protected R3 provisioning and signed publication (zero skips)
         if: needs.source.outputs.r3-required == 'true'
         env:
