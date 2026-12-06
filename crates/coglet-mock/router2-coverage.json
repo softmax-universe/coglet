@@ -1,0 +1,417 @@
+{
+  "protocol": "2.0",
+  "legacy_cases": {
+    "action-expired": {
+      "status": "implemented",
+      "replacement": "action-expired-current",
+      "method": "hub.actions",
+      "requirement": "Actual DeviceHandler receiver-epoch expiry at deadlines 0/1 under valid grants, exact original request and terminal rejection in strict original WAL before live-deadline and native counter healing controls; retries/conflicting ID and real grant expiry distinguished on both backends. Trusted-local raw sender seam; live control is unavailable, not qualified adapter dispatch or Kernel clock mapping."
+    },
+    "cross-owner-receipt": {
+      "status": "implemented",
+      "replacement": "receipt-cross-actor",
+      "method": "hub.receipt",
+      "requirement": "router2.0 not_found nondisclosure under full receipt and original-method actor grants; actual retained manage.patch receipt with independent reopened original SQL scope oracle"
+    },
+    "debug-inbox-protected": {
+      "status": "implemented",
+      "replacement": "manage-write-inbox-protected",
+      "method": "manage.write",
+      "requirement": "Actual DeviceHandler on both encrypted router backends; bounded no-disclosure error; positive control and independent original WAL unchanged-state oracle. Not sender-policy or native guest proof."
+    },
+    "debug-traversal": {
+      "status": "implemented",
+      "replacement": "manage-write-traversal",
+      "method": "manage.write",
+      "requirement": "Actual DeviceHandler on both encrypted router backends; bounded no-disclosure error; positive control and independent original WAL unchanged-state oracle. Not sender-policy or native guest proof."
+    },
+    "enroll-expired": {
+      "status": "implemented",
+      "replacement": "enroll-expired",
+      "method": "hub.enroll"
+    },
+    "enroll-one-use": {
+      "status": "implemented",
+      "replacement": "enroll-one-use",
+      "method": "hub.enroll"
+    },
+    "enroll-reconnect": {
+      "status": "implemented",
+      "replacement": "enroll-reconnect",
+      "method": "hub.enroll"
+    },
+    "enroll-unsupported-version": {
+      "status": "implemented",
+      "replacement": "enroll-unsupported-version",
+      "method": "hub.enroll"
+    },
+    "enroll-window-closed": {
+      "status": "implemented",
+      "replacement": "enroll-window-closed",
+      "method": "hub.enroll"
+    },
+    "enroll-wrong-node": {
+      "status": "implemented",
+      "replacement": "enroll-wrong-node",
+      "method": "hub.enroll"
+    },
+    "event-batch-dedup": {
+      "status": "implemented",
+      "replacement": "event-batch-dedup",
+      "method": "hub.events"
+    },
+    "event-coglet-forged-event": {
+      "status": "implemented",
+      "replacement": "event-coglet-forged-event",
+      "method": "hub.events"
+    },
+    "event-empty-probe": {
+      "status": "implemented",
+      "replacement": "event-empty-probe",
+      "method": "hub.events"
+    },
+    "event-foreign-coglet": {
+      "status": "implemented",
+      "replacement": "event-foreign-coglet",
+      "method": "hub.events"
+    },
+    "event-gap": {
+      "status": "implemented",
+      "replacement": "event-gap",
+      "method": "hub.events"
+    },
+    "event-offset-conflict": {
+      "status": "implemented",
+      "replacement": "event-offset-conflict",
+      "method": "hub.events"
+    },
+    "event-retry-a-after-b": {
+      "status": "implemented",
+      "replacement": "event-retry-a-after-b",
+      "method": "hub.events"
+    },
+    "event-runtime-wake": {
+      "status": "implemented",
+      "replacement": "event-runtime-wake",
+      "method": "hub.events"
+    },
+    "event-source-gap": {
+      "status": "implemented",
+      "replacement": "event-source-gap",
+      "method": "hub.events"
+    },
+    "event-source-repeat": {
+      "status": "implemented",
+      "replacement": "event-source-repeat",
+      "method": "hub.events"
+    },
+    "fetch-actor-isolation": {
+      "status": "implemented",
+      "replacement": "tail-foreign-actor",
+      "method": "manage.tail_log",
+      "requirement": "foreign hub actor permission_denied on real manage.tail_log; independently reopened WAL bytes undisclosed and unchanged"
+    },
+    "fetch-ended-ticket": {
+      "status": "implemented",
+      "replacement": "tail-ended-ticket",
+      "method": "manage.tail_log",
+      "requirement": "Actual DeviceHandler on both encrypted router backends; bounded no-disclosure error; positive control and independent original WAL unchanged-state oracle. Not sender-policy or native guest proof."
+    },
+    "fetch-logs-catch-up": {
+      "status": "implemented",
+      "replacement": "tail-catch-up",
+      "method": "manage.tail_log",
+      "requirement": "new committed JSONL append continues the cursor; independent reopened WAL highwater/bytes oracle"
+    },
+    "fetch-logs-equal-conflict": {
+      "status": "implemented",
+      "replacement": "tail-above-highwater",
+      "method": "manage.tail_log",
+      "requirement": "from_offset strictly above independently derived highwater is invalid_argument on both backends"
+    },
+    "fetch-logs-identical": {
+      "status": "implemented",
+      "replacement": "tail-identical-jsonl",
+      "method": "manage.tail_log",
+      "requirement": "real ordered compact JSONL including Unicode paths; independent reopened WAL bytes"
+    },
+    "fetch-logs-older": {
+      "status": "implemented",
+      "replacement": "tail-partial-cursor",
+      "method": "manage.tail_log",
+      "requirement": "resume inside the ordered stream; concatenate raw chunks; independent reopened WAL bytes"
+    },
+    "fetch-missing-ticket": {
+      "status": "implemented",
+      "replacement": "tail-missing-ticket",
+      "method": "manage.tail_log",
+      "requirement": "Actual DeviceHandler on both encrypted router backends; bounded no-disclosure error; positive control and independent original WAL unchanged-state oracle. Not sender-policy or native guest proof."
+    },
+    "fetch-published-catch-up": {
+      "status": "implemented",
+      "replacement": "installed-successor-catch-up",
+      "evidence": "Actual signed installed manage.patch CAS plus original read-only SQL/WAL before and after handler reopen; not native build, daemon crash, or sender-policy proof."
+    },
+    "fetch-published-equal-conflict": {
+      "status": "implemented",
+      "replacement": "installed-equal-generation-conflict",
+      "evidence": "Actual signed installed manage.patch CAS plus original read-only SQL/WAL before and after handler reopen; not native build, daemon crash, or sender-policy proof."
+    },
+    "fetch-published-identical": {
+      "status": "implemented",
+      "replacement": "installed-identical-retry",
+      "evidence": "Actual signed installed manage.patch CAS plus original read-only SQL/WAL before and after handler reopen; not native build, daemon crash, or sender-policy proof."
+    },
+    "fetch-published-older": {
+      "status": "implemented",
+      "replacement": "installed-older-generation-conflict",
+      "evidence": "Actual signed installed manage.patch CAS plus original read-only SQL/WAL before and after handler reopen; not native build, daemon crash, or sender-policy proof."
+    },
+    "fetch-scoped-allowed": {
+      "status": "implemented",
+      "replacement": "tail-scoped-allowed",
+      "method": "manage.tail_log",
+      "requirement": "Actual DeviceHandler on both encrypted router backends; bounded no-disclosure error; positive control and independent original WAL unchanged-state oracle. Not sender-policy or native guest proof."
+    },
+    "git-bundle-hash-mismatch": {
+      "status": "implemented",
+      "replacement": "patch-hash-mismatch",
+      "method": "manage.patch",
+      "requirement": "actual raw encrypted transfer into DeviceHandler through both router listeners; exact reopened original receipt, staging bytes, watermark, audit and cleanup oracle"
+    },
+    "git-invalid-signature": {
+      "status": "implemented",
+      "replacement": "patch-invalid-signature",
+      "method": "manage.patch",
+      "requirement": "actual raw encrypted transfer into DeviceHandler through both router listeners; exact reopened original receipt, staging bytes, watermark, audit and cleanup oracle"
+    },
+    "git-offset-gap": {
+      "status": "implemented",
+      "replacement": "patch-offset-gap",
+      "method": "manage.patch",
+      "requirement": "actual raw encrypted transfer into DeviceHandler through both router listeners; exact reopened original receipt, staging bytes, watermark, audit and cleanup oracle"
+    },
+    "git-push-activate": {
+      "status": "pending",
+      "method": "manage.patch",
+      "requirement": "real signed patch transfer, staging/install or negative admission with unchanged durable state"
+    },
+    "health-minimal": {
+      "status": "implemented",
+      "replacement": "health-minimal",
+      "method": "hub.health"
+    },
+    "inbox-boundary-queued": {
+      "status": "implemented",
+      "replacement": "native-inbox-boundary-queued",
+      "method": "hub.inbox / hub.cancel",
+      "requirement": "Actual native WAMR unresolved manage.step fences application on BOTH encrypted Kernel/MockHub links. Full original-WAL receiver ledger/audit checkpoints before healing require queued admission, actor-isolated cancellation and exact retries, no inbox append in ANY intermediate frame; actual native completion then immutable cancel retry before/after real receiver reopen. Raw trusted-local sender seam, not Kernel sender policy."
+    },
+    "inbox-conflicting-id": {
+      "status": "implemented",
+      "replacement": "manage-inbox-conflicting-id",
+      "method": "hub.inbox",
+      "requirement": "Actual receiver on both encrypted router backends; independent original-WAL complete receipt/intent/message/audit/staged bytes and exactly one queued wake; handler+authority+WAL reopen for dedup. Not daemon crash or native guest proof."
+    },
+    "inbox-durable-dedup": {
+      "status": "implemented",
+      "replacement": "manage-inbox-durable-dedup",
+      "method": "hub.inbox",
+      "requirement": "Actual receiver on both encrypted router backends; independent original-WAL complete receipt/intent/message/audit/staged bytes and exactly one queued wake; handler+authority+WAL reopen for dedup. Not daemon crash or native guest proof."
+    },
+    "lifecycle-start-stop": {
+      "status": "implemented",
+      "replacement": "native-lifecycle-start-stop",
+      "method": "hub.* / manage.*",
+      "requirement": "Actual hub.start/manage.pause/manage.step (or hub.stop) through both encrypted router backends into DeviceHandler with the qualified coglet-counter in native WAMR; independent original-WAL oracle for /data/count, /logs stream, committed journal steps and lifecycle/receiver receipts. Raw trusted-local sender seam: not Kernel sender policy."
+    },
+    "pause-single-step": {
+      "status": "implemented",
+      "replacement": "native-pause-single-step",
+      "method": "hub.* / manage.*",
+      "requirement": "Actual hub.start/manage.pause/manage.step (or hub.stop) through both encrypted router backends into DeviceHandler with the qualified coglet-counter in native WAMR; independent original-WAL oracle for /data/count, /logs stream, committed journal steps and lifecycle/receiver receipts. Raw trusted-local sender seam: not Kernel sender policy."
+    },
+    "publish-rewrite-failure-no-promotion": {
+      "status": "pending",
+      "method": "manage.patch",
+      "requirement": "qualified build/sign/patch/replay through actual receiver and retained artifact custody"
+    },
+    "publish-rewrite-record-and-replay": {
+      "status": "pending",
+      "method": "manage.patch",
+      "requirement": "qualified build/sign/patch/replay through actual receiver and retained artifact custody"
+    },
+    "publish-rewrite-substitution-rejected": {
+      "status": "pending",
+      "method": "manage.patch",
+      "requirement": "qualified build/sign/patch/replay through actual receiver and retained artifact custody"
+    },
+    "queue-backpressure": {
+      "status": "implemented",
+      "replacement": "native-queue-backpressure",
+      "method": "hub.inbox",
+      "requirement": "255 actual QUIC inbox admissions plus native WAMR step occupy 256 slots; complete retryable overflow refusal with unchanged original WAL; independent all-frame original custody, FIFO materialization, receipt and audit oracle before/after actual guest completion on both backends"
+    },
+    "read-actor-isolation": {
+      "status": "implemented",
+      "replacement": "manage-read-actor-isolation",
+      "method": "manage.read",
+      "requirement": "current router2.0 canonical method through actual DeviceHandler on both backends; Python-computed snapshot hash; independent reopened WAL state proves denial had no effect"
+    },
+    "read-ended-ticket": {
+      "status": "implemented",
+      "replacement": "manage-read-ended-ticket",
+      "method": "manage.read",
+      "requirement": "current router2.0 canonical method through actual DeviceHandler on both backends; Python-computed snapshot hash; independent reopened WAL state proves denial had no effect"
+    },
+    "read-grant-is-not-write": {
+      "status": "implemented",
+      "replacement": "manage-read-grant-is-not-write",
+      "method": "manage.read",
+      "requirement": "current router2.0 canonical method through actual DeviceHandler on both backends; Python-computed snapshot hash; independent reopened WAL state proves denial had no effect"
+    },
+    "read-missing-ticket": {
+      "status": "implemented",
+      "replacement": "manage-read-missing-ticket",
+      "method": "manage.read",
+      "requirement": "current router2.0 canonical method through actual DeviceHandler on both backends; Python-computed snapshot hash; independent reopened WAL state proves denial had no effect"
+    },
+    "read-scoped-allowed": {
+      "status": "implemented",
+      "replacement": "manage-read-scoped-allowed",
+      "method": "manage.read",
+      "requirement": "current router2.0 canonical method through actual DeviceHandler on both backends; Python-computed snapshot hash; independent reopened WAL state proves denial had no effect"
+    },
+    "single-step-requires-pause": {
+      "status": "implemented",
+      "replacement": "native-single-step-requires-pause",
+      "method": "hub.* / manage.*",
+      "requirement": "Actual hub.start/manage.pause/manage.step (or hub.stop) through both encrypted router backends into DeviceHandler with the qualified coglet-counter in native WAMR; independent original-WAL oracle for /data/count, /logs stream, committed journal steps and lifecycle/receiver receipts. Raw trusted-local sender seam: not Kernel sender policy."
+    },
+    "start-before-enroll": {
+      "status": "implemented",
+      "replacement": "start-before-enroll",
+      "method": "hub.start"
+    },
+    "start-missing-capability": {
+      "status": "implemented",
+      "replacement": "native-start-missing-required-grant",
+      "method": "hub.start",
+      "requirement": "Actual DeviceHandler on both router backends: capable signed-install native counter control precedes independent capable install with full catalog, lifecycle authority and delegation, withdrawing only manifest-required test.echo grant; exact nonretryable permission_denied, original WAL/full SQL unchanged before forwarding, no start receipt/execution and original-ID retry. Catalog withdrawal remains distinct supplemental unavailable proof. Trusted-local sender seam, not Kernel sender policy."
+    },
+    "status-actor-isolation": {
+      "status": "implemented",
+      "replacement": "manage-status-actor-isolation",
+      "method": "hub.status",
+      "requirement": "current router2.0 canonical method through actual DeviceHandler on both backends; Python-computed snapshot hash; independent reopened WAL state proves denial had no effect"
+    },
+    "status-ended-ticket": {
+      "status": "implemented",
+      "replacement": "manage-status-ended-ticket",
+      "method": "hub.status",
+      "requirement": "current router2.0 canonical method through actual DeviceHandler on both backends; Python-computed snapshot hash; independent reopened WAL state proves denial had no effect"
+    },
+    "status-missing-ticket": {
+      "status": "implemented",
+      "replacement": "manage-status-missing-ticket",
+      "method": "hub.status",
+      "requirement": "current router2.0 canonical method through actual DeviceHandler on both backends; Python-computed snapshot hash; independent reopened WAL state proves denial had no effect"
+    },
+    "status-scoped-allowed": {
+      "status": "implemented",
+      "replacement": "manage-status-scoped-allowed",
+      "method": "hub.status",
+      "requirement": "current router2.0 canonical method through actual DeviceHandler on both backends; Python-computed snapshot hash; independent reopened WAL state proves denial had no effect"
+    },
+    "unknown-receipt": {
+      "status": "implemented",
+      "replacement": "receipt-unknown",
+      "method": "hub.receipt",
+      "requirement": "router2.0 not_found nondisclosure under full receipt and original-method actor grants; actual retained manage.patch receipt with independent reopened original SQL scope oracle"
+    },
+    "write-stale-snapshot": {
+      "status": "implemented",
+      "replacement": "manage-write-stale-snapshot",
+      "method": "manage.write",
+      "requirement": "current router2.0 canonical method through actual DeviceHandler on both backends; Python-computed snapshot hash; independent reopened WAL state proves denial had no effect"
+    }
+  },
+  "additional_pending": [
+    "all-method-positive-relay-and-exact-grants",
+    "queued-revocation-and-crash-atomicity",
+    "saturated-stream-control-fairness",
+    "signed-patch-build-provenance-replay",
+    "removed-method-and-version-refusal"
+  ],
+  "additional_implemented": {
+    "original-actor-ticket-receipt-reopen": [
+      "original-actor-ticket-receipt-reopen"
+    ]
+  },
+  "supplemental_cases": [
+    "manage-write-applied-retry",
+    "manage-write-path-limits",
+    "manage-write-wal-reopen",
+    "patch-staging-retry",
+    "receipt-original-scope",
+    "tail-cumulative-credit",
+    "tail-wal-reopen",
+    "refusal-removed-before-enroll-git-fetch",
+    "refusal-removed-before-enroll-git-push",
+    "refusal-removed-before-enroll-git-refs",
+    "refusal-removed-enrolled-git-fetch",
+    "refusal-removed-enrolled-git-push",
+    "refusal-removed-enrolled-git-refs",
+    "refusal-version-obsolete-not-consumed",
+    "refusal-version-obsolete-then-2-0-control",
+    "refusal-version-reenroll-obsolete",
+    "manage-step-requires-pause",
+    "native-start-missing-capability",
+    "runtime-alias-pause-cutoff",
+    "runtime-alias-pause-missing-clock",
+    "runtime-alias-read-before-cutoff",
+    "runtime-alias-read-cutoff",
+    "runtime-alias-read-missing-clock",
+    "runtime-alias-step-cutoff",
+    "runtime-alias-step-missing-clock",
+    "runtime-alias-write-canonical-retry",
+    "runtime-alias-write-cutoff",
+    "runtime-alias-write-missing-clock",
+    "runtime-removed-git-fetch",
+    "runtime-removed-git-push",
+    "runtime-removed-git-refs",
+    "runtime-alias-pause-actor-isolation",
+    "runtime-alias-pause-ended-ticket",
+    "runtime-alias-pause-missing-ticket",
+    "runtime-alias-pause-read-only-actor",
+    "runtime-alias-read-actor-isolation",
+    "runtime-alias-read-ended-ticket",
+    "runtime-alias-read-missing-ticket",
+    "runtime-alias-read-scoped-allowed",
+    "runtime-alias-step-actor-isolation",
+    "runtime-alias-step-ended-ticket",
+    "runtime-alias-step-missing-ticket",
+    "runtime-alias-step-read-only-actor",
+    "runtime-alias-write-actor-isolation",
+    "runtime-alias-write-ended-ticket",
+    "runtime-alias-write-missing-ticket",
+    "runtime-alias-write-read-only-actor",
+    "native-alias-pause-step-canonical-retry",
+    "refusal-router-alias-pause-before-cutoff",
+    "refusal-router-alias-pause-cutoff",
+    "refusal-router-alias-pause-missing-clock",
+    "refusal-router-alias-read-before-cutoff",
+    "refusal-router-alias-read-cutoff",
+    "refusal-router-alias-read-missing-clock",
+    "refusal-router-alias-step-before-cutoff",
+    "refusal-router-alias-step-cutoff",
+    "refusal-router-alias-step-missing-clock",
+    "refusal-router-alias-write-before-cutoff",
+    "refusal-router-alias-write-cutoff",
+    "refusal-router-alias-write-missing-clock",
+    "manage-read-expired-scope",
+    "manage-read-stale-generation-scope",
+    "manage-read-revoked-grant",
+    "manage-read-revoked-delegation"
+  ]
+}

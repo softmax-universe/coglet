@@ -1,0 +1,195 @@
+{
+  "name": "native-lifecycle-start-stop",
+  "peer_role": "hub",
+  "fixtures": [
+    "hub2.native-lifecycle-start-stop"
+  ],
+  "description": "Actual hub.start loads the qualified native guest, status is running, retry returns the original receipt, hub.stop stops it; no guest step is entered. Durable lifecycle receipts and recovery authority are checked.",
+  "timeout_ms": 30000,
+  "steps": [
+    {
+      "send": {
+        "correlation_id": "30303030303030303030303030303030",
+        "method": "hub.start",
+        "target": "coglet:ed4928c628d1c2c6eae90338905995612959273a5c63f93636c14614ac8737d1",
+        "params": {},
+        "context": {
+          "actor": "hub:8139770ea87d175f56a35466c34c7ecccb8d8a91b4ee37a25df60f5b8fc9b394"
+        },
+        "timeout_ms": 2000
+      }
+    },
+    {
+      "match": {
+        "correlation_id": "30303030303030303030303030303030",
+        "type": "reply",
+        "result.operation_id": "30303030303030303030303030303030",
+        "result.state": "applied",
+        "result.error": null,
+        "result.step": 0
+      },
+      "within_ms": 8000
+    },
+    {
+      "send": {
+        "correlation_id": "31313131313131313131313131313131",
+        "method": "hub.status",
+        "target": "coglet:ed4928c628d1c2c6eae90338905995612959273a5c63f93636c14614ac8737d1",
+        "params": {},
+        "context": {
+          "actor": "hub:8139770ea87d175f56a35466c34c7ecccb8d8a91b4ee37a25df60f5b8fc9b394"
+        },
+        "timeout_ms": 2000
+      }
+    },
+    {
+      "match": {
+        "correlation_id": "31313131313131313131313131313131",
+        "type": "reply",
+        "result.state": "running",
+        "result.pending": 0,
+        "result.step": 0,
+        "result.generation": 5
+      },
+      "within_ms": 8000
+    },
+    {
+      "send": {
+        "correlation_id": "30303030303030303030303030303030",
+        "method": "hub.start",
+        "target": "coglet:ed4928c628d1c2c6eae90338905995612959273a5c63f93636c14614ac8737d1",
+        "params": {},
+        "context": {
+          "actor": "hub:8139770ea87d175f56a35466c34c7ecccb8d8a91b4ee37a25df60f5b8fc9b394"
+        },
+        "timeout_ms": 2000
+      }
+    },
+    {
+      "match": {
+        "correlation_id": "30303030303030303030303030303030",
+        "type": "reply",
+        "result.operation_id": "30303030303030303030303030303030",
+        "result.state": "applied",
+        "result.error": null,
+        "result.step": 0
+      },
+      "within_ms": 8000
+    },
+    {
+      "send": {
+        "correlation_id": "32323232323232323232323232323232",
+        "method": "hub.stop",
+        "target": "coglet:ed4928c628d1c2c6eae90338905995612959273a5c63f93636c14614ac8737d1",
+        "params": {},
+        "context": {
+          "actor": "hub:8139770ea87d175f56a35466c34c7ecccb8d8a91b4ee37a25df60f5b8fc9b394"
+        },
+        "timeout_ms": 2000
+      }
+    },
+    {
+      "match": {
+        "correlation_id": "32323232323232323232323232323232",
+        "type": "reply",
+        "result.operation_id": "32323232323232323232323232323232",
+        "result.state": "applied",
+        "result.error": null,
+        "result.step": 0
+      },
+      "within_ms": 8000
+    },
+    {
+      "send": {
+        "correlation_id": "33333333333333333333333333333333",
+        "method": "hub.status",
+        "target": "coglet:ed4928c628d1c2c6eae90338905995612959273a5c63f93636c14614ac8737d1",
+        "params": {},
+        "context": {
+          "actor": "hub:8139770ea87d175f56a35466c34c7ecccb8d8a91b4ee37a25df60f5b8fc9b394"
+        },
+        "timeout_ms": 2000
+      }
+    },
+    {
+      "match": {
+        "correlation_id": "33333333333333333333333333333333",
+        "type": "reply",
+        "result.state": "stopped",
+        "result.pending": 0,
+        "result.step": 0,
+        "result.generation": 5
+      },
+      "within_ms": 8000
+    },
+    {
+      "send": {
+        "correlation_id": "32323232323232323232323232323232",
+        "method": "hub.stop",
+        "target": "coglet:ed4928c628d1c2c6eae90338905995612959273a5c63f93636c14614ac8737d1",
+        "params": {},
+        "context": {
+          "actor": "hub:8139770ea87d175f56a35466c34c7ecccb8d8a91b4ee37a25df60f5b8fc9b394"
+        },
+        "timeout_ms": 2000
+      }
+    },
+    {
+      "match": {
+        "correlation_id": "32323232323232323232323232323232",
+        "type": "reply",
+        "result.operation_id": "32323232323232323232323232323232",
+        "result.state": "applied",
+        "result.error": null,
+        "result.step": 0
+      },
+      "within_ms": 8000
+    },
+    {
+      "send": {
+        "correlation_id": "30303030303030303030303030303030",
+        "method": "hub.start",
+        "target": "coglet:ed4928c628d1c2c6eae90338905995612959273a5c63f93636c14614ac8737d1",
+        "params": {},
+        "context": {
+          "actor": "hub:8139770ea87d175f56a35466c34c7ecccb8d8a91b4ee37a25df60f5b8fc9b394"
+        },
+        "timeout_ms": 2000
+      }
+    },
+    {
+      "match": {
+        "correlation_id": "30303030303030303030303030303030",
+        "type": "reply",
+        "result.operation_id": "30303030303030303030303030303030",
+        "result.state": "applied",
+        "result.error": null,
+        "result.step": 0
+      },
+      "within_ms": 8000
+    },
+    {
+      "send": {
+        "correlation_id": "34343434343434343434343434343434",
+        "method": "hub.status",
+        "target": "coglet:ed4928c628d1c2c6eae90338905995612959273a5c63f93636c14614ac8737d1",
+        "params": {},
+        "context": {
+          "actor": "hub:8139770ea87d175f56a35466c34c7ecccb8d8a91b4ee37a25df60f5b8fc9b394"
+        },
+        "timeout_ms": 2000
+      }
+    },
+    {
+      "match": {
+        "correlation_id": "34343434343434343434343434343434",
+        "type": "reply",
+        "result.state": "stopped",
+        "result.pending": 0,
+        "result.step": 0,
+        "result.generation": 5
+      },
+      "within_ms": 8000
+    }
+  ]
+}

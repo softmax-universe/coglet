@@ -1,0 +1,1690 @@
+{
+  "name": "original-actor-ticket-receipt-reopen",
+  "peer_role": "hub",
+  "fixtures": [
+    "hub2.original-actor-ticket-receipt-reopen"
+  ],
+  "description": "Original coglet actor/ticket receipts for preinstall patch, install and installed delta; fully authorized foreign actor/ticket/absent-ticket/target and unknown ID nondisclosure, exact retry and real receiver/Authority/WAL reopen; original-method expiry and durable ticket end are distinct. No daemon crash or sender-policy claim.",
+  "timeout_ms": 120000,
+  "steps": [
+    {
+      "send": {
+        "correlation_id": "01010101010101010101010101010101",
+        "method": "manage.patch",
+        "target": "coglet:ed4928c628d1c2c6eae90338905995612959273a5c63f93636c14614ac8737d1",
+        "params": {
+          "size": 2101,
+          "sha256": "db0dd73b5608c9f8633229485c80806178bf618f77ebe9cd261fec7080728518"
+        },
+        "context": {
+          "actor": "coglet:ed4928c628d1c2c6eae90338905995612959273a5c63f93636c14614ac8737d1",
+          "ticket": "a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0"
+        },
+        "timeout_ms": 10000
+      }
+    },
+    {
+      "match": {
+        "type": "credit",
+        "correlation_id": "01010101010101010101010101010101",
+        "bytes": 2101
+      },
+      "within_ms": 4000
+    },
+    {
+      "send": {
+        "type": "chunk",
+        "correlation_id": "01010101010101010101010101010101",
+        "offset": 0,
+        "hex": "a46566696c657383a264706174686d62696e2f737465702e7761736d65627974657378a43030363137333664303130303030303030313066303236303031376630313766363030353766376637653765376530313766303330333032303030313035303430313031303130323037316630333036366436353664366637323739303230303039363136323639356636313663366336663633303030303036363836313665363436633635303030313061306230323034303034313030306230343030343130303062a26470617468756275696c642f70726f76656e616e63652e63626f726562797465737903e66137363737363635373237333639366636653633333232653330366237333666373537323633363535663734373236353635373834303631363136313631363136313631363136313631363136313631363136313631363136313631363136313631363136313631363136313631363136313631363136313631363136313631363136313631363136313631363136313631363136313631363136313631363136313631363136313631363136313631363136313631366437303666366336393633373935663733363836313332333533363738343036333633363336333633363336333633363336333633363336333633363336333633363336333633363336333633363336333633363336333633363336333633363336333633363336333633363336333633363336333633363336333633363336333633363336333633363336333633363336333633363336333633363336333664373236353633363937303635356637333638363133323335333637383430363236323632363236323632363236323632363236323632363236323632363236323632363236323632363236323632363236323632363236323632363236323632363236323632363236323632363236323632363236323632363236323632363236323632363236323632363236323632363236323632363236323632363236663666373236393637363936653631366335663733363836313332333533363738343033333335333633343334333636333636363536323334363133343635333933383635333736333636333433383335333436323334363333343330333333363333363236323330363136333338363536343338333633373332363133393332333833353330333136313631333433343336333036323635333933343331363136313730373236353737373236393734373436353665356637333638363133323335333637383430333333353336333433343336363336363635363233343631333436353339333836353337363336363334333833353334363233343633333433303333333633333632363233303631363333383635363433383336333733323631333933323338333533303331363136313334333433363330363236353339333433313631363137303734373236313665373336363666373236643566373336383631333233353336373834303634363436343634363436343634363436343634363436343634363436343634363436343634363436343634363436343634363436343634363436343634363436343634363436343634363436343634363436343634363436343634363436343634363436343634363436343634363436343634363436343634363436343634a264706174686d6d616e69666573742e6a736f6e65627974657379026237623232373636353732373336393666366532323361323233313265333032323263323236393634323233613232363336663637366336353734336136353634333433393332333836333336333233383634333136333332363333363635363136353339333033333333333833393330333533393339333533363331333233393335333933323337333336313335363333363333363633393333333633333336363333313334333633313334363136333338333733333337363433313232326332323733373536323733363337323639373037343639366636653733323233613562356432633232373236353731373536393732363536343566363336313730363136323639366336393734363936353733323233613562356432633232363537383633366337353733363937363635356636663735373437303735373437333232336135623564326332323632373536343637363537343733323233613762323236333666366437303735373436353232336133313330333033303330326332323633366636643730373537343635356636643666363436353232336132323636363937383734373537323635326536393665373436353732373037323635373436353732323232633232366436353664366637323739356637303631363736353733323233613332326332323737363136633663356637343639366436353566373537333232336133323330333033303330333033303263323236643631373835663635373636353665373437333232336133313336326332323638366637333734356636323739373436353733323233613336333533353333333637643764687265766973696f6e784034663336623962653536363864343439346463656337356164623031333264316231626635316564346138663936663838393363643963643530373361636235697369676e6174757265788063386365323262383836643963613666633235343462326435393138313934356465333338306661303163306165666465343338343631393066666132306139613962393736643963366330663633303032313539656361626638386532366437643565323562613862333463656237623033666464313633383633666630666a67656e65726174696f6e05"
+      }
+    },
+    {
+      "send": {
+        "type": "end",
+        "correlation_id": "01010101010101010101010101010101"
+      }
+    },
+    {
+      "match": {
+        "type": "reply",
+        "correlation_id": "01010101010101010101010101010101",
+        "result": {
+          "operation_id": "01010101010101010101010101010101",
+          "state": "applied",
+          "step": 0,
+          "error": null
+        }
+      },
+      "within_ms": 4000
+    },
+    {
+      "send": {
+        "correlation_id": "02020202020202020202020202020202",
+        "method": "hub.install",
+        "target": "coglet:ed4928c628d1c2c6eae90338905995612959273a5c63f93636c14614ac8737d1",
+        "params": {
+          "initial": "4f36b9be5668d4494dcec75adb0132d1b1bf51ed4a8f96f8893cd9cd5073acb5",
+          "delegation": {
+            "statement": {
+              "purpose": "delegation",
+              "hub": "8139770ea87d175f56a35466c34c7ecccb8d8a91b4ee37a25df60f5b8fc9b394",
+              "device": "6e7a1cdd29b0b78fd13af4c5598feff4ef2a97166e3ca6f2e4fbfccd80505bf1",
+              "coglet": "coglet:ed4928c628d1c2c6eae90338905995612959273a5c63f93636c14614ac8737d1",
+              "generation": 9,
+              "expires": 1800001000,
+              "methods": [
+                "manage.patch",
+                "hub.install",
+                "hub.receipt",
+                "hub.status"
+              ]
+            },
+            "signer": "ed4928c628d1c2c6eae90338905995612959273a5c63f93636c14614ac8737d1",
+            "signature": "82a9da22f21e247aa40510db64d363a0b66a3a3386b5d82825a116429509e32eff9f28fb53e13c98c1d4f7ca5ed329d270d93e6994c744d0c631afb2e2633000"
+          }
+        },
+        "context": {
+          "actor": "coglet:ed4928c628d1c2c6eae90338905995612959273a5c63f93636c14614ac8737d1",
+          "ticket": "a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0"
+        },
+        "timeout_ms": 10000
+      }
+    },
+    {
+      "match": {
+        "type": "reply",
+        "correlation_id": "02020202020202020202020202020202",
+        "result.operation_id": "02020202020202020202020202020202",
+        "result.state": "applied",
+        "result.error": null
+      },
+      "within_ms": 4000
+    },
+    {
+      "send": {
+        "correlation_id": "03030303030303030303030303030303",
+        "method": "hub.status",
+        "target": "coglet:ed4928c628d1c2c6eae90338905995612959273a5c63f93636c14614ac8737d1",
+        "params": {},
+        "context": {
+          "actor": "coglet:ed4928c628d1c2c6eae90338905995612959273a5c63f93636c14614ac8737d1",
+          "ticket": "a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0"
+        },
+        "timeout_ms": 10000
+      }
+    },
+    {
+      "match": {
+        "type": "reply",
+        "correlation_id": "03030303030303030303030303030303",
+        "result.state": "stopped",
+        "result.pending": 0,
+        "result.step": 0,
+        "result.generation": 5,
+        "result.live_tree": "4f36b9be5668d4494dcec75adb0132d1b1bf51ed4a8f96f8893cd9cd5073acb5"
+      },
+      "within_ms": 4000
+    },
+    {
+      "send": {
+        "correlation_id": "10101010101010101010101010101010",
+        "method": "manage.patch",
+        "target": "coglet:ed4928c628d1c2c6eae90338905995612959273a5c63f93636c14614ac8737d1",
+        "params": {
+          "size": 352,
+          "sha256": "c9f9f6244cc62e61b0c1b03914219e2985f688cb8fc182ccc127d421c6494ee3"
+        },
+        "context": {
+          "actor": "coglet:ed4928c628d1c2c6eae90338905995612959273a5c63f93636c14614ac8737d1",
+          "ticket": "a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0"
+        },
+        "timeout_ms": 10000
+      }
+    },
+    {
+      "match": {
+        "type": "credit",
+        "correlation_id": "10101010101010101010101010101010",
+        "bytes": 352
+      },
+      "within_ms": 4000
+    },
+    {
+      "send": {
+        "type": "chunk",
+        "correlation_id": "10101010101010101010101010101010",
+        "offset": 0,
+        "hex": "a564626173657840346633366239626535363638643434393464636563373561646230313332643162316266353165643461386639366638383933636439636435303733616362356566696c657381a26470617468677061796c6f61646562797465737818373436393633366236353734326436663737366536353634687265766973696f6e784030353636326331653333306638666631613938363436376134353364653662376164636665643532643639356431343665366235396434666362663739373735697369676e6174757265788038346432653164663337363538613438383264656362316531623732316330633861616635336565376333333435386465306238333261316531663931313430333162363363393431623963643731353934643831393034343038373961626334306463303132383163623834386239366132373433323562373037633330326a67656e65726174696f6e06"
+      }
+    },
+    {
+      "send": {
+        "type": "end",
+        "correlation_id": "10101010101010101010101010101010"
+      }
+    },
+    {
+      "match": {
+        "type": "reply",
+        "correlation_id": "10101010101010101010101010101010",
+        "result": {
+          "operation_id": "10101010101010101010101010101010",
+          "state": "applied",
+          "step": 0,
+          "error": null
+        }
+      },
+      "within_ms": 4000
+    },
+    {
+      "send": {
+        "method": "hub.receipt",
+        "target": "coglet:ed4928c628d1c2c6eae90338905995612959273a5c63f93636c14614ac8737d1",
+        "correlation_id": "20202020202020202020202020202020",
+        "timeout_ms": 10000,
+        "params": {
+          "operation_id": "01010101010101010101010101010101"
+        },
+        "context": {
+          "actor": "coglet:ed4928c628d1c2c6eae90338905995612959273a5c63f93636c14614ac8737d1",
+          "ticket": "a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0"
+        }
+      }
+    },
+    {
+      "match": {
+        "type": "reply",
+        "correlation_id": "20202020202020202020202020202020",
+        "result": {
+          "operation_id": "01010101010101010101010101010101",
+          "state": "applied",
+          "step": 0,
+          "error": null
+        }
+      },
+      "within_ms": 4000
+    },
+    {
+      "send": {
+        "method": "hub.receipt",
+        "target": "coglet:ed4928c628d1c2c6eae90338905995612959273a5c63f93636c14614ac8737d1",
+        "correlation_id": "21212121212121212121212121212121",
+        "timeout_ms": 10000,
+        "params": {
+          "operation_id": "01010101010101010101010101010101"
+        },
+        "context": {
+          "actor": "hub:8139770ea87d175f56a35466c34c7ecccb8d8a91b4ee37a25df60f5b8fc9b394",
+          "ticket": "a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0"
+        }
+      }
+    },
+    {
+      "match": {
+        "type": "error",
+        "correlation_id": "21212121212121212121212121212121",
+        "error": {
+          "code": "not_found",
+          "message": "not_found",
+          "retryable": false
+        }
+      },
+      "within_ms": 4000
+    },
+    {
+      "send": {
+        "method": "hub.receipt",
+        "target": "coglet:ed4928c628d1c2c6eae90338905995612959273a5c63f93636c14614ac8737d1",
+        "correlation_id": "22222222222222222222222222222222",
+        "timeout_ms": 10000,
+        "params": {
+          "operation_id": "01010101010101010101010101010101"
+        },
+        "context": {
+          "actor": "coglet:ed4928c628d1c2c6eae90338905995612959273a5c63f93636c14614ac8737d1",
+          "ticket": "a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1"
+        }
+      }
+    },
+    {
+      "match": {
+        "type": "error",
+        "correlation_id": "22222222222222222222222222222222",
+        "error": {
+          "code": "not_found",
+          "message": "not_found",
+          "retryable": false
+        }
+      },
+      "within_ms": 4000
+    },
+    {
+      "send": {
+        "method": "hub.receipt",
+        "target": "coglet:ed4928c628d1c2c6eae90338905995612959273a5c63f93636c14614ac8737d1",
+        "correlation_id": "23232323232323232323232323232323",
+        "timeout_ms": 10000,
+        "params": {
+          "operation_id": "01010101010101010101010101010101"
+        },
+        "context": {
+          "actor": "coglet:ed4928c628d1c2c6eae90338905995612959273a5c63f93636c14614ac8737d1"
+        }
+      }
+    },
+    {
+      "match": {
+        "type": "error",
+        "correlation_id": "23232323232323232323232323232323",
+        "error": {
+          "code": "not_found",
+          "message": "not_found",
+          "retryable": false
+        }
+      },
+      "within_ms": 4000
+    },
+    {
+      "send": {
+        "method": "hub.receipt",
+        "target": "coglet:ca93ac1705187071d67b83c7ff0efe8108e8ec4530575d7726879333dbdabe7c",
+        "correlation_id": "24242424242424242424242424242424",
+        "timeout_ms": 10000,
+        "params": {
+          "operation_id": "01010101010101010101010101010101"
+        },
+        "context": {
+          "actor": "coglet:ed4928c628d1c2c6eae90338905995612959273a5c63f93636c14614ac8737d1",
+          "ticket": "a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0"
+        }
+      }
+    },
+    {
+      "match": {
+        "type": "error",
+        "correlation_id": "24242424242424242424242424242424",
+        "error": {
+          "code": "not_found",
+          "message": "not_found",
+          "retryable": false
+        }
+      },
+      "within_ms": 4000
+    },
+    {
+      "send": {
+        "method": "hub.receipt",
+        "target": "coglet:ed4928c628d1c2c6eae90338905995612959273a5c63f93636c14614ac8737d1",
+        "correlation_id": "25252525252525252525252525252525",
+        "timeout_ms": 10000,
+        "params": {
+          "operation_id": "eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee"
+        },
+        "context": {
+          "actor": "coglet:ed4928c628d1c2c6eae90338905995612959273a5c63f93636c14614ac8737d1",
+          "ticket": "a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0"
+        }
+      }
+    },
+    {
+      "match": {
+        "type": "error",
+        "correlation_id": "25252525252525252525252525252525",
+        "error": {
+          "code": "not_found",
+          "message": "not_found",
+          "retryable": false
+        }
+      },
+      "within_ms": 4000
+    },
+    {
+      "send": {
+        "method": "hub.receipt",
+        "target": "coglet:ed4928c628d1c2c6eae90338905995612959273a5c63f93636c14614ac8737d1",
+        "correlation_id": "26262626262626262626262626262626",
+        "timeout_ms": 10000,
+        "params": {
+          "operation_id": "02020202020202020202020202020202"
+        },
+        "context": {
+          "actor": "coglet:ed4928c628d1c2c6eae90338905995612959273a5c63f93636c14614ac8737d1",
+          "ticket": "a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0"
+        }
+      }
+    },
+    {
+      "match": {
+        "type": "reply",
+        "correlation_id": "26262626262626262626262626262626",
+        "result": {
+          "operation_id": "02020202020202020202020202020202",
+          "state": "applied",
+          "step": 0,
+          "error": null
+        }
+      },
+      "within_ms": 4000
+    },
+    {
+      "send": {
+        "method": "hub.receipt",
+        "target": "coglet:ed4928c628d1c2c6eae90338905995612959273a5c63f93636c14614ac8737d1",
+        "correlation_id": "27272727272727272727272727272727",
+        "timeout_ms": 10000,
+        "params": {
+          "operation_id": "02020202020202020202020202020202"
+        },
+        "context": {
+          "actor": "hub:8139770ea87d175f56a35466c34c7ecccb8d8a91b4ee37a25df60f5b8fc9b394",
+          "ticket": "a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0"
+        }
+      }
+    },
+    {
+      "match": {
+        "type": "error",
+        "correlation_id": "27272727272727272727272727272727",
+        "error": {
+          "code": "not_found",
+          "message": "not_found",
+          "retryable": false
+        }
+      },
+      "within_ms": 4000
+    },
+    {
+      "send": {
+        "method": "hub.receipt",
+        "target": "coglet:ed4928c628d1c2c6eae90338905995612959273a5c63f93636c14614ac8737d1",
+        "correlation_id": "28282828282828282828282828282828",
+        "timeout_ms": 10000,
+        "params": {
+          "operation_id": "02020202020202020202020202020202"
+        },
+        "context": {
+          "actor": "coglet:ed4928c628d1c2c6eae90338905995612959273a5c63f93636c14614ac8737d1",
+          "ticket": "a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1"
+        }
+      }
+    },
+    {
+      "match": {
+        "type": "error",
+        "correlation_id": "28282828282828282828282828282828",
+        "error": {
+          "code": "not_found",
+          "message": "not_found",
+          "retryable": false
+        }
+      },
+      "within_ms": 4000
+    },
+    {
+      "send": {
+        "method": "hub.receipt",
+        "target": "coglet:ed4928c628d1c2c6eae90338905995612959273a5c63f93636c14614ac8737d1",
+        "correlation_id": "29292929292929292929292929292929",
+        "timeout_ms": 10000,
+        "params": {
+          "operation_id": "02020202020202020202020202020202"
+        },
+        "context": {
+          "actor": "coglet:ed4928c628d1c2c6eae90338905995612959273a5c63f93636c14614ac8737d1"
+        }
+      }
+    },
+    {
+      "match": {
+        "type": "error",
+        "correlation_id": "29292929292929292929292929292929",
+        "error": {
+          "code": "not_found",
+          "message": "not_found",
+          "retryable": false
+        }
+      },
+      "within_ms": 4000
+    },
+    {
+      "send": {
+        "method": "hub.receipt",
+        "target": "coglet:ca93ac1705187071d67b83c7ff0efe8108e8ec4530575d7726879333dbdabe7c",
+        "correlation_id": "2a2a2a2a2a2a2a2a2a2a2a2a2a2a2a2a",
+        "timeout_ms": 10000,
+        "params": {
+          "operation_id": "02020202020202020202020202020202"
+        },
+        "context": {
+          "actor": "coglet:ed4928c628d1c2c6eae90338905995612959273a5c63f93636c14614ac8737d1",
+          "ticket": "a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0"
+        }
+      }
+    },
+    {
+      "match": {
+        "type": "error",
+        "correlation_id": "2a2a2a2a2a2a2a2a2a2a2a2a2a2a2a2a",
+        "error": {
+          "code": "not_found",
+          "message": "not_found",
+          "retryable": false
+        }
+      },
+      "within_ms": 4000
+    },
+    {
+      "send": {
+        "method": "hub.receipt",
+        "target": "coglet:ed4928c628d1c2c6eae90338905995612959273a5c63f93636c14614ac8737d1",
+        "correlation_id": "2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b",
+        "timeout_ms": 10000,
+        "params": {
+          "operation_id": "eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee"
+        },
+        "context": {
+          "actor": "coglet:ed4928c628d1c2c6eae90338905995612959273a5c63f93636c14614ac8737d1",
+          "ticket": "a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0"
+        }
+      }
+    },
+    {
+      "match": {
+        "type": "error",
+        "correlation_id": "2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b",
+        "error": {
+          "code": "not_found",
+          "message": "not_found",
+          "retryable": false
+        }
+      },
+      "within_ms": 4000
+    },
+    {
+      "send": {
+        "method": "hub.receipt",
+        "target": "coglet:ed4928c628d1c2c6eae90338905995612959273a5c63f93636c14614ac8737d1",
+        "correlation_id": "2c2c2c2c2c2c2c2c2c2c2c2c2c2c2c2c",
+        "timeout_ms": 10000,
+        "params": {
+          "operation_id": "10101010101010101010101010101010"
+        },
+        "context": {
+          "actor": "coglet:ed4928c628d1c2c6eae90338905995612959273a5c63f93636c14614ac8737d1",
+          "ticket": "a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0"
+        }
+      }
+    },
+    {
+      "match": {
+        "type": "reply",
+        "correlation_id": "2c2c2c2c2c2c2c2c2c2c2c2c2c2c2c2c",
+        "result": {
+          "operation_id": "10101010101010101010101010101010",
+          "state": "applied",
+          "step": 0,
+          "error": null
+        }
+      },
+      "within_ms": 4000
+    },
+    {
+      "send": {
+        "method": "hub.receipt",
+        "target": "coglet:ed4928c628d1c2c6eae90338905995612959273a5c63f93636c14614ac8737d1",
+        "correlation_id": "2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d",
+        "timeout_ms": 10000,
+        "params": {
+          "operation_id": "10101010101010101010101010101010"
+        },
+        "context": {
+          "actor": "hub:8139770ea87d175f56a35466c34c7ecccb8d8a91b4ee37a25df60f5b8fc9b394",
+          "ticket": "a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0"
+        }
+      }
+    },
+    {
+      "match": {
+        "type": "error",
+        "correlation_id": "2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d",
+        "error": {
+          "code": "not_found",
+          "message": "not_found",
+          "retryable": false
+        }
+      },
+      "within_ms": 4000
+    },
+    {
+      "send": {
+        "method": "hub.receipt",
+        "target": "coglet:ed4928c628d1c2c6eae90338905995612959273a5c63f93636c14614ac8737d1",
+        "correlation_id": "2e2e2e2e2e2e2e2e2e2e2e2e2e2e2e2e",
+        "timeout_ms": 10000,
+        "params": {
+          "operation_id": "10101010101010101010101010101010"
+        },
+        "context": {
+          "actor": "coglet:ed4928c628d1c2c6eae90338905995612959273a5c63f93636c14614ac8737d1",
+          "ticket": "a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1"
+        }
+      }
+    },
+    {
+      "match": {
+        "type": "error",
+        "correlation_id": "2e2e2e2e2e2e2e2e2e2e2e2e2e2e2e2e",
+        "error": {
+          "code": "not_found",
+          "message": "not_found",
+          "retryable": false
+        }
+      },
+      "within_ms": 4000
+    },
+    {
+      "send": {
+        "method": "hub.receipt",
+        "target": "coglet:ed4928c628d1c2c6eae90338905995612959273a5c63f93636c14614ac8737d1",
+        "correlation_id": "2f2f2f2f2f2f2f2f2f2f2f2f2f2f2f2f",
+        "timeout_ms": 10000,
+        "params": {
+          "operation_id": "10101010101010101010101010101010"
+        },
+        "context": {
+          "actor": "coglet:ed4928c628d1c2c6eae90338905995612959273a5c63f93636c14614ac8737d1"
+        }
+      }
+    },
+    {
+      "match": {
+        "type": "error",
+        "correlation_id": "2f2f2f2f2f2f2f2f2f2f2f2f2f2f2f2f",
+        "error": {
+          "code": "not_found",
+          "message": "not_found",
+          "retryable": false
+        }
+      },
+      "within_ms": 4000
+    },
+    {
+      "send": {
+        "method": "hub.receipt",
+        "target": "coglet:ca93ac1705187071d67b83c7ff0efe8108e8ec4530575d7726879333dbdabe7c",
+        "correlation_id": "30303030303030303030303030303030",
+        "timeout_ms": 10000,
+        "params": {
+          "operation_id": "10101010101010101010101010101010"
+        },
+        "context": {
+          "actor": "coglet:ed4928c628d1c2c6eae90338905995612959273a5c63f93636c14614ac8737d1",
+          "ticket": "a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0"
+        }
+      }
+    },
+    {
+      "match": {
+        "type": "error",
+        "correlation_id": "30303030303030303030303030303030",
+        "error": {
+          "code": "not_found",
+          "message": "not_found",
+          "retryable": false
+        }
+      },
+      "within_ms": 4000
+    },
+    {
+      "send": {
+        "method": "hub.receipt",
+        "target": "coglet:ed4928c628d1c2c6eae90338905995612959273a5c63f93636c14614ac8737d1",
+        "correlation_id": "31313131313131313131313131313131",
+        "timeout_ms": 10000,
+        "params": {
+          "operation_id": "eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee"
+        },
+        "context": {
+          "actor": "coglet:ed4928c628d1c2c6eae90338905995612959273a5c63f93636c14614ac8737d1",
+          "ticket": "a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0"
+        }
+      }
+    },
+    {
+      "match": {
+        "type": "error",
+        "correlation_id": "31313131313131313131313131313131",
+        "error": {
+          "code": "not_found",
+          "message": "not_found",
+          "retryable": false
+        }
+      },
+      "within_ms": 4000
+    },
+    {
+      "send": {
+        "correlation_id": "10101010101010101010101010101010",
+        "method": "manage.patch",
+        "target": "coglet:ed4928c628d1c2c6eae90338905995612959273a5c63f93636c14614ac8737d1",
+        "params": {
+          "size": 352,
+          "sha256": "c9f9f6244cc62e61b0c1b03914219e2985f688cb8fc182ccc127d421c6494ee3"
+        },
+        "context": {
+          "actor": "coglet:ed4928c628d1c2c6eae90338905995612959273a5c63f93636c14614ac8737d1",
+          "ticket": "a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0"
+        },
+        "timeout_ms": 10000
+      }
+    },
+    {
+      "match": {
+        "type": "credit",
+        "correlation_id": "10101010101010101010101010101010",
+        "bytes": 352
+      },
+      "within_ms": 4000
+    },
+    {
+      "send": {
+        "type": "chunk",
+        "correlation_id": "10101010101010101010101010101010",
+        "offset": 0,
+        "hex": "a564626173657840346633366239626535363638643434393464636563373561646230313332643162316266353165643461386639366638383933636439636435303733616362356566696c657381a26470617468677061796c6f61646562797465737818373436393633366236353734326436663737366536353634687265766973696f6e784030353636326331653333306638666631613938363436376134353364653662376164636665643532643639356431343665366235396434666362663739373735697369676e6174757265788038346432653164663337363538613438383264656362316531623732316330633861616635336565376333333435386465306238333261316531663931313430333162363363393431623963643731353934643831393034343038373961626334306463303132383163623834386239366132373433323562373037633330326a67656e65726174696f6e06"
+      }
+    },
+    {
+      "send": {
+        "type": "end",
+        "correlation_id": "10101010101010101010101010101010"
+      }
+    },
+    {
+      "match": {
+        "type": "reply",
+        "correlation_id": "10101010101010101010101010101010",
+        "result": {
+          "operation_id": "10101010101010101010101010101010",
+          "state": "applied",
+          "step": 0,
+          "error": null
+        }
+      },
+      "within_ms": 4000
+    },
+    {
+      "send": {
+        "method": "hub.receipt",
+        "target": "coglet:ed4928c628d1c2c6eae90338905995612959273a5c63f93636c14614ac8737d1",
+        "correlation_id": "32323232323232323232323232323232",
+        "timeout_ms": 10000,
+        "params": {
+          "operation_id": "01010101010101010101010101010101"
+        },
+        "context": {
+          "actor": "coglet:ed4928c628d1c2c6eae90338905995612959273a5c63f93636c14614ac8737d1",
+          "ticket": "a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0"
+        }
+      }
+    },
+    {
+      "match": {
+        "type": "reply",
+        "correlation_id": "32323232323232323232323232323232",
+        "result": {
+          "operation_id": "01010101010101010101010101010101",
+          "state": "applied",
+          "step": 0,
+          "error": null
+        }
+      },
+      "within_ms": 4000
+    },
+    {
+      "send": {
+        "method": "hub.receipt",
+        "target": "coglet:ed4928c628d1c2c6eae90338905995612959273a5c63f93636c14614ac8737d1",
+        "correlation_id": "33333333333333333333333333333333",
+        "timeout_ms": 10000,
+        "params": {
+          "operation_id": "01010101010101010101010101010101"
+        },
+        "context": {
+          "actor": "hub:8139770ea87d175f56a35466c34c7ecccb8d8a91b4ee37a25df60f5b8fc9b394",
+          "ticket": "a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0"
+        }
+      }
+    },
+    {
+      "match": {
+        "type": "error",
+        "correlation_id": "33333333333333333333333333333333",
+        "error": {
+          "code": "not_found",
+          "message": "not_found",
+          "retryable": false
+        }
+      },
+      "within_ms": 4000
+    },
+    {
+      "send": {
+        "method": "hub.receipt",
+        "target": "coglet:ed4928c628d1c2c6eae90338905995612959273a5c63f93636c14614ac8737d1",
+        "correlation_id": "34343434343434343434343434343434",
+        "timeout_ms": 10000,
+        "params": {
+          "operation_id": "01010101010101010101010101010101"
+        },
+        "context": {
+          "actor": "coglet:ed4928c628d1c2c6eae90338905995612959273a5c63f93636c14614ac8737d1",
+          "ticket": "a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1"
+        }
+      }
+    },
+    {
+      "match": {
+        "type": "error",
+        "correlation_id": "34343434343434343434343434343434",
+        "error": {
+          "code": "not_found",
+          "message": "not_found",
+          "retryable": false
+        }
+      },
+      "within_ms": 4000
+    },
+    {
+      "send": {
+        "method": "hub.receipt",
+        "target": "coglet:ed4928c628d1c2c6eae90338905995612959273a5c63f93636c14614ac8737d1",
+        "correlation_id": "35353535353535353535353535353535",
+        "timeout_ms": 10000,
+        "params": {
+          "operation_id": "01010101010101010101010101010101"
+        },
+        "context": {
+          "actor": "coglet:ed4928c628d1c2c6eae90338905995612959273a5c63f93636c14614ac8737d1"
+        }
+      }
+    },
+    {
+      "match": {
+        "type": "error",
+        "correlation_id": "35353535353535353535353535353535",
+        "error": {
+          "code": "not_found",
+          "message": "not_found",
+          "retryable": false
+        }
+      },
+      "within_ms": 4000
+    },
+    {
+      "send": {
+        "method": "hub.receipt",
+        "target": "coglet:ca93ac1705187071d67b83c7ff0efe8108e8ec4530575d7726879333dbdabe7c",
+        "correlation_id": "36363636363636363636363636363636",
+        "timeout_ms": 10000,
+        "params": {
+          "operation_id": "01010101010101010101010101010101"
+        },
+        "context": {
+          "actor": "coglet:ed4928c628d1c2c6eae90338905995612959273a5c63f93636c14614ac8737d1",
+          "ticket": "a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0"
+        }
+      }
+    },
+    {
+      "match": {
+        "type": "error",
+        "correlation_id": "36363636363636363636363636363636",
+        "error": {
+          "code": "not_found",
+          "message": "not_found",
+          "retryable": false
+        }
+      },
+      "within_ms": 4000
+    },
+    {
+      "send": {
+        "method": "hub.receipt",
+        "target": "coglet:ed4928c628d1c2c6eae90338905995612959273a5c63f93636c14614ac8737d1",
+        "correlation_id": "37373737373737373737373737373737",
+        "timeout_ms": 10000,
+        "params": {
+          "operation_id": "eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee"
+        },
+        "context": {
+          "actor": "coglet:ed4928c628d1c2c6eae90338905995612959273a5c63f93636c14614ac8737d1",
+          "ticket": "a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0"
+        }
+      }
+    },
+    {
+      "match": {
+        "type": "error",
+        "correlation_id": "37373737373737373737373737373737",
+        "error": {
+          "code": "not_found",
+          "message": "not_found",
+          "retryable": false
+        }
+      },
+      "within_ms": 4000
+    },
+    {
+      "send": {
+        "method": "hub.receipt",
+        "target": "coglet:ed4928c628d1c2c6eae90338905995612959273a5c63f93636c14614ac8737d1",
+        "correlation_id": "38383838383838383838383838383838",
+        "timeout_ms": 10000,
+        "params": {
+          "operation_id": "02020202020202020202020202020202"
+        },
+        "context": {
+          "actor": "coglet:ed4928c628d1c2c6eae90338905995612959273a5c63f93636c14614ac8737d1",
+          "ticket": "a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0"
+        }
+      }
+    },
+    {
+      "match": {
+        "type": "reply",
+        "correlation_id": "38383838383838383838383838383838",
+        "result": {
+          "operation_id": "02020202020202020202020202020202",
+          "state": "applied",
+          "step": 0,
+          "error": null
+        }
+      },
+      "within_ms": 4000
+    },
+    {
+      "send": {
+        "method": "hub.receipt",
+        "target": "coglet:ed4928c628d1c2c6eae90338905995612959273a5c63f93636c14614ac8737d1",
+        "correlation_id": "39393939393939393939393939393939",
+        "timeout_ms": 10000,
+        "params": {
+          "operation_id": "02020202020202020202020202020202"
+        },
+        "context": {
+          "actor": "hub:8139770ea87d175f56a35466c34c7ecccb8d8a91b4ee37a25df60f5b8fc9b394",
+          "ticket": "a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0"
+        }
+      }
+    },
+    {
+      "match": {
+        "type": "error",
+        "correlation_id": "39393939393939393939393939393939",
+        "error": {
+          "code": "not_found",
+          "message": "not_found",
+          "retryable": false
+        }
+      },
+      "within_ms": 4000
+    },
+    {
+      "send": {
+        "method": "hub.receipt",
+        "target": "coglet:ed4928c628d1c2c6eae90338905995612959273a5c63f93636c14614ac8737d1",
+        "correlation_id": "3a3a3a3a3a3a3a3a3a3a3a3a3a3a3a3a",
+        "timeout_ms": 10000,
+        "params": {
+          "operation_id": "02020202020202020202020202020202"
+        },
+        "context": {
+          "actor": "coglet:ed4928c628d1c2c6eae90338905995612959273a5c63f93636c14614ac8737d1",
+          "ticket": "a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1"
+        }
+      }
+    },
+    {
+      "match": {
+        "type": "error",
+        "correlation_id": "3a3a3a3a3a3a3a3a3a3a3a3a3a3a3a3a",
+        "error": {
+          "code": "not_found",
+          "message": "not_found",
+          "retryable": false
+        }
+      },
+      "within_ms": 4000
+    },
+    {
+      "send": {
+        "method": "hub.receipt",
+        "target": "coglet:ed4928c628d1c2c6eae90338905995612959273a5c63f93636c14614ac8737d1",
+        "correlation_id": "3b3b3b3b3b3b3b3b3b3b3b3b3b3b3b3b",
+        "timeout_ms": 10000,
+        "params": {
+          "operation_id": "02020202020202020202020202020202"
+        },
+        "context": {
+          "actor": "coglet:ed4928c628d1c2c6eae90338905995612959273a5c63f93636c14614ac8737d1"
+        }
+      }
+    },
+    {
+      "match": {
+        "type": "error",
+        "correlation_id": "3b3b3b3b3b3b3b3b3b3b3b3b3b3b3b3b",
+        "error": {
+          "code": "not_found",
+          "message": "not_found",
+          "retryable": false
+        }
+      },
+      "within_ms": 4000
+    },
+    {
+      "send": {
+        "method": "hub.receipt",
+        "target": "coglet:ca93ac1705187071d67b83c7ff0efe8108e8ec4530575d7726879333dbdabe7c",
+        "correlation_id": "3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c",
+        "timeout_ms": 10000,
+        "params": {
+          "operation_id": "02020202020202020202020202020202"
+        },
+        "context": {
+          "actor": "coglet:ed4928c628d1c2c6eae90338905995612959273a5c63f93636c14614ac8737d1",
+          "ticket": "a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0"
+        }
+      }
+    },
+    {
+      "match": {
+        "type": "error",
+        "correlation_id": "3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c",
+        "error": {
+          "code": "not_found",
+          "message": "not_found",
+          "retryable": false
+        }
+      },
+      "within_ms": 4000
+    },
+    {
+      "send": {
+        "method": "hub.receipt",
+        "target": "coglet:ed4928c628d1c2c6eae90338905995612959273a5c63f93636c14614ac8737d1",
+        "correlation_id": "3d3d3d3d3d3d3d3d3d3d3d3d3d3d3d3d",
+        "timeout_ms": 10000,
+        "params": {
+          "operation_id": "eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee"
+        },
+        "context": {
+          "actor": "coglet:ed4928c628d1c2c6eae90338905995612959273a5c63f93636c14614ac8737d1",
+          "ticket": "a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0"
+        }
+      }
+    },
+    {
+      "match": {
+        "type": "error",
+        "correlation_id": "3d3d3d3d3d3d3d3d3d3d3d3d3d3d3d3d",
+        "error": {
+          "code": "not_found",
+          "message": "not_found",
+          "retryable": false
+        }
+      },
+      "within_ms": 4000
+    },
+    {
+      "send": {
+        "method": "hub.receipt",
+        "target": "coglet:ed4928c628d1c2c6eae90338905995612959273a5c63f93636c14614ac8737d1",
+        "correlation_id": "3e3e3e3e3e3e3e3e3e3e3e3e3e3e3e3e",
+        "timeout_ms": 10000,
+        "params": {
+          "operation_id": "10101010101010101010101010101010"
+        },
+        "context": {
+          "actor": "coglet:ed4928c628d1c2c6eae90338905995612959273a5c63f93636c14614ac8737d1",
+          "ticket": "a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0"
+        }
+      }
+    },
+    {
+      "match": {
+        "type": "reply",
+        "correlation_id": "3e3e3e3e3e3e3e3e3e3e3e3e3e3e3e3e",
+        "result": {
+          "operation_id": "10101010101010101010101010101010",
+          "state": "applied",
+          "step": 0,
+          "error": null
+        }
+      },
+      "within_ms": 4000
+    },
+    {
+      "send": {
+        "method": "hub.receipt",
+        "target": "coglet:ed4928c628d1c2c6eae90338905995612959273a5c63f93636c14614ac8737d1",
+        "correlation_id": "3f3f3f3f3f3f3f3f3f3f3f3f3f3f3f3f",
+        "timeout_ms": 10000,
+        "params": {
+          "operation_id": "10101010101010101010101010101010"
+        },
+        "context": {
+          "actor": "hub:8139770ea87d175f56a35466c34c7ecccb8d8a91b4ee37a25df60f5b8fc9b394",
+          "ticket": "a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0"
+        }
+      }
+    },
+    {
+      "match": {
+        "type": "error",
+        "correlation_id": "3f3f3f3f3f3f3f3f3f3f3f3f3f3f3f3f",
+        "error": {
+          "code": "not_found",
+          "message": "not_found",
+          "retryable": false
+        }
+      },
+      "within_ms": 4000
+    },
+    {
+      "send": {
+        "method": "hub.receipt",
+        "target": "coglet:ed4928c628d1c2c6eae90338905995612959273a5c63f93636c14614ac8737d1",
+        "correlation_id": "40404040404040404040404040404040",
+        "timeout_ms": 10000,
+        "params": {
+          "operation_id": "10101010101010101010101010101010"
+        },
+        "context": {
+          "actor": "coglet:ed4928c628d1c2c6eae90338905995612959273a5c63f93636c14614ac8737d1",
+          "ticket": "a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1"
+        }
+      }
+    },
+    {
+      "match": {
+        "type": "error",
+        "correlation_id": "40404040404040404040404040404040",
+        "error": {
+          "code": "not_found",
+          "message": "not_found",
+          "retryable": false
+        }
+      },
+      "within_ms": 4000
+    },
+    {
+      "send": {
+        "method": "hub.receipt",
+        "target": "coglet:ed4928c628d1c2c6eae90338905995612959273a5c63f93636c14614ac8737d1",
+        "correlation_id": "41414141414141414141414141414141",
+        "timeout_ms": 10000,
+        "params": {
+          "operation_id": "10101010101010101010101010101010"
+        },
+        "context": {
+          "actor": "coglet:ed4928c628d1c2c6eae90338905995612959273a5c63f93636c14614ac8737d1"
+        }
+      }
+    },
+    {
+      "match": {
+        "type": "error",
+        "correlation_id": "41414141414141414141414141414141",
+        "error": {
+          "code": "not_found",
+          "message": "not_found",
+          "retryable": false
+        }
+      },
+      "within_ms": 4000
+    },
+    {
+      "send": {
+        "method": "hub.receipt",
+        "target": "coglet:ca93ac1705187071d67b83c7ff0efe8108e8ec4530575d7726879333dbdabe7c",
+        "correlation_id": "42424242424242424242424242424242",
+        "timeout_ms": 10000,
+        "params": {
+          "operation_id": "10101010101010101010101010101010"
+        },
+        "context": {
+          "actor": "coglet:ed4928c628d1c2c6eae90338905995612959273a5c63f93636c14614ac8737d1",
+          "ticket": "a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0"
+        }
+      }
+    },
+    {
+      "match": {
+        "type": "error",
+        "correlation_id": "42424242424242424242424242424242",
+        "error": {
+          "code": "not_found",
+          "message": "not_found",
+          "retryable": false
+        }
+      },
+      "within_ms": 4000
+    },
+    {
+      "send": {
+        "method": "hub.receipt",
+        "target": "coglet:ed4928c628d1c2c6eae90338905995612959273a5c63f93636c14614ac8737d1",
+        "correlation_id": "43434343434343434343434343434343",
+        "timeout_ms": 10000,
+        "params": {
+          "operation_id": "eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee"
+        },
+        "context": {
+          "actor": "coglet:ed4928c628d1c2c6eae90338905995612959273a5c63f93636c14614ac8737d1",
+          "ticket": "a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0"
+        }
+      }
+    },
+    {
+      "match": {
+        "type": "error",
+        "correlation_id": "43434343434343434343434343434343",
+        "error": {
+          "code": "not_found",
+          "message": "not_found",
+          "retryable": false
+        }
+      },
+      "within_ms": 4000
+    },
+    {
+      "send": {
+        "method": "hub.receipt",
+        "target": "coglet:ed4928c628d1c2c6eae90338905995612959273a5c63f93636c14614ac8737d1",
+        "correlation_id": "44444444444444444444444444444444",
+        "timeout_ms": 10000,
+        "params": {
+          "operation_id": "01010101010101010101010101010101"
+        },
+        "context": {
+          "actor": "coglet:ed4928c628d1c2c6eae90338905995612959273a5c63f93636c14614ac8737d1",
+          "ticket": "a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0"
+        }
+      }
+    },
+    {
+      "match": {
+        "type": "error",
+        "correlation_id": "44444444444444444444444444444444",
+        "error": {
+          "code": "not_found",
+          "message": "not_found",
+          "retryable": false
+        }
+      },
+      "within_ms": 4000
+    },
+    {
+      "send": {
+        "method": "hub.receipt",
+        "target": "coglet:ed4928c628d1c2c6eae90338905995612959273a5c63f93636c14614ac8737d1",
+        "correlation_id": "45454545454545454545454545454545",
+        "timeout_ms": 10000,
+        "params": {
+          "operation_id": "02020202020202020202020202020202"
+        },
+        "context": {
+          "actor": "coglet:ed4928c628d1c2c6eae90338905995612959273a5c63f93636c14614ac8737d1",
+          "ticket": "a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0"
+        }
+      }
+    },
+    {
+      "match": {
+        "type": "error",
+        "correlation_id": "45454545454545454545454545454545",
+        "error": {
+          "code": "not_found",
+          "message": "not_found",
+          "retryable": false
+        }
+      },
+      "within_ms": 4000
+    },
+    {
+      "send": {
+        "method": "hub.receipt",
+        "target": "coglet:ed4928c628d1c2c6eae90338905995612959273a5c63f93636c14614ac8737d1",
+        "correlation_id": "46464646464646464646464646464646",
+        "timeout_ms": 10000,
+        "params": {
+          "operation_id": "10101010101010101010101010101010"
+        },
+        "context": {
+          "actor": "coglet:ed4928c628d1c2c6eae90338905995612959273a5c63f93636c14614ac8737d1",
+          "ticket": "a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0"
+        }
+      }
+    },
+    {
+      "match": {
+        "type": "error",
+        "correlation_id": "46464646464646464646464646464646",
+        "error": {
+          "code": "not_found",
+          "message": "not_found",
+          "retryable": false
+        }
+      },
+      "within_ms": 4000
+    },
+    {
+      "send": {
+        "method": "hub.receipt",
+        "target": "coglet:ed4928c628d1c2c6eae90338905995612959273a5c63f93636c14614ac8737d1",
+        "correlation_id": "47474747474747474747474747474747",
+        "timeout_ms": 10000,
+        "params": {
+          "operation_id": "eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee"
+        },
+        "context": {
+          "actor": "coglet:ed4928c628d1c2c6eae90338905995612959273a5c63f93636c14614ac8737d1",
+          "ticket": "a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0"
+        }
+      }
+    },
+    {
+      "match": {
+        "type": "error",
+        "correlation_id": "47474747474747474747474747474747",
+        "error": {
+          "code": "not_found",
+          "message": "not_found",
+          "retryable": false
+        }
+      },
+      "within_ms": 4000
+    },
+    {
+      "send": {
+        "method": "hub.receipt",
+        "target": "coglet:ed4928c628d1c2c6eae90338905995612959273a5c63f93636c14614ac8737d1",
+        "correlation_id": "48484848484848484848484848484848",
+        "timeout_ms": 10000,
+        "params": {
+          "operation_id": "01010101010101010101010101010101"
+        },
+        "context": {
+          "actor": "coglet:ed4928c628d1c2c6eae90338905995612959273a5c63f93636c14614ac8737d1",
+          "ticket": "a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0"
+        }
+      }
+    },
+    {
+      "match": {
+        "type": "error",
+        "correlation_id": "48484848484848484848484848484848",
+        "error": {
+          "code": "not_found",
+          "message": "not_found",
+          "retryable": false
+        }
+      },
+      "within_ms": 4000
+    },
+    {
+      "send": {
+        "method": "hub.receipt",
+        "target": "coglet:ed4928c628d1c2c6eae90338905995612959273a5c63f93636c14614ac8737d1",
+        "correlation_id": "49494949494949494949494949494949",
+        "timeout_ms": 10000,
+        "params": {
+          "operation_id": "02020202020202020202020202020202"
+        },
+        "context": {
+          "actor": "coglet:ed4928c628d1c2c6eae90338905995612959273a5c63f93636c14614ac8737d1",
+          "ticket": "a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0"
+        }
+      }
+    },
+    {
+      "match": {
+        "type": "error",
+        "correlation_id": "49494949494949494949494949494949",
+        "error": {
+          "code": "not_found",
+          "message": "not_found",
+          "retryable": false
+        }
+      },
+      "within_ms": 4000
+    },
+    {
+      "send": {
+        "method": "hub.receipt",
+        "target": "coglet:ed4928c628d1c2c6eae90338905995612959273a5c63f93636c14614ac8737d1",
+        "correlation_id": "4a4a4a4a4a4a4a4a4a4a4a4a4a4a4a4a",
+        "timeout_ms": 10000,
+        "params": {
+          "operation_id": "10101010101010101010101010101010"
+        },
+        "context": {
+          "actor": "coglet:ed4928c628d1c2c6eae90338905995612959273a5c63f93636c14614ac8737d1",
+          "ticket": "a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0"
+        }
+      }
+    },
+    {
+      "match": {
+        "type": "error",
+        "correlation_id": "4a4a4a4a4a4a4a4a4a4a4a4a4a4a4a4a",
+        "error": {
+          "code": "not_found",
+          "message": "not_found",
+          "retryable": false
+        }
+      },
+      "within_ms": 4000
+    },
+    {
+      "send": {
+        "method": "hub.receipt",
+        "target": "coglet:ed4928c628d1c2c6eae90338905995612959273a5c63f93636c14614ac8737d1",
+        "correlation_id": "4b4b4b4b4b4b4b4b4b4b4b4b4b4b4b4b",
+        "timeout_ms": 10000,
+        "params": {
+          "operation_id": "eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee"
+        },
+        "context": {
+          "actor": "coglet:ed4928c628d1c2c6eae90338905995612959273a5c63f93636c14614ac8737d1",
+          "ticket": "a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0"
+        }
+      }
+    },
+    {
+      "match": {
+        "type": "error",
+        "correlation_id": "4b4b4b4b4b4b4b4b4b4b4b4b4b4b4b4b",
+        "error": {
+          "code": "not_found",
+          "message": "not_found",
+          "retryable": false
+        }
+      },
+      "within_ms": 4000
+    },
+    {
+      "send": {
+        "method": "hub.receipt",
+        "target": "coglet:ed4928c628d1c2c6eae90338905995612959273a5c63f93636c14614ac8737d1",
+        "correlation_id": "4c4c4c4c4c4c4c4c4c4c4c4c4c4c4c4c",
+        "timeout_ms": 10000,
+        "params": {
+          "operation_id": "01010101010101010101010101010101"
+        },
+        "context": {
+          "actor": "coglet:ed4928c628d1c2c6eae90338905995612959273a5c63f93636c14614ac8737d1",
+          "ticket": "a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0"
+        }
+      }
+    },
+    {
+      "match": {
+        "type": "error",
+        "correlation_id": "4c4c4c4c4c4c4c4c4c4c4c4c4c4c4c4c",
+        "error": {
+          "code": "permission_denied",
+          "message": "permission_denied",
+          "retryable": false
+        }
+      },
+      "within_ms": 4000
+    },
+    {
+      "send": {
+        "method": "hub.receipt",
+        "target": "coglet:ed4928c628d1c2c6eae90338905995612959273a5c63f93636c14614ac8737d1",
+        "correlation_id": "4d4d4d4d4d4d4d4d4d4d4d4d4d4d4d4d",
+        "timeout_ms": 10000,
+        "params": {
+          "operation_id": "02020202020202020202020202020202"
+        },
+        "context": {
+          "actor": "coglet:ed4928c628d1c2c6eae90338905995612959273a5c63f93636c14614ac8737d1",
+          "ticket": "a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0"
+        }
+      }
+    },
+    {
+      "match": {
+        "type": "error",
+        "correlation_id": "4d4d4d4d4d4d4d4d4d4d4d4d4d4d4d4d",
+        "error": {
+          "code": "permission_denied",
+          "message": "permission_denied",
+          "retryable": false
+        }
+      },
+      "within_ms": 4000
+    },
+    {
+      "send": {
+        "method": "hub.receipt",
+        "target": "coglet:ed4928c628d1c2c6eae90338905995612959273a5c63f93636c14614ac8737d1",
+        "correlation_id": "4e4e4e4e4e4e4e4e4e4e4e4e4e4e4e4e",
+        "timeout_ms": 10000,
+        "params": {
+          "operation_id": "10101010101010101010101010101010"
+        },
+        "context": {
+          "actor": "coglet:ed4928c628d1c2c6eae90338905995612959273a5c63f93636c14614ac8737d1",
+          "ticket": "a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0"
+        }
+      }
+    },
+    {
+      "match": {
+        "type": "error",
+        "correlation_id": "4e4e4e4e4e4e4e4e4e4e4e4e4e4e4e4e",
+        "error": {
+          "code": "permission_denied",
+          "message": "permission_denied",
+          "retryable": false
+        }
+      },
+      "within_ms": 4000
+    },
+    {
+      "send": {
+        "method": "hub.receipt",
+        "target": "coglet:ed4928c628d1c2c6eae90338905995612959273a5c63f93636c14614ac8737d1",
+        "correlation_id": "4f4f4f4f4f4f4f4f4f4f4f4f4f4f4f4f",
+        "timeout_ms": 10000,
+        "params": {
+          "operation_id": "eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee"
+        },
+        "context": {
+          "actor": "coglet:ed4928c628d1c2c6eae90338905995612959273a5c63f93636c14614ac8737d1",
+          "ticket": "a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0"
+        }
+      }
+    },
+    {
+      "match": {
+        "type": "error",
+        "correlation_id": "4f4f4f4f4f4f4f4f4f4f4f4f4f4f4f4f",
+        "error": {
+          "code": "permission_denied",
+          "message": "permission_denied",
+          "retryable": false
+        }
+      },
+      "within_ms": 4000
+    },
+    {
+      "send": {
+        "method": "hub.receipt",
+        "target": "coglet:ed4928c628d1c2c6eae90338905995612959273a5c63f93636c14614ac8737d1",
+        "correlation_id": "50505050505050505050505050505050",
+        "timeout_ms": 10000,
+        "params": {
+          "operation_id": "10101010101010101010101010101010"
+        },
+        "context": {
+          "actor": "coglet:ed4928c628d1c2c6eae90338905995612959273a5c63f93636c14614ac8737d1",
+          "ticket": "a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1"
+        }
+      }
+    },
+    {
+      "match": {
+        "type": "error",
+        "correlation_id": "50505050505050505050505050505050",
+        "error": {
+          "code": "not_found",
+          "message": "not_found",
+          "retryable": false
+        }
+      },
+      "within_ms": 4000
+    },
+    {
+      "send": {
+        "method": "hub.receipt",
+        "target": "coglet:ed4928c628d1c2c6eae90338905995612959273a5c63f93636c14614ac8737d1",
+        "correlation_id": "51515151515151515151515151515151",
+        "timeout_ms": 10000,
+        "params": {
+          "operation_id": "01010101010101010101010101010101"
+        },
+        "context": {
+          "actor": "coglet:ed4928c628d1c2c6eae90338905995612959273a5c63f93636c14614ac8737d1",
+          "ticket": "a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0"
+        }
+      }
+    },
+    {
+      "match": {
+        "type": "error",
+        "correlation_id": "51515151515151515151515151515151",
+        "error": {
+          "code": "permission_denied",
+          "message": "permission_denied",
+          "retryable": false
+        }
+      },
+      "within_ms": 4000
+    },
+    {
+      "send": {
+        "method": "hub.receipt",
+        "target": "coglet:ed4928c628d1c2c6eae90338905995612959273a5c63f93636c14614ac8737d1",
+        "correlation_id": "52525252525252525252525252525252",
+        "timeout_ms": 10000,
+        "params": {
+          "operation_id": "02020202020202020202020202020202"
+        },
+        "context": {
+          "actor": "coglet:ed4928c628d1c2c6eae90338905995612959273a5c63f93636c14614ac8737d1",
+          "ticket": "a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0"
+        }
+      }
+    },
+    {
+      "match": {
+        "type": "error",
+        "correlation_id": "52525252525252525252525252525252",
+        "error": {
+          "code": "permission_denied",
+          "message": "permission_denied",
+          "retryable": false
+        }
+      },
+      "within_ms": 4000
+    },
+    {
+      "send": {
+        "method": "hub.receipt",
+        "target": "coglet:ed4928c628d1c2c6eae90338905995612959273a5c63f93636c14614ac8737d1",
+        "correlation_id": "53535353535353535353535353535353",
+        "timeout_ms": 10000,
+        "params": {
+          "operation_id": "10101010101010101010101010101010"
+        },
+        "context": {
+          "actor": "coglet:ed4928c628d1c2c6eae90338905995612959273a5c63f93636c14614ac8737d1",
+          "ticket": "a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0"
+        }
+      }
+    },
+    {
+      "match": {
+        "type": "error",
+        "correlation_id": "53535353535353535353535353535353",
+        "error": {
+          "code": "permission_denied",
+          "message": "permission_denied",
+          "retryable": false
+        }
+      },
+      "within_ms": 4000
+    },
+    {
+      "send": {
+        "method": "hub.receipt",
+        "target": "coglet:ed4928c628d1c2c6eae90338905995612959273a5c63f93636c14614ac8737d1",
+        "correlation_id": "54545454545454545454545454545454",
+        "timeout_ms": 10000,
+        "params": {
+          "operation_id": "eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee"
+        },
+        "context": {
+          "actor": "coglet:ed4928c628d1c2c6eae90338905995612959273a5c63f93636c14614ac8737d1",
+          "ticket": "a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0"
+        }
+      }
+    },
+    {
+      "match": {
+        "type": "error",
+        "correlation_id": "54545454545454545454545454545454",
+        "error": {
+          "code": "permission_denied",
+          "message": "permission_denied",
+          "retryable": false
+        }
+      },
+      "within_ms": 4000
+    },
+    {
+      "send": {
+        "method": "hub.receipt",
+        "target": "coglet:ed4928c628d1c2c6eae90338905995612959273a5c63f93636c14614ac8737d1",
+        "correlation_id": "55555555555555555555555555555555",
+        "timeout_ms": 10000,
+        "params": {
+          "operation_id": "10101010101010101010101010101010"
+        },
+        "context": {
+          "actor": "coglet:ed4928c628d1c2c6eae90338905995612959273a5c63f93636c14614ac8737d1",
+          "ticket": "a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1"
+        }
+      }
+    },
+    {
+      "match": {
+        "type": "error",
+        "correlation_id": "55555555555555555555555555555555",
+        "error": {
+          "code": "not_found",
+          "message": "not_found",
+          "retryable": false
+        }
+      },
+      "within_ms": 4000
+    }
+  ]
+}

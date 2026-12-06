@@ -1,0 +1,40 @@
+{
+  "name": "protected-initial-deploy",
+  "peer_role": "operator",
+  "fixtures": ["hub2-publication.protected-initial-deploy"],
+  "description": "Real local-1 deploy through protected R3 builder in receiving router Store and actual encrypted native DeviceHandler; post-EOF independent publication/device SQL and code-tree oracles. This includes local native record/trap/reexecution of the exact installed artifact, not device-wire trace acquisition, paired-architecture replay or promotion qualification.",
+  "timeout_ms": 180000,
+  "steps": [
+    {
+      "send": {
+        "version": "local-1",
+        "operation_id": "01010101010101010101010101010101",
+        "op": "deploy",
+        "timeout_ms": 120000,
+        "params": {
+          "device": "e28a8970753332bd72fef413e6b0b2ef1b4aadda7aa2c141f233712a6876b351",
+          "target": "coglet:772c8a442b7db06e166cfbc1ccbcbcde6f3eba76a4e98ef3ffc519502237d6ef",
+          "source_tree": "ca193d7f24ef93f999106ba8c0bb1d41e14de4bec73b15c3026d2730177daf09",
+          "build_profile": "fixture",
+          "delegation_id": "fixture"
+        }
+      }
+    },
+    {
+      "within_ms": 125000,
+      "expect": {
+        "version": "local-1",
+        "op": "deploy",
+        "operation_id": "01010101010101010101010101010101",
+        "receipt": {
+          "operation_id": "01010101010101010101010101010101",
+          "state": "applied",
+          "step": 1,
+          "error": null
+        },
+        "result": null,
+        "error": null
+      }
+    }
+  ]
+}

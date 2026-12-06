@@ -54,7 +54,7 @@ coglet-trace = { path = "../coglet-trace" }
 rusqlite = { version = "0.38", features = ["bundled"] }
 coglet-hub = { path = "../coglet-hub" }
 coglet-proto = { path = "../coglet-proto" }
-coglet-mock = { path = "../coglet-mock" }
+coglet-mock = { path = "../coglet-mock", features = ["test-controls"] }
 coglet-surface-rust = { path = "../../sdk/surface-rust" }
 iroh = { version = "=1.5.0", default-features = false, features = ["tls-ring"] }
 tokio = { version = "1", features = ["macros", "rt-multi-thread", "time"] }
@@ -76,6 +76,38 @@ required-features = ["native-engine"]
 [[example]]
 name = "generate_archive_companions"
 required-features = ["native-engine"]
+
+[[example]]
+name = "router2_installed_peer"
+required-features = ["device"]
+
+[[example]]
+name = "router2_patch_peer"
+required-features = ["device"]
+
+[[example]]
+name = "router2_tail_peer"
+required-features = ["device"]
+
+[[example]]
+name = "router2_manage_peer"
+required-features = ["device"]
+
+[[example]]
+name = "router2_action_peer"
+required-features = ["device", "native-engine"]
+
+[[example]]
+name = "router2_caps_peer"
+required-features = ["device", "native-engine"]
+
+[[example]]
+name = "router2_boundary_peer"
+required-features = ["device", "native-engine"]
+
+[[example]]
+name = "router2_native_peer"
+required-features = ["device", "native-engine"]
 
 [[example]]
 name = "manage_preinstall_peer"

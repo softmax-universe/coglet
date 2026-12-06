@@ -1,0 +1,103 @@
+#!/usr/bin/env python3
+"""Router 2.0 integration gate. Partial progress is INCOMPLETE, never success."""
+from pathlib import Path
+import argparse
+import json
+import os
+import subprocess
+import xml.etree.ElementTree as ET
+
+ROOT = Path(__file__).resolve().parents[2]
+HERE = Path(__file__).resolve().parent
+BACKENDS = ("router2-reference", "router2-mock")
+ADDITIONAL_ACCEPTANCE = frozenset((
+    "all-method-positive-relay-and-exact-grants", "original-actor-ticket-receipt-reopen",
+    "queued-revocation-and-crash-atomicity", "saturated-stream-control-fairness",
+    "signed-patch-build-provenance-replay", "removed-method-and-version-refusal",
+))
+
+
+def verify_report(report, expected):
+    """Require the exact backend/case product, including duplicate detection."""
+    cases = ET.parse(report).findall(".//testcase")
+    wanted = {(backend + ".hub2", name) for backend in BACKENDS for name in expected}
+    found = [(c.get("classname"), c.get("name")) for c in cases]
+    if len(found) != len(wanted) or set(found) != wanted:
+        raise ValueError(f"incomplete/duplicate router2 report: wanted {sorted(wanted)}, got {found}")
+    if any(c.find(tag) is not None for c in cases for tag in ("skipped", "failure", "error")):
+        raise ValueError("router2 cases failed or skipped; no qualification")
+    return len(cases)
+
+
+def inventory():
+    data = json.loads((HERE / "router2-coverage.json").read_text())
+    entries = data["legacy_cases"]
+    legacy = {p.stem for p in (ROOT / "conformance/hub").glob("*.json")}
+    if set(entries) != legacy or len(entries) != 60:
+        raise ValueError("legacy acceptance inventory drift")
+    if data["protocol"] != "2.0":
+        raise ValueError("router2 gate requires protocol 2.0")
+    for name, row in entries.items():
+        if row.get("status") not in ("implemented", "pending"):
+            raise ValueError(f"invalid acceptance status for {name}")
+        if row["status"] == "implemented" and (not isinstance(row.get("replacement"), str) or not row["replacement"]):
+            raise ValueError(f"invalid implemented replacement for {name}")
+    additional = data["additional_pending"]
+    if (not isinstance(additional, list) or any(not isinstance(n, str) or not n for n in additional)
+            or len(additional) != len(set(additional)) or set(additional) & set(entries)):
+        raise ValueError("additional acceptance groups must have unique distinct identities")
+    implemented = data.get("additional_implemented", {})
+    if (not isinstance(implemented, dict) or set(implemented) & set(additional)
+            or set(implemented) | set(additional) != ADDITIONAL_ACCEPTANCE):
+        raise ValueError("additional acceptance inventory drift")
+    group_cases = []
+    for group, cases in implemented.items():
+        if (not isinstance(cases, list) or not cases
+                or any(not isinstance(n, str) or not n for n in cases)):
+            raise ValueError(f"invalid implemented additional group {group}")
+        group_cases.extend(cases)
+    replacements = [row["replacement"] for row in entries.values() if row["status"] == "implemented"]
+    supplemental = data.get("supplemental_cases", [])
+    if not isinstance(supplemental, list) or any(not isinstance(n, str) or not n for n in supplemental):
+        raise ValueError("invalid supplemental acceptance identities")
+    all_active = replacements + supplemental + group_cases
+    if len(set(all_active)) != len(all_active) or set(all_active) & set(additional):
+        raise ValueError("duplicate/overlapping acceptance replacement identities")
+    active = set(all_active)
+    actual = {p.stem for p in (ROOT / "conformance/hub2").glob("*.json")}
+    if active != actual:
+        raise ValueError("implemented case inventory does not match the actual hub2 suite")
+    pending = [name for name, row in entries.items() if row["status"] != "implemented"]
+    pending += data["additional_pending"]
+    return sorted(active), sorted(pending)
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--no-build", action="store_true", help="reuse a previously built peer")
+    parser.add_argument("--junit", type=Path, default=ROOT / "target/router2-conformance.xml")
+    args = parser.parse_args()
+    expected, pending = inventory()
+    env = {**os.environ, "CARGO_INCREMENTAL": "0", "CARGO_PROFILE_DEV_DEBUG": "0", "CARGO_PROFILE_TEST_DEBUG": "0"}
+    if not args.no_build:
+        subprocess.run(["cargo", "build", "--locked", "-j", "2", "-p", "coglet-mock", "-p", "coglet-runtime", "--features", "coglet-mock/test-controls", "--example", "router2_conformance_peer", "--example", "router2_patch_peer", "--example", "router2_tail_peer", "--example", "router2_manage_peer", "--example", "router2_refusal_peer", "--example", "router2_installed_peer"], cwd=ROOT, env=env, check=True)
+        # Build and R3-qualify the real counter unless an external artifact is supplied.
+        if "COGLET_COUNTER_WASM" not in env:
+            subprocess.run(["bash", "sdk/guest-rust/build-guests.sh"], cwd=ROOT, env=env, check=True)
+        # Native WAMR needs an explicit feature, independent of device-only peers.
+        subprocess.run(["cargo", "build", "--locked", "-j", "2", "-p", "coglet-runtime", "--features", "native-engine", "--example", "router2_native_peer", "--example", "router2_action_peer", "--example", "router2_caps_peer", "--example", "router2_boundary_peer"], cwd=ROOT, env=env, check=True)
+    counter = Path(os.environ.get("COGLET_COUNTER_WASM", ROOT / "target/guests/wasm32-wasip1/release/coglet_counter.wasm"))
+    if not counter.is_file():
+        raise SystemExit(f"qualified coglet-counter wasm missing ({counter}); run sdk/guest-rust/build-guests.sh or set COGLET_COUNTER_WASM")
+    subprocess.run([str(ROOT / "conformance/run"), "--registry", str(HERE / "router2-conformance.toml"), "--junit", str(args.junit)], cwd=ROOT, env=env, check=True)
+    count = verify_report(args.junit, expected)
+    print(f"Router 2.0 implemented subset: {count} exact backend/case identities passed; zero skips.", flush=True)
+    if pending:
+        print(f"INCOMPLETE: {len(pending)} legacy migrations/additional acceptance groups remain: " + ", ".join(pending), flush=True)
+        return 2
+    print("Router 2.0 full acceptance passed on both backends.")
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())
