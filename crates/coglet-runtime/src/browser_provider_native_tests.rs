@@ -93,6 +93,10 @@ fn browser_native_tls_actual_tcp_pending_revoke_no_later_ciphertext() {
             .unwrap()
             .is_pending()
     );
+    assert!(
+        writer.test_actual_would_block(),
+        "Pending must come from a real TCP WouldBlock, not a partial write"
+    );
     peer.start.send(true).unwrap();
     assert!(
         writer

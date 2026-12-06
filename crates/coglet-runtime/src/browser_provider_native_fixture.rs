@@ -4,6 +4,9 @@ use super::*;
 use std::{net::TcpListener, process::Command, sync::mpsc, thread};
 
 impl NativeBrowserProviderWriter<'_> {
+    pub(crate) fn test_actual_would_block(&self) -> bool {
+        self.connection.inner.as_ref().unwrap().last_would_block
+    }
     pub(crate) fn test_fill_tcp(&mut self) -> usize {
         self.connection.test_fill_tcp()
     }
@@ -210,19 +213,10 @@ impl NativeBrowserProviderConnection {
                         chunk = 1;
                         continue;
                     }
-                    // Some native stacks reject a large write while a smaller
-                    // write still fits. Saturate the window down to one byte,
-                    // then recheck after ACK progress with the peer still paused.
-                    thread::sleep(Duration::from_millis(100));
-                    match inner.socket.write(&[0x5a]) {
-                        Ok(0) => panic!("paused TCP peer unexpectedly closed"),
-                        Ok(k) => {
-                            n += k;
-                            chunk = filler.len();
-                        }
-                        Err(e) if e.kind() == io::ErrorKind::WouldBlock => break,
-                        Err(e) => panic!("{e}"),
-                    }
+                    // A one-byte syscall actually returned WouldBlock. Return
+                    // directly to the final writer instead of sleeping while
+                    // native ACK/autotuning progress reopens the send window.
+                    break;
                 }
                 Err(e) => panic!("{e}"),
             }
