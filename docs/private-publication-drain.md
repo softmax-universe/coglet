@@ -125,22 +125,52 @@ original bytes. Common pre-admission errors and private refusals remain bounded
 ordinary error frames, not private result materialization. No payload is retained
 by the publication authorizer: it keeps only the original digest and scope pins.
 
-This does NOT turn direct peering invalidators into synchronous drain operations;
-their SQL can commit before a blocked stream resets. Every subsequent actual
-write is fenced, and durable local configuration completion waits for retirement,
-but that is not remote application-drain acknowledgment. Crash/retirement failure
-retains the durable active obligation and conservatively refuses configuration.
-Actual provider authority, receiving consumer clocks, final Work result joins
-and all private paths remain unqualified and disabled. These implementation
-checks do not authorize activation or a hosted rollout of this bounded subset.
+The audited direct peering setters now refuse with `unavailable` while ANY
+opted-in publication is active. The check acquires the existing SQLite writer
+before reading current registration state, and keeps that writer through the
+exact effect/audit COMMIT. It covers link pin/revoke, route pin, origin pin/revoke,
+four-layer grants, classification, actor-owner binding, and local kill/reset.
+No effect or success audit commits on refusal, including a kill refusal. A caller
+MUST NOT interpret `unavailable` as a successful latch or revoke. This conservative
+availability restriction also applies to unrelated and unchanged provisioning.
+
+These setters are NOT drain executors: they never stage a synthetic operation ID,
+wait under a lock, or promise cancellation merely by returning a refusal. Their
+original authenticated operation owner must stage denial, release locks, and
+supervise actual reset/FIN-ACK and last-owner retirement before retrying. A
+blocked/abandoned owner or failed retirement persistence retains the obligation.
+The already-installed local configuration route supplies its original-operation
+join; a direct setter caller without one remains unavailable rather than falsely
+reporting success. The actual peer acceptance test verifies setter refusal while
+the installed Service reply is owned, staged deny, real code-1 reset (including
+a partial-frame case), durable last-owner retirement, THEN setter success.
+
+A pristine standalone Store may provision before the first Authority initializes
+its registry. An incomplete Authority schema is NOT that pristine case and fails
+closed. Existing Store handles opened before Authority initialization re-read the
+registry under the writer; no cached startup `no publications` verdict is used.
+This is an explicit check in the ten audited setter methods, NOT a database-wide
+trigger on arbitrary raw SQL. Admission, permanent receipts, inbox dequeue,
+audit append, publication cancellation and retirement are not blanket-frozen.
+Labelled disposable corruption tests independently exercise per-write authority
+and original-receipt defenses; those raw SQL writes are not production mutations.
+Future writer entry points must join the same invariant before use.
+
+None of this is remote application-drain acknowledgment. Actual provider
+authority, receiving consumer clocks, final Work result joins and all private
+paths remain unqualified and disabled. These implementation checks do not
+authorize activation or a hosted rollout of this bounded subset.
 
 ## Unqualified integrations
 
-The mechanism presently guards ONLY opted-in registrations and the five named
-proto authority tables. It is not automatic integration of every invalidator:
-Kernel's separate `ended_tickets`, peering/link/actor-owner changes, memory source
-and grants, runtime durable ownership controls, and private Work-link retirement
-still need their own joined admission/operation/receipt fences. All installed
+The mechanism presently guards ONLY opted-in registrations, the five named
+proto authority tables, and the ten audited peering setter methods. It is not
+automatic integration of every invalidator: Kernel's separate `ended_tickets`,
+memory source and grants, runtime durable ownership controls, and private
+Work-link retirement still need their own joined admission/operation/receipt
+fences. Direct peering setters now refuse while live, but their callers still
+need original-operation drain execution rather than assuming refusal cancelled
+anything. All installed
 private/provider gates therefore remain OFF. No cross-host ACK or remote
 revocation authority was added. Sibling exact-origin/child-operation composition
 must supply independently authenticated parent/child grants, provider checks and

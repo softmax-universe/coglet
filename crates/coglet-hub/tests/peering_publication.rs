@@ -1,7 +1,7 @@
 //! Actual installed Service + encrypted PeeringSession; synthetic NONPRIVATE
 //! policy/payload. No provider, compiled consumer or private qualification.
 use coglet_hub::{
-    Store,
+    Error, Store,
     peering::{AuthorityLayer, OriginBinding, PeerLinkPin, PeerRoutePin},
     peering_service::{Link, Service, Settings},
 };
@@ -115,8 +115,9 @@ async fn retired(path: &std::path::Path) {
 }
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
 async fn installed_service_original_custody_and_first_write_revalidation() {
-    // Original policy, not synthetic ReplyPublication: each invalidation occurs
-    // through an independent sole-Store connection after actual registration.
+    // Original policy, not synthetic ReplyPublication. Production setters must
+    // refuse while registered; staged denial causes actual reset/retirement.
+    // Separately labelled disposable corruption still exercises each-poll checks.
     for cut in [
         "normal",
         "link",
@@ -126,6 +127,7 @@ async fn installed_service_original_custody_and_first_write_revalidation() {
         "private",
         "drain",
         "receipt",
+        "corrupt-link",
         "pending-drain",
         "pending-link",
     ] {
@@ -178,15 +180,26 @@ async fn installed_service_original_custody_and_first_write_revalidation() {
                 assert!(u32::from_be_bytes(header) > 16, "whole frame cannot fit preconnection credit");
                 assert_eq!(active(&path), 1, "actual partial write retains registration");
             }
+            let mut mutation = || match cut {
+                "link" | "pending-link" => store.peering_revoke_link(&household,&receiver,&sender),
+                "origin" => store.peering_revoke_origin_binding(&binding),
+                "layer" => store.peering_set_layer_grant(AuthorityLayer::ALL[0],"home.query",false),
+                "kill" => store.peering_latch_local_kill().map(|_| ()),
+                "private" => store.peering_set_private_classification(&route, &coglet_hub::peering::PrivateClassification::MixedOrUnclassifiable),
+                _ => unreachable!(),
+            };
+            let setter = matches!(cut, "link" | "pending-link" | "origin" | "layer" | "kill" | "private");
             match cut {
-                "link" | "pending-link" => store.peering_revoke_link(&household,&receiver,&sender).unwrap(),
-                "origin" => store.peering_revoke_origin_binding(&binding).unwrap(),
-                "layer" => store.peering_set_layer_grant(AuthorityLayer::ALL[0],"home.query",false).unwrap(),
-                "kill" => { store.peering_latch_local_kill().unwrap(); },
-                "private" => {
-                    // Public -> mixed is a production classification invalidation;
-                    // an absent wire private claim must not declassify it.
-                    store.peering_set_private_classification(&route, &coglet_hub::peering::PrivateClassification::MixedOrUnclassifiable).unwrap();
+                "link" | "pending-link" | "origin" | "layer" | "kill" | "private" => {
+                    assert!(matches!(mutation(), Err(Error::Unavailable)), "no pre-retirement success: {cut}");
+                    assert_eq!(active(&path), 1, "refusal is not transport retirement: {cut}");
+                    Authority::open(&path).unwrap().begin_publication_drain(&PublicationDrain::new(&"99".repeat(16),&"88".repeat(32)).unwrap()).unwrap();
+                },
+                "corrupt-link" => {
+                    // Disposable raw corruption, NOT a production setter bypass.
+                    // The per-poll authorizer is still an independent defense.
+                    let db = rusqlite::Connection::open(&path).unwrap();
+                    assert_eq!(db.execute("UPDATE peering_links SET active=0",[]).unwrap(), 1);
                 },
                 "drain" | "pending-drain" => {
                     Authority::open(&path).unwrap().begin_publication_drain(&PublicationDrain::new(&"99".repeat(16),&"88".repeat(32)).unwrap()).unwrap();
@@ -214,6 +227,7 @@ async fn installed_service_original_custody_and_first_write_revalidation() {
                 }
             }
             retired(&path).await;
+            if setter { mutation().unwrap_or_else(|e| panic!("retired setter {cut}: {e:?}")); }
             serve_a.abort(); serve_b.abort(); let _=serve_a.await; let _=serve_b.await;
             client.close(0u32.into(),b"done"); server.close(0u32.into(),b"done"); a.close().await; b.close().await;
         }).await.unwrap_or_else(|_|panic!("timeout at {cut}"));

@@ -5,6 +5,12 @@
 //! origin attestation bindings, 4-layer authority intersection, retained private
 //! provenance, outbound byte retention, permanent text-free dedup tombstones,
 //! metadata-only audit, and local kill latches all share `Store`.
+//!
+//! Trusted-local authority setters refuse with `Unavailable` while any opted-in
+//! publication is active; refusal is NOT a successful revoke or kill. Their
+//! original operation owner must separately supervise actual transport drain.
+mod mutation;
+
 use crate::{Error, Result, Store, audit};
 use coglet_proto::{
     peering::{
@@ -689,6 +695,7 @@ impl Store {
         let tx = self
             .db
             .transaction_with_behavior(TransactionBehavior::Immediate)?;
+        mutation::require_retirement_in(&tx)?;
         tx.execute(
             "INSERT INTO peering_links(household, local_router, remote_router, attending, active)
              VALUES(?1, ?2, ?3, ?4, 1)
@@ -709,8 +716,9 @@ impl Store {
         Ok(())
     }
 
-    /// Revoke a bilateral link pin, immediately fencing route admission and
-    /// enrollment for that peer.
+    /// Revoke a bilateral link pin, fencing route admission and enrollment on
+    /// success. Active publication owners cause `Unavailable` with no effect;
+    /// refusal does not cancel them or claim a successful revoke.
     pub fn peering_revoke_link(
         &mut self,
         household: &str,
@@ -720,6 +728,7 @@ impl Store {
         let tx = self
             .db
             .transaction_with_behavior(TransactionBehavior::Immediate)?;
+        mutation::require_retirement_in(&tx)?;
         tx.execute(
             "UPDATE peering_links SET active=0 WHERE household=?1 AND local_router=?2 AND remote_router=?3",
             params![household, local_router, remote_router],
@@ -785,6 +794,7 @@ impl Store {
         let tx = self
             .db
             .transaction_with_behavior(TransactionBehavior::Immediate)?;
+        mutation::require_retirement_in(&tx)?;
         tx.execute(
             "INSERT INTO peering_routes(household, sender, receiver, origin, target, capability, active)
              VALUES(?1, ?2, ?3, ?4, ?5, ?6, 1)
@@ -818,6 +828,7 @@ impl Store {
         let tx = self
             .db
             .transaction_with_behavior(TransactionBehavior::Immediate)?;
+        mutation::require_retirement_in(&tx)?;
         tx.execute(
             "INSERT INTO peering_origin_bindings(sender, origin, actor, ticket, active)
              VALUES(?1, ?2, ?3, ?4, 1)
@@ -838,6 +849,7 @@ impl Store {
         let tx = self
             .db
             .transaction_with_behavior(TransactionBehavior::Immediate)?;
+        mutation::require_retirement_in(&tx)?;
         tx.execute(
             "UPDATE peering_origin_bindings SET active=0
              WHERE sender=?1 AND origin=?2 AND actor=?3 AND ticket=?4",
@@ -866,6 +878,7 @@ impl Store {
         let tx = self
             .db
             .transaction_with_behavior(TransactionBehavior::Immediate)?;
+        mutation::require_retirement_in(&tx)?;
         let (killed, kill_gen) = kill_state_in(&tx)?;
         if killed && granted {
             return Err(Error::Denied);
@@ -904,6 +917,7 @@ impl Store {
         let tx = self
             .db
             .transaction_with_behavior(TransactionBehavior::Immediate)?;
+        mutation::require_retirement_in(&tx)?;
         match classification {
             PrivateClassification::Public => {
                 tx.execute(
@@ -963,6 +977,7 @@ impl Store {
         let tx = self
             .db
             .transaction_with_behavior(TransactionBehavior::Immediate)?;
+        mutation::require_retirement_in(&tx)?;
         tx.execute(
             "INSERT INTO peering_actor_owners(actor, owner, source, epoch, active)
              VALUES(?1, ?2, ?3, ?4, ?5)
@@ -1436,11 +1451,14 @@ impl Store {
     }
 
     /// Latch this router's LOCAL kill switch. Fences ONLY this router/runtime's
-    /// adapters and grants; never fences a remote peer.
+    /// adapters and grants; never fences a remote peer. `Unavailable` while a
+    /// publication is active is NOT a successful latch or a cancellation ACK;
+    /// the original operation owner must first stage and supervise its drain.
     pub fn peering_latch_local_kill(&mut self) -> Result<u64> {
         let tx = self
             .db
             .transaction_with_behavior(TransactionBehavior::Immediate)?;
+        mutation::require_retirement_in(&tx)?;
         let (_, kill_gen) = kill_state_in(&tx)?;
         tx.execute("UPDATE peering_kill_state SET killed=1 WHERE id=1", [])?;
         audit(
@@ -1457,6 +1475,7 @@ impl Store {
         let tx = self
             .db
             .transaction_with_behavior(TransactionBehavior::Immediate)?;
+        mutation::require_retirement_in(&tx)?;
         let (_, kill_gen) = kill_state_in(&tx)?;
         let next_gen = kill_gen.checked_add(1).ok_or(Error::Full)?;
         tx.execute(
