@@ -55,6 +55,27 @@ The product's schema migration and authenticated scheduler provisioning remain
 separate obligations: begin with the operator-approved DB and admit private
 records through this event path, never a bulk plaintext initial-file bypass.
 
+For an existing deployment use `RuntimeService::open_database(root)`: it opens
+only an existing DB (no SQLite CREATE or host-table initialization), then checks
+every committed database decision in the original cumulative WAL, including prior
+segments, against its transactional DB marker. `verify_database` returns typed
+`coglet_db::ContinuityError::{Unavailable,Mismatch}`; `run_next_database` and
+`recover_database` repeat the check before guest entry or recovery, converting
+that refusal to their existing string-error API. Schema/owner/catalog equality
+is not origin evidence. Initial creation/migration remains explicitly caller-owned.
+
+Compatibility needs no migration or new first-bind token: each existing successful
+`Unit::complete` already atomically wrote its exact step/hash/catalog/revision
+marker with the DB transaction. Existing pairs verify those original witnesses;
+missing markers are never synthesized or rebound. Before the first published DB
+decision there is no WAL-backed witness: the operator must select the original
+approved DB, including its pending preparations. This is not a certificate against
+dispatcher-only rollback, a copied DB retaining every witnessed decision, or loss
+of a first committed-but-unpublished decision. Those cases still require the
+original DB and aligned backup/reconciliation discipline of ADR-0013. Direct
+`Database::open` remains an explicit provisioning API, not a safe restart opener.
+No DB is opened by ordinary runtime WAL open, replay, or the stock daemon.
+
 ## Limits
 
 The media consumer uses exact `media.intent` / `media.snapshot` kinds and its own
@@ -93,6 +114,7 @@ not a new frozen wire corpus or product deployment gate.
 | Initial imports stay unavailable | `private_store_unknown_file_origin_stays_tainted_and_unexportable` | foundation |
 | Legacy public/unleased entries purged; current ownership epoch required | `private_store_unleased_legacy_events_are_never_deliverable`, `private_store_lease_delivery_and_recovered_metadata_require_exact_current_binding` | default / foundation, and foundation respectively |
 | Compiled Wasm consumes actual event, typed SQL readback, cumulative ordinary next turn, original-WAL recovery/no repeat | `private_store_native_database_admission_readback_and_wal_provenance` | foundation + native-engine |
+| Original WAL refuses missing/empty/foreign/stale DB, no guest/creation; original pair and immutable enqueue dedup survive | `mock_original_wal_database_continuity`, `real_wamr_original_wal_database_continuity` | native-engine; existing-library DB seam, synthetic data |
 | Prepared step provenance persists without restoring pre-revocation authority; identical publication is idempotent | `committed_private_provenance_survives_without_restoring_prepared_authority` | foundation + native-engine; journal metadata unit control |
 | Public DeviceHandler exact-kind provision/retry, restart, actor unbind/final permit fence | `media_initial_owner_public_api_exact_retry_restart_and_actor_fence` | foundation (enables `device`) |
 
