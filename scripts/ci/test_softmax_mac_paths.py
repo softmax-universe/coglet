@@ -178,12 +178,18 @@ class MacPathsTests(unittest.TestCase):
             with self.subTest(ui_app=path):
                 self.assertTrue(needs_mac([path]))
                 self.assertTrue(needs_ui_app([path]))
+        self.assertTrue(needs_xcframework(['crates/coglet-runtime/Cargo.toml']))
+        self.assertFalse(needs_ui_app(['crates/coglet-runtime/Cargo.toml']))
         self.assertEqual(UI_APP_FILES | RUNTIME_ONLY_FILES, FILES)
         self.assertFalse(UI_APP_FILES & RUNTIME_ONLY_FILES)
         # CLI --ui-app flag and fail-closed invalid flag handling.
         out_false = subprocess.check_output(
             [sys.executable, str(ROOT / 'scripts/ci/softmax_mac_paths.py'), '--ui-app'],
-            input=b'crates/coglet-runtime/src/surface.rs\0crates/coglet-runtime/src/lib.rs\0',
+            input=(
+                b'crates/coglet-runtime/src/surface.rs\0'
+                b'crates/coglet-runtime/src/lib.rs\0'
+                b'crates/coglet-runtime/Cargo.toml\0'
+            ),
         )
         self.assertEqual(out_false, b'false\n')
         out_true = subprocess.check_output(
