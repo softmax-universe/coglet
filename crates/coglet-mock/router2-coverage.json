@@ -349,6 +349,13 @@
     ]
   },
   "supplemental_cases": [
+    "sender-ticketed-write-receipt",
+    "sender-ticketed-inbox-receipt",
+    "sender-native-observe-read-tail",
+    "sender-native-inbox-cancel",
+    "sender-native-pause-step-receipt",
+    "sender-write-receipt-retry",
+    "sender-inbox-receipt-retry",
     "manage-write-applied-retry",
     "manage-write-path-limits",
     "manage-write-wal-reopen",

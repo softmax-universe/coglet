@@ -27,14 +27,25 @@ use std::{
 use tokio::io::AsyncWriteExt;
 #[path = "../../coglet-mock/examples/support/router2_backend.rs"]
 pub mod backend;
+#[allow(dead_code)]
+#[path = "support/router2_handler_trace.rs"]
+mod handler_trace;
 #[path = "support/router2_manage_oracle.rs"]
 mod oracle;
+#[path = "support/router2_sender.rs"]
+mod sender;
+#[path = "support/router2_sender_oracle.rs"]
+mod sender_oracle;
 #[path = "../../coglet-mock/examples/support/router2_sql_snapshot.rs"]
 mod sql_snapshot;
 use backend::Backend;
 type Error = Box<dyn std::error::Error + Send + Sync>;
 const NOW: u64 = 1_800_000_000;
 const CASES: &[&str] = &[
+    "sender-ticketed-write-receipt",
+    "sender-ticketed-inbox-receipt",
+    "sender-write-receipt-retry",
+    "sender-inbox-receipt-retry",
     "manage-read-scoped-allowed",
     "manage-read-actor-isolation",
     "manage-read-ended-ticket",
@@ -113,6 +124,8 @@ fn grant_for(
 #[tokio::main]
 async fn main() -> Result<(), Error> {
     let case = std::env::var("COGLET_CONFORMANCE_CASE")?;
+    let sender_mode = case.starts_with("sender-");
+    let ticketed = case.starts_with("sender-ticketed-");
     let refusal = case.starts_with("runtime-alias-") || case.starts_with("runtime-removed-");
     if !CASES.contains(&case.as_str()) && !refusal {
         return Err("unsupported manage fixture".into());
@@ -145,7 +158,12 @@ async fn main() -> Result<(), Error> {
     if foreign != expected["foreign_actor"] {
         return Err("foreign actor drifted".into());
     }
-    let grants: Vec<_> = METHODS
+    let methods: Vec<_> = METHODS
+        .iter()
+        .copied()
+        .chain(sender_mode.then_some("hub.cancel"))
+        .collect();
+    let grants: Vec<_> = methods
         .iter()
         .map(|m| Grant {
             method: (*m).into(),
@@ -154,7 +172,7 @@ async fn main() -> Result<(), Error> {
             generation: 7,
         })
         .collect();
-    let statement = json!({"purpose":"delegation","hub":hub.to_string(),"device":device.to_string(),"coglet":target,"generation":9,"expires":NOW+1000,"methods":METHODS});
+    let statement = json!({"purpose":"delegation","hub":hub.to_string(),"device":device.to_string(),"coglet":target,"generation":9,"expires":NOW+1000,"methods":methods});
     let signature = hex::encode(
         key.sign(&signing::preimage("delegation", &statement)?)
             .to_bytes(),
@@ -183,7 +201,7 @@ async fn main() -> Result<(), Error> {
     let invite_hub = authority.issue_invite(hub, Duration::from_secs(60), grants.clone())?;
     authority.enroll(hub, Some(&invite_hub))?;
     // Legitimate router actor: no ticket, every method incl. staging/install.
-    grant_for(&authority, hub, &grants, &METHODS, &actor, None)?;
+    grant_for(&authority, hub, &grants, &methods, &actor, None)?;
     // Read/status-only actor: has no manage.write authority.
     grant_for(
         &authority,
@@ -282,6 +300,14 @@ async fn main() -> Result<(), Error> {
         &target,
         Some(TICKET_BB),
     )?;
+    if ticketed {
+        let extra: Vec<_> = methods
+            .iter()
+            .copied()
+            .filter(|m| !alias_authority.contains(m))
+            .collect();
+        grant_for(&authority, hub, &grants, &extra, &actor, Some(TICKET_77))?;
+    }
     authority.accept_delegation(hub, device, &target, &delegation, || Some(NOW))?;
     let config = DeviceConfig {
         hub,
@@ -342,7 +368,16 @@ async fn main() -> Result<(), Error> {
             value => Some(value),
         }),
     )?;
-    let mut serving = tokio::spawn(device_session.clone().serve(handler.clone()));
+    let trace = handler_trace::Trace::default();
+    let responder: Arc<dyn coglet_proto::transport::OperationHandler> = if sender_mode {
+        Arc::new(handler_trace::Observed {
+            inner: handler.clone(),
+            trace: trace.clone(),
+        })
+    } else {
+        handler.clone()
+    };
+    let mut serving = tokio::spawn(device_session.clone().serve(responder));
     let enrolled = device_session.request(json!({"method":"hub.enroll","target":null,"timeout_ms":2000,"correlation_id":"ff".repeat(16),"params":{"invite":invite,"offer":{"versions":["2.0"]}}})).await?;
     if enrolled["result"]["selection"]["version"] != "2.0" {
         return Err("real router enrollment failed".into());
@@ -430,6 +465,45 @@ async fn main() -> Result<(), Error> {
     } else {
         None
     };
+    if sender_mode {
+        let policy_actor = &actor;
+        let ticket = ticketed.then_some(TICKET_77);
+        let policy = sender::policy(&device.to_string(), &target, policy_actor, ticket, &actor);
+        router.service().configure_sender(policy.clone()).await?;
+        tokio::time::timeout(Duration::from_secs(3), async {
+            while router
+                .service()
+                .gateway_session(&device.to_string())
+                .is_none()
+            {
+                tokio::task::yield_now().await;
+            }
+        })
+        .await?;
+        let mut write = json!({"method":"manage.write","target":target,"params":{"actor":actor,
+            "path":"/data/notes/note.txt","text":"probe","expected_hash":expected["hashes"]["initial"]},
+            "correlation_id":"d1".repeat(16),"timeout_ms":2000});
+        let mut inbox = json!({"method":"hub.inbox","target":target,"params":{"actor":actor,
+            "message":{"id":"d2".repeat(16),"sender":actor,"event":{"source":actor,"seq":0,"logical_time":0,
+            "kind":"hub.note","payload":{},"correlation_id":"d3".repeat(16)}}},
+            "correlation_id":"d4".repeat(16),"timeout_ms":2000});
+        for req in [&mut write, &mut inbox] {
+            req["params"]["actor"] = json!(policy_actor);
+            if let Some(t) = ticket {
+                req["params"]["ticket"] = json!(t);
+            }
+        }
+        sender::denials(
+            &router,
+            &policy,
+            &original_wal,
+            &authority_path,
+            &trace,
+            &write,
+            &inbox,
+        )
+        .await?;
+    }
     // Independently pinned from spec/hub-protocol.md, not the producer constant.
     let cutoff = 1_803_513_600; // 2027-02-25T00:00:00Z
     if case.contains("missing-clock") {
@@ -452,6 +526,8 @@ async fn main() -> Result<(), Error> {
         iroh::endpoint::RecvStream,
         Value,
     )> = None;
+    let mut client_reply: Option<Value> = None;
+    let mut client_originals = std::collections::BTreeSet::new();
     let mut completed = 0usize;
     for step in steps {
         if step.get("send").is_some() {
@@ -459,11 +535,41 @@ async fn main() -> Result<(), Error> {
             if frame.get("method").is_none() || active.is_some() {
                 return Err("manage fixture must send one request per operation".into());
             }
+            if sender_mode
+                && matches!(
+                    frame["method"].as_str(),
+                    Some("manage.write" | "hub.inbox" | "hub.receipt" | "hub.cancel")
+                )
+            {
+                if client_reply.is_some() {
+                    return Err("overlapping sender operation".into());
+                }
+                let before = std::fs::read(&original_wal)?;
+                let read_only = frame["method"] == "hub.receipt"
+                    || !client_originals.insert(
+                        frame["correlation_id"]
+                            .as_str()
+                            .ok_or("client id")?
+                            .to_owned(),
+                    );
+                client_reply = Some(router.service().send_client(sender::peer(), frame).await?);
+                if read_only && std::fs::read(&original_wal)? != before {
+                    return Err("client receipt/retry appended original WAL".into());
+                }
+                continue;
+            }
             let (mut send, recv) = connection.open_bi().await?;
             wire::write_frame(&mut send, &frame).await?;
             send.finish()?;
             active = Some((send, recv, frame));
         } else if step.get("match").is_some() {
+            if let Some(reply) = client_reply.take() {
+                oracle::check_denial(&reply)?;
+                completed += 1;
+                wire::write_frame(&mut output, &reply).await?;
+                output.flush().await?;
+                continue;
+            }
             let (_, recv, request) = active.as_mut().ok_or("read without request")?;
             let reply =
                 tokio::time::timeout(Duration::from_secs(8), wire::read_frame(recv)).await??;
@@ -549,8 +655,44 @@ async fn main() -> Result<(), Error> {
             .await?;
         }
     }
-    if active.is_some() {
+    if active.is_some() || client_reply.is_some() {
         return Err("unterminated manage operation".into());
+    }
+    if sender_mode {
+        let requests: Vec<Value> = steps
+            .iter()
+            .filter_map(|s| s.get("send").cloned())
+            .collect();
+        sender_oracle::verify(&router.state_path().join("kernel.db"), &requests)?;
+        let original = steps
+            .iter()
+            .find_map(|s| {
+                s.get("send")
+                    .filter(|r| matches!(r["method"].as_str(), Some("manage.write" | "hub.inbox")))
+            })
+            .ok_or("missing original client mutation")?
+            .clone();
+        sender::receiver_denial(
+            &router,
+            &authority_path,
+            &original_wal,
+            &trace,
+            hub,
+            original.clone(),
+        )
+        .await?;
+        if ticketed {
+            sender::ended_ticket(
+                &router,
+                &authority_path,
+                &original_wal,
+                &trace,
+                &actor,
+                TICKET_77,
+                original,
+            )
+            .await?;
+        }
     }
     serving.abort();
     let _ = serving.await;

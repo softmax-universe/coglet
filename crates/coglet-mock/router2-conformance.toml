@@ -377,6 +377,28 @@ COGLET_FIXTURE_IMPLEMENTATION = "reference"
 [implementations.fixtures."hub2.refusal-router-alias-write-missing-clock".env]
 COGLET_FIXTURE_IMPLEMENTATION = "reference"
 
+
+[implementations.fixtures."hub2.sender-write-receipt-retry".env]
+COGLET_FIXTURE_IMPLEMENTATION = "reference"
+
+[implementations.fixtures."hub2.sender-ticketed-write-receipt".env]
+COGLET_FIXTURE_IMPLEMENTATION = "reference"
+
+[implementations.fixtures."hub2.sender-ticketed-inbox-receipt".env]
+COGLET_FIXTURE_IMPLEMENTATION = "reference"
+
+[implementations.fixtures."hub2.sender-native-observe-read-tail".env]
+COGLET_FIXTURE_IMPLEMENTATION = "reference"
+
+[implementations.fixtures."hub2.sender-native-inbox-cancel".env]
+COGLET_FIXTURE_IMPLEMENTATION = "reference"
+
+[implementations.fixtures."hub2.sender-native-pause-step-receipt".env]
+COGLET_FIXTURE_IMPLEMENTATION = "reference"
+
+[implementations.fixtures."hub2.sender-inbox-receipt-retry".env]
+COGLET_FIXTURE_IMPLEMENTATION = "reference"
+
 [[implementations]]
 name = "router2-mock"
 suites = ["hub2"]
@@ -744,4 +766,24 @@ COGLET_FIXTURE_IMPLEMENTATION = "mock"
 COGLET_FIXTURE_IMPLEMENTATION = "mock"
 
 [implementations.fixtures."hub2.refusal-router-alias-write-missing-clock".env]
+COGLET_FIXTURE_IMPLEMENTATION = "mock"
+[implementations.fixtures."hub2.sender-write-receipt-retry".env]
+COGLET_FIXTURE_IMPLEMENTATION = "mock"
+
+[implementations.fixtures."hub2.sender-ticketed-write-receipt".env]
+COGLET_FIXTURE_IMPLEMENTATION = "mock"
+
+[implementations.fixtures."hub2.sender-ticketed-inbox-receipt".env]
+COGLET_FIXTURE_IMPLEMENTATION = "mock"
+
+[implementations.fixtures."hub2.sender-native-observe-read-tail".env]
+COGLET_FIXTURE_IMPLEMENTATION = "mock"
+
+[implementations.fixtures."hub2.sender-native-inbox-cancel".env]
+COGLET_FIXTURE_IMPLEMENTATION = "mock"
+
+[implementations.fixtures."hub2.sender-native-pause-step-receipt".env]
+COGLET_FIXTURE_IMPLEMENTATION = "mock"
+
+[implementations.fixtures."hub2.sender-inbox-receipt-retry".env]
 COGLET_FIXTURE_IMPLEMENTATION = "mock"

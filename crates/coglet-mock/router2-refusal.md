@@ -113,3 +113,51 @@ execution. The runtime setup uses synthetic code/provenance and a synthetic stat
 
 Neither this tranche nor a passing implemented subset closes whole-card
 acceptance; the runner continues to return INCOMPLETE while any group is pending.
+
+Wave 2a work-in-progress: production sender integration
+-----------------------------------------------------
+
+Seven `sender-*` cases are supplemental while the complete all-method group is
+still pending. They consume the landed production sender API, not raw receiver
+vectors relabelled as sender proof:
+
+- `sender-write-receipt-retry`, `sender-inbox-receipt-retry`: Service::send_client
+  admits actual DeviceHandler mutations, original-ID receipt polling and retry.
+  Neutral Python models pin all original receiver WAL files/intents/audit/wakes;
+  receipt and retry must leave the original WAL byte-identical.
+- `sender-ticketed-write-receipt`, `sender-ticketed-inbox-receipt`: the same
+  production path with an explicit hub client actor and ticket. No absent-ticket
+  union or borrowed router scope. A coglet actor is not a positive mutation
+  control: the runtime boundary requires an authenticated hub actor for these
+  methods. This distinction is preserved rather than normalizing a refusal.
+- `sender-native-pause-step-receipt`: actual production pause/step and original
+  receipt through DeviceHandler into native WAMR counter execution, with strict
+  independent original-WAL counter/log/journal/receiver custody proof.
+- `sender-native-inbox-cancel`: actual production sender queued inbox/cancel
+  during a real bounded native attempt; independently checked original custody
+  and immutable original cancellation through native completion and receiver
+  reopen. A separately mapped/granted foreign actor is locally denied with no
+  receiver callback, WAL append or authority/router SQL change.
+- `sender-native-observe-read-tail`: existing production local-2 observation
+  Service attached to the selected enrolled Session reads real native counter
+  data and tails the exact ordered log stream. Local-2 replies remain local-2,
+  never fabricated hub replies. Exact-path denial has no receiver callback;
+  every observation preserves original receiver WAL bytes.
+
+The write/inbox peers isolate local sender denials (missing/foreign actor,
+wrong or omitted ticket, independent method mapping) from real receiver-only
+grant revocation. Local typed API errors are checked as errors, never converted
+into manufactured wire failure frames. Receiver-only refusal requires an actual
+callback and the complete canonical permission_denied frame while sender grants
+remain live. Ticketed cases additionally end the real sender ticket and require
+local refusal with unchanged independently reopened SQL/WAL and callback trace.
+Read-only SQL observers separately require exact original sender delivery rows,
+UID, intent, attempted state, actor and optional ticket; receipts create no rows.
+
+Lifecycle setup, independent raw read/status controls, synthetic manage-state
+provenance and native hold setup remain explicitly distinct from production
+lifecycle/build/action sender qualification. No complete all-method acceptance,
+qualified production action-adapter admission, publication replay, sender crash
+or daemon restart claim is made by these supplemental cases. The all-method
+pending obligation must only move after the remaining complete matrix is proven
+on both listeners; other pending groups are unchanged.
