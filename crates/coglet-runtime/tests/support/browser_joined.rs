@@ -24,6 +24,8 @@ mod face;
 mod faults;
 #[path = "browser_local_controls.rs"]
 mod local_controls;
+#[path = "browser_store_window_controls.rs"]
+mod store_window_controls;
 const INTENT: &str = include_str!("../../../../spec/catalogs/intent.catalog.v2.json");
 const BROWSER: &str =
     include_str!("../../../../apps/softmax-mac/Resources/Catalogs/browser.catalog.v1.json");
@@ -336,7 +338,9 @@ fn dispatch(
                     browser,
                     &mut attempt,
                     || clock(now),
-                    |bytes| Poll::Ready(sender.write(&bytes[..bytes.len().min(17)]))
+                    |bytes, recheck| Poll::Ready(
+                        recheck().and_then(|()| sender.write(&bytes[..bytes.len().min(17)]))
+                    )
                 )
                 .unwrap(),
             Poll::Ready(Ok(_))
@@ -540,6 +544,21 @@ async fn browser_local_work_router_tests() {
             &json!({"local":true,"with_face":true,"local_control":control}),
         ))
         .await;
+    }
+}
+
+/// Exact selected local pair's independent signed Store windows survive to the
+/// final writer guard. Transport callback is a fixture; physical gate is proved
+/// separately by browser_store_windows_checked_after_physical_wait.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+#[ignore = "requires qualified compiled Face/browser; Store final-time controls"]
+async fn browser_local_store_window_tests() {
+    for side in ["origin", "executor"] {
+        for bound in ["grant", "scope", "delegation"] {
+            run_compiled_browser_case(Some(&json!({"local":true,"with_face":true,
+                "phase":"store_final_window","side":side,"bound":bound})))
+            .await;
+        }
     }
 }
 
@@ -1609,6 +1628,29 @@ async fn run_compiled_browser_case(fault: Option<&Value>) {
             check_recovered_assignment(&mut env, id, &ack).await;
             return;
         }
+        if let Some(case) = fault.filter(|c| c["phase"] == "store_final_window") {
+            assert!(local);
+            let signer = if case["side"] == "origin" {
+                &owner_key
+            } else {
+                &env.coglet_key
+            };
+            store_window_controls::check(
+                case,
+                &path_b,
+                &wa,
+                &wb,
+                signer,
+                &mut b,
+                &mut service,
+                &registration,
+                &router,
+                &browser,
+                id,
+                &opened,
+            );
+            return;
+        }
         dispatch(
             &mut b,
             &wb,
@@ -1695,7 +1737,9 @@ async fn run_compiled_browser_case(fault: Option<&Value>) {
                     &browser,
                     &mut attempt,
                     || clock(171),
-                    |bytes| Poll::Ready(sender.write(&bytes[..1]))
+                    |bytes, recheck| Poll::Ready(
+                        recheck().and_then(|()| sender.write(&bytes[..1]))
+                    )
                 )
                 .unwrap(),
                 Poll::Ready(Ok(false))
@@ -1720,7 +1764,7 @@ async fn run_compiled_browser_case(fault: Option<&Value>) {
                     &browser,
                     &mut attempt,
                     || clock(172),
-                    |_| panic!("fenced final writer must not send even buffered header bytes")
+                    |_, _| panic!("fenced final writer must not send even buffered header bytes")
                 )
                 .is_err()
             );

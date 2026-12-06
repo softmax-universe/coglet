@@ -80,17 +80,19 @@ impl<'a> BrowserWorkSocketWriter<'a> {
         &mut self,
         permit: &crate::browser_work::BrowserDispatchWritePermit<'_>,
         bytes: &[u8],
+        store_recheck: &mut dyn FnMut() -> std::io::Result<()>,
     ) -> Poll<std::io::Result<usize>> {
-        self.poll_write_inner(Some(permit), bytes)
+        self.poll_write_inner(Some(permit), bytes, store_recheck)
     }
     #[cfg(test)]
     fn poll_write_transport_fixture(&mut self, bytes: &[u8]) -> Poll<std::io::Result<usize>> {
-        self.poll_write_inner(None, bytes)
+        self.poll_write_inner(None, bytes, &mut || Ok(()))
     }
     fn poll_write_inner(
         &mut self,
         permit: Option<&crate::browser_work::BrowserDispatchWritePermit<'_>>,
         bytes: &[u8],
+        store_recheck: &mut dyn FnMut() -> std::io::Result<()>,
     ) -> Poll<std::io::Result<usize>> {
         if self.used
             || Instant::now() >= self.until
@@ -113,7 +115,13 @@ impl<'a> BrowserWorkSocketWriter<'a> {
         }
         self.used = true;
         let result = match self.gate {
-            Some(gate) => gate.poll_browser_dispatch_write(self.stream, bytes, self.until, permit),
+            Some(gate) => gate.poll_browser_dispatch_write(
+                self.stream,
+                bytes,
+                self.until,
+                permit,
+                store_recheck,
+            ),
             None if Instant::now() >= self.until => Poll::Ready(Err(std::io::Error::new(
                 std::io::ErrorKind::TimedOut,
                 "browser channel expired",
@@ -124,7 +132,7 @@ impl<'a> BrowserWorkSocketWriter<'a> {
                     "original browser authority fenced",
                 )))
             }
-            None => match self.stream.write(bytes) {
+            None => match store_recheck().and_then(|()| self.stream.write(bytes)) {
                 Err(e)
                     if matches!(
                         e.kind(),

@@ -194,7 +194,7 @@ impl OutputGate {
         bytes: &[u8],
         deadline: std::time::Instant,
     ) -> std::task::Poll<std::io::Result<usize>> {
-        self.poll_browser_dispatch_write(stream, bytes, deadline, None)
+        self.poll_browser_dispatch_write(stream, bytes, deadline, None, &mut || Ok(()))
     }
     #[cfg(all(unix, feature = "device"))]
     pub(crate) fn poll_browser_dispatch_write(
@@ -203,6 +203,7 @@ impl OutputGate {
         bytes: &[u8],
         deadline: std::time::Instant,
         permit: Option<&crate::browser_work::BrowserDispatchWritePermit<'_>>,
+        store_recheck: &mut dyn FnMut() -> std::io::Result<()>,
     ) -> std::task::Poll<std::io::Result<usize>> {
         use std::io::Write;
         use std::task::Poll;
@@ -219,7 +220,7 @@ impl OutputGate {
                     "original browser authority fenced",
                 ))
             } else {
-                stream.write(bytes)
+                store_recheck().and_then(|()| stream.write(bytes))
             }
         }) {
             Ok(Err(e))

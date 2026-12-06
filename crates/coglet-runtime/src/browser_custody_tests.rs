@@ -236,6 +236,9 @@ impl Fixture {
         );
     }
 }
+#[path = "browser_store_window_tests.rs"]
+mod store_window_tests;
+
 #[cfg(unix)]
 #[test]
 fn browser_original_deadlines_rechecked_after_physical_gate_wait() {
@@ -330,7 +333,7 @@ fn browser_original_deadlines_rechecked_after_physical_gate_wait() {
                 120,
                 |bytes| {
                     started.send(()).unwrap();
-                    writer.poll_write(&permit, bytes)
+                    writer.poll_write(&permit, bytes, &mut || Ok(()))
                 },
             )
             .unwrap();
@@ -442,7 +445,7 @@ fn browser_native_permit_identity_and_final_sample_grants() {
         if mode == "grant_final_sample" {
             armed.store(true, Ordering::SeqCst);
         }
-        let result = writer.poll_write(&permit, &attempt.bytes[attempt.written..]);
+        let result = writer.poll_write(&permit, &attempt.bytes[attempt.written..], &mut || Ok(()));
         drop(writer);
         drop(stream);
         let mut received = Vec::new();
@@ -591,7 +594,7 @@ fn browser_native_permit_keeps_exact_origin_fence_through_gate() {
         });
         ready.recv().unwrap();
         release.send(()).unwrap();
-        let result = writer.poll_write(&permit, &attempt.bytes);
+        let result = writer.poll_write(&permit, &attempt.bytes, &mut || Ok(()));
         holder.join().unwrap();
         drop(writer);
         drop(stream);

@@ -526,7 +526,10 @@ impl Store {
         browser: &SurfaceSession,
         attempt: &mut coglet_runtime::browser_work::BrowserDispatchAttempt,
         mut clock: impl FnMut() -> WorkClock,
-        poll: impl FnOnce(&[u8]) -> std::task::Poll<std::io::Result<usize>>,
+        poll: impl FnOnce(
+            &[u8],
+            &mut dyn FnMut() -> std::io::Result<()>,
+        ) -> std::task::Poll<std::io::Result<usize>>,
     ) -> Result<std::task::Poll<std::io::Result<bool>>> {
         let tx = self
             .db
@@ -561,12 +564,44 @@ impl Store {
             .browser_work_readiness(registration, router, browser, request, time)
             .map_err(|_| Error::Denied)?;
         check_work_readiness(&tx, WorkRole::Executor, request, &ready, &fresh)?;
+        // The writer freezes rows, not time. Retain the exact selected link's
+        // current bounds, including BOTH witnesses for explicit local pairs.
+        // Never substitute WitnessPin.expires for current DB/proof expiries.
+        let mut windows = vec![check_witness_window(
+            &tx,
+            &link.witness,
+            Some(w),
+            fresh.unix_s,
+        )?];
+        if let Some((origin, executor)) = browser_local::pair(&tx, &link)? {
+            for pin in [&origin.witness, &executor.witness] {
+                windows.push(check_witness_window(&tx, pin, None, fresh.unix_s)?);
+            }
+        }
+        // No SQL/signatures/locks here: the callback is invoked by the actual
+        // writer INSIDE physical publication custody after any gate wait.
+        let mut recheck = || {
+            let current = clock();
+            if current.logical_us < fresh.logical_us
+                || current.logical_us.is_none_or(|t| t >= item.local_deadline)
+                || windows.iter().any(|w| w.check_at(current.unix_s).is_err())
+            {
+                return Err(std::io::Error::new(
+                    std::io::ErrorKind::PermissionDenied,
+                    "original Store browser authority fenced",
+                ));
+            }
+            Ok(())
+        };
         // Runtime/session immutable borrows prevent a local concurrent grant or
         // Stop mutation; the IMMEDIATE writer prevents Store cancellation/revoke.
         // Neither lock purports to fence remote Stop or already-buffered bytes.
         let result = runtime
-            .poll_browser_work_dispatch(registration, router, browser, attempt, time, poll)
+            .poll_browser_work_dispatch(registration, router, browser, attempt, time, |bytes| {
+                poll(bytes, &mut recheck)
+            })
             .map_err(|_| Error::Denied)?;
+        drop(windows);
         drop(tx);
         Ok(result)
     }

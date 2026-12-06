@@ -399,7 +399,7 @@ impl BrowserInstalledRouter {
             browser,
             attempt,
             || sample(&runtime).map(|n| n.work).unwrap_or_default(),
-            |bytes| writer.poll_write(&permit, bytes),
+            |bytes, recheck| writer.poll_write(&permit, bytes, recheck),
         )?;
         match result {
             std::task::Poll::Ready(Ok(true)) => {

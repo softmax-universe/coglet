@@ -41,6 +41,7 @@ pub mod patches;
 mod patches_tests;
 mod runtime_boundary;
 pub use operator::{LocalConfiguration, LocalInvite};
+pub use runtime_boundary::RuntimeAuthorizationWindow;
 
 #[derive(Clone, Debug, Serialize, Deserialize)]
 pub struct Grant {
