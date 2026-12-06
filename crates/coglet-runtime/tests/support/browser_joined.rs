@@ -470,6 +470,13 @@ async fn check_recovered_assignment(env: &mut Env, request: &str, receipt: &Valu
 }
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 #[ignore = "requires COGLET_BROWSER_WORK_WASM from check.py; explicit local custody composition"]
+async fn browser_store_authorization_highwater() {
+    for stage in ["prepare", "pending", "write"] {
+        run_compiled_browser_case(Some(&json!({"clock_stage":stage}))).await;
+    }
+}
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+#[ignore = "requires COGLET_BROWSER_WORK_WASM; compiled Store clock regression"]
 async fn signed_compiled_browser_joins_opaque_store_custody() {
     run_compiled_browser_case(None).await;
 }
@@ -1078,6 +1085,67 @@ async fn run_compiled_browser_case(fault: Option<&Value>) {
             150,
         );
         let kept = action(&step(&mut service, &code, &manifest, 160), "browser.keep");
+        if let Some(stage) = fault.and_then(|f| f["clock_stage"].as_str()) {
+            use std::{io::Write, task::Poll};
+            let sample = |seconds| WorkClock {
+                unix_s: Some(T0 + seconds),
+                logical_us: Some(170),
+            };
+            let mut attempt = b
+                .work_browser_prepare_dispatch(
+                    &wb,
+                    id,
+                    kept["id"].as_str().unwrap(),
+                    &mut service,
+                    &registration,
+                    &router,
+                    &browser,
+                    || sample(if stage == "prepare" { 5 } else { 0 }),
+                )
+                .unwrap();
+            let (mut sender, _receiver) = std::os::unix::net::UnixStream::pair().unwrap();
+            if stage != "prepare" {
+                let result = b
+                    .work_browser_poll_dispatch(
+                        &wb,
+                        &service,
+                        &registration,
+                        &router,
+                        &browser,
+                        &mut attempt,
+                        || sample(5),
+                        |bytes| {
+                            if stage == "pending" {
+                                Poll::Pending
+                            } else {
+                                Poll::Ready(sender.write(&bytes[..1]))
+                            }
+                        },
+                    )
+                    .unwrap();
+                assert_eq!(result.is_pending(), stage == "pending");
+            }
+            for reopened in [false, true] {
+                if reopened {
+                    drop(b);
+                    b = Store::open(&path_b).unwrap();
+                }
+                assert!(
+                    b.work_browser_poll_dispatch(
+                        &wb,
+                        &service,
+                        &registration,
+                        &router,
+                        &browser,
+                        &mut attempt,
+                        || sample(3),
+                        |_| panic!("clock rollback reached physical writer")
+                    )
+                    .is_err()
+                );
+            }
+            return;
+        }
         if fault.is_some_and(|c| {
             matches!(
                 c["phase"].as_str(),

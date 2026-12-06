@@ -2,7 +2,168 @@
 use super::*;
 use crate::browser_work::{BrowserBinding, BrowserRegistration};
 
+#[derive(PartialEq, Eq)]
+pub(super) struct BrowserClockOrigin {
+    owner: String,
+    binding: BrowserBinding,
+    pub(super) epoch: crate::execution::BrowserClockEpoch,
+}
+
 impl DeviceHandler {
+    /// Transfer the original signed/enrolled/bearer-authenticated stream ONCE.
+    /// UID alone proves none of those prerequisites. Supplies no consent/grants.
+    #[cfg(unix)]
+    pub async fn attach_browser_work_stream(
+        &self,
+        owner: &str,
+        binding: &BrowserBinding,
+        stream: std::os::unix::net::UnixStream,
+        lifetime: std::time::Duration,
+    ) -> Result<crate::socket::BrowserWorkAdapterSession> {
+        if self.inner.browser_clock_binding.as_ref() != Some(binding) {
+            return Err("unavailable: installed browser channel not selected".into());
+        }
+        self.verify_browser_clock_origin(owner, binding).await?;
+        let registration = self.authenticate_browser_registration(binding).await?;
+        let (adapter, surface) = self
+            .inner
+            .adapters
+            .get(&binding.browser_executor)
+            .ok_or("unavailable: installed browser adapter missing")?;
+        let service = self
+            .share_service(&binding.browser_executor)
+            .ok_or("unavailable")?;
+        {
+            let mut locked = service.lock().map_err(|_| "unavailable")?;
+            locked.check_browser_registration(&registration)?;
+            locked.install_browser_work_boundary(&registration)?;
+        }
+        let gate = self.inner.gates.get(&binding.browser_executor).cloned();
+        if self.inner.config.profile.is_some() && gate.is_none() {
+            return Err("unavailable: browser output gate missing".into());
+        }
+        self.require_kill_clear()?;
+        let mut started = self
+            .inner
+            .adapter_started
+            .lock()
+            .map_err(|_| "unavailable")?;
+        if !started.insert(binding.browser_executor.clone()) {
+            return Err("permission_denied: original browser channel already claimed".into());
+        }
+        crate::socket::BrowserWorkAdapterSession::from_authenticated_stream(
+            stream,
+            surface.clone(),
+            service,
+            adapter.uid,
+            gate,
+            lifetime,
+        )
+    }
+
+    /// Select an exact signed same-host origin for the NEXT authorized start.
+    /// Metadata only: grants nothing, never rewrites incompatible durable epochs.
+    pub async fn select_browser_clock_origin(
+        &self,
+        owner: &str,
+        binding: &BrowserBinding,
+    ) -> Result<()> {
+        if owner == binding.browser_executor {
+            return Err("invalid_argument: distinct browser clock owners required".into());
+        }
+        self.pin(owner)?;
+        if self
+            .inner
+            .browser_clock_binding
+            .as_ref()
+            .is_some_and(|b| b != binding)
+        {
+            return Err("permission_denied: browser startup binding mismatch".into());
+        }
+        self.authenticate_browser_registration(binding).await?;
+        let source = self
+            .share_service(owner)
+            .ok_or("unavailable: browser origin not running")?;
+        let epoch = {
+            let source = source.lock().map_err(|_| "unavailable")?;
+            if source.managed_identity().is_none() || source.managed_status()["state"] != "running"
+            {
+                return Err("unavailable: browser origin not running".into());
+            }
+            source.browser_clock_epoch()?
+        };
+        let target = self
+            .share_service(&binding.browser_executor)
+            .ok_or("unavailable")?;
+        let target = target.lock().map_err(|_| "unavailable")?;
+        if target.managed_status()["state"] == "running" && target.browser_clock_epoch()? != epoch {
+            return Err("unavailable: incompatible browser runtime clock epoch".into());
+        }
+        let selected = BrowserClockOrigin {
+            owner: owner.into(),
+            binding: binding.clone(),
+            epoch,
+        };
+        self.require_kill_clear()?;
+        let mut origins = self
+            .inner
+            .browser_clock_origins
+            .lock()
+            .map_err(|_| "unavailable")?;
+        if let Some(old) = origins.get(&binding.browser_executor) {
+            if old != &selected {
+                return Err("permission_denied: browser clock selection cannot be replaced".into());
+            }
+        } else {
+            origins.insert(binding.browser_executor.clone(), selected);
+        }
+        drop(origins);
+        drop(target);
+        self.start_adapter(&binding.browser_executor);
+        Ok(())
+    }
+
+    /// Revalidate both runtimes' OWN established native epochs; grants nothing.
+    pub async fn verify_browser_clock_origin(
+        &self,
+        owner: &str,
+        binding: &BrowserBinding,
+    ) -> Result<()> {
+        if owner == binding.browser_executor {
+            return Err("permission_denied".into());
+        }
+        self.pin(owner)?;
+        if self
+            .inner
+            .browser_clock_binding
+            .as_ref()
+            .is_some_and(|b| b != binding)
+        {
+            return Err("permission_denied: browser startup binding mismatch".into());
+        }
+        self.authenticate_browser_registration(binding).await?;
+        let source = self.share_service(owner).ok_or("unavailable")?;
+        let epoch = {
+            let source = source.lock().map_err(|_| "unavailable")?;
+            if source.managed_identity().is_none() || source.managed_status()["state"] != "running"
+            {
+                return Err("unavailable: browser origin not running".into());
+            }
+            source.browser_clock_epoch()?
+        };
+        let target = self
+            .share_service(&binding.browser_executor)
+            .ok_or("unavailable")?;
+        let target = target.lock().map_err(|_| "unavailable")?;
+        if target.managed_status()["state"] != "running" {
+            return Err("unavailable: browser consumer not running".into());
+        }
+        if target.browser_clock_epoch()? != epoch {
+            return Err("unavailable: incompatible browser runtime clock epoch".into());
+        }
+        self.require_kill_clear()
+    }
+
     /// Observe exact key-backed delegation and authenticated installed artifact.
     /// Does not register a bridge or activate browser execution. Call again to
     /// recheck current code/delegation before each admission/publication boundary.
@@ -16,8 +177,6 @@ impl DeviceHandler {
         self.require_kill_clear()?;
         let target = &binding.browser_executor;
         let pin = self.pin(target)?;
-        // This verifies the actual coglet signing key, exact hub/device and the
-        // current locally approved delegation, not a role-name-derived identity.
         self.inner
             .authority
             .authorize_delegation(

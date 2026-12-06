@@ -10,6 +10,8 @@ use coglet_types::browser_work::{BROWSER_PIN, INTENT_PIN};
 mod private_authority;
 #[path = "browser_provider_tests.rs"]
 mod provider_disclosure;
+#[path = "browser_store_window_tests.rs"]
+mod store_window;
 fn event(source: &str, kind: &str, seq: u64, payload: Value) -> Value {
     json!({"source":source,"kind":kind,"seq":seq,"logical_time":seq+100,"payload":payload,"correlation_id":"d".repeat(32)})
 }

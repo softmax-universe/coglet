@@ -24,7 +24,7 @@ pub fn supervisor_clock_sample() -> Result<(String, u64)> {
 #[cfg(test)]
 pub(super) type TestClockSample = std::sync::Arc<dyn Fn() -> Result<(String, u64)> + Send + Sync>;
 
-#[derive(Clone, Serialize, Deserialize)]
+#[derive(Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub(crate) struct ClockAnchor {
     boot: String,
@@ -173,7 +173,70 @@ pub(crate) fn continuous_micros() -> Result<u64> {
 fn sample() -> Result<(String, u64)> {
     Err("supervisor clock continuity is not implemented on this platform".into())
 }
+/// Process-local opaque copy of an established epoch. No wire/config constructor:
+/// a timestamp pair supplied by an operator or peer cannot establish continuity.
+#[cfg(feature = "device")]
+#[derive(Clone, PartialEq, Eq)]
+pub(crate) struct BrowserClockEpoch(ClockAnchor);
+
 impl RuntimeService {
+    #[cfg(feature = "device")]
+    pub(crate) fn browser_clock_epoch(&self) -> Result<BrowserClockEpoch> {
+        self.supervised_clock_mapping()?;
+        Ok(BrowserClockEpoch(
+            self.state.clock_anchor.as_ref().unwrap().clone(),
+        ))
+    }
+
+    /// Called ONLY inside the existing authorized fresh-start boundary. It never
+    /// rebases an existing WAL. Each runtime subsequently samples its OWN kernel
+    /// clock against the identical durable relationship, not another owner's now.
+    #[cfg(feature = "device")]
+    pub(crate) fn start_in_browser_clock_epoch(
+        &mut self,
+        epoch: &BrowserClockEpoch,
+    ) -> Result<u64> {
+        if !self.store.is_healthy() {
+            return Err("runtime requires WAL recovery".into());
+        }
+        let (boot, micros) = self.clock_sample()?;
+        let now = epoch.0.at(&boot, micros)?;
+        if now < self.state.runtime.time {
+            return Err("browser shared clock is behind durable runtime".into());
+        }
+        if let Some(existing) = &self.state.clock_anchor {
+            if existing != &epoch.0 {
+                return Err("unavailable: incompatible browser runtime clock epoch".into());
+            }
+            return Ok(now);
+        }
+        let r = &self.state.runtime;
+        // No inference for legacy, interrupted, staged or previously entered work.
+        // Negotiated grants alone are metadata; they confer no clock authority.
+        if r.step != 0
+            || r.time != 0
+            || r.unresolved_attempt.is_some()
+            || !r.inbox_wakes.is_empty()
+            || !r.pending_actions.is_empty()
+            || !r.pending_llm.is_empty()
+            || !r.pending_timers.is_empty()
+            || !self.state.dispatches.is_empty()
+            || self.state.staged_boundary.is_some()
+            || !self.state.surface_sequences.is_empty()
+            || self.managed_status()["state"] != "stopped"
+        {
+            return Err("unavailable: browser shared clock requires pristine target".into());
+        }
+        let mut next = self.state.clone();
+        next.clock_anchor = Some(epoch.0.clone());
+        self.store.commit(
+            &serde_json::to_value(&next).map_err(|e| e.to_string())?,
+            None,
+        )?;
+        self.state = next;
+        Ok(now)
+    }
+
     /// Read-only native supervisor mapping: (runtime microseconds, continuous
     /// kernel microseconds) from ONE sample in the already durable epoch.
     /// This is metadata, not authority or a cross-host clock mapping. Missing,
@@ -304,6 +367,10 @@ impl RuntimeService {
 mod tests {
     use super::*;
     use serde_json::{Value, json};
+    #[cfg(feature = "device")]
+    mod browser_epoch {
+        include!("browser_clock_tests.rs");
+    }
     fn fixture(name: &str) -> (std::path::PathBuf, Value) {
         let cases: Value =
             serde_json::from_str(include_str!("../../../conformance/abi/cases.json")).unwrap();

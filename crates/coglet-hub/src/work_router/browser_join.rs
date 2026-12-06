@@ -554,9 +554,12 @@ impl Store {
         // Neither lock purports to fence remote Stop or already-buffered bytes.
         let result = runtime
             .poll_browser_work_dispatch(registration, router, browser, attempt, time, poll)
-            .map_err(|_| Error::Denied)?;
-        drop(tx);
-        Ok(result)
+            .map_err(|_| Error::Denied);
+        let result = commit_dispatch_boundary(tx, result);
+        if result.is_err() {
+            attempt.retire();
+        }
+        result
     }
     /// Trusted-local cancellation bridge: runtime publication is durably fenced
     /// before committing Store cancellation or returning for ordinary delivery.
@@ -653,9 +656,9 @@ impl Store {
         if fresh.logical_us.ok_or(Error::DeadlineExceeded)? >= item.local_deadline {
             return Err(Error::DeadlineExceeded);
         }
-        // No fallible Store write after the runtime commits its entry reservation.
-        // The transaction holds Authority/owner fences until those bytes exist.
-        runtime
+        // Retain the writer through the reservation, then persist its authority
+        // clock. A failed commit drops the token, NOT the runtime reservation.
+        let result = runtime
             .prepare_browser_work_dispatch(
                 registration,
                 router,
@@ -664,6 +667,53 @@ impl Store {
                 action,
                 fresh.logical_us.ok_or(Error::DeadlineExceeded)?,
             )
-            .map_err(|_| Error::Unavailable)
+            .map_err(|_| Error::Unavailable);
+        commit_dispatch_boundary(tx, result)
+    }
+}
+
+// Called only AFTER runtime/physical-writer custody has returned. Retain the
+// sampled authorization floor even for Pending and runtime errors: the external
+// boundary may already have reserved or written. SQL failure returns no permit
+// and never rewinds the runtime reservation or the caller's byte cursor.
+fn commit_dispatch_boundary<T>(tx: Transaction<'_>, result: Result<T>) -> Result<T> {
+    tx.commit()?;
+    result
+}
+
+#[cfg(test)]
+mod dispatch_clock_tests {
+    use super::*;
+    #[test]
+    fn dispatch_commit_failure_never_returns_reserved_token() {
+        let dir = tempfile::tempdir().unwrap();
+        let mut store = Store::open(dir.path().join("store.db")).unwrap();
+        // Deferred FK failure occurs at COMMIT, after the external boundary.
+        store.db.execute_batch("PRAGMA foreign_keys=ON;
+            CREATE TABLE dispatch_parent(id INTEGER PRIMARY KEY);
+            CREATE TABLE dispatch_child(id INTEGER REFERENCES dispatch_parent(id) DEFERRABLE INITIALLY DEFERRED);
+            CREATE TRIGGER fail_dispatch_commit AFTER UPDATE ON scoped_memory_clock
+            BEGIN INSERT INTO dispatch_child VALUES(1); END;").unwrap();
+        let tx = store
+            .db
+            .transaction_with_behavior(TransactionBehavior::Immediate)
+            .unwrap();
+        crate::memory_boundary::clock(&tx, Some(105)).unwrap();
+        let dropped = std::cell::Cell::new(false);
+        struct Token<'a>(&'a std::cell::Cell<bool>);
+        impl Drop for Token<'_> {
+            fn drop(&mut self) {
+                self.0.set(true);
+            }
+        }
+        // The runtime reservation/cursor is owned outside the SQL transaction;
+        // failure must drop the return token, never undo that external state.
+        assert!(commit_dispatch_boundary(tx, Ok(Token(&dropped))).is_err());
+        assert!(dropped.get());
+        let count: i64 = store
+            .db
+            .query_row("SELECT COUNT(*) FROM dispatch_child", [], |r| r.get(0))
+            .unwrap();
+        assert_eq!(count, 0);
     }
 }
