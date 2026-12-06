@@ -4,7 +4,7 @@
 #![allow(dead_code, unused_macros)]
 include!("support/device_harness.rs");
 use coglet_runtime::browser_work::BrowserBinding;
-use coglet_runtime::{RuntimeService, digest};
+use coglet_runtime::digest;
 use coglet_types::browser_work::{BROWSER_PIN, INTENT_PIN};
 const INTENT: &str = include_str!("../../../spec/catalogs/intent.catalog.v2.json");
 const BROWSER: &str =

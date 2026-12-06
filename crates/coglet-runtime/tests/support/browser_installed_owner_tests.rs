@@ -83,7 +83,7 @@ pub(super) async fn run_owner(
         &mut peer,
         &mut browser,
         json!({"type":"hello","body":{
-        "surface":binding.browser_adapter,"offer":{"versions":["0.1"]},"clock":now(),
+        "surface":binding.browser_adapter,"offer":{"versions":["0.2","0.1"]},"clock":now(),
         "correlation_id":"a".repeat(32)}}),
     );
     peer.set_read_timeout(Some(Duration::from_secs(1))).unwrap();
