@@ -152,7 +152,7 @@ impl Store {
             .db
             .transaction_with_behavior(TransactionBehavior::Immediate)?;
         let (item, link) = guard_item(&tx, WorkRole::Origin, request)?;
-        check_witness(&tx, &link.witness, Some(w), now.unix_s)?;
+        check_link_witness(&tx, &link, Some(w), now.unix_s)?;
         let (binding, _) = retained_pin(&tx, WorkRole::Origin, request)?;
         let terminal = item.terminal.as_ref().ok_or(Error::Unavailable)?;
         if data["tuple"] != tuple(terminal)?
@@ -228,7 +228,7 @@ impl Store {
             .db
             .transaction_with_behavior(TransactionBehavior::Immediate)?;
         let (item, link) = guard_item(&tx, WorkRole::Executor, request)?;
-        check_witness(&tx, &link.witness, Some(w), now.unix_s)?;
+        check_link_witness(&tx, &link, Some(w), now.unix_s)?;
         let (binding, reg) = retained_pin(&tx, WorkRole::Executor, request)?;
         if !item.attempted
             || item.state == "claimed"
@@ -338,7 +338,7 @@ impl Store {
             return Err(Error::Denied);
         }
         let (now, ready) = observe()?;
-        check_witness(&tx, &link.witness, Some(w), now.unix_s)?;
+        check_link_witness(&tx, &link, Some(w), now.unix_s)?;
         check_work_readiness(&tx, WorkRole::Origin, request, &ready, &now)?;
         if report["status"] == "succeeded" {
             check_joined(&tx, WorkRole::Origin, request, report)?;
@@ -360,7 +360,7 @@ impl Store {
         {
             return Err(Error::DeadlineExceeded);
         }
-        check_witness(&tx, &link.witness, Some(w), fresh.unix_s)?;
+        check_link_witness(&tx, &link, Some(w), fresh.unix_s)?;
         check_work_readiness(&tx, WorkRole::Origin, request, &ready, &fresh)?;
         let result = poll(&tx, report);
         // Authorization observed a durable Unix clock high-water. Do not roll
@@ -405,7 +405,7 @@ impl Store {
             .db
             .transaction_with_behavior(TransactionBehavior::Immediate)?;
         let (item, link) = guard_item(&tx, role, request)?;
-        check_witness(&tx, &link.witness, Some(w), now.unix_s)?;
+        check_link_witness(&tx, &link, Some(w), now.unix_s)?;
         let (b, reg) = retained_pin(&tx, role, request)?;
         if b != *evidence.binding()
             || item.digest != evidence.request_digest()
@@ -505,7 +505,7 @@ impl Store {
         if fresh.logical_us.ok_or(Error::DeadlineExceeded)? >= item.local_deadline {
             return Err(Error::DeadlineExceeded);
         }
-        check_witness(&tx, &link.witness, Some(w), fresh.unix_s)?;
+        check_link_witness(&tx, &link, Some(w), fresh.unix_s)?;
         if persist {
             tx.commit()?;
         }
@@ -534,7 +534,7 @@ impl Store {
         let request = attempt.request();
         let (item, link) = guard_item(&tx, WorkRole::Executor, request)?;
         let now = clock();
-        check_witness(&tx, &link.witness, Some(w), now.unix_s)?;
+        check_link_witness(&tx, &link, Some(w), now.unix_s)?;
         if item.cancel
             || item.terminal.is_some()
             || item.state != "assigned"
@@ -555,7 +555,7 @@ impl Store {
         {
             return Err(Error::DeadlineExceeded);
         }
-        check_witness(&tx, &link.witness, Some(w), fresh.unix_s)?;
+        check_link_witness(&tx, &link, Some(w), fresh.unix_s)?;
         let time = fresh.logical_us.ok_or(Error::DeadlineExceeded)?;
         let ready = runtime
             .browser_work_readiness(registration, router, browser, request, time)
@@ -623,7 +623,7 @@ impl Store {
             .transaction_with_behavior(TransactionBehavior::Immediate)?;
         let (item, link) = guard_item(&tx, WorkRole::Executor, request)?;
         let now = clock();
-        check_witness(&tx, &link.witness, Some(w), now.unix_s)?;
+        check_link_witness(&tx, &link, Some(w), now.unix_s)?;
         let ready = runtime
             .browser_work_readiness(
                 registration,
@@ -651,7 +651,7 @@ impl Store {
         if fresh.unix_s < now.unix_s || fresh.logical_us < now.logical_us {
             return Err(Error::DeadlineExceeded);
         }
-        check_witness(&tx, &link.witness, Some(w), fresh.unix_s)?;
+        check_link_witness(&tx, &link, Some(w), fresh.unix_s)?;
         let ready = runtime
             .browser_work_readiness(
                 registration,

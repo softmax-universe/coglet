@@ -117,7 +117,7 @@ impl Store {
             .db
             .transaction_with_behavior(TransactionBehavior::Immediate)?;
         let (item, origin) = guard_item(&tx, WorkRole::Origin, request)?;
-        check_witness(&tx, &origin.witness, Some(w), now.unix_s)?;
+        check_link_witness(&tx, &origin, Some(w), now.unix_s)?;
         if !guard(&tx, WorkRole::Origin, request)?
             || !item.live()
             || item.cancel
@@ -158,7 +158,7 @@ impl Store {
             .db
             .transaction_with_behavior(TransactionBehavior::Immediate)?;
         let id = link.id()?;
-        check_witness(&tx, &link.witness, Some(w), now.unix_s)?;
+        check_link_witness(&tx, &link, Some(w), now.unix_s)?;
         if link.role != WorkRole::Executor
             || load_link(&tx, &id)? != *link
             || link.household != pin.origin.household

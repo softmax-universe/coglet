@@ -72,7 +72,7 @@ impl Store {
                 .ok_or(Error::Denied)?;
             let pin: Value = serde_json::from_str(&pin)?;
             let now = clock().work;
-            check_witness(&tx, &link.witness, Some(witness), now.unix_s)?;
+            check_link_witness(&tx, &link, Some(witness), now.unix_s)?;
             if !browser::guard(&tx, WorkRole::Executor, request)?
                 || item.cancel
                 || item.state != "assigned"
@@ -109,7 +109,7 @@ impl Store {
             if fresh.unix_s < now.unix_s || fresh.logical_us < now.logical_us {
                 return Err(Error::DeadlineExceeded);
             }
-            check_witness(&tx, &link.witness, Some(witness), fresh.unix_s)?;
+            check_link_witness(&tx, &link, Some(witness), fresh.unix_s)?;
             let time = fresh.logical_us.ok_or(Error::DeadlineExceeded)?;
             if time >= item.local_deadline {
                 return Err(Error::DeadlineExceeded);

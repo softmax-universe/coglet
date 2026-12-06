@@ -80,7 +80,7 @@ fn gate(
     completed: bool,
 ) -> Result<(Item, WorkLink)> {
     let (item, link) = guard_item(tx, WorkRole::Executor, request)?;
-    check_witness(tx, &link.witness, Some(w), now.unix_s)?;
+    check_link_witness(tx, &link, Some(w), now.unix_s)?;
     crate::peering::authorize_disclosure_in(
         tx,
         &inbound_pin(&link, false),

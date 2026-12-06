@@ -61,37 +61,18 @@ pub(super) fn pair(tx: &Transaction<'_>, link: &WorkLink) -> Result<Option<(Work
     Ok(Some((origin, executor)))
 }
 
-/// Called by the existing current-Witness boundary, in its SAME SQL writer.
-/// Never acquires another Authority connection/transaction. Both independently
-/// signed runtime delegations remain current through every guarded effect poll.
-pub(super) fn check_authority_for_pin(
+/// Check only the selected pair inside the existing writer. Never acquire
+/// another Authority connection or treat all links sharing a Witness as one scope.
+pub(super) fn check_link_authority(
     tx: &Transaction<'_>,
-    pin: &WitnessPin,
+    link: &WorkLink,
     unix: Option<u64>,
 ) -> Result<()> {
-    let mut q = tx.prepare(
-        "SELECT l.body FROM work_router_links l JOIN work_browser_local_pairs p
-        ON l.link=p.origin OR l.link=p.executor WHERE l.witness_digest=?1",
-    )?;
-    let bodies: Vec<String> = q
-        .query_map([pin.digest()?], |r| r.get(0))?
-        .collect::<std::result::Result<_, _>>()?;
-    for body in bodies {
-        let link: WorkLink = serde_json::from_str(&body)?;
-        let (o, e) = pair(tx, &link)?.ok_or(Error::Denied)?;
-        for p in [&o.witness, &e.witness] {
-            let w = p.witness()?;
-            Authority::authorize_runtime_in(
-                tx,
-                w.hub,
-                w.device,
-                &w.target,
-                &w.scope,
-                &w.grant,
-                w.delegation_generation,
-                unix,
-            )?;
-        }
+    let Some((o, e)) = pair(tx, link)? else {
+        return Ok(());
+    };
+    for p in [&o.witness, &e.witness] {
+        check_witness(tx, p, None, unix)?;
     }
     Ok(())
 }
@@ -192,9 +173,9 @@ impl Store {
             origin: origin.target.clone(),
             owner: origin.target.clone(),
             executor: executor.target.clone(),
-            send_actor: w.scope.actor.clone(),
+            send_actor: w.hub.to_string(),
             send_ticket: w.scope.ticket.clone(),
-            recv_actor: w.scope.actor.clone(),
+            recv_actor: w.hub.to_string(),
             recv_ticket: w.scope.ticket.clone(),
             private: None,
             clock_offset: 0,
@@ -216,6 +197,10 @@ impl Store {
                 |r| r.get(0),
             )
             .optional()?;
+        // Validate the old coherent pair before staging either replacement.
+        if old.is_some() {
+            check_link_authority(&tx, &o, now.unix_s)?;
+        }
         if old
             .as_ref()
             .is_some_and(|id| *id != e.id().unwrap_or_default())
@@ -241,6 +226,7 @@ impl Store {
             return Err(Error::Unavailable);
         }
         pair(&tx, &o)?.ok_or(Error::Denied)?;
+        check_link_authority(&tx, &o, now.unix_s)?;
         audit(
             &tx,
             json!({"method":"work_browser.local.pin","owner":o.owner,
@@ -264,7 +250,7 @@ impl Store {
             .transaction_with_behavior(TransactionBehavior::Immediate)?;
         let (item, link) = guard_item(&tx, WorkRole::Origin, request)?;
         let (_, e) = pair(&tx, &link)?.ok_or(Error::Denied)?;
-        check_witness(&tx, &link.witness, Some(origin), now.unix_s)?;
+        check_link_witness(&tx, &link, Some(origin), now.unix_s)?;
         if let Some(old) = load_item(&tx, WorkRole::Executor, request)? {
             if old.digest != item.digest || old.link != e.id()? {
                 return Err(Error::Conflict(0));
@@ -341,7 +327,7 @@ impl Store {
         }
         original_action(&tx, &e.executor, request, "intent.complete", report)?;
         let (now, ready) = observe()?;
-        check_witness(&tx, &link.witness, Some(origin), now.unix_s)?;
+        check_link_witness(&tx, &link, Some(origin), now.unix_s)?;
         if item.terminal.is_some() || item.cancel || exec.cancel {
             audit(
                 &tx,
@@ -365,7 +351,7 @@ impl Store {
         {
             return Err(Error::DeadlineExceeded);
         }
-        check_witness(&tx, &link.witness, Some(origin), fresh.unix_s)?;
+        check_link_witness(&tx, &link, Some(origin), fresh.unix_s)?;
         browser::check_work_readiness(&tx, WorkRole::Origin, request, &ready, &fresh)?;
         tx.commit()?;
         Ok(true)

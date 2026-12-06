@@ -532,6 +532,7 @@ async fn browser_local_work_router_tests() {
         "executor_revoke",
         "cancel",
         "report_fence",
+        "binding_replace",
     ] {
         eprintln!("local WorkRouter control: {control}");
         run_compiled_browser_case(Some(
@@ -1034,6 +1035,45 @@ async fn run_compiled_browser_case(fault: Option<&Value>) {
             Ingested::Request(id.into())
         );
     }
+    if local && fault.is_some_and(|c| c["local_control"] == "binding_replace") {
+        let mut next = pin.clone();
+        next.generation += 1;
+        let next_registration = env
+            .handler
+            .as_ref()
+            .unwrap()
+            .authenticate_browser_registration(&next)
+            .await
+            .unwrap();
+        let (next_o, next_e) = a
+            .work_browser_pin_local_pair(&la.household, &wa, &wb, &next_registration, &clock(111))
+            .unwrap();
+        assert_eq!(next_o, la);
+        assert_eq!(next_e, lb);
+        assert!(a.work_router_cancel_flag(WorkRole::Origin, id).unwrap());
+        assert!(b.work_router_cancel_flag(WorkRole::Executor, id).unwrap());
+        assert!(
+            a.work_browser_request_pin(&wa, id, &clock(112)).is_err(),
+            "old generation cannot retarget"
+        );
+        let db = rusqlite::Connection::open(&path_a).unwrap();
+        let heads: i64 = db
+            .query_row(
+                "SELECT COUNT(*) FROM work_browser_heads WHERE generation='2' AND active=1",
+                [],
+                |r| r.get(0),
+            )
+            .unwrap();
+        assert_eq!(heads, 2, "both replacement heads commit together");
+        assert!(
+            shared
+                .lock()
+                .unwrap()
+                .browser_assignment_receipt(id)
+                .is_err()
+        );
+        return;
+    }
     {
         let mut service = shared.lock().unwrap();
         service.managed_start().unwrap();
@@ -1126,6 +1166,28 @@ async fn run_compiled_browser_case(fault: Option<&Value>) {
                         };
                         assert_eq!(db.execute("DELETE FROM proto_grants WHERE peer=?1 AND target=?2 AND method=?3",
                             rusqlite::params![wa.hub.to_string(),target,if control=="origin_revoke" {"hub.inbox"} else {"hub.start"}]).unwrap(),1);
+                        if control == "executor_revoke" {
+                            // A failing local pair is NOT global Witness policy.
+                            let remote = WorkLink {
+                                remote_router: format!("hub:{}", key(seed, 10).public()),
+                                executor: format!("coglet:{}", key(seed, 11).public()),
+                                ..la.clone()
+                            };
+                            a.work_router_pin_link(&remote).unwrap();
+                            let mut unrelated = request.clone();
+                            unrelated["request"] = json!("ef".repeat(16));
+                            unrelated["executor"] = json!(remote.executor);
+                            unrelated["kind"] = json!("ask");
+                            unrelated.as_object_mut().unwrap().remove("app");
+                            a.work_router_admit_request(&wa, &unrelated, &clock(120))
+                                .unwrap();
+                            let mut unrelated_cancel = unrelated;
+                            for key in ["kind", "text"] {
+                                unrelated_cancel.as_object_mut().unwrap().remove(key);
+                            }
+                            a.work_router_cancel(&wa, &unrelated_cancel, &clock(120))
+                                .unwrap();
+                        }
                     }
                     assert!(
                         b.work_browser_assign_for(&wb, id, true, || Ok((

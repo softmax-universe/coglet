@@ -75,7 +75,7 @@ impl Store {
             .db
             .transaction_with_behavior(TransactionBehavior::Immediate)?;
         let (item, link) = guard_item(&tx, role, request)?;
-        check_witness(&tx, &link.witness, Some(w), now.work.unix_s)?;
+        check_link_witness(&tx, &link, Some(w), now.work.unix_s)?;
         let adapter_us = now.adapter_us.ok_or(Error::DeadlineExceeded)?;
         adapter::check_event_epoch(
             &tx,

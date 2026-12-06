@@ -710,7 +710,7 @@ impl Store {
                 if fresh.work.logical_us.ok_or(Error::DeadlineExceeded)? >= item.local_deadline {
                     return Err(Error::DeadlineExceeded);
                 }
-                check_witness(&tx, &link.witness, Some(w), fresh.work.unix_s)?;
+                check_link_witness(&tx, &link, Some(w), fresh.work.unix_s)?;
             }
         }
         tx.commit()?;
