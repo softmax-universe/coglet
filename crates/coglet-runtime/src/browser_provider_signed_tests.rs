@@ -5,6 +5,8 @@
 use super::*;
 use crate::execution::browser_provider_native::fixture::pair_with_ingress_wait;
 use std::task::{Context, Poll, Waker};
+#[path = "browser_provider_host_tests.rs"]
+mod installed_host;
 
 const FACE_OPS: &[&str] = &[
     "intent.request",
@@ -341,6 +343,29 @@ async fn run(mode: &str, seed: u8) {
     } else {
         None
     };
+    if mode.starts_with("host-") {
+        installed_host::run_host(
+            mode,
+            handler.clone(),
+            &owner,
+            connection,
+            peer,
+            origin.clone(),
+            consumer.clone(),
+            &speech,
+            &origin_router,
+            &router,
+            &browser,
+            &registration,
+            &face_code,
+            &face_manifest,
+            &browser_code,
+            &browser_manifest,
+        )
+        .await;
+        heartbeat.pause();
+        return;
+    }
     let call = connection
         .take_original_call("fixture-original-call")
         .unwrap();

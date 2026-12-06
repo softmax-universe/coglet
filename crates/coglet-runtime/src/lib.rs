@@ -51,6 +51,10 @@ mod surface;
 #[cfg(feature = "native-engine")]
 mod wasi;
 #[cfg(all(unix, feature = "browser-provider-native"))]
+pub use execution::browser_provider_host::{
+    InstalledBrowserProvider, InstalledBrowserPublication, NativeBrowserSpeechWork,
+};
+#[cfg(all(unix, feature = "browser-provider-native"))]
 pub use execution::browser_provider_ingress::{
     NativeBrowserCallReceipt, NativeBrowserRequestProof,
 };
