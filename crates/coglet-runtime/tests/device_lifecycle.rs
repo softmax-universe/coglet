@@ -24,6 +24,8 @@ mod browser_registration;
 #[path = "multi_adapter_daemon.rs"]
 mod multi_adapter_daemon;
 
+#[path = "support/incoming_action_listener.rs"]
+mod incoming_listener;
 #[path = "support/installed_basis.rs"]
 mod installed_basis;
 #[path = "support/patch_receipt_custody.rs"]
@@ -262,6 +264,7 @@ struct Env {
     reads: Clock,
     trap: Trap,
     hub: MockHub,
+    _reference_listener: Option<incoming_listener::Backend>,
     hub_key: SecretKey,
     coglet_key: SecretKey,
     coglet: String,
@@ -282,12 +285,20 @@ impl Env {
     /// `seed` gives each concurrent test distinct router/device/coglet identities;
     /// session scheduler budgets are shared per authenticated (local, peer).
     async fn new(seed: u8, options: Options) -> Result<Self> {
+        Self::new_listener(seed, options, false).await
+    }
+
+    async fn new_listener(seed: u8, options: Options, reference: bool) -> Result<Self> {
         let dir = tempfile::tempdir()?;
         let root = dir.path().to_owned();
         let clock: Clock = Arc::new(AtomicU64::new(T0));
         let reads: Clock = Arc::new(AtomicU64::new(0));
         let trap: Trap = Arc::new(Mutex::new(None));
-        let hub_key = key(seed, 1);
+        let hub_key = if reference {
+            SecretKey::from_bytes(&[2; 32])
+        } else {
+            key(seed, 1)
+        };
         let device_key = key(seed, 2);
         let coglet_key = key(seed, 3);
         let coglet = format!("coglet:{}", coglet_key.public());
@@ -416,7 +427,19 @@ impl Env {
             validator_path(),
             clock_fn(&clock, &reads, &trap),
         )?;
-        let (device_session, session, serve) = attach(&hub, &endpoint, &handler).await?;
+        let reference_listener = if reference {
+            Some(incoming_listener::Backend::Reference(
+                incoming_listener::Reference::start().await?,
+            ))
+        } else {
+            None
+        };
+        let (device_session, session, serve) = match &reference_listener {
+            Some(reference) => {
+                incoming_listener::attach_reference(reference, &endpoint, &handler).await?
+            }
+            None => attach(&hub, &endpoint, &handler).await?,
+        };
         Ok(Self {
             _dir: dir,
             root,
@@ -424,6 +447,7 @@ impl Env {
             reads,
             trap,
             hub,
+            _reference_listener: reference_listener,
             hub_key,
             coglet_key,
             coglet,

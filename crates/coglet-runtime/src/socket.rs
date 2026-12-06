@@ -709,6 +709,17 @@ fn write_dequeued_frame_before(
     let mut frame = Vec::with_capacity(4 + response.len());
     frame.extend_from_slice(&(response.len() as u32).to_be_bytes());
     frame.extend_from_slice(response);
+    #[cfg(feature = "device")]
+    if session.publish_receiver_action(response, &mut |action_cutoff| {
+        let deadline = Some(deadline.map_or(action_cutoff, |cutoff| cutoff.min(action_cutoff)));
+        ensure_outbound_deadline(deadline)?;
+        match publication {
+            Some(publication) => publication.send(stream, &frame, deadline),
+            None => send_nonblocking_before(stream, &frame, deadline),
+        }
+    })? {
+        return Ok(());
+    }
     let write = |stream: &mut UnixStream, guest_read, held: Option<&crate::RuntimeService>| {
         // Recheck after guest-read validation/service custody: service work may
         // have consumed the outbound budget. The gate checks again while

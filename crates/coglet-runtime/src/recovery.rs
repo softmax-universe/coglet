@@ -229,6 +229,15 @@ impl RuntimeService {
             .as_array()
             .ok_or("missing recovered actions")?
         {
+            #[cfg(feature = "device")]
+            if Self::receiver_action_id_reserved(
+                &next,
+                action["id"].as_str().ok_or("missing action ID")?,
+            ) {
+                return Err(
+                    "conflict: recovered guest action ID reserved by router receiver".into(),
+                );
+            }
             next.dispatch_order
                 .push(action["id"].as_str().ok_or("missing action ID")?.to_owned());
         }
@@ -266,6 +275,10 @@ impl RuntimeService {
             }
         }
         for event in state.router.events() {
+            observe(event)?;
+        }
+        #[cfg(feature = "device")]
+        for event in Self::receiver_action_events(state) {
             observe(event)?;
         }
         #[cfg(feature = "device")]

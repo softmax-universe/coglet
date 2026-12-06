@@ -22,9 +22,9 @@ pub(super) struct Dispatch {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub(super) browser_origin: Option<crate::browser_work::BrowserOriginPin>,
     pub(super) envelope_hex: String,
-    prepared_at: u64,
-    terminal_at: Option<u64>,
-    accept: Option<Value>,
+    pub(super) prepared_at: u64,
+    pub(super) terminal_at: Option<u64>,
+    pub(super) accept: Option<Value>,
     pub(super) outcome: Option<Value>,
     #[serde(default)]
     pub(super) stopped: bool,
@@ -54,17 +54,27 @@ impl Dispatch {
             && self.intent["args"]["session"] == args["session"]
             && self.intent["args"]["call"] == args["call"]
     }
-    fn validate(
+    pub(super) fn validate(
         &self,
         id: &str,
         runtime: &Runtime,
         catalog: &TrustedExtensionCatalog,
     ) -> Result<()> {
+        self.validate_kind(id, runtime, catalog, false)
+    }
+    pub(super) fn validate_kind(
+        &self,
+        id: &str,
+        runtime: &Runtime,
+        catalog: &TrustedExtensionCatalog,
+        incoming: bool,
+    ) -> Result<()> {
         runtime.contract_profile.validate("action", &self.intent)?;
         validate("surface-id", &json!(self.surface))?;
         if self.intent["id"] != id
             || self.intent["coglet"] != runtime.manifest["id"]
-            || !runtime.ledger["actions"].contains(id)
+            || (!incoming && !runtime.ledger["actions"].contains(id))
+            || (incoming && runtime.ledger["actions"].contains(id))
         {
             return Err("invalid recovered dispatch identity".into());
         }
@@ -109,7 +119,26 @@ impl Dispatch {
         }
         hex::decode(&self.envelope_hex).map_err(|_| "invalid retained browser envelope".into())
     }
-    fn check_accept(&self, body: &Value) -> Result<()> {
+    #[cfg(feature = "device")]
+    pub(super) fn check_receipt_link(
+        &self,
+        session: &SurfaceSession,
+        catalog: &TrustedExtensionCatalog,
+    ) -> Result<()> {
+        if self.surface != session.surface()
+            || !session.permits_transport_operation(self.operation())
+        {
+            return Err("receipt from wrong authenticated adapter/operation".into());
+        }
+        if !session.extensions_enabled() && catalog.is_extension_operation(self.operation()) {
+            return Err("extension receipt unavailable at negotiated 0.1".into());
+        }
+        if catalog.single_owner(self.operation()) {
+            session.check_single_owner(self.intent["coglet"].as_str().ok_or("missing owner")?)?;
+        }
+        Ok(())
+    }
+    pub(super) fn check_accept(&self, body: &Value) -> Result<()> {
         validate("action-accept", body)?;
         if body["id"] != self.intent["id"]
             || body["correlation_id"] != self.intent["correlation_id"]
@@ -118,7 +147,11 @@ impl Dispatch {
         }
         Ok(())
     }
-    fn check_outcome(&self, body: &Value, catalog: &TrustedExtensionCatalog) -> Result<()> {
+    pub(super) fn check_outcome(
+        &self,
+        body: &Value,
+        catalog: &TrustedExtensionCatalog,
+    ) -> Result<()> {
         validate("action-outcome", body)?;
         if self.accept.as_ref().is_none_or(|a| a["accepted"] != true)
             || body["id"] != self.intent["id"]
@@ -487,6 +520,10 @@ impl RuntimeService {
         body: &Value,
         now: u64,
     ) -> Result<()> {
+        #[cfg(feature = "device")]
+        if self.record_receiver_action_accept(session, body, now)? {
+            return Ok(());
+        }
         let now = if body["accepted"] == false {
             session.native_receive_now(self, now)?
         } else {
@@ -565,6 +602,10 @@ impl RuntimeService {
         event: &Value,
         now: u64,
     ) -> Result<bool> {
+        #[cfg(feature = "device")]
+        if let Some(changed) = self.record_receiver_action_outcome(session, event, now)? {
+            return Ok(changed);
+        }
         session.check_reconciliation_binding(
             self.state.runtime.manifest["id"].as_str().unwrap(),
             now,
@@ -786,7 +827,11 @@ impl RuntimeService {
         self.check_provider_session(session, coglet, &json!(provider))?;
         Ok(Some(provider))
     }
-    fn check_new_provider_action(&self, session: &SurfaceSession, intent: &Value) -> Result<()> {
+    pub(super) fn check_new_provider_action(
+        &self,
+        session: &SurfaceSession,
+        intent: &Value,
+    ) -> Result<()> {
         if self
             .state
             .speech_temporal
@@ -939,6 +984,8 @@ impl RuntimeService {
         for (id, dispatch) in &state.dispatches {
             dispatch.validate(id, &state.runtime, catalog)?;
         }
+        #[cfg(feature = "device")]
+        Self::validate_receiver_actions(state, catalog)?;
         Ok(())
     }
 }
