@@ -636,7 +636,7 @@ impl Kernel {
             let runtime = tokio::runtime::Handle::current();
             signing::run(permit, deadline, move |guard| {
                 guard.ready()?;
-                restore_signer.prepare_restore(&binding, generation, &|key| {
+                restore_signer.prepare_restore(&binding, generation, Box::new(|key| {
                 guard.ready()?;
                 let admission = a.installed_manifest(&binding)?;
                 runtime.block_on(async {
@@ -691,7 +691,7 @@ impl Kernel {
                     guard.ready()?;
                     tx.commit()?;
                     Ok(())
-                })
+                }))
             }).await?;
             operation
         };
