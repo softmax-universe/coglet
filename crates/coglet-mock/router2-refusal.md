@@ -309,3 +309,34 @@ denial path now consults `Authority::ticket_terminal_cleanup`, which cancels wit
 the original-scope receiver primitive only for a tombstoned exact ticket and
 grants nothing. Not a Kernel sender-relay, daemon-restart or mock-engine
 qualification. The two remaining pending groups are unchanged.
+
+## Saturated-stream control fairness
+
+`saturated-stream-control-fairness` is implemented by two real-wire cases on both
+`router2-reference` and `router2-mock` (zero skips): `saturated-bulk-control-fairness`
+and `saturated-slot-sixteen-control-fairness`. `router2_saturation_peer` enrolls a
+device over the encrypted QUIC session, then uses the router's trusted-local raw
+connection to hold bulk streams open against the device-side production `Session`
+scheduler (`coglet_proto::scheduler`, the spec/hub-protocol.md rule that fair
+scheduling MUST service stop/cancel under bulk saturation). Every request frame,
+scripted answer, hold/release schedule and expected handler order comes from
+`generate_router2_saturation_cases.py`; no observed reply is an expectation.
+
+- `bulk`: fifteen `manage.write` streams are held unresolved. The sixteenth bulk
+  stream gets the exact retryable `resource_exhausted` error and never reaches the
+  handler (operation ID not consumed). `hub.receipt`, `hub.cancel` and `hub.stop`
+  are each serviced, with the peer checking every one completed while no held
+  stream had retired. After release the byte-identical refused frame is admitted
+  exactly once, all fifteen held replies are exact and the handler start order
+  equals the independent inventory.
+- `slot-sixteen`: fourteen held bulk streams plus one held control stream fill
+  fifteen slots, so the bulk count (14) is below its cap yet the provisional
+  sixteenth slot still refuses bulk, on retry too, while `hub.cancel` is serviced.
+  Releasing only the slow control lets the identical bulk frame through once.
+
+Mutation check: removing `hub.cancel` from `scheduler::is_control` fails all four
+backend/case identities. Qualifies device-side stream admission over raw
+trusted-local transport only; it does not qualify rate-limit windows, the
+two-second unclassified-stream deadline, router-side (device-to-hub) saturation,
+Kernel sender policy or DeviceHandler effects. One pending group remains
+(`signed-patch-build-provenance-replay`).

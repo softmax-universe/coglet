@@ -112,8 +112,8 @@ class Router2GateTests(unittest.TestCase):
 
     def test_full_legacy_inventory_and_explicit_pending(self):
         active, pending = gate.inventory()
-        self.assertEqual(len(active), 145)
-        self.assertEqual(len(pending), 6)
+        self.assertEqual(len(active), 147)
+        self.assertEqual(len(pending), 5)
         self.assertIn("original-actor-ticket-receipt-reopen", active)
         self.assertNotIn("original-actor-ticket-receipt-reopen", pending)
         self.assertNotIn("queue-backpressure", pending)
@@ -451,6 +451,7 @@ class Router2GateTests(unittest.TestCase):
         for name in ("git-push-activate", "signed-patch-build-provenance-replay"):
             self.assertIn(name, pending)
         self.assertNotIn("queued-revocation-and-crash-atomicity", pending)
+        self.assertNotIn("saturated-stream-control-fairness", pending)
 
     def test_original_receipt_matrix_keeps_independent_authority_and_every_checkpoint(self):
         name = 'original-actor-ticket-receipt-reopen'
@@ -779,10 +780,50 @@ class Router2GateTests(unittest.TestCase):
         for name in inputs.CASES:
             self.assertEqual(json.loads((ROOT / f'conformance/hub2/{name}.json').read_text())['description'], inputs.DESCRIPTIONS[name])
 
+    def test_saturated_stream_inputs_are_independent_and_closed(self):
+        import importlib.util
+        spec = importlib.util.spec_from_file_location('saturation_inputs', HERE / 'generate_router2_saturation_cases.py')
+        inputs = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(inputs)
+        coverage = json.loads((HERE / "router2-coverage.json").read_text())
+        self.assertEqual(coverage["additional_implemented"]["saturated-stream-control-fairness"], list(inputs.CASES))
+        self.assertNotIn("saturated-stream-control-fairness", coverage["additional_pending"])
+        control = ("hub.stop", "hub.cancel", "hub.health", "hub.receipt")
+        for name in inputs.CASES:
+            body = json.loads((ROOT / f"conformance/hub2/{name}.json").read_text())
+            self.assertEqual(body, inputs.fixture(name))  # generated, never hand edited
+            self.assertEqual(body["fixtures"], ["hub2." + name])
+            self.assertEqual(body["peer_role"], "hub")
+            want = inputs.expected(name)
+            steps, release = inputs.build(name)
+            kinds = want["kinds"]
+            self.assertEqual(len(want["held"]), kinds.count("held"))
+            # Bulk is capped at 15 and the sixteenth slot is never bulk.
+            held_bulk = [f for f, k in steps if k == "held" and f["method"] not in control]
+            self.assertLessEqual(len(held_bulk), 15)
+            self.assertEqual(len(held_bulk) + sum(1 for f, k in steps if k == "held" and f["method"] in control), 15)
+            for frame, kind in steps:
+                if kind == "refused":
+                    self.assertNotIn(frame["method"], control)
+                if kind == "control":
+                    self.assertIn(frame["method"], control)
+            # Every refusal is later admitted with the byte-identical frame (ID not consumed).
+            refused = [f for f, k in steps if k == "refused"]
+            admitted = [f for f, k in steps if k == "admitted"]
+            self.assertEqual(admitted, refused[-1:])
+            self.assertTrue(all(f == refused[0] for f in refused))
+            for r in want["replies"]:
+                if r["type"] == "error":
+                    self.assertEqual(r["error"], dict(code="resource_exhausted", message="resource_exhausted", retryable=True))
+            self.assertEqual(len(want["handler_order"]), len(steps) - len(refused))
+            self.assertTrue(release)
+            self.assertEqual(body["steps"][-2]["send"], admitted[0])
+            self.assertTrue(set(want["release"][str(i)][0] for i in release) <= set(want["held"]))
+
     def test_port_changes_only_explicit_protocol_differences(self):
         active, _ = gate.inventory()
         for name in active:
-            if name in ("action-expired-current", "original-actor-ticket-receipt-reopen") or name.startswith(("authority-", "patch-", "receipt-", "tail-", "manage-", "refusal-", "installed-", "native-", "runtime-", "sender-", "queued-revocation-")):
+            if name in ("action-expired-current", "original-actor-ticket-receipt-reopen") or name.startswith(("authority-", "patch-", "receipt-", "tail-", "manage-", "refusal-", "installed-", "native-", "runtime-", "sender-", "queued-revocation-", "saturated-")):
                 continue  # ADR-0031 replacement vectors, not renamed legacy Git.
             original = json.loads((ROOT / f"conformance/hub/{name}.json").read_text())
             ported = json.loads((ROOT / f"conformance/hub2/{name}.json").read_text())

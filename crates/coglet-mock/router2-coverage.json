@@ -337,7 +337,6 @@
     }
   },
   "additional_pending": [
-    "saturated-stream-control-fairness",
     "signed-patch-build-provenance-replay"
   ],
   "additional_implemented": {
@@ -360,6 +359,10 @@
       "queued-revocation-ticket-end",
       "queued-revocation-grant-revoked",
       "queued-revocation-crash-atomicity"
+    ],
+    "saturated-stream-control-fairness": [
+      "saturated-bulk-control-fairness",
+      "saturated-slot-sixteen-control-fairness"
     ],
     "removed-method-and-version-refusal": [
       "authority-clock-unavailable",
