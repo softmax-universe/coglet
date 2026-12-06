@@ -151,8 +151,11 @@ pub(super) async fn run_host(
         host.refuse_denied_terminal(&work.call, &speech.lock().unwrap())
             .unwrap();
         let mut s = origin.lock().unwrap();
+        // Refusal is committed at the REAL origin clock, not fixture time 210.
+        // The next compiled wake must advance from that durable boundary.
+        let now = s.supervised_clock_mapping().unwrap().0;
         let failed = action(
-            &step_granted(&mut s, face_code, face_manifest, 220, FACE_OPS),
+            &step_granted(&mut s, face_code, face_manifest, now, FACE_OPS),
             "speech.work_result",
         );
         assert_eq!(failed["args"]["status"], "failed");
