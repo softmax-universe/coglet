@@ -34,6 +34,8 @@ mod adapter_slice;
 mod assign_atomic;
 #[path = "support/work_complete_retry.rs"]
 mod complete_retry;
+#[path = "support/work_ingest_atomic.rs"]
+mod ingest_atomic;
 #[cfg(unix)]
 #[path = "support/work_installed_slice.rs"]
 mod installed_slice;
@@ -807,9 +809,28 @@ async fn work_router_unknown_receipt_and_restart_recovery_resends_identical_byte
         env.b().work_router_state(WorkRole::Executor, &id).unwrap(),
         None
     );
-    // Authorized dequeue (peering API) consumed the row, then "crash": recover applies.
+    // Legacy authorized dequeue consumed the row, then "crash". Ordinary
+    // recovery has no current inbound-authority assertion and keeps it inert.
     assert!(env.b().peering_dequeue_authorized(true).unwrap().is_some());
     env.b().work_router_recover().unwrap();
+    assert_eq!(
+        env.b().work_router_state(WorkRole::Executor, &id).unwrap(),
+        None
+    );
+    let original_route: Value = {
+        let db = rusqlite::Connection::open(&env.a.path).unwrap();
+        let body: String = db
+            .query_row(
+                "SELECT request_json FROM peering_outbound WHERE correlation_id=?1",
+                [&id],
+                |r| r.get(0),
+            )
+            .unwrap();
+        serde_json::from_str(&body).unwrap()
+    };
+    env.b()
+        .work_router_recover_authorized(true, &original_route)
+        .unwrap();
     assert_eq!(
         env.b()
             .work_router_state(WorkRole::Executor, &id)

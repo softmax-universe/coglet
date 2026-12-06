@@ -245,7 +245,7 @@ async fn receipt_tests_suppressed_expiry_and_cancel_roll_back_atomically() {
 }
 
 #[tokio::test]
-async fn receipt_tests_failed_return_persistence_retains_staged_recovery() {
+async fn receipt_tests_failed_return_persistence_rolls_back_dequeue_and_retries() {
     let env = Env::new().await;
     for (tag, trigger) in [
         (
@@ -275,12 +275,14 @@ async fn receipt_tests_failed_return_persistence_retains_staged_recovery() {
             "a storage refusal is not malformed remote input to consume"
         );
         assert!(!retained(&db, "origin", id).1);
-        // Peering dequeue is already durable; the inert staged row must remain
-        // for recovery, rather than losing the authenticated terminal report.
+        // Peering dequeue and Work apply share one writer. A durability refusal
+        // preserves the original inbox bytes instead of committing a stale
+        // authorization snapshot to a separate recovery transaction.
         let staged: i64 = db
             .query_row("SELECT COUNT(*) FROM work_router_staged", [], |r| r.get(0))
             .unwrap();
-        assert_eq!(staged, 1);
+        assert_eq!(staged, 0);
+        assert_eq!(env.a().peering_inbox_len().unwrap(), 1);
         assert!(
             !env.a()
                 .audit()
@@ -293,7 +295,10 @@ async fn receipt_tests_failed_return_persistence_retains_staged_recovery() {
         db.execute_batch("DROP TRIGGER suppress_work_terminal")
             .unwrap();
         *env.a.store.lock().unwrap() = Store::open(&env.a.path).unwrap();
-        env.a().work_router_recover().unwrap();
+        assert!(matches!(
+            env.a().work_router_ingest_inbox(true).unwrap(),
+            Ingested::Report { terminal: true, .. }
+        ));
         assert_eq!(
             retained(&db, "origin", id),
             ("terminal".into(), true, false, 0)

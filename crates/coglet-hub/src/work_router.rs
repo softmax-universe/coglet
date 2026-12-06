@@ -1267,10 +1267,40 @@ impl Store {
         Ok(new_state)
     }
 
-    /// Crash/lost-reply recovery. Applies peering items that were dequeued but not
-    /// yet applied, demotes in-flight `attempted` to `unknown`, and lists messages
-    /// to re-drive (identical retained bytes, current authority re-checked).
+    /// Recover outbound uncertainty without claiming current inbound authority.
+    /// Legacy dequeued/staged input remains inert. Use the explicitly authorized
+    /// variant to re-intersect and apply legacy input under its sole writer.
     pub fn work_router_recover(&mut self) -> Result<Vec<Pending>> {
+        self.work_router_recover_inner(None, None)
+    }
+
+    /// Recover matching legacy staged input with explicit current peering
+    /// authority AND the complete original nonprivate peer.route envelope. Its
+    /// digest/actor/ticket/target must match the permanent receiver receipt;
+    /// staged route/payload must match exactly. Other staged inputs stay inert.
+    /// Rechecks route, origin, four layers and current classification in the
+    /// SAME writer as Work application. Private envelopes always refuse, even
+    /// if today's classification is public. No provider or runtime-execution
+    /// qualification is supplied by this local custody API.
+    pub fn work_router_recover_authorized(
+        &mut self,
+        authority_current: bool,
+        original_route: &Value,
+    ) -> Result<Vec<Pending>> {
+        coglet_proto::peering::validate_peering("peer-route", original_route)
+            .map_err(|_| Error::Invalid)?;
+        // Lost private provenance cannot be reconstructed from today's route.
+        if original_route.get("private").is_some() {
+            return Err(Error::Denied);
+        }
+        self.work_router_recover_inner(Some(authority_current), Some(original_route))
+    }
+
+    fn work_router_recover_inner(
+        &mut self,
+        authority_current: Option<bool>,
+        original_route: Option<&Value>,
+    ) -> Result<Vec<Pending>> {
         let tx = self
             .db
             .transaction_with_behavior(TransactionBehavior::Immediate)?;
@@ -1285,9 +1315,16 @@ impl Store {
             q.query_map([], |r| Ok((r.get(0)?, r.get(1)?)))?
                 .collect::<std::result::Result<_, _>>()?
         };
-        for (id, body) in gone {
-            let item: StagedItem = serde_json::from_str(&body)?;
-            apply_staged(&tx, id, &item)?;
+        if let Some(authority_current) = authority_current {
+            for (id, body) in gone {
+                let item: StagedItem = serde_json::from_str(&body)?;
+                let route = original_route.ok_or(Error::Denied)?;
+                if !staged_matches_route(&item, route) {
+                    continue;
+                }
+                authorize_staged_in(&tx, &item, authority_current, route)?;
+                apply_staged(&tx, id, &item)?;
+            }
         }
         let out = {
             let mut q = tx.prepare(
@@ -1309,92 +1346,37 @@ impl Store {
     }
 
     // ------------------------------------------------- inbox (both roles)
-    /// Consume ONE head `intent.*` peering inbox item. Content is first staged
-    /// INERT keyed by inbox ID; only after `peering_dequeue_authorized` (current
-    /// link, route, origin binding, 4-layer intersection, private gate, kill)
-    /// succeeds is it applied. A crash between dequeue and apply is repaired by
-    /// `work_router_recover` (staged row whose inbox row is gone). Items refused
-    /// by WorkRouter pins are consumed (audit-only) so they cannot block the head.
+    /// Consume ONE head intent item with peering dequeue and Work application
+    /// in ONE IMMEDIATE writer. Capacity is checked before dequeue. Storage or
+    /// audit refusal rolls back the exact inbox row and all Work custody; no
+    /// committed authorization snapshot crosses a writer gap. Work pin semantic
+    /// refusals are consumed/audited so a poison item cannot block the head.
     pub fn work_router_ingest_inbox(&mut self, authority_current: bool) -> Result<Ingested> {
-        let Some((id, staged)) = self.peek_head()? else {
+        let tx = self
+            .db
+            .transaction_with_behavior(TransactionBehavior::Immediate)?;
+        let Some((id, staged)) = peek_head_in(&tx)? else {
             return Ok(Ingested::Nothing);
         };
         if !staged.capability.starts_with("intent.") {
             return Ok(Ingested::Nothing);
         }
-        {
-            let tx = self
-                .db
-                .transaction_with_behavior(TransactionBehavior::Immediate)?;
-            if staged.capability == CAP_REQUEST {
-                // Capacity is checked BEFORE dequeue so a full router leaves the
-                // admitted item in the peering inbox instead of dropping it.
-                let (total, live) = counts(&tx, WorkRole::Executor)?;
-                let known = load_item(&tx, WorkRole::Executor, field(&staged.payload, "request")?)?
-                    .is_some();
-                if !known && (total >= MAX_ITEMS || live >= MAX_LIVE_ITEMS) {
-                    return Err(Error::Full);
-                }
+        if staged.capability == CAP_REQUEST {
+            let (total, live) = counts(&tx, WorkRole::Executor)?;
+            let known =
+                load_item(&tx, WorkRole::Executor, field(&staged.payload, "request")?)?.is_some();
+            if !known && (total >= MAX_ITEMS || live >= MAX_LIVE_ITEMS) {
+                return Err(Error::Full);
             }
-            tx.execute(
-                "INSERT OR IGNORE INTO work_router_staged(inbox_id,item) VALUES(?1,?2)",
-                params![id, serde_json::to_string(&staged)?],
-            )?;
-            tx.commit()?;
         }
-        let taken = self
-            .peering_dequeue_authorized(authority_current)?
-            .ok_or(Error::Denied)?;
+        let taken =
+            crate::peering::dequeue_authorized_in(&tx, authority_current)?.ok_or(Error::Denied)?;
         if taken.id != id {
             return Err(Error::Conflict(0));
         }
-        let tx = self
-            .db
-            .transaction_with_behavior(TransactionBehavior::Immediate)?;
         let out = apply_staged(&tx, id, &staged)?;
         tx.commit()?;
         Ok(out)
-    }
-    /// Read-only head of the peering inbox (never mutates peering custody).
-    fn peek_head(&self) -> Result<Option<(i64, StagedItem)>> {
-        self.db
-            .query_row(
-                "SELECT id,sender,origin,target,actor,ticket,capability,household,receiver,payload_json
-                 FROM peering_inbox ORDER BY id ASC LIMIT 1",
-                [],
-                |r| {
-                    Ok((
-                        r.get::<_, i64>(0)?,
-                        r.get::<_, String>(1)?,
-                        r.get::<_, String>(2)?,
-                        r.get::<_, String>(3)?,
-                        r.get::<_, String>(4)?,
-                        r.get::<_, String>(5)?,
-                        r.get::<_, String>(6)?,
-                        r.get::<_, String>(7)?,
-                        r.get::<_, String>(8)?,
-                        r.get::<_, String>(9)?,
-                    ))
-                },
-            )
-            .optional()?
-            .map(|(id, sender, origin, target, actor, ticket, capability, household, receiver, payload)| {
-                Ok((
-                    id,
-                    StagedItem {
-                        sender,
-                        origin,
-                        target,
-                        actor,
-                        ticket: (!ticket.is_empty()).then_some(ticket),
-                        capability,
-                        household,
-                        receiver,
-                        payload: serde_json::from_str(&payload)?,
-                    },
-                ))
-            })
-            .transpose()
     }
 
     // ------------------------------------------------------------- executor
@@ -1755,7 +1737,51 @@ fn msg_state(tx: &Transaction<'_>, corr: &str) -> Result<Option<String>> {
         .optional()?)
 }
 
-/// Inert copy of a peering inbox item awaiting authorized dequeue.
+// Read the head under the same writer that will dequeue and apply it.
+fn peek_head_in(tx: &Transaction<'_>) -> Result<Option<(i64, StagedItem)>> {
+    tx
+            .query_row(
+                "SELECT id,sender,origin,target,actor,ticket,capability,household,receiver,payload_json,private_json
+                 FROM peering_inbox ORDER BY id ASC LIMIT 1",
+                [],
+                |r| {
+                    Ok((
+                        r.get::<_, i64>(0)?,
+                        r.get::<_, String>(1)?,
+                        r.get::<_, String>(2)?,
+                        r.get::<_, String>(3)?,
+                        r.get::<_, String>(4)?,
+                        r.get::<_, String>(5)?,
+                        r.get::<_, String>(6)?,
+                        r.get::<_, String>(7)?,
+                        r.get::<_, String>(8)?,
+                        r.get::<_, String>(9)?,
+                        r.get::<_, Option<String>>(10)?,
+                    ))
+                },
+            )
+            .optional()?
+            .map(|(id, sender, origin, target, actor, ticket, capability, household, receiver, payload, private)| {
+                Ok((
+                    id,
+                    StagedItem {
+                        sender,
+                        origin,
+                        target,
+                        actor,
+                        ticket: (!ticket.is_empty()).then_some(ticket),
+                        capability,
+                        household,
+                        receiver,
+                        payload: serde_json::from_str(&payload)?,
+                        private_meta: private.as_deref().map(serde_json::from_str).transpose()?,
+                    },
+                ))
+            })
+            .transpose()
+}
+
+/// Legacy inert copy of a peering inbox item; recovery reauthorizes it.
 #[derive(Clone, Debug, Serialize, Deserialize)]
 struct StagedItem {
     sender: String,
@@ -1767,7 +1793,76 @@ struct StagedItem {
     household: String,
     receiver: String,
     payload: Value,
+    #[serde(default)]
+    private_meta: Option<Value>,
 }
+
+fn staged_matches_route(s: &StagedItem, route: &Value) -> bool {
+    route["sender"] == s.sender
+        && route["origin"] == s.origin
+        && route["target"] == s.target
+        && route["actor"] == s.actor
+        && route.get("ticket").and_then(Value::as_str) == s.ticket.as_deref()
+        && route["capability"] == s.capability
+        && route["household"] == s.household
+        && route["receiver"] == s.receiver
+        && route["payload"] == s.payload
+        && route.get("private") == s.private_meta.as_ref()
+}
+
+fn authorize_staged_in(
+    tx: &Transaction<'_>,
+    s: &StagedItem,
+    authority_current: bool,
+    original_route: &Value,
+) -> Result<()> {
+    // Historical stage lacks deadline/correlation/private provenance. Authenticate
+    // the COMPLETE original envelope against its immutable receiver receipt;
+    // today's public classification cannot declassify a once-private request.
+    let expected = hex::encode(Sha256::digest(
+        encode(original_route).map_err(|_| Error::Invalid)?,
+    ));
+    let receipt: Option<(String, String, String, String)> = tx
+        .query_row(
+            "SELECT request_digest,actor,ticket,target FROM peering_receipts
+         WHERE sender=?1 AND origin=?2 AND correlation_id=?3",
+            params![
+                s.sender,
+                s.origin,
+                original_route["correlation_id"]
+                    .as_str()
+                    .ok_or(Error::Invalid)?
+            ],
+            |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?)),
+        )
+        .optional()?;
+    if receipt
+        != Some((
+            expected,
+            s.actor.clone(),
+            s.ticket.clone().unwrap_or_default(),
+            s.target.clone(),
+        ))
+    {
+        return Err(Error::Denied);
+    }
+    crate::peering::authorize_disclosure_in(
+        tx,
+        &PeerRoutePin {
+            household: s.household.clone(),
+            sender: s.sender.clone(),
+            receiver: s.receiver.clone(),
+            origin: s.origin.clone(),
+            target: s.target.clone(),
+            capability: s.capability.clone(),
+        },
+        &s.actor,
+        s.ticket.as_deref(),
+        s.private_meta.as_ref(),
+        authority_current,
+    )
+}
+
 /// Apply a dequeued (peering-authorized) item. Idempotent; consumes poison.
 fn apply_staged(tx: &Transaction<'_>, inbox_id: i64, s: &StagedItem) -> Result<Ingested> {
     let out = match apply_inner(tx, s) {

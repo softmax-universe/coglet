@@ -7,6 +7,30 @@ Installed NONPRIVATE `peer.accepted` replies and local origin `intent.report`
 socket writers now register through it; private ingress, provider results and
 other private return paths remain unqualified.
 
+## Receiver dequeue/application custody (still NONPRIVATE)
+
+Installed Work ingestion now holds the existing sole-Store IMMEDIATE writer
+through exact inbox-head selection, capacity, peering authorization/dequeue,
+Work custody and audit COMMIT. An independent revoke cannot commit between
+that dequeue and application. Storage/audit failure rolls back BOTH domains;
+retry reads the original inbox row and bytes. Suppressed inbox deletion is a
+durability refusal, never successful Work admission. This is local receiving
+custody, not a remote application-drain acknowledgment or execution lease.
+Assignment and each actual Adapter write retain their independent current
+Witness, route, clocks and original-payload checks.
+
+Normal ingestion no longer needs a separately committed staged copy. Historical
+staged rows and original permanent receipts are preserved. Ordinary
+`work_router_recover` only reconciles outbound uncertainty; it never grants old
+inbound rows authority. The opt-in `work_router_recover_authorized` additionally
+requires the complete ORIGINAL nonprivate peer.route envelope, authenticates its
+canonical digest/actor/ticket/target against the receiver's permanent receipt,
+then rechecks the exact staged route/payload and current peering authority in
+the same writer as application. Unrelated staged inputs remain inert. Missing
+original bytes cannot be guessed; private envelopes always refuse. Today's
+public classification cannot prove a historical envelope was nonprivate.
+This library seam is not installed private recovery or provider qualification.
+
 ## Required invariant
 
 A successful revocation/configuration receipt must not precede retirement of every

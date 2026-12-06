@@ -680,6 +680,112 @@ fn check_four_layer_intersection(
     Ok(())
 }
 
+// Caller owns the sole IMMEDIATE writer through subsequent custody application.
+// Decode the exact head before deleting it; a parse/storage failure rolls back
+// dequeue together with the caller's Work mutation, never a later transaction.
+pub(crate) fn dequeue_authorized_in(
+    tx: &Transaction<'_>,
+    authority_current: bool,
+) -> Result<Option<PeerInboxItem>> {
+    let row = tx
+            .query_row(
+                "SELECT id, sender, origin, correlation_id, household, receiver, capability, target, actor, ticket, payload_json, private_json
+                 FROM peering_inbox ORDER BY id ASC LIMIT 1",
+                [],
+                |r| {
+                    Ok((
+                        r.get::<_, i64>(0)?,
+                        r.get::<_, String>(1)?,
+                        r.get::<_, String>(2)?,
+                        r.get::<_, String>(3)?,
+                        r.get::<_, String>(4)?,
+                        r.get::<_, String>(5)?,
+                        r.get::<_, String>(6)?,
+                        r.get::<_, String>(7)?,
+                        r.get::<_, String>(8)?,
+                        r.get::<_, String>(9)?,
+                        r.get::<_, String>(10)?,
+                        r.get::<_, Option<String>>(11)?,
+                    ))
+                },
+            )
+            .optional()?;
+    let Some((
+        id,
+        sender,
+        origin,
+        correlation_id,
+        household,
+        receiver,
+        capability,
+        target,
+        actor,
+        ticket,
+        payload_json,
+        private_json,
+    )) = row
+    else {
+        return Ok(None);
+    };
+
+    let (killed, kill_gen) = kill_state_in(tx)?;
+    if killed || !authority_current {
+        return Err(Error::Denied);
+    }
+    let link_active: bool = tx.query_row(
+        "SELECT EXISTS(SELECT 1 FROM peering_links
+             WHERE household=?1 AND local_router=?2 AND remote_router=?3 AND active=1)",
+        params![household, receiver, sender],
+        |r| r.get(0),
+    )?;
+    let route_active: bool = tx.query_row(
+            "SELECT EXISTS(SELECT 1 FROM peering_routes
+             WHERE household=?1 AND sender=?2 AND receiver=?3 AND origin=?4 AND target=?5 AND capability=?6 AND active=1)",
+            params![household, sender, receiver, origin, target, capability],
+            |r| r.get(0),
+        )?;
+    let origin_active: bool = tx.query_row(
+        "SELECT EXISTS(SELECT 1 FROM peering_origin_bindings
+             WHERE sender=?1 AND origin=?2 AND actor=?3 AND ticket=?4 AND active=1)",
+        params![sender, origin, actor, ticket],
+        |r| r.get(0),
+    )?;
+    if !link_active || !route_active || !origin_active {
+        return Err(Error::Denied);
+    }
+    check_four_layer_intersection(tx, &capability, kill_gen)?;
+    let private_val: Option<Value> = private_json
+        .as_deref()
+        .map(serde_json::from_str)
+        .transpose()?;
+    let rkey = route_key(
+        &household,
+        &sender,
+        &receiver,
+        &origin,
+        &target,
+        &capability,
+    );
+    check_private_gate(tx, &rkey, &actor, &target, private_val.as_ref())?;
+
+    let item = PeerInboxItem {
+        id,
+        sender,
+        origin,
+        correlation_id,
+        capability,
+        target,
+        actor,
+        ticket: (!ticket.is_empty()).then_some(ticket),
+        payload: serde_json::from_str(&payload_json)?,
+        private_meta: private_val,
+    };
+    if tx.execute("DELETE FROM peering_inbox WHERE id=?1", [id])? != 1 {
+        return Err(Error::Unavailable);
+    }
+    Ok(Some(item))
+}
+
 impl Store {
     /// Provision a durable bilateral link pin (local administrator action only).
     /// Installs NO grants.
@@ -1253,101 +1359,9 @@ impl Store {
         let tx = self
             .db
             .transaction_with_behavior(TransactionBehavior::Immediate)?;
-        let row = tx
-            .query_row(
-                "SELECT id, sender, origin, correlation_id, household, receiver, capability, target, actor, ticket, payload_json, private_json
-                 FROM peering_inbox ORDER BY id ASC LIMIT 1",
-                [],
-                |r| {
-                    Ok((
-                        r.get::<_, i64>(0)?,
-                        r.get::<_, String>(1)?,
-                        r.get::<_, String>(2)?,
-                        r.get::<_, String>(3)?,
-                        r.get::<_, String>(4)?,
-                        r.get::<_, String>(5)?,
-                        r.get::<_, String>(6)?,
-                        r.get::<_, String>(7)?,
-                        r.get::<_, String>(8)?,
-                        r.get::<_, String>(9)?,
-                        r.get::<_, String>(10)?,
-                        r.get::<_, Option<String>>(11)?,
-                    ))
-                },
-            )
-            .optional()?;
-        let Some((
-            id,
-            sender,
-            origin,
-            correlation_id,
-            household,
-            receiver,
-            capability,
-            target,
-            actor,
-            ticket,
-            payload_json,
-            private_json,
-        )) = row
-        else {
-            return Ok(None);
-        };
-
-        let (killed, kill_gen) = kill_state_in(&tx)?;
-        if killed || !authority_current {
-            return Err(Error::Denied);
-        }
-        let link_active: bool = tx.query_row(
-            "SELECT EXISTS(SELECT 1 FROM peering_links
-             WHERE household=?1 AND local_router=?2 AND remote_router=?3 AND active=1)",
-            params![household, receiver, sender],
-            |r| r.get(0),
-        )?;
-        let route_active: bool = tx.query_row(
-            "SELECT EXISTS(SELECT 1 FROM peering_routes
-             WHERE household=?1 AND sender=?2 AND receiver=?3 AND origin=?4 AND target=?5 AND capability=?6 AND active=1)",
-            params![household, sender, receiver, origin, target, capability],
-            |r| r.get(0),
-        )?;
-        let origin_active: bool = tx.query_row(
-            "SELECT EXISTS(SELECT 1 FROM peering_origin_bindings
-             WHERE sender=?1 AND origin=?2 AND actor=?3 AND ticket=?4 AND active=1)",
-            params![sender, origin, actor, ticket],
-            |r| r.get(0),
-        )?;
-        if !link_active || !route_active || !origin_active {
-            return Err(Error::Denied);
-        }
-        check_four_layer_intersection(&tx, &capability, kill_gen)?;
-        let private_val: Option<Value> = private_json
-            .as_deref()
-            .map(serde_json::from_str)
-            .transpose()?;
-        let rkey = route_key(
-            &household,
-            &sender,
-            &receiver,
-            &origin,
-            &target,
-            &capability,
-        );
-        check_private_gate(&tx, &rkey, &actor, &target, private_val.as_ref())?;
-
-        tx.execute("DELETE FROM peering_inbox WHERE id=?1", [id])?;
+        let out = dequeue_authorized_in(&tx, authority_current)?;
         tx.commit()?;
-        Ok(Some(PeerInboxItem {
-            id,
-            sender,
-            origin,
-            correlation_id,
-            capability,
-            target,
-            actor,
-            ticket: (!ticket.is_empty()).then_some(ticket),
-            payload: serde_json::from_str(&payload_json)?,
-            private_meta: private_val,
-        }))
+        Ok(out)
     }
 
     /// Re-verify current disclosure authority before emitting any reply/result
