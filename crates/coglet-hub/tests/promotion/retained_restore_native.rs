@@ -26,6 +26,10 @@ async fn retained_lkg_restore_signer_failure_fences_after_reopen() {
     tokio::time::timeout(Duration::from_secs(150), proof(true, false))
         .await
         .unwrap();
+    // Independent fresh Store/attempt, not retry-to-green of the revoked one.
+    tokio::time::timeout(Duration::from_secs(150), proof_control(true, false, true))
+        .await
+        .unwrap();
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
@@ -37,6 +41,10 @@ async fn retained_lkg_restore_late_receipt_after_supersession() {
 }
 
 async fn proof(fail_signer: bool, late_receipt: bool) {
+    proof_control(fail_signer, late_receipt, false).await;
+}
+
+async fn proof_control(fail_signer: bool, late_receipt: bool, replace_policy: bool) {
     let binary = std::env::var_os("COGLET_TEST_COGLETD").expect("explicit native cogletd path");
     let rendezvous = tempfile::tempdir().unwrap();
     let ready = rendezvous.path().join("ready");
@@ -641,6 +649,9 @@ async fn proof(fail_signer: bool, late_receipt: bool) {
         operation: successor.clone(),
         calls: AtomicUsize::new(0),
         fail_restore: fail_signer,
+        replace_policy,
+        barrier_committed: std::sync::atomic::AtomicBool::new(false),
+        callback_refused: std::sync::atomic::AtomicBool::new(false),
     });
     let mut receipt = kernel
         .dispatch_promotion(
@@ -674,6 +685,24 @@ async fn proof(fail_signer: bool, late_receipt: bool) {
         .unwrap();
     assert_eq!(next_basis.applied_generation(), 14);
     assert_ne!(next_basis.tree(), original["commit"].as_str().unwrap());
+    let authority = Arc::new(unsafe_authority::ReviewedFixture(
+        initial_native::FixtureAuthority {
+            installed: true,
+            wasm: original["executable_sha256"].as_str().unwrap().into(),
+        },
+        Some(Arc::new(
+            handler
+                .admit_installed_patch(
+                    handler
+                        .installed_patch_basis(target, &reader)
+                        .await
+                        .unwrap(),
+                    files.clone(),
+                )
+                .await
+                .unwrap(),
+        )),
+    ));
     let client = applied_client(
         &root,
         uid,
@@ -738,10 +767,13 @@ async fn proof(fail_signer: bool, late_receipt: bool) {
             &handler,
             caller.clone(),
             session.clone(),
-            Arc::new(unsafe_authority::Unsafe(initial_native::FixtureAuthority {
-                installed: true,
-                wasm: original["executable_sha256"].as_str().unwrap().into(),
-            })),
+            Arc::new(unsafe_authority::ReviewedFixture(
+                initial_native::FixtureAuthority {
+                    installed: true,
+                    wasm: original["executable_sha256"].as_str().unwrap().into(),
+                },
+                None,
+            )),
             signer.clone(),
         )
         .await
@@ -856,6 +888,14 @@ async fn proof(fail_signer: bool, late_receipt: bool) {
         return;
     }
     if fail_signer {
+        assert!(
+            signer.barrier_committed.load(Ordering::SeqCst),
+            "mutation must commit"
+        );
+        assert!(
+            signer.callback_refused.load(Ordering::SeqCst),
+            "must reach the checked Kernel callback, not an earlier preparation refusal/panic"
+        );
         assert!(outcome.restore.is_err());
         assert_eq!(signer.calls.load(Ordering::SeqCst), 2);
         let reopened =
