@@ -24,8 +24,8 @@ export function intentCells(op, a) {
 export function validateIntent(receipt, op, payload) {
   const a = payload.args, e = receipt.evidence;
   const contradict = () => { throw new Error(`receipt contradicts ${op} intent`); };
-  if (receipt.status === 'done' && ['mc.take', 'mc.store'].includes(op)) {
-    if (e.item !== a.item || e.count > a.count) contradict();
+  if (['mc.take', 'mc.store'].includes(op) && (receipt.status === 'done' || e.item !== undefined || e.count !== undefined)) {
+    if (e.item !== a.item || !Number.isSafeInteger(e.count) || e.count < 1 || e.count > a.count || receipt.status === 'rejected') contradict();
   }
   if (receipt.status === 'done' && op === 'mc.goto' && a.x !== undefined) {
     if (Math.hypot(...axes.map(k => e.pos[k] - a[k])) > (a.r ?? 1)) contradict();
@@ -48,13 +48,16 @@ export function validateIntent(receipt, op, payload) {
     }
     if (cells.slice(0, seen.size).some(p => !seen.has(key(p))) || (receipt.status === 'done' && seen.size !== cells.length)) contradict();
   }
-  if (receipt.status === 'done' && ['mc.dig', 'mc.place'].includes(op)) {
-    if (e.changed.length !== 1) contradict();
-    const c = e.changed[0];
-    if (!same(c.pos, a) || c.from === c.to || (op === 'mc.place' ? !air(c.from) || c.to !== a.block : !air(c.to) || (a.expectedBlock !== undefined && c.from !== a.expectedBlock))) contradict();
+  if (['mc.dig', 'mc.place'].includes(op) && (receipt.status === 'done' || e.changed !== undefined)) {
+    if (!Array.isArray(e.changed) || e.changed.length !== (receipt.status === 'done' ? 1 : 0)) contradict();
+    if (e.changed.length) {
+      const c = e.changed[0];
+      if (!same(c.pos, a) || c.from === c.to || (op === 'mc.place' ? !air(c.from) || c.to !== a.block : !air(c.to) || (a.expectedBlock !== undefined && c.from !== a.expectedBlock))) contradict();
+    }
   }
-  if (receipt.status === 'done' && op === 'mc.collect') {
-    if (e.completed !== e.changed.length || e.completed > a.count) contradict();
+  if (op === 'mc.collect' && (receipt.status === 'done' || e.changed !== undefined || e.skipped !== undefined || e.completed !== undefined)) {
+    if (!Array.isArray(e.changed) || !Array.isArray(e.skipped) || e.completed !== e.changed.length || e.completed > a.count) contradict();
+    if (receipt.status === 'rejected' && (e.changed.length || e.skipped.length || e.completed)) contradict();
     const seen = new Set();
     for (const c of e.changed) {
       if (seen.has(key(c.pos)) || c.from !== a.block || !air(c.to)) contradict();
