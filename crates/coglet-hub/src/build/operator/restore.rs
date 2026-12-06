@@ -1,7 +1,7 @@
 //! Original Optimizer permission for Kernel-selected retained code, not a gate.
 use super::*;
 
-fn check_manifest_scope(
+pub(super) fn check_manifest_scope(
     a: &coglet_runtime::InstalledManifestAdmission,
     b: &QualifiedBuild,
     actor: &str,

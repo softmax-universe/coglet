@@ -27,6 +27,24 @@ async fn retained_restore_permission_is_reverse_exact_rollback_only_and_clock_bo
             Arc::new(move || match clock.load(Ordering::SeqCst) { 0 => Err(coglet_hub::Error::Denied), now => Ok(now) })
         }).unwrap();
         let authenticate = |p| owner.retained_restore_authority(&store, &peer, p, rebuild());
+        // Same exact-scope/ref controls as forward state review, through the real
+        // reverse permission rather than a second synthetic BuildScope fixture.
+        for field in 0..8 {
+            let mut wrong = pin.clone();
+            let s = &mut wrong.state_preservation.as_mut().unwrap().scope;
+            match field {
+                0 => s.coglet.push('x'), 1 => s.repo.push('x'), 2 => s.base = None,
+                3 => s.candidate.push('x'), 4 => s.policy_revision.push('x'),
+                5 => s.wasm_sha256.push('x'), 6 => s.manifest_sha256.push('x'),
+                _ => s.r3_evidence_sha256.push('x'),
+            }
+            assert!(authenticate(wrong).is_err(), "review scope {field}");
+        }
+        for reference in [String::new(), "space invalid".into(), "x".repeat(1025)] {
+            let mut wrong = pin.clone();
+            wrong.state_preservation.as_mut().unwrap().evidence_ref = reference;
+            assert!(authenticate(wrong).is_err());
+        }
         let mut not_inverse = forward.clone();
         not_inverse.scope.base = Some("33".repeat(32));
         let other = Operator::new(not_inverse, ed25519_dalek::SigningKey::from_bytes(&[67;32]).verifying_key(), epoch.clone(), Arc::new(||Ok(100))).unwrap();

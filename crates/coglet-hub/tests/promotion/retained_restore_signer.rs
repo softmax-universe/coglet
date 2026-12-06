@@ -9,6 +9,30 @@ pub(super) struct JoinedSigner {
     pub(super) fail_restore: bool,
 }
 impl PromotionBoundary for JoinedSigner {
+    fn prepare_restore(
+        &self,
+        binding: &GateBinding,
+        generation: u64,
+        sign: &dyn Fn(&SecretKey) -> coglet_hub::Result<()>,
+    ) -> coglet_hub::Result<()> {
+        if self.fail_restore && std::env::var_os("COGLET_TEST_RESTORE_KILL_READY").is_some() {
+            return self.prepare(binding, generation).map(|_| ());
+        }
+        self.calls.fetch_add(1, Ordering::SeqCst);
+        if self.fail_restore {
+            // Complete hub revocation during preparation, before actual key use.
+            Authority::open(self.root.join("kernel.db"))?
+                .revoke_delegation(self.key.public(), &binding.coglet)?;
+        }
+        let result = sign(&self.key);
+        if self.fail_restore {
+            assert!(
+                matches!(result, Err(coglet_hub::Error::Denied)),
+                "revocation must refuse at eligibility, not timeout: {result:?}"
+            );
+        }
+        result
+    }
     fn prepare(
         &self,
         binding: &GateBinding,

@@ -16,11 +16,9 @@ Policy stays DRAFT; this is not full M3 qualification.
   are inside the existing trusted-local operator boundary.
 - Provision `OperatorPin`, Factory verifying key, source/profile/output pins,
   compatibility scope, replay corpus/prediction identities and supervisor clock
-  outside candidate/request control. Exact build identity is not semantic state
-  compatibility. Installed transitions require an explicit `PrivateStateReview`
-  pinned before evaluation and retained with its immutable evidence: missing,
-  uncertain, data-undo or mismatched full-build decisions refuse. This protected
-  assertion is not automatic program analysis or an incompatible-state native proof.
+  outside candidate/request control. Exact build identity is not state compatibility:
+  `PrivateStateReview` must explicitly preserve surviving state over the exact build;
+  absent, uncertain, data-undo or mismatched decisions refuse, not infer migration.
 - Only `Candidate::optimizer_build` creates a non-deserializable qualified build.
   It requires the existing R3 verifier's authenticated CI/tool/issuer evidence;
   integer-only fixtures and caller build records cannot qualify. Native replay
@@ -47,20 +45,16 @@ Policy stays DRAFT; this is not full M3 qualification.
   retained exact reservation, strictly greater generation, one-shot dispatch signing
   claim, fresh publication/delegation authority, original staged-tip CAS and exact
   artifact retention. `sign_installed_and_retain` alone still refuses R3.
-  Attach an exact receiver-created `InstalledManifestAdmission` once to the original
-  authority. New publication checks its original receiver outside Store writers,
-  then rechecks exact reservation, original ticket contexts, current policy and
-  registration under the signing writer before both issuer and patch signatures.
-  A replacement receiver or equal-code ABA cannot refresh the witness. Historical
-  receipt reconciliation does not require the pre-effect basis still to be current.
+  Attach `InstalledManifestAdmission` once; check its original receiver outside writers,
+  then exact reservation/ticket/policy/registration inside the signing writer before
+  issuer/patch signatures. Replacement/ABA cannot refresh it; historical receipts
+  do not require the old pre-effect basis. See the runtime's in-process basis contract.
 - `evaluate_world` acquires genuine isolated Gridbot/Cartpole behavior plus independent
   native replay from protected `WorldDeployment` source/tool/environment pins. It uses
   the SAME sole-Store burn and original clock/epoch as journal evaluation, retaining
   request/report/archive bytes atomically. A rejected world can still replay exactly.
-  Installed qualification additionally requires BOTH passed world/replay reports,
-  the original receiver's manifest admission and exact explicit state review.
-  A passing replay never rescues rejected behavior. Restart, healthy probation,
-  restore and the complete six-gate freeze remain unqualified. No rearm.
+  Installed qualification requires BOTH passed world/replay, receiver admission and
+  exact state review. Replay cannot rescue rejected behavior. No gate rearm.
 - Ticketed work uses `evaluate_world_pending_factory` (or journal equivalent) before
   the Factory signs the actual proposal. The non-deserializable pending object has no
   promotion/signing API. `with_factory_result` consumes that original live object,
@@ -69,11 +63,10 @@ Policy stays DRAFT; this is not full M3 qualification.
   `bash scripts/check_m3_world.sh` is required Linux component proof, not Mac or M3
   acceptance; protected publication CI retains its exact single-test log.
 
-- `RetainedRestoreAuthority` shares the ORIGINAL Operator's clock/epoch and cannot
-  extend expiry. It requires an exact inverse build, separate reverse state review
-  and one-time receiver witness; only Kernel selects retained LKG. This is not a
-  native restore qualification or Operator-host crash recovery. Fresh pre-signer
-  checks alone do not prove callback-entry linearization against concurrent revoke.
+- `RetainedRestoreAuthority` shares ORIGINAL clock/epoch/expiry, exact inverse build,
+  separate reverse state review and one-time receiver witness. Only Kernel selects LKG.
+  `prepare_restore` supplies its key to Kernel's fenced signing writer, never arbitrary
+  signed bytes. Receiver waits precede that writer; final eligibility precedes key use.
 
 ## Suggested mechanism
 
@@ -116,16 +109,9 @@ observes actual encrypted receiver application and matching producer/receipt cus
 not healthy probation, automatic restore or compiled-world acceptance. Test CI metadata is explicitly
 DEV-ONLY; hosted protected R3 qualification remains the real CI provenance gate.
 
-The explicitly selected `operator_saga` tests
-`gridbot_candidate_promotes_after_native_evaluation` and
-`cartpole_candidate_rejects_failed_evaluation` reuse that receiver/dispatch path
-with compiled Rust pilots and authenticated protected-CI acquisition instead of
-DEV-only build metadata. They require the same protected world environment as
-`scripts/check_m3_world.sh` plus an explicit `COGLET_M3_EVIDENCE_DIR`. The protected
-local Factory signer completes the exact proposal AFTER native world/replay;
-receiver scope, reservation, rewritten executable, applied attestation and receipt
-remain independently checked. Raw acquisition blobs and the audit observation are
-retained before temporary Store cleanup. These two Linux tests alone are not
-six-gate acceptance, durable clock/authority recovery, native Mac proof or freeze.
-Run them with `COGLET_M3_EVIDENCE_DIR=/absolute/retained/output bash
-scripts/check_m3_installed.sh`; the wrapper also runs the original world component.
+Run `COGLET_M3_EVIDENCE_DIR=/absolute/retained/output bash scripts/check_m3_installed.sh`
+for `gridbot_candidate_promotes_after_native_evaluation` and
+`cartpole_candidate_rejects_failed_evaluation`: compiled Rust pilots, protected-CI
+acquisition, Factory completion AFTER actual world/replay, encrypted activation/receipt
+and raw evidence retention. These two Linux gates do NOT qualify restart, healthy
+probation, original-authority restore, durable clock recovery, native Mac or freeze.

@@ -9,84 +9,6 @@ fn scope(env: &Env) -> Scope {
     }
 }
 
-// Receiver admission is an observation, not a lease or native-world acceptance.
-#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
-async fn installed_manifest_binds_original_receiver_and_refuses_changed_basis() {
-    let mut env = Env::new(199, Options::default()).await.unwrap();
-    let a = env.bundle(1, None, &[("payload", b"original")]);
-    assert_eq!(env.push(&a).await["result"]["state"], "applied");
-    assert_eq!(
-        env.install(&a.initial, &env.delegation()).await["result"]["state"],
-        "applied"
-    );
-    let reader = scope(&env);
-    let handler = env.handler.as_ref().unwrap();
-    let basis = handler
-        .installed_patch_basis(&env.coglet, &reader)
-        .await
-        .unwrap();
-    let files = basis.files().clone();
-    let admission = Arc::new(
-        handler
-            .admit_installed_patch(basis, files.clone())
-            .await
-            .unwrap(),
-    );
-    assert_eq!(admission.tree(), a.tip);
-    assert_eq!(admission.files(), &files);
-    admission.check_current_for_new_effect().await.unwrap();
-    let observed = handler
-        .installed_patch_basis(&env.coglet, &reader)
-        .await
-        .unwrap();
-    assert!(admission.matches_observation(&observed, &files));
-    let mut invalid = files.clone();
-    invalid.insert("bin/step.wasm".into(), hex::encode(b"not wasm"));
-    assert!(
-        handler
-            .admit_installed_patch(observed, invalid)
-            .await
-            .is_err()
-    );
-    let b = env.bundle(2, Some(&a.tip), &[("payload", b"successor")]);
-    assert_eq!(env.push(&b).await["result"]["state"], "applied");
-    assert!(admission.check_current_for_new_effect().await.is_err());
-    // Same code after ABA does not refresh the original provenance.
-    let back = env.bundle(3, Some(&b.tip), &[("payload", b"original")]);
-    assert_eq!(back.tip, a.tip);
-    assert_eq!(env.push(&back).await["result"]["state"], "applied");
-    assert!(admission.check_current_for_new_effect().await.is_err());
-    let handler = env.handler.as_ref().unwrap();
-    let basis = handler
-        .installed_patch_basis(&env.coglet, &reader)
-        .await
-        .unwrap();
-    let current = Arc::new(
-        handler
-            .admit_installed_patch(basis, files.clone())
-            .await
-            .unwrap(),
-    );
-    current.check_current_for_new_effect().await.unwrap();
-    let old = handler
-        .installed_patch_basis(&env.coglet, &reader)
-        .await
-        .unwrap();
-    env.restart_handler().await;
-    let handler = env.handler.as_ref().unwrap();
-    let reopened = handler
-        .installed_patch_basis(&env.coglet, &reader)
-        .await
-        .unwrap();
-    assert_eq!(reopened.files(), &files);
-    assert!(
-        !current.matches_observation(&reopened, &files),
-        "replacement receiver is not the original witness"
-    );
-    assert!(current.check_current_for_new_effect().await.is_err());
-    assert!(handler.admit_installed_patch(old, files).await.is_err());
-}
-
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn installed_manifest_checks_guest_grants_abi_and_revoked_reader() {
     let mut env = Env::new(200, Options::default()).await.unwrap();
@@ -122,17 +44,6 @@ async fn installed_manifest_checks_guest_grants_abi_and_revoked_reader() {
     );
     coglet_proto::manage_code::validate_code(&missing_grant, coglet_runtime::MAX_CODE_BYTES)
         .unwrap();
-    assert_eq!(
-        handler
-            .admit_installed_patch(basis, missing_grant)
-            .await
-            .unwrap_err(),
-        "permission_denied"
-    );
-    let basis = handler
-        .installed_patch_basis(&env.coglet, &reader)
-        .await
-        .unwrap();
     let mut missing_abi = files.clone();
     let wasm = wat::parse_str("(module (memory (export \"memory\") 1 2))").unwrap();
     missing_abi.insert("bin/step.wasm".into(), hex::encode(&wasm));
@@ -144,13 +55,26 @@ async fn installed_manifest_checks_guest_grants_abi_and_revoked_reader() {
         hex::encode(coglet_proto::wire::encode(&provenance).unwrap()),
     );
     coglet_proto::manage_code::validate_code(&missing_abi, coglet_runtime::MAX_CODE_BYTES).unwrap();
-    assert_eq!(
-        handler
-            .admit_installed_patch(basis, missing_abi)
+    let mut invalid = files.clone();
+    invalid.insert("bin/step.wasm".into(), hex::encode(b"not wasm"));
+    for (candidate, code) in [
+        (missing_grant, "permission_denied"),
+        (missing_abi, "invalid_argument"),
+        (invalid, "invalid_argument"),
+    ] {
+        let basis = handler
+            .installed_patch_basis(&env.coglet, &reader)
             .await
-            .unwrap_err(),
-        "invalid_argument"
-    );
+            .unwrap();
+        assert_eq!(
+            handler
+                .admit_installed_patch(basis, candidate)
+                .await
+                .unwrap_err(),
+            code
+        );
+        assert_eq!(custody(), before);
+    }
     assert_eq!(
         custody(),
         before,
@@ -216,9 +140,26 @@ async fn installed_basis_tracks_live_aba_not_preinstall_staging_and_reopens() {
         (first.grant_generation(), first.delegation_generation()),
         (GRANT_GEN, DELEGATION_GEN)
     );
+    let handler = env.handler.as_ref().unwrap();
+    let observed = handler
+        .installed_patch_basis(&env.coglet, &reader)
+        .await
+        .unwrap();
+    let admission = Arc::new(
+        handler
+            .admit_installed_patch(observed, first.files().clone())
+            .await
+            .unwrap(),
+    );
+    assert_eq!(admission.tree(), first.tree());
+    assert_eq!(admission.files(), first.files());
+    assert!(admission.matches_observation(&first, first.files()));
+    admission.check_current_for_new_effect().await.unwrap();
+
     let b = env.bundle(2, Some(&a.tip), &[("payload", &payload_b)]);
     let changed = env.push(&b).await;
     assert_eq!(changed["result"]["state"], "applied", "{changed}");
+    assert!(admission.check_current_for_new_effect().await.is_err());
     let second = env
         .handler
         .as_ref()
@@ -258,6 +199,26 @@ async fn installed_basis_tracks_live_aba_not_preinstall_staging_and_reopens() {
         (3, 3)
     );
     assert_ne!(third.applied(), first.applied());
+    assert!(
+        admission.check_current_for_new_effect().await.is_err(),
+        "equal-code ABA cannot refresh admission"
+    );
+    let handler = env.handler.as_ref().unwrap();
+    let old = handler
+        .installed_patch_basis(&env.coglet, &reader)
+        .await
+        .unwrap();
+    let current = Arc::new(
+        handler
+            .admit_installed_patch(old, third.files().clone())
+            .await
+            .unwrap(),
+    );
+    current.check_current_for_new_effect().await.unwrap();
+    let old = handler
+        .installed_patch_basis(&env.coglet, &reader)
+        .await
+        .unwrap();
     assert_eq!(
         third.applied()["code"]["operation_id"],
         changed_back["result"]["operation_id"]
@@ -283,6 +244,19 @@ async fn installed_basis_tracks_live_aba_not_preinstall_staging_and_reopens() {
     assert_eq!(reopened.applied(), third.applied());
     assert_eq!(reopened.files(), third.files());
     assert_eq!(reopened.receiver_high_water(), 3);
+    assert!(
+        !current.matches_observation(&reopened, third.files()),
+        "replacement receiver is not original"
+    );
+    assert!(current.check_current_for_new_effect().await.is_err());
+    assert!(
+        env.handler
+            .as_ref()
+            .unwrap()
+            .admit_installed_patch(old, third.files().clone())
+            .await
+            .is_err()
+    );
     assert_eq!(
         env.handler
             .as_ref()

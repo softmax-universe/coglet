@@ -539,7 +539,7 @@ impl Store {
     }
 }
 /// Sign an initial tree or the sorted differential from the explicit staged tip.
-fn sign_patch(
+pub(crate) fn sign_patch(
     key: &iroh::SecretKey,
     coglet: &str,
     files: &BTreeMap<String, String>,

@@ -636,6 +636,8 @@ impl Kernel {
             let runtime = tokio::runtime::Handle::current();
             signing::run(permit, deadline, move |guard| {
                 guard.ready()?;
+                restore_signer.prepare_restore(&binding, generation, &|key| {
+                guard.ready()?;
                 let admission = a.installed_manifest(&binding)?;
                 runtime.block_on(async {
                     tokio::time::timeout_at(deadline, admission.check_current_for_new_effect())
@@ -643,13 +645,23 @@ impl Kernel {
                         .map_err(|_| Error::Denied)
                 })?;
                 guard.ready()?;
-                {
                     let mut s = kernel.state.lock().map_err(|_| Error::Denied)?;
                     let fence = boundary.lock().map_err(|_| Error::Denied)?;
-                    require(s.hub == local && !fence.revoked.contains(&peer))?;
+                    require(s.hub == local && key.public() == local && !fence.revoked.contains(&peer))?;
                     let hub = s.hub;
                     let clock = s.clock.clone();
+                    // Prepare all encoding before eligibility callbacks. Only a
+                    // disposable key signs this preview, never the router key.
+                    let snapshot = s.store.restore_signing_snapshot(&t, generation)?;
+                    require(snapshot.operation_id == o)?;
+                    let staged = crate::build::StagedCodeSnapshot {
+                        files: snapshot.base_files, tree: binding.base.clone().ok_or(Error::Denied)?,
+                        generation_high_water: generation.checked_sub(1).ok_or(Error::Denied)?,
+                    };
+                    let (preview, _) = crate::build::sign_patch(&iroh::SecretKey::generate(), &t, &snapshot.files, generation, Some(&staged))?;
+                    let preimage = preview.preimage(&local.to_string(), &t).map_err(|_| Error::Invalid)?;
                     let tx = s.store.db.transaction_with_behavior(TransactionBehavior::Immediate)?;
+                    require(!tx.query_row("SELECT EXISTS(SELECT 1 FROM promotion_restore_signed_v1 WHERE operation=?1)", [&o], |r| r.get::<_,bool>(0))?)?;
                     // Carry nonregression across ALL callbacks, not just each
                     // individual registration check. No recovered sample rescues it.
                     let high = std::cell::Cell::new(None);
@@ -667,26 +679,19 @@ impl Kernel {
                     check_unsigned(&e, &tx, false)?;
                     custody::require_signing_claim(&tx, &o)?;
                     guard.ready()?;
-                }
-                let signed = restore_signer.prepare(&binding, generation)?;
-                guard.ready()?;
-                let mut s = kernel.state.lock().map_err(|_| Error::Denied)?;
-                let fence = boundary.lock().map_err(|_|Error::Denied)?;
-                guard.ready()?;
-                require(s.hub == local && !fence.revoked.contains(&peer))?;
-                let hub = s.hub;
-                let clock = s.clock.clone();
-                let tx = s.store.db.transaction_with_behavior(TransactionBehavior::Immediate)?;
-                require(signed.sha256 == hex::encode(Sha256::digest(&signed.patch)))?;
-                let (_,base,_) = load(&tx,&o)?;
-                require(dispatch_check::encode_base(&signed.base_files)? == base)?;
-                written(tx.execute("INSERT INTO promotion_restore_signed_v1 VALUES(?1,?2)",params![o,signed.patch])?)?;
-                let e = Eligibility {target:&t,operation:&o,device:peer,authority:a.as_ref(),hub,clock:clock.as_ref()};
-                check(&e,&tx,false)?;
-                audit(&tx,json!({"method":"operator.restore_signed","operation_id":o,"outcome":"retained"}))?;
-                guard.ready()?;
-                tx.commit()?;
-                Ok(())
+                    // No unlocked callback between this full eligibility cut
+                    // and the actual router key invocation. Revocation uses the
+                    // same fence/writer; receiver I/O has already completed.
+                    let mut signed = preview.value().clone();
+                    signed["signature"] = json!(hex::encode(key.sign(&preimage).to_bytes()));
+                    let patch = wire::encode(&signed).map_err(|_| Error::Invalid)?;
+                    written(tx.execute("INSERT INTO promotion_restore_signed_v1 VALUES(?1,?2)",params![o,patch])?)?;
+                    check(&e,&tx,false)?;
+                    audit(&tx,json!({"method":"operator.restore_signed","operation_id":o,"outcome":"retained"}))?;
+                    guard.ready()?;
+                    tx.commit()?;
+                    Ok(())
+                })
             }).await?;
             operation
         };

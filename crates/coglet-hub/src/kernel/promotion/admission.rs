@@ -95,6 +95,16 @@ pub trait PromotionAuthority: GateAuthority + Send + Sync {
 /// callback must be bounded. A failed or abandoned call is never retried.
 pub trait PromotionBoundary: Send + Sync {
     fn prepare(&self, binding: &GateBinding, generation: u64) -> Result<BoundaryIntent>;
+    /// Restore key use must occur through Kernel's checked signing writer, not
+    /// an arbitrary prepare callback. No Store/receiver I/O inside `sign`.
+    fn prepare_restore(
+        &self,
+        _binding: &GateBinding,
+        _generation: u64,
+        _sign: &dyn Fn(&iroh::SecretKey) -> Result<()>,
+    ) -> Result<()> {
+        Err(Error::Denied)
+    }
 }
 #[derive(Clone, Debug, Serialize, Deserialize, PartialEq, Eq)]
 #[serde(deny_unknown_fields)]

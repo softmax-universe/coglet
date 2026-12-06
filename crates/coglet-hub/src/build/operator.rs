@@ -703,19 +703,12 @@ impl OperatorAuthority {
         Ok(())
     }
     fn check_manifest(&self, admission: &coglet_runtime::InstalledManifestAdmission) -> Result<()> {
-        let basis = admission.basis();
-        let scope = &self.build.scope;
-        if scope.base.as_deref() != Some(basis.tree())
-            || scope.coglet != basis.target()
-            || scope.candidate != admission.tree()
-            || &self.build.files != admission.files()
-            || basis.reader().actor != self.pin.actor
-            || basis.reader().ticket.as_deref()
-                != self.pin.ticket.as_ref().map(|t| t.ticket_id.as_str())
-        {
-            return Err(Error::Denied);
-        }
-        Ok(())
+        restore::check_manifest_scope(
+            admission,
+            &self.build,
+            &self.pin.actor,
+            self.pin.ticket.as_ref(),
+        )
     }
     pub fn report(&self) -> &GateReport {
         &self.report
