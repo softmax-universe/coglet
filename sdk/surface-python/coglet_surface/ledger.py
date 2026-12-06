@@ -47,13 +47,14 @@ class Ledger:
                 tables = {r[0] for r in self.db.execute("SELECT name FROM sqlite_master WHERE type='table'")}
                 if not required <= tables:
                     raise ProtocolError('incomplete ledger; reconcile and rotate identity')
-            self.db.execute('PRAGMA journal_mode=WAL')
+            catalog_identity = catalog.ledger_identity() if catalog else {}
             if not create:
                 saved = dict(self.db.execute('SELECT key,value FROM meta'))
+                retained_catalog = {k: saved[k] for k in ('catalog_pin', 'catalog', 'catalog_set') if k in saved}
                 if (saved.get('contract_profile', 'surface-0.1') != contract_profile
-                        or saved.get('catalog_pin') != (catalog.sha256 if catalog else None)
-                        or saved.get('catalog') != (catalog.raw.hex() if catalog else None)):
+                        or retained_catalog != catalog_identity):
                     raise ProtocolError('catalog/profile replay identity mismatch')
+            self.db.execute('PRAGMA journal_mode=WAL')
             self.db.execute('PRAGMA synchronous=FULL')
             if create:
                 with self.db:
@@ -64,7 +65,7 @@ class Ledger:
                     self.db.execute("INSERT INTO meta VALUES ('contract_profile', ?)", (contract_profile,))
                     if catalog is not None:
                         self.db.executemany('INSERT INTO meta VALUES (?,?)',
-                            [('catalog_pin', catalog.sha256), ('catalog', catalog.raw.hex())])
+                            catalog_identity.items())
         except BaseException as exc:
             self.close()
             if isinstance(exc, FileExistsError):
