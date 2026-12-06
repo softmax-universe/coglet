@@ -1,8 +1,9 @@
-# Protected deployment and substitution-refusal composition lane
+# Protected deployment and publication-refusal composition lane
 
-This opt-in lane drives the **same three** `conformance/hub2-publication` cases
+This opt-in lane drives the **same five** `conformance/hub2-publication` cases
 against both the reference transport adapter and `coglet-mock::hub`: initial
-deployment, source-tree substitution refusal, and rewritten-output pin refusal. It is not a replacement
+deployment, source-tree substitution refusal, rewritten-output pin refusal,
+authenticated rewrite failure, and native gate failure. It is not a replacement
 for `run_router2_conformance.py`, and does not close any of that gate's remaining
 original acceptance groups. In particular it does not qualify installed R3
 promotion, paired-native replay, saturation fairness or crash/revocation atomicity.
@@ -95,8 +96,8 @@ same test-local wire schedule through each backend's enrolled encrypted Session:
 operation ID, target, actor and trusted schedule seed is identical across backend
 processes. These are real runtime inbox wakes, not synthetic Engine events or
 new relay RPCs. The raw router sender is a trusted-local seam; it does not qualify
-Kernel sender policy. The neutral harness still drives the same three deployment
-cases; these post-EOF assertions add no acceptance identities and promote no
+Kernel sender policy. The neutral harness still drives a single positive deployment
+case; these post-EOF assertions add no acceptance identities and promote no
 original pending group.
 
 The original `DeviceHandler` processes the exact installed protected module.
@@ -169,7 +170,7 @@ transform source-check and rewrite children for the output-pin negative. A CI
 acquisition failure cannot qualify merely by returning the same refusal code.
 Only `openat`, `execve`, and `exit_group` are traced, with no read/write buffers or
 environment values. Parser-unit traces are controls, not live evidence. Tracing
-is required only for these two negative cases; the positive native guest and its
+is required for every negative case; the positive native guest and its
 deadlines are unchanged. These are admission controls, not a malicious transform tool,
 post-signature substitution, richer journal/trap replay or installed promotion.
 
@@ -187,6 +188,37 @@ logs are exported; no private keys or arbitrary database dumps.
 These cases are bounded failure-before-publication proof. They do not promote
 `publish-rewrite-substitution-rejected` or any other original acceptance group;
 that inventory remains unchanged pending complete wire/oracle coverage.
+
+## Actual rewrite and native gate failure
+
+Two additional failure cases use legitimate independently pinned source trees,
+not post-pin substitution or caller-supplied tools. The rewrite case adds a valid
+core-Wasm start section to the observable guest; the qualified transform rejects
+that unsupported section. It has no rewritten artifact (the summary explicitly
+records null), and its configured output digest is merely syntactically valid.
+The gate case changes only the guest's trap condition from step two to step zero.
+Its actual rewritten output is independently computed and correctly pinned, so
+output-pin mismatch cannot mask gate execution. The authenticated native gate
+executes step zero and exits unsuccessfully.
+
+The syscall oracle requires exact ordered authenticated child phases within the
+actual operator request: successful transform source query, then exit-1 rewrite
+with no gate for rewrite failure; successful source query and rewrite followed by
+an exit-1 native gate for gate failure. Missing acquisition, an earlier failure,
+a successful gate, absent exit, overlap or an extra tool invocation cannot pass.
+The builder's existing supervisor maps these tool failures to the exact
+nonretryable local-1 resource_exhausted terminal receipt; the bridge never changes
+that result. Parser controls exercise missing/reordered/cross-masked phases.
+
+All four negatives share the independently reopened all-table no-publication
+oracle, exact immutable intent/terminal/audit checks, no target patch/receipt
+callback and cached original-ID retry after deleting source/issuer. The complete
+receiver WAL/quarantine filesystem (including directory entries) is compared
+byte-for-byte before refusal and again after retry, in addition to all device SQL.
+The authorized positive remains mandatory in the exact ten-case backend product.
+These are initial-uninstalled refusal proofs, not preservation of an already-live
+installed promotion, crash/revocation recovery or full original-group acceptance.
+The original pending inventory is deliberately unchanged.
 
 ## Run
 
@@ -215,5 +247,5 @@ The actual full hub gate remains the separate required acceptance inventory:
 python3 crates/coglet-mock/run_router2_conformance.py
 ```
 
-A green six-case publication/refusal composition does not override that gate's
+A green ten-case publication/refusal composition does not override that gate's
 `INCOMPLETE` exit status or imply full-card approval, CI completion or merge.
