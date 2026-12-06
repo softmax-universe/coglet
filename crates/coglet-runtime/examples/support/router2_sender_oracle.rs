@@ -18,10 +18,10 @@ pub fn verify(path: &Path, requests: &[Value]) -> Result<(), Error> {
             request["target"].as_str().ok_or("target")?.to_owned(),
             request["correlation_id"].as_str().ok_or("id")?.to_owned(),
         );
-        if let Some(original) = expected.insert(key, request.clone()) {
-            if original != *request {
-                return Err("conflicting neutral sender expectation".into());
-            }
+        if let Some(original) = expected.insert(key, request.clone())
+            && original != *request
+        {
+            return Err("conflicting neutral sender expectation".into());
         }
     }
     let mut actual = BTreeMap::new();
