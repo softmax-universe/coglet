@@ -1321,6 +1321,7 @@ async fn run_compiled_browser_case(fault: Option<&Value>) {
             .unwrap();
         if delivery_case {
             let phase = fault.unwrap()["phase"].as_str().unwrap();
+            eprintln!("retained receiver delivery control: {phase}");
             if phase == "delivery_epoch" {
                 b.work_adapter_pin_epoch(&AdapterEpoch {
                     grant_epoch: 2,
@@ -1350,8 +1351,10 @@ async fn run_compiled_browser_case(fault: Option<&Value>) {
                         } else {
                             120
                         }),
+                        // The event was already retained above: first sample is
+                        // receiver preflight, SECOND is the final entry sample.
                         work: clock(
-                            if phase == "delivery_receiver_expiry" && observations >= 3 {
+                            if phase == "delivery_receiver_expiry" && observations >= 2 {
                                 request["deadline"].as_u64().unwrap()
                             } else {
                                 120
