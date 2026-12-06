@@ -194,7 +194,7 @@
     "git-push-activate": {
       "status": "implemented",
       "method": "manage.patch",
-      "requirement": "Removed 0.1 hub.git.push is refused by the removed-method cases; activation is the actual signed manage.patch transfer, hub.install and hub.start with encrypted fresh running status through both backends, exact retained patch bytes and installed tree in original device SQL. Actual local-1 Unix operator into the receiving router's Executor/Builder::new/Profile::r3_wat/R3Config::load protected acquisition on both encrypted router backends (reference and MockHub); independent reopened router/device SQL and original-WAL oracles. Honest queued/retry semantics for tool failure (no invented terminal code). Trusted-local operator seam, not Kernel sender policy, daemon crash recovery or paired ARM replay.",
+      "requirement": "Removed 0.1 hub.git.push stays refused by the removed-method cases; activation is qualified as actual local-1 operator deploy through the protected receiving-router build, then signed manage.patch transfer, hub.install and hub.start with encrypted fresh running status on both backends, with exact retained patch bytes and installed tree in independently reopened device SQL (protected-initial-deploy). Trusted-local operator seam; not Kernel sender policy, daemon crash recovery, installed promotion or paired ARM replay (native replay is on the executing architecture).",
       "lane": "hub2-publication",
       "replacement": "protected-initial-deploy"
     },
@@ -236,7 +236,7 @@
     "publish-rewrite-failure-no-promotion": {
       "status": "implemented",
       "method": "manage.patch",
-      "requirement": "Authenticated transform rewrite failure and native gate failure: no patch/receipt callback, no router/device state change beyond admission, exact queued receipt retry. Actual local-1 Unix operator into the receiving router's Executor/Builder::new/Profile::r3_wat/R3Config::load protected acquisition on both encrypted router backends (reference and MockHub); independent reopened router/device SQL and original-WAL oracles. Honest queued/retry semantics for tool failure (no invented terminal code). Trusted-local operator seam, not Kernel sender policy, daemon crash recovery or paired ARM replay.",
+      "requirement": "Authenticated transform rewrite failure and native gate failure on legitimate pinned sources: honest queued/retry receipt (no invented terminal code), bounded real attempts, no signed retention or patch invocation, unchanged receiving router/device SQL and WAL/quarantine, original-ID retry. Trusted-local operator seam; not Kernel sender policy, daemon crash recovery, installed promotion or paired ARM replay (native replay is on the executing architecture).",
       "lane": "hub2-publication",
       "replacement": "protected-rewrite-failure",
       "additional_replacements": [
@@ -246,14 +246,14 @@
     "publish-rewrite-record-and-replay": {
       "status": "implemented",
       "method": "manage.patch",
-      "requirement": "Protected rewritten guest runs through the original DeviceHandler inbox/step with full original WAL; public step records acquired over encrypted manage.read and re-executed by native Runtime::replay. Actual local-1 Unix operator into the receiving router's Executor/Builder::new/Profile::r3_wat/R3Config::load protected acquisition on both encrypted router backends (reference and MockHub); independent reopened router/device SQL and original-WAL oracles. Honest queued/retry semantics for tool failure (no invented terminal code). Trusted-local operator seam, not Kernel sender policy, daemon crash recovery or paired ARM replay.",
+      "requirement": "Protected rewritten guest runs through the original DeviceHandler inbox/step with full original WAL; step records acquired over the enrolled encrypted manage.read session (foreign-actor denials first) and re-executed by native Runtime::replay, with independent WAL/SQL oracles (protected-initial-deploy post-EOF oracles). Trusted-local operator seam; not Kernel sender policy, daemon crash recovery, installed promotion or paired ARM replay (native replay is on the executing architecture).",
       "lane": "hub2-publication",
       "replacement": "protected-initial-deploy"
     },
     "publish-rewrite-substitution-rejected": {
       "status": "implemented",
       "method": "manage.patch",
-      "requirement": "Source-tree and rewritten-output pin substitution refused before any publication; all-table no-effect oracle and cached terminal retry. Actual local-1 Unix operator into the receiving router's Executor/Builder::new/Profile::r3_wat/R3Config::load protected acquisition on both encrypted router backends (reference and MockHub); independent reopened router/device SQL and original-WAL oracles. Honest queued/retry semantics for tool failure (no invented terminal code). Trusted-local operator seam, not Kernel sender policy, daemon crash recovery or paired ARM replay.",
+      "requirement": "Source-tree substitution after pinning and rewritten-output pin substitution are refused before any publication, with all-table router/device no-effect oracles and cached terminal retry (initial-uninstalled refusal; not post-signature substitution). Trusted-local operator seam; not Kernel sender policy, daemon crash recovery, installed promotion or paired ARM replay (native replay is on the executing architecture).",
       "lane": "hub2-publication",
       "replacement": "protected-source-substitution",
       "additional_replacements": [

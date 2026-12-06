@@ -141,22 +141,58 @@ class Router2GateTests(unittest.TestCase):
         self.assertEqual(sorted(publication.CASES), lane)
 
     def test_publication_lane_inventory_drift_is_rejected(self):
-        from unittest.mock import patch
         original = json.loads((HERE / "router2-coverage.json").read_text())
-        mutants = []
-        mutant = copy.deepcopy(original)
-        mutant["legacy_cases"]["publish-rewrite-substitution-rejected"]["additional_replacements"] = []
-        mutants.append(mutant)  # a real lane case is no longer referenced
-        mutant = copy.deepcopy(original)
-        mutant["additional_implemented"]["signed-patch-build-provenance-replay"] = []
-        mutants.append(mutant)  # fine only if still referenced elsewhere: initial-deploy remains via legacy rows
-        for index, mutant in enumerate(mutants):
-            with self.subTest(index=index), patch.object(gate.json, "loads", return_value=mutant):
-                if index == 0:
-                    with self.assertRaises(ValueError):
-                        gate.publication_lane_cases(mutant)
-                else:
-                    self.assertEqual(len(gate.publication_lane_cases(mutant)), 5)
+        edits = (
+            lambda m: m["legacy_cases"]["publish-rewrite-substitution-rejected"].update(additional_replacements=[]),
+            lambda m: m["additional_implemented"].update({"signed-patch-build-provenance-replay": []}),
+            lambda m: m["additional_implemented"].update({"signed-patch-build-provenance-replay": ["nonexistent"]}),
+            lambda m: m["legacy_cases"]["git-push-activate"].pop("lane"),
+            lambda m: m["legacy_cases"]["git-push-activate"].update(status="pending"),
+            lambda m: m["legacy_cases"]["publish-rewrite-record-and-replay"].update(replacement="patch-hash-mismatch"),
+            lambda m: m["legacy_cases"]["publish-rewrite-failure-no-promotion"].update(additional_replacements=["nonexistent"]),
+            lambda m: m.update(additional_implemented=[]),
+        )
+        for index, edit in enumerate(edits):
+            mutant = copy.deepcopy(original)
+            edit(mutant)
+            with self.subTest(index=index), self.assertRaises(ValueError):
+                gate.publication_lane_cases(mutant)
+
+    def test_full_runner_requires_publication_lane_for_exit_zero(self):
+        import subprocess
+        from unittest.mock import patch
+        calls = []
+        class Done:
+            stdout = ""
+        def fake_run(cmd, **kw):
+            calls.append(cmd)
+            if "--message-format=json" in cmd:
+                exe = Path(tempfile.mkdtemp()) / "router2_installed"
+                exe.write_bytes(b"x")
+                done = Done()
+                done.stdout = json.dumps({"reason": "compiler-artifact", "target": {"name": "router2_installed"},
+                                          "executable": str(exe)}) + "\n"
+                return done
+            return Done()
+        counter = Path(tempfile.mkdtemp()) / "counter.wasm"
+        counter.write_bytes(b"\0")
+        names = gate.inventory()[0]
+        def fake_verify(report, expected):
+            return 2 * len(expected)
+        lane = []
+        import run_router2_publication as publication
+        def fake_lane(evidence):
+            lane.append(evidence)
+            return 10
+        for argv, lane_calls, code in ((["--no-build"], 1, 0), (["--no-build", "--no-publication"], 0, 2)):
+            lane.clear()
+            with patch.object(gate.subprocess, "run", side_effect=fake_run), \
+                    patch.object(gate, "verify_report", side_effect=fake_verify), \
+                    patch.object(publication, "run", side_effect=fake_lane), \
+                    patch.dict(gate.os.environ, {"COGLET_COUNTER_WASM": str(counter)}), \
+                    patch.object(gate.sys, "argv", ["run_router2_conformance.py", *argv]):
+                self.assertEqual(gate.main(), code, argv)
+            self.assertEqual(len(lane), lane_calls, argv)
 
     def test_inventory_rejects_status_replacement_and_group_identity_drift(self):
         from unittest.mock import patch

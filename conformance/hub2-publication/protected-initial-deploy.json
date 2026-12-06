@@ -2,7 +2,7 @@
   "name": "protected-initial-deploy",
   "peer_role": "operator",
   "fixtures": ["hub2-publication.protected-initial-deploy"],
-  "description": "Real local-1 deploy through protected R3 builder in receiving router Store and actual encrypted native DeviceHandler; post-EOF independent publication/device SQL and code-tree oracles. This includes local native record/trap/reexecution of the exact installed artifact, not device-wire trace acquisition, paired-architecture replay or promotion qualification.",
+  "description": "Real local-1 deploy through protected R3 builder in receiving router Store and actual encrypted native DeviceHandler; post-EOF independent publication/device SQL and code-tree oracles. Post-EOF oracles include local native record/trap/reexecution of the exact installed artifact, original device WAL wake/step replay and enrolled-Session manage.read public-record acquisition on the executing architecture; not paired-architecture (ARM) replay, installed promotion or daemon crash recovery.",
   "timeout_ms": 180000,
   "steps": [
     {

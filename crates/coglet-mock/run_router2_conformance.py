@@ -14,6 +14,10 @@ HERE = Path(__file__).resolve().parent
 BACKENDS = ("router2-reference", "router2-mock")
 PUBLICATION_LANE = "hub2-publication"
 PUBLICATION_GROUP = "signed-patch-build-provenance-replay"
+PUBLICATION_LEGACY = frozenset((
+    "git-push-activate", "publish-rewrite-failure-no-promotion",
+    "publish-rewrite-record-and-replay", "publish-rewrite-substitution-rejected",
+))
 ADDITIONAL_ACCEPTANCE = frozenset((
     "all-method-positive-relay-and-exact-grants", "original-actor-ticket-receipt-reopen",
     "queued-revocation-and-crash-atomicity", "saturated-stream-control-fairness",
@@ -45,6 +49,15 @@ def publication_lane_cases(data):
     groups = data["additional_implemented"]
     if not isinstance(groups, dict) or any(not isinstance(v, list) for v in groups.values()):
         raise ValueError("additional_implemented must map groups to case lists")
+    group = groups.get(PUBLICATION_GROUP)
+    if not group or not set(group) <= actual:
+        raise ValueError(f"{PUBLICATION_GROUP} must be non-empty and map only to publication-lane cases")
+    for name, row in data["legacy_cases"].items():
+        in_lane = row.get("replacement") in actual or name in PUBLICATION_LEGACY
+        if in_lane and (row.get("status") != "implemented" or row.get("lane") != PUBLICATION_LANE
+                        or row.get("replacement") not in actual
+                        or not set(row.get("additional_replacements", [])) <= actual):
+            raise ValueError(f"legacy case {name} must be implemented in the {PUBLICATION_LANE} lane")
     publication = {n for names in groups.values() for n in names if n in actual}
     publication |= set(refs)
     if not publication or publication != actual or not set(refs) <= actual:

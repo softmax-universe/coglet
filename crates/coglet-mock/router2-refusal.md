@@ -340,33 +340,5 @@ trusted-local transport only; it does not qualify rate-limit windows, the
 two-second unclassified-stream deadline, router-side (device-to-hub) saturation,
 Kernel sender policy or DeviceHandler effects.
 
-## Final promotion: protected publication lane and exit 0
-
-No acceptance group is pending: `additional_pending` is `[]` and all 60 legacy
-entries are `implemented`. The four remaining `manage.patch` entries and
-`signed-patch-build-provenance-replay` are qualified by the five
-`conformance/hub2-publication` cases, driven against both the reference hub and
-`coglet-mock::hub` by `run_router2_publication.py`, which the full runner now
-invokes after the hub2 suite (`--publication-evidence-dir` selects a fresh evidence
-directory; default is a new temp dir):
-
-| original identity | qualifying publication-lane case(s) |
-| --- | --- |
-| `git-push-activate` | `protected-initial-deploy` (signed `manage.patch` transfer, `hub.install`, `hub.start`, encrypted running status; removed `hub.git.push` is separately refused by the removed-method cases) |
-| `publish-rewrite-record-and-replay` | `protected-initial-deploy` (original-device WAL step records acquired over encrypted `manage.read`, native `Runtime::replay`) |
-| `publish-rewrite-substitution-rejected` | `protected-source-substitution`, `protected-output-pin-substitution` |
-| `publish-rewrite-failure-no-promotion` | `protected-rewrite-failure`, `protected-gate-failure` |
-| `signed-patch-build-provenance-replay` | `protected-initial-deploy` |
-
-Accounting: publication-lane identities may back several original identities and
-are validated against `conformance/hub2-publication/` (every actual case must be
-referenced, every reference must exist); hub2 identities stay unique against
-`conformance/hub2/`. The runner exits **0** only when the hub2 suite and the
-publication lane both pass on both backends with zero skips. `--no-publication`
-leaves the gate INCOMPLETE (exit 2), never success.
-
-Scope limits are unchanged: tool failure (rewrite/gate) is verified as the honest
-queued/retry no-promotion outcome with unchanged durable state, not an invented
-terminal error code. Trusted-local operator seam; not Kernel sender policy, daemon
-crash recovery, or paired ARM replay. The publication lane needs GitHub access to
-the pinned public qualification artifacts (`COGLET_R3_GITHUB_CLIENT`).
+The final promotion of the remaining groups is recorded in router2-conformance.md
+("Final promotion").

@@ -90,7 +90,7 @@ committed SQL corruptions and partial-upload controls test observer sensitivity.
 
 Only the three equivalent historical transfer-rejection identities migrate to
 new `patch-*` names. `patch-staging-retry` is supplemental. In particular,
-`git-push-activate` stays **pending**: verified staging is not activation. Installed
+(Historical note at this tranche; `git-push-activate` is now backed by the protected publication lane, see "Final promotion".) Verified staging alone is not activation. Installed
 CAS, tail cursor/restart, native receiver, original actor/ticket receipts,
 saturation/crash, qualified build/replay, CI, exact-head review and merge remain.
 
@@ -284,7 +284,7 @@ persistent custody, not process death or crash atomicity.
 
 The fixture uses synthetic valid ABI/provenance bytes. It is installed CAS proof,
 not qualified building, native guest execution, daemon restart or Kernel sender
-policy. Those acceptance groups, including `git-push-activate`, stay pending.
+policy. Those acceptance groups, including `git-push-activate`, were still pending at this tranche (see "Final promotion" for the final mapping).
 
 The neutral Python generator independently computes signed root and delta bytes,
 Git SHA-256 code trees, SQL patch intent and distinct peer/target-bound install
