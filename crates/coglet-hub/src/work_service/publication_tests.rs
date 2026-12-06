@@ -455,9 +455,11 @@ fn pending_reports(revoke_on_pending: bool, corrupt_link: bool, cancel_on_pendin
     }));
     let mut completed = 0;
     let result = loop {
-        // Suppress unrelated heartbeat traffic only; all Authority/Work clocks
-        // and all actual report writes remain the production ones.
-        adapter.last_health = Instant::now();
+        // Suppress unrelated heartbeat traffic for this entire bounded report
+        // attempt, not just until 500ms of materialization/SQLite work elapses.
+        // Instant::elapsed saturates at zero for this future test-only marker.
+        // Authority/Work clocks and every actual report write stay production.
+        adapter.last_health = Instant::now() + Duration::from_secs(60);
         match adapter.deliver_one() {
             Ok(true) => completed += 1,
             other => break other,
