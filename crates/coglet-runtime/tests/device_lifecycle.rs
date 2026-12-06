@@ -22,6 +22,8 @@ mod multi_adapter_daemon;
 
 #[path = "support/installed_basis.rs"]
 mod installed_basis;
+#[path = "support/installed_manifest.rs"]
+mod installed_manifest;
 #[path = "support/patch_receipt_custody.rs"]
 mod patch_receipt_custody;
 #[path = "support/device_receiver.rs"]

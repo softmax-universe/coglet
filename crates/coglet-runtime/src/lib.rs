@@ -11,8 +11,8 @@ pub use trusted_catalog::TrustedExtensionCatalog;
 mod device;
 #[cfg(feature = "device")]
 pub use device::{
-    AdapterConfig, DeviceConfig, DeviceHandler, InstalledPatchBasis, MAX_CODE_BYTES, ManageLimits,
-    TargetPin, TrustedExtensionCatalogPin,
+    AdapterConfig, DeviceConfig, DeviceHandler, InstalledManifestAdmission, InstalledPatchBasis,
+    MAX_CODE_BYTES, ManageLimits, TargetPin, TrustedExtensionCatalogPin,
 };
 #[cfg(all(feature = "device", unix))]
 pub use device::{GatewayReadiness, ReadinessEndpoint, ReadinessProfile, ServingGuard};

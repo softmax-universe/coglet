@@ -24,6 +24,9 @@ async fn bounded_read<T: Send + 'static>(
 /// lease, or installed-R3 qualification. It may become stale immediately.
 #[derive(Debug)]
 pub struct InstalledPatchBasis {
+    // An observation belongs to one immutable receiver configuration/lifetime.
+    // Weak custody must not keep the DeviceHandler or its WAL alive.
+    receiver: std::sync::Weak<Inner>,
     router: String,
     device: String,
     target: String,
@@ -77,7 +80,148 @@ impl InstalledPatchBasis {
     }
 }
 
+/// Receiver-created manifest/ABI admission at an exact installed-basis cut.
+/// This is NOT build qualification, a state-migration decision, permission to
+/// deploy, or a lease on current code/grants. The trusted embedding must retain
+/// its original authority/epoch and revalidate before a NEW effect; receipt
+/// reconciliation instead authenticates the original operation. No deserializer,
+/// public constructor or Clone is provided.
+///
+/// ```compile_fail
+/// use coglet_runtime::{InstalledManifestAdmission, InstalledPatchBasis};
+/// use std::collections::BTreeMap;
+/// fn forge(basis: InstalledPatchBasis) -> InstalledManifestAdmission {
+///     InstalledManifestAdmission { basis, files: BTreeMap::new(), tree: String::new() }
+/// }
+/// ```
+/// ```compile_fail
+/// let _: coglet_runtime::InstalledManifestAdmission = serde_json::from_str("{}").unwrap();
+/// ```
+/// ```compile_fail
+/// fn duplicate(w: coglet_runtime::InstalledManifestAdmission) {
+///     let _ = w.clone();
+/// }
+/// ```
+#[derive(Debug)]
+pub struct InstalledManifestAdmission {
+    basis: InstalledPatchBasis,
+    files: BTreeMap<String, String>,
+    tree: String,
+}
+impl InstalledManifestAdmission {
+    pub fn basis(&self) -> &InstalledPatchBasis {
+        &self.basis
+    }
+    pub fn files(&self) -> &BTreeMap<String, String> {
+        &self.files
+    }
+    pub fn tree(&self) -> &str {
+        &self.tree
+    }
+    /// Compare exact authenticated observations, NOT live receiver currentness.
+    /// The weak receiver binding neither keeps the WAL alive nor survives its
+    /// owner's retirement. Keeping an obsolete handler alive is not repinning:
+    /// the embedding must revoke its original authority epoch on replacement.
+    pub fn matches_observation(
+        &self,
+        basis: &InstalledPatchBasis,
+        files: &BTreeMap<String, String>,
+    ) -> bool {
+        self.basis.receiver.strong_count() > 0
+            && same_basis(&self.basis, basis)
+            && self.files == *files
+    }
+}
+
+fn bounded_candidate(files: &BTreeMap<String, String>) -> Result<()> {
+    if files.len() > 4096 {
+        return Err("resource_exhausted".into());
+    }
+    let mut total = 0usize;
+    for (path, bytes) in files {
+        total = total
+            .checked_add(path.len())
+            .and_then(|n| n.checked_add(bytes.len()))
+            .filter(|n| *n <= 2 * MAX_CODE_BYTES)
+            .ok_or("resource_exhausted")?;
+        if path.len() > 4096 {
+            return Err("resource_exhausted".into());
+        }
+    }
+    Ok(())
+}
+
+fn same_basis(a: &InstalledPatchBasis, b: &InstalledPatchBasis) -> bool {
+    a.receiver.ptr_eq(&b.receiver)
+        && a.router == b.router
+        && a.device == b.device
+        && a.target == b.target
+        && a.reader.actor == b.reader.actor
+        && a.reader.ticket == b.reader.ticket
+        && a.grant_generation == b.grant_generation
+        && a.delegation_generation == b.delegation_generation
+        && a.files == b.files
+        && a.tree == b.tree
+        && a.applied_generation == b.applied_generation
+        && a.receiver_high_water == b.receiver_high_water
+        && a.applied == b.applied
+}
+
 impl DeviceHandler {
+    /// Admit a complete candidate against this receiver's actual effective guest
+    /// grants, catalog and contract profile, within a fresh authenticated basis
+    /// cut. The supplied basis must still match EXACTLY, including ABA provenance
+    /// and receiver lifetime. manage.patch reader grants are checked separately;
+    /// their generation is never mistaken for a guest capability witness.
+    ///
+    /// Trusted-local in-process only. No guest executes and no code is staged,
+    /// reserved or signed. Private-state safety needs a separate protected
+    /// decision; a manifest cannot establish arbitrary program compatibility.
+    pub async fn admit_installed_patch(
+        &self,
+        basis: InstalledPatchBasis,
+        files: BTreeMap<String, String>,
+    ) -> Result<InstalledManifestAdmission> {
+        if !basis.receiver.ptr_eq(&Arc::downgrade(&self.inner)) {
+            return Err("conflict".into());
+        }
+        let handler = self.clone();
+        let runtime = tokio::runtime::Handle::current();
+        bounded_read(&READERS, move || {
+            // Bound before code_tree_hash clones the map. Tree hashing rejects
+            // invalid filesystem paths; verify_patch_code separately validates
+            // decoded code, manifest/grants and ABI in the serialized cut.
+            bounded_candidate(&files)?;
+            let tree = coglet_proto::manage_patch::code_tree_hash(&files)
+                .map_err(|e| e.code().to_owned())?;
+            let fresh = handler.installed_patch_basis_blocking(
+                &runtime,
+                &basis.target,
+                &basis.reader,
+                Some(&files),
+            )?;
+            if !same_basis(&basis, &fresh) {
+                return Err("conflict".into());
+            }
+            Ok(InstalledManifestAdmission {
+                basis: fresh,
+                files,
+                tree,
+            })
+        })
+        .await
+    }
+
+    /// Fresh admission for a NEW effect; never use this to recover an already
+    /// queued/applied operation. Pending custody or a changed basis refuses.
+    pub async fn revalidate_installed_patch(
+        &self,
+        admission: InstalledManifestAdmission,
+    ) -> Result<InstalledManifestAdmission> {
+        self.admit_installed_patch(admission.basis, admission.files)
+            .await
+    }
+
     /// Observe a basis for a future installed filesystem patch. Trusted embedding
     /// API only: the caller must authenticate its local operator and reader scope.
     /// Supplying an actor/ticket does not authenticate a remote caller. This API is
@@ -94,7 +238,7 @@ impl DeviceHandler {
         let reader = reader.clone();
         let runtime = tokio::runtime::Handle::current();
         bounded_read(&READERS, move || {
-            handler.installed_patch_basis_blocking(&runtime, &target, &reader)
+            handler.installed_patch_basis_blocking(&runtime, &target, &reader, None)
         })
         .await
     }
@@ -104,6 +248,7 @@ impl DeviceHandler {
         runtime: &tokio::runtime::Handle,
         target: &str,
         reader: &Scope,
+        candidate: Option<&BTreeMap<String, String>>,
     ) -> Result<InstalledPatchBasis> {
         let pin = self.pin(target)?;
         let pins = coglet_proto::authority::patches::PatchPins {
@@ -198,8 +343,13 @@ impl DeviceHandler {
                 {
                     return Err(StoreError::Conflict);
                 }
+                if let Some(candidate) = candidate {
+                    self.verify_patch_code(target, candidate)
+                        .map_err(StoreError::Patch)?;
+                }
                 gate()?;
                 Ok(InstalledPatchBasis {
+                    receiver: Arc::downgrade(&self.inner),
                     router: pins.hub.to_string(),
                     device: pins.device.to_string(),
                     target: target.to_owned(),

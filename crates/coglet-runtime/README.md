@@ -126,6 +126,42 @@ The separate [trusted-local restart composition](../coglet-hub/trusted-local-res
 uses this same in-process basis for actual changed-Wasm successor dispatch and
 native execution; it adds no cross-process basis transport or production build authority.
 
+## Installed manifest admission (trusted-local observation only)
+
+`DeviceHandler::admit_installed_patch` consumes an `InstalledPatchBasis` and a
+complete candidate code map. Its non-deserializable `InstalledManifestAdmission`
+records the exact basis/candidate after reusing the receiver's real manifest and
+ABI admission, actual effective guest operation/resource grants, catalog and
+contract profile within the final authenticated SQL/coordinator/WAL observation.
+It does not infer guest grants from the manage.patch reader grant generation.
+The input is bounded before copying/hashing, and the blocking task shares the
+existing bounded reader capacity even if its async waiter is cancelled.
+
+The original observation must match every identity, reader/ticket, applied
+provenance, generation/floor and file byte. Receiver lifetime is also bound by a
+weak owner reference: an equal-history replacement handler cannot accept an old
+basis, and the witness does not retain a handler, service or WAL. The immutable
+receiver configuration supplies grant/catalog/profile identity; replacing it
+requires revoking the embedding's original Optimizer epoch, not retaining an
+obsolete handler as authority.
+
+`matches_observation` compares authenticated snapshots only, NOT current grant
+or base validity. `revalidate_installed_patch` performs a fresh observation for a
+NEW effect and refuses pending custody or any changed basis (including ABA).
+Neither method is an original-operation receipt recovery API; use the existing
+receipt reconciliation path for queued/applied effects. Normal fresh authority,
+receiver base/generation CAS and signing checks remain mandatory.
+
+This API alone is not semantic state compatibility, build/R3 qualification,
+promotion permission or six-gate M3 acceptance. The Optimizer still needs a
+protected explicit decision that both candidate and retained-code restoration
+preserve surviving private state and require no private-data/world-effect undo,
+plus binding of this witness into its ORIGINAL authority at propose, promote,
+dispatch and Kernel-selected restore. That integration is not implemented here;
+existing exact reviewed-code comparisons must not be relabelled semantic proof.
+The installed_manifest tests use real signed receiver operations but do not run
+native sandbox evaluation or qualify Mac execution.
+
 ## Fixed gateway-origin prerequisite (trusted local opt-in)
 
 `device::TargetPin.gateway_origin` optionally freezes one ABI 1.0 origin under

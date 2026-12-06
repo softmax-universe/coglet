@@ -18,7 +18,7 @@ mod gateway_readiness;
 mod installed_patch_basis;
 #[path = "manage_patch_receiver.rs"]
 mod manage_patch_receiver;
-pub use installed_patch_basis::InstalledPatchBasis;
+pub use installed_patch_basis::{InstalledManifestAdmission, InstalledPatchBasis};
 #[cfg(feature = "private-ownership-foundation")]
 #[path = "private_publication.rs"]
 mod private_publication;
