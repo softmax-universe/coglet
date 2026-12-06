@@ -71,3 +71,38 @@ Linux sandbox integration, not hardware, arbitrary guest, reconnect/crash
 recovery, signed deployment, or cross-engine qualification. Test setup bootstraps
 the ABI fixture configuration and pins the built wasm; it is not a production
 source-build attestation or hub enrollment path.
+
+## Complete-code M3 acquisition prerequisite
+
+`evaluate(..., code_files=files)` snapshots the complete relative-path/lowercase-hex
+builder map before launching a world. The isolated runtime and independent replay
+receive the exact manifest, budgets, provenance, executable and auxiliary files;
+this mode does not substitute the historical fixture's manifest or data files.
+Unsigned results retain the ADR-0035 code-tree hash, original JSON manifest digest,
+and separate deterministic-CBOR manifest digest. An independent Git SHA-256 oracle
+checks the tree algorithm; path, count, depth and decoded-byte bounds fail closed.
+Without `code_files`, the historical route is labeled `fixture-executable-only`.
+
+`sim/guests/bounded_pilot.rs` is a qualification-only Rust guest with a bounded
+ABI-event reader/action writer. `bash sim/check-bounded-pilot.sh` compiles it within
+the existing R3 64 KiB/two-page limits, then executes fresh Gridbot and Cartpole
+worlds and independent WAMR replay. Cartpole deliberately requires 17 actions from
+16 steps, retaining a behavioral rejection rather than rerunning it to pass.
+The optional compiled state versions exercise a forward-compatible V1-to-V2
+counter and a refused V2-to-V1 decode using the existing restricted WASI preopen;
+the host unit controls do not establish installed state compatibility or rollback.
+
+`native_operator.py` is an isolated, unsigned acquisition helper, not a new wire
+method or authority. Its supervisor EOF watchdog fences its private process group
+on owner death. The trusted Optimizer must preburn the candidate, pin all tools
+and source bytes (including loadable bytecode), authenticate original authorities,
+and consume exact request/archive bindings before any future policy integration.
+Neither helper JSON nor replay grants promotion permission. The supported
+installed composition remains trusted-local in-process `InstalledPatchBasis`
+embedding, with sole-Store custody; Optimizer owns Factory and manage.patch,
+while Router owns realtime routing/presence.
+
+The existing native CI script runs complete-code controls and the bounded pilot
+without intentionally skipping them. These prove acquisition, not the six joined
+ADR0019 gates, authenticated activation, actual restore receipts, native Mac
+qualification or the qualified freeze. ADR0019 remains DRAFT.
