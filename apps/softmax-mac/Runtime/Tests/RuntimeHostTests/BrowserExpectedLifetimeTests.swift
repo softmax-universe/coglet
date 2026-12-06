@@ -151,7 +151,10 @@ final class BrowserExpectedLifetimeTests: XCTestCase {
         mailbox.finish(current.command, .succeeded([0xa0]))
         _ = mailbox.drainReceipts()
         mailbox.openTurn()
+        // The existing native cleanup barrier must still be acknowledged.
         XCTAssertNil(try backend.begin(action: action, epoch: 3, now: 1_000))
+        XCTAssertNil(mailbox.nextRunnable())
+        mailbox.didEndTask(owner: current.command.taskID)
         XCTAssertEqual(mailbox.nextRunnable()?.command.taskID, mailbox.taskLifetime.taskID)
     }
 }
