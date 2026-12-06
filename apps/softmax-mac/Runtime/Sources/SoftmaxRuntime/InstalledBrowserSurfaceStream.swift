@@ -29,6 +29,21 @@ private final class InstalledBrowserStreamClock {
     }
 }
 
+/// Pins SDK dispatch to the original native task at atomic mailbox admission.
+private final class InstalledBrowserTaskBackend: SurfaceNativeBackend {
+    let backend: BrowserSurfaceBackend
+    let task: BrowserTaskLifetime
+    init(_ backend: BrowserSurfaceBackend, task: BrowserTaskLifetime) { self.backend = backend; self.task = task }
+    func preflight(action: CBORValue, now: UInt64) throws { try backend.preflight(action: action, now: now) }
+    func begin(action: CBORValue, epoch: UInt64, now: UInt64) throws -> NativeSurfaceResult? {
+        try backend.begin(action: action, epoch: epoch, now: now, expectedLifetime: task)
+    }
+    func read(operation: String, args: CBORValue, owner: String, now: UInt64) throws -> CBORValue {
+        try backend.read(operation: operation, args: args, owner: owner, now: now)
+    }
+    func stop(owner: String?) { backend.stop(owner: owner) }
+}
+
 /// One original OS-authenticated socket on the serialized installed host owner.
 /// Installer-supplied identity/catalog/grant/store and .surface02 transport are
 /// NOT enrollment, WorkRouter authentication, execution or disclosure consent.
@@ -89,7 +104,7 @@ final class InstalledBrowserSurfaceStream {
                 mailbox: mailbox, initial: now)
             self.clock = checkedClock
             session = try SurfaceSession(identity: identity, boundCoglets: [grant.coglet],
-                operations: operations, store: store, backend: backend,
+                operations: operations, store: store, backend: InstalledBrowserTaskBackend(backend, task: task),
                 contractProfile: .surface02, trustedCatalog: catalog,
                 initialGrants: [streamGrant], clock: { checkedClock.now() })
             epoch = session.grantEpoch; initialCustody = session.egressCustody

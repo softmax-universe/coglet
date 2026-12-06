@@ -20,7 +20,6 @@ private final class IngressBackend: SurfaceNativeBackend {
     func read(operation: String, args: CBORValue, owner: String, now: UInt64) throws -> CBORValue { .map([]) }
     func stop(owner: String?) { onStop?() }
 }
-/// Trusted-host SDK fixtures; not runtime admission, TLS or installation proof.
 final class NativeSpeechIngressTests: XCTestCase {
     private let owner = "coglet:" + String(repeating: "b", count: 64)
     private let source = "surface:" + String(repeating: "a", count: 64)
@@ -61,14 +60,12 @@ final class NativeSpeechIngressTests: XCTestCase {
         let r = try s.reserveNativeSpeechIngress(token, expectedEpoch: s.workEpoch, turn: id)
         XCTAssertEqual(r.sequence, before + 1); XCTAssertEqual(try store.sequence, r.sequence + 1)
         XCTAssertEqual(r.source, source); XCTAssertEqual(r.logicalTime, 0); XCTAssertEqual(r.correlationID, id)
-        XCTAssertTrue(s.drain().isEmpty)
-        XCTAssertTrue(try ack(s, r)); XCTAssertTrue(s.drain().isEmpty)
+        XCTAssertTrue(s.drain().isEmpty); XCTAssertTrue(try ack(s, r)); XCTAssertTrue(s.drain().isEmpty)
         XCTAssertTrue(try s.settleNativeSpeechWork(token, expectedEpoch: s.workEpoch, turn: id, call: id))
         XCTAssertTrue(try s.publishObservation(token, kind: "speech.start", payload: .record([
             ("utterance", .text(String(repeating: "2", count: 32))), ("position_ms", .unsigned(0))])))
         let after = try s.drain().map { try SurfaceWire.decode($0, from: .surface) }
-        XCTAssertEqual(after.count, 1)
-        XCTAssertEqual(try XCTUnwrap(after.first)["body"]?["seq"], .unsigned(r.sequence + 1))
+        XCTAssertEqual(after.count, 1); XCTAssertEqual(try XCTUnwrap(after.first)["body"]?["seq"], .unsigned(r.sequence + 1))
         try s.close()
     }
     func testReservationRechecksQueueAndCustodyAfterInjectedCallbacks() throws {
@@ -88,8 +85,7 @@ final class NativeSpeechIngressTests: XCTestCase {
                 } else { try? self.start(s, t) }
             }
             if mode == 0 { onClock = callback } else { onCorrelation = callback }
-            XCTAssertThrowsError(try s.reserveNativeSpeechIngress(t, expectedEpoch: s.workEpoch, turn: id))
-            XCTAssertEqual(try store.sequence, before + 1, "only the callback consumed a position")
+            XCTAssertThrowsError(try s.reserveNativeSpeechIngress(t, expectedEpoch: s.workEpoch, turn: id)); XCTAssertEqual(try store.sequence, before + 1, "only the callback consumed a position")
             XCTAssertTrue(s.drain().isEmpty, "uncertain ordering retires the stream")
             if mode == 2 { XCTAssertNotNil(nested); XCTAssertFalse(try ack(s, nested!)) }
             try s.close()
@@ -119,10 +115,8 @@ final class NativeSpeechIngressTests: XCTestCase {
                     XCTFail("ack must exclude direct association too")
                 } catch { XCTAssertEqual((error as? NativeSurfaceError)?.code, "conflict") }
             }
-            XCTAssertTrue(try ack(s, r, call: String(format: "%032x", 128)))
-            XCTAssertTrue(callbackRan)
-            XCTAssertThrowsError(try s.reserveNativeSpeechIngress(t, expectedEpoch: epoch, turn: id))
-            XCTAssertTrue(s.drain().isEmpty)
+            XCTAssertTrue(try ack(s, r, call: String(format: "%032x", 128))); XCTAssertTrue(callbackRan)
+            XCTAssertThrowsError(try s.reserveNativeSpeechIngress(t, expectedEpoch: epoch, turn: id)); XCTAssertTrue(s.drain().isEmpty)
             try s.close()
         }
     }
@@ -135,8 +129,7 @@ final class NativeSpeechIngressTests: XCTestCase {
             onClock = nil
             _ = try? s.openNativeObservationSession(owner: self.owner, epoch: s.grantEpoch)
         }
-        XCTAssertFalse(try s.settleNativeSpeechWork(t, expectedEpoch: epoch, turn: id, call: id))
-        XCTAssertTrue(s.drain().isEmpty)
+        XCTAssertFalse(try s.settleNativeSpeechWork(t, expectedEpoch: epoch, turn: id, call: id)); XCTAssertTrue(s.drain().isEmpty)
         try s.close()
     }
     func testReservationTimeFollowsAnEarlierFramePublishedAndDrainedByCorrelationCallback() throws {
@@ -152,10 +145,8 @@ final class NativeSpeechIngressTests: XCTestCase {
             earlier = try? s.drain().first.map { try SurfaceWire.decode($0, from: .surface) }
         }
         let r = try s.reserveNativeSpeechIngress(t, expectedEpoch: s.workEpoch, turn: id)
-        XCTAssertEqual(earlier?["body"]?["logical_time"], .unsigned(10))
-        XCTAssertEqual(earlier?["body"]?["seq"], .unsigned(r.sequence - 1))
-        XCTAssertEqual(r.logicalTime, 10)
-        XCTAssertTrue(try ack(s, r))
+        XCTAssertEqual(earlier?["body"]?["logical_time"], .unsigned(10)); XCTAssertEqual(earlier?["body"]?["seq"], .unsigned(r.sequence - 1))
+        XCTAssertEqual(r.logicalTime, 10); XCTAssertTrue(try ack(s, r))
         try s.close()
     }
     func testNativeIngressCannotCompleteInsideAnOrdinaryObservationCallback() throws {
@@ -177,11 +168,9 @@ final class NativeSpeechIngressTests: XCTestCase {
                     ("turn", .text(id)), ("call", .text(String(repeating: "2", count: 32))),
                     ("epoch", .unsigned(s.workEpoch)), ("name", .text("face.ask")), ("arguments", .map([]))])]))
             } else { try start(s, t) }
-            XCTAssertTrue(rejected)
-            XCTAssertEqual(s.drain().count, 1)
+            XCTAssertTrue(rejected); XCTAssertEqual(s.drain().count, 1)
             let r = try s.reserveNativeSpeechIngress(t, expectedEpoch: s.workEpoch, turn: id)
-            XCTAssertEqual(r.logicalTime, 10)
-            XCTAssertTrue(try ack(s, r))
+            XCTAssertEqual(r.logicalTime, 10); XCTAssertTrue(try ack(s, r))
             try s.close()
         }
     }
@@ -287,11 +276,9 @@ final class NativeSpeechIngressTests: XCTestCase {
             }
         }
         try s.fenceSpeechWork(t, deliver: false)
-        XCTAssertTrue(rejected)
-        XCTAssertEqual(try store.sequence, before)
+        XCTAssertTrue(rejected); XCTAssertEqual(try store.sequence, before)
         let r = try s.reserveNativeSpeechIngress(t, expectedEpoch: s.workEpoch, turn: id)
-        XCTAssertEqual(r.sequence, before)
-        XCTAssertEqual(try store.sequence, before + 1)
+        XCTAssertEqual(r.sequence, before); XCTAssertEqual(try store.sequence, before + 1)
         XCTAssertTrue(try ack(s, r))
         try s.close()
     }
@@ -311,12 +298,10 @@ final class NativeSpeechIngressTests: XCTestCase {
             }
         }
         try start(s, t)
-        XCTAssertTrue(rejected)
-        XCTAssertEqual(try store.sequence, before + 1); let event = try XCTUnwrap(s.drain().first)
+        XCTAssertTrue(rejected); XCTAssertEqual(try store.sequence, before + 1); let event = try XCTUnwrap(s.drain().first)
         XCTAssertEqual(try SurfaceWire.decode(event, from: .surface)["body"]?["seq"], .unsigned(before))
         let r = try s.reserveNativeSpeechIngress(t, expectedEpoch: s.workEpoch, turn: id)
-        XCTAssertEqual(r.sequence, before + 1)
-        XCTAssertTrue(try ack(s, r))
+        XCTAssertEqual(r.sequence, before + 1); XCTAssertTrue(try ack(s, r))
         try s.close()
     }
     func testQueuedFramesAndSecondReservationCannotOverwriteBarrier() throws {
@@ -324,14 +309,11 @@ final class NativeSpeechIngressTests: XCTestCase {
         let token = try s.openNativeObservationSession(owner: owner, epoch: s.grantEpoch)
         try start(s, token)
         let before = try store.sequence
-        XCTAssertThrowsError(try s.reserveNativeSpeechIngress(token, expectedEpoch: s.workEpoch, turn: id))
-        XCTAssertEqual(try store.sequence, before)
+        XCTAssertThrowsError(try s.reserveNativeSpeechIngress(token, expectedEpoch: s.workEpoch, turn: id)); XCTAssertEqual(try store.sequence, before)
         _ = s.drain()
         let r = try s.reserveNativeSpeechIngress(token, expectedEpoch: s.workEpoch, turn: id)
-        XCTAssertThrowsError(try s.reserveNativeSpeechIngress(token, expectedEpoch: s.workEpoch, turn: id))
-        XCTAssertEqual(try store.sequence, r.sequence + 1)
-        XCTAssertThrowsError(try s.associateNativeSpeechWork(token, expectedEpoch: s.workEpoch, turn: id, call: id, name: "face.do"))
-        XCTAssertTrue(try ack(s, r))
+        XCTAssertThrowsError(try s.reserveNativeSpeechIngress(token, expectedEpoch: s.workEpoch, turn: id)); XCTAssertEqual(try store.sequence, r.sequence + 1)
+        XCTAssertThrowsError(try s.associateNativeSpeechWork(token, expectedEpoch: s.workEpoch, turn: id, call: id, name: "face.do")); XCTAssertTrue(try ack(s, r))
         try s.close()
     }
     func testAnyInterveningFrameRetiresRatherThanOvertakesNativeIngress() throws {
@@ -344,10 +326,8 @@ final class NativeSpeechIngressTests: XCTestCase {
                 .record([("utterance", .text(id)), ("stream", .text(id)), ("item", .text(id)),
                          ("played_ms", .unsigned(0)), ("position_ms", .unsigned(0)), ("reflex", .text("ducked"))])
             try CBORCodec.validate(event == "speech.start" ? "speech::speech-start" : "speech::speech-barge-in", payload)
-            XCTAssertThrowsError(try s.publishObservation(token, kind: event, payload: payload))
-            XCTAssertTrue(s.drain().isEmpty)
-            XCTAssertFalse(try ack(s, r))
-            XCTAssertThrowsError(try s.reserveNativeSpeechIngress(token, expectedEpoch: s.workEpoch, turn: id))
+            XCTAssertThrowsError(try s.publishObservation(token, kind: event, payload: payload)); XCTAssertTrue(s.drain().isEmpty)
+            XCTAssertFalse(try ack(s, r)); XCTAssertThrowsError(try s.reserveNativeSpeechIngress(token, expectedEpoch: s.workEpoch, turn: id))
             try s.close()
         }
     }
@@ -357,8 +337,7 @@ final class NativeSpeechIngressTests: XCTestCase {
             let token = try s.openNativeObservationSession(owner: owner, epoch: s.grantEpoch)
             let r = try s.reserveNativeSpeechIngress(token, expectedEpoch: s.workEpoch, turn: id)
             if mismatch == 4 {
-                XCTAssertTrue(try ack(s, r))
-                XCTAssertThrowsError(try ack(s, r))
+                XCTAssertTrue(try ack(s, r)); XCTAssertThrowsError(try ack(s, r))
             } else if mismatch == 5 {
                 let other = try setup(IngressStore())
                 let t = try other.openNativeObservationSession(owner: owner, epoch: other.grantEpoch)
@@ -376,8 +355,7 @@ final class NativeSpeechIngressTests: XCTestCase {
                     name: mismatch == 9 ? "face.ask" : "face.do",
                     grantEpoch: mismatch == 10 ? r.grantEpoch + 1 : nil))
             }
-            XCTAssertTrue(s.drain().isEmpty)
-            XCTAssertFalse(try ack(s, r))
+            XCTAssertTrue(s.drain().isEmpty); XCTAssertFalse(try ack(s, r))
             try s.close()
         }
     }
@@ -395,16 +373,13 @@ final class NativeSpeechIngressTests: XCTestCase {
             case 4: XCTAssertThrowsError(try s.kill(reason: "fixture stop"))
             default: s.disconnect()
             }
-            XCTAssertFalse(try ack(s, r))
-            XCTAssertTrue(s.drain().isEmpty)
+            XCTAssertFalse(try ack(s, r)); XCTAssertTrue(s.drain().isEmpty)
             let burned = try store.sequence
             XCTAssertGreaterThan(burned, r.sequence)
             try s.close()
-
             if fence != 4 {
                 let restarted = try setup(store)
-                XCTAssertGreaterThan(restarted.workEpoch, oldEpoch)
-                XCTAssertThrowsError(try ack(restarted, r))
+                XCTAssertGreaterThan(restarted.workEpoch, oldEpoch); XCTAssertThrowsError(try ack(restarted, r))
                 try restarted.close()
             }
         }
@@ -423,9 +398,7 @@ final class NativeSpeechIngressTests: XCTestCase {
             XCTAssertThrowsError(try s.publishObservation(token, kind: "speech.start", payload: .record([
                 ("utterance", .text(id)), ("position_ms", .unsigned(0))])))
             store.onSave = nil
-
-            XCTAssertEqual(try store.sequence, pending ? before : before + 1)
-            XCTAssertTrue(s.drain().isEmpty)
+            XCTAssertEqual(try store.sequence, pending ? before : before + 1); XCTAssertTrue(s.drain().isEmpty)
             XCTAssertFalse(try s.publishObservation(token, kind: "speech.start", payload: .record([
                 ("utterance", .text(id)), ("position_ms", .unsigned(0))])))
             try s.close()
@@ -444,8 +417,7 @@ final class NativeSpeechIngressTests: XCTestCase {
             }
             XCTAssertThrowsError(try s.reserveNativeSpeechIngress(token, expectedEpoch: s.workEpoch, turn: id))
             store.onSave = nil
-            XCTAssertGreaterThan(try store.sequence, before)
-            XCTAssertTrue(s.drain().isEmpty)
+            XCTAssertGreaterThan(try store.sequence, before); XCTAssertTrue(s.drain().isEmpty)
             XCTAssertThrowsError(try s.reserveNativeSpeechIngress(token, expectedEpoch: s.workEpoch, turn: id))
             try s.close()
         }
@@ -459,8 +431,7 @@ final class NativeSpeechIngressTests: XCTestCase {
             let r = try s.reserveNativeSpeechIngress(t, expectedEpoch: s.workEpoch, turn: id)
             if mode == 0 { now = 100_000_000 }
             else { onClock = { onClock = nil; s.disconnect() } }
-            XCTAssertThrowsError(try ack(s, r))
-            XCTAssertTrue(s.drain().isEmpty)
+            XCTAssertThrowsError(try ack(s, r)); XCTAssertTrue(s.drain().isEmpty)
             XCTAssertFalse(try ack(s, r))
             try s.close()
         }
@@ -473,7 +444,6 @@ final class NativeSpeechIngressTests: XCTestCase {
             let s = try setup(FileSurfaceLedger(directory: root.appendingPathComponent("identity"), newIdentity: true))
             let t = try s.openNativeObservationSession(owner: owner, epoch: s.grantEpoch)
             let r = try s.reserveNativeSpeechIngress(t, expectedEpoch: s.workEpoch, turn: id)
-            // Synchronization metadata only; FileSurfaceLedger already fsynced.
             try Data("\(r.sequence) \(s.workEpoch)".utf8).write(to: root.appendingPathComponent("ready"), options: .atomic)
             _ = Darwin.kill(getpid(), SIGSTOP)
             _exit(91) // Parent must kill, not resume or cleanly close this SDK.
@@ -495,18 +465,14 @@ final class NativeSpeechIngressTests: XCTestCase {
         }
         XCTAssertTrue(child.isRunning)
         let fields = try String(contentsOf: ready, encoding: .utf8).split(separator: " ").map { try XCTUnwrap(UInt64($0)) }
-        XCTAssertEqual(fields.count, 2)
-        XCTAssertEqual(Darwin.kill(child.processIdentifier, SIGKILL), 0)
+        XCTAssertEqual(fields.count, 2); XCTAssertEqual(Darwin.kill(child.processIdentifier, SIGKILL), 0)
         child.waitUntilExit()
-        XCTAssertEqual(child.terminationReason, .uncaughtSignal)
-        XCTAssertEqual(child.terminationStatus, SIGKILL)
+        XCTAssertEqual(child.terminationReason, .uncaughtSignal); XCTAssertEqual(child.terminationStatus, SIGKILL)
         let ledger = try FileSurfaceLedger(directory: root.appendingPathComponent("identity"))
         let raw = try CBORCodec.decodeProfile(ledger.load())
-        XCTAssertEqual(raw["sequence"], .unsigned(fields[0] + 1))
-        XCTAssertEqual(raw["running"], .boolean(true))
+        XCTAssertEqual(raw["sequence"], .unsigned(fields[0] + 1)); XCTAssertEqual(raw["running"], .boolean(true))
         let reopened = try setup(ledger)
-        XCTAssertTrue(reopened.isKilled)
-        XCTAssertGreaterThan(reopened.workEpoch, fields[1])
+        XCTAssertTrue(reopened.isKilled); XCTAssertGreaterThan(reopened.workEpoch, fields[1])
         XCTAssertThrowsError(try reopened.openNativeObservationSession(owner: owner, epoch: reopened.grantEpoch))
         try reopened.close()
 #else
@@ -523,7 +489,6 @@ final class NativeSpeechIngressTests: XCTestCase {
             } else if mode == 1 {
                 now = 0
             } else {
-                // Fixture-only allocator exhaustion, not a deployment reset.
                 try s.close()
                 let original = try CBORCodec.decodeProfile(store.bytes)
                 guard case .map(let entries) = original else { return XCTFail("map") }
@@ -532,12 +497,10 @@ final class NativeSpeechIngressTests: XCTestCase {
                 }))
                 let full = try setup(store, clock: { now })
                 let t = try full.openNativeObservationSession(owner: owner, epoch: full.grantEpoch)
-                XCTAssertThrowsError(try full.reserveNativeSpeechIngress(t, expectedEpoch: full.workEpoch, turn: id))
-                XCTAssertTrue(full.drain().isEmpty)
+                XCTAssertThrowsError(try full.reserveNativeSpeechIngress(t, expectedEpoch: full.workEpoch, turn: id)); XCTAssertTrue(full.drain().isEmpty)
                 try full.close(); continue
             }
-            XCTAssertThrowsError(try s.reserveNativeSpeechIngress(token, expectedEpoch: s.workEpoch, turn: id))
-            XCTAssertTrue(s.drain().isEmpty)
+            XCTAssertThrowsError(try s.reserveNativeSpeechIngress(token, expectedEpoch: s.workEpoch, turn: id)); XCTAssertTrue(s.drain().isEmpty)
             try s.close()
         }
     }

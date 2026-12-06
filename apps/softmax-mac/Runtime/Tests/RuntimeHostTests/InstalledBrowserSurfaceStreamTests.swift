@@ -38,8 +38,11 @@ private final class InstalledStreamClock: @unchecked Sendable {
     func set(_ value: UInt64) { lock.lock(); defer { lock.unlock() }; self.value = value }
     func expireAfterReads(_ count: Int) { lock.lock(); defer { lock.unlock() }; remainingReads = count }
 }
-/// Real credential-checked SDK socket, with a raw framed runtime fixture peer.
-/// The fixture owner/identity are synthetic TEST values, not enrolled principals.
+private final class InstalledWakeCount: @unchecked Sendable {
+    private let lock = NSLock(); private var count = 0
+    func wake() { lock.lock(); defer { lock.unlock() }; count += 1 }
+    var value: Int { lock.lock(); defer { lock.unlock() }; return count }
+}
 private final class InstalledStreamFixture {
     let owner = "coglet:" + String(repeating: "b", count: 64)
     let transport: SurfaceSocketTransport
@@ -137,8 +140,25 @@ private final class InstalledStreamFixture {
         XCTAssertEqual(recv(peer, &byte, 1, 0), 0, "no further queued application bytes", file: file, line: line)
     }
 }
-
 final class InstalledBrowserSurfaceStreamTests: XCTestCase {
+    func testStopOpenTurnDuringAdmissionSaveCannotDispatchAsSuccessor() throws {
+        let f = try InstalledStreamFixture(); try f.construct(); try f.negotiate()
+        let original = f.mailbox.taskLifetime, wakes = InstalledWakeCount()
+        var interrupted = false
+        f.store.beforeSave = {
+            guard !interrupted else { return }; interrupted = true
+            f.mailbox.observe(operation: "browser.stopped", payload: [0xa0]); f.mailbox.openTurn()
+            f.mailbox.setHandlers(.init(wake: { wakes.wake() }, fence: { _ in }))
+        }
+        XCTAssertThrowsError(try f.act("browser.keep", args: installedRecord([
+            ("tab_id", .unsigned(1)), ("why", .text("result"))])))
+        f.store.beforeSave = nil
+        XCTAssertEqual(wakes.value, 0); f.mailbox.setHandlers(nil)
+        XCTAssertTrue(interrupted); XCTAssertFalse(f.mailbox.taskLifetime === original)
+        XCTAssertNil(f.mailbox.nextRunnable()); XCTAssertTrue(f.stream!.isClosed); f.assertEOF()
+        let records = try CBORCodec.decodeProfile(f.store.bytes)["records"]
+        XCTAssertNotNil(records?[f.owner + "/" + String(repeating: "1", count: 32)])
+    }
     func testPrivateOpenReceiptCannotReplayOnOriginalOrResetSuccessorStream() throws {
         for successor in [false, true] {
             let f = try InstalledStreamFixture(); try f.construct(); try f.negotiate()
@@ -153,7 +173,6 @@ final class InstalledBrowserSurfaceStreamTests: XCTestCase {
             var target = f
             if successor {
                 f.stream!.close()
-                // Actual trusted operator reset preserves historical receipts.
                 let reset = try SurfaceSession(identity: "surface:" + String(repeating: "a", count: 64),
                     boundCoglets: [f.owner], operations: f.catalog.operations.filter {
                         InstalledBrowserSurfaceStream.operationNames.contains($0.name)
@@ -182,8 +201,6 @@ final class InstalledBrowserSurfaceStreamTests: XCTestCase {
             _ = try f.read()
             let command = takeBeforeExpiry ? try XCTUnwrap(f.mailbox.nextRunnable()?.command) : nil
             if let command { XCTAssertTrue(command.isCurrent) }
-            // Original action deadline and supplied grant both outlive the stream.
-            // Native gates must still refuse at its exclusive lifetime boundary.
             f.clock.set(1_000_000)
             if let command { XCTAssertFalse(command.isCurrent) }
             XCTAssertNil(f.mailbox.nextRunnable())
@@ -259,8 +276,6 @@ final class InstalledBrowserSurfaceStreamTests: XCTestCase {
         let f = try InstalledStreamFixture(); try f.construct(); try f.negotiate()
         let health = installedRecord([("state", .text("ready")), ("pending", .unsigned(0)),
             ("clock", .unsigned(1_000)), ("correlation_id", .text(String(repeating: "3", count: 32)))])
-        // Negotiation consumed one frame; exactly the fixed remaining budget is
-        // accepted, then another original-stream frame terminally exhausts it.
         for _ in 1..<InstalledBrowserSurfaceStream.maximumFrames {
             try f.send("health", health); try f.stream!.pump()
         }
@@ -324,8 +339,6 @@ final class InstalledBrowserSurfaceStreamTests: XCTestCase {
     }
     func testFenceBeforeWakeDiscardsAlreadyQueuedTransportFrames() throws {
         let f = try InstalledStreamFixture(); try f.construct(); try f.negotiate()
-        // Deliberately retain a queued frame in the real SDK transport without
-        // flushing; the production API exposes no such raw queue accessor.
         try f.transport.enqueue(f.grantedBytes)
         f.mailbox.stop()
         XCTAssertThrowsError(try f.stream!.pump())
