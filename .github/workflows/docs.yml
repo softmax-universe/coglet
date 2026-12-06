@@ -21,6 +21,26 @@ jobs:
           python3 -m unittest discover -s scripts/ci -p test_check_structure.py -v
       - name: Validate Softmax Mac design assets
         run: bash scripts/check-assets.sh
+      - uses: actions/setup-node@v4
+        if: hashFiles('skills/**/*.mjs', 'skills/**/*.js') != ''
+        with:
+          node-version: '24'
+      - name: Run Cogent strategy skill tests
+        if: hashFiles('skills/**/*.mjs', 'skills/**/*.js') != ''
+        run: |
+          python3 - <<'PY'
+          import pathlib, subprocess, sys
+          root = pathlib.Path("skills")
+          files = sorted(
+              str(p)
+              for p in (root.rglob("*") if root.is_dir() else ())
+              if p.is_file()
+              and "node_modules" not in p.parts
+              and p.name.endswith((".test.mjs", ".test.js"))
+          )
+          if files:
+              sys.exit(subprocess.call(["node", "--test", *files]))
+          PY
       - uses: lycheeverse/lychee-action@v2
         with:
           args: --offline --include-fragments --no-progress './**/*.md'
