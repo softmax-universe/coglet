@@ -5,10 +5,10 @@ import Security
 // Trust configuration and code-signing verification for the browser bridge.
 //
 // Fail closed: a browser is usable only when BOTH its Developer Team ID and
-// its pinned store extension ID are configured. The release table below ships
-// with NO values: store IDs exist only after real store publication, and Team
-// IDs must be copied from `codesign -dv` of a real signed install. Nothing is
-// guessed, and there is no development-extension override in this file.
+// its pinned store extension ID are configured. Chrome's canonical publisher
+// key is recorded in apps/browser-extension/manifest.json; its ID is stable even
+// while the store item is a draft. Vendor Team IDs come from a real signed install.
+// Unverified vendors stay disabled; there is no development-extension override.
 
 public enum BrowserKind: String, CaseIterable, Sendable, Codable {
     case chrome, arc, brave, edge, vivaldi
@@ -22,7 +22,7 @@ public struct BrowserTrustEntry: Sendable, Equatable {
     public let bundleID: String
     /// Apple Developer Team ID of the browser vendor. nil = not yet verified => browser disabled.
     public let teamID: String?
-    /// Exact pinned Chrome Web Store / Edge Add-ons extension ID. nil = unpublished => browser disabled.
+    /// Exact pinned Chrome Web Store / Edge Add-ons extension ID. nil = unverified => browser disabled.
     public let extensionID: String?
     /// Path under `~/Library/Application Support` holding `NativeMessagingHosts`.
     public let supportDirectory: String
@@ -73,11 +73,13 @@ public struct BrowserTrust: Sendable, Equatable {
         }
     }
 
-    /// Release table. `teamID` / `extensionID` stay nil until real values are
-    /// recorded (see docs/releasing-softmax-mac.md, "Browser bridge release gate").
+    /// Chrome: canonical CWS draft public key supplied by the publisher; ID is
+    /// SHA-256(SPKI DER)[:16], nibbles mapped to a-p. Team ID verified with
+    /// codesign on the Mac mini's signed Google Chrome.app. See the release runbook.
+    /// Other vendors stay nil until independently verified.
     public static let release = BrowserTrust(entries: [
         BrowserTrustEntry(kind: .chrome, displayName: "Google Chrome", bundleID: "com.google.Chrome",
-                          teamID: nil, extensionID: nil, supportDirectory: "Google/Chrome"),
+                          teamID: "EQHXZ8M8AV", extensionID: "cknfnngnbjjibipdknkkbgiknfnjjkep", supportDirectory: "Google/Chrome"),
         BrowserTrustEntry(kind: .arc, displayName: "Arc", bundleID: "company.thebrowser.Browser",
                           teamID: nil, extensionID: nil, supportDirectory: "Arc/User Data"),
         BrowserTrustEntry(kind: .brave, displayName: "Brave", bundleID: "com.brave.Browser",
