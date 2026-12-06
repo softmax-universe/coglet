@@ -52,6 +52,9 @@ fn ticket() -> String {
 #[derive(Default)]
 struct ScriptedDevice {
     requests: Mutex<Vec<Value>>,
+    wrong_operation: std::sync::atomic::AtomicBool,
+    hold_bulk: std::sync::atomic::AtomicBool,
+    release_bulk: tokio::sync::Notify,
 }
 impl OperationHandler for ScriptedDevice {
     fn handle<'a>(
@@ -61,13 +64,20 @@ impl OperationHandler for ScriptedDevice {
     ) -> Pin<Box<dyn Future<Output = Value> + Send + 'a>> {
         Box::pin(async move {
             self.requests.lock().unwrap().push(r.clone());
+            let released = self.release_bulk.notified();
+            if !matches!(r["method"].as_str(), Some("hub.receipt" | "hub.cancel"))
+                && self.hold_bulk.load(std::sync::atomic::Ordering::SeqCst)
+            {
+                released.await;
+            }
             let id = if matches!(r["method"].as_str(), Some("hub.receipt" | "hub.cancel")) {
                 &r["params"]["operation_id"]
             } else {
                 &r["correlation_id"]
             };
             // Deliberately scripted: only the exact received envelope is evidence.
-            let receipt = json!({"operation_id":id,"state":"applied","step":1,"error":null});
+            let cancelled = r["method"] == "hub.cancel";
+            let receipt = json!({"operation_id":if self.wrong_operation.load(std::sync::atomic::Ordering::SeqCst) { json!("ff".repeat(16)) } else { id.clone() },"state":if cancelled {"cancelled"} else {"applied"},"step":if cancelled {Value::Null} else {json!(1)},"error":null});
             let result = if r["method"] == "manage.step" {
                 json!({"receipt":receipt,"step":1})
             } else {
@@ -467,4 +477,93 @@ async fn reference_sender_mapping_does_not_create_peer_grant() {
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn mock_sender_mapping_does_not_create_peer_grant() {
     missing_grant(true).await;
+}
+
+async fn wrong_operation(mock: bool) {
+    let f = Fixture::new(mock, false).await;
+    let original = f.request("manage.write", 2, &actor(31), None);
+    f.send(original.clone()).await.unwrap();
+    f.observer
+        .wrong_operation
+        .store(true, std::sync::atomic::Ordering::SeqCst);
+    for (i, method) in METHODS.iter().enumerate() {
+        let request = f.request(method, 80 + i as u8, &actor(31), None);
+        assert!(
+            matches!(f.send(request).await, Err(coglet_hub::Error::Invalid)),
+            "{method} accepted foreign operation receipt"
+        );
+    }
+    assert!(
+        matches!(f.send(original).await, Err(coglet_hub::Error::Invalid)),
+        "reconciliation accepted foreign operation receipt"
+    );
+    f.close().await;
+}
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn reference_sender_rejects_foreign_operation_receipts() {
+    wrong_operation(false).await;
+}
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn mock_sender_rejects_foreign_operation_receipts() {
+    wrong_operation(true).await;
+}
+
+async fn saturated_bulk(mock: bool) {
+    use std::sync::atomic::Ordering;
+    let f = Fixture::new(mock, false).await;
+    f.send(f.request("manage.write", 2, &actor(31), None))
+        .await
+        .unwrap();
+    f.observer.hold_bulk.store(true, Ordering::SeqCst);
+    let mut pending = tokio::task::JoinSet::new();
+    for i in 0..8 {
+        let service = f.backend.service().clone();
+        let request = f.request("manage.write", 90 + i, &actor(31), None);
+        pending.spawn(async move { service.send_client(peer(), request).await });
+        // Each actual device callback is paused, so every prior sender retains
+        // its dispatch permit. Serialize first-frame classification, not sleeps.
+        tokio::time::timeout(Duration::from_secs(5), async {
+            while f.seen().len() < usize::from(i) + 2 {
+                assert!(
+                    pending.try_join_next().is_none(),
+                    "held bulk send retired early"
+                );
+                tokio::task::yield_now().await;
+            }
+        })
+        .await
+        .unwrap();
+    }
+    assert!(matches!(
+        f.send(f.request("manage.write", 99, &actor(31), None))
+            .await,
+        Err(coglet_hub::Error::Full)
+    ));
+    for (i, method) in ["hub.receipt", "hub.cancel"].iter().enumerate() {
+        let request = f.request(method, 100 + i as u8, &actor(31), None);
+        let reply = tokio::time::timeout(Duration::from_secs(5), f.send(request.clone()))
+            .await
+            .unwrap()
+            .unwrap();
+        assert_eq!(reply["type"], "reply");
+        assert_eq!(f.seen().last(), Some(&request));
+    }
+    assert!(
+        pending.try_join_next().is_none(),
+        "control completed only after bulk retired"
+    );
+    f.observer.hold_bulk.store(false, Ordering::SeqCst);
+    f.observer.release_bulk.notify_waiters();
+    while let Some(result) = pending.join_next().await {
+        assert_eq!(result.unwrap().unwrap()["type"], "reply");
+    }
+    f.close().await;
+}
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn reference_sender_reserved_control_survives_bulk_saturation() {
+    saturated_bulk(false).await;
+}
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn mock_sender_reserved_control_survives_bulk_saturation() {
+    saturated_bulk(true).await;
 }

@@ -25,7 +25,11 @@ ownership of their separate paths; this is not a generic arbitrary-method relay.
 
 Kernel checks intersect the protected policy, current registration/device,
 enrollment, exact peer method grant, signed delegation and shared Authority's
-exact actor/ticket scope before admission and every transport poll. Receipt and
+exact actor/ticket scope before admission and every transport poll. Two reserved
+sender control slots keep explicit receipt/cancel requests available while all
+eight ordinary dispatch slots are occupied; local teardown retains its separate
+reserved executor. Successful replies must identify the exact requested original
+operation, including nested step receipts. Receipt and
 cancel also require the retained original UID/target/actor/ticket and current
 original-method authority; a foreign scope cannot probe an operation ID. Policy
 replacement retires old Service policies through a digest in the sole Store.

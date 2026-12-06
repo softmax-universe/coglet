@@ -168,8 +168,17 @@ impl Kernel {
         session: Session,
     ) -> Result<Value> {
         // Reserve before durable attempted marking, exactly as action dispatch.
-        let permit = self
-            .dispatch
+        // Preserve the transport's reserved control lane at sender admission too.
+        // Do not borrow `control`: it is reserved for local teardown, never I/O.
+        let capacity = if matches!(
+            request["method"].as_str(),
+            Some("hub.cancel" | "hub.receipt")
+        ) {
+            &self.control_dispatch
+        } else {
+            &self.dispatch
+        };
+        let permit = capacity
             .clone()
             .try_acquire_owned()
             .map_err(|_| Error::Full)?;
@@ -265,10 +274,28 @@ impl Kernel {
                         s.client_authority(uid, &policy, &original, session.peer())?;
                         // Automatic recovery still needs its own receipt grant.
                         s.client_authority(uid, &policy, &wire, session.peer())?;
-                        sending
-                            .as_mut()
-                            .poll(cx)
-                            .map(|v| v.map_err(|_| Error::Denied))
+                        sending.as_mut().poll(cx).map(|v| {
+                            let reply = v.map_err(|_| Error::Denied)?;
+                            if reply["type"] == "reply" {
+                                let expected = if matches!(
+                                    wire["method"].as_str(),
+                                    Some("hub.receipt" | "hub.cancel")
+                                ) {
+                                    &wire["params"]["operation_id"]
+                                } else {
+                                    &wire["correlation_id"]
+                                };
+                                let actual = if wire["method"] == "manage.step" {
+                                    &reply["result"]["receipt"]["operation_id"]
+                                } else {
+                                    &reply["result"]["operation_id"]
+                                };
+                                if actual != expected {
+                                    return Err(Error::Invalid);
+                                }
+                            }
+                            Ok(reply)
+                        })
                     });
                     tokio::select! { biased;
                         _=cancelled.changed()=>return Err(Error::Denied),
