@@ -1,7 +1,7 @@
 //! Production Kernel action sender, actual DeviceHandler and semantic SDK adapter.
 //! Local signed install/start are prerequisites, not lifecycle sender qualification.
 use super::*;
-use coglet_surface_rust::transport::SocketConnection;
+
 use coglet_surface_rust::{
     Config, ExpressionState, GrantSpec, SemanticBackend, SpeechConfig, Surface,
 };
@@ -10,6 +10,8 @@ use std::os::fd::AsRawFd;
 use std::sync::atomic::AtomicBool;
 #[path = "router2_positive_action_oracle.rs"]
 mod custody_oracle;
+#[path = "router2_semantic_socket.rs"]
+mod semantic_socket;
 #[path = "../../../coglet-mock/examples/support/router2_sql_snapshot.rs"]
 mod sql_snapshot;
 
@@ -247,15 +249,8 @@ pub async fn run(case: &str) -> Result<(), Error> {
     }
     // Start the SDK only after pre-I/O policy controls: handshake itself owns
     // legitimate clock/grant WAL writes and must not race their no-effect oracle.
-    let adapter_job = std::thread::spawn(move || -> Result<(), String> {
-        let mut link = SocketConnection::connect(&socket_copy, uid, adapter, 0)?;
-        // Fixed trusted-local SDK clock; the runtime and sender retain their own
-        // receiving-runtime clock. Semantic effects do not depend on host speed.
-        while !stopped.load(Ordering::Acquire) {
-            link.poll(0)?;
-        }
-        link.disconnect(0)
-    });
+    let adapter_job =
+        std::thread::spawn(move || semantic_socket::drive(&socket_copy, uid, adapter, stopped));
     for original in &inputs {
         let frame = wire::read_frame(&mut input).await?;
         if frame != *original {
