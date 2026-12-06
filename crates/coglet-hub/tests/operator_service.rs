@@ -16,7 +16,15 @@ use tokio::io::{AsyncReadExt, AsyncWriteExt};
 async fn call(path: &std::path::Path, request: &Value) -> Value {
     let mut stream = tokio::net::UnixStream::connect(path).await.unwrap();
     let bytes = serde_json::to_vec(request).unwrap();
-    stream.write_u32(bytes.len() as u32).await.unwrap();
+    stream
+        .write_u32(bytes.len() as u32)
+        .await
+        .unwrap_or_else(|error| {
+            panic!(
+                "operator write header failed op={} id={}: {error}",
+                request["op"], request["operation_id"]
+            )
+        });
     stream.write_all(&bytes).await.unwrap();
     let len = stream.read_u32().await.unwrap();
     let mut bytes = vec![0; len as usize];

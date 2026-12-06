@@ -1,6 +1,66 @@
 use super::*;
 
 #[tokio::test]
+async fn post_admission_readiness_storage_failure_returns_original_queued_observation() {
+    let f = Fixture::new().await;
+    // Disposable storage-fault fixture: permit admission/deny writes, but make
+    // the later readiness SELECT fail. No publication/transport owner is forged
+    // or retired. Production is never allowed to repair outstanding custody this
+    // way. Removing the table is only safe here because it is empty beforehand.
+    let db = f.db();
+    let active: i64 = db
+        .query_row("SELECT count(*) FROM proto_publications", [], |r| r.get(0))
+        .unwrap();
+    assert_eq!(active, 0);
+    let names = {
+        let mut q = db.prepare("SELECT name FROM sqlite_master WHERE type='trigger' AND tbl_name IN ('proto_peers','proto_grants','proto_scopes','proto_ended_tickets','proto_delegations')").unwrap();
+        q.query_map([], |r| r.get::<_, String>(0))
+            .unwrap()
+            .collect::<Result<Vec<_>, _>>()
+            .unwrap()
+    };
+    for name in names {
+        db.execute_batch(&format!("DROP TRIGGER \"{name}\""))
+            .unwrap();
+    }
+    db.execute_batch("DROP TABLE proto_publications").unwrap();
+    let revoke = f.request(9, true);
+    let observed = f.call(&revoke).await;
+    let retained: String = db
+        .query_row(
+            "SELECT response FROM operator_operations WHERE id=?1",
+            [revoke["operation_id"].as_str().unwrap()],
+            |r| r.get(0),
+        )
+        .unwrap();
+    let retained: Value = serde_json::from_str(&retained).unwrap();
+    assert_eq!(retained["receipt"]["state"], "queued");
+    let pending: i64 = db
+        .query_row(
+            "SELECT count(*) FROM proto_publication_drains WHERE completed=0",
+            [],
+            |r| r.get(0),
+        )
+        .unwrap();
+    assert_eq!(
+        pending, 1,
+        "denial was committed with admission before readiness failed"
+    );
+    assert_eq!(
+        observed, retained,
+        "a post-admission storage failure must not report pre-admission rejection"
+    );
+    let repaired = Authority::open(f.dir.path().join("kernel.db")).unwrap();
+    assert!(
+        repaired
+            .register_publication(&"aa".repeat(32), &"bb".repeat(32), |_| Ok(()))
+            .is_err()
+    );
+    assert_eq!(f.applied(&revoke).await["receipt"]["state"], "applied");
+    f.close().await;
+}
+
+#[tokio::test]
 async fn denial_staging_failure_rolls_back_admission_and_its_audit() {
     let f = Fixture::new().await;
     let publication = f.register();
