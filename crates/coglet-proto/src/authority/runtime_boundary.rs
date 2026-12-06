@@ -6,6 +6,47 @@ use serde_json::Value;
 mod receipt_tests;
 #[cfg(test)]
 mod tests;
+#[cfg(test)]
+mod window_tests;
+
+/// Checked authority bounds borrowed from the caller's writer transaction.
+///
+/// This is not an independently transferable authorization or a private-audience
+/// grant. Retain the transaction's writer fence through the effect, do not mutate
+/// its authority rows after admission, and call `check_at` with freshly sampled
+/// trusted time immediately before each effect. This gate performs no SQL and
+/// acquires no locks. The transaction borrow prevents safe commit/rollback while
+/// the window is still in use.
+///
+/// ```compile_fail,E0505
+/// use coglet_proto::authority::{Authority, Grant, Scope};
+/// fn commit_before_effect(
+///     tx: rusqlite::Transaction<'_>, hub: iroh::EndpointId,
+///     device: iroh::EndpointId, coglet: &str, scope: &Scope, grant: &Grant,
+/// ) {
+///     let window = Authority::authorize_runtime_window_in(
+///         &tx, hub, device, coglet, scope, grant, 13, Some(50),
+///     ).unwrap();
+///     tx.commit().unwrap(); // cannot consume a still-borrowed transaction
+///     window.check_at(Some(51)).unwrap();
+/// }
+/// ```
+#[must_use]
+pub struct RuntimeAuthorizationWindow<'tx, 'db> {
+    not_before: u64,
+    expires: u64,
+    transaction: std::marker::PhantomData<&'tx rusqlite::Transaction<'db>>,
+}
+
+impl RuntimeAuthorizationWindow<'_, '_> {
+    /// Fail closed on missing time, rollback, or the exclusive expiry boundary.
+    pub fn check_at(&self, now: Option<u64>) -> Result<()> {
+        match now {
+            Some(now) if self.not_before <= now && now < self.expires => Ok(()),
+            _ => Err(AuthorityError::PermissionDenied),
+        }
+    }
+}
 
 #[test]
 fn filesystem_only_boundary_collision_fences_present_ledgers_and_storage_errors() {
@@ -90,6 +131,34 @@ impl Authority {
         delegation_generation: u64,
         now: Option<u64>,
     ) -> Result<()> {
+        Self::authorize_runtime_window_in(
+            tx,
+            hub,
+            device,
+            coglet,
+            scope,
+            grant,
+            delegation_generation,
+            now,
+        )
+        .map(|_| ())
+    }
+
+    /// As `authorize_runtime_in`, retaining the checked database expiry bounds
+    /// for SQL-free immediate-before-effect checks in this same transaction.
+    /// The passed grant selects the method, target and generation; its expiry
+    /// is not authority. Current grant/scope rows and signed bytes set the bound.
+    #[allow(clippy::too_many_arguments)]
+    pub fn authorize_runtime_window_in<'tx, 'db>(
+        tx: &'tx rusqlite::Transaction<'db>,
+        hub: EndpointId,
+        device: EndpointId,
+        coglet: &str,
+        scope: &Scope,
+        grant: &Grant,
+        delegation_generation: u64,
+        now: Option<u64>,
+    ) -> Result<RuntimeAuthorizationWindow<'tx, 'db>> {
         let deny = AuthorityError::PermissionDenied;
         let now = now.ok_or(AuthorityError::PermissionDenied)?;
         if tx.is_autocommit()
@@ -109,12 +178,18 @@ impl Authority {
             params![hub.to_string(),scope.actor,scope.ticket.as_deref().unwrap_or_default(),grant.method,coglet],
             |r| Ok((r.get(0)?,r.get(1)?,r.get(2)?,r.get(3)?)),
         ).optional()?;
-        if !row.is_some_and(|(ge, gg, se, sg)| {
-            ge.parse::<u64>().is_ok_and(|expiry| now < expiry)
-                && se.parse::<u64>().is_ok_and(|expiry| now < expiry)
-                && gg.parse::<u64>() == Ok(grant.generation)
-                && sg.parse::<u64>() == Ok(grant.generation)
-        }) {
+        let (ge, gg, se, sg) = row.ok_or(AuthorityError::PermissionDenied)?;
+        let grant_expiry = ge
+            .parse::<u64>()
+            .map_err(|_| AuthorityError::PermissionDenied)?;
+        let scope_expiry = se
+            .parse::<u64>()
+            .map_err(|_| AuthorityError::PermissionDenied)?;
+        if now >= grant_expiry
+            || now >= scope_expiry
+            || gg.parse::<u64>() != Ok(grant.generation)
+            || sg.parse::<u64>() != Ok(grant.generation)
+        {
             return Err(deny);
         }
         let raw: Option<String> = tx.query_row(
@@ -123,15 +198,41 @@ impl Authority {
         ).optional()?;
         let signed: Value = serde_json::from_str(&raw.ok_or(AuthorityError::PermissionDenied)?)
             .map_err(|_| AuthorityError::Storage)?;
-        if delegation::verified(hub, device, coglet, &signed, || Some(now))?
-            != delegation_generation
+        let (current_generation, methods) =
+            delegation::verified_methods(hub, device, coglet, &signed, || Some(now))?;
+        if current_generation != delegation_generation
             || !signed["statement"]["methods"]
                 .as_array()
                 .is_some_and(|methods| methods.iter().any(|m| m == &grant.method))
         {
             return Err(deny);
         }
-        Ok(())
+        let delegation_expiry = signed["statement"]["expires"]
+            .as_u64()
+            .ok_or(AuthorityError::PermissionDenied)?;
+        // Verification accepts dated aliases in signed bytes. Even when the
+        // requested method is canonical, any such alias bounds this proof.
+        let alias_expiry = if signed["statement"]["methods"]
+            .as_array()
+            .is_some_and(|raw| {
+                raw.iter()
+                    .zip(&methods)
+                    .any(|(raw, method)| raw.as_str() != Some(method))
+            }) {
+            crate::manage_names::ALIAS_CUTOFF_UNIX_SECONDS
+        } else {
+            u64::MAX
+        };
+        let window = RuntimeAuthorizationWindow {
+            not_before: now,
+            expires: grant_expiry
+                .min(scope_expiry)
+                .min(delegation_expiry)
+                .min(alias_expiry),
+            transaction: std::marker::PhantomData,
+        };
+        window.check_at(Some(now))?;
+        Ok(window)
     }
 
     /// Local runtime application guard. The callback must not call Authority or
