@@ -34,6 +34,8 @@ pub mod backend;
 mod handler_trace;
 #[path = "support/router2_observation_isolation.rs"]
 mod observation_isolation;
+#[path = "support/router2_observation_oracle.rs"]
+mod observation_oracle;
 #[allow(dead_code)]
 #[path = "support/router2_native_oracle.rs"]
 mod oracle;
@@ -226,10 +228,14 @@ async fn main() -> Result<(), Error> {
         Role::Device,
         Arc::new(move || Some(read_time.load(Ordering::Acquire))),
     )?;
+    let observation_requests = observation_oracle::Requests::default();
     let mut serving = tokio::spawn(device_session.clone().serve(Arc::new(
-        handler_trace::Observed {
-            inner: handler.clone(),
-            trace: root.trace.clone(),
+        observation_oracle::Observed {
+            inner: handler_trace::Observed {
+                inner: handler.clone(),
+                trace: root.trace.clone(),
+            },
+            requests: observation_requests.clone(),
         },
     )));
     root.phase("native:enrollment", &json!(case))?;
@@ -336,10 +342,13 @@ async fn main() -> Result<(), Error> {
     let mut output = tokio::io::stdout();
     let mut first_reply: BTreeMap<String, (Value, Value)> = BTreeMap::new();
     let mut observation_isolation_checked = false;
-    for step in steps {
-        if step.get("send").is_some() {
+    for (index, step) in steps.iter().enumerate() {
+        if let Some(neutral_request) = step.get("send") {
             let frame = wire::read_frame(&mut input).await?;
-            if frame["version"] == "local-2" {
+            if neutral_request["version"] == "local-2" {
+                if &frame != neutral_request {
+                    return Err("bridge changed neutral local-2 request".into());
+                }
                 use coglet_hub::operator::{Request, server::Handler};
                 if !observation_isolation_checked {
                     observation_isolation::verify(&router, steps, &wal, &root.trace, &actor)
@@ -348,6 +357,7 @@ async fn main() -> Result<(), Error> {
                 }
                 let before = std::fs::read(&wal)?;
                 let callbacks = root.trace.snapshot();
+                let request_count = observation_requests.snapshot().len();
                 let service = observation
                     .as_ref()
                     .ok_or("local-2 without observation setup")?;
@@ -366,7 +376,21 @@ async fn main() -> Result<(), Error> {
                 if std::fs::read(&wal)? != before {
                     return Err("observation changed original WAL".into());
                 }
-                if !reply["error"].is_null() && root.trace.snapshot() != callbacks {
+                let neutral_match = steps
+                    .get(index + 1)
+                    .and_then(|step| step.get("match"))
+                    .ok_or("missing neutral observation match")?;
+                if neutral_match["receipt.state"] == "applied" {
+                    observation_oracle::verify(
+                        &router.state_path().join("kernel.db"),
+                        &frame,
+                        &reply,
+                        neutral_match,
+                        &observation_requests.snapshot()[request_count..],
+                        &actor,
+                        &expected,
+                    )?;
+                } else if root.trace.snapshot() != callbacks {
                     return Err("local observation denial invoked receiver".into());
                 }
                 wire::write_frame(&mut output, &reply).await?;

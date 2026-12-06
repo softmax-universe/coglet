@@ -53,20 +53,13 @@ def bridge(reader, writer, path, root):
 
 
 def executable(test):
-    if override := os.environ.get('COGLET_ROUTER2_INSTALLED_EXE'):
-        paths = [Path(override)]
-    else:
-        # Support ordinary Cargo deps and the workspace's per-unit artifact layout.
-        paths = sorted([*(ROOT / 'target/debug/deps').glob('router2_installed-*'),
-                        *(ROOT / 'target/debug/build/coglet-hub').glob('*/out/router2_installed-*')],
-                       key=lambda p: p.stat().st_mtime, reverse=True)
-    for path in paths:
-        if not path.is_file() or not os.access(path, os.X_OK):
-            continue
-        result = subprocess.run([str(path), '--list'], capture_output=True, text=True, timeout=10)
-        if result.returncode == 0 and f'{test}: test' in result.stdout.splitlines():
-            return path.resolve()
-    raise ValueError('build actual router2_installed with optimizer-operator, then select its executable')
+    path = Path(os.environ['COGLET_ROUTER2_INSTALLED_EXE'])
+    if not path.is_absolute() or not path.is_file() or not os.access(path, os.X_OK):
+        raise ValueError('runner must supply the exact Cargo lifecycle artifact')
+    result = subprocess.run([str(path), '--list'], capture_output=True, text=True, timeout=10)
+    if result.returncode or f'{test}: test' not in result.stdout.splitlines():
+        raise ValueError('exact Cargo artifact lacks the required lifecycle test')
+    return path
 
 
 def main():

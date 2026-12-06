@@ -8,6 +8,7 @@ import struct
 import sys
 import tempfile
 import threading
+from types import SimpleNamespace
 import unittest
 from unittest.mock import patch
 
@@ -19,6 +20,24 @@ import run_router2_conformance as gate
 
 
 class LifecycleTests(unittest.TestCase):
+    def test_executable_requires_explicit_cargo_artifact_and_exact_test(self):
+        with patch.dict(peer.os.environ, {}, clear=True):
+            with self.assertRaises(KeyError):
+                peer.executable('expected')
+        with tempfile.TemporaryDirectory() as tmp:
+            binary = Path(tmp) / 'explicit'
+            binary.touch()
+            binary.chmod(0o700)
+            with patch.dict(peer.os.environ, {'COGLET_ROUTER2_INSTALLED_EXE': str(binary)}):
+                result = SimpleNamespace(returncode=0, stdout='expected: test\n')
+                with patch.object(peer.subprocess, 'run', return_value=result) as run:
+                    self.assertEqual(peer.executable('expected'), binary)
+                    self.assertEqual(run.call_args.args[0], [str(binary), '--list'])
+                result.stdout = 'other: test\n'
+                with patch.object(peer.subprocess, 'run', return_value=result):
+                    with self.assertRaises(ValueError):
+                        peer.executable('expected')
+
     def test_four_unchanged_frames_and_eof(self):
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)

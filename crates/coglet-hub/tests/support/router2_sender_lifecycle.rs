@@ -10,15 +10,22 @@ mod sql_snapshot;
 
 // Local saga admission legitimately retains a failed receipt/audit. Missing
 // exact sender grants must nevertheless stop BEFORE build or any device I/O.
-async fn sender_grant_isolation(router: &Backend, observed: &LoseAck, root: &Path, uid: u32) {
-    let requests = schedule();
+async fn sender_grant_isolation<'a>(
+    router: &Backend,
+    observed: &LoseAck,
+    root: &Path,
+    uid: u32,
+    controls: impl IntoIterator<Item = (&'a str, &'a Value)>,
+    first_id: u8,
+) {
     let path = router.state_path().join("kernel.db");
     let authority = rusqlite::Connection::open(&path).unwrap();
     let receiver = root.join("device.db");
     let mut saved = Vec::new();
-    for (index, method) in METHODS.iter().enumerate() {
-        let mut request = requests[if *method == "hub.stop" { 2 } else { 0 }].clone();
-        request["operation_id"] = json!(hex::encode([0xc0 + index as u8; 16]));
+    let original_callbacks = observed.callbacks.lock().unwrap().clone();
+    for (index, (method, base)) in controls.into_iter().enumerate() {
+        let mut request = base.clone();
+        request["operation_id"] = json!(hex::encode([first_id + index as u8; 16]));
         request["timeout_ms"] = json!(3000);
         let device = request["params"]["device"].as_str().unwrap();
         let target = request["params"]["target"].as_str().unwrap();
@@ -40,7 +47,17 @@ async fn sender_grant_isolation(router: &Backend, observed: &LoseAck, root: &Pat
         );
         let before = sql_snapshot::dump(&path).unwrap();
         let receiver_before = sql_snapshot::dump(&receiver).unwrap();
-        let callbacks = observed.callbacks.lock().unwrap().clone();
+        let wal = root
+            .join("wal")
+            .join(hash(target.as_bytes()))
+            .join("state.wal");
+        let wal_bytes = || match std::fs::read(&wal) {
+            Ok(bytes) => Some(bytes),
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => None,
+            Err(e) => panic!("read original WAL: {e}"),
+        };
+        let wal_before = wal_bytes();
+        assert_eq!(wal_before.is_some(), request["op"] == "status");
         let reply =
             tokio::time::timeout(Duration::from_secs(5), call(router.state_path(), &request))
                 .await
@@ -49,16 +66,9 @@ async fn sender_grant_isolation(router: &Backend, observed: &LoseAck, root: &Pat
         assert_eq!(reply["receipt"]["error"]["code"], "permission_denied");
         assert_eq!(reply["receipt"]["operation_id"], request["operation_id"]);
         assert!(reply["result"].is_null() && reply["error"].is_null());
-        assert_eq!(*observed.callbacks.lock().unwrap(), callbacks);
+        assert_eq!(*observed.callbacks.lock().unwrap(), original_callbacks);
         assert_eq!(sql_snapshot::dump(&receiver).unwrap(), receiver_before);
-        assert!(
-            !root
-                .join("wal")
-                .join(hash(target.as_bytes()))
-                .join("state.wal")
-                .exists(),
-            "no runtime opened before positive deploy"
-        );
+        assert_eq!(wal_bytes(), wal_before, "{method}: original WAL changed");
         let mut after = sql_snapshot::dump(&path).unwrap();
         let mut unchanged = before;
         // Validate the exact allowed local custody below, instead of pretending
@@ -103,7 +113,7 @@ async fn sender_grant_isolation(router: &Backend, observed: &LoseAck, root: &Pat
         assert_eq!(call(router.state_path(), &request).await, reply);
     }
     assert_eq!(sql_snapshot::dump(&path).unwrap(), before);
-    assert!(observed.callbacks.lock().unwrap().is_empty());
+    assert_eq!(*observed.callbacks.lock().unwrap(), original_callbacks);
 }
 // Read the original frames without production recovery (which may repair tails).
 mod wal {
@@ -221,7 +231,10 @@ pub async fn exercise(
         requests[0], *deploy,
         "independently generated neutral source/identity pins"
     );
-    sender_grant_isolation(router, observed, root, uid).await;
+    let deploy_controls = METHODS
+        .iter()
+        .map(|&method| (method, &requests[if method == "hub.stop" { 2 } else { 0 }]));
+    sender_grant_isolation(router, observed, root, uid, deploy_controls, 0xc0).await;
     let replies: Vec<Value> = if external {
         std::fs::write(
             root.join("operator-ready.pending"),
@@ -277,6 +290,19 @@ pub async fn exercise(
     }
     assert_eq!(replies[1]["result"]["state"], "running");
     assert_eq!(replies[3]["result"]["state"], "stopped");
+    // The neutral stopped status is the authorized control on this same installed
+    // target. Withdraw only its sender grant and probe with a fresh direct status
+    // ID after the bridge has completed the unmodified eight-callback schedule.
+    assert_eq!(requests[3]["op"], "status");
+    sender_grant_isolation(
+        router,
+        observed,
+        root,
+        uid,
+        [("hub.status", &requests[3])],
+        0xdf,
+    )
+    .await;
     let target = &deploy["params"]["target"];
     let target_str = target.as_str().unwrap();
     let hub = SecretKey::from_bytes(&[2; 32]).public().to_string();

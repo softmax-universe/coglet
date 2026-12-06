@@ -364,39 +364,6 @@ async fn main() -> Result<(), Error> {
                 .to_owned();
             let before = std::fs::read(&wal)?;
             let reply = if sender_mode {
-                if frame["method"] == "hub.cancel" {
-                    let mut foreign = frame.clone();
-                    foreign["correlation_id"] = json!("e1".repeat(16));
-                    foreign["context"]["actor"] =
-                        json!(format!("hub:{}", SecretKey::from_bytes(&[4; 32]).public()));
-                    let callbacks = trace.snapshot();
-                    let router_db = router.state_path().join("kernel.db");
-                    let sql_before = (
-                        sql_snapshot::dump(&authority_path)?,
-                        sql_snapshot::dump(&router_db)?,
-                    );
-                    if !matches!(
-                        router.service().send_client(client_peer(), foreign).await,
-                        Err(coglet_hub::Error::Denied)
-                    ) || std::fs::read(&wal)? != before
-                        || trace.snapshot() != callbacks
-                    {
-                        return Err(
-                            "sender accepted cross-actor cancellation or changed WAL".into()
-                        );
-                    }
-                    sql_snapshot::identical(&sql_before.0, &sql_snapshot::dump(&authority_path)?)?;
-                    sql_snapshot::identical(&sql_before.1, &sql_snapshot::dump(&router_db)?)?;
-                }
-                sender::exact_authority(
-                    &router,
-                    sender_policy.as_ref().ok_or("sender policy")?,
-                    &wal,
-                    &authority_path,
-                    &trace,
-                    &frame,
-                )
-                .await?;
                 router
                     .service()
                     .send_client(client_peer(), frame.clone())
@@ -473,6 +440,29 @@ async fn main() -> Result<(), Error> {
     // Retry cancellation after native progress, before reopen: immutable original receipt.
     let before = std::fs::read(&wal)?;
     let reply = if sender_mode {
+        // Perform expensive all-table denial controls only after the real native
+        // writer has retired. Original admitted/cancelled custody remains real;
+        // no timed guest completion can race these no-effect comparisons.
+        let mut foreign = expected["requests"]["cancel"].clone();
+        foreign["correlation_id"] = json!("e1".repeat(16));
+        foreign["context"]["actor"] =
+            json!(format!("hub:{}", SecretKey::from_bytes(&[4; 32]).public()));
+        let callbacks = trace.snapshot();
+        let router_db = router.state_path().join("kernel.db");
+        let sql_before = (
+            sql_snapshot::dump(&authority_path)?,
+            sql_snapshot::dump(&router_db)?,
+        );
+        if !matches!(
+            router.service().send_client(client_peer(), foreign).await,
+            Err(coglet_hub::Error::Denied)
+        ) || std::fs::read(&wal)? != before
+            || trace.snapshot() != callbacks
+        {
+            return Err("sender accepted cross-actor cancellation or changed WAL".into());
+        }
+        sql_snapshot::identical(&sql_before.0, &sql_snapshot::dump(&authority_path)?)?;
+        sql_snapshot::identical(&sql_before.1, &sql_snapshot::dump(&router_db)?)?;
         sender::exact_authority(
             &router,
             sender_policy.as_ref().ok_or("sender policy")?,
@@ -511,6 +501,9 @@ async fn main() -> Result<(), Error> {
         Err(e) if e.is_cancelled() => {}
         other => return Err(format!("unexpected native receiver retirement: {other:?}").into()),
     }
+    if !trace.drain().await {
+        return Err("old boundary callbacks did not retire before reopen".into());
+    }
     drop(handler);
     let original = std::fs::read(&wal)?;
     oracle::verify(&original, &expected)?;
@@ -522,7 +515,10 @@ async fn main() -> Result<(), Error> {
         root.path().join("unused-git-validator"),
         Arc::new(|| Some(NOW)),
     )?);
-    let reopened_serving = tokio::spawn(device_session.serve(recovered.clone()));
+    let reopened_serving = tokio::spawn(device_session.serve(Arc::new(handler_trace::Observed {
+        inner: recovered.clone(),
+        trace: trace.clone(),
+    })));
     let retry = if sender_mode {
         sender::exact_authority(
             &router,
@@ -550,6 +546,9 @@ async fn main() -> Result<(), Error> {
     match reopened_serving.await {
         Err(e) if e.is_cancelled() => {}
         other => return Err(format!("reopened receiver retirement: {other:?}").into()),
+    }
+    if !trace.drain().await {
+        return Err("reopened boundary callbacks did not retire".into());
     }
     drop(recovered);
     oracle::verify(&std::fs::read(&wal)?, &expected)?;

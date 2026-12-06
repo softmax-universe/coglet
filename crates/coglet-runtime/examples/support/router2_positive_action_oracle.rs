@@ -24,7 +24,16 @@ pub fn wal(state: &Value, request: &Value) -> Result<(), Error> {
     {
         return Err(format!("original action WAL custody differs: {receiver}").into());
     }
-    let events = receiver["action_events"].as_array().ok_or("events")?;
+    wal_event(state, request)?;
+    Ok(())
+}
+
+pub fn wal_event<'a>(state: &'a Value, request: &Value) -> Result<&'a Value, Error> {
+    let action = &request["params"]["action"];
+    let payload = json!({"id":action["id"],"correlation_id":action["correlation_id"],"status":"succeeded","result":{}});
+    let events = state["receiver"]["action_events"]
+        .as_array()
+        .ok_or("events")?;
     if events.len() != 1
         || events[0]["source"] != request["target"]
         || events[0]["payload"] != payload
@@ -33,21 +42,35 @@ pub fn wal(state: &Value, request: &Value) -> Result<(), Error> {
     {
         return Err("original WAL event differs".into());
     }
-    Ok(())
+    Ok(&events[0])
 }
 
-pub fn sql(path: &Path, request: &Value, reply: &Value) -> Result<(), Error> {
-    sql_count(path, request, reply, 1)
+pub fn sql(
+    path: &Path,
+    request: &Value,
+    reply: &Value,
+    device: &str,
+    wal_event: &Value,
+) -> Result<(), Error> {
+    sql_count(path, request, reply, device, wal_event, 1)
 }
 
-pub fn original_after_denial(path: &Path, request: &Value, reply: &Value) -> Result<(), Error> {
-    sql_count(path, request, reply, 2)
+pub fn original_after_denial(
+    path: &Path,
+    request: &Value,
+    reply: &Value,
+    device: &str,
+    wal_event: &Value,
+) -> Result<(), Error> {
+    sql_count(path, request, reply, device, wal_event, 2)
 }
 
 fn sql_count(
     path: &Path,
     request: &Value,
     reply: &Value,
+    device: &str,
+    wal_event: &Value,
     expected_count: u32,
 ) -> Result<(), Error> {
     let mut db =
@@ -100,15 +123,26 @@ fn sql_count(
         return Err("SQL event count differs".into());
     }
     let event: Value = serde_json::from_str(&events[0].1)?;
-    let action = &request["params"]["action"];
-    let payload = json!({"id":action["id"],"correlation_id":action["correlation_id"],"status":"succeeded","result":{}});
-    if events[0].0 != request["target"]
-        || event["source"] != request["target"]
-        || event["payload"] != payload
-        || event["kind"] != "action.outcome"
-        || event["correlation_id"] != action["correlation_id"]
+    let target = request["target"].as_str().ok_or("target")?;
+    if events[0].0 != target || event != *wal_event {
+        return Err("original SQL event differs from WAL event".into());
+    }
+
+    let (batch_input, batch_next): (Vec<u8>, String) = tx.query_row(
+        "SELECT input,next FROM batches WHERE peer=?1 AND target=?2 AND offset='0'",
+        rusqlite::params![device, target],
+        |r| Ok((r.get(0)?, r.get(1)?)),
+    )?;
+    let cursor: String = tx.query_row(
+        "SELECT next FROM cursors WHERE peer=?1 AND target=?2",
+        rusqlite::params![device, target],
+        |r| r.get(0),
+    )?;
+    if coglet_proto::wire::decode(&batch_input)? != json!([wal_event])
+        || batch_next != "1"
+        || cursor != "1"
     {
-        return Err("original SQL event differs".into());
+        return Err("original SQL relay batch or cursor differs".into());
     }
     Ok(())
 }

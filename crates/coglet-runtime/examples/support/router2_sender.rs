@@ -197,7 +197,7 @@ pub async fn exact_authority(
         }
         // denied snapshots AFTER the deliberate withdrawal, including every SQL
         // table on both peers, the original WAL and the actual callback trace.
-        let result = denied(router, wal, authority, trace, request.clone(), false).await;
+        let result = denied_as(router, wal, authority, trace, request.clone(), false, true).await;
         let placeholders = vec!["?"; columns].join(",");
         db.execute(
             &format!("INSERT INTO {table} VALUES({placeholders})"),
@@ -218,6 +218,18 @@ async fn denied(
     request: Value,
     invalid: bool,
 ) -> Result<(), Error> {
+    denied_as(router, wal, authority, trace, request, invalid, false).await
+}
+
+async fn denied_as(
+    router: &Backend,
+    wal: &std::path::Path,
+    authority: &std::path::Path,
+    trace: &handler_trace::Trace,
+    request: Value,
+    invalid: bool,
+    exact_authority: bool,
+) -> Result<(), Error> {
     let bytes = std::fs::read(wal)?;
     let events = trace.snapshot();
     let kernel_db = router.state_path().join("kernel.db");
@@ -228,6 +240,13 @@ async fn denied(
     let result = router.service().send_client(peer(), request.clone()).await;
     let expected = if invalid {
         matches!(result, Err(HubError::Invalid))
+    } else if exact_authority {
+        matches!(
+            result,
+            Err(HubError::Authority(
+                coglet_proto::authority::AuthorityError::PermissionDenied
+            ))
+        )
     } else {
         matches!(result, Err(HubError::Denied))
     };

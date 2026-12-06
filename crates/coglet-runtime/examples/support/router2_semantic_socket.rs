@@ -59,14 +59,17 @@ fn send(stream: &mut UnixStream, frames: Vec<Vec<u8>>) -> Result<(), String> {
     }
     stream.flush().map_err(|e| e.to_string())
 }
+pub fn connect(path: &Path, uid: u32) -> Result<UnixStream, String> {
+    let stream = UnixStream::connect(path).map_err(|e| e.to_string())?;
+    authenticated_uid(&stream, uid)?;
+    Ok(stream)
+}
+
 pub fn drive(
-    path: &Path,
-    uid: u32,
+    mut stream: UnixStream,
     mut peer: Surface,
     stop: Arc<AtomicBool>,
 ) -> Result<(), String> {
-    let mut stream = UnixStream::connect(path).map_err(|e| e.to_string())?;
-    authenticated_uid(&stream, uid)?;
     stream
         .set_read_timeout(Some(Duration::from_millis(50)))
         .map_err(|e| e.to_string())?;

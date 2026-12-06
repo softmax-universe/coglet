@@ -158,13 +158,6 @@ pub async fn run(case: &str) -> Result<(), Error> {
     #[cfg(not(target_os = "linux"))]
     let socket = root.path().join("ad/s");
     let uid = unsafe { libc::geteuid() };
-    let listener = coglet_runtime::socket::SurfaceListener::bind(
-        &socket,
-        uid,
-        coglet_runtime::SurfaceBinding::new(surface.clone(), vec![target.clone()])?,
-    )?
-    .with_service(service.clone())?;
-    let listener_job = std::thread::spawn(move || listener.serve_one().map_err(|e| e.to_string()));
     let mut adapter_config = Config::new(&surface);
     adapter_config.bound_coglets = vec![target.clone()];
     adapter_config.runtime_uid = Some(uid);
@@ -183,9 +176,6 @@ pub async fn run(case: &str) -> Result<(), Error> {
         &root.path().join("adapter"),
         semantic.clone(),
     )?;
-    let socket_copy = socket.clone();
-    let stop = Arc::new(AtomicBool::new(false));
-    let stopped = stop.clone();
     let wal = root
         .path()
         .join("wal")
@@ -278,9 +268,13 @@ pub async fn run(case: &str) -> Result<(), Error> {
                     Some(0),
                 )
                 .await,
-            Err(coglet_hub::Error::Denied)
+            Err(coglet_hub::Error::Authority(
+                coglet_proto::authority::AuthorityError::PermissionDenied
+            ))
         ) {
-            return Err("sender accepted action without exact peer grant".into());
+            return Err(
+                "sender did not return authority permission_denied without exact peer grant".into(),
+            );
         }
         sql_snapshot::identical(&withdrawn, &sql_snapshot::dump(&kernel_db)?)?;
         sql_snapshot::identical(&baseline.2, &sql_snapshot::dump(&authority_path)?)?;
@@ -304,167 +298,209 @@ pub async fn run(case: &str) -> Result<(), Error> {
     drop(db);
     // Start the SDK only after pre-I/O policy controls: handshake itself owns
     // legitimate clock/grant WAL writes and must not race their no-effect oracle.
+    let listener = coglet_runtime::socket::SurfaceListener::bind(
+        &socket,
+        uid,
+        coglet_runtime::SurfaceBinding::new(surface.clone(), vec![target.clone()])?,
+    )?
+    .with_service(service.clone())?;
+    // Queue the connection before launching the blocking accept. If connect
+    // fails, neither worker exists. Dropping the stream also wakes the server.
+    let stream = semantic_socket::connect(&socket, uid)?;
+    let stop = Arc::new(AtomicBool::new(false));
+    let stopped = stop.clone();
+    let listener_job = std::thread::Builder::new().spawn(move || listener.serve_one())?;
     let adapter_job =
-        std::thread::spawn(move || semantic_socket::drive(&socket_copy, uid, adapter, stopped));
-    for original in &inputs {
-        let frame = wire::read_frame(&mut input).await?;
-        if frame != *original {
-            return Err("neutral request changed".into());
+        std::thread::Builder::new().spawn(move || semantic_socket::drive(stream, adapter, stopped));
+    let device_id = device.to_string();
+    let scenario: Result<(), Error> = async {
+        if let Err(error) = &adapter_job {
+            return Err(format!("SDK worker startup: {error}").into());
         }
-        let action = frame["params"]["action"].clone();
-        let id = action["id"].as_str().ok_or("id")?;
-        if frame["method"] != "hub.actions"
-            || frame["target"] != target
-            || frame["correlation_id"] != id
-        {
-            return Err("action request identity".into());
-        }
-        let before = std::fs::read(&wal)?;
-        let replay = first.is_some();
-        let prepared = router
-            .kernel()
-            .prepare_action(&target, action.clone(), frame["context"].clone(), Some(0))
+        let mut original_event = None;
+        for original in &inputs {
+            let frame = wire::read_frame(&mut input).await?;
+            if frame != *original {
+                return Err("neutral request changed".into());
+            }
+            let action = frame["params"]["action"].clone();
+            let id = action["id"].as_str().ok_or("id")?;
+            if frame["method"] != "hub.actions"
+                || frame["target"] != target
+                || frame["correlation_id"] != id
+            {
+                return Err("action request identity".into());
+            }
+            let before = std::fs::read(&wal)?;
+            let replay = first.is_some();
+            let trace_before = replay.then(|| root.trace.snapshot());
+            let prepared = router
+                .kernel()
+                .prepare_action(&target, action.clone(), frame["context"].clone(), Some(0))
+                .await?;
+            if prepared != frame {
+                return Err(format!("producer envelope differs: {prepared}").into());
+            }
+            let service_clock = service.clone();
+            let reply = router
+                .kernel()
+                .dispatch_action_with_clock(
+                    &target,
+                    id,
+                    router.session(device).await.ok_or("session")?,
+                    Arc::new(move || service_clock.lock().ok()?.supervised_now().ok()),
+                )
+                .await?;
+            let accept = json!({"type":"reply","correlation_id":id,"result":{"id":id,"correlation_id":action["correlation_id"],"accepted":true}});
+            if reply != accept {
+                return Err(format!("semantic acceptance differs: {reply}").into());
+            }
+            if replay && (first.as_ref() != Some(&reply) || std::fs::read(&wal)? != before) {
+                return Err("cached sender retry changed receiver WAL or reply".into());
+            }
+            if trace_before.is_some_and(|before| root.trace.snapshot() != before) {
+                return Err("cached sender retry invoked the receiver".into());
+            }
+            tokio::time::timeout(Duration::from_secs(5), async {
+                loop {
+                    if service
+                        .lock()
+                        .unwrap()
+                        .incoming_action_outcome(id)
+                        .is_some()
+                    {
+                        break;
+                    }
+                    tokio::task::yield_now().await;
+                }
+            })
             .await?;
-        if prepared != frame {
-            return Err(format!("producer envelope differs: {prepared}").into());
+            let want_effect = (
+                action["args"]["expression"]
+                    .as_str()
+                    .ok_or("expression")?
+                    .to_owned(),
+                action["args"]["intensity"].as_u64().ok_or("intensity")?,
+                action["args"]["duration_ms"].as_u64().ok_or("duration")?,
+            );
+            if semantic.state(0) != want_effect {
+                return Err("independent semantic effect mismatch".into());
+            }
+            let payload = json!({"id":id,"correlation_id":action["correlation_id"],"status":"succeeded","result":{}});
+            if service.lock().unwrap().incoming_action_outcome(id) != Some(&payload) {
+                return Err("original runtime outcome differs".into());
+            }
+            if !replay {
+                let _service = service.lock().map_err(|_| "runtime service poisoned")?;
+                let frames = native_oracle::read_frames(&std::fs::read(&wal)?)?;
+                let state = &frames.last().ok_or("empty WAL")?.state;
+                original_event = Some(custody_oracle::wal_event(state, &inputs[0])?.clone());
+            }
+            let sent = handler.relay_action_outcomes_once(&device_session).await?;
+            if sent != usize::from(!replay) {
+                return Err("relay duplicated/lost event".into());
+            }
+            let events = router.kernel().events(&target).await?;
+            if events.len() != 1
+                || events[0]["payload"] != payload
+                || events[0]["source"] != target
+                || events[0]["correlation_id"] != action["correlation_id"]
+            {
+                return Err(format!("router original event mismatch: {events:?}").into());
+            }
+            first = Some(reply.clone());
+            wire::write_frame(&mut output, &reply).await?;
+            output.flush().await?;
         }
-        let service_clock = service.clone();
-        let reply = router
+        custody_oracle::sql(
+            &kernel_db,
+            &inputs[0],
+            first.as_ref().ok_or("missing reply")?,
+            &device_id,
+            original_event.as_ref().ok_or("missing original WAL event")?,
+        )?;
+        // Withdraw ONLY receiver-side hub.actions. Sender enrollment, exact action
+        // policy, all neighboring receiver methods and original provenance stay live.
+        let mut db = rusqlite::Connection::open(&authority_path)?;
+        let tx = db.transaction_with_behavior(rusqlite::TransactionBehavior::Immediate)?;
+        Authority::revoke_grant_in(&tx, hub, "hub.actions", Some(&target), 8)?;
+        tx.commit()?;
+        drop(db);
+        let receiver_before = (
+            std::fs::read(&wal)?,
+            sql_snapshot::dump(&authority_path)?,
+            root.trace.snapshot(),
+            semantic.state(0),
+        );
+        let mut denied_action = inputs[0]["params"]["action"].clone();
+        denied_action["id"] = json!("e2".repeat(16));
+        denied_action["correlation_id"] = json!("e3".repeat(16));
+        let denied_request = router
+            .kernel()
+            .prepare_action(
+                &target,
+                denied_action,
+                inputs[0]["context"].clone(),
+                Some(0),
+            )
+            .await?;
+        let clock = service.clone();
+        let denied = router
             .kernel()
             .dispatch_action_with_clock(
                 &target,
-                id,
+                &"e2".repeat(16),
                 router.session(device).await.ok_or("session")?,
-                Arc::new(move || service_clock.lock().ok()?.supervised_now().ok()),
+                Arc::new(move || clock.lock().ok()?.supervised_now().ok()),
             )
             .await?;
-        let accept = json!({"type":"reply","correlation_id":id,"result":{"id":id,"correlation_id":action["correlation_id"],"accepted":true}});
-        if reply != accept {
-            return Err(format!("semantic acceptance differs: {reply}").into());
+        let expected_denial = json!({"type":"error","correlation_id":"e2".repeat(16),"error":{"code":"permission_denied","message":"permission_denied","retryable":false}});
+        if denied != expected_denial {
+            return Err(format!("receiver grant refusal differed: {denied}").into());
         }
-        if replay && (first.as_ref() != Some(&reply) || std::fs::read(&wal)? != before) {
-            return Err("cached sender retry changed receiver WAL or reply".into());
-        }
-        tokio::time::timeout(Duration::from_secs(5), async {
-            loop {
-                if service
-                    .lock()
-                    .unwrap()
-                    .incoming_action_outcome(id)
-                    .is_some()
-                {
-                    break;
-                }
-                tokio::task::yield_now().await;
-            }
-        })
-        .await?;
-        let want_effect = (
-            action["args"]["expression"]
-                .as_str()
-                .ok_or("expression")?
-                .to_owned(),
-            action["args"]["intensity"].as_u64().ok_or("intensity")?,
-            action["args"]["duration_ms"].as_u64().ok_or("duration")?,
-        );
-        if semantic.state(0) != want_effect {
-            return Err("independent semantic effect mismatch".into());
-        }
-        let payload = json!({"id":id,"correlation_id":action["correlation_id"],"status":"succeeded","result":{}});
-        if service.lock().unwrap().incoming_action_outcome(id) != Some(&payload) {
-            return Err("original runtime outcome differs".into());
-        }
-        let sent = handler.relay_action_outcomes_once(&device_session).await?;
-        if sent != usize::from(!replay) {
-            return Err("relay duplicated/lost event".into());
-        }
-        let events = router.kernel().events(&target).await?;
-        if events.len() != 1
-            || events[0]["payload"] != payload
-            || events[0]["source"] != target
-            || events[0]["correlation_id"] != action["correlation_id"]
+        sql_snapshot::identical(&receiver_before.1, &sql_snapshot::dump(&authority_path)?)?;
+        let after_trace = root.trace.snapshot();
+        if std::fs::read(&wal)? != receiver_before.0
+            || semantic.state(0) != receiver_before.3
+            || after_trace.len() <= receiver_before.2.len()
+            || !after_trace[receiver_before.2.len()..].iter().any(|e| {
+                e["phase"] == "invoked"
+                    && e["method"] == "hub.actions"
+                    && e["correlation_id"] == denied_request["correlation_id"]
+            })
         {
-            return Err(format!("router original event mismatch: {events:?}").into());
+            return Err("receiver-only revoke lacked actual invocation/no-effect proof".into());
         }
-        first = Some(reply.clone());
-        wire::write_frame(&mut output, &reply).await?;
-        output.flush().await?;
+        custody_oracle::denied_sql(&kernel_db, &denied_request, &denied)?;
+        // A new refusal must not corrupt the successful original's delivery/event
+        // contents. Recheck the full independent original oracle, not only counts.
+        custody_oracle::original_after_denial(
+            &kernel_db,
+            &inputs[0],
+            first.as_ref().ok_or("missing reply")?,
+            &device_id,
+            original_event.as_ref().ok_or("missing original WAL event")?,
+        )?;
+        Ok(())
     }
-    custody_oracle::sql(
-        &kernel_db,
-        &inputs[0],
-        first.as_ref().ok_or("missing reply")?,
-    )?;
-    // Withdraw ONLY receiver-side hub.actions. Sender enrollment, exact action
-    // policy, all neighboring receiver methods and original provenance stay live.
-    let mut db = rusqlite::Connection::open(&authority_path)?;
-    let tx = db.transaction_with_behavior(rusqlite::TransactionBehavior::Immediate)?;
-    Authority::revoke_grant_in(&tx, hub, "hub.actions", Some(&target), 8)?;
-    tx.commit()?;
-    drop(db);
-    let receiver_before = (
-        std::fs::read(&wal)?,
-        sql_snapshot::dump(&authority_path)?,
-        root.trace.snapshot(),
-        semantic.state(0),
-    );
-    let mut denied_action = inputs[0]["params"]["action"].clone();
-    denied_action["id"] = json!("e2".repeat(16));
-    denied_action["correlation_id"] = json!("e3".repeat(16));
-    let denied_request = router
-        .kernel()
-        .prepare_action(
-            &target,
-            denied_action,
-            inputs[0]["context"].clone(),
-            Some(0),
-        )
-        .await?;
-    let clock = service.clone();
-    let denied = router
-        .kernel()
-        .dispatch_action_with_clock(
-            &target,
-            &"e2".repeat(16),
-            router.session(device).await.ok_or("session")?,
-            Arc::new(move || clock.lock().ok()?.supervised_now().ok()),
-        )
-        .await?;
-    let expected_denial = json!({"type":"error","correlation_id":"e2".repeat(16),"error":{"code":"permission_denied","message":"permission_denied","retryable":false}});
-    if denied != expected_denial {
-        return Err(format!("receiver grant refusal differed: {denied}").into());
-    }
-    sql_snapshot::identical(&receiver_before.1, &sql_snapshot::dump(&authority_path)?)?;
-    let after_trace = root.trace.snapshot();
-    if std::fs::read(&wal)? != receiver_before.0
-        || semantic.state(0) != receiver_before.3
-        || after_trace.len() <= receiver_before.2.len()
-        || !after_trace[receiver_before.2.len()..].iter().any(|e| {
-            e["phase"] == "invoked"
-                && e["method"] == "hub.actions"
-                && e["correlation_id"] == denied_request["correlation_id"]
-        })
-    {
-        return Err("receiver-only revoke lacked actual invocation/no-effect proof".into());
-    }
-    custody_oracle::denied_sql(&kernel_db, &denied_request, &denied)?;
-    // A new refusal must not corrupt the successful original's delivery/event
-    // contents. Recheck the full independent original oracle, not only counts.
-    custody_oracle::original_after_denial(
-        &kernel_db,
-        &inputs[0],
-        first.as_ref().ok_or("missing reply")?,
-    )?;
+    .await;
     stop.store(true, Ordering::Release);
-    tokio::task::spawn_blocking(move || -> Result<(), Error> {
-        adapter_job.join().map_err(|_| "adapter panic")??;
-        listener_job.join().map_err(|_| "listener panic")??;
+    let joined = tokio::task::spawn_blocking(move || -> Result<(), Error> {
+        let adapter = adapter_job.map(|job| job.join());
+        let listener = listener_job.join();
+        if let Ok(result) = adapter {
+            result.map_err(|_| "adapter panic")??;
+        }
+        listener.map_err(|_| "listener panic")??;
         Ok(())
     })
-    .await??;
+    .await;
     serving.abort();
     let _ = serving.await;
-    if !root.trace.drain().await {
+    let drained = root.trace.drain().await;
+    scenario?;
+    joined??;
+    if !drained {
         return Err("handler callbacks not drained".into());
     }
     let raw = std::fs::read(&wal)?;

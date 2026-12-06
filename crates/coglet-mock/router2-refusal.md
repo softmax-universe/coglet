@@ -187,11 +187,13 @@ UID, intent, attempted state, actor and optional ticket; receipts create no rows
 
 Each of the six client methods additionally withdraws only its exact sender
 peer grant and then its exact actor/ticket scope while mappings and neighboring
-authority stay live. Baselines follow each trusted-local withdrawal; typed local
-Denied must leave all SQL, original WAL and callback trace unchanged. Exact SQL
+authority stay live. Baselines follow each trusted-local withdrawal; the typed
+Authority PermissionDenied must leave all SQL, original WAL and callback trace
+unchanged (policy refusals separately require local Denied). Exact SQL
 values are restored before the unchanged positive request. Receipt/cancel controls
 require an actually admitted same-UID/target/actor/ticket original, so absent
-ownership cannot mask a grant refusal. Actions separately withdraw only the exact
+ownership cannot mask a grant refusal. Cancellation withdrawal controls run after
+the native writer retires, not across its timed completion. Actions withdraw only the exact
 sender hub.actions peer grant before preparation, with unchanged SQL/WAL/semantic
 state and no callback. Lifecycle and observation have their own exact-method
 withdrawal controls described above.
