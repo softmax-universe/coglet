@@ -4,6 +4,9 @@ use super::*;
 use std::{net::TcpListener, process::Command, sync::mpsc, thread};
 
 impl NativeBrowserProviderWriter<'_> {
+    pub(crate) fn test_ciphertext_written(&self) -> usize {
+        self.connection.inner.as_ref().unwrap().ciphertext_written
+    }
     pub(crate) fn test_actual_would_block(&self) -> bool {
         self.connection.inner.as_ref().unwrap().last_would_block
     }

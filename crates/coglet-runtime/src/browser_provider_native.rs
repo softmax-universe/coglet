@@ -68,6 +68,8 @@ struct Inner {
     max_write: usize,
     #[cfg(test)]
     last_would_block: bool,
+    #[cfg(test)]
+    ciphertext_written: usize,
 }
 impl NativeBrowserProviderConnection {
     /// Initial original OpenAI session. Uses the EXISTING ephemeral token flow;
@@ -184,6 +186,8 @@ impl NativeBrowserProviderConnection {
                 max_write: usize::MAX,
                 #[cfg(test)]
                 last_would_block: false,
+                #[cfg(test)]
+                ciphertext_written: 0,
             }),
             provider: provider.into(),
             endpoint: if provider == "openai" { OPENAI } else { GEMINI }.into(),
@@ -436,6 +440,7 @@ struct OneWrite<'a> {
     used: bool,
     max: usize,
     blocked: bool,
+    written: usize,
 }
 impl Write for OneWrite<'_> {
     fn write(&mut self, bytes: &[u8]) -> io::Result<usize> {
@@ -447,6 +452,9 @@ impl Write for OneWrite<'_> {
         self.blocked = result
             .as_ref()
             .is_err_and(|e| e.kind() == io::ErrorKind::WouldBlock);
+        if let Ok(n) = &result {
+            self.written += *n;
+        }
         result
     }
     fn flush(&mut self) -> io::Result<()> {
@@ -504,11 +512,13 @@ unsafe impl BrowserProviderWriter for NativeBrowserProviderWriter<'_> {
                 used: false,
                 max,
                 blocked: false,
+                written: 0,
             };
             let result = inner.tls.write_tls(&mut wire);
             #[cfg(test)]
             {
                 inner.last_would_block = wire.blocked;
+                inner.ciphertext_written += wire.written;
             }
             match result {
                 Err(e) if e.kind() == io::ErrorKind::WouldBlock => return Ok(Poll::Pending),

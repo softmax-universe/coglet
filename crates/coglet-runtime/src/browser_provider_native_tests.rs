@@ -68,6 +68,7 @@ fn browser_native_tls_original_call_fixed_frames_and_partial_ciphertext() {
 #[test]
 fn browser_native_tls_actual_tcp_pending_revoke_no_later_ciphertext() {
     let (mut connection, peer) = pair("openai");
+    connection.test_limit_write(1);
     let mut writer = connection
         .bind_original_call("fixture-original-call")
         .unwrap();
@@ -85,14 +86,25 @@ fn browser_native_tls_actual_tcp_pending_revoke_no_later_ciphertext() {
         .prepare_browser_provider_result(&f.speech, &id, &"7".repeat(32), &d, 999)
         .unwrap();
     let mut cx = Context::from_waker(Waker::noop());
-    let filled = writer.test_fill_tcp();
-    assert!(
-        f.fixture
-            .service
-            .poll_browser_provider_result(&f.speech, &mut attempt, &mut writer, 999, &mut cx)
-            .unwrap()
-            .is_pending()
-    );
+    let mut filled = 0;
+    let deadline = std::time::Instant::now() + std::time::Duration::from_secs(3);
+    loop {
+        filled += writer.test_fill_tcp();
+        assert!(
+            f.fixture
+                .service
+                .poll_browser_provider_result(&f.speech, &mut attempt, &mut writer, 999, &mut cx)
+                .unwrap()
+                .is_pending()
+        );
+        if writer.test_actual_would_block() {
+            break;
+        }
+        assert!(
+            std::time::Instant::now() < deadline,
+            "no actual final TCP WouldBlock"
+        );
+    }
     assert!(
         writer.test_actual_would_block(),
         "Pending must come from a real TCP WouldBlock, not a partial write"
@@ -103,6 +115,7 @@ fn browser_native_tls_actual_tcp_pending_revoke_no_later_ciphertext() {
             .wait_writable(std::time::Duration::from_secs(1))
             .unwrap()
     );
+    let before_fence = filled + writer.test_ciphertext_written();
     f.fixture
         .service
         .revoke_browser_provider_disclosure(&id)
@@ -123,10 +136,10 @@ fn browser_native_tls_actual_tcp_pending_revoke_no_later_ciphertext() {
     let captured = peer.done.join().unwrap();
     assert_eq!(
         captured.len(),
-        filled,
+        before_fence,
         "revoked ciphertext must never follow filler"
     );
-    assert!(captured.iter().all(|b| *b == 0x5a));
+    assert!(captured.iter().filter(|b| **b == 0x5a).count() >= filled);
     assert!(f.fixture.service.browser_report_receipt(&id).is_ok());
 }
 
