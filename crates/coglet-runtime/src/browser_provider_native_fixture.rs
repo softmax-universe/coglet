@@ -193,10 +193,18 @@ impl NativeBrowserProviderConnection {
         );
         let mut n = 0;
         let until = Instant::now() + Duration::from_secs(3);
-        let mut chunk = 16_384;
+        let filler = [0x5a; 16_384];
+        let mut chunk = filler.len();
         loop {
-            match inner.socket.write(&vec![0x5a; chunk]) {
-                Ok(k) => n += k,
+            match inner.socket.write(&filler[..chunk]) {
+                Ok(0) => panic!("paused TCP peer unexpectedly closed"),
+                Ok(k) => {
+                    n += k;
+                    // ACKs/native send-buffer autotuning may free a whole window
+                    // after the first WouldBlock. Do not spend the rest of the
+                    // deadline draining that window one syscall per byte.
+                    chunk = filler.len();
+                }
                 Err(e) if e.kind() == io::ErrorKind::WouldBlock => {
                     if chunk > 1 {
                         chunk = 1;
@@ -207,14 +215,21 @@ impl NativeBrowserProviderConnection {
                     // then recheck after ACK progress with the peer still paused.
                     thread::sleep(Duration::from_millis(100));
                     match inner.socket.write(&[0x5a]) {
-                        Ok(k) => n += k,
+                        Ok(0) => panic!("paused TCP peer unexpectedly closed"),
+                        Ok(k) => {
+                            n += k;
+                            chunk = filler.len();
+                        }
                         Err(e) if e.kind() == io::ErrorKind::WouldBlock => break,
                         Err(e) => panic!("{e}"),
                     }
                 }
                 Err(e) => panic!("{e}"),
             }
-            assert!(Instant::now() < until);
+            assert!(
+                Instant::now() < until,
+                "actual TCP window did not saturate after {n} bytes"
+            );
         }
         n
     }
