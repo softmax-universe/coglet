@@ -6,6 +6,8 @@ mod held_face;
 use super::*;
 use crate::browser_work::BrowserBinding;
 use coglet_types::browser_work::{BROWSER_PIN, INTENT_PIN};
+#[path = "browser_router_session_tests.rs"]
+mod installed_router_attachment;
 #[path = "browser_private_tests.rs"]
 mod private_authority;
 #[path = "browser_provider_tests.rs"]
