@@ -88,7 +88,8 @@ fn receipt_count(n: &Node, request: &str) -> i64 {
 async fn actual_two_daemons_drive_original_request_cancel_and_terminal_return() {
     tokio::time::timeout(Duration::from_secs(40),async {
         let (face_key,exec_key)=(SecretKey::generate(),SecretKey::generate());
-        let (a,b)=(node(&face_key),node(&exec_key));
+        let (mut a,mut b)=(node(&face_key),node(&exec_key));
+        a._dir.1 = true; b._dir.1 = true;
         let (id_a,id_b)=(identity(&a),identity(&b));
         let (hub_a,hub_b)=(format!("hub:{id_a}"),format!("hub:{id_b}"));
         let household="73".repeat(16);
@@ -202,6 +203,7 @@ async fn actual_two_daemons_drive_original_request_cancel_and_terminal_return() 
         // Even a new epoch is refused until explicit original-receipt recovery.
         let settings: coglet_hub::peering_service::Settings=serde_json::from_value(cfg_a["peering"].clone()).unwrap();
         assert!(coglet_hub::peering_service::Service::open(a._dir.path(),id_a,settings).is_err());
+        a._dir.1 = false; b._dir.1 = false;
     }).await.unwrap();
 }
 

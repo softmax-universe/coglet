@@ -25,7 +25,9 @@ const CAPS: [&str; 3] = ["intent.request", "intent.cancel", "intent.report"];
 mod drive;
 
 // Retain synthetic original Store and epoch custody on assertion/timeout failure.
-struct EvidenceDir(tempfile::TempDir);
+// Timed futures arm cancellation retention until their last successful check.
+// Cancellation itself is a normal drop, before the outer timeout unwrap panics.
+struct EvidenceDir(tempfile::TempDir, bool);
 impl std::ops::Deref for EvidenceDir {
     type Target = tempfile::TempDir;
     fn deref(&self) -> &Self::Target {
@@ -34,7 +36,7 @@ impl std::ops::Deref for EvidenceDir {
 }
 impl Drop for EvidenceDir {
     fn drop(&mut self) {
-        if std::thread::panicking() {
+        if self.1 || std::thread::panicking() {
             self.0.disable_cleanup(true);
             eprintln!(
                 "retained peering failure custody: {}",
@@ -77,7 +79,7 @@ fn node(coglet: &SecretKey) -> Node {
     let sig = coglet.sign(&signing::preimage("delegation", &statement).unwrap());
     authority.accept_delegation(hub,device,&target,&json!({"statement":statement,"signer":coglet.public().to_string(),"signature":hex::encode(sig.to_bytes())}),||Some(10)).unwrap();
     Node {
-        _dir: EvidenceDir(dir),
+        _dir: EvidenceDir(dir, false),
         path,
         store: Arc::new(Mutex::new(store)),
         witness: Witness {
@@ -162,7 +164,8 @@ impl Drop for Child {
 async fn actual_serve_peering_claims_without_executor_and_refuses_private() {
     tokio::time::timeout(Duration::from_secs(30), async {
     let face_key = SecretKey::generate(); let exec_key = SecretKey::generate();
-    let a = node(&face_key); let b = node(&exec_key);
+    let mut a = node(&face_key); let mut b = node(&exec_key);
+    a._dir.1 = true; b._dir.1 = true;
     let bin = env!("CARGO_BIN_EXE_coglet-hub");
     let output = std::process::Command::new(bin).arg("identity").arg(b._dir.path()).output().unwrap();
     assert!(output.status.success(), "{}", String::from_utf8_lossy(&output.stderr));
@@ -233,5 +236,41 @@ async fn actual_serve_peering_claims_without_executor_and_refuses_private() {
     assert_eq!(reopened.peering_receipt_count().unwrap(), 1);
     assert_eq!(reopened.work_router_state(WorkRole::Executor, &request).unwrap().as_deref(), Some("claimed"));
     serving.abort(); foreign.close().await; ep.close().await;
+    a._dir.1 = false; b._dir.1 = false;
     }).await.expect("daemon proof exceeded 30 seconds");
+}
+
+#[tokio::test]
+async fn timeout_cancellation_retains_original_fixture_custody_without_unwind() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().to_owned();
+    let db = path.join("original.db");
+    rusqlite::Connection::open(&db)
+        .unwrap()
+        .execute_batch("CREATE TABLE original(id TEXT); INSERT INTO original VALUES('retained');")
+        .unwrap();
+    let guard = EvidenceDir(dir, true);
+    let result = tokio::time::timeout(Duration::from_millis(1), async move {
+        let _owned = guard;
+        std::future::pending::<()>().await;
+    })
+    .await;
+    assert!(result.is_err());
+    assert!(!std::thread::panicking());
+    let conn =
+        rusqlite::Connection::open_with_flags(&db, rusqlite::OpenFlags::SQLITE_OPEN_READ_ONLY)
+            .unwrap();
+    assert_eq!(
+        conn.query_row("SELECT id FROM original", [], |r| r.get::<_, String>(0))
+            .unwrap(),
+        "retained"
+    );
+    drop(conn);
+    std::fs::remove_dir_all(path).unwrap();
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().to_owned();
+    let mut completed = EvidenceDir(dir, true);
+    completed.1 = false; // Only successful completion authorizes normal cleanup.
+    drop(completed);
+    assert!(!path.exists());
 }
