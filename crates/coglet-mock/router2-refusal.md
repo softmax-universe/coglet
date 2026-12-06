@@ -1,6 +1,6 @@
-# Router 2.0 refusal subset (full group remains pending)
+# Router 2.0 removed-method, version and authority refusal group
 
-The shared router2 registry runs nine supplemental refusal cases against both
+The shared router2 registry includes nine raw removed/version refusal cases against both
 reference Kernel and MockHub. Reproduce inputs with
 `python3 crates/coglet-mock/generate_router2_refusal_cases.py`; run them together
 with the other current 2.0 cases using `run_router2_conformance.py`.
@@ -24,7 +24,7 @@ negotiation. They require the actual correlated, nonretryable
 no durable effect, followed by a real 2.0 positive control on the same link.
 These well-framed removed methods are distinct from malformed framing, which
 still requires reset1. The raw peer and neutral vectors do not normalize producer
-errors or restore removed methods. Their success remains supplemental, not a
+errors or restore removed methods. Their success is part of this refusal group, not a
 replacement for any original activation/publication acceptance case.
 
 Thirteen additional runtime-facing cases use `router2_manage_peer` and the
@@ -51,7 +51,7 @@ still return the exact canonical read after the refusal, before clean peer EOF.
 Three runtime-direction removed-Git cases apply that same observer/control.
 No observer opens the WAL via production recovery before these comparisons.
 
-Seventeen further supplemental cases extend that runtime direction:
+Seventeen further cases extend that runtime direction:
 
 - One scoped `debug.read` positive uses a genuinely provisioned actor+ticket.
 - Fifteen before-cutoff denials cover wrong-actor, ended-ticket, missing-ticket
@@ -101,15 +101,62 @@ handler refusing on its next check. Delegation revocation is covered by
 `manage-read-revoked-delegation`: a durable `Authority::revoke_delegation` after install makes both a previously valid
 scoped manage.read and the legitimate actor's hub.status `permission_denied` on the live link (every method
 rides the runtime boundary's delegation check), with the WAL independently verified unchanged; a mutant without the
-revocation fails on both backends. Delegated-signer controls are still not covered.
+revocation fails on both backends. Both revocation fixtures now require a live
+scoped read BEFORE revocation and exact all-table SQL/original WAL equality after it.
 
-`removed-method-and-version-refusal` stays in `additional_pending`. The current
-typed removed-Git/cutoff refusals qualify those specific vectors, not the whole
-group. Still needed: further delegated and grant-generation/expiry/revocation
-authority controls. Current debug.* names are temporary dated aliases, not
-unconditionally removed methods. This raw accepted-connection sender seam
-does not qualify Kernel sender-policy dispatch, publication, crash, or native
-execution. The runtime setup uses synthetic code/provenance and a synthetic state producer.
+Wave 2b completes the finite `removed-method-and-version-refusal` group, now
+mapped once in `additional_implemented` to 66 identities (132 backend products).
+The 55 existing version/removed-name/dated-alias/authority identities are joined
+by eleven independent controls:
+
+- `authority-peer-grant-expired`: only the exact receiver manage.read peer grant
+  expires at NOW+10; the actor scope and delegation remain live until NOW+1000.
+  Signed setup and a real read precede advancing DeviceHandler's own trusted clock
+  to the exact expiry. The same link still admits unexpired hub.status.
+- `authority-peer-grant-generation`: after setup and a successful read, a trusted
+  local IMMEDIATE transaction advances only the peer grant 7→8 through
+  Authority::configure_grant_in. The pinned generation and scope remain 7;
+  delegation generation remains 9. Read refuses; unaffected status still works.
+- `authority-delegation-expired`: only the signed delegation expires at NOW+10;
+  grants/scopes remain live. Setup and read succeed before the clock reaches expiry.
+- `authority-delegation-generation`: after a successful installed read, an
+  operator-approved coglet-key-signed successor delegation is durably replaced
+  at generation 10; the live handler remains pinned at 9 and refuses disclosure.
+- `authority-delegation-missing-method`: the valid signed delegation omits ONLY
+  manage.read. All grants/scopes remain present, signed setup and hub.status work.
+- `authority-clock-unavailable`: the independent DeviceHandler authorization
+  clock becomes unavailable after a successful read. Session name-admission time
+  remains independent; this is not an alias-clock test.
+- `authority-delegation-{foreign-signer,router-signer,invalid-signature}`: raw
+  hub.install envelopes retain correct hub/device/target/generation/method fields,
+  but carry a mathematically valid proof from an unauthorized key, or a corrupt
+  signature under the target key. Target-signed setup and same-link canonical
+  read are positive controls. These require exact correlated nonretryable
+  invalid_argument and EOF at receiving Session install-envelope validation;
+  they are not mislabelled runtime grant or patch-signature refusals.
+- `patch-{coglet-signer,foreign-signer}`: after genuine router-signed staging,
+  a higher-generation patch has a mathematically valid signature under the
+  coglet key or an unrelated key, over the exact frozen manage.patch preimage.
+  Neither key is the authorized router signer: exact unauthenticated and EOF,
+  no retained staging/receipt/watermark changes and no leftover uploads. An
+  original applied receipt poll on the SAME link remains authorized. Independent
+  OpenSSL tests verify both unauthorized signatures and reject the pinned key.
+
+Every new manage authority case compares original WAL bytes and independently
+reopened read-only ALL-table snapshots of both authority and router SQL after
+each operation, with the baseline taken after intentional configuration changes.
+Existing scope-expiry/stale-scope and grant/delegation tombstone cases now use the
+same SQL/WAL no-effect checks. Whole-delegation/clock failures deliberately deny
+all target methods; they retain pre-transition positives, not a fabricated
+post-revocation target read. Patch signer cases compare all-table SQL after
+valid staging, after refusal, and after the unchanged original receipt control.
+
+Current debug.* names are temporary dated aliases, not unconditionally removed
+methods. These raw accepted-connection receiver controls do not qualify Kernel
+sender-policy dispatch, publication replay, crash atomicity or native execution.
+Manage setup uses synthetic code/provenance and a synthetic state producer;
+the separately identified native alias case retains its existing native proof.
+The remaining seven legacy/group acceptance obligations are unchanged.
 
 Neither this tranche nor a passing implemented subset closes whole-card
 acceptance; the runner continues to return INCOMPLETE while any group is pending.
@@ -212,5 +259,5 @@ synthetic manage-state provenance and native hold setup remain explicitly
 distinct from the production lifecycle sender case. The action cases qualify finite semantic
 adapter admission and relay, not hardware effects. This group qualifies its
 finite dual-listener relay/exact-authority matrix, not publication replay,
-sender crash or daemon restart. All eight other pending obligations are unchanged;
+sender crash or daemon restart. All seven other pending obligations are unchanged;
 the overall runner still returns INCOMPLETE until those separate groups pass.

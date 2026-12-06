@@ -72,7 +72,7 @@ def generate():
             steps.append(dict(expect_close=True, within_ms=2000) if error == 'invalid_argument' else match(terminal))
             return steps
 
-        for name in ['patch-staging-retry', 'patch-hash-mismatch', 'patch-invalid-signature', 'patch-offset-gap', 'receipt-original-scope', 'receipt-unknown', 'receipt-cross-actor']:
+        for name in ['patch-staging-retry', 'patch-hash-mismatch', 'patch-invalid-signature', 'patch-coglet-signer', 'patch-foreign-signer', 'patch-offset-gap', 'receipt-original-scope', 'receipt-unknown', 'receipt-cross-actor']:
             steps = transfer(original, raw)
             if name == 'patch-staging-retry':
                 # Exact retained intent, no fresh CAS and no second operation.
@@ -87,12 +87,26 @@ def generate():
                 candidate = inputs.patch(6)
                 if name == 'patch-invalid-signature':
                     candidate['signature'] = '00'*64
+                if name in ('patch-coglet-signer', 'patch-foreign-signer'):
+                    seed = 3 if name == 'patch-coglet-signer' else 4
+                    key = Path(directory) / 'unauthorized.der'
+                    key.write_bytes(bytes.fromhex('302e020100300506032b657004220420') + bytes([seed]) * 32)
+                    unsigned = {k: v for k, v in candidate.items() if k != 'signature'}
+                    unsigned.update(hub=inputs.hub, coglet=inputs.target)
+                    preimage = Path(directory) / 'unauthorized-preimage'
+                    preimage.write_bytes(b'coglet/hub/0:manage.patch\n' + wire.encode(unsigned))
+                    candidate['signature'] = subprocess.run(['openssl', 'pkeyutl', '-sign', '-rawin', '-inkey', str(key), '-keyform', 'DER', '-in', str(preimage)], check=True, capture_output=True).stdout.hex()
                 data = wire.encode(candidate)
                 request = inputs.request(2, data)
                 if name == 'patch-hash-mismatch':
                     request['params']['sha256'] = '00'*32
-                error = 'unauthenticated' if name == 'patch-invalid-signature' else 'invalid_argument'
+                error = 'unauthenticated' if name in ('patch-invalid-signature', 'patch-coglet-signer', 'patch-foreign-signer') else 'invalid_argument'
                 steps += transfer(request, data, error, name == 'patch-offset-gap')
+                if name in ('patch-coglet-signer', 'patch-foreign-signer'):
+                    poll = dict(method='hub.receipt', target=inputs.target, correlation_id='03'*16,
+                                timeout_ms=2000, params=dict(operation_id=original['correlation_id']),
+                                context=dict(actor='hub:'+inputs.hub))
+                    steps += [dict(send=poll), match(dict(type='reply', correlation_id=poll['correlation_id'], result=receipt))]
             dump(ROOT / f'conformance/hub2/{name}.json', dict(name=name, peer_role='hub', fixtures=['hub2.'+name],
                  description='Real runtime preinstall verified staging plus raw transfer/retry; independent original SQL oracle; not activation.', steps=steps))
             expected_case = copy.deepcopy(expected)

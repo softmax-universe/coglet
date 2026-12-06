@@ -190,6 +190,49 @@ def generate():
     add('manage-read-revoked-delegation',
         'After the installed delegation is durably revoked, a previously valid scoped manage.read AND the legitimate actor hub.status are permission_denied on the live link (the same fixture without revocation passes in manage-read-scoped-allowed / manage-status-scoped-allowed); unchanged state.',
         [send(read(67, TARGET, T66)), match(error(67, 'permission_denied'))] + [send(status(68, ACTOR, None)), match(error(68, 'permission_denied'))], baseline)
+    # Independent peer grants, signed delegation and the handler's trusted clock.
+    # Peer scope/delegation clocks stay live in the exact-peer expiry case.
+    for index, suffix in enumerate(('peer-grant-expired', 'peer-grant-generation',
+                                    'delegation-expired', 'delegation-generation',
+                                    'delegation-missing-method', 'clock-unavailable')):
+        op = 100 + index
+        steps = [send(read(op, ACTOR)), match(error(op, 'permission_denied'))]
+        if suffix in ('peer-grant-expired', 'peer-grant-generation', 'delegation-missing-method'):
+            steps += status_ok(110 + index, ACTOR, None)
+        add('authority-' + suffix,
+            'Actual receiver authority intersection; single independent trusted-local layer changed after valid signed install; no WAL/SQL effect.',
+            steps, state(s0))
+
+    # Raw install proof validation selects the TARGET key, never a caller signer.
+    # These are Session envelope-signature refusals, not runtime grant denials.
+    import subprocess
+    import tempfile
+    with tempfile.TemporaryDirectory(prefix='router2-delegation-') as directory:
+        directory = Path(directory)
+        def public(seed):
+            key = directory / 'key.der'
+            key.write_bytes(bytes.fromhex('302e020100300506032b657004220420') + bytes([seed]) * 32)
+            return subprocess.run(['openssl', 'pkey', '-inform', 'DER', '-in', str(key), '-pubout', '-outform', 'DER'], check=True, capture_output=True).stdout[12:].hex()
+        device = public(5)
+        statement = dict(purpose='delegation', hub=HUB, device=device, coglet=TARGET,
+                         generation=9, expires=1800001000,
+                         methods=['manage.patch', 'hub.install', 'hub.receipt', 'hub.status',
+                                  'manage.read', 'manage.write', 'hub.inbox', 'manage.pause', 'manage.step'])
+        for index, (suffix, seed) in enumerate((('foreign-signer', 4), ('router-signer', 2), ('invalid-signature', 3))):
+            signer = public(seed)
+            preimage = directory / 'preimage'
+            preimage.write_bytes(b'coglet/hub/0:delegation\n' + wire.encode(statement))
+            signature = subprocess.run(['openssl', 'pkeyutl', '-sign', '-rawin', '-inkey', str(directory / 'key.der'), '-keyform', 'DER', '-in', str(preimage)], check=True, capture_output=True).stdout.hex()
+            if suffix == 'invalid-signature':
+                signature = '00' * 64
+            proof = dict(statement=statement, signer=signer, signature=signature)
+            op = 120 + index
+            request = dict(correlation_id=cid(op), method='hub.install', target=TARGET,
+                           params=dict(initial=h_code, delegation=proof), context=ctx(ACTOR), timeout_ms=2000)
+            add('authority-delegation-' + suffix,
+                'Raw signed install proof with correct bindings but unauthorized signer or corrupt signature; valid target-signed setup and same-link read control.',
+                [send(request), method_refusal(op)] + quiescent_read(125 + index), state(s0))
+
     add('manage-read-missing-ticket', 'Omitting the ticket selects only absent non-ticket authority.',
         [send(read(43, TARGET)), match(error(43, 'permission_denied'))] + quiescent_read(54), baseline)
     add('manage-read-grant-is-not-write',
