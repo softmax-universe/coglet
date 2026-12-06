@@ -39,6 +39,9 @@ const CASES: &[&str] = &[
     "manage-read-actor-isolation",
     "manage-read-ended-ticket",
     "manage-read-missing-ticket",
+    "manage-read-expired-scope",
+    "manage-read-stale-generation-scope",
+    "manage-read-revoked-grant",
     "manage-read-grant-is-not-write",
     "manage-write-stale-snapshot",
     "manage-status-scoped-allowed",
@@ -57,6 +60,8 @@ const CASES: &[&str] = &[
 const TICKET_66: &str = "66666666666666666666666666666666";
 const TICKET_77: &str = "77777777777777777777777777777777";
 const TICKET_88: &str = "88888888888888888888888888888888";
+const TICKET_AA: &str = "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa";
+const TICKET_BB: &str = "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb";
 const METHODS: [&str; 9] = [
     "manage.patch",
     "hub.install",
@@ -243,6 +248,39 @@ async fn main() -> Result<(), Error> {
         actor: target.clone(),
         ticket: Some(TICKET_88.into()),
     })?;
+    // Authority-lifetime controls: a scope whose own expiry is exactly NOW and one
+    // pinned at a stale generation are genuinely provisioned (peer grants live),
+    // then refused by the real intersection at dispatch. No ticket is ended.
+    let expired: Vec<Grant> = grants
+        .iter()
+        .map(|g| Grant {
+            expires: NOW,
+            ..g.clone()
+        })
+        .collect();
+    grant_for(
+        &authority,
+        hub,
+        &expired,
+        &["manage.read"],
+        &target,
+        Some(TICKET_AA),
+    )?;
+    let stale: Vec<Grant> = grants
+        .iter()
+        .map(|g| Grant {
+            generation: 6,
+            ..g.clone()
+        })
+        .collect();
+    grant_for(
+        &authority,
+        hub,
+        &stale,
+        &["manage.read"],
+        &target,
+        Some(TICKET_BB),
+    )?;
     authority.accept_delegation(hub, device, &target, &delegation, || Some(NOW))?;
     let config = DeviceConfig {
         hub,
@@ -346,6 +384,15 @@ async fn main() -> Result<(), Error> {
             .lock()
             .map_err(|_| "poisoned runtime")?
             .managed_start()?;
+    }
+    if case == "manage-read-revoked-grant" {
+        // Real durable grant tombstone at a strictly higher generation, applied
+        // through the authority API after install; the live handler must refuse
+        // on its very next check (existing sessions are not a cached capability).
+        let mut db = rusqlite::Connection::open(&authority_path)?;
+        let tx = db.transaction_with_behavior(rusqlite::TransactionBehavior::Immediate)?;
+        Authority::revoke_grant_in(&tx, hub, "manage.read", Some(&target), 8)?;
+        tx.commit()?;
     }
     let original_wal = root
         .path()

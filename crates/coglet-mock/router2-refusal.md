@@ -89,6 +89,17 @@ and final grants/enrollment are independently checked. These wrong-direction
 cases intentionally do NOT claim authorized manage execution, grant-generation
 or delegated-authority proof, WAL/native execution or Kernel sender dispatch.
 
+Three further manage.read authority-lifetime controls run through the actual
+DeviceHandler on both backends (`manage-read-expired-scope`,
+`manage-read-stale-generation-scope`, `manage-read-revoked-grant`). Each denial
+must be the non-disclosing `permission_denied`, followed by a successful actor
+control read/status on the same link. Expired scope: genuinely provisioned with its
+own expiry equal to the authority time. Stale generation: provisioned at
+generation 6 against pinned 7. Revoked grant: a durable tombstone at generation 8
+is committed through `Authority::revoke_grant_in` after install, with the live
+handler refusing on its next check. Delegation revocation and delegated-signer
+controls are still not covered.
+
 `removed-method-and-version-refusal` stays in `additional_pending`. The current
 typed removed-Git/cutoff refusals qualify those specific vectors, not the whole
 group. Still needed: further delegated and grant-generation/expiry/revocation

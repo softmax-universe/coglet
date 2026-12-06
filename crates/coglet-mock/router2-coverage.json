@@ -408,6 +408,9 @@
     "refusal-router-alias-step-missing-clock",
     "refusal-router-alias-write-before-cutoff",
     "refusal-router-alias-write-cutoff",
-    "refusal-router-alias-write-missing-clock"
+    "refusal-router-alias-write-missing-clock",
+    "manage-read-expired-scope",
+    "manage-read-stale-generation-scope",
+    "manage-read-revoked-grant"
   ]
 }

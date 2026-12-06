@@ -132,6 +132,15 @@ COGLET_FIXTURE_IMPLEMENTATION = "reference"
 [implementations.fixtures."hub2.manage-read-ended-ticket".env]
 COGLET_FIXTURE_IMPLEMENTATION = "reference"
 
+[implementations.fixtures."hub2.manage-read-expired-scope".env]
+COGLET_FIXTURE_IMPLEMENTATION = "reference"
+
+[implementations.fixtures."hub2.manage-read-stale-generation-scope".env]
+COGLET_FIXTURE_IMPLEMENTATION = "reference"
+
+[implementations.fixtures."hub2.manage-read-revoked-grant".env]
+COGLET_FIXTURE_IMPLEMENTATION = "reference"
+
 [implementations.fixtures."hub2.manage-read-grant-is-not-write".env]
 COGLET_FIXTURE_IMPLEMENTATION = "reference"
 
@@ -495,6 +504,15 @@ COGLET_FIXTURE_IMPLEMENTATION = "mock"
 COGLET_FIXTURE_IMPLEMENTATION = "mock"
 
 [implementations.fixtures."hub2.manage-read-ended-ticket".env]
+COGLET_FIXTURE_IMPLEMENTATION = "mock"
+
+[implementations.fixtures."hub2.manage-read-expired-scope".env]
+COGLET_FIXTURE_IMPLEMENTATION = "mock"
+
+[implementations.fixtures."hub2.manage-read-stale-generation-scope".env]
+COGLET_FIXTURE_IMPLEMENTATION = "mock"
+
+[implementations.fixtures."hub2.manage-read-revoked-grant".env]
 COGLET_FIXTURE_IMPLEMENTATION = "mock"
 
 [implementations.fixtures."hub2.manage-read-grant-is-not-write".env]

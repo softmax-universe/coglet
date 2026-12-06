@@ -28,6 +28,7 @@ TARGET = 'coglet:ed4928c628d1c2c6eae90338905995612959273a5c63f93636c14614ac8737d
 FOREIGN = 'hub:ca93ac1705187071d67b83c7ff0efe8108e8ec4530575d7726879333dbdabe7c'
 ACTOR = 'hub:' + HUB
 T66, T77, T88 = '66' * 16, '77' * 16, '88' * 16
+TAA, TBB = 'aa' * 16, 'bb' * 16
 DATA = '/data/test.txt'
 NOTE = '/data/notes/note.txt'  # hub-write-path admits only [a-zA-Z0-9_./-]
 NOTE_TEXT = 'héllo\n"quoted" \\ backslash'
@@ -177,6 +178,15 @@ def generate():
         [send(read(41, TARGET, T77)), match(error(41, 'permission_denied'))] + quiescent_read(52), baseline)
     add('manage-read-ended-ticket', 'A provisioned then ended ticket is permission_denied before disclosure.',
         [send(read(42, TARGET, T88)), match(error(42, 'permission_denied'))] + quiescent_read(53), baseline)
+    add('manage-read-expired-scope',
+        'A genuinely provisioned scope whose own expiry equals the authority time is permission_denied; unchanged state, actor read still works.',
+        [send(read(61, TARGET, TAA)), match(error(61, 'permission_denied'))] + quiescent_read(62), baseline)
+    add('manage-read-stale-generation-scope',
+        'A genuinely provisioned scope at a stale grant generation is permission_denied; unchanged state, actor read still works.',
+        [send(read(63, TARGET, TBB)), match(error(63, 'permission_denied'))] + quiescent_read(64), baseline)
+    add('manage-read-revoked-grant',
+        'After a durable higher-generation tombstone of manage.read, a previously valid scoped ticket is permission_denied on the live link; unrevoked hub.status still works.',
+        [send(read(65, TARGET, T66)), match(error(65, 'permission_denied'))] + status_ok(66, ACTOR, None), baseline)
     add('manage-read-missing-ticket', 'Omitting the ticket selects only absent non-ticket authority.',
         [send(read(43, TARGET)), match(error(43, 'permission_denied'))] + quiescent_read(54), baseline)
     add('manage-read-grant-is-not-write',

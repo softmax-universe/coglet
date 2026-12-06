@@ -1,0 +1,60 @@
+{
+  "name": "manage-read-revoked-grant",
+  "peer_role": "hub",
+  "fixtures": [
+    "hub2.manage-read-revoked-grant"
+  ],
+  "description": "After a durable higher-generation tombstone of manage.read, a previously valid scoped ticket is permission_denied on the live link; unrevoked hub.status still works.",
+  "timeout_ms": 20000,
+  "steps": [
+    {
+      "send": {
+        "correlation_id": "41414141414141414141414141414141",
+        "method": "manage.read",
+        "target": "coglet:ed4928c628d1c2c6eae90338905995612959273a5c63f93636c14614ac8737d1",
+        "params": {
+          "path": "/data/test.txt",
+          "offset": 0,
+          "limit": 64
+        },
+        "context": {
+          "actor": "coglet:ed4928c628d1c2c6eae90338905995612959273a5c63f93636c14614ac8737d1",
+          "ticket": "66666666666666666666666666666666"
+        },
+        "timeout_ms": 2000
+      }
+    },
+    {
+      "match": {
+        "correlation_id": "41414141414141414141414141414141",
+        "type": "error",
+        "error.code": "permission_denied"
+      },
+      "within_ms": 8000
+    },
+    {
+      "send": {
+        "correlation_id": "42424242424242424242424242424242",
+        "method": "hub.status",
+        "target": "coglet:ed4928c628d1c2c6eae90338905995612959273a5c63f93636c14614ac8737d1",
+        "params": {},
+        "context": {
+          "actor": "hub:8139770ea87d175f56a35466c34c7ecccb8d8a91b4ee37a25df60f5b8fc9b394"
+        },
+        "timeout_ms": 2000
+      }
+    },
+    {
+      "match": {
+        "correlation_id": "42424242424242424242424242424242",
+        "type": "reply",
+        "result.state": "stopped",
+        "result.pending": 0,
+        "result.step": 0,
+        "result.generation": 5,
+        "result.live_tree": "4f36b9be5668d4494dcec75adb0132d1b1bf51ed4a8f96f8893cd9cd5073acb5"
+      },
+      "within_ms": 8000
+    }
+  ]
+}
