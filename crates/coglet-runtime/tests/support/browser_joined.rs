@@ -534,6 +534,13 @@ async fn browser_face_intent_report_tests() {
     ))
     .await;
 }
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+#[ignore = "requires both compiled consumers; original report delivery currency only"]
+async fn browser_installed_report_delivery_tests() {
+    for mode in ["delivery-report-expiry", "delivery-report-epoch"] {
+        run_compiled_browser_case(Some(&json!({"with_face":true,"face_mode":mode}))).await;
+    }
+}
 /// FaceAsyncAcknowledgementTests: actual execution finishes while Face waits;
 /// its original timer wins before receiver delivery, with no started result or
 /// replacement success from the later authenticated joined outcome.
@@ -1748,6 +1755,18 @@ async fn run_compiled_browser_case(fault: Option<&Value>) {
                 }
                 face.check_timeout(&report);
                 assert!(!a.work_browser_report_acknowledged(id).unwrap());
+                return;
+            }
+            if face_mode.starts_with("delivery-report-") {
+                face.check_delivery_fence(
+                    &report,
+                    &mut a,
+                    &wa,
+                    &service,
+                    &registration,
+                    &router,
+                    &browser,
+                );
                 return;
             }
             let saved = face.check_terminal(

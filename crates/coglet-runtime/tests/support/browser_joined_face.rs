@@ -245,6 +245,79 @@ impl FaceOrigin {
         }
     }
     #[allow(clippy::too_many_arguments)]
+    pub fn check_delivery_fence(
+        &self,
+        report: &Value,
+        store: &mut Store,
+        w: &Witness,
+        executor: &RuntimeService,
+        registration: &coglet_runtime::browser_work::BrowserRegistration,
+        executor_router: &SurfaceSession,
+        browser: &SurfaceSession,
+    ) {
+        let id = report["request"].as_str().unwrap();
+        let event = store
+            .work_browser_retain_delivery(
+                WorkRole::Origin,
+                w,
+                id,
+                &self.router,
+                &AdapterNow {
+                    adapter_us: Some(207),
+                    work: clock(206),
+                },
+            )
+            .unwrap();
+        if self.mode == "delivery-report-epoch" {
+            store
+                .work_adapter_pin_epoch(&AdapterEpoch {
+                    surface: self.router.surface().into(),
+                    role: WorkRole::Origin,
+                    coglet: w.target.clone(),
+                    grant_epoch: 2,
+                    expires_us: 60_000_000,
+                    witness: WitnessPin::of(w),
+                })
+                .unwrap();
+        }
+        let mut origin = self.shared.lock().unwrap();
+        assert!(
+            store
+                .work_browser_deliver_report(
+                    w,
+                    id,
+                    executor,
+                    registration,
+                    executor_router,
+                    browser,
+                    &mut origin,
+                    &self.router,
+                    || AdapterNow {
+                        adapter_us: Some(if self.mode == "delivery-report-expiry" {
+                            60_000_000
+                        } else {
+                            207
+                        }),
+                        work: clock(206)
+                    },
+                    || Ok(207)
+                )
+                .is_err()
+        );
+        assert!(
+            origin.browser_report_receipt(id).is_err(),
+            "current delivery epoch/expiry checked in report receiver writer"
+        );
+        assert_eq!(
+            store
+                .work_browser_delivery(WorkRole::Origin, id)
+                .unwrap()
+                .unwrap(),
+            event
+        );
+        assert!(!store.work_browser_report_acknowledged(id).unwrap());
+    }
+    #[allow(clippy::too_many_arguments)]
     pub fn check_terminal(
         &mut self,
         report: &Value,
