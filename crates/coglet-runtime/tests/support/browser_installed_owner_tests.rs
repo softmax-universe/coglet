@@ -52,7 +52,12 @@ fn wire(
     let bytes = coglet_runtime::cbor(&message).unwrap();
     peer.write_all(&(bytes.len() as u32).to_be_bytes()).unwrap();
     peer.write_all(&bytes).unwrap();
-    assert!(browser.poll_receive().unwrap().is_ready());
+    assert!(
+        browser
+            .poll_receive()
+            .unwrap_or_else(|e| panic!("{} admission: {e}", message["type"]))
+            .is_ready()
+    );
     assert!(browser.poll_control().unwrap().is_ready());
 }
 #[allow(clippy::too_many_arguments)]
