@@ -1,6 +1,8 @@
 //! Trusted-local completed session owner. Never renews or executes old intents.
 //! Not a peer/provider adapter; results remain local-only.
 use super::*;
+mod child_work;
+pub use child_work::ChildWorkEntry;
 use coglet_hub::memory_boundary::{SessionHead, SessionRequest};
 #[cfg(unix)]
 use std::os::unix::fs::{MetadataExt, OpenOptionsExt, PermissionsExt};

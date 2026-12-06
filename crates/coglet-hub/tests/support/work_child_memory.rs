@@ -5,9 +5,17 @@ use coglet_hub::{
     memory_boundary::{
         AccessGrant, ActorSession, ActorWrite, Intent, Purpose, Record, RuntimePin, SourceBinding,
     },
-    work_router::{MemoryChildAttempt, MemoryChildPlan},
+    work_router::{MemoryChildAttempt, MemoryChildClock, MemoryChildPlan},
 };
 use sha2::{Digest, Sha256};
+
+fn child_now() -> MemoryChildClock {
+    MemoryChildClock {
+        unix_s: NOW.unix_s,
+        parent_logical_us: NOW.logical_us,
+        child_logical_us: NOW.logical_us,
+    }
+}
 
 struct Fixture {
     env: Env,
@@ -74,6 +82,7 @@ impl Fixture {
             Ingested::Request(id.into())
         );
         let plan = MemoryChildPlan {
+            child_deadline_us: 900_000,
             intent: Intent {
                 id: "e3".repeat(16),
                 command_digest: hex::encode(Sha256::digest(b"{}")),
@@ -127,7 +136,7 @@ impl Fixture {
                 &self.plan,
                 b"{}",
                 true,
-                || NOW,
+                child_now,
             )
             .map(|v| v.0)
     }
@@ -137,7 +146,14 @@ impl Fixture {
             &self.child,
             &self.request,
             true,
-            clock,
+            || {
+                let n = clock();
+                MemoryChildClock {
+                    unix_s: n.unix_s,
+                    parent_logical_us: n.logical_us,
+                    child_logical_us: NOW.logical_us,
+                }
+            },
         )
     }
     fn db(&self) -> rusqlite::Connection {
@@ -204,7 +220,7 @@ async fn two_targets_admit_consume_reopen_and_never_renew_attempt() {
                 &f.plan,
                 b"{}",
                 true,
-                || NOW
+                child_now
             )
             .is_err()
     );
@@ -235,7 +251,7 @@ async fn two_targets_admit_consume_reopen_and_never_renew_attempt() {
             &f.child,
             &f.request,
             true,
-            || NOW,
+            child_now,
         )
         .unwrap();
     assert_eq!(f.count("work_memory_children_consumed_v1"), 1);
@@ -277,7 +293,7 @@ async fn revoked_child_query_or_write_blocks_consumption() {
                     &f.child,
                     &f.request,
                     true,
-                    || NOW
+                    child_now
                 )
                 .is_err()
         );
@@ -379,7 +395,7 @@ async fn suppressed_consumption_and_audit_cannot_publish_capability() {
                     &f.child,
                     &f.request,
                     true,
-                    || NOW
+                    child_now
                 )
                 .is_err()
         );
@@ -507,7 +523,7 @@ async fn simultaneous_connections_admit_only_one_original_child_attempt() {
                 &f.plan,
                 b"{}",
                 true,
-                || NOW,
+                child_now,
             )
             .is_ok()
     };
@@ -576,7 +592,7 @@ async fn child_delegation_and_exact_operation_grant_are_independent() {
                     &f.child,
                     &f.request,
                     true,
-                    || NOW
+                    child_now
                 )
                 .is_err()
         );
@@ -627,4 +643,198 @@ async fn unqualified_child_cannot_bypass_success_but_unknown_failure_is_honest()
         "terminal parent forbids child continuation"
     );
     f.env.close().await;
+}
+#[tokio::test]
+async fn independent_child_clock_bounds_refuse_before_admission() {
+    for mode in 0..4 {
+        let f = Fixture::new("recall").await;
+        let clock = || {
+            let mut n = child_now();
+            match mode {
+                0 => n.unix_s = None,
+                1 => n.child_logical_us = None,
+                2 => n.unix_s = Some(f.plan.intent.deadline_unix_s),
+                _ => n.child_logical_us = Some(f.plan.child_deadline_us),
+            }
+            n
+        };
+        assert!(
+            f.env
+                .b()
+                .work_child_memory_admit(
+                    &f.env.b.witness,
+                    &f.child,
+                    &f.request,
+                    &f.plan,
+                    b"{}",
+                    true,
+                    clock
+                )
+                .is_err(),
+            "mode {mode}"
+        );
+        f.pristine();
+        assert_eq!(f.count("work_memory_child_clocks_v1"), 0);
+        f.env.close().await;
+    }
+}
+
+#[tokio::test]
+async fn independent_clock_high_water_survives_reopen_and_rejects_sql_rollback() {
+    let f = Fixture::new("recall").await;
+    f.admit().unwrap();
+    let mut later = child_now();
+    later.parent_logical_us = Some(NOW.logical_us.unwrap() + 10);
+    later.unix_s = Some(NOW.unix_s.unwrap() + 2);
+    later.child_logical_us = Some(NOW.logical_us.unwrap() + 30);
+    Store::open(&f.env.b.path)
+        .unwrap()
+        .work_child_memory_check(&f.env.b.witness, &f.child, &f.request, true, || later)
+        .unwrap();
+    for mode in 0..3 {
+        let mut rollback = later;
+        match mode {
+            0 => rollback.unix_s = NOW.unix_s,
+            1 => rollback.parent_logical_us = NOW.logical_us,
+            _ => rollback.child_logical_us = NOW.logical_us,
+        }
+        assert!(
+            Store::open(&f.env.b.path)
+                .unwrap()
+                .work_child_memory_check(&f.env.b.witness, &f.child, &f.request, true, || rollback)
+                .is_err(),
+            "mode {mode}"
+        );
+    }
+    for sql in [
+        "DELETE FROM work_memory_child_clocks_v1",
+        "INSERT OR REPLACE INTO work_memory_child_clocks_v1 SELECT * FROM work_memory_child_clocks_v1",
+        "UPDATE work_memory_child_clocks_v1 SET cl='0000000000000000'",
+        "UPDATE work_memory_child_clocks_v1 SET cl='fffffffffffffffz'",
+        "UPDATE work_memory_child_clocks_v1 SET request='different'",
+    ] {
+        assert!(f.db().execute_batch(sql).is_err(), "{sql}");
+    }
+    Store::open(&f.env.b.path)
+        .unwrap()
+        .work_child_memory_check(&f.env.b.witness, &f.child, &f.request, true, || later)
+        .unwrap();
+    f.env.close().await;
+}
+#[tokio::test]
+async fn raw_child_capsule_runtime_and_materialization_cannot_bypass_parent() {
+    for mode in ["live", "cancel", "expired", "parent-revoked"] {
+        let f = Fixture::new("recall").await;
+        f.admit().unwrap();
+        match mode {
+            "cancel" => {
+                f.db()
+                    .execute(
+                        "UPDATE work_router_items SET cancel=1 WHERE role='executor'",
+                        [],
+                    )
+                    .unwrap();
+            }
+            "expired" => {
+                f.env.b().work_router_expire(Some(1_000_001)).unwrap();
+            }
+            "parent-revoked" => {
+                f.env
+                    .b
+                    .authority
+                    .revoke_delegation(f.env.b.witness.hub, &f.env.b.witness.target)
+                    .unwrap();
+            }
+            _ => (),
+        }
+        {
+            let mut store = f.env.b();
+            let p = &f.plan;
+            assert!(
+                store
+                    .memory_capsule_read(&f.child, &p.intent, || Some(100))
+                    .is_err(),
+                "{mode}"
+            );
+            assert!(
+                store
+                    .memory_capsule_prepare(
+                        &f.child,
+                        &p.intent,
+                        &p.session.runtime.configuration,
+                        b"prepared",
+                        Some(100)
+                    )
+                    .is_err(),
+                "{mode}"
+            );
+            assert!(
+                store
+                    .memory_capsule_read_prepared(
+                        &f.child,
+                        &p.intent,
+                        &p.session.runtime.configuration,
+                        || Some(100)
+                    )
+                    .is_err(),
+                "{mode}"
+            );
+            assert!(
+                store
+                    .memory_runtime_installed(&f.child, &p.intent, &p.session.runtime, Some(100))
+                    .is_err(),
+                "{mode}"
+            );
+            assert!(
+                store
+                    .memory_runtime_begin(&f.child, &p.intent, &p.session.runtime, Some(100))
+                    .is_err(),
+                "{mode}"
+            );
+            assert!(
+                store
+                    .memory_runtime_complete(
+                        &f.child,
+                        &p.intent,
+                        &p.session.runtime,
+                        &p.session.runtime,
+                        Some(100)
+                    )
+                    .is_err(),
+                "{mode}"
+            );
+            assert!(
+                store
+                    .memory_runtime_expected(&f.child, &p.intent, Some(100))
+                    .is_err(),
+                "{mode}"
+            );
+            assert!(
+                store
+                    .memory_publication(&f.child, &p.intent, Some(100))
+                    .is_err(),
+                "{mode}"
+            );
+            let called = std::cell::Cell::new(false);
+            assert!(
+                store
+                    .memory_materialize(
+                        &f.child,
+                        &p.intent,
+                        &[],
+                        || Some(100),
+                        || {
+                            called.set(true);
+                            Ok(())
+                        }
+                    )
+                    .is_err(),
+                "{mode}"
+            );
+            assert!(!called.get());
+        }
+        assert_eq!(f.count("scoped_memory_runtime"), 1, "{mode}");
+        assert_eq!(f.count("scoped_memory_capsule_prepared_v1"), 0, "{mode}");
+        f.env.close().await;
+    }
 }

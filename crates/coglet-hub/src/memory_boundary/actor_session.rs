@@ -164,6 +164,7 @@ impl Store {
         let tx = self
             .db
             .transaction_with_behavior(TransactionBehavior::Immediate)?;
+        refuse_child_target(&tx, &w.target)?;
         let work: bool = tx.query_row(
             "SELECT EXISTS(SELECT 1 FROM work_memory_attempts_v1 WHERE target=?1 AND operation=?2) OR EXISTS(SELECT 1 FROM work_memory_children_v1 WHERE target=?1 AND operation=?2)",
             params![w.target, i.id],
@@ -363,6 +364,7 @@ pub(crate) fn history_tx(
     r: &SessionRequest,
     now: Option<u64>,
 ) -> Result<Vec<CompletedEpoch>> {
+    refuse_child_target(tx, &w.target)?;
     let current = fresh(tx, w, r, now)?;
     completed_tx(tx, w, &current)
 }
@@ -765,6 +767,7 @@ impl Store {
         let tx = self
             .db
             .transaction_with_behavior(TransactionBehavior::Immediate)?;
+        refuse_child_target(&tx, &w.target)?;
         let current = fresh_mode(&tx, w, r, clock(), true)?;
         let history = completed_mode(&tx, w, &current, true)?;
         let head = history.last().ok_or(Error::Denied)?;
@@ -800,6 +803,7 @@ impl Store {
         let tx = self
             .db
             .transaction_with_behavior(TransactionBehavior::Immediate)?;
+        refuse_child_target(&tx, &w.target)?;
         fresh_mode(&tx, w, r, clock(), true)?;
         let (entries, _) = chain(&tx, &w.target, false)?;
         let e = entries.last().ok_or(Error::Denied)?;
@@ -874,6 +878,7 @@ impl Store {
         let tx = self
             .db
             .transaction_with_behavior(TransactionBehavior::Immediate)?;
+        refuse_child_target(&tx, &w.target)?;
         fresh(&tx, w, r, now)?;
         audit(
             &tx,
@@ -895,6 +900,7 @@ impl Store {
         let tx = self
             .db
             .transaction_with_behavior(TransactionBehavior::Immediate)?;
+        refuse_child_target(&tx, &w.target)?;
         let current = fresh(&tx, w, r, clock())?;
         let result = completed_tx(&tx, w, &current)?;
         fresh(&tx, w, r, clock())?;

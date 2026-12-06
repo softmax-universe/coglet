@@ -478,3 +478,30 @@ policy for new writes. Do not alter retained budget rows or delete old WALs.
 
 Regression selector:
 `compiled_session_aborted_head_recovery_preserves_receipts_and_wal_then_advances`.
+## Independently authenticated child Work entry (inactive)
+
+Required invariant: original parent Work and independently granted child keep
+separate Witnesses/targets/command IDs and runtime logical clocks. Both grant
+checks use one trusted Unix observation at the sole Store/Authority receiver,
+retaining its existing global rollback fence. The child's logical deadline and
+per-role logical high-water are durable in the original Store.
+
+Suggested mechanism: `session::ChildWorkEntry` is an unsafe authenticated-local
+embedding boundary. `execute_initial` runs fresh recall/ask memory children;
+`execute_remember_initial` is a typed ONE-write planner with NO query command.
+Original remember is never rewritten into ask. Existing public QueryPlan
+constructors retain their previous command/configuration bytes. Preparation/WAL
+install and compiled step/full-WAL replay/completion hold the same IMMEDIATE
+writer as both current Witness checks. Installation consumes live execution
+custody and returns a move-only installed owner; run consumes it. Failed install
+or completion never produces a retry capability. Raw public capsule/runtime,
+materialization and historical-session entry points reject child-owned targets;
+legacy continuation cannot adopt their old commands or mount their WALs.
+
+The entry returns ONLY `()`, never result text, candidates, a Session, a receipt
+capability or parent success. No installed service calls it. Fresh epoch-zero
+proof is not preserved installed-session continuation, native fast-loop,
+provider/disclosure union, authenticated receipt join, remote request admission,
+hosted rollout or full ask/remember/recall acceptance. Existing private/provider
+and direct-success guards remain closed. Existing installed roots cannot be
+reset or adopted by this fresh entry.

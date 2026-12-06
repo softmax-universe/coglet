@@ -108,6 +108,7 @@ impl Store {
         let tx = self
             .db
             .transaction_with_behavior(TransactionBehavior::Immediate)?;
+        refuse_child_target(&tx, &w.target)?;
         let receipt = actor_write_admit_tx(&tx, w, write, now, continuation, !continuation)?;
         tx.commit()?;
         Ok(receipt)

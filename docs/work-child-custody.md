@@ -61,8 +61,24 @@ exports recalled text. ProviderDisclosure requires its own exact provider and
 full union under current authority at every real socket poll. A child receipt
 never grants provider access, private report return, or peering disclosure.
 
-This initial metadata-only custody layer passes NO private bytes between targets
-and has no result getter, provider dispatch or success-completion API. A later
+This custody layer passes NO private bytes between targets and has no result
+getter, provider dispatch or success-completion API. Trusted-local fresh-child
+execution now joins both Witnesses in the same writer for preparation, WAL
+installation, unresolved begin and compiled step/full-WAL replay/completion. Its
+unsafe Store callbacks are restricted to the reviewed embedding and are NOT
+execution receipts. The compiled entry returns only `()`; its typed remember planner emits exactly
+one write and NO query. Raw public capsule/runtime/materialization/session entry
+points conservatively reject child-owned targets, even with valid child grants.
+Only combined transaction-local helpers may enter that custody. Existing Session
+continuation, authenticated child receipts and installed routing remain unqualified.
+Parent and child logical epochs/deadlines remain independent. Both Witnesses
+must use ONE trusted Unix observation at the sole Store/Authority receiver per
+sample: its pre-existing global Unix high-water cannot accept separate wall-clock
+observations interleaved in one transaction. This is an explicit typed clock API,
+not a max/normalization of one runtime's wall time into another. No remote Unix
+reading is an authority clock. The child's logical deadline is immutable in the
+binding. Fixed-width uint64 high-water rows
+in the same Store prohibit rollback across committed phases and reopen. A later
 source-to-destination handoff must independently authorize the destination and
 append the complete inherited source dependency union in its durable custody
 BEFORE materializing readable bytes. Bind input/result provenance to both original

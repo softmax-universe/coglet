@@ -52,7 +52,10 @@ pub use adapter::{
     ActOutcome, ActionRecord, AdapterEpoch, AdapterNow, MAX_ACTION_AHEAD_US, MAX_ACTIONS,
     MAX_ENVELOPE_BYTES, MAX_EPOCHS, MAX_SEQ_RESERVE, MAX_SURFACES,
 };
-pub use child_memory::{MemoryChildAttempt, MemoryChildExecution, MemoryChildPlan};
+pub use child_memory::{
+    MemoryChildAttempt, MemoryChildClock, MemoryChildExecution, MemoryChildInstalled,
+    MemoryChildPlan,
+};
 pub use memory_executor::{
     CompletedMemoryDelivery, CompletedMemoryInbox, MemoryAttempt, MemoryExecution, MemoryFinish,
     completed_memory_inbox,

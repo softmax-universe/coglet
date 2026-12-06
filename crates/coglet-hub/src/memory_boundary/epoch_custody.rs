@@ -133,6 +133,7 @@ impl Store {
         let tx = self
             .db
             .transaction_with_behavior(TransactionBehavior::Immediate)?;
+        refuse_child_target(&tx, &w.target)?;
         let o = observe(&tx, w, &i.purpose, now, &[])?;
         if now.is_none_or(|n| n >= i.deadline_unix_s) {
             return Err(Error::Denied);
@@ -162,6 +163,7 @@ impl Store {
         let tx = self
             .db
             .transaction_with_behavior(TransactionBehavior::Immediate)?;
+        refuse_child_target(&tx, &w.target)?;
         if action == 0 {
             refuse_session_managed(&tx, &w.target)?;
         }
@@ -190,6 +192,7 @@ impl Store {
         let tx = self
             .db
             .transaction_with_behavior(TransactionBehavior::Immediate)?;
+        refuse_child_target(&tx, &w.target)?;
         refuse_session_managed(&tx, &w.target)?;
         let mut receipts = Vec::new();
         for write in writes {

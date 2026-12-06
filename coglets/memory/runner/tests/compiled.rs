@@ -21,6 +21,9 @@ mod actor_persist;
 mod atomic_entry;
 #[path = "support/child_legacy.rs"]
 mod child_legacy;
+#[cfg(unix)]
+#[path = "support/child_work.rs"]
+mod child_work;
 #[path = "support/preparation.rs"]
 mod preparation;
 #[cfg(unix)]

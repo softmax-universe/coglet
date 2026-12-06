@@ -241,6 +241,17 @@ fn encode<T: Serialize>(v: &T) -> Result<String> {
 fn decode<T: serde::de::DeserializeOwned>(s: &str) -> Result<T> {
     Ok(serde_json::from_str(s)?)
 }
+/// Legacy public command/runtime/disclosure APIs cannot adopt a child-owned
+/// target. Only reviewed transaction-local combined APIs may enter its custody.
+fn refuse_child_target(tx: &Transaction<'_>, target: &str) -> Result<()> {
+    let owned: bool = tx.query_row(
+        "SELECT EXISTS(SELECT 1 FROM work_memory_children_v1 WHERE target=?1)",
+        [target],
+        |r| r.get(0),
+    )?;
+    if owned { Err(Error::Denied) } else { Ok(()) }
+}
+
 pub(crate) fn clock(tx: &Transaction<'_>, now: Option<u64>) -> Result<u64> {
     // Fence before ANY read even when invoked with a Deferred transaction.
     tx.execute("UPDATE scoped_memory_clock SET high=high WHERE 0", [])?;
@@ -540,6 +551,7 @@ impl Store {
         let tx = self
             .db
             .transaction_with_behavior(TransactionBehavior::Immediate)?;
+        refuse_child_target(&tx, &w.target)?;
         let o = observe(&tx, w, &i.purpose, now, &[])?;
         if now.is_none_or(|n| n >= i.deadline_unix_s) {
             return Err(Error::Denied);
@@ -589,6 +601,7 @@ impl Store {
         let tx = self
             .db
             .transaction_with_behavior(TransactionBehavior::Immediate)?;
+        refuse_child_target(&tx, &w.target)?;
         let check = |now: Option<u64>| -> Result<Observation> {
             let o = observe(&tx, w, &i.purpose, now, &[])?;
             if now.is_none_or(|n| n >= i.deadline_unix_s) {
@@ -658,6 +671,7 @@ impl Store {
         let tx = self
             .db
             .transaction_with_behavior(TransactionBehavior::Immediate)?;
+        refuse_child_target(&tx, &w.target)?;
         // Exact provisioned binding + current grant for this actor/target.
         let o = observe(
             &tx,

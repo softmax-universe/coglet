@@ -1,7 +1,53 @@
-//! Independently granted, metadata-only child admission (work-child-custody.md).
-//! Not an executor, private-data handoff, provider path or successful Work join.
+//! Independently granted child custody (work-child-custody.md).
+//! Local runtime boundaries exist; no private-data handoff/provider/Work-success API.
 //! No configuration or installed serving path calls this opt-in Store API yet.
 use super::*;
+mod execution;
+
+/// Independent trusted receiving-runtime observations. Neither epoch is derived
+/// from the other or recovered from a persisted envelope.
+#[derive(Clone, Copy, Default)]
+pub struct MemoryChildClock {
+    /// One trusted wall observation at the sole Authority/Store receiver. The
+    /// existing global Unix high-water is shared by BOTH Witness validations.
+    pub unix_s: Option<u64>,
+    pub parent_logical_us: Option<u64>,
+    pub child_logical_us: Option<u64>,
+}
+impl MemoryChildClock {
+    fn parent(self) -> WorkClock {
+        WorkClock {
+            unix_s: self.unix_s,
+            logical_us: self.parent_logical_us,
+        }
+    }
+    fn child(self) -> WorkClock {
+        WorkClock {
+            unix_s: self.unix_s,
+            logical_us: self.child_logical_us,
+        }
+    }
+}
+
+fn monotonic(clock: impl Fn() -> MemoryChildClock) -> impl Fn() -> MemoryChildClock {
+    let high = std::cell::Cell::new(None::<MemoryChildClock>);
+    move || {
+        let next = clock();
+        let invalid = |c: WorkClock| c.unix_s.is_none() || c.logical_us.is_none();
+        let backwards =
+            |a: WorkClock, b: WorkClock| a.unix_s < b.unix_s || a.logical_us < b.logical_us;
+        if invalid(next.parent())
+            || invalid(next.child())
+            || high.get().is_some_and(|old| {
+                backwards(next.parent(), old.parent()) || backwards(next.child(), old.child())
+            })
+        {
+            return MemoryChildClock::default();
+        }
+        high.set(Some(next));
+        next
+    }
+}
 use crate::memory_boundary::{
     self as memory, ActorSession, ActorWrite, Intent, Record, SourceBinding, WriteReceipt,
 };
@@ -14,6 +60,7 @@ const MAX_METADATA_BYTES: i64 = 128 * 1024 * 1024;
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct MemoryChildPlan {
+    pub child_deadline_us: u64,
     pub intent: Intent,
     pub session: ActorSession,
     pub writes: Vec<ActorWrite>,
@@ -41,14 +88,19 @@ pub struct MemoryChildAttempt {
     request: String,
     binding: String,
 }
-/// Consumed original custody; deliberately no execution or result accessor yet.
-/// A later runner must join both live Witnesses at every actual effect boundary.
+/// Consumed original custody. Execution requires the trusted-local combined
+/// writer APIs; no result accessor, receipt capability or parent success authority.
 /// ```compile_fail
 /// use coglet_hub::work_router::MemoryChildExecution;
 /// fn reconstruct() { let _ = MemoryChildExecution {}; }
 /// ```
 pub struct MemoryChildExecution {
-    _attempt: MemoryChildAttempt,
+    attempt: MemoryChildAttempt,
+}
+
+/// Move-only installed child owner. Failed installation never returns it.
+pub struct MemoryChildInstalled {
+    execution: MemoryChildExecution,
 }
 
 pub(super) fn initialize(db: &Connection) -> Result<()> {
@@ -64,6 +116,7 @@ pub(super) fn initialize(db: &Connection) -> Result<()> {
         CREATE TRIGGER IF NOT EXISTS work_memory_children_consumed_u BEFORE UPDATE ON work_memory_children_consumed_v1 BEGIN SELECT RAISE(ABORT,'immutable child consumption'); END;
         CREATE TRIGGER IF NOT EXISTS work_memory_children_consumed_d BEFORE DELETE ON work_memory_children_consumed_v1 BEGIN SELECT RAISE(ABORT,'immutable child consumption'); END;
         CREATE TRIGGER IF NOT EXISTS work_memory_children_consumed_i BEFORE INSERT ON work_memory_children_consumed_v1 WHEN EXISTS(SELECT 1 FROM work_memory_children_consumed_v1 WHERE request=NEW.request) BEGIN SELECT RAISE(ABORT,'immutable child consumption'); END;")?;
+    execution::initialize(db)?;
     Ok(())
 }
 fn one(n: usize) -> Result<()> {
@@ -133,11 +186,11 @@ fn gate(
     child: &Witness,
     request: &Value,
     authority: bool,
-    now: WorkClock,
+    now: MemoryChildClock,
 ) -> Result<(Item, WorkLink)> {
     identities(parent, child)?;
     let id = field(request, "request")?;
-    let result = memory_executor::gate(tx, parent, id, request, authority, now, false)?;
+    let result = memory_executor::gate(tx, parent, id, request, authority, now.parent(), false)?;
     check_witness(tx, &WitnessPin::of(child), Some(child), now.unix_s)?;
     Ok(result)
 }
@@ -147,7 +200,7 @@ fn retained(
     child: &Witness,
     request: &Value,
     authority: bool,
-    now: WorkClock,
+    now: MemoryChildClock,
 ) -> Result<(String, Binding)> {
     let (_, link) = gate(tx, parent, child, request, authority, now)?;
     let body: String = tx.query_row("SELECT body FROM work_memory_children_v1 WHERE request=?1 AND target=?2 AND length(CAST(body AS BLOB))<=?3", params![field(request,"request")?,child.target,MAX_BINDING_BYTES as i64], |r|r.get(0)).optional()?.ok_or(Error::Denied)?;
@@ -160,6 +213,7 @@ fn retained(
         return Err(Error::Denied);
     }
     shape(request, &binding.plan)?;
+    execution::clocks(tx, request, &binding.plan, now, false)?;
     memory::actor_session::check_original_tx(tx, child, &binding.plan.intent, now.unix_s)?;
     memory::actor_session::check_new_authority_tx(
         tx,
@@ -173,7 +227,7 @@ fn retained(
 impl Store {
     /// Bind parent custody and independently granted child actor admission in ONE
     /// writer. No command can adopt an existing actor intent or uncertain session.
-    /// This admits metadata only, never installs/steps a guest or exports data.
+    /// This admission itself never installs/steps a guest or exports data.
     #[allow(clippy::too_many_arguments)]
     pub fn work_child_memory_admit(
         &mut self,
@@ -183,10 +237,10 @@ impl Store {
         plan: &MemoryChildPlan,
         command: &[u8],
         authority: bool,
-        clock: impl Fn() -> WorkClock,
+        clock: impl Fn() -> MemoryChildClock,
     ) -> Result<(MemoryChildAttempt, Vec<WriteReceipt>)> {
         shape(request, plan)?;
-        let clock = memory_executor::monotonic(clock);
+        let clock = monotonic(clock);
         let tx = self
             .db
             .transaction_with_behavior(TransactionBehavior::Immediate)?;
@@ -219,6 +273,7 @@ impl Store {
             "INSERT INTO work_memory_children_v1 VALUES(?1,?2,?3,?4)",
             params![id, child.target, plan.intent.id, binding],
         )?)?;
+        execution::clocks(&tx, request, plan, first, true)?;
         let receipts = memory::actor_session::admit_records_tx(
             &tx,
             child,
@@ -252,9 +307,9 @@ impl Store {
         child: &Witness,
         request: &Value,
         authority: bool,
-        clock: impl Fn() -> WorkClock,
+        clock: impl Fn() -> MemoryChildClock,
     ) -> Result<()> {
-        let clock = memory_executor::monotonic(clock);
+        let clock = monotonic(clock);
         let tx = self
             .db
             .transaction_with_behavior(TransactionBehavior::Immediate)?;
@@ -268,7 +323,7 @@ impl Store {
         Ok(())
     }
     /// Consume exactly once. Failure/drop never mints another live capability.
-    /// No native executor exists for this token yet; possession permits no I/O.
+    /// Possession alone permits no I/O; combined runtime boundaries reauthorize it.
     pub fn work_child_memory_consume(
         &mut self,
         attempt: MemoryChildAttempt,
@@ -276,9 +331,9 @@ impl Store {
         child: &Witness,
         request: &Value,
         authority: bool,
-        clock: impl Fn() -> WorkClock,
+        clock: impl Fn() -> MemoryChildClock,
     ) -> Result<MemoryChildExecution> {
-        let clock = memory_executor::monotonic(clock);
+        let clock = monotonic(clock);
         let tx = self
             .db
             .transaction_with_behavior(TransactionBehavior::Immediate)?;
@@ -296,6 +351,6 @@ impl Store {
         )?;
         retained(&tx, parent, child, request, authority, clock())?;
         tx.commit()?;
-        Ok(MemoryChildExecution { _attempt: attempt })
+        Ok(MemoryChildExecution { attempt })
     }
 }

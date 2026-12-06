@@ -109,6 +109,40 @@ pub(super) fn command(
     }
     Ok((guest, bytes))
 }
+pub(crate) fn prepare_tx(
+    tx: &Transaction<'_>,
+    w: &Witness,
+    i: &Intent,
+    configuration: &str,
+    bytes: &[u8],
+    now: Option<u64>,
+) -> Result<()> {
+    size(bytes)?;
+    if !valid("hub-hash", configuration) {
+        return Err(Error::Invalid);
+    }
+    let hash = digest(bytes);
+    let original = live(tx, w, i, now)?;
+    command(tx, w, i, &original)?;
+    let old: Option<PreparedRow> = tx.query_row("SELECT admitted_digest,configuration,digest,bytes FROM scoped_memory_capsule_prepared_v1 WHERE target=?1 AND key=?2 AND length(bytes) BETWEEN 1 AND ?3", params![w.target,i.id,MAX_CAPSULE_BYTES as i64], |r| Ok((r.get(0)?,r.get(1)?,r.get(2)?,r.get(3)?))).optional()?;
+    match old {
+        Some((a, c, h, b))
+            if a == i.command_digest && c == configuration && h == hash && b == bytes => {}
+        Some(_) => return Err(Error::Denied),
+        None => {
+            require_one(tx.execute(
+                "INSERT INTO scoped_memory_capsule_prepared_v1 VALUES(?1,?2,?3,?4,?5,?6)",
+                params![w.target, i.id, i.command_digest, configuration, hash, bytes],
+            )?)?;
+        }
+    }
+    audit(
+        tx,
+        json!({"method":"memory.capsule.prepare","target":w.target,"operation_id":i.id,"outcome":"retained"}),
+    )?;
+    Ok(())
+}
+
 impl Store {
     /// Admit exact canonical command bytes AND reserve one maximum preparation
     /// capsule BEFORE permanent intent-ID admission, in one Immediate transaction.
@@ -125,6 +159,7 @@ impl Store {
         let tx = self
             .db
             .transaction_with_behavior(TransactionBehavior::Immediate)?;
+        refuse_child_target(&tx, &w.target)?;
         admit_tx(&tx, w, i, guest, bytes, now)?;
         tx.commit()?;
         Ok(())
@@ -140,32 +175,11 @@ impl Store {
         bytes: &[u8],
         now: Option<u64>,
     ) -> Result<()> {
-        size(bytes)?;
-        if !valid("hub-hash", configuration) {
-            return Err(Error::Invalid);
-        }
-        let hash = digest(bytes);
         let tx = self
             .db
             .transaction_with_behavior(TransactionBehavior::Immediate)?;
-        let original = live(&tx, w, i, now)?;
-        command(&tx, w, i, &original)?;
-        let old: Option<PreparedRow> = tx.query_row("SELECT admitted_digest,configuration,digest,bytes FROM scoped_memory_capsule_prepared_v1 WHERE target=?1 AND key=?2 AND length(bytes) BETWEEN 1 AND ?3", params![w.target,i.id,MAX_CAPSULE_BYTES as i64], |r| Ok((r.get(0)?,r.get(1)?,r.get(2)?,r.get(3)?))).optional()?;
-        match old {
-            Some((a, c, h, b))
-                if a == i.command_digest && c == configuration && h == hash && b == bytes => {}
-            Some(_) => return Err(Error::Denied),
-            None => {
-                require_one(tx.execute(
-                    "INSERT INTO scoped_memory_capsule_prepared_v1 VALUES(?1,?2,?3,?4,?5,?6)",
-                    params![w.target, i.id, i.command_digest, configuration, hash, bytes],
-                )?)?;
-            }
-        }
-        audit(
-            &tx,
-            json!({"method":"memory.capsule.prepare","target":w.target,"operation_id":i.id,"outcome":"retained"}),
-        )?;
+        refuse_child_target(&tx, &w.target)?;
+        prepare_tx(&tx, w, i, configuration, bytes, now)?;
         tx.commit()?;
         Ok(())
     }
@@ -181,6 +195,7 @@ impl Store {
         let tx = self
             .db
             .transaction_with_behavior(TransactionBehavior::Immediate)?;
+        refuse_child_target(&tx, &w.target)?;
         let original = live(&tx, w, i, clock())?;
         let (_, bytes) = command(&tx, w, i, &original)?;
         if live(&tx, w, i, clock())? != original {
@@ -208,6 +223,7 @@ impl Store {
         let tx = self
             .db
             .transaction_with_behavior(TransactionBehavior::Immediate)?;
+        refuse_child_target(&tx, &w.target)?;
         let original = live(&tx, w, i, clock())?;
         command(&tx, w, i, &original)?;
         let row: Option<PreparedRow> = tx.query_row("SELECT admitted_digest,configuration,digest,bytes FROM scoped_memory_capsule_prepared_v1 WHERE target=?1 AND key=?2 AND length(bytes) BETWEEN 1 AND ?3", params![w.target,i.id,MAX_CAPSULE_BYTES as i64], |r| Ok((r.get(0)?,r.get(1)?,r.get(2)?,r.get(3)?))).optional()?;

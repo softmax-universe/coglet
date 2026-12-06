@@ -7,8 +7,12 @@ use coglet_memory_runner::session::{ProtectedRoot, Session, WorkEntry};
 use std::os::unix::fs::PermissionsExt;
 
 fn claim(f: &Fixture, id: &str, text: &str) -> Value {
+    claim_for(f, &f.w, id, text, "ask")
+}
+
+pub(super) fn claim_for(f: &Fixture, w: &Witness, id: &str, text: &str, kind: &str) -> Value {
     let mut store = f.store();
-    let local = format!("hub:{}", f.w.hub);
+    let local = format!("hub:{}", w.hub);
     let remote = format!("hub:{}", SecretKey::generate().public());
     let origin = format!("coglet:{}", SecretKey::generate().public());
     let household = "77".repeat(16);
@@ -27,7 +31,7 @@ fn claim(f: &Fixture, id: &str, text: &str) -> Value {
             sender: remote.clone(),
             receiver: local.clone(),
             origin: origin.clone(),
-            target: f.w.target.clone(),
+            target: w.target.clone(),
             capability: "intent.request".into(),
         })
         .unwrap();
@@ -51,17 +55,17 @@ fn claim(f: &Fixture, id: &str, text: &str) -> Value {
         remote_router: remote,
         origin: origin.clone(),
         owner: origin.clone(),
-        executor: f.w.target.clone(),
+        executor: w.target.clone(),
         send_actor: "bb".repeat(32),
         send_ticket: None,
         recv_actor: actor,
         recv_ticket: None,
         private: None,
         clock_offset: 0,
-        witness: WitnessPin::of(&f.w),
+        witness: WitnessPin::of(w),
     };
     store.work_router_pin_link(&link).unwrap();
-    let request = json!({"request":id,"owner":origin,"executor":f.w.target,"turn":"22".repeat(16),"call":"33".repeat(16),"epoch":1,"deadline":1000000,"kind":"ask","text":text});
+    let request = json!({"request":id,"owner":origin,"executor":w.target,"turn":"22".repeat(16),"call":"33".repeat(16),"epoch":1,"deadline":1000000,"kind":kind,"text":text});
     let db = f.db();
     let (link, wd): (String, String) = db
         .query_row(

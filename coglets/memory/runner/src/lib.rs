@@ -149,6 +149,7 @@ impl QueryPlan {
             guest_sha256,
             writes,
             None,
+            false,
         )
     }
     /// Prepare untrusted actor input, WITHOUT manufacturing TrustedLocal. This
@@ -181,6 +182,7 @@ impl QueryPlan {
             guest_sha256,
             writes.into_iter().map(|w| w.write).collect(),
             Some(generations),
+            false,
         )
     }
     #[allow(clippy::too_many_arguments)]
@@ -194,6 +196,7 @@ impl QueryPlan {
         guest_sha256: &str,
         writes: Vec<LocalWriteInput>,
         actor_generations: Option<Vec<u64>>,
+        write_only: bool,
     ) -> Result<Self> {
         ensure!(writes.len() <= MAX_WRITES, "write bound");
         let wasm = hex::decode(
@@ -219,9 +222,16 @@ impl QueryPlan {
                 .write_local(w.record.clone(), w.expected_revision)
                 .map_err(|_| anyhow!("write refused"))?;
         }
-        after
-            .query(query, limit)
-            .map_err(|_| anyhow!("invalid query"))?;
+        if write_only {
+            ensure!(
+                actor_generations.is_some() && writes.len() == 1,
+                "one actor write required"
+            );
+        } else {
+            after
+                .query(query, limit)
+                .map_err(|_| anyhow!("invalid query"))?;
+        }
         let target = template["manifest"]["id"]
             .as_str()
             .ok_or_else(|| anyhow!("invalid target"))?;
@@ -256,7 +266,14 @@ impl QueryPlan {
         }
         ensure!(!dependencies.is_empty(), "empty dependency set");
         // The admitted intent binds every command in order.
-        let (commands, command_digest) = command_batch(&writes, id, query, limit)?;
+        let (commands, command_digest) = if write_only {
+            let w = &writes[0];
+            let command = json!({"version":1,"command":{"op":"write","record":w.record,"expected_revision":w.expected_revision}});
+            let hash = digest(&serde_json::to_vec(&vec![&command])?);
+            (vec![(w.id.clone(), command)], hash)
+        } else {
+            command_batch(&writes, id, query, limit)?
+        };
         let intent = Intent {
             id: id.into(),
             command_digest,
