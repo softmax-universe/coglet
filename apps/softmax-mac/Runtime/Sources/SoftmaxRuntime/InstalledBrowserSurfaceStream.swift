@@ -70,7 +70,11 @@ final class InstalledBrowserSurfaceStream {
          store: any SurfaceLedgerStore, mailbox: BrowserSurfaceMailbox,
          deadline: UInt64, clock: @escaping () -> UInt64) throws {
         self.transport = transport; self.mailbox = mailbox
-        self.grant = grant; self.deadline = deadline
+        // Native command checks run independently of pump wakes. Narrow their
+        // grant too, so no queued command survives the original stream lifetime.
+        let streamGrant = EffectiveSurfaceGrant(coglet: grant.coglet, operations: grant.operations,
+                                               resources: grant.resources, expires: deadline)
+        self.grant = streamGrant; self.deadline = deadline
         backend = BrowserSurfaceBackend(mailbox: mailbox)
         do {
             let now = clock()
@@ -90,7 +94,7 @@ final class InstalledBrowserSurfaceStream {
             session = try SurfaceSession(identity: identity, boundCoglets: [grant.coglet],
                 operations: operations, store: store, backend: backend,
                 contractProfile: .surface02, trustedCatalog: catalog,
-                initialGrants: [grant], clock: { checkedClock.now() })
+                initialGrants: [streamGrant], clock: { checkedClock.now() })
             epoch = session.grantEpoch; initialCustody = session.egressCustody
         } catch {
             mailbox.retire(); transport.close(); throw error

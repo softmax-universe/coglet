@@ -77,12 +77,12 @@ private final class InstalledStreamFixture {
     }
     deinit { stream?.close(); transport.close(); _ = close(peer) }
 
-    func construct(names: Set<String> = InstalledBrowserSurfaceStream.operationNames) throws {
+    func construct(names: Set<String> = InstalledBrowserSurfaceStream.operationNames, deadline: UInt64 = 2_000_000) throws {
         let clock = self.clock
         stream = try InstalledBrowserSurfaceStream(transport: transport,
             identity: "surface:" + String(repeating: "a", count: 64), catalog: catalog,
             grant: EffectiveSurfaceGrant(coglet: owner, operations: names, resources: [], expires: 2_000_000),
-            store: store, mailbox: mailbox, deadline: 2_000_000, clock: { clock.now() })
+            store: store, mailbox: mailbox, deadline: deadline, clock: { clock.now() })
     }
     func send(_ type: String, _ body: CBORValue) throws {
         let payload = try SurfaceWire.encode(installedRecord([("type", .text(type)), ("body", body)]),
@@ -142,6 +142,27 @@ private final class InstalledStreamFixture {
 }
 
 final class InstalledBrowserSurfaceStreamTests: XCTestCase {
+    func testNativeCommandLifetimeIsBoundedWithoutAnotherStreamPump() throws {
+        for takeBeforeExpiry in [false, true] {
+            let f = try InstalledStreamFixture(); try f.construct(deadline: 1_000_000)
+            let negotiation = try f.negotiate()
+            let grants = try XCTUnwrap(negotiation.first { $0["type"] == .text("grants") })
+            guard case .array(let entries)? = grants["body"]?["entries"] else { return XCTFail("grants") }
+            XCTAssertEqual(entries.first?["expires"], .unsigned(1_000_000))
+            try f.act("browser.keep", args: installedRecord([("tab_id", .unsigned(1)), ("why", .text("result"))]))
+            _ = try f.read()
+            let command = takeBeforeExpiry ? try XCTUnwrap(f.mailbox.nextRunnable()?.command) : nil
+            if let command { XCTAssertTrue(command.isCurrent) }
+            // Original action deadline and supplied grant both outlive the stream.
+            // Native gates must still refuse at its exclusive lifetime boundary.
+            f.clock.set(1_000_000)
+            if let command { XCTAssertFalse(command.isCurrent) }
+            XCTAssertNil(f.mailbox.nextRunnable())
+            XCTAssertThrowsError(try f.stream!.pump())
+            XCTAssertTrue(f.stream!.isClosed); f.assertEOF()
+        }
+    }
+
     func testStoppedReceiptIsPublishedAndClosesBrowserControl() throws {
         let f = try InstalledStreamFixture(); try f.construct(); try f.negotiate()
         let stopped = installedRecord([("reason", .text("user_toolbar_stop"))])

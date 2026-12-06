@@ -411,14 +411,20 @@ public final class SurfaceSession {
             guard let operation = operations["speech.work_intent"] else { throw NativeSurfaceError("unavailable") }
             try authorize(owner: token.owner, operation: operation, epoch: token.epoch,
                           deadline: now == UInt64.max ? now : now + 1, now: now)
+            let id = correlation()
+            try CBORCodec.validate("common::correlation-id", .text(id))
+            try CBORCodec.validate("common::correlation-id", .text(turn))
+            // Injected callbacks may synchronously publish, reserve or fence.
+            // Recheck AFTER both callbacks, before consuming the source slot.
+            guard connected, !retired, !ledger.killed,
+                  observationTokens[token.owner] == token, token.epoch == ledger.epoch,
+                  expectedEpoch == ledger.workEpoch else { throw SurfaceFailure.closed }
+            guard output.isEmpty, nativeSpeechIngress == nil else { throw NativeSurfaceError("conflict") }
             guard speechWork.pending(owner: token.owner) < 4,
                   speechWork.calls.filter({ $0.owner == token.owner }).count < 128 else {
                 throw NativeSurfaceError("resource_exhausted")
             }
             guard ledger.sequence < UInt64.max else { throw SurfaceFailure.exhausted }
-            let id = correlation()
-            try CBORCodec.validate("common::correlation-id", .text(id))
-            try CBORCodec.validate("common::correlation-id", .text(turn))
             let reservation = NativeSpeechIngressReservation(source: ledger.identity,
                 turn: turn, workEpoch: expectedEpoch,
                 sequence: ledger.sequence, logicalTime: now, correlationID: id,
@@ -466,10 +472,10 @@ public final class SurfaceSession {
                   ledger.workEpoch == reservation.workEpoch else {
                 throw SurfaceFailure.protocolViolation("native ingress acknowledgement mismatch")
             }
-            nativeSpeechIngress = nil
             associated = try associateNativeSpeechWork(reservation.token, expectedEpoch: reservation.workEpoch,
-                                                       turn: turn, call: call, name: name)
+                                                       turn: turn, call: call, name: name, reservation: reservation)
             guard associated else { throw SurfaceFailure.closed }
+            nativeSpeechIngress = nil // Release only after charging the shared ledger.
         }
         return associated
     }
@@ -482,12 +488,19 @@ public final class SurfaceSession {
     @discardableResult
     public func associateNativeSpeechWork(_ token: NativeObservationToken, expectedEpoch: UInt64,
                                           turn: String, call: String, name: String) throws -> Bool {
-        guard nativeSpeechIngress == nil else { throw NativeSurfaceError("conflict") }
+        try associateNativeSpeechWork(token, expectedEpoch: expectedEpoch, turn: turn, call: call, name: name, reservation: nil)
+    }
+
+    private func associateNativeSpeechWork(_ token: NativeObservationToken, expectedEpoch: UInt64,
+                                          turn: String, call: String, name: String,
+                                          reservation: NativeSpeechIngressReservation?) throws -> Bool {
+        guard nativeSpeechIngress == reservation else { throw NativeSurfaceError("conflict") }
         guard connected, negotiated, !ledger.killed, observationTokens[token.owner] == token,
               token.epoch == ledger.epoch, expectedEpoch == ledger.workEpoch else { return false }
         let now = try sample()
         guard connected, negotiated, !ledger.killed, observationTokens[token.owner] == token,
-              token.epoch == ledger.epoch, expectedEpoch == ledger.workEpoch else { return false }
+              token.epoch == ledger.epoch, expectedEpoch == ledger.workEpoch,
+              nativeSpeechIngress == reservation else { return false }
         guard let operation = operations["speech.work_intent"] else { throw NativeSurfaceError("unavailable") }
         try authorize(owner: token.owner, operation: operation, epoch: token.epoch,
                       deadline: now == UInt64.max ? now : now + 1, now: now)
@@ -508,6 +521,8 @@ public final class SurfaceSession {
         guard connected, negotiated, !ledger.killed, observationTokens[token.owner] == token,
               token.epoch == ledger.epoch, expectedEpoch == ledger.workEpoch else { return false }
         let now = try sample()
+        guard connected, negotiated, !ledger.killed, observationTokens[token.owner] == token,
+              token.epoch == ledger.epoch, expectedEpoch == ledger.workEpoch else { return false }
         guard let operation = operations["speech.work_done"] else { throw NativeSurfaceError("unavailable") }
         try authorize(owner: token.owner, operation: operation, epoch: token.epoch,
                       deadline: now == UInt64.max ? now : now + 1, now: now)
