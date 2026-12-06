@@ -15,6 +15,7 @@ pub(crate) mod actor_session;
 mod actor_write;
 pub use actor_session::{ActorSession, CompletedEpoch, SessionHead, SessionRequest};
 mod epoch_custody;
+mod provider;
 pub(crate) mod publication;
 pub use publication::PollError;
 pub mod replay_capsules;

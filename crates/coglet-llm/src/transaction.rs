@@ -194,6 +194,22 @@ pub fn claim(
     Ok(Claim::NewlyClaimed)
 }
 
+/// Recheck the exact original uncertain call and complete ledger exposure in a
+/// caller-owned writer before EACH actual operation. Administrative integrity,
+/// not provider/Work/Session authority. No commit, dispatch or receipt return.
+pub fn require_uncertain(tx: &Transaction<'_>, call: &Call) -> Result<()> {
+    let (id, _) = validate(call)?;
+    no_cache(tx, &call.coglet, id)?;
+    account(tx, &call.coglet)?;
+    if !matches!(
+        exact(tx, call, id)?.ok_or("missing original claim")?.state,
+        RequestState::Uncertain
+    ) {
+        return Err("not awaiting original receipt".into());
+    }
+    Ok(())
+}
+
 /// Retain the original receipt and settle exposure under the ACTUAL operation's
 /// writer, together with host custody/audit. The host must recheck current full
 /// authority, configuration and time in this writer. A failure rolls back this

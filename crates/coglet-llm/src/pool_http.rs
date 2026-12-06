@@ -88,9 +88,10 @@ pub enum Phase {
 /// Trusted local host adapter. See module contract; `Writer` can be a transaction.
 /// All refusal/commit errors must be sanitized to this module's error enum.
 pub trait Gate {
-    type Writer<'writer>
-    where
-        Self: 'writer;
+    // Writer lifetime belongs to the supplied transaction, not to the Gate.
+    // A Self:'writer bound here would make the retention HRTB require a
+    // borrowed sole-Store owner to be 'static. No writer escapes a callback.
+    type Writer<'writer>;
     fn with_writer<T>(
         &mut self,
         phase: Phase,
