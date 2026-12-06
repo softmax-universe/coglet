@@ -155,6 +155,7 @@ public final class SurfaceSession {
     private let speechWork = SpeechWork()
     private var nativeSpeechIngress: NativeSpeechIngressReservation?
     private var emittingEvent = false
+    private var savingLedger = false
     public var workEpoch: UInt64 { ledger.workEpoch }
     public var grantEpoch: UInt64 { ledger.epoch }
     /// Trusted embedding hosts may reconstruct native admission tombstones, never
@@ -214,7 +215,7 @@ public final class SurfaceSession {
             try validateGrants(initialGrants, now: now)
             grants = initialGrants
         }
-        try ledger.save()
+        try saveLedger()
     }
     deinit { if !retired { backend.stop(owner: nil) } }
 
@@ -248,7 +249,7 @@ public final class SurfaceSession {
             guard nativeSpeechIngress == nil else { throw SurfaceFailure.protocolViolation("native ingress unresolved") }
             guard ledger.sequence < UInt64.max else { throw SurfaceFailure.exhausted }
             let value = ledger.sequence; ledger.sequence += 1
-            try ledger.save()
+            try saveLedger()
             _ = try sample()
             guard connected, !ledger.killed, !retired else { throw SurfaceFailure.closed }
             reserved = value
@@ -405,7 +406,7 @@ public final class SurfaceSession {
         guard connected, negotiated, !ledger.killed, !retired,
               observationTokens[token.owner] == token, token.epoch == ledger.epoch,
               expectedEpoch == ledger.workEpoch else { throw SurfaceFailure.closed }
-        guard output.isEmpty, nativeSpeechIngress == nil, !emittingEvent else { throw NativeSurfaceError("conflict") }
+        guard output.isEmpty, nativeSpeechIngress == nil, !emittingEvent, !savingLedger else { throw NativeSurfaceError("conflict") }
         var result: NativeSpeechIngressReservation?
         try guarded {
             let now = try sample()
@@ -420,7 +421,7 @@ public final class SurfaceSession {
             guard connected, !retired, !ledger.killed,
                   observationTokens[token.owner] == token, token.epoch == ledger.epoch,
                   expectedEpoch == ledger.workEpoch else { throw SurfaceFailure.closed }
-            guard output.isEmpty, nativeSpeechIngress == nil, !emittingEvent else { throw NativeSurfaceError("conflict") }
+            guard output.isEmpty, nativeSpeechIngress == nil, !emittingEvent, !savingLedger else { throw NativeSurfaceError("conflict") }
             guard speechWork.pending(owner: token.owner) < 4,
                   speechWork.calls.filter({ $0.owner == token.owner }).count < 128 else {
                 throw NativeSurfaceError("resource_exhausted")
@@ -434,7 +435,7 @@ public final class SurfaceSession {
             // a later source frame, or replace the observation and reuse this slot.
             nativeSpeechIngress = reservation
             ledger.sequence += 1
-            try ledger.save()
+            try saveLedger()
             let fresh = try sample()
             guard connected, !retired, nativeSpeechIngress == reservation,
                   observationTokens[token.owner] == token, expectedEpoch == ledger.workEpoch else {
@@ -552,7 +553,7 @@ public final class SurfaceSession {
         guard ledger.workEpoch < UInt64.max else { throw SurfaceFailure.exhausted }
         // Native cancellations/publication belong exclusively to the final writer.
         let cancelled = speechWork.calls.filter { $0.owner == token.owner && !$0.finished && !$0.native }
-        ledger.workEpoch += 1; try ledger.save()
+        ledger.workEpoch += 1; try saveLedger()
         speechWork.calls.removeAll { $0.owner == token.owner }
         guard deliver, let operation = operations["speech.work_done"] else { return }
         let now = try sample()
@@ -612,7 +613,7 @@ public final class SurfaceSession {
             observationTokens = [:]; extensionTokens = [:]; normalizers = [:]
             try cancelPending(status: "cancelled", code: "cancelled", now: now, deliver: false)
             ledger.epoch += 1; grants = replacement
-            try ledger.save()
+            try saveLedger()
             if negotiated { try publishGrants() }
         }
     }
@@ -689,7 +690,7 @@ public final class SurfaceSession {
             for token in Array(observationTokens.values) { try fenceSpeechWork(token, deliver: false) }
             observationTokens = [:]; extensionTokens = [:]; normalizers = [:]
             try cancelPending(status: "cancelled", code: "cancelled", now: now, deliver: false)
-            try ledger.save()
+            try saveLedger()
             if connected && negotiated {
                 try emit(.message("kill", .record([("reason", .text(reason)), ("correlation_id", .text(correlation()))])))
                 try emitHealth(now: now)
@@ -707,7 +708,7 @@ public final class SurfaceSession {
         do {
             try cancelPending(status: "cancelled", code: "cancelled", now: lastClock, deliver: false)
             ledger.running = false
-            try ledger.save()
+            try saveLedger()
         } catch {
             ledger.running = true; ledger.killed = true
             throw error
@@ -727,7 +728,7 @@ public final class SurfaceSession {
         do {
             try cancelPending(status: "cancelled", code: "cancelled", now: lastClock, deliver: false)
             if ledger.epoch < UInt64.max { ledger.epoch += 1 }
-            try ledger.save()
+            try saveLedger()
         } catch { /* no further receipt or work is permitted on this instance */ }
     }
 
@@ -741,8 +742,16 @@ public final class SurfaceSession {
         retired = true
         ledger.killed = false
         ledger.running = false
-        do { try ledger.save() }
+        do { try saveLedger() }
         catch { ledger.killed = true; ledger.running = true; throw error }
+    }
+
+    private func saveLedger() throws {
+        // Even a lifecycle save can synchronously reenter before its encoded
+        // snapshot commits. Never let native ingress escape from that callback.
+        let previouslySaving = savingLedger; savingLedger = true
+        defer { savingLedger = previouslySaving }
+        try ledger.save()
     }
 
     private func guarded(_ operation: () throws -> Void) throws {
@@ -877,7 +886,7 @@ public final class SurfaceSession {
         } catch let error as NativeSurfaceError { rejection = error }
         let receipt = accept(action, error: rejection)
         ledger.records[key] = .init(envelope: bytes, accept: receipt)
-        try ledger.save() // admission/rejection before ack or physical effect
+        try saveLedger() // admission/rejection before ack or physical effect
         try emit(.message("accept", receipt))
         guard rejection == nil else { return }
         if name == "speech.work_result" {
@@ -925,7 +934,7 @@ public final class SurfaceSession {
         let outcome = Self.outcome(record: record, status: status, result: value)
         try CBORCodec.validate("common::action-outcome", outcome)
         ledger.records[key]?.outcome = outcome
-        try ledger.save()
+        try saveLedger()
         if deliver { try emitOutcome(outcome, now: now) }
     }
     private func emitOutcome(_ outcome: CBORValue, now: UInt64) throws {
@@ -940,7 +949,7 @@ public final class SurfaceSession {
         defer { emittingEvent = previouslyEmitting }
         guard ledger.sequence < UInt64.max else { throw SurfaceFailure.exhausted }
         let seq = ledger.sequence; ledger.sequence += 1
-        try ledger.save()
+        try saveLedger()
         try beforeEmit?()
         try emit(.message("event", .record([("source", .text(ledger.identity)), ("kind", .text(kind)),
             ("seq", .unsigned(seq)), ("logical_time", .unsigned(now)), ("payload", payload),

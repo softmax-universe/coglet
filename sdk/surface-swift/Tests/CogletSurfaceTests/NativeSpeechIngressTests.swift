@@ -8,8 +8,9 @@ import Darwin
 private final class IngressStore: SurfaceLedgerStore {
     var bytes: [UInt8] = [0xa0]
     var onSave: (() throws -> Void)?
+    var beforeSave: (() throws -> Void)?
     func load() throws -> [UInt8] { bytes }
-    func save(_ bytes: [UInt8]) throws { self.bytes = bytes; try onSave?() }
+    func save(_ bytes: [UInt8]) throws { try beforeSave?(); self.bytes = bytes; try onSave?() }
     var sequence: UInt64 { get throws { try CBORCodec.decodeProfile(bytes)["sequence"]!.uintValue! } }
 }
 private final class IngressBackend: SurfaceNativeBackend {
@@ -145,6 +146,31 @@ final class NativeSpeechIngressTests: XCTestCase {
         }
         XCTAssertFalse(try s.settleNativeSpeechWork(t, expectedEpoch: epoch, turn: id, call: id))
         XCTAssertTrue(s.drain().isEmpty)
+        try s.close()
+    }
+
+    func testLifecycleSaveCannotReturnANativeReservationBeforeItsSnapshotCommits() throws {
+        let store = IngressStore(), s = try setup(store)
+        let t = try s.openNativeObservationSession(owner: owner, epoch: s.grantEpoch)
+        let before = try store.sequence
+        var rejected = false
+        store.beforeSave = {
+            store.beforeSave = nil
+            do {
+                _ = try s.reserveNativeSpeechIngress(t, expectedEpoch: s.workEpoch, turn: self.id)
+                XCTFail("outer save could overwrite the nested burned position")
+            } catch {
+                rejected = true
+                XCTAssertEqual((error as? NativeSurfaceError)?.code, "conflict")
+            }
+        }
+        try s.fenceSpeechWork(t, deliver: false)
+        XCTAssertTrue(rejected)
+        XCTAssertEqual(try store.sequence, before)
+        let r = try s.reserveNativeSpeechIngress(t, expectedEpoch: s.workEpoch, turn: id)
+        XCTAssertEqual(r.sequence, before)
+        XCTAssertEqual(try store.sequence, before + 1)
+        XCTAssertTrue(try ack(s, r))
         try s.close()
     }
 

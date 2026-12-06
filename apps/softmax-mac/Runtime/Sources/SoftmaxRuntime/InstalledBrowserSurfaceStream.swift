@@ -175,6 +175,17 @@ final class InstalledBrowserSurfaceStream {
                     connection = try BrowserSurfaceConnection(session: session, mailbox: mailbox,
                                                               grant: grant, operations: operations)
                 } else {
+                    let message = try SurfaceWire.decode(bytes, from: .runtime, contractProfile: .surface02)
+                    if message["type"] == .text("act"), let action = message["body"]?["action"],
+                       try session.retainedAdmittedActions().contains(where: {
+                           $0["capability"] == .text("browser.open") &&
+                           $0["coglet"] == action["coglet"] && $0["id"] == action["id"]
+                       }) {
+                        // Generic SDK retries can replay retained private snapshots
+                        // before current grants. This bounded stream refuses them,
+                        // including after reset/reopen; local dedup/evidence stays.
+                        throw NativeSurfaceError("unavailable")
+                    }
                     try session.receive(bytes)
                 }
                 try validate()

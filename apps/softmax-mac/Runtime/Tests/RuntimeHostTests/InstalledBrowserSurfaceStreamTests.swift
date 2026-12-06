@@ -47,7 +47,7 @@ private final class InstalledStreamFixture {
     let transport: SurfaceSocketTransport
     let peer: Int32
     let clock = InstalledStreamClock()
-    let store = InstalledStreamStore()
+    let store: InstalledStreamStore
     let mailbox: BrowserSurfaceMailbox
     var stream: InstalledBrowserSurfaceStream?
     var decoder = SurfaceFrameDecoder()
@@ -55,7 +55,8 @@ private final class InstalledStreamFixture {
     var grantedBytes: [UInt8] = []
     let catalog: TrustedExtensionCatalog
 
-    init() throws {
+    init(store: InstalledStreamStore = InstalledStreamStore()) throws {
+        self.store = store
         var pair: [Int32] = [-1, -1]
 #if canImport(Darwin)
         let result = socketpair(AF_UNIX, SOCK_STREAM, 0, &pair)
@@ -142,6 +143,39 @@ private final class InstalledStreamFixture {
 }
 
 final class InstalledBrowserSurfaceStreamTests: XCTestCase {
+    func testPrivateOpenReceiptCannotReplayOnOriginalOrResetSuccessorStream() throws {
+        for successor in [false, true] {
+            let f = try InstalledStreamFixture(); try f.construct(); try f.negotiate()
+            let args = installedRecord([("url", .text("https://example.com/")), ("task_label", .text("Face browser"))])
+            try f.act("browser.open", args: args); _ = try f.read()
+            let command = try XCTUnwrap(f.mailbox.nextRunnable()?.command)
+            let snapshot = installedRecord([("tab_id", .unsigned(7)), ("nav_seq", .unsigned(1)),
+                ("url", .text("https://example.com/")), ("title", .text("old private snapshot")),
+                ("nodes", .array([])), ("truncated", .boolean(false))])
+            f.mailbox.finish(command, .succeeded(try CBORCodec.encodeProfile(snapshot)))
+            try f.stream!.pump(); _ = try f.read()
+            var target = f
+            if successor {
+                f.stream!.close()
+                // Actual trusted operator reset preserves historical receipts.
+                let reset = try SurfaceSession(identity: "surface:" + String(repeating: "a", count: 64),
+                    boundCoglets: [f.owner], operations: f.catalog.operations.filter {
+                        InstalledBrowserSurfaceStream.operationNames.contains($0.name)
+                    }, store: f.store, backend: BrowserSurfaceBackend(mailbox: BrowserSurfaceMailbox(clock: { 1_000 })),
+                    contractProfile: .surface02, trustedCatalog: f.catalog, clock: { 1_000 })
+                reset.disconnect(); try reset.localOperatorResetForNextConnection()
+                target = try InstalledStreamFixture(store: f.store)
+                try target.construct(); try target.negotiate()
+                XCTAssertGreaterThan(target.epoch, f.epoch)
+            }
+            XCTAssertThrowsError(try target.act("browser.open", args: args, grantEpoch: f.epoch))
+            XCTAssertTrue(target.stream!.isClosed); target.assertEOF()
+            XCTAssertNil(target.mailbox.nextRunnable())
+            let ledger = try CBORCodec.decodeProfile(f.store.bytes)
+            XCTAssertNotNil(ledger["records"]?[f.owner + "/" + command.id]?["outcome"], "retain local evidence")
+        }
+    }
+
     func testNativeCommandLifetimeIsBoundedWithoutAnotherStreamPump() throws {
         for takeBeforeExpiry in [false, true] {
             let f = try InstalledStreamFixture(); try f.construct(deadline: 1_000_000)
