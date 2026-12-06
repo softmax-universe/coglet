@@ -102,7 +102,11 @@ test('build does not invent build_sites query or assume invisible terrain is air
 
 test('partial composite completion is not a successful shelter', async () => {
   const io = new FixtureAide();
-  io.failures.push({ status: 'done', code: 'blueprint_built', note: 'claim shortfall', evidence: { changed: [], skipped: [{ pos: source, code: 'not_in_claim' }], completed: 0 } });
+  const skipped = [];
+  for (let x = 4; x < 8; x++) for (let y = 64; y < 68; y++) for (let z = 4; z < 8; z++) {
+    if (x === 4 || x === 7 || y === 64 || y === 67 || z === 4 || z === 7) skipped.push({ pos: { x, y, z }, code: 'not_in_claim' });
+  }
+  io.failures.push({ status: 'done', code: 'blueprint_built', note: 'claim shortfall', evidence: { changed: [], skipped, completed: 0 } });
   const { result } = await finish('build-shelter', { x: 4, y: 64, z: 4 }, io);
   assert.match(result.failed, /shortfall/);
 });

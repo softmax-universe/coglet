@@ -1,4 +1,5 @@
 import { contract, validate, validateContract } from './schema.mjs';
+import { intentCells } from './intent.mjs';
 const NAME = /^[a-z][a-z0-9_]{0,63}$/;
 export const OPERATIONS = Object.freeze(['mc.goto', 'mc.follow', 'mc.dig', 'mc.place', 'mc.collect', 'mc.blueprint', 'mc.fill_area', 'mc.clear_area', 'mc.take', 'mc.store', 'mc.pickup', 'mc.stop']);
 export function checkConfig(config) {
@@ -47,6 +48,7 @@ export function translate(act, config) {
   }
   const payload = { body: config.body, deadline_s: act.timeout ?? 60, args };
   validateContract(payload, file);
+  intentCells(op, args); // Runtime composite bounds are stricter than structural JSON Schema.
   return { op, name: config.operations?.[op], payload };
 }
 export function normalize(state, queries, { body, owner, task, last = null, sequence = 1 }) {
