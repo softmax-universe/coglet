@@ -12,6 +12,40 @@ const CONFIG: &str = "/code/browser-work/config.json";
 #[path = "browser_custody_tests.rs"]
 mod tests;
 impl<'a> BrowserDispatchWritePermit<'a> {
+    /// Retain the actual original Face runtime/session alongside the consumer
+    /// borrow through final syscall publication. This grants no new authority.
+    pub fn with_origin(
+        mut self,
+        origin: &'a RuntimeService,
+        router: &'a SurfaceSession,
+    ) -> Result<Self> {
+        let time = origin.supervised_clock_mapping()?.0;
+        origin.check_browser_origin_work(router, &self.request, time)?;
+        let original = origin
+            .state
+            .dispatches
+            .get(&self.request)
+            .ok_or("original request missing")?;
+        let work = self
+            .runtime
+            .state
+            .browser_custody
+            .work
+            .get(&self.request)
+            .ok_or("browser work missing")?;
+        if original.intent["args"] != work.request
+            || original.intent["correlation_id"] != work.correlation
+            || origin.state.runtime.manifest["id"] != work.request["owner"]
+            || original
+                .browser_origin
+                .as_ref()
+                .is_none_or(|pin| pin.binding != *self.registration.binding())
+        {
+            return Err("permission_denied: original Face work differs".into());
+        }
+        self.origin = Some((origin, router, time));
+        Ok(self)
+    }
     pub(crate) fn check_bytes(&self, bytes: &[u8]) -> Result<()> {
         use sha2::{Digest, Sha256};
         if <[u8; 32]>::from(Sha256::digest(bytes)) != self.expected {
@@ -90,6 +124,40 @@ impl<'a> BrowserDispatchWritePermit<'a> {
         {
             return Err("permission_denied: original browser deadline fenced".into());
         }
+        if let Some((origin, router, sampled)) = self.origin {
+            let time = origin.supervised_clock_mapping()?.0;
+            let original = origin
+                .state
+                .dispatches
+                .get(&self.request)
+                .ok_or("original request missing")?;
+            let pin = original
+                .browser_origin
+                .as_ref()
+                .ok_or("original pin missing")?;
+            origin.require_managed_running()?;
+            router.check_transport_authority()?;
+            router.authorize(
+                work.request["owner"].as_str().ok_or("owner missing")?,
+                "intent.report",
+                "event",
+                time,
+            )?;
+            if time < sampled
+                || origin.code_pending()
+                || original.stopped
+                || origin
+                    .state
+                    .browser_custody
+                    .retired_reports
+                    .contains(&self.request)
+                || origin.surface_epoch(&pin.speech_source) != pin.speech_epoch
+                || origin.surface_epoch(router.surface()) != pin.router_epoch
+                || work.request["deadline"].as_u64().is_none_or(|d| time >= d)
+            {
+                return Err("permission_denied: original Face publication fenced".into());
+            }
+        }
         Ok(())
     }
 }
@@ -129,6 +197,7 @@ impl RuntimeService {
             expected,
             sampled_at: now,
             written: attempt.written,
+            origin: None,
         })
     }
     /// Original authenticated assignment, for same-writer host tuple comparison.

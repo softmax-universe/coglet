@@ -1,8 +1,11 @@
 //! Product-neutral runtime. Guest code never receives native surface handles.
+#[cfg(all(feature = "browser-installed-router-tests", not(debug_assertions)))]
+compile_error!("browser-installed-router-tests is fixture-only and forbidden in release builds");
 mod admission;
 pub use admission::{admit_manifest, admit_manifest_with_profile, admit_module};
 mod boundary;
 pub mod browser_work;
+
 mod catalog;
 mod contract_profile;
 mod trusted_catalog;
@@ -52,6 +55,10 @@ pub mod socket;
 mod surface;
 #[cfg(feature = "native-engine")]
 mod wasi;
+#[cfg(all(unix, feature = "browser-provider-native"))]
+pub use execution::browser_provider_host::{
+    InstalledBrowserProvider, InstalledBrowserPublication, NativeBrowserSpeechWork,
+};
 #[cfg(all(unix, feature = "browser-provider-native"))]
 pub use execution::browser_provider_ingress::{
     NativeBrowserCallReceipt, NativeBrowserRequestProof,

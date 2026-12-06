@@ -10,6 +10,62 @@ pub(super) struct BrowserClockOrigin {
 }
 
 impl DeviceHandler {
+    /// Separate in-process intent adapter for this exact signed composition.
+    /// Does not replace the browser channel, speech source, or supply any grant.
+    pub async fn attach_browser_work_router(
+        &self,
+        owner: &str,
+        binding: &BrowserBinding,
+        role: crate::browser_work::BrowserRouterRole,
+    ) -> Result<crate::browser_work::BrowserRouterSession> {
+        if self.inner.browser_clock_binding.as_ref() != Some(binding) {
+            return Err("unavailable: installed browser composition not selected".into());
+        }
+        let registration = self.authenticate_browser_registration(binding).await?;
+        let pin = self.pin(owner)?;
+        self.inner
+            .authority
+            .authorize_delegation(
+                self.inner.config.hub,
+                self.inner.config.device,
+                owner,
+                "hub.start",
+                self.clock_fn(),
+                pin.delegation_generation,
+            )
+            .map_err(|_| "permission_denied: router delegation")?;
+        let service = self.share_service(owner).ok_or("unavailable")?;
+        let history = service
+            .lock()
+            .map_err(|_| "unavailable")?
+            .managed_code_history()?;
+        let setup = self.authenticate_code_history(owner, &history).await?;
+        {
+            let runtime = service.lock().map_err(|_| "unavailable")?;
+            if runtime.code_pending() || runtime.managed_code_history()? != history {
+                return Err("unavailable: router code changing".into());
+            }
+            runtime.managed_verify_code(&setup)?;
+        }
+        self.require_kill_clear()?;
+        // One in-process intent owner per actual runtime incarnation. Burn the
+        // claim on partial failure; never create competing source sessions.
+        if !self
+            .inner
+            .adapter_started
+            .lock()
+            .map_err(|_| "unavailable")?
+            .insert(format!("browser-intent:{owner}"))
+        {
+            return Err("permission_denied: original browser router already claimed".into());
+        }
+        let gate = self.inner.gates.get(owner).cloned();
+        if self.inner.config.profile.is_some() && gate.is_none() {
+            return Err("unavailable: browser router output gate missing".into());
+        }
+        crate::browser_work::BrowserRouterSession::attach(service, owner, &registration, role, gate)
+    }
+
     /// Transfer the original signed/enrolled/bearer-authenticated stream ONCE.
     /// UID alone proves none of those prerequisites. Supplies no consent/grants.
     #[cfg(unix)]

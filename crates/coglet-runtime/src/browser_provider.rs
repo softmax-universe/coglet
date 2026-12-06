@@ -137,7 +137,7 @@ impl RuntimeService {
         self.commit_dispatch(next)
     }
 
-    fn check_browser_provider_disclosure(
+    pub(super) fn check_browser_provider_disclosure(
         &self,
         request: &str,
         destination: &BrowserProviderDestination,
