@@ -1,0 +1,57 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://softmax.com/craftmax/spec/v0.1/ops/mc.stop.json",
+  "title": "mc.stop params",
+  "description": "Cancel the running task, if any. The cancelled task gets its own cancelled / stopped result.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "body",
+    "deadline_s",
+    "args"
+  ],
+  "properties": {
+    "body": {
+      "$ref": "../defs.json#/$defs/body_id"
+    },
+    "deadline_s": {
+      "$ref": "../defs.json#/$defs/deadline_s"
+    },
+    "args": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {}
+    }
+  },
+  "$defs": {
+    "done": {
+      "description": "The result when status is done.",
+      "type": "object",
+      "required": [
+        "status",
+        "code",
+        "evidence"
+      ],
+      "properties": {
+        "status": {
+          "const": "done"
+        },
+        "code": {
+          "const": "stopped"
+        },
+        "evidence": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "cancelled"
+          ],
+          "properties": {
+            "cancelled": {
+              "$ref": "../defs.json#/$defs/action_id_or_null"
+            }
+          }
+        }
+      }
+    }
+  }
+}

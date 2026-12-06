@@ -1,0 +1,67 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://softmax.com/craftmax/spec/v0.1/ops/mc.pickup.json",
+  "title": "mc.pickup params",
+  "description": "Pick up fitting dropped items within 8 blocks inside the owner claim. Reject with no_item if no candidates fit; evidence.count is the positive actual number moved.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "body",
+    "deadline_s",
+    "args"
+  ],
+  "properties": {
+    "body": {
+      "$ref": "../defs.json#/$defs/body_id"
+    },
+    "deadline_s": {
+      "$ref": "../defs.json#/$defs/deadline_s"
+    },
+    "args": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {}
+    }
+  },
+  "$defs": {
+    "done": {
+      "description": "The result when status is done.",
+      "type": "object",
+      "required": [
+        "status",
+        "code",
+        "evidence"
+      ],
+      "properties": {
+        "status": {
+          "const": "done"
+        },
+        "code": {
+          "const": "picked_up"
+        },
+        "evidence": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "item",
+            "count",
+            "held"
+          ],
+          "properties": {
+            "item": {
+              "$ref": "../defs.json#/$defs/resource_id"
+            },
+            "count": {
+              "description": "Positive actual count moved, possibly less than requested.",
+              "type": "integer",
+              "minimum": 1
+            },
+            "held": {
+              "$ref": "../defs.json#/$defs/held_or_null"
+            }
+          }
+        }
+      }
+    }
+  }
+}

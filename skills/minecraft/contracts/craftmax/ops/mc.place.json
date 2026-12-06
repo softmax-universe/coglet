@@ -1,0 +1,98 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://softmax.com/craftmax/spec/v0.1/ops/mc.place.json",
+  "title": "mc.place params",
+  "description": "Place a carried block at x,y,z; face optionally selects the placement face.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "body",
+    "deadline_s",
+    "args"
+  ],
+  "properties": {
+    "body": {
+      "$ref": "../defs.json#/$defs/body_id"
+    },
+    "deadline_s": {
+      "$ref": "../defs.json#/$defs/deadline_s"
+    },
+    "args": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "block": {
+          "$ref": "../defs.json#/$defs/resource_id"
+        },
+        "x": {
+          "type": "integer",
+          "minimum": -30000000,
+          "maximum": 30000000
+        },
+        "y": {
+          "type": "integer",
+          "minimum": -2048,
+          "maximum": 2047
+        },
+        "z": {
+          "type": "integer",
+          "minimum": -30000000,
+          "maximum": 30000000
+        },
+        "face": {
+          "type": "string",
+          "enum": [
+            "top",
+            "bottom",
+            "north",
+            "south",
+            "east",
+            "west",
+            "side"
+          ]
+        }
+      },
+      "required": [
+        "block",
+        "x",
+        "y",
+        "z"
+      ]
+    }
+  },
+  "$defs": {
+    "done": {
+      "description": "The result when status is done.",
+      "type": "object",
+      "required": [
+        "status",
+        "code",
+        "evidence"
+      ],
+      "properties": {
+        "status": {
+          "const": "done"
+        },
+        "code": {
+          "const": "placed"
+        },
+        "evidence": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "changed",
+            "held"
+          ],
+          "properties": {
+            "changed": {
+              "$ref": "../defs.json#/$defs/changed"
+            },
+            "held": {
+              "$ref": "../defs.json#/$defs/held_or_null"
+            }
+          }
+        }
+      }
+    }
+  }
+}

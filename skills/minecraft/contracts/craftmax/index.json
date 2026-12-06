@@ -1,0 +1,136 @@
+{
+  "$comment": "Method to schema file. Generators may also derive it: ops/<method>.json and events/<method>.json.",
+  "version": "0.1",
+  "hello": {
+    "params": "hello/params.json",
+    "result": "hello/result.json"
+  },
+  "framing": {
+    "request": "jsonrpc/request.json",
+    "response": "jsonrpc/response.json",
+    "error": "jsonrpc/error.json",
+    "notification": "jsonrpc/notification.json",
+    "tls_control": "transport/control.json"
+  },
+  "result": "result.schema.json",
+  "codes": "codes.json",
+  "ops": {
+    "mc.goto": {
+      "file": "ops/mc.goto.json",
+      "kind": "task",
+      "done_code": "arrived"
+    },
+    "mc.follow": {
+      "file": "ops/mc.follow.json",
+      "kind": "task",
+      "done_code": "deadline_reached"
+    },
+    "mc.dig": {
+      "file": "ops/mc.dig.json",
+      "kind": "task",
+      "done_code": "broken"
+    },
+    "mc.place": {
+      "file": "ops/mc.place.json",
+      "kind": "task",
+      "done_code": "placed"
+    },
+    "mc.query": {
+      "file": "ops/mc.query.json",
+      "kind": "instant",
+      "done_code": "queried"
+    },
+    "mc.stop": {
+      "file": "ops/mc.stop.json",
+      "kind": "instant",
+      "done_code": "stopped"
+    },
+    "mc.reply": {
+      "file": "ops/mc.reply.json",
+      "kind": "instant",
+      "done_code": "shown"
+    },
+    "mc.take": {
+      "file": "ops/mc.take.json",
+      "kind": "task",
+      "done_code": "taken"
+    },
+    "mc.store": {
+      "file": "ops/mc.store.json",
+      "kind": "task",
+      "done_code": "stored"
+    },
+    "mc.view_container": {
+      "file": "ops/mc.view_container.json",
+      "kind": "task",
+      "done_code": "container_viewed"
+    },
+    "mc.pickup": {
+      "file": "ops/mc.pickup.json",
+      "kind": "task",
+      "done_code": "picked_up"
+    },
+    "menu.open": {
+      "file": "ops/menu.open.json",
+      "kind": "instant",
+      "done_code": "menu_opened"
+    },
+    "villager.say": {
+      "file": "ops/villager.say.json",
+      "kind": "instant",
+      "done_code": "shown"
+    },
+    "mc.clear_area": {
+      "file": "ops/mc.clear_area.json",
+      "kind": "task",
+      "done_code": "area_cleared"
+    },
+    "mc.fill_area": {
+      "file": "ops/mc.fill_area.json",
+      "kind": "task",
+      "done_code": "area_filled"
+    },
+    "mc.blueprint": {
+      "file": "ops/mc.blueprint.json",
+      "kind": "task",
+      "done_code": "blueprint_built"
+    },
+    "mc.collect": {
+      "file": "ops/mc.collect.json",
+      "kind": "task",
+      "done_code": "collected"
+    }
+  },
+  "events": {
+    "body.appeared": {
+      "file": "events/body.appeared.json"
+    },
+    "body.gone": {
+      "file": "events/body.gone.json"
+    },
+    "mc.state": {
+      "file": "events/mc.state.json"
+    },
+    "mc.clicked": {
+      "file": "events/mc.clicked.json"
+    },
+    "mc.heard": {
+      "file": "events/mc.heard.json"
+    },
+    "mc.stuck": {
+      "file": "events/mc.stuck.json"
+    },
+    "menu.chosen": {
+      "file": "events/menu.chosen.json"
+    },
+    "villager.clicked": {
+      "file": "events/villager.clicked.json"
+    },
+    "body.arrived": {
+      "file": "events/body.arrived.json"
+    },
+    "body.departed": {
+      "file": "events/body.departed.json"
+    }
+  }
+}

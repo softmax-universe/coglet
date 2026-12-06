@@ -1,0 +1,18 @@
+{
+  "app": "REPLACE_WITH_REGISTERED_APP_ID",
+  "body": "h_REPLACE",
+  "owner": "p_REPLACE",
+  "state": "replace_with_state_sensor",
+  "query": "replace_with_query_sensor",
+  "operations": {
+    "mc.goto": "replace_with_goto_actuator",
+    "mc.follow": "replace_with_follow_actuator",
+    "mc.collect": "replace_with_collect_actuator",
+    "mc.blueprint": "replace_with_blueprint_actuator",
+    "mc.take": "replace_with_take_actuator",
+    "mc.store": "replace_with_store_actuator",
+    "mc.stop": "replace_with_stop_actuator"
+  },
+  "intervalMs": 250,
+  "maxTicks": 6000
+}
