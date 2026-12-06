@@ -773,6 +773,11 @@ class Router2GateTests(unittest.TestCase):
             sends = [s['send'] for s in body['steps'] if 'send' in s]
             self.assertTrue(all(r['method'] in ('manage.write', 'hub.receipt') for r in sends))
             self.assertEqual(body['peer_role'], 'hub')
+        crash_text = json.loads((ROOT / 'conformance/hub2/queued-revocation-crash-atomicity.json').read_text())['description']
+        self.assertNotIn('publishes', crash_text)
+        self.assertIn('not exercised', crash_text)
+        for name in inputs.CASES:
+            self.assertEqual(json.loads((ROOT / f'conformance/hub2/{name}.json').read_text())['description'], inputs.DESCRIPTIONS[name])
 
     def test_port_changes_only_explicit_protocol_differences(self):
         active, _ = gate.inventory()

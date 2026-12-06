@@ -4,7 +4,7 @@
 //! A real native WAMR step holds an unresolved attempt. Ticketed and ticketless
 //! `manage.write` requests queue behind it over the real wire. An operator
 //! handle (a second `Authority` on the same SQLite file) then ends the exact
-//! ticket or revokes the delegation. Expectations come from the Python
+//! ticket or tombstones the manage.write grant. Expectations come from the Python
 //! generator; the original WAL is observed before any healing or reopen. The
 //! crash case SIGKILLs a real peer process between revocation and publication.
 use coglet_proto::{

@@ -133,6 +133,8 @@ impl RuntimeService {
         };
         let (actor, ticket) = (saved.scope.actor.clone(), saved.scope.ticket.clone());
         if saved.receipt["state"] != "queued"
+            || self.state.receiver.pending.first().map(String::as_str) != Some(id)
+            || self.state.runtime.unresolved_attempt.is_some()
             || ticket.is_none()
             || !matches!(saved.scope.method.as_str(), "manage.write" | "hub.inbox")
         {

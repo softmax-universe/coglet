@@ -488,7 +488,7 @@ their own custody.
   keeps unknown guest attempts fenced (`receiver_pending` never re-selects them),
   so it invents no receipt, applies nothing and appends nothing across several
   driver ticks; a second reopen is idempotent. Cancellation publication itself is
-  proven by the live `ticket-end` case.
+  proven by the live `ticket-end` case. A crash *during* publication is not exercised: the crash case proves crash-durability of queued custody, the ticket tombstone and fence persistence, while cancellation publication is proven only by the live `ticket-end` case.
 
 The production fix this proof required: a queued ticketed write whose exact
 ticket had ended previously became `failed/permission_denied` on both hubs. The

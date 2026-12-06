@@ -40,7 +40,7 @@ CASES = ('queued-revocation-ticket-end', 'queued-revocation-grant-revoked', 'que
 DESCRIPTIONS = {
     'queued-revocation-ticket-end': 'Real native hold queues a ticketed and a ticketless manage.write over the wire; the exact ticket then ends durably. The original-WAL oracle proves the ticketed write is cancelled (not failed, never applied), the ticketless sibling applies once, ended-ticket retry is denied without WAL change and the cross-scope receipt read is not_found.',
     'queued-revocation-grant-revoked': 'Control: a durable higher-generation tombstone of exactly manage.write (ticket NOT ended) while the real native step stays live. Ordinary grant revocation fails the queued ticketed write permission_denied with no file effect; exact retry is denied, receipt scope isolation holds and the original WAL is unchanged.',
-    'queued-revocation-crash-atomicity': 'Real peer process is SIGKILLed after the exact ticket ended but before any receipt publication. Original-WAL bytes still hold the queued custody and unresolved native fence with the tombstone durable in SQLite; a reopened receiver publishes exactly one cancellation, applies nothing and a further reopen appends nothing.',
+    'queued-revocation-crash-atomicity': 'Real peer process is SIGKILLed after the exact ticket ended and before any receipt publication. Original-WAL bytes keep the queued custody and unresolved native fence with the tombstone durable in SQLite. After reopen the fence holds: nothing is published, applied or appended, and a second reopen is idempotent. Cancellation publication is proven only by queued-revocation-ticket-end; a crash during publication is not exercised.',
 }
 
 
@@ -143,7 +143,7 @@ def wire_steps(case, h0):
     pre = sum('send' in s for s in out)
     if case == 'queued-revocation-crash-atomicity':
         return out, pre
-    # Ended ticket / revoked delegation: exact retry is refused with no receipt disclosure.
+    # Ended ticket / tombstoned manage.write grant: exact retry is refused with no receipt disclosure.
     # Settlement waits for the real 4s guest wall budget plus the receiver driver tick.
     out += [base.send(t), dict(native.error(W_TICKETED, 'permission_denied'), within_ms=30000)]
     cross = receipt_request(RECEIPT_CROSS, W_TICKETED)
