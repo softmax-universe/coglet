@@ -32,6 +32,8 @@ mod adapter_custody_executor;
 mod adapter_slice;
 #[path = "support/work_assign_atomic.rs"]
 mod assign_atomic;
+#[path = "support/work_child_memory.rs"]
+mod child_memory;
 #[path = "support/work_complete_retry.rs"]
 mod complete_retry;
 #[cfg(unix)]
@@ -51,6 +53,9 @@ struct Node {
 }
 /// Authenticated runtime for `coglet`: enrolled hub, exact scope/grant, signed delegation.
 fn node(coglet: &SecretKey) -> Node {
+    node_with_targets(coglet, &[])
+}
+fn node_with_targets(coglet: &SecretKey, children: &[String]) -> Node {
     let dir = tempfile::tempdir().unwrap();
     let path = dir.path().join("kernel.db");
     let store = Store::open(&path).unwrap();
@@ -68,9 +73,14 @@ fn node(coglet: &SecretKey) -> Node {
         generation: 5,
         expires: u64::MAX,
     };
+    let mut grants = vec![grant.clone()];
+    grants.extend(children.iter().map(|target| Grant {
+        target: Some(target.clone()),
+        ..grant.clone()
+    }));
     authority.open_window(Duration::from_secs(60)).unwrap();
     let invite = authority
-        .issue_invite(hub, Duration::from_secs(60), vec![grant.clone()])
+        .issue_invite(hub, Duration::from_secs(60), grants)
         .unwrap();
     authority.enroll(hub, Some(&invite)).unwrap();
     authority.provision_scope(hub, &scope, &grant).unwrap();
@@ -185,9 +195,12 @@ impl Env {
         Self::with_face_owner(false).await
     }
     async fn with_face_owner(face_is_owner: bool) -> Self {
+        Self::with_child_targets(face_is_owner, &[]).await
+    }
+    async fn with_child_targets(face_is_owner: bool, children: &[String]) -> Self {
         let face_key = SecretKey::generate();
         let exec_key = SecretKey::generate();
-        let (a, b) = (node(&face_key), node(&exec_key));
+        let (a, b) = (node(&face_key), node_with_targets(&exec_key, children));
         let mk = || async {
             Endpoint::builder(presets::Minimal)
                 .alpns(vec![PEERING_ALPN.to_vec()])

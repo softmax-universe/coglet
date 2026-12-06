@@ -46,11 +46,13 @@ mod adapter;
 mod browser;
 pub use browser::BrowserRequestPin;
 pub(crate) use browser::validate_peering_intent;
+mod child_memory;
 mod memory_executor;
 pub use adapter::{
     ActOutcome, ActionRecord, AdapterEpoch, AdapterNow, MAX_ACTION_AHEAD_US, MAX_ACTIONS,
     MAX_ENVELOPE_BYTES, MAX_EPOCHS, MAX_SEQ_RESERVE, MAX_SURFACES,
 };
+pub use child_memory::{MemoryChildAttempt, MemoryChildExecution, MemoryChildPlan};
 pub use memory_executor::{
     CompletedMemoryDelivery, CompletedMemoryInbox, MemoryAttempt, MemoryExecution, MemoryFinish,
     completed_memory_inbox,
@@ -323,6 +325,7 @@ pub(crate) fn initialize(db: &Connection) -> Result<()> {
     )?;
     adapter::initialize(db)?;
     memory_executor::initialize(db)?;
+    child_memory::initialize(db)?;
     browser::initialize(db)?;
     Ok(())
 }
@@ -1734,6 +1737,7 @@ fn complete_browser_tx(
         }
         return Err(Error::Conflict(0));
     }
+    child_memory::check_completion(tx, &id, report)?;
     if browser::guard(tx, WorkRole::Executor, &id)? {
         browser::check_work_readiness(
             tx,

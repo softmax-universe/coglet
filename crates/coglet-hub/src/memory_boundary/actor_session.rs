@@ -165,7 +165,7 @@ impl Store {
             .db
             .transaction_with_behavior(TransactionBehavior::Immediate)?;
         let work: bool = tx.query_row(
-            "SELECT EXISTS(SELECT 1 FROM work_memory_attempts_v1 WHERE target=?1 AND operation=?2)",
+            "SELECT EXISTS(SELECT 1 FROM work_memory_attempts_v1 WHERE target=?1 AND operation=?2) OR EXISTS(SELECT 1 FROM work_memory_children_v1 WHERE target=?1 AND operation=?2)",
             params![w.target, i.id],
             |r| r.get(0),
         )?;
@@ -821,7 +821,7 @@ impl Store {
             |v| v.get(0),
         )?;
         let work: bool = tx.query_row(
-            "SELECT EXISTS(SELECT 1 FROM work_memory_attempts_v1 WHERE target=?1 AND operation=?2)",
+            "SELECT EXISTS(SELECT 1 FROM work_memory_attempts_v1 WHERE target=?1 AND operation=?2) OR EXISTS(SELECT 1 FROM work_memory_children_v1 WHERE target=?1 AND operation=?2)",
             params![w.target, e.intent.id],
             |v| v.get(0),
         )?;

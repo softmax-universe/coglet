@@ -54,7 +54,7 @@ fn one(n: usize) -> Result<()> {
     if n == 1 { Ok(()) } else { Err(Error::Denied) }
 }
 
-fn monotonic(clock: impl Fn() -> WorkClock) -> impl Fn() -> WorkClock {
+pub(super) fn monotonic(clock: impl Fn() -> WorkClock) -> impl Fn() -> WorkClock {
     let high = std::cell::Cell::new(None::<WorkClock>);
     move || {
         let next = clock();
@@ -70,7 +70,7 @@ fn monotonic(clock: impl Fn() -> WorkClock) -> impl Fn() -> WorkClock {
         next
     }
 }
-fn gate(
+pub(super) fn gate(
     tx: &Transaction<'_>,
     w: &Witness,
     request: &str,
@@ -210,7 +210,11 @@ impl Store {
             params![target, operation],
             |r| r.get(0),
         )?;
-        if owned { Err(Error::Denied) } else { Ok(()) }
+        if owned || super::child_memory::owns(&self.db, target, operation)? {
+            Err(Error::Denied)
+        } else {
+            Ok(())
+        }
     }
     /// Retain only a metadata completion after the local runner verified its WAL.
     /// No private records are inserted into a Work report or transport queue here.

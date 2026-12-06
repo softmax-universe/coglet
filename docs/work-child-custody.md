@@ -1,0 +1,112 @@
+# Independently granted Work child custody
+
+Status: implementation contract under independent review. Owner authorized the
+scoped security boundary on 2026-12-06; that authorization is not qualification,
+review approval, a grant, or permission to activate private serving.
+
+This supplements ADR-0048 and ADR-0051 without changing the frozen router methods,
+intent catalog, action/event envelopes, Wasm ABI, or original installation IDs.
+ADR-0010's original turn/call/epoch and cancellation fences remain mandatory.
+
+## Required invariant
+
+A registered Work executor may orchestrate a finite child operation under a
+separately authenticated, independently current child Witness. It cannot lend
+its Witness to the child, replace an historical Session target, inherit a grant,
+complete as the child, or use a trusted-local administrator memory write.
+Exact equality between the selected gateway's nested origin.coglet and the
+original Work executor remains mandatory. The old gateway and all original
+Work, memory and fast-loop installation histories remain unchanged.
+
+The immutable binding retains the complete original Work request, link and
+executor Witness; child target and Witness; distinct original child command ID;
+exact command digest, Query intent, actor session reservation, proposed actor
+writes, imported metadata and full dependency additions. The original Work ID
+and child command ID are distinct. A child command may belong to only one
+parent. Admission must not adopt an existing/pending/uncertain command or renew
+an old ID. Child actor and ticket must equal the parent actor and ticket: target
+separation never grants authority to substitute an actor or discard a ticket.
+Each target's own enrollment, signed delegation, operation grant and complete
+actor Query/Write/dependency union are independently checked. Parent and child
+must be in the same sole Store and attending hub; cross-host child commands are
+not specified by this trusted-local composition contract.
+
+The required final finite mapping is remember -> memory actor command, recall ->
+memory query command, ask -> memory query and native fast-loop command. At most
+two children may be admitted per Work request, one per role. This first custody
+implementation admits only the memory role; native fast-loop remains unavailable
+until its original-command/runtime/provider-result evidence contract is reviewed
+and implemented. Memory's actor-session receipt is NOT a native provider receipt.
+The embedding must bind the original kind/text to the actual reviewed command
+planner before execution; a digest or role name is not a semantic validator.
+Remember is not rewritten into ask. Metadata admission alone does not authorize
+any runtime or provider invocation.
+
+Every private history/capsule/WAL read, preparation, begin, actual guest step,
+completion, provider poll and return publication must recheck the original parent
+and independently current child plus full dependency union in the same owning
+writer transaction. Preserve each target's own manifest, Session history and WAL
+locks. Parent cancellation, expiry, link/config retirement, grant revocation or
+clock rollback refuses further effects/disclosure. The parent receiving-runtime
+logical deadline is immutable; child absolute Unix deadline and child-runtime
+logical deadline are independently bounded before dispatch. A child cannot
+reconstruct or extend the parent's logical clock from wall time.
+
+Only a completed original child command with durable actor-session/runtime and
+compiled WAL verification may supply a child receipt. A receipt joins immutable
+parent binding and original child ID/target/session/final runtime pin, not a
+caller-supplied success boolean or self-hashed JSON. Receipt persistence and final
+current authorization share the sole Store writer. Metadata completion never
+exports recalled text. ProviderDisclosure requires its own exact provider and
+full union under current authority at every real socket poll. A child receipt
+never grants provider access, private report return, or peering disclosure.
+
+This initial metadata-only custody layer passes NO private bytes between targets
+and has no result getter, provider dispatch or success-completion API. A later
+source-to-destination handoff must independently authorize the destination and
+append the complete inherited source dependency union in its durable custody
+BEFORE materializing readable bytes. Bind input/result provenance to both original
+children and retain it in fast-loop state, pending model intents and receipts
+across restart. Merely checking each target's preexisting union is insufficient.
+Sibling-handoff/revocation and restart controls are mandatory before enabling it.
+
+Only the original authenticated executor may issue the original intent.complete.
+A succeeded result requires all children required by the original kind to have
+matching successful receipts plus independently current return/disclosure gates.
+Non-success completion instead uses durable denial/cancellation/uncertainty
+custody; it must never fabricate success, repeat a child effect, or claim rollback.
+Late child receipts after a parent terminal are audit-only. A direct legacy
+completion must not bypass an admitted child obligation. Terminal retries may
+reconcile the identical original receipt only; uncertain children cannot be
+redispatched, replaced, adopted, or mapped to fresh IDs. Cancellation does not
+undo a completed effect. Loss of live move-only attempt custody fails closed;
+original-ID read-only reconciliation needs complete retained evidence.
+
+## Suggested mechanism
+
+Use additive immutable tables in the existing Store, keyed by executor Work ID
+and finite child role, with unique (child target, command ID), no eviction and
+bounds inherited from Work's permanent 4096-item capacity. Reserve row/body
+capacity before permanent admission. Bind actor-session admission and child
+custody in one IMMEDIATE transaction. Use move-only attempt/execution objects,
+not serializable capabilities. Reuse actor_session admission, transition and
+completed-original checks without modifying their target equalities.
+
+Keep existing same-target Work-memory APIs unchanged and refuse legacy actor
+entry for a command owned by child custody. Do not connect public Work to private
+Unix services. Use existing TargetPin/coordinator reuse only as runtime ownership,
+never as grant proof. Reuse the transport owner's per-poll publication fences and
+original-operation drain registry rather than creating a second authority store.
+
+## Qualification obligations
+
+Contract/source review is independent of the owner authorization. Required
+positive/negative controls include two real independently enrolled targets,
+exact actor/ticket equality, wrong parent/request/child/command/role, missing and
+revoked child grants, parent revoke/cancel/deadline/clock loss, duplicate admission
+through a second connection, rollback on suppressed custody/audit insert, bounded
+capacity, immutable replacement/rowid attacks, uncertain attempt loss, exact
+completed receipt reconciliation and direct-completion bypass. Compiled native
+consumers, original Session/WAL preservation, actual provider/transport clocks,
+mutants, required CI, merge queue, idle hosted rollout and live nested-origin
+comparison remain separate mandatory gates. No metadata test qualifies them.

@@ -77,6 +77,19 @@ original-ID completion, cancellation/late-result and receiver fences remain
 required before live use. Keep the existing 1,024-epoch/index bounds and all
 private route guards; no ABI or router wire method changes here.
 
+## Implementation amendment: independently granted child composition
+
+The owner authorized scoped parent/child composition on 2026-12-06. The
+[child-custody contract](../work-child-custody.md) retains the original Work
+executor and separate memory/fast-loop installation identities, independent
+Witnesses and actor Query/Write/provider grants. It does not authorize transitive
+grants, relax same-target Session/manifest equality, change the intent catalog,
+or activate private transport. The first Store implementation is metadata-only
+memory admission and one-shot consumption; native execution, inherited-union
+handoff, native fast-loop receipt evidence and successful parent receipt joins
+remain unavailable. Independent contract/source review, actual consumer/provider
+proof, exact-head CI and hosted qualification remain mandatory before activation.
+
 ## Implementation amendment: actor-granted peering (2026-12-03)
 
 This amendment supersedes the local-only, ADR-only and deferred-memory clauses

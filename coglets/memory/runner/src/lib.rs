@@ -661,6 +661,7 @@ impl Runner {
         clock: impl Fn() -> Option<u64>,
     ) -> Result<Self> {
         ensure!(plan.setup["manifest"]["id"] == w.target, "target mismatch");
+        store.work_memory_refuse_legacy(&w.target, &plan.intent.id)?;
         // Side-effect-free precheck: a stray file must not burn the target after
         // the sequence-0 reserve below. `create_new` stays the race guard.
         ensure!(!wal.exists(), "runtime path occupied");
