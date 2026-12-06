@@ -49,11 +49,11 @@ impl DeviceHandler {
                         return Err("permission_denied".into());
                     }
                     let public_failure = attempt.public_failure;
-                    let gate = |now| {
+                    let gate = |_origin_now| {
                         recheck()?;
                         self.require_kill_clear()?;
                         if !public_failure {
-                            let pin = consumer.browser_provider_executor_guard(&identity, now)?;
+                            let pin = consumer.browser_provider_executor_guard(&identity)?;
                             if pin.delegation_generation != executor_pin.delegation_generation
                                 || pin.router != self.inner.config.hub.to_string()
                                 || pin.device != self.inner.config.device.to_string()
@@ -61,7 +61,8 @@ impl DeviceHandler {
                                 return Err("permission_denied".into());
                             }
                         }
-                        Ok(())
+                        self.require_kill_clear()?;
+                        recheck().map(|_| ())
                     };
                     let now = origin.supervised_clock_mapping()?.0;
                     gate(now)?;

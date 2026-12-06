@@ -245,6 +245,72 @@ fn browser_native_syscall_requires_current_device_gate_and_fresh_runtime_clock()
 }
 
 #[test]
+fn browser_provider_executor_uses_own_durable_clock_not_origin_epoch() {
+    let mut f = Fixture::new();
+    f.service.test_clock_sample = Some(std::sync::Arc::new(|| Ok(("executor-boot".into(), 100))));
+    f.service.supervised_now().unwrap();
+    f.admit();
+    let identity = crate::browser_work::BrowserProviderPollIdentity {
+        instance: "origin-instance".into(),
+        request: "1".repeat(32),
+        request_digest: digest(&cbor(&f.assign["payload"]).unwrap()),
+        correlation: "d".repeat(32),
+        origin: crate::browser_work::BrowserOriginPin {
+            binding: f.registration.binding().clone(),
+            config_sha256: "origin-config".into(),
+            speech_source: "origin-speech".into(),
+            speech_epoch: 1,
+            router_epoch: 1,
+        },
+        destination: crate::browser_work::BrowserProviderDestination {
+            provider: "openai".into(),
+            endpoint: "wss://api.openai.com/v1/realtime".into(),
+            session: "original-session".into(),
+            call: "original-call".into(),
+            connection: "original-connection".into(),
+        },
+    };
+    // Origin still has a valid independent epoch; it is never passed to the
+    // executor guard. Only the executor's own established clock may qualify it.
+    let (_connection, peer, origin, _proof) = original("openai");
+    assert_eq!(
+        origin.fixture.service.supervised_clock_mapping().unwrap().0,
+        999
+    );
+    f.service.test_clock_sample = Some(std::sync::Arc::new(|| Ok(("executor-boot".into(), 1100))));
+    assert!(f.service.browser_provider_executor_guard(&identity).is_ok());
+    for mode in ["expired", "reboot", "missing"] {
+        match mode {
+            "expired" => {
+                f.service.test_clock_sample = Some(std::sync::Arc::new(|| {
+                    Ok(("executor-boot".into(), 1_000_100))
+                }))
+            }
+            "reboot" => {
+                f.service.test_clock_sample =
+                    Some(std::sync::Arc::new(|| Ok(("different-boot".into(), 1100))))
+            }
+            _ => {
+                f.service.state.clock_anchor = None;
+            }
+        }
+        assert!(
+            f.service
+                .browser_provider_executor_guard(&identity)
+                .is_err(),
+            "{mode}"
+        );
+        assert_eq!(
+            origin.fixture.service.supervised_clock_mapping().unwrap().0,
+            999
+        );
+    }
+    peer.start.send(true).unwrap();
+    drop(_connection);
+    assert!(peer.done.join().unwrap().is_empty());
+}
+
+#[test]
 fn browser_native_tls_original_call_fixed_frames_and_partial_ciphertext() {
     for provider in ["openai", "gemini"] {
         let (mut connection, peer, mut f, proof) = original(provider);

@@ -51,8 +51,10 @@ impl RuntimeService {
     pub(crate) fn browser_provider_executor_guard(
         &self,
         identity: &crate::browser_work::BrowserProviderPollIdentity,
-        now: u64,
     ) -> Result<crate::browser_work::RegistrationPin> {
+        // The executor has its OWN durable logical clock epoch. An origin
+        // clock with the same unit cannot authorize expired executor custody.
+        let now = self.supervised_clock_mapping()?.0;
         let w = self
             .state
             .browser_custody

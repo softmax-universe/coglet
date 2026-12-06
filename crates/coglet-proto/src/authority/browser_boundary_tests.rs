@@ -3,14 +3,27 @@ use crate::{authority::accepted_refs::AcceptedRefStore, signing};
 use serde_json::json;
 use std::cell::Cell;
 
-fn fixture() -> (
-    tempfile::TempDir,
-    Authority,
-    EndpointId,
-    EndpointId,
-    [String; 2],
-) {
-    let dir = tempfile::tempdir().unwrap();
+struct TestDir(std::path::PathBuf);
+impl TestDir {
+    fn path(&self) -> &std::path::Path {
+        &self.0
+    }
+}
+impl Drop for TestDir {
+    fn drop(&mut self) {
+        let _ = std::fs::remove_dir_all(&self.0);
+    }
+}
+
+fn fixture() -> (TestDir, Authority, EndpointId, EndpointId, [String; 2]) {
+    let nonce = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .unwrap()
+        .as_nanos();
+    let dir = TestDir(
+        std::env::temp_dir().join(format!("browser-delegation-{}-{nonce}", std::process::id())),
+    );
+    std::fs::create_dir(&dir.0).unwrap();
     let a = Authority::open(dir.path().join("authority.sqlite")).unwrap();
     AcceptedRefStore::new(a.clone()).unwrap();
     let hub = SecretKey::from_bytes(&[2; 32]).public();
