@@ -86,6 +86,9 @@ def main():
             subprocess.run(["bash", "sdk/guest-rust/build-guests.sh"], cwd=ROOT, env=env, check=True)
         # Native WAMR needs an explicit feature, independent of device-only peers.
         subprocess.run(["cargo", "build", "--locked", "-j", "2", "-p", "coglet-runtime", "--features", "native-engine", "--example", "router2_native_peer", "--example", "router2_action_peer", "--example", "router2_caps_peer", "--example", "router2_boundary_peer"], cwd=ROOT, env=env, check=True)
+        # DEV-only integer-WAT lifecycle bridge uses the real local-1 Service,
+        # Builder, native DeviceHandler and independent original SQL/WAL oracle.
+        subprocess.run(["cargo", "test", "--locked", "-j", "2", "-p", "coglet-hub", "--features", "optimizer-operator", "--test", "router2_installed", "--no-run"], cwd=ROOT, env=env, check=True)
     counter = Path(os.environ.get("COGLET_COUNTER_WASM", ROOT / "target/guests/wasm32-wasip1/release/coglet_counter.wasm"))
     if not counter.is_file():
         raise SystemExit(f"qualified coglet-counter wasm missing ({counter}); run sdk/guest-rust/build-guests.sh or set COGLET_COUNTER_WASM")

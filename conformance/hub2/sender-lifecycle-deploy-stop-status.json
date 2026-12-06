@@ -1,0 +1,106 @@
+{
+  "name": "sender-lifecycle-deploy-stop-status",
+  "peer_role": "operator",
+  "fixtures": [
+    "hub2.sender-lifecycle-deploy-stop-status"
+  ],
+  "timeout_ms": 150000,
+  "description": "Actual production Builder/Executor/Service local-1 Unix deploy → status → stop → status on each router listener. Independent real DeviceHandler callback identities, saga children, receiving SQL and original WAL are checked after EOF. Integer-WAT DEV-only build; NOT protected R3 publication or native replay qualification.",
+  "steps": [
+    {
+      "send": {
+        "version": "local-1",
+        "operation_id": "01010101010101010101010101010101",
+        "op": "deploy",
+        "timeout_ms": 30000,
+        "params": {
+          "device": "e28a8970753332bd72fef413e6b0b2ef1b4aadda7aa2c141f233712a6876b351",
+          "target": "coglet:772c8a442b7db06e166cfbc1ccbcbcde6f3eba76a4e98ef3ffc519502237d6ef",
+          "source_tree": "e5fc07996800b0e4552584b60d422b42448336df8fca0acce6ddd3946ca8d261",
+          "build_profile": "fixture",
+          "delegation_id": "fixture"
+        }
+      }
+    },
+    {
+      "match": {
+        "version": "local-1",
+        "operation_id": "01010101010101010101010101010101",
+        "op": "deploy",
+        "receipt.state": "applied",
+        "error": null
+      },
+      "within_ms": 35000
+    },
+    {
+      "send": {
+        "version": "local-1",
+        "operation_id": "02020202020202020202020202020202",
+        "op": "status",
+        "timeout_ms": 30000,
+        "params": {
+          "device": "e28a8970753332bd72fef413e6b0b2ef1b4aadda7aa2c141f233712a6876b351",
+          "target": "coglet:772c8a442b7db06e166cfbc1ccbcbcde6f3eba76a4e98ef3ffc519502237d6ef"
+        }
+      }
+    },
+    {
+      "match": {
+        "version": "local-1",
+        "operation_id": "02020202020202020202020202020202",
+        "op": "status",
+        "receipt.state": "applied",
+        "error": null,
+        "result.state": "running",
+        "result.generation": 1
+      },
+      "within_ms": 35000
+    },
+    {
+      "send": {
+        "version": "local-1",
+        "operation_id": "03030303030303030303030303030303",
+        "op": "stop",
+        "timeout_ms": 30000,
+        "params": {
+          "device": "e28a8970753332bd72fef413e6b0b2ef1b4aadda7aa2c141f233712a6876b351",
+          "target": "coglet:772c8a442b7db06e166cfbc1ccbcbcde6f3eba76a4e98ef3ffc519502237d6ef"
+        }
+      }
+    },
+    {
+      "match": {
+        "version": "local-1",
+        "operation_id": "03030303030303030303030303030303",
+        "op": "stop",
+        "receipt.state": "applied",
+        "error": null
+      },
+      "within_ms": 35000
+    },
+    {
+      "send": {
+        "version": "local-1",
+        "operation_id": "04040404040404040404040404040404",
+        "op": "status",
+        "timeout_ms": 30000,
+        "params": {
+          "device": "e28a8970753332bd72fef413e6b0b2ef1b4aadda7aa2c141f233712a6876b351",
+          "target": "coglet:772c8a442b7db06e166cfbc1ccbcbcde6f3eba76a4e98ef3ffc519502237d6ef"
+        }
+      }
+    },
+    {
+      "match": {
+        "version": "local-1",
+        "operation_id": "04040404040404040404040404040404",
+        "op": "status",
+        "receipt.state": "applied",
+        "error": null,
+        "result.state": "stopped",
+        "result.generation": 1
+      },
+      "within_ms": 35000
+    }
+  ]
+}

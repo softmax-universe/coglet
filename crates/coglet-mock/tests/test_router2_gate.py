@@ -112,7 +112,7 @@ class Router2GateTests(unittest.TestCase):
 
     def test_full_legacy_inventory_and_explicit_pending(self):
         active, pending = gate.inventory()
-        self.assertEqual(len(active), 130)
+        self.assertEqual(len(active), 131)
         self.assertEqual(len(pending), 9)
         self.assertIn("original-actor-ticket-receipt-reopen", active)
         self.assertNotIn("original-actor-ticket-receipt-reopen", pending)
@@ -677,7 +677,8 @@ class Router2GateTests(unittest.TestCase):
         self.assertEqual(names, {"sender-write-receipt-retry", "sender-inbox-receipt-retry",
             "sender-ticketed-write-receipt", "sender-ticketed-inbox-receipt",
             "sender-native-pause-step-receipt", "sender-native-inbox-cancel", "sender-native-observe-read-tail",
-            "sender-action-semantic-relay", "sender-action-ticketed-semantic-relay"})
+            "sender-action-semantic-relay", "sender-action-ticketed-semantic-relay",
+            "sender-lifecycle-deploy-stop-status"})
         self.assertIn("all-method-positive-relay-and-exact-grants", pending)
         expected = json.loads((ROOT / "crates/coglet-runtime/examples/support/router2-manage-expected.json").read_text())
         for name in names:

@@ -32,6 +32,8 @@ use tokio::io::AsyncWriteExt;
 pub mod backend;
 #[path = "support/router2_handler_trace.rs"]
 mod handler_trace;
+#[path = "support/router2_observation_isolation.rs"]
+mod observation_isolation;
 #[allow(dead_code)]
 #[path = "support/router2_native_oracle.rs"]
 mod oracle;
@@ -327,11 +329,17 @@ async fn main() -> Result<(), Error> {
     let mut input = tokio::io::stdin();
     let mut output = tokio::io::stdout();
     let mut first_reply: BTreeMap<String, (Value, Value)> = BTreeMap::new();
+    let mut observation_isolation_checked = false;
     for step in steps {
         if step.get("send").is_some() {
             let frame = wire::read_frame(&mut input).await?;
             if frame["version"] == "local-2" {
                 use coglet_hub::operator::{Request, server::Handler};
+                if !observation_isolation_checked {
+                    observation_isolation::verify(&router, steps, &wal, &root.trace, &actor)
+                        .await?;
+                    observation_isolation_checked = true;
+                }
                 let before = std::fs::read(&wal)?;
                 let callbacks = root.trace.snapshot();
                 let service = observation

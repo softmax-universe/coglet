@@ -349,6 +349,7 @@
     ]
   },
   "supplemental_cases": [
+    "sender-lifecycle-deploy-stop-status",
     "sender-action-semantic-relay",
     "sender-action-ticketed-semantic-relay",
     "sender-ticketed-write-receipt",

@@ -37,21 +37,46 @@ pub fn wal(state: &Value, request: &Value) -> Result<(), Error> {
 }
 
 pub fn sql(path: &Path, request: &Value, reply: &Value) -> Result<(), Error> {
+    sql_count(path, request, reply, 1)
+}
+
+pub fn original_after_denial(path: &Path, request: &Value, reply: &Value) -> Result<(), Error> {
+    sql_count(path, request, reply, 2)
+}
+
+fn sql_count(
+    path: &Path,
+    request: &Value,
+    reply: &Value,
+    expected_count: u32,
+) -> Result<(), Error> {
     let mut db =
         rusqlite::Connection::open_with_flags(path, rusqlite::OpenFlags::SQLITE_OPEN_READ_ONLY)?;
     let tx = db.transaction()?;
-    let mut q = tx.prepare("SELECT target,id,intent,request,attempted,reply FROM deliveries")?;
+    let count: u32 = tx.query_row("SELECT count(*) FROM deliveries", [], |r| r.get(0))?;
+    if count != expected_count {
+        return Err("total delivery count differs".into());
+    }
+    let mut q = tx.prepare(
+        "SELECT target,id,intent,request,attempted,reply FROM deliveries WHERE target=?1 AND id=?2",
+    )?;
     let rows = q
-        .query_map([], |r| {
-            Ok((
-                r.get::<_, String>(0)?,
-                r.get::<_, String>(1)?,
-                r.get::<_, String>(2)?,
-                r.get::<_, String>(3)?,
-                r.get::<_, u32>(4)?,
-                r.get::<_, String>(5)?,
-            ))
-        })?
+        .query_map(
+            rusqlite::params![
+                request["target"].as_str().ok_or("target")?,
+                request["correlation_id"].as_str().ok_or("id")?
+            ],
+            |r| {
+                Ok((
+                    r.get::<_, String>(0)?,
+                    r.get::<_, String>(1)?,
+                    r.get::<_, String>(2)?,
+                    r.get::<_, String>(3)?,
+                    r.get::<_, u32>(4)?,
+                    r.get::<_, String>(5)?,
+                ))
+            },
+        )?
         .collect::<rusqlite::Result<Vec<_>>>()?;
     if rows.len() != 1 {
         return Err("delivery count differs".into());

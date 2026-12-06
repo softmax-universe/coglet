@@ -12,6 +12,8 @@ NATIVE_CASES = frozenset(('sender-native-observe-read-tail', 'sender-native-paus
 INSTALLED_CASES = frozenset(('installed-identical-retry', 'installed-successor-catch-up', 'installed-equal-generation-conflict', 'installed-older-generation-conflict', 'original-actor-ticket-receipt-reopen'))
 ROOT = Path(__file__).resolve().parents[2]
 case = os.environ['COGLET_CONFORMANCE_CASE']
+if case == 'sender-lifecycle-deploy-stop-status':
+    os.execv('/usr/bin/env', ['env', 'python3', str(Path(__file__).with_name('router2_lifecycle_peer.py'))])
 if case in ('sender-action-semantic-relay', 'sender-action-ticketed-semantic-relay'):
     peer = 'router2_action_peer'
     os.execv(str(ROOT / 'target/debug/examples' / peer), [peer])

@@ -67,10 +67,15 @@ pub async fn denials(
     if let Some(ticket) = &policy.mappings[0].ticket {
         context["ticket"] = json!(ticket);
     }
-    for method in ["manage.pause", "manage.step"] {
+    for method in ["manage.pause", "manage.step", "hub.receipt", "hub.cancel"] {
+        let params = if matches!(method, "hub.receipt" | "hub.cancel") {
+            json!({"operation_id":write["correlation_id"]})
+        } else {
+            json!({})
+        };
         requests.push(
             json!({"method":method,"target":write["target"],"context":context,
-            "params":{},"timeout_ms":2000,"correlation_id":"d0".repeat(16)}),
+            "params":params,"timeout_ms":2000,"correlation_id":"d0".repeat(16)}),
         );
     }
     for request in requests {
@@ -105,8 +110,20 @@ pub async fn denials(
         let mut absent = policy.clone();
         absent.mappings[0].methods.retain(|m| m != method);
         router.service().configure_sender(absent).await?;
-        denied(router, wal, authority, trace, request, false).await?;
+        denied(router, wal, authority, trace, request.clone(), false).await?;
+        // Keep the request valid and change only one trusted mapping dimension.
+        // Neighboring grants/methods stay live; baseline follows configuration.
+        let mut foreign_uid = policy.clone();
+        foreign_uid.uid = UID + 1;
+        router.service().configure_sender(foreign_uid).await?;
+        denied(router, wal, authority, trace, request.clone(), false).await?;
         router.service().configure_sender(policy.clone()).await?;
+        let mut foreign_target = request.clone();
+        foreign_target["target"] = json!(format!(
+            "coglet:{}",
+            iroh::SecretKey::from_bytes(&[9; 32]).public()
+        ));
+        denied(router, wal, authority, trace, foreign_target, false).await?;
     }
     Ok(())
 }

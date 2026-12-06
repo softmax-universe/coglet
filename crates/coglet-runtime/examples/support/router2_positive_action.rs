@@ -393,6 +393,13 @@ pub async fn run(case: &str) -> Result<(), Error> {
         return Err("receiver-only revoke lacked actual invocation/no-effect proof".into());
     }
     custody_oracle::denied_sql(&kernel_db, &denied_request, &denied)?;
+    // A new refusal must not corrupt the successful original's delivery/event
+    // contents. Recheck the full independent original oracle, not only counts.
+    custody_oracle::original_after_denial(
+        &kernel_db,
+        &inputs[0],
+        first.as_ref().ok_or("missing reply")?,
+    )?;
     stop.store(true, Ordering::Release);
     tokio::task::spawn_blocking(move || -> Result<(), Error> {
         adapter_job.join().map_err(|_| "adapter panic")??;

@@ -117,7 +117,7 @@ acceptance; the runner continues to return INCOMPLETE while any group is pending
 Wave 2a work-in-progress: production sender integration
 -----------------------------------------------------
 
-Nine `sender-*` cases are supplemental while the complete all-method group is
+Ten `sender-*` cases are supplemental while the complete all-method group is
 still pending. They consume the landed production sender API, not raw receiver
 vectors relabelled as sender proof:
 
@@ -142,7 +142,19 @@ vectors relabelled as sender proof:
   Service attached to the selected enrolled Session reads real native counter
   data and tails the exact ordered log stream. Local-2 replies remain local-2,
   never fabricated hub replies. Exact-path denial has no receiver callback;
-  every observation preserves original receiver WAL bytes.
+  every observation preserves original receiver WAL bytes. Independent read-only
+  versus tail-only mappings, exact paths, UID/device/target isolation, exact
+  peer-grant and actor-scope removal and generation mismatches require typed
+  local rejection and unchanged callback trace, WAL and all router SQL tables.
+- `sender-lifecycle-deploy-stop-status`: actual local-1 Unix operator drives the
+  production Builder/Executor deploy saga, then status, stop and stopped status.
+  Every actual receiver callback must equal one of eight independently derived
+  saga children with exact ID/actor/target and authenticated endpoint identities.
+  Independent signed-transfer SQL, retained operator custody and checksum-chained
+  original WAL bind the installed code, running-to-stopped lifecycle and zero
+  guest steps. Its integer-WAT build profile is DEV-only, not protected R3 or
+  publication/replay qualification. Missing exact sender grants are tested before
+  build/I/O, permitting only the failed local saga receipt/audit custody.
 - `sender-action-semantic-relay`, `sender-action-ticketed-semantic-relay`:
   production Kernel prepare/dispatch preserves the neutral action, actor and
   ticket absence or exact ticket into the actual DeviceHandler. The authenticated
@@ -163,7 +175,8 @@ vectors relabelled as sender proof:
   clock is fixed; sender deadlines use the fresh receiving-runtime clock.
 
 The write/inbox peers isolate local sender denials (missing/foreign actor,
-wrong or omitted ticket, independent method mapping) from real receiver-only
+wrong or omitted ticket, independent method mapping across all six client
+methods including receipt/cancel, foreign UID and target) from real receiver-only
 grant revocation. Local typed API errors are checked as errors, never converted
 into manufactured wire failure frames. Receiver-only refusal requires an actual
 callback and the complete canonical permission_denied frame while sender grants
@@ -172,9 +185,9 @@ local refusal with unchanged independently reopened SQL/WAL and callback trace.
 Read-only SQL observers separately require exact original sender delivery rows,
 UID, intent, attempted state, actor and optional ticket; receipts create no rows.
 
-Lifecycle setup, independent raw read/status controls, synthetic manage-state
-provenance and native hold setup remain explicitly distinct from production
-lifecycle/build sender qualification. The action cases qualify finite semantic
+Raw lifecycle setup in other peers, independent raw read/status controls,
+synthetic manage-state provenance and native hold setup remain explicitly
+distinct from the production lifecycle sender case. The action cases qualify finite semantic
 adapter admission and relay, not hardware effects. No complete all-method acceptance,
 publication replay, sender crash
 or daemon restart claim is made by these supplemental cases. The all-method
