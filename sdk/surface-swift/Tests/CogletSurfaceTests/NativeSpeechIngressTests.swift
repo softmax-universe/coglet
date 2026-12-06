@@ -156,6 +156,28 @@ final class NativeSpeechIngressTests: XCTestCase {
             }
         }
     }
+    func testEmissionRejectsBarrierBeforeSaveAndRejectsDisconnectedContinuation() throws {
+        for pending in [false, true] {
+            let store = IngressStore(), s = try setup(store)
+            let token = try s.openNativeObservationSession(owner: owner, epoch: s.grantEpoch)
+            if pending { _ = try s.reserveNativeSpeechIngress(token, expectedEpoch: s.workEpoch) }
+            var callbacks = 0
+            store.onSave = {
+                callbacks += 1
+                if callbacks == 1 { s.disconnect() }
+            }
+            XCTAssertThrowsError(try s.publishObservation(token, kind: "speech.start", payload: .record([
+                ("utterance", .text(id)), ("position_ms", .unsigned(0))])))
+            store.onSave = nil
+            // The disconnect cleanup saves too. In the pending case it must
+            // already see connected=false: no event frame is allocated/saved.
+            XCTAssertTrue(s.drain().isEmpty)
+            XCTAssertFalse(try s.publishObservation(token, kind: "speech.start", payload: .record([
+                ("utterance", .text(id)), ("position_ms", .unsigned(0))])))
+            try s.close()
+        }
+    }
+
     func testSaveFailureAndReentrantDisconnectNeverReturnReservationOrReuseSequence() throws {
         for mode in 0...1 {
             let store = IngressStore(), s = try setup(store)
