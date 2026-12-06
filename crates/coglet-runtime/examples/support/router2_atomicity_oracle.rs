@@ -56,21 +56,46 @@ fn check(frames: &[native::Frame], expected: &Value, phase: &str) -> Result<(), 
             &frame.state["runtime"]["files"],
             &frame.state["staged_boundary"]["runtime"]["files"],
         ] {
-            for path in expected["never_applied"].as_array().ok_or("never_applied")? {
+            for path in expected["never_applied"]
+                .as_array()
+                .ok_or("never_applied")?
+            {
                 if files.get(path.as_str().ok_or("path")?).is_some() {
-                    return Err(format!("revoked write materialized {path} in a durable frame").into());
+                    return Err(
+                        format!("revoked write materialized {path} in a durable frame").into(),
+                    );
                 }
             }
         }
     }
     let state = &frames.last().ok_or("empty WAL")?.state;
-    same(&state["receiver"], &want["receiver"], "complete original receiver ledger/audit")?;
-    same(&state["runtime"]["files"], &want["files"], "entire runtime files")?;
-    same(&state["runtime"]["manifest"], &expected["manifest"], "manifest")?;
+    same(
+        &state["receiver"],
+        &want["receiver"],
+        "complete original receiver ledger/audit",
+    )?;
+    same(
+        &state["runtime"]["files"],
+        &want["files"],
+        "entire runtime files",
+    )?;
+    same(
+        &state["runtime"]["manifest"],
+        &expected["manifest"],
+        "manifest",
+    )?;
     match &want["staged"] {
-        Value::Null => same(&state["staged_boundary"], &Value::Null, "no staged boundary")?,
+        Value::Null => same(
+            &state["staged_boundary"],
+            &Value::Null,
+            "no staged boundary",
+        )?,
         staged => {
-            same(&state["staged_boundary"]["changes"], &staged["changes"], "staged changes")?;
+            same(
+                &state["staged_boundary"]["changes"],
+                &staged["changes"],
+                "staged changes",
+            )?;
             same(
                 &state["staged_boundary"]["runtime"]["files"],
                 &staged["files"],
@@ -85,11 +110,21 @@ fn check(frames: &[native::Frame], expected: &Value, phase: &str) -> Result<(), 
     for (key, value) in managed.as_object().ok_or("managed expectation")? {
         same(&state["managed"][key], value, key)?;
     }
-    same(&state["runtime"]["trace_id"], &expected["schedule"]["trace_id"], "native trace")?;
+    same(
+        &state["runtime"]["trace_id"],
+        &expected["schedule"]["trace_id"],
+        "native trace",
+    )?;
     if want["fenced"] == json!(true) {
-        same(&state["runtime"]["step"], &json!(1), "committed step while fenced")?;
+        same(
+            &state["runtime"]["step"],
+            &json!(1),
+            "committed step while fenced",
+        )?;
         let attempt = &state["runtime"]["unresolved_attempt"];
-        let events = attempt["events"].as_array().ok_or("missing native unresolved-attempt fence")?;
+        let events = attempt["events"]
+            .as_array()
+            .ok_or("missing native unresolved-attempt fence")?;
         if events.len() != 1
             || events[0]["correlation_id"] != expected["requests"]["hold"]["correlation_id"]
         {
@@ -97,8 +132,16 @@ fn check(frames: &[native::Frame], expected: &Value, phase: &str) -> Result<(), 
         }
         boundary::journal(frames, expected, 1)
     } else {
-        same(&state["runtime"]["unresolved_attempt"], &Value::Null, "no unresolved attempt")?;
-        same(&state["runtime"]["step"], &json!(2), "completed native attempts")?;
+        same(
+            &state["runtime"]["unresolved_attempt"],
+            &Value::Null,
+            "no unresolved attempt",
+        )?;
+        same(
+            &state["runtime"]["step"],
+            &json!(2),
+            "completed native attempts",
+        )?;
         same(&state["router"]["queue"], &json!([]), "no router queue")?;
         boundary::journal(frames, expected, 2)
     }
@@ -129,7 +172,9 @@ pub fn verify(raw: &[u8], expected: &Value) -> Result<(), Error> {
         return Err("applied revoked write mutant accepted".into());
     }
     let mut mutant = frames.clone();
-    let op = expected["requests"]["ticketed"]["correlation_id"].as_str().ok_or("op")?;
+    let op = expected["requests"]["ticketed"]["correlation_id"]
+        .as_str()
+        .ok_or("op")?;
     mutant.last_mut().ok_or("empty WAL")?.state["receiver"]["operations"][op]["receipt"]["state"] =
         json!("applied");
     if check(&mutant, expected, phase).is_ok() {

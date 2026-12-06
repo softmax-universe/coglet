@@ -525,7 +525,10 @@ fn ended_ticket_cleanup_cancels_queued_ticketed_writes_without_applying() {
             .is_none()
     );
     assert_eq!(service.receiver_pending_len(), 0);
-    assert_eq!(service.receiver_snapshot().files.tree_hash().unwrap(), before);
+    assert_eq!(
+        service.receiver_snapshot().files.tree_hash().unwrap(),
+        before
+    );
     // Recovery from the durable WAL preserves the same terminal receipt.
     drop(service);
     let reopened = RuntimeService::open(&wal, &setup, 8).unwrap();

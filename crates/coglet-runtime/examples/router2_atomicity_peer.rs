@@ -94,7 +94,12 @@ struct Fixture {
 }
 
 impl Fixture {
-    fn new(root: &Path, expected: &Value, hub: EndpointId, device: EndpointId) -> Result<Self, Error> {
+    fn new(
+        root: &Path,
+        expected: &Value,
+        hub: EndpointId,
+        device: EndpointId,
+    ) -> Result<Self, Error> {
         let key = SecretKey::from_bytes(&[3; 32]);
         let target = format!("coglet:{}", key.public());
         let actor = format!("hub:{hub}");
@@ -208,7 +213,9 @@ fn delegation_for(
         .iter()
         .map(|m| m.as_str().ok_or("method"))
         .collect::<Result<_, _>>()?;
-    let grant_generation = expected["grant_generation"].as_u64().ok_or("grant generation")?;
+    let grant_generation = expected["grant_generation"]
+        .as_u64()
+        .ok_or("grant generation")?;
     let delegation_generation = expected["delegation_generation"]
         .as_u64()
         .ok_or("delegation generation")?;
@@ -418,7 +425,10 @@ async fn scenario(
             settled = true;
         } else if !settled {
             if hold.as_ref().is_none_or(|h| h.is_finished())
-                || !shared.lock().map_err(|_| "poisoned")?.has_unresolved_attempt()
+                || !shared
+                    .lock()
+                    .map_err(|_| "poisoned")?
+                    .has_unresolved_attempt()
             {
                 return Err("queued case lost its real active guest fence".into());
             }
@@ -498,9 +508,13 @@ async fn settle(
         .ok_or("hold id")?;
     let final_phase = expected["final_phase"].as_str().ok_or("final phase")?;
     let want = &expected["phases"][final_phase]["receiver"]["operations"][hold_id]["response"];
-    let reply = tokio::time::timeout(Duration::from_secs(8), hold.take().ok_or("hold")?).await???;
+    let reply =
+        tokio::time::timeout(Duration::from_secs(8), hold.take().ok_or("hold")?).await???;
     if reply != json!({"type":"reply","correlation_id":hold_id,"result":want}) {
-        return Err(format!("real bounded guest did not finish with its retained failure: {reply}").into());
+        return Err(format!(
+            "real bounded guest did not finish with its retained failure: {reply}"
+        )
+        .into());
     }
     fx.wait_phase(final_phase, 20).await?;
     Ok(())
@@ -537,8 +551,8 @@ async fn crash_parent(expected: &Value, steps: &[Value]) -> Result<(), Error> {
         let frame = wire::read_frame(&mut input).await?;
         wire::write_frame(&mut child_in, &frame).await?;
         child_in.flush().await?;
-        let reply =
-            tokio::time::timeout(Duration::from_secs(20), wire::read_frame(&mut child_out)).await??;
+        let reply = tokio::time::timeout(Duration::from_secs(20), wire::read_frame(&mut child_out))
+            .await??;
         wire::write_frame(&mut output, &reply).await?;
         output.flush().await?;
     }
