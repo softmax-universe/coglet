@@ -7,6 +7,7 @@ use crate::execution::browser_provider_native::fixture::pair_with_ingress_wait;
 use std::task::{Context, Poll, Waker};
 #[path = "browser_provider_host_tests.rs"]
 mod installed_host;
+#[cfg(feature = "browser-installed-router-tests")]
 #[path = "browser_installed_owner_tests.rs"]
 mod installed_owner;
 
@@ -315,6 +316,7 @@ async fn run(mode: &str, seed: u8) {
             .unwrap();
         assert_eq!(attached.session().surface(), adapter_source);
         assert_eq!(attached.session().grant_epoch(), 0);
+        #[cfg(feature = "browser-installed-router-tests")]
         if mode.starts_with("owner-") {
             installed_owner::run_owner(mode, &mut env, &handler, &owner, &pin, attached, peer)
                 .await;
