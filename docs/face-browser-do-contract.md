@@ -265,9 +265,12 @@ exact signed execution delegations are held in one SQL writer transaction throug
 the nonblocking poll, independently of the browser-private request grants. It
 checks the executor's original authenticated installed registration/code/history,
 request grant and binding again under those locks. The native syscall resamples
-the original durable supervisor microsecond clock (never the authority's Unix
-seconds), current disclosure/result/speech checks, kill state and the guarded
-current-delegation/executor gate immediately before TCP progress. Bare
+the origin's established durable supervisor microsecond clock for origin checks
+and the executor's OWN established mapping for executor-local approval/deadline
+checks (never the authority's Unix seconds or the origin's epoch in its place).
+Missing, unhealthy or discontinuous mappings fail closed. It resamples current
+disclosure/result/speech checks, kill state and the guarded current-delegation/
+executor gate immediately before TCP progress. Bare
 `RuntimeService::poll_browser_provider_result` supplies no DeviceHandler boundary
 and cannot publish through the native writer. Pending drops the SQL/runtime locks;
 readiness creates no lease. Any refusal aborts the retained ciphertext/socket.

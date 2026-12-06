@@ -150,13 +150,16 @@ fn browser_native_poll_identity_cannot_be_retargeted_after_binding() {
     writer.test_replace_request_pin("a".repeat(32));
     let mut cx = Context::from_waker(Waker::noop());
     assert!(matches!(
-        f.fixture.service.poll_browser_provider_result(
-            &f.speech,
-            &mut attempt,
-            &mut writer,
-            999,
-            &mut cx
-        ),
+        f.fixture
+            .service
+            .poll_browser_provider_result_with_boundary(
+                &f.speech,
+                &mut attempt,
+                &mut writer,
+                999,
+                &mut cx,
+                Some(&|_| Ok(()))
+            ),
         Ok(Poll::Ready(Err(_)))
     ));
     drop(writer);
