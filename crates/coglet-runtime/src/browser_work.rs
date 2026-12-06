@@ -1,5 +1,7 @@
 //! Opt-in, in-process browser proof boundary. These observations are not leases,
 //! private-export permits, bridge enrollment, or publication authority.
+#[cfg(feature = "device")]
+pub use crate::execution::browser_router_session::{BrowserRouterRole, BrowserRouterSession};
 use crate::{Result, SurfaceSession};
 pub use coglet_types::browser_work::BrowserBinding;
 
@@ -413,6 +415,7 @@ pub struct BrowserDispatchWritePermit<'a> {
     pub(crate) expected: [u8; 32],
     pub(crate) sampled_at: u64,
     pub(crate) written: usize,
+    pub(crate) origin: Option<(&'a crate::RuntimeService, &'a SurfaceSession, u64)>,
 }
 /// One non-reconstructible original transport attempt. No public bytes, clone,
 /// serialization or reopen recovery: a lost attempt is unknown, never resend.

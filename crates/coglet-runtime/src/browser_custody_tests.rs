@@ -6,12 +6,12 @@ mod held_face;
 use super::*;
 use crate::browser_work::BrowserBinding;
 use coglet_types::browser_work::{BROWSER_PIN, INTENT_PIN};
+#[path = "browser_router_session_tests.rs"]
+mod installed_router_attachment;
 #[path = "browser_private_tests.rs"]
 mod private_authority;
 #[path = "browser_provider_tests.rs"]
 mod provider_disclosure;
-#[path = "browser_store_window_tests.rs"]
-mod store_window;
 fn event(source: &str, kind: &str, seq: u64, payload: Value) -> Value {
     json!({"source":source,"kind":kind,"seq":seq,"logical_time":seq+100,"payload":payload,"correlation_id":"d".repeat(32)})
 }
@@ -234,6 +234,347 @@ impl Fixture {
                 || retained.contains(&hex::encode("PRIVATE_CANARY")),
             "test must journal actual private snapshot bytes before asserting export refusal"
         );
+    }
+}
+#[path = "browser_store_window_tests.rs"]
+mod store_window_tests;
+
+#[cfg(unix)]
+mod native_permit_tests {
+    use super::*;
+    use crate::browser_work::{BrowserDispatchAttempt, BrowserDispatchWritePermit};
+    pub(super) use std::{
+        io::Read,
+        os::unix::net::UnixStream,
+        sync::{
+            Arc,
+            atomic::{AtomicBool, AtomicU64, AtomicUsize, Ordering},
+        },
+        task::Poll,
+    };
+
+    impl Fixture {
+        pub(super) fn permit<'a>(
+            &'a self,
+            attempt: &mut BrowserDispatchAttempt,
+        ) -> BrowserDispatchWritePermit<'a> {
+            let Self {
+                service,
+                registration,
+                router,
+                browser,
+                ..
+            } = self;
+            service
+                .browser_dispatch_write_permit(registration, router, browser, attempt)
+                .unwrap()
+        }
+    }
+    pub(super) fn clock(service: &mut RuntimeService, epoch: &'static str) -> Arc<AtomicU64> {
+        let kernel = Arc::new(AtomicU64::new(100));
+        let sample = kernel.clone();
+        service.test_clock_sample = Some(Arc::new(move || {
+            Ok((epoch.into(), sample.load(Ordering::SeqCst)))
+        }));
+        service.supervised_now().unwrap();
+        kernel
+    }
+    pub(super) fn socket<T>(
+        attempt: &mut BrowserDispatchAttempt,
+        gate: &crate::OutputGate,
+        write: impl FnOnce(
+            &mut crate::socket::BrowserWorkSocketWriter<'_>,
+            &mut BrowserDispatchAttempt,
+        ) -> T,
+    ) -> (T, Vec<u8>) {
+        let (mut stream, mut peer) = UnixStream::pair().unwrap();
+        stream.set_nonblocking(true).unwrap();
+        let (mut inflight, mut poisoned) = (None, false);
+        let result = write(
+            &mut crate::socket::BrowserWorkSocketWriter::for_dispatch_test(
+                &mut stream,
+                gate,
+                &mut inflight,
+                &mut poisoned,
+                attempt,
+            ),
+            attempt,
+        );
+        drop(stream);
+        let mut received = Vec::new();
+        peer.read_to_end(&mut received).unwrap();
+        (result, received)
+    }
+    pub(super) fn gate() -> Arc<crate::OutputGate> {
+        let gate = crate::OutputGate::new_closed();
+        gate.enable().unwrap();
+        gate
+    }
+}
+#[cfg(unix)]
+use native_permit_tests::*;
+#[cfg(unix)]
+#[test]
+fn browser_original_deadlines_rechecked_after_physical_gate_wait() {
+    for mode in ["live", "both", "work", "action", "clock_rollback"] {
+        let mut f = Fixture::new();
+        // Only the kernel sampler is injected; native authority still uses the
+        // actual durable epoch, admission, retained dispatch and session grants.
+        let kernel = clock(&mut f.service, "socket-fixture");
+        f.admit();
+        kernel.store(220, Ordering::SeqCst);
+        let mut attempt = f.dispatch("4", 120).unwrap();
+        // Normal admission requires equal deadlines. Separate the retained
+        // records ONLY in this component test to detect dropping either final
+        // check independently; no synthetic limit is passed to the writer.
+        if let Some(deadline) = match mode {
+            "work" => Some(2_000_000),
+            "action" => Some(500_000),
+            _ => None,
+        } {
+            f.service
+                .state
+                .dispatches
+                .get_mut(&attempt.action)
+                .unwrap()
+                .intent["deadline"] = json!(deadline);
+        }
+        let permit = f.permit(&mut attempt);
+        let gate = gate();
+        let (started, entered) = std::sync::mpsc::channel();
+        let (locked, held) = std::sync::mpsc::channel();
+        let other = gate.clone();
+        let sample = kernel.clone();
+        let holder = std::thread::spawn(move || {
+            let _guard = other.hold_browser_publication_for_test();
+            locked.send(()).unwrap();
+            entered
+                .recv_timeout(std::time::Duration::from_secs(2))
+                .unwrap();
+            // The publication mutex is still held when the original native
+            // epoch crosses the retained logical deadline.
+            sample.store(
+                match mode {
+                    "live" => 221,
+                    "clock_rollback" => 99,
+                    "action" => 500_100,
+                    _ => 1_000_100,
+                },
+                Ordering::SeqCst,
+            );
+        });
+        held.recv_timeout(std::time::Duration::from_secs(2))
+            .unwrap();
+        let (result, received) = socket(&mut attempt, &gate, |writer, attempt| {
+            f.service
+                .poll_browser_work_dispatch(
+                    &f.registration,
+                    &f.router,
+                    &f.browser,
+                    attempt,
+                    120,
+                    |bytes| {
+                        started.send(()).unwrap();
+                        writer.poll_write(&permit, bytes, &mut || Ok(()))
+                    },
+                )
+                .unwrap()
+        });
+        holder.join().unwrap();
+        if mode == "live" {
+            assert!(matches!(result, Poll::Ready(Ok(true))));
+        } else {
+            assert!(
+                matches!(result, Poll::Ready(Err(e)) if e.kind() == std::io::ErrorKind::PermissionDenied),
+                "{mode}"
+            );
+        }
+        if mode == "live" {
+            assert_eq!(received, attempt.bytes);
+        } else {
+            assert!(received.is_empty(), "{mode}: expired bytes crossed syscall");
+        }
+        assert!(gate.is_open(), "refusal must not change global lease");
+    }
+}
+#[cfg(unix)]
+#[test]
+fn browser_native_permit_identity_and_final_sample_grants() {
+    for mode in [
+        "request",
+        "action",
+        "instance",
+        "cursor",
+        "live",
+        "grant_final_sample",
+    ] {
+        let mut f = Fixture::new();
+        let armed = Arc::new(AtomicBool::new(false));
+        let count = Arc::new(AtomicUsize::new(0));
+        let (a, c) = (armed.clone(), count.clone());
+        clock(&mut f.service, "permit-fixture");
+        f.service.test_clock_sample = Some(Arc::new(move || {
+            let expired = a.load(Ordering::SeqCst) && c.fetch_add(1, Ordering::SeqCst) != 0;
+            let kernel = if expired { 820 } else { 220 };
+            Ok(("permit-fixture".into(), kernel))
+        }));
+        f.service.supervised_now().unwrap();
+        f.admit();
+        let mut attempt = f.dispatch("4", 120).unwrap();
+        if mode == "grant_final_sample" {
+            crate::surface::browser_test_grant_expires(
+                &mut f.browser,
+                &f.registration.binding().browser_executor,
+                500,
+            );
+        }
+        // A partial suffix can match another original frame byte-for-byte. This
+        // narrow fixture changes identity ONLY: no hash-collision assumption.
+        attempt.written = attempt.bytes.len() - 1;
+        let permit = f.permit(&mut attempt);
+        let gate = gate();
+        // Snapshot A's actual identity while the supplied B permit retains the
+        // same suffix digest. Identity disagreement must deny before any write.
+        let original_action = attempt.action.clone();
+        match mode {
+            "request" => attempt.request = "f".repeat(32),
+            "action" => attempt.action = "f".repeat(32),
+            "instance" => attempt.instance = "other-instance".into(),
+            "cursor" => {
+                attempt.bytes.insert(0, 0);
+                attempt.written += 1;
+            }
+            _ => (),
+        }
+        if mode == "grant_final_sample" {
+            armed.store(true, Ordering::SeqCst);
+        }
+        let (result, received) = socket(&mut attempt, &gate, |writer, attempt| {
+            writer.poll_write(&permit, &attempt.bytes[attempt.written..], &mut || Ok(()))
+        });
+        if mode == "live" {
+            assert!(matches!(result, Poll::Ready(Ok(1))));
+            assert_eq!(received.len(), 1);
+        } else {
+            assert!(
+                matches!(result, Poll::Ready(Err(e)) if e.kind() == std::io::ErrorKind::PermissionDenied),
+                "{mode}"
+            );
+            assert!(received.is_empty(), "{mode}");
+        }
+        // Original dispatch remains unchanged in runtime; no synthetic effect.
+        assert!(f.service.state.dispatches.contains_key(&original_action));
+    }
+}
+#[cfg(unix)]
+#[test]
+fn browser_native_permit_keeps_exact_origin_fence_through_gate() {
+    // Explicit initial-ABI component fixture, not compiled installed orchestration.
+    for mode in [
+        "live",
+        "origin_grant_expired",
+        "wrong_tuple",
+        "retired_origin",
+    ] {
+        let mut f = Fixture::new();
+        clock(&mut f.service, "executor-fixture").store(220, Ordering::SeqCst);
+        f.admit();
+        let mut attempt = f.dispatch("4", 120).unwrap();
+        let request = f.assign["payload"].clone();
+        let id = request["request"].as_str().unwrap();
+        let owner = request["owner"].as_str().unwrap();
+        let mut setup = f.setup.clone();
+        setup["manifest"]["id"] = json!(owner);
+        setup["manifest"]["subscriptions"] = json!(["intent.report"]);
+        setup["initial_files"]
+            .as_object_mut()
+            .unwrap()
+            .remove("/code/browser-work/config.json");
+        setup["initial_files"]["/code/face/work.json"] = json!(hex::encode(
+            serde_json::to_vec(&json!({
+                "browser":f.registration.binding(), "router_source":f.router.surface(),
+                "speech_source":f.browser.surface(), "catalog_sha256":INTENT_PIN,
+            }))
+            .unwrap()
+        ));
+        let mut intent = json!({"id":id, "coglet":owner, "capability":"intent.request", "args":request,
+        "deadline":1_000_000, "correlation_id":"d".repeat(32)});
+        if mode == "wrong_tuple" {
+            intent["args"]["call"] = json!("f".repeat(32));
+        }
+        setup["initial_actions"] = json!([intent]);
+        setup["initial_effect_ids"]["actions"] = json!([id]);
+        let dir = tempfile::tempdir().unwrap();
+        let scope = crate::execution::ReceiptScope {
+            actor: "local".into(),
+            ticket: None,
+            method: "hub.install".into(),
+        };
+        let mut origin = RuntimeService::open_for_install_with_catalog(
+            &dir.path().join("wal"),
+            &setup,
+            128,
+            f.catalog.clone(),
+            (
+                &json!({"live_commit":"0".repeat(40)}),
+                &"f".repeat(32),
+                &scope,
+            ),
+            None,
+            &|| Ok(1),
+        )
+        .unwrap();
+        origin.managed_start().unwrap();
+        let kernel = clock(&mut origin, "origin-fixture");
+        kernel.store(220, Ordering::SeqCst);
+        let mut router = crate::surface::browser_test_session(
+            f.router.surface(),
+            owner,
+            include_bytes!("../../../spec/catalogs/intent.catalog.v2.json"),
+            INTENT_PIN,
+            &[("intent.request", "action"), ("intent.report", "event")],
+        );
+        if mode == "origin_grant_expired" {
+            crate::surface::browser_test_grant_expires(&mut router, owner, 500);
+        }
+        origin.record_surface_epoch(router.surface(), 1).unwrap();
+        origin.record_surface_epoch(f.browser.surface(), 1).unwrap();
+        origin.prepare_dispatch(&router, id, 110).unwrap();
+        if mode == "retired_origin" {
+            origin.state.dispatches.get_mut(id).unwrap().stopped = true;
+        }
+        let permit = f.permit(&mut attempt).with_origin(&origin, &router);
+        if matches!(mode, "wrong_tuple" | "retired_origin") {
+            assert!(permit.is_err(), "{mode}");
+            continue;
+        }
+        let permit = permit.unwrap();
+        let gate = gate();
+        let held_gate = gate.clone();
+        let k = kernel.clone();
+        let (entered, ready) = std::sync::mpsc::channel();
+        let (release, wait) = std::sync::mpsc::channel();
+        let holder = std::thread::spawn(move || {
+            let _held = held_gate.hold_browser_publication_for_test();
+            entered.send(()).unwrap();
+            wait.recv().unwrap();
+            if mode == "origin_grant_expired" {
+                k.store(820, Ordering::SeqCst);
+            }
+        });
+        ready.recv().unwrap();
+        release.send(()).unwrap();
+        let (result, received) = socket(&mut attempt, &gate, |writer, attempt| {
+            writer.poll_write(&permit, &attempt.bytes, &mut || Ok(()))
+        });
+        holder.join().unwrap();
+        if mode == "live" {
+            assert!(matches!(result, Poll::Ready(Ok(_))));
+            assert_eq!(received, attempt.bytes);
+        } else {
+            assert!(matches!(result, Poll::Ready(Err(_))));
+            assert!(received.is_empty());
+        }
     }
 }
 fn assert_exports_refused(service: &RuntimeService) {
