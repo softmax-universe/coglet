@@ -324,12 +324,14 @@ async fn run(mode: &str, seed: u8) {
             &step_granted(&mut s, &face_code, &face_manifest, 105, FACE_OPS),
             "speech.speak_chunk",
         );
-        s.prepare_dispatch(&guard, spoken["id"].as_str().unwrap(), 106)
+        let now = s.supervised_clock_mapping().unwrap().0;
+        s.prepare_dispatch(&guard, spoken["id"].as_str().unwrap(), now)
             .unwrap();
+        let now = s.supervised_clock_mapping().unwrap().0;
         s.record_surface_accept(
             &guard,
             &json!({"id":spoken["id"],"correlation_id":spoken["correlation_id"],"accepted":true}),
-            107,
+            now,
         )
         .unwrap();
         let e = json!({"source":guard.surface(),"kind":"speech.start","seq":3,"logical_time":108,"correlation_id":"b".repeat(32),"payload":{"utterance":"b".repeat(32),"position_ms":2}});
