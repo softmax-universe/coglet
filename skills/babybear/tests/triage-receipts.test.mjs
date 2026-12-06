@@ -61,7 +61,7 @@ for (const pending of [false, true]) test(`task create preserves redacted daily 
     effects: [{ tool: 'asana.create_task', args: { name: 'Buy milk' } }] },
     grants: ['asana.my_tasks', 'email.pending_replies', 'asana.create_task'],
     call: async tool => tool === 'asana.create_task' ? { status: 'completed' }
-      : tool === 'email.pending_replies' ? { status: pending ? 'queued' : 'completed', items: [{ id: 'reply' }] }
+      : tool === 'email.pending_replies' ? { status: pending ? 'queued' : 'completed', items: [{ id: 'reply-local-fixture' }] }
       : { items: [{ id: 'opaque-task-fixture', name: 'Pay rent opaque-task-fixture' }] } });
   const result = await episode.run(triage);
   assert.equal(result.status, pending ? 'partial' : 'completed');

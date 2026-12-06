@@ -115,6 +115,18 @@ export function createEpisode({ surface, request, grants, call, maxSteps = 40 })
     // Also remove common opaque IDs that a strategy may have invented.
     return text.replace(/\b(?:[0-9a-f]{8}-[0-9a-f-]{27,}|\d{12,}|(?:sensor|binary_sensor|lock|switch)\.[\w]+)\b/gi, '[private reference]');
   };
+  function rememberRedactionIds(value, key = '') {
+    // Redaction is broader than authority: even detail reads, pending reply
+    // rows and nested untrusted ID fields must not become spoken references.
+    // None of these IDs enter `seen` or authorize an action.
+    if (/^(id|ids|gid|.*_ids?)$/.test(key)) {
+      if (typeof value === 'string' && value) historicalIds.add(value);
+      if (Array.isArray(value)) for (const id of value) if (typeof id === 'string' && id) historicalIds.add(id);
+    }
+    if (value && typeof value === 'object') {
+      for (const [childKey, child] of Object.entries(value)) rememberRedactionIds(child, childKey);
+    }
+  }
   function authorize(tool, args) {
     if (!writes.has(tool)) return;
     if (!owner() || authority.request.explicit !== true) refuse('owner_request_required');
@@ -173,6 +185,7 @@ export function createEpisode({ surface, request, grants, call, maxSteps = 40 })
     catch { refuse(writes.has(tool) ? 'outcome_unknown' : 'tool_unavailable'); }
     if (!result || typeof result !== 'object' || Array.isArray(result) ||
         ['ok', 'suspended'].some(key => Object.hasOwn(result, key) && typeof result[key] !== 'boolean')) refuse('invalid_result');
+    rememberRedactionIds(result);
     if (normalizeReceipt(tool, result) === 'failed') refuse('tool_failed');
     if (discovery[tool]) {
       // A partial/pending discovery response is not an observed ID inventory.
