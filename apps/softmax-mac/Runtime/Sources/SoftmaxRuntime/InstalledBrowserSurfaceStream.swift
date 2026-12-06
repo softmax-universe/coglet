@@ -3,11 +3,9 @@ import CogletSurface
 import CogletTypes
 import class SoftmaxCore.BrowserSurfaceMailbox
 
-/// Serialized SDK clock fence. Expiry/rollback can be discovered INSIDE tick or
-/// a save callback's continuation, not only at pump entry. Fence native custody
-/// immediately and leave SDK time at its last valid sample, so tick cannot
-/// auto-install a survivor grant snapshot/epoch. The enclosing call then closes
-/// the original stream; a fenced sample never authorizes output or native work.
+/// Expiry/rollback fences native custody even inside SDK tick/save callbacks.
+/// Freeze SDK time to prevent survivor grants; the enclosing call closes the
+/// original stream. A fenced sample never authorizes output or native work.
 private final class InstalledBrowserStreamClock {
     let source: () -> UInt64
     let deadline: UInt64
@@ -30,17 +28,12 @@ private final class InstalledBrowserStreamClock {
     }
 }
 
-/// One original, OS-authenticated executor socket, confined to the installed
-/// host's serialized control owner. This is NOT enrollment, WorkRouter identity
-/// verification, browser-private execution consent or provider-disclosure authority.
-/// The installer must supply its actual identity/catalog/grant/store and an
-/// already-authenticated .surface02 transport; no defaults manufacture authority.
-///
-/// All SDK output (including private open snapshots) stays on this socket. The
-/// SDK queues bytes: emit guards each flush/wake, NOT each underlying send poll.
-/// This class therefore does not implement the contract's final provider writer
-/// or qualify browser-private authority. Bytes already accepted by the kernel
-/// cannot be recalled. There is no reconnect, transport replacement or raw drain.
+/// One original OS-authenticated socket on the serialized installed host owner.
+/// Installer-supplied identity/catalog/grant/store and .surface02 transport are
+/// NOT enrollment, WorkRouter authentication, execution or disclosure consent.
+/// Private SDK output stays on this socket. Guards cover flush/wake, NOT each
+/// send poll: this is not a qualified final provider writer/private boundary.
+/// Kernel-accepted bytes cannot be recalled; no reconnect, replacement or drain.
 final class InstalledBrowserSurfaceStream {
     static let operationNames: Set<String> = ["browser.open", "browser.keep", "browser.stopped"]
     static let maximumFrames = 1_024
@@ -122,6 +115,10 @@ final class InstalledBrowserSurfaceStream {
         let now = clock.now()
         guard !clock.fenced, now < deadline, now < grant.expires,
               session.grantEpoch == epoch, !session.isKilled else {
+            throw NativeSurfaceError("unavailable")
+        }
+        if mailbox.isControlClosed {
+            try? backend.reconcile(session) // Retain receipts locally, never flush them after Stop.
             throw NativeSurfaceError("unavailable")
         }
 

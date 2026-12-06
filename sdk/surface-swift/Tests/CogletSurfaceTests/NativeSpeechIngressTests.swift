@@ -237,12 +237,26 @@ final class NativeSpeechIngressTests: XCTestCase {
         store.beforeSave = {
             store.beforeSave = nil; called = true
             XCTAssertThrowsError(try s.publishObservation(t, kind: "speech.start", payload: .record([
-                ("utterance", .text(self.id)), ("position_ms", .unsigned(0))])))
+                ("utterance", .text(String(repeating: "2", count: 32))), ("position_ms", .unsigned(0))])))
         }
         try start(s, t)
         XCTAssertTrue(called); XCTAssertEqual(try store.sequence, before + 1)
         XCTAssertEqual(s.drain().count, 1)
         try s.close()
+    }
+    func testCloseInsideSaveCannotClaimDurableSuccess() throws {
+        let store = IngressStore(), s = try setup(store)
+        store.beforeSave = { store.beforeSave = nil; XCTAssertThrowsError(try s.close()) }
+        XCTAssertThrowsError(try s.reserveSourceIncarnation())
+        let next = try setup(store); XCTAssertFalse(next.isKilled); try next.close()
+    }
+    func testKillInsideSaveCannotPublishTheFencedObservation() throws {
+        let store = IngressStore(), s = try setup(store)
+        let t = try s.openNativeObservationSession(owner: owner, epoch: s.grantEpoch)
+        store.beforeSave = { store.beforeSave = nil; try s.kill(reason: "test") }
+        XCTAssertThrowsError(try s.publishObservation(t, kind: "speech.start", payload: .record([
+            ("utterance", .text(id)), ("position_ms", .unsigned(0))])))
+        XCTAssertTrue(s.drain().isEmpty); try s.close()
     }
     func testLifecycleSaveCannotReturnANativeReservationBeforeItsSnapshotCommits() throws {
         let store = IngressStore(), s = try setup(store)
@@ -251,6 +265,8 @@ final class NativeSpeechIngressTests: XCTestCase {
         var rejected = false
         store.beforeSave = {
             store.beforeSave = nil
+            XCTAssertThrowsError(try s.associateNativeSpeechWork(t, expectedEpoch: s.workEpoch,
+                turn: self.id, call: self.id, name: "face.do"))
             do {
                 _ = try s.reserveNativeSpeechIngress(t, expectedEpoch: s.workEpoch, turn: self.id)
                 XCTFail("outer save could overwrite the nested burned position")

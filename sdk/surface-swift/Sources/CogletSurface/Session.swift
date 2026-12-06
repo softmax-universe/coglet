@@ -505,6 +505,7 @@ public final class SurfaceSession {
     private func associateNativeSpeechWork(_ token: NativeObservationToken, expectedEpoch: UInt64,
                                           turn: String, call: String, name: String,
                                           reservation: NativeSpeechIngressReservation?) throws -> Bool {
+        guard !savingLedger, !emittingEvent else { throw NativeSurfaceError("conflict") }
         guard nativeSpeechIngress == reservation else { throw NativeSurfaceError("conflict") }
         guard connected, negotiated, !ledger.killed, observationTokens[token.owner] == token,
               token.epoch == ledger.epoch, expectedEpoch == ledger.workEpoch else { return false }
@@ -737,6 +738,7 @@ public final class SurfaceSession {
             ledger.running = true; ledger.killed = true
             throw error
         }
+        if savingLedger { throw NativeSurfaceError("conflict") } // Retirement is not durable yet.
     }
 
     public func disconnect() {
@@ -978,9 +980,11 @@ public final class SurfaceSession {
         let previouslyEmitting = emittingEvent; emittingEvent = true
         defer { emittingEvent = previouslyEmitting }
         guard ledger.sequence < UInt64.max else { throw SurfaceFailure.exhausted }
+        let custody = egressCustody
         let seq = ledger.sequence; ledger.sequence += 1
         try saveLedger()
         try beforeEmit?()
+        guard egressCustody == custody else { throw SurfaceFailure.closed }
         try emit(.message("event", .record([("source", .text(ledger.identity)), ("kind", .text(kind)),
             ("seq", .unsigned(seq)), ("logical_time", .unsigned(now)), ("payload", payload),
             ("correlation_id", .text(correlationID))])), observationOwner: observationOwner, extensionOperation: extensionOperation)

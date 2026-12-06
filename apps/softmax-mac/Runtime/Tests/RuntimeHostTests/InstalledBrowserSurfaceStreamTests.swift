@@ -9,7 +9,6 @@ import Darwin
 #else
 import Glibc
 #endif
-
 private func installedRecord(_ fields: [(String, CBORValue)]) -> CBORValue {
     .map(fields.map { CBORMapEntry($0.0, $0.1) })
 }
@@ -39,7 +38,6 @@ private final class InstalledStreamClock: @unchecked Sendable {
     func set(_ value: UInt64) { lock.lock(); defer { lock.unlock() }; self.value = value }
     func expireAfterReads(_ count: Int) { lock.lock(); defer { lock.unlock() }; remainingReads = count }
 }
-
 /// Real credential-checked SDK socket, with a raw framed runtime fixture peer.
 /// The fixture owner/identity are synthetic TEST values, not enrolled principals.
 private final class InstalledStreamFixture {
@@ -54,7 +52,6 @@ private final class InstalledStreamFixture {
     var epoch: UInt64 = 0
     var grantedBytes: [UInt8] = []
     let catalog: TrustedExtensionCatalog
-
     init(store: InstalledStreamStore = InstalledStreamStore()) throws {
         self.store = store
         var pair: [Int32] = [-1, -1]
@@ -77,7 +74,6 @@ private final class InstalledStreamFixture {
             sha256: BrowserSurfaceProvisioning.catalogPin, contractProfile: .surface02)
     }
     deinit { stream?.close(); transport.close(); _ = close(peer) }
-
     func construct(names: Set<String> = InstalledBrowserSurfaceStream.operationNames, deadline: UInt64 = 2_000_000) throws {
         let clock = self.clock
         stream = try InstalledBrowserSurfaceStream(transport: transport,
@@ -175,7 +171,6 @@ final class InstalledBrowserSurfaceStreamTests: XCTestCase {
             XCTAssertNotNil(ledger["records"]?[f.owner + "/" + command.id]?["outcome"], "retain local evidence")
         }
     }
-
     func testNativeCommandLifetimeIsBoundedWithoutAnotherStreamPump() throws {
         for takeBeforeExpiry in [false, true] {
             let f = try InstalledStreamFixture(); try f.construct(deadline: 1_000_000)
@@ -196,22 +191,16 @@ final class InstalledBrowserSurfaceStreamTests: XCTestCase {
             XCTAssertTrue(f.stream!.isClosed); f.assertEOF()
         }
     }
-
-    func testStoppedReceiptIsPublishedAndClosesBrowserControl() throws {
+    func testStoppedClosesOriginalStreamBeforeAnyFurtherOutput() throws {
         let f = try InstalledStreamFixture(); try f.construct(); try f.negotiate()
         let stopped = installedRecord([("reason", .text("user_toolbar_stop"))])
         f.mailbox.observe(operation: "browser.stopped", payload: try CBORCodec.encodeProfile(stopped))
         XCTAssertTrue(f.mailbox.isControlClosed)
-        try f.stream!.pump()
-        let event = try XCTUnwrap(f.read().first { $0["body"]?["kind"] == .text("browser.stopped") })
-        XCTAssertEqual(event["body"]?["payload"], stopped)
-        try f.act("browser.keep", args: installedRecord([("tab_id", .unsigned(1)), ("why", .text("result"))]))
-        XCTAssertNil(f.mailbox.nextRunnable(), "the stopped stream cannot reopen control")
-        let rejected = try XCTUnwrap(f.read().first { $0["type"] == .text("accept") })
-        XCTAssertEqual(rejected["body"]?["accepted"], .boolean(false))
+        XCTAssertThrowsError(try f.stream!.pump())
+        XCTAssertTrue(f.stream!.isClosed); XCTAssertNil(f.mailbox.nextRunnable()); f.assertEOF()
     }
-
     func testPrivateOpenSnapshotUsesOriginalReceiptStreamOnly() throws {
+        for stop in [false, true] {
         let f = try InstalledStreamFixture(); try f.construct(); try f.negotiate()
         try f.act("browser.open", args: installedRecord([
             ("url", .text("https://example.com/")), ("task_label", .text("Face browser"))]))
@@ -222,14 +211,20 @@ final class InstalledBrowserSurfaceStreamTests: XCTestCase {
             ("url", .text("https://example.com/")), ("title", .text("private fixture title")),
             ("nodes", .array([])), ("truncated", .boolean(false))])
         f.mailbox.finish(command, .succeeded(try CBORCodec.encodeProfile(snapshot)))
+        if stop {
+            f.mailbox.observe(operation: "browser.stopped", payload: try CBORCodec.encodeProfile(installedRecord([("reason", .text("user_toolbar_stop"))])))
+            XCTAssertThrowsError(try f.stream!.pump()); f.assertEOF()
+            XCTAssertNotNil(try CBORCodec.decodeProfile(f.store.bytes)["records"]?[f.owner + "/" + command.id]?["outcome"])
+            continue
+        }
         try f.stream!.pump()
         let outcome = try XCTUnwrap(f.read().last?["body"]?["payload"])
         XCTAssertEqual(outcome["status"], .text("succeeded"))
         XCTAssertEqual(outcome["result"]?["title"], .text("private fixture title"))
         XCTAssertEqual(outcome["id"], .text(command.id))
         XCTAssertTrue(f.stream!.isReady)
+        }
     }
-
     func testFenceDuringReceiptPersistenceKeepsOutcomeLocalAndSendsNothing() throws {
         let f = try InstalledStreamFixture(); try f.construct(); try f.negotiate()
         try f.act("browser.keep", args: installedRecord([("tab_id", .unsigned(1)), ("why", .text("result"))]))
@@ -244,7 +239,6 @@ final class InstalledBrowserSurfaceStreamTests: XCTestCase {
         XCTAssertNotNil(ledger["records"]?[f.owner + "/" + command.id]?["outcome"], "local receipt survives the output fence")
         f.assertEOF()
     }
-
     func testExpiryAtEveryWakeClockBoundaryNeverInstallsSurvivorEpoch() throws {
         for boundary in 1...24 {
             let f = try InstalledStreamFixture(); try f.construct(); try f.negotiate()
@@ -259,7 +253,6 @@ final class InstalledBrowserSurfaceStreamTests: XCTestCase {
             f.assertEOF()
         }
     }
-
     func testFiniteFrameBudgetCannotBeExtendedByHealthTraffic() throws {
         let f = try InstalledStreamFixture(); try f.construct(); try f.negotiate()
         let health = installedRecord([("state", .text("ready")), ("pending", .unsigned(0)),
@@ -273,7 +266,6 @@ final class InstalledBrowserSurfaceStreamTests: XCTestCase {
         XCTAssertThrowsError(try f.stream!.pump())
         XCTAssertTrue(f.stream!.isClosed); f.assertEOF()
     }
-
     func testExactCapsGrantsAndRealMailboxReceiptStayOnOriginalSocket() throws {
         let f = try InstalledStreamFixture(); try f.construct()
         let output = try f.negotiate()
@@ -305,7 +297,6 @@ final class InstalledBrowserSurfaceStreamTests: XCTestCase {
         XCTAssertEqual(receipt["body"]?["payload"]?["id"], .text(command.id))
         f.stream!.close(); f.assertEOF()
     }
-
     func testRefusesGrantWideningBeforeHelloAndPermanentlyFencesStartup() throws {
         let f = try InstalledStreamFixture()
         XCTAssertThrowsError(try f.construct(names: InstalledBrowserSurfaceStream.operationNames.union(["browser.commit"])))
@@ -313,7 +304,6 @@ final class InstalledBrowserSurfaceStreamTests: XCTestCase {
             grant: BrowserSurfaceGrant(owner: f.owner, operations: ["browser.keep"], expires: 2_000_000)))
         f.assertEOF()
     }
-
     func testRefuses01FallbackAndDoesNotActivateMailbox() throws {
         let f = try InstalledStreamFixture(); try f.construct()
         XCTAssertThrowsError(try f.negotiate(version: "0.1"))
@@ -321,7 +311,6 @@ final class InstalledBrowserSurfaceStreamTests: XCTestCase {
         XCTAssertThrowsError(try f.mailbox.admit(owner: f.owner, operation: "browser.open"))
         f.assertEOF()
     }
-
     func testUnadvertisedOperationAndStaleEpochNeverReachMailbox() throws {
         let f = try InstalledStreamFixture(); try f.construct(); try f.negotiate()
         try f.act("browser.close", args: installedRecord([("tab_id", .unsigned(1))]))
@@ -331,7 +320,6 @@ final class InstalledBrowserSurfaceStreamTests: XCTestCase {
         XCTAssertNil(f.mailbox.nextRunnable())
         XCTAssertTrue(f.stream!.isReady)
     }
-
     func testFenceBeforeWakeDiscardsAlreadyQueuedTransportFrames() throws {
         let f = try InstalledStreamFixture(); try f.construct(); try f.negotiate()
         // Deliberately retain a queued frame in the real SDK transport without
@@ -344,7 +332,6 @@ final class InstalledBrowserSurfaceStreamTests: XCTestCase {
         f.assertEOF()
         XCTAssertThrowsError(try f.stream!.pump(), "no reconnect/rebind")
     }
-
     func testExpiryBeforeWakeClosesWithoutPublishingRenewedGrants() throws {
         let f = try InstalledStreamFixture(); try f.construct(); try f.negotiate()
         f.clock.set(2_000_000)
@@ -353,7 +340,6 @@ final class InstalledBrowserSurfaceStreamTests: XCTestCase {
         XCTAssertThrowsError(try f.mailbox.admit(owner: f.owner, operation: "browser.keep"))
         f.assertEOF()
     }
-
     func testClockRollbackAndLedgerFailureAreTerminal() throws {
         do {
             let f = try InstalledStreamFixture(); try f.construct(); try f.negotiate()
@@ -368,7 +354,6 @@ final class InstalledBrowserSurfaceStreamTests: XCTestCase {
             XCTAssertNil(f.mailbox.nextRunnable()); f.assertEOF()
         }
     }
-
     func testCloseFencesNativeCommandBeforeSessionDisconnectSave() throws {
         let f = try InstalledStreamFixture(); try f.construct(); try f.negotiate()
         try f.act("browser.keep", args: installedRecord([("tab_id", .unsigned(1)), ("why", .text("result"))]))
