@@ -116,9 +116,15 @@ final class NativeSpeechIngressTests: XCTestCase {
             var callbackRan = false
             onClock = {
                 onClock = nil; callbackRan = true
-                XCTAssertThrowsError(try s.reserveNativeSpeechIngress(t, expectedEpoch: epoch, turn: self.id))
-                XCTAssertThrowsError(try s.associateNativeSpeechWork(t, expectedEpoch: epoch,
-                    turn: self.id, call: String(format: "%032x", 129), name: "face.do"))
+                do {
+                    _ = try s.reserveNativeSpeechIngress(t, expectedEpoch: epoch, turn: self.id)
+                    XCTFail("ack must retain the reservation barrier")
+                } catch { XCTAssertEqual((error as? NativeSurfaceError)?.code, "conflict") }
+                do {
+                    _ = try s.associateNativeSpeechWork(t, expectedEpoch: epoch,
+                        turn: self.id, call: String(format: "%032x", 129), name: "face.do")
+                    XCTFail("ack must exclude direct association too")
+                } catch { XCTAssertEqual((error as? NativeSurfaceError)?.code, "conflict") }
             }
             XCTAssertTrue(try ack(s, r, call: String(format: "%032x", 128)))
             XCTAssertTrue(callbackRan)
