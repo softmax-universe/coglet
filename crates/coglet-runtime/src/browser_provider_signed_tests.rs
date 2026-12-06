@@ -266,7 +266,7 @@ async fn run(mode: &str, seed: u8) {
         );
         env.coglet = executor.clone();
         let mut denied = env.request("hub.start", json!({}));
-        denied["context"]["actor"] = json!("ungranted-fixture-operator");
+        denied["context"]["actor"] = json!(format!("surface:{}", key(seed, 8).public()));
         assert_eq!(env.call(denied).await["error"]["code"], "permission_denied");
         assert!(
             consumer.lock().unwrap().state.clock_anchor.is_none(),
