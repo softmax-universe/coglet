@@ -1507,30 +1507,8 @@ impl DeviceHandler {
                 started.remove(coglet);
                 return;
             };
-            if self
-                .inner
-                .browser_clock_binding
-                .as_ref()
-                .is_some_and(|b| b.browser_executor == coglet)
-            {
-                let ready = (|| -> Result<bool> {
-                    let locked = service.lock().map_err(|_| "unavailable")?;
-                    let origins = self
-                        .inner
-                        .browser_clock_origins
-                        .lock()
-                        .map_err(|_| "unavailable")?;
-                    let Some(origin) = origins.get(coglet) else {
-                        return Ok(false);
-                    };
-                    Ok(locked.managed_status()["state"] == "running"
-                        && locked.browser_clock_epoch()? == origin.epoch)
-                })();
-                if ready != Ok(true) {
-                    started.remove(coglet);
-                    return;
-                }
-            }
+            // Explicit browser streams return above. Their signed managed state
+            // and exact common epoch are checked by attach_browser_work_stream.
             // Every launch path (including identical install receipt replay)
             // obeys the durable recovery fence. Listener construction can
             // retain a missing clock, but cannot authorize fault recovery.

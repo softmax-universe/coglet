@@ -64,7 +64,11 @@ impl BrowserWorkSocketWriter<'_> {
         }
         self.used = true;
         let result = match self.gate {
-            Some(gate) => gate.poll_browser_write(self.stream, bytes),
+            Some(gate) => gate.poll_browser_write(self.stream, bytes, self.until),
+            None if Instant::now() >= self.until => Poll::Ready(Err(std::io::Error::new(
+                std::io::ErrorKind::TimedOut,
+                "browser channel expired",
+            ))),
             None => match self.stream.write(bytes) {
                 Err(e)
                     if matches!(
@@ -159,8 +163,10 @@ impl BrowserWorkAdapterSession {
         if self.control.is_some() || (self.inflight.is_none() && self.session.has_queued_output()) {
             return Err("unavailable: browser control output pending".into());
         }
-        if attempt.finished() {
-            return Err("permission_denied: browser attempt retired".into());
+        if attempt.finished() || attempt.surface != self.session.surface() {
+            return Err(
+                "permission_denied: browser attempt retired or wrong original adapter".into(),
+            );
         }
         let identity = (
             attempt.request.clone(),
@@ -342,7 +348,7 @@ impl BrowserWorkAdapterSession {
         // Only bounded public control bytes; private action writes use Store's
         // per-poll guards, not this metadata path. No write_all/queued flush.
         let result = match &self.gate {
-            Some(gate) => gate.poll_browser_write(&mut self.stream, &bytes[*cursor..]),
+            Some(gate) => gate.poll_browser_write(&mut self.stream, &bytes[*cursor..], *deadline),
             None => match self.stream.write(&bytes[*cursor..]) {
                 Err(e)
                     if matches!(

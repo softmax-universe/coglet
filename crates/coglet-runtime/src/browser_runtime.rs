@@ -426,6 +426,7 @@ impl RuntimeService {
         bytes.extend_from_slice(&payload);
         Ok(BrowserDispatchAttempt {
             instance,
+            surface: session.surface().to_owned(),
             request: request_id.to_owned(),
             action: action_id.to_owned(),
             bytes,
@@ -459,7 +460,8 @@ impl RuntimeService {
                 .get(&attempt.action)
                 .ok_or("unavailable: original browser dispatch missing")?;
             let payload = d.browser_poll_bytes(&attempt.request, now)?;
-            if attempt.bytes.get(4..) != Some(payload.as_slice())
+            if attempt.surface != d.surface
+                || attempt.bytes.get(4..) != Some(payload.as_slice())
                 || attempt.bytes.get(..4) != Some((payload.len() as u32).to_be_bytes().as_slice())
             {
                 return Err("permission_denied: original browser transport bytes differ".into());

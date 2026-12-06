@@ -403,6 +403,7 @@ pub struct BrowserReportReceipt(pub(crate) ReportReceiptData);
 #[cfg(feature = "device")]
 pub struct BrowserDispatchAttempt {
     pub(crate) instance: String,
+    pub(crate) surface: String,
     pub(crate) request: String,
     pub(crate) action: String,
     pub(crate) bytes: Vec<u8>,

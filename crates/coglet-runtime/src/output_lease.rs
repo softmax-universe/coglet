@@ -188,10 +188,21 @@ impl OutputGate {
         &self,
         stream: &mut std::os::unix::net::UnixStream,
         bytes: &[u8],
+        deadline: std::time::Instant,
     ) -> std::task::Poll<std::io::Result<usize>> {
         use std::io::Write;
         use std::task::Poll;
-        match self.publish(|| stream.write(bytes)) {
+        match self.publish(|| {
+            // Re-sample INSIDE publication custody, after any guard wait.
+            if std::time::Instant::now() >= deadline {
+                Err(std::io::Error::new(
+                    std::io::ErrorKind::TimedOut,
+                    "browser channel expired",
+                ))
+            } else {
+                stream.write(bytes)
+            }
+        }) {
             Ok(Err(e))
                 if matches!(
                     e.kind(),
@@ -381,6 +392,40 @@ mod tests {
         gate.enable().unwrap();
         assert_eq!(gate.publish(|| 7).unwrap(), 7);
         assert!(gate.enable().is_err(), "no double enable");
+    }
+
+    #[test]
+    #[cfg(unix)]
+    fn browser_channel_expiry_is_rechecked_after_publication_guard_wait() {
+        use std::io::Read;
+        use std::task::Poll;
+        use std::time::Instant;
+        let gate = OutputGate::new_closed();
+        gate.enable().unwrap();
+        let (mut stream, mut peer) = std::os::unix::net::UnixStream::pair().unwrap();
+        stream.set_nonblocking(true).unwrap();
+        peer.set_nonblocking(true).unwrap();
+        let held = gate.publication.lock().unwrap();
+        let (entered, ready) = std::sync::mpsc::channel();
+        let deadline = Instant::now() + Duration::from_millis(30);
+        let writer = {
+            let gate = gate.clone();
+            std::thread::spawn(move || {
+                entered.send(()).unwrap();
+                gate.poll_browser_write(&mut stream, b"expired original bytes", deadline)
+            })
+        };
+        ready.recv_timeout(Duration::from_secs(1)).unwrap();
+        std::thread::sleep(
+            deadline.saturating_duration_since(Instant::now()) + Duration::from_millis(1),
+        );
+        drop(held);
+        assert!(
+            matches!(writer.join().unwrap(), Poll::Ready(Err(e)) if e.kind() == std::io::ErrorKind::TimedOut)
+        );
+        // The writer's descriptor has closed; no expired bytes preceded EOF.
+        let mut byte = [0];
+        assert_eq!(peer.read(&mut byte).unwrap(), 0);
     }
 
     #[test]

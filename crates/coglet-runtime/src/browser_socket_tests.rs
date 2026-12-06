@@ -47,6 +47,7 @@ fn attempt(bytes: Vec<u8>) -> BrowserDispatchAttempt {
     // never action admission or effect evidence. Production cannot mint this.
     BrowserDispatchAttempt {
         instance: "fixture".into(),
+        surface: format!("surface:{}", "1".repeat(64)),
         request: "a".repeat(32),
         action: "b".repeat(32),
         bytes,
@@ -117,6 +118,19 @@ fn browser_channel_fragment_timeout_malformed_and_drop_are_terminal() {
     assert_eq!(peer.read(&mut byte).unwrap(), 0);
 }
 #[test]
+fn browser_channel_wrong_original_adapter_refused_before_any_write() {
+    let (mut channel, mut peer) = pair();
+    let mut wrong = attempt(hello());
+    wrong.surface = format!("surface:{}", "2".repeat(64));
+    assert!(channel.dispatch_parts(&wrong).is_err());
+    assert!(channel.inflight.is_none());
+    let mut byte = [0];
+    assert_eq!(
+        peer.read(&mut byte).unwrap_err().kind(),
+        std::io::ErrorKind::WouldBlock
+    );
+}
+#[test]
 fn browser_channel_original_writer_refuses_payload_swap_and_second_poll() {
     for swap in [true, false] {
         let (mut channel, mut peer) = pair();
@@ -181,6 +195,10 @@ fn browser_channel_partial_cursor_no_control_interleave_and_gate_revoke() {
     let mut wrong = attempt(vec![0x55; SURFACE_MAX_FRAME]);
     wrong.action = "c".repeat(32);
     assert!(channel.dispatch_parts(&wrong).is_err());
+    // The original partial cursor may not be moved to a fresh connection, even
+    // one advertising the same configured adapter identity.
+    let (mut replacement, _) = pair();
+    assert!(replacement.dispatch_parts(&original).is_err());
     gate.revoke().unwrap();
     let (_, mut writer) = channel.dispatch_parts(&original).unwrap();
     assert!(matches!(
