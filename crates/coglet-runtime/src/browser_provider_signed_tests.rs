@@ -220,6 +220,40 @@ async fn run(mode: &str, seed: u8) {
         .unwrap();
     let origin = handler.share_service(&owner).unwrap();
     let consumer = handler.share_service(&executor).unwrap();
+    if mode == "common-epoch" {
+        // Select before SurfaceSession::with_service establishes an independent
+        // target anchor. Both starts still traverse the ordinary signed gate.
+        env.coglet = owner.clone();
+        let req = env.request("hub.start", json!({}));
+        let reply = env.call(req).await;
+        assert_eq!(reply["result"]["state"], "applied", "{reply}");
+        origin.lock().unwrap().supervised_now().unwrap();
+        let before = serde_json::to_value(&consumer.lock().unwrap().state).unwrap();
+        handler
+            .select_browser_clock_origin(&owner, &pin)
+            .await
+            .unwrap();
+        assert_eq!(
+            serde_json::to_value(&consumer.lock().unwrap().state).unwrap(),
+            before,
+            "selection is metadata, not start or WAL initialization"
+        );
+        assert!(
+            handler
+                .verify_browser_clock_origin(&owner, &pin)
+                .await
+                .is_err(),
+            "a selection is not established runtime continuity"
+        );
+        env.coglet = executor.clone();
+        let req = env.request("hub.start", json!({}));
+        let reply = env.call(req).await;
+        assert_eq!(reply["result"]["state"], "applied", "{reply}");
+        handler
+            .verify_browser_clock_origin(&owner, &pin)
+            .await
+            .unwrap();
+    }
     handler
         .provision_private_owner(
             &owner,
@@ -288,9 +322,9 @@ async fn run(mode: &str, seed: u8) {
         &["browser.open", "browser.keep", "browser.stopped"],
     );
     let (mut connection, peer) = pair_with_ingress_wait("openai", Duration::from_secs(60));
-    // Establish real independent epochs only after TLS setup. Heartbeats begin
-    // immediately in the origin epoch, before the other owner's WAL fsyncs.
-    {
+    // Legacy fixture controls use independent epochs; explicit shared-epoch
+    // mode was already started before any session could independently anchor it.
+    if mode != "common-epoch" {
         let mut s = origin.lock().unwrap();
         s.managed_start().unwrap();
         s.supervised_now().unwrap();
@@ -298,26 +332,6 @@ async fn run(mode: &str, seed: u8) {
     let mut heartbeat = SpeechHeartbeat::new(origin.clone(), speech);
     let speech = heartbeat.session.clone();
     if mode == "common-epoch" {
-        let before = serde_json::to_value(&consumer.lock().unwrap().state).unwrap();
-        handler
-            .select_browser_clock_origin(&owner, &pin)
-            .await
-            .unwrap();
-        assert_eq!(
-            serde_json::to_value(&consumer.lock().unwrap().state).unwrap(),
-            before,
-            "selection is metadata, not start or WAL initialization"
-        );
-        assert!(
-            handler
-                .verify_browser_clock_origin(&owner, &pin)
-                .await
-                .is_err(),
-            "a selection is not established runtime continuity"
-        );
-        let req = env.request("hub.start", json!({}));
-        let reply = env.call(req).await;
-        assert_eq!(reply["result"]["state"], "applied", "{reply}");
         handler
             .verify_browser_clock_origin(&owner, &pin)
             .await
