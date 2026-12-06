@@ -184,7 +184,22 @@ qualification. Component controls use explicitly labeled fixture assertions, not
 production state-review evidence. The DEV-CI compiled replay matrix verifies
 that actual passed replay cannot bypass a missing/refused/foreign decision and
 that immutable evidence retains the original assertion. It does not execute a
-protected-world incompatible-state program. Receiver-created effective-grant
+protected-world incompatible-state program. The separate
+`state::native_world_pass_cannot_replace_missing_uncertain_or_undo_state_review`
+component parent compiles three distinct protected-CI guest builds and runs each
+in a fresh actual Gridbot world with independent native journal replay. Despite
+passing world/replay reports, missing, uncertain and requires-data-undo review
+fixtures refuse compatibility and installed qualification without refreshing
+reports. It retains original code/source/compiler/recipe, scope/review, native
+request/result/archive blobs and pre-retirement audit before refusal assertions
+in the caller-owned `COGLET_STATE_REVIEW_EVIDENCE` directory. Each case drops all
+original authority/Operator users before terminal OS-source retirement. These
+are explicit negative reviewer assertions over otherwise stateless pilots, NOT
+a genuine incompatible-state program, an installed receiver transition, an
+audited Kernel rejection or a retained code restore. Raw post-retirement audit
+and whole Store snapshots are not retained by this component parent.
+
+Receiver-created effective-grant
 `InstalledManifestAdmission` still needs integration with the ORIGINAL promotion,
 qualification and Kernel-selected restore; its weak receiver owner cannot be
 carried through a retired-handler/cold-daemon handoff. No six native acceptance

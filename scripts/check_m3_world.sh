@@ -39,6 +39,11 @@ export COGLET_SANDBOX_DAEMON="$private/tools/cogletd"
 export COGLET_SANDBOX_PROOF="$private/tools/coglet-sandbox-proof"
 export COGLET_TEST_COGLETD="$private/tools/cogletd"
 export COGLET_R3_GITHUB_CLIENT="${COGLET_R3_GITHUB_CLIENT:-$(command -v gh)}"
+# New component controls retain actual world/replay bytes before refusal checks.
+# A caller may provide an owned durable evidence directory; otherwise this is
+# temporary component evidence, never a published six-gate acceptance packet.
+export COGLET_STATE_REVIEW_EVIDENCE="${COGLET_STATE_REVIEW_EVIDENCE:-$private/state-review-evidence}"
+mkdir -p "$COGLET_STATE_REVIEW_EVIDENCE"
 cargo test --locked -p coglet-hub --features r3-qualification --test m3_world -- --nocapture
 # Storage-snapshot regression is a helper control, never a native acceptance case.
 cargo test --locked -p coglet-hub --features r3-qualification --test operator_saga \
