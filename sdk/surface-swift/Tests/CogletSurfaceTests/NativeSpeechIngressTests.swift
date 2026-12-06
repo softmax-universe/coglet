@@ -28,7 +28,7 @@ final class NativeSpeechIngressTests: XCTestCase {
     private func setup(_ store: any SurfaceLedgerStore, clock: @escaping () -> UInt64 = { 0 },
                        correlation: (() -> String)? = nil, backend: IngressBackend = IngressBackend(), other: String? = nil) throws -> SurfaceSession {
         let operations = SurfaceOperation.builtins.filter { $0.entry == "speech.work" || $0.entry == "speech.control" }
-        let s = try SurfaceSession(identity: source, boundCoglets: [owner] + [other].compactMap { $0 }, operations: operations,
+        let s = try SurfaceSession(identity: source, boundCoglets: Set([owner] + [other].compactMap { $0 }), operations: operations,
             store: store, backend: backend, initialGrants: [
                 .init(coglet: owner, operations: Set(operations.map(\.name)), resources: ["audio.mic", "audio.speaker"], expires: 100_000_000)
             ] + (other.map { [.init(coglet: $0, operations: ["speech.config"], resources: [], expires: 100_000_000)] } ?? []),
