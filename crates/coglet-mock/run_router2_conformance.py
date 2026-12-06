@@ -85,7 +85,7 @@ def main():
         if "COGLET_COUNTER_WASM" not in env:
             subprocess.run(["bash", "sdk/guest-rust/build-guests.sh"], cwd=ROOT, env=env, check=True)
         # Native WAMR needs an explicit feature, independent of device-only peers.
-        subprocess.run(["cargo", "build", "--locked", "-j", "2", "-p", "coglet-runtime", "--features", "native-engine", "--example", "router2_native_peer", "--example", "router2_action_peer", "--example", "router2_caps_peer", "--example", "router2_boundary_peer"], cwd=ROOT, env=env, check=True)
+        subprocess.run(["cargo", "build", "--locked", "-j", "2", "-p", "coglet-runtime", "--features", "native-engine", "--example", "router2_native_peer", "--example", "router2_action_peer", "--example", "router2_caps_peer", "--example", "router2_boundary_peer", "--example", "router2_atomicity_peer"], cwd=ROOT, env=env, check=True)
         # DEV-only integer-WAT lifecycle bridge uses the real local-1 Service,
         # Builder, native DeviceHandler and independent original SQL/WAL oracle.
     # Do not choose a lifecycle binary by mtime/name or an inherited override.

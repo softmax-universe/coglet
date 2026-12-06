@@ -441,6 +441,15 @@ COGLET_FIXTURE_IMPLEMENTATION = "reference"
 [implementations.fixtures."hub2.sender-inbox-receipt-retry".env]
 COGLET_FIXTURE_IMPLEMENTATION = "reference"
 
+[implementations.fixtures."hub2.queued-revocation-ticket-end".env]
+COGLET_FIXTURE_IMPLEMENTATION = "reference"
+
+[implementations.fixtures."hub2.queued-revocation-grant-revoked".env]
+COGLET_FIXTURE_IMPLEMENTATION = "reference"
+
+[implementations.fixtures."hub2.queued-revocation-crash-atomicity".env]
+COGLET_FIXTURE_IMPLEMENTATION = "reference"
+
 [[implementations]]
 name = "router2-mock"
 suites = ["hub2"]
@@ -870,4 +879,13 @@ COGLET_FIXTURE_IMPLEMENTATION = "mock"
 COGLET_FIXTURE_IMPLEMENTATION = "mock"
 
 [implementations.fixtures."hub2.sender-inbox-receipt-retry".env]
+COGLET_FIXTURE_IMPLEMENTATION = "mock"
+
+[implementations.fixtures."hub2.queued-revocation-ticket-end".env]
+COGLET_FIXTURE_IMPLEMENTATION = "mock"
+
+[implementations.fixtures."hub2.queued-revocation-grant-revoked".env]
+COGLET_FIXTURE_IMPLEMENTATION = "mock"
+
+[implementations.fixtures."hub2.queued-revocation-crash-atomicity".env]
 COGLET_FIXTURE_IMPLEMENTATION = "mock"

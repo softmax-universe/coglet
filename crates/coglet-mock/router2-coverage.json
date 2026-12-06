@@ -337,7 +337,6 @@
     }
   },
   "additional_pending": [
-    "queued-revocation-and-crash-atomicity",
     "saturated-stream-control-fairness",
     "signed-patch-build-provenance-replay"
   ],
@@ -356,6 +355,11 @@
     ],
     "original-actor-ticket-receipt-reopen": [
       "original-actor-ticket-receipt-reopen"
+    ],
+    "queued-revocation-and-crash-atomicity": [
+      "queued-revocation-ticket-end",
+      "queued-revocation-grant-revoked",
+      "queued-revocation-crash-atomicity"
     ],
     "removed-method-and-version-refusal": [
       "authority-clock-unavailable",

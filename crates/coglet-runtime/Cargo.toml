@@ -57,7 +57,7 @@ coglet-proto = { path = "../coglet-proto" }
 coglet-mock = { path = "../coglet-mock", features = ["test-controls"] }
 coglet-surface-rust = { path = "../../sdk/surface-rust" }
 iroh = { version = "=1.5.0", default-features = false, features = ["tls-ring"] }
-tokio = { version = "1", features = ["macros", "rt-multi-thread", "time"] }
+tokio = { version = "1", features = ["macros", "rt-multi-thread", "time", "process", "io-util"] }
 tempfile = "3"
 
 wat = "1.245.1"
@@ -103,6 +103,10 @@ required-features = ["device", "native-engine"]
 
 [[example]]
 name = "router2_boundary_peer"
+required-features = ["device", "native-engine"]
+
+[[example]]
+name = "router2_atomicity_peer"
 required-features = ["device", "native-engine"]
 
 [[example]]
