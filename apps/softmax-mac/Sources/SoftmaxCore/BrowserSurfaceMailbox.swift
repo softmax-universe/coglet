@@ -370,11 +370,20 @@ public final class BrowserSurfaceMailbox: @unchecked Sendable {
         guard rows.count < Self.maxPending else { throw BrowserSurfaceMailboxError.resourceExhausted }
     }
 
+    /// With an expected lifetime, admission and identity/turn validation share
+    /// the insertion lock. A retained request can never acquire successor
+    /// authority, even when wake synchronously starts execution before return.
+    /// Omitting the expectation preserves current-turn admission for SDK callers.
     public func enqueue(owner: String, id: String, operation: String, args: [UInt8], taskLabel: String?,
-                        epoch: UInt64, deadline: UInt64) throws {
+                        epoch: UInt64, deadline: UInt64, expectedLifetime: BrowserTaskLifetime? = nil) throws {
         let wake: (@Sendable () -> Void)?
         do {
             lock.lock(); defer { lock.unlock() }
+            if let expectedLifetime {
+                guard active, !controlClosed, expectedLifetime.mailbox === self,
+                      lifetime === expectedLifetime, expectedLifetime.turn == turn,
+                      !expectedLifetime.terminalAccepted else { throw BrowserSurfaceMailboxError.staleLifetime }
+            }
             guard Self.actionOperations.contains(operation) else { throw BrowserSurfaceMailboxError.permissionDenied }
             guard active, let now = sampleLocked(), self.epoch == epoch, let grant, grant.expires > now else { throw BrowserSurfaceMailboxError.unavailable }
             guard grant.owner == owner, grant.operations.contains(operation), !controlClosed, lifetime?.terminalAccepted == false, deadline > now else {
@@ -659,11 +668,12 @@ public final class BrowserSurfaceMailbox: @unchecked Sendable {
 }
 
 public enum BrowserSurfaceMailboxError: Swift.Error, Equatable, Sendable {
-    case unavailable, permissionDenied, resourceExhausted
+    case unavailable, permissionDenied, resourceExhausted, staleLifetime
     /// SDK-visible failure code.
     public var code: String {
         switch self {
-        case .unavailable: return "unavailable"
+        // Typed native refusal; no new guest wire error code.
+        case .unavailable, .staleLifetime: return "unavailable"
         case .permissionDenied: return "permission_denied"
         case .resourceExhausted: return "resource_exhausted"
         }

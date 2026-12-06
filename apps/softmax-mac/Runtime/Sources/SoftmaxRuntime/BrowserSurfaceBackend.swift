@@ -2,6 +2,7 @@ import Foundation
 import CogletSurface
 import CogletTypes
 import class SoftmaxCore.BrowserSurfaceMailbox
+import class SoftmaxCore.BrowserTaskLifetime
 import struct SoftmaxCore.BrowserSurfaceGrant
 import enum SoftmaxCore.BrowserSurfaceResult
 import enum SoftmaxCore.BrowserSurfaceFailureCode
@@ -35,6 +36,13 @@ final class BrowserSurfaceBackend: SurfaceNativeBackend {
         catch { throw Self.failure(error) }
     }
     func begin(action: CBORValue, epoch: UInt64, now: UInt64) throws -> NativeSurfaceResult? {
+        try begin(action: action, epoch: epoch, now: now, expectedLifetime: nil)
+    }
+    /// Trusted-local original request capability, never decoded from action CBOR.
+    /// Forward unchanged: reading mailbox.taskLifetime here would retarget work
+    /// whose original turn ended while the caller was preparing the action.
+    func begin(action: CBORValue, epoch: UInt64, now: UInt64,
+               expectedLifetime: BrowserTaskLifetime?) throws -> NativeSurfaceResult? {
         do {
             let target = try owner(action)
             guard case .text(let id)? = action["id"], case .unsigned(let deadline)? = action["deadline"],
@@ -43,7 +51,7 @@ final class BrowserSurfaceBackend: SurfaceNativeBackend {
             var label: String?
             if target.operation == "browser.open", case .text(let text)? = args["task_label"] { label = text }
             try mailbox.enqueue(owner: target.owner, id: id, operation: target.operation, args: encoded,
-                                taskLabel: label, epoch: epoch, deadline: deadline)
+                                taskLabel: label, epoch: epoch, deadline: deadline, expectedLifetime: expectedLifetime)
             return nil
         } catch { throw Self.failure(error) }
     }
