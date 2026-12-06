@@ -145,6 +145,11 @@ pub async fn exercise(
         OperatorPin {
             uid,
             actor: actor.clone(),
+            state_preservation: Some(coglet_hub::build::operator::PrivateStateReview {
+                scope: scope.clone(),
+                evidence_ref: "fixture:asserted-state-review-not-production-proof".into(),
+                decision: coglet_hub::build::operator::PrivateStateDecision::PreserveSurvivingStateWithoutUndo,
+            }),
             scope: scope.clone(),
             replay: suite.pin().unwrap(),
             ticket: None,

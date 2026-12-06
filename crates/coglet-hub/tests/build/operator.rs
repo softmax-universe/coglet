@@ -21,6 +21,7 @@ include!("operator_negative.rs");
 include!("operator_factory.rs");
 include!("operator_approval.rs");
 include!("operator_restore.rs");
+include!("operator_state.rs");
 fn binding(s: &BuildScope) -> GateBinding {
     GateBinding {
         coglet: s.coglet.clone(),
@@ -35,6 +36,12 @@ fn pins(scope: BuildScope, suite: &NativeReplaySuite) -> OperatorPin {
     OperatorPin {
         uid: unsafe { libc::geteuid() },
         actor: format!("hub:{}", iroh::SecretKey::from_bytes(&[8; 32]).public()),
+        state_preservation: Some(coglet_hub::build::operator::PrivateStateReview {
+            scope: scope.clone(),
+            evidence_ref: "fixture:asserted-state-review-not-production-proof".into(),
+            decision:
+                coglet_hub::build::operator::PrivateStateDecision::PreserveSurvivingStateWithoutUndo,
+        }),
         scope,
         replay: suite.pin().unwrap(),
         ticket: None,

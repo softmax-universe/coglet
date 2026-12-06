@@ -31,6 +31,12 @@ fn already_qualified_signer_observes_later_approval_deadline_at_equality() {
         pin: OperatorPin {
             uid: 0,
             actor: "hub:unit".into(),
+            state_preservation: Some(crate::build::operator::PrivateStateReview {
+                scope: scope.clone(),
+                evidence_ref: "fixture:asserted-state-review-not-production-proof".into(),
+                decision:
+                    crate::build::operator::PrivateStateDecision::PreserveSurvivingStateWithoutUndo,
+            }),
             scope: scope.clone(),
             replay: ReplayPin {
                 suite: "unit".into(),

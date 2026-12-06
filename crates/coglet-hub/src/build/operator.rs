@@ -38,6 +38,11 @@ mod factory;
 pub use factory::PendingFactoryEvaluation;
 mod restore;
 pub use restore::{RetainedRestoreAuthority, RetainedRestorePin};
+mod state_preservation;
+#[cfg(test)]
+mod state_preservation_tests;
+use state_preservation::check_installed_review;
+pub use state_preservation::{PrivateStateDecision, PrivateStateReview};
 mod world;
 pub use world::{NativeWorldSuite, WorldCase, WorldDeployment};
 
@@ -160,8 +165,8 @@ impl ObservationClock {
     }
 }
 
-/// Exact operator-reviewed code/state compatibility allowlist. It permits no
-/// manifest/capability change beyond these bytes and makes no data-undo claim.
+/// Exact operator-reviewed build identity. Equality is NOT semantic private-state
+/// compatibility or current receiver guest-grant admission.
 #[derive(Clone, Debug, Serialize, Deserialize, PartialEq, Eq)]
 #[serde(deny_unknown_fields)]
 pub struct BuildScope {
@@ -180,6 +185,9 @@ pub struct OperatorPin {
     pub uid: u32,
     pub actor: String,
     pub scope: BuildScope,
+    /// Required for installed transitions, independently of native reports and
+    /// exact code identity. Missing/uncertain/data-undo decisions fail closed.
+    pub state_preservation: Option<PrivateStateReview>,
     /// Protected journal corpus/prediction OR fresh-world deployment/seed/assertions.
     pub replay: ReplayPin,
     pub ticket: Option<TicketLink>,
@@ -644,6 +652,9 @@ impl Operator {
         };
         let mut record =
             serde_json::json!({"report":report,"scope":build.scope,(field):acquisition});
+        // Retain the protected assertion (including absence/refusal) with the
+        // original immutable attempt, not as a new gate or public request field.
+        record["private_state_review"] = serde_json::to_value(&pin.state_preservation)?;
         if let Some(replay) = &replay_report {
             record["reports"] = serde_json::json!([report, replay]);
         }
@@ -762,7 +773,10 @@ impl OperatorAuthority {
     }
     fn installed_qualification(&self) -> Result<InstalledQualification> {
         self.current()?;
+        check_installed_review(self.pin.state_preservation.as_ref(), &self.build.scope)?;
         Ok(InstalledQualification {
+            state_review: self.pin.state_preservation.clone().ok_or(Error::Denied)?,
+            scope: self.build.scope.clone(),
             base: self.build.scope.base.clone().ok_or(Error::Denied)?,
             candidate: self.build.scope.candidate.clone(),
             evidence_ref: self.report.evidence_ref.clone(),
@@ -777,6 +791,8 @@ impl OperatorAuthority {
     }
 }
 pub(super) struct InstalledQualification {
+    state_review: PrivateStateReview,
+    scope: BuildScope,
     base: String,
     candidate: String,
     pub(super) evidence_ref: String,
@@ -788,6 +804,7 @@ pub(super) struct InstalledQualification {
 }
 impl InstalledQualification {
     pub(super) fn check(&self, base: &str, revision: &str) -> Result<()> {
+        self.state_review.check(&self.scope)?;
         if self.base != base
             || self.candidate != revision
             || self.expected_epoch != self.epoch.current()?
@@ -847,6 +864,7 @@ impl PromotionAuthority for OperatorAuthority {
     }
     fn compatibility(&self, binding: &GateBinding, built: &BuiltCandidate) -> Result<()> {
         self.binding(binding, false)?;
+        check_installed_review(self.pin.state_preservation.as_ref(), &self.build.scope)?;
         if self.built_candidate(binding)? != *built {
             return Err(Error::Denied);
         }

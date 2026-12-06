@@ -39,6 +39,11 @@ async fn native_world_operator_exact_build_rejection_and_immutable_custody() {
         let pin = OperatorPin {
             uid: unsafe { libc::geteuid() },
             actor: format!("hub:{}", iroh::SecretKey::from_bytes(&[8; 32]).public()),
+            state_preservation: Some(coglet_hub::build::operator::PrivateStateReview {
+                scope: scope.clone(),
+                evidence_ref: "fixture:asserted-state-review-not-production-proof".into(),
+                decision: coglet_hub::build::operator::PrivateStateDecision::PreserveSurvivingStateWithoutUndo,
+            }),
             scope: scope.clone(),
             replay: make_suite().pin().unwrap(),
             ticket: None,

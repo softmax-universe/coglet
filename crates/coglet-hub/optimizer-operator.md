@@ -15,9 +15,11 @@ Policy stays DRAFT; this is not full M3 qualification.
   it does not accept a serialized UID or identity assertion. Same-UID processes
   are inside the existing trusted-local operator boundary.
 - Provision `OperatorPin`, Factory verifying key, source/profile/output pins,
-  compatibility scope, replay corpus/prediction identities and supervisor clock
-  outside candidate/request control. The exact manifest/code allowlist is the
-  compatibility decision; it is not automatic capability or data-migration review.
+  exact build scope, explicit `PrivateStateReview`, replay corpus/prediction
+  identities and supervisor clock outside candidate/request control. Exact
+  manifest/code identity is NOT semantic private-state compatibility or receiver
+  capability admission. The protected review is a separate assertion, not an
+  automatic state-analysis mechanism.
 - Only `Candidate::optimizer_build` creates a non-deserializable qualified build.
   It requires the existing R3 verifier's authenticated CI/tool/issuer evidence;
   integer-only fixtures and caller build records cannot qualify. Native replay
@@ -145,6 +147,48 @@ Store does not recover a dead Operator or human approval from retained reports.
 The private signer-deadline fixture is component proof only; the native approval
 parent separately exercises successful compiled-world apply and revocation before
 promote/dispatch. Neither is complete six-gate or production-human-UI qualification.
+
+### Explicit protected surviving-state review
+
+Installed promotion requires an affirmative `OperatorPin.state_preservation`.
+`PrivateStateReview` has no deserializer/default and binds every field of the
+exact `BuildScope` (including source tree, destination tree, executable, manifest
+and R3 evidence) and a nonempty bounded printable-ASCII review evidence reference.
+The protected reviewer must explicitly choose
+`PreserveSurvivingStateWithoutUndo`: the destination can consume surviving state,
+and promotion preserves the retained LKG's ability to consume legitimate state
+left by the candidate, without undoing private data or external effects.
+`RequiresDataUndo`, `Uncertain`, absent review or any mismatched field refuses.
+An exact reviewed-code allowlist, a passed replay, a Factory done certificate,
+a human decision, or no migration file cannot supply this assertion implicitly.
+The embedding authenticates/provisions the reviewer out of band; constructing
+a Rust pin from remote strings is not reviewer authentication.
+
+The original native attempt retains the review (including absence/refusal) in its
+immutable evidence record, atomically with actual reports and audit. Compatibility
+checks at proposal/promotion/dispatch require it. Installed qualification retains
+the same immutable review and scope while sharing the ORIGINAL clock, high-water,
+sticky uncertainty, epoch, fixed expiry and narrowing human-approval deadline;
+both existing signing checks validate it. There is no post-evaluation review
+attachment, report refresh, new gate, grant, registry or authority reconstruction.
+Initial installation is distinct and cannot issue installed qualification.
+
+Restore needs its own affirmative `RetainedRestorePin.state_preservation` for
+the CURRENT failed base to the exact qualified retained destination. A forward
+promotion review cannot authorize its inverse. Missing/uncertain/data-undo or
+foreign review refuses creation of rollback-only permission. Kernel remains the
+retained-build selector; this review cannot request another rollback commit.
+
+This is a bounded explicit-review enforcement mechanism, NOT complete semantic
+qualification. Component controls use explicitly labeled fixture assertions, not
+production state-review evidence. The DEV-CI compiled replay matrix verifies
+that actual passed replay cannot bypass a missing/refused/foreign decision and
+that immutable evidence retains the original assertion. It does not execute a
+protected-world incompatible-state program. Receiver-created effective-grant
+`InstalledManifestAdmission` still needs integration with the ORIGINAL promotion,
+qualification and Kernel-selected restore; its weak receiver owner cannot be
+carried through a retired-handler/cold-daemon handoff. No six native acceptance
+gate, cold-authority recovery or policy freeze is claimed by this increment.
 
 ### Retained restore permission
 

@@ -62,6 +62,11 @@ pub(super) async fn proof(
         OperatorPin {
             uid,
             actor: actor.clone(),
+            state_preservation: Some(coglet_hub::build::operator::PrivateStateReview {
+                scope: scope.clone(),
+                evidence_ref: "fixture:asserted-state-review-not-production-proof".into(),
+                decision: coglet_hub::build::operator::PrivateStateDecision::PreserveSurvivingStateWithoutUndo,
+            }),
             scope: scope.clone(),
             replay: suite.pin().unwrap(),
             ticket: None,
@@ -253,6 +258,11 @@ pub(super) async fn proof(
                 RetainedRestorePin {
                     uid,
                     actor: actor.clone(),
+                    state_preservation: Some(coglet_hub::build::operator::PrivateStateReview {
+                        scope: stable_qualified.scope().clone(),
+                        evidence_ref: "fixture:asserted-state-review-not-production-proof".into(),
+                        decision: coglet_hub::build::operator::PrivateStateDecision::PreserveSurvivingStateWithoutUndo,
+                    }),
                     scope: stable_qualified.scope().clone(),
                     ticket: None,
                     epoch: 1,
@@ -377,6 +387,11 @@ async fn reject_reverse(
         OperatorPin {
             uid,
             actor: actor.clone(),
+            state_preservation: Some(coglet_hub::build::operator::PrivateStateReview {
+                scope: scope.clone(),
+                evidence_ref: "fixture:asserted-state-review-not-production-proof".into(),
+                decision: coglet_hub::build::operator::PrivateStateDecision::PreserveSurvivingStateWithoutUndo,
+            }),
             scope: scope.clone(),
             replay: suite.pin().unwrap(),
             ticket: None,

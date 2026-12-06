@@ -4,13 +4,14 @@ use super::*;
 
 /// Protected embedding configuration, never an operator request. `scope.base`
 /// is the CURRENT failed tree (not the stable build's historical install base).
-/// Exact scope and files are an explicit code/state compatibility decision; they
-/// do not promise to undo guest data or external effects.
+/// Exact scope/files authenticate identity, not semantic state compatibility.
+/// A separate explicit protected reverse-state decision is mandatory.
 #[derive(Clone, Debug)]
 pub struct RetainedRestorePin {
     pub uid: u32,
     pub actor: String,
     pub scope: BuildScope,
+    pub state_preservation: Option<PrivateStateReview>,
     pub ticket: Option<TicketLink>,
     pub epoch: u64,
     pub expires_at_ms: u64,
@@ -54,6 +55,11 @@ impl Operator {
         {
             return Err(Error::Denied);
         }
+        // A promotion's forward review cannot authorize the inverse transition.
+        pin.state_preservation
+            .as_ref()
+            .ok_or(Error::Denied)?
+            .check(&pin.scope)?;
         let issued_at_ms = self.clock.now()?;
         if issued_at_ms >= pin.expires_at_ms {
             return Err(Error::Denied);
@@ -126,6 +132,11 @@ impl PromotionAuthority for RetainedRestoreAuthority {
     }
     fn compatibility(&self, b: &GateBinding, built: &BuiltCandidate) -> Result<()> {
         self.binding(b, false)?;
+        self.pin
+            .state_preservation
+            .as_ref()
+            .ok_or(Error::Denied)?
+            .check(&self.build.scope)?;
         if self.built_candidate(b)? != *built {
             return Err(Error::Denied);
         }

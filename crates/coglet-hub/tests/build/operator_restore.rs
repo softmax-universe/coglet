@@ -11,6 +11,7 @@ fn restore_owner(
         OperatorPin {
             uid: pin.uid,
             actor: pin.actor.clone(),
+            state_preservation: None, // This owner does not qualify a promotion.
             scope: failed_scope,
             // Restore permission is not native evaluation; no gate is run or asserted.
             replay: coglet_hub::build::operator::ReplayPin {
@@ -49,6 +50,11 @@ async fn retained_restore_authority_authenticates_exact_rebuild_and_only_rollbac
     let pin = RetainedRestorePin {
         uid: unsafe { libc::geteuid() },
         actor: format!("hub:{}", iroh::SecretKey::from_bytes(&[8; 32]).public()),
+        state_preservation: Some(coglet_hub::build::operator::PrivateStateReview {
+            scope: scope.clone(),
+            evidence_ref: "fixture:asserted-state-review-not-production-proof".into(),
+            decision: coglet_hub::build::operator::PrivateStateDecision::PreserveSurvivingStateWithoutUndo,
+        }),
         scope: scope.clone(),
         ticket: None,
         epoch: 1,
@@ -67,6 +73,26 @@ async fn retained_restore_authority_authenticates_exact_rebuild_and_only_rollbac
     );
     let authenticate =
         |pin: RetainedRestorePin| owner.retained_restore_authority(&store, &peer, pin, rebuild());
+    // Genuine compiled rebuild identity is insufficient: reverse-state review
+    // must be separately provisioned and affirmative, not borrowed from promotion.
+    let mut wrong = pin.clone();
+    wrong.state_preservation = None;
+    assert!(authenticate(wrong).is_err());
+    for decision in [
+        coglet_hub::build::operator::PrivateStateDecision::RequiresDataUndo,
+        coglet_hub::build::operator::PrivateStateDecision::Uncertain,
+    ] {
+        let mut wrong = pin.clone();
+        wrong.state_preservation.as_mut().unwrap().decision = decision;
+        assert!(authenticate(wrong).is_err());
+    }
+    let mut wrong = pin.clone();
+    let review = wrong.state_preservation.as_mut().unwrap();
+    // A positive forward decision has the inverse source/destination and is NOT
+    // permission for Kernel's eventual retained restore.
+    review.scope.base = Some(pin.scope.candidate.clone());
+    review.scope.candidate = pin.scope.base.clone().unwrap();
+    assert!(authenticate(wrong).is_err());
     let mut wrong = pin.clone();
     wrong.uid = wrong.uid.wrapping_add(1);
     assert!(authenticate(wrong).is_err());
@@ -207,6 +233,11 @@ async fn retained_restore_authority_expiry_and_clock_regression_are_fail_closed(
         let pin = RetainedRestorePin {
             uid: unsafe { libc::geteuid() },
             actor: format!("hub:{}", iroh::SecretKey::from_bytes(&[8; 32]).public()),
+            state_preservation: Some(coglet_hub::build::operator::PrivateStateReview {
+                scope: scope.clone(),
+                evidence_ref: "fixture:asserted-state-review-not-production-proof".into(),
+                decision: coglet_hub::build::operator::PrivateStateDecision::PreserveSurvivingStateWithoutUndo,
+            }),
             scope: scope.clone(),
             ticket: None,
             epoch: 1,
@@ -257,6 +288,11 @@ async fn retained_restore_now_returns_the_checked_observation_not_a_second_read(
     let pin = RetainedRestorePin {
         uid: unsafe { libc::geteuid() },
         actor: format!("hub:{}", iroh::SecretKey::from_bytes(&[8; 32]).public()),
+        state_preservation: Some(coglet_hub::build::operator::PrivateStateReview {
+            scope: q.scope().clone(),
+            evidence_ref: "fixture:asserted-state-review-not-production-proof".into(),
+            decision: coglet_hub::build::operator::PrivateStateDecision::PreserveSurvivingStateWithoutUndo,
+        }),
         scope: q.scope().clone(),
         ticket: None,
         epoch: 1,

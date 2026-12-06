@@ -58,6 +58,11 @@ pub fn controls(candidate: &Candidate, tools: WorldDeployment) {
         let mut pin = OperatorPin {
             uid: unsafe { libc::geteuid() },
             actor: format!("hub:{}", iroh::SecretKey::from_bytes(&[8; 32]).public()),
+            state_preservation: Some(coglet_hub::build::operator::PrivateStateReview {
+                scope: q.scope().clone(),
+                evidence_ref: "fixture:asserted-state-review-not-production-proof".into(),
+                decision: coglet_hub::build::operator::PrivateStateDecision::PreserveSurvivingStateWithoutUndo,
+            }),
             scope: q.scope().clone(),
             replay: evaluation.pin().unwrap(),
             ticket: None,
