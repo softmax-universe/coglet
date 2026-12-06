@@ -76,7 +76,7 @@ async fn assign(e: &Env, r: &Value) {
 async fn intent_catalog_contract_tests_oversized_dag_rejected_before_runtime_loader() {
     let e = Env::with_catalog(false, true).await;
     let mut cat: Value = serde_json::from_slice(RAW).unwrap();
-    cat["rules"]["dag0"] = json!({"op":"primitive","name":"text"});
+    cat["rules"]["dag0"] = json!({"op":"primitive","name":"tstr"});
     for level in 1..=24 {
         let reference = json!({"op":"ref","name":format!("dag{}", level - 1)});
         cat["rules"][format!("dag{level}")] =
