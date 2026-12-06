@@ -8,7 +8,9 @@ use crate::browser_work::{BrowserProviderAttempt, BrowserProviderWriter};
 use crate::{
     DeviceHandler, NativeBrowserProviderConnection, NativeBrowserProviderWriter, SurfaceSession,
 };
+use std::borrow::Borrow;
 use std::collections::BTreeMap;
+use std::sync::{Arc, Mutex};
 use std::task::{Context, Poll};
 use std::time::Duration;
 
@@ -37,19 +39,25 @@ struct Call {
 }
 
 impl Call {
+    // Keep shared and exclusive borrows intact while applying the same fence.
+    fn current<C: Borrow<Self>>(call: Option<C>) -> Result<C> {
+        call.filter(|c| !c.borrow().terminal)
+            .ok_or_else(|| "permission_denied".into())
+    }
+
+    fn matches(&self, args: &Value) -> bool {
+        args["call"] == self.work.call
+            && args["turn"] == self.work.turn
+            && args["epoch"] == self.work.epoch
+    }
+
     fn terminal_action(&self, service: &RuntimeService) -> Result<Option<String>> {
         let mut ids = service
             .state
             .runtime
             .pending_actions
             .iter()
-            .filter(|(_, a)| {
-                let args = &a["args"];
-                a["capability"] == "speech.work_result"
-                    && args["call"] == self.work.call
-                    && args["turn"] == self.work.turn
-                    && args["epoch"] == self.work.epoch
-            })
+            .filter(|(_, a)| a["capability"] == "speech.work_result" && self.matches(&a["args"]))
             .map(|(id, _)| id.clone());
         let first = ids.next();
         if ids.next().is_some() {
@@ -72,6 +80,14 @@ pub struct InstalledBrowserProvider {
     calls: BTreeMap<String, Call>,
 }
 impl InstalledBrowserProvider {
+    // Resolve on each operation: a previously attached service is not authority
+    // for a replacement or retired owner.
+    fn service(handler: &DeviceHandler, owner: &str) -> Result<Arc<Mutex<RuntimeService>>> {
+        handler
+            .share_service(owner)
+            .ok_or_else(|| "unavailable".into())
+    }
+
     pub fn attach(
         handler: DeviceHandler,
         owner: String,
@@ -124,10 +140,7 @@ impl InstalledBrowserProvider {
                 .connection
                 .take_original_call(provider_call)
                 .map_err(|_| "permission_denied")?;
-            let service = self
-                .handler
-                .share_service(&self.owner)
-                .ok_or("unavailable")?;
+            let service = Self::service(&self.handler, &self.owner)?;
             let mut service = service.lock().map_err(|_| "unavailable")?;
             let now = service.supervised_clock_mapping()?.0;
             let receipt = service.admit_native_browser_provider_call(
@@ -176,28 +189,17 @@ impl InstalledBrowserProvider {
     /// this original call. No caller request ID, arguments, action or report.
     /// None means Face has not produced/prepared its ordinary request yet.
     pub fn bind_committed_request(&mut self, call: &str) -> Result<Option<String>> {
-        let c = self.calls.get_mut(call).ok_or("permission_denied")?;
-        if c.terminal {
-            return Err("permission_denied".into());
-        }
+        let c = Call::current(self.calls.get_mut(call))?;
         if let Some(proof) = &c.proof {
             return Ok(Some(proof.identity.request.clone()));
         }
-        let service = self
-            .handler
-            .share_service(&self.owner)
-            .ok_or("unavailable")?;
+        let service = Self::service(&self.handler, &self.owner)?;
         let service = service.lock().map_err(|_| "unavailable")?;
         let mut ids = service
             .state
             .dispatches
             .iter()
-            .filter(|(_, d)| {
-                d.operation() == "intent.request"
-                    && d.intent["args"]["call"] == c.work.call
-                    && d.intent["args"]["turn"] == c.work.turn
-                    && d.intent["args"]["epoch"] == c.work.epoch
-            })
+            .filter(|(_, d)| d.operation() == "intent.request" && c.matches(&d.intent["args"]))
             .map(|(id, _)| id.clone());
         let Some(id) = ids.next() else {
             return Ok(None);
@@ -226,10 +228,7 @@ impl InstalledBrowserProvider {
         &self,
         call: &str,
     ) -> Result<&crate::browser_work::BrowserProviderDestination> {
-        let c = self.calls.get(call).ok_or("permission_denied")?;
-        if c.terminal {
-            return Err("permission_denied".into());
-        }
+        let c = Call::current(self.calls.get(call))?;
         Ok(&c.proof.as_ref().ok_or("unavailable")?.identity.destination)
     }
 
@@ -243,15 +242,9 @@ impl InstalledBrowserProvider {
         call: &str,
         speech: &'a SurfaceSession,
     ) -> Result<Option<InstalledBrowserPublication<'a>>> {
-        let c = self.calls.get_mut(call).ok_or("permission_denied")?;
-        if c.terminal {
-            return Err("permission_denied".into());
-        }
+        let c = Call::current(self.calls.get_mut(call))?;
         let proof = c.proof.as_ref().ok_or("unavailable: request not bound")?;
-        let service = self
-            .handler
-            .share_service(&self.owner)
-            .ok_or("unavailable")?;
+        let service = Self::service(&self.handler, &self.owner)?;
         let mut service = service.lock().map_err(|_| "unavailable")?;
         let action = c.terminal_action(&service)?;
         let Some(action) = action else {
@@ -296,15 +289,9 @@ impl InstalledBrowserProvider {
     /// success. Compiled Face must process the retained rejection and emit its
     /// fixed failure before prepare_terminal can reserve that failure.
     pub fn refuse_denied_terminal(&mut self, call: &str, speech: &SurfaceSession) -> Result<()> {
-        let c = self.calls.get(call).ok_or("permission_denied")?;
-        if c.terminal {
-            return Err("permission_denied".into());
-        }
+        let c = Call::current(self.calls.get(call))?;
         let proof = c.proof.as_ref().ok_or("unavailable")?;
-        let service = self
-            .handler
-            .share_service(&self.owner)
-            .ok_or("unavailable")?;
+        let service = Self::service(&self.handler, &self.owner)?;
         let mut service = service.lock().map_err(|_| "unavailable")?;
         let now = service.supervised_clock_mapping()?.0;
         if service

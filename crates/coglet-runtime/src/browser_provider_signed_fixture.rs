@@ -423,7 +423,7 @@ impl Env {
 
     /// Real current signed filesystem patch. Install names its exact code-tree
     /// hash; executable/provenance admission runs in the production receiver.
-
+    ///
     /// Signed filesystem patch for a compiled guest and explicit manifest.
     fn bundle_code(
         &self,
@@ -506,7 +506,7 @@ impl Env {
 
     /// Replace the handler/authority as a process restart would: same WAL root,
     /// same Authority file, same device identity and connection.
-
+    ///
     /// Test-local owner retirement, never a copy of a still-owned WAL.
     async fn retire_handler(&mut self) -> PathBuf {
         let retired = self.handler.as_ref().and_then(|handler| {

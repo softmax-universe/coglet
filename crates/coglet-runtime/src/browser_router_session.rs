@@ -161,9 +161,7 @@ impl BrowserRouterSession {
         if self.gate.as_ref().is_some_and(|gate| !gate.is_open()) {
             return Ok(None);
         }
-        if self.role != BrowserRouterRole::Origin || self.closed {
-            return Err("permission_denied".into());
-        }
+        self.require_role(BrowserRouterRole::Origin)?;
         let mut runtime = self.runtime()?;
         let now = runtime.supervised_clock_mapping()?.0;
         let id = self.pending_id(&runtime, &["intent.request", "intent.cancel"]);
@@ -191,9 +189,7 @@ impl BrowserRouterSession {
         if self.gate.as_ref().is_some_and(|gate| !gate.is_open()) {
             return Ok(None);
         }
-        if self.role != BrowserRouterRole::Executor || self.closed {
-            return Err("permission_denied".into());
-        }
+        self.require_role(BrowserRouterRole::Executor)?;
         let mut runtime = self.runtime()?;
         let now = runtime.supervised_clock_mapping()?.0;
         let id = self.pending_id(&runtime, &["intent.complete"]);
@@ -222,9 +218,7 @@ impl BrowserRouterSession {
     /// Metadata-only selector. It does not reserve or publish an effect. The
     /// Store must prepare and poll the original ID under current writer custody.
     pub fn pending_effect(&self, request: &str) -> Result<Option<String>> {
-        if self.role != BrowserRouterRole::Executor || self.closed {
-            return Err("permission_denied".into());
-        }
+        self.require_role(BrowserRouterRole::Executor)?;
         let runtime = self.runtime()?;
         let work = runtime
             .state
@@ -248,6 +242,12 @@ impl BrowserRouterSession {
                     })
         });
         Ok(id.cloned())
+    }
+    fn require_role(&self, role: BrowserRouterRole) -> Result<()> {
+        if self.role != role || self.closed {
+            return Err("permission_denied".into());
+        }
+        Ok(())
     }
     fn runtime(&self) -> Result<std::sync::MutexGuard<'_, RuntimeService>> {
         self.service.lock().map_err(|_| "unavailable".into())
