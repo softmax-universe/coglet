@@ -55,7 +55,9 @@ impl ReplyPublication for Publication {
         let (now, _) = s
             .authorize_realtime(b.peer, Some(b.generation))
             .map_err(|_| PublicationRefused)?;
-        if now >= b.expires {
+        // Authorization may block (Authority SQL); re-check the original request
+        // deadline and token expiry after it, immediately before the actual poll.
+        if now >= b.expires || !b.live() {
             return Err(PublicationRefused);
         }
         // State -> boundary is shared with operator configuration/revocation.

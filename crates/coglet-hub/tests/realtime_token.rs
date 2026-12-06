@@ -118,6 +118,7 @@ struct Fixture {
     hub: EndpointId,
     device: EndpointId,
     clock: Arc<AtomicU64>,
+    delay_ms: Arc<AtomicU64>,
 }
 async fn fixture(
     minter: Option<Arc<dyn coglet_hub::realtime::RealtimeMinter>>,
@@ -128,11 +129,16 @@ async fn fixture(
     let device = SecretKey::generate().public();
     let clock = Arc::new(AtomicU64::new(1));
     let c = clock.clone();
+    let delay_ms = Arc::new(AtomicU64::new(0));
+    let d = delay_ms.clone();
     std::fs::create_dir_all(dir.path().join("hub")).unwrap();
     let mut kernel = Kernel::open(
         dir.path().join("hub"),
         hub,
-        Arc::new(move || Some(c.load(Ordering::SeqCst))),
+        Arc::new(move || {
+            std::thread::sleep(Duration::from_millis(d.load(Ordering::SeqCst)));
+            Some(c.load(Ordering::SeqCst))
+        }),
     )
     .unwrap();
     if let Some(m) = minter {
@@ -149,6 +155,7 @@ async fn fixture(
         hub,
         device,
         clock,
+        delay_ms,
     };
     let enroll = json!({"method":"hub.enroll","target":null,"timeout_ms":1000,"correlation_id":"11".repeat(16),"params":{"offer":{"versions":["2.0"]},"invite":invite}});
     assert_eq!(f.handle(enroll).await["type"], "reply");
@@ -906,4 +913,36 @@ async fn kernel_enrollment_selects_greatest_served_offer_and_rejects_unserved() 
         let reply = f.handle(probe(bad.clone(), 3)).await;
         assert_eq!(reply["type"], "error", "{bad} {reply}");
     }
+}
+
+#[tokio::test]
+async fn deadline_crossed_inside_final_authorization_cannot_poll() {
+    let p = provider(200, token_reply(), None);
+    let tmp = tempfile::tempdir().unwrap();
+    let (script, _) = aws(tmp.path());
+    let f = fixture(Some(minter(&script, &p.endpoint)), vec![grant(1, 1000)]).await;
+    let c = RequestContext {
+        invocation: Default::default(),
+        peer: f.device,
+        local: f.hub,
+        deadline: tokio::time::Instant::now() + Duration::from_millis(1500),
+    };
+    let req = request("openai_realtime", 1);
+    let reply = f.kernel.handle(c.clone(), req.clone()).await;
+    assert_eq!(reply["type"], "reply");
+    let publication = f.kernel.publication(&c, &req, &reply).unwrap();
+    // Grant and token stay valid; only the blocking authorization crosses the deadline.
+    f.delay_ms.store(2000, Ordering::SeqCst);
+    let polled = Arc::new(AtomicU64::new(0));
+    let (pc, pol) = (polled.clone(), publication.clone());
+    let r = tokio::task::spawn_blocking(move || {
+        pol.with_poll(&mut || {
+            pc.fetch_add(1, Ordering::SeqCst);
+            Ok(())
+        })
+    })
+    .await
+    .unwrap();
+    assert!(r.is_err());
+    assert_eq!(polled.load(Ordering::SeqCst), 0, "no poll after deadline");
 }
