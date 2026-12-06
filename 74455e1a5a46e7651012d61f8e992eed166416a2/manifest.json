@@ -1,0 +1,39 @@
+{
+  "source_head": "74455e1a5a46e7651012d61f8e992eed166416a2",
+  "archive_bytes": 327780119,
+  "archive_sha256": "632231a65adc2524facbfd977fe079011ba7703c63ebfc9813980974b31e95bb",
+  "files": 728,
+  "unique_blobs": 215,
+  "chunks": [
+    {
+      "name": "part-000",
+      "blob": "a12839a2455229df0b4263b90da7ab7dc40b8ea6",
+      "bytes": 67108864,
+      "sha256": "cce6dacd985b810df190f8a5cd2b28044e85d8cf6d32c9bdbcfdcf372711899f"
+    },
+    {
+      "name": "part-001",
+      "blob": "2cb7ab5218b4b8d34b93070f49b48b7d1f7a4532",
+      "bytes": 67108864,
+      "sha256": "029b3e2b30b1437839ce4682d7d1660c1b2b8a3ab7d1d03276365c39f1911fb3"
+    },
+    {
+      "name": "part-002",
+      "blob": "c91d84d459eeb43e398f904f285e21158f110fb4",
+      "bytes": 67108864,
+      "sha256": "529af92389ad44f3a0d17b081ec3e10d625f929267a2466f2aef85e05dbba7e4"
+    },
+    {
+      "name": "part-003",
+      "blob": "3e01e0bda50445ffbb6a2c375f174a7fb016225f",
+      "bytes": 67108864,
+      "sha256": "f35022f265ae53087c3b006e456b8469a24403c844630aae7de23fb1e939e319"
+    },
+    {
+      "name": "part-004",
+      "blob": "f714c9800dfc3d9c2d7bc0a5027146f138d98dc2",
+      "bytes": 59344663,
+      "sha256": "eea06da86949373c576270f13d05cc9c76c5ce6ab2dc9a03b88700df62f1ac29"
+    }
+  ]
+}
