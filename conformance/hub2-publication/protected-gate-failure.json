@@ -4,7 +4,7 @@
   "fixtures": [
     "hub2-publication.protected-gate-failure"
   ],
-  "description": "Pinned observable guest rewrites successfully but traps at native publication gate step zero. Actual authenticated gate nonzero exit, no signed retention/patch invocation, independent receiver no-effect and original-ID terminal retry. Not installed promotion qualification.",
+  "description": "Pinned observable guest rewrites successfully but traps at native publication gate step zero. Actual authenticated gate nonzero exit, no signed retention/patch invocation, independent receiver no-effect and original-ID queued retry with exactly two real build attempts (automatic executor retired before admission; finite public Kernel driver, not Service retry-loop qualification). Not installed promotion qualification.",
   "timeout_ms": 180000,
   "steps": [
     {
@@ -30,14 +30,9 @@
         "operation_id": "01010101010101010101010101010101",
         "receipt": {
           "operation_id": "01010101010101010101010101010101",
-          "state": "failed",
+          "state": "queued",
           "step": null,
-          "error": {
-            "code": "resource_exhausted",
-            "message": "resource_exhausted",
-            "retryable": false,
-            "details": {}
-          }
+          "error": null
         },
         "result": null,
         "error": null

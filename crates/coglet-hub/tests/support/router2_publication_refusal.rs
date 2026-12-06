@@ -95,18 +95,19 @@ pub async fn verify_refusal(
             pins["rewritten_sha256"]
         );
     }
-    let code = if rewrite_failure() || gate_failure() {
-        "resource_exhausted"
+    let queued = rewrite_failure() || gate_failure();
+    let state = if queued { "queued" } else { "failed" };
+    let error = if queued {
+        Value::Null
     } else {
-        "permission_denied"
+        json!({"code":"permission_denied","message":"permission_denied","retryable":false,"details":{}})
     };
-    let error = json!({"code":code,"message":code,"retryable":false,"details":{}});
     assert_eq!(
         *result,
         json!({"version":"local-1","operation_id":id,"op":"deploy",
-        "receipt":{"operation_id":id,"state":"failed","step":null,"error":error},
+        "receipt":{"operation_id":id,"state":state,"step":null,"error":error},
         "result":null,"error":null}),
-        "actual operator terminal refusal"
+        "actual operator response, without normalization"
     );
     let dbpath = router.state_path().join("kernel.db");
     let store = Store::open(&dbpath).unwrap();
@@ -181,23 +182,47 @@ pub async fn verify_refusal(
     let audit = store.audit().unwrap();
     assert_eq!(&audit[..before.audit.len()], before.audit);
     let added = &audit[before.audit.len()..];
-    assert_eq!(added.len(), 2, "no publication/signing retention audit");
+    assert_eq!(
+        added.len(),
+        if queued { 1 } else { 2 },
+        "no publication/signing retention audit"
+    );
     let admitted = &added[0];
     assert_eq!(admitted["method"], "operator.admit");
     assert_eq!(admitted["uid"], uid);
     assert_eq!(admitted["operation_id"], id);
     assert_eq!(admitted["op"], "deploy");
     assert_eq!(admitted["intent_sha256"], digest);
-    assert_eq!(
-        added[1],
-        json!({"method":"operator.finish","uid":uid,"operation_id":id,
+    if !queued {
+        assert_eq!(
+            added[1],
+            json!({"method":"operator.finish","uid":uid,"operation_id":id,
         "op":"deploy","state":"failed","step":null})
-    );
-    // Terminal retry remains rejection with identical public/durable custody;
-    // it must not replace the original admitted bytes or retry the builder.
-    std::fs::rename(root.join("source"), root.join("source-retired")).unwrap();
-    std::fs::remove_file(root.join("issuer.secret")).unwrap();
-    assert_eq!(call(router.state_path(), deploy).await, *result);
+        );
+    }
+    // Terminal cache and bounded queued retry are distinct. Neither may
+    // replace the original admitted bytes or change durable custody.
+    let mut retry = deploy.clone();
+    if queued {
+        // The finite driver is joined. Retry admission is genuine, not a
+        // terminal cache claim, and cannot launch an unbounded rebuild loop.
+        retry["timeout_ms"] = json!(1);
+        let attempts: Value =
+            serde_json::from_slice(&std::fs::read(root.join("bounded-attempts.json")).unwrap())
+                .unwrap();
+        assert_eq!(
+            attempts,
+            json!({"attempts":2,"error":"Full","automatic_executor":"retired-before-admission"})
+        );
+    } else {
+        std::fs::rename(root.join("source"), root.join("source-retired")).unwrap();
+        std::fs::remove_file(root.join("issuer.secret")).unwrap();
+    }
+    assert_eq!(call(router.state_path(), &retry).await, *result);
+    if queued {
+        assert_eq!(source_tree(&root.join("source")), source_tree_after);
+        std::fs::rename(root.join("source"), root.join("source-retired")).unwrap();
+    }
     sql::identical(&after, &sql::dump(&dbpath).unwrap()).unwrap();
     sql::identical(&before.device, &sql::dump(&root.join("device.db")).unwrap()).unwrap();
     assert_eq!(
@@ -236,7 +261,8 @@ pub async fn verify_refusal(
                 "receiver_files_unchanged":before.receiver_files.iter().map(|(path, bytes)|
                     (path, bytes.as_ref().map(|bytes| hash(bytes)))).collect::<BTreeMap<_,_>>(),
                 "added_audits":added,"target_patch_calls":0,"retained_artifact":false,
-                "terminal_retry_identical":true,"source_tree":deploy["params"]["source_tree"],
+                "terminal_retry_identical":!queued,"queued_retry_identical":queued,
+                "bounded_build_attempts":if queued {2} else {1},"source_tree":deploy["params"]["source_tree"],
             "source_tree_after":source_tree_after,"source_sha256_after":source_sha256,"fixture_pins":pins
             }))
             .unwrap(),

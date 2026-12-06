@@ -145,6 +145,8 @@ def main():
                     shutil.copyfile(root / name, target / name)
                 if case != "protected-rewrite-failure":
                     shutil.copyfile(root / "fixture-rewritten.wasm", target / "fixture-rewritten.wasm")
+                if case in ("protected-rewrite-failure", "protected-gate-failure"):
+                    shutil.copyfile(root / "bounded-attempts.json", target / "bounded-attempts.json")
                 for name in ("guest.wat", "manifest.json"):
                     shutil.copyfile(root / "source-retired" / name, target / name)
                 if negative:

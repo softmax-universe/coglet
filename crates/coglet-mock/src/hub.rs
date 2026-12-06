@@ -173,6 +173,21 @@ impl MockHub {
         })
     }
 
+    /// Fixture-only: retire the idle automatic executor BEFORE admission. A
+    /// caller may then drive a finite number of real Kernel::saga_pass calls.
+    /// This does not cancel or drain an already-running blocking build.
+    #[cfg(feature = "test-controls")]
+    pub async fn pause_idle_executor(&mut self) -> Result<()> {
+        self.execution.abort();
+        match (&mut self.execution).await {
+            Err(error) if error.is_cancelled() => {}
+            _ => return Err("idle operator execution ended unexpectedly".into()),
+        }
+        // Preserve checked shutdown ownership without repolling a joined task.
+        self.execution = tokio::spawn(std::future::pending());
+        Ok(())
+    }
+
     pub fn addr(&self) -> EndpointAddr {
         self.endpoint.addr()
     }

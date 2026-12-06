@@ -183,6 +183,21 @@ impl Backend {
             _ => Err("unknown router implementation".into()),
         }
     }
+    /// Only before admission; finite failure fixtures drive the real kernel.
+    pub async fn pause_idle_executor(&mut self) -> Result<()> {
+        match self {
+            Self::Reference(r) => {
+                r.execution.abort();
+                match (&mut r.execution).await {
+                    Err(error) if error.is_cancelled() => {}
+                    _ => return Err("idle operator execution ended unexpectedly".into()),
+                }
+                r.execution = tokio::spawn(std::future::pending());
+                Ok(())
+            }
+            Self::Mock(m) => m.pause_idle_executor().await,
+        }
+    }
     pub fn service(&self) -> &Arc<Service> {
         match self {
             Self::Reference(r) => &r.service,

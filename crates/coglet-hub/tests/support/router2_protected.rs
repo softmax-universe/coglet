@@ -180,6 +180,58 @@ async fn reference_protected_gate_failure() {
 async fn mock_protected_gate_failure() {
     run_fixture("protected::mock_protected_gate_failure", "mock").await;
 }
+/// Finite recovery driver, not production Service::run retry qualification.
+/// Socket admission and every Builder/Session/Store call remain real.
+pub async fn bounded_passes(
+    router: &Backend,
+    executor: &Executor,
+    provisioning: &Provisioning,
+    deploy: &Value,
+) {
+    tokio::time::timeout(Duration::from_secs(115), async {
+        let request = loop {
+            let pending = router
+                .kernel()
+                .saga_pending(provisioning.uid)
+                .await
+                .unwrap();
+            if !pending.is_empty() {
+                assert_eq!(pending.len(), 1);
+                assert_eq!(pending[0].value()["operation_id"], deploy["operation_id"]);
+                break pending[0].clone();
+            }
+            tokio::time::sleep(Duration::from_millis(10)).await;
+        };
+        let device = deploy["params"]["device"].as_str().unwrap();
+        let peer = coglet_hub::operator::PeerIdentity {
+            uid: provisioning.uid,
+            gid: None,
+            pid: None,
+        };
+        for _ in 0..2 {
+            let session = router.session(device.parse().unwrap()).await.unwrap();
+            let result = router
+                .kernel()
+                .saga_pass(
+                    peer,
+                    request.clone(),
+                    provisioning.clone(),
+                    executor.clone(),
+                    BTreeMap::from([(device.to_owned(), session)]),
+                )
+                .await;
+            assert!(matches!(result, Err(coglet_hub::Error::Full)), "{result:?}");
+        }
+        // Public diagnostics, no synthesized response or producer state writes.
+        std::fs::write(
+            std::path::PathBuf::from(std::env::var_os(ROOT).unwrap()).join("bounded-attempts.json"),
+            br#"{"attempts":2,"error":"Full","automatic_executor":"retired-before-admission"}"#,
+        )
+        .unwrap();
+    })
+    .await
+    .expect("bounded real build attempts; failure reaps isolated child");
+}
 pub fn refusal() -> bool {
     let test = std::env::var(CHILD).unwrap();
     test.ends_with("_source_substitution")

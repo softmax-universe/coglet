@@ -168,7 +168,10 @@ class FailurePhaseTests(unittest.TestCase):
         gate = [*p.TOOLS, '14 execve("/owned/tool/coglet-transform-gate", ["/owned/tool/coglet-transform-gate"], 0xabc /* 0 vars */) = 0',
                 '14 exit_group(1) = ?']
         for case, tools in (("protected-rewrite-failure", rewrite), ("protected-gate-failure", gate)):
-            lines = [p.BEGIN, *p.OPENS, *tools, p.END]
+            # Two independently acquired sequential build attempts. Different
+            # child PIDs are essential to the unique-exit proof.
+            again = [line.replace('12 ', '22 ').replace('13 ', '23 ').replace('14 ', '24 ') for line in tools]
+            lines = [p.BEGIN, *p.OPENS, *tools, *p.OPENS, *again, p.END]
             proof = probe.verify_trace("\n".join(lines), p.ROOT, case)
             self.assertTrue(proof["actual_operator_protected_load_reached_compile"])
             for index in range(len(lines)):
@@ -214,11 +217,10 @@ class RegistryTests(unittest.TestCase):
             else:
                 self.assertEqual(v["steps"][0], original["steps"][0], "negative must preserve original request pins")
             self.assertEqual(v["steps"][1]["within_ms"], original["steps"][1]["within_ms"])
-            code = ("resource_exhausted" if case in ("protected-rewrite-failure", "protected-gate-failure")
-                    else "permission_denied")
+            queued = case in ("protected-rewrite-failure", "protected-gate-failure")
             self.assertEqual(v["steps"][1]["expect"]["receipt"], {
-                "operation_id": "01" * 16, "state": "failed", "step": None,
-                "error": {"code": code, "message": code, "retryable": False, "details": {}}})
+                "operation_id": "01" * 16, "state": "queued" if queued else "failed", "step": None,
+                "error": None if queued else {"code": "permission_denied", "message": "permission_denied", "retryable": False, "details": {}}})
 
 
 class ReportTests(unittest.TestCase):

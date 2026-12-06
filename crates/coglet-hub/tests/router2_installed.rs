@@ -279,9 +279,16 @@ async fn exercise(implementation: &str) {
             })
             .collect(),
     };
-    let router = Backend::with_operator(implementation, provisioning, executor.clone())
+    let provisioning_for_passes = provisioning.clone();
+    #[allow(unused_mut)] // Mutable only for the opt-in protected failure cases.
+    let mut router = Backend::with_operator(implementation, provisioning, executor.clone())
         .await
         .unwrap();
+    #[cfg(feature = "r3-qualification")]
+    if protected && (protected::rewrite_failure() || protected::gate_failure()) {
+        // No request has been admitted: abort/join cannot leave a build behind.
+        router.pause_idle_executor().await.unwrap();
+    }
     std::fs::write(
         root.path().join("router-root.txt"),
         router.state_path().as_os_str().as_encoded_bytes(),
@@ -416,49 +423,67 @@ async fn exercise(implementation: &str) {
         None
     };
     let external = protected && std::env::var_os("COGLET_ROUTER2_OPERATOR_WIRE").is_some();
-    let result = if external {
-        // Test-only bridge forwards local-1 frames unchanged. Qualification
-        // remains in independent receiving Store/device oracles after EOF.
-        std::fs::write(
-            root.path().join("operator-ready.pending"),
-            router
-                .state_path()
-                .join("operator.sock")
-                .as_os_str()
-                .as_encoded_bytes(),
-        )
-        .unwrap();
-        // Existence is the bridge's readiness signal: publish fully written
-        // contents atomically, never an empty/truncated socket pathname.
-        std::fs::rename(
-            root.path().join("operator-ready.pending"),
-            root.path().join("operator-ready"),
-        )
-        .unwrap();
-        tokio::time::timeout(Duration::from_secs(150), async {
-            while !root.path().join("operator-eof").exists() {
-                tokio::time::sleep(Duration::from_millis(10)).await;
-            }
-        })
-        .await
-        .unwrap();
-        let incoming: Value = serde_json::from_slice(
-            &std::fs::read(root.path().join("operator-request.json")).unwrap(),
-        )
-        .unwrap();
-        assert_eq!(
-            incoming, deploy,
-            "neutral driver must not rewrite deploy identity or inputs"
-        );
-        serde_json::from_slice(&std::fs::read(root.path().join("operator-reply.json")).unwrap())
+    let response = async {
+        if external {
+            // Test-only bridge forwards local-1 frames unchanged. Qualification
+            // remains in independent receiving Store/device oracles after EOF.
+            std::fs::write(
+                root.path().join("operator-ready.pending"),
+                router
+                    .state_path()
+                    .join("operator.sock")
+                    .as_os_str()
+                    .as_encoded_bytes(),
+            )
+            .unwrap();
+            // Existence is the bridge's readiness signal: publish fully written
+            // contents atomically, never an empty/truncated socket pathname.
+            std::fs::rename(
+                root.path().join("operator-ready.pending"),
+                root.path().join("operator-ready"),
+            )
+            .unwrap();
+            tokio::time::timeout(Duration::from_secs(150), async {
+                while !root.path().join("operator-eof").exists() {
+                    tokio::time::sleep(Duration::from_millis(10)).await;
+                }
+            })
+            .await
+            .unwrap();
+            let incoming: Value = serde_json::from_slice(
+                &std::fs::read(root.path().join("operator-request.json")).unwrap(),
+            )
+            .unwrap();
+            assert_eq!(
+                incoming, deploy,
+                "neutral driver must not rewrite deploy identity or inputs"
+            );
+            serde_json::from_slice(&std::fs::read(root.path().join("operator-reply.json")).unwrap())
+                .unwrap()
+        } else {
+            tokio::time::timeout(
+                Duration::from_secs(if protected { 125 } else { 35 }),
+                call(router.state_path(), &deploy),
+            )
+            .await
             .unwrap()
+        }
+    };
+    #[cfg(feature = "r3-qualification")]
+    let result = if protected && (protected::rewrite_failure() || protected::gate_failure()) {
+        // Both futures finish before any oracle snapshot or trace end marker.
+        let (result, ()) = tokio::join!(
+            response,
+            protected::bounded_passes(&router, &executor, &provisioning_for_passes, &deploy,)
+        );
+        result
     } else {
-        tokio::time::timeout(
-            Duration::from_secs(if protected { 125 } else { 35 }),
-            call(router.state_path(), &deploy),
-        )
-        .await
-        .unwrap()
+        response.await
+    };
+    #[cfg(not(feature = "r3-qualification"))]
+    let result = {
+        let _ = provisioning_for_passes;
+        response.await
     };
     #[cfg(feature = "r3-qualification")]
     if let Some(baseline) = refusal_baseline {

@@ -30,14 +30,9 @@
         "operation_id": "01010101010101010101010101010101",
         "receipt": {
           "operation_id": "01010101010101010101010101010101",
-          "state": "failed",
+          "state": "queued",
           "step": null,
-          "error": {
-            "code": "resource_exhausted",
-            "message": "resource_exhausted",
-            "retryable": false,
-            "details": {}
-          }
+          "error": null
         },
         "result": null,
         "error": null
