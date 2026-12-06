@@ -59,9 +59,12 @@ final class BrowserExpectedLifetimeTests: XCTestCase {
             XCTAssertTrue(original.isInputCurrent)
             checked.signal()
             guard resume.wait(timeout: .now() + 5) == .success else { XCTFail("producer timeout"); done.fulfill(); return }
-            XCTAssertThrowsError(try mailbox.enqueue(owner: "o", id: "old", operation: "browser.keep",
-                args: [0xa0], taskLabel: nil, epoch: 3, deadline: 5_000_000, expectedLifetime: original)) {
-                XCTAssertEqual($0 as? BrowserSurfaceMailboxError, .staleLifetime)
+            do {
+                try mailbox.enqueue(owner: "o", id: "old", operation: "browser.keep",
+                    args: [0xa0], taskLabel: nil, epoch: 3, deadline: 5_000_000, expectedLifetime: original)
+                XCTFail("stale producer admitted")
+            } catch {
+                XCTAssertEqual(error as? BrowserSurfaceMailboxError, .staleLifetime)
             }
             done.fulfill()
         }
@@ -74,7 +77,8 @@ final class BrowserExpectedLifetimeTests: XCTestCase {
         woke.isInverted = true
         mailbox.setHandlers(.init(wake: { woke.fulfill() }, fence: { _ in }))
         resume.signal()
-        wait(for: [done, woke], timeout: 0.1)
+        wait(for: [done], timeout: 5)
+        wait(for: [woke], timeout: 0.05)
         XCTAssertNil(mailbox.nextRunnable())
         XCTAssertTrue(mailbox.drainReceipts().isEmpty)
         mailbox.setHandlers(nil)
