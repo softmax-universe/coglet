@@ -474,6 +474,16 @@ async fn signed_compiled_browser_joins_opaque_store_custody() {
     run_compiled_browser_case(None).await;
 }
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+#[ignore = "requires compiled browser; installed receiver clock/ack custody only"]
+async fn browser_installed_receiver_clock_tests() {
+    for suppressed in [false, true] {
+        run_compiled_browser_case(Some(
+            &json!({"phase":"receiver_clock","suppressed":suppressed}),
+        ))
+        .await;
+    }
+}
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 #[ignore = "requires compiled browser consumer; ordinary Store/runtime crash boundary fixture"]
 async fn compiled_browser_operation_entry_crash_cases() {
     let cases: Value = serde_json::from_str(include_str!("browser_entry_crashes.json")).unwrap();
@@ -806,8 +816,36 @@ async fn run_compiled_browser_case(fault: Option<&Value>) {
             .check_admission_failure("unavailable");
         return;
     }
-    a.work_router_admit_request(&wa, &request, &clock(110))
+    // Use the ordinary retained adapter action, preserving the actual compiled
+    // Face correlation when present. The no-Face branch is explicitly a trusted
+    // adapter fixture, not an assertion of provider/runtime ingress provenance.
+    let origin_surface = face_origin
+        .as_ref()
+        .map(|f| f.router.surface().to_owned())
+        .unwrap_or_else(|| format!("surface:{}", key(seed, 9).public()));
+    a.work_adapter_pin_epoch(&coglet_hub::work_router::AdapterEpoch {
+        surface: origin_surface.clone(),
+        role: WorkRole::Origin,
+        coglet: owner.clone(),
+        grant_epoch: 1,
+        expires_us: 60_000_000,
+        witness: WitnessPin::of(&wa),
+    })
+    .unwrap();
+    let request_action = face_origin.as_ref().map(|f| f.request_action.clone()).unwrap_or_else(||
+        json!({"id":id,"coglet":owner,"capability":"intent.request","args":request,"deadline":request["deadline"],"correlation_id":correlation}));
+    let admitted = a
+        .work_adapter_act(
+            &origin_surface,
+            &wa,
+            &json!({"grant_epoch":1,"action":request_action}),
+            &coglet_hub::work_router::AdapterNow {
+                adapter_us: Some(110),
+                work: clock(110),
+            },
+        )
         .unwrap();
+    assert!(admitted.accepted, "{admitted:?}");
     // Authenticated ingress fixture: real route admission and inbox claim, but
     // no claim that this direct local call exercises a remote transport.
     let route = json!({"method":"peer.route","correlation_id":id,"household":la.household,"sender":la.local_router,"receiver":la.remote_router,"origin":la.origin,"target":la.executor,"actor":la.send_actor,"capability":"intent.request","deadline":request["deadline"],"payload":request});
@@ -966,6 +1004,61 @@ async fn run_compiled_browser_case(fault: Option<&Value>) {
         service
             .provision_browser_private_execution(&registration, &router, &browser, &event, 120)
             .unwrap();
+        if fault.is_some_and(|c| c["phase"] == "receiver_clock") {
+            let db = rusqlite::Connection::open(&path_b).unwrap();
+            let suppressed = fault.unwrap()["suppressed"] == true;
+            if suppressed {
+                db.execute_batch("CREATE TRIGGER suppress_join_ack BEFORE INSERT ON work_browser_assignment_acks BEGIN SELECT RAISE(IGNORE); END;").unwrap();
+            }
+            let mut samples = 0;
+            assert!(
+                b.work_browser_receive_assignment(
+                    &wb,
+                    &registration,
+                    &mut service,
+                    &router,
+                    &browser,
+                    &event,
+                    || {
+                        samples += 1;
+                        WorkClock {
+                            unix_s: Some(if samples == 3 && !suppressed {
+                                T0
+                            } else {
+                                T0 + 1
+                            }),
+                            logical_us: Some(120),
+                        }
+                    },
+                )
+                .is_err()
+            );
+            assert_eq!(samples, 3);
+            assert!(service.browser_assignment_receipt(id).is_ok());
+            assert!(!b.work_browser_assignment_acknowledged(id).unwrap());
+            if suppressed {
+                db.execute_batch("DROP TRIGGER suppress_join_ack").unwrap();
+            }
+            // Actual receiver admission must retain the larger authorization
+            // clock even when sender ack was lost or its sample rolled back.
+            b = Store::open(&path_b).unwrap();
+            assert!(
+                b.work_browser_reconcile_assignment_receiver(&wb, &service, id, &clock(120))
+                    .is_err()
+            );
+            b.work_browser_reconcile_assignment_receiver(
+                &wb,
+                &service,
+                id,
+                &WorkClock {
+                    unix_s: Some(T0 + 1),
+                    logical_us: Some(120),
+                },
+            )
+            .unwrap();
+            assert!(b.work_browser_assignment_acknowledged(id).unwrap());
+            return;
+        }
         if fault.is_none() {
             // Production local receiver join: an acknowledgement storage fault
             // cannot erase actual receiver admission or authorize redispatch.

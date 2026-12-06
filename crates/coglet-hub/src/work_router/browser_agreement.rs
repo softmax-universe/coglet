@@ -8,6 +8,7 @@ pub struct BrowserRequestPin {
     request: String,
     tuple: Value,
     digest: String,
+    correlation: Option<String>,
     origin: WorkLink,
     binding: BrowserBinding,
     registration: Value,
@@ -85,10 +86,18 @@ impl Store {
         }
         let binding = binding(&tx, &item.link)?;
         let registration = registration(&tx, &item.link, &binding)?;
+        // Only the accepted original adapter action supplies correlation. A
+        // direct legacy request has no such provenance and remains usable only
+        // by its historical trusted-local fixture path, not the native receiver.
+        let correlation = tx.query_row(
+            "SELECT correlation FROM work_adapter_actions WHERE coglet=?1 AND id=?2 AND request=?2 AND accepted=1 AND capability='intent.request'",
+            params![origin.owner, request], |r| r.get(0),
+        ).optional()?;
         Ok(BrowserRequestPin {
             request: request.into(),
             tuple: tuple(&skeleton(&item)?)?,
             digest: item.digest,
+            correlation,
             origin,
             binding,
             registration,
@@ -125,9 +134,11 @@ impl Store {
         {
             return Err(Error::Denied);
         }
-        let body = serde_json::to_string(
-            &json!({"tuple":pin.tuple,"digest":pin.digest,"binding":pin.binding,"registration":pin.registration}),
-        )?;
+        let mut body = json!({"tuple":pin.tuple,"digest":pin.digest,"binding":pin.binding,"registration":pin.registration});
+        if let Some(correlation) = &pin.correlation {
+            body["correlation"] = json!(correlation);
+        }
+        let body = serde_json::to_string(&body)?;
         let existing: Option<String> = tx
             .query_row(
                 "SELECT body FROM work_browser_origin_pins WHERE link=?1 AND request=?2",

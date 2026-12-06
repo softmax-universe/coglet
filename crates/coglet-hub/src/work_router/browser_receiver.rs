@@ -36,6 +36,15 @@ impl Store {
                 .db
                 .transaction_with_behavior(TransactionBehavior::Immediate)?;
             let (item, link) = guard_item(&tx, WorkRole::Executor, request)?;
+            let pin: String = tx
+                .query_row(
+                    "SELECT body FROM work_browser_origin_pins WHERE link=?1 AND request=?2",
+                    params![item.link, request],
+                    |r| r.get(0),
+                )
+                .optional()?
+                .ok_or(Error::Denied)?;
+            let pin: Value = serde_json::from_str(&pin)?;
             let now = clock();
             check_witness(&tx, &link.witness, Some(witness), now.unix_s)?;
             if !browser::guard(&tx, WorkRole::Executor, request)?
@@ -45,6 +54,8 @@ impl Store {
                 || item.body.as_ref() != Some(&event["payload"])
                 || event["source"] != router.surface()
                 || event["kind"] != "intent.assign"
+                || pin["correlation"].as_str().is_none()
+                || event["correlation_id"] != pin["correlation"]
             {
                 return Err(Error::Denied);
             }

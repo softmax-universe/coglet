@@ -244,6 +244,7 @@ impl FaceOrigin {
             playback,
         }
     }
+    #[allow(clippy::too_many_arguments)]
     pub fn check_terminal(
         &mut self,
         report: &Value,
@@ -271,6 +272,26 @@ impl FaceOrigin {
                 .is_err(),
             "request ID is not the original correlation"
         );
+        let mut injected = event.clone();
+        injected["payload"]["summary"] = json!("Opened an unrelated page.");
+        assert!(
+            store
+                .work_browser_receive_report(
+                    w,
+                    id,
+                    executor,
+                    registration,
+                    executor_router,
+                    browser,
+                    &mut service,
+                    &self.router,
+                    &injected,
+                    || clock(206),
+                    || Ok(207),
+                )
+                .is_err()
+        );
+        assert!(service.browser_report_receipt(id).is_err());
         // Distinct receiver time: a still-current executor cannot extend the
         // origin's expired deadline. Never substitute the executor's epoch.
         assert!(
@@ -357,6 +378,22 @@ impl FaceOrigin {
             .work_browser_ack_report(w, &receipt, &clock(208))
             .unwrap();
         assert!(store.work_browser_report_acknowledged(id).unwrap());
+        let joined = store
+            .work_browser_receive_report(
+                w,
+                id,
+                executor,
+                registration,
+                executor_router,
+                browser,
+                &mut service,
+                &self.router,
+                &event,
+                || clock(208),
+                || Ok(209),
+            )
+            .unwrap();
+        assert_eq!(serde_json::to_value(joined).unwrap(), saved);
         if self.mode == "restart-before-consume" {
             return saved;
         }
