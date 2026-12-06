@@ -48,6 +48,8 @@ type StagedBoundaryInputs = (
 
 #[path = "clock.rs"]
 mod clock;
+#[cfg(feature = "device")]
+pub(crate) use clock::BrowserClockEpoch;
 #[cfg(unix)]
 pub(crate) use clock::continuous_micros;
 pub use clock::supervisor_clock_sample;

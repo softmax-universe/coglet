@@ -410,6 +410,14 @@ fn check_witness(
     supplied: Option<&Witness>,
     now_unix: Option<u64>,
 ) -> Result<()> {
+    check_witness_window(tx, pin, supplied, now_unix).map(|_| ())
+}
+fn check_witness_window<'tx, 'db>(
+    tx: &'tx Transaction<'db>,
+    pin: &WitnessPin,
+    supplied: Option<&Witness>,
+    now_unix: Option<u64>,
+) -> Result<coglet_proto::authority::RuntimeAuthorizationWindow<'tx, 'db>> {
     if supplied.is_some_and(|w| WitnessPin::of(w) != *pin) {
         return Err(Error::Denied);
     }
@@ -417,7 +425,7 @@ fn check_witness(
     // otherwise a rollback could revive an expired runtime grant after restart.
     let now_unix = Some(crate::memory_boundary::clock(tx, now_unix)?);
     let w = pin.witness()?;
-    Authority::authorize_runtime_in(
+    Ok(Authority::authorize_runtime_window_in(
         tx,
         w.hub,
         w.device,
@@ -426,8 +434,7 @@ fn check_witness(
         &w.grant,
         w.delegation_generation,
         now_unix,
-    )?;
-    Ok(())
+    )?)
 }
 // Recheck registration only for the exact link in use, never sibling links
 // sharing a runtime Witness (revocation is link-local).
