@@ -579,8 +579,9 @@ class HostedMemoryGeneration(GitFixture):
         for output in ("hosted-memory-required", "hosted-memory-boundary"):
             self.assertIn(output + ": ${{ steps.select.outputs." + output + " }}", workflow)
         steps = workflow.split("      - ")
-        [hosted] = [s for s in steps if "--manifest-path hosted-memory/Cargo.toml" in s]
+        [hosted, prepare] = [s for s in steps if "--manifest-path hosted-memory/Cargo.toml" in s]
         self.assertIn("if: needs.source.outputs.hosted-memory-required == 'true'\n", hosted)
+        self.assertIn("if: inputs.bundle-mode == 'prepare'\n", prepare)
         self.assertEqual(hosted.split("        run: |\n")[1].splitlines(), [
             "          cargo test --locked --manifest-path hosted-memory/Cargo.toml",
             "          cargo clippy --locked --manifest-path hosted-memory/Cargo.toml --all-targets -- -D warnings",
