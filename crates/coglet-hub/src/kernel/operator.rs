@@ -160,13 +160,22 @@ impl Kernel {
             if !provisioning.permits(peer, &request) {
                 return Err(Error::Denied);
             }
-            let admitted = s.store.operator_admit(peer, &request)?;
+            let (admitted, drain) =
+                s.store
+                    .operator_admit_configuration(peer, &request, &provisioning.actor)?;
             if admitted["receipt"]["state"] != "queued" {
+                return Ok(admitted);
+            }
+            // Observation only, never a network wait under State/boundary/SQL.
+            // An outstanding real owner leaves the original receipt queued and
+            // durable denial on. Same-ID retries resume; timeout/drop never ACKs.
+            if !s.authority.publication_drain_ready(&drain)? {
                 return Ok(admitted);
             }
             let result = s.authority.configure_local(|live| {
                 s.store.operator_finish(peer.uid, &request, None, |tx| {
                     let result = apply_configuration(tx, live, &request, (s.clock)())?;
+                    Authority::complete_publication_drain_in(tx, &drain)?;
                     audit(
                         tx,
                         json!({"method":"operator.configuration","actor":provisioning.actor,
@@ -189,7 +198,8 @@ impl Kernel {
                     // The effect transaction has rolled back. A semantic failure
                     // gets its own durable receipt, never partial configuration.
                     s.store
-                        .operator_finish(peer.uid, &request, Some(common_error(&error)), |_| {
+                        .operator_finish(peer.uid, &request, Some(common_error(&error)), |tx| {
+                            Authority::complete_publication_drain_in(tx, &drain)?;
                             Ok(Value::Null)
                         })
                 }

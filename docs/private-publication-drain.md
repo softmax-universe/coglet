@@ -69,6 +69,42 @@ domain unavailable pending separately reviewed recovery, rather than claiming a
 reset acknowledgment. Publication registration by itself never authorizes an
 ordinary/unguarded send fallback.
 
+## Production local configuration integration (not private ingress)
+
+The installed trusted-local operator Service now stages its configuration drain
+in the SAME IMMEDIATE transaction as original operation admission and its audit.
+The internal drain key is domain-separated over OS UID and original operation ID;
+its full input digest additionally binds the pinned provisioning actor and canonical
+timeout-independent request. These opaque local keys do not change the original
+operation ID, UID, actor, request, wire capability or receipt. A different actor or
+intent cannot take over an outstanding drain. Existing terminal retries read the
+original receipt without reapplying configuration or reopening a completed drain.
+
+If any actual registration is outstanding, the Service returns the original
+committed `queued` observation, not `applied` and not a synthesized failure. It
+never waits under State, boundary, Authority or SQLite locks. Actual transport
+cancellation/retirement remains independently owned. As with existing queued
+configuration storage failures, the caller retries the SAME original operation;
+this bounded integration does not add a background configuration executor or
+promise completion merely because a socket wait timeout elapsed. Losing a socket
+waiter or restarting the Service does not clear the durable denial.
+
+After actual retirement, a same-ID attempt reauthenticates current protected
+provisioning, checks drain readiness, and commits the exact configuration effect,
+drain completion, original receipt and audit together. Definitive semantic failure
+likewise completes the drain ONLY in the same failed-receipt/audit transaction;
+storage/audit failure keeps the original queued receipt and denial. Enrollment
+window/invite liveness remains staged until the effect transaction commits.
+
+This joins the normal operator grant/memory configuration route, not all direct
+Kernel/Store setters. Component tests use the production AF_UNIX server, Kernel,
+Service, OS peer credentials and independent same-file Authority connections.
+An additional real encrypted PeeringSession publisher test joins that socket
+operation to actual flow-control Pending/reset(1) or normal FIN-ACK retirement.
+Its handler/policy are synthetic and its route is nonprivate; it does NOT qualify
+installed private ingress, a provider, cross-host receiver processing or product
+consumer authority. No production private guard changes here.
+
 ## Unqualified integrations
 
 The mechanism presently guards ONLY opted-in registrations and the five named

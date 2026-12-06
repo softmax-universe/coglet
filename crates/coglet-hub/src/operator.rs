@@ -372,6 +372,47 @@ impl Store {
         Ok(response)
     }
 
+    /// Configuration admission and local publication denial share the original
+    /// receipt/audit writer. The opaque drain key is domain/UID/operation scoped;
+    /// its digest additionally binds the exact canonical intent and pinned actor.
+    /// Neither this key nor the digest is a replacement wire operation/capability.
+    #[cfg(unix)]
+    pub(crate) fn operator_admit_configuration(
+        &mut self,
+        peer: PeerIdentity,
+        request: &Request,
+        actor: &str,
+    ) -> Result<(
+        Value,
+        coglet_proto::authority::publication::PublicationDrain,
+    )> {
+        use coglet_proto::authority::{Authority, publication::PublicationDrain};
+        let id = request.0["operation_id"].as_str().ok_or(Error::Invalid)?;
+        let key = coglet_proto::wire::encode(&json!({
+            "domain":"coglet.operator.configuration.drain/v1", "uid":peer.uid, "operation_id":id
+        }))
+        .map_err(|_| Error::Invalid)?;
+        let scope = coglet_proto::wire::encode(&json!({
+            "domain":"coglet.operator.configuration.intent/v1", "uid":peer.uid,
+            "actor":actor, "intent":hex::encode(request.intent()?)
+        }))
+        .map_err(|_| Error::Invalid)?;
+        let key = Sha256::digest(key);
+        let drain = PublicationDrain::new(
+            &hex::encode(&key[..16]),
+            &hex::encode(Sha256::digest(scope)),
+        )?;
+        let tx = self
+            .db
+            .transaction_with_behavior(TransactionBehavior::Immediate)?;
+        let response = admit_in(&tx, peer, request, None)?;
+        if response["receipt"]["state"] == "queued" {
+            Authority::begin_publication_drain_in(&tx, &drain)?;
+        }
+        tx.commit()?;
+        Ok((response, drain))
+    }
+
     /// Retain admission and OS-authenticated audit in the same FULL/WAL commit.
     /// This low-level method is not an authorization API: the socket driver must
     /// authenticate the peer and check its explicit local actor mapping first.
