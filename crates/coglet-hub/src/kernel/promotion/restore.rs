@@ -148,11 +148,11 @@ fn load(tx: &Transaction<'_>, op: &str) -> Result<(Value, Vec<u8>, BTreeMap<Stri
 /// Restore-specific eligibility: no proposed/stable-current requirement and no
 /// fabricated promotion receipt. Retained stable code and fresh rollback scope
 /// are checked independently at signing, dispatch, and EVERY transport poll.
-pub(super) fn check(
+fn check_unsigned(
     e: &Eligibility<'_>,
     tx: &Transaction<'_>,
     receipt: bool,
-) -> Result<CheckedCommand> {
+) -> Result<(Value, Vec<u8>, BTreeMap<String, String>)> {
     let (i, base, files) = load(tx, e.operation)?;
     require(
         i["target"] == e.target
@@ -167,7 +167,7 @@ pub(super) fn check(
             && i["grant_generation"].as_u64() == Some(registration.grant_generation)
             && i["delegation_generation"] == registration.delegation["statement"]["generation"],
     )?;
-    let (policy, document, repo) = current_policy(tx, e.target)?;
+    let (policy, _, repo) = current_policy(tx, e.target)?;
     if !receipt {
         require(i["policy"] == policy.revision() && i["repo"] == repo)?;
     }
@@ -200,6 +200,20 @@ pub(super) fn check(
         &files,
         !receipt,
     )?;
+    require(authorize(e, tx, &caller, receipt)? == revision)?;
+    Ok((i, base, files))
+}
+
+pub(super) fn check(
+    e: &Eligibility<'_>,
+    tx: &Transaction<'_>,
+    receipt: bool,
+) -> Result<CheckedCommand> {
+    let (i, base, files) = check_unsigned(e, tx, receipt)?;
+    let caller: PromotionCaller = serde_json::from_value(i["caller"].clone())?;
+    let revision = authorize(e, tx, &caller, receipt)?;
+    let (policy, document, _) = current_policy(tx, e.target)?;
+    let binding = binding(&i)?;
     let bundle: Vec<u8> = tx.query_row(
         "SELECT bundle FROM promotion_restore_signed_v1 WHERE operation=?1",
         [e.operation],
@@ -619,8 +633,41 @@ impl Kernel {
             let kernel = self.clone();
             let restore_signer = signer.clone();
             let local = session.local();
+            let runtime = tokio::runtime::Handle::current();
             signing::run(permit, deadline, move |guard| {
                 guard.ready()?;
+                let admission = a.installed_manifest(&binding)?;
+                runtime.block_on(async {
+                    tokio::time::timeout_at(deadline, admission.check_current_for_new_effect())
+                        .await.map_err(|_| Error::DeadlineExceeded)?
+                        .map_err(|_| Error::Denied)
+                })?;
+                guard.ready()?;
+                {
+                    let mut s = kernel.state.lock().map_err(|_| Error::Denied)?;
+                    let fence = boundary.lock().map_err(|_| Error::Denied)?;
+                    require(s.hub == local && !fence.revoked.contains(&peer))?;
+                    let hub = s.hub;
+                    let clock = s.clock.clone();
+                    let tx = s.store.db.transaction_with_behavior(TransactionBehavior::Immediate)?;
+                    // Carry nonregression across ALL callbacks, not just each
+                    // individual registration check. No recovered sample rescues it.
+                    let high = std::cell::Cell::new(None);
+                    let fault = std::cell::Cell::new(false);
+                    let checked_clock = || {
+                        let now = clock();
+                        if fault.get() || now.is_none() || now < high.get() {
+                            fault.set(true);
+                            return None;
+                        }
+                        high.set(now);
+                        now
+                    };
+                    let e = Eligibility {target:&t,operation:&o,device:peer,authority:a.as_ref(),hub,clock:&checked_clock};
+                    check_unsigned(&e, &tx, false)?;
+                    custody::require_signing_claim(&tx, &o)?;
+                    guard.ready()?;
+                }
                 let signed = restore_signer.prepare(&binding, generation)?;
                 guard.ready()?;
                 let mut s = kernel.state.lock().map_err(|_| Error::Denied)?;
@@ -771,6 +818,10 @@ fn reserve(
     e.authority.compatibility(&binding, &built)?;
     e.authority
         .executable_policy(&binding, &built, &files_map)?;
+    let admission = e.authority.installed_manifest(&binding)?;
+    require(
+        admission.tree() == binding.candidate && admission.matches_observation(basis, &files_map),
+    )?;
     let generation = super::reservation::burn(tx, e.target, basis.generation_floor())?;
     let operation = admission::id();
     let i = json!({"target":e.target,"device":e.device.to_string(),"router":e.hub.to_string(),"caller":caller,

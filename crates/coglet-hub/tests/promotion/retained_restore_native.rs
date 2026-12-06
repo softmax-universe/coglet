@@ -674,6 +674,24 @@ async fn proof(fail_signer: bool, late_receipt: bool) {
         .unwrap();
     assert_eq!(next_basis.applied_generation(), 14);
     assert_ne!(next_basis.tree(), original["commit"].as_str().unwrap());
+    let authority = Arc::new(unsafe_authority::ReviewedFixture(
+        initial_native::FixtureAuthority {
+            installed: true,
+            wasm: original["executable_sha256"].as_str().unwrap().into(),
+        },
+        Some(Arc::new(
+            handler
+                .admit_installed_patch(
+                    handler
+                        .installed_patch_basis(target, &reader)
+                        .await
+                        .unwrap(),
+                    files.clone(),
+                )
+                .await
+                .unwrap(),
+        )),
+    ));
     let client = applied_client(
         &root,
         uid,
@@ -738,10 +756,13 @@ async fn proof(fail_signer: bool, late_receipt: bool) {
             &handler,
             caller.clone(),
             session.clone(),
-            Arc::new(unsafe_authority::Unsafe(initial_native::FixtureAuthority {
-                installed: true,
-                wasm: original["executable_sha256"].as_str().unwrap().into(),
-            })),
+            Arc::new(unsafe_authority::ReviewedFixture(
+                initial_native::FixtureAuthority {
+                    installed: true,
+                    wasm: original["executable_sha256"].as_str().unwrap().into(),
+                },
+                None,
+            )),
             signer.clone(),
         )
         .await

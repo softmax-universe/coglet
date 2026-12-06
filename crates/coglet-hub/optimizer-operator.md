@@ -69,6 +69,12 @@ Policy stays DRAFT; this is not full M3 qualification.
   `bash scripts/check_m3_world.sh` is required Linux component proof, not Mac or M3
   acceptance; protected publication CI retains its exact single-test log.
 
+- `RetainedRestoreAuthority` shares the ORIGINAL Operator's clock/epoch and cannot
+  extend expiry. It requires an exact inverse build, separate reverse state review
+  and one-time receiver witness; only Kernel selects retained LKG. This is not a
+  native restore qualification or Operator-host crash recovery. Fresh pre-signer
+  checks alone do not prove callback-entry linearization against concurrent revoke.
+
 ## Suggested mechanism
 
 1. Open the existing sole `Store` and `AuthorityEpoch::open` with a stable protected

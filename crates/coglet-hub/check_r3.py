@@ -37,6 +37,7 @@ BUILD_TESTS = {
     "r3::operator::native_operator_factory_signature_and_exact_done_result_are_required",
     "r3::operator::native_operator_pending_factory_preserves_exact_reports_clocks_and_burn",
     "r3::operator::rejected_native_evaluation_is_terminal_and_wrong_environment_refuses",
+    "r3::operator::retained_restore_permission_is_reverse_exact_rollback_only_and_clock_bound",
     "r3::live::protected_r3_configuration_publishes_from_real_ci",
     "r3::r3_authority_races_and_retention_failure_leave_no_signed_artifact",
     "r3::r3_output_gate_failure_and_changed_admission_issuer_refused",

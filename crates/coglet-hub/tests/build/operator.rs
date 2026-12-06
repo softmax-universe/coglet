@@ -19,6 +19,7 @@ mod native;
 use native::{corpus, suite};
 include!("operator_negative.rs");
 include!("operator_factory.rs");
+include!("operator_restore.rs");
 fn binding(s: &BuildScope) -> GateBinding {
     GateBinding {
         coglet: s.coglet.clone(),

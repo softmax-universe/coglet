@@ -56,8 +56,16 @@ pub trait PromotionAuthority: GateAuthority + Send + Sync {
         proposal_request_id: &str,
         approval_ref: &str,
     ) -> Result<()>;
-    /// Independently verify current capability grants, candidate manifest and
-    /// code/state restoration compatibility. Data rollback is not implemented.
+    /// Immutable receiver-created NEW-effect witness. Check its currentness
+    /// outside all Store/Kernel locks; unsupported authorities fail closed.
+    fn installed_manifest(
+        &self,
+        _binding: &GateBinding,
+    ) -> Result<Arc<coglet_runtime::InstalledManifestAdmission>> {
+        Err(Error::Denied)
+    }
+    /// Verify immutable code/state bindings without receiver I/O. Data undo is
+    /// not implemented; historical receipt checks need no live old receiver.
     fn compatibility(&self, binding: &GateBinding, built: &BuiltCandidate) -> Result<()>;
     /// Verify the resulting tree's ABI, manifest and exact authenticated build
     /// provenance against the selected executable policy. No permissive default.

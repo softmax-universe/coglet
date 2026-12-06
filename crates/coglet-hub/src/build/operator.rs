@@ -25,6 +25,8 @@ use std::{
 
 mod factory;
 pub use factory::PendingFactoryEvaluation;
+mod restore;
+pub use restore::{RetainedRestoreAuthority, RetainedRestorePin};
 mod state_preservation;
 use state_preservation::check_review;
 pub use state_preservation::{PrivateStateDecision, PrivateStateReview};
