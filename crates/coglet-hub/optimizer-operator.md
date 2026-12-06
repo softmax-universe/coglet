@@ -553,6 +553,31 @@ An initial composition failed at cold `recover_closed` before probation; its
 reports/applied receipt and failure log remain separate evidence, not retroactive
 success. Do not repin, reconstruct authority or rearm a consumed gate.
 
+Probation clock refusal diagnostics retain the ORIGINAL final-writer comparison
+in the existing local audit's `clock_comparison` object. Supervisor/producer boot
+identities, original milliseconds, checked age (null for a future producer), pinned
+health timeout, reducer high-water, and individual refusal predicates distinguish
+age equality from epoch/future/regression refusals. Decimal strings preserve full
+integer values. `eligibility_micros` measures only the immediately preceding
+begin-eligibility or previous-pin validation with `Instant`; it is a diagnostic
+duration, never an authority clock, deadline, or substitute health sample. The
+health predicate and final OS-clock sampling position are unchanged. Only an
+already refused check constructs this evidence; the existing reserved revoke must
+acknowledge before its history/audit transaction can retain it. Revoke refusal or
+audit failure keeps the unresolved guard and cannot publish the diagnostic. No
+new table, wire reply, grant, replacement observation, or retry is introduced.
+Component tests check single sampling, just-before/equal timeout, future/epoch
+refusal, pre-ack absence, failed-ack absence and audit-fault atomicity.
+
+A prior complete native attempt at `0acf9689` stopped at successor probation
+begin with `health_clock_epoch_or_age` after stable LKG; its threshold guest and
+restore were not reached. That attempt lacked the final supervisor comparison and
+cannot retrospectively establish which clause failed. A new instrumented attempt
+has its own Store/build/one-use authority and outcome; it never repairs or relabels
+the old refusal. Historical successful restores likewise do not establish a pass
+for a different source head. The six-gate freeze and actual Mac proof remain
+unqualified until their independent requirements are executed.
+
 Restore readers must use the ORIGINAL `RetainedRestoreAuthority::installed_basis`
 with its reverse scope and shared original clock/epoch/expiry. The forward
 Operator remains pinned to its pre-promotion base and correctly refuses the

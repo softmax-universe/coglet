@@ -3,6 +3,7 @@
 //! The operator schedules checks and provisions the ordinary and reserved Unix
 //! sockets. A decision confers no activation, rollback, stop or lease authority.
 //! Successful checks publish local lifecycle state and historical code custody.
+mod clock_evidence;
 mod lifecycle;
 use super::dispatch::{custody, patch_request};
 use super::local_applied::{ActivationKind, AppliedAttestation, AppliedClient};
@@ -14,6 +15,7 @@ use super::local_health::{
 use super::{LastSample, Policy, Probation, ProbationDecision, ProbationLimits, ProbationSample};
 use super::{PromotionAuthority, admission, dispatch_check};
 use crate::{Error, Kernel, Result, audit};
+use clock_evidence::ClockEvidence;
 use coglet_proto::{authority::patches::PatchOperation, wire};
 use iroh::EndpointId;
 use rusqlite::{Connection, OptionalExtension, Transaction, TransactionBehavior, params};
@@ -327,7 +329,7 @@ impl Driver {
             .await;
         match result {
             Ok(Evaluation::Committed(decision)) => Ok(decision),
-            Ok(Evaluation::Fence(reason, snapshot, pins)) => {
+            Ok(Evaluation::Fence(reason, snapshot, pins, clock)) => {
                 self.fence(
                     &token,
                     reason,
@@ -335,6 +337,7 @@ impl Driver {
                         health: Some(evidence),
                         snapshot,
                         pins,
+                        clock,
                         ..Default::default()
                     },
                 )
@@ -406,6 +409,7 @@ impl Driver {
                     Record {
                         decision: "rollback_required",
                         reason: Some(reason),
+                        clock: evidence.clock.as_ref(),
                         snapshot: evidence.snapshot.as_deref(),
                         health: evidence.health.as_deref(),
                         revoke: Some(&raw),
@@ -537,6 +541,7 @@ fn latest(tx: &Transaction<'_>, op: &str) -> Result<Option<History>> {
 struct Record<'a> {
     decision: &'static str,
     reason: Option<&'static str>,
+    clock: Option<&'a ClockEvidence>,
     snapshot: Option<&'a [u8]>,
     health: Option<&'a [u8]>,
     revoke: Option<&'a [u8]>,
@@ -548,13 +553,14 @@ fn record(tx: &Transaction<'_>, op: &str, token: &str, r: Record<'_>, clear: boo
          VALUES (?1,?2,?3,?4,?5,?6)",
         params![op, token, r.decision, r.snapshot, r.health, r.revoke],
     )?)?;
-    audit(
-        tx,
-        json!({
-            "method":"operator.promotion_probation","operation_id":op,
-            "outcome":r.decision,"reason":r.reason
-        }),
-    )?;
+    let mut entry = json!({
+        "method":"operator.promotion_probation","operation_id":op,
+        "outcome":r.decision,"reason":r.reason
+    });
+    if let Some(clock) = r.clock {
+        entry["clock_comparison"] = serde_json::to_value(clock)?;
+    }
+    audit(tx, entry)?;
     if clear {
         let n = tx.execute(
             "UPDATE promotion_probation_checks SET pending=NULL
@@ -574,6 +580,7 @@ struct FailureEvidence {
     snapshot: Option<Vec<u8>>,
     pins: Option<StartPins>,
     retain_guard: bool,
+    clock: Option<ClockEvidence>,
 }
 
 struct StartPins {
@@ -592,7 +599,12 @@ impl StartPins {
 
 enum Evaluation {
     Committed(SupervisionDecision),
-    Fence(&'static str, Option<Vec<u8>>, Option<StartPins>),
+    Fence(
+        &'static str,
+        Option<Vec<u8>>,
+        Option<StartPins>,
+        Option<ClockEvidence>,
+    ),
 }
 
 struct Check<'a> {
@@ -617,12 +629,15 @@ impl Check<'_> {
                 "uncompleted_or_inflight_check",
                 None,
                 None,
+                None,
             ));
         }
         let begin = matches!(mode, Mode::Begin(_));
         let current = lifecycle::Current::load(self.tx, self.supervisor)?
             .ok_or(Error::Denied)?
             .require_phase(if begin { "activating" } else { "probation" })?;
+        // Diagnostic duration only, never an authority or health clock.
+        let eligibility_started = std::time::Instant::now();
         let (initial, previous) = match mode {
             Mode::Begin(authority) => {
                 let (policy, document) = self.verify_begin(hub, unix_clock, authority.as_ref())?;
@@ -634,15 +649,30 @@ impl Check<'_> {
             }
             Mode::Observe => (None, Some(self.previous()?)),
         };
-        let result = self.reduce(initial.as_ref().map(|(policy, _)| policy), previous, clock);
+        let eligibility_micros = eligibility_started.elapsed().as_micros();
+        let mut clock_evidence = None;
+        let result = self.reduce(
+            initial.as_ref().map(|(policy, _)| policy),
+            previous,
+            clock,
+            &mut clock_evidence,
+        );
+        if let Some(evidence) = clock_evidence.as_mut() {
+            evidence.set_eligibility_micros(eligibility_micros);
+        }
         let pins = initial.map(|(_, pins)| pins);
         let (decision, snapshot) = match result {
             Ok(result) => result,
-            Err(reason) => return Ok(Evaluation::Fence(reason, None, pins)),
+            Err(reason) => return Ok(Evaluation::Fence(reason, None, pins, clock_evidence)),
         };
         let snapshot = serde_json::to_vec(&snapshot)?;
         if decision == ProbationDecision::Rollback {
-            return Ok(Evaluation::Fence("probation_limit", Some(snapshot), pins));
+            return Ok(Evaluation::Fence(
+                "probation_limit",
+                Some(snapshot),
+                pins,
+                None,
+            ));
         }
         if let Some(pins) = pins {
             pins.retain(self.tx, op)?;
@@ -662,6 +692,7 @@ impl Check<'_> {
             Record {
                 decision: name,
                 reason: None,
+                clock: None,
                 snapshot: Some(&snapshot),
                 health: Some(self.observation.raw_reply()),
                 revoke: None,
@@ -679,6 +710,7 @@ impl Check<'_> {
         policy: Option<&Policy>,
         previous: Option<(Snapshot, HealthClock)>,
         clock: Clock,
+        clock_evidence: &mut Option<ClockEvidence>,
     ) -> std::result::Result<(ProbationDecision, Snapshot), &'static str> {
         // Sampling here includes all pre-writer wait, socket reads, and
         // original eligibility checks. Peer time is used only to reject stale
@@ -703,6 +735,15 @@ impl Check<'_> {
                 .checked_sub(sample.clock().continuous_millis)
                 .is_none_or(|age| age >= reducer.limits.health_timeout_ms)
         {
+            *clock_evidence = Some(ClockEvidence::capture(
+                &boot,
+                now,
+                &sample.clock().supervisor_boot,
+                sample.clock().continuous_millis,
+                &reducer.epoch,
+                reducer.last_now,
+                reducer.limits.health_timeout_ms,
+            ));
             return Err("health_clock_epoch_or_age");
         }
         if let Some((snapshot, previous_clock)) = &previous

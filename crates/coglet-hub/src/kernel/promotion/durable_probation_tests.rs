@@ -28,6 +28,8 @@ use fixture::{FixtureAuthority, caller, fixture_files, fixture_wasm_hash, policy
 const BOOT: &str = "component-boot";
 const INITIAL_MS: u64 = 100;
 
+#[path = "durable_probation_clock_tests.rs"]
+mod clock_tests;
 #[path = "restore_tests.rs"]
 mod restore_tests;
 
@@ -275,7 +277,15 @@ impl Rig {
             let (stream, request) = read(&reserved).await;
             assert_eq!(request["method"], "revoke_output_lease");
             if assert_no_terminal {
-                assert_eq!(terminal_count(&Connection::open(db).unwrap()), 0);
+                let db = Connection::open(db).unwrap();
+                assert_eq!(terminal_count(&db), 0);
+                let diagnostics: i64 = db.query_row(
+                    "SELECT count(*) FROM audit WHERE json_extract(record,'$.clock_comparison') IS NOT NULL",
+                    [], |r| r.get(0)).unwrap();
+                assert_eq!(
+                    diagnostics, 0,
+                    "clock diagnostic published before reserved ack"
+                );
             }
             send(stream, &request, outcome).await;
         })
