@@ -3,8 +3,9 @@
 Private ingress, private Work links and unqualified provider paths remain refused.
 The API in `coglet-proto::authority::publication` is an internal trusted-local
 mechanism, not a new peering method, delegation, remote acknowledgment or grant.
-Only installed NONPRIVATE `peer.accepted` replies currently register through it;
-private ingress, provider results and other return paths remain unqualified.
+Installed NONPRIVATE `peer.accepted` replies and local origin `intent.report`
+socket writers now register through it; private ingress, provider results and
+other private return paths remain unqualified.
 
 ## Required invariant
 
@@ -177,12 +178,84 @@ authority, receiving consumer clocks, final Work result joins and all private
 paths remain unqualified and disabled. These implementation checks do not
 authorize activation or a hosted rollout of this bounded subset.
 
+## Separate Kernel action-ticket invalidation
+
+`Kernel::end_ticket` also uses the same conservative retirement check, under
+its original Store's IMMEDIATE writer and before ANY ticket tombstone, delivery
+cancellation, audit or in-memory DispatchFence update. This is the Kernel action
+`ended_tickets` domain, not the separately guarded `proto_ended_tickets` table.
+With any opted-in publication active it returns `Unavailable` and does not end
+that ticket. The rule is deliberately database-wide, even if that public
+acceptance route does not derive authority from this action ticket.
+
+The API does not gain an invented operation ID, remote ACK or background drain
+executor. An authenticated owner must separately stage its original-operation
+denial, release locks and supervise the actual last transport-owner retirement
+before retrying the unchanged actor/ticket. Missing/incomplete Authority registry
+fails closed rather than treating it as zero owners. Normal cancellation and
+audit rollback semantics remain atomic after retirement. Actual installed
+NONPRIVATE Service tests exercise refusal before first write and after receiving
+a real partial-frame header, staged denial, actual code-1 reset and durable
+retirement, THEN successful ticket mutation. Component controls separately check
+no delivery/audit/live-fence effect on refusal, extra-owner retention, corruption
+and durable cancellation after reopen. Neither is private/provider qualification.
+
+## Installed NONPRIVATE origin-report socket custody
+
+The installed `Adapter::deliver_one` origin branch now registers the exact
+original report tuple (surface/epoch, Witness pin, request, original correlation
+and payload digest) before entering its real Unix write path. It retains the
+actual `DurablePublication` in the `Link` that owns that fd. Pending registration
+cannot claim retirement until that concrete owner acknowledges attachment.
+Registration and each actual report syscall use the same transaction-local
+current Work/adapter/Witness/peering/clock checks as the existing delivery gate,
+in the SAME Authority IMMEDIATE writer. There is no nested independent Store
+writer, cached authority boolean, unguarded report fallback or new receipt ID.
+The ordinary executor-assignment branch still uses its previous per-write gate;
+it is NOT registered by this origin-report change.
+
+AF_UNIX full-frame send is not a receiver/application acknowledgment. Every
+report obligation therefore stays with the one-shot connection even after its
+whole frame has been sent. The Link shuts down BOTH directions and destroys its
+actual UnixStream field BEFORE dropping its registrations. The field order is
+intentional, including shutdown-error/unwind cases. Extra registration owners,
+failed retirement persistence or an unattached result retain the durable deny.
+Queued blocking results cannot detach the fd from those obligations: the Link
+owns both, and `Adapter::run` consumes it. `Running::drop` remains a stop request,
+not proof of retirement; only actual fd closure and last-owner persistence count.
+
+The installed loop checks the retained publications between bounded socket
+receives; report writes reauthorize on every WouldBlock/Interrupted wake. An
+original-operation drain can therefore return queued while the connection is
+still owned, but never successfully apply an affected mutation before actual
+close/last-owner retirement. Detection latency is not a successful-revoke fence.
+No Store/Authority writer is held over socket readiness waiting. Existing absolute
+frame budgets still include SQL queueing. A missing wake ends at that same budget,
+not a renewed deadline.
+
+Retained connection custody is bounded to 128 report registrations and 4 MiB of
+encoded frames, with the shared registry's 4,096 permanent-row limit retained.
+Capacity exhaustion refuses and ends the one-shot adapter, not eviction, identity
+reuse or an ordinary-send fallback. These are encoded-byte and row bounds, not
+an exact resident-memory claim. Direct Work-link pin/revoke and adapter-epoch pin
+now use the same conservative retirement refusal under their original writer,
+before effect/audit; even unchanged provisioning can refuse while a publication
+is active. They are not drain executors or successful cancellation receipts.
+Cancellation, receipt, sequence and inbox progress tables are not blanket frozen.
+
+This joins an actual installed LOCAL NONPRIVATE return writer. It does not prove
+remote/application drain, private final materialization, actual provider currency,
+compiled child-consumer clocks, private assignment or whole Work dispatch custody.
+All private/provider gates stay OFF. Tests with synthetic WAT or a test-driven
+Adapter loop must retain those labels; neither grants live rollout authority.
+
 ## Unqualified integrations
 
 The mechanism presently guards ONLY opted-in registrations, the five named
-proto authority tables, and the ten audited peering setter methods. It is not
-automatic integration of every invalidator: Kernel's separate `ended_tickets`,
-memory source and grants, runtime durable ownership controls, and private
+proto authority tables, the ten audited peering setter methods, Kernel's
+separate action-ticket mutator, and the three audited Work/adapter setters. It
+is not automatic integration of every invalidator: memory source and grants,
+runtime durable ownership controls, and private
 Work-link retirement still need their own joined admission/operation/receipt
 fences. Direct peering setters now refuse while live, but their callers still
 need original-operation drain execution rather than assuming refusal cancelled

@@ -58,7 +58,12 @@ impl State {
 }
 impl Kernel {
     /// Trusted local operator only. A ticket tombstone is permanent for this identity.
-    /// Pending sends are fenced immediately; sent actions cannot be physically undone.
+    /// A committed tombstone fences future action polls; already sent effects
+    /// cannot be physically undone.
+    /// While any opted-in publication remains live, returns Unavailable with no
+    /// ticket/cancellation/audit or in-memory fence effect. That refusal is NOT a
+    /// successful cancellation: the original operation owner must stage denial,
+    /// release locks and supervise actual transport retirement before retrying.
     pub async fn end_ticket(&self, actor: &str, ticket: &str) -> Result<()> {
         if !valid("source-id", &json!(actor)) || !valid("correlation-id", &json!(ticket)) {
             return Err(Error::Invalid);
@@ -69,7 +74,8 @@ impl Kernel {
         let changed = self.changed.clone();
         self.work(move |s| {
             let mut fence=boundary.lock().map_err(|_| Error::Denied)?;
-            let tx=s.store.db.transaction()?;
+            let tx=s.store.db.transaction_with_behavior(rusqlite::TransactionBehavior::Immediate)?;
+            crate::peering::require_publication_retirement_in(&tx)?;
             tx.execute("INSERT OR IGNORE INTO ended_tickets VALUES(?1,?2)",params![actor,ticket])?;
             let pending={
                 let mut q=tx.prepare("SELECT target,id,request,attempted FROM deliveries WHERE reply IS NULL")?;

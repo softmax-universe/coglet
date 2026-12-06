@@ -694,12 +694,14 @@ fn installed_hub_binary_serves_origin_adapter_against_native_cogletd_without_a_t
     let cfg = settings(WorkRole::Origin, &coglet, &sock);
     let conf = dir.path().join("config.json");
     write_config(&conf, &cfg);
-    let mut child = Command::new(hub_bin())
-        .args(["serve", root.to_str().unwrap(), conf.to_str().unwrap()])
-        .stdin(Stdio::null())
-        .stdout(Stdio::piped())
-        .spawn()
-        .unwrap();
+    let mut child = installed_child::ChildGuard(
+        Command::new(hub_bin())
+            .args(["serve", root.to_str().unwrap(), conf.to_str().unwrap()])
+            .stdin(Stdio::null())
+            .stdout(Stdio::piped())
+            .spawn()
+            .unwrap(),
+    );
     let mut ready = String::new();
     BufReader::new(child.stdout.take().unwrap())
         .read_line(&mut ready)
@@ -754,9 +756,51 @@ fn installed_hub_binary_serves_origin_adapter_against_native_cogletd_without_a_t
     }
     // Let the daemon commit the report event, then stop hub (SIGINT) and daemon.
     std::thread::sleep(Duration::from_millis(800));
+    let db = rusqlite::Connection::open(root.join("kernel.db")).unwrap();
+    let until = Instant::now() + Duration::from_secs(5);
+    while db
+        .query_row(
+            "SELECT count(*) FROM proto_publications WHERE active=1",
+            [],
+            |r| r.get::<_, i64>(0),
+        )
+        .unwrap()
+        != 1
+    {
+        assert!(
+            child.try_wait().unwrap().is_none(),
+            "installed report owner exited before registration"
+        );
+        assert!(
+            Instant::now() < until,
+            "actual installed origin report did not retain its connection owner"
+        );
+        std::thread::yield_now();
+    }
+    assert!(
+        matches!(store.peering_latch_local_kill(), Err(Error::Unavailable)),
+        "installed open return socket cannot report successful kill"
+    );
     unsafe { libc::kill(child.id() as i32, libc::SIGINT) };
     let status = child.wait().unwrap();
     assert!(status.success(), "{status:?}");
+    let until = Instant::now() + Duration::from_secs(5);
+    while db
+        .query_row(
+            "SELECT count(*) FROM proto_publications WHERE active=1",
+            [],
+            |r| r.get::<_, i64>(0),
+        )
+        .unwrap()
+        != 0
+    {
+        assert!(
+            Instant::now() < until,
+            "installed fd owner did not durably retire"
+        );
+        std::thread::yield_now();
+    }
+    store.peering_latch_local_kill().unwrap();
     daemon.stop();
     let rec = store.work_adapter_action(&coglet, &id).unwrap().unwrap();
     assert!(rec.accepted);

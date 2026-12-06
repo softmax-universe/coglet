@@ -10,6 +10,7 @@
 //! publication is active; refusal is NOT a successful revoke or kill. Their
 //! original operation owner must separately supervise actual transport drain.
 mod mutation;
+pub(crate) use mutation::require_retirement_in as require_publication_retirement_in;
 
 use crate::{Error, Result, Store, audit};
 use coglet_proto::{

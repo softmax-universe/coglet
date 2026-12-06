@@ -131,6 +131,10 @@ async fn installed_service_original_custody_and_first_write_revalidation() {
         "corrupt-link",
         "pending-drain",
         "pending-link",
+        // Separate Kernel action ticket domain: conservative database-wide
+        // refusal, NOT a claim this public route derives that ticket's grant.
+        "kernel-ticket",
+        "pending-kernel-ticket",
     ] {
         tokio::time::timeout(Duration::from_secs(15), async {
             let partial = cut.starts_with("pending-");
@@ -153,6 +157,10 @@ async fn installed_service_original_custody_and_first_write_revalidation() {
             store.peering_pin_origin_binding(&binding).unwrap();
             for layer in AuthorityLayer::ALL { store.peering_set_layer_grant(layer,"home.query",true).unwrap(); }
             let service = Service::open(root.path(), b.id(), Settings { links:vec![Link { household:household.clone(),local_router:receiver.clone(),remote_router:sender.clone(),attending:sender.clone() }], drive:None }).unwrap();
+            let kernel = if cut.ends_with("kernel-ticket") {
+                Some(coglet_hub::Kernel::open(root.path(), b.id(), Arc::new(|| Some(1))).unwrap())
+            } else { None };
+            let ticket = "ab".repeat(16);
             let ready = Arc::new(tokio::sync::Notify::new());
             let resume = Arc::new(tokio::sync::Notify::new());
             let handler = Arc::new(Handoff {service,ready:ready.clone(),resume:resume.clone()});
@@ -210,6 +218,15 @@ async fn installed_service_original_custody_and_first_write_revalidation() {
             };
             let setter = matches!(cut, "link" | "pending-link" | "origin" | "layer" | "kill" | "private");
             match cut {
+                "kernel-ticket" | "pending-kernel-ticket" => {
+                    let db = rusqlite::Connection::open(&path).unwrap();
+                    let before: i64 = db.query_row("SELECT count(*) FROM audit", [], |r| r.get(0)).unwrap();
+                    assert!(matches!(kernel.as_ref().unwrap().end_ticket(&receiver, &ticket).await, Err(Error::Unavailable)), "no ticket success before actual transport retirement: {cut}");
+                    assert_eq!(db.query_row("SELECT count(*) FROM ended_tickets", [], |r| r.get::<_,i64>(0)).unwrap(), 0);
+                    assert_eq!(db.query_row("SELECT count(*) FROM audit", [], |r| r.get::<_,i64>(0)).unwrap(), before);
+                    assert_eq!(active(&path), 1, "ticket refusal is not stream retirement");
+                    Authority::open(&path).unwrap().begin_publication_drain(&PublicationDrain::new(&"99".repeat(16),&"88".repeat(32)).unwrap()).unwrap();
+                },
                 "link" | "pending-link" | "origin" | "layer" | "kill" | "private" => {
                     assert!(matches!(mutation(), Err(Error::Unavailable)), "no pre-retirement success: {cut}");
                     assert_eq!(active(&path), 1, "refusal is not transport retirement: {cut}");
@@ -248,8 +265,14 @@ async fn installed_service_original_custody_and_first_write_revalidation() {
             }
             retired(&path).await;
             if setter { mutation().unwrap_or_else(|e| panic!("retired setter {cut}: {e:?}")); }
+            if let Some(kernel) = kernel {
+                kernel.end_ticket(&receiver, &ticket).await.unwrap();
+                let db = rusqlite::Connection::open(&path).unwrap();
+                assert_eq!(db.query_row("SELECT count(*) FROM ended_tickets WHERE actor=?1 AND ticket=?2", rusqlite::params![receiver,ticket], |r| r.get::<_,i64>(0)).unwrap(), 1);
+            }
             serve_a.abort(); serve_b.abort(); let _=serve_a.await; let _=serve_b.await;
             client.close(0u32.into(),b"done"); server.close(0u32.into(),b"done"); a.close().await; b.close().await;
         }).await.unwrap_or_else(|_|panic!("timeout at {cut}"));
+        eprintln!("installed-publication-cut passed: {cut}");
     }
 }

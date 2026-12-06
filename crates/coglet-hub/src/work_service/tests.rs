@@ -4,7 +4,7 @@ use std::{
     os::unix::{fs::PermissionsExt, net::UnixListener},
 };
 
-fn settings() -> Settings {
+pub(super) fn settings() -> Settings {
     Settings {
         role: WorkRole::Origin,
         surface: format!("surface:{}", "b".repeat(64)),
@@ -18,7 +18,7 @@ fn settings() -> Settings {
         lifetime_s: 60,
     }
 }
-fn private_dir() -> tempfile::TempDir {
+pub(super) fn private_dir() -> tempfile::TempDir {
     let base = std::env::temp_dir()
         .canonicalize()
         .unwrap_or_else(|_| std::env::temp_dir());
@@ -26,7 +26,7 @@ fn private_dir() -> tempfile::TempDir {
     std::fs::set_permissions(d.path(), std::fs::Permissions::from_mode(0o700)).unwrap();
     d
 }
-fn uid() -> u32 {
+pub(super) fn uid() -> u32 {
     unsafe { libc::geteuid() }
 }
 

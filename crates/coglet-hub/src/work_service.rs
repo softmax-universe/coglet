@@ -63,6 +63,12 @@
 //! Softmax app startup guard is unchanged. `authority_current` is `true` as in the
 //! installed peering service; Authority and peering are re-checked by the Store.
 use crate::{Error, Result, Store, memory_boundary::Witness, work_router::*};
+use coglet_proto::{
+    authority::{Authority, publication::DurablePublication},
+    transport::ReplyPublication,
+};
+use std::sync::Arc;
+mod publication;
 use serde::Deserialize;
 use serde_json::{Value, json};
 use sha2::{Digest, Sha256};
@@ -371,6 +377,16 @@ pub fn connect_authenticated(path: &Path, uid: u32) -> Result<UnixStream> {
 pub struct Link {
     stream: UnixStream,
     frame_budget: Duration,
+    // Field order matters: the actual fd closes BEFORE obligations retire,
+    // including if shutdown fails. No per-event AF_UNIX receiver ACK exists.
+    publications: Vec<Arc<DurablePublication>>,
+    publication_bytes: usize,
+}
+impl Drop for Link {
+    fn drop(&mut self) {
+        let _ = self.stream.shutdown(std::net::Shutdown::Both);
+        // UnixStream field destruction then closes before publications drop.
+    }
 }
 fn wait_fd(fd: i32, events: i16, until: Instant) -> Result<bool> {
     loop {
@@ -405,11 +421,40 @@ impl Link {
         Ok(Self {
             stream,
             frame_budget: FRAME_BUDGET,
+            publications: Vec::new(),
+            publication_bytes: 0,
         })
     }
     pub fn with_frame_budget(mut self, d: Duration) -> Self {
         self.frame_budget = d;
         self
+    }
+    fn reserve_report(&mut self, bytes: usize) -> Result<()> {
+        if bytes > MAX_FRAME
+            || self.publications.len() >= 128
+            || self
+                .publication_bytes
+                .checked_add(bytes)
+                .is_none_or(|n| n > 4 * MAX_FRAME)
+        {
+            return Err(Error::Full);
+        }
+        self.publications.try_reserve(1).map_err(|_| Error::Full)
+    }
+    fn retain_report(&mut self, publication: Arc<DurablePublication>, bytes: usize) {
+        // Capacity was reserved BEFORE registration. Until inserted, the pending
+        // object cannot claim transport attachment/retirement if unwinding occurs.
+        self.publications.push(publication);
+        self.publication_bytes += bytes;
+        self.publications.last().unwrap().transport_attached();
+    }
+    fn check_publications(&self) -> Result<()> {
+        for publication in &self.publications {
+            publication
+                .with_poll(&mut || Ok(()))
+                .map_err(|_| Error::Unavailable)?;
+        }
+        Ok(())
     }
     pub fn send(&mut self, message: &Value) -> Result<()> {
         self.send_guarded(message, |poll| Ok(poll()))
@@ -427,7 +472,9 @@ impl Link {
             &mut dyn FnMut() -> std::io::Result<usize>,
         ) -> Result<std::io::Result<usize>>,
     ) -> Result<()> {
-        let result = self.send_guarded_inner(message, &mut gate);
+        let result = self
+            .check_publications()
+            .and_then(|_| self.send_guarded_inner(message, &mut gate));
         if result.is_err() {
             let _ = self.stream.shutdown(std::net::Shutdown::Both);
         }
@@ -527,6 +574,8 @@ impl Link {
 pub struct Adapter {
     cfg: Settings,
     store: Store,
+    publication_authority: Authority,
+    incarnation: String,
     witness: Witness,
     link: Link,
     clocks: Clocks,
@@ -574,10 +623,14 @@ impl Adapter {
             expires_us: cfg.grant_expires_us,
             witness: WitnessPin::of(&witness),
         })?;
+        let publication_authority = Authority::open(root.join("kernel.db"))?;
+        let incarnation = hex::encode(iroh::SecretKey::generate().to_bytes());
         let link = Link::new(connect_authenticated(&cfg.socket, cfg.runtime_uid)?)?;
         let mut a = Self {
             cfg,
             store,
+            publication_authority,
+            incarnation,
             witness,
             link,
             clocks,
@@ -799,17 +852,44 @@ impl Adapter {
                 let logical_time = self.adapter_us()?;
                 let frame = json!({"type":"event","body":{"source":self.cfg.surface,"kind":kind,
                     "seq":seq,"logical_time":logical_time,"payload":payload,"correlation_id":corr}});
-                self.link.send_guarded(&frame, |poll| {
-                    self.store.work_adapter_poll_delivery(
-                        &pin,
-                        &self.witness,
-                        &request,
-                        &corr,
-                        &payload,
-                        || self.clocks.now(),
-                        poll,
-                    )
-                })?;
+                if role == WorkRole::Origin {
+                    let bytes = coglet_proto::wire::encode(&frame)
+                        .map_err(|_| Error::Invalid)?
+                        .len();
+                    self.link.reserve_report(bytes)?;
+                    let publication = publication::register_report(
+                        &self.publication_authority,
+                        &self.incarnation,
+                        pin.clone(),
+                        request.clone(),
+                        corr.clone(),
+                        payload.clone(),
+                        self.clocks,
+                    )?;
+                    self.link.retain_report(publication.clone(), bytes);
+                    self.link.send_guarded(&frame, |poll| {
+                        let mut result = None;
+                        publication
+                            .with_poll(&mut || {
+                                result = Some(poll());
+                                Ok(())
+                            })
+                            .map_err(|_| Error::Unavailable)?;
+                        result.ok_or(Error::Unavailable)
+                    })?;
+                } else {
+                    self.link.send_guarded(&frame, |poll| {
+                        self.store.work_adapter_poll_delivery(
+                            &pin,
+                            &self.witness,
+                            &request,
+                            &corr,
+                            &payload,
+                            || self.clocks.now(),
+                            poll,
+                        )
+                    })?;
+                }
             }
             // Materialization-only refusals are request-local. Once entering
             // the write path, any failure (even pre-first-byte) deliberately
@@ -837,6 +917,7 @@ impl Adapter {
             if self.adapter_us()? >= self.cfg.grant_expires_us {
                 return Err(Error::DeadlineExceeded);
             }
+            self.link.check_publications()?;
             self.heartbeat()?;
             let next = match self.backlog.pop_front() {
                 Some(m) => Some(m),
@@ -900,5 +981,7 @@ impl Drop for Running {
     }
 }
 
+#[cfg(test)]
+mod publication_tests;
 #[cfg(test)]
 mod tests;

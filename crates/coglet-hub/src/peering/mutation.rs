@@ -7,7 +7,7 @@
 use crate::{Error, Result};
 use rusqlite::Transaction;
 
-pub(super) fn require_retirement_in(tx: &Transaction<'_>) -> Result<()> {
+pub(crate) fn require_retirement_in(tx: &Transaction<'_>) -> Result<()> {
     // Serialize the check with both registration and each real write. Also make
     // accidental use in a Deferred stale snapshot fail instead of creating a
     // read-check/write gap. This zero-row write never mutates a pin or audit.

@@ -43,6 +43,7 @@ use serde_json::{Value, json};
 use sha2::{Digest, Sha256};
 
 mod adapter;
+pub(crate) use adapter::authorize_delivery_in;
 mod browser;
 pub use browser::BrowserRequestPin;
 pub(crate) use browser::validate_peering_intent;
@@ -134,7 +135,7 @@ impl WitnessPin {
             delegation_generation: w.delegation_generation,
         }
     }
-    fn witness(&self) -> Result<Witness> {
+    pub(crate) fn witness(&self) -> Result<Witness> {
         Ok(Witness {
             hub: self.hub.parse::<EndpointId>().map_err(|_| Error::Invalid)?,
             device: self
@@ -593,6 +594,7 @@ impl Store {
         let tx = self
             .db
             .transaction_with_behavior(TransactionBehavior::Immediate)?;
+        crate::peering::require_publication_retirement_in(&tx)?;
         let body = serde_json::to_string(link)?;
         let old: Option<String> = tx
             .query_row(
@@ -634,6 +636,7 @@ impl Store {
         let tx = self
             .db
             .transaction_with_behavior(TransactionBehavior::Immediate)?;
+        crate::peering::require_publication_retirement_in(&tx)?;
         tx.execute(
             "UPDATE work_router_links SET active=0 WHERE link=?1",
             [link.id()?],

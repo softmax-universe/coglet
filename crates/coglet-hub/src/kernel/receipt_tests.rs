@@ -1,6 +1,151 @@
 use super::*;
 
 #[tokio::test]
+async fn ticket_end_refuses_publication_custody_before_any_effect_or_live_fence() {
+    let dir = tempfile::tempdir().unwrap();
+    let hub = iroh::SecretKey::generate().public();
+    let kernel = Kernel::open(dir.path(), hub, Arc::new(|| Some(1))).unwrap();
+    let actor = format!("hub:{hub}");
+    let ticket = "aa".repeat(16);
+    let id = "bb".repeat(16);
+    let target = format!("coglet:{}", iroh::SecretKey::generate().public());
+    let db = rusqlite::Connection::open(dir.path().join("kernel.db")).unwrap();
+    db.execute(
+        "INSERT INTO deliveries(target,id,intent,request,attempted) VALUES(?1,?2,'{}',?3,1)",
+        params![
+            target,
+            id,
+            json!({"context":{"actor":actor,"ticket":ticket}}).to_string()
+        ],
+    )
+    .unwrap();
+    let authority = Authority::open(dir.path().join("kernel.db")).unwrap();
+    // Synthetic policy: tests the local mutation contract, NOT installed transport.
+    let publication = authority
+        .register_publication(&"11".repeat(32), &"22".repeat(32), |_| Ok(()))
+        .unwrap();
+    let other_owner = publication.clone();
+    let mut publication = Some(publication);
+    let before: i64 = db
+        .query_row("SELECT count(*) FROM audit", [], |r| r.get(0))
+        .unwrap();
+    for last_owner in [false, true] {
+        assert!(
+            matches!(
+                kernel.end_ticket(&actor, &ticket).await,
+                Err(Error::Unavailable)
+            ),
+            "ticket success must not precede publication retirement (last_owner={last_owner})"
+        );
+        assert_eq!(
+            db.query_row("SELECT count(*) FROM ended_tickets", [], |r| r
+                .get::<_, i64>(0))
+                .unwrap(),
+            0
+        );
+        assert!(
+            db.query_row("SELECT reply FROM deliveries", [], |r| r
+                .get::<_, Option<String>>(0))
+                .unwrap()
+                .is_none()
+        );
+        assert_eq!(
+            db.query_row("SELECT count(*) FROM audit", [], |r| r.get::<_, i64>(0))
+                .unwrap(),
+            before
+        );
+        assert!(
+            !kernel
+                .boundary
+                .lock()
+                .unwrap()
+                .ended
+                .contains(&(actor.clone(), ticket.clone()))
+        );
+        if !last_owner {
+            // Keep precisely one real owner across the second refusal.
+            drop(publication.take());
+        }
+    }
+    drop(publication);
+    assert!(matches!(
+        kernel.end_ticket(&actor, &ticket).await,
+        Err(Error::Unavailable)
+    ));
+    drop(other_owner);
+    tokio::time::timeout(Duration::from_secs(5), async {
+        while db
+            .query_row(
+                "SELECT count(*) FROM proto_publications WHERE active=1",
+                [],
+                |r| r.get::<_, i64>(0),
+            )
+            .unwrap()
+            != 0
+        {
+            tokio::task::yield_now().await;
+        }
+    })
+    .await
+    .unwrap();
+    kernel.end_ticket(&actor, &ticket).await.unwrap();
+    assert!(
+        kernel
+            .boundary
+            .lock()
+            .unwrap()
+            .ended
+            .contains(&(actor.clone(), ticket.clone()))
+    );
+    let terminal: String = db
+        .query_row("SELECT reply FROM deliveries", [], |r| r.get(0))
+        .unwrap();
+    assert_eq!(
+        serde_json::from_str::<Value>(&terminal).unwrap()["error"]["details"]["ticket_ended"],
+        true
+    );
+    drop(kernel);
+    let reopened = Kernel::open(dir.path(), hub, Arc::new(|| Some(1))).unwrap();
+    reopened.end_ticket(&actor, &ticket).await.unwrap();
+    assert_eq!(
+        db.query_row("SELECT reply FROM deliveries", [], |r| r
+            .get::<_, String>(0))
+            .unwrap(),
+        terminal
+    );
+}
+
+#[tokio::test]
+async fn ticket_end_missing_publication_registry_fails_closed() {
+    let dir = tempfile::tempdir().unwrap();
+    let hub = iroh::SecretKey::generate().public();
+    let kernel = Kernel::open(dir.path(), hub, Arc::new(|| Some(1))).unwrap();
+    let db = rusqlite::Connection::open(dir.path().join("kernel.db")).unwrap();
+    db.execute_batch("DROP TABLE proto_publications").unwrap();
+    let before: i64 = db
+        .query_row("SELECT count(*) FROM audit", [], |r| r.get(0))
+        .unwrap();
+    assert!(
+        kernel
+            .end_ticket(&format!("hub:{hub}"), &"aa".repeat(16))
+            .await
+            .is_err()
+    );
+    assert_eq!(
+        db.query_row("SELECT count(*) FROM ended_tickets", [], |r| r
+            .get::<_, i64>(0))
+            .unwrap(),
+        0
+    );
+    assert_eq!(
+        db.query_row("SELECT count(*) FROM audit", [], |r| r.get::<_, i64>(0))
+            .unwrap(),
+        before
+    );
+    assert!(kernel.boundary.lock().unwrap().ended.is_empty());
+}
+
+#[tokio::test]
 async fn cancellation_audit_failure_rolls_back_ticket_reply_and_live_fence() {
     let dir = tempfile::tempdir().unwrap();
     let hub = iroh::SecretKey::generate().public();

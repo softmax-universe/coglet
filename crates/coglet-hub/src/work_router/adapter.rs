@@ -394,6 +394,87 @@ fn evaluate(
     })
 }
 
+/// Transaction-local current delivery checks shared by the installed publisher.
+/// No independent Store/Authority writer or I/O is opened here.
+#[allow(clippy::too_many_arguments)]
+pub(crate) fn authorize_delivery_in(
+    tx: &Transaction<'_>,
+    pin: &AdapterEpoch,
+    w: &Witness,
+    request: &str,
+    correlation: &str,
+    payload: &Value,
+    mut clock: impl FnMut() -> AdapterNow,
+) -> Result<()> {
+    let now = clock();
+    check_delivery_epoch_tx(tx, pin, w, &now)?;
+    let (item, link) = guard_item(tx, pin.role, request)?;
+    if link.private.is_some() || browser::guard(tx, pin.role, request)? {
+        return Err(Error::Denied);
+    }
+    check_witness(tx, &link.witness, Some(w), now.work.unix_s)?;
+    now.work.logical_us.ok_or(Error::DeadlineExceeded)?;
+    match pin.role {
+        WorkRole::Executor => {
+            if item.cancel
+                || item.state != "assigned"
+                || correlation != request
+                || item.body.as_ref() != Some(payload)
+            {
+                return Err(Error::Denied);
+            }
+        }
+        WorkRole::Origin => {
+            if item.state != "reported" {
+                return Err(Error::Denied);
+            }
+            let report = item.terminal.as_ref().ok_or(Error::Unavailable)?;
+            let current = if item.cancel && report["status"] != "cancelled" {
+                cancelled_report(report, "cancelled; outcome not disclosed")?
+            } else {
+                report.clone()
+            };
+            if &current != payload {
+                return Err(Error::Denied);
+            }
+            let original: Option<(String, String)> = tx.query_row(
+                    "SELECT correlation,surface FROM work_adapter_actions WHERE request=?1 AND accepted=1 AND capability='intent.request'",
+                    [request], |r| Ok((r.get(0)?, r.get(1)?)),
+                ).optional()?;
+            if original
+                .as_ref()
+                .is_none_or(|(corr, surface)| corr != correlation || surface != &pin.surface)
+            {
+                return Err(Error::Denied);
+            }
+        }
+    }
+    if pin.role == WorkRole::Executor || item.remote_terminal {
+        crate::peering::authorize_disclosure_in(
+            tx,
+            &inbound_pin(&link, pin.role == WorkRole::Origin),
+            &link.recv_actor,
+            link.recv_ticket.as_deref(),
+            private_claim(&link).as_ref(),
+            true,
+        )?;
+    }
+    let fresh = clock();
+    if fresh.adapter_us < now.adapter_us
+        || fresh.work.unix_s < now.work.unix_s
+        || fresh.work.logical_us < now.work.logical_us
+    {
+        return Err(Error::DeadlineExceeded);
+    }
+    check_delivery_epoch_tx(tx, pin, w, &fresh)?;
+    check_witness(tx, &link.witness, Some(w), fresh.work.unix_s)?;
+    let logical = fresh.work.logical_us.ok_or(Error::DeadlineExceeded)?;
+    if pin.role == WorkRole::Executor && logical >= item.local_deadline {
+        return Err(Error::DeadlineExceeded);
+    }
+    Ok(())
+}
+
 impl Store {
     // ----------------------------------------------------------------- admin
     /// Pin grant epoch `e.grant_epoch` for `e.surface`. Epochs strictly increase;
@@ -412,6 +493,7 @@ impl Store {
         let tx = self
             .db
             .transaction_with_behavior(TransactionBehavior::Immediate)?;
+        crate::peering::require_publication_retirement_in(&tx)?;
         let body = serde_json::to_string(e)?;
         if let Some(old) = load_epoch(&tx, &e.surface, e.grant_epoch)? {
             return if serde_json::to_string(&old)? == body {
@@ -789,72 +871,7 @@ impl Store {
         let tx = self
             .db
             .transaction_with_behavior(TransactionBehavior::Immediate)?;
-        let now = clock();
-        check_delivery_epoch_tx(&tx, pin, w, &now)?;
-        let (item, link) = guard_item(&tx, pin.role, request)?;
-        if link.private.is_some() || browser::guard(&tx, pin.role, request)? {
-            return Err(Error::Denied);
-        }
-        check_witness(&tx, &link.witness, Some(w), now.work.unix_s)?;
-        now.work.logical_us.ok_or(Error::DeadlineExceeded)?;
-        match pin.role {
-            WorkRole::Executor => {
-                if item.cancel
-                    || item.state != "assigned"
-                    || correlation != request
-                    || item.body.as_ref() != Some(payload)
-                {
-                    return Err(Error::Denied);
-                }
-            }
-            WorkRole::Origin => {
-                if item.state != "reported" {
-                    return Err(Error::Denied);
-                }
-                let report = item.terminal.as_ref().ok_or(Error::Unavailable)?;
-                let current = if item.cancel && report["status"] != "cancelled" {
-                    cancelled_report(report, "cancelled; outcome not disclosed")?
-                } else {
-                    report.clone()
-                };
-                if &current != payload {
-                    return Err(Error::Denied);
-                }
-                let original: Option<(String, String)> = tx.query_row(
-                    "SELECT correlation,surface FROM work_adapter_actions WHERE request=?1 AND accepted=1 AND capability='intent.request'",
-                    [request], |r| Ok((r.get(0)?, r.get(1)?)),
-                ).optional()?;
-                if original
-                    .as_ref()
-                    .is_none_or(|(corr, surface)| corr != correlation || surface != &pin.surface)
-                {
-                    return Err(Error::Denied);
-                }
-            }
-        }
-        if pin.role == WorkRole::Executor || item.remote_terminal {
-            crate::peering::authorize_disclosure_in(
-                &tx,
-                &inbound_pin(&link, pin.role == WorkRole::Origin),
-                &link.recv_actor,
-                link.recv_ticket.as_deref(),
-                private_claim(&link).as_ref(),
-                true,
-            )?;
-        }
-        let fresh = clock();
-        if fresh.adapter_us < now.adapter_us
-            || fresh.work.unix_s < now.work.unix_s
-            || fresh.work.logical_us < now.work.logical_us
-        {
-            return Err(Error::DeadlineExceeded);
-        }
-        check_delivery_epoch_tx(&tx, pin, w, &fresh)?;
-        check_witness(&tx, &link.witness, Some(w), fresh.work.unix_s)?;
-        let logical = fresh.work.logical_us.ok_or(Error::DeadlineExceeded)?;
-        if pin.role == WorkRole::Executor && logical >= item.local_deadline {
-            return Err(Error::DeadlineExceeded);
-        }
+        authorize_delivery_in(&tx, pin, w, request, correlation, payload, &mut clock)?;
         let result = poll();
         // check_witness advances the durable Unix high-water. Retain that
         // observation across polls/reopen, including WouldBlock. If COMMIT
