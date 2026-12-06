@@ -9,11 +9,41 @@ pub(crate) mod boundary;
 use boundary::native;
 type Error = Box<dyn std::error::Error + Send + Sync>;
 
+/// First differing paths only: a failing proof names what differs, never the whole ledger.
+fn paths(got: &Value, want: &Value, at: String, out: &mut Vec<String>) {
+    if out.len() >= 6 || got == want {
+        return;
+    }
+    match (got, want) {
+        (Value::Object(g), Value::Object(w)) => {
+            for key in g.keys().chain(w.keys().filter(|k| !g.contains_key(*k))) {
+                paths(
+                    g.get(key).unwrap_or(&Value::Null),
+                    w.get(key).unwrap_or(&Value::Null),
+                    format!("{at}/{key}"),
+                    out,
+                );
+            }
+        }
+        (Value::Array(g), Value::Array(w)) if g.len() == w.len() => {
+            for (i, (x, y)) in g.iter().zip(w).enumerate() {
+                paths(x, y, format!("{at}[{i}]"), out);
+            }
+        }
+        _ => {
+            let cut = |v: &Value| v.to_string().chars().take(160).collect::<String>();
+            out.push(format!("{at}: got {} want {}", cut(got), cut(want)));
+        }
+    }
+}
+
 fn same(got: &Value, want: &Value, what: &str) -> Result<(), Error> {
     if got == want {
         Ok(())
     } else {
-        Err(format!("atomicity {what} differs: got {got} expected {want}").into())
+        let mut out = vec![];
+        paths(got, want, String::new(), &mut out);
+        Err(format!("atomicity {what} differs: {}", out.join("; ")).into())
     }
 }
 
@@ -34,10 +64,27 @@ fn check(frames: &[native::Frame], expected: &Value, phase: &str) -> Result<(), 
         }
     }
     let state = &frames.last().ok_or("empty WAL")?.state;
-    let mut shaped = expected.clone();
-    shaped["files"] = want["files"].clone();
-    boundary::common(state, &shaped)?;
     same(&state["receiver"], &want["receiver"], "complete original receiver ledger/audit")?;
+    same(&state["runtime"]["files"], &want["files"], "entire runtime files")?;
+    same(&state["runtime"]["manifest"], &expected["manifest"], "manifest")?;
+    match &want["staged"] {
+        Value::Null => same(&state["staged_boundary"], &Value::Null, "no staged boundary")?,
+        staged => {
+            same(&state["staged_boundary"]["changes"], &staged["changes"], "staged changes")?;
+            same(
+                &state["staged_boundary"]["runtime"]["files"],
+                &staged["files"],
+                "staged runtime files",
+            )?;
+        }
+    }
+    same(&state["dispatches"], &json!({}), "no dispatches")?;
+    same(&state["dispatch_order"], &json!([]), "no dispatch order")?;
+    let mut managed = expected["managed"].clone();
+    managed["recovery"]["delegation"] = expected["delegation"].clone();
+    for (key, value) in managed.as_object().ok_or("managed expectation")? {
+        same(&state["managed"][key], value, key)?;
+    }
     same(&state["runtime"]["trace_id"], &expected["schedule"]["trace_id"], "native trace")?;
     let live = phase != expected["final_phase"].as_str().ok_or("final phase")?;
     if live {

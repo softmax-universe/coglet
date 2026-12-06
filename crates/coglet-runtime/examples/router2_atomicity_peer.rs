@@ -391,12 +391,8 @@ async fn scenario(
     // No repair/reopen/valid successor is allowed before this strict observation.
     oracle::checkpoint(&std::fs::read(&fx.wal)?, expected, "held")?;
     eprintln!("COGLET_ROUTER_READY");
-    let post: Vec<&str> = expected["post_ids"]
-        .as_array()
-        .ok_or("post ids")?
-        .iter()
-        .filter_map(Value::as_str)
-        .collect();
+    let pre_sends = expected["pre_sends"].as_u64().ok_or("pre sends")? as usize;
+    let mut sent = 0usize;
     let mut hold = Some(hold);
     let mut settled = false;
     let mut input = tokio::io::stdin();
@@ -411,7 +407,8 @@ async fn scenario(
             .as_str()
             .ok_or("correlation id")?
             .to_owned();
-        if post.contains(&id.as_str()) && !settled {
+        sent += 1;
+        if sent > pre_sends && !settled {
             settle(&fx, case, &operator, &mut hold, &ticket).await?;
             settled = true;
         } else if !settled {
@@ -423,17 +420,19 @@ async fn scenario(
         }
         let before = std::fs::read(&fx.wal)?;
         let reply = unary(&connection, frame.clone()).await?;
-        match first_reply.get(&id) {
-            Some((original_request, original_reply)) => {
-                if original_request != &frame
-                    || original_reply != &reply
-                    || std::fs::read(&fx.wal)? != before
-                {
-                    return Err("exact retry changed original custody".into());
+        if !settled {
+            match first_reply.get(&id) {
+                Some((original_request, original_reply)) => {
+                    if original_request != &frame
+                        || original_reply != &reply
+                        || std::fs::read(&fx.wal)? != before
+                    {
+                        return Err("exact retry changed original custody".into());
+                    }
                 }
-            }
-            None => {
-                first_reply.insert(id.clone(), (frame, reply.clone()));
+                None => {
+                    first_reply.insert(id.clone(), (frame, reply.clone()));
+                }
             }
         }
         // After revocation every wire frame is a refusal or a read: no receiver WAL effect.

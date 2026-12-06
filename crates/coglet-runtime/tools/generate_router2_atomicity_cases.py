@@ -82,8 +82,8 @@ def expected(wasm, case):
                                           receipt=boundary.receipt(op, 'queued'))
         rec['pending'].append(cid(op))
         audit(op, ticket, 'queued', 0, h0, h0)
-    phases = dict(held=dict(receiver=held['receiver']['held'], files=held['files']),
-                  queued=dict(receiver=json.loads(json.dumps(rec)), files=held['files']))
+    phases = dict(held=dict(receiver=held['receiver']['held'], files=held['files'], staged=None),
+                  queued=dict(receiver=json.loads(json.dumps(rec)), files=held['files'], staged=None))
     # The hold's own guest failure is the real WAMR wall budget, as in boundary.
     hold = boundary.HOLD
     error = dict(code='unavailable', message='unavailable', retryable=False)
@@ -94,7 +94,7 @@ def expected(wasm, case):
     rec['pending'] = [p for p in rec['pending'] if p != cid(hold)]
     rec['audit'].append(dict(operation_id=cid(hold), actor=ACTOR, ticket=None, method='manage.step',
                              target=TARGET, step=1, before_hash=h0, after_hash=h0, outcome='failed'))
-    files = dict(files0)
+    staged = None
     for op, req, ticket in queue:
         if case == 'queued-revocation-grant-revoked':
             code = dict(code='permission_denied', message='permission_denied', retryable=False)
@@ -105,43 +105,48 @@ def expected(wasm, case):
             rec['operations'][cid(op)]['receipt'] = boundary.receipt(op, 'cancelled')
             audit(op, ticket, 'cancelled', 1, h0, h0)
         else:  # other scope applies exactly once
-            files[PATH_PLAIN] = TEXT_PLAIN.encode()
-            h1 = native.snapshot_tree(files)
+            # An applied write is a staged boundary change: committed runtime files stay
+            # untouched until the next committed native step.
+            after = {**files0, PATH_PLAIN: TEXT_PLAIN.encode()}
+            h1 = native.snapshot_tree(after)
+            staged = dict(changes=[dict(actor=ACTOR, ticket=None, target=TARGET, audit_id=cid(op),
+                                        method='manage.write', path=PATH_PLAIN, before=None,
+                                        after=TEXT_PLAIN.encode().hex())],
+                          files=native.hexed(after))
             rec['operations'][cid(op)]['receipt'] = boundary.receipt(op, 'applied', 1)
             audit(op, ticket, 'applied', 1, h0, h1)
         rec['pending'] = [p for p in rec['pending'] if p != cid(op)]
     rec['pending'] = []
     final = 'recovered' if case == 'queued-revocation-crash-atomicity' else 'final'
-    phases[final] = dict(receiver=rec, files=native.hexed(files))
-    post = wire_steps(case, h0)[1]
+    phases[final] = dict(receiver=rec, files=held['files'], staged=staged)
+    pre_sends = wire_steps(case, h0)[1]
     return dict(held, phases=phases, case=case, final_phase=final,
                 lifecycle_methods=list(METHODS), ticket=TICKET,
                 requests=dict(held['requests'], ticketed=ticketed, plain=plain),
-                post_ids=post, never_applied=[PATH_TICKETED],
+                pre_sends=pre_sends, never_applied=[PATH_TICKETED],
                                 write_paths=['/data/'])
 
 
 def wire_steps(case, h0):
-    """Wire frames only, plus the ids that must wait for revocation + final custody."""
+    """Wire frames only, plus how many leading sends precede the revocation."""
     queued = lambda op: native.reply(op, result=boundary.receipt(op, 'queued'))
     t = write_request(W_TICKETED, PATH_TICKETED, TEXT_TICKETED, h0, TICKET)
     p = write_request(W_PLAIN, PATH_PLAIN, TEXT_PLAIN, h0)
     out = [base.send(t), queued(W_TICKETED), base.send(t), queued(W_TICKETED)]
     if case == 'queued-revocation-ticket-end':
         out += [base.send(p), queued(W_PLAIN)]
+    pre = sum('send' in s for s in out)
     if case == 'queued-revocation-crash-atomicity':
-        return out, []
+        return out, pre
     # Ended ticket / revoked delegation: exact retry is refused with no receipt disclosure.
-    out += [base.send(t), native.error(W_TICKETED, 'permission_denied')]
-    post = [t['correlation_id']]
+    # Settlement waits for the real 4s guest wall budget plus the receiver driver tick.
+    out += [base.send(t), dict(native.error(W_TICKETED, 'permission_denied'), within_ms=30000)]
     cross = receipt_request(RECEIPT_CROSS, W_TICKETED)
     out += [base.send(cross), native.error(RECEIPT_CROSS, 'not_found')]
-    post.append(cross['correlation_id'])
     if case == 'queued-revocation-ticket-end':
         own = receipt_request(RECEIPT_PLAIN, W_PLAIN)
         out += [base.send(own), native.reply(RECEIPT_PLAIN, result=boundary.receipt(W_PLAIN, 'applied', 1))]
-        post.append(own['correlation_id'])
-    return out, post
+    return out, pre
 
 
 def generate(h0):
