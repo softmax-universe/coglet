@@ -436,7 +436,7 @@ pub async fn exercise(
             None,
         )
     };
-    let authority = Arc::new(if matches!(clock_fault, 7..=9) {
+    let mut authority = Arc::new(if matches!(clock_fault, 7..=9) {
         approval_controls::approve(authority, &human, &actor, &scope, evidence_label)
     } else {
         authority
@@ -494,6 +494,34 @@ pub async fn exercise(
     });
     if matches!(clock_fault, 7..=9) {
         proposal["approval_ref"] = json!("approval:native-human-decision");
+    }
+    // Preserve the actual evaluation before receiver admission can refuse. The
+    // ORIGINAL Operator authenticates this exact actor/ticket and receiver base;
+    // attach the one original witness before any NEW-effect admission/signing.
+    let db = rusqlite::Connection::open(root.join("kernel.db")).unwrap();
+    retain_evidence(
+        evidence_label,
+        &store,
+        &db,
+        &proposal,
+        None,
+        &authority.report().evidence_ref,
+    );
+    if passed {
+        let admission = Arc::new(
+            handler
+                .admit_installed_patch(
+                    operator.installed_basis(&peer, handler).await.unwrap(),
+                    reviewed_files.clone(),
+                )
+                .await
+                .unwrap(),
+        );
+        assert_eq!(admission.basis().applied(), &original);
+        Arc::get_mut(&mut authority)
+            .unwrap()
+            .attach_installed_manifest(admission)
+            .unwrap();
     }
     if matches!(clock_fault, 21 | 22) {
         factory_controls::ceiling_refused(
@@ -820,7 +848,8 @@ pub async fn exercise(
     let next = next.parse::<u64>().unwrap();
     assert!(next > generation);
     let signer = Arc::new(InstalledSigner {
-        root: root.into(),
+        store: Mutex::new(Store::open(root.join("kernel.db")).unwrap()),
+        authority: Authority::open(root.join("kernel.db")).unwrap(),
         candidate: Mutex::new(Some(candidate)),
         sign: SignRequest {
             uid,
@@ -1085,7 +1114,8 @@ pub(super) fn retain_evidence(
 }
 
 struct InstalledSigner {
-    root: std::path::PathBuf,
+    store: Mutex<Store>,
+    authority: Authority,
     candidate: Mutex<Option<Candidate>>,
     sign: SignRequest,
     delegation: Delegation,
@@ -1101,7 +1131,7 @@ impl PromotionBoundary for InstalledSigner {
         assert_eq!(self.calls.fetch_add(1, Ordering::SeqCst), 0);
         assert_eq!(generation, self.sign.generation);
         assert_eq!(binding.base, self.sign.base);
-        let mut store = Store::open(self.root.join("kernel.db"))?;
+        let mut store = self.store.lock().map_err(|_| coglet_hub::Error::Denied)?;
         let snapshot = store.installed_promotion_snapshot(&self.sign.operation_id)?;
         let artifact = self
             .candidate
@@ -1114,7 +1144,7 @@ impl PromotionBoundary for InstalledSigner {
                 &self.sign,
                 &self.delegation,
                 &self.key,
-                &Authority::open(self.root.join("kernel.db"))?,
+                &self.authority,
                 || Some(NOW),
             )?;
         Ok(BoundaryIntent {

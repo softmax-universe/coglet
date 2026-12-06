@@ -163,7 +163,8 @@ pub(super) async fn proof(
         .unwrap();
     let registration: Value = serde_json::from_str(&registration).unwrap();
     let signer = Arc::new(Signer {
-        root: root.join("router"),
+        store: Mutex::new(Store::open(root.join("router/kernel.db")).unwrap()),
+        authority: Authority::open(root.join("router/kernel.db")).unwrap(),
         candidate: Mutex::new(Some(authority.qualify_installed(candidate).unwrap())),
         sign: SignRequest {
             uid,

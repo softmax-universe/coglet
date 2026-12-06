@@ -48,6 +48,13 @@ pub(super) async fn exercise(
         let outcome = format!("{:?}", pending.await);
         let db = rusqlite::Connection::open(root.join("kernel.db")).unwrap();
         let custody = super::admission_atomic::custody(&db);
+        let inventory: Vec<Value> = custody
+            .iter()
+            .map(|(table, rows)| {
+                json!({"table":table,"row_count":rows.len(),
+                "typed_sorted_rows_sha256":hash(&serde_json::to_vec(rows).unwrap())})
+            })
+            .collect();
         let diagnostics = json!({"operation":operation,"clock_mode":clock_fault,
             "dispatch_finished":finished,"dispatch_outcome":outcome,
             "signer_calls":signer.calls.load(Ordering::SeqCst),
@@ -55,7 +62,8 @@ pub(super) async fn exercise(
             "evaluation":authority.report(),
             "requests":boundary.requests.lock().unwrap().clone(),
             "receipts":boundary.receipts.lock().unwrap().clone(),
-            "custody":format!("{custody:?}")});
+            "custody_inventory":inventory,
+            "custody_limitation":"complete typed rows hashed in memory; raw SQL contents omitted from this bounded failure diagnostic; actual native report/archive retained separately"});
         if let Some(path) = std::env::var_os("COGLET_M3_EVIDENCE_DIR") {
             let path = std::path::PathBuf::from(path)
                 .join(format!("failed-native-dispatch-{clock_fault}"));

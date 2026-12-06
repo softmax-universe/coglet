@@ -362,8 +362,9 @@ async fn proof(miss_observation: bool, budget_failure: bool, restore_after_lkg: 
             .unwrap(),
     );
     let endpoint = LifecyclePeer::bind(device_key).await.unwrap();
+    let observed = Arc::new(dispatch_observation::ObservedReceiver::new(handler.clone()));
     let (temporary_peer, device_session, session) =
-        LifecyclePeer::connect(endpoint, &router, Arc::new(handler.clone()))
+        LifecyclePeer::connect(endpoint, &router, observed.clone())
             .await
             .unwrap();
     let incoming = session.clone();
@@ -459,7 +460,8 @@ async fn proof(miss_observation: bool, budget_failure: bool, restore_after_lkg: 
         .unwrap();
     let registration: Value = serde_json::from_str(&registration).unwrap();
     let signer = Arc::new(Signer {
-        root: router_root.clone(),
+        store: Mutex::new(Store::open(router_root.join("kernel.db")).unwrap()),
+        authority: Authority::open(router_root.join("kernel.db")).unwrap(),
         candidate: Mutex::new(Some(authority.qualify_installed(candidate).unwrap())),
         sign: SignRequest {
             uid,
@@ -475,7 +477,7 @@ async fn proof(miss_observation: bool, budget_failure: bool, restore_after_lkg: 
         key,
         calls: AtomicUsize::new(0),
     });
-    let mut dispatched = kernel
+    let first_dispatch = kernel
         .dispatch_promotion(
             &target,
             &operation,
@@ -483,8 +485,35 @@ async fn proof(miss_observation: bool, budget_failure: bool, restore_after_lkg: 
             authority.clone(),
             signer.clone(),
         )
-        .await
-        .unwrap();
+        .await;
+    // Failure diagnostics must run after the detached driver relinquishes its
+    // signer, not merely after the outer observer's timeout. Never retry it.
+    let quiesced = tokio::time::timeout(Duration::from_secs(2), async {
+        while Arc::strong_count(&signer) != 1 {
+            tokio::task::yield_now().await;
+        }
+    })
+    .await
+    .is_ok();
+    let diagnostic = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+        dispatch_observation::retain(
+            &root,
+            &db,
+            &observed,
+            &operation,
+            &first_dispatch,
+            signer.calls.load(Ordering::SeqCst),
+        );
+    }));
+    assert!(
+        quiesced,
+        "original dispatch driver did not retire: {first_dispatch:?}"
+    );
+    assert!(
+        diagnostic.is_ok(),
+        "dispatch diagnostic failed after original result: {first_dispatch:?}"
+    );
+    let mut dispatched = first_dispatch.unwrap();
     let receipt_deadline = tokio::time::Instant::now() + Duration::from_secs(20);
     while dispatched["result"]["state"] == "queued" {
         assert!(
@@ -524,6 +553,7 @@ async fn proof(miss_observation: bool, budget_failure: bool, restore_after_lkg: 
     temporary_peer.close().await;
     drop(device_session);
     drop(session);
+    drop(observed);
     drop(handler);
     tokio::time::timeout(Duration::from_secs(2), async {
         loop {
@@ -801,6 +831,8 @@ async fn proof(miss_observation: bool, budget_failure: bool, restore_after_lkg: 
 }
 #[path = "world_cold_surface.rs"]
 mod cold_surface;
+#[path = "world_dispatch_observation.rs"]
+mod dispatch_observation;
 #[path = "world_lifecycle_history.rs"]
 mod history;
 #[path = "world_lkg_restore.rs"]
@@ -808,7 +840,8 @@ mod restore;
 use history::healthy_history;
 
 struct Signer {
-    root: std::path::PathBuf,
+    store: Mutex<Store>,
+    authority: Authority,
     candidate: Mutex<Option<Candidate>>,
     sign: SignRequest,
     delegation: Delegation,
@@ -824,7 +857,7 @@ impl PromotionBoundary for Signer {
         assert_eq!(self.calls.fetch_add(1, Ordering::SeqCst), 0);
         assert_eq!(generation, self.sign.generation);
         assert_eq!(binding.base, self.sign.base);
-        let mut store = Store::open(self.root.join("kernel.db"))?;
+        let mut store = self.store.lock().map_err(|_| coglet_hub::Error::Denied)?;
         let snapshot = store.installed_promotion_snapshot(&self.sign.operation_id)?;
         let artifact = self
             .candidate
@@ -837,7 +870,7 @@ impl PromotionBoundary for Signer {
                 &self.sign,
                 &self.delegation,
                 &self.key,
-                &Authority::open(self.root.join("kernel.db"))?,
+                &self.authority,
                 || Some(NOW),
             )?;
         Ok(BoundaryIntent {
