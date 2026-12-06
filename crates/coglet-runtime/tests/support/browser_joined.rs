@@ -22,6 +22,8 @@ mod adapter_completion;
 mod face;
 #[path = "browser_joined_faults.rs"]
 mod faults;
+#[path = "browser_local_controls.rs"]
+mod local_controls;
 const INTENT: &str = include_str!("../../../../spec/catalogs/intent.catalog.v2.json");
 const BROWSER: &str =
     include_str!("../../../../apps/softmax-mac/Resources/Catalogs/browser.catalog.v1.json");
@@ -136,12 +138,23 @@ fn witness(
         generation: GRANT_GEN,
         expires: T0 + 100_000,
     };
-    authority.open_window(Duration::from_secs(30)).unwrap();
-    let invite = authority
-        .issue_invite(hub, Duration::from_secs(30), vec![grant.clone()])
-        .unwrap();
-    authority.enroll(hub, Some(&invite)).unwrap();
-    authority.provision_scope(hub, &scope, &grant).unwrap();
+    if authority.enroll(hub, None).is_err() {
+        authority.open_window(Duration::from_secs(30)).unwrap();
+        let invite = authority
+            .issue_invite(hub, Duration::from_secs(30), vec![grant.clone()])
+            .unwrap();
+        authority.enroll(hub, Some(&invite)).unwrap();
+        authority.provision_scope(hub, &scope, &grant).unwrap();
+    } else {
+        // The local fixture provided this exact target/method in the ORIGINAL
+        // enrollment. Do not mint or expand an existing peer's authority here.
+        authority
+            .authorize(hub, method, Some(&target), Some(T0), GRANT_GEN)
+            .unwrap();
+        authority
+            .authorize_scope(hub, &scope, &grant, Some(T0))
+            .unwrap();
+    }
     let d = Env::delegation_for(
         signer,
         &target,
@@ -506,6 +519,28 @@ async fn browser_installed_delivery_tests() {
         run_compiled_browser_case(Some(&json!({"phase":phase}))).await;
     }
 }
+/// Actual qualified Face/browser bytes and ordinary action ledgers on one
+/// Store, WITHOUT fixture peering ingress or invented second router identity.
+/// Browser responses and the authority enrollment remain explicit test fixtures;
+/// this is not RuntimeHost activation, native effects or live provider acceptance.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+#[ignore = "requires qualified compiled Face/browser; finite local WorkRouter topology"]
+async fn browser_local_work_router_tests() {
+    for control in [
+        "success",
+        "origin_revoke",
+        "executor_revoke",
+        "cancel",
+        "report_fence",
+    ] {
+        eprintln!("local WorkRouter control: {control}");
+        run_compiled_browser_case(Some(
+            &json!({"local":true,"with_face":true,"local_control":control}),
+        ))
+        .await;
+    }
+}
+
 /// IntentWorkAdmissionTests: actual signed compiled artifact, negotiated full
 /// capabilities and independently withheld per-operation grants.
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
@@ -612,8 +647,27 @@ async fn run_compiled_browser_case(fault: Option<&Value>) {
         std::env::var_os("COGLET_BROWSER_WORK_WASM").expect("compiled artifact required"),
     )
     .unwrap();
-    let mut env = Env::new(seed, Options::default()).await.unwrap();
     let with_face = fault.is_some_and(|c| c["with_face"] == true);
+    let local = fault.is_some_and(|c| c["local"] == true);
+    let origin_fixture_key = if with_face {
+        key(seed - 120, 3)
+    } else {
+        key(seed, 6)
+    };
+    let options = Options {
+        additional_grants: if local {
+            vec![Grant {
+                method: "hub.inbox".into(),
+                target: Some(format!("coglet:{}", origin_fixture_key.public())),
+                generation: GRANT_GEN,
+                expires: T0 + 100_000,
+            }]
+        } else {
+            vec![]
+        },
+        ..Options::default()
+    };
+    let mut env = Env::new(seed, options).await.unwrap();
     let face_mode = fault
         .and_then(|c| c["face_mode"].as_str())
         .unwrap_or("report");
@@ -763,13 +817,25 @@ async fn run_compiled_browser_case(fault: Option<&Value>) {
         },
         delegation_generation: DELEGATION_GEN,
     };
-    let hub_a = key(seed, 7).public();
-    let path_a = env.root.join("origin.sqlite");
+    let hub_a = if local {
+        env.hub.id()
+    } else {
+        key(seed, 7).public()
+    };
+    let path_a = if local {
+        path_b.clone()
+    } else {
+        env.root.join("origin.sqlite")
+    };
     let wa = witness(
         &path_a,
         &owner_key,
         hub_a,
-        key(seed, 8).public(),
+        if local {
+            env.endpoint.id()
+        } else {
+            key(seed, 8).public()
+        },
         "hub.inbox",
         DELEGATION_GEN,
     );
@@ -799,9 +865,23 @@ async fn run_compiled_browser_case(fault: Option<&Value>) {
         witness: WitnessPin::of(&wb),
         ..la.clone()
     };
-    peer(&mut a, &la);
-    peer(&mut b, &lb);
-    if face_mode != "missing-consumer" {
+    let (la, lb) = if local {
+        local_controls::pin_storage(&mut a, &path_a, &la.household, &wa, &wb, &registration);
+        let (o, e) = a
+            .work_browser_pin_local_pair(&la.household, &wa, &wb, &registration, &clock(110))
+            .unwrap();
+        assert!(
+            a.work_router_pin_link(&o).is_err(),
+            "ordinary remote link pinning still refuses self routes"
+        );
+        assert_eq!(a.peering_inbox_len().unwrap(), 0);
+        (o, e)
+    } else {
+        peer(&mut a, &la);
+        peer(&mut b, &lb);
+        (la, lb)
+    };
+    if !local && face_mode != "missing-consumer" {
         a.work_browser_pin_registration(&la, &wa, &registration, &clock(110))
             .unwrap();
     }
@@ -868,13 +948,7 @@ async fn run_compiled_browser_case(fault: Option<&Value>) {
         )
         .unwrap();
     assert!(admitted.accepted, "{admitted:?}");
-    // Authenticated ingress fixture: real route admission and inbox claim, but
-    // no claim that this direct local call exercises a remote transport.
     let route = json!({"method":"peer.route","correlation_id":id,"household":la.household,"sender":la.local_router,"receiver":la.remote_router,"origin":la.origin,"target":la.executor,"actor":la.send_actor,"capability":"intent.request","deadline":request["deadline"],"payload":request});
-    assert!(
-        coglet_hub::peering::validate_capability_payload("intent.request", &request).is_err(),
-        "public legacy validator must not upgrade from payload kind"
-    );
     let input = RouteAdmissionInput {
         mutual_enrollment: true,
         transport_peer_hub: la.local_router.clone(),
@@ -883,50 +957,83 @@ async fn run_compiled_browser_case(fault: Option<&Value>) {
         receiver_logical_now: Some(110),
         limits: PeeringLimits::default(),
     };
-    assert!(
-        b.peering_admit_route(&input, &route).is_err(),
-        "receiver needs its own authenticated installation pin"
-    );
-    assert_eq!(b.peering_inbox_len().unwrap(), 0);
-    let prepared = a
-        .peering_prepare_outbound_route(true, route.clone(), Some(0))
-        .unwrap();
-    assert_eq!(prepared.request, route);
-    a.work_router_begin_dispatch(
-        WorkRole::Origin,
-        id,
-        coglet_hub::work_router::MsgKind::Request,
-        true,
-        Some(0),
-        true,
-        &clock(110),
-    )
-    .unwrap()
-    .unwrap();
-    b.work_browser_pin_registration(&lb, &wb, &registration, &clock(110))
-        .unwrap();
-    let original_pin = a.work_browser_request_pin(&wa, id, &clock(110)).unwrap();
-    b.work_browser_pin_origin_request(&lb, &wb, &original_pin, &clock(110))
-        .unwrap();
-    assert_eq!(
-        b.peering_admit_route(
-            &RouteAdmissionInput {
-                mutual_enrollment: true,
-                transport_peer_hub: la.local_router.clone(),
-                local_router_hub: la.remote_router.clone(),
-                authority_current: true,
-                receiver_logical_now: Some(110),
-                limits: PeeringLimits::default()
-            },
-            &route
+    if local {
+        local_controls::request_storage(&mut a, &path_a, &wa, id);
+        let receipt = a.work_browser_local_admit(&wa, id, &clock(110)).unwrap();
+        assert_eq!(receipt.state, "claimed");
+        assert_eq!(
+            b.work_router_state(WorkRole::Executor, id)
+                .unwrap()
+                .as_deref(),
+            Some("claimed")
+        );
+        let historical = b.work_browser_local_admit(&wa, id, &clock(110)).unwrap();
+        assert_eq!(historical, receipt);
+        assert!(
+            a.work_router_begin_dispatch(
+                WorkRole::Origin,
+                id,
+                coglet_hub::work_router::MsgKind::Request,
+                true,
+                Some(0),
+                true,
+                &clock(110)
+            )
+            .is_err()
+        );
+        assert_eq!(a.peering_inbox_len().unwrap(), 0);
+    } else {
+        // Authenticated ingress fixture: real route admission and inbox claim, but
+        // no claim that this direct local call exercises a remote transport.
+        assert!(
+            coglet_hub::peering::validate_capability_payload("intent.request", &request).is_err(),
+            "public legacy validator must not upgrade from payload kind"
+        );
+        assert!(
+            b.peering_admit_route(&input, &route).is_err(),
+            "receiver needs its own authenticated installation pin"
+        );
+        assert_eq!(b.peering_inbox_len().unwrap(), 0);
+        let prepared = a
+            .peering_prepare_outbound_route(true, route.clone(), Some(0))
+            .unwrap();
+        assert_eq!(prepared.request, route);
+        a.work_router_begin_dispatch(
+            WorkRole::Origin,
+            id,
+            coglet_hub::work_router::MsgKind::Request,
+            true,
+            Some(0),
+            true,
+            &clock(110),
         )
-        .unwrap()["method"],
-        "peer.accepted"
-    );
-    assert_eq!(
-        b.work_router_ingest_inbox(true).unwrap(),
-        Ingested::Request(id.into())
-    );
+        .unwrap()
+        .unwrap();
+        b.work_browser_pin_registration(&lb, &wb, &registration, &clock(110))
+            .unwrap();
+        let original_pin = a.work_browser_request_pin(&wa, id, &clock(110)).unwrap();
+        b.work_browser_pin_origin_request(&lb, &wb, &original_pin, &clock(110))
+            .unwrap();
+        assert_eq!(
+            b.peering_admit_route(
+                &RouteAdmissionInput {
+                    mutual_enrollment: true,
+                    transport_peer_hub: la.local_router.clone(),
+                    local_router_hub: la.remote_router.clone(),
+                    authority_current: true,
+                    receiver_logical_now: Some(110),
+                    limits: PeeringLimits::default()
+                },
+                &route
+            )
+            .unwrap()["method"],
+            "peer.accepted"
+        );
+        assert_eq!(
+            b.work_router_ingest_inbox(true).unwrap(),
+            Ingested::Request(id.into())
+        );
+    }
     {
         let mut service = shared.lock().unwrap();
         service.managed_start().unwrap();
@@ -977,6 +1084,62 @@ async fn run_compiled_browser_case(fault: Option<&Value>) {
                     .check_admission_failure("permission_denied");
             }
             return;
+        }
+        if local {
+            if let Some(control) = fault.and_then(|c| c["local_control"].as_str()) {
+                if matches!(control, "origin_revoke" | "executor_revoke" | "cancel") {
+                    if control == "cancel" {
+                        // No runtime assignment was admitted yet, so there is
+                        // no browser publication to retire. This control proves
+                        // the ordinary cancel prevents later assignment only.
+                        assert!(service.browser_assignment_receipt(id).is_err());
+                        let mut cancel = request.clone();
+                        for key in ["kind", "app", "text"] {
+                            cancel.as_object_mut().unwrap().remove(key);
+                        }
+                        let cancel_act = json!({"grant_epoch":1,"action":{"id":"ed".repeat(16),
+                            "coglet":owner,"capability":"intent.cancel","args":cancel,
+                            "deadline":30_000_000,"correlation_id":correlation}});
+                        assert!(
+                            a.work_adapter_act(
+                                &origin_surface,
+                                &wa,
+                                &cancel_act,
+                                &AdapterNow {
+                                    adapter_us: Some(120),
+                                    work: clock(120)
+                                }
+                            )
+                            .unwrap()
+                            .accepted
+                        );
+                        assert!(a.work_router_cancel_flag(WorkRole::Origin, id).unwrap());
+                        assert!(b.work_router_cancel_flag(WorkRole::Executor, id).unwrap());
+                    } else {
+                        // Authority removal uses a separate actual SQLite
+                        // connection. No cached startup registration is a lease.
+                        let db = rusqlite::Connection::open(&path_a).unwrap();
+                        let target = if control == "origin_revoke" {
+                            &wa.target
+                        } else {
+                            &wb.target
+                        };
+                        assert_eq!(db.execute("DELETE FROM proto_grants WHERE peer=?1 AND target=?2 AND method=?3",
+                            rusqlite::params![wa.hub.to_string(),target,if control=="origin_revoke" {"hub.inbox"} else {"hub.start"}]).unwrap(),1);
+                    }
+                    assert!(
+                        b.work_browser_assign_for(&wb, id, true, || Ok((
+                            clock(120),
+                            service
+                                .browser_execution_readiness(&registration, &router, &browser, 120)
+                                .map_err(|_| coglet_hub::Error::Denied)?
+                        )))
+                        .is_err()
+                    );
+                    assert!(service.browser_assignment_receipt(id).is_err());
+                    return;
+                }
+            }
         }
         let assigned = b
             .work_browser_assign_for(&wb, id, true, || {
@@ -1727,30 +1890,84 @@ async fn run_compiled_browser_case(fault: Option<&Value>) {
             completion_receipt.receipt["correlation_id"],
             complete["correlation_id"]
         );
-        // Same-process opaque import above is the only evidence bridge used here.
-        // The ordinary peer report alone carries no snapshot or new evidence field.
-        let report_route = json!({"method":"peer.route","correlation_id":"e".repeat(32),"household":la.household,
+        if local {
+            local_controls::report_storage(&mut a, &path_a, &wa, id, || {
+                Ok((
+                    clock(205),
+                    service
+                        .browser_work_readiness(&registration, &router, &browser, id, 205)
+                        .map_err(|_| coglet_hub::Error::Denied)?,
+                ))
+            });
+            if fault.is_some_and(|c| c["local_control"] == "report_fence") {
+                let mut calls = 0;
+                assert!(
+                    a.work_browser_local_report(&wa, id, || {
+                        calls += 1;
+                        if calls == 2 {
+                            service.fence_browser_work(id).unwrap();
+                        }
+                        Ok((
+                            clock(205),
+                            service
+                                .browser_work_readiness(&registration, &router, &browser, id, 205)
+                                .map_err(|_| coglet_hub::Error::Denied)?,
+                        ))
+                    })
+                    .is_err()
+                );
+                assert_eq!(calls, 2);
+                let db = rusqlite::Connection::open(&path_a).unwrap();
+                let absent:bool=db.query_row("SELECT terminal IS NULL FROM work_router_items WHERE role='origin' AND request=?1",[id],|r|r.get(0)).unwrap();
+                assert!(absent, "final runtime fence rolls back local terminal");
+                return;
+            }
+            assert!(
+                a.work_browser_local_report(&wa, id, || Ok((
+                    clock(205),
+                    service
+                        .browser_work_readiness(&registration, &router, &browser, id, 205)
+                        .map_err(|_| coglet_hub::Error::Denied)?
+                )))
+                .unwrap()
+            );
+            assert!(
+                !a.work_browser_local_report(&wa, id, || Ok((
+                    clock(205),
+                    service
+                        .browser_work_readiness(&registration, &router, &browser, id, 205)
+                        .map_err(|_| coglet_hub::Error::Denied)?
+                )))
+                .unwrap(),
+                "historical report is audit-only"
+            );
+            assert_eq!(a.peering_inbox_len().unwrap(), 0);
+        } else {
+            // Same-process opaque import above is the only evidence bridge used here.
+            // The ordinary peer report alone carries no snapshot or new evidence field.
+            let report_route = json!({"method":"peer.route","correlation_id":"e".repeat(32),"household":la.household,
         "sender":la.remote_router,"receiver":la.local_router,"origin":la.executor,"target":la.origin,
         "actor":la.recv_actor,"capability":"intent.report","deadline":30_000_000,"payload":complete["args"]});
-        let report_input = RouteAdmissionInput {
-            mutual_enrollment: true,
-            transport_peer_hub: la.remote_router.clone(),
-            local_router_hub: la.local_router.clone(),
-            authority_current: true,
-            receiver_logical_now: Some(205),
-            limits: PeeringLimits::default(),
-        };
-        assert_eq!(
-            a.peering_admit_route(&report_input, &report_route).unwrap()["method"],
-            "peer.accepted"
-        );
-        assert_eq!(
-            a.work_router_ingest_inbox(true).unwrap(),
-            Ingested::Report {
-                request: id.into(),
-                terminal: true
-            }
-        );
+            let report_input = RouteAdmissionInput {
+                mutual_enrollment: true,
+                transport_peer_hub: la.remote_router.clone(),
+                local_router_hub: la.local_router.clone(),
+                authority_current: true,
+                receiver_logical_now: Some(205),
+                limits: PeeringLimits::default(),
+            };
+            assert_eq!(
+                a.peering_admit_route(&report_input, &report_route).unwrap()["method"],
+                "peer.accepted"
+            );
+            assert_eq!(
+                a.work_router_ingest_inbox(true).unwrap(),
+                Ingested::Report {
+                    request: id.into(),
+                    terminal: true
+                }
+            );
+        }
         let report = a
             .work_browser_take_report(&wa, id, true, &clock(205), || {
                 Ok((

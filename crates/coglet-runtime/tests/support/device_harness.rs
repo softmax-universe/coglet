@@ -183,6 +183,9 @@ struct Options {
     /// Provision extra identities (other ticket, no ticket, other actor, narrow
     /// ticket) for hub.receipt cross-identity tests.
     extra_scopes: bool,
+    /// Explicit test-only enrollment grants for a second signed local runtime.
+    /// They must be present in the ORIGINAL enrollment; invitations cannot expand it.
+    additional_grants: Vec<Grant>,
 }
 impl Default for Options {
     fn default() -> Self {
@@ -200,6 +203,7 @@ impl Default for Options {
             pin_delegation_generation: DELEGATION_GEN,
             native_schedule: NATIVE,
             extra_scopes: false,
+            additional_grants: vec![],
         }
     }
 }
@@ -289,6 +293,7 @@ impl Env {
                     expires: T0 + 100_000,
                     generation: GRANT_GEN,
                 })
+                .chain(options.additional_grants.iter().cloned())
                 .collect();
             let invite =
                 authority.issue_invite(hub.id(), Duration::from_secs(30), grants.clone())?;

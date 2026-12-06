@@ -63,6 +63,47 @@ pub(super) fn check_retained(
     }
     Ok(())
 }
+// Only the same-Store composition can call this, while it owns both the
+// original admitted adapter record and the executor reservation writer.
+pub(in crate::work_router) fn local_retain_origin_pin(
+    tx: &Transaction<'_>,
+    origin: &WorkLink,
+    executor: &WorkLink,
+    request: &Value,
+    request_digest: &str,
+    correlation: &str,
+) -> Result<()> {
+    let o = origin.id()?;
+    let e = executor.id()?;
+    let b = binding(tx, &o)?;
+    let reg = registration(tx, &o, &b)?;
+    if binding(tx, &e)? != b
+        || registration(tx, &e, &b)? != reg
+        || request_digest != digest(request)?
+        || request["kind"] != "do"
+        || request["owner"] != origin.owner
+        || request["executor"] != executor.executor
+    {
+        return Err(Error::Denied);
+    }
+    let n: i64 = tx.query_row("SELECT COUNT(*) FROM work_browser_origin_pins", [], |r| {
+        r.get(0)
+    })?;
+    if n >= MAX_ITEMS {
+        return Err(Error::Full);
+    }
+    let body = json!({"tuple":tuple(request)?,"digest":request_digest,
+        "binding":b,"registration":reg,"correlation":correlation});
+    if tx.execute(
+        "INSERT INTO work_browser_origin_pins VALUES(?1,?2,?3)",
+        params![e, field(request, "request")?, serde_json::to_string(&body)?],
+    )? != 1
+    {
+        return Err(Error::Unavailable);
+    }
+    Ok(())
+}
+
 impl Store {
     /// Observe the actual admitted origin generation/artifact under its current
     /// Witness and writer. This immutable metadata is not a current effect lease.

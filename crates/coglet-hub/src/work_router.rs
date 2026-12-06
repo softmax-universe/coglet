@@ -45,6 +45,7 @@ use sha2::{Digest, Sha256};
 mod adapter;
 mod browser;
 mod browser_delivery;
+mod browser_local;
 mod browser_receiver;
 pub use browser::BrowserRequestPin;
 pub(crate) use browser::validate_peering_intent;
@@ -327,6 +328,7 @@ pub(crate) fn initialize(db: &Connection) -> Result<()> {
     memory_executor::initialize(db)?;
     browser::initialize(db)?;
     browser_delivery::initialize(db)?;
+    browser_local::initialize(db)?;
     Ok(())
 }
 
@@ -427,6 +429,7 @@ fn check_witness(
         w.delegation_generation,
         now_unix,
     )?;
+    browser_local::check_authority_for_pin(tx, pin, now_unix)?;
     Ok(())
 }
 fn guard_item(tx: &Transaction<'_>, role: WorkRole, request: &str) -> Result<(Item, WorkLink)> {
@@ -935,6 +938,9 @@ impl Store {
                 .db
                 .transaction_with_behavior(TransactionBehavior::Immediate)?;
             let (item, link) = guard_item(&tx, role, request)?;
+            if browser_local::pair(&tx, &link)?.is_some() {
+                return Err(Error::Denied);
+            }
             check_witness(&tx, &link.witness, None, now.unix_s)?;
             if kind == MsgKind::Report && browser::contains(&tx, role, request)? {
                 // No public generic materialization seam may return browser
@@ -1497,14 +1503,20 @@ impl Store {
             browser::check_readiness(&tx, WorkRole::Executor, request, &readiness, &now)?;
         }
         check_witness(&tx, &link.witness, consumer, now.unix_s)?;
-        crate::peering::authorize_disclosure_in(
-            &tx,
-            &inbound_pin(&link, false),
-            &link.recv_actor,
-            link.recv_ticket.as_deref(),
-            private_claim(&link).as_ref(),
-            authority_current,
-        )?;
+        if browser_local::pair(&tx, &link)?.is_none() {
+            crate::peering::authorize_disclosure_in(
+                &tx,
+                &inbound_pin(&link, false),
+                &link.recv_actor,
+                link.recv_ticket.as_deref(),
+                private_claim(&link).as_ref(),
+                authority_current,
+            )?;
+        } else if !browser_work || consumer.is_none() {
+            // The local exception is only for the actual browser receiver;
+            // generic WorkRouter assignment must not select another trust model.
+            return Err(Error::Denied);
+        }
         let fresh = observe(&tx)?;
         if fresh.unix_s < now.unix_s || fresh.logical_us < now.logical_us {
             return Err(Error::DeadlineExceeded);
@@ -1673,6 +1685,7 @@ fn cancel_tx(
     if tuple(&req)? != *cancel {
         return Err(Error::Denied);
     }
+    browser_local::cancel_executor_in(tx, &link, &id, cancel)?;
     if !item.live() {
         if browser::contains(tx, WorkRole::Origin, &id)? && !item.cancel {
             // Preserve terminal evidence, but fence any report not yet exposed.
@@ -1858,6 +1871,9 @@ fn apply_inner(tx: &Transaction<'_>, s: &StagedItem) -> Result<Ingested> {
         }
     }
     let (link_id, link) = matched.ok_or(Error::Denied)?;
+    if browser_local::pair(tx, &link)?.is_some() {
+        return Err(Error::Denied);
+    }
     browser::validate(tx, &link_id, &s.capability, &s.payload).map_err(|e| {
         // Remote missing installation is a bounded semantic refusal, not a local
         // receipt-write failure which would retain a poison inbox head forever.
