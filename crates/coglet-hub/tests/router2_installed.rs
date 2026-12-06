@@ -405,15 +405,6 @@ async fn exercise(implementation: &str) {
             std::fs::write(root.path().join("source/guest.wat"), changed).unwrap();
             assert_ne!(source_tree(&root.path().join("source")), tree);
         }
-        // A refused negative cannot qualify merely because protected CI/key
-        // acquisition was unavailable. The exact configured Builder must load
-        // successfully before the operator sees the request. No dev fallback.
-        let recipe = executor.recipes[0].clone();
-        tokio::task::spawn_blocking(move || {
-            coglet_hub::build::Builder::new(recipe.target, recipe.profile).unwrap();
-        })
-        .await
-        .unwrap();
         Some(protected::baseline(&router, root.path()))
     } else {
         None

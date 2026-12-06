@@ -71,7 +71,15 @@ pin substitution changes only the configured expected rewritten digest to a
 valid but different digest. Neither changes the incoming local-1 request. Both
 use the real receiving `Builder::new` protected acquisition path. The source
 case stops before rewrite; the output-pin case reaches actual rewrite and exact
-output admission. These are admission controls, not a malicious transform tool,
+output admission. The live bridge requires read-only Linux `strace` evidence
+from the actual isolated operator process: source opens after readiness and
+before the fixture reads the forwarded request, plus successful authenticated
+transform source-check and rewrite children for the output-pin negative. A CI
+acquisition failure cannot qualify merely by returning the same refusal code.
+Only `openat`, `execve`, and `exit_group` are traced, with no read/write buffers or
+environment values. Parser-unit traces are controls, not live evidence. Tracing
+is required only for these two negative cases; the positive native guest and its
+deadlines are unchanged. These are admission controls, not a malicious transform tool,
 post-signature substitution, richer journal/trap replay or installed promotion.
 
 After the actual operator returns its complete canonical rejected receipt, the

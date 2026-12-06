@@ -6,7 +6,7 @@ peer_roles = ["operator"]
 transport = "stdio"
 command = ["python3", "crates/coglet-mock/router2_operator_peer.py"]
 ready_line = "COGLET_OPERATOR_READY"
-connect_timeout_ms = 125000
+connect_timeout_ms = 20000
 finish_on_eof = true
 [implementations.fixtures."hub2-publication.protected-initial-deploy".env]
 COGLET_FIXTURE_IMPLEMENTATION = "reference"
@@ -27,7 +27,7 @@ peer_roles = ["operator"]
 transport = "stdio"
 command = ["python3", "crates/coglet-mock/router2_operator_peer.py"]
 ready_line = "COGLET_OPERATOR_READY"
-connect_timeout_ms = 125000
+connect_timeout_ms = 20000
 finish_on_eof = true
 [implementations.fixtures."hub2-publication.protected-initial-deploy".env]
 COGLET_FIXTURE_IMPLEMENTATION = "mock"

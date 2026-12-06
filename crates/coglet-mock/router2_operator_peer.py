@@ -10,6 +10,7 @@ import json
 import os
 from pathlib import Path
 import shutil
+import signal
 import socket
 import struct
 import subprocess
@@ -19,7 +20,9 @@ import time
 
 ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT / "conformance"))
+sys.path.insert(0, str(Path(__file__).resolve().parent))
 from wire import decode, encode
+from router2_publication_probe import verify_trace
 
 
 def read_exact(stream, count):
@@ -66,7 +69,13 @@ def bridge(reader, writer, path, root):
     (root / "operator-eof").touch()
 
 
+def interrupted(signum, _frame):
+    # Harness cancellation must retire the tracer AND real receiver process.
+    raise SystemExit(128 + signum)
+
+
 def main():
+    signal.signal(signal.SIGTERM, interrupted)
     implementation = os.environ["COGLET_FIXTURE_IMPLEMENTATION"]
     if implementation not in ("reference", "mock"):
         raise ValueError("unknown implementation")
@@ -85,13 +94,20 @@ def main():
     success = False
     try:
         with (root / "child.log").open("wb") as log:
-            child = subprocess.Popen([str(exe), "--exact", test, "--nocapture"],
+            command = [str(exe), "--exact", test, "--nocapture"]
+            negative = case != "protected-initial-deploy"
+            if negative:
+                tracer = shutil.which("strace")
+                if not tracer:
+                    raise RuntimeError("strace required for actual refusal-phase proof")
+                command = [tracer, "-f", "-qq", "-yy", "-s", "4096", "-e",
+                           "trace=openat,execve,exit_group", "-o", str(root / "process.trace"),
+                           "--", *command]
+            child = subprocess.Popen(command,
                 env={**os.environ, "COGLET_ROUTER2_INSTALLED_CHILD": test,
                      "COGLET_ROUTER2_INSTALLED_ROOT": str(root),
-                     "COGLET_ROUTER2_OPERATOR_WIRE": "1"}, stdout=log, stderr=log)
-            # Refusal fixtures first require successful real protected config
-            # acquisition, so missing CI cannot masquerade as source refusal.
-            deadline = time.monotonic() + 120
+                     "COGLET_ROUTER2_OPERATOR_WIRE": "1"}, stdout=log, stderr=log, start_new_session=True)
+            deadline = time.monotonic() + 15
             ready = root / "operator-ready"
             while not ready.exists():
                 if child.poll() is not None:
@@ -103,6 +119,11 @@ def main():
             bridge(sys.stdin.buffer, sys.stdout.buffer, Path(ready.read_text()), root)
             status = child.wait(timeout=30)
             output = (root / "child.log").read_text()
+            if status or f"test {test} ... ok" not in output.splitlines():
+                raise RuntimeError(f"fixture/oracles failed: exit={status}\n{output}")
+            if negative:
+                proof = verify_trace((root / "process.trace").read_text(), str(root), case)
+                (root / "phase-proof.json").write_text(json.dumps(proof))
             if target := os.environ.get("COGLET_ROUTER2_PUBLICATION_DIR"):
                 target = (Path(target) / implementation if case == "protected-initial-deploy"
                           else Path(target) / case / implementation)
@@ -112,12 +133,16 @@ def main():
                     shutil.copyfile(root / name, target / name)
                 for name in ("guest.wat", "manifest.json"):
                     shutil.copyfile(root / "source-retired" / name, target / name)
-            if status or f"test {test} ... ok" not in output.splitlines():
-                raise RuntimeError(f"fixture/oracles failed: exit={status}\n{output}")
+                if negative:
+                    for name in ("process.trace", "phase-proof.json"):
+                        shutil.copyfile(root / name, target / name)
             success = True
     finally:
         if child is not None and child.poll() is None:
-            child.kill()
+            try:
+                os.killpg(child.pid, signal.SIGKILL)
+            except ProcessLookupError:
+                pass
             child.wait()
         if success:
             shutil.rmtree(root)

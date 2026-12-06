@@ -25,6 +25,7 @@ def load(name):
 
 peer = load("router2_operator_peer")
 runner = load("run_router2_publication")
+probe = load("router2_publication_probe")
 
 
 class OperatorBridgeTests(unittest.TestCase):
@@ -67,6 +68,44 @@ class OperatorBridgeTests(unittest.TestCase):
                 with self.assertRaises((EOFError, ValueError)):
                     peer.bridge(io.BytesIO(data), io.BytesIO(), root / "absent", root)
                 self.assertFalse((root / "operator-eof").exists())
+
+
+class ProbeParserTests(unittest.TestCase):
+    # Parser controls only; actual syscall traces are required by the live lane.
+    ROOT = "/owned/fixture"
+    BEGIN = '10 openat(AT_FDCWD, "/owned/fixture/operator-ready", O_WRONLY|O_CREAT, 0666) = 8</owned/fixture/operator-ready>'
+    END = '10 openat(AT_FDCWD, "/owned/fixture/operator-request.json", O_RDONLY|O_CLOEXEC) = 8</owned/fixture/operator-request.json>'
+    OPENS = ['11 openat(5</owned/fixture/source>, "guest.wat", O_RDONLY|O_NOFOLLOW|O_CLOEXEC) = 6</owned/fixture/source/guest.wat>',
+             '11 openat(5</owned/fixture/source>, "manifest.json", O_RDONLY|O_NOFOLLOW|O_CLOEXEC) = 6</owned/fixture/source/manifest.json>']
+    TOOLS = ['12 execve("/owned/tool/coglet-transform", ["/owned/tool/coglet-transform", "--source"], 0xabc /* 0 vars */) = 0',
+             '12 exit_group(0) = ?',
+             '13 execve("/owned/tool/coglet-transform", ["/owned/tool/coglet-transform"], 0xabc /* 0 vars */) = 0',
+             '13 exit_group(0) = ?']
+
+    def test_actual_interval_and_transform_success_required(self):
+        for case, tools in (("protected-source-substitution", []),
+                            ("protected-output-pin-substitution", self.TOOLS)):
+            lines = [self.BEGIN, *self.OPENS, *tools, self.END]
+            good = "\n".join(lines)
+            proof = probe.verify_trace(good, self.ROOT, case)
+            self.assertTrue(proof["actual_operator_protected_load_reached_compile"])
+            for index in range(len(lines)):
+                with self.subTest(case=case, missing=index), self.assertRaises(ValueError):
+                    probe.verify_trace("\n".join(lines[:index] + lines[index + 1:]), self.ROOT, case)
+        for text in ("\n".join([*self.OPENS, self.BEGIN, self.END]),
+                     "\n".join([self.BEGIN, self.END, *self.OPENS])):
+            with self.assertRaises(ValueError):
+                probe.verify_trace(text, self.ROOT, "protected-source-substitution")
+        output = "\n".join([self.BEGIN, *self.OPENS, *self.TOOLS, self.END])
+        for bad in (output.replace("exit_group(0)", "exit_group(1)"),
+                    output.replace(" = 0", " = -1 ENOENT"),
+                    output.replace('"--source"', '"not-source"')):
+            with self.assertRaises(ValueError):
+                probe.verify_trace(bad, self.ROOT, "protected-output-pin-substitution")
+        with self.assertRaises(ValueError):
+            probe.verify_trace(output, self.ROOT, "protected-source-substitution")
+        with self.assertRaises(ValueError):
+            probe.verify_trace(output, self.ROOT, "unknown")
 
 
 class RegistryTests(unittest.TestCase):
