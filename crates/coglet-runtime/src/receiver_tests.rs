@@ -1,4 +1,6 @@
 use super::*;
+#[path = "receiver_incoming_tests.rs"]
+mod incoming;
 
 #[cfg(feature = "native-engine")]
 #[path = "detached_logs_tests.rs"]

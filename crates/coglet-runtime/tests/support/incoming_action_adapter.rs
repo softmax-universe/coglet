@@ -3,6 +3,14 @@
 use super::*;
 use std::io::{Read, Write};
 use std::os::{fd::AsRawFd, unix::net::UnixStream};
+#[path = "incoming_action_configured.rs"]
+mod configured;
+#[path = "incoming_action_controls.rs"]
+mod controls;
+#[path = "incoming_action_pressure.rs"]
+mod pressure;
+#[path = "incoming_action_relay_tests.rs"]
+mod relay_tests;
 
 async fn action_env(seed: u8, reference: bool) -> Env {
     let mut options = Options {
@@ -11,10 +19,24 @@ async fn action_env(seed: u8, reference: bool) -> Env {
     };
     options
         .delegation_methods
-        .extend(["hub.actions", "manage.read"]);
+        .extend(["hub.actions", "hub.events", "hub.cancel", "manage.read"]);
     let mut env = Env::new_listener(seed, options, reference).await.unwrap();
     env.retire_handler().await;
     env.config.grants = json!({"coglet":env.coglet,"operations":["expression.set_expression"],"resources":["display.face"]});
+    if std::env::var_os("COGLET_INCOMING_CONFIGURED").is_some() {
+        let root = std::fs::File::open(&env.root).unwrap();
+        let socket = PathBuf::from(format!("/proc/self/fd/{}/ad/s", root.as_raw_fd()));
+        let binding = env.root.join("adapter-binding.json");
+        std::fs::write(&binding, serde_json::to_vec(&json!({"surface":format!("surface:{}", "bc".repeat(32)),"permitted_coglets":[env.coglet]})).unwrap()).unwrap();
+        env.config.adapter = Some(
+            serde_json::from_value(json!({
+                "socket":socket,"binding":binding,"uid":unsafe { libc::geteuid() },
+                "coglet":env.coglet,"grants":null
+            }))
+            .unwrap(),
+        );
+        env._adapter_root = Some(root);
+    }
     env.reopen_handler(false).await;
     let bundle = env.bundle_guest(1, None, &[], WASM_WAT, 10000);
     assert_eq!(env.push(&bundle).await["type"], "reply");
@@ -38,7 +60,7 @@ async fn action_env(seed: u8, reference: bool) -> Env {
 
 struct Adapter {
     stream: UnixStream,
-    job: std::thread::JoinHandle<()>,
+    job: Option<std::thread::JoinHandle<()>>,
     _root: std::fs::File,
     surface: String,
 }
@@ -47,7 +69,12 @@ impl Adapter {
         let root = std::fs::File::open(&env.root).unwrap();
         // Linux fd-relative spelling keeps the Unix pathname bounded without
         // placing state outside this test's private scratch directory.
-        let path = PathBuf::from(format!("/proc/self/fd/{}/ad/s", root.as_raw_fd()));
+        let path = env
+            .config
+            .adapter
+            .as_ref()
+            .map(|a| a.socket.clone())
+            .unwrap_or_else(|| PathBuf::from(format!("/proc/self/fd/{}/ad/s", root.as_raw_fd())));
         let surface = format!("surface:{}", "bc".repeat(32));
         let service = env
             .handler
@@ -55,20 +82,41 @@ impl Adapter {
             .unwrap()
             .share_service(&env.coglet)
             .unwrap();
-        let listener = coglet_runtime::socket::SurfaceListener::bind(
-            &path,
-            unsafe { libc::geteuid() },
-            coglet_runtime::SurfaceBinding::new(surface.clone(), vec![env.coglet.clone()]).unwrap(),
-        )
-        .unwrap()
-        .with_service(service)
-        .unwrap();
-        let job = std::thread::spawn(move || {
-            if let Err(error) = listener.serve_one() {
-                eprintln!("test adapter listener: {error}");
+        let job = if env.config.adapter.is_some() {
+            None
+        } else {
+            let listener = coglet_runtime::socket::SurfaceListener::bind(
+                &path,
+                unsafe { libc::geteuid() },
+                coglet_runtime::SurfaceBinding::new(surface.clone(), vec![env.coglet.clone()])
+                    .unwrap(),
+            )
+            .unwrap()
+            .with_service(service)
+            .unwrap();
+            let job = std::thread::spawn(move || {
+                if let Err(error) = listener.serve_one() {
+                    eprintln!("test adapter listener: {error}");
+                }
+            });
+            Some(job)
+        };
+        let started = std::time::Instant::now();
+        let stream = loop {
+            match UnixStream::connect(&path) {
+                Ok(stream) => break stream,
+                Err(error)
+                    if started.elapsed() < Duration::from_secs(5)
+                        && matches!(
+                            error.kind(),
+                            std::io::ErrorKind::NotFound | std::io::ErrorKind::ConnectionRefused
+                        ) =>
+                {
+                    std::thread::sleep(Duration::from_millis(5))
+                }
+                Err(error) => panic!("configured adapter connect: {error}"),
             }
-        });
-        let stream = UnixStream::connect(path).unwrap();
+        };
         stream
             .set_read_timeout(Some(Duration::from_secs(5)))
             .unwrap();
@@ -112,7 +160,9 @@ impl Adapter {
     }
     fn close(self) {
         drop(self.stream);
-        self.job.join().unwrap();
+        if let Some(job) = self.job {
+            job.join().unwrap();
+        }
     }
 }
 fn remote_action(env: &mut Env, id: u64) -> Value {
@@ -180,6 +230,11 @@ async fn action_positive(seed: u8, reference: bool) {
         "applied"
     );
     tokio::task::block_in_place(|| adapter.close());
+    if env.config.adapter.is_some() {
+        // Configured listeners are process-lifetime owners. The parent reaps
+        // this finite child instead of pretending handler drop stops them.
+        return;
+    }
     env.restart_handler().await;
     assert_eq!(env.call(original).await, reply);
     let service = env

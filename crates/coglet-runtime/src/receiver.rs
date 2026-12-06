@@ -266,7 +266,14 @@ impl RuntimeService {
             .as_str()
             .ok_or("invalid_argument")?;
         let action = &request["params"]["action"];
-        if let Some(saved) = self.state.receiver.rejected_actions.get(id) {
+        let canonical = self
+            .state
+            .receiver
+            .incoming_action_aliases
+            .get(id)
+            .map(String::as_str)
+            .unwrap_or(id);
+        if let Some(saved) = self.state.receiver.rejected_actions.get(canonical) {
             return if receiver_intent(&saved.request)? == receiver_intent(request)? {
                 Ok(Some(saved.accept.clone()))
             } else {
@@ -283,13 +290,22 @@ impl RuntimeService {
         {
             return Err("conflict".into());
         }
-        for saved in self.state.receiver.rejected_actions.values() {
+        for (canonical, saved) in &self.state.receiver.rejected_actions {
             if saved.request["params"]["action"]["id"] == action["id"] {
-                return if receiver_intent(&saved.request)? == receiver_intent(request)? {
-                    Ok(Some(saved.accept.clone()))
-                } else {
-                    Err("conflict".into())
-                };
+                if receiver_intent(&saved.request)? != receiver_intent(request)? {
+                    return Err("conflict".into());
+                }
+                if self.state.receiver.ledger_len() >= LEDGER_LIMIT {
+                    return Err("resource_exhausted".into());
+                }
+                let accept = saved.accept.clone();
+                let mut next = self.state.clone();
+                next.receiver
+                    .incoming_action_aliases
+                    .insert(id.into(), canonical.clone());
+                Self::incoming_capacity(&next)?;
+                self.commit_receiver(next)?;
+                return Ok(Some(accept));
             }
         }
         if self.state.receiver.ledger_len() >= LEDGER_LIMIT {
@@ -311,6 +327,7 @@ impl RuntimeService {
                 accept: accept.clone(),
             },
         );
+        Self::incoming_capacity(&next)?;
         self.commit_receiver(next)?;
         Ok(Some(accept))
     }
@@ -705,6 +722,9 @@ impl RuntimeService {
         actor: &str,
         ticket: Option<&str>,
     ) -> Result<(ServiceState, Value)> {
+        if let Some(result) = self.stage_incoming_action_cancel(id, actor, ticket)? {
+            return Ok(result);
+        }
         let saved = self
             .state
             .receiver

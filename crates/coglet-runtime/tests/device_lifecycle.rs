@@ -265,6 +265,7 @@ struct Env {
     trap: Trap,
     hub: MockHub,
     _reference_listener: Option<incoming_listener::Backend>,
+    _adapter_root: Option<std::fs::File>,
     hub_key: SecretKey,
     coglet_key: SecretKey,
     coglet: String,
@@ -436,9 +437,9 @@ impl Env {
         };
         let (device_session, session, serve) = match &reference_listener {
             Some(reference) => {
-                incoming_listener::attach_reference(reference, &endpoint, &handler).await?
+                incoming_listener::attach_reference(reference, &endpoint, &handler, &coglet).await?
             }
-            None => attach(&hub, &endpoint, &handler).await?,
+            None => attach(&hub, &endpoint, &handler, Some(&coglet)).await?,
         };
         Ok(Self {
             _dir: dir,
@@ -448,6 +449,7 @@ impl Env {
             trap,
             hub,
             _reference_listener: reference_listener,
+            _adapter_root: None,
             hub_key,
             coglet_key,
             coglet,
@@ -745,17 +747,29 @@ async fn attach(
     hub: &MockHub,
     endpoint: &Endpoint,
     handler: &DeviceHandler,
+    target: Option<&str>,
 ) -> Result<(Session, Session, JoinHandle<()>)> {
     let invite = hub
         .invite(
             endpoint.id(),
             Duration::from_secs(60),
-            vec![Grant {
+            std::iter::once(Grant {
                 method: "hub.health".into(),
                 target: None,
                 expires: u64::MAX,
                 generation: 0,
-            }],
+            })
+            .chain(target.into_iter().flat_map(|target| {
+                ["hub.actions", "hub.events"]
+                    .into_iter()
+                    .map(move |method| Grant {
+                        method: method.into(),
+                        target: Some(target.into()),
+                        expires: T0 + 1000,
+                        generation: GRANT_GEN,
+                    })
+            }))
+            .collect(),
         )
         .await?;
     let connection = endpoint.connect(hub.addr(), ALPN).await?;
@@ -1279,7 +1293,7 @@ async fn unauthorized_peer_context_ticket_and_target_are_denied() {
             .await
             .unwrap();
         let (_device_session, rogue_session, job) =
-            attach(&rogue, &env.endpoint, env.handler.as_ref().unwrap())
+            attach(&rogue, &env.endpoint, env.handler.as_ref().unwrap(), None)
                 .await
                 .unwrap();
         let reply = rogue_session

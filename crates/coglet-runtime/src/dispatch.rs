@@ -74,14 +74,14 @@ impl Dispatch {
         if self.intent["id"] != id
             || self.intent["coglet"] != runtime.manifest["id"]
             || (!incoming && !runtime.ledger["actions"].contains(id))
-            || (incoming && runtime.ledger["actions"].contains(id))
         {
             return Err("invalid recovered dispatch identity".into());
         }
-        if runtime
-            .pending_actions
-            .get(id)
-            .is_some_and(|action| action != &self.intent)
+        if !incoming
+            && runtime
+                .pending_actions
+                .get(id)
+                .is_some_and(|action| action != &self.intent)
         {
             return Err("recovered dispatch differs from committed ABI intent".into());
         }
@@ -196,6 +196,10 @@ impl RuntimeService {
             return Err("runtime requires WAL recovery".into());
         }
         for id in self.state.dispatch_order.clone() {
+            #[cfg(feature = "device")]
+            if Self::receiver_action_id_reserved(&self.state, &id) {
+                continue;
+            }
             if sent.contains(&id) {
                 continue;
             }
@@ -358,6 +362,10 @@ impl RuntimeService {
         browser_work: Option<crate::browser_work::BrowserAdmission>,
         browser_result: bool,
     ) -> Result<Vec<u8>> {
+        #[cfg(feature = "device")]
+        if Self::receiver_action_id_reserved(&self.state, id) {
+            return Err("conflict: action ID belongs to router receiver".into());
+        }
         if (self.state.browser_custody.contained
             || self
                 .state

@@ -1287,19 +1287,17 @@ impl RuntimeService {
             .as_array()
             .ok_or("missing committed actions")?
         {
-            #[cfg(feature = "device")]
-            if Self::receiver_action_id_reserved(
-                next,
-                action["id"].as_str().ok_or("missing action id")?,
-            ) {
-                // Preserve the existing unresolved-attempt fence; do not commit
-                // an ambiguous second origin or expose it to an adapter.
-                return Err("conflict: guest action ID reserved by router receiver".into());
-            }
             next.dispatch_order
                 .push(action["id"].as_str().ok_or("missing action id")?.to_owned());
         }
         next.router.consume(events.len())?;
+        #[cfg(feature = "device")]
+        for action in result["journal"]["actions"]
+            .as_array()
+            .ok_or("missing committed actions")?
+        {
+            Self::reject_receiver_guest_collision(next, action)?;
+        }
         next.private_events
             .retain(|_, lease| !events.iter().any(|event| event == &lease.event));
         #[cfg(feature = "device")]

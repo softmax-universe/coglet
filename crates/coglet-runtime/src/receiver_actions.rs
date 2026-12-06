@@ -67,6 +67,15 @@ impl DeviceHandler {
                                 let operation =
                                     action["capability"].as_str().ok_or("invalid_argument")?;
                                 let grants = handler.effective_grants(&coglet)?;
+                                // Preserve the no-adapter live control: an
+                                // entirely unconfigured local effect path is
+                                // unavailable, not a new retained action.
+                                if handler.inner.config.adapter.is_none()
+                                    && !handler.inner.adapters.contains_key(&coglet)
+                                    && grants["operations"].as_array().is_none_or(|v| v.is_empty())
+                                {
+                                    return Err("unavailable".into());
+                                }
                                 if !grants["operations"]
                                     .as_array()
                                     .is_some_and(|v| v.contains(&json!(operation)))

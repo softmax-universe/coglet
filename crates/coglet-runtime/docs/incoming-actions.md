@@ -28,7 +28,11 @@ protocol or a qualification waiver.
   `deadline_exceeded` acceptance and produce no action outcome.
 - The receiver ledger has a combined lifetime limit of 4096 operations, including
   aliases. Live incoming actions additionally have a 256-request / 4 MiB encoded
-  request bound. Old IDs are not evicted to admit new effects.
+  request bound. A separate 32 MiB bound covers retained action/rejection/alias/
+  event state plus worst-case remaining adapter acceptance, outcome and dispatch
+  projections. This reserve can refuse admission before the count ceiling (seven
+  small unresolved actions fit; an eighth does not). Recovery recomputes the
+  pending count/bytes and retained-evidence reserve. Old IDs are never evicted.
 - The adapter's terminal common outcome is retained with a caller-scoped
   `hub.receipt` projection: queued before a terminal, applied on success, failed
   on failure/expiry, cancelled on cancellation. The applied step is the current
@@ -45,6 +49,17 @@ protocol or a qualification waiver.
   acceptance or common outcome is invented. A known positive acceptance permits
   an explicit failed/unknown-effect outcome. There is no exactly-once physical
   effect guarantee.
+
+Queued, unprepared incoming actions can be cancelled in their original actor/
+ticket scope, including through a retained outer-ID alias. Stop atomically
+cancels undispatched work and permanently fences prepared publication, even
+across a later start. Already prepared work cannot claim safe cancellation.
+
+A guest emission colliding with a receiver-reserved action ID remains an authentic
+ABI journal emission, but receives the ordinary runtime action-rejected/conflict
+boundary instead of adapter publication. The turn is not left as an unknown
+attempt. The converse (guest ID already committed before remote admission)
+conflicts before receiver admission.
 
 Browser-joined and single-owner extension operations remain refused here; generic
 router action authority does not replace their separate private execution and
@@ -81,10 +96,23 @@ Named tests are:
 - `incoming_action_reference_listener_accept_outcome_replay_conflict_restart`
 - `incoming_action_expiry_before_adapter_on_both_listeners`
 - `incoming_action_unknown_effect_restart_on_both_listeners`
+- `incoming_action_device_config_adapter_both_listeners` runs the two positive
+  controls in finite, reaped child processes with actual `DeviceConfig.adapter`
+  bind/start. These children do not pretend dropping a handler shuts down the
+  process-lifetime listener; handler reopen is covered by the finite-listener tests.
+- `incoming_action_kernel_dispatch_and_durable_relay_both_listeners` uses the
+  production Kernel prepare/dispatch path and signed registration, then real
+  hub.events delivery. Its delivery/ACK crash cut deliberately commits the exact
+  original batch at the router without advancing the runtime cursor; reopening
+  the runtime retries the identical offset/bytes without a second terminal audit.
+- `incoming_action_cancel_and_stop_do_not_release_old_work_both_listeners`
+- `incoming_action_expired_alias_binds_outer_intent_both_listeners`
+- `incoming_action_reserved_evidence_pressure_is_pre_effect_both_listeners`
+- `incoming_action_queued_authority_and_kill_revocation_before_adapter_both_listeners`
 - Existing `receiver_action_expired_is_retained_without_dispatch_or_outcome`
 
-These tests do not by themselves qualify the complete all-method router matrix,
-private actions, production adapter bind/start supervision, event-relay delivery,
-pressure admission, publication races, or a whole-process crash. Those require
-separate named execution before claiming this implementation fully qualified.
-Exact-head review and the required CI/merge-queue gates remain mandatory.
+Component controls separately exercise recovered pending count/bytes, lifetime
+capacity and bidirectional guest-ID collision/reopen. They are not physical
+adapter proof. These tests do not qualify the complete all-method router matrix,
+private actions, every final-writer interleaving or whole-daemon SIGKILL recovery.
+Exact-head independent review and required CI/merge-queue gates remain mandatory.

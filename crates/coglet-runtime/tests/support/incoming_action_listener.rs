@@ -9,6 +9,7 @@ pub(super) async fn attach_reference(
     hub: &Backend,
     endpoint: &Endpoint,
     handler: &DeviceHandler,
+    target: &str,
 ) -> Result<(Session, Session, JoinHandle<()>)> {
     hub.kernel().open_window(Duration::from_secs(60)).await?;
     let invite = hub
@@ -16,12 +17,23 @@ pub(super) async fn attach_reference(
         .invite(
             endpoint.id(),
             Duration::from_secs(60),
-            vec![Grant {
+            std::iter::once(Grant {
                 method: "hub.health".into(),
                 target: None,
                 expires: u64::MAX,
                 generation: 0,
-            }],
+            })
+            .chain(
+                ["hub.actions", "hub.events"]
+                    .into_iter()
+                    .map(|method| Grant {
+                        method: method.into(),
+                        target: Some(target.into()),
+                        expires: T0 + 1000,
+                        generation: GRANT_GEN,
+                    }),
+            )
+            .collect(),
         )
         .await?;
     let device = Session::new(

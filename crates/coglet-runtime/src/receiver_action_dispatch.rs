@@ -4,6 +4,8 @@
 use super::*;
 use crate::execution::dispatch::Dispatch;
 use crate::{SurfaceSession, TrustedExtensionCatalog};
+#[path = "receiver_action_lifecycle.rs"]
+mod lifecycle;
 
 #[derive(Clone, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -68,6 +70,7 @@ impl RuntimeService {
                     .ok_or("invalid_argument")?
                     .into(),
             );
+            Self::incoming_capacity(&next)?;
             self.commit_receiver(next)?;
         }
         Ok(Some(saved.accept))
@@ -136,6 +139,7 @@ impl RuntimeService {
                 receipt: mutation_receipt(id, "queued", None, None),
             },
         );
+        Self::incoming_capacity(&next)?;
         self.commit_receiver(next)
     }
 
@@ -308,6 +312,7 @@ impl RuntimeService {
             .ok_or("unavailable")?;
         let dispatch = row.dispatch.as_ref().ok_or("unavailable")?;
         if row.receipt["state"] != "queued"
+            || dispatch.stopped
             || dispatch.surface != session.surface()
             || hex::encode(raw) != dispatch.envelope_hex
             || now
@@ -505,10 +510,17 @@ impl RuntimeService {
 
     /// Trusted local observation, not a new wire method or private export grant.
     pub fn incoming_action_outcome(&self, operation_id: &str) -> Option<&Value> {
+        let canonical = self
+            .state
+            .receiver
+            .incoming_action_aliases
+            .get(operation_id)
+            .map(String::as_str)
+            .unwrap_or(operation_id);
         self.state
             .receiver
             .incoming_actions
-            .get(operation_id)?
+            .get(canonical)?
             .dispatch
             .as_ref()?
             .outcome
@@ -629,10 +641,13 @@ impl RuntimeService {
         catalog: &TrustedExtensionCatalog,
     ) -> Result<()> {
         let mut actions = std::collections::BTreeSet::new();
+        Self::validate_incoming_pending(state)?;
+        Self::incoming_capacity(state)?;
         for (alias, canonical) in &state.receiver.incoming_action_aliases {
             validate("correlation-id", &json!(alias))?;
             if alias == canonical
-                || !state.receiver.incoming_actions.contains_key(canonical)
+                || (!state.receiver.incoming_actions.contains_key(canonical)
+                    && !state.receiver.rejected_actions.contains_key(canonical))
                 || state.receiver.incoming_actions.contains_key(alias)
                 || state.receiver.rejected_actions.contains_key(alias)
                 || state.receiver.operations.contains_key(alias)
@@ -677,7 +692,7 @@ impl RuntimeService {
                 || row.authority_generations.0 == 0
                 || row.authority_generations.1 == 0
                 || !actions.insert(action_id)
-                || state.runtime.ledger["actions"].contains(action_id)
+                || state.dispatches.contains_key(action_id)
                 || state.receiver.operations.contains_key(id)
                 || state.receiver.cancellations.contains_key(id)
                 || state.receiver.rejected_actions.contains_key(id)

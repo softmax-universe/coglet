@@ -31,7 +31,10 @@ impl Driver {
         &self,
         request: &Value,
         generations: (u64, u64),
-        apply: impl FnOnce(&mut RuntimeService) -> Result<T>,
+        apply: impl FnOnce(
+            &mut RuntimeService,
+            &dyn Fn() -> std::result::Result<u64, String>,
+        ) -> Result<T>,
     ) -> Result<T> {
         let handler = DeviceHandler {
             inner: self.handler.upgrade().ok_or("unavailable")?,
@@ -56,7 +59,8 @@ impl Driver {
                 handler.require_kill_clear()?;
                 let mut locked = service.lock().map_err(|_| "unavailable")?;
                 recheck()?;
-                apply(&mut locked)
+                handler.require_kill_clear()?;
+                apply(&mut locked, recheck)
             },
         )
     }
@@ -70,7 +74,8 @@ impl ReceiverActionDriver for Driver {
             .map_err(|_| "unavailable")?
             .receiver_action_requests();
         for (request, generations) in requests {
-            let result = self.authorized(&request, generations, |locked| {
+            let result = self.authorized(&request, generations, |locked, recheck| {
+                recheck()?;
                 locked.next_receiver_action(
                     session,
                     now,
@@ -123,8 +128,13 @@ impl ReceiverActionDriver for Driver {
         let Some((request, generations)) = original else {
             return Ok(false);
         };
-        self.authorized(&request, generations, |locked| {
+        self.authorized(&request, generations, |locked, recheck| {
             let cutoff = locked.receiver_action_publication(session, raw, &request)?;
+            recheck()?;
+            DeviceHandler {
+                inner: self.handler.upgrade().ok_or("unavailable")?,
+            }
+            .require_kill_clear()?;
             send(cutoff)
         })?;
         Ok(true)
