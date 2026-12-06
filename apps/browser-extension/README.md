@@ -67,17 +67,18 @@ port; the app replaces it with an owner-scoped expiring frame handle.
 
 Release qualification and known limitations (distinct from S4a code-merge proofs):
 
-- Store publication, genuine Chrome Web Store / Edge Add-ons extension IDs,
-  verified vendor Team IDs, and signed five-browser enrollment are release-ship
-  follow-ups, not prerequisites for merging this fail-closed implementation.
-  BrowserTrust.release remains nil; signed Native Messaging and opt-in manifest
-  installation refuse until real identities are configured and qualified. No
-  fake/dev pins, account registration, fees, or publication are authorized here.
+- Chrome pins the canonical publisher draft item's public key in `manifest.json`.
+  Its deterministic ID is `cknfnngnbjjibipdknkkbgiknfnjjkep`; Google Chrome's
+  verified signing Team ID is `EQHXZ8M8AV`. See the browser identity section in
+  [the release runbook](../../docs/releasing-softmax-mac.md#browser-identity).
+  The draft has not been submitted or published. Pinning enables native opt-in,
+  not store availability or signed-browser acceptance; no sideload is authorized.
+  Other vendors remain unconfigured and fail closed pending genuine identities.
 - Runtime grant/operation/event routing and turn begin/end are wired: the app
   installs `BrowserSurfaceOwner` on `RuntimeHost.installBrowserSurface`
   and drains the mailbox through `BrowserBridgeAdapter` with post-consent
   `isCurrent`. Multi-catalog app+browser in one SDK session is still unsupported.
-  Vendor store IDs remain nil (fail closed).
+  Non-Chrome vendor identities remain nil (fail closed).
 - Build and run BrowserBridgeProtocolTests on macOS, and exercise real signed
   Chromium Native Messaging peer checks, five browser paths, consent and Stop.
 - MAIN-world intercept.js plus a documentElement batch flag fence delayed
@@ -111,6 +112,6 @@ Release qualification and known limitations (distinct from S4a code-merge proofs
 
 Code merge requires the named BrowserBridgeProtocolTests, independent exact-head
 approval, green required CI, and the main merge queue. Code merge does not imply
-store publication or signed five-browser release qualification; production browser
-access remains disabled with nil release identities. Unsupported operations above
+store publication or signed five-browser release qualification; unconfigured vendor
+access remains disabled. Unsupported operations above
 continue to fail closed, not silently succeed.
