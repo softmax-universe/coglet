@@ -265,7 +265,7 @@ fn compiled_child_continuation_refusals_never_touch_original_wal_or_reserve_new_
             samples.set(n);
             if mode == "missing-clock"
                 || (mode == "clock-loss-after-history" && n >= 2)
-                || (mode == "clock-loss-after-replay" && n >= 6)
+                || (mode == "clock-loss-after-replay" && n >= 9)
             {
                 return MemoryChildClock::default();
             }
@@ -306,6 +306,9 @@ fn compiled_child_continuation_refusals_never_touch_original_wal_or_reserve_new_
             "{mode}"
         );
         assert!(!epoch_slot(&f, &root, 1).exists(), "{mode}");
+        if mode == "clock-loss-after-replay" {
+            assert_eq!(samples.get(), 9, "post-replay same-writer boundary reached");
+        }
         if mode.ends_with("after-history") {
             assert!(samples.get() >= 2, "actual post-history clock sampled");
         }
