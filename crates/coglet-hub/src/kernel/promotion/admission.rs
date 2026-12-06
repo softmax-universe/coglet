@@ -56,8 +56,15 @@ pub trait PromotionAuthority: GateAuthority + Send + Sync {
         proposal_request_id: &str,
         approval_ref: &str,
     ) -> Result<()>;
-    /// Independently verify current capability grants, candidate manifest and
-    /// code/state restoration compatibility. Data rollback is not implemented.
+    /// Receiver-created NEW-effect witness. Check currentness outside all Store/Kernel locks.
+    fn installed_manifest(
+        &self,
+        _binding: &GateBinding,
+    ) -> Result<Arc<coglet_runtime::InstalledManifestAdmission>> {
+        Err(Error::Denied)
+    }
+    /// Verify immutable code/state bindings without receiver I/O. Historical receipt
+    /// checks do not require the old receiver to remain live. Data undo is not implemented.
     fn compatibility(&self, binding: &GateBinding, built: &BuiltCandidate) -> Result<()>;
     /// Verify the resulting tree's ABI, manifest and exact authenticated build
     /// provenance against the selected executable policy. No permissive default.
@@ -86,6 +93,24 @@ pub trait PromotionAuthority: GateAuthority + Send + Sync {
 /// Return the exact signed patch without transmitting or applying it. The
 /// callback must be bounded. A failed or abandoned call is never retried.
 pub trait PromotionBoundary: Send + Sync {
+    /// Invoke the consumed Kernel callback only after preparation; no key use before it.
+    /// The callback performs receiver I/O before acquiring the sole Store writer,
+    /// then checks complete restore eligibility at the actual key invocation.
+    /// Unsupported signers refuse; prepare() is never a restore fallback.
+    /// ```compile_fail
+    /// fn retry(sign: coglet_hub::kernel::promotion::RestoreSignOnce<'_>, key: &coglet_hub::kernel::promotion::RestoreSigningKey) {
+    ///     let _ = sign(key);
+    ///     let _ = sign(key); // FnOnce: even a failed key invocation is consumed
+    /// }
+    /// ```
+    fn prepare_restore(
+        &self,
+        _binding: &GateBinding,
+        _generation: u64,
+        _sign: super::RestoreSignOnce<'_>,
+    ) -> Result<()> {
+        Err(Error::Denied)
+    }
     fn prepare(&self, binding: &GateBinding, generation: u64) -> Result<BoundaryIntent>;
 }
 #[derive(Clone, Debug, Serialize, Deserialize, PartialEq, Eq)]

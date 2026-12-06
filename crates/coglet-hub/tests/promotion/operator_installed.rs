@@ -33,6 +33,45 @@ mod native;
 #[path = "../support/world_native.rs"]
 mod world_native;
 
+// Trusted Optimizer owner independent of receiver lifetime; not report recovery
+// or proof that probation has established LKG. Used by lifecycle seam controls.
+#[allow(dead_code)]
+pub struct HeldOperator {
+    pub operator: Operator,
+    pub restore: coglet_hub::build::operator::RetainedRestoreAuthority,
+    pub peer: tokio::net::UnixStream,
+    _remote: tokio::net::UnixStream,
+    _authority: Arc<coglet_hub::build::operator::OperatorAuthority>,
+    _initial_deploy: Executor,
+    files: std::collections::BTreeMap<String, String>,
+}
+impl HeldOperator {
+    #[allow(dead_code)]
+    pub async fn attach_reverse(&mut self, handler: &DeviceHandler) {
+        assert!(
+            self.operator
+                .installed_basis(&self.peer, handler)
+                .await
+                .is_err()
+        );
+        let basis = self
+            .restore
+            .installed_basis(&self.peer, handler)
+            .await
+            .unwrap();
+        let admission = Arc::new(
+            handler
+                .admit_installed_patch(basis, self.files.clone())
+                .await
+                .unwrap(),
+        );
+        self.restore
+            .attach_installed_manifest(admission.clone())
+            .unwrap();
+        assert!(self.restore.attach_installed_manifest(admission).is_err());
+    }
+}
+
 #[allow(clippy::too_many_arguments)]
 pub async fn exercise(
     k: &Kernel,
@@ -43,11 +82,11 @@ pub async fn exercise(
     executor: &Executor,
     session: &coglet_proto::transport::Session,
     world: Option<&str>,
-) {
+) -> Option<HeldOperator> {
     exercise_control(
         k, root, fixture, uid, handler, executor, session, false, world,
     )
-    .await;
+    .await
 }
 
 // Used by the separate dual-listener integration target.
@@ -61,7 +100,7 @@ pub async fn exercise_lost_ack(
     executor: &Executor,
     session: &coglet_proto::transport::Session,
 ) {
-    exercise_control(
+    let _ = exercise_control(
         k, root, fixture, uid, handler, executor, session, true, None,
     )
     .await;
@@ -78,7 +117,7 @@ async fn exercise_control(
     session: &coglet_proto::transport::Session,
     lost_ack: bool,
     world: Option<&str>,
-) {
+) -> Option<HeldOperator> {
     let recipe = &executor.recipes[0];
     let target = &recipe.target.coglet;
     let hub = executor.key.public();
@@ -326,7 +365,10 @@ async fn exercise_control(
     k.install_policy(wire::encode(&policy).unwrap(), None)
         .await
         .unwrap();
-    let caller = PromotionCaller { actor, ticket };
+    let caller = PromotionCaller {
+        actor,
+        ticket: ticket.clone(),
+    };
     let proposal = json!({"version":"0.1","op":"propose","correlation_id":"c0".repeat(16),"coglet":target,"candidate":scope.candidate,"base":base,
         "expected_generation":live,"policy_revision":revision,"gates":authority.reports().collect::<Vec<_>>()});
     let response = wire::decode(
@@ -371,7 +413,7 @@ async fn exercise_control(
             original_manifest,
         )
         .unwrap();
-        return;
+        return None;
     }
     assert_eq!(authority.report().status, "passed");
     let candidate = authority.qualify_installed(candidate).unwrap();
@@ -578,7 +620,7 @@ async fn exercise_control(
             target,
             &sign.operation_id,
             session.clone(),
-            authority,
+            authority.clone(),
             signer.clone(),
         )
         .await
@@ -598,6 +640,47 @@ async fn exercise_control(
         original_manifest,
     )
     .unwrap();
+    // Reuse INITIAL protected profile/source, including its exact R3 tool
+    // evidence. The later operator-r3 profile has different provenance bytes.
+    // The separate lost-ack fixture deliberately starts from integer-WAT, not
+    // an R3 LKG; it must not fabricate a reverse QualifiedBuild.
+    if lost_ack {
+        return None;
+    }
+    let rebuilt = Builder::new(recipe.target.clone(), recipe.profile.clone())
+        .unwrap()
+        .compile(&BuildRequest {
+            source_tree: super::source_tree(&recipe.target.source_root),
+            profile_id: "fixture".into(),
+        })
+        .unwrap()
+        .optimizer_build("repo:fixture", Some(scope.candidate.clone()), &revision)
+        .unwrap();
+    assert_eq!(
+        rebuilt.files(),
+        basis.files(),
+        "entire authenticated original code tree"
+    );
+    assert_eq!(rebuilt.scope().candidate, base);
+    let reverse_scope = rebuilt.scope().clone();
+    let files = rebuilt.files().clone();
+    let restore = operator.retained_restore_authority(&store, &peer,
+        coglet_hub::build::operator::RetainedRestorePin {
+            uid, actor: reader.actor, ticket, scope: reverse_scope.clone(),
+            state_preservation: Some(coglet_hub::build::operator::PrivateStateReview {
+                scope: reverse_scope, evidence_ref: "review:reverse-fixture-stateless".into(),
+                decision: coglet_hub::build::operator::PrivateStateDecision::PreserveSurvivingStateWithoutUndo,
+            }), epoch: 1, expires_at_ms: if world_clock { 60_100 } else { 1000 },
+        }, rebuilt).unwrap();
+    Some(HeldOperator {
+        operator,
+        restore,
+        peer,
+        _remote,
+        _authority: authority,
+        _initial_deploy: executor.clone(),
+        files,
+    })
 }
 fn evidence_directory(world: &str) -> PathBuf {
     let dir = PathBuf::from(

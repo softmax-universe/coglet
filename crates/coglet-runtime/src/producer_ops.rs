@@ -93,10 +93,44 @@ type BoundListeners = crate::policy_local::LocalListener;
 #[cfg(not(any(target_os = "linux", target_os = "macos", target_os = "ios")))]
 type BoundListeners = std::convert::Infallible;
 
+#[cfg(any(target_os = "linux", target_os = "macos", target_os = "ios"))]
+type RunningListeners = crate::policy_local::LocalWorkers;
+#[cfg(not(any(target_os = "linux", target_os = "macos", target_os = "ios")))]
+type RunningListeners = std::convert::Infallible;
+
+/// Owned accept and connection workers. Dropping requests shutdown but is NOT
+/// proof of receiver retirement; callers must await `retire` and release their
+/// other handler/transport/service owners before reopening the receiver WAL.
+pub struct ProducerWorkers(Option<RunningListeners>);
+impl ProducerWorkers {
+    /// Drain every admitted callback, then drop both listeners and their handler.
+    /// Run on a blocking thread: callbacks may still need the async runtime.
+    /// This does not rearm the handler or its consumed output gates.
+    pub fn retire(self) -> Result<()> {
+        match self.0 {
+            None => Ok(()),
+            #[cfg(any(target_os = "linux", target_os = "macos", target_os = "ios"))]
+            Some(workers) => workers.retire(),
+            #[cfg(not(any(target_os = "linux", target_os = "macos", target_os = "ios")))]
+            Some(never) => match never {},
+        }
+    }
+}
+
 /// The producer listener pair, bound but not yet accepting (ADR-0043). `None`
 /// inside: no profile, so neither socket exists.
 pub struct ProducerEndpoint(Option<BoundListeners>);
 impl ProducerEndpoint {
+    /// Start with explicit retirement custody, rather than detached lifetime.
+    pub fn start_owned(self) -> Result<ProducerWorkers> {
+        match self.0 {
+            None => Ok(ProducerWorkers(None)),
+            #[cfg(any(target_os = "linux", target_os = "macos", target_os = "ios"))]
+            Some(listeners) => listeners.start_owned().map(|w| ProducerWorkers(Some(w))),
+            #[cfg(not(any(target_os = "linux", target_os = "macos", target_os = "ios")))]
+            Some(never) => match never {},
+        }
+    }
     /// Start both accept workers, or neither. Errors abort startup; dropping
     /// the endpoint unlinks only the sockets this startup created.
     pub fn start(self) -> Result<()> {

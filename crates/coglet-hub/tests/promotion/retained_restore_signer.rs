@@ -2,13 +2,79 @@ use super::*;
 pub(super) struct JoinedSigner {
     pub(super) root: std::path::PathBuf,
     pub(super) key: SecretKey,
+    pub(super) restore_key: coglet_hub::kernel::promotion::RestoreSigningKey,
     pub(super) builder: coglet_hub::build::Builder,
     pub(super) source: std::path::PathBuf,
     pub(super) operation: String,
     pub(super) calls: AtomicUsize,
     pub(super) fail_restore: bool,
+    pub(super) replace_policy: bool,
+    pub(super) barrier_committed: std::sync::atomic::AtomicBool,
+    pub(super) callback_refused: std::sync::atomic::AtomicBool,
 }
 impl PromotionBoundary for JoinedSigner {
+    fn prepare_restore(
+        &self,
+        binding: &GateBinding,
+        generation: u64,
+        sign: coglet_hub::kernel::promotion::RestoreSignOnce<'_>,
+    ) -> coglet_hub::Result<()> {
+        if self.fail_restore && std::env::var_os("COGLET_TEST_RESTORE_KILL_READY").is_some() {
+            return self.prepare(binding, generation).map(|_| ());
+        }
+        self.calls.fetch_add(1, Ordering::SeqCst);
+        if self.fail_restore {
+            // Independent writer crosses an explicit barrier after preparation
+            // begins and commits revocation before the Kernel key callback. If
+            // prepare holds the sole Store writer, this cannot complete in time.
+            let (release, ready) = std::sync::mpsc::sync_channel(0);
+            let (done, committed) = std::sync::mpsc::sync_channel(0);
+            let root = self.root.clone();
+            let hub = self.key.public();
+            let target = binding.coglet.clone();
+            let replace_policy = self.replace_policy;
+            std::thread::scope(|scope| -> coglet_hub::Result<()> {
+                let writer = scope.spawn(move || {
+                    ready.recv().unwrap();
+                    let result = if replace_policy {
+                        fault_current_policy(&root, &target)
+                    } else {
+                        (|| -> coglet_hub::Result<()> {
+                            Authority::open(root.join("kernel.db"))?
+                                .revoke_delegation(hub, &target)?;
+                            Ok(())
+                        })()
+                    };
+                    done.send(result).unwrap();
+                });
+                release.send(()).unwrap();
+                committed
+                    .recv_timeout(Duration::from_secs(2))
+                    .expect("independent mutation must finish before key invocation")
+                    .expect("independent mutation must actually commit, not fail before the signing callback");
+                writer.join().unwrap();
+                Ok(())
+            })?;
+            self.barrier_committed.store(true, Ordering::SeqCst);
+        }
+        let result = sign(&self.restore_key);
+        if self.fail_restore {
+            assert!(
+                matches!(result, Err(coglet_hub::Error::Denied)),
+                "pre-signer mutation must refuse at eligibility, not timeout: {result:?}"
+            );
+            self.callback_refused.store(true, Ordering::SeqCst);
+            eprintln!(
+                "restore pre-signer barrier: independent {} committed; Kernel signing callback refused Denied",
+                if self.replace_policy {
+                    "fault-injected current-policy change"
+                } else {
+                    "delegation revocation"
+                }
+            );
+        }
+        result
+    }
     fn prepare(
         &self,
         binding: &GateBinding,
@@ -83,6 +149,38 @@ impl PromotionBoundary for JoinedSigner {
         ))
     }
 }
+// Deliberate DB fault, NOT an operator-policy installation: the real install API
+// correctly refuses replacement during rollback_required. This independent writer
+// tests the signing cut against changed current policy after reservation.
+fn fault_current_policy(root: &Path, target: &str) -> coglet_hub::Result<()> {
+    let mut db = rusqlite::Connection::open(root.join("kernel.db"))?;
+    let tx = db.transaction_with_behavior(rusqlite::TransactionBehavior::Immediate)?;
+    let (revision, bytes): (String, Vec<u8>) = tx.query_row(
+        "SELECT c.revision,p.document FROM policy_current c JOIN policy_revisions p ON p.target=c.target AND p.revision=c.revision WHERE c.target=?1",
+        [target], |r| Ok((r.get(0)?,r.get(1)?)))?;
+    let mut policy = coglet_proto::wire::decode(&bytes).unwrap();
+    let next = "ee".repeat(16);
+    policy["revision"] = json!(next);
+    tx.execute(
+        "INSERT INTO policy_revisions VALUES(?1,?2,?3,?4)",
+        rusqlite::params![
+            target,
+            next,
+            coglet_proto::wire::encode(&policy).unwrap(),
+            revision
+        ],
+    )?;
+    assert_eq!(
+        tx.execute(
+            "UPDATE policy_current SET revision=?2 WHERE target=?1",
+            rusqlite::params![target, next]
+        )?,
+        1
+    );
+    tx.commit()?;
+    Ok(())
+}
+
 fn sign_delta(
     key: &SecretKey,
     binding: &GateBinding,

@@ -3,13 +3,23 @@ use coglet_hub::kernel::promotion::{
     BuiltCandidate, GateAuthority, GateReport, PromotionAuthority, PromotionCaller, TicketLink,
     TicketRules,
 };
-pub(super) struct Unsafe(pub(super) initial_native::FixtureAuthority);
-impl GateAuthority for Unsafe {
+// Fixture-only review/witness, never native Optimizer acceptance.
+pub(super) struct ReviewedFixture(
+    pub(super) initial_native::FixtureAuthority,
+    pub(super) Option<Arc<coglet_runtime::InstalledManifestAdmission>>,
+);
+impl GateAuthority for ReviewedFixture {
     fn verify(&self, r: &GateReport, b: &GateBinding) -> coglet_hub::Result<()> {
         self.0.verify(r, b)
     }
 }
-impl PromotionAuthority for Unsafe {
+impl PromotionAuthority for ReviewedFixture {
+    fn installed_manifest(
+        &self,
+        _: &GateBinding,
+    ) -> coglet_hub::Result<Arc<coglet_runtime::InstalledManifestAdmission>> {
+        self.1.clone().ok_or(coglet_hub::Error::Denied)
+    }
     fn now_ms(&self) -> coglet_hub::Result<u64> {
         self.0.now_ms()
     }
@@ -19,8 +29,9 @@ impl PromotionAuthority for Unsafe {
     fn built_candidate(&self, b: &GateBinding) -> coglet_hub::Result<BuiltCandidate> {
         self.0.built_candidate(b)
     }
-    fn compatibility(&self, _: &GateBinding, _: &BuiltCandidate) -> coglet_hub::Result<()> {
-        Err(coglet_hub::Error::Denied)
+    fn compatibility(&self, b: &GateBinding, c: &BuiltCandidate) -> coglet_hub::Result<()> {
+        self.1.as_ref().ok_or(coglet_hub::Error::Denied)?;
+        self.0.compatibility(b, c)
     }
     fn executable_policy(
         &self,

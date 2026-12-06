@@ -189,6 +189,9 @@ class OperatorInventoryTests(unittest.TestCase):
             root = Path(d)
             for name in ("operator_saga", "operator_saga.build.jsonl"):
                 (root / name).write_text("synthetic parser control only")
+            for control in check.M3_SEAM_TESTS:
+                log = root / f"{control}.log"
+                log.write_text(f"test {control} ... ok\ntest result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 9 filtered out\n")
             for world, gate in check.M3_TESTS.items():
                 p = root / world; p.mkdir()
                 blob = b"synthetic raw acquisition control only"
@@ -202,6 +205,15 @@ class OperatorInventoryTests(unittest.TestCase):
                     (p / name).write_text("synthetic parser control only")
                 (root / f"{gate}.log").write_text(f"test {gate} ... ok\ntest result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 9 filtered out\n")
             check.m3_files(root)
+            # The separate seam is required evidence, never a third ADR gate.
+            for control in check.M3_SEAM_TESTS:
+                log = root / f"{control}.log"; original = log.read_text()
+                log.unlink()
+                with self.assertRaises(FileNotFoundError): check.m3_files(root)
+                for bad in ("", original.replace(" ... ok", " ... ignored"), original.replace("1 passed", "0 passed")):
+                    log.write_text(bad)
+                    with self.assertRaises(AssertionError): check.m3_files(root)
+                log.write_text(original)
             gate = check.M3_TESTS["cartpole"]; p = root / "cartpole"
             blob = b"synthetic raw acquisition control only"; pin = hashlib.sha256(blob).hexdigest()
             log = root / f"{gate}.log"; original = log.read_text()

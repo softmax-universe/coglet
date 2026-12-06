@@ -238,6 +238,25 @@ async fn exercise_mode(
     qualified_operator: bool,
     world: Option<&str>,
 ) {
+    exercise_lifecycle(crash, daemon, qualified_operator, world, false).await;
+}
+
+#[cfg(all(target_os = "linux", feature = "optimizer-operator"))]
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+#[ignore = "explicit native tools; lifecycle seam only, not ADR rollback gate"]
+async fn original_operator_survives_receiver_retirement() {
+    exercise_lifecycle(None, false, true, None, true).await;
+}
+
+async fn exercise_lifecycle(
+    crash: Option<&'static str>,
+    daemon: bool,
+    qualified_operator: bool,
+    world: Option<&str>,
+    retire_receiver: bool,
+) {
+    #[cfg(not(feature = "optimizer-operator"))]
+    assert!(!retire_receiver);
     let root = tempfile::tempdir().unwrap();
     let router_root = root.path().join("router");
     std::fs::create_dir(&router_root).unwrap();
@@ -350,13 +369,17 @@ async fn exercise_mode(
     };
     let handler=DeviceHandler::new(DeviceConfig {hub:router.id(),device,wal_root:root.path().join("wal"),quarantine:root.path().join("device-quarantine"),catalog,grants:json!({"coglet":target,"operations":operations,"resources":[]}),kill_switch:Some(kill),
   targets:BTreeMap::from([(target.clone(),TargetPin{trusted_extension_catalog:None,trusted_extension_catalogs:None,contract_profile: Default::default(),gateway_origin:None,grant_generation:1,delegation_generation:1,native_schedule:Some(json!({"trace_id":"11".repeat(16),"seed":1,"runtime_bytes":8388608,"stack_bytes":65536})),manage:Default::default(),trace_archive:None})]),adapter:None,profile},authority.clone(),&validator,Arc::new(||Some(NOW))).unwrap();
-    if crash.is_none() && !daemon {
-        handler
-            .bind_producer_endpoint(tokio::runtime::Handle::current())
-            .unwrap()
-            .start()
-            .unwrap();
-    }
+    let producer_workers = if crash.is_none() && !daemon {
+        Some(
+            handler
+                .bind_producer_endpoint(tokio::runtime::Handle::current())
+                .unwrap()
+                .start_owned()
+                .unwrap(),
+        )
+    } else {
+        None
+    };
     let boundary = Arc::new(CrashBoundary {
         handler: handler.clone(),
         method: crash,
@@ -752,7 +775,7 @@ async fn exercise_mode(
         );
         #[cfg(feature = "optimizer-operator")]
         if qualified_operator {
-            operator_installed::exercise(
+            let held = operator_installed::exercise(
                 &kernel,
                 &router_root,
                 root.path(),
@@ -763,6 +786,73 @@ async fn exercise_mode(
                 world,
             )
             .await;
+            if retire_receiver {
+                let mut held = held.expect("accepted original Operator");
+                let config = handler.config().clone();
+                assert!(
+                    handler
+                        .bind_producer_endpoint(tokio::runtime::Handle::current())
+                        .is_err(),
+                    "the old receiver cannot rearm its producer endpoint"
+                );
+                driver.abort();
+                let _ = driver.await;
+                socket_task.abort();
+                let _ = socket_task.await;
+                server.abort();
+                let _ = server.await;
+                fixture.unwrap().close().await;
+                drop(session);
+                drop(boundary);
+                drop(handler);
+                tokio::task::spawn_blocking(move || producer_workers.unwrap().retire())
+                    .await
+                    .unwrap()
+                    .unwrap();
+                // Weak receiver death alone is insufficient. Observe actual
+                // WAL descriptor release before constructing the cold receiver.
+                #[cfg(target_os = "linux")]
+                {
+                    let wal = root.path().join("wal");
+                    let deadline = tokio::time::Instant::now() + Duration::from_secs(3);
+                    loop {
+                        let open = std::fs::read_dir("/proc/self/fd")
+                            .unwrap()
+                            .filter_map(|e| std::fs::read_link(e.unwrap().path()).ok())
+                            .any(|p| p.starts_with(&wal));
+                        if !open {
+                            break;
+                        }
+                        assert!(
+                            tokio::time::Instant::now() < deadline,
+                            "old receiver still owns WAL"
+                        );
+                        tokio::time::sleep(Duration::from_millis(10)).await;
+                    }
+                }
+                let cold = DeviceHandler::new(
+                    config,
+                    authority.clone(),
+                    &validator,
+                    Arc::new(|| Some(NOW)),
+                )
+                .unwrap();
+                let listeners = cold
+                    .bind_producer_endpoint(tokio::runtime::Handle::current())
+                    .unwrap();
+                cold.recover_running().await.unwrap();
+                let workers = listeners.start_owned().unwrap();
+                held.attach_reverse(&cold).await;
+                // No enable, probation begin, Kernel rollback, or ADR gate claim.
+                tokio::task::spawn_blocking(move || workers.retire())
+                    .await
+                    .unwrap()
+                    .unwrap();
+                drop(cold);
+                drop(held);
+                router.close().await;
+                return;
+            }
         }
         if !qualified_operator {
             installed_basis::exercise(
@@ -1025,5 +1115,11 @@ async fn exercise_mode(
         fixture.close().await;
     }
     drop(child);
+    if let Some(workers) = producer_workers {
+        tokio::task::spawn_blocking(move || workers.retire())
+            .await
+            .unwrap()
+            .unwrap();
+    }
     router.close().await;
 }

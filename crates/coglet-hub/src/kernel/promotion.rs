@@ -33,6 +33,39 @@ pub use admission::{
     TicketLink, TicketRules,
 };
 pub use supervisor_clock::SupervisorTime;
+/// One consumed, Kernel-owned restore key invocation; not a signing authority.
+pub type RestoreSignOnce<'a> = Box<dyn FnOnce(&RestoreSigningKey) -> Result<()> + 'a>;
+
+/// Concrete protected key custody for restore. Only Kernel can invoke it; the
+/// non-resettable counter observes real key calls, not retained SQL signatures.
+/// It conveys no rollback target, generation, policy or dispatch permission.
+/// ```compile_fail
+/// let key = coglet_hub::kernel::promotion::RestoreSigningKey::new(iroh::SecretKey::generate());
+/// key.sign(b"outside the checked Kernel writer"); // private key-use boundary
+/// ```
+pub struct RestoreSigningKey {
+    key: iroh::SecretKey,
+    invocations: std::sync::atomic::AtomicUsize,
+}
+impl RestoreSigningKey {
+    pub fn new(key: iroh::SecretKey) -> Self {
+        Self {
+            key,
+            invocations: std::sync::atomic::AtomicUsize::new(0),
+        }
+    }
+    pub fn invocations(&self) -> usize {
+        self.invocations.load(std::sync::atomic::Ordering::SeqCst)
+    }
+    fn public(&self) -> iroh::EndpointId {
+        self.key.public()
+    }
+    fn sign(&self, preimage: &[u8]) -> [u8; 64] {
+        self.invocations
+            .fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+        self.key.sign(preimage).to_bytes()
+    }
+}
 
 impl crate::Kernel {
     /// Trusted-local Optimizer revocation: serialize with dispatch's existing
