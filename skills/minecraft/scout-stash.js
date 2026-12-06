@@ -24,7 +24,11 @@ export function policy(obs, mem) {
   mem.requested = Math.min(64, mem.want - mem.moved);
   const r = T.run(mem.transfer ??= {}, obs, { kind: P.mode === 'stash' ? 'store' : 'take', ...mem.chest, item: P.item, count: mem.requested, timeout: 40 });
   if (r.running) return r.c;
-  if (!r.ok) return { failed: `${r.code}: ${r.note} (${mem.moved} confirmed moved)` };
+  if (!r.ok) {
+    // Validated non-success evidence can still confirm a committed transfer.
+    mem.moved += r.evidence.count || 0;
+    return { failed: `${r.code}: ${r.note} (${mem.moved} confirmed moved)` };
+  }
   if (r.evidence.item !== P.item || r.evidence.count > mem.requested) return { failed: 'invalid_receipt: transfer does not match requested item/count' };
   mem.moved += r.evidence.count;
   return mem.moved >= mem.want ? { done: true } : {};

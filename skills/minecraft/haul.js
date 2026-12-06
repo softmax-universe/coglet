@@ -15,6 +15,10 @@ export function policy(obs, mem) {
   const r = T.run(mem.action ??= {}, obs, spec);
   if (r.running) return r.c;
   if (!r.ok) {
+    // The runner validates partial evidence against the dispatched intent.
+    // A terminal failure can still have committed a known transfer.
+    if (spec.kind === 'take' && r.evidence.count) mem.carry = r.evidence.count;
+    if (spec.kind === 'store' && r.evidence.count) { mem.carry -= r.evidence.count; mem.delivered += r.evidence.count; }
     // Retry navigation only, never an uncertain or partially committed transfer.
     if (spec.kind === 'goto' && T.retryable(r) && !mem.retried) { mem.retried = true; return {}; }
     return { failed: `${r.code}: ${r.note} (${mem.delivered} delivered, ${mem.carry || 0} in transit)` };
