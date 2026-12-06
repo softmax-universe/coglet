@@ -178,10 +178,28 @@ pub(super) async fn run_owner(
         }
         drop(router);
     }
-    let mut bytes = [0; 1];
-    assert_eq!(
-        peer.read(&mut bytes).unwrap(),
-        0,
-        "failure/drop closes original browser channel without effects"
-    );
+    // The idle poll can legitimately publish a public health frame. Verify
+    // complete frames, not a raw zero-byte assertion that confuses that control
+    // traffic with a browser effect. EOF must still follow on this SAME channel.
+    let mut bytes = Vec::new();
+    peer.read_to_end(&mut bytes).unwrap();
+    let mut cursor = 0;
+    while cursor < bytes.len() {
+        assert!(bytes.len() - cursor >= 4, "no partial control header");
+        let len = u32::from_be_bytes(bytes[cursor..cursor + 4].try_into().unwrap()) as usize;
+        cursor += 4;
+        assert!(bytes.len() - cursor >= len, "no partial control body");
+        let message: Value = coglet_types::decode_profile(&bytes[cursor..cursor + len])
+            .unwrap()
+            .deserialized()
+            .unwrap();
+        assert!(
+            matches!(
+                message["type"].as_str(),
+                Some("health" | "hello_reply" | "error")
+            ),
+            "no browser act/read after failure or drop"
+        );
+        cursor += len;
+    }
 }
