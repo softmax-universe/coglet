@@ -66,7 +66,7 @@ mod tests {
         drop(raw);
         let db = Database::open_existing(root.path(), owner).unwrap();
         assert!(db.counters().is_err(), "must not initialize metadata");
-        let tables: u64 = db
+        let tables: i64 = db
             .connection
             .query_row(
                 "SELECT count(*) FROM sqlite_schema WHERE name LIKE '_coglet_%'",
