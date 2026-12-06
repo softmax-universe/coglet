@@ -111,3 +111,23 @@ for (const native of ['builder-dead', 'unit-dead']) test(`delayed ${native} feed
   assert.deepEqual(recovered.remainingIndices, [0]);
   assert.deepEqual(recovered.mem.anchor, {x: 12, y: 12, core: '12,12'});
 });
+
+test('native queued break rotation sentinel is valid and stays admitted until disappearance', () => {
+  const s = snapshot(); s.slice.buildings.push(building('conveyor', 2, 2));
+  const r = make([{type: 'deconstruct', target: {x: 2, y: 2}}]), d = r.step(s).commands[0];
+  r.step(s, [receipt(d)]);
+  const queued = advance(s, 2); queued.slice.plans.push([2, 2, -1, -1]);
+  assert.deepEqual(r.step(queued).remainingIndices, [0]);
+  const finished = advance(s, 3); finished.slice.buildings.pop();
+  assert.equal(r.step(finished).status, 'succeeded');
+});
+
+test('regional absence is unknown, not a dead builder or reason to pause admission', () => {
+  const s = snapshot(); s.slice.units = [];
+  const obs = observe(s); assert.equal(obs.builderKnown, false);
+  const r = make([place('conveyor', {x: 2, y: 2})]);
+  const out = r.step(s);
+  assert.equal(out.status, 'running'); assert.equal(out.commands.length, 1);
+  const full = structuredClone(s); full.context.fullUnitLayer = true;
+  assert.equal(make([place('conveyor', {x: 2, y: 2})]).step(full).status, 'paused');
+});

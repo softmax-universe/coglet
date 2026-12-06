@@ -81,7 +81,8 @@ export function observe(input) {
   if (!Number.isInteger(team)) throw new Error('TEAM_REQUIRED');
   const plans = structuredClone(w.plans ?? input.plans), planTiles = new Set();
   for (const row of plans) {
-    if (!Array.isArray(row) || row.length !== 4 || !row.every(Number.isSafeInteger) || row[2] < 0 || row[2] > 3)
+    if (!Array.isArray(row) || row.length !== 4 || !row.every(Number.isSafeInteger) ||
+        row[2] < (row[3] === -1 ? -1 : 0) || row[2] > 3)
       throw new Error('PLAN_ROW');
     const b = row[3] === -1 ? buildings.find(b => b.x === row[0] && b.y === row[1]) :
       catalog.contentBlocks?.find(b => b.id === row[3]);
@@ -146,7 +147,8 @@ export function observe(input) {
   const maxHealth = context.maxHealth ?? {};
   return {stateVersion: tick, team, catalog, context, core, coreItems, buildings, units, builder,
     unitsComplete: Array.isArray(w.units ?? input.units) && (!input.summary || context.fullUnitLayer === true),
-    builderKnown: controlled !== undefined && Array.isArray(w.units ?? input.units),
+    builderKnown: controlled !== undefined && Array.isArray(w.units ?? input.units) &&
+      (builder !== null || controlled === -1 || !input.summary || context.fullUnitLayer === true),
     occupancy, ground, blocked, ores, plans, planTiles,
     scope: JSON.stringify([team, w.region ?? null]),
     powerBalance: s.powerBalance ?? context.powerBalance ?? null,
