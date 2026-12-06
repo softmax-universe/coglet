@@ -129,7 +129,8 @@ def verify_signature(target, executable, identity, team, identifier, expected):
     requirement = []
     if identity != '-':
         anchor = 'anchor apple generic and ' if team is not None else ''
-        requirement = ['-R', f'{anchor}certificate leaf = H"{identity}"']
+        # Without '=' codesign treats requirement source as a filename.
+        requirement = ['-R', f'={anchor}certificate leaf = H"{identity}"']
     run('codesign', '--verify', '--strict', '--all-architectures', *requirement, target)
     architectures = run('lipo', '-archs', executable, capture=True).split()
     if not architectures:
