@@ -104,6 +104,22 @@ pub(super) fn gate(
     }
     Ok((item, link))
 }
+// Child execution calls `gate` only for its independently authenticated parent.
+// Every legacy same-target memory entry instead uses this target-level fence,
+// including transaction-local actor helpers that bypass the public wrappers.
+#[allow(clippy::too_many_arguments)]
+fn legacy_gate(
+    tx: &Transaction<'_>,
+    w: &Witness,
+    request: &str,
+    expected: &Value,
+    authority: bool,
+    now: WorkClock,
+    completed: bool,
+) -> Result<(Item, WorkLink)> {
+    memory::refuse_child_target(tx, &w.target)?;
+    gate(tx, w, request, expected, authority, now, completed)
+}
 /// Newly executed commands retain exact current Write gates at final return;
 /// original-ID read-only reconciliation requires current Query, not historical Write.
 #[derive(Clone, Copy)]
@@ -120,7 +136,7 @@ fn completed_tx(
     authority: bool,
     now: WorkClock,
 ) -> Result<(memory::CompletedEpoch, Value)> {
-    let (_, link) = gate(tx, w, request, expected, authority, now, true)?;
+    let (_, link) = legacy_gate(tx, w, request, expected, authority, now, true)?;
     let body: String = tx.query_row("SELECT body FROM work_memory_attempts_v1 WHERE request=?1 AND target=?2 AND operation=?1", params![request,w.target], |r|r.get(0)).optional()?.ok_or(Error::Denied)?;
     let binding: Value = serde_json::from_str(&body)?;
     if binding["request"] != *expected
@@ -178,18 +194,18 @@ impl Store {
             .db
             .transaction_with_behavior(TransactionBehavior::Immediate)?;
         let now = clock();
-        gate(&tx, w, &r.id, expected, authority, now, false)?;
+        legacy_gate(&tx, w, &r.id, expected, authority, now, false)?;
         memory::actor_session::check_new_authority_tx(&tx, w, writes, &r.additions, now.unix_s)?;
         let result = memory::actor_session::history_tx(&tx, w, r, now.unix_s)?;
         let now = clock();
-        gate(&tx, w, &r.id, expected, authority, now, false)?;
+        legacy_gate(&tx, w, &r.id, expected, authority, now, false)?;
         memory::actor_session::check_new_authority_tx(&tx, w, writes, &r.additions, now.unix_s)?;
         audit(
             &tx,
             json!({"method":"work.memory.history","request":r.id,"outcome":"authorized"}),
         )?;
         let final_now = clock();
-        gate(&tx, w, &r.id, expected, authority, final_now, false)?;
+        legacy_gate(&tx, w, &r.id, expected, authority, final_now, false)?;
         memory::actor_session::check_new_authority_tx(
             &tx,
             w,
@@ -248,7 +264,7 @@ impl Store {
             return Err(Error::Denied);
         }
         let final_now = clock();
-        gate(&tx, w, request, expected, authority, final_now, true)?;
+        legacy_gate(&tx, w, request, expected, authority, final_now, true)?;
         original(&tx, w, &binding, final_now, mode)?;
         if persist {
             tx.commit()?;
@@ -278,7 +294,7 @@ impl Store {
             let tx = self
                 .db
                 .transaction_with_behavior(TransactionBehavior::Immediate)?;
-            let (_, link) = gate(&tx, w, request, expected, authority, clock(), false)?;
+            let (_, link) = legacy_gate(&tx, w, request, expected, authority, clock(), false)?;
             let body: String = tx.query_row(
                 "SELECT body FROM work_memory_attempts_v1 WHERE request=?1",
                 [request],
@@ -311,7 +327,7 @@ impl Store {
             )?;
             memory::actor_session::transition_tx(&tx, w, intent, session, None, 2, now.unix_s)?;
             let final_now = clock();
-            gate(&tx, w, request, expected, authority, final_now, false)?;
+            legacy_gate(&tx, w, request, expected, authority, final_now, false)?;
             memory::actor_session::check_new_authority_tx(
                 &tx,
                 w,
@@ -326,7 +342,7 @@ impl Store {
             .db
             .transaction_with_behavior(TransactionBehavior::Immediate)?;
         let first = clock();
-        gate(&tx, w, request, expected, authority, first, false)?;
+        legacy_gate(&tx, w, request, expected, authority, first, false)?;
         memory::actor_session::check_new_authority_tx(&tx, w, writes, dependencies, first.unix_s)?;
         memory::actor_session::check_original_tx(&tx, w, intent, first.unix_s)?;
         let (pin, result) = run()?;
@@ -334,11 +350,11 @@ impl Store {
         if last.unix_s < first.unix_s || last.logical_us < first.logical_us {
             return Err(Error::DeadlineExceeded);
         }
-        gate(&tx, w, request, expected, authority, last, false)?;
+        legacy_gate(&tx, w, request, expected, authority, last, false)?;
         memory::actor_session::check_new_authority_tx(&tx, w, writes, dependencies, last.unix_s)?;
         memory::actor_session::transition_tx(&tx, w, intent, session, Some(&pin), 3, last.unix_s)?;
         let final_now = clock();
-        gate(&tx, w, request, expected, authority, final_now, false)?;
+        legacy_gate(&tx, w, request, expected, authority, final_now, false)?;
         memory::actor_session::check_new_authority_tx(
             &tx,
             w,
@@ -371,14 +387,14 @@ impl Store {
         if last.unix_s < first.unix_s || last.logical_us < first.logical_us {
             return Err(Error::DeadlineExceeded);
         }
-        gate(&tx, w, request, expected, authority, last, true)?;
+        legacy_gate(&tx, w, request, expected, authority, last, true)?;
         memory::actor_session::check_original_tx(&tx, w, &intent, last.unix_s)?;
         audit(
             &tx,
             json!({"method":"work.memory.completed","request":request,"outcome":"authorized"}),
         )?;
         let final_now = clock();
-        gate(&tx, w, request, expected, authority, final_now, true)?;
+        legacy_gate(&tx, w, request, expected, authority, final_now, true)?;
         original(&tx, w, &binding, final_now, MemoryFinish::Reconciled)?;
         tx.commit()?;
         Ok(epoch)
@@ -400,10 +416,10 @@ impl Store {
         let tx = self
             .db
             .transaction_with_behavior(TransactionBehavior::Immediate)?;
-        gate(&tx, w, request, expected, authority, clock(), false)?;
+        legacy_gate(&tx, w, request, expected, authority, clock(), false)?;
         memory::actor_session::check_new_authority_tx(&tx, w, writes, additions, clock().unix_s)?;
         let final_now = clock();
-        gate(&tx, w, request, expected, authority, final_now, false)?;
+        legacy_gate(&tx, w, request, expected, authority, final_now, false)?;
         memory::actor_session::check_new_authority_tx(&tx, w, writes, additions, final_now.unix_s)?;
         tx.commit()?;
         Ok(())
@@ -430,7 +446,7 @@ impl Store {
             .db
             .transaction_with_behavior(TransactionBehavior::Immediate)?;
         let first = clock();
-        let (item, link) = gate(&tx, w, request, expected, authority, first, false)?;
+        let (item, link) = legacy_gate(&tx, w, request, expected, authority, first, false)?;
         if item.state != "claimed" || item.attempted || intent.id != request {
             return Err(Error::Denied);
         }
@@ -456,7 +472,7 @@ impl Store {
         if last.unix_s < first.unix_s || last.logical_us < first.logical_us {
             return Err(Error::DeadlineExceeded);
         }
-        let (_, current) = gate(&tx, w, request, expected, authority, last, false)?;
+        let (_, current) = legacy_gate(&tx, w, request, expected, authority, last, false)?;
         if current != link {
             return Err(Error::Denied);
         }
@@ -467,7 +483,7 @@ impl Store {
             json!({"method":"work.memory.admit","request":request,"target":w.target,"outcome":"admitted"}),
         )?;
         let final_now = clock();
-        gate(&tx, w, request, expected, authority, final_now, false)?;
+        legacy_gate(&tx, w, request, expected, authority, final_now, false)?;
         memory::actor_session::check_new_authority_tx(
             &tx,
             w,
@@ -499,7 +515,7 @@ impl Store {
         let tx = self
             .db
             .transaction_with_behavior(TransactionBehavior::Immediate)?;
-        let (_, link) = gate(
+        let (_, link) = legacy_gate(
             &tx,
             w,
             &attempt.request,
@@ -531,7 +547,7 @@ impl Store {
             json!({"method":"work.memory.consume","request":attempt.request,"outcome":"consumed"}),
         )?;
         let final_now = clock();
-        gate(
+        legacy_gate(
             &tx,
             w,
             &attempt.request,

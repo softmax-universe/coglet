@@ -29,6 +29,12 @@ async fn memory_attempt_suppressed_consume_begin_complete_and_exact_write_revoke
     }
 }
 
+#[tokio::test]
+async fn legacy_work_admission_refuses_child_owned_target_before_any_durable_effect() {
+    // This is a direct public Store admission control, not compiled guest proof.
+    memory_attempt_case(13).await;
+}
+
 async fn memory_attempt_case(mode: u8) {
     let env = Env::new().await;
     let req = to_claimed(&env, "d1").await;
@@ -110,6 +116,47 @@ async fn memory_attempt_case(mode: u8) {
             || NOW,
         )
     };
+    if mode == 13 {
+        // An inert synthetic ownership row isolates the permanent TARGET fence:
+        // it grants no actor/runtime authority and does not claim child execution.
+        // The same exact request/witness/session/writes without that row is
+        // positively admitted by mode 0 above.
+        let db = rusqlite::Connection::open(&env.b.path).unwrap();
+        db.execute(
+            "INSERT INTO work_memory_children_v1 VALUES(?1,?2,?3,'{}')",
+            rusqlite::params!["cd".repeat(16), w.target, "ef".repeat(16)],
+        )
+        .unwrap();
+        assert!(
+            admit(&mut env.b()).is_err(),
+            "legacy Work must refuse a child-owned target even with fresh independent authority"
+        );
+        for table in [
+            "work_memory_attempts_v1",
+            "scoped_memory_actor_sessions_v1",
+            "scoped_memory_writes",
+            "scoped_memory_records",
+            "scoped_memory_dependencies",
+            "scoped_memory_runtime",
+        ] {
+            assert_eq!(
+                db.query_row(&format!("SELECT COUNT(*) FROM {table}"), [], |r| r
+                    .get::<_, i64>(0))
+                    .unwrap(),
+                0,
+                "{table}"
+            );
+        }
+        assert_eq!(
+            env.b()
+                .work_router_state(WorkRole::Executor, id)
+                .unwrap()
+                .as_deref(),
+            Some("claimed")
+        );
+        env.close().await;
+        return;
+    }
     let (attempt, receipts) = admit(&mut env.b()).unwrap();
     assert_eq!(receipts.len(), 1);
     let mut independent = Store::open(&env.b.path).unwrap();

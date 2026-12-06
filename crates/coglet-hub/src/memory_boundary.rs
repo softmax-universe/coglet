@@ -243,7 +243,7 @@ fn decode<T: serde::de::DeserializeOwned>(s: &str) -> Result<T> {
 }
 /// Legacy public command/runtime/disclosure APIs cannot adopt a child-owned
 /// target. Only reviewed transaction-local combined APIs may enter its custody.
-fn refuse_child_target(tx: &Transaction<'_>, target: &str) -> Result<()> {
+pub(crate) fn refuse_child_target(tx: &Transaction<'_>, target: &str) -> Result<()> {
     let owned: bool = tx.query_row(
         "SELECT EXISTS(SELECT 1 FROM work_memory_children_v1 WHERE target=?1)",
         [target],

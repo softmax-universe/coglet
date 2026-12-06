@@ -122,6 +122,106 @@ fn seq(f: &Fixture) -> i64 {
 }
 
 #[test]
+fn compiled_child_completed_history_refuses_fresh_same_target_work_after_parent_revoke() {
+    use coglet_hub::memory_boundary::{ActorSession, Intent, Purpose, RuntimePin};
+    let _guard = NATIVE.lock().unwrap_or_else(|e| e.into_inner());
+    let f = Fixture::new();
+    f.actor_seed();
+    let parent = parent(&f);
+    let original =
+        super::work_executor::claim_for(&f, &parent, &"d5".repeat(16), "blue moon", "recall");
+    let root = path(&f);
+    let entry = unsafe { ChildWorkEntry::authenticated(&parent, &original, true, 900_000, &now) };
+    execute(
+        &f,
+        &entry,
+        unsafe { ProtectedRoot::open(&root).unwrap() },
+        "recall",
+    )
+    .unwrap();
+    assert_eq!(seq(&f), 3);
+    let wal = slot(&f, &root);
+    let before_wal = std::fs::read(&wal).unwrap();
+    let completed: Value = serde_json::from_str(
+        &f.db()
+            .query_row(
+                "SELECT body FROM scoped_memory_runtime WHERE sequence=3",
+                [],
+                |r| r.get::<_, String>(0),
+            )
+            .unwrap(),
+    )
+    .unwrap();
+    let previous: RuntimePin = serde_json::from_value(completed["pin"].clone()).unwrap();
+    Authority::open(f.root.path().join("kernel.db"))
+        .unwrap()
+        .revoke_delegation(parent.hub, &parent.target)
+        .unwrap();
+    // A different, independently authorized same-target Work route cannot adopt
+    // completed child history after the original parent loses its delegation.
+    // Only already-received Work metadata is fixture-seeded; the predecessor
+    // was actually run and fully replayed by the compiled child entry above.
+    let request =
+        super::work_executor::claim_for(&f, &f.w, &"e8".repeat(16), "blue moon", "recall");
+    let intent = Intent {
+        id: request["request"].as_str().unwrap().into(),
+        command_digest: digest(b"{}"),
+        corpus_revision: plan(&f, "recall").intent.corpus_revision,
+        deadline_unix_s: 90,
+        purpose: Purpose::Query,
+    };
+    let session = ActorSession {
+        epoch: 1,
+        parent: Some(previous.clone()),
+        guest: digest(&f.wasm),
+        runtime: previous,
+    };
+    let tables = [
+        "audit",
+        "work_memory_attempts_v1",
+        "scoped_memory_actor_sessions_v1",
+        "scoped_memory_intents",
+        "scoped_memory_writes",
+        "scoped_memory_records",
+        "scoped_memory_dependencies",
+        "scoped_memory_epochs",
+    ];
+    let before: Vec<_> = tables.iter().map(|t| count(&f, t)).collect();
+    assert!(
+        f.store()
+            .work_memory_admit(
+                &f.w,
+                &intent.id,
+                &request,
+                &intent,
+                &session,
+                b"{}",
+                &[],
+                &[],
+                &[],
+                true,
+                || coglet_hub::work_router::WorkClock {
+                    unix_s: Some(12),
+                    logical_us: Some(100)
+                },
+            )
+            .is_err(),
+        "fresh same-target Work must not adopt the original child's completed history"
+    );
+    for (table, before) in tables.iter().zip(before) {
+        assert_eq!(count(&f, table), before, "{table}");
+    }
+    assert_eq!(std::fs::read(&wal).unwrap(), before_wal);
+    assert_eq!(
+        f.store()
+            .work_router_state(WorkRole::Executor, &intent.id)
+            .unwrap()
+            .as_deref(),
+        Some("claimed")
+    );
+}
+
+#[test]
 fn compiled_independent_child_remember_recall_replay_and_no_parent_success() {
     let _guard = NATIVE.lock().unwrap_or_else(|e| e.into_inner());
     for kind in ["remember", "recall", "ask"] {

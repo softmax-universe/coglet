@@ -69,8 +69,8 @@ pub(super) fn claim_for(f: &Fixture, w: &Witness, id: &str, text: &str, kind: &s
     let db = f.db();
     let (link, wd): (String, String) = db
         .query_row(
-            "SELECT link,witness_digest FROM work_router_links WHERE role='executor'",
-            [],
+            "SELECT link,witness_digest FROM work_router_links WHERE role='executor' AND json_extract(link,'$.origin')=?1 AND json_extract(link,'$.executor')=?2",
+            rusqlite::params![origin, w.target],
             |r| Ok((r.get(0)?, r.get(1)?)),
         )
         .unwrap();
