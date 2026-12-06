@@ -44,10 +44,19 @@ Policy stays DRAFT; this is not full M3 qualification.
   retained exact reservation, strictly greater generation, one-shot dispatch signing
   claim, fresh publication/delegation authority, original staged-tip CAS and exact
   artifact retention. `sign_installed_and_retain` alone still refuses R3.
-- Journal replay is the supported production gate here. Headless-game evidence and
-  human approval are unsupported and refuse; no R3 smoke run is relabeled as either.
-  Restart supervision, successor execution, retained-LKG automatic restore and the
-  six final native acceptance gates remain separate work. No gate is rearmed.
+- `evaluate_world` acquires genuine isolated Gridbot/Cartpole behavior plus independent
+  native replay from protected `WorldDeployment` source/tool/environment pins. It uses
+  the SAME sole-Store burn and original clock/epoch as journal evaluation, retaining
+  request/report/archive bytes atomically. A rejected world can still replay exactly.
+  These authorities cannot qualify installed publication: receiver/state admission,
+  restart, probation, restore and the six joined gates remain unqualified. No rearm.
+- Ticketed work uses `evaluate_world_pending_factory` (or journal equivalent) before
+  the Factory signs the actual proposal. The non-deserializable pending object has no
+  promotion/signing API. `with_factory_result` consumes that original live object,
+  checking the pinned signature and exact ticket/build/epoch/report/request digest;
+  it never reconstructs authority or extends expiry. Human approval remains refused.
+  `bash scripts/check_m3_world.sh` is required Linux component proof, not Mac or M3
+  acceptance; protected publication CI retains its exact single-test log.
 
 ## Suggested mechanism
 

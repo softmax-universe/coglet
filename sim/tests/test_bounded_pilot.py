@@ -42,8 +42,11 @@ def test_owned_caller_timeout_kills_descendant(tmp_path):
         run_owned([sys.executable, '-c', code, str(marker)], timeout=1)
     pid = int(marker.read_text())
     for _ in range(100):
-        stat = Path(f'/proc/{pid}/stat')
-        if not stat.exists() or stat.read_text().split(') ', 1)[1][0] == 'Z':
+        try:
+            state = Path(f'/proc/{pid}/stat').read_text().split(') ', 1)[1][0]
+        except FileNotFoundError:
+            break
+        if state == 'Z':
             break
         time.sleep(.01)
     else:
