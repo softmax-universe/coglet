@@ -7,6 +7,9 @@ import CoreFoundation
 public struct FaceWorkProvisioning: Equatable, Sendable {
     public static let path = "/code/face/work.json"
     public static let catalogPin = "7deaacd8a9e63758a25a1a4c8ff47ec994ea104b826d734bd4419e9c12bbe346"
+    public static let browserIntentPin = "c0ee1bb0d9c26c3ba75628ca62214f830ae68110dac4a1dd21869575eea16ea7"
+    public static let browserCatalogPin = "2df861732ad08d678789647fa34249f291f66a497e72d442c469a39f802ab91e"
+    public let browser: BrowserBinding?
     public let catalogSHA256: String
     public let speechSource: String
     public let routerSource: String
@@ -15,9 +18,9 @@ public struct FaceWorkProvisioning: Equatable, Sendable {
 
     public init(json: Data) throws {
         guard json.count <= 2048,
-              let value = try JSONSerialization.jsonObject(with: json) as? [String: Any],
-              Set(value.keys) == ["catalog_sha256", "speech_source", "router_source", "executor", "timeout_us"],
-              let pin = value["catalog_sha256"] as? String, pin == Self.catalogPin,
+              let value = try ClosedWorkJSON.object(json),
+              Set(value.keys).subtracting(["browser"]) == ["catalog_sha256", "speech_source", "router_source", "executor", "timeout_us"],
+              let pin = value["catalog_sha256"] as? String,
               let speech = value["speech_source"] as? String, Self.source(speech),
               let router = value["router_source"] as? String, Self.source(router), speech != router,
               let executor = value["executor"] as? String, Self.identity(executor, prefix: "coglet:"),
@@ -27,6 +30,16 @@ public struct FaceWorkProvisioning: Equatable, Sendable {
               !String(cString: timeout.objCType).contains("f"),
               timeout.int64Value > 0, timeout.uint64Value <= 30_000_000 else {
             throw AppSurfaceFailure.invalidArguments
+        }
+        if let raw = value["browser"] {
+            let binding = try BrowserBinding(value: raw)
+            guard pin == Self.browserIntentPin, executor == binding.browserExecutor else {
+                throw AppSurfaceFailure.invalidArguments
+            }
+            browser = binding
+        } else {
+            guard pin == Self.catalogPin else { throw AppSurfaceFailure.invalidArguments }
+            browser = nil
         }
         catalogSHA256 = pin; speechSource = speech; routerSource = router
         self.executor = executor; timeoutUS = timeout.uint64Value
@@ -63,5 +76,75 @@ public struct FaceWorkProvisioning: Equatable, Sendable {
             throw AppSurfaceFailure.permissionDenied
         }
         return config
+    }
+}
+
+/// The existing Rust BrowserBinding map, not a registration or permission.
+/// Keep every field mandatory and byte-exact; never derive an identity here.
+public struct BrowserBinding: Equatable, Sendable {
+    public let browserExecutor: String
+    public let wasmSHA256: String
+    public let browserAdapter: String
+    public let generation: UInt64
+
+    public init(value: Any) throws {
+        guard let map = value as? [String: Any],
+              Set(map.keys) == ["role", "browser_executor", "wasm_sha256", "browser_adapter",
+                                "intent_catalog_sha256", "browser_catalog_sha256", "generation"],
+              map["role"] as? String == "browser-work/v1",
+              let executor = map["browser_executor"] as? String,
+              FaceWorkProvisioning.identity(executor, prefix: "coglet:"),
+              let wasm = map["wasm_sha256"] as? String,
+              FaceWorkProvisioning.identity(wasm, prefix: ""),
+              let adapter = map["browser_adapter"] as? String,
+              FaceWorkProvisioning.identity(adapter, prefix: "surface:"),
+              map["intent_catalog_sha256"] as? String == FaceWorkProvisioning.browserIntentPin,
+              map["browser_catalog_sha256"] as? String == FaceWorkProvisioning.browserCatalogPin,
+              let number = map["generation"] as? NSNumber,
+              CFGetTypeID(number) != CFBooleanGetTypeID(),
+              !["d", "f"].contains(String(cString: number.objCType)),
+              let generation = UInt64(number.stringValue), generation > 0 else {
+            throw AppSurfaceFailure.invalidArguments
+        }
+        browserExecutor = executor; wasmSHA256 = wasm; browserAdapter = adapter
+        self.generation = generation
+    }
+}
+
+/// Foundation collapses duplicate JSON keys. Check the original validated token
+/// stream too, including escaped keys and nested maps, before trusting a binding.
+public enum ClosedWorkJSON {
+    public static func object(_ data: Data) throws -> [String: Any]? {
+        let value = try JSONSerialization.jsonObject(with: data)
+        let bytes = Array(data)
+        var stack: [Set<String>?] = []
+        var i = 0
+        func whitespace(_ b: UInt8) -> Bool { [9, 10, 13, 32].contains(b) }
+        while i < bytes.count {
+            switch bytes[i] {
+            case 123: stack.append(Set<String>())
+            case 91: stack.append(nil)
+            case 125, 93: _ = stack.popLast()
+            case 34:
+                let start = i
+                i += 1
+                while i < bytes.count {
+                    if bytes[i] == 92 { i += 2; continue }
+                    if bytes[i] == 34 { break }
+                    i += 1
+                }
+                var next = i + 1
+                while next < bytes.count && whitespace(bytes[next]) { next += 1 }
+                if next < bytes.count, bytes[next] == 58, !stack.isEmpty,
+                   var keys = stack[stack.count - 1],
+                   let key = try JSONSerialization.jsonObject(with: Data(bytes[start...i]), options: [.fragmentsAllowed]) as? String {
+                    guard keys.insert(key).inserted else { throw AppSurfaceFailure.invalidArguments }
+                    stack[stack.count - 1] = keys
+                }
+            default: break
+            }
+            i += 1
+        }
+        return value as? [String: Any]
     }
 }

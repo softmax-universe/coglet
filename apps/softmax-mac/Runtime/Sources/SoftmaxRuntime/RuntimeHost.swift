@@ -605,6 +605,14 @@ private actor RuntimeExecutor {
                 }
             }
             let provision = try RuntimeSurfaceProvision(configuration: configuration)
+            try provision.validateBinding(surface: identity, coglet: id)
+            // Provisioning is not authenticated registration, independent grants,
+            // private-return authority or native bridge deployment. Until that
+            // separately installed seam exists, never launch a browser-work guest
+            // or silently route a v2 Face session through the historical service.
+            guard provision.browserWork == nil else {
+                throw HostFailure("Browser work unavailable: separately authenticated registration and authorized native bridge required")
+            }
             var workRouter: WorkRouterConfig? = nil
             if let work = provision.faceWork {
                 guard work.speechSource == identity else { throw HostFailure("Face work speech source does not match the authenticated binding") }
