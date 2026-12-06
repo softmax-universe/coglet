@@ -62,7 +62,20 @@ final class RuntimeBrowserWorkProvisioningTests: XCTestCase {
         XCTAssertThrowsError(try p.validateBinding(surface: adapter, coglet: owner))
     }
     func testIndependentConsumerManifestAndExactArtifactBinding() throws {
-        let p = try RuntimeSurfaceProvision(configuration: bytes(configuration(face: false)))
+        var config = try configuration(face: false)
+        // Optional actual compiled artifact probe. Missing/bad explicit paths fail,
+        // never fall back to the small syntax fixture when an operator selects it.
+        if let path = ProcessInfo.processInfo.environment["L4A_CONSUMER_WASM"] {
+            let compiled = try Data(contentsOf: URL(fileURLWithPath: path))
+            XCTAssertGreaterThan(compiled.count, 8)
+            var b = binding(); b["wasm_sha256"] = hex(Data(SHA256.hash(data: compiled)))
+            config = try configuration(face: false, binding: b)
+            editSetup(&config) { setup in
+                var files = setup["initial_files"] as! [String: Any]; files["/code/bin/step.wasm"] = hex(compiled); setup["initial_files"] = files
+            }
+            print("L4a actual compiled artifact sha256=\(b["wasm_sha256"]!) config_sha256=\(hex(Data(SHA256.hash(data: try bytes(config)))))")
+        }
+        let p = try RuntimeSurfaceProvision(configuration: bytes(config))
         XCTAssertNil(p.faceWork); XCTAssertTrue(p.enablesBrowser)
         XCTAssertEqual(p.operationNames, ["intent.assign", "intent.complete", "browser.open", "browser.keep", "browser.stopped"])
         XCTAssertEqual(p.resources, [])
@@ -86,6 +99,16 @@ final class RuntimeBrowserWorkProvisioningTests: XCTestCase {
         XCTAssertThrowsError(try RuntimeSurfaceProvision(configuration: bytes(configuration(face: true, binding: b))))
         b = binding(); b["browser_executor"] = owner
         XCTAssertThrowsError(try RuntimeSurfaceProvision(configuration: bytes(configuration(face: true, binding: b))))
+        let c = try configuration(face: true)
+        let setup = c["setup"] as! [String: Any], files = setup["initial_files"] as! [String: String]
+        let encoded = Array(files[FaceWorkProvisioning.path]!.utf8)
+        let raw = String(decoding: try stride(from: 0, to: encoded.count, by: 2).map {
+            try XCTUnwrap(UInt8(String(decoding: encoded[$0...($0 + 1)], as: UTF8.self), radix: 16))
+        }, as: UTF8.self)
+        for number in ["1.0", "1e0", "18446744073709551616"] {
+            XCTAssertThrowsError(try FaceWorkProvisioning(json: Data(raw.replacingOccurrences(of: "\"generation\":1", with: "\"generation\":\(number)").utf8)), number)
+        }
+        XCTAssertEqual(try FaceWorkProvisioning(json: Data(raw.replacingOccurrences(of: "\"generation\":1", with: "\"generation\":18446744073709551615").utf8)).browser?.generation, UInt64.max)
     }
     func testArtifactTamperingMixedSessionsAndCatalogBytesFailClosed() throws {
         var c = try configuration(face: false)

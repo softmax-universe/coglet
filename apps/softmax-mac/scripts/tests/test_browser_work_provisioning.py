@@ -7,6 +7,9 @@ from pathlib import Path
 import tempfile
 import unittest
 from unittest.mock import patch
+from jsonschema import Draft202012Validator
+from referencing import Registry, Resource
+from referencing.jsonschema import DRAFT202012
 
 APP = Path(__file__).resolve().parents[2]
 SPEC = importlib.util.spec_from_file_location("browser_installer", APP / "tools/install_speech_echo.py")
@@ -120,6 +123,27 @@ class BrowserWorkProvisioningTests(unittest.TestCase):
         self.assertEqual((output / "runtime.json").stat().st_mode & 0o777, 0o600)
         self.assertEqual(json.loads((output / "runtime.json").read_bytes()), runtime)
         self.assertFalse((self.root / "consumer.wal").exists())
+        registry = Registry()
+        for path in (installer.ROOT / "spec").rglob("*.schema.json"):
+            schema = json.loads(path.read_text())
+            resource = Resource.from_contents(schema, default_specification=DRAFT202012)
+            registry = registry.with_resource(path.as_uri(), resource)
+            if "$id" in schema:
+                registry = registry.with_resource(schema["$id"], resource)
+        schema_path = APP / "tools/runtime-config.schema.json"
+        schema = {"$id": schema_path.as_uri(), **json.loads(schema_path.read_text())}
+        Draft202012Validator.check_schema(schema)
+        validator = Draft202012Validator(schema, registry=registry)
+        validator.validate(runtime)
+        for operation in ["browser.commit", "browser.sensitive", "browser.extract", "speech.speak_chunk"]:
+            tampered = copy.deepcopy(runtime)
+            tampered["setup"]["manifest"]["required_capabilities"].append(operation)
+            self.assertFalse(validator.is_valid(tampered), operation)
+        for pin in ["0" * 64, (installer.ROOT / "spec/catalogs/intent.catalog.v1.sha256").read_text().strip()]:
+            tampered = copy.deepcopy(runtime); tampered["trusted_extension_catalogs"][0]["sha256"] = pin
+            self.assertFalse(validator.is_valid(tampered), pin)
+        tampered = copy.deepcopy(runtime); tampered["setup"]["initial_files"]["/code/face/work.json"] = "7b7d"
+        self.assertFalse(validator.is_valid(tampered))
 
     def test_mismatched_compiled_artifact_is_not_re_pinned(self):
         target = self.root / "target/wasm32-wasip1/release"
