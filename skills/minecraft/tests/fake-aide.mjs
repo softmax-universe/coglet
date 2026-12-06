@@ -2,14 +2,16 @@
 // Test-only executable: substitutes for aide, never talks to a server.
 import { readFileSync, writeFileSync, appendFileSync } from 'node:fs';
 import { FixtureAide } from './fixture.mjs';
+import { SurvivalAide } from './survival-fixture.mjs';
 const [verb, ...args] = process.argv.slice(2);
-const io = new FixtureAide();
+const io = process.env.MC_FIXTURE_SURVIVAL ? new SurvivalAide() : new FixtureAide();
 const file = process.env.MC_FIXTURE_WORLD;
 if (file) {
   try {
     const old = JSON.parse(readFileSync(file, 'utf8'));
     io.items = old.items; io.position = old.position;
     io.blocks = new Map(old.blocks); io.chests = new Map(old.chests); io.seq = old.seq;
+    if (process.env.MC_FIXTURE_SURVIVAL) { io.food = old.food; io.hp = old.hp; io.mobs = old.mobs; }
   } catch (error) { if (error.code !== 'ENOENT') throw error; }
 }
 let text = '';
@@ -34,6 +36,6 @@ else if (verb === 'subscribe') {
   process.on('SIGTERM', () => process.exit(0));
 } else throw new Error('unknown fake aide verb');
 if (verb !== 'subscribe') {
-  if (file) writeFileSync(file, JSON.stringify({ items: io.items, position: io.position, blocks: [...io.blocks], chests: [...io.chests], seq: io.seq }));
+  if (file) writeFileSync(file, JSON.stringify({ items: io.items, position: io.position, blocks: [...io.blocks], chests: [...io.chests], seq: io.seq, food: io.food, hp: io.hp, mobs: io.mobs }));
   console.log(JSON.stringify(result));
 }

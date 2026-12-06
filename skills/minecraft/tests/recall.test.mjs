@@ -22,8 +22,8 @@ test('only authorized owner may phrase-dispatch', () => {
   assert.equal(skillRequest('gather wood', { ...auth, requester: 'p_stranger' }), null);
   assert.equal(skillRequest('gather wood'), null);
 });
-test('all seven editable skill files contribute phrases; params reject typos, wrong identifiers and partial coordinates', () => {
-  assert.equal(new Set(loadPhraseIndex().map(p => p.skill)).size, 7);
+test('all twenty editable skill files contribute phrases; params reject typos, wrong identifiers and partial coordinates', () => {
+  assert.equal(new Set(loadPhraseIndex().map(p => p.skill)).size, 20);
   for (const task of [
     { skill: 'go-to', params: { x: 1 } },
     { skill: 'go-to', params: { x: 1, z: 2, player: 'p_owner' } },

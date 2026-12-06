@@ -25,10 +25,10 @@ export async function atomicJSON(file, value) {
   const dir = await open(resolve(file, '..'), 'r');
   try { await dir.sync(); } finally { await dir.close(); }
 }
-export function commandTask(command, config) {
+export function commandTask(command, config, registry) {
   if (!command) return null;
   if (command.text !== undefined) {
-    const recalled = skillRequest(command.text, { requester: command.requester, owner: config.owner });
+    const recalled = skillRequest(command.text, { requester: command.requester, owner: config.owner, ...(registry ? { registry, config } : {}) });
     if (!recalled) throw new Error('command is not an authorized, unambiguous skill phrase');
     return checkTask({ id: command.id, ...recalled });
   }
@@ -65,7 +65,7 @@ export async function runPolicy({ io, config, taskFile, dataDir, once = false, s
     }, error => { subscriptionError = error; });
     while (!signal?.aborted) {
       if (subscriptionError) throw subscriptionError;
-      const task = commandTask(await readJSON(taskFile, !once), config);
+      const task = commandTask(await readJSON(taskFile, !once), config, await io.registry(config.app));
       if (task && (!runner || runner.task.id !== task.id)) {
         if (runner?.state.status === 'running') { runner.state.status = 'superseded'; await runner.checkpoint(); }
         // A restart has no in-memory runner yet. Retire the previous owner's
