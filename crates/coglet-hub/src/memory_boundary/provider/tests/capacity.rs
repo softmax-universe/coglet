@@ -11,7 +11,7 @@ async fn sole_store_provider_abandoned_caller_keeps_capacity_through_secret_and_
     let worker_stop = stop.clone();
     let handle = tokio::task::spawn_blocking(move || {
         let call = f.call();
-        let auth = Synthetic::healthy();
+        let mut auth = Synthetic::healthy();
         let mut started_tx = Some(started_tx);
         let mut secret = |_: &str| {
             started_tx.take().unwrap().send(()).unwrap();
@@ -28,7 +28,7 @@ async fn sole_store_provider_abandoned_caller_keeps_capacity_through_secret_and_
             config(1),
             &mut secret,
             &control(&worker_stop),
-            &auth,
+            &mut auth,
             &|| Some(12),
         );
         assert!(matches!(result, Err(RunError::Uncertain)));
@@ -67,7 +67,7 @@ async fn sole_store_provider_capacity_refusal_precedes_claim_secret_and_io() {
     let mut f = Fixture::new().await;
     let call = f.call();
     let stop = AtomicBool::new(false);
-    let auth = Synthetic::healthy();
+    let mut auth = Synthetic::healthy();
     let held = f.capacity.slots.try_acquire().unwrap();
     let mut forbidden =
         |_: &str| -> coglet_llm::Result<String> { panic!("capacity refused secret") };
@@ -82,7 +82,7 @@ async fn sole_store_provider_capacity_refusal_precedes_claim_secret_and_io() {
             config(1),
             &mut forbidden,
             &control(&stop),
-            &auth,
+            &mut auth,
             &|| Some(12)
         ),
         Err(RunError::NotClaimed)

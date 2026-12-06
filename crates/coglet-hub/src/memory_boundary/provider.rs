@@ -27,7 +27,7 @@ use coglet_llm::{
 /// original identities durably at claim. Synthetic implementations belong only in
 /// tests and confer no installed/private/provider qualification.
 unsafe trait RemainingAuthority {
-    fn check(&self, tx: &Transaction<'_>, phase: Phase) -> Result<()>;
+    fn check(&mut self, tx: &Transaction<'_>, phase: Phase) -> Result<()>;
     fn pins(&self) -> Result<serde_json::Value>;
 }
 
@@ -128,6 +128,26 @@ fn initialize(tx: &mut Transaction<'_>) -> Result<()> {
         CREATE TRIGGER IF NOT EXISTS scoped_provider_calls_v1_i BEFORE INSERT ON scoped_provider_calls_v1 WHEN EXISTS(SELECT 1 FROM scoped_provider_calls_v1 WHERE target=NEW.target AND id=NEW.id) BEGIN SELECT RAISE(ABORT,'immutable provider binding'); END;")?;
     Ok(())
 }
+/// A mutable retained runtime must stay the ORIGINAL owner through every check.
+/// Re-observation may update internal runtime caches, but must not switch the
+/// immutable child/epoch/head/request binding before or inside authorization.
+fn remaining(
+    authority: &mut impl RemainingAuthority,
+    tx: &Transaction<'_>,
+    phase: Phase,
+    binding: &str,
+) -> Result<()> {
+    let retained: serde_json::Value = serde_json::from_str(binding)?;
+    let original = retained.get("original").ok_or(Error::Denied)?;
+    if &authority.pins()? != original {
+        return Err(Error::Denied);
+    }
+    authority.check(tx, phase)?;
+    if &authority.pins()? != original {
+        return Err(Error::Denied);
+    }
+    Ok(())
+}
 struct Owner<'a, A> {
     store: &'a mut Store,
     session: &'a CurrentSession,
@@ -135,7 +155,7 @@ struct Owner<'a, A> {
     intent: &'a Intent,
     call: &'a Call,
     binding: &'a str,
-    authority: &'a A,
+    authority: &'a mut A,
     clock: &'a dyn Fn() -> Option<u64>,
 }
 impl<A: RemainingAuthority> Gate for Owner<'_, A> {
@@ -160,11 +180,11 @@ impl<A: RemainingAuthority> Gate for Owner<'_, A> {
             }
             control.check()?;
             exact(&tx, self.call, self.binding).map_err(denied)?;
-            self.authority.check(&tx, phase).map_err(denied)?;
+            remaining(self.authority, &tx, phase, self.binding).map_err(denied)?;
             authorize_in(&tx, self.witness, self.intent, (self.clock)()).map_err(denied)?;
             control.check()?;
             let result = callback(&mut tx)?;
-            self.authority.check(&tx, phase).map_err(denied)?;
+            remaining(self.authority, &tx, phase, self.binding).map_err(denied)?;
             authorize_in(&tx, self.witness, self.intent, (self.clock)()).map_err(denied)?;
             // Retain changes uncertain -> terminal inside THIS transaction; exact
             // is deliberately checked before callback, not after settlement.
@@ -195,7 +215,7 @@ fn run(
     config: HttpConfig,
     secrets: &mut impl SecretStore,
     control: &Control<'_>,
-    authority: &impl RemainingAuthority,
+    authority: &mut impl RemainingAuthority,
     clock: &dyn Fn() -> Option<u64>,
 ) -> std::result::Result<Outcome, RunError> {
     let _slot = capacity.slots.try_acquire().map_err(not_claimed)?;
@@ -222,7 +242,7 @@ fn run(
                 return Err(TransportError::Denied);
             }
             initialize(&mut tx).map_err(denied)?;
-            authority.check(&tx, Phase::Connect).map_err(denied)?;
+            remaining(authority, &tx, Phase::Connect, &pins).map_err(denied)?;
             let now = clock();
             authorize_in(&tx, witness, intent, now).map_err(denied)?;
             let now_ms = now
@@ -256,7 +276,7 @@ fn run(
             if retained != pins {
                 return Err(TransportError::Denied);
             }
-            authority.check(&tx, Phase::Connect).map_err(denied)?;
+            remaining(authority, &tx, Phase::Connect, &pins).map_err(denied)?;
             authorize_in(&tx, witness, intent, clock()).map_err(denied)?;
             control.check()?;
             committing_new_claim.set(claimed == Claim::NewlyClaimed);

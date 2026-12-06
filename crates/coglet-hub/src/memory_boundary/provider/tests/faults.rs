@@ -5,7 +5,7 @@ async fn sole_store_provider_independent_revoke_during_real_response_wait() {
     let mut f = Fixture::new().await;
     let call = f.call();
     let stop = AtomicBool::new(false);
-    let auth = Synthetic::healthy();
+    let mut auth = Synthetic::healthy();
     let path = f.root.path().join("kernel.db");
     let hub = f.w.hub;
     let (port, task) = server(
@@ -26,7 +26,7 @@ async fn sole_store_provider_independent_revoke_during_real_response_wait() {
             config(port),
             &mut secret,
             &control(&stop),
-            &auth,
+            &mut auth,
             &|| Some(12)
         ),
         Err(RunError::Uncertain)
@@ -41,7 +41,7 @@ async fn sole_store_provider_real_retention_commit_failure_preserves_uncertain()
     let mut f = Fixture::new().await;
     let call = f.call();
     let stop = AtomicBool::new(false);
-    let auth = Synthetic::healthy();
+    let mut auth = Synthetic::healthy();
     f.store.db.execute_batch("PRAGMA foreign_keys=ON;
         CREATE TABLE injected_parent(id INTEGER PRIMARY KEY);
         CREATE TABLE injected_child(parent INTEGER REFERENCES injected_parent(id) DEFERRABLE INITIALLY DEFERRED);
@@ -60,7 +60,7 @@ async fn sole_store_provider_real_retention_commit_failure_preserves_uncertain()
             config(port),
             &mut secret,
             &control(&stop),
-            &auth,
+            &mut auth,
             &|| Some(12)
         ),
         Err(RunError::Uncertain)
@@ -88,7 +88,7 @@ async fn sole_store_provider_write_phase_and_foreign_session_refuse_actual_bytes
     let mut f = Fixture::new().await;
     let call = f.call();
     let stop = AtomicBool::new(false);
-    let auth = Synthetic {
+    let mut auth = Synthetic {
         deny: Some(Phase::Write),
         ..Synthetic::healthy()
     };
@@ -105,7 +105,7 @@ async fn sole_store_provider_write_phase_and_foreign_session_refuse_actual_bytes
             config(port),
             &mut secret,
             &control(&stop),
-            &auth,
+            &mut auth,
             &|| Some(12)
         ),
         Err(RunError::Uncertain)
@@ -130,7 +130,7 @@ async fn sole_store_provider_write_phase_and_foreign_session_refuse_actual_bytes
             config(port),
             &mut forbidden,
             &control(&stop),
-            &Synthetic::healthy(),
+            &mut Synthetic::healthy(),
             &|| Some(13)
         ),
         Err(RunError::NotClaimed)
@@ -142,7 +142,7 @@ async fn sole_store_provider_actual_callback_holds_writer_and_commits_pending_hi
     let mut f = Fixture::new().await;
     let call = f.call();
     let stop = AtomicBool::new(false);
-    let auth = Synthetic::healthy();
+    let mut auth = Synthetic::healthy();
     let mut failed_secret = |_: &str| Err("synthetic unavailable".into());
     assert!(matches!(
         run(
@@ -155,7 +155,7 @@ async fn sole_store_provider_actual_callback_holds_writer_and_commits_pending_hi
             config(1),
             &mut failed_secret,
             &control(&stop),
-            &auth,
+            &mut auth,
             &|| Some(12)
         ),
         Err(RunError::Uncertain)
@@ -170,7 +170,7 @@ async fn sole_store_provider_actual_callback_holds_writer_and_commits_pending_hi
         intent: &f.intent,
         call: &call,
         binding: &pins,
-        authority: &auth,
+        authority: &mut auth,
         clock: &clock,
     };
     let pending = owner
@@ -204,7 +204,7 @@ async fn sole_store_provider_corrupt_reservation_refuses_before_connect() {
     let mut f = Fixture::new().await;
     let call = f.call();
     let stop = AtomicBool::new(false);
-    let auth = Synthetic::healthy();
+    let mut auth = Synthetic::healthy();
     let listener = TcpListener::bind("127.0.0.1:0").unwrap();
     listener.set_nonblocking(true).unwrap();
     let port = listener.local_addr().unwrap().port();
@@ -227,7 +227,7 @@ async fn sole_store_provider_corrupt_reservation_refuses_before_connect() {
             config(port),
             &mut secret,
             &control(&stop),
-            &auth,
+            &mut auth,
             &|| Some(12)
         ),
         Err(RunError::Uncertain)

@@ -2,6 +2,7 @@
 //! authority. Not original-child/native/private installed qualification.
 use super::*;
 mod capacity;
+mod exclusive;
 mod faults;
 use crate::{Kernel, operator::service::Service};
 use coglet_proto::{
@@ -198,7 +199,7 @@ impl Synthetic {
 }
 // SAFETY: Test-only synthetic check, explicitly NOT an installed implementation.
 unsafe impl RemainingAuthority for Synthetic {
-    fn check(&self, _tx: &Transaction<'_>, phase: Phase) -> Result<()> {
+    fn check(&mut self, _tx: &Transaction<'_>, phase: Phase) -> Result<()> {
         self.phases.borrow_mut().push(phase);
         if phase == Phase::Retain {
             self.retain_count.set(self.retain_count.get() + 1);
@@ -283,7 +284,7 @@ async fn sole_store_provider_actual_session_tcp_retention_reopen_and_no_resend()
     let mut f = Fixture::new().await;
     let call = f.call();
     let stop = AtomicBool::new(false);
-    let auth = Synthetic::healthy();
+    let mut auth = Synthetic::healthy();
     let path = f.root.path().join("kernel.db");
     let read_path = path.clone();
     let (port, task) = server(
@@ -320,7 +321,7 @@ async fn sole_store_provider_actual_session_tcp_retention_reopen_and_no_resend()
             config(port),
             &mut secret,
             &control(&stop),
-            &auth,
+            &mut auth,
             &|| Some(12)
         )
         .unwrap(),
@@ -344,7 +345,7 @@ async fn sole_store_provider_actual_session_tcp_retention_reopen_and_no_resend()
             config(port),
             &mut secret,
             &control(&stop),
-            &auth,
+            &mut auth,
             &|| Some(13)
         )
         .unwrap(),
@@ -383,7 +384,7 @@ async fn sole_store_provider_secret_revoke_before_connect_retains_original_expos
     let mut f = Fixture::new().await;
     let call = f.call();
     let stop = AtomicBool::new(false);
-    let auth = Synthetic::healthy();
+    let mut auth = Synthetic::healthy();
     let listener = TcpListener::bind("127.0.0.1:0").unwrap();
     listener.set_nonblocking(true).unwrap();
     let port = listener.local_addr().unwrap().port();
@@ -404,7 +405,7 @@ async fn sole_store_provider_secret_revoke_before_connect_retains_original_expos
             config(port),
             &mut secret,
             &control(&stop),
-            &auth,
+            &mut auth,
             &|| Some(12)
         ),
         Err(RunError::Uncertain)
@@ -421,7 +422,7 @@ async fn sole_store_provider_late_retention_refusal_rolls_back_settlement_no_res
     let mut f = Fixture::new().await;
     let call = f.call();
     let stop = AtomicBool::new(false);
-    let auth = Synthetic {
+    let mut auth = Synthetic {
         fail_after_retain: true,
         ..Synthetic::healthy()
     };
@@ -438,7 +439,7 @@ async fn sole_store_provider_late_retention_refusal_rolls_back_settlement_no_res
             config(port),
             &mut secret,
             &control(&stop),
-            &auth,
+            &mut auth,
             &|| Some(12)
         ),
         Err(RunError::Uncertain)
@@ -467,7 +468,7 @@ async fn sole_store_provider_late_retention_refusal_rolls_back_settlement_no_res
             config(port),
             &mut secret,
             &control(&stop),
-            &Synthetic::healthy(),
+            &mut Synthetic::healthy(),
             &|| Some(13)
         )
         .unwrap(),
@@ -481,7 +482,7 @@ async fn sole_store_provider_reply_expiry_and_missing_usage_remain_uncertain() {
         let mut f = Fixture::new().await;
         let call = f.call();
         let stop = AtomicBool::new(false);
-        let auth = Synthetic::healthy();
+        let mut auth = Synthetic::healthy();
         let time = Arc::new(AtomicU64::new(12));
         let next = time.clone();
         let (port, task) = server(
@@ -508,7 +509,7 @@ async fn sole_store_provider_reply_expiry_and_missing_usage_remain_uncertain() {
                 config(port),
                 &mut secret,
                 &control(&stop),
-                &auth,
+                &mut auth,
                 &|| Some(time.load(Ordering::SeqCst))
             ),
             Err(RunError::Uncertain)
@@ -523,7 +524,7 @@ async fn sole_store_provider_configuration_rebinding_and_session_loss_cannot_res
     let mut f = Fixture::new().await;
     let call = f.call();
     let stop = AtomicBool::new(false);
-    let auth = Synthetic::healthy();
+    let mut auth = Synthetic::healthy();
     let mut failed_secret = |_: &str| Err("no secret".into());
     assert!(matches!(
         run(
@@ -536,7 +537,7 @@ async fn sole_store_provider_configuration_rebinding_and_session_loss_cannot_res
             config(1),
             &mut failed_secret,
             &control(&stop),
-            &auth,
+            &mut auth,
             &|| Some(12)
         ),
         Err(RunError::Uncertain)
@@ -555,7 +556,7 @@ async fn sole_store_provider_configuration_rebinding_and_session_loss_cannot_res
             changed,
             &mut forbidden,
             &control(&stop),
-            &auth,
+            &mut auth,
             &|| Some(13)
         ),
         Err(RunError::NotClaimed)
@@ -572,7 +573,7 @@ async fn sole_store_provider_configuration_rebinding_and_session_loss_cannot_res
             config(1),
             &mut forbidden,
             &control(&stop),
-            &auth,
+            &mut auth,
             &|| Some(13)
         ),
         Err(RunError::NotClaimed)
