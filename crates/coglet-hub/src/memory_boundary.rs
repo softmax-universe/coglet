@@ -245,7 +245,7 @@ fn decode<T: serde::de::DeserializeOwned>(s: &str) -> Result<T> {
 /// target. Only reviewed transaction-local combined APIs may enter its custody.
 pub(crate) fn refuse_child_target(tx: &Transaction<'_>, target: &str) -> Result<()> {
     let owned: bool = tx.query_row(
-        "SELECT EXISTS(SELECT 1 FROM work_memory_children_v1 WHERE target=?1)",
+        "SELECT EXISTS(SELECT 1 FROM work_memory_children_v1 WHERE target=?1) OR EXISTS(SELECT 1 FROM work_memory_child_disclosures_v1 WHERE target=?1)",
         [target],
         |r| r.get(0),
     )?;
@@ -355,7 +355,7 @@ fn dependencies(tx: &Transaction<'_>, target: &str) -> Result<Vec<SourceBinding>
         .map(|r| decode(&r?))
         .collect()
 }
-fn observe(
+pub(crate) fn observe(
     tx: &Transaction<'_>,
     w: &Witness,
     p: &Purpose,
@@ -424,7 +424,7 @@ fn observe_as(
         grants,
     })
 }
-fn intent_body(w: &Witness, i: &Intent, o: &Observation) -> Result<String> {
+pub(crate) fn intent_body(w: &Witness, i: &Intent, o: &Observation) -> Result<String> {
     purpose(&i.purpose)?;
     if !valid("correlation-id", &i.id)
         || !valid("hub-hash", &i.command_digest)

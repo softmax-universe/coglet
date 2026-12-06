@@ -5,6 +5,8 @@ use super::*;
 mod continuation;
 mod current;
 pub use current::MemoryChildRuntime;
+mod disclosure;
+pub use disclosure::MemoryChildDisclosure;
 mod execution;
 pub(crate) mod receipt;
 pub use receipt::MemoryChildReceipt;
@@ -123,6 +125,7 @@ pub(super) fn initialize(db: &Connection) -> Result<()> {
         CREATE TRIGGER IF NOT EXISTS work_memory_children_consumed_i BEFORE INSERT ON work_memory_children_consumed_v1 WHEN EXISTS(SELECT 1 FROM work_memory_children_consumed_v1 WHERE request=NEW.request) BEGIN SELECT RAISE(ABORT,'immutable child consumption'); END;")?;
     execution::initialize(db)?;
     receipt::initialize(db)?;
+    disclosure::initialize(db)?;
     Ok(())
 }
 fn one(n: usize) -> Result<()> {
@@ -321,6 +324,7 @@ fn admit_tx(
     authority: bool,
     clock: &impl Fn() -> MemoryChildClock,
 ) -> Result<(MemoryChildAttempt, Vec<WriteReceipt>)> {
+    disclosure::refuse_destination(tx, &child.target)?;
     shape(request, plan)?;
     let first = clock();
     let (item, link) = gate(tx, parent, child, request, authority, first)?;

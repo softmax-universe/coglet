@@ -146,6 +146,34 @@ children and retain it in fast-loop state, pending model intents and receipts
 across restart. Merely checking each target's preexisting union is insufficient.
 Sibling-handoff/revocation and restart controls are mandatory before enabling it.
 
+The no-byte provenance precursor `MemoryChildDisclosure<K>` now consumes and
+retains the actual original `MemoryChildRuntime<K>` for an intended distinct
+ask-only receiver. Its sole-Store immutable row retains the FULL original source
+Observation (including its original target), the intended receiver/intent, and
+separate receiver Query and ProviderDisclosure Observations. Source
+ProviderDisclosure is independently required for that exact provider over its
+full original union; the receiver independently authorizes its own full union
+for BOTH Query and that provider. No source ID is retargeted, no grant is lent,
+and no source or receiver provisioning is implicit. All original source rows,
+WALs and identities remain unchanged. The source owner is observed and freshly
+authorized around union checks; final union checks use the exact FULL clock
+sample already validated after the original source's actual trace observation,
+not a new Unix-only sample that discards logical deadline loss.
+
+This precursor exposes NO result or readable input and admits NO native intent,
+command, execution, provider call or receipt. It is not native receiving-clock
+or fast-loop runtime evidence. It cannot reconstruct the source from retained
+metadata; loss of the live owner still refuses. A future native input producer
+must retain it and its OWN original command/runtime/clock custody, durably bind
+readable input and model/result provenance, and invoke the supplied-transaction
+core under the same writer for every materialization and actual Pending wake.
+Until then public execution/disclosure/session paths refuse the destination,
+and combined memory-child admission and continuation also reject that receiver
+BEFORE private history. Administrative metadata-only source/grant/dependency/
+record provisioning remains separate and exposes no private bytes; subsequent
+union changes cannot renew this exact original custody. Direct parent success,
+installed private ingress and provider activation remain disabled.
+
 Only the original authenticated executor may issue the original intent.complete.
 A succeeded result requires all children required by the original kind to have
 matching successful receipts plus independently current return/disclosure gates.

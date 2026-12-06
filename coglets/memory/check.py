@@ -17,6 +17,8 @@ import subprocess
 
 ROOT = Path(__file__).resolve().parents[2]
 COMPILED = {
+    "child_work::disclosure::compiled_child_disclosure_admits_full_original_union_without_bytes_or_native_receipt",
+    "child_work::disclosure::compiled_child_disclosure_rechecks_retained_source_and_both_full_purpose_unions",
     "child_work::remember::compiled_child_remember_continuation_checks_write_before_history_callback",
     "child_work::remember::compiled_child_remember_continuation_appends_only_new_write_then_recall_and_ask",
     "child_work::remember::compiled_child_remember_continuation_refuses_missing_current_authority_and_grammar_without_new_effects",

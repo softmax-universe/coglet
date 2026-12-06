@@ -3,6 +3,8 @@
 use super::*;
 #[path = "child_continuation.rs"]
 mod continuation;
+#[path = "child_disclosure.rs"]
+mod disclosure;
 #[path = "child_remember.rs"]
 mod remember;
 use coglet_hub::work_router::{MemoryChildClock, WorkRole};

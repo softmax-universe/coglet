@@ -53,8 +53,8 @@ pub use adapter::{
     MAX_ENVELOPE_BYTES, MAX_EPOCHS, MAX_SEQ_RESERVE, MAX_SURFACES,
 };
 pub use child_memory::{
-    MemoryChildAttempt, MemoryChildClock, MemoryChildExecution, MemoryChildInstalled,
-    MemoryChildPlan, MemoryChildReceipt, MemoryChildRuntime,
+    MemoryChildAttempt, MemoryChildClock, MemoryChildDisclosure, MemoryChildExecution,
+    MemoryChildInstalled, MemoryChildPlan, MemoryChildReceipt, MemoryChildRuntime,
 };
 pub use memory_executor::{
     CompletedMemoryDelivery, CompletedMemoryInbox, MemoryAttempt, MemoryExecution, MemoryFinish,

@@ -13,6 +13,7 @@ fn fresh_parent(
     authority: bool,
     now: MemoryChildClock,
 ) -> Result<()> {
+    disclosure::refuse_destination(tx, &child.target)?;
     let (item, _) = gate(tx, parent, child, request, authority, now)?;
     if item.state != "claimed"
         || item.attempted
