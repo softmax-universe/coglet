@@ -32,13 +32,26 @@ use tokio::io::AsyncWriteExt;
 pub mod backend;
 #[path = "support/router2_handler_trace.rs"]
 mod handler_trace;
+#[path = "support/router2_observation_isolation.rs"]
+mod observation_isolation;
+#[path = "support/router2_observation_oracle.rs"]
+mod observation_oracle;
 #[allow(dead_code)]
 #[path = "support/router2_native_oracle.rs"]
 mod oracle;
+#[allow(dead_code)]
+#[path = "support/router2_sender.rs"]
+mod sender;
+#[path = "support/router2_sender_oracle.rs"]
+mod sender_oracle;
+#[path = "../../coglet-mock/examples/support/router2_sql_snapshot.rs"]
+mod sql_snapshot;
 use backend::Backend;
 type Error = Box<dyn std::error::Error + Send + Sync>;
 const NOW: u64 = 1_800_000_000;
 const CASES: &[&str] = &[
+    "sender-native-observe-read-tail",
+    "sender-native-pause-step-receipt",
     "native-pause-single-step",
     "native-single-step-requires-pause",
     "native-lifecycle-start-stop",
@@ -96,6 +109,7 @@ fn grant_for(
 #[tokio::main]
 async fn main() -> Result<(), Error> {
     let case = std::env::var("COGLET_CONFORMANCE_CASE")?;
+    let sender_mode = case == "sender-native-pause-step-receipt";
     if !CASES.contains(&case.as_str()) {
         return Err("unsupported native fixture".into());
     }
@@ -214,10 +228,14 @@ async fn main() -> Result<(), Error> {
         Role::Device,
         Arc::new(move || Some(read_time.load(Ordering::Acquire))),
     )?;
+    let observation_requests = observation_oracle::Requests::default();
     let mut serving = tokio::spawn(device_session.clone().serve(Arc::new(
-        handler_trace::Observed {
-            inner: handler.clone(),
-            trace: root.trace.clone(),
+        observation_oracle::Observed {
+            inner: handler_trace::Observed {
+                inner: handler.clone(),
+                trace: root.trace.clone(),
+            },
+            requests: observation_requests.clone(),
         },
     )));
     root.phase("native:enrollment", &json!(case))?;
@@ -266,13 +284,119 @@ async fn main() -> Result<(), Error> {
         // Independently pinned normative cutoff, not the producer constant.
         session_time.store(1_803_513_599, Ordering::Release);
     }
+    let sender_policy = if sender_mode {
+        use coglet_hub::operator::service::{SenderMapping, SenderPolicy};
+        let policy = SenderPolicy {
+            uid: 1000,
+            mappings: vec![SenderMapping {
+                actor: actor.clone(),
+                ticket: None,
+                device: device.to_string(),
+                target: target.clone(),
+                methods: vec![
+                    "manage.pause".into(),
+                    "manage.step".into(),
+                    "hub.receipt".into(),
+                ],
+                write_paths: vec![],
+                inbox_senders: vec![],
+                max_expires_unix_s: NOW + 1000,
+            }],
+        };
+        router.service().configure_sender(policy.clone()).await?;
+        Some(policy)
+    } else {
+        None
+    };
+    let observation = if case == "sender-native-observe-read-tail" {
+        use coglet_hub::operator::service::{ObservationMapping, ObservationPolicy, Service};
+        let service = Service::unprovisioned(router.kernel().clone()).with_observation(
+            1000,
+            ObservationPolicy {
+                uid: 1000,
+                actor: actor.clone(),
+                quota_bytes: 16 * 1024 * 1024,
+                max_workers: 2,
+                mappings: vec![ObservationMapping {
+                    device: device.to_string(),
+                    target: target.clone(),
+                    read_paths: vec!["/data/count".into()],
+                    tail: true,
+                    max_expires_unix_s: NOW + 1000,
+                }],
+            },
+        )?;
+        service.attach(
+            router
+                .session(device)
+                .await
+                .ok_or("missing enrolled observation Session")?,
+        )?;
+        service.provision_observation().await?;
+        Some(service)
+    } else {
+        None
+    };
     eprintln!("COGLET_ROUTER_READY");
     let mut input = tokio::io::stdin();
     let mut output = tokio::io::stdout();
     let mut first_reply: BTreeMap<String, (Value, Value)> = BTreeMap::new();
-    for step in steps {
-        if step.get("send").is_some() {
+    let mut observation_isolation_checked = false;
+    for (index, step) in steps.iter().enumerate() {
+        if let Some(neutral_request) = step.get("send") {
             let frame = wire::read_frame(&mut input).await?;
+            if neutral_request["version"] == "local-2" {
+                if &frame != neutral_request {
+                    return Err("bridge changed neutral local-2 request".into());
+                }
+                use coglet_hub::operator::{Request, server::Handler};
+                if !observation_isolation_checked {
+                    observation_isolation::verify(&router, steps, &wal, &root.trace, &actor)
+                        .await?;
+                    observation_isolation_checked = true;
+                }
+                let before = std::fs::read(&wal)?;
+                let callbacks = root.trace.snapshot();
+                let request_count = observation_requests.snapshot().len();
+                let service = observation
+                    .as_ref()
+                    .ok_or("local-2 without observation setup")?;
+                let reply = service
+                    .admit(
+                        coglet_hub::operator::PeerIdentity {
+                            uid: 1000,
+                            gid: None,
+                            pid: None,
+                        },
+                        Request::parse(&serde_json::to_vec(&frame)?)?,
+                    )
+                    .await?
+                    .response(tokio::time::Instant::now() + Duration::from_secs(8))
+                    .await?;
+                if std::fs::read(&wal)? != before {
+                    return Err("observation changed original WAL".into());
+                }
+                let neutral_match = steps
+                    .get(index + 1)
+                    .and_then(|step| step.get("match"))
+                    .ok_or("missing neutral observation match")?;
+                if neutral_match["receipt.state"] == "applied" {
+                    observation_oracle::verify(
+                        &router.state_path().join("kernel.db"),
+                        &frame,
+                        &reply,
+                        neutral_match,
+                        &observation_requests.snapshot()[request_count..],
+                        &actor,
+                        &expected,
+                    )?;
+                } else if root.trace.snapshot() != callbacks {
+                    return Err("local observation denial invoked receiver".into());
+                }
+                wire::write_frame(&mut output, &reply).await?;
+                output.flush().await?;
+                continue;
+            }
             let method = frame["method"]
                 .as_str()
                 .ok_or("native fixture sends one request per op")?
@@ -289,6 +413,33 @@ async fn main() -> Result<(), Error> {
                     &frame,
                     &mut serving,
                     async {
+                        if sender_mode
+                            && matches!(
+                                method.as_str(),
+                                "manage.pause" | "manage.step" | "hub.receipt"
+                            )
+                        {
+                            sender::exact_authority(
+                                &router,
+                                sender_policy.as_ref().ok_or("sender policy")?,
+                                &wal,
+                                &authority_path,
+                                &root.trace,
+                                &frame,
+                            )
+                            .await?;
+                            return Ok(router
+                                .service()
+                                .send_client(
+                                    coglet_hub::operator::PeerIdentity {
+                                        uid: 1000,
+                                        gid: None,
+                                        pid: None,
+                                    },
+                                    frame.clone(),
+                                )
+                                .await?);
+                        }
                         let (mut send, mut recv) = connection.open_bi().await?;
                         wire::write_frame(&mut send, &frame).await?;
                         send.finish()?;
@@ -323,7 +474,10 @@ async fn main() -> Result<(), Error> {
             }
 
             // A rejected request or a pure read may not append to the original WAL.
-            let read_only = matches!(method.as_str(), "hub.status" | "manage.read");
+            let read_only = matches!(
+                method.as_str(),
+                "hub.status" | "manage.read" | "hub.receipt"
+            );
             if (reply["type"] == "error" || read_only) && std::fs::read(&wal)? != before {
                 return Err(format!("{method} {} changed the original WAL", reply["type"]).into());
             }
@@ -355,6 +509,19 @@ async fn main() -> Result<(), Error> {
         } else if step.get("match").is_none() {
             return Err("unsupported native schedule step".into());
         }
+    }
+    if sender_mode {
+        let requests: Vec<Value> = steps
+            .iter()
+            .filter_map(|s| {
+                s.get("send")
+                    .filter(|r| {
+                        matches!(r["method"].as_str(), Some("manage.pause" | "manage.step"))
+                    })
+                    .cloned()
+            })
+            .collect();
+        sender_oracle::verify(&router.state_path().join("kernel.db"), &requests)?;
     }
     if serving.is_finished() {
         return Err(format!(

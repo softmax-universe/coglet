@@ -15,6 +15,8 @@ mod lifecycle;
 #[cfg(feature = "r3-qualification")]
 #[path = "support/router2_protected.rs"]
 mod protected;
+#[path = "support/router2_sender_lifecycle.rs"]
+mod wave2a;
 use backend::Backend;
 use coglet_hub::{
     Registration,
@@ -187,6 +189,7 @@ impl FixtureRoot {
 }
 async fn exercise(implementation: &str) {
     let protected = std::env::var(CHILD).unwrap().starts_with("protected::");
+    let sender_lifecycle = std::env::var(CHILD).unwrap().starts_with("wave2a::");
     let mut methods = METHODS.to_vec();
     if protected {
         methods.extend(["hub.inbox", "manage.pause", "manage.step", "manage.read"]);
@@ -194,7 +197,7 @@ async fn exercise(implementation: &str) {
     let root = FixtureRoot(std::env::var_os(ROOT).unwrap().into());
     // Distinct device identities avoid process-wide scheduler budget aliasing
     // when these two native fixtures execute concurrently.
-    let device_seed = if protected || implementation == "reference" {
+    let device_seed = if protected || sender_lifecycle || implementation == "reference" {
         71
     } else {
         72
@@ -267,7 +270,11 @@ async fn exercise(implementation: &str) {
         uid,
         actor: actor.clone(),
         memory_sources: vec![],
-        operations: vec!["deploy".into()],
+        operations: if sender_lifecycle {
+            vec!["deploy".into(), "stop".into(), "status".into()]
+        } else {
+            vec!["deploy".into()]
+        },
         max_window_ms: 0,
         grants: methods
             .iter()
@@ -383,6 +390,7 @@ async fn exercise(implementation: &str) {
         receipts: Mutex::new(vec![]),
         lost: Mutex::new(None),
         root: root.path().to_owned(),
+        callbacks: Mutex::new(vec![]),
     });
     let serving = tokio::spawn(device_session.clone().serve(observed.clone()));
     let enrolled = device_session
@@ -422,6 +430,28 @@ async fn exercise(implementation: &str) {
     } else {
         None
     };
+    if sender_lifecycle {
+        let external = std::env::var_os("COGLET_ROUTER2_OPERATOR_WIRE").is_some();
+        wave2a::exercise(
+            &router,
+            &handler,
+            &observed,
+            root.path(),
+            uid,
+            &deploy,
+            external,
+        )
+        .await;
+        let _ = stop.send(());
+        operator.await.unwrap().unwrap();
+        endpoint.close().await;
+        let _ = tokio::time::timeout(Duration::from_secs(5), serving)
+            .await
+            .unwrap()
+            .unwrap();
+        router.close().await.unwrap();
+        return;
+    }
     let external = protected && std::env::var_os("COGLET_ROUTER2_OPERATOR_WIRE").is_some();
     let response = async {
         if external {
@@ -582,6 +612,7 @@ struct LoseAck {
     receipts: Mutex<Vec<Value>>,
     lost: Mutex<Option<Value>>,
     root: std::path::PathBuf,
+    callbacks: Mutex<Vec<Value>>,
 }
 impl OperationHandler for LoseAck {
     fn handle<'a>(
@@ -590,6 +621,7 @@ impl OperationHandler for LoseAck {
         request: Value,
     ) -> Pin<Box<dyn Future<Output = Value> + Send + 'a>> {
         Box::pin(async move {
+            self.callbacks.lock().unwrap().push(json!({"request":request,"peer":context.peer.to_string(),"local":context.local.to_string()}));
             let reply = self.handler.handle(context, request.clone()).await;
             if request["method"] == "hub.receipt" {
                 self.receipts
@@ -607,6 +639,7 @@ impl OperationHandler for LoseAck {
         stream: ManageStream<'a>,
     ) -> Pin<Box<dyn Future<Output = Result<Value, ManageError>> + Send + 'a>> {
         Box::pin(async move {
+            self.callbacks.lock().unwrap().push(json!({"request":request,"peer":context.peer.to_string(),"local":context.local.to_string()}));
             self.patches
                 .lock()
                 .unwrap()

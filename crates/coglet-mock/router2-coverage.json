@@ -337,13 +337,24 @@
     }
   },
   "additional_pending": [
-    "all-method-positive-relay-and-exact-grants",
     "queued-revocation-and-crash-atomicity",
     "saturated-stream-control-fairness",
     "signed-patch-build-provenance-replay",
     "removed-method-and-version-refusal"
   ],
   "additional_implemented": {
+    "all-method-positive-relay-and-exact-grants": [
+      "sender-lifecycle-deploy-stop-status",
+      "sender-action-semantic-relay",
+      "sender-action-ticketed-semantic-relay",
+      "sender-ticketed-write-receipt",
+      "sender-ticketed-inbox-receipt",
+      "sender-native-observe-read-tail",
+      "sender-native-inbox-cancel",
+      "sender-native-pause-step-receipt",
+      "sender-write-receipt-retry",
+      "sender-inbox-receipt-retry"
+    ],
     "original-actor-ticket-receipt-reopen": [
       "original-actor-ticket-receipt-reopen"
     ]

@@ -16,14 +16,28 @@ use tokio::io::AsyncWriteExt;
 #[path = "../../coglet-mock/examples/support/router2_backend.rs"]
 pub mod backend;
 #[allow(dead_code)]
+#[path = "support/router2_handler_trace.rs"]
+mod handler_trace;
+#[allow(dead_code)]
 #[path = "support/router2_boundary_oracle.rs"]
 mod oracle;
 #[path = "support/router2_pressure.rs"]
 mod pressure;
+#[allow(dead_code)]
+#[path = "support/router2_sender.rs"]
+mod sender;
+#[path = "support/router2_sender_oracle.rs"]
+mod sender_oracle;
+#[path = "../../coglet-mock/examples/support/router2_sql_snapshot.rs"]
+mod sql_snapshot;
 use backend::Backend;
 type Error = Box<dyn std::error::Error + Send + Sync>;
 const NOW: u64 = 1_800_000_000;
-const CASES: &[&str] = &["native-inbox-boundary-queued", "native-queue-backpressure"];
+const CASES: &[&str] = &[
+    "native-inbox-boundary-queued",
+    "native-queue-backpressure",
+    "sender-native-inbox-cancel",
+];
 // Step zero commits without host effects. A later step really enters native
 // WAMR and runs until its admitted wall budget; no synthetic engine or latch.
 const BUSY: &str = r#"(module (memory (export "memory") 1 2)
@@ -70,6 +84,7 @@ fn grant_for(
 #[tokio::main]
 async fn main() -> Result<(), Error> {
     let case = std::env::var("COGLET_CONFORMANCE_CASE")?;
+    let sender_mode = case == "sender-native-inbox-cancel";
     if !CASES.contains(&case.as_str()) {
         return Err("unsupported native fixture".into());
     }
@@ -82,7 +97,14 @@ async fn main() -> Result<(), Error> {
     let wasm = wat::parse_str(BUSY)?;
     std::fs::write(module.path(), &wasm)?;
     let wasm_path = module.path().to_owned();
-    let mut expected = expectation(&case, &wasm_path)?;
+    let mut expected = expectation(
+        if sender_mode {
+            "native-inbox-boundary-queued"
+        } else {
+            &case
+        },
+        &wasm_path,
+    )?;
     if expected["wasm_sha256"] != hex::encode(Sha256::digest(&wasm)) {
         return Err("expectation was not derived from the exact counter bytes".into());
     }
@@ -196,7 +218,15 @@ async fn main() -> Result<(), Error> {
         device,
         Role::Device,
     )?;
-    let serving = tokio::spawn(device_session.clone().serve(handler.clone()));
+    let trace = handler_trace::Trace::default();
+    let serving = tokio::spawn(
+        device_session
+            .clone()
+            .serve(Arc::new(handler_trace::Observed {
+                inner: handler.clone(),
+                trace: trace.clone(),
+            })),
+    );
     let enrolled = device_session.request(json!({"method":"hub.enroll","target":null,"timeout_ms":2000,"correlation_id":"ff".repeat(16),"params":{"invite":invite,"offer":{"versions":["2.0"]}}})).await?;
     if enrolled["result"]["selection"]["version"] != "2.0" {
         return Err("real router enrollment failed".into());
@@ -223,6 +253,37 @@ async fn main() -> Result<(), Error> {
     if installed["result"]["state"] != "applied" {
         return Err(format!("trusted-local install failed: {installed}").into());
     }
+    let sender_policy = if sender_mode {
+        use coglet_hub::operator::service::{SenderMapping, SenderPolicy};
+        let mappings = [
+            &actor,
+            &format!("hub:{}", SecretKey::from_bytes(&[4; 32]).public()),
+        ]
+        .into_iter()
+        .map(|owner| SenderMapping {
+            actor: owner.clone(),
+            ticket: None,
+            device: device.to_string(),
+            target: target.clone(),
+            methods: vec![
+                "hub.inbox".into(),
+                "hub.cancel".into(),
+                "hub.receipt".into(),
+            ],
+            write_paths: vec![],
+            inbox_senders: vec![actor.clone()],
+            max_expires_unix_s: NOW + 1000,
+        })
+        .collect();
+        let policy = SenderPolicy {
+            uid: 1000,
+            mappings,
+        };
+        router.service().configure_sender(policy.clone()).await?;
+        Some(policy)
+    } else {
+        None
+    };
     let wal = root
         .path()
         .join("wal")
@@ -302,7 +363,14 @@ async fn main() -> Result<(), Error> {
                 .ok_or("correlation id")?
                 .to_owned();
             let before = std::fs::read(&wal)?;
-            let reply = unary(&connection, frame.clone()).await?;
+            let reply = if sender_mode {
+                router
+                    .service()
+                    .send_client(client_peer(), frame.clone())
+                    .await?
+            } else {
+                unary(&connection, frame.clone()).await?
+            };
             if reply["type"] == "error" {
                 let want = json!({"type":"error","correlation_id":id,"error":{"code":"not_found","message":"not_found","retryable":false}});
                 if reply != want || std::fs::read(&wal)? != before {
@@ -352,6 +420,13 @@ async fn main() -> Result<(), Error> {
             return Err("unsupported boundary schedule step".into());
         }
     }
+    if sender_mode {
+        let requests: Vec<Value> = steps
+            .iter()
+            .filter_map(|s| s.get("send").cloned())
+            .collect();
+        sender_oracle::verify(&router.state_path().join("kernel.db"), &requests)?;
+    }
     let held_reply = tokio::time::timeout(Duration::from_secs(8), hold).await???;
     if held_reply
         != json!({"type":"reply","correlation_id":expected["requests"]["hold"]["correlation_id"],"result":expected["receiver"]["final"]["operations"][expected["requests"]["hold"]["correlation_id"].as_str().ok_or("hold id")?]["response"]})
@@ -364,7 +439,46 @@ async fn main() -> Result<(), Error> {
     oracle::checkpoint(&std::fs::read(&wal)?, &expected, "final")?;
     // Retry cancellation after native progress, before reopen: immutable original receipt.
     let before = std::fs::read(&wal)?;
-    let reply = unary(&connection, expected["requests"]["cancel"].clone()).await?;
+    let reply = if sender_mode {
+        // Perform expensive all-table denial controls only after the real native
+        // writer has retired. Original admitted/cancelled custody remains real;
+        // no timed guest completion can race these no-effect comparisons.
+        let mut foreign = expected["requests"]["cancel"].clone();
+        foreign["correlation_id"] = json!("e1".repeat(16));
+        foreign["context"]["actor"] =
+            json!(format!("hub:{}", SecretKey::from_bytes(&[4; 32]).public()));
+        let callbacks = trace.snapshot();
+        let router_db = router.state_path().join("kernel.db");
+        let sql_before = (
+            sql_snapshot::dump(&authority_path)?,
+            sql_snapshot::dump(&router_db)?,
+        );
+        if !matches!(
+            router.service().send_client(client_peer(), foreign).await,
+            Err(coglet_hub::Error::Denied)
+        ) || std::fs::read(&wal)? != before
+            || trace.snapshot() != callbacks
+        {
+            return Err("sender accepted cross-actor cancellation or changed WAL".into());
+        }
+        sql_snapshot::identical(&sql_before.0, &sql_snapshot::dump(&authority_path)?)?;
+        sql_snapshot::identical(&sql_before.1, &sql_snapshot::dump(&router_db)?)?;
+        sender::exact_authority(
+            &router,
+            sender_policy.as_ref().ok_or("sender policy")?,
+            &wal,
+            &authority_path,
+            &trace,
+            &expected["requests"]["cancel"],
+        )
+        .await?;
+        router
+            .service()
+            .send_client(client_peer(), expected["requests"]["cancel"].clone())
+            .await?
+    } else {
+        unary(&connection, expected["requests"]["cancel"].clone()).await?
+    };
     if reply["result"]
         != expected["receiver"]["final"]["cancellations"]
             [expected["requests"]["cancel"]["correlation_id"]
@@ -387,6 +501,9 @@ async fn main() -> Result<(), Error> {
         Err(e) if e.is_cancelled() => {}
         other => return Err(format!("unexpected native receiver retirement: {other:?}").into()),
     }
+    if !trace.drain().await {
+        return Err("old boundary callbacks did not retire before reopen".into());
+    }
     drop(handler);
     let original = std::fs::read(&wal)?;
     oracle::verify(&original, &expected)?;
@@ -398,8 +515,27 @@ async fn main() -> Result<(), Error> {
         root.path().join("unused-git-validator"),
         Arc::new(|| Some(NOW)),
     )?);
-    let reopened_serving = tokio::spawn(device_session.serve(recovered.clone()));
-    let retry = unary(&connection, expected["requests"]["cancel"].clone()).await?;
+    let reopened_serving = tokio::spawn(device_session.serve(Arc::new(handler_trace::Observed {
+        inner: recovered.clone(),
+        trace: trace.clone(),
+    })));
+    let retry = if sender_mode {
+        sender::exact_authority(
+            &router,
+            sender_policy.as_ref().ok_or("sender policy")?,
+            &wal,
+            &authority_path,
+            &trace,
+            &expected["requests"]["cancel"],
+        )
+        .await?;
+        router
+            .service()
+            .send_client(client_peer(), expected["requests"]["cancel"].clone())
+            .await?
+    } else {
+        unary(&connection, expected["requests"]["cancel"].clone()).await?
+    };
     if retry != reply || std::fs::read(&wal)? != original {
         return Err("receiver reopen lost original cancellation receipt or changed WAL".into());
     }
@@ -410,6 +546,9 @@ async fn main() -> Result<(), Error> {
     match reopened_serving.await {
         Err(e) if e.is_cancelled() => {}
         other => return Err(format!("reopened receiver retirement: {other:?}").into()),
+    }
+    if !trace.drain().await {
+        return Err("reopened boundary callbacks did not retire".into());
     }
     drop(recovered);
     oracle::verify(&std::fs::read(&wal)?, &expected)?;
@@ -476,6 +615,14 @@ async fn transfer(
             return Err("trailing patch bytes".into());
         }
         return Ok(frame);
+    }
+}
+
+fn client_peer() -> coglet_hub::operator::PeerIdentity {
+    coglet_hub::operator::PeerIdentity {
+        uid: 1000,
+        gid: None,
+        pid: None,
     }
 }
 

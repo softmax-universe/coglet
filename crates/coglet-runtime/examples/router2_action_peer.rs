@@ -39,6 +39,8 @@ mod native_oracle;
 #[allow(dead_code)]
 #[path = "support/router2_action_oracle.rs"]
 mod oracle;
+#[path = "support/router2_positive_action.rs"]
+mod positive;
 use backend::Backend;
 type Error = Box<dyn std::error::Error + Send + Sync>;
 const NOW: u64 = 1_800_000_000;
@@ -95,6 +97,12 @@ fn grant_for(
 #[tokio::main]
 async fn main() -> Result<(), Error> {
     let case = std::env::var("COGLET_CONFORMANCE_CASE")?;
+    if matches!(
+        case.as_str(),
+        "sender-action-semantic-relay" | "sender-action-ticketed-semantic-relay"
+    ) {
+        return positive::run(&case).await;
+    }
     if !CASES.contains(&case.as_str()) {
         return Err("unsupported native fixture".into());
     }

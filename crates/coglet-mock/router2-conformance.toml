@@ -1,7 +1,7 @@
 [[implementations]]
 name = "router2-reference"
 suites = ["hub2"]
-peer_roles = ["device", "hub"]
+peer_roles = ["device", "hub", "operator"]
 transport = "stdio"
 command = ["python3", "crates/coglet-mock/router2_peer.py"]
 ready_line = "COGLET_ROUTER_READY"
@@ -10,6 +10,15 @@ connect_timeout_ms = 20000
 finish_on_eof = true
 
 [implementations.fixtures."hub2.enroll-reconnect".env]
+COGLET_FIXTURE_IMPLEMENTATION = "reference"
+
+[implementations.fixtures."hub2.sender-lifecycle-deploy-stop-status".env]
+COGLET_FIXTURE_IMPLEMENTATION = "reference"
+
+[implementations.fixtures."hub2.sender-action-semantic-relay".env]
+COGLET_FIXTURE_IMPLEMENTATION = "reference"
+
+[implementations.fixtures."hub2.sender-action-ticketed-semantic-relay".env]
 COGLET_FIXTURE_IMPLEMENTATION = "reference"
 
 [implementations.fixtures."hub2.health-minimal".env]
@@ -375,12 +384,34 @@ COGLET_FIXTURE_IMPLEMENTATION = "reference"
 COGLET_FIXTURE_IMPLEMENTATION = "reference"
 
 [implementations.fixtures."hub2.refusal-router-alias-write-missing-clock".env]
+COGLET_FIXTURE_IMPLEMENTATION = "reference"
+
+
+[implementations.fixtures."hub2.sender-write-receipt-retry".env]
+COGLET_FIXTURE_IMPLEMENTATION = "reference"
+
+[implementations.fixtures."hub2.sender-ticketed-write-receipt".env]
+COGLET_FIXTURE_IMPLEMENTATION = "reference"
+
+[implementations.fixtures."hub2.sender-ticketed-inbox-receipt".env]
+COGLET_FIXTURE_IMPLEMENTATION = "reference"
+
+[implementations.fixtures."hub2.sender-native-observe-read-tail".env]
+COGLET_FIXTURE_IMPLEMENTATION = "reference"
+
+[implementations.fixtures."hub2.sender-native-inbox-cancel".env]
+COGLET_FIXTURE_IMPLEMENTATION = "reference"
+
+[implementations.fixtures."hub2.sender-native-pause-step-receipt".env]
+COGLET_FIXTURE_IMPLEMENTATION = "reference"
+
+[implementations.fixtures."hub2.sender-inbox-receipt-retry".env]
 COGLET_FIXTURE_IMPLEMENTATION = "reference"
 
 [[implementations]]
 name = "router2-mock"
 suites = ["hub2"]
-peer_roles = ["device", "hub"]
+peer_roles = ["device", "hub", "operator"]
 transport = "stdio"
 command = ["python3", "crates/coglet-mock/router2_peer.py"]
 ready_line = "COGLET_ROUTER_READY"
@@ -389,6 +420,15 @@ connect_timeout_ms = 20000
 finish_on_eof = true
 
 [implementations.fixtures."hub2.enroll-reconnect".env]
+COGLET_FIXTURE_IMPLEMENTATION = "mock"
+
+[implementations.fixtures."hub2.sender-lifecycle-deploy-stop-status".env]
+COGLET_FIXTURE_IMPLEMENTATION = "mock"
+
+[implementations.fixtures."hub2.sender-action-semantic-relay".env]
+COGLET_FIXTURE_IMPLEMENTATION = "mock"
+
+[implementations.fixtures."hub2.sender-action-ticketed-semantic-relay".env]
 COGLET_FIXTURE_IMPLEMENTATION = "mock"
 
 [implementations.fixtures."hub2.health-minimal".env]
@@ -744,4 +784,24 @@ COGLET_FIXTURE_IMPLEMENTATION = "mock"
 COGLET_FIXTURE_IMPLEMENTATION = "mock"
 
 [implementations.fixtures."hub2.refusal-router-alias-write-missing-clock".env]
+COGLET_FIXTURE_IMPLEMENTATION = "mock"
+[implementations.fixtures."hub2.sender-write-receipt-retry".env]
+COGLET_FIXTURE_IMPLEMENTATION = "mock"
+
+[implementations.fixtures."hub2.sender-ticketed-write-receipt".env]
+COGLET_FIXTURE_IMPLEMENTATION = "mock"
+
+[implementations.fixtures."hub2.sender-ticketed-inbox-receipt".env]
+COGLET_FIXTURE_IMPLEMENTATION = "mock"
+
+[implementations.fixtures."hub2.sender-native-observe-read-tail".env]
+COGLET_FIXTURE_IMPLEMENTATION = "mock"
+
+[implementations.fixtures."hub2.sender-native-inbox-cancel".env]
+COGLET_FIXTURE_IMPLEMENTATION = "mock"
+
+[implementations.fixtures."hub2.sender-native-pause-step-receipt".env]
+COGLET_FIXTURE_IMPLEMENTATION = "mock"
+
+[implementations.fixtures."hub2.sender-inbox-receipt-retry".env]
 COGLET_FIXTURE_IMPLEMENTATION = "mock"
