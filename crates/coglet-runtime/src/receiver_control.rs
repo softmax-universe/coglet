@@ -123,6 +123,25 @@ impl RuntimeService {
         Ok(())
     }
 
+    /// Terminal cleanup for queued ticketed writes whose exact ticket ended.
+    /// Call only inside `Authority::ticket_terminal_cleanup`'s ended branch.
+    /// Uses the original-scope cancel primitive: the original operation and
+    /// scope are retained, nothing is applied and nothing is newly authorized.
+    pub(crate) fn receiver_cancel_ended_ticket(&mut self, id: &str) -> Result<()> {
+        let Some(saved) = self.state.receiver.operations.get(id) else {
+            return Ok(());
+        };
+        let (actor, ticket) = (saved.scope.actor.clone(), saved.scope.ticket.clone());
+        if saved.receipt["state"] != "queued"
+            || ticket.is_none()
+            || !matches!(saved.scope.method.as_str(), "manage.write" | "hub.inbox")
+        {
+            return self.receiver_apply(id, &|| Err("permission_denied".into()));
+        }
+        let (next, _) = self.stage_receiver_cancel(id, &actor, ticket.as_deref())?;
+        self.commit_receiver(next)
+    }
+
     #[cfg(all(test, feature = "private-ownership-foundation"))]
     pub(crate) fn test_private_step_admit(&mut self, request: &Value) {
         let mut pause = request.clone();

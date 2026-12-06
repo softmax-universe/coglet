@@ -652,10 +652,27 @@ impl DeviceHandler {
                 match outcome {
                     Ok(()) => (),
                     Err(error) if error == "permission_denied" => {
-                        service
-                            .lock()
-                            .map_err(|_| "unavailable")?
-                            .receiver_apply(&id, &|| Err("permission_denied".into()))?;
+                        // A tombstoned exact ticket cancels queued writes rather
+                        // than failing them; every other denial still fails.
+                        let denied = receiver_scope(&request);
+                        handler.inner.authority.ticket_terminal_cleanup(
+                            &Scope {
+                                actor: denied.actor,
+                                ticket: denied.ticket,
+                            },
+                            || {
+                                service
+                                    .lock()
+                                    .map_err(|_| "unavailable".to_string())?
+                                    .receiver_cancel_ended_ticket(&id)
+                            },
+                            || {
+                                service
+                                    .lock()
+                                    .map_err(|_| "unavailable".to_string())?
+                                    .receiver_apply(&id, &|| Err("permission_denied".into()))
+                            },
+                        )?;
                     }
                     Err(error) => return Err(error),
                 }
