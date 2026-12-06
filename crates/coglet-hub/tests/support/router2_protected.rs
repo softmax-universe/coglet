@@ -8,6 +8,8 @@ use std::{io::Write, os::unix::fs::OpenOptionsExt};
 #[path = "router2_publication_refusal.rs"]
 mod refusals;
 pub use refusals::{baseline, verify_refusal};
+#[path = "router2_publication_device.rs"]
+mod device;
 #[path = "../build/r3_guest.rs"]
 mod observable_guest;
 #[path = "router2_publication_replay.rs"]
@@ -384,6 +386,18 @@ pub async fn verify(
     })
     .await
     .unwrap();
+    // Real encrypted mutations, the original DeviceHandler WAL and native
+    // replay of those exact device records, separately from the local control.
+    device::verify(
+        handler,
+        root,
+        &export,
+        target,
+        session,
+        basis.files(),
+        &inputs["rewritten"],
+    )
+    .await;
     // A same-ID terminal retry cannot require rebuilding or fresh issuer access.
     std::fs::rename(root.join("source"), root.join("source-retired")).unwrap();
     std::fs::remove_file(root.join("issuer.secret")).unwrap();
@@ -446,6 +460,12 @@ pub async fn verify(
             let entry = entry.unwrap();
             assert!(entry.file_type().unwrap().is_file());
             std::fs::copy(entry.path(), out.join("replay").join(entry.file_name())).unwrap();
+        }
+        std::fs::create_dir(out.join("device")).unwrap();
+        for entry in std::fs::read_dir(export.join("device")).unwrap() {
+            let entry = entry.unwrap();
+            assert!(entry.file_type().unwrap().is_file());
+            std::fs::copy(entry.path(), out.join("device").join(entry.file_name())).unwrap();
         }
         std::fs::create_dir(out.join("evidence")).unwrap();
         for entry in std::fs::read_dir(blobs).unwrap() {

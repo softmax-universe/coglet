@@ -5,7 +5,7 @@ against both the reference transport adapter and `coglet-mock::hub`: initial
 deployment, source-tree substitution refusal, and rewritten-output pin refusal. It is not a replacement
 for `run_router2_conformance.py`, and does not close any of that gate's remaining
 original acceptance groups. In particular it does not qualify installed R3
-promotion, device-wire journal/trap replay, saturation fairness or crash/revocation atomicity.
+promotion, paired-native replay, saturation fairness or crash/revocation atomicity.
 
 ## Real boundaries
 
@@ -86,6 +86,46 @@ manufactured journal occurs in replay. This is local exact-artifact reexecution
 on the executing architecture, **not the device's original WAL**, real wire wake
 scheduling, authenticated trace acquisition, ARM paired replay or full original
 `publish-rewrite-record-and-replay` acceptance. That group remains pending.
+
+## Original device wire wakes and replay
+
+After that separately labelled local control, the existing positive drives the
+same test-local wire schedule through each backend's enrolled encrypted Session:
+`manage.pause`, then three pairs of `hub.inbox` and `manage.step`. Each message,
+operation ID, target, actor and trusted schedule seed is identical across backend
+processes. These are real runtime inbox wakes, not synthetic Engine events or
+new relay RPCs. The raw router sender is a trusted-local seam; it does not qualify
+Kernel sender policy. The neutral harness still drives the same three deployment
+cases; these post-EOF assertions add no acceptance identities and promote no
+original pending group.
+
+The original `DeviceHandler` processes the exact installed protected module.
+Two turns commit real logs; the third traps after its host call. Its original
+step receipt is correctly **failed/unavailable**, not fabricated as applied.
+All three inbox deliveries remain applied. Real original-ID `hub.receipt`
+queries and identical mutation retries must reconcile those exact terminal
+receipts without appending one byte to the original device WAL, including the
+trapping turn. The admitted wall budget and all existing fixture deadlines are
+unchanged; only the three additional exact method grants/delegation entries are
+provisioned for this protected fixture (dev installed fixtures are unchanged).
+
+Public `device/` outputs retain a pre-wake original WAL prefix, the complete
+quiescent original device WAL, literal request/reply/poll exchanges, original
+journal records and actual native replay results. The observer parses every
+frame/checksum/chain without opening a production recovery writer, reconstructs
+each inbox append independently from the original message, binds each wake to
+that append and original operation, verifies original receiver scope/receipt/audit
+and both committed/trapping host calls, and independently recomputes Git
+SHA-256 snapshots with the complete unchanged signed code tree. Native
+`Runtime::replay` reexecutes the original device journals; a checksum-valid changed
+trap call must specifically fail at native replay step two. In-memory corruption
+controls operate on actual exported evidence, never manufactured executions.
+
+This advances from local-artifact replay to actual device-wire/WAL composition
+on the executing architecture. It remains a trusted-local read of the original
+WAL, **not authenticated remote trace acquisition**, paired ARM execution,
+installed promotion, daemon crash recovery or full original-group acceptance.
+No old Git/debug method is restored and no production/kernel ownership changes.
 
 ## Substitution refusals
 

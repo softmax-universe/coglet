@@ -187,6 +187,10 @@ impl FixtureRoot {
 }
 async fn exercise(implementation: &str) {
     let protected = std::env::var(CHILD).unwrap().starts_with("protected::");
+    let mut methods = METHODS.to_vec();
+    if protected {
+        methods.extend(["hub.inbox", "manage.pause", "manage.step"]);
+    }
     let root = FixtureRoot(std::env::var_os(ROOT).unwrap().into());
     // Distinct device identities avoid process-wide scheduler budget aliasing
     // when these two native fixtures execute concurrently.
@@ -229,7 +233,7 @@ async fn exercise(implementation: &str) {
         &coglet,
         json!({"purpose":"delegation",
         "hub":hub.to_string(),"device":device.to_string(),"coglet":target,
-        "generation":1,"expires":NOW+10000,"methods":METHODS}),
+        "generation":1,"expires":NOW+10000,"methods":methods}),
     );
     let profile = Profile::integer_wat(
         "fixture",
@@ -265,7 +269,7 @@ async fn exercise(implementation: &str) {
         memory_sources: vec![],
         operations: vec!["deploy".into()],
         max_window_ms: 0,
-        grants: METHODS
+        grants: methods
             .iter()
             .map(|method| GrantPolicy {
                 peer: device.to_string(),
@@ -283,7 +287,7 @@ async fn exercise(implementation: &str) {
         router.state_path().as_os_str().as_encoded_bytes(),
     )
     .unwrap();
-    let grants: Vec<_> = METHODS
+    let grants: Vec<_> = methods
         .iter()
         .map(|method| Grant {
             method: (*method).into(),
