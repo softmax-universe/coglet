@@ -171,6 +171,7 @@ async fn production_tail_wait_credit_cursor_chunks_paths_and_revocation() {
             TargetPin {
                 contract_profile: Default::default(),
                 trusted_extension_catalog: None,
+                trusted_extension_catalogs: None,
                 gateway_origin: None,
                 trace_archive: None,
                 manage: ManageLimits {

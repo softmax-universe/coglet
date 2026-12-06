@@ -304,6 +304,7 @@ impl Host {
                     contract_profile: Default::default(),
                     gateway_origin: None,
                     trusted_extension_catalog: None,
+                    trusted_extension_catalogs: None,
                     trace_archive: None,
                     manage: ManageLimits {
                         read_paths: vec!["/data/".into(), "@step/".into(), "/logs/".into()],

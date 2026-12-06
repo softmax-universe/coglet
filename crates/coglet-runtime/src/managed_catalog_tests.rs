@@ -6,6 +6,9 @@ mod target_pin_composition;
 
 const RAW: &str = include_str!("../examples/trusted-extension-catalog.json");
 
+#[path = "managed_catalog_set_tests.rs"]
+mod catalog_set_tests;
+
 fn pin(raw: Option<&str>) -> TargetPin {
     serde_json::from_value(json!({
         "grant_generation":1,"delegation_generation":1,
