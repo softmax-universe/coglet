@@ -28,6 +28,7 @@ pub mod private_ownership;
 #[cfg(all(test, feature = "private-ownership-foundation"))]
 mod private_ownership_tests;
 pub mod promotion;
+mod realtime_publication;
 #[cfg(unix)]
 pub mod saga;
 #[cfg(test)]
@@ -62,6 +63,7 @@ struct Liveness {
     sessions: std::collections::BTreeSet<u64>,
 }
 struct State {
+    realtime_replies: Vec<realtime_publication::Binding>,
     elapsed: Arc<dyn Fn() -> Duration + Send + Sync>,
     presence_clock: Arc<dyn Fn() -> Option<crate::presence::MonotonicSample> + Send + Sync>,
     live: std::collections::BTreeMap<EndpointId, Liveness>,
@@ -443,6 +445,7 @@ impl Kernel {
         let authority = Authority::open(root.as_ref().join("kernel.db"))?;
         Ok(Self {
             state: Arc::new(Mutex::new(State {
+                realtime_replies: Vec::new(),
                 elapsed,
                 presence_clock,
                 live: Default::default(),
@@ -859,7 +862,7 @@ impl Kernel {
 impl State {
     /// Exact `(peer, hub.realtime_token, null)` grant with expiry and generation.
     /// Returns the trusted Unix time used for expiry decisions.
-    fn authorize_realtime(&self, peer: EndpointId) -> Result<u64> {
+    fn authorize_realtime(&self, peer: EndpointId, original: Option<u64>) -> Result<(u64, u64)> {
         let generation: String = self
             .store
             .db
@@ -870,14 +873,19 @@ impl State {
             )
             .optional()?
             .ok_or(Error::Denied)?;
+        let generation = generation.parse().map_err(|_| Error::Denied)?;
+        if original.is_some_and(|g| g != generation) {
+            return Err(Error::Denied);
+        }
+        let now = (self.clock)().ok_or(Error::Denied)?;
         self.authority.authorize(
             peer,
             coglet_proto::realtime::METHOD,
             None,
-            (self.clock)(),
-            generation.parse().map_err(|_| Error::Denied)?,
+            Some(now),
+            generation,
         )?;
-        (self.clock)().ok_or(Error::Denied)
+        Ok((now, generation))
     }
 }
 impl Kernel {
@@ -898,22 +906,23 @@ impl Kernel {
         let id = request["correlation_id"].clone();
         let (minter, gate) = (self.realtime.clone(), self.realtime_gate.clone());
         let (first_route, first_id, first_request) = (route.clone(), id.clone(), request);
-        let (now, slot, minter) = self
+        let first_context = context.clone();
+        let (now, generation, slot, minter) = self
             .work(move |s| {
-                if context.local != s.hub || !valid("hub-request", &first_request) {
+                if first_context.local != s.hub || !valid("hub-request", &first_request) {
                     return Err(Error::Invalid);
                 }
-                if context.deadline <= tokio::time::Instant::now() {
+                if first_context.deadline <= tokio::time::Instant::now() {
                     return Err(Error::Full);
                 }
                 // Authorization precedes any configuration disclosure or secret read.
-                let now = s.authorize_realtime(peer)?;
+                let (now, generation) = s.authorize_realtime(peer, None)?;
                 let minter = minter
                     .filter(|m| m.has_route(&first_route))
                     .ok_or(Error::Unavailable)?;
                 let slot = gate.admit(&peer.to_string()).ok_or(Error::Full)?;
                 s.record(json!({"method":coglet_proto::realtime::METHOD,"peer":peer.to_string(),"route":first_route,"operation_id":first_id,"outcome":"attempt"}))?;
-                Ok((now, slot, minter))
+                Ok((now, generation, slot, minter))
             })
             .await?;
         let permit = self
@@ -939,14 +948,18 @@ impl Kernel {
                 s.record(record)
             };
             // A grant revoked or expired during the provider call must not disclose.
-            if let Err(e) = s.authorize_realtime(peer) {
-                let _ = note(s, "denied", Value::Null);
-                return Err(e);
-            }
+            let now = match s.authorize_realtime(peer, Some(generation)) {
+                Ok((now, _)) if context.deadline > tokio::time::Instant::now() => now,
+                _ => { let _ = note(s, "denied", Value::Null); return Err(Error::Denied); }
+            };
             match minted {
-                Ok(result) if valid("hub-realtime-token-result", &result) => {
+                Ok(result) if valid("hub-realtime-token-result", &result)
+                    && result["expires_at"].as_u64().is_some_and(|end| now < end) => {
                     // Disclosure requires its audit to commit first.
                     note(s, "minted", result["expires_at"].clone())?;
+                    s.realtime_replies.retain(|b| b.live());
+                    if s.realtime_replies.len() >= 256 { return Err(Error::Full); }
+                    s.realtime_replies.push(realtime_publication::Binding::new(&context, generation, result["expires_at"].as_u64().ok_or(Error::Denied)?));
                     Ok(result)
                 }
                 Ok(_) => {
@@ -967,6 +980,21 @@ impl Kernel {
     }
 }
 impl OperationHandler for Kernel {
+    fn publication(
+        &self,
+        context: &RequestContext,
+        request: &Value,
+        _reply: &Value,
+    ) -> Option<Arc<dyn coglet_proto::transport::ReplyPublication>> {
+        (request["method"] == coglet_proto::realtime::METHOD).then(|| {
+            Arc::new(realtime_publication::Publication {
+                changed: self.changed.subscribe(),
+                state: self.state.clone(),
+                boundary: self.boundary.clone(),
+                context: context.clone(),
+            }) as Arc<dyn coglet_proto::transport::ReplyPublication>
+        })
+    }
     fn handle<'a>(
         &'a self,
         context: RequestContext,
