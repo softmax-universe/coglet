@@ -21,8 +21,7 @@ export CARGO_TARGET_DIR
 cargo build --locked -p coglet-transform --bins
 cargo build --locked -p coglet-runtime --features native-engine --bin cogletd
 cargo build --locked --manifest-path sim/native/Cargo.toml
-# Provision private immutable copies, never chmod a developer's checkout, shared
-# build cache, system Python or a globally installed dependency.
+# Use private copies; never chmod shared source, caches, Python or dependencies.
 mkdir -p "$private/source/sim" "$private/source/sdk/surface-python" "$private/source/conformance/abi" "$private/tools"
 cp -R sim/coglet_sim "$private/source/sim/"
 cp -R sdk/surface-python/coglet_surface "$private/source/sdk/surface-python/"

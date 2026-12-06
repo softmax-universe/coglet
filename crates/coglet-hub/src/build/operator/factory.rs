@@ -1,17 +1,14 @@
 //! Two-stage trusted-local Factory completion. Never a wire authority import.
 use super::*;
 
-/// A single already-burned native attempt awaiting its exact Factory completion.
-/// No Clone, Deserialize, PromotionAuthority, installed qualification or signing
-/// API: a ticket label is NOT a done result. Dropping/refusing this object leaves
-/// the original attempt burned in the sole Store.
+/// One burned attempt awaiting exact Factory completion, not a ticket label.
+/// No Clone/Deserialize/promotion/installed/signing API; refusal leaves the sole-Store burn.
 pub struct PendingFactoryEvaluation {
     authority: OperatorAuthority,
     factory: VerifyingKey,
 }
 impl Operator {
-    /// Evaluate once before Factory can sign the proposal's actual report bytes.
-    /// Authentication, fixed clock/epoch/expiry and durable burn are unchanged.
+    /// Evaluate once before Factory signs actual reports; auth/clock/epoch/expiry/burn unchanged.
     pub fn evaluate_pending_factory(
         &self,
         store: &mut Store,
