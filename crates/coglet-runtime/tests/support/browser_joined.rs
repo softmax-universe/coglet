@@ -1680,15 +1680,52 @@ async fn run_compiled_browser_case(fault: Option<&Value>) {
                     .map_err(|_| coglet_hub::Error::Denied)?,
             ))
         });
+        b.work_adapter_pin_epoch(&AdapterEpoch {
+            surface: router.surface().to_owned(),
+            role: WorkRole::Executor,
+            coglet: wb.target.clone(),
+            grant_epoch: 1,
+            expires_us: 60_000_000,
+            witness: WitnessPin::of(&wb),
+        })
+        .unwrap();
+        let completion_act = json!({"grant_epoch":1,"action":complete});
+        assert!(
+            b.work_adapter_act(
+                router.surface(),
+                &wb,
+                &completion_act,
+                &AdapterNow {
+                    adapter_us: Some(200),
+                    work: clock(200)
+                },
+            )
+            .is_err(),
+            "ordinary legacy admission cannot bypass browser readiness even with joined receipts"
+        );
+        assert!(
+            b.work_adapter_lookup(router.surface(), &completion_act)
+                .unwrap()
+                .is_none()
+        );
+        let completion_receipt = b
+            .work_browser_adapter_complete(router.surface(), &wb, &completion_act, || {
+                Ok((
+                    AdapterNow {
+                        adapter_us: Some(200),
+                        work: clock(200),
+                    },
+                    service
+                        .browser_work_readiness(&registration, &router, &browser, id, 200)
+                        .map_err(|_| coglet_hub::Error::Denied)?,
+                ))
+            })
+            .unwrap();
+        assert!(completion_receipt.accepted && !completion_receipt.replayed);
+        assert_eq!(completion_receipt.state.as_deref(), Some("terminal"));
         assert_eq!(
-            b.work_browser_complete(&wb, &complete["args"], || Ok((
-                clock(200),
-                service
-                    .browser_work_readiness(&registration, &router, &browser, id, 200)
-                    .map_err(|_| coglet_hub::Error::Denied)?
-            )))
-            .unwrap(),
-            "terminal"
+            completion_receipt.receipt["correlation_id"],
+            complete["correlation_id"]
         );
         // Same-process opaque import above is the only evidence bridge used here.
         // The ordinary peer report alone carries no snapshot or new evidence field.
