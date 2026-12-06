@@ -511,15 +511,16 @@ or completion never produces a retry capability. Raw public capsule/runtime,
 materialization and historical-session entry points reject child-owned targets;
 legacy continuation cannot adopt their old commands or mount their WALs.
 
-The entry returns ONLY `()`, never result text, candidates, a Session, a receipt
-capability or parent success. No installed service calls it. Fresh epoch-zero
+The compatibility entry returns ONLY `()`; its distinct `*_retained` variant
+returns the private move-only current-runtime owner described above. Neither
+returns result text, candidates, an executable Session or parent success. No installed service calls it. Fresh epoch-zero
 proof is not preserved installed-session continuation, native fast-loop,
 provider/disclosure union, authenticated receipt join, remote request admission,
 hosted rollout or full ask/remember/recall acceptance. Existing private/provider
 and direct-success guards remain closed. Existing installed roots cannot be
 reset or adopted by this fresh entry.
 
-### Completed history under a fresh read-only child (inactive)
+### Completed history under a fresh child command (inactive)
 
 Required invariant: an independently current NEW parent and NEW child command
 must authorize the entire retained dependency union. Old completed commands,
@@ -542,13 +543,23 @@ IDs, source, index, sequence, text, record and revision. Counting a remember as
 instead derived from that exact batch. A distinct new recall/ask appends only its
 own query and preserves the old write and guest cursor. Further recall/ask epochs
 reconstruct the full lineage. The old Write grant may expire/be revoked, but the
-fresh Query union must remain live. New remember continuations remain refused;
-this does not silently translate remember into recall or confer Write authority.
+fresh Query union must remain live. A new remember continuation instead requires
+exactly one `ActorWriteInput`, empty query and zero limit. Its own current exact
+Write grant/full Write union and full Query union including its new source are
+checked before loading history and at every supplied checker call. Its exact
+proposed metadata is bound before reading and compared with the derived plan
+before atomic admission. It appends just its own write and advances the real
+cursor by one; no hidden query, historical write retry or grant inheritance.
+Following recall/ask epochs validate this write-only lineage without reauthorizing
+historical Write grants. All original WALs remain byte-identical.
 
 `compiled_child_continuation_preserves_write_only_history`
 exercises real compiled remember -> recall -> ask with old Write revoked and old
 deadline expired, unchanged old WALs/code/seed, one write receipt and no parent
 completion. The refusal matrix runs both query-shaped and write-only predecessors.
-Grammar-only unit tests are not authority/native proof. All APIs still return only
-`()`: there is no private result export, authenticated child receipt, finite parent
-join, provider authority, installed caller or private-service qualification here.
+The three `compiled_child_remember_continuation_*` controls exercise the new
+write-only command, independent new-source Query/Write authority, old full-union
+Write revocation, exact grammar, original-ID refusal and prehistory/per-callback
+expiry. Grammar-only unit tests are not authority/native proof. Original local
+receipts/current-runtime owners do not confer private result export, finite parent
+join, provider authority, installed callers or private-service qualification.
