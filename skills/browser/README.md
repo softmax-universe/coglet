@@ -167,7 +167,10 @@ acceptance. Any repeated recovery barrier retains rather than looping.
 Recall uses the closed `// phrases:` index in the five strategy sources; tests
 verify index parity. Commands start with one of those phrases (case-insensitive).
 Target is an unquoted URL or `tab <decimal>`. Quoted field values never change the
-navigation target. Unsupported/incomplete requests refuse with no inference:
+navigation target. The parser must consume the entire controlled-language command;
+unknown/negated clauses, duplicate options and malformed field assignments refuse
+before dispatch rather than silently dropping words. Unsupported/incomplete
+requests refuse with no inference:
 
 ```text
 extract tables https://example.org/catalog next "Next" pages 3

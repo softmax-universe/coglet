@@ -15,18 +15,30 @@ export const skills = Object.freeze([
   { name: 'recover-barrier-or-dialog', skill: recoverBarrierOrDialog, phrases: ['recover browser barrier', 'recover browser dialog', 'recover navigation'] },
 ].map(s => Object.freeze({ ...s, phrases: Object.freeze(s.phrases) })));
 
-const quoted = (text, key) => {
-  const m = text.match(new RegExp(`\\b${key}\\s+"([^"\\r\\n]+)"`, 'i'));
-  return m?.[1];
-};
-const integer = (text, key) => {
-  const m = text.match(new RegExp(`(?:^|\\s)${key}(?:\\s+(\\S+)|$)`, 'i'));
-  if (!m) return undefined;
-  if (!m[1] || !/^\d+$/.test(m[1])) throw new Error('invalid_integer_token');
-  const n = Number(m[1]);
-  if (!Number.isSafeInteger(n)) throw new Error('unsafe_integer');
-  return n;
-};
+// Consume the WHOLE controlled-language request. Searching for a submit/action
+// substring would turn "without submit" or a malformed field into final intent.
+class Reader {
+  constructor(text) { this.rest = text.trim(); }
+  take(pattern) {
+    const m = this.rest.match(pattern);
+    if (!m) throw new Error('unsupported_grammar');
+    this.rest = this.rest.slice(m[0].length).trimStart();
+    return m[0];
+  }
+  word() { return this.take(/^[^\s"=]+(?=\s|$)/); }
+  string() { return JSON.parse(this.take(/^"(?:[^"\\]|\\.)*"/)); }
+  integer() {
+    const token = this.word();
+    if (!/^\d+$/.test(token) || !Number.isSafeInteger(Number(token))) throw new Error('invalid_integer');
+    return Number(token);
+  }
+  target() {
+    if (/^https?:\/\//.test(this.rest)) return { url: this.take(/^https?:\/\/[^\s"<>]+(?=\s|$)/) };
+    const token = this.word();
+    if (token.toLowerCase() === 'tab') return { tab_id: this.integer() };
+    throw new Error('invalid_target');
+  }
+}
 
 /** Supported controlled-natural-language grammar is documented in README.md. */
 export function recall(request) {
@@ -38,41 +50,82 @@ export function recall(request) {
   if (!candidates.length) return null;
   const chosen = candidates[0];
   try {
-    // Do not change URL bytes (including identifiers in queries). The caller's
-    // host remains responsible for allowlists and secret-query scrubbing.
-    const command = text.replace(/"(?:[^"\\]|\\.)*"/g, '');
-    const urls = command.match(/https?:\/\/[^\s"<>]+/g) || [];
-    const tab_id = integer(command, 'tab');
-    const base = urls.length ? { url: urls[0] } : { tab_id };
+    const reader = new Reader(text.slice(chosen.phrase.length));
+    const seen = new Set();
+    function clause() {
+      const key = reader.word().toLowerCase();
+      if (seen.has(key)) throw new Error('duplicate_clause');
+      seen.add(key);
+      return key;
+    }
     let params;
-    if (chosen.name === 'open-and-extract') params = { ...base,
-      mode: /\btables\b/i.test(chosen.phrase) || /\bmode tables\b/i.test(text) ? 'tables'
-        : /\blinks\b/i.test(chosen.phrase) || /\bmode links\b/i.test(text) ? 'links' : 'article',
-      nextLabel: quoted(text, 'next'), maxPages: integer(command, 'pages') ?? 1,
-      keep: !/\bwithout keep\b/i.test(command) };
-    else if (chosen.name === 'fill-form-safely') {
-      const assignment = /("(?:[^"\\]|\\.)*")\s*=\s*("(?:[^"\\]|\\.)*"|true|false)(?=\s|$)/g;
-      const fields = [...text.matchAll(assignment)]
-        .map(m => ({ name: JSON.parse(m[1]), value: JSON.parse(m[2]) }));
-      const remainder = text.replace(assignment, '').replace(/"(?:[^"\\]|\\.)*"/g, '')
-        .replace(/https?:\/\/[^\s"<>]+/g, '');
-      if (remainder.includes('=') || fields.some(f => !f.name)) return null;
-      if (!fields.length) return null;
-      params = { ...base, fields, submit: quoted(text, 'submit'), summary: quoted(text, 'summary') };
+    if (chosen.name === 'open-and-extract') {
+      params = { ...reader.target(), mode: chosen.phrase.includes('tables') ? 'tables'
+        : chosen.phrase.includes('links') ? 'links' : 'article', maxPages: 1, keep: true };
+      while (reader.rest) {
+        const key = clause();
+        if (key === 'mode') {
+          params.mode = reader.word().toLowerCase();
+          if (!['article', 'text', 'tables', 'links'].includes(params.mode)) return null;
+        } else if (key === 'next') params.nextLabel = reader.string();
+        else if (key === 'pages') params.maxPages = reader.integer();
+        else if (key === 'without' && reader.word().toLowerCase() === 'keep') params.keep = false;
+        else return null;
+      }
+    } else if (chosen.name === 'fill-form-safely') {
+      params = { ...reader.target(), fields: [] };
+      while (reader.rest.startsWith('"')) {
+        const name = reader.string();
+        reader.take(/^=/);
+        const value = reader.rest.startsWith('"') ? reader.string() : JSON.parse(reader.word());
+        if (!name || !['string', 'boolean'].includes(typeof value)
+            || params.fields.some(f => f.name === name)) return null;
+        params.fields.push({ name, value });
+      }
+      if (!params.fields.length || params.fields.length > 100) return null;
+      while (reader.rest) {
+        const key = clause();
+        if (key === 'submit') params.submit = reader.string();
+        else if (key === 'summary') params.summary = reader.string();
+        else return null;
+      }
     } else if (chosen.name === 'triage-list-and-commit') {
       const verb = chosen.phrase.split(' ')[0];
-      params = { ...base, match: quoted(text, 'matching') || quoted(text, 'match'),
-        action: quoted(text, 'action') || ({ archive: 'Archive', delete: 'Delete', approve: 'Approve' })[verb],
-        summary: quoted(text, 'summary') };
-      if (quoted(text, 'rows')) params.selection = { rowPrefix: quoted(text, 'rows'),
-        selected: quoted(text, 'selected'), unselected: quoted(text, 'unselected'), countTemplate: quoted(text, 'count') };
+      const match = chosen.phrase.endsWith('matching') && reader.rest.startsWith('"') ? reader.string() : undefined;
+      params = { ...reader.target(), match,
+        action: ({ archive: 'Archive', delete: 'Delete', approve: 'Approve' })[verb] };
+      while (reader.rest) {
+        const key = clause();
+        if (['match', 'matching'].includes(key)) {
+          if (params.match !== undefined) return null;
+          params.match = reader.string();
+        } else if (['action', 'summary'].includes(key)) params[key] = reader.string();
+        else if (['rows', 'selected', 'unselected', 'count'].includes(key)) {
+          params.selection ||= {};
+          params.selection[({ rows: 'rowPrefix', count: 'countTemplate' })[key] || key] = reader.string();
+        } else return null;
+      }
       if (!params.match || !params.action) return null;
-    } else if (chosen.name === 'compare-tabs-table') params = { urls };
-    else params = { tab_id, stop: chosen.phrase.endsWith('dialog') ? 'dialog'
-      : chosen.phrase.endsWith('navigation') ? 'navigated' : 'permission_denied',
-      resumeTarget: quoted(text, 'resume'), commitTarget: quoted(text, 'commit'), summary: quoted(text, 'summary') };
-    if (chosen.name === 'compare-tabs-table' ? urls.length < 2
-      : (!urls.length && tab_id === undefined)) return null;
+    } else if (chosen.name === 'compare-tabs-table') {
+      params = { urls: [] };
+      while (reader.rest) {
+        const target = reader.target();
+        if (!target.url) return null;
+        params.urls.push(target.url);
+      }
+      if (params.urls.length < 2 || params.urls.length > 20) return null;
+    } else {
+      params = { ...reader.target(), stop: chosen.phrase.endsWith('dialog') ? 'dialog'
+        : chosen.phrase.endsWith('navigation') ? 'navigated' : 'permission_denied' };
+      if (params.tab_id === undefined) return null;
+      while (reader.rest) {
+        const key = clause();
+        if (!['resume', 'commit', 'summary'].includes(key)) return null;
+        params[({ resume: 'resumeTarget', commit: 'commitTarget', summary: 'summary' })[key]] = reader.string();
+      }
+      if (params.resumeTarget && params.commitTarget) return null;
+      if (params.commitTarget && !params.summary) return null;
+    }
     return { name: chosen.name, skill: chosen.skill, params };
   } catch { return null; }
 }

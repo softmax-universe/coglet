@@ -146,6 +146,19 @@ for (const assignment of ['"Agree"=falsex', '"Agree"=0', '"Agree"=', '"Agree"="u
     assert.equal(recall(`fill form safely tab 7 "Name"="Ada" ${assignment} submit "Send"`), null);
   });
 }
+for (const request of [
+  'fill form safely tab 7 "Name"="Ada" "Agree" false submit "Send"',
+  'fill form safely tab 7 "Name"="Ada" without submit "Send"',
+  'fill form safely tab 7 "Name"="Ada" submit "Send" but do not submit',
+  'fill form safely tab 7 "Name"="Ada" submit "Send" submit "Delete"',
+  'triage list tab 7 match "Invoice" without action "Archive"',
+  'recover browser barrier tab 7 without commit "Delete" summary "Delete rows"',
+  'extract text tab 7 tab 8',
+  'compare tabs https://a.test/ https://b.test/ then delete everything',
+]) test('whole-command recall refuses malformed, ambiguous or negated intent before dispatch', async () => {
+  const h = host(); const r = await runRequest(request, { transport: h.transport, capabilities });
+  assert.equal(r.outcome, 'refused'); assert.equal(h.calls.length, 0);
+});
 test('editable ARIA combobox text is not exposed as native selection state', async () => {
   const h = host({ nodes: [control('a', 'combobox', 'Search', { value: 'PRIVATE_TYPED_TEXT' }),
     control('b', 'combobox', 'Row: Search', { value: 'OTHER_PRIVATE_TEXT' })] });
