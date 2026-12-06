@@ -79,6 +79,13 @@ signed_pending_control!(
     151
 );
 
+signed_pending_control!(signed_device_original_tls_pending_then_barge, "barge", 152);
+signed_pending_control!(
+    signed_device_original_tls_pending_then_capture_reset,
+    "capture-reset",
+    153
+);
+
 async fn run(mode: &str, seed: u8) {
     let mut env = Env::new(seed, Options::default()).await.unwrap();
     use std::os::unix::fs::PermissionsExt;
@@ -109,7 +116,7 @@ async fn run(mode: &str, seed: u8) {
     target.trusted_extension_catalog = Some(serde_json::from_value(json!({"json":INTENT,"sha256":INTENT_PIN,"additional":[{"json":BROWSER,"sha256":BROWSER_PIN}]})).unwrap());
     env.config.targets.insert(owner.clone(), target.clone());
     env.config.targets.insert(executor.clone(), target);
-    env.config.catalog = json!([{"events":["intent.assign","intent.report","browser.stopped","speech.work_intent"],"reads":[],"actions":["browser.open","browser.keep","intent.complete","intent.request","intent.cancel","speech.work_result","speech.speak_chunk"],"exclusive":["audio.mic","audio.speaker"]}]);
+    env.config.catalog = json!([{"events":["intent.assign","intent.report","browser.stopped","speech.work_intent","speech.start","speech.end","speech.barge_in"],"reads":[],"actions":["browser.open","browser.keep","intent.complete","intent.request","intent.cancel","speech.work_result","speech.speak_chunk"],"exclusive":["audio.mic","audio.speaker"]}]);
     let operations = json!([
         "intent.assign",
         "intent.complete",
@@ -120,6 +127,9 @@ async fn run(mode: &str, seed: u8) {
         "intent.cancel",
         "intent.report",
         "speech.work_intent",
+        "speech.start",
+        "speech.end",
+        "speech.barge_in",
         "speech.work_result",
         "speech.speak_chunk"
     ]);
@@ -161,7 +171,7 @@ async fn run(mode: &str, seed: u8) {
     env.serve = tokio::spawn(serve(env.device_session.clone(), handler.clone()));
     env.handler = Some(handler.clone());
     let budgets = json!({"compute":1_000_000_000,"compute_mode":native_compute_mode(),"memory_pages":1024,"wall_time_us":20_000_000,"max_events":16,"host_bytes":64_000_000});
-    let face_manifest = json!({"version":"1.0","id":owner,"subscriptions":["speech.work_intent","intent.report"],"required_capabilities":FACE_OPS,"exclusive_outputs":["audio.mic","audio.speaker"],"budgets":budgets});
+    let face_manifest = json!({"version":"1.0","id":owner,"subscriptions":["speech.work_intent","intent.report","speech.start","speech.end","speech.barge_in"],"required_capabilities":FACE_OPS,"exclusive_outputs":["audio.mic","audio.speaker"],"budgets":budgets});
     let face_config = serde_json::to_vec(&json!({"catalog_sha256":INTENT_PIN,"speech_source":speech_source,"router_source":source,"executor":executor,"timeout_us":29_999_890,"browser":pin})).unwrap();
     let identity = serde_json::to_vec(&json!({"coglet":owner})).unwrap();
     let patch = env.bundle_code(
@@ -207,13 +217,21 @@ async fn run(mode: &str, seed: u8) {
         .provision_private_owner(
             &owner,
             &speech_source,
-            vec!["speech.work_intent".into()],
+            vec![
+                "speech.work_intent".into(),
+                "speech.start".into(),
+                "speech.end".into(),
+                "speech.barge_in".into(),
+            ],
             std::collections::BTreeSet::new(),
         )
         .await
         .unwrap();
     let speech_ir=json!({"entries":{"speech.work":[],"speech.control":["audio.mic","audio.speaker"]},"operations":{
         "speech.work_intent":{"entry":"speech.work","direction":"event","input":"https://coglet.dev/spec/messages/speech.schema.json#/$defs/work-intent"},
+        "speech.start":{"entry":"speech.control","direction":"event","input":"https://coglet.dev/spec/messages/speech.schema.json#/$defs/speech-start"},
+        "speech.end":{"entry":"speech.control","direction":"event","input":"https://coglet.dev/spec/messages/speech.schema.json#/$defs/speech-end"},
+        "speech.barge_in":{"entry":"speech.control","direction":"event","input":"https://coglet.dev/spec/messages/speech.schema.json#/$defs/speech-barge-in"},
         "speech.work_result":{"entry":"speech.work","direction":"action","input":"https://coglet.dev/spec/messages/speech.schema.json#/$defs/work-result"},
         "speech.speak_chunk":{"entry":"speech.control","direction":"action","input":"https://coglet.dev/spec/messages/speech.schema.json#/$defs/speak-chunk"}}}).to_string();
     let speech = session_with_grants(
@@ -223,11 +241,17 @@ async fn run(mode: &str, seed: u8) {
         &speech_ir,
         &[
             "speech.work_intent",
+            "speech.start",
+            "speech.end",
+            "speech.barge_in",
             "speech.work_result",
             "speech.speak_chunk",
         ],
         &[
             "speech.work_intent",
+            "speech.start",
+            "speech.end",
+            "speech.barge_in",
             "speech.work_result",
             "speech.speak_chunk",
         ],
@@ -264,7 +288,7 @@ async fn run(mode: &str, seed: u8) {
         s.managed_start().unwrap();
         s.supervised_now().unwrap();
     }
-    let heartbeat = SpeechHeartbeat::new(origin.clone(), speech);
+    let mut heartbeat = SpeechHeartbeat::new(origin.clone(), speech);
     let speech = heartbeat.session.clone();
     {
         let mut s = consumer.lock().unwrap();
@@ -275,6 +299,46 @@ async fn run(mode: &str, seed: u8) {
         serde_json::to_value(&origin.lock().unwrap().state.clock_anchor).unwrap(),
         serde_json::to_value(&consumer.lock().unwrap().state.clock_anchor).unwrap()
     );
+    let playback = if mode == "barge" {
+        let guard = speech.lock().unwrap();
+        let mut s = origin.lock().unwrap();
+        for (kind, seq, time, payload) in [
+            (
+                "speech.start",
+                1,
+                103,
+                json!({"utterance":"a".repeat(32),"position_ms":0}),
+            ),
+            (
+                "speech.end",
+                2,
+                104,
+                json!({"utterance":"a".repeat(32),"revision":1,"text":"Portable playback fixture.","position_ms":1}),
+            ),
+        ] {
+            let e = json!({"source":guard.surface(),"kind":kind,"seq":seq,"logical_time":time,"correlation_id":"a".repeat(32),"payload":payload});
+            let now = s.supervised_clock_mapping().unwrap().0;
+            s.record_surface_event(&guard, &e, now).unwrap();
+        }
+        let spoken = action(
+            &step_granted(&mut s, &face_code, &face_manifest, 105, FACE_OPS),
+            "speech.speak_chunk",
+        );
+        s.prepare_dispatch(&guard, spoken["id"].as_str().unwrap(), 106)
+            .unwrap();
+        s.record_surface_accept(
+            &guard,
+            &json!({"id":spoken["id"],"correlation_id":spoken["correlation_id"],"accepted":true}),
+            107,
+        )
+        .unwrap();
+        let e = json!({"source":guard.surface(),"kind":"speech.start","seq":3,"logical_time":108,"correlation_id":"b".repeat(32),"payload":{"utterance":"b".repeat(32),"position_ms":2}});
+        let now = s.supervised_clock_mapping().unwrap().0;
+        s.record_surface_event(&guard, &e, now).unwrap();
+        Some(spoken)
+    } else {
+        None
+    };
     let call = connection
         .take_original_call("fixture-original-call")
         .unwrap();
@@ -288,8 +352,8 @@ async fn run(mode: &str, seed: u8) {
             call,
             &"2".repeat(32),
             1,
-            1,
-            105,
+            if mode == "barge" { 4 } else { 1 },
+            if mode == "barge" { 109 } else { 105 },
             &"d".repeat(32),
             now,
         )
@@ -441,7 +505,29 @@ async fn run(mode: &str, seed: u8) {
         let before_fence = filler + writer.test_ciphertext_written();
         peer.start.send(true).unwrap();
         assert!(writer.wait_writable(Duration::from_secs(1)).unwrap());
+        if matches!(mode, "capture-reset" | "speech-disconnect") {
+            heartbeat.pause();
+        }
         match mode {
+            "barge" => {
+                let guard = speech.lock().unwrap();
+                let mut s = origin.lock().unwrap();
+                let played = playback.as_ref().unwrap();
+                let now = s.supervised_clock_mapping().unwrap().0;
+                let e = json!({"source":guard.surface(),"kind":"speech.barge_in","seq":5,"logical_time":now,"correlation_id":"b".repeat(32),"payload":{"utterance":"b".repeat(32),"stream":played["args"]["stream"],"item":played["id"],"played_ms":0,"position_ms":3,"reflex":"ducked"}});
+                s.record_surface_event(&guard, &e, now).unwrap();
+            }
+            "capture-reset" => {
+                // A capture-mode host must retire the old link before replacing
+                // it. Exercise that exact existing epoch invalidation seam;
+                // this is not an app UI/capture-device fixture.
+                let guard = speech.lock().unwrap();
+                let mut s = origin.lock().unwrap();
+                s.purge_surface_events(guard.surface(), guard.grant_epoch())
+                    .unwrap();
+                s.record_surface_epoch(guard.surface(), guard.grant_epoch() + 1)
+                    .unwrap();
+            }
             "kill" => std::fs::write(env.root.join("kill.json"), b"{\"latched\":true}").unwrap(),
             "revoke" => Authority::open(&authority_path)
                 .unwrap()
@@ -593,6 +679,12 @@ struct SpeechHeartbeat {
     worker: Option<std::thread::JoinHandle<()>>,
 }
 impl SpeechHeartbeat {
+    fn pause(&mut self) {
+        self.stop.store(true, Ordering::SeqCst);
+        if let Some(worker) = self.worker.take() {
+            worker.join().unwrap();
+        }
+    }
     fn new(origin: Arc<Mutex<RuntimeService>>, speech: SurfaceSession) -> Self {
         let session = Arc::new(Mutex::new(speech));
         let stop = Arc::new(std::sync::atomic::AtomicBool::new(false));
