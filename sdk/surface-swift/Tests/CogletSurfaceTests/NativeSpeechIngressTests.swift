@@ -4,7 +4,6 @@ import CogletTypes
 #if os(macOS)
 import Darwin
 #endif
-
 private final class IngressStore: SurfaceLedgerStore {
     var bytes: [UInt8] = [0xa0]
     var onSave: (() throws -> Void)?
@@ -22,8 +21,7 @@ private final class IngressBackend: SurfaceNativeBackend {
     func stop(owner: String?) { onStop?() }
 }
 
-/// SDK-only ordering/metadata tests. Ack calls below stand for a trusted host;
-/// these fixtures do NOT prove runtime admission, native TLS or installation.
+/// Trusted-host SDK fixtures; not runtime admission, TLS or installation proof.
 final class NativeSpeechIngressTests: XCTestCase {
     private let owner = "coglet:" + String(repeating: "b", count: 64)
     private let source = "surface:" + String(repeating: "a", count: 64)
@@ -103,7 +101,6 @@ final class NativeSpeechIngressTests: XCTestCase {
             try s.close()
         }
     }
-
     func testAckHoldsBarrierUntilSharedPendingAndRetainedBudgetsAreCharged() throws {
         for retained in [3, 127] {
             var onClock: (() -> Void)?
