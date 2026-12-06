@@ -2,8 +2,9 @@
 //! obligation seam.
 //!
 //! `OutputGate` is deliberately independent of router SQL, the runtime service
-//! mutex and every guest call: its only publication critical section is a
-//! single nonblocking socket send. It is created CLOSED at every
+//! mutex and every guest call: its publication critical section performs the
+//! incoming action's final trusted-time/kill check and one nonblocking socket
+//! send, without acquiring Authority or coordinator locks. It is created CLOSED at every
 //! process start; nothing restores it from storage.
 //!
 //! The durable half (the pre-armed stop obligation in the SAME WAL as the
@@ -59,6 +60,10 @@ pub struct OutputGate {
     recorder: std::sync::atomic::AtomicBool,
 }
 impl OutputGate {
+    #[cfg(test)]
+    pub(crate) fn hold_publication(&self) -> std::sync::MutexGuard<'_, ()> {
+        self.publication.lock().unwrap()
+    }
     /// Always CLOSED: there is intentionally no constructor from stored state.
     pub fn new_closed() -> Arc<Self> {
         Arc::new(Self {
@@ -139,6 +144,18 @@ impl OutputGate {
         frame: &[u8],
         deadline: Option<std::time::Instant>,
     ) -> Result<()> {
+        self.send_before_checked(stream, frame, deadline, &|| Ok(()))
+    }
+    /// Incoming-action authority recheck while owning final publication.
+    /// The caller already owns Authority/coordinator custody; the check must
+    /// never acquire those locks again or invoke guest/adapter work.
+    pub(crate) fn send_before_checked(
+        &self,
+        stream: &mut std::os::unix::net::UnixStream,
+        frame: &[u8],
+        deadline: Option<std::time::Instant>,
+        check: &dyn Fn() -> Result<()>,
+    ) -> Result<()> {
         use std::os::fd::AsRawFd;
         // This transport owns the stream exclusively, without cloned descriptors
         // or concurrent readers. Darwin Unix sockets can block despite per-call
@@ -156,6 +173,12 @@ impl OutputGate {
                 return Err(std::io::Error::last_os_error().to_string());
             }
             let result = if deadline.is_some_and(|limit| std::time::Instant::now() >= limit) {
+                Err("adapter session deadline expired".into())
+            } else if let Err(error) = check() {
+                Err(error)
+            } else if self.state.load(Ordering::SeqCst) != ENABLED {
+                Err("unavailable: output lease closed".into())
+            } else if deadline.is_some_and(|limit| std::time::Instant::now() >= limit) {
                 Err("adapter session deadline expired".into())
             } else {
                 // SAFETY: stream owns a live nonblocking fd; frame is readable for frame.len().
@@ -184,8 +207,8 @@ impl OutputGate {
             result
         })?
     }
-    /// The only production caller is `send`: do not place blocking callbacks,
-    /// allocations, retries, service locks or guest calls in this critical section.
+    /// Send owns publication through its final authority check and one syscall.
+    /// Never acquire service locks, retry, or invoke guest work here.
     fn publish<R>(&self, expose: impl FnOnce() -> R) -> Result<R> {
         let _held = self
             .publication

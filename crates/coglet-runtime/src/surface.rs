@@ -533,7 +533,7 @@ impl SurfaceSession {
     pub(crate) fn publish_receiver_action(
         &self,
         raw: &[u8],
-        send: &mut dyn FnMut(std::time::Instant) -> Result<()>,
+        send: &mut crate::receiver_action_driver::IncomingActionSend<'_>,
     ) -> Result<bool> {
         let Some(service) = &self.service else {
             return Ok(false);

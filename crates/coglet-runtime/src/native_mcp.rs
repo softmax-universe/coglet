@@ -225,8 +225,8 @@ pub(crate) fn mcp_operation(operation: &str) -> Option<(&'static str, &'static s
     })
 }
 
-/// Sealed transport dispatch. Neither variant accepts a caller callback under
-/// publication custody, and the managed variant retains its existing checks.
+/// Sealed transport dispatch. Incoming-action checks retain the enclosing
+/// Authority/coordinator guard through final publication.
 #[derive(Clone, Copy)]
 pub(crate) enum Publication<'a> {
     Managed(&'a OutputGate),
@@ -234,6 +234,30 @@ pub(crate) enum Publication<'a> {
 }
 
 impl Publication<'_> {
+    #[cfg(feature = "device")]
+    pub(crate) fn send_incoming_action(
+        self,
+        stream: &mut UnixStream,
+        bytes: &[u8],
+        deadline: Option<Instant>,
+        check: &dyn Fn() -> Result<()>,
+    ) -> Result<()> {
+        match self {
+            Self::Managed(gate) => gate.send_before_checked(stream, bytes, deadline, check),
+            Self::Native(authority) => {
+                let _held = authority
+                    .publication
+                    .lock()
+                    .map_err(|_| "native MCP publication poisoned")?;
+                send_nonblocking_checked(stream, bytes, || {
+                    authority.check_live()?;
+                    check()?;
+                    authority.check_live()?;
+                    check_send_deadline(deadline)
+                })
+            }
+        }
+    }
     pub(crate) fn send(
         self,
         stream: &mut UnixStream,
@@ -272,7 +296,7 @@ fn check_send_deadline(deadline: Option<Instant>) -> Result<()> {
     Ok(())
 }
 
-fn send_nonblocking_checked(
+pub(crate) fn send_nonblocking_checked(
     stream: &UnixStream,
     frame: &[u8],
     check: impl FnOnce() -> Result<()>,

@@ -1,6 +1,9 @@
 //! Authority -> coordinator -> output ordering for incoming adapter actions.
 use super::*;
 use crate::receiver_action_driver::ReceiverActionDriver;
+#[cfg(test)]
+#[path = "receiver_action_writer_tests.rs"]
+mod tests;
 
 struct Driver {
     handler: std::sync::Weak<Inner>,
@@ -108,7 +111,7 @@ impl ReceiverActionDriver for Driver {
         &self,
         session: &crate::SurfaceSession,
         raw: &[u8],
-        send: &mut dyn FnMut(std::time::Instant) -> Result<()>,
+        send: &mut crate::receiver_action_driver::IncomingActionSend<'_>,
     ) -> Result<bool> {
         let envelope: Value = coglet_types::decode_profile(raw)?
             .deserialized()
@@ -130,12 +133,16 @@ impl ReceiverActionDriver for Driver {
         };
         self.authorized(&request, generations, |locked, recheck| {
             let cutoff = locked.receiver_action_publication(session, raw, &request)?;
-            recheck()?;
-            DeviceHandler {
+            let handler = DeviceHandler {
                 inner: self.handler.upgrade().ok_or("unavailable")?,
-            }
-            .require_kill_clear()?;
-            send(cutoff)
+            };
+            // SQL/coordinator custody stabilizes generations, not elapsed time
+            // or the independently configured kill file. Check both after the
+            // final writer has acquired publication custody, not before waiting.
+            send(cutoff, &|| {
+                handler.require_kill_clear()?;
+                recheck().map(|_| ())
+            })
         })?;
         Ok(true)
     }

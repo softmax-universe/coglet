@@ -21,6 +21,11 @@ protocol or a qualification waiver.
   before transport exposure. The earlier of the action deadline and the mapped
   local adapter grant expiry bounds the final socket writer, including time
   waiting for output-publication custody.
+- The final writer rechecks the trusted router grant, actor/ticket scope and
+  delegation clock, plus the configured kill file, after acquiring publication
+  custody. SQL/coordinator guards remain held; no authority lock is reacquired
+  inside the output gate. A per-action refusal leaves unrelated owners' output
+  lease state unchanged.
 - `accepted=true` is returned only after the authenticated adapter's common
   acceptance has committed. While waiting, the RPC holds neither Authority nor
   the coordinator mutex. Losing the RPC response does not erase durable custody.
@@ -123,6 +128,11 @@ signed code-install producer.
 prepares a real translated frame, holds the actual output-publication mutex past
 the earlier local-grant cutoff, then verifies zero bytes from the final socket
 writer. This is a component final-writer proof, not a full router race matrix.
+`receiver_action_writer_tests.rs` separately holds real output-publication custody
+with the production incoming driver and signed Authority rows: grant, scope and
+delegation expiry, and a kill-file latch during the wait each expose zero bytes;
+the unchanged-authority control publishes. The trusted clock advances at a
+deterministic barrier, not by waiting for wall-time leases.
 These tests do not qualify the complete all-method router matrix,
 private actions, every final-writer interleaving or whole-daemon SIGKILL recovery.
 Exact-head independent review and required CI/merge-queue gates remain mandatory.
