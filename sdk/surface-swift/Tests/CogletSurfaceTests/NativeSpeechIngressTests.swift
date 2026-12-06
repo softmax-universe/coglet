@@ -224,7 +224,7 @@ final class NativeSpeechIngressTests: XCTestCase {
         var called = false
         backend.onStop = {
             backend.onStop = nil; called = true
-            XCTAssertThrowsError(try s.localOperatorResetForNextConnection())
+            do { try s.localOperatorResetForNextConnection(); XCTFail("reset during teardown") } catch {}
         }
         s.disconnect()
         XCTAssertTrue(called); XCTAssertFalse(try ack(s, r))
