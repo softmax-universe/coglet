@@ -966,9 +966,33 @@ async fn run_compiled_browser_case(fault: Option<&Value>) {
         service
             .provision_browser_private_execution(&registration, &router, &browser, &event, 120)
             .unwrap();
-        service
-            .admit_browser_work(&registration, &router, &browser, &event, 120)
-            .unwrap();
+        if fault.is_none() {
+            // Production local receiver join: an acknowledgement storage fault
+            // cannot erase actual receiver admission or authorize redispatch.
+            let ack_db = rusqlite::Connection::open(&path_b).unwrap();
+            ack_db.execute_batch("CREATE TRIGGER suppress_join_ack BEFORE INSERT ON work_browser_assignment_acks BEGIN SELECT RAISE(IGNORE); END;").unwrap();
+            assert!(
+                b.work_browser_receive_assignment(
+                    &wb,
+                    &registration,
+                    &mut service,
+                    &router,
+                    &browser,
+                    &event,
+                    || clock(120),
+                )
+                .is_err()
+            );
+            assert!(service.browser_assignment_receipt(id).is_ok());
+            assert!(!b.work_browser_assignment_acknowledged(id).unwrap());
+            ack_db
+                .execute_batch("DROP TRIGGER suppress_join_ack")
+                .unwrap();
+        } else {
+            service
+                .admit_browser_work(&registration, &router, &browser, &event, 120)
+                .unwrap();
+        }
         let ack = service.browser_assignment_receipt(id).unwrap();
         assert_eq!(ack.binding(), &pin);
         assert_eq!(ack.event_sha256(), digest(&cbor(&event).unwrap()));
@@ -1001,7 +1025,7 @@ async fn run_compiled_browser_case(fault: Option<&Value>) {
                 .execute_batch("DROP TRIGGER suppress_receiver_ack")
                 .unwrap();
         }
-        b.work_browser_ack_assignment(&wb, &ack, &clock(120))
+        b.work_browser_reconcile_assignment_receiver(&wb, &service, id, &clock(120))
             .unwrap();
         assert!(b.work_browser_assignment_acknowledged(id).unwrap());
         b = Store::open(&path_b).unwrap();
@@ -1011,6 +1035,20 @@ async fn run_compiled_browser_case(fault: Option<&Value>) {
         );
         b.work_browser_ack_assignment(&wb, &ack, &clock(120))
             .unwrap();
+        if fault.is_none() {
+            let recovered = b
+                .work_browser_receive_assignment(
+                    &wb,
+                    &registration,
+                    &mut service,
+                    &router,
+                    &browser,
+                    &event,
+                    || clock(120),
+                )
+                .unwrap();
+            assert_eq!(recovered.event_sha256(), ack.event_sha256());
+        }
         service
             .admit_browser_work(&registration, &router, &browser, &event, 121)
             .unwrap();
@@ -1456,14 +1494,24 @@ async fn run_compiled_browser_case(fault: Option<&Value>) {
                 assert!(!a.work_browser_report_acknowledged(id).unwrap());
                 return;
             }
-            let saved = face.check_terminal(&report, &mut a, &wa, &path_a, || {
-                Ok((
-                    clock(206),
-                    service
-                        .browser_work_readiness(&registration, &router, &browser, id, 206)
-                        .map_err(|_| coglet_hub::Error::Denied)?,
-                ))
-            });
+            let saved = face.check_terminal(
+                &report,
+                &mut a,
+                &wa,
+                &path_a,
+                &service,
+                &registration,
+                &router,
+                &browser,
+                || {
+                    Ok((
+                        clock(206),
+                        service
+                            .browser_work_readiness(&registration, &router, &browser, id, 206)
+                            .map_err(|_| coglet_hub::Error::Denied)?,
+                    ))
+                },
+            );
             drop(service);
             drop(router);
             drop(browser);

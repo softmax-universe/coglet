@@ -250,6 +250,10 @@ impl FaceOrigin {
         store: &mut Store,
         w: &Witness,
         path: &Path,
+        executor: &RuntimeService,
+        registration: &coglet_runtime::browser_work::BrowserRegistration,
+        executor_router: &SurfaceSession,
+        browser: &SurfaceSession,
         mut observe: impl FnMut() -> coglet_hub::Result<(
             WorkClock,
             coglet_runtime::browser_work::BrowserExecutionReadiness,
@@ -267,6 +271,49 @@ impl FaceOrigin {
                 .is_err(),
             "request ID is not the original correlation"
         );
+        // Distinct receiver time: a still-current executor cannot extend the
+        // origin's expired deadline. Never substitute the executor's epoch.
+        assert!(
+            store
+                .work_browser_receive_report(
+                    w,
+                    id,
+                    executor,
+                    registration,
+                    executor_router,
+                    browser,
+                    &mut service,
+                    &self.router,
+                    &event,
+                    || clock(206),
+                    || Ok(30_000_000),
+                )
+                .is_err()
+        );
+        assert!(service.browser_report_receipt(id).is_err());
+        let db = rusqlite::Connection::open(path).unwrap();
+        db.execute_batch("CREATE TRIGGER suppress_join_report_ack BEFORE INSERT ON work_browser_report_acks BEGIN SELECT RAISE(IGNORE); END;").unwrap();
+        assert!(
+            store
+                .work_browser_receive_report(
+                    w,
+                    id,
+                    executor,
+                    registration,
+                    executor_router,
+                    browser,
+                    &mut service,
+                    &self.router,
+                    &event,
+                    || clock(206),
+                    || Ok(207),
+                )
+                .is_err()
+        );
+        assert!(service.browser_report_receipt(id).is_ok());
+        assert!(!store.work_browser_report_acknowledged(id).unwrap());
+        db.execute_batch("DROP TRIGGER suppress_join_report_ack")
+            .unwrap();
         let receipt = store
             .work_browser_poll_report(w, id, &mut observe, |body| {
                 assert_eq!(body, report);
@@ -304,7 +351,7 @@ impl FaceOrigin {
             .admit_browser_report(&self.router, &event, 208)
             .unwrap();
         store
-            .work_browser_ack_report(w, &receipt, &clock(208))
+            .work_browser_reconcile_report_receiver(w, &service, id, &clock(208))
             .unwrap();
         store
             .work_browser_ack_report(w, &receipt, &clock(208))

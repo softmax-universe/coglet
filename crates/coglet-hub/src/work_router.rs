@@ -44,6 +44,7 @@ use sha2::{Digest, Sha256};
 
 mod adapter;
 mod browser;
+mod browser_receiver;
 pub use browser::BrowserRequestPin;
 pub(crate) use browser::validate_peering_intent;
 mod memory_executor;

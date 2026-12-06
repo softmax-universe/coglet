@@ -1,0 +1,170 @@
+//! Local installed receiver joins. These are queue-admission boundaries, not
+//! browser effects, provider publication, or transport acknowledgements.
+//!
+//! The composition owner authenticates and owns both runtime sessions. It retains
+//! the original event envelope (including source sequence and correlation) before
+//! calling these methods. No method constructs enrollment or private consent.
+//! SQL custody is held through the actual receiver WAL admission. If the later
+//! acknowledgement commit fails, recovery imports the receiver's opaque receipt;
+//! it MUST NOT allocate a new event or redispatch the guest.
+use super::*;
+use coglet_runtime::browser_work::{
+    BrowserAssignmentReceipt, BrowserRegistration, BrowserReportReceipt,
+};
+use coglet_runtime::{RuntimeService, SurfaceSession};
+
+impl Store {
+    /// Join an ordinary assignment already released by `work_browser_assign_for`
+    /// to the actual consumer receiver. An arbitrary payload cannot replace the
+    /// original Store request. Current independent execution consent, registration,
+    /// operation grants, origin policy and runtime epochs are checked by the
+    /// receiver again while the original Store writer remains held.
+    #[allow(clippy::too_many_arguments)]
+    pub fn work_browser_receive_assignment(
+        &mut self,
+        witness: &Witness,
+        registration: &BrowserRegistration,
+        runtime: &mut RuntimeService,
+        router: &SurfaceSession,
+        browser: &SurfaceSession,
+        event: &Value,
+        mut clock: impl FnMut() -> WorkClock,
+    ) -> Result<BrowserAssignmentReceipt> {
+        let request = field(&event["payload"], "request")?;
+        let (receipt, admitted_clock) = {
+            let tx = self
+                .db
+                .transaction_with_behavior(TransactionBehavior::Immediate)?;
+            let (item, link) = guard_item(&tx, WorkRole::Executor, request)?;
+            let now = clock();
+            check_witness(&tx, &link.witness, Some(witness), now.unix_s)?;
+            if !browser::guard(&tx, WorkRole::Executor, request)?
+                || item.cancel
+                || item.state != "assigned"
+                || item.terminal.is_some()
+                || item.body.as_ref() != Some(&event["payload"])
+                || event["source"] != router.surface()
+                || event["kind"] != "intent.assign"
+            {
+                return Err(Error::Denied);
+            }
+            let time = now.logical_us.ok_or(Error::DeadlineExceeded)?;
+            if time >= item.local_deadline {
+                return Err(Error::DeadlineExceeded);
+            }
+            let ready = runtime
+                .browser_execution_readiness(registration, router, browser, time)
+                .map_err(|_| Error::Denied)?;
+            browser::check_readiness(&tx, WorkRole::Executor, request, &ready, &now)?;
+            let fresh = clock();
+            if fresh.unix_s < now.unix_s || fresh.logical_us < now.logical_us {
+                return Err(Error::DeadlineExceeded);
+            }
+            check_witness(&tx, &link.witness, Some(witness), fresh.unix_s)?;
+            let time = fresh.logical_us.ok_or(Error::DeadlineExceeded)?;
+            if time >= item.local_deadline {
+                return Err(Error::DeadlineExceeded);
+            }
+            runtime
+                .admit_browser_work(registration, router, browser, event, time)
+                .map_err(|_| Error::Denied)?;
+            let receipt = runtime
+                .browser_assignment_receipt(request)
+                .map_err(|_| Error::Unavailable)?;
+            // Retain the authorization clock high-water used for the external
+            // WAL admission. A failed commit is reconciliation-only: the actual
+            // receiver receipt, not a retransmission, resolves that uncertainty.
+            tx.commit()?;
+            (receipt, fresh)
+        };
+        let ack_clock = clock();
+        if ack_clock.unix_s < admitted_clock.unix_s
+            || ack_clock.logical_us < admitted_clock.logical_us
+        {
+            return Err(Error::DeadlineExceeded);
+        }
+        self.work_browser_ack_assignment(witness, &receipt, &ack_clock)?;
+        Ok(receipt)
+    }
+
+    /// Original report only, under the same current Store/runtime writer used
+    /// for report publication. `event` supplies the retained transport envelope,
+    /// NOT a result: its payload must equal the actual immutable Store report.
+    /// The origin runtime independently matches the original action/correlation,
+    /// binding, speech epoch and current receiver grants before queue admission.
+    /// `clock` samples the executor/Store mapping; `origin_clock` independently
+    /// samples the receiving runtime's OWN established mapping. They must never
+    /// be substituted for one another, even on the same host. Native callers use
+    /// each service's `supervised_clock_mapping`; fixture clocks prove only the
+    /// explicitly selected fixture path.
+    #[allow(clippy::too_many_arguments)]
+    pub fn work_browser_receive_report(
+        &mut self,
+        witness: &Witness,
+        request: &str,
+        executor: &RuntimeService,
+        registration: &BrowserRegistration,
+        executor_router: &SurfaceSession,
+        browser: &SurfaceSession,
+        origin: &mut RuntimeService,
+        origin_router: &SurfaceSession,
+        event: &Value,
+        mut clock: impl FnMut() -> WorkClock,
+        mut origin_clock: impl FnMut() -> Result<u64>,
+    ) -> Result<BrowserReportReceipt> {
+        let receipt = self.work_browser_poll_report(
+            witness,
+            request,
+            || {
+                let now = clock();
+                let time = now.logical_us.ok_or(Error::DeadlineExceeded)?;
+                let ready = executor
+                    .browser_work_readiness(registration, executor_router, browser, request, time)
+                    .map_err(|_| Error::Denied)?;
+                Ok((now, ready))
+            },
+            |report| {
+                if event["payload"] != *report
+                    || event["kind"] != "intent.report"
+                    || event["source"] != origin_router.surface()
+                {
+                    return Err(Error::Denied);
+                }
+                origin
+                    .admit_browser_report(origin_router, event, origin_clock()?)
+                    .map_err(|_| Error::Denied)
+            },
+        )??;
+        self.work_browser_ack_report(witness, &receipt, &clock())?;
+        Ok(receipt)
+    }
+
+    /// Historical receiver reconciliation only. This neither emits an event nor
+    /// starts a guest, and cannot convert a transport write into an ack.
+    pub fn work_browser_reconcile_assignment_receiver(
+        &mut self,
+        witness: &Witness,
+        runtime: &RuntimeService,
+        request: &str,
+        now: &WorkClock,
+    ) -> Result<()> {
+        let receipt = runtime
+            .browser_assignment_receipt(request)
+            .map_err(|_| Error::Unavailable)?;
+        self.work_browser_ack_assignment(witness, &receipt, now)
+    }
+
+    /// Historical report queue admission is not Face consumption/provider ack.
+    pub fn work_browser_reconcile_report_receiver(
+        &mut self,
+        witness: &Witness,
+        runtime: &RuntimeService,
+        request: &str,
+        now: &WorkClock,
+    ) -> Result<()> {
+        let receipt = runtime
+            .browser_report_receipt(request)
+            .map_err(|_| Error::Unavailable)?;
+        self.work_browser_ack_report(witness, &receipt, now)
+    }
+}

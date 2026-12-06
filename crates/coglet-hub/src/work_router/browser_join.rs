@@ -354,7 +354,10 @@ impl Store {
         check_witness(&tx, &link.witness, Some(w), fresh.unix_s)?;
         check_work_readiness(&tx, WorkRole::Origin, request, &ready, &fresh)?;
         let result = poll(report);
-        drop(tx);
+        // Authorization observed a durable Unix clock high-water. Do not roll
+        // it back after an external receiver may have committed its WAL. A
+        // commit error is uncertain delivery, resolved only by receiver receipt.
+        tx.commit()?;
         Ok(result)
     }
     /// Actual current runtime readiness is sampled INSIDE the original writer.
