@@ -446,11 +446,17 @@ and merge-queue landing are still required before any qualified policy freeze.
    build and suite. It uses the same Store for attempt/audit custody, releasing the
    writer during native execution. Keep the returned `OperatorAuthority` pinned
    in the embedding. Do not reconstruct a passing service from serialized reports.
-4. Use its report at propose and the runtime's opaque installed basis at promote.
-   Pass the same authority to dispatch. Within the existing one-shot boundary
-   preparation callback, qualify the exact recompilation and call
-   `sign_reserved_installed_and_retain`. Retain/transmit/reconcile the resulting
-   patch using the existing command/receipt path. Publication is not activation.
+4. Keep that ORIGINAL authority and obtain `DeviceHandler::admit_installed_patch`
+   for the complete qualified code map against its original authenticated receiver
+   basis. Attach the resulting `Arc<InstalledManifestAdmission>` once with
+   `attach_installed_manifest`; missing or foreign admission refuses installed
+   qualification. Use its report at propose and the actual opaque basis at promote.
+   Kernel compares the witness to that basis before reservation. Pass the same
+   authority to dispatch. Within the existing one-shot boundary preparation
+   callback, qualify the exact recompilation and call
+   `sign_reserved_installed_and_retain`. The blocking builder checks the original
+   reservation metadata, full scope and native evidence reference, then rechecks
+   receiver currentness OUTSIDE its retention writer. Publication is not activation.
 5. Supply a trusted supervisor observation callback with the existing durable
    clock identity/high-water. It must be bounded/local and must not reenter Kernel,
    acquire Store writers or perform network I/O from authority callbacks.
@@ -467,7 +473,37 @@ operator UID, exact bindings, Factory signature/done status, revoked epochs,
 clock regression, terminal evaluations and wrong-environment refusal.
 `cargo test --locked -p coglet-hub --features optimizer-operator --test operator_saga
 installed_r3_uses_authenticated_operator_and_exact_native_evaluation` composes a
-real signed receiver basis and one-shot reserved installed-R3 publication. It
-intentionally refuses transmission after retention; it does not fabricate apply,
-restart, probation or world-effect results. Test CI metadata is explicitly
-DEV-ONLY; hosted protected R3 qualification remains the real CI provenance gate.
+real signed receiver basis and one-shot reserved installed-R3 publication. Its
+boundary revokes the receiver delegation AFTER retention and returns authentic
+signed bytes; the dispatcher must refuse before its first-send claim. It also
+checks missing admission before burn and refuses foreign/replacement attachment.
+It does not claim apply, restart, probation or world-effect results. Optional
+`COGLET_INSTALLED_ADMISSION_EVIDENCE` retains selected raw, typed hub/receiver SQL
+snapshots (independent per DB), including code/evaluation blobs; this is not an
+atomic cross-DB snapshot or a dump of every custody source. Test CI metadata is
+explicitly DEV-ONLY; hosted protected R3 qualification remains the real CI gate.
+
+### Receiver lifetime and remaining native composition
+
+New-effect receiver I/O runs outside ALL Store/Kernel/service locks: before the
+promotion signer, after it returns and before first send, and before the retained
+restore signer/first send. Original-operation receipt classification and transport
+polls never demand a live pre-effect receiver. The legacy non-basis admission API
+may retain a component unsigned intent, but cannot open installed NEW signing.
+Unsupported `PromotionAuthority` implementations deny manifest admission by default.
+
+Restore permission needs its OWN reverse manifest admission and protected reverse
+state review. Kernel binds it to the actual failed-current basis and selected LKG
+files before burning; no caller-selected commit is introduced. Neither attachment
+replaces the original clock, high-water, epoch, consent challenge or expiry.
+
+A weak receiver witness intentionally dies with its original owner. Earlier
+cold-handoff world/LKG fixtures described above have NOT been requalified against
+this mandatory witness path. Retaining a temporary receiver only for observation,
+dropping it, then signing through a cold daemon now refuses. Same-owner encrypted
+apply followed by genuine quiescence/cold native probation still needs integration
+and qualification; do not repin, reconstruct authority, or rearm the consumed
+output gate to make it pass. Explicit private-state assertions do not establish a
+genuinely incompatible-state program or semantic data rollback. The six exact
+ADR0019 gates, actual Mac execution, final whole-branch independent approval and
+protected merged queue CI remain prerequisites for qualified freeze.

@@ -85,6 +85,7 @@ pub(super) struct InstalledReservation<'a> {
     pub request: &'a serde_json::Value,
     pub basis: &'a coglet_runtime::InstalledPatchBasis,
     pub clock: &'a dyn Fn() -> Option<u64>,
+    pub authority: &'a dyn super::PromotionAuthority,
 }
 
 pub(super) fn reserve(
@@ -124,6 +125,7 @@ pub(super) fn reserve(
     let observed = if let Some(i) = &installed {
         let now = (i.clock)().ok_or(Error::Denied)?;
         super::installed_basis::check(&tx, i.hub, i.caller, i.request, i.basis, now)?;
+        super::installed_basis::check_manifest(&tx, i.authority, i.request, i.basis)?;
         Some(now)
     } else {
         None

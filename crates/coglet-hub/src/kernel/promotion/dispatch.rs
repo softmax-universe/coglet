@@ -3,7 +3,7 @@ pub(super) mod custody;
 pub(super) mod fence;
 
 use super::dispatch_check::{self, CheckedCommand, Eligibility, SigningInput};
-use super::{PromotionAuthority, PromotionBoundary};
+use super::{GateBinding, PromotionAuthority, PromotionBoundary};
 use crate::kernel::actions::ActiveDispatch;
 use crate::{Error, Kernel, Result};
 use coglet_proto::transport::{Role, Session};
@@ -177,16 +177,23 @@ impl Driver {
                 let command = super::restore::check(eligibility, &tx, false)?;
                 let patch = patch_request(&self.target, &self.operation, &command);
                 self.session.channel_binding().map_err(|_| Error::Denied)?;
-                custody::claim(&tx, &patch, &command.sha256)?;
+                let binding = super::restore::dispatch_binding(&tx, &self.operation)?;
                 self.ready(cancelled)?;
-                tx.commit()?;
                 return Ok(Start::Send {
                     patch,
                     bundle: command.bundle,
+                    binding,
                 });
             }
             custody::ensure_fresh(&tx, &self.operation)?;
             let input = eligibility.signing_input(&tx)?;
+            if input.binding.base.is_some() {
+                let retained: bool = tx.query_row(
+                    "SELECT EXISTS(SELECT 1 FROM promotion_installed_bases_v1 WHERE operation_id=?1)",
+                    [&self.operation], |r| r.get(0),
+                )?;
+                if !retained { return Err(Error::Denied); }
+            }
             self.session.channel_binding().map_err(|_| Error::Denied)?;
             self.ready(cancelled)?;
             custody::claim_signing(&tx, &self.target, &self.operation, input.generation)?;
@@ -195,14 +202,68 @@ impl Driver {
         })
     }
 
+    /// Only NEW effects enter here. Neither historical receipt classification
+    /// nor transport polling invokes receiver SQL. Absolute original deadline and
+    /// one-shot claims survive cancellation/refusal without refreshing admission.
+    async fn current_manifest(
+        &self,
+        binding: &GateBinding,
+        cancelled: &mut watch::Receiver<bool>,
+    ) -> Result<()> {
+        self.ready(cancelled)?;
+        if binding.base.is_none() {
+            return Ok(());
+        }
+        let admission = self.authority.installed_manifest(binding)?;
+        if admission.tree() != binding.candidate
+            || admission.basis().target() != binding.coglet
+            || binding.base.as_deref() != Some(admission.basis().tree())
+        {
+            return Err(Error::Denied);
+        }
+        tokio::select! {
+            biased;
+            _ = cancelled.changed() => return Err(Error::Denied),
+            _ = tokio::time::sleep_until(self.deadline) => return Err(Error::DeadlineExceeded),
+            checked = admission.check_current_for_new_effect() => checked.map_err(|_| Error::Denied)?,
+        }
+        self.ready(cancelled)?;
+        self.authority.now_ms()?;
+        Ok(())
+    }
+
     async fn run(&self, mut cancelled: watch::Receiver<bool>) -> Result<Value> {
         let mut changed = self.kernel.changed.subscribe();
         let (patch, bundle, receipt, cached) = match self.start(&cancelled)? {
-            Start::Send { patch, bundle } => (patch, bundle, false, None),
+            Start::Send {
+                patch,
+                bundle,
+                binding,
+            } => {
+                self.current_manifest(&binding, &mut cancelled).await?;
+                self.transaction(&cancelled, |tx, eligibility| {
+                    let command = eligibility.check(&tx, false)?;
+                    if patch_request(&self.target, &self.operation, &command) != patch
+                        || command.bundle != bundle
+                    {
+                        return Err(Error::Denied);
+                    }
+                    self.session.channel_binding().map_err(|_| Error::Denied)?;
+                    custody::claim(&tx, &patch, &command.sha256)?;
+                    self.ready(&cancelled)?;
+                    tx.commit()?;
+                    Ok(())
+                })?;
+                (patch, bundle, false, None)
+            }
             Start::Receipt { patch, cached } => (patch, Vec::new(), true, cached),
             Start::Sign(input) => {
+                self.current_manifest(&input.binding, &mut cancelled)
+                    .await?;
                 self.ready(&cancelled)?;
                 let signed = self.signer.prepare(&input.binding, input.generation)?;
+                self.current_manifest(&input.binding, &mut cancelled)
+                    .await?;
                 self.transaction(&cancelled, |tx, eligibility| {
                     self.session.channel_binding().map_err(|_| Error::Denied)?;
                     let command = eligibility.retain(&tx, &input, signed)?;
@@ -291,7 +352,14 @@ impl Driver {
 }
 
 enum Start {
-    Send { patch: Value, bundle: Vec<u8> },
-    Receipt { patch: Value, cached: Option<Value> },
+    Send {
+        patch: Value,
+        bundle: Vec<u8>,
+        binding: GateBinding,
+    },
+    Receipt {
+        patch: Value,
+        cached: Option<Value>,
+    },
     Sign(Box<SigningInput>),
 }

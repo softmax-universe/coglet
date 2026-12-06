@@ -43,7 +43,8 @@ async fn compiled_replay_cannot_replace_explicit_state_review_and_retains_decisi
         let record = coglet_proto::wire::decode(&before).unwrap();
         assert_eq!(record["private_state_review"], expected, "{mode}");
         let recompiled = f.builder.compile(&f.request).unwrap();
-        assert_eq!(a.qualify_installed(recompiled).is_ok(), mode == "positive", "{mode}");
+        assert!(a.qualify_installed(recompiled).is_err(),
+            "{mode}: compiled replay/state review without an actual receiver admission is not installed qualification");
         assert_eq!(before, read(), "no report refresh in {mode}");
         // A changed protected decision cannot be attached later to rearm this
         // burned attempt. There is intentionally no state-review attachment API.

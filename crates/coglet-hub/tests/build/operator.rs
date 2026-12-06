@@ -218,7 +218,11 @@ async fn native_operator_authentication_build_and_gate_bindings_fail_closed() {
             .approval(&caller, &b, "request", "approval")
             .is_err()
     );
-    let qualified = authority.qualify_installed(candidate).unwrap();
+    assert!(
+        authority.qualify_installed(candidate).is_err(),
+        "this replay component has no receiver-created manifest admission"
+    );
+    let qualified = f.builder.compile(&f.request).unwrap();
     let mut signing = Signing::new();
     signing.request.base = scope.base.clone();
     signing.request.generation = 8;

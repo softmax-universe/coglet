@@ -179,12 +179,17 @@ impl Candidate {
     /// Deterministic resulting /code identity before signing. This is build
     /// output identity only, not evaluation, activation or installed-R3 proof.
     pub fn code_revision(&self) -> Result<String> {
+        code_tree_hash(&self.code_files()?).map_err(patch_error)
+    }
+    /// Exact deterministic candidate /code bytes for trusted-local receiver
+    /// manifest admission. Read-only output, not qualification or permission.
+    pub fn code_files(&self) -> Result<BTreeMap<String, String>> {
         let policy = if self.r3.is_some() {
             coglet_transform::profile_bytes()
         } else {
             POLICY
         };
-        code_tree_hash(&self.tree(policy)?).map_err(patch_error)
+        self.tree(policy)
     }
     pub fn provenance(&self) -> &Value {
         &self.provenance
@@ -861,6 +866,12 @@ impl Candidate {
                 self.wasm.clone(),
             ],
         };
+        #[cfg(feature = "optimizer-operator")]
+        if let Some(reserved) = reserved.filter(|_| self.r3.is_some()) {
+            let qualified = self.installed_r3.as_ref().ok_or(Error::Denied)?;
+            qualified.check_reservation(&store.db, reserved)?;
+            qualified.check_new_publication(&files)?;
+        }
         store.retain_build(request, &intent, &blobs, |tx| {
             // Query the exact current binding in the SAME Store transaction.
             // Do not acquire Authority's mutex while holding the SQL writer lock.
@@ -910,8 +921,11 @@ impl Candidate {
                     #[cfg(not(feature = "optimizer-operator"))]
                     return Err(Error::Denied);
                     #[cfg(feature = "optimizer-operator")]
-                    self.installed_r3.as_ref().ok_or(Error::Denied)?
-                        .check(&reserved.snapshot.tree, &revision)?;
+                    {
+                        let qualified = self.installed_r3.as_ref().ok_or(Error::Denied)?;
+                        qualified.check(&reserved.snapshot.tree, &revision)?;
+                        qualified.check_reservation(tx, reserved)?;
+                    }
                 }
             }
             let (patch, patch_bytes) =

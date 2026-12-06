@@ -27,6 +27,7 @@ fn authority(
 ) -> OperatorAuthority {
     let s = scope();
     OperatorAuthority {
+        manifest_admission: None,
         pin: OperatorPin {
             uid: 0,
             actor: "hub:component".into(),
@@ -163,6 +164,11 @@ fn positive_review_preserves_original_clock_expiry_and_shared_approval_deadline(
     let built = a.built_candidate(&b).unwrap();
     a.compatibility(&b, &built).unwrap();
     let q = a.installed_qualification().unwrap();
+    assert!(a.installed_manifest(&b).is_err());
+    assert!(
+        q.check_new_publication(&BTreeMap::new()).is_err(),
+        "positive review/report alone cannot sign a NEW installed effect"
+    );
     assert!(Arc::ptr_eq(&a.clock, &q.clock));
     assert!(Arc::ptr_eq(&a.epoch, &q.epoch));
     assert!(Arc::ptr_eq(&a.approval_deadline, &q.approval_deadline));

@@ -968,7 +968,17 @@ async fn exercise_mode(
     }
     let stop = json!({"version":"local-1","operation_id":"03".repeat(16),"op":"stop","timeout_ms":30000,"params":{"device":device.to_string(),"target":target}});
     let stopped = call(&router_root, &stop).await;
-    assert_eq!(stopped["receipt"]["state"], "applied", "{stopped}");
+    if qualified_operator {
+        // The publication/currentness control deliberately revokes the receiver
+        // delegation permanently. Do not regrant it for generic fixture cleanup.
+        assert_eq!(stopped["receipt"]["state"], "failed", "{stopped}");
+        assert_eq!(
+            stopped["receipt"]["error"]["code"], "permission_denied",
+            "{stopped}"
+        );
+    } else {
+        assert_eq!(stopped["receipt"]["state"], "applied", "{stopped}");
+    }
     if daemon {
         // Actual process death, not an in-process handler reconstruction. Resume
         // enrollment without an invite and preserve both device WAL and local IDs.
@@ -1039,7 +1049,9 @@ async fn exercise_mode(
         running,
         "status retry must retain original running observation"
     );
-    if crash.is_none() {
+    // The independent original-deploy conflict controls require the original
+    // delegation; the qualified publication branch intentionally revoked it.
+    if crash.is_none() && !qualified_operator {
         let db = rusqlite::Connection::open(router_root.join("kernel.db")).unwrap();
         let progress: String = db
             .query_row(

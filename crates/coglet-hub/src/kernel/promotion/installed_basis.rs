@@ -105,6 +105,44 @@ pub(super) fn check(
     )
 }
 
+/// Bind the authority's ORIGINAL receiver witness to the actual opaque basis
+/// supplied at reservation. All operations here are immutable and receiver-I/O-free.
+pub(super) fn check_manifest(
+    tx: &Transaction<'_>,
+    authority: &dyn super::PromotionAuthority,
+    request: &Value,
+    basis: &InstalledPatchBasis,
+) -> Result<()> {
+    let (bytes, wasm, repo): (Vec<u8>, String, String) = tx.query_row(
+        "SELECT p.input,p.wasm,r.repo FROM promotion_proposals p JOIN policy_registry r ON r.target=p.target
+         WHERE p.id=?1 AND p.target=?2 AND p.state='proposed' AND length(p.input)<=65536",
+        params![request["proposal_id"].as_str().ok_or(Error::Invalid)?, basis.target()],
+        |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)),
+    ).optional()?.ok_or(Error::Denied)?;
+    let original = wire::decode(&bytes).map_err(|_| Error::Invalid)?;
+    let text = |key: &str| {
+        original[key]
+            .as_str()
+            .map(str::to_owned)
+            .ok_or(Error::Invalid)
+    };
+    let binding = super::GateBinding {
+        coglet: text("coglet")?,
+        repo,
+        candidate: text("candidate")?,
+        base: Some(text("base")?),
+        policy_revision: text("policy_revision")?,
+        wasm_sha256: wasm,
+    };
+    let admission = authority.installed_manifest(&binding)?;
+    require(
+        admission.tree() == binding.candidate
+            && admission.basis().target() == binding.coglet
+            && binding.base.as_deref() == Some(admission.basis().tree())
+            && admission.matches_observation(basis, admission.files()),
+    )
+}
+
 /// Historical stable custody, not authority to dispatch the old operation. The
 /// caller supplies only producer-owned applied evidence; the current reader is
 /// checked separately and never substituted for the original actor/ticket.
@@ -308,6 +346,23 @@ pub struct InstalledPromotionSnapshot {
     pub(crate) snapshot: StagedCodeSnapshot,
 }
 impl InstalledPromotionSnapshot {
+    /// Exact immutable receiver metadata retained at reservation, not a fresh
+    /// receiver read or a lease. Safe inside the builder's Store transaction.
+    pub(crate) fn check_manifest_binding(
+        &self,
+        db: &Connection,
+        admission: &coglet_runtime::InstalledManifestAdmission,
+    ) -> Result<()> {
+        let basis = admission.basis();
+        let (metadata, snapshot) = encode(basis)?;
+        let same: bool = db.query_row(
+            "SELECT EXISTS(SELECT 1 FROM promotion_installed_bases_v1 WHERE operation_id=?1
+                AND target=?2 AND device=?3 AND generation=?4 AND floor=?5 AND metadata=?6 AND snapshot=?7)",
+            params![self.operation_id,basis.target(),basis.device(),self.generation.to_string(),
+                basis.generation_floor().to_string(),metadata,snapshot], |r| r.get(0),
+        )?;
+        require(same)
+    }
     pub(crate) fn check_builder(
         &self,
         tx: &Transaction<'_>,

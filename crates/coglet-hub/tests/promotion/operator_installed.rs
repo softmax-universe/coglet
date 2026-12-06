@@ -27,6 +27,8 @@ use std::{
         atomic::{AtomicUsize, Ordering},
     },
 };
+#[path = "../support/installed_admission_evidence.rs"]
+mod evidence;
 #[path = "../support/operator_native.rs"]
 mod native;
 
@@ -39,6 +41,7 @@ pub async fn exercise(
     executor: &Executor,
     session: &coglet_proto::transport::Session,
 ) {
+    let _evidence = evidence::Capture::new(root, fixture);
     let recipe = &executor.recipes[0];
     let target = &recipe.target.coglet;
     let hub = executor.key.public();
@@ -162,13 +165,34 @@ pub async fn exercise(
     )
     .unwrap();
     let (peer, _remote) = tokio::net::UnixStream::pair().unwrap();
-    let authority = Arc::new(
-        operator
-            .evaluate(&mut store, &peer, qualified, suite, None)
+    let files = qualified.files().clone();
+    let authority = operator
+        .evaluate(&mut store, &peer, qualified, suite, None)
+        .unwrap();
+    use coglet_hub::kernel::promotion::PromotionAuthority;
+    let binding = GateBinding {
+        coglet: scope.coglet.clone(),
+        repo: scope.repo.clone(),
+        candidate: scope.candidate.clone(),
+        base: scope.base.clone(),
+        policy_revision: scope.policy_revision.clone(),
+        wasm_sha256: scope.wasm_sha256.clone(),
+    };
+    assert!(
+        authority.installed_manifest(&binding).is_err(),
+        "native replay is not receiver admission"
+    );
+    let admission = Arc::new(
+        handler
+            .admit_installed_patch(
+                operator.installed_basis(&peer, handler).await.unwrap(),
+                files,
+            )
+            .await
             .unwrap(),
     );
+    let mut authority = Arc::new(authority);
     assert_eq!(authority.report().status, "passed");
-    let candidate = authority.qualify_installed(candidate).unwrap();
     k.bind_policy_registry(target, "application", "repo:fixture")
         .await
         .unwrap();
@@ -196,6 +220,67 @@ pub async fn exercise(
     .unwrap();
     assert_eq!(response["ok"], true, "{response}");
     let promote = json!({"version":"0.1","op":"promote","correlation_id":"c1".repeat(16),"coglet":target,"proposal_id":response["result"]["proposal_id"],"expected_generation":live});
+    // Exact opaque basis alone is not manifest admission. Refuse before any
+    // reservation/audit watermark movement, with the same ORIGINAL evaluation.
+    let custody = || {
+        let db = rusqlite::Connection::open(root.join("kernel.db")).unwrap();
+        [
+            "promotion_signing_reservations",
+            "promotion_signing_watermarks",
+            "promotion_installed_bases_v1",
+            "audit",
+        ]
+        .map(|table| {
+            db.query_row(&format!("SELECT count(*) FROM {table}"), [], |r| {
+                r.get::<_, i64>(0)
+            })
+            .unwrap()
+        })
+    };
+    let before = custody();
+    assert!(
+        k.promotion_request_installed(
+            caller.clone(),
+            wire::encode(&promote).unwrap(),
+            operator.installed_basis(&peer, handler).await.unwrap(),
+            authority.clone()
+        )
+        .await
+        .is_err()
+    );
+    assert_eq!(
+        custody(),
+        before,
+        "missing receiver witness cannot burn/sign/dispatch"
+    );
+    let original = Arc::get_mut(&mut authority).unwrap();
+    let wrong_basis = operator.installed_basis(&peer, handler).await.unwrap();
+    let wrong_files = wrong_basis.files().clone();
+    let foreign = Arc::new(
+        handler
+            .admit_installed_patch(wrong_basis, wrong_files)
+            .await
+            .unwrap(),
+    );
+    assert!(
+        original.attach_installed_manifest(foreign).is_err(),
+        "exact destination code is mandatory"
+    );
+    original
+        .attach_installed_manifest(admission.clone())
+        .unwrap();
+    assert!(Arc::ptr_eq(
+        &admission,
+        &original.installed_manifest(&binding).unwrap()
+    ));
+    assert!(
+        original
+            .attach_installed_manifest(admission.clone())
+            .is_err(),
+        "one-time attachment, never replace/refresh"
+    );
+    let candidate = original.qualify_installed(candidate).unwrap();
+
     let response = wire::decode(
         &k.promotion_request_installed(
             caller,
@@ -225,13 +310,16 @@ pub async fn exercise(
     let signer = Arc::new(PublicationOnly {
         candidate: Mutex::new(Some(candidate)),
         root: root.into(),
+        device_db: fixture.join("device.db"),
         sign: sign.clone(),
         delegation: recipe.delegation.clone(),
         key: executor.key.clone(),
         calls: AtomicUsize::new(0),
     });
-    // Dispatch owns the real signing claim. The test-owned boundary deliberately
-    // refuses transmission AFTER publication: successor activation belongs to B.
+    // The real builder publishes under the original witness; the boundary then
+    // revokes the RECEIVER delegation and returns authentic signed bytes. Dispatch
+    // must refuse its outside-lock post-sign currentness check BEFORE first send.
+    let receiver_before = patch_custody(&fixture.join("device.db"));
     assert!(
         k.dispatch_promotion(
             target,
@@ -244,6 +332,22 @@ pub async fn exercise(
         .is_err()
     );
     assert_eq!(signer.calls.load(Ordering::SeqCst), 1);
+    assert_eq!(
+        patch_custody(&fixture.join("device.db")),
+        receiver_before,
+        "receiver code-operation/staging/audit/watermark custody unchanged"
+    );
+    let attempts: i64 = db
+        .query_row(
+            "SELECT count(*) FROM promotion_dispatch_attempts WHERE operation_id=?1",
+            [&sign.operation_id],
+            |r| r.get(0),
+        )
+        .unwrap();
+    assert_eq!(
+        attempts, 0,
+        "currentness refusal precedes first-send transport claim"
+    );
     let artifact = store
         .build_artifact(uid, &sign.operation_id)
         .unwrap()
@@ -277,14 +381,12 @@ pub async fn exercise(
         .unwrap()
         .unwrap();
     assert_eq!(artifact, reopened);
-    assert_eq!(
+    assert!(
         handler
             .installed_patch_basis(target, &reader)
             .await
-            .unwrap()
-            .tree(),
-        base,
-        "no transmitted or applied outcome is fabricated"
+            .is_err(),
+        "original delegation remains revoked; no refresh/regrant/retry"
     );
     std::fs::write(recipe.target.source_root.join("guest.wat"), original_source).unwrap();
     std::fs::write(
@@ -296,6 +398,7 @@ pub async fn exercise(
 struct PublicationOnly {
     candidate: Mutex<Option<Candidate>>,
     root: PathBuf,
+    device_db: PathBuf,
     sign: SignRequest,
     delegation: Delegation,
     key: iroh::SecretKey,
@@ -312,7 +415,13 @@ impl PromotionBoundary for PublicationOnly {
         assert_eq!(binding.base, self.sign.base);
         let mut store = Store::open(self.root.join("kernel.db"))?;
         let authority = Authority::open(self.root.join("kernel.db"))?;
-        self.candidate
+        let base_files = store
+            .installed_promotion_snapshot(&self.sign.operation_id)?
+            .snapshot()
+            .files
+            .clone();
+        let artifact = self
+            .candidate
             .lock()
             .unwrap()
             .take()
@@ -325,6 +434,41 @@ impl PromotionBoundary for PublicationOnly {
                 &authority,
                 || Some(super::NOW),
             )?;
-        Err(coglet_hub::Error::Denied)
+        Authority::open(&self.device_db)?.revoke_delegation(self.key.public(), &binding.coglet)?;
+        Ok(BoundaryIntent {
+            sha256: super::hash(&artifact.patch),
+            patch: artifact.patch,
+            base_files,
+        })
     }
+}
+
+fn patch_custody(path: &Path) -> Vec<(String, Vec<Vec<rusqlite::types::Value>>)> {
+    let db = rusqlite::Connection::open(path).unwrap();
+    let mut names = db.prepare("SELECT name FROM sqlite_master WHERE type='table' AND name LIKE 'proto_patch_%' ORDER BY name").unwrap();
+    let tables: Vec<String> = names
+        .query_map([], |r| r.get(0))
+        .unwrap()
+        .collect::<Result<_, _>>()
+        .unwrap();
+    assert!(!tables.is_empty());
+    tables
+        .into_iter()
+        .map(|table| {
+            let mut query = db
+                .prepare(&format!("SELECT * FROM {table} ORDER BY rowid"))
+                .unwrap();
+            let count = query.column_count();
+            let rows = query
+                .query_map([], |r| {
+                    (0..count)
+                        .map(|i| r.get(i))
+                        .collect::<Result<Vec<rusqlite::types::Value>, _>>()
+                })
+                .unwrap()
+                .collect::<Result<Vec<_>, _>>()
+                .unwrap();
+            (table, rows)
+        })
+        .collect()
 }

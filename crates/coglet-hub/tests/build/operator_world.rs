@@ -174,7 +174,8 @@ async fn native_world_operator_exact_build_rejection_and_immutable_custody() {
             assert!(
                 authority
                     .qualify_installed(f.builder.compile(&f.request).unwrap())
-                    .is_ok()
+                    .is_err(),
+                "passing world reports are not an actual receiver manifest admission"
             );
         } else {
             assert!(

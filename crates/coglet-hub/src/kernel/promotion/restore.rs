@@ -260,7 +260,11 @@ fn number(i: &Value, key: &str) -> Result<u64> {
         .parse()
         .map_err(|_| Error::Invalid)
 }
-fn binding(i: &Value) -> Result<GateBinding> {
+pub(super) fn dispatch_binding(tx: &Transaction<'_>, operation: &str) -> Result<GateBinding> {
+    binding(&load(tx, operation)?.0)
+}
+
+pub(super) fn binding(i: &Value) -> Result<GateBinding> {
     let text = |key: &str| -> Result<String> { Ok(i[key].as_str().ok_or(Error::Invalid)?.into()) };
     Ok(GateBinding {
         coglet: text("target")?,
@@ -619,8 +623,17 @@ impl Kernel {
             let kernel = self.clone();
             let restore_signer = signer.clone();
             let local = session.local();
+            let runtime = tokio::runtime::Handle::current();
             signing::run(permit, deadline, move |guard| {
                 guard.ready()?;
+                let admission = a.installed_manifest(&binding)?;
+                runtime.block_on(async {
+                    tokio::time::timeout_at(deadline, admission.check_current_for_new_effect())
+                        .await.map_err(|_| Error::DeadlineExceeded)?
+                        .map_err(|_| Error::Denied)
+                })?;
+                guard.ready()?;
+                a.now_ms()?;
                 let signed = restore_signer.prepare(&binding, generation)?;
                 guard.ready()?;
                 let mut s = kernel.state.lock().map_err(|_| Error::Denied)?;
@@ -771,6 +784,10 @@ fn reserve(
     e.authority.compatibility(&binding, &built)?;
     e.authority
         .executable_policy(&binding, &built, &files_map)?;
+    let admission = e.authority.installed_manifest(&binding)?;
+    require(
+        admission.tree() == binding.candidate && admission.matches_observation(basis, &files_map),
+    )?;
     let generation = super::reservation::burn(tx, e.target, basis.generation_floor())?;
     let operation = admission::id();
     let i = json!({"target":e.target,"device":e.device.to_string(),"router":e.hub.to_string(),"caller":caller,

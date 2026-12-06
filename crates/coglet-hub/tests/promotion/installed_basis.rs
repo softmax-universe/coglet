@@ -14,6 +14,8 @@ use coglet_hub::{
 use coglet_proto::{authority::Scope, wire};
 use coglet_runtime::DeviceHandler;
 use rusqlite::params;
+#[path = "../support/installed_admission_authority.rs"]
+mod manifest_authority;
 use serde_json::json;
 use std::{path::Path, sync::Arc};
 
@@ -150,10 +152,6 @@ pub async fn exercise(
         super::WAT.into()
     };
     let installed_hash = super::hash(&wat::parse_str(&installed_wat).unwrap());
-    let authority = Arc::new(super::initial_native::FixtureAuthority {
-        installed: true,
-        wasm: installed_hash.clone(),
-    });
     let profile = Profile::integer_wat(
         "installed-fixture",
         super::hash(installed_wat.as_bytes()),
@@ -165,7 +163,27 @@ pub async fn exercise(
         profile_id: "installed-fixture".into(),
     };
     let builder = Builder::new(installed_target, profile).unwrap();
-    let candidate = builder.compile(&request).unwrap().code_revision().unwrap();
+    let compiled = builder.compile(&request).unwrap();
+    let candidate = compiled.code_revision().unwrap();
+    let manifest = Arc::new(
+        handler
+            .admit_installed_patch(
+                handler
+                    .installed_patch_basis(target, &reader)
+                    .await
+                    .unwrap(),
+                compiled.code_files().unwrap(),
+            )
+            .await
+            .unwrap(),
+    );
+    let authority = Arc::new(manifest_authority::WithManifest {
+        inner: Arc::new(super::initial_native::FixtureAuthority {
+            installed: true,
+            wasm: installed_hash.clone(),
+        }),
+        manifest: manifest.clone(),
+    });
     let proposed = json!({"version":"0.1","op":"propose","correlation_id":"b0".repeat(16),"coglet":target,
         "candidate":candidate,"base":base,"expected_generation":live,"policy_revision":revision,
         "gates":[{"kind":"journal_replay","suite":"fixture","candidate":candidate,"base":base,
@@ -334,9 +352,12 @@ pub async fn exercise(
     // fixture build identity deliberately mismatches the original proposal, so
     // admission refuses AFTER reservation without advancing the live state.
     let other = Kernel::open(root, hub, Arc::new(|| Some(super::NOW))).unwrap();
-    let mismatch = Arc::new(super::initial_native::FixtureAuthority {
-        installed: false,
-        wasm: "00".repeat(32),
+    let mismatch = Arc::new(manifest_authority::WithManifest {
+        inner: Arc::new(super::initial_native::FixtureAuthority {
+            installed: false,
+            wasm: "00".repeat(32),
+        }),
+        manifest,
     });
     let mut a = promote.clone();
     a["correlation_id"] = json!("b4".repeat(16));

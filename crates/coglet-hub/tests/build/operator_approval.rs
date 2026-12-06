@@ -99,7 +99,7 @@ async fn native_operator_human_approval_binding_expiry_and_revocation() {
         } else if case == 28 {
             assert!(authority.with_human_approval(&signed).is_err(), "immutable one-decision attachment");
         } else {
-            authority.qualify_installed(candidate).unwrap();
+            assert!(authority.qualify_installed(candidate).is_err(), "human approval cannot replace a receiver admission");
         }
     }
 }

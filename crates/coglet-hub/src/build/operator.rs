@@ -692,6 +692,7 @@ impl Operator {
             clock: self.clock.clone(),
             approval_pin: self.approval_pin.clone(),
             approval: None,
+            manifest_admission: None,
             approval_challenge: hex::encode(iroh::SecretKey::generate().to_bytes()),
             approval_deadline: Arc::new(AtomicU64::new(u64::MAX)),
         })
@@ -704,9 +705,29 @@ fn initialize(db: &rusqlite::Connection) -> Result<()> {
         CREATE TRIGGER IF NOT EXISTS optimizer_native_evaluations_no_delete BEFORE DELETE ON optimizer_native_evaluations_v1 BEGIN SELECT RAISE(ABORT,'retained evaluation'); END;")?;
     Ok(())
 }
+fn check_manifest_scope(
+    admission: &coglet_runtime::InstalledManifestAdmission,
+    build: &QualifiedBuild,
+    actor: &str,
+    ticket: Option<&TicketLink>,
+) -> Result<()> {
+    let basis = admission.basis();
+    if build.scope.base.as_deref() != Some(basis.tree())
+        || build.scope.coglet != basis.target()
+        || build.scope.candidate != admission.tree()
+        || &build.files != admission.files()
+        || basis.reader().actor != actor
+        || basis.reader().ticket.as_deref() != ticket.map(|t| t.ticket_id.as_str())
+    {
+        return Err(Error::Denied);
+    }
+    Ok(())
+}
+
 /// Only the two evaluation routes construct this service; neither Clone nor Deserialize.
 /// Repeated verification reads immutable native evidence, never consumes/rearms it.
 pub struct OperatorAuthority {
+    manifest_admission: Option<Arc<coglet_runtime::InstalledManifestAdmission>>,
     pin: OperatorPin,
     build: QualifiedBuild,
     report: GateReport,
@@ -720,6 +741,25 @@ pub struct OperatorAuthority {
     approval_deadline: Arc<AtomicU64>,
 }
 impl OperatorAuthority {
+    /// Attach once to the ORIGINAL authority, preserving its clock, epoch,
+    /// consent challenge and expiry. Trusted-local in-process embedding only.
+    pub fn attach_installed_manifest(
+        &mut self,
+        admission: Arc<coglet_runtime::InstalledManifestAdmission>,
+    ) -> Result<()> {
+        self.current()?;
+        check_manifest_scope(
+            &admission,
+            &self.build,
+            &self.pin.actor,
+            self.pin.ticket.as_ref(),
+        )?;
+        if self.manifest_admission.is_some() {
+            return Err(Error::Denied);
+        }
+        self.manifest_admission = Some(admission);
+        Ok(())
+    }
     pub fn report(&self) -> &GateReport {
         &self.report
     }
@@ -768,6 +808,13 @@ impl OperatorAuthority {
         if rebuilt.scope != self.build.scope || rebuilt.files != self.build.files {
             return Err(Error::Denied);
         }
+        let admission = self.manifest_admission.as_ref().ok_or(Error::Denied)?;
+        check_manifest_scope(
+            admission,
+            &self.build,
+            &self.pin.actor,
+            self.pin.ticket.as_ref(),
+        )?;
         candidate.installed_r3 = Some(self.installed_qualification()?);
         Ok(candidate)
     }
@@ -775,6 +822,7 @@ impl OperatorAuthority {
         self.current()?;
         check_installed_review(self.pin.state_preservation.as_ref(), &self.build.scope)?;
         Ok(InstalledQualification {
+            manifest_admission: self.manifest_admission.clone(),
             state_review: self.pin.state_preservation.clone().ok_or(Error::Denied)?,
             scope: self.build.scope.clone(),
             base: self.build.scope.base.clone().ok_or(Error::Denied)?,
@@ -791,6 +839,7 @@ impl OperatorAuthority {
     }
 }
 pub(super) struct InstalledQualification {
+    manifest_admission: Option<Arc<coglet_runtime::InstalledManifestAdmission>>,
     state_review: PrivateStateReview,
     scope: BuildScope,
     base: String,
@@ -803,6 +852,75 @@ pub(super) struct InstalledQualification {
     approval_deadline: Arc<AtomicU64>,
 }
 impl InstalledQualification {
+    pub(super) fn check_reservation(
+        &self,
+        db: &rusqlite::Connection,
+        reserved: &crate::kernel::promotion::InstalledPromotionSnapshot,
+    ) -> Result<()> {
+        let admission = self.manifest_admission.as_ref().ok_or(Error::Denied)?;
+        reserved.check_manifest_binding(db, admission)?;
+        let bytes: Vec<u8> = db.query_row(
+            "SELECT intent FROM promotion_unsigned_intents_v1 WHERE operation_id=?1 AND length(intent)<=65536",
+            [reserved.operation_id()], |r| r.get(0),
+        )?;
+        let intent = coglet_proto::wire::decode(&bytes).map_err(|_| Error::Invalid)?;
+        let scope = &self.scope;
+        if intent["binding"]
+            != serde_json::json!({"coglet":scope.coglet,"repo":scope.repo,
+            "candidate":scope.candidate,"base":scope.base,"policy_revision":scope.policy_revision,"wasm_sha256":scope.wasm_sha256})
+            || !intent["proposal_request"]["gates"]
+                .as_array()
+                .is_some_and(|reports| {
+                    reports
+                        .iter()
+                        .any(|r| r["evidence_ref"].as_str() == Some(self.evidence_ref.as_str()))
+                })
+        {
+            return Err(Error::Denied);
+        }
+        self.check(&reserved.snapshot.tree, &scope.candidate)
+    }
+    /// Blocking builder preflight, before entering its retention transaction.
+    /// Generic qualification/history checks remain receiver-I/O-free. A token
+    /// issued before attachment is intentionally unusable for NEW publication.
+    pub(super) fn check_new_publication(&self, files: &BTreeMap<String, String>) -> Result<()> {
+        self.check(
+            self.scope.base.as_deref().ok_or(Error::Denied)?,
+            &self.scope.candidate,
+        )?;
+        let admission = self
+            .manifest_admission
+            .as_ref()
+            .ok_or(Error::Denied)?
+            .clone();
+        if admission.files() != files
+            || admission.tree() != self.scope.candidate
+            || admission.basis().target() != self.scope.coglet
+            || Some(admission.basis().tree()) != self.scope.base.as_deref()
+        {
+            return Err(Error::Denied);
+        }
+        // publish is an explicitly blocking API; a scoped worker avoids nested
+        // Tokio-runtime panics for trusted embeddings. Runtime's existing reader
+        // semaphore bounds actual receiver workers, including cancelled waiters.
+        std::thread::scope(|scope| {
+            scope
+                .spawn(move || {
+                    tokio::runtime::Builder::new_current_thread()
+                        .enable_all()
+                        .build()
+                        .map_err(|_| Error::Unavailable)?
+                        .block_on(admission.check_current_for_new_effect())
+                        .map_err(|_| Error::Denied)
+                })
+                .join()
+                .map_err(|_| Error::Unavailable)?
+        })?;
+        self.check(
+            self.scope.base.as_deref().ok_or(Error::Denied)?,
+            &self.scope.candidate,
+        )
+    }
     pub(super) fn check(&self, base: &str, revision: &str) -> Result<()> {
         self.state_review.check(&self.scope)?;
         if self.base != base
@@ -832,6 +950,20 @@ impl GateAuthority for OperatorAuthority {
     }
 }
 impl PromotionAuthority for OperatorAuthority {
+    fn installed_manifest(
+        &self,
+        binding: &GateBinding,
+    ) -> Result<Arc<coglet_runtime::InstalledManifestAdmission>> {
+        self.binding(binding, false)?;
+        let admission = self.manifest_admission.as_ref().ok_or(Error::Denied)?;
+        check_manifest_scope(
+            admission,
+            &self.build,
+            &self.pin.actor,
+            self.pin.ticket.as_ref(),
+        )?;
+        Ok(admission.clone())
+    }
     fn now_ms(&self) -> Result<u64> {
         self.current()
     }

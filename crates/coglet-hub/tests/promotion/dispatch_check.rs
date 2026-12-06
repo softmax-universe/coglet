@@ -1,6 +1,9 @@
 //! Trusted-local fixtures using signed patches and the real Store. No runtime.
 use super::{signing_reservations::RecordingSigner, *};
-use coglet_hub::{Error, Result, kernel::promotion::TicketRules};
+use coglet_hub::{
+    Error, Result,
+    kernel::promotion::{PromotionBoundary, TicketRules},
+};
 use rusqlite::{Connection, params};
 use std::sync::atomic::{AtomicUsize, Ordering};
 
@@ -181,18 +184,37 @@ impl Admitted {
     async fn new(installed: bool) -> Self {
         let f = Self::unsigned(installed).await;
         let (router, peer, session) = connect_dispatch(&f.k, f.device_key.clone()).await;
-        // The handler refuses receipt, but dispatch signs and retains the attempt.
-        assert!(
-            f.k.dispatch_promotion(
-                &f.target,
-                &f.operation,
-                session,
-                Arc::new(DispatchFixtureAuthority::default()),
-                f.signer.clone()
-            )
-            .await
-            .is_err()
-        );
+        if installed {
+            // This legacy component has NO real receiver basis. It must no
+            // longer open a NEW signing path. Seed explicitly historical SQL
+            // custody below solely to retain differential observer/parser tests.
+            assert!(matches!(
+                f.k.dispatch_promotion(
+                    &f.target,
+                    &f.operation,
+                    session,
+                    Arc::new(DispatchFixtureAuthority::default()),
+                    f.signer.clone()
+                )
+                .await,
+                Err(Error::Denied)
+            ));
+            assert!(f.signer.generations.lock().unwrap().is_empty());
+            f.seed_historical_differential();
+        } else {
+            // The handler refuses receipt, but initial dispatch signs and retains the attempt.
+            assert!(
+                f.k.dispatch_promotion(
+                    &f.target,
+                    &f.operation,
+                    session,
+                    Arc::new(DispatchFixtureAuthority::default()),
+                    f.signer.clone()
+                )
+                .await
+                .is_err()
+            );
+        }
         assert_eq!(
             f.db.query_row(
                 "SELECT count(*) FROM promotion_dispatch_attempts",
@@ -205,6 +227,81 @@ impl Admitted {
         peer.close().await;
         router.close().await;
         f
+    }
+
+    /// Synthetic historical component custody, NOT native dispatch evidence.
+    /// Production cannot invoke this helper, forge a receiver witness or bypass
+    /// the new-effect guard. Historical observation must stay receiver-I/O-free.
+    fn seed_historical_differential(&self) {
+        let (proposal, generation, actor, context, bytes): (String, String, String, String, Vec<u8>) =
+            self.db.query_row("SELECT proposal,generation,actor,context,intent FROM promotion_unsigned_intents_v1 WHERE operation_id=?1",
+                [&self.operation], |r| Ok((r.get(0)?,r.get(1)?,r.get(2)?,r.get(3)?,r.get(4)?))).unwrap();
+        let mut intent = wire::decode(&bytes).unwrap();
+        let b = &intent["binding"];
+        let text = |key: &str| b[key].as_str().unwrap().to_owned();
+        let binding = GateBinding {
+            coglet: text("coglet"),
+            repo: text("repo"),
+            candidate: text("candidate"),
+            base: Some(text("base")),
+            policy_revision: text("policy_revision"),
+            wasm_sha256: text("wasm_sha256"),
+        };
+        let signed = self
+            .signer
+            .prepare(&binding, generation.parse().unwrap())
+            .unwrap();
+        intent["domain"] = json!("coglet.promotion.dispatch-signed/v1");
+        intent["intent"] =
+            json!({"method":"manage.patch","sha256":signed.sha256,"size":signed.patch.len()});
+        let bytes = wire::encode(&intent).unwrap();
+        let promoter = scoped_caller(false);
+        let request = json!({"method":"manage.patch","target":self.target,"correlation_id":self.operation,
+            "timeout_ms":5000,"context":{"actor":promoter.actor,"ticket":promoter.ticket.unwrap().ticket_id},
+            "params":{"size":signed.patch.len(),"sha256":signed.sha256}});
+        let tx = self.db.unchecked_transaction().unwrap();
+        tx.execute(
+            "INSERT INTO promotion_dispatch_signing_v1 VALUES(?1)",
+            [&self.operation],
+        )
+        .unwrap();
+        tx.execute(
+            "INSERT INTO promotion_outbox VALUES(?1,?2,?3,?4,?5,?6,?7,?8)",
+            params![
+                self.operation,
+                self.target,
+                proposal,
+                generation,
+                actor,
+                context,
+                bytes,
+                signed.patch
+            ],
+        )
+        .unwrap();
+        tx.execute(
+            "INSERT INTO promotion_outbox_bases VALUES(?1,?2)",
+            params![
+                self.operation,
+                serde_json::to_vec(&signed.base_files).unwrap()
+            ],
+        )
+        .unwrap();
+        tx.execute(
+            "INSERT INTO promotion_outbox_commitments VALUES(?1,?2)",
+            params![self.operation, &Sha256::digest(&bytes)[..]],
+        )
+        .unwrap();
+        tx.execute(
+            "INSERT INTO promotion_dispatch_attempts VALUES(?1,?2,?3)",
+            params![
+                self.operation,
+                wire::encode(&request).unwrap(),
+                signed.sha256
+            ],
+        )
+        .unwrap();
+        tx.commit().unwrap();
     }
 
     async fn unsigned(installed: bool) -> Self {

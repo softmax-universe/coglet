@@ -28,6 +28,7 @@ fn already_qualified_signer_observes_later_approval_deadline_at_equality() {
         r3_evidence_sha256: "55".repeat(32),
     };
     let authority = OperatorAuthority {
+        manifest_admission: None,
         pin: OperatorPin {
             uid: 0,
             actor: "hub:unit".into(),

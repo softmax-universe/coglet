@@ -56,8 +56,18 @@ pub trait PromotionAuthority: GateAuthority + Send + Sync {
         proposal_request_id: &str,
         approval_ref: &str,
     ) -> Result<()>;
-    /// Independently verify current capability grants, candidate manifest and
-    /// code/state restoration compatibility. Data rollback is not implemented.
+    /// Resolve immutable receiver-created admission for an installed NEW effect.
+    /// This callback performs no receiver I/O; callers must check currentness
+    /// outside all Store/Kernel locks. Unsupported authorities fail closed.
+    fn installed_manifest(
+        &self,
+        _binding: &GateBinding,
+    ) -> Result<Arc<coglet_runtime::InstalledManifestAdmission>> {
+        Err(Error::Denied)
+    }
+    /// Verify immutable candidate and protected state-review bindings. This
+    /// synchronous callback is also used for historical evidence and must not
+    /// perform receiver I/O. Data rollback is not implemented.
     fn compatibility(&self, binding: &GateBinding, built: &BuiltCandidate) -> Result<()>;
     /// Verify the resulting tree's ABI, manifest and exact authenticated build
     /// provenance against the selected executable policy. No permissive default.
@@ -402,7 +412,7 @@ impl Kernel {
                 let reservation = match super::reservation::reserve(&mut s.store.db, &caller.actor, target,
                     text(&v,"correlation_id")?, &bytes, &context,
                     basis.as_ref().map(|basis| super::reservation::InstalledReservation {
-                        hub:s.hub, caller:&caller, request:&v, basis, clock:&*s.clock,
+                        hub:s.hub, caller:&caller, request:&v, basis, clock:&*s.clock, authority:authority.as_ref(),
                     })) {
                     Ok(super::reservation::Outcome::Reserved(r)) => Some(r),
                     Ok(super::reservation::Outcome::Replay(reply)) => return Ok(reply),

@@ -21,6 +21,7 @@ pub struct RetainedRestorePin {
 /// current receiver basis, generation allocation and signed-byte CAS remain the
 /// selection/custody boundary. No method on this type supplies another commit.
 pub struct RetainedRestoreAuthority {
+    manifest_admission: Option<Arc<coglet_runtime::InstalledManifestAdmission>>,
     pin: RetainedRestorePin,
     build: QualifiedBuild,
     epoch: Arc<AuthorityEpoch>,
@@ -65,6 +66,7 @@ impl Operator {
             return Err(Error::Denied);
         }
         Ok(RetainedRestoreAuthority {
+            manifest_admission: None,
             pin,
             build,
             epoch: self.epoch.clone(),
@@ -74,6 +76,25 @@ impl Operator {
     }
 }
 impl RetainedRestoreAuthority {
+    /// Attach once to the ORIGINAL authority, preserving its clock, epoch,
+    /// consent challenge and expiry. Trusted-local in-process embedding only.
+    pub fn attach_installed_manifest(
+        &mut self,
+        admission: Arc<coglet_runtime::InstalledManifestAdmission>,
+    ) -> Result<()> {
+        self.current()?;
+        check_manifest_scope(
+            &admission,
+            &self.build,
+            &self.pin.actor,
+            self.pin.ticket.as_ref(),
+        )?;
+        if self.manifest_admission.is_some() {
+            return Err(Error::Denied);
+        }
+        self.manifest_admission = Some(admission);
+        Ok(())
+    }
     fn current(&self) -> Result<u64> {
         let now = self.clock.now()?;
         if now < self.issued_at_ms
@@ -106,6 +127,20 @@ impl GateAuthority for RetainedRestoreAuthority {
     }
 }
 impl PromotionAuthority for RetainedRestoreAuthority {
+    fn installed_manifest(
+        &self,
+        binding: &GateBinding,
+    ) -> Result<Arc<coglet_runtime::InstalledManifestAdmission>> {
+        self.binding(binding, false)?;
+        let admission = self.manifest_admission.as_ref().ok_or(Error::Denied)?;
+        check_manifest_scope(
+            admission,
+            &self.build,
+            &self.pin.actor,
+            self.pin.ticket.as_ref(),
+        )?;
+        Ok(admission.clone())
+    }
     fn now_ms(&self) -> Result<u64> {
         self.current()
     }
