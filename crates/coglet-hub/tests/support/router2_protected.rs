@@ -17,7 +17,34 @@ mod observable_guest;
 #[path = "router2_publication_replay.rs"]
 mod replay;
 pub fn guest() -> String {
-    observable_guest::wat()
+    if rewrite_failure() || gate_failure() {
+        failure_guest(rewrite_failure())
+    } else {
+        observable_guest::wat()
+    }
+}
+fn failure_guest(rewrite: bool) -> String {
+    let source = observable_guest::wat();
+    if rewrite {
+        // Valid core Wasm, forbidden by the qualified transform profile.
+        // Keep the observable body so missing ABI exports cannot mask it.
+        source.replacen("(memory", "(func $init) (start $init) (memory", 1)
+    } else {
+        source.replace(
+            "local.get $step i64.const 2 i64.eq if unreachable end",
+            "local.get $step i64.const 0 i64.eq if unreachable end",
+        )
+    }
+}
+pub fn rewrite_failure() -> bool {
+    std::env::var(CHILD)
+        .unwrap_or_default()
+        .ends_with("_rewrite_failure")
+}
+pub fn gate_failure() -> bool {
+    std::env::var(CHILD)
+        .unwrap_or_default()
+        .ends_with("_gate_failure")
 }
 
 #[test]
@@ -47,6 +74,52 @@ fn observable_source_matches_neutral_request_tree() {
     }
 }
 
+#[test]
+fn failure_sources_match_neutral_request_trees() {
+    let target = format!("coglet:{}", SecretKey::from_bytes(&[73; 32]).public());
+    let manifest = json!({"version":"1.0","id":target,
+        "subscriptions":[],"required_capabilities":[],"exclusive_outputs":[],
+        "budgets":{"compute":10000,"compute_mode":"wamr-2.4.3-fast-cumulative-v1",
+        "memory_pages":2,"wall_time_us":5_000_000,"max_events":16,"host_bytes":65536}});
+    for (rewrite, raw) in [
+        (
+            true,
+            include_str!("../../../../conformance/hub2-publication/protected-rewrite-failure.json"),
+        ),
+        (
+            false,
+            include_str!("../../../../conformance/hub2-publication/protected-gate-failure.json"),
+        ),
+    ] {
+        let root = tempfile::tempdir().unwrap();
+        let source = failure_guest(rewrite);
+        let original = wat::parse_str(&source).unwrap();
+        wasmparser::Validator::new()
+            .validate_all(&original)
+            .unwrap();
+        let result = coglet_transform::rewrite(&original, &coglet_transform::Pins::default());
+        if rewrite {
+            assert_eq!(
+                result.unwrap_err(),
+                coglet_transform::Refuse::Unsupported("start")
+            );
+        } else {
+            let output = result.unwrap().output;
+            assert_ne!(original, output);
+        }
+        std::fs::write(root.path().join("guest.wat"), source).unwrap();
+        std::fs::write(
+            root.path().join("manifest.json"),
+            serde_json::to_vec(&manifest).unwrap(),
+        )
+        .unwrap();
+        let case: Value = serde_json::from_str(raw).unwrap();
+        assert_eq!(
+            case["steps"][0]["send"]["params"]["source_tree"],
+            source_tree(root.path())
+        );
+    }
+}
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
 async fn reference_protected_publication_native_deploy_and_retry() {
     run_fixture(
@@ -87,9 +160,32 @@ async fn reference_protected_output_pin_substitution() {
 async fn mock_protected_output_pin_substitution() {
     run_fixture("protected::mock_protected_output_pin_substitution", "mock").await;
 }
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn reference_protected_rewrite_failure() {
+    run_fixture(
+        "protected::reference_protected_rewrite_failure",
+        "reference",
+    )
+    .await;
+}
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn mock_protected_rewrite_failure() {
+    run_fixture("protected::mock_protected_rewrite_failure", "mock").await;
+}
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn reference_protected_gate_failure() {
+    run_fixture("protected::reference_protected_gate_failure", "reference").await;
+}
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn mock_protected_gate_failure() {
+    run_fixture("protected::mock_protected_gate_failure", "mock").await;
+}
 pub fn refusal() -> bool {
     let test = std::env::var(CHILD).unwrap();
-    test.ends_with("_source_substitution") || test.ends_with("_output_pin_substitution")
+    test.ends_with("_source_substitution")
+        || test.ends_with("_output_pin_substitution")
+        || rewrite_failure()
+        || gate_failure()
 }
 fn pins() -> Value {
     serde_json::from_str(include_str!("../build/qualified-ci.json")).unwrap()
@@ -114,12 +210,25 @@ pub fn profile(root: &Path, source: &str, manifest: &[u8]) -> Profile {
     file.write_all(&issuer.to_bytes()).unwrap();
     drop(file);
     let original = wat::parse_str(source).unwrap();
-    let output = coglet_transform::rewrite(&original, &coglet_transform::Pins::default())
-        .unwrap()
-        .output;
-    assert_ne!(original, output, "fixture must actually rewrite");
+    let rewritten = coglet_transform::rewrite(&original, &coglet_transform::Pins::default());
+    let output = if rewrite_failure() {
+        wasmparser::Validator::new()
+            .validate_all(&original)
+            .unwrap();
+        assert_eq!(
+            rewritten.unwrap_err(),
+            coglet_transform::Refuse::Unsupported("start")
+        );
+        // No output exists. This configured digest is only syntactically valid;
+        // syscall proof must establish actual rewrite rejection before its check.
+        None
+    } else {
+        let output = rewritten.unwrap().output;
+        assert_ne!(original, output, "fixture must actually rewrite");
+        std::fs::write(root.join("fixture-rewritten.wasm"), &output).unwrap();
+        Some(output)
+    };
     std::fs::write(root.join("fixture-original.wasm"), &original).unwrap();
-    std::fs::write(root.join("fixture-rewritten.wasm"), &output).unwrap();
     let expected_output = if std::env::var(CHILD)
         .unwrap()
         .ends_with("_output_pin_substitution")
@@ -127,16 +236,19 @@ pub fn profile(root: &Path, source: &str, manifest: &[u8]) -> Profile {
         // Valid digest syntax, deliberately not the independently computed
         // rewritten bytes. Acquisition/transform still run normally.
         let wrong = hash(b"not the qualified rewritten output");
-        assert_ne!(wrong, hash(&output));
+        assert_ne!(wrong, hash(output.as_ref().unwrap()));
         wrong
     } else {
-        hash(&output)
+        output
+            .as_ref()
+            .map(|b| hash(b))
+            .unwrap_or_else(|| hash(b"no rewritten output"))
     };
     std::fs::write(
         root.join("publication-pins.json"),
         serde_json::to_vec(&json!({
             "source_sha256":hash(source.as_bytes()), "manifest_sha256":hash(manifest),
-            "original_sha256":hash(&original), "rewritten_sha256":hash(&output),
+            "original_sha256":hash(&original), "rewritten_sha256":output.as_ref().map(|b| hash(b)),
             "configured_output_sha256":expected_output
         }))
         .unwrap(),

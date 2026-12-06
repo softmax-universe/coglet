@@ -1,0 +1,47 @@
+{
+  "name": "protected-rewrite-failure",
+  "peer_role": "operator",
+  "fixtures": [
+    "hub2-publication.protected-rewrite-failure"
+  ],
+  "description": "Valid pinned core Wasm with forbidden start section reaches the actual authenticated transform and is refused before gates/signing; unchanged full receiver/router no-publication custody. Not installed promotion qualification.",
+  "timeout_ms": 180000,
+  "steps": [
+    {
+      "send": {
+        "version": "local-1",
+        "operation_id": "01010101010101010101010101010101",
+        "op": "deploy",
+        "timeout_ms": 120000,
+        "params": {
+          "device": "e28a8970753332bd72fef413e6b0b2ef1b4aadda7aa2c141f233712a6876b351",
+          "target": "coglet:772c8a442b7db06e166cfbc1ccbcbcde6f3eba76a4e98ef3ffc519502237d6ef",
+          "source_tree": "44bbd9e9e9e8a61a1d2351c38b35bc1e37067dd6ab15300260cdb8988f68afbf",
+          "build_profile": "fixture",
+          "delegation_id": "fixture"
+        }
+      }
+    },
+    {
+      "within_ms": 125000,
+      "expect": {
+        "version": "local-1",
+        "op": "deploy",
+        "operation_id": "01010101010101010101010101010101",
+        "receipt": {
+          "operation_id": "01010101010101010101010101010101",
+          "state": "failed",
+          "step": null,
+          "error": {
+            "code": "resource_exhausted",
+            "message": "resource_exhausted",
+            "retryable": false,
+            "details": {}
+          }
+        },
+        "result": null,
+        "error": null
+      }
+    }
+  ]
+}

@@ -19,6 +19,14 @@ COGLET_FIXTURE_PUBLICATION_CASE = "protected-source-substitution"
 COGLET_FIXTURE_IMPLEMENTATION = "reference"
 COGLET_FIXTURE_PUBLICATION_CASE = "protected-output-pin-substitution"
 
+[implementations.fixtures."hub2-publication.protected-rewrite-failure".env]
+COGLET_FIXTURE_IMPLEMENTATION = "reference"
+COGLET_FIXTURE_PUBLICATION_CASE = "protected-rewrite-failure"
+
+[implementations.fixtures."hub2-publication.protected-gate-failure".env]
+COGLET_FIXTURE_IMPLEMENTATION = "reference"
+COGLET_FIXTURE_PUBLICATION_CASE = "protected-gate-failure"
+
 
 [[implementations]]
 name = "router2-mock"
@@ -39,3 +47,11 @@ COGLET_FIXTURE_PUBLICATION_CASE = "protected-source-substitution"
 [implementations.fixtures."hub2-publication.protected-output-pin-substitution".env]
 COGLET_FIXTURE_IMPLEMENTATION = "mock"
 COGLET_FIXTURE_PUBLICATION_CASE = "protected-output-pin-substitution"
+
+[implementations.fixtures."hub2-publication.protected-rewrite-failure".env]
+COGLET_FIXTURE_IMPLEMENTATION = "mock"
+COGLET_FIXTURE_PUBLICATION_CASE = "protected-rewrite-failure"
+
+[implementations.fixtures."hub2-publication.protected-gate-failure".env]
+COGLET_FIXTURE_IMPLEMENTATION = "mock"
+COGLET_FIXTURE_PUBLICATION_CASE = "protected-gate-failure"

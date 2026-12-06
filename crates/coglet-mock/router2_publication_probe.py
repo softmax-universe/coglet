@@ -7,8 +7,12 @@ The isolated child performs one request; ready/request-read file opens delimit i
 import re
 
 
+CASES = ("protected-source-substitution", "protected-output-pin-substitution",
+         "protected-rewrite-failure", "protected-gate-failure")
+
+
 def verify_trace(text, root, case):
-    if case not in ("protected-source-substitution", "protected-output-pin-substitution"):
+    if case not in CASES:
         raise ValueError("unknown refusal probe case")
     lines = text.splitlines()
     begin = [i for i, line in enumerate(lines)
@@ -22,28 +26,46 @@ def verify_trace(text, root, case):
     interval = lines[begin[0] + 1:end[0]]
     opened = []
     for name in ("guest.wat", "manifest.json"):
-        matches = [line for line in interval
+        matches = [i for i, line in enumerate(interval)
                    if f'<{root}/source>, "{name}", O_RDONLY' in line
                    and "O_NOFOLLOW" in line and re.search(r"= [0-9]+", line)]
         if len(matches) != 1:
             raise ValueError(f"actual operator never uniquely read pinned source: {name}")
-        opened.extend(matches)
+        opened.append(interval[matches[0]])
     # Builder::compile reads source only AFTER its own R3Config::load succeeds.
     # Thus the disposable prerequisite load cannot mask the operator's failure.
-    transforms = []
-    for line in interval:
-        match = re.match(r'^(\d+) +execve\("[^"\n]+/coglet-transform", (\[[^\n]*\]), [^\n]*\) += 0$', line)
-        if match:
-            pid, argv = match.groups()
-            exited = [x for x in interval if re.match(rf'^{pid} +exit_group\(0\)', x)]
-            if len(exited) != 1:
-                raise ValueError("actual authenticated transform did not exit successfully")
-            transforms.append({"pid": pid, "source_query": '"--source"' in argv,
-                               "exec": line, "exit": exited[0]})
-    if case == "protected-output-pin-substitution":
-        if len(transforms) != 2 or sorted(x["source_query"] for x in transforms) != [False, True]:
-            raise ValueError("actual operator did not complete source check and rewrite")
-    elif transforms:
-        raise ValueError("source substitution unexpectedly reached transform")
-    return {"case": case, "source_opens": opened, "transforms": transforms,
+    tools = []
+    for index, line in enumerate(interval):
+        match = re.match(r'^(\d+) +execve\("[^"\n]+/(coglet-transform(?:-gate)?)", (\[[^\n]*\]), [^\n]*\) += 0$', line)
+        if not match:
+            continue
+        pid, name, argv = match.groups()
+        exits = [(i, x, re.match(rf'^{pid} +exit_group\(([0-9]+)\)', x))
+                 for i, x in enumerate(interval) if i > index]
+        exits = [(i, x, m) for i, x, m in exits if m]
+        if len(exits) != 1:
+            raise ValueError("actual authenticated tool missing unique exit")
+        exited, exit_line, status = exits[0]
+        if tools and index <= tools[-1]["exit_index"]:
+            raise ValueError("overlapping/out-of-order authenticated tools")
+        tools.append({"pid": pid, "name": name, "source_query": '"--source"' in argv,
+                      "exec": line, "exit": exit_line, "status": int(status[1]),
+                      "exec_index": index, "exit_index": exited})
+    expected = {
+        "protected-source-substitution": [],
+        "protected-output-pin-substitution": [("coglet-transform", True, 0), ("coglet-transform", False, 0)],
+        "protected-rewrite-failure": [("coglet-transform", True, 0), ("coglet-transform", False, 1)],
+        "protected-gate-failure": [("coglet-transform", True, 0), ("coglet-transform", False, 0),
+                                   ("coglet-transform-gate", False, 1)],
+    }[case]
+    actual = [(x["name"], x["source_query"], x["status"]) for x in tools]
+    if actual != expected:
+        raise ValueError(f"actual operator authenticated phases mismatch: {actual!r} != {expected!r}")
+    # Every tool must occur after both actual source reads; a setup transform
+    # or a later observer cannot qualify this request's progress.
+    if tools and any(interval.index(line) >= tools[0]["exec_index"] for line in opened):
+        raise ValueError("authenticated tool precedes actual source reads")
+    return {"case": case, "source_opens": opened,
+            "transforms": [x for x in tools if x["name"] == "coglet-transform"],
+            "gates": [x for x in tools if x["name"] == "coglet-transform-gate"],
             "actual_operator_protected_load_reached_compile": True}

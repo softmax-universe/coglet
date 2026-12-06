@@ -161,6 +161,28 @@ class ProbeParserTests(unittest.TestCase):
             probe.verify_trace(output, self.ROOT, "unknown")
 
 
+class FailurePhaseTests(unittest.TestCase):
+    def test_rewrite_and_gate_failure_phases_cannot_mask_each_other(self):
+        p = ProbeParserTests
+        rewrite = [*p.TOOLS[:2], p.TOOLS[2], p.TOOLS[3].replace("exit_group(0)", "exit_group(1)")]
+        gate = [*p.TOOLS, '14 execve("/owned/tool/coglet-transform-gate", ["/owned/tool/coglet-transform-gate"], 0xabc /* 0 vars */) = 0',
+                '14 exit_group(1) = ?']
+        for case, tools in (("protected-rewrite-failure", rewrite), ("protected-gate-failure", gate)):
+            lines = [p.BEGIN, *p.OPENS, *tools, p.END]
+            proof = probe.verify_trace("\n".join(lines), p.ROOT, case)
+            self.assertTrue(proof["actual_operator_protected_load_reached_compile"])
+            for index in range(len(lines)):
+                with self.subTest(case=case, missing=index), self.assertRaises(ValueError):
+                    probe.verify_trace("\n".join(lines[:index] + lines[index + 1:]), p.ROOT, case)
+            for wrong in (tools[:-1], list(reversed(tools)), [*tools, *gate[-2:]],
+                          [line.replace("exit_group(1)", "exit_group(0)") for line in tools]):
+                with self.subTest(case=case, wrong=wrong), self.assertRaises(ValueError):
+                    probe.verify_trace("\n".join([p.BEGIN, *p.OPENS, *wrong, p.END]), p.ROOT, case)
+        for case, tools in (("protected-rewrite-failure", gate), ("protected-gate-failure", rewrite)):
+            with self.assertRaises(ValueError):
+                probe.verify_trace("\n".join([p.BEGIN, *p.OPENS, *tools, p.END]), p.ROOT, case)
+
+
 class RegistryTests(unittest.TestCase):
     def test_exact_fixture_product_and_unchanged_requests(self):
         registry = tomllib.loads((HERE / "router2-publication.toml").read_text())
@@ -184,11 +206,19 @@ class RegistryTests(unittest.TestCase):
                 self.assertEqual(env.get("COGLET_FIXTURE_PUBLICATION_CASE", "protected-initial-deploy"), case)
         for case in cases - {"protected-initial-deploy"}:
             v = json.loads((runner.ROOT / f"conformance/hub2-publication/{case}.json").read_text())
-            self.assertEqual(v["steps"][0], original["steps"][0], "negative must preserve original request pins")
+            if case in ("protected-rewrite-failure", "protected-gate-failure"):
+                changed = json.loads(json.dumps(v["steps"][0]))
+                self.assertNotEqual(changed["send"]["params"]["source_tree"], original["steps"][0]["send"]["params"]["source_tree"])
+                changed["send"]["params"]["source_tree"] = original["steps"][0]["send"]["params"]["source_tree"]
+                self.assertEqual(changed, original["steps"][0], "only source-tree pin differs for deliberately failing guest")
+            else:
+                self.assertEqual(v["steps"][0], original["steps"][0], "negative must preserve original request pins")
             self.assertEqual(v["steps"][1]["within_ms"], original["steps"][1]["within_ms"])
+            code = ("resource_exhausted" if case in ("protected-rewrite-failure", "protected-gate-failure")
+                    else "permission_denied")
             self.assertEqual(v["steps"][1]["expect"]["receipt"], {
                 "operation_id": "01" * 16, "state": "failed", "step": None,
-                "error": {"code": "permission_denied", "message": "permission_denied", "retryable": False, "details": {}}})
+                "error": {"code": code, "message": code, "retryable": False, "details": {}}})
 
 
 class ReportTests(unittest.TestCase):
@@ -200,7 +230,7 @@ class ReportTests(unittest.TestCase):
             def write(items):
                 report.write_text("<testsuite>" + "".join(items) + "</testsuite>")
             write(rows)
-            self.assertEqual(runner.verify_report(report), 6)
+            self.assertEqual(runner.verify_report(report), 10)
             for missing in range(len(rows)):
                 write(rows[:missing] + rows[missing + 1:])
                 with self.assertRaises(ValueError):

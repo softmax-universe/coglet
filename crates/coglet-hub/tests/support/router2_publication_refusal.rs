@@ -5,12 +5,43 @@ pub struct Baseline {
     router: sql::Dump,
     device: sql::Dump,
     audit: Vec<Value>,
+    receiver_files: BTreeMap<String, Option<Vec<u8>>>,
+}
+fn receiver_files(root: &Path) -> BTreeMap<String, Option<Vec<u8>>> {
+    fn visit(root: &Path, path: &Path, files: &mut BTreeMap<String, Option<Vec<u8>>>) {
+        let metadata = match std::fs::symlink_metadata(path) {
+            Ok(metadata) => metadata,
+            Err(error) if error.kind() == std::io::ErrorKind::NotFound => return,
+            Err(error) => panic!("receiver snapshot: {error}"),
+        };
+        let name = path
+            .strip_prefix(root)
+            .unwrap()
+            .to_str()
+            .unwrap()
+            .to_owned();
+        if metadata.is_dir() {
+            files.insert(name, None);
+            for entry in std::fs::read_dir(path).unwrap() {
+                visit(root, &entry.unwrap().path(), files);
+            }
+        } else {
+            assert!(metadata.is_file(), "unexpected receiver special file");
+            files.insert(name, Some(std::fs::read(path).unwrap()));
+        }
+    }
+    let mut files = BTreeMap::new();
+    for name in ["wal", "quarantine"] {
+        visit(root, &root.join(name), &mut files);
+    }
+    files
 }
 pub fn baseline(router: &Backend, root: &Path) -> Baseline {
     let snapshot = sql::dump(&router.state_path().join("kernel.db")).unwrap();
     assert!(snapshot["operator_operations"].is_empty());
     assert!(snapshot["operator_sagas"].is_empty());
     Baseline {
+        receiver_files: receiver_files(root),
         router: snapshot,
         device: sql::dump(&root.join("device.db")).unwrap(),
         audit: Store::open(router.state_path().join("kernel.db"))
@@ -45,15 +76,31 @@ pub async fn verify_refusal(
     } else {
         assert_eq!(source_sha256, pins["source_sha256"]);
         assert_eq!(source_tree_after, deploy["params"]["source_tree"]);
-        assert_ne!(pins["configured_output_sha256"], pins["rewritten_sha256"]);
+        if rewrite_failure() {
+            assert!(pins["rewritten_sha256"].is_null());
+            assert!(!root.join("fixture-rewritten.wasm").exists());
+        } else if gate_failure() {
+            assert_eq!(pins["configured_output_sha256"], pins["rewritten_sha256"]);
+        } else {
+            assert_ne!(pins["configured_output_sha256"], pins["rewritten_sha256"]);
+        }
     }
-    for (name, field) in [
-        ("fixture-original.wasm", "original_sha256"),
-        ("fixture-rewritten.wasm", "rewritten_sha256"),
-    ] {
-        assert_eq!(hash(&std::fs::read(root.join(name)).unwrap()), pins[field]);
+    assert_eq!(
+        hash(&std::fs::read(root.join("fixture-original.wasm")).unwrap()),
+        pins["original_sha256"]
+    );
+    if !rewrite_failure() {
+        assert_eq!(
+            hash(&std::fs::read(root.join("fixture-rewritten.wasm")).unwrap()),
+            pins["rewritten_sha256"]
+        );
     }
-    let error = json!({"code":"permission_denied","message":"permission_denied","retryable":false,"details":{}});
+    let code = if rewrite_failure() || gate_failure() {
+        "resource_exhausted"
+    } else {
+        "permission_denied"
+    };
+    let error = json!({"code":code,"message":code,"retryable":false,"details":{}});
     assert_eq!(
         *result,
         json!({"version":"local-1","operation_id":id,"op":"deploy",
@@ -73,6 +120,11 @@ pub async fn verify_refusal(
         "no target receipt reconciliation"
     );
     sql::identical(&before.device, &sql::dump(&root.join("device.db")).unwrap()).unwrap();
+    assert_eq!(
+        receiver_files(root),
+        before.receiver_files,
+        "original WAL and quarantine unchanged"
+    );
     let after = sql::dump(&dbpath).unwrap();
     let mut unchanged_before = before.router.clone();
     let mut unchanged_after = after.clone();
@@ -148,6 +200,11 @@ pub async fn verify_refusal(
     assert_eq!(call(router.state_path(), deploy).await, *result);
     sql::identical(&after, &sql::dump(&dbpath).unwrap()).unwrap();
     sql::identical(&before.device, &sql::dump(&root.join("device.db")).unwrap()).unwrap();
+    assert_eq!(
+        receiver_files(root),
+        before.receiver_files,
+        "original WAL and quarantine unchanged"
+    );
     assert!(observed.patches.lock().unwrap().is_empty());
     if let Some(out) = std::env::var_os("COGLET_ROUTER2_PUBLICATION_DIR") {
         let case = if std::env::var(CHILD)
@@ -155,6 +212,10 @@ pub async fn verify_refusal(
             .ends_with("_source_substitution")
         {
             "protected-source-substitution"
+        } else if rewrite_failure() {
+            "protected-rewrite-failure"
+        } else if gate_failure() {
+            "protected-gate-failure"
         } else {
             "protected-output-pin-substitution"
         };
@@ -172,6 +233,8 @@ pub async fn verify_refusal(
                 "case":case,"backend":backend,"receipt":result,"intent_sha256":digest,
                 "router_tables_unchanged":unchanged_after.keys().collect::<Vec<_>>(),
                 "device_tables_unchanged":before.device.keys().collect::<Vec<_>>(),
+                "receiver_files_unchanged":before.receiver_files.iter().map(|(path, bytes)|
+                    (path, bytes.as_ref().map(|bytes| hash(bytes)))).collect::<BTreeMap<_,_>>(),
                 "added_audits":added,"target_patch_calls":0,"retained_artifact":false,
                 "terminal_retry_identical":true,"source_tree":deploy["params"]["source_tree"],
             "source_tree_after":source_tree_after,"source_sha256_after":source_sha256,"fixture_pins":pins

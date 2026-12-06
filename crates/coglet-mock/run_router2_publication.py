@@ -15,7 +15,7 @@ import xml.etree.ElementTree as ET
 ROOT = Path(__file__).resolve().parents[2]
 HERE = Path(__file__).resolve().parent
 CASES = ("protected-initial-deploy", "protected-source-substitution",
-         "protected-output-pin-substitution")
+         "protected-output-pin-substitution", "protected-rewrite-failure", "protected-gate-failure")
 
 
 def verify_report(report):

@@ -102,7 +102,9 @@ def main():
     case = os.environ.get("COGLET_FIXTURE_PUBLICATION_CASE", "protected-initial-deploy")
     suffixes = {"protected-initial-deploy": "protected_publication_native_deploy_and_retry",
                 "protected-source-substitution": "protected_source_substitution",
-                "protected-output-pin-substitution": "protected_output_pin_substitution"}
+                "protected-output-pin-substitution": "protected_output_pin_substitution",
+                "protected-rewrite-failure": "protected_rewrite_failure",
+                "protected-gate-failure": "protected_gate_failure"}
     if case not in suffixes:
         raise ValueError("unknown protected publication case")
     test = f"protected::{implementation}_{suffixes[case]}"
@@ -139,8 +141,10 @@ def main():
                           else Path(target) / case / implementation)
                 target.mkdir(parents=True, exist_ok=True)
                 for name in ("child.log", "operator-request.json", "operator-reply.json",
-                             "publication-pins.json", "fixture-original.wasm", "fixture-rewritten.wasm"):
+                             "publication-pins.json", "fixture-original.wasm"):
                     shutil.copyfile(root / name, target / name)
+                if case != "protected-rewrite-failure":
+                    shutil.copyfile(root / "fixture-rewritten.wasm", target / "fixture-rewritten.wasm")
                 for name in ("guest.wat", "manifest.json"):
                     shutil.copyfile(root / "source-retired" / name, target / name)
                 if negative:
