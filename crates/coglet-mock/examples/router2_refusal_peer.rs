@@ -5,7 +5,7 @@
 //! wrapper or MockHub). No Session client validation, method canonicalization or
 //! reply synthesis sits between the harness and the router, so removed names
 //! and obsolete version offers reach the router's real listener/Session/Kernel.
-//! Only canonical typed replies, or the exact QUIC reset code 1, qualify.
+//! Removed methods require canonical correlated nonretryable invalid_argument.
 //!
 //! After every refusal an independent read-only SQLite dump of EVERY kernel.db
 //! table must equal the baseline captured before the first refused request. Only
@@ -134,7 +134,8 @@ fn check_terminal(request: &Value, reply: &Value, expected: &Value) -> Result<()
     Ok(())
 }
 
-/// Exact reset code 1, with no preceding reply bytes and no clean FIN.
+/// Malformed framing control only; unknown method acceptance requires a typed error.
+#[cfg(test)]
 fn require_reset_one(
     result: std::result::Result<Option<usize>, iroh::endpoint::ReadError>,
 ) -> Result<()> {
@@ -305,37 +306,15 @@ async fn main() -> Result<()> {
             }
             wire::write_frame(&mut output, &reply).await?;
             output.flush().await?;
-        } else if step.get("expect_close").is_some() {
-            let (_, mut recv, _) = active.take().ok_or("reset without request")?;
-            let mut head = [0u8; 4];
-            let result = tokio::time::timeout(Duration::from_secs(5), recv.read(&mut head)).await?;
-            if matches!(result, Ok(Some(_))) {
-                let mut rest = vec![0u8; 512];
-                let n = tokio::time::timeout(Duration::from_secs(2), recv.read(&mut rest))
-                    .await
-                    .ok()
-                    .and_then(|r| r.ok().flatten())
-                    .unwrap_or(0);
-                return Err(format!(
-                    "router answered a removed request instead of resetting: {}{}",
-                    hex::encode(head),
-                    hex::encode(&rest[..n])
-                )
-                .into());
-            }
-            require_reset_one(result)?;
-            let after = snapshot(&db).await?;
-            identical(&baseline, &after)?;
-            if !enrolled_now {
-                let (path, peer, grants) = (db.clone(), device.id().to_string(), grants.clone());
-                tokio::task::spawn_blocking(move || {
-                    oracle::enrollment(&path, &peer, &peer, false, &grants)
-                })
-                .await??;
-            }
+        } else {
+            return Err("unsupported refusal schedule step".into());
+        }
+        // Typed removed-method refusal is terminal, correlated and nonretryable;
+        // it must leave all original SQL untouched before the same-link control.
+        if step["match"]["error.code"] == "invalid_argument" && case.starts_with("refusal-removed-")
+        {
             if index + 1 != steps.len() {
-                // The harness treats expect_close as peer EOF, so it ends the case.
-                return Err("closure must be the final fixture step".into());
+                return Err("removed-method refusal must be final".into());
             }
             // Same connection, fresh stream: the refusal must not poison it, and
             // the positive 2.0 control must still be admitted by the real router.
@@ -389,8 +368,6 @@ async fn main() -> Result<()> {
                 }
                 enrolled_now = true;
             }
-        } else {
-            return Err("unsupported refusal schedule step".into());
         }
     }
     if active.is_some() {

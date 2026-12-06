@@ -15,6 +15,13 @@ import run_router2_conformance as gate
 
 
 class Router2GateTests(unittest.TestCase):
+    def assert_method_refusal(self, body):
+        request = body['steps'][-2]['send']
+        self.assertEqual(body['steps'][-1], dict(match={
+            'type': 'error', 'correlation_id': request['correlation_id'],
+            'error.code': 'invalid_argument', 'error.message': 'invalid_argument',
+            'error.retryable': False}, within_ms=2000))
+
     def report(self, rows):
         f = tempfile.NamedTemporaryFile(suffix=".xml", delete=False)
         f.close()
@@ -248,7 +255,7 @@ class Router2GateTests(unittest.TestCase):
             body = json.loads((ROOT / f"conformance/hub2/{name}.json").read_text())
             want = expected['cases'][name]
             if name.endswith(('cutoff', 'missing-clock')) and not name.endswith('before-cutoff') or name.startswith('runtime-removed-'):
-                self.assertEqual(body['steps'][-1], dict(expect_close=True, within_ms=2000))
+                self.assert_method_refusal(body)
                 self.assertEqual(want['receiver']['operations'], {})
                 self.assertEqual(want['files'], want['base_files'])
         name = 'runtime-alias-write-canonical-retry'
@@ -361,7 +368,7 @@ class Router2GateTests(unittest.TestCase):
             body = json.loads((ROOT / f"conformance/hub2/{name}.json").read_text())
             sends = [s["send"] for s in body["steps"] if "send" in s]
             if name.startswith("refusal-removed-"):
-                self.assertEqual(body["steps"][-1], {"expect_close": True, "within_ms": 2000})
+                self.assert_method_refusal(body)
                 self.assertEqual(sum(s.get("method", "").startswith("hub.git.") for s in sends), 1)
             else:
                 self.assertTrue(all(s["method"] in ("hub.enroll", "hub.health") for s in sends))

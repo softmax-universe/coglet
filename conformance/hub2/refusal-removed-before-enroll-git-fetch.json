@@ -4,7 +4,7 @@
   "fixtures": [
     "hub2.refusal-removed-before-enroll-git-fetch"
   ],
-  "description": "Supplemental malformed-schema regression: removed name resets stream1 with no durable effect; same-link 2.0 control follows. Not typed invalid_argument or dated debug alias qualification.",
+  "description": "Actual raw QUIC request requires correlated nonretryable invalid_argument for removed method or expired/unverifiable debug alias; original durable state unchanged, same-link canonical control follows. No dispatch or adapter normalization.",
   "steps": [
     {
       "send": {
@@ -22,7 +22,13 @@
       }
     },
     {
-      "expect_close": true,
+      "match": {
+        "type": "error",
+        "correlation_id": "00000000000000000000000000000001",
+        "error.code": "invalid_argument",
+        "error.message": "invalid_argument",
+        "error.retryable": false
+      },
       "within_ms": 2000
     }
   ]

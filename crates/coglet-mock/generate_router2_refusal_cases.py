@@ -1,9 +1,8 @@
 #!/usr/bin/env python3
 """Neutral router2 refusal vectors, not completion of the full refusal group.
 
-Removed-Git vectors record actual malformed-schema stream reset behavior. They
-are supplemental transport regressions, NOT qualification of the spec's typed
-unknown-method refusal. debug.* aliases require a separate dated-clock proof.
+Removed-Git vectors require the normative correlated nonretryable invalid_argument
+without dispatch. debug.* aliases require a separate dated-clock proof.
 """
 from pathlib import Path
 import copy
@@ -78,10 +77,11 @@ def generate():
             frame = copy.deepcopy(raw)
             frame['correlation_id'] = cid(2 if enrolled else 1)
             steps = operation(health(1), result={}) if enrolled else []
-            steps += [dict(send=frame), dict(expect_close=True, within_ms=2000)]
+            denial = dict(type="error", correlation_id=frame["correlation_id"],
+                          **{"error.code": "invalid_argument", "error.message": "invalid_argument", "error.retryable": False})
+            steps += [dict(send=frame), dict(match=denial, within_ms=2000)]
             add(f'refusal-removed-{"enrolled" if enrolled else "before-enroll"}-git-{method}',
-                'Supplemental malformed-schema regression: removed name resets stream1 with no durable effect; '
-                'same-link 2.0 control follows. Not typed invalid_argument or dated debug alias qualification.', steps)
+                'Actual raw QUIC request requires correlated nonretryable invalid_argument for removed method or expired/unverifiable debug alias; original durable state unchanged, same-link canonical control follows. No dispatch or adapter normalization.', steps)
     for name, body in cases.items():
         path = ROOT / f'conformance/hub2/{name}.json'
         path.parent.mkdir(parents=True, exist_ok=True)

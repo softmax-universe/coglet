@@ -449,43 +449,40 @@ async fn main() -> Result<(), Error> {
                 handler = new_handler()?;
                 serving = tokio::spawn(device_session.clone().serve(handler.clone()));
             }
-            wire::write_frame(&mut output, &reply).await?;
-            output.flush().await?;
-        } else if step.get("expect_close").is_some() && refusal {
-            let (_, mut recv, _) = active.take().ok_or("reset without request")?;
-            let result =
-                tokio::time::timeout(Duration::from_secs(5), recv.read(&mut [0u8; 4])).await?;
-            if !matches!(result, Err(iroh::endpoint::ReadError::Reset(code)) if code.into_inner() == 1)
-            {
-                return Err(format!(
-                    "runtime refusal must reset exactly code1 with zero bytes: {result:?}"
+            if refusal && step["match"]["error.code"] == "invalid_argument" {
+                let want = json!({"type":"error","correlation_id":reply["correlation_id"],
+                    "error":{"code":"invalid_argument","message":"invalid_argument","retryable":false}});
+                if reply != want {
+                    return Err(format!("noncanonical/disclosing method refusal: {reply}").into());
+                }
+                if Some(std::fs::read(&original_wal)?) != last_wal {
+                    return Err("runtime refusal changed original WAL".into());
+                }
+                check_sql(
+                    sql_baseline.as_ref().ok_or("missing SQL baseline")?,
+                    &authority_path,
+                    &router.state_path().join("kernel.db"),
                 )
-                .into());
-            }
-            if Some(std::fs::read(&original_wal)?) != last_wal {
-                return Err("runtime refusal changed original WAL".into());
-            }
-            check_sql(
-                sql_baseline.as_ref().ok_or("missing SQL baseline")?,
-                &authority_path,
-                &router.state_path().join("kernel.db"),
-            )
-            .await?;
-            // expect_close ends the neutral harness case; still prove the SAME
-            // encrypted link remains usable after reset, before clean peer EOF.
-            let control = json!({"method":"manage.read","target":target,
+                .await?;
+                // Same authenticated connection remains usable after typed refusal.
+                let control = json!({"method":"manage.read","target":target,
                 "timeout_ms":2000,"correlation_id":"c0".repeat(16),
                 "context":{"actor":actor},"params":{"path":"/data/test.txt","offset":0,"limit":64}});
-            let reply = unary(&connection, control.clone()).await?;
-            let want = json!({"type":"reply","correlation_id":control["correlation_id"],
+                let reply = unary(&connection, control.clone()).await?;
+                let want = json!({"type":"reply","correlation_id":control["correlation_id"],
                 "result":{"text":"original","snapshot_hash":expected["hashes"]["initial"],
                     "next_offset":8,"eof":true,"step":0}});
-            if reply != want {
-                return Err(format!("post-reset canonical same-link read differs: {reply}").into());
+                if reply != want {
+                    return Err(
+                        format!("post-refusal canonical same-link read differs: {reply}").into(),
+                    );
+                }
+                if Some(std::fs::read(&original_wal)?) != last_wal {
+                    return Err("post-refusal canonical read changed original WAL".into());
+                }
             }
-            if Some(std::fs::read(&original_wal)?) != last_wal {
-                return Err("post-reset canonical read changed original WAL".into());
-            }
+            wire::write_frame(&mut output, &reply).await?;
+            output.flush().await?;
         } else {
             return Err("unsupported manage schedule step".into());
         }

@@ -4,7 +4,7 @@
   "fixtures": [
     "hub2.runtime-removed-git-fetch"
   ],
-  "description": "Runtime direction supplemental malformed-schema regression, not typed unknown-method qualification: exact reset1/no bytes and unchanged WAL/SQL; same-link canonical read follows.",
+  "description": "Actual raw QUIC request requires correlated nonretryable invalid_argument for removed method or expired/unverifiable debug alias; original durable state unchanged, same-link canonical control follows. No dispatch or adapter normalization.",
   "timeout_ms": 20000,
   "steps": [
     {
@@ -51,7 +51,13 @@
       }
     },
     {
-      "expect_close": true,
+      "match": {
+        "type": "error",
+        "correlation_id": "69696969696969696969696969696969",
+        "error.code": "invalid_argument",
+        "error.message": "invalid_argument",
+        "error.retryable": false
+      },
       "within_ms": 2000
     }
   ]

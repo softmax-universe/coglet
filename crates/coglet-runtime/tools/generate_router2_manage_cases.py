@@ -101,6 +101,12 @@ def error(op, code):
     return {'correlation_id': cid(op), 'type': 'error', 'error.code': code}
 
 
+def method_refusal(op):
+    return dict(match=dict(type='error', correlation_id=cid(op), **{
+        'error.code': 'invalid_argument', 'error.message': 'invalid_argument',
+        'error.retryable': False}), within_ms=2000)
+
+
 def receipt(op, state, step=None, code=None):
     return {'operation_id': cid(op), 'state': state, 'step': step, 'error': code}
 
@@ -323,8 +329,8 @@ def generate():
             if context is not None:
                 raw['context'] = context
             add(f'runtime-alias-{suffix}-{clock}',
-                'Actual responder Session clock refuses expired/unverifiable alias with exact reset1/no bytes; original WAL/all SQL tables unchanged; same-link canonical read follows.',
-                quiescent_read(104) + [send(raw), dict(expect_close=True, within_ms=2000)], baseline)
+                'Actual raw QUIC request requires correlated nonretryable invalid_argument for removed method or expired/unverifiable debug alias; original durable state unchanged, same-link canonical control follows. No dispatch or adapter normalization.',
+                quiescent_read(104) + [send(raw), method_refusal(103)], baseline)
     for suffix, original in (('push', 'git-push-activate'), ('fetch', 'fetch-scoped-allowed'), ('refs', None)):
         if original:
             historical = json.loads((SOURCE / f'conformance/hub/{original}.json').read_text())
@@ -334,8 +340,8 @@ def generate():
             raw = dict(method='hub.git.refs', target=TARGET, params={}, context=ctx(ACTOR), timeout_ms=2000)
         raw['correlation_id'] = cid(105)
         add('runtime-removed-git-' + suffix,
-            'Runtime direction supplemental malformed-schema regression, not typed unknown-method qualification: exact reset1/no bytes and unchanged WAL/SQL; same-link canonical read follows.',
-            quiescent_read(106) + [send(raw), dict(expect_close=True, within_ms=2000)], baseline)
+            'Actual raw QUIC request requires correlated nonretryable invalid_argument for removed method or expired/unverifiable debug alias; original durable state unchanged, same-link canonical control follows. No dispatch or adapter normalization.',
+            quiescent_read(106) + [send(raw), method_refusal(105)], baseline)
 
     for name, (body, want) in cases.items():
         want['base_files'] = hexed(s0)
