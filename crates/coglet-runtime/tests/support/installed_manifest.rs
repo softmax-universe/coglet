@@ -46,6 +46,155 @@ async fn admit(env: &Env, files: BTreeMap<String, String>) -> InstalledManifestA
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn shared_original_admission_fresh_check_is_read_only_and_not_a_lease() {
+    let env = installed(215).await;
+    let original = basis(&env).await;
+    let mut files = original.files().clone();
+    files.insert("qualification-marker".into(), hex::encode(b"new effect"));
+    let witness = Arc::new(admit(&env, files.clone()).await);
+    let shared = Arc::clone(&witness);
+    let (one, two) = tokio::join!(
+        witness.check_current_for_new_effect(),
+        shared.check_current_for_new_effect()
+    );
+    one.unwrap();
+    two.unwrap();
+    assert!(Arc::ptr_eq(&witness, &shared));
+    assert_eq!(Arc::strong_count(&witness), 2);
+    let after = basis(&env).await;
+    assert!(witness.matches_observation(&after, &files));
+    assert_eq!(after.applied(), original.applied());
+    assert_eq!(after.files(), original.files());
+    assert_eq!(after.receiver_high_water(), original.receiver_high_water());
+
+    // A successful check did not create a lease. Neither shared owner can use
+    // the old check to bypass a subsequent genuine authority revocation.
+    Authority::open(env.root.join("authority.sqlite"))
+        .unwrap()
+        .revoke_peer(env.hub.id())
+        .unwrap();
+    assert!(witness.matches_observation(&original, &files));
+    let first = witness.check_current_for_new_effect().await.unwrap_err();
+    let second = shared.check_current_for_new_effect().await.unwrap_err();
+    assert_eq!(first, second);
+    assert!(witness.matches_observation(&original, &files));
+    assert_eq!(witness.files(), &files);
+    assert_eq!(witness.basis().applied(), original.applied());
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn shared_original_admission_cannot_refresh_after_real_aba() {
+    let env = installed(216).await;
+    let original = basis(&env).await;
+    let files = original.files().clone();
+    let witness = Arc::new(admit(&env, files.clone()).await);
+    witness.check_current_for_new_effect().await.unwrap();
+    let changed = env.bundle(2, Some(original.tree()), &[("payload", b"B")]);
+    assert_eq!(env.push(&changed).await["result"]["state"], "applied");
+    assert_eq!(
+        witness.check_current_for_new_effect().await.unwrap_err(),
+        "conflict"
+    );
+    let back = env.bundle(3, Some(&changed.tip), &[("payload", b"A")]);
+    assert_eq!(back.tip, original.tree());
+    assert_eq!(env.push(&back).await["result"]["state"], "applied");
+    let after = basis(&env).await;
+    assert_eq!(after.tree(), original.tree());
+    assert_eq!(after.files(), original.files());
+    assert_ne!(after.applied_generation(), original.applied_generation());
+    assert_eq!(
+        witness.check_current_for_new_effect().await.unwrap_err(),
+        "conflict"
+    );
+    assert!(!witness.matches_observation(&after, &files));
+    assert_eq!(witness.basis().applied(), original.applied());
+    assert_eq!(witness.basis().applied_generation(), 1);
+    assert_eq!(basis(&env).await.applied(), after.applied());
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn shared_original_admission_does_not_retain_or_repin_retired_receiver() {
+    let mut env = installed(217).await;
+    let original = basis(&env).await;
+    let files = original.files().clone();
+    let witness = Arc::new(admit(&env, files.clone()).await);
+    let shared = Arc::clone(&witness);
+    witness.check_current_for_new_effect().await.unwrap();
+    let wal = env.retire_handler().await;
+    // This independently obtains actual exclusive WAL custody even while two
+    // immutable admission owners survive; neither retains a receiver/service.
+    drop(coglet_runtime::DurableStore::open(&wal).unwrap());
+    assert_eq!(
+        witness.check_current_for_new_effect().await.unwrap_err(),
+        "conflict"
+    );
+    env.reopen_handler(true).await;
+    let reopened = basis(&env).await;
+    assert_eq!(reopened.applied(), original.applied());
+    assert_eq!(reopened.files(), original.files());
+    assert_eq!(
+        shared.check_current_for_new_effect().await.unwrap_err(),
+        "conflict"
+    );
+    assert!(!witness.matches_observation(&reopened, &files));
+    // A genuinely new receiver observation is distinct; no mutation or transfer
+    // of the original admission, native authority, reports or gate occurs.
+    let fresh = Arc::new(admit(&env, files).await);
+    fresh.check_current_for_new_effect().await.unwrap();
+    assert!(!Arc::ptr_eq(&witness, &fresh));
+    assert_eq!(witness.basis().applied(), original.applied());
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn shared_original_admission_cancelled_waiter_keeps_actual_worker_custody() {
+    let env = installed(218).await;
+    let original = basis(&env).await;
+    let witness = Arc::new(admit(&env, original.files().clone()).await);
+    let (started, ready) = tokio::sync::oneshot::channel();
+    let (release, held) = std::sync::mpsc::channel();
+    *env.trap.lock().unwrap() = Some((
+        env.reads.load(Ordering::SeqCst) + 1,
+        Box::new(move || {
+            let _ = started.send(());
+            held.recv_timeout(Duration::from_secs(10)).unwrap();
+        }),
+    ));
+    let shared = Arc::clone(&witness);
+    let waiter = tokio::spawn(async move { shared.check_current_for_new_effect().await });
+    tokio::time::timeout(Duration::from_secs(5), ready)
+        .await
+        .unwrap()
+        .unwrap();
+    // The waiter and its ACTUAL bounded blocking worker each hold the original
+    // Arc, in addition to this observer. Do not infer worker start from an outer
+    // Tokio task or clock hook alone (a receiver recovery task could sample it).
+    tokio::time::timeout(Duration::from_secs(5), async {
+        while Arc::strong_count(&witness) < 3 {
+            tokio::task::yield_now().await;
+        }
+    })
+    .await
+    .unwrap();
+    waiter.abort();
+    assert!(waiter.await.unwrap_err().is_cancelled());
+    assert_eq!(Arc::strong_count(&witness), 2);
+    release.send(()).unwrap();
+    tokio::time::timeout(Duration::from_secs(5), async {
+        while Arc::strong_count(&witness) != 1 {
+            tokio::task::yield_now().await;
+        }
+    })
+    .await
+    .unwrap();
+    // Cancellation did not refresh, replace, sign or stage the candidate. The
+    // original observation remains unchanged after the abandoned read finishes.
+    let after = basis(&env).await;
+    assert!(witness.matches_observation(&after, original.files()));
+    assert_eq!(after.applied(), original.applied());
+    assert_eq!(after.receiver_high_water(), original.receiver_high_water());
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn installed_manifest_exact_observation_is_not_a_lease() {
     let env = installed(210).await;
     let observed = basis(&env).await;

@@ -148,17 +148,31 @@ obsolete handler as authority.
 `matches_observation` compares authenticated snapshots only, NOT current grant
 or base validity. `revalidate_installed_patch` performs a fresh observation for a
 NEW effect and refuses pending custody or any changed basis (including ABA).
-Neither method is an original-operation receipt recovery API; use the existing
-receipt reconciliation path for queued/applied effects. Normal fresh authority,
-receiver base/generation CAS and signing checks remain mandatory.
+An embedding sharing the ORIGINAL witness in an `Arc` can instead await
+`InstalledManifestAdmission::check_current_for_new_effect(&arc)`. This borrowed
+check reuses that witness's private weak receiver identity and exact candidate;
+no handler parameter, replacement snapshot or authority is accepted or returned.
+It reauthenticates original history, reader/delegation and effective guest
+manifest/ABI within fresh receiver cuts. It does not clone candidate bytes to
+queue the bounded worker, and cancellation does not free its permit or active
+receiver custody before the worker actually exits. Between calls an `Arc` owns
+only immutable evidence, not a handler, service or WAL.
+
+Fresh checks MUST run outside Store writers, Kernel locks and receiver/service
+locks. Never place them in generic compatibility or signing-retention callbacks
+that already hold a Store writer. Success is still not a lease: retain original
+authority/epoch/clock/deadline checks and the final receiver base/generation CAS.
+Neither fresh-check API is an original-operation receipt recovery API; use the
+existing receipt reconciliation path for queued/applied effects. The shared
+check never mutates/refreshes an observation, including after a refusal.
 
 This API alone is not semantic state compatibility, build/R3 qualification,
-promotion permission or six-gate M3 acceptance. The Optimizer still needs a
-protected explicit decision that both candidate and retained-code restoration
-preserve surviving private state and require no private-data/world-effect undo,
-plus binding of this witness into its ORIGINAL authority at propose, promote,
-dispatch and Kernel-selected restore. That integration is not implemented here;
-existing exact reviewed-code comparisons must not be relabelled semantic proof.
+promotion permission or six-gate M3 acceptance. The Optimizer now separately
+enforces a protected explicit private-state decision over the exact build scope;
+that assertion is not inferred from native replay or from this receiver witness.
+Binding this witness into the ORIGINAL authority at propose, promote, NEW-effect
+dispatch and Kernel-selected restore is still NOT implemented here. Existing
+exact reviewed-code comparisons must not be relabelled current guest-grant proof.
 The installed_manifest tests use real signed receiver operations but do not run
 native sandbox evaluation or qualify Mac execution.
 

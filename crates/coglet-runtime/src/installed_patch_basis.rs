@@ -118,6 +118,42 @@ impl InstalledManifestAdmission {
     pub fn tree(&self) -> &str {
         &self.tree
     }
+    /// Freshly check this ORIGINAL observation for a NEW effect, without replacing
+    /// it or consuming it from an authority/qualification shared by the embedding.
+    /// The receiver is selected only by the observation's private weak identity;
+    /// a replacement handler, even over identical retained code, cannot repin it.
+    ///
+    /// Call outside ALL Store writers, Kernel locks and receiver/service locks:
+    /// this performs receiver SQL/coordinator/WAL cuts and history authentication.
+    /// A successful return is an observation, NOT a lease. The original authority,
+    /// deadline, exact generation/base CAS and receiver admission remain required.
+    /// Never call this for historical queued/applied receipt reconciliation.
+    ///
+    /// Sharing in an `Arc` does not make the witness forgeable or retain a handler
+    /// between calls. The bounded blocking worker alone upgrades the weak owner;
+    /// it retains its capacity permit and owner until actual completion even if
+    /// the async waiter is cancelled. The original witness is never refreshed,
+    /// including after refusal. No candidate bytes are cloned to enqueue a check.
+    pub async fn check_current_for_new_effect(self: &Arc<Self>) -> Result<()> {
+        let admission = Arc::clone(self);
+        let runtime = tokio::runtime::Handle::current();
+        bounded_read(&READERS, move || {
+            let inner = admission.basis.receiver.upgrade().ok_or("conflict")?;
+            let handler = DeviceHandler { inner };
+            let fresh = handler.installed_patch_basis_blocking(
+                &runtime,
+                &admission.basis.target,
+                &admission.basis.reader,
+                Some(&admission.files),
+            )?;
+            if !same_basis(&admission.basis, &fresh) {
+                return Err("conflict".into());
+            }
+            Ok(())
+        })
+        .await
+    }
+
     /// Compare exact authenticated observations, NOT live receiver currentness.
     /// The weak receiver binding neither keeps the WAL alive nor survives its
     /// owner's retirement. Keeping an obsolete handler alive is not repinning:
