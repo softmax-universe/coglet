@@ -260,6 +260,10 @@ impl Driver {
             Start::Sign(input) => {
                 self.current_manifest(&input.binding, &mut cancelled)
                     .await?;
+                self.transaction(&cancelled, |tx, eligibility| {
+                    eligibility.recheck_signing_input(&tx, &input)?;
+                    self.ready(&cancelled)
+                })?;
                 self.ready(&cancelled)?;
                 let signed = self.signer.prepare(&input.binding, input.generation)?;
                 self.current_manifest(&input.binding, &mut cancelled)

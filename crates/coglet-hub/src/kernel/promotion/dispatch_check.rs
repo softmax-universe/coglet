@@ -546,6 +546,30 @@ impl Eligibility<'_> {
         })
     }
 
+    /// Refresh the original decision after unlocked receiver I/O without
+    /// reacquiring/rearming its one-shot signing claim.
+    pub(super) fn recheck_signing_input(
+        &self,
+        tx: &Transaction<'_>,
+        input: &SigningInput,
+    ) -> Result<()> {
+        super::dispatch::custody::require_signing_claim(tx, self.operation)?;
+        let row = self.unsigned(tx)?;
+        if row != input.row {
+            return Err(Error::Denied);
+        }
+        let intent = wire::decode(&row.intent).map_err(|_| Error::Invalid)?;
+        let (_, _, fresh, _) =
+            validate_eligibility(self, tx, &row, &intent, None, false, input.pins.now)?;
+        if fresh.registration != input.pins.registration
+            || fresh.propose_revision != input.pins.propose_revision
+            || fresh.promote_revision != input.pins.promote_revision
+        {
+            return Err(Error::Denied);
+        }
+        Ok(())
+    }
+
     /// Revalidate after signing and retain exact custody in the same writer.
     /// The caller must append the transport attempt and audit before commit.
     pub(super) fn retain(

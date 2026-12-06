@@ -33,6 +33,7 @@ struct DispatchFixtureAuthority {
     time_reads: AtomicUsize,
     build_reads: AtomicUsize,
     writer_probe: Option<std::path::PathBuf>,
+    refuse_after_claim: Option<std::path::PathBuf>,
     writer_probes: AtomicUsize,
 }
 
@@ -67,6 +68,17 @@ impl PromotionAuthority for DispatchFixtureAuthority {
     }
 
     fn authorize(&self, caller: &PromotionCaller, _: &str, operation: &str) -> Result<String> {
+        if let Some(path) = &self.refuse_after_claim {
+            let db = Connection::open(path)?;
+            let claimed: bool = db.query_row(
+                "SELECT EXISTS(SELECT 1 FROM promotion_dispatch_signing_v1)",
+                [],
+                |r| r.get(0),
+            )?;
+            if claimed {
+                return Err(Error::Denied);
+            }
+        }
         let (counter, changed) = match operation {
             "propose" => (&self.propose_reads, Fault::ProposeRevision),
             "promote" => (&self.promote_reads, Fault::PromoteRevision),
@@ -393,6 +405,44 @@ impl Admitted {
             )
             .await
     }
+}
+
+#[tokio::test]
+async fn post_claim_authority_refusal_precedes_signer_and_keeps_one_shot_burned() {
+    // Component-only original authorization changes at the committed claim cut.
+    // This exercises the new recheck point; not a native receiver/ticket race.
+    let f = Admitted::unsigned(false).await;
+    let (router, peer, session) = connect_dispatch(&f.k, f.device_key.clone()).await;
+    let authority = Arc::new(DispatchFixtureAuthority {
+        refuse_after_claim: Some(f.dir.path().join("kernel.db")),
+        ..Default::default()
+    });
+    assert!(matches!(
+        f.k.dispatch_promotion(
+            &f.target,
+            &f.operation,
+            session,
+            authority,
+            f.signer.clone()
+        )
+        .await,
+        Err(Error::Denied)
+    ));
+    assert!(f.signer.generations.lock().unwrap().is_empty());
+    for (table, expected) in [
+        ("promotion_dispatch_signing_v1", 1_i64),
+        ("promotion_dispatch_attempts", 0),
+        ("promotion_outbox", 0),
+    ] {
+        assert_eq!(
+            f.db.query_row(&format!("SELECT count(*) FROM {table}"), [], |r| r
+                .get::<_, i64>(0))
+                .unwrap(),
+            expected
+        );
+    }
+    peer.close().await;
+    router.close().await;
 }
 
 #[tokio::test]

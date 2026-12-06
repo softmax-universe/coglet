@@ -491,6 +491,12 @@ restore signer/first send. Original-operation receipt classification and transpo
 polls never demand a live pre-effect receiver. The legacy non-basis admission API
 may retain a component unsigned intent, but cannot open installed NEW signing.
 Unsupported `PromotionAuthority` implementations deny manifest admission by default.
+After unlocked receiver I/O, promotion and restore refresh their original hub
+eligibility before invoking the signer, without reclaiming signing or refreshing
+reports. The actual builder retention writer also checks both original ticket
+contexts and current role/repository/policy identity. The post-claim authority
+revision regression is a component control, not the complete native held-receiver
+wait/ticket-tombstone race matrix, which still requires qualification.
 
 Restore permission needs its OWN reverse manifest admission and protected reverse
 state review. Kernel binds it to the actual failed-current basis and selected LKG

@@ -145,6 +145,57 @@ fn load(tx: &Transaction<'_>, op: &str) -> Result<(Value, Vec<u8>, BTreeMap<Stri
     ))
 }
 
+/// Reauthorize an already burned restore immediately after unlocked receiver
+/// I/O and before calling its signer. No receiver calls or new reservation here.
+fn recheck_unsigned_signing(
+    e: &Eligibility<'_>,
+    tx: &Transaction<'_>,
+    expected: &GateBinding,
+) -> Result<()> {
+    let (i, _, files) = load(tx, e.operation)?;
+    let caller: PromotionCaller = serde_json::from_value(i["caller"].clone())?;
+    let revision = authorize(e, tx, &caller, false)?;
+    let r = registration::load(tx, e.target)?;
+    let (policy, _, repo) = current_policy(tx, e.target)?;
+    let b = binding(&i)?;
+    require(
+        i["authorization"] == revision
+            && i["target"] == e.target
+            && i["device"] == e.device.to_string()
+            && i["router"] == e.hub.to_string()
+            && i["grant_generation"].as_u64() == Some(r.grant_generation)
+            && i["delegation_generation"] == r.delegation["statement"]["generation"]
+            && i["policy"] == policy.revision()
+            && i["repo"] == repo
+            && b.coglet == expected.coglet
+            && b.repo == expected.repo
+            && b.candidate == expected.candidate
+            && b.base == expected.base
+            && b.policy_revision == expected.policy_revision
+            && b.wasm_sha256 == expected.wasm_sha256,
+    )?;
+    let current: (String, String) = tx.query_row(
+        "SELECT generation,state FROM promotion_state WHERE target=?1",
+        [e.target],
+        |r| Ok((r.get(0)?, r.get(1)?)),
+    )?;
+    require(
+        current.1 == "rollback_required"
+            && (i["failed_generation"] == current.0 || i["generation"] == current.0),
+    )?;
+    let built = e.authority.built_candidate(&b)?;
+    require(i["signature_ref"] == built.signature_ref && built.wasm_sha256 == b.wasm_sha256)?;
+    e.authority.compatibility(&b, &built)?;
+    e.authority.executable_policy(&b, &built, &files)?;
+    super::installed_basis::stable_provenance(
+        tx,
+        &e.device.to_string(),
+        &i["stable_applied"],
+        &files,
+    )?;
+    custody::require_signing_claim(tx, e.operation)
+}
+
 /// Restore-specific eligibility: no proposed/stable-current requirement and no
 /// fabricated promotion receipt. Retained stable code and fresh rollback scope
 /// are checked independently at signing, dispatch, and EVERY transport poll.
@@ -634,6 +685,18 @@ impl Kernel {
                 })?;
                 guard.ready()?;
                 a.now_ms()?;
+                {
+                    let mut s = kernel.state.lock().map_err(|_| Error::Denied)?;
+                    let fence = boundary.lock().map_err(|_| Error::Denied)?;
+                    guard.ready()?;
+                    require(s.hub == local && !fence.revoked.contains(&peer))?;
+                    let hub = s.hub;
+                    let clock = s.clock.clone();
+                    let tx = s.store.db.transaction_with_behavior(TransactionBehavior::Immediate)?;
+                    let e = Eligibility {target:&t,operation:&o,device:peer,authority:a.as_ref(),hub,clock:clock.as_ref()};
+                    recheck_unsigned_signing(&e, &tx, &binding)?;
+                    guard.ready()?;
+                }
                 let signed = restore_signer.prepare(&binding, generation)?;
                 guard.ready()?;
                 let mut s = kernel.state.lock().map_err(|_| Error::Denied)?;

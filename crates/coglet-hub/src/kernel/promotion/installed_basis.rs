@@ -332,6 +332,21 @@ pub(super) fn retain(
     Ok(())
 }
 
+fn check_ticket_contexts(db: &Connection, intent: &Value) -> Result<()> {
+    for field in ["proposal_context", "promote_context"] {
+        let caller: PromotionCaller = serde_json::from_value(intent[field].clone())?;
+        if let Some(ticket) = caller.ticket {
+            let ended: bool = db.query_row(
+                "SELECT EXISTS(SELECT 1 FROM ended_tickets WHERE actor=?1 AND ticket=?2)",
+                params![caller.actor, ticket.ticket_id],
+                |r| r.get(0),
+            )?;
+            require(!ended)?;
+        }
+    }
+    Ok(())
+}
+
 /// Immutable retained builder input. Historical custody only: not a lease,
 /// signing claim, applied acceptance, or permission to reuse an operation ID.
 #[derive(Debug)]
@@ -385,7 +400,26 @@ impl InstalledPromotionSnapshot {
              WHERE s.target=?1 AND s.state='activating' AND i.operation_id=?2 AND i.generation=?3)",
             params![self.target,self.operation_id,self.generation.to_string()],|r|r.get(0),
         )?;
-        require(eligible)
+        require(eligible)?;
+        let bytes: Vec<u8> = tx.query_row(
+            "SELECT intent FROM promotion_unsigned_intents_v1 WHERE operation_id=?1 AND length(intent)<=65536",
+            [&self.operation_id], |r| r.get(0),
+        )?;
+        let intent = wire::decode(&bytes).map_err(|_| Error::Invalid)?;
+        check_ticket_contexts(tx, &intent)?;
+        let (role,repo,revision,document): (String,String,String,Vec<u8>) = tx.query_row(
+            "SELECT r.role,r.repo,c.revision,p.document FROM policy_registry r
+             JOIN policy_current c ON c.target=r.target JOIN policy_revisions p ON p.target=c.target AND p.revision=c.revision
+             WHERE r.target=?1 AND length(p.document)<=65536", [&self.target],
+            |r| Ok((r.get(0)?,r.get(1)?,r.get(2)?,r.get(3)?)),
+        )?;
+        use sha2::{Digest, Sha256};
+        require(
+            intent["role"] == role
+                && intent["binding"]["repo"] == repo
+                && intent["binding"]["policy_revision"] == revision
+                && intent["policy_sha256"] == hex::encode(Sha256::digest(&document)),
+        )
     }
 
     pub fn operation_id(&self) -> &str {
@@ -441,6 +475,44 @@ impl Store {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn builder_checks_both_original_ticket_tombstones_in_the_current_writer() {
+        // Selected-scope SQL component control, not a held-native-receiver race.
+        for field in ["proposal_context", "promote_context"] {
+            let mut db = Connection::open_in_memory().unwrap();
+            db.execute_batch(
+                "CREATE TABLE ended_tickets(actor TEXT,ticket TEXT,PRIMARY KEY(actor,ticket))",
+            )
+            .unwrap();
+            let intent = json!({
+                "proposal_context":{"actor":"hub:proposal","ticket":{"ticket_id":"p","revision":1,"evidence_ref":"fixture:p"}},
+                "promote_context":{"actor":"hub:promoter","ticket":{"ticket_id":"q","revision":1,"evidence_ref":"fixture:q"}}
+            });
+            let tx = db
+                .transaction_with_behavior(rusqlite::TransactionBehavior::Immediate)
+                .unwrap();
+            check_ticket_contexts(&tx, &intent).unwrap();
+            tx.execute(
+                "INSERT INTO ended_tickets VALUES('foreign',?1)",
+                [intent[field]["ticket"]["ticket_id"].as_str().unwrap()],
+            )
+            .unwrap();
+            check_ticket_contexts(&tx, &intent).unwrap();
+            tx.execute(
+                "INSERT INTO ended_tickets VALUES(?1,?2)",
+                params![
+                    intent[field]["actor"].as_str().unwrap(),
+                    intent[field]["ticket"]["ticket_id"].as_str().unwrap()
+                ],
+            )
+            .unwrap();
+            assert!(matches!(
+                check_ticket_contexts(&tx, &intent),
+                Err(Error::Denied)
+            ));
+        }
+    }
+
     #[test]
     fn installed_historical_provenance_has_a_preclone_serialization_bound() {
         assert!(bounded_applied(&json!("x".repeat(65534))).is_ok());
