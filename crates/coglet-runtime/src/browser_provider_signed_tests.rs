@@ -7,9 +7,6 @@ use crate::execution::browser_provider_native::fixture::pair_with_ingress_wait;
 use std::task::{Context, Poll, Waker};
 #[path = "browser_provider_host_tests.rs"]
 mod installed_host;
-#[cfg(feature = "browser-installed-router-tests")]
-#[path = "browser_installed_owner_tests.rs"]
-mod installed_owner;
 
 const FACE_OPS: &[&str] = &[
     "intent.request",
@@ -170,7 +167,7 @@ async fn run(mode: &str, seed: u8) {
             )
             .unwrap();
     }
-    let handler = if mode == "common-epoch" || mode.starts_with("owner-") {
+    let handler = if mode == "common-epoch" {
         DeviceHandler::new_with_browser_work_adapters(
             env.config.clone(),
             Authority::open(&authority_path).unwrap(),
@@ -214,12 +211,7 @@ async fn run(mode: &str, seed: u8) {
     env.coglet = executor.clone();
     env.coglet_key = executor_key;
     let browser_manifest = json!({"version":"1.0","id":executor,"subscriptions":["intent.assign","browser.stopped"],"required_capabilities":["browser.open","browser.keep","intent.complete"],"exclusive_outputs":[],"budgets":budgets});
-    let executor_source = if mode.starts_with("owner-") {
-        format!("surface:{}", key(seed, 8).public())
-    } else {
-        source.clone()
-    };
-    let config=serde_json::to_vec(&json!({"binding":pin,"router_source":executor_source,"owner":owner,"origins":["https://example.com"]})).unwrap();
+    let config=serde_json::to_vec(&json!({"binding":pin,"router_source":source,"owner":owner,"origins":["https://example.com"]})).unwrap();
     let patch = env.bundle_code(
         1,
         None,
@@ -239,7 +231,7 @@ async fn run(mode: &str, seed: u8) {
         .unwrap();
     let origin = handler.share_service(&owner).unwrap();
     let consumer = handler.share_service(&executor).unwrap();
-    if mode == "common-epoch" || mode.starts_with("owner-") {
+    if mode == "common-epoch" {
         assert!(
             consumer.lock().unwrap().state.clock_anchor.is_none(),
             "explicit consumer listener must not independently anchor at install"
@@ -316,12 +308,6 @@ async fn run(mode: &str, seed: u8) {
             .unwrap();
         assert_eq!(attached.session().surface(), adapter_source);
         assert_eq!(attached.session().grant_epoch(), 0);
-        #[cfg(feature = "browser-installed-router-tests")]
-        if mode.starts_with("owner-") {
-            installed_owner::run_owner(mode, &mut env, &handler, &owner, &pin, attached, peer)
-                .await;
-            return;
-        }
         use std::io::{Read, Write};
         let hello = crate::cbor(&json!({"type":"hello","body":{
             "surface":adapter_source,"offer":{"versions":["0.1"]},"clock":100,

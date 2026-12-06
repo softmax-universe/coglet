@@ -46,10 +46,10 @@ fn witness(env: &Env, target: &str) -> Witness {
 }
 fn wire(
     peer: &mut std::os::unix::net::UnixStream,
-    browser: &mut crate::socket::BrowserWorkAdapterSession,
+    browser: &mut coglet_runtime::socket::BrowserWorkAdapterSession,
     message: Value,
 ) {
-    let bytes = crate::cbor(&message).unwrap();
+    let bytes = coglet_runtime::cbor(&message).unwrap();
     peer.write_all(&(bytes.len() as u32).to_be_bytes()).unwrap();
     peer.write_all(&bytes).unwrap();
     assert!(browser.poll_receive().unwrap().is_ready());
@@ -62,7 +62,7 @@ pub(super) async fn run_owner(
     handler: &DeviceHandler,
     owner: &str,
     binding: &BrowserBinding,
-    mut browser: crate::socket::BrowserWorkAdapterSession,
+    mut browser: coglet_runtime::socket::BrowserWorkAdapterSession,
     mut peer: std::os::unix::net::UnixStream,
 ) {
     let runtime = handler.share_service(&binding.browser_executor).unwrap();
