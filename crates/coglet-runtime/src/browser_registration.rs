@@ -31,7 +31,8 @@ impl DeviceHandler {
             .ok_or("unavailable: browser origin not running")?;
         let epoch = {
             let source = source.lock().map_err(|_| "unavailable")?;
-            if source.managed_status()["state"] != "running" {
+            if source.managed_identity().is_none() || source.managed_status()["state"] != "running"
+            {
                 return Err("unavailable: browser origin not running".into());
             }
             source.browser_clock_epoch()?
@@ -83,7 +84,8 @@ impl DeviceHandler {
         let source = self.share_service(owner).ok_or("unavailable")?;
         let epoch = {
             let source = source.lock().map_err(|_| "unavailable")?;
-            if source.managed_status()["state"] != "running" {
+            if source.managed_identity().is_none() || source.managed_status()["state"] != "running"
+            {
                 return Err("unavailable: browser origin not running".into());
             }
             source.browser_clock_epoch()?

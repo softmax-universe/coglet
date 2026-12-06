@@ -7,6 +7,11 @@ fn clean_setup() -> Value {
     setup["initial_effect_ids"]["actions"] = json!([]);
     setup
 }
+fn installed(path: &std::path::Path, setup: &Value) -> RuntimeService {
+    let mut s = RuntimeService::open(path, setup, 128).unwrap();
+    s.managed_install(&json!({"live_commit":"a".repeat(40)}), &"1".repeat(32)).unwrap();
+    s
+}
 fn sampled(service: &mut RuntimeService, boot: &str, micros: u64) {
     let boot = boot.to_owned();
     service.test_clock_sample = Some(std::sync::Arc::new(move || Ok((boot.clone(), micros))));
@@ -15,12 +20,12 @@ fn sampled(service: &mut RuntimeService, boot: &str, micros: u64) {
 fn browser_epoch_fresh_join_uses_each_native_sample_and_survives_wal_reopen() {
     let dir = tempfile::tempdir().unwrap();
     let setup = clean_setup();
-    let mut origin = RuntimeService::open(&dir.path().join("origin"), &setup, 128).unwrap();
+    let mut origin = installed(&dir.path().join("origin"), &setup);
     sampled(&mut origin, "same-boot", 1_000);
     assert_eq!(origin.supervised_now().unwrap(), 0);
     let epoch = origin.browser_clock_epoch().unwrap();
     let path = dir.path().join("consumer");
-    let mut consumer = RuntimeService::open(&path, &setup, 128).unwrap();
+    let mut consumer = installed(&path, &setup);
     sampled(&mut consumer, "same-boot", 9_000);
     assert_eq!(consumer.start_in_browser_clock_epoch(&epoch).unwrap(), 8_000);
     sampled(&mut origin, "same-boot", 8_000);
@@ -43,12 +48,12 @@ fn browser_epoch_fresh_join_uses_each_native_sample_and_survives_wal_reopen() {
 fn browser_epoch_incompatible_or_nonpristine_target_is_never_rebased() {
     let dir = tempfile::tempdir().unwrap();
     let setup = clean_setup();
-    let mut origin = RuntimeService::open(&dir.path().join("origin"), &setup, 128).unwrap();
+    let mut origin = installed(&dir.path().join("origin"), &setup);
     sampled(&mut origin, "boot", 100);
     origin.supervised_now().unwrap();
     let epoch = origin.browser_clock_epoch().unwrap();
     let path = dir.path().join("consumer");
-    let mut consumer = RuntimeService::open(&path, &setup, 128).unwrap();
+    let mut consumer = installed(&path, &setup);
     sampled(&mut consumer, "boot", 200);
     consumer.supervised_now().unwrap();
     let before = std::fs::read(&path).unwrap();
@@ -58,7 +63,7 @@ fn browser_epoch_incompatible_or_nonpristine_target_is_never_rebased() {
     // Explicit controls for every prior-work class: none may infer an anchor.
     for kind in ["step", "time", "attempt", "action", "timer", "inbox", "source", "llm", "running"] {
         let p = dir.path().join(kind);
-        let mut s = RuntimeService::open(&p, &setup, 128).unwrap();
+        let mut s = installed(&p, &setup);
         sampled(&mut s, "boot", 500);
         match kind {
             "step" => s.state.runtime.step = 1,
@@ -96,10 +101,10 @@ fn browser_epoch_native_child_recovery_keeps_exact_common_relationship() {
         return;
     }
     let dir = tempfile::tempdir().unwrap();
-    let mut origin = RuntimeService::open(&dir.path().join("origin"), &setup, 128).unwrap();
+    let mut origin = installed(&dir.path().join("origin"), &setup);
     origin.supervised_now().unwrap();
     let epoch = origin.browser_clock_epoch().unwrap();
-    let mut consumer = RuntimeService::open(&dir.path().join("consumer"), &setup, 128).unwrap();
+    let mut consumer = installed(&dir.path().join("consumer"), &setup);
     consumer.start_in_browser_clock_epoch(&epoch).unwrap();
     drop((origin, consumer));
     let output = std::process::Command::new(std::env::current_exe().unwrap())
