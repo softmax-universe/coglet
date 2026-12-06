@@ -149,6 +149,26 @@ final class NativeSpeechIngressTests: XCTestCase {
         try s.close()
     }
 
+    func testReservationTimeFollowsAnEarlierFramePublishedAndDrainedByCorrelationCallback() throws {
+        var now: UInt64 = 0, onCorrelation: (() -> Void)?
+        let s = try setup(IngressStore(), clock: { now }, correlation: {
+            onCorrelation?(); return self.id
+        })
+        let t = try s.openNativeObservationSession(owner: owner, epoch: s.grantEpoch)
+        var earlier: CBORValue?
+        onCorrelation = {
+            onCorrelation = nil; now = 10
+            try? self.start(s, t)
+            earlier = try? s.drain().first.map { try SurfaceWire.decode($0, from: .surface) }
+        }
+        let r = try s.reserveNativeSpeechIngress(t, expectedEpoch: s.workEpoch, turn: id)
+        XCTAssertEqual(earlier?["body"]?["logical_time"], .unsigned(10))
+        XCTAssertEqual(earlier?["body"]?["seq"], .unsigned(r.sequence - 1))
+        XCTAssertEqual(r.logicalTime, 10)
+        XCTAssertTrue(try ack(s, r))
+        try s.close()
+    }
+
     func testLifecycleSaveCannotReturnANativeReservationBeforeItsSnapshotCommits() throws {
         let store = IngressStore(), s = try setup(store)
         let t = try s.openNativeObservationSession(owner: owner, epoch: s.grantEpoch)

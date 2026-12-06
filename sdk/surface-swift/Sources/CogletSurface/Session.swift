@@ -409,11 +409,13 @@ public final class SurfaceSession {
         guard output.isEmpty, nativeSpeechIngress == nil, !emittingEvent, !savingLedger else { throw NativeSurfaceError("conflict") }
         var result: NativeSpeechIngressReservation?
         try guarded {
+            let id = correlation()
+            // A correlation callback may publish AND drain an earlier event.
+            // Sample afterwards so this source position cannot move time back.
             let now = try sample()
             guard let operation = operations["speech.work_intent"] else { throw NativeSurfaceError("unavailable") }
             try authorize(owner: token.owner, operation: operation, epoch: token.epoch,
                           deadline: now == UInt64.max ? now : now + 1, now: now)
-            let id = correlation()
             try CBORCodec.validate("common::correlation-id", .text(id))
             try CBORCodec.validate("common::correlation-id", .text(turn))
             // Injected callbacks may synchronously publish, reserve or fence.
