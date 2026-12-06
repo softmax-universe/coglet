@@ -423,15 +423,14 @@ async fn scenario(
         if sent > pre_sends && !settled {
             settle(&fx, case, &operator, &mut hold, &ticket).await?;
             settled = true;
-        } else if !settled {
-            if hold.as_ref().is_none_or(|h| h.is_finished())
+        } else if !settled
+            && (hold.as_ref().is_none_or(|h| h.is_finished())
                 || !shared
                     .lock()
                     .map_err(|_| "poisoned")?
-                    .has_unresolved_attempt()
-            {
-                return Err("queued case lost its real active guest fence".into());
-            }
+                    .has_unresolved_attempt())
+        {
+            return Err("queued case lost its real active guest fence".into());
         }
         let before = std::fs::read(&fx.wal)?;
         let reply = unary(&connection, frame.clone()).await?;
