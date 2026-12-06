@@ -2,6 +2,8 @@
 //! handler may admit/apply these requests; this is not an authorization API.
 use super::*;
 
+#[path = "receiver_action_dispatch.rs"]
+mod action_dispatch;
 #[path = "receiver_control.rs"]
 mod control;
 #[cfg(test)]
@@ -31,6 +33,14 @@ pub(super) struct ReceiverState {
     cancellations: BTreeMap<String, ReceiverCancellation>,
     #[serde(default)]
     rejected_actions: BTreeMap<String, ReceiverRejectedAction>,
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    incoming_actions: BTreeMap<String, action_dispatch::IncomingAction>,
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    incoming_action_aliases: BTreeMap<String, String>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    action_events: Vec<Value>,
+    #[serde(default, skip_serializing_if = "zero_action_offset")]
+    action_events_ack: usize,
     operations: BTreeMap<String, ReceiverOperation>,
     pending: Vec<String>,
     messages: BTreeMap<String, String>,
@@ -69,14 +79,24 @@ struct ReceiverRejectedAction {
     accept: Value,
 }
 
+fn zero_action_offset(offset: &usize) -> bool {
+    *offset == 0
+}
+
 impl ReceiverState {
     fn ledger_len(&self) -> usize {
-        self.operations.len() + self.cancellations.len() + self.rejected_actions.len()
+        self.operations.len()
+            + self.cancellations.len()
+            + self.rejected_actions.len()
+            + self.incoming_actions.len()
+            + self.incoming_action_aliases.len()
     }
     pub(super) fn validate(&self) -> Result<()> {
         if self.ledger_len() > LEDGER_LIMIT
             || self.pending.len() > PENDING_LIMIT
             || self.retired_wakes.len() > LEDGER_LIMIT
+            || self.action_events.len() > LEDGER_LIMIT
+            || self.action_events_ack > self.action_events.len()
         {
             return Err("invalid recovered receiver bounds".into());
         }
@@ -235,22 +255,37 @@ impl RuntimeService {
         self.state.receiver.operations.contains_key(id)
             || self.state.receiver.cancellations.contains_key(id)
             || self.state.receiver.rejected_actions.contains_key(id)
+            || self.state.receiver.incoming_actions.contains_key(id)
+            || self.state.receiver.incoming_action_aliases.contains_key(id)
     }
 
-    /// Expiry is decided here, under fresh router authority and the coordinator
-    /// mutex, before adapter preparation. Nonexpired actions are not admitted by
-    /// this rejection-only path: it cannot fabricate an adapter acceptance.
-    pub(crate) fn receiver_action_rejection(&mut self, request: &Value) -> Result<Value> {
+    /// A live action has no acceptance until the authenticated adapter replies.
+    pub(crate) fn receiver_action_admit(
+        &mut self,
+        request: &Value,
+        generations: (u64, u64),
+    ) -> Result<Option<Value>> {
+        self.expire_receiver_actions()?;
         let id = request["correlation_id"]
             .as_str()
             .ok_or("invalid_argument")?;
         let action = &request["params"]["action"];
-        if let Some(saved) = self.state.receiver.rejected_actions.get(id) {
+        let canonical = self
+            .state
+            .receiver
+            .incoming_action_aliases
+            .get(id)
+            .map(String::as_str)
+            .unwrap_or(id);
+        if let Some(saved) = self.state.receiver.rejected_actions.get(canonical) {
             return if receiver_intent(&saved.request)? == receiver_intent(request)? {
-                Ok(saved.accept.clone())
+                Ok(Some(saved.accept.clone()))
             } else {
                 Err("conflict".into())
             };
+        }
+        if let Some(result) = self.receiver_action_replay(request)? {
+            return Ok(result);
         }
         if self.receiver_contains(id)
             || self.managed_contains_lifecycle_operation(id)
@@ -259,13 +294,22 @@ impl RuntimeService {
         {
             return Err("conflict".into());
         }
-        for saved in self.state.receiver.rejected_actions.values() {
+        for (canonical, saved) in &self.state.receiver.rejected_actions {
             if saved.request["params"]["action"]["id"] == action["id"] {
-                return if receiver_intent(&saved.request)? == receiver_intent(request)? {
-                    Ok(saved.accept.clone())
-                } else {
-                    Err("conflict".into())
-                };
+                if receiver_intent(&saved.request)? != receiver_intent(request)? {
+                    return Err("conflict".into());
+                }
+                if self.state.receiver.ledger_len() >= LEDGER_LIMIT {
+                    return Err("resource_exhausted".into());
+                }
+                let accept = saved.accept.clone();
+                let mut next = self.state.clone();
+                next.receiver
+                    .incoming_action_aliases
+                    .insert(id.into(), canonical.clone());
+                Self::incoming_capacity(&next)?;
+                self.commit_receiver(next)?;
+                return Ok(Some(accept));
             }
         }
         if self.state.receiver.ledger_len() >= LEDGER_LIMIT {
@@ -273,7 +317,9 @@ impl RuntimeService {
         }
         let now = self.supervised_now()?;
         if action["deadline"].as_u64().ok_or("invalid_argument")? > now {
-            return Err("unavailable".into());
+            return self
+                .receiver_action_queue(request, generations)
+                .map(|()| None);
         }
         let accept = json!({"id":action["id"],"correlation_id":action["correlation_id"],"accepted":false,
             "error":{"code":"deadline_exceeded","message":"Runtime deadline expired before admission","retryable":false}});
@@ -285,8 +331,9 @@ impl RuntimeService {
                 accept: accept.clone(),
             },
         );
+        Self::incoming_capacity(&next)?;
         self.commit_receiver(next)?;
-        Ok(accept)
+        Ok(Some(accept))
     }
 
     pub(crate) fn receiver_receipt_for(
@@ -295,6 +342,9 @@ impl RuntimeService {
         actor: &str,
         ticket: Option<&str>,
     ) -> Option<(String, Value)> {
+        if let Some(found) = self.receiver_action_receipt(id, actor, ticket) {
+            return Some(found);
+        }
         if let Some(saved) = self.state.receiver.cancellations.get(id) {
             let scope = receiver_scope(&saved.request);
             return (scope.actor == actor && scope.ticket.as_deref() == ticket)
@@ -676,6 +726,9 @@ impl RuntimeService {
         actor: &str,
         ticket: Option<&str>,
     ) -> Result<(ServiceState, Value)> {
+        if let Some(result) = self.stage_incoming_action_cancel(id, actor, ticket)? {
+            return Ok(result);
+        }
         let saved = self
             .state
             .receiver

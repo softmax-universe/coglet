@@ -359,6 +359,9 @@ struct StagedBoundary {
 /// Serial durable coordinator. Admission and consumption commit host metadata
 /// together with files/journal; dispatchers may observe only committed state.
 pub struct RuntimeService {
+    #[cfg(feature = "device")]
+    pub(crate) receiver_action_driver:
+        Option<std::sync::Arc<dyn crate::receiver_action_driver::ReceiverActionDriver>>,
     #[cfg(unix)]
     pub(crate) surface_attachments: BTreeMap<String, (std::sync::Weak<()>, bool)>,
     gateway_origin: Option<GatewayOriginPin>,
@@ -1037,6 +1040,8 @@ impl RuntimeService {
                 .insert(request.clone());
         }
         let mut service = Self {
+            #[cfg(feature = "device")]
+            receiver_action_driver: None,
             gateway_origin,
             #[cfg(unix)]
             surface_attachments: BTreeMap::new(),
@@ -1113,6 +1118,10 @@ impl RuntimeService {
         #[cfg(feature = "native-engine")]
         if !fresh {
             service.terminalize_reopened_guest_reads()?;
+        }
+        #[cfg(feature = "device")]
+        if !fresh {
+            service.fence_reopened_receiver_actions()?;
         }
         Ok(service)
     }
@@ -1282,6 +1291,13 @@ impl RuntimeService {
                 .push(action["id"].as_str().ok_or("missing action id")?.to_owned());
         }
         next.router.consume(events.len())?;
+        #[cfg(feature = "device")]
+        for action in result["journal"]["actions"]
+            .as_array()
+            .ok_or("missing committed actions")?
+        {
+            Self::reject_receiver_guest_collision(next, action)?;
+        }
         next.private_events
             .retain(|_, lease| !events.iter().any(|event| event == &lease.event));
         #[cfg(feature = "device")]

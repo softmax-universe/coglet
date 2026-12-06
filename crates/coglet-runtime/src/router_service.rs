@@ -144,8 +144,24 @@ async fn run_async(path: &Path) -> Result<(), String> {
         "{}",
         json!({"device":device.to_string(),"hub":hub.to_string()})
     );
+    let relay_handler = handler.clone();
+    let relay_session = session.clone();
+    let relay = async move {
+        loop {
+            if let Err(error) = relay_handler
+                .relay_action_outcomes_once(&relay_session)
+                .await
+            {
+                eprintln!(
+                    "incoming action outcome relay: {}",
+                    error.split(':').next().unwrap_or("unavailable")
+                );
+            }
+            tokio::time::sleep(Duration::from_millis(50)).await;
+        }
+    };
     let serve = session.serve(Arc::new(handler));
-    let result = serve.await;
+    let result = tokio::select! { result = serve => result, () = relay => unreachable!() };
     // Serving ended: invalidate the sample BEFORE any potentially slow drain.
     drop(_serving);
     drop(readiness_worker);

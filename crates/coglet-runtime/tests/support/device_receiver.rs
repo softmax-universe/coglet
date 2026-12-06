@@ -3,6 +3,9 @@
 use super::*;
 #[path = "receiver_action_tests.rs"]
 mod action_tests;
+#[cfg(feature = "native-engine")]
+#[path = "incoming_action_adapter.rs"]
+mod incoming_adapter;
 
 async fn receiver_env(seed: u8) -> Env {
     receiver_env_guest(seed, WASM_WAT, 10000).await
