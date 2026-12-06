@@ -169,9 +169,11 @@ impl<K> MemoryChildDisclosure<K> {
 
 impl Store {
     /// Retain full unchanged source provenance BEFORE any future readable sibling
-    /// input. No private bytes are read, copied, exposed or made guest-readable;
-    /// no native intent is admitted. All grant provisioning is separate and must
-    /// already exist. Failure consumes/destroys the supplied live source owner,
+    /// input. No result bytes are selected, copied to the receiver, exposed or
+    /// made guest-readable; original source trace observation stays inside its
+    /// current-authority check. No native intent is admitted. Grant provisioning
+    /// is separate and must already exist. Failure consumes/destroys the supplied
+    /// live source owner,
     /// never grants retry/adoption of either original operation.
     #[allow(clippy::too_many_arguments)]
     pub fn work_child_memory_disclosure<K>(
