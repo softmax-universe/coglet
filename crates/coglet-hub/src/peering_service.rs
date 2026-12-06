@@ -1,11 +1,15 @@
 //! Opt-in nonprivate daemon peering. No executor or private transport.
 mod drive;
+mod publication;
 use crate::{
     Error, Store,
     peering::{PeerLinkPin, PeeringLimits, PeeringRouter},
     work_router::Ingested,
 };
-use coglet_proto::peering::{PeeringContext, PeeringHandler, PeeringSession, peer_failure};
+use coglet_proto::{
+    authority::Authority,
+    peering::{PeeringContext, PeeringHandler, PeeringRouteReply, PeeringSession, peer_failure},
+};
 use iroh::{EndpointId, endpoint::Connection};
 use serde::Deserialize;
 use serde_json::{Value, json};
@@ -41,6 +45,9 @@ pub struct Service {
     router: PeeringRouter,
     operations: Arc<tokio::sync::Semaphore>,
     driver: Option<Arc<drive::Driver>>,
+    publications: Authority,
+    incarnation: String,
+    clock: Arc<dyn Fn() -> Option<u64> + Send + Sync>,
 }
 impl Service {
     pub fn open(root: &Path, local: EndpointId, settings: Settings) -> crate::Result<Self> {
@@ -90,7 +97,7 @@ impl Service {
         let router = PeeringRouter::new(
             local,
             Arc::new(Mutex::new(store)),
-            clock,
+            clock.clone(),
             Arc::new(|| true),
             PeeringLimits::default(),
         );
@@ -100,6 +107,9 @@ impl Service {
             router,
             operations: Arc::new(tokio::sync::Semaphore::new(32)),
             driver,
+            publications: Authority::open(root.join("kernel.db"))?,
+            incarnation: hex::encode(iroh::SecretKey::generate().to_bytes()),
+            clock,
         })
     }
     /// Connect to finitely configured exact peers once. Failure consumes this
@@ -187,6 +197,45 @@ fn enrollment(pin: &PeerLinkPin, outbound: bool) -> Value {
     json!({"method":"peer.enroll","correlation_id":"dddddddddddddddddddddddddddddddd","household":pin.household,"sender":sender,"receiver":receiver,"attending":pin.attending,"offer":{"versions":["0.1"]}})
 }
 impl PeeringHandler for Service {
+    fn handle_route_reply<'a>(
+        &'a self,
+        ctx: PeeringContext,
+        request: Value,
+    ) -> Pin<Box<dyn Future<Output = PeeringRouteReply> + Send + 'a>> {
+        Box::pin(async move {
+            let retained = request.clone();
+            let reply = self.handle_route(ctx, request).await;
+            if reply["method"] != "peer.accepted" {
+                // All refusals are bounded common errors, never private results.
+                return PeeringRouteReply::ordinary(reply);
+            }
+            let Ok(permit) = self.operations.clone().try_acquire_owned() else {
+                return PeeringRouteReply::ordinary(peer_failure(
+                    reply["correlation_id"].as_str().unwrap_or_default(),
+                    "resource_exhausted",
+                    true,
+                ));
+            };
+            let authority = self.publications.clone();
+            let incarnation = self.incarnation.clone();
+            let clock = self.clock.clone();
+            let publication = tokio::task::spawn_blocking(move || {
+                let _permit = permit;
+                publication::register(&authority, &incarnation, retained, clock)
+            })
+            .await;
+            match publication {
+                Ok(Ok(publication)) => PeeringRouteReply::guarded(reply, publication),
+                // Admission may already be durable. No accepted/unguarded fallback;
+                // callers can reconcile by retrying the exact original request.
+                _ => PeeringRouteReply::ordinary(peer_failure(
+                    reply["correlation_id"].as_str().unwrap_or_default(),
+                    "unavailable",
+                    true,
+                )),
+            }
+        })
+    }
     fn handle_enroll<'a>(
         &'a self,
         ctx: PeeringContext,

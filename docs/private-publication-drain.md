@@ -3,7 +3,8 @@
 Private ingress, private Work links and unqualified provider paths remain refused.
 The API in `coglet-proto::authority::publication` is an internal trusted-local
 mechanism, not a new peering method, delegation, remote acknowledgment or grant.
-No installed Service currently registers through it.
+Only installed NONPRIVATE `peer.accepted` replies currently register through it;
+private ingress, provider results and other return paths remain unqualified.
 
 ## Required invariant
 
@@ -104,6 +105,34 @@ operation to actual flow-control Pending/reset(1) or normal FIN-ACK retirement.
 Its handler/policy are synthetic and its route is nonprivate; it does NOT qualify
 installed private ingress, a provider, cross-host receiver processing or product
 consumer authority. No production private guard changes here.
+
+## Installed nonprivate acceptance reply integration
+
+The installed peering Service overrides `handle_route_reply`: an admitted public
+request's exact immutable tuple/digest is registered in the same sole Authority
+DB. The final accepted frame is paired directly with that invocation's actual
+transport owner. Registration and each actual write/FIN poll check the original
+permanent admission receipt, current link/route/origin, local kill generation,
+four authority layers and retained nonprivate classification in one IMMEDIATE
+writer. The receiver-process logical clock is sampled after those checks; no
+saved clock lease or diagnostic mapping is recovered. Registration work runs
+off-reactor with bounded capacity retained by its actual blocking owner.
+
+The unchanged publisher retains the registration through reset or normal FIN-ACK.
+A registration failure after durable admission returns only bounded retryable
+unavailable, never an unguarded accepted fallback; the caller may retry identical
+original bytes. Common pre-admission errors and private refusals remain bounded
+ordinary error frames, not private result materialization. No payload is retained
+by the publication authorizer: it keeps only the original digest and scope pins.
+
+This does NOT turn direct peering invalidators into synchronous drain operations;
+their SQL can commit before a blocked stream resets. Every subsequent actual
+write is fenced, and durable local configuration completion waits for retirement,
+but that is not remote application-drain acknowledgment. Crash/retirement failure
+retains the durable active obligation and conservatively refuses configuration.
+Actual provider authority, receiving consumer clocks, final Work result joins
+and all private paths remain unqualified and disabled. These implementation
+checks do not authorize activation or a hosted rollout of this bounded subset.
 
 ## Unqualified integrations
 

@@ -1019,6 +1019,20 @@ impl Store {
         input: &RouteAdmissionInput,
         request: &Value,
     ) -> Result<Value> {
+        self.peering_admit_route_sampled(input, request, || {
+            (input.authority_current, input.receiver_logical_now)
+        })
+    }
+
+    /// Installed callers sample after acquiring the writer, and once more after
+    /// all admission work immediately before committing or returning a receipt.
+    /// The callback is bounded/local; it must not acquire another Store writer.
+    pub(crate) fn peering_admit_route_sampled(
+        &mut self,
+        input: &RouteAdmissionInput,
+        request: &Value,
+        sample: impl Fn() -> (bool, Option<u64>),
+    ) -> Result<Value> {
         validate_peering("peer-route", request).map_err(|_| Error::Invalid)?;
         let canonical = encode(request).map_err(|_| Error::Invalid)?;
         if canonical.len() > MAX_FRAME {
@@ -1088,12 +1102,13 @@ impl Store {
 
         // 5. Local kill latch & authority currency.
         let (killed, kill_gen) = kill_state_in(&tx)?;
-        if killed || !input.authority_current {
+        let (authority_current, receiver_logical_now) = sample();
+        if killed || !authority_current {
             return Err(Error::Denied);
         }
 
         // 6. Receiver-logical deadline (missing clock map or now >= deadline fails).
-        let now = input.receiver_logical_now.ok_or(Error::DeadlineExceeded)?;
+        let now = receiver_logical_now.ok_or(Error::DeadlineExceeded)?;
         if deadline == 0 || now >= deadline {
             return Err(Error::DeadlineExceeded);
         }
@@ -1123,6 +1138,7 @@ impl Store {
             )
             .optional()?;
         if let Some((old_digest, old_actor, old_ticket, old_target)) = existing {
+            check_admission_clock(&sample, deadline)?;
             return if old_digest == req_digest
                 && old_actor == actor
                 && old_ticket == ticket.unwrap_or("")
@@ -1206,6 +1222,7 @@ impl Store {
                 "outcome": "admitted",
             }),
         )?;
+        check_admission_clock(&sample, deadline)?;
         tx.commit()?;
         Ok(peer_accepted(corr))
     }
@@ -1516,6 +1533,17 @@ impl PeeringRouter {
     }
 }
 
+fn check_admission_clock(sample: &impl Fn() -> (bool, Option<u64>), deadline: u64) -> Result<()> {
+    let (current, now) = sample();
+    if !current {
+        return Err(Error::Denied);
+    }
+    if now.is_none_or(|now| deadline == 0 || now >= deadline) {
+        return Err(Error::DeadlineExceeded);
+    }
+    Ok(())
+}
+
 fn map_peering_error(corr: &str, err: Error) -> Value {
     // Non-disclosing bounded common errors: unknown, cross-owner, and fenced
     // private records receive indistinguishable `permission_denied`.
@@ -1572,14 +1600,18 @@ impl PeeringHandler for PeeringRouter {
                 mutual_enrollment: ctx.mutual_enrolled,
                 transport_peer_hub: format!("hub:{}", ctx.peer),
                 local_router_hub: format!("hub:{}", self.local),
-                authority_current: (self.authority_current)(),
-                receiver_logical_now: (self.logical_clock)(),
+                // Only transport pins/limits are captured before blocking work.
+                // Real authority/clock callbacks run under the acquired writer.
+                authority_current: false,
+                receiver_logical_now: None,
                 limits: self.limits.clone(),
             };
             let store = self.store.clone();
+            let clock = self.logical_clock.clone();
+            let current = self.authority_current.clone();
             let result = tokio::task::spawn_blocking(move || {
                 let mut guard = store.lock().map_err(|_| Error::Unavailable)?;
-                guard.peering_admit_route(&input, &request)
+                guard.peering_admit_route_sampled(&input, &request, || (current(), clock()))
             })
             .await
             .unwrap_or(Err(Error::Unavailable));
