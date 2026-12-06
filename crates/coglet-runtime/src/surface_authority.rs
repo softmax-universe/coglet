@@ -690,6 +690,25 @@ impl SurfaceSession {
         }
         Ok(())
     }
+    /// Remaining local grant lifetime in the mapped runtime clock. The caller
+    /// must anchor its monotonic cutoff BEFORE sampling `now`, so decoding,
+    /// coordinator work and publication waits consume this allowance.
+    #[cfg(feature = "device")]
+    pub(crate) fn action_publication_remaining(
+        &self,
+        coglet: &str,
+        operation: &str,
+        now: u64,
+    ) -> Result<u64> {
+        self.authorize(coglet, operation, "action", now)?;
+        self.grants
+            .get(coglet)
+            .and_then(|g| g["expires"].as_u64())
+            .and_then(|expires| expires.checked_sub(self.surface_now(now).ok()?))
+            .filter(|remaining| *remaining > 0)
+            .ok_or("permission_denied: local action grant expired".into())
+    }
+
     /// Calculate a NEW envelope only. Durable dispatch owns retry bytes; callers
     /// must not use this function to reconstruct an uncertain historical request.
     pub fn translate_action(&self, action: &Value, now: u64) -> Result<Value> {

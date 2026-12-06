@@ -18,7 +18,9 @@ protocol or a qualification waiver.
 - Adapter preparation and socket publication both acquire Authority before the
   coordinator. They recheck the original scope/generations and current local
   adapter grant/resource ownership. The translated act envelope is committed
-  before transport exposure. An action deadline also bounds the socket writer.
+  before transport exposure. The earlier of the action deadline and the mapped
+  local adapter grant expiry bounds the final socket writer, including time
+  waiting for output-publication custody.
 - `accepted=true` is returned only after the authenticated adapter's common
   acceptance has committed. While waiting, the RPC holds neither Authority nor
   the coordinator mutex. Losing the RPC response does not erase durable custody.
@@ -113,6 +115,10 @@ Named tests are:
 
 Component controls separately exercise recovered pending count/bytes, lifetime
 capacity and bidirectional guest-ID collision/reopen. They are not physical
-adapter proof. These tests do not qualify the complete all-method router matrix,
+adapter proof. `incoming_action_local_grant_expiry_fences_a_prepared_publication_wait`
+prepares a real translated frame, holds the actual output-publication mutex past
+the earlier local-grant cutoff, then verifies zero bytes from the final socket
+writer. This is a component final-writer proof, not a full router race matrix.
+These tests do not qualify the complete all-method router matrix,
 private actions, every final-writer interleaving or whole-daemon SIGKILL recovery.
 Exact-head independent review and required CI/merge-queue gates remain mandatory.

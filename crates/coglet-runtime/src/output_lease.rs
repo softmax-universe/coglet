@@ -11,6 +11,9 @@
 //! owned by policy_emergency in the managed/WAL module tree. No lease is enabled
 //! before that same-store obligation has committed.
 use crate::Result;
+#[cfg(all(test, feature = "device"))]
+#[path = "incoming_action_publication_tests.rs"]
+mod incoming_action_tests;
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 use std::sync::{

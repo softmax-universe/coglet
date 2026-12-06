@@ -337,12 +337,19 @@ impl RuntimeService {
         let deadline = dispatch.intent["deadline"]
             .as_u64()
             .ok_or("invalid_argument")?;
+        let owner = dispatch.intent["coglet"]
+            .as_str()
+            .ok_or("invalid_argument")?
+            .to_owned();
+        let operation = dispatch.operation().to_owned();
+        let started = std::time::Instant::now();
         let fresh = self.supervised_now()?;
         let remaining = deadline
             .checked_sub(fresh)
             .filter(|v| *v > 0)
-            .ok_or("unavailable")?;
-        std::time::Instant::now()
+            .ok_or("unavailable")?
+            .min(session.action_publication_remaining(&owner, &operation, fresh)?);
+        started
             .checked_add(std::time::Duration::from_micros(remaining))
             .ok_or("unavailable".into())
     }
