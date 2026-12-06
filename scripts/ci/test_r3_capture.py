@@ -30,6 +30,20 @@ def fake_publication(p, index):
         (p / name).write_text("synthetic parser control only")
     (p / "publication.json").write_text(json.dumps({"sample": index, "reproduction": {"evidence": {"blobs": {"raw-ci": pin}}}}))
     (p / "build.log").write_text(report(check.BUILD_TESTS))
+    # Extend the synthetic publication inventory, never a native-execution claim.
+    root = p / "m3-installed"; root.mkdir()
+    for name in ("operator_saga", "operator_saga.build.jsonl"):
+        (root / name).write_text("synthetic parser control only")
+    for world, gate in check.M3_TESTS.items():
+        target = root / world; target.mkdir()
+        (target / pin).write_bytes(blob)
+        for name in ("factory.json", "proposal.json", "evaluation.cbor"):
+            (target / name).write_text("synthetic parser control only")
+        (target / "evaluated.json").write_text(json.dumps({"evaluation": {"acquisition":
+            dict.fromkeys(("request_sha256", "report_sha256", "archive_sha256"), pin)}}))
+        for name in (("applied.json", "patch.json") if world == "gridbot" else ("rejected.json",)):
+            (target / name).write_text("synthetic parser control only")
+        (root / f"{gate}.log").write_text(report({gate}))
     seal(p, "x86_64")
 
 
