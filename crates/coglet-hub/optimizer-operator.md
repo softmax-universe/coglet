@@ -434,6 +434,16 @@ and merge-queue landing are still required before any qualified policy freeze.
 
 ### Native journal evaluation and publication
 
+`Candidate::optimizer_build` validates the complete code map before constructing
+its private, non-deserializable `QualifiedBuild`. Wasm/provenance validation is a
+pure property of those immutable files and the unchanged 64 MiB decoded-code
+ceiling. `OperatorAuthority::executable_policy` still performs fresh compatibility
+(original clock, epoch, expiry, approval deadline and protected state decision)
+and exact complete-tree equality on every call; it need not parse identical Wasm
+again inside the health-freshness window. Neither generic eligibility callbacks
+nor receiver-side validation is removed. This hoists structural work only: it does
+not establish a native timing pass or permit reuse of an earlier authorization.
+
 1. Open the existing sole `Store` and `AuthorityEpoch::open` with a stable protected
    authority identifier. Construct the existing R3 `Builder` from protected pins.
 2. On a bounded blocking executor, compile the exact source, call `optimizer_build`,

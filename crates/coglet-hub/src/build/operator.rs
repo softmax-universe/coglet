@@ -247,12 +247,20 @@ fn authenticate<T: for<'a> Deserialize<'a> + Serialize>(
 }
 /// Non-deserializable authenticated build. Only a real R3 Candidate can produce
 /// it; neither integer fixtures nor serialized build records can be imported.
+/// Production construction validates the complete immutable code tree once.
+/// Later exact-tree comparisons reuse only that structural fact, never a live
+/// authority, clock, approval or receiver-currentness decision.
 pub struct QualifiedBuild {
     scope: BuildScope,
     files: BTreeMap<String, String>,
     wasm: Vec<u8>,
 }
 impl QualifiedBuild {
+    fn new(scope: BuildScope, files: BTreeMap<String, String>, wasm: Vec<u8>) -> Result<Self> {
+        coglet_proto::manage_code::validate_code(&files, 64 * 1024 * 1024)
+            .map_err(|_| Error::Denied)?;
+        Ok(Self { scope, files, wasm })
+    }
     pub fn scope(&self) -> &BuildScope {
         &self.scope
     }
@@ -278,8 +286,8 @@ impl Candidate {
         }
         r3.evidence.verify().map_err(|_| Error::Denied)?;
         let files = self.tree(coglet_transform::profile_bytes())?;
-        Ok(QualifiedBuild {
-            scope: BuildScope {
+        QualifiedBuild::new(
+            BuildScope {
                 coglet: self.target.coglet.clone(),
                 repo: repo.into(),
                 candidate: self.code_revision()?,
@@ -290,8 +298,8 @@ impl Candidate {
                 r3_evidence_sha256: r3.evidence.digest(),
             },
             files,
-            wasm: self.wasm.clone(),
-        })
+            self.wasm.clone(),
+        )
     }
 }
 /// Operator-pinned native journal suite. Fresh worlds use NativeWorldSuite;
@@ -1012,7 +1020,10 @@ impl PromotionAuthority for OperatorAuthority {
         if files != &self.build.files {
             return Err(Error::Denied);
         }
-        coglet_proto::manage_code::validate_code(files, 64 * 1024 * 1024).map_err(|_| Error::Denied)
+        // QualifiedBuild::new already validated this complete immutable tree.
+        // Keep compatibility (including original live clock/epoch/approval) and
+        // full-tree equality above on EVERY call. No authorization is cached.
+        Ok(())
     }
     fn ticket(
         &self,
