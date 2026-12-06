@@ -60,6 +60,16 @@ cargo test --locked -p coglet-hub --features r3-qualification --test operator_sa
 import pathlib, sys
 assert "test result: ok. 17 passed; 0 failed; 0 ignored;" in pathlib.Path(sys.argv[1]).read_text()
 ' "$private/installed.log"
+# One joined named native gate: the same ticketed Store covers proposal writer
+# faults, rejected receipts, a competing receiver CAS and actual SIGKILL recovery.
+# This is not a substitute for the remaining three named gates or native Mac CI.
+cargo test --locked -p coglet-hub --features r3-qualification --test operator_saga \
+  world_restart::audit_and_receipts_survive_restart_atomically \
+  -- --exact --ignored --nocapture --test-threads=1 | tee "$private/audit-restart.log"
+"$private/python/bin/python" -I -B -c '
+import pathlib, sys
+assert "test result: ok. 1 passed; 0 failed; 0 ignored;" in pathlib.Path(sys.argv[1]).read_text()
+' "$private/audit-restart.log"
 # Separate Stores/compiled attempts: genuine native step and budget threshold
 # equality with actual retained restore, plus missing-observation timeout.
 # Private helpers must never be counted as successful acceptance cases.

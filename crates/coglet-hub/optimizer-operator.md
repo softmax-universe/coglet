@@ -302,6 +302,22 @@ daemon over unchanged custody. It verifies a new daemon identity, the identical
 applied code/scope/activation/receipt, exact retained evaluation/build bytes and
 all original audit records including refusals; outputs remain closed. It does
 not reconstruct the dead host's Operator authority or claim healthy probation.
+The named `world_restart::audit_and_receipts_survive_restart_atomically` gate
+extends that crash composition with one actual ticketed Factory candidate. In the
+same sole Store, compiled native evaluation precedes audit-abort/audit-ignore and
+receipt-abort injection, rejected decision receipts, competing installed-basis CAS
+and signed activation. The live owner records complete typed-row digests (including
+BLOB bytes and duplicate rows, not just counts) for promotion/build/evaluation
+custody and exact audit records before SIGKILL. Both killed-owner readback and cold
+native daemon readback must preserve those bindings, the original ticket/context,
+actual applied receipt, evidence and single signing/dispatch claims. A no-ticket
+receipt lookup remains inaccessible after restart. This is receiver/custody
+recovery only: original Operator authority is never reconstructed. The Factory
+issuer and bootstrap are protected test provisioning, not production Factory UI
+or worker qualification. The remaining rollback, policy and probation named gates,
+real native Mac execution, final review and protected queue CI are still separate
+requirements; this gate alone does not authorize a freeze.
+
 The Gridbot receiver attestation binds the exact real mutation receipt,
 complete code tree, executable and higher generation. Tampered revision/evidence/
 timestamp/status requests refuse, and Store reopen replays the exact decision.

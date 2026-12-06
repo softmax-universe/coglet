@@ -1244,6 +1244,17 @@ pub async fn exercise(
         Some(&receipt),
         &authority.report().evidence_ref,
     );
+
+    eprintln!("joined native world {world}: applied generation {next}; actual receipt {receipt}");
+    if let Some(clock_session) = durable_clock {
+        // Terminal teardown only: every callback owner must be gone. Never use
+        // historical reports to create replacement authority after finish.
+        drop(signer);
+        drop(authority);
+        drop(operator);
+        evidence_session::finish_applied(clock_session, &mut store, &db, kernel, evidence_label)
+            .await;
+    }
     if std::env::var_os(managed_restart::CHILD_ENV).is_some() {
         let attested = AppliedClient::new(AppliedBinding {
             socket: fixture.join("producer"),
@@ -1251,7 +1262,7 @@ pub async fn exercise(
             principal: "m3-consumer".into(),
             actor: actor.clone(),
             target: target.clone(),
-            ticket: None,
+            ticket: reader.ticket.clone(),
             generation: next,
             commit: scope.candidate.clone(),
             executable_sha256: scope.wasm_sha256.clone(),
@@ -1264,18 +1275,10 @@ pub async fn exercise(
         assert_eq!(attested.result(), current.applied());
         std::fs::write(fixture.join("handoff-applied.json"), serde_json::to_vec(&json!({
             "applied":current.applied(), "operation":operation, "patch":hex::encode(&artifact.patch),
-            "daemon":attested.daemon_instance(), "world":world,
+            "daemon":attested.daemon_instance(), "world":world, "caller":caller,
+            "custody":super::world_restart::retained_custody(&db),
+            "audit":super::world_restart::audit(&db),
         })).unwrap()).unwrap();
-    }
-    eprintln!("joined native world {world}: applied generation {next}; actual receipt {receipt}");
-    if let Some(clock_session) = durable_clock {
-        // Terminal teardown only: every callback owner must be gone. Never use
-        // historical reports to create replacement authority after finish.
-        drop(signer);
-        drop(authority);
-        drop(operator);
-        evidence_session::finish_applied(clock_session, &mut store, &db, kernel, evidence_label)
-            .await;
     }
 }
 
