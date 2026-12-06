@@ -64,6 +64,25 @@ final class MCPProvisioningTests: XCTestCase {
         XCTAssertEqual(emptyJSON["owner"] as? String, owner)
         XCTAssertEqual(emptyJSON["identity"] as? String, surface)
         XCTAssertEqual(emptyJSON["newIdentity"] as? Bool, false)
+        let deployment = try MCPManagedProvisioningTests.deployment()
+        let review = try MCPManagedReview(deployment: deployment, serverIDs: ["gmail"], allowWrites: false)
+        let managed = MCPAppHostConfiguration(managed: review, installed: installed, runtimeUID: 501,
+            teamID: "ABCDEFGHIJ", runDirectory: base, approvalDeadlineNS: 123)
+        let managedData = try JSONEncoder().encode(managed)
+        let payload = try JSONDecoder().decode(MCPManagedProvisioningTests.HostPayload.self, from: managedData)
+        XCTAssertEqual(payload.managedServers, review.authorized.managedServers)
+        XCTAssertEqual(payload.pins, review.authorized.pins)
+        XCTAssertEqual(payload.approvalDeadlineNS, 123)
+        XCTAssertFalse(payload.newIdentity)
+        XCTAssertEqual(payload.identity, surface); XCTAssertEqual(payload.owner, owner)
+        XCTAssertEqual(payload.ledgerDirectory, installed.ledgerDirectory.path)
+        XCTAssertEqual(payload.grants.operations, review.operations.operations)
+        XCTAssertEqual(payload.grants.expires, 300_000_000)
+        XCTAssertTrue(payload.localServers.isEmpty); XCTAssertTrue(payload.localSecretServers.isEmpty)
+        _ = try deployment.authorize(leaseEndpoint: payload.leaseEndpoint, keychainService: payload.keychainService,
+            keychainAccount: payload.keychainAccount, managed: payload.managedServers, local: payload.localServers,
+            secretLocalIDs: payload.localSecretServers, pins: payload.pins)
+        XCTAssertFalse(String(decoding: managedData, as: UTF8.self).contains("api_key"))
         let operations = try MCPAppOperationSelection(allowWrites: false)
         let config = MCPAppHostConfiguration(selection: value, installed: installed, operations: operations,
             executable: base.appendingPathComponent("Server"), runtimeUID: 501, teamID: "ABCDEFGHIJ",

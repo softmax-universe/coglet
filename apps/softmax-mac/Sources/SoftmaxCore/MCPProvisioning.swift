@@ -47,8 +47,8 @@ public struct MCPReviewedSelection: Codable, Equatable, Sendable {
     }
 }
 
-/// Wire-compatible with the executable's private HostConfiguration. Secrets and
-/// managed-server credentials have no representation on this provisioning path.
+/// Wire-compatible with the executable's private HostConfiguration. Provider
+/// secrets and leases have no representation; only signed node Keychain selectors.
 public struct MCPAppHostConfiguration: Encodable {
     public struct Grant: Encodable { public let operations: [String]; public let expires: UInt64 }
     public let identity: String
@@ -66,7 +66,10 @@ public struct MCPAppHostConfiguration: Encodable {
     public let pins: [MCPToolPin]
     public let localServers: [LocalServerConfiguration]
     public let localSecretServers: [String] = []
-    public let managedServers: [String] = []
+    public let managedServers: [MCPManagedServerSelection]
+    public let leaseEndpoint: URL?
+    public let keychainService: String?
+    public let keychainAccount: String?
     /// Production Settings can attach the installer-owned identity with no
     /// backend inventory. Its only grants are the explicitly reviewed metadata reads.
     public init(unconfigured installed: MCPInstalledContext, runtimeUID: UInt32,
@@ -78,7 +81,22 @@ public struct MCPAppHostConfiguration: Encodable {
         grants = Grant(operations: operations.operations, expires: operations.expires)
         self.runtimeUID = runtimeUID; self.teamID = teamID; runtimeSigningIdentifier = "cogletd"
         self.runDirectory = runDirectory.path; ledgerDirectory = installed.ledgerDirectory.path
-        pins = []; localServers = []
+        pins = []; localServers = []; managedServers = []
+        leaseEndpoint = nil; keychainService = nil; keychainAccount = nil
+    }
+
+    public init(managed review: MCPManagedReview, installed: MCPInstalledContext, runtimeUID: UInt32,
+                teamID: String, runDirectory: URL, approvalDeadlineNS: UInt64) {
+        self.approvalDeadlineNS = approvalDeadlineNS
+        identity = installed.surface; owner = installed.coglet
+        installedLedger = installed.ledgerIdentity
+        grants = Grant(operations: review.operations.operations, expires: review.operations.expires)
+        self.runtimeUID = runtimeUID; self.teamID = teamID; runtimeSigningIdentifier = "cogletd"
+        self.runDirectory = runDirectory.path; ledgerDirectory = installed.ledgerDirectory.path
+        pins = review.authorized.pins; localServers = []
+        managedServers = review.authorized.managedServers
+        leaseEndpoint = review.authorized.leaseEndpoint
+        keychainService = review.authorized.keychainService; keychainAccount = review.authorized.keychainAccount
     }
 
     public init(selection: MCPReviewedSelection, installed: MCPInstalledContext,
@@ -90,6 +108,7 @@ public struct MCPAppHostConfiguration: Encodable {
         grants = Grant(operations: operations.operations, expires: operations.expires)
         self.runtimeUID = runtimeUID; self.teamID = teamID; self.runtimeSigningIdentifier = runtimeSigningIdentifier
         self.runDirectory = runDirectory.path; self.ledgerDirectory = installed.ledgerDirectory.path
+        managedServers = []; leaseEndpoint = nil; keychainService = nil; keychainAccount = nil
         pins = selection.pins
         localServers = [.init(id: selection.server.id, executable: executable.path,
                               arguments: [], executableSHA256: selection.server.executableSHA256, environment: [:], artifacts: [])]
