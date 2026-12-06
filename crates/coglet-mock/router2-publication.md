@@ -3,9 +3,8 @@
 This opt-in lane drives the **same five** `conformance/hub2-publication` cases
 against both the reference transport adapter and `coglet-mock::hub`: initial
 deployment, source-tree substitution refusal, rewritten-output pin refusal,
-authenticated rewrite failure, and native gate failure. It is not a replacement
-for `run_router2_conformance.py`, and does not close any of that gate's remaining
-original acceptance groups. In particular it does not qualify installed R3
+authenticated rewrite failure, and native gate failure. It is also run by `run_router2_conformance.py`, which requires it to pass for
+exit 0 and maps it to the remaining original acceptance groups. In particular it does not qualify installed R3
 promotion, paired-native replay, saturation fairness or crash/revocation atomicity.
 
 ## Current qualification status
@@ -30,7 +29,7 @@ distinct terminal error classification or whether the fixture should instead
 qualify queued/retry no-effect semantics. Do not change production merely to fit
 an invented terminal contract, normalize the actual wire response, increase the
 request deadline or silently treat acquisition failure as the intended refusal.
-The original nine pending full-hub groups remain pending in either case.
+Superseded: these cases now back the promoted original groups (router2-conformance.md, "Final promotion"); rewrite/gate failure is verified as the honest queued/retry no-promotion outcome, never an invented terminal code.
 
 ## Real boundaries
 
@@ -209,9 +208,8 @@ issuer then retrying must preserve the identical terminal rejection and complete
 router/device snapshots. Only public assertion summaries and raw forwarding
 logs are exported; no private keys or arbitrary database dumps.
 
-These cases are bounded failure-before-publication proof. They do not promote
-`publish-rewrite-substitution-rejected` or any other original acceptance group;
-that inventory remains unchanged pending complete wire/oracle coverage.
+These cases are bounded failure-before-publication proof and back
+`publish-rewrite-substitution-rejected` in `router2-coverage.json`.
 
 ## Actual rewrite and native gate failure
 
@@ -272,5 +270,4 @@ The actual full hub gate remains the separate required acceptance inventory:
 python3 crates/coglet-mock/run_router2_conformance.py
 ```
 
-A green ten-case publication/refusal composition does not override that gate's
-`INCOMPLETE` exit status or imply full-card approval, CI completion or merge.
+The full gate runs this lane itself and exits 0 only when both pass.

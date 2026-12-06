@@ -1,4 +1,4 @@
-# Router 2.0 conformance integration (incomplete)
+# Router 2.0 conformance integration
 
 Target: current `spec/hub-protocol.md` router **2.0**, per the explicit disposition
 on card `t_01a2084063ee0c84`. Presence 2.1 is separate. This does not restore 1.0
@@ -11,9 +11,9 @@ Run from the repository root:
 The runner builds the test-controls example, invokes the shared language-neutral
 `conformance/run` harness with `router2-conformance.toml`, and checks every exact
 backend/case identity. Failure, error, duplicate, missing case or skip is an error.
-Even if the implemented subset passes, it exits **2 (INCOMPLETE)** while the
-coverage manifest lists any unfinished acceptance. It must not be wired as a
-passing full-conformance CI gate in this state.
+It exits **0** only when the coverage manifest has no pending acceptance and the
+protected publication lane also passes on both backends (see "Final promotion");
+any pending entry or `--no-publication` yields **2 (INCOMPLETE)**.
 
 `conformance/hub2/` is the versioned port. The historical `conformance/hub/` corpus
 is unchanged and is not router 2.0 evidence. The first 18 cases port enrollment,
@@ -525,5 +525,35 @@ Mutation check: removing `hub.cancel` from `scheduler::is_control` fails all fou
 backend/case identities. Qualifies device-side stream admission over raw
 trusted-local transport only; it does not qualify rate-limit windows, the
 two-second unclassified-stream deadline, router-side (device-to-hub) saturation,
-Kernel sender policy or DeviceHandler effects. One pending group remains
-(`signed-patch-build-provenance-replay`).
+Kernel sender policy or DeviceHandler effects.
+
+## Final promotion: protected publication lane and exit 0
+
+No acceptance group is pending: `additional_pending` is `[]` and all 60 legacy
+entries are `implemented`. The four remaining `manage.patch` entries and
+`signed-patch-build-provenance-replay` are qualified by the five
+`conformance/hub2-publication` cases, driven against both the reference hub and
+`coglet-mock::hub` by `run_router2_publication.py`, which the full runner now
+invokes after the hub2 suite (`--publication-evidence-dir` selects a fresh evidence
+directory; default is a new temp dir):
+
+| original identity | qualifying publication-lane case(s) |
+| --- | --- |
+| `git-push-activate` | `protected-initial-deploy` (signed `manage.patch` transfer, `hub.install`, `hub.start`, encrypted running status; removed `hub.git.push` is separately refused by the removed-method cases) |
+| `publish-rewrite-record-and-replay` | `protected-initial-deploy` (original-device WAL step records acquired over encrypted `manage.read`, native `Runtime::replay`) |
+| `publish-rewrite-substitution-rejected` | `protected-source-substitution`, `protected-output-pin-substitution` |
+| `publish-rewrite-failure-no-promotion` | `protected-rewrite-failure`, `protected-gate-failure` |
+| `signed-patch-build-provenance-replay` | `protected-initial-deploy` |
+
+Accounting: publication-lane identities may back several original identities and
+are validated against `conformance/hub2-publication/` (every actual case must be
+referenced, every reference must exist); hub2 identities stay unique against
+`conformance/hub2/`. The runner exits **0** only when the hub2 suite and the
+publication lane both pass on both backends with zero skips. `--no-publication`
+leaves the gate INCOMPLETE (exit 2), never success.
+
+Scope limits are unchanged: tool failure (rewrite/gate) is verified as the honest
+queued/retry no-promotion outcome with unchanged durable state, not an invented
+terminal error code. Trusted-local operator seam; not Kernel sender policy, daemon
+crash recovery, or paired ARM replay. The publication lane needs GitHub access to
+the pinned public qualification artifacts (`COGLET_R3_GITHUB_CLIENT`).

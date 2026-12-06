@@ -113,16 +113,50 @@ class Router2GateTests(unittest.TestCase):
     def test_full_legacy_inventory_and_explicit_pending(self):
         active, pending = gate.inventory()
         self.assertEqual(len(active), 147)
-        self.assertEqual(len(pending), 5)
+        self.assertEqual(pending, [])  # full acceptance: nothing pending
         self.assertIn("original-actor-ticket-receipt-reopen", active)
         self.assertNotIn("original-actor-ticket-receipt-reopen", pending)
         self.assertNotIn("queue-backpressure", pending)
         self.assertNotIn("inbox-boundary-queued", pending)
         for migrated in ("pause-single-step", "single-step-requires-pause", "lifecycle-start-stop"):
             self.assertNotIn(migrated, pending)
-        self.assertIn("git-push-activate", pending)
+        self.assertNotIn("git-push-activate", pending)
         self.assertNotIn("all-method-positive-relay-and-exact-grants", pending)
         self.assertNotIn("presence-2.1", pending)
+
+    def test_publication_lane_promotes_every_remaining_group_with_no_skip_path(self):
+        data = json.loads((HERE / "router2-coverage.json").read_text())
+        self.assertEqual(data["additional_pending"], [])
+        self.assertTrue(all(r["status"] == "implemented" for r in data["legacy_cases"].values()))
+        lane = gate.publication_lane_cases(data)
+        self.assertEqual(lane, sorted(p.stem for p in (ROOT / "conformance/hub2-publication").glob("*.json")))
+        self.assertEqual(len(lane), 5)
+        for name in ("git-push-activate", "publish-rewrite-failure-no-promotion",
+                     "publish-rewrite-record-and-replay", "publish-rewrite-substitution-rejected"):
+            self.assertEqual(data["legacy_cases"][name]["lane"], "hub2-publication")
+        self.assertEqual(data["additional_implemented"]["signed-patch-build-provenance-replay"], ["protected-initial-deploy"])
+        # The publication lane and the hub2 suite are disjoint accounting domains.
+        self.assertTrue(set(lane).isdisjoint(gate.inventory()[0]))
+        import run_router2_publication as publication
+        self.assertEqual(sorted(publication.CASES), lane)
+
+    def test_publication_lane_inventory_drift_is_rejected(self):
+        from unittest.mock import patch
+        original = json.loads((HERE / "router2-coverage.json").read_text())
+        mutants = []
+        mutant = copy.deepcopy(original)
+        mutant["legacy_cases"]["publish-rewrite-substitution-rejected"]["additional_replacements"] = []
+        mutants.append(mutant)  # a real lane case is no longer referenced
+        mutant = copy.deepcopy(original)
+        mutant["additional_implemented"]["signed-patch-build-provenance-replay"] = []
+        mutants.append(mutant)  # fine only if still referenced elsewhere: initial-deploy remains via legacy rows
+        for index, mutant in enumerate(mutants):
+            with self.subTest(index=index), patch.object(gate.json, "loads", return_value=mutant):
+                if index == 0:
+                    with self.assertRaises(ValueError):
+                        gate.publication_lane_cases(mutant)
+                else:
+                    self.assertEqual(len(gate.publication_lane_cases(mutant)), 5)
 
     def test_inventory_rejects_status_replacement_and_group_identity_drift(self):
         from unittest.mock import patch
@@ -170,7 +204,9 @@ class Router2GateTests(unittest.TestCase):
             mutant["additional_implemented"] = value
             mutants.append(mutant)
         for edit in (lambda m: m["additional_pending"].append(group),
-                     lambda m: m["additional_pending"].pop()):
+                     lambda m: m["additional_implemented"].pop("signed-patch-build-provenance-replay"),
+                     lambda m: m["legacy_cases"]["git-push-activate"].update(replacement="protected-nonexistent"),
+                     lambda m: m["legacy_cases"]["publish-rewrite-failure-no-promotion"].pop("additional_replacements")):
             mutant = copy.deepcopy(original)
             edit(mutant)
             mutants.append(mutant)
@@ -385,9 +421,8 @@ class Router2GateTests(unittest.TestCase):
         active, pending = gate.inventory()
         self.assertTrue(set(names) <= set(active))
         self.assertNotIn("removed-method-and-version-refusal", pending)
-        # Removed-Git vectors belong to this group, never a
-        # shortcut to mark the legacy activation/publication acceptance done.
-        self.assertIn("git-push-activate", pending)
+        # Removed-Git vectors are refusals; activation is qualified by the protected lane.
+        self.assertNotIn("git-push-activate", pending)
         re_enroll = json.loads((ROOT / "conformance/hub2/refusal-version-reenroll-obsolete.json").read_text())
         requests = [s["send"] for s in re_enroll["steps"] if "send" in s]
         self.assertEqual([s["method"] for s in requests],
@@ -449,7 +484,7 @@ class Router2GateTests(unittest.TestCase):
         for legacy in ("fetch-published-identical", "fetch-published-older", "fetch-published-equal-conflict", "fetch-published-catch-up"):
             self.assertNotIn(legacy, pending)
         for name in ("git-push-activate", "signed-patch-build-provenance-replay"):
-            self.assertIn(name, pending)
+            self.assertNotIn(name, pending)
         self.assertNotIn("queued-revocation-and-crash-atomicity", pending)
         self.assertNotIn("saturated-stream-control-fairness", pending)
 

@@ -5,11 +5,15 @@ import argparse
 import json
 import os
 import subprocess
+import sys
+import tempfile
 import xml.etree.ElementTree as ET
 
 ROOT = Path(__file__).resolve().parents[2]
 HERE = Path(__file__).resolve().parent
 BACKENDS = ("router2-reference", "router2-mock")
+PUBLICATION_LANE = "hub2-publication"
+PUBLICATION_GROUP = "signed-patch-build-provenance-replay"
 ADDITIONAL_ACCEPTANCE = frozenset((
     "all-method-positive-relay-and-exact-grants", "original-actor-ticket-receipt-reopen",
     "queued-revocation-and-crash-atomicity", "saturated-stream-control-fairness",
@@ -29,8 +33,28 @@ def verify_report(report, expected):
     return len(cases)
 
 
+def publication_lane_cases(data):
+    """Protected publication-lane identities referenced by the coverage inventory."""
+    refs = []
+    for row in data["legacy_cases"].values():
+        if row.get("lane") == PUBLICATION_LANE:
+            refs += [row["replacement"], *row.get("additional_replacements", [])]
+    actual = {p.stem for p in (ROOT / "conformance" / PUBLICATION_LANE).glob("*.json")}
+    # Publication identities are shared by several original groups, so duplicates are
+    # allowed here only; every one must exist and every actual case must be referenced.
+    groups = data["additional_implemented"]
+    if not isinstance(groups, dict) or any(not isinstance(v, list) for v in groups.values()):
+        raise ValueError("additional_implemented must map groups to case lists")
+    publication = {n for names in groups.values() for n in names if n in actual}
+    publication |= set(refs)
+    if not publication or publication != actual or not set(refs) <= actual:
+        raise ValueError("publication-lane inventory does not match conformance/hub2-publication")
+    return sorted(publication)
+
+
 def inventory():
     data = json.loads((HERE / "router2-coverage.json").read_text())
+    publication = set(publication_lane_cases(data))
     entries = data["legacy_cases"]
     legacy = {p.stem for p in (ROOT / "conformance/hub").glob("*.json")}
     if set(entries) != legacy or len(entries) != 60:
@@ -52,11 +76,14 @@ def inventory():
         raise ValueError("additional acceptance inventory drift")
     group_cases = []
     for group, cases in implemented.items():
-        if (not isinstance(cases, list) or not cases
-                or any(not isinstance(n, str) or not n for n in cases)):
+        cases = [n for n in cases if n not in publication] if isinstance(cases, list) else cases
+        if (not isinstance(cases, list) or any(not isinstance(n, str) or not n for n in cases)):
             raise ValueError(f"invalid implemented additional group {group}")
+        if not cases and group != PUBLICATION_GROUP:
+            raise ValueError(f"empty implemented additional group {group}")
         group_cases.extend(cases)
-    replacements = [row["replacement"] for row in entries.values() if row["status"] == "implemented"]
+    replacements = [row["replacement"] for row in entries.values()
+                    if row["status"] == "implemented" and row["replacement"] not in publication]
     supplemental = data.get("supplemental_cases", [])
     if not isinstance(supplemental, list) or any(not isinstance(n, str) or not n for n in supplemental):
         raise ValueError("invalid supplemental acceptance identities")
@@ -76,8 +103,13 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--no-build", action="store_true", help="reuse wire peers; Cargo still pins the lifecycle test executable")
     parser.add_argument("--junit", type=Path, default=ROOT / "target/router2-conformance.xml")
+    parser.add_argument("--publication-evidence-dir", type=Path, default=None,
+                        help="fresh directory for the protected publication lane (must not exist; default: new temp dir)")
+    parser.add_argument("--no-publication", action="store_true",
+                        help="skip the protected publication lane; the gate is then INCOMPLETE, never success")
     args = parser.parse_args()
     expected, pending = inventory()
+    publication = publication_lane_cases(json.loads((HERE / "router2-coverage.json").read_text()))
     env = {**os.environ, "CARGO_INCREMENTAL": "0", "CARGO_PROFILE_DEV_DEBUG": "0", "CARGO_PROFILE_TEST_DEBUG": "0"}
     if not args.no_build:
         subprocess.run(["cargo", "build", "--locked", "-j", "2", "-p", "coglet-mock", "-p", "coglet-runtime", "--features", "coglet-mock/test-controls", "--example", "router2_conformance_peer", "--example", "router2_patch_peer", "--example", "router2_tail_peer", "--example", "router2_manage_peer", "--example", "router2_refusal_peer", "--example", "router2_installed_peer", "--example", "router2_saturation_peer"], cwd=ROOT, env=env, check=True)
@@ -107,6 +139,17 @@ def main():
     subprocess.run([str(ROOT / "conformance/run"), "--registry", str(HERE / "router2-conformance.toml"), "--junit", str(args.junit)], cwd=ROOT, env=env, check=True)
     count = verify_report(args.junit, expected)
     print(f"Router 2.0 implemented subset: {count} exact backend/case identities passed; zero skips.", flush=True)
+    if args.no_publication:
+        pending = pending + [f"{PUBLICATION_LANE} (not run)"]
+    else:
+        # Real protected CI acquisition, signed patch install and provenance replay on both backends.
+        sys.path.insert(0, str(HERE))
+        import run_router2_publication as lane
+        if sorted(lane.CASES) != publication:
+            raise ValueError("publication runner cases drifted from the coverage inventory")
+        evidence = args.publication_evidence_dir or Path(tempfile.mkdtemp(prefix="router2-publication-")) / "evidence"
+        pub_count = lane.run(evidence)
+        print(f"Router 2.0 protected publication lane: {pub_count} exact backend/case identities passed; zero skips.", flush=True)
     if pending:
         print(f"INCOMPLETE: {len(pending)} legacy migrations/additional acceptance groups remain: " + ", ".join(pending), flush=True)
         return 2
