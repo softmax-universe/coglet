@@ -20,9 +20,12 @@ fn fixture() -> (TestDir, Authority, EndpointId, EndpointId, [String; 2]) {
         .duration_since(std::time::UNIX_EPOCH)
         .unwrap()
         .as_nanos();
-    let dir = TestDir(
-        std::env::temp_dir().join(format!("browser-delegation-{}-{nonce}", std::process::id())),
-    );
+    static NEXT: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
+    let serial = NEXT.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+    let dir = TestDir(std::env::temp_dir().join(format!(
+        "browser-delegation-{}-{nonce}-{serial}",
+        std::process::id()
+    )));
     std::fs::create_dir(&dir.0).unwrap();
     let a = Authority::open(dir.path().join("authority.sqlite")).unwrap();
     AcceptedRefStore::new(a.clone()).unwrap();
