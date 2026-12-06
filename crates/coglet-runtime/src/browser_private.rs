@@ -136,6 +136,70 @@ impl RuntimeService {
         Ok(())
     }
 
+    /// The authenticated browser outcome is retained as audit even when this
+    /// check fails. Only a CURRENT exact-origin execution grant may materialize
+    /// its private snapshot into the consumer's staged inbox.
+    pub(super) fn browser_private_receipt_allowed(
+        &self,
+        work: &crate::browser_work::BrowserAdmission,
+        operation: &str,
+        outcome: &Value,
+        now: u64,
+    ) -> bool {
+        let checked = (|| -> Result<()> {
+            self.require_managed_running()?;
+            let id = work.request["request"].as_str().ok_or_else(denied)?;
+            let grant = self
+                .state
+                .browser_custody
+                .private_execution
+                .get(id)
+                .ok_or_else(denied)?;
+            let (_, revision, generation) = self.managed_patch_basis()?;
+            if !cfg!(feature = "private-ownership-foundation")
+                || grant.revoked
+                || self.code_pending()
+                || grant.kind != crate::browser_work::BrowserPrivateAuthorityKind::Execution
+                || revision != grant.registration.revision
+                || generation != grant.registration.code_generation
+                || digest(&cbor(&self.managed_code_history()?)?)
+                    != grant.registration.history_digest
+                || self.state.runtime.manifest["id"] != grant.registration.binding.browser_executor
+                || grant.router_source != work.config.router_source
+                || grant.router_epoch != work.router_epoch
+                || grant.browser_epoch != work.browser_epoch
+                || Some(&grant.instance) != self.policy_instance.as_ref()
+                || grant.registration != work.registration
+                || grant.request_digest != work.request_digest
+                || grant.correlation != work.correlation
+                || grant.router_epoch != self.surface_epoch(&grant.router_source)
+                || grant.browser_epoch
+                    != self.surface_epoch(&work.registration.binding.browser_adapter)
+                || now < grant.approved_at
+                || work.request["deadline"].as_u64().is_none_or(|d| now >= d)
+                || self
+                    .state
+                    .runtime
+                    .files
+                    .files()
+                    .get("/code/browser-work/config.json")
+                    .is_none_or(|encoded| digest(encoded.as_bytes()) != grant.config_sha256)
+            {
+                return Err(denied());
+            }
+            if operation == "browser.open"
+                && outcome["status"] == "succeeded"
+                && !outcome["result"]["url"]
+                    .as_str()
+                    .is_some_and(|url| work.config.permits(url))
+            {
+                return Err(denied());
+            }
+            Ok(())
+        })();
+        checked.is_ok()
+    }
+
     /// Durable fence FIRST; cancel/reset is the caller's subsequent cleanup.
     /// Revoked grants remain tombstones; no regrant or replacement is permitted.
     /// Existing immutable receipts/private evidence are deliberately retained.

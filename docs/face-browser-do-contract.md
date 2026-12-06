@@ -191,7 +191,10 @@ consumer, adapter/router sessions and epochs, and the exact configured origin
 policy. The grant lives only in the existing runtime WAL, with a bounded
 128-request ledger and no eviction/regrant of tombstoned IDs. Configuration or
 signed installation alone cannot create it. Absent consent denies assignment
-admission; the current grant is checked again at each actual effect write poll.
+admission; the current grant is checked again at each actual effect write poll
+and before an authenticated browser outcome materializes private snapshot bytes
+into the consumer's inbox. Out-of-scope or revoked outcomes remain local audit
+facts and cannot become private guest input.
 `revoke_browser_private_execution` durably fences before cancellation, retains
 local evidence and cannot be undone by an identical original-ID retry.
 

@@ -645,7 +645,13 @@ impl RuntimeService {
         };
         let publish = publish
             && dispatch.browser_work.as_ref().is_none_or(|w| {
-                !dispatch.stopped
+                #[cfg(feature = "device")]
+                let private_current =
+                    self.browser_private_receipt_allowed(w, operation, &event["payload"], now);
+                #[cfg(not(feature = "device"))]
+                let private_current = false;
+                private_current
+                    && !dispatch.stopped
                     && w.request["deadline"].as_u64().is_some_and(|d| now < d)
                     && self
                         .state

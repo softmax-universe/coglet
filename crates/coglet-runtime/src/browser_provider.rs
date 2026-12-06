@@ -246,7 +246,13 @@ fn provider_frames(destination: &BrowserProviderDestination, output: Value) -> R
     Ok(frames)
 }
 
+#[cfg(not(unix))]
+fn websocket_text(_: &[u8]) -> Result<Vec<u8>> {
+    Err("unavailable".into())
+}
+
 /// RFC6455 masked client text frame. Fresh mask per frame, no provider secrets.
+#[cfg(unix)]
 fn websocket_text(bytes: &[u8]) -> Result<Vec<u8>> {
     if bytes.len() > 32_000 {
         return Err(denied());

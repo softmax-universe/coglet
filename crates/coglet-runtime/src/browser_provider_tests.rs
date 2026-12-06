@@ -1,6 +1,75 @@
 //! Final-writer tests use actual nonblocking local sockets, never deployment
 //! credentials, browser enrollment, TLS/provider acceptance or native activation.
 use super::*;
+
+#[test]
+fn browser_provider_denial_releases_only_fixed_public_failure_once() {
+    let mut f = ResultFixture::new("succeeded", success());
+    f.report();
+    let id = "1".repeat(32);
+    let action = "7".repeat(32);
+    let fallback = "8".repeat(32);
+    let d = destination("openai");
+    assert!(
+        f.fixture
+            .service
+            .prepare_browser_provider_result(&f.speech, &id, &action, &d, 999)
+            .is_err()
+    );
+    f.fixture
+        .service
+        .reject_browser_result_disclosure(&f.speech, &id, &action, 999)
+        .unwrap();
+    // Component fixture substitutes the compiled Face's subsequent committed
+    // fixed-failure intent; compiled original-call behavior has its own suite.
+    let mut next = f.fixture.service.state.clone();
+    let mut failure = next.runtime.pending_actions[&action].clone();
+    failure["id"] = json!(fallback);
+    failure["args"]["status"] = json!("failed");
+    failure["args"]["value"] =
+        json!({"code":"permission_denied","message":"work failed","retryable":false});
+    next.runtime
+        .pending_actions
+        .insert(fallback.clone(), failure);
+    f.fixture.service.commit_dispatch(next).unwrap();
+    let mut a = f
+        .fixture
+        .service
+        .prepare_browser_provider_permission_failure(&f.speech, &id, &fallback, &d, 999)
+        .unwrap();
+    let (mut writer, mut reader) = SocketWriter::new(d);
+    let mut cx = Context::from_waker(Waker::noop());
+    assert!(matches!(
+        f.fixture
+            .service
+            .poll_browser_provider_result(&f.speech, &mut a, &mut writer, 999, &mut cx)
+            .unwrap(),
+        Poll::Ready(Ok(true))
+    ));
+    let mut bytes = [0; 2048];
+    let n = reader.read(&mut bytes).unwrap();
+    let frames = decode_frames(&bytes[..n]);
+    let output: Value =
+        serde_json::from_str(frames[0]["item"]["output"].as_str().unwrap()).unwrap();
+    assert_eq!(
+        output,
+        json!({"status":"failed","value":{"code":"permission_denied","message":"work failed","retryable":false}})
+    );
+    assert!(
+        f.fixture
+            .service
+            .prepare_browser_provider_permission_failure(
+                &f.speech,
+                &id,
+                &fallback,
+                writer.destination(),
+                999
+            )
+            .is_err()
+    );
+    assert!(f.fixture.service.browser_report_receipt(&id).is_ok());
+}
+
 use crate::browser_work::{BrowserProviderDestination, BrowserProviderWriter};
 use std::{
     io::{Read, Write},

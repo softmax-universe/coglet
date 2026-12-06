@@ -193,6 +193,7 @@ pub struct BrowserProviderDestination {
     pub call: String,
     pub connection: String,
 }
+#[cfg(feature = "device")]
 impl BrowserProviderDestination {
     pub(crate) fn valid(&self) -> bool {
         let endpoint = match self.provider.as_str() {
