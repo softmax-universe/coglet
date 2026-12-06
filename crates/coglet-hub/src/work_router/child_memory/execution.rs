@@ -165,13 +165,15 @@ impl Store {
     /// Trusted embedding must own the exact installed child WAL and execute its
     /// reviewed command once. Callback must validate committed/no-external-effects
     /// guest output, replay the complete WAL with the approved compiled engine and
-    /// return its observed final pin, never a caller-supplied receipt. No Store or
+    /// return its observed final pin, exact completed RuntimeService and permanent
+    /// protected-root custody K. The original service/root must remain exclusive;
+    /// no replacement service or released/reacquired namespace. No Store or
     /// Authority reentry, network/provider I/O or private result export is permitted.
     /// Invoke the supplied same-writer check after every blocking preparation and
     /// immediately before guest execution, replay or private observation. A check
     /// is not an authorization lease. Failure leaves the original begin unresolved.
     #[allow(clippy::too_many_arguments)]
-    pub unsafe fn work_child_memory_run(
+    pub unsafe fn work_child_memory_run<K>(
         &mut self,
         installed: MemoryChildInstalled,
         parent: &Witness,
@@ -179,8 +181,10 @@ impl Store {
         request: &Value,
         authority: bool,
         clock: impl Fn() -> MemoryChildClock,
-        run: impl FnOnce(&dyn Fn() -> Result<()>) -> Result<RuntimePin>,
-    ) -> Result<()> {
+        run: impl FnOnce(
+            &dyn Fn() -> Result<()>,
+        ) -> Result<(RuntimePin, coglet_runtime::RuntimeService, K)>,
+    ) -> Result<MemoryChildRuntime<K>> {
         let execution = installed.execution;
         let clock = monotonic(clock);
         {
@@ -213,7 +217,7 @@ impl Store {
             phase(&tx, child, &binding.plan, 2)
         };
         check()?;
-        let pin = run(&check)?;
+        let (pin, service, custody) = run(&check)?;
         check()?;
         live(&tx, &execution, parent, child, request, authority, clock())?;
         memory::actor_session::transition_tx(
@@ -236,6 +240,9 @@ impl Store {
             return Err(Error::Denied);
         }
         super::receipt::record_in(&tx, &execution, &completed)?;
+        let owner = super::current::finish_in(
+            &tx, service, custody, &completed, parent, child, request, authority, &clock,
+        )?;
         audit(
             &tx,
             json!({"method":"work.child.memory.runtime","request":execution.attempt.request,"target":child.target,"operation_id":binding.plan.intent.id,"outcome":"completed-locally"}),
@@ -243,6 +250,6 @@ impl Store {
         live(&tx, &execution, parent, child, request, authority, clock())?;
         clocks(&tx, request, &binding.plan, clock(), false)?;
         tx.commit()?;
-        Ok(())
+        Ok(owner)
     }
 }

@@ -962,3 +962,164 @@ fn compiled_child_receipt_insert_failure_never_reconciles_or_retries_uncertain_e
     assert_eq!(seq(&f), 2);
     assert_eq!(count(&f, "work_memory_child_receipts_v1"), 0);
 }
+#[test]
+fn compiled_child_retained_runtime_owns_original_locks_and_rechecks_before_observation() {
+    let _guard = NATIVE.lock().unwrap_or_else(|e| e.into_inner());
+    for kind in ["recall", "ask", "remember"] {
+        for mode in [
+            "valid",
+            "parent-revoke",
+            "child-revoke",
+            "query-revoke",
+            "missing-clock",
+            "post-observation-expiry",
+        ] {
+            let f = Fixture::new();
+            f.actor_seed();
+            f.store()
+                .memory_provision_grant(&f.write_grant(), Some(10))
+                .unwrap();
+            let parent = parent(&f);
+            let request = super::work_executor::claim_for(
+                &f,
+                &parent,
+                &"d5".repeat(16),
+                if kind == "remember" {
+                    "synthetic child blue moon note"
+                } else {
+                    "blue moon"
+                },
+                kind,
+            );
+            let root = path(&f);
+            let entry =
+                unsafe { ChildWorkEntry::authenticated(&parent, &request, true, 900_000, &now) };
+            let protected = unsafe { ProtectedRoot::open(&root).unwrap() };
+            let mut owner = if kind == "remember" {
+                entry.execute_remember_initial_retained(
+                    f.store(),
+                    protected,
+                    &f.w,
+                    &f.template,
+                    &Index::build(1, f.records.clone()).unwrap(),
+                    &"e5".repeat(16),
+                    90,
+                    write(&f),
+                    &digest(&f.wasm),
+                )
+            } else {
+                entry.execute_initial_retained(
+                    f.store(),
+                    protected,
+                    &f.w,
+                    plan(&f, kind),
+                    &digest(&f.wasm),
+                )
+            }
+            .unwrap();
+            let wal = slot(&f, &root);
+            let before = std::fs::read(&wal).unwrap();
+            assert!(
+                unsafe { ProtectedRoot::open(&root) }.is_err(),
+                "{kind}/{mode}: permanent root still held"
+            );
+            assert!(
+                DurableStore::open_completed(&wal).is_err(),
+                "{kind}/{mode}: actual original WAL owner held"
+            );
+            assert!(
+                f.store()
+                    .work_child_memory_current_check(
+                        &mut owner, &parent, &f.w, &request, true, &now
+                    )
+                    .is_ok()
+            );
+            match mode {
+                "parent-revoke" | "child-revoke" => {
+                    Authority::open(f.root.path().join("kernel.db"))
+                        .unwrap()
+                        .revoke_delegation(
+                            parent.hub,
+                            if mode == "parent-revoke" {
+                                &parent.target
+                            } else {
+                                &f.w.target
+                            },
+                        )
+                        .unwrap()
+                }
+                "query-revoke" => {
+                    f.store()
+                        .memory_revoke_grant(&f.access, 2, Some(11))
+                        .unwrap();
+                }
+                _ => {}
+            }
+            let samples = std::cell::Cell::new(0);
+            let clock = || {
+                samples.set(samples.get() + 1);
+                if mode == "missing-clock" {
+                    return MemoryChildClock::default();
+                }
+                if mode == "post-observation-expiry" && samples.get() >= 2 {
+                    return MemoryChildClock {
+                        child_logical_us: Some(900_000),
+                        ..now()
+                    };
+                }
+                now()
+            };
+            assert_eq!(
+                f.store()
+                    .work_child_memory_current_check(
+                        &mut owner, &parent, &f.w, &request, true, &clock
+                    )
+                    .is_ok(),
+                mode == "valid",
+                "{kind}/{mode}"
+            );
+            if mode == "post-observation-expiry" {
+                assert_eq!(samples.get(), 2);
+            }
+            assert_eq!(
+                std::fs::read(&wal).unwrap(),
+                before,
+                "{kind}/{mode}: observation has no WAL effect"
+            );
+            assert_eq!(seq(&f), 3);
+            assert!(unsafe { ProtectedRoot::open(&root) }.is_err());
+            drop(owner);
+            let protected = unsafe { ProtectedRoot::open(&root).unwrap() };
+            let durable = DurableStore::open_completed(&wal).unwrap();
+            assert_eq!(durable.records().len(), 1);
+            drop(durable);
+            assert_eq!(std::fs::read(&wal).unwrap(), before);
+            let retry = if kind == "remember" {
+                entry.execute_remember_initial_retained(
+                    f.store(),
+                    protected,
+                    &f.w,
+                    &f.template,
+                    &Index::build(1, f.records.clone()).unwrap(),
+                    &"e5".repeat(16),
+                    90,
+                    write(&f),
+                    &digest(&f.wasm),
+                )
+            } else {
+                entry.execute_initial_retained(
+                    f.store(),
+                    protected,
+                    &f.w,
+                    plan(&f, kind),
+                    &digest(&f.wasm),
+                )
+            };
+            assert!(
+                retry.is_err(),
+                "owner loss is not permission to retry/adopt original command"
+            );
+            assert_eq!(std::fs::read(&wal).unwrap(), before);
+        }
+    }
+}

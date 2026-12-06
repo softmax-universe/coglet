@@ -17,6 +17,7 @@ import subprocess
 
 ROOT = Path(__file__).resolve().parents[2]
 COMPILED = {
+    "child_work::compiled_child_retained_runtime_owns_original_locks_and_rechecks_before_observation",
     'child_work::compiled_fresh_child_never_resets_or_adopts_existing_original_session',
     'child_work::compiled_child_completed_history_refuses_fresh_same_target_work_after_parent_revoke',
     'child_work::compiled_independent_child_remember_recall_replay_and_no_parent_success',

@@ -86,8 +86,8 @@ operation Witnesses. Its
 read-only history loading, derivation and new actor admission share ONE writer;
 there is no persisted planning-only credential or check/admit gap. Existing
 WALs/code/seed are unchanged, and the next epoch uses a fresh exclusive WAL.
-NEW write-only remember continuation, aborted history, live runtime ownership,
-provider composition and installed routing remain unqualified. The compiled
+NEW write-only remember continuation, aborted history, integrated provider
+composition and installed routing remain unqualified. The compiled
 continuation returns only `()`.
 
 Original local completion now persists an immutable receipt in the SAME commit
@@ -108,6 +108,23 @@ transaction `receipt::authorize_in` must be joined with actual owned runtime and
 provider/disclosure gates at every real poll/materialization. It opens no nested
 writer and accepts no foreign callback/cached observation as authority. No
 installed serving guard or parent-success guard is relaxed by this local seam.
+
+The distinct `MemoryChildRuntime<K>` is a move-only owner of the actual original
+completed RuntimeService and the embedding's continuously held protected-root
+custody. Only the original run can create it, after full compiled WAL replay,
+existing-only reopen and independent current-service trace observation in the
+same completion writer. The service is private, has no execution/result accessor,
+and drops before root custody. The runner's `*_retained` entries return this owner;
+old `()` wrappers immediately retire it. Receipt lookup cannot reconstruct it.
+Its crate-private `authorize_in` checks original receipt/parent/child/full union,
+observes the actual held service and compares the complete original final pin,
+then freshly checks both clocks/authorities AGAIN in the supplied transaction.
+The local Store wrapper returns no bytes or reusable observation. This concrete
+current-runtime component is NOT the provider/transport join or a publication
+lease; the provider owner must retain it across every actual Pending wake and
+compose its own disclosure, Work cancellation/retirement and syscall gates in
+that SAME writer. No foreign observation callback is accepted by this core.
+
 Parent and child logical epochs/deadlines remain independent. Both Witnesses
 must use ONE trusted Unix observation at the sole Store/Authority receiver per
 sample: its pre-existing global Unix high-water cannot accept separate wall-clock

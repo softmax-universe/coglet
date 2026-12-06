@@ -3,6 +3,8 @@
 //! No configuration or installed serving path calls this opt-in Store API yet.
 use super::*;
 mod continuation;
+mod current;
+pub use current::MemoryChildRuntime;
 mod execution;
 pub(crate) mod receipt;
 pub use receipt::MemoryChildReceipt;

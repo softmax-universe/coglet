@@ -67,7 +67,7 @@ pub(super) fn record_in(
 }
 
 #[allow(clippy::too_many_arguments)]
-fn original_in(
+pub(super) fn original_in(
     tx: &Transaction<'_>,
     parent: &Witness,
     child: &Witness,

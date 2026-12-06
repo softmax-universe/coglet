@@ -1,6 +1,8 @@
 //! Independently authenticated child execution; no result bytes or parent success.
 use super::*;
-use coglet_hub::work_router::{MemoryChildAttempt, MemoryChildClock, MemoryChildPlan};
+use coglet_hub::work_router::{
+    MemoryChildAttempt, MemoryChildClock, MemoryChildPlan, MemoryChildRuntime,
+};
 
 // Preparation may block/compile. Authorization before it is not a lease to use
 // its result: sample again immediately before the actual replay callback.
@@ -109,6 +111,34 @@ impl<'a> ChildWorkEntry<'a> {
         write: ActorWriteInput,
         approved_guest: &str,
     ) -> Result<()> {
+        self.execute_remember_initial_retained(
+            store,
+            root,
+            child,
+            template,
+            index,
+            id,
+            deadline_unix_s,
+            write,
+            approved_guest,
+        )
+        .map(drop)
+    }
+
+    /// Retain the actual original write-only completed runtime and root lease.
+    #[allow(clippy::too_many_arguments)]
+    pub fn execute_remember_initial_retained(
+        &self,
+        store: Store,
+        root: ProtectedRoot,
+        child: &Witness,
+        template: &Value,
+        index: &Index,
+        id: &str,
+        deadline_unix_s: u64,
+        write: ActorWriteInput,
+        approved_guest: &str,
+    ) -> Result<MemoryChildRuntime<ProtectedRoot>> {
         ensure!(
             self.request["kind"] == "remember" && write.grant_generation > 0,
             "remember actor write required"
@@ -126,7 +156,7 @@ impl<'a> ChildWorkEntry<'a> {
             Some(vec![generation]),
             true,
         )?;
-        self.execute_initial(store, root, child, plan, approved_guest)
+        self.execute_initial_retained(store, root, child, plan, approved_guest)
     }
 
     /// Execute a FRESH epoch-zero child once. No private result, Session handle,
@@ -134,12 +164,27 @@ impl<'a> ChildWorkEntry<'a> {
     /// Existing installed sessions cannot be reset/adopted by this entry.
     pub fn execute_initial(
         &self,
+        store: Store,
+        root: ProtectedRoot,
+        child: &Witness,
+        plan: QueryPlan,
+        approved_guest: &str,
+    ) -> Result<()> {
+        self.execute_initial_retained(store, root, child, plan, approved_guest)
+            .map(drop)
+    }
+
+    /// Retain the actual original completed runtime and permanent root lease.
+    /// No loader/reconstruction, private result or provider authority. Drop of
+    /// this move-only owner retires the service before releasing the root.
+    pub fn execute_initial_retained(
+        &self,
         mut store: Store,
         root: ProtectedRoot,
         child: &Witness,
         mut plan: QueryPlan,
         approved_guest: &str,
-    ) -> Result<()> {
+    ) -> Result<MemoryChildRuntime<ProtectedRoot>> {
         self.matches(&plan)?;
         ensure!(plan.actor_generations.is_some(), "actor plan required");
         ensure!(plan.epoch == 0 && plan.parent.is_none(), "fresh child only");
@@ -173,13 +218,28 @@ impl<'a> ChildWorkEntry<'a> {
     #[allow(clippy::too_many_arguments)]
     pub fn execute_continuation(
         &self,
-        mut store: Store,
+        store: Store,
         root: ProtectedRoot,
         child: &Witness,
         head: SessionHead,
         req: ContinuationRequest,
         approved_guest: &str,
     ) -> Result<()> {
+        self.execute_continuation_retained(store, root, child, head, req, approved_guest)
+            .map(drop)
+    }
+
+    /// Retain the NEW original child runtime over verified completed history.
+    #[allow(clippy::too_many_arguments)]
+    pub fn execute_continuation_retained(
+        &self,
+        mut store: Store,
+        root: ProtectedRoot,
+        child: &Witness,
+        head: SessionHead,
+        req: ContinuationRequest,
+        approved_guest: &str,
+    ) -> Result<MemoryChildRuntime<ProtectedRoot>> {
         ensure!(
             matches!(self.request["kind"].as_str(), Some("ask" | "recall"))
                 && self.request["text"] == req.query
@@ -344,7 +404,7 @@ impl<'a> ChildWorkEntry<'a> {
         binding: MemoryChildPlan,
         attempt: MemoryChildAttempt,
         receipts: Vec<WriteReceipt>,
-    ) -> Result<()> {
+    ) -> Result<MemoryChildRuntime<ProtectedRoot>> {
         let pin = binding.session.runtime;
         let execution = store.work_child_memory_consume(
             attempt,
@@ -404,71 +464,84 @@ impl<'a> ChildWorkEntry<'a> {
         // SAFETY: exact retained service is exclusively owned. One compiled step
         // and complete compiled WAL replay run under the combined Store writer.
         unsafe {
-            store.work_child_memory_run(
-                installed_custody,
-                self.parent,
-                child,
-                self.request,
-                self.authority,
-                self.clock,
-                |check| {
-                    let engine = || {
-                        NativeEngine::new(
-                            plan.wasm.clone(),
-                            &plan.setup["manifest"]["budgets"],
-                            32000000,
-                            262144,
-                        )
-                        .map_err(|_| coglet_hub::Error::Denied)
-                    };
-                    let result = checked_preparation(check, engine, |mut engine| {
-                        service
-                            .run_next(&plan.setup["inputs"], &mut engine)
-                            .map_err(|_| coglet_hub::Error::Denied)?
-                            .ok_or(coglet_hub::Error::Denied)
-                    })?;
-                    check()?;
-                    if result["journal"]["status"] != "committed"
-                        || !result["journal"]["calls"]
-                            .as_array()
-                            .is_some_and(|c| c.is_empty())
-                    {
-                        return Err(coglet_hub::Error::Denied);
-                    }
-                    check()?;
-                    let after = Runner::observe(&mut service, &plan)
-                        .map_err(|_| coglet_hub::Error::Denied)?;
-                    // Release the runtime's WAL flock only after retaining its exact
-                    // final pin, then reopen completed bytes without truncation.
-                    drop(service);
-                    check()?;
-                    let durable = coglet_runtime::DurableStore::open_completed(&wal)
-                        .map_err(|_| coglet_hub::Error::Denied)?;
-                    let mut replay = Runtime::from_fixture(&plan.setup)
-                        .map_err(|_| coglet_hub::Error::Denied)?;
-                    check()?;
-                    let hashes = checked_preparation(check, engine, |mut engine| {
-                        replay
-                            .replay(durable.records(), &mut engine)
+            store
+                .work_child_memory_run(
+                    installed_custody,
+                    self.parent,
+                    child,
+                    self.request,
+                    self.authority,
+                    self.clock,
+                    |check| {
+                        let engine = || {
+                            NativeEngine::new(
+                                plan.wasm.clone(),
+                                &plan.setup["manifest"]["budgets"],
+                                32000000,
+                                262144,
+                            )
                             .map_err(|_| coglet_hub::Error::Denied)
-                    })?;
-                    check()?;
-                    if durable.records().len() != 1
-                        || hashes
-                            != vec![
-                                durable.records()[0]["output_hash"]
-                                    .as_str()
-                                    .ok_or(coglet_hub::Error::Denied)?
-                                    .to_owned(),
-                            ]
-                    {
-                        return Err(coglet_hub::Error::Denied);
-                    }
-                    Ok(after)
-                },
-            )?;
+                        };
+                        let result = checked_preparation(check, engine, |mut engine| {
+                            service
+                                .run_next(&plan.setup["inputs"], &mut engine)
+                                .map_err(|_| coglet_hub::Error::Denied)?
+                                .ok_or(coglet_hub::Error::Denied)
+                        })?;
+                        check()?;
+                        if result["journal"]["status"] != "committed"
+                            || !result["journal"]["calls"]
+                                .as_array()
+                                .is_some_and(|c| c.is_empty())
+                        {
+                            return Err(coglet_hub::Error::Denied);
+                        }
+                        check()?;
+                        let after = Runner::observe(&mut service, &plan)
+                            .map_err(|_| coglet_hub::Error::Denied)?;
+                        // Release the runtime's WAL flock only after retaining its exact
+                        // final pin, then reopen completed bytes without truncation.
+                        drop(service);
+                        check()?;
+                        let durable = coglet_runtime::DurableStore::open_completed(&wal)
+                            .map_err(|_| coglet_hub::Error::Denied)?;
+                        let mut replay = Runtime::from_fixture(&plan.setup)
+                            .map_err(|_| coglet_hub::Error::Denied)?;
+                        check()?;
+                        let hashes = checked_preparation(check, engine, |mut engine| {
+                            replay
+                                .replay(durable.records(), &mut engine)
+                                .map_err(|_| coglet_hub::Error::Denied)
+                        })?;
+                        check()?;
+                        if durable.records().len() != 1
+                            || hashes
+                                != vec![
+                                    durable.records()[0]["output_hash"]
+                                        .as_str()
+                                        .ok_or(coglet_hub::Error::Denied)?
+                                        .to_owned(),
+                                ]
+                        {
+                            return Err(coglet_hub::Error::Denied);
+                        }
+                        drop(durable);
+                        check()?;
+                        let mut retained = RuntimeService::open_completed(&wal, &plan.setup, 16)
+                            .map_err(|_| coglet_hub::Error::Denied)?;
+                        check()?;
+                        if Runner::observe(&mut retained, &plan)
+                            .map_err(|_| coglet_hub::Error::Denied)?
+                            != after
+                        {
+                            return Err(coglet_hub::Error::Denied);
+                        }
+                        check()?;
+                        Ok((after, retained, root))
+                    },
+                )
+                .map_err(Into::into)
         }
-        Ok(())
     }
 }
 #[cfg(test)]
@@ -488,7 +561,7 @@ mod preparation_fence_tests {
                 Ok(())
             }
         };
-        let result = checked_preparation(
+        let result: Result<()> = checked_preparation(
             &check,
             || {
                 let engine = NativeEngine::new(wasm, &legacy_query_budgets(), 32000000, 262144)

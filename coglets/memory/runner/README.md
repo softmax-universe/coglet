@@ -3,7 +3,13 @@
 Local child completion now has immutable original receipt persistence and
 current-authority reconciliation in Store (`docs/work-child-custody.md`). This
 metadata seam does not retain a native runtime owner or authorize provider use,
-private results, installed routing or Work success. The child install/run
+private results, installed routing or Work success. A distinct `*_retained` entry
+now returns `MemoryChildRuntime<ProtectedRoot>` with the actual completed service
+and continuously held namespace lease; receipt lookup cannot recreate it.
+Its supplied-transaction current check observes the actual private service between
+fresh original receipt/full-union/independent-clock checks. It has no result or
+execution accessor and still does not authorize provider/transport use.
+The child install/run
 callbacks receive same-writer checks after blocking preparation, including
 native engine construction, and before actual guest execution/replay.
 

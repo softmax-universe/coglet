@@ -54,7 +54,7 @@ pub use adapter::{
 };
 pub use child_memory::{
     MemoryChildAttempt, MemoryChildClock, MemoryChildExecution, MemoryChildInstalled,
-    MemoryChildPlan, MemoryChildReceipt,
+    MemoryChildPlan, MemoryChildReceipt, MemoryChildRuntime,
 };
 pub use memory_executor::{
     CompletedMemoryDelivery, CompletedMemoryInbox, MemoryAttempt, MemoryExecution, MemoryFinish,
