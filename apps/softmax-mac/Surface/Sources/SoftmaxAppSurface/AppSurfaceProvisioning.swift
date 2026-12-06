@@ -23,7 +23,7 @@ public struct AppSurfaceProvisioning {
     public var enablesMacOS: Bool { operations.contains { $0.name.hasPrefix("macos.") } }
 
     public init(configuration: Data) throws {
-        guard let root = try JSONSerialization.jsonObject(with: configuration) as? [String: Any],
+        guard let root = try ClosedWorkJSON.object(configuration),
               let setup = root["setup"] as? [String: Any], let manifest = setup["manifest"] as? [String: Any],
               let subscriptions = manifest["subscriptions"] as? [String],
               let required = manifest["required_capabilities"] as? [String],
@@ -48,13 +48,17 @@ public struct AppSurfaceProvisioning {
         } else {
             rawCatalogRecords = []
         }
-        let allowedPins: Set<String> = [Self.catalogPin, FaceWorkProvisioning.catalogPin, Self.screenCatalogPin, Self.overlayCatalogPin, Self.mcpCatalogPin, Self.macOSCatalogPin]
+        var allowedPins: Set<String> = [Self.catalogPin, FaceWorkProvisioning.catalogPin, Self.screenCatalogPin, Self.overlayCatalogPin, Self.mcpCatalogPin, Self.macOSCatalogPin]
+        if faceWork?.browser != nil {
+            guard profile == .surface02 else { throw AppSurfaceFailure.permissionDenied }
+            allowedPins.formUnion([FaceWorkProvisioning.browserIntentPin, FaceWorkProvisioning.browserCatalogPin])
+        }
         var loadedCatalogs: [TrustedExtensionCatalog] = []
         var loadedPins: Set<String> = []
         for record in rawCatalogRecords {
             guard Set(record.keys) == ["json", "sha256"],
                   let json = record["json"] as? String, let pin = record["sha256"] as? String,
-                  allowedPins.contains(pin),
+                  allowedPins.contains(pin), !loadedPins.contains(pin),
                   (pin != Self.mcpCatalogPin && pin != Self.macOSCatalogPin) || profile == .surface02 else {
                 throw AppSurfaceFailure.permissionDenied
             }
@@ -65,6 +69,13 @@ public struct AppSurfaceProvisioning {
             let parsed = try TrustedExtensionCatalog(json: Array(json.utf8), sha256: pin, contractProfile: profile)
             loadedCatalogs.append(parsed)
             loadedPins.insert(pin)
+        }
+        if faceWork?.browser != nil {
+            guard loadedPins.contains(FaceWorkProvisioning.browserIntentPin),
+                  loadedPins.contains(FaceWorkProvisioning.browserCatalogPin),
+                  !loadedPins.contains(FaceWorkProvisioning.catalogPin) else {
+                throw AppSurfaceFailure.permissionDenied
+            }
         }
         if loadedCatalogs.isEmpty {
             catalog = nil
