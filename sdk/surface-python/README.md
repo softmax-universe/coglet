@@ -117,6 +117,38 @@ semantics. The exact counted universal form `^[\s\S]{min,max}$` is supported.
 This restriction does not change frozen generated validators. Entry/resource
 names remain two-component under both profiles.
 
+### Composing trusted catalogs on one adapter
+
+`TrustedExtensionCatalog.compose([home_catalog, feature_catalog])` accepts an
+ordered list/tuple of 1..16 already-pinned catalogs with one contract profile.
+Pass the resulting object as the single `Surface(..., trusted_catalog=...)`;
+register all operations on that same Surface, using each artifact's exact binding
+URIs. This adds no connection, runtime adapter, listener or protocol message.
+
+The `catalogs` tuple exposes the ordered singular constituents (and is `(self,)`
+for a singular catalog). Nested compositions flatten in order with the same
+16-artifact limit. Each constituent is re-admitted through the existing strict
+parser and exact hash check. Rules and references remain artifact-local even
+when local rule names overlap. As in Rust, disjoint units may share a namespace,
+but duplicate entries, resources, operations or schema URIs refuse composition;
+reserved namespaces and built-in schema protection remain unchanged.
+
+A composed object has `raw` and `sha256` set to `None`: it is not a synthetic
+merged artifact and `.artifact` refuses (use `unit.artifact` for each constituent).
+Singular constructors, `.artifact`, exact raw bytes and pins are unchanged.
+Composition, including a one-element composition, gets a new ledger identity:
+the `catalog_set` metadata retains version 1, profile and every ordered raw/pin
+pair. Reopen compares that complete identity before WAL-mode changes or receipt
+recovery. Changed, reordered, removed or corrupt constituents refuse; a singular
+or absent catalog ledger cannot silently migrate into composition. The mandatory
+constructor safety stop still runs before configuration or ledger admission.
+This does not provision product authority, native hardware or a production host.
+
+`tests/test_catalog_composition.py` covers two namespaces' read/action registration,
+capabilities, selected input/output validation, original-receipt replay without a
+second effect, Rust collision semantics, bounded admission, and fail-before-repair
+ordered replay refusal. Existing singular/absent replay tests remain unchanged.
+
 The existing SQLite ledger atomically retains the catalog bytes, digest and
 normalized profile on creation. Reopen requires the same catalog/profile pair;
 profile-less legacy ledgers mean exactly `surface-0.1`. A change requires a fresh

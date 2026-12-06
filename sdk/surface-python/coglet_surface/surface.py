@@ -88,8 +88,16 @@ class Surface:
         if trusted_catalog is not None and (type(trusted_catalog) is not TrustedExtensionCatalog
                 or trusted_catalog.contract_profile != contract_profile):
             raise ValueError('trusted catalog/profile mismatch')
+        trusted_catalog = trusted_catalog.verified() if trusted_catalog else None
         self.trusted_catalog = trusted_catalog
-        self._trusted = trusted_catalog.artifact if trusted_catalog else None
+        self._trusted = {'operations': {}} if trusted_catalog else None
+        self._trusted_schemas = {}
+        for unit in trusted_catalog.catalogs if trusted_catalog else ():
+            artifact = unit.artifact
+            assert self._trusted is not None
+            self._trusted['operations'].update(artifact['operations'])
+            for uri, rule in artifact['schemas'].items():
+                self._trusted_schemas[uri] = (rule, artifact['rules'])
         self.version = '0.1'
         self.catalog = dict(CATALOG)
         for name, binding in (extensions or {}).items():
@@ -696,7 +704,8 @@ class Surface:
 
     def _validate_operation(self, op, output, value):
         if self._trusted and op.name in self._trusted['operations']:
-            validate(self._trusted['schemas'][op.output if output else op.input], value, self._trusted['rules'])
+            rule, rules = self._trusted_schemas[op.output if output else op.input]
+            validate(rule, value, rules)
         else:
             validate(op.output if output else op.input, value, self.schemas)
 

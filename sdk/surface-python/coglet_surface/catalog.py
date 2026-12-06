@@ -150,9 +150,80 @@ def _ir(node, rules, stack=(), depth=0):
 
 @dataclass(frozen=True, init=False)
 class TrustedExtensionCatalog:
-    raw: bytes
-    sha256: str
+    raw: bytes | None
+    sha256: str | None
     contract_profile: str
+    _catalogs: tuple = ()
+
+    @classmethod
+    def compose(cls, catalogs):
+        """Compose an ordered list/tuple, bounded to 1..16 pinned artifacts.
+
+        No synthetic artifact or caller-selected aggregate pin is created. Rules
+        stay local to each constituent; disjoint units may share a namespace.
+        Even compose([catalog]) has a distinct durable identity from catalog.
+        """
+        if type(catalogs) not in (list, tuple) or not 1 <= len(catalogs) <= 16:
+            raise ValueError('expected ordered 1..16 trusted catalogs')
+        flattened = []
+        for catalog in catalogs:
+            if type(catalog) is not cls:
+                raise ValueError('expected pinned trusted catalog')
+            if catalog._catalogs and (catalog.raw is not None or catalog.sha256 is not None
+                    or any(c.contract_profile != catalog.contract_profile for c in catalog._catalogs)):
+                raise ValueError('invalid composed catalog identity')
+            flattened.extend(catalog.catalogs)
+            if len(flattened) > 16:
+                raise ValueError('expected ordered 1..16 trusted catalogs')
+        units = []
+        seen = {key: set() for key in ('entries', 'resources', 'operations', 'schemas')}
+        selected = None
+        for catalog in flattened:
+            if type(catalog) is not cls or catalog._catalogs:
+                raise ValueError('expected pinned single-artifact catalog')
+            # Reuse strict parsing and exact-hash admission, not cached maps.
+            unit = cls(catalog.raw, catalog.sha256, contract_profile=catalog.contract_profile)
+            if selected is not None and selected != unit.contract_profile:
+                raise ValueError('extension catalog contract profiles differ')
+            selected = unit.contract_profile
+            artifact = unit.artifact
+            names = {key: artifact[key] for key in ('entries', 'operations', 'schemas')}
+            names['resources'] = [r for rs in artifact['entries'].values() for r in rs]
+            for key, values in names.items():
+                for value in values:
+                    if value in seen[key]:
+                        raise ValueError(f'duplicate extension catalog {key}')
+                    seen[key].add(value)
+            units.append(unit)
+        result = object.__new__(cls)
+        object.__setattr__(result, 'raw', None)
+        object.__setattr__(result, 'sha256', None)
+        object.__setattr__(result, 'contract_profile', selected)
+        object.__setattr__(result, '_catalogs', tuple(units))
+        return result
+
+    @property
+    def catalogs(self):
+        """Ordered immutable single-artifact constituents (one for singular)."""
+        return self._catalogs or (self,)
+
+    def verified(self):
+        """Re-admit retained bytes before ledger opening or dispatch setup."""
+        if self._catalogs:
+            result = type(self).compose(self._catalogs)
+            if self.raw is not None or self.sha256 is not None or result.contract_profile != self.contract_profile:
+                raise ValueError('invalid composed catalog identity')
+            return result
+        return type(self)(self.raw, self.sha256, contract_profile=self.contract_profile)
+
+    def ledger_identity(self):
+        """Exact persistence fields; singular/absent formats remain unchanged."""
+        if not self._catalogs:
+            assert self.raw is not None
+            return {'catalog_pin': self.sha256, 'catalog': self.raw.hex()}
+        return {'catalog_set': json.dumps(dict(version=1, contract_profile=self.contract_profile,
+            catalogs=[dict(raw=c.raw.hex(), sha256=c.sha256) for c in self._catalogs]),
+            sort_keys=True, separators=(',', ':'))}
 
     def __init__(self, raw, sha256, *, contract_profile='surface-0.1'):
         profile(contract_profile)
@@ -221,6 +292,9 @@ class TrustedExtensionCatalog:
     @property
     def artifact(self):
         """Return a detached copy; retained authority is immutable verified bytes."""
+        if self._catalogs:
+            raise ValueError('composed catalogs have no merged artifact; use catalogs')
+        assert self.raw is not None
         return json.loads(self.raw)
 
     @classmethod
