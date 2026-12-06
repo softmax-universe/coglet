@@ -5,6 +5,8 @@ use super::*;
 #[cfg(feature = "device")]
 #[path = "browser_evidence.rs"]
 mod browser_evidence;
+#[path = "browser_origin.rs"]
+mod browser_origin;
 use crate::{SurfaceSession, TrustedExtensionCatalog};
 #[cfg(test)]
 #[path = "dispatch_tests.rs"]
@@ -17,7 +19,9 @@ pub(super) struct Dispatch {
     pub(super) surface: String,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub(super) browser_work: Option<crate::browser_work::BrowserAdmission>,
-    envelope_hex: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub(super) browser_origin: Option<crate::browser_work::BrowserOriginPin>,
+    pub(super) envelope_hex: String,
     prepared_at: u64,
     terminal_at: Option<u64>,
     accept: Option<Value>,
@@ -289,12 +293,9 @@ impl RuntimeService {
         if epoch <= self.surface_epoch(surface) {
             return Err("surface epoch did not advance".into());
         }
+        self.purge_surface_events(surface, self.surface_epoch(surface))?;
         let mut next = self.state.clone();
         next.surface_epochs.insert(surface.to_owned(), epoch);
-        self.purge_surface_events(surface, self.surface_epoch(surface))?;
-        next.router = self.state.router.clone();
-        next.private_events = self.state.private_events.clone();
-        next.heard_pending = self.state.heard_pending.clone();
         self.commit_dispatch(next)
     }
     /// Persist BEFORE returning bytes to a transport. An old ID is reconciled
@@ -314,6 +315,16 @@ impl RuntimeService {
         now: u64,
         browser_work: Option<crate::browser_work::BrowserAdmission>,
     ) -> Result<Vec<u8>> {
+        self.prepare_dispatch_guarded(session, id, now, browser_work, false)
+    }
+    pub(super) fn prepare_dispatch_guarded(
+        &mut self,
+        session: &SurfaceSession,
+        id: &str,
+        now: u64,
+        browser_work: Option<crate::browser_work::BrowserAdmission>,
+        browser_result: bool,
+    ) -> Result<Vec<u8>> {
         if (self.state.browser_custody.contained
             || self
                 .state
@@ -325,6 +336,39 @@ impl RuntimeService {
         {
             return Err("unavailable: browser dispatch requires joined current authority".into());
         }
+        let original = self
+            .state
+            .dispatches
+            .get(id)
+            .map(|d| &d.intent)
+            .or_else(|| self.state.runtime.pending_actions.get(id));
+        if original.is_some_and(|action| {
+            action["capability"] == "speech.work_result"
+                && self
+                    .state
+                    .browser_custody
+                    .retired_reports
+                    .iter()
+                    .any(|request| {
+                        self.state
+                            .browser_custody
+                            .reports
+                            .get(request)
+                            .is_some_and(|r| {
+                                ["turn", "call", "epoch"]
+                                    .iter()
+                                    .all(|field| action["args"][field] == r.tuple[field])
+                            })
+                    })
+        }) {
+            return Err("permission_denied: original browser report publication retired".into());
+        }
+        if original.is_some_and(|a| a["capability"] == "speech.work_result")
+            && self.browser_result_request(id).is_some()
+            && !browser_result
+        {
+            return Err("permission_denied: browser result requires current joined writer".into());
+        }
         if !self.store.is_healthy() {
             return Err("runtime requires WAL recovery".into());
         }
@@ -333,6 +377,11 @@ impl RuntimeService {
             now,
         )?;
         if let Some(saved) = self.state.dispatches.get(id) {
+            if saved.browser_origin.is_some() {
+                return Err(
+                    "unavailable: original browser request is metadata-only, not redispatch".into(),
+                );
+            }
             if saved.stopped {
                 return Err("stopped dispatch accepts historical receipts only".into());
             }
@@ -407,6 +456,7 @@ impl RuntimeService {
             );
         }
         let dispatch = Dispatch {
+            browser_origin: self.browser_origin_pin(session, intent)?,
             browser_work: browser_work.clone(),
             intent: intent.clone(),
             surface: session.surface().to_owned(),
