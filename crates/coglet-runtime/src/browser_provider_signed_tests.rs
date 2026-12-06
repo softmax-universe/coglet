@@ -295,15 +295,57 @@ async fn run(mode: &str, seed: u8) {
                 .await
                 .is_err()
         );
-        let until = std::time::Instant::now() + Duration::from_secs(3);
-        while !env.root.join("adapter-1.sock").exists() {
-            assert!(
-                std::time::Instant::now() < until,
-                "authorized consumer listener not launched"
-            );
-            tokio::time::sleep(Duration::from_millis(10)).await;
-        }
-        // This case proves signed install/native initialization/start/listener
+        assert!(
+            !env.root.join("adapter-1.sock").exists(),
+            "no hidden browser pump"
+        );
+        // Actual signed installed attachment, with a LOCAL socket-pair peer.
+        // This is NOT native code-signing, browser enrollment or a typed actuator.
+        let (stream, mut peer) = std::os::unix::net::UnixStream::pair().unwrap();
+        let mut attached = handler
+            .attach_browser_work_stream(&owner, &pin, stream, Duration::from_secs(30))
+            .await
+            .unwrap();
+        assert_eq!(attached.session().surface(), adapter_source);
+        assert_eq!(attached.session().grant_epoch(), 0);
+        use std::io::{Read, Write};
+        let hello = crate::cbor(&json!({"type":"hello","body":{
+            "surface":adapter_source,"offer":{"versions":["0.1"]},"clock":100,
+            "correlation_id":"a".repeat(32)}}))
+        .unwrap();
+        peer.write_all(&(hello.len() as u32).to_be_bytes()).unwrap();
+        peer.write_all(&hello).unwrap();
+        assert!(attached.poll_receive().unwrap().is_ready());
+        assert!(attached.poll_control().unwrap().is_ready());
+        let mut header = [0; 4];
+        peer.set_read_timeout(Some(Duration::from_secs(1))).unwrap();
+        peer.read_exact(&mut header).unwrap();
+        let mut reply = vec![0; u32::from_be_bytes(header) as usize];
+        peer.read_exact(&mut reply).unwrap();
+        let reply: Value = coglet_types::decode_profile(&reply)
+            .unwrap()
+            .deserialized()
+            .unwrap();
+        assert_eq!(reply["type"], "hello_reply");
+        // Mere hello/attachment is not a browser operation grant or consent.
+        assert_eq!(attached.session().grant_epoch(), 0);
+        let (duplicate, _) = std::os::unix::net::UnixStream::pair().unwrap();
+        assert!(
+            handler
+                .attach_browser_work_stream(&owner, &pin, duplicate, Duration::from_secs(30))
+                .await
+                .is_err()
+        );
+        attached.close();
+        assert!(attached.poll_receive().is_err());
+        let (replacement, _) = std::os::unix::net::UnixStream::pair().unwrap();
+        assert!(
+            handler
+                .attach_browser_work_stream(&owner, &pin, replacement, Duration::from_secs(30))
+                .await
+                .is_err()
+        );
+        // This case proves signed install/native initialization/start/attachment
         // ordering only. The legacy TLS cases below use fixture adapter clocks;
         // do not reinterpret those as real shared-epoch Store/browser execution.
         return;

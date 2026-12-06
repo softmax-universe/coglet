@@ -10,6 +10,64 @@ pub(super) struct BrowserClockOrigin {
 }
 
 impl DeviceHandler {
+    /// Transfer ONE original native-authenticated browser stream to its finite
+    /// installed host owner. The caller MUST first verify native peer signing,
+    /// real browser opt-in enrollment and bearer authentication; UID alone is
+    /// not that proof. No RPC, generated key, enrollment, operation or private
+    /// consent is supplied here. Attachment cannot be replaced/reconnected.
+    #[cfg(unix)]
+    pub async fn attach_browser_work_stream(
+        &self,
+        owner: &str,
+        binding: &BrowserBinding,
+        stream: std::os::unix::net::UnixStream,
+        lifetime: std::time::Duration,
+    ) -> Result<crate::socket::BrowserWorkAdapterSession> {
+        if self.inner.browser_clock_binding.as_ref() != Some(binding) {
+            return Err("unavailable: installed browser channel not selected".into());
+        }
+        self.verify_browser_clock_origin(owner, binding).await?;
+        let registration = self.authenticate_browser_registration(binding).await?;
+        let (adapter, surface) = self
+            .inner
+            .adapters
+            .get(&binding.browser_executor)
+            .ok_or("unavailable: installed browser adapter missing")?;
+        let service = self
+            .share_service(&binding.browser_executor)
+            .ok_or("unavailable")?;
+        {
+            let mut locked = service.lock().map_err(|_| "unavailable")?;
+            locked.check_browser_registration(&registration)?;
+            // Sticky containment BEFORE any browser private receipt can arrive.
+            // This creates no execution or disclosure consent.
+            locked.install_browser_work_boundary(&registration)?;
+        }
+        let gate = self.inner.gates.get(&binding.browser_executor).cloned();
+        if self.inner.config.profile.is_some() && gate.is_none() {
+            return Err("unavailable: browser output gate missing".into());
+        }
+        self.require_kill_clear()?;
+        let mut started = self
+            .inner
+            .adapter_started
+            .lock()
+            .map_err(|_| "unavailable")?;
+        if !started.insert(binding.browser_executor.clone()) {
+            return Err("permission_denied: original browser channel already claimed".into());
+        }
+        // Burn the claim even on a partial/uncertain attachment failure. A fresh
+        // process still has to honor the retained runtime recovery fences.
+        crate::socket::BrowserWorkAdapterSession::from_authenticated_stream(
+            stream,
+            surface.clone(),
+            service,
+            adapter.uid,
+            gate,
+            lifetime,
+        )
+    }
+
     /// Explicit trusted-local opt-in for a signed installed consumer's NEXT
     /// authorized start. Selection writes no runtime WAL, starts no guest and
     /// grants no operation/private authority. Existing incompatible anchors are

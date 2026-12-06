@@ -487,7 +487,9 @@ impl DeviceHandler {
 
     /// Explicit finite browser composition, not activation/enrollment. The exact
     /// consumer's listener must not establish an independent epoch at install,
-    /// before its selected origin can be authenticated. No target auto-starts.
+    /// before its selected origin can be authenticated. Its actual browser
+    /// stream belongs to the explicit installed host attachment, not a hidden
+    /// background socket pump. No target auto-starts.
     pub fn new_with_browser_work_adapters(
         config: DeviceConfig,
         authority: Authority,
@@ -1475,6 +1477,17 @@ impl DeviceHandler {
                 return;
             };
             if adapter.coglet != coglet {
+                return;
+            }
+            // The finite installed browser owner must retain the ACTUAL session
+            // for the Store's per-effect and receiver-ack joins. Never launch a
+            // second hidden browser pump/independent session for this opt-in.
+            if self
+                .inner
+                .browser_clock_binding
+                .as_ref()
+                .is_some_and(|b| b.browser_executor == coglet)
+            {
                 return;
             }
             // With a producer profile an ungated adapter would bypass output

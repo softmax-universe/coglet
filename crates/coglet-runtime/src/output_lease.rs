@@ -181,7 +181,33 @@ impl OutputGate {
             result
         })?
     }
-    /// The only production caller is `send`: do not place blocking callbacks,
+    /// One original browser-channel nonblocking poll, with the SAME publication
+    /// exclusion as send. No queued flush, retry or wait survives this call.
+    #[cfg(unix)]
+    pub(crate) fn poll_browser_write(
+        &self,
+        stream: &mut std::os::unix::net::UnixStream,
+        bytes: &[u8],
+    ) -> std::task::Poll<std::io::Result<usize>> {
+        use std::io::Write;
+        use std::task::Poll;
+        match self.publish(|| stream.write(bytes)) {
+            Ok(Err(e))
+                if matches!(
+                    e.kind(),
+                    std::io::ErrorKind::WouldBlock | std::io::ErrorKind::Interrupted
+                ) =>
+            {
+                Poll::Pending
+            }
+            Ok(result) => Poll::Ready(result),
+            Err(_) => Poll::Ready(Err(std::io::Error::new(
+                std::io::ErrorKind::PermissionDenied,
+                "output lease fenced",
+            ))),
+        }
+    }
+    /// Only bounded nonblocking sends belong here: do not place blocking callbacks,
     /// allocations, retries, service locks or guest calls in this critical section.
     fn publish<R>(&self, expose: impl FnOnce() -> R) -> Result<R> {
         let _held = self

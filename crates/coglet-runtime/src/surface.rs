@@ -190,6 +190,9 @@ impl SurfaceSession {
     pub(crate) fn phase_sink(&self) -> Option<crate::phase_evidence::Sink> {
         self.phase.clone()
     }
+    pub(crate) fn has_queued_output(&self) -> bool {
+        !self.output.is_empty()
+    }
     pub fn with_output_gate(
         mut self,
         gate: std::sync::Arc<crate::output_lease::OutputGate>,
