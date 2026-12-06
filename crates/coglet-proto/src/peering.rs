@@ -9,6 +9,9 @@ mod atomic;
 #[cfg(test)]
 #[path = "peering/publication_validation_tests.rs"]
 mod publication_validation_tests;
+#[cfg(test)]
+#[path = "peering/registration_handoff_tests.rs"]
+mod registration_handoff_tests;
 pub use atomic::AtomicRouteFence;
 
 use crate::transport::TransportError;
@@ -599,6 +602,11 @@ impl PeeringSession {
                             // fallible validation. Refusal must reset before
                             // deregistration, not merely before future writes.
                             streams.publication = routed.publication;
+                            if let Some(publication) = &streams.publication {
+                                // StreamGuard now resets/stops BEFORE releasing
+                                // this registration, including validation errors.
+                                publication.transport_attached();
+                            }
                             match reply["method"].as_str() {
                                 Some("peer.accepted") => {
                                     validate_peering("peer-accepted", &reply).map_err(err)?

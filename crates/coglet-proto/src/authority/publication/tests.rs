@@ -1,4 +1,5 @@
 use super::*;
+mod lifecycle;
 mod wire;
 use std::sync::atomic::AtomicUsize;
 

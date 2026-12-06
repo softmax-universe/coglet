@@ -64,7 +64,13 @@ A mutation owner must:
 
 Operation identity/digest retries are exact. Completed drain rows and retired
 publication identity rows are retained; DELETE/REPLACE and resurrection are
-refused. No sweeper, PID/heartbeat expiry or automatic unfencing is provided.
+refused. Registration bounds BOTH active invocations (128) and total permanent
+publication rows (4,096), under the same writer. Sequential completed acceptance
+retries therefore cannot grow this registry without limit. Exhaustion refuses
+new registration without eviction, identity reuse or unguarded reply fallback;
+retained original admission receipts remain independent. An active-state index
+bounds normal active scans within that finite registry. No automatic compaction
+or capacity reset is authorized. No sweeper, PID/heartbeat expiry or automatic unfencing is provided.
 After an unrecoverable owner crash, outstanding custody deliberately leaves the
 domain unavailable pending separately reviewed recovery, rather than claiming a
 reset acknowledgment. Publication registration by itself never authorizes an
@@ -118,7 +124,17 @@ writer. The receiver-process logical clock is sampled after those checks; no
 saved clock lease or diagnostic mapping is recovered. Registration work runs
 off-reactor with bounded capacity retained by its actual blocking owner.
 
-The unchanged publisher retains the registration through reset or normal FIN-ACK.
+Installed registration uses `register_publication_pending_transport`: before
+handoff, dropping a handler or a completed/queued blocking-worker output leaves
+the durable obligation ACTIVE. That object does not own its separately held
+responder stream's reset ordering and must not claim retirement. Only after the
+actual responder StreamGuard holds the registration does it notify transport
+attachment. That owner resets/stops before dropping the registration on validation
+failure, or transfers both into the publisher for reset or normal FIN-ACK custody.
+Abandoning an unattached result deliberately leaves a durable unavailable domain,
+even if the separate stream later resets; no inferred acknowledgment or sweeper
+repairs it. This is conservative availability loss, not reset proof.
+
 A registration failure after durable admission returns only bounded retryable
 unavailable, never an unguarded accepted fallback; the caller may retry identical
 original bytes. Common pre-admission errors and private refusals remain bounded

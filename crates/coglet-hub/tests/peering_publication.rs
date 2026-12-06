@@ -120,6 +120,7 @@ async fn installed_service_original_custody_and_first_write_revalidation() {
     // Separately labelled disposable corruption still exercises each-poll checks.
     for cut in [
         "normal",
+        "abandon-before-attachment",
         "link",
         "origin",
         "layer",
@@ -173,6 +174,25 @@ async fn installed_service_original_custody_and_first_write_revalidation() {
             write_frame(&mut send,&request).await.unwrap(); send.finish().unwrap();
             ready.notified().await;
             assert_eq!(active(&path),1,"actual installed registration: {cut}");
+            if cut == "abandon-before-attachment" {
+                // Service has registered, but the actual responder StreamGuard
+                // has not yet received the paired result. Abandoning this caller
+                // cannot acknowledge retirement of its separately owned stream.
+                serve_b.abort(); let _ = serve_b.await;
+                match recv.read_to_end(4096).await {
+                    Err(iroh::endpoint::ReadToEndError::Read(iroh::endpoint::ReadError::Reset(code))) => assert_eq!(code,1u32.into()),
+                    other => panic!("abandoned unhanded result: {other:?}"),
+                }
+                assert_eq!(active(&path), 1, "missing attachment acknowledgment remains fenced even after reset");
+                assert!(matches!(store.peering_revoke_link(&household,&receiver,&sender),Err(Error::Unavailable)));
+                let authority = Authority::open(&path).unwrap();
+                let drain = PublicationDrain::new(&"99".repeat(16),&"88".repeat(32)).unwrap();
+                authority.begin_publication_drain(&drain).unwrap();
+                assert!(!authority.publication_drain_ready(&drain).unwrap());
+                serve_a.abort(); let _=serve_a.await;
+                client.close(0u32.into(),b"done"); server.close(0u32.into(),b"done"); a.close().await; b.close().await;
+                return;
+            }
             if partial {
                 resume.notify_one();
                 let mut header = [0; 4];

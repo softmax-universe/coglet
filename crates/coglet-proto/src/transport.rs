@@ -297,6 +297,10 @@ pub struct PublicationRefused;
 ///   before it releases the publication. Drop of the stream would otherwise
 ///   let quinn deliver queued bytes.
 pub trait ReplyPublication: Send + Sync + 'static {
+    /// Called only AFTER a reset-before-retirement transport owner holds this
+    /// registration. Never acknowledge a queued handler/worker result that is
+    /// still separate from the real stream. This notification grants no authority.
+    fn transport_attached(&self) {}
     /// Run one synchronous poll inside the same fresh Authority/WAL critical
     /// section on a blocking worker. Pending must end that critical section.
     fn with_poll(

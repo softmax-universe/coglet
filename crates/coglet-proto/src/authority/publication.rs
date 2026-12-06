@@ -25,6 +25,9 @@ use std::{
 #[cfg(test)]
 mod tests;
 
+/// Permanent local invocation custody is finite; exhaustion never evicts identities.
+pub const MAX_RETAINED_PUBLICATIONS: i64 = 4096;
+
 pub(super) fn initialize(db: &mut Connection) -> Result<()> {
     let tx = db.transaction_with_behavior(TransactionBehavior::Immediate)?;
     tx.execute_batch(
@@ -33,6 +36,7 @@ pub(super) fn initialize(db: &mut Connection) -> Result<()> {
             id TEXT PRIMARY KEY, owner TEXT NOT NULL, custody TEXT NOT NULL,
             active INTEGER NOT NULL CHECK(active IN (0,1))
         ) WITHOUT ROWID;
+        CREATE INDEX IF NOT EXISTS proto_publications_active ON proto_publications(active);
         CREATE TABLE IF NOT EXISTS proto_publication_drains(
             operation TEXT PRIMARY KEY, digest TEXT NOT NULL,
             completed INTEGER NOT NULL CHECK(completed IN (0,1))
@@ -235,6 +239,29 @@ impl Authority {
         custody_sha256: &str,
         authorize: impl Fn(&Transaction<'_>) -> Result<()> + Send + Sync + 'static,
     ) -> Result<Arc<DurablePublication>> {
+        self.register_publication_mode(owner_incarnation, custody_sha256, authorize, true)
+    }
+
+    /// Register before the actual transport can own the returned worker output.
+    /// Dropping an unattached result MUST retain the durable active obligation:
+    /// its separate responder stream may not have reset yet. Only the transport's
+    /// reset-before-retirement owner may acknowledge attachment.
+    pub fn register_publication_pending_transport(
+        &self,
+        owner_incarnation: &str,
+        custody_sha256: &str,
+        authorize: impl Fn(&Transaction<'_>) -> Result<()> + Send + Sync + 'static,
+    ) -> Result<Arc<DurablePublication>> {
+        self.register_publication_mode(owner_incarnation, custody_sha256, authorize, false)
+    }
+
+    fn register_publication_mode(
+        &self,
+        owner_incarnation: &str,
+        custody_sha256: &str,
+        authorize: impl Fn(&Transaction<'_>) -> Result<()> + Send + Sync + 'static,
+        transport_attached: bool,
+    ) -> Result<Arc<DurablePublication>> {
         if !hex32(owner_incarnation) || !hex32(custody_sha256) {
             return Err(AuthorityError::InvalidArgument);
         }
@@ -248,7 +275,9 @@ impl Authority {
             [],
             |r| r.get(0),
         )?;
-        if count >= 128 {
+        let retained: i64 =
+            tx.query_row("SELECT count(*) FROM proto_publications", [], |r| r.get(0))?;
+        if count >= 128 || retained >= MAX_RETAINED_PUBLICATIONS {
             return Err(AuthorityError::ResourceExhausted);
         }
         authorize(&tx)?;
@@ -263,6 +292,7 @@ impl Authority {
             id,
             authorize: Arc::new(authorize),
             refused: Arc::new(AtomicBool::new(false)),
+            transport_attached: AtomicBool::new(transport_attached),
         }))
     }
 }
@@ -276,6 +306,7 @@ pub struct DurablePublication {
     id: String,
     authorize: Arc<Authorize>,
     refused: Arc<AtomicBool>,
+    transport_attached: AtomicBool,
 }
 impl DurablePublication {
     fn current(db: &Connection, id: &str) -> Result<()> {
@@ -293,6 +324,9 @@ impl DurablePublication {
     }
 }
 impl ReplyPublication for DurablePublication {
+    fn transport_attached(&self) {
+        self.transport_attached.store(true, Ordering::Release);
+    }
     fn with_poll(
         &self,
         poll: &mut dyn FnMut() -> std::result::Result<(), PublicationRefused>,
@@ -384,6 +418,12 @@ impl ReplyPublication for DurablePublication {
 }
 impl Drop for DurablePublication {
     fn drop(&mut self) {
+        if !self.transport_attached.load(Ordering::Acquire) {
+            // An abandoned handler/queued registration worker does not own its
+            // responder's reset ordering. Leave the obligation active forever,
+            // rather than racing that separate stream's eventual Drop.
+            return;
+        }
         // The actual transport resets before releasing this registration. Failed
         // persistence deliberately leaves an outstanding obligation after reopen.
         // Never infer a drain from PID death, elapsed time or missing notifications.

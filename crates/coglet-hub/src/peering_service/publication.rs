@@ -47,7 +47,7 @@ pub(super) fn register(
     let correlation = request["correlation_id"].as_str().unwrap().to_owned();
     let deadline = request["deadline"].as_u64().unwrap();
     let custody = digest.clone();
-    authority.register_publication(incarnation, &custody, move |tx| {
+    authority.register_publication_pending_transport(incarnation, &custody, move |tx| {
         let receipt: Option<(String, String, String, String)> = tx
             .query_row(
                 "SELECT request_digest,actor,ticket,target FROM peering_receipts
