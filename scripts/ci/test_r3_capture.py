@@ -34,7 +34,7 @@ def fake_publication(p, index):
     root = p / "m3-installed"; root.mkdir()
     for name in ("operator_saga", "operator_saga.build.jsonl"):
         (root / name).write_text("synthetic parser control only")
-    for control in check.M3_SEAM_TESTS:
+    for control in check.M3_SEAM_TESTS | check.M3_ROLLBACK_TESTS:
         (root / f"{control}.log").write_text(report({control}))
     for world, gate in check.M3_TESTS.items():
         target = root / world; target.mkdir()
@@ -46,6 +46,13 @@ def fake_publication(p, index):
         for name in (("applied.json", "patch.json") if world == "gridbot" else ("rejected.json",)):
             (target / name).write_text("synthetic parser control only")
         (root / f"{gate}.log").write_text(report({gate}))
+    for mode in range(1, 5):
+        target = root / f"rollback-{mode}"; target.mkdir()
+        for name in ("stable", "threshold", "final", "native-A", "native-B"):
+            record = {"synthetic": True, "raw": "01", "patch": "01", "corpus": {"synthetic": True},
+                      "evaluation": {"report": {"status": "passed"}, "scorecard": {"synthetic": True}},
+                      "observation": {"key_invocations": 0 if mode in (2, 3) else 1}}
+            (target / f"{name}.json").write_text(json.dumps(record))
     seal(p, "x86_64")
 
 

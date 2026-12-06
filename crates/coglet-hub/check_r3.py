@@ -54,8 +54,8 @@ RUNTIME_TESTS = {"published_r3_runtime_journal_fs_trap_payload_chain"}
 INSTALLED_TESTS = {"installed_r3_uses_authenticated_operator_and_exact_native_evaluation"}
 M3_TESTS = {"gridbot": "gridbot_candidate_promotes_after_native_evaluation",
             "cartpole": "cartpole_candidate_rejects_failed_evaluation"}
-# Component seam only. rollback_restores_last_known_good_with_new_generation
-# remains PENDING; neither this control nor fixture restore counts as that gate.
+M3_ROLLBACK_TESTS = {"rollback_restores_last_known_good_with_new_generation"}
+# Component seam remains distinct from the genuine native rollback gate.
 M3_SEAM_TESTS = {"original_operator_survives_receiver_retirement"}
 RUNTIME_FILES = {"runtime.json", "records.json", "runtime.log", "r3_runtime", "r3_runtime.build.jsonl", "rustc.txt", "Cargo.lock"}
 PUBLICATION_FILES = {"publication.json", "publication.patch", "step.wasm", "runtime-setup.json", "build.log", "m3-world.log", "m3-component.log"}
@@ -73,7 +73,7 @@ def publication_files(root):
 
 def m3_files(root):
     expected = {"operator_saga", "operator_saga.build.jsonl"}
-    for control in M3_SEAM_TESTS:
+    for control in M3_SEAM_TESTS | M3_ROLLBACK_TESTS:
         text = (root / f"{control}.log").read_text()
         counts = re.findall(r"(\d+) filtered out", text)
         assert len(counts) == 1
@@ -92,6 +92,17 @@ def m3_files(root):
             assert re.fullmatch(r"[a-f0-9]{64}", pin) and digest(root / world / pin) == pin
             names.add(pin)
         expected |= {f"{world}/{name}" for name in names} | {f"{gate}.log"}
+    for mode in range(1, 5):
+        for name in ("stable", "threshold", "final", "native-A", "native-B"):
+            path = f"rollback-{mode}/{name}.json"
+            record = json.loads((root / path).read_text())
+            if name.startswith("native-"):
+                assert bytes.fromhex(record["raw"]) and bytes.fromhex(record["patch"])
+                assert record["evaluation"]["report"]["status"] == "passed"
+                assert record["evaluation"]["scorecard"] and record["corpus"]
+            elif name == "final":
+                assert record["observation"]["key_invocations"] == (0 if mode in (2, 3) else 1)
+            expected.add(path)
     assert inventory(root) == expected
     return expected
 
