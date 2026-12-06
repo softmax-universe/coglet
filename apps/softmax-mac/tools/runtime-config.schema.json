@@ -34,7 +34,8 @@
             "/code/build/provenance.cbor": {"type": "string", "pattern": "^([0-9a-f]{2})+$"},
             "/code/face/identity.json": {"type": "string", "pattern": "^([0-9a-f]{2})+$"},
             "/code/face/realtime.json": {"type": "string", "pattern": "^([0-9a-f]{2})+$"},
-            "/code/face/work.json": {"type": "string", "maxLength": 4096, "pattern": "^([0-9a-f]{2})+$"}
+            "/code/face/work.json": {"type": "string", "maxLength": 4096, "pattern": "^([0-9a-f]{2})+$"},
+            "/code/browser-work/config.json": {"type": "string", "maxLength": 32768, "pattern": "^([0-9a-f]{2})+$", "description": "Explicit closed browser-work/v1 consumer config; independently installed manifest, artifact and runtime binding must match. Configuration confers no execution authority."}
           }
         },
         "initial_effect_ids": {
