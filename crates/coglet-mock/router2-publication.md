@@ -8,6 +8,30 @@ for `run_router2_conformance.py`, and does not close any of that gate's remainin
 original acceptance groups. In particular it does not qualify installed R3
 promotion, paired-native replay, saturation fairness or crash/revocation atomicity.
 
+## Current qualification status
+
+The two new rewrite/gate-failure vectors are **RED reproducers**, not qualified
+acceptance cases. Actual local-1 execution exposed a classification mismatch:
+`build/process.rs::run` maps a nonzero authenticated child exit to `Error::Full`,
+while `Kernel::saga_preflight_failure` deliberately retains `Error::Full` as
+queued and `Service::run` retries it. Thus a completed rewrite/gate refusal does
+not produce the terminal resource_exhausted receipt expected by these vectors.
+Observed gate requests returned the real queued receipt after the unchanged
+120-second request window, with repeated actual source-query/rewrite/gate
+attempts, not a made-up terminal rejection. A separate acquisition exit 75
+produced permission_denied before the intended operation's build progressed;
+that is also a failing attempt, never qualification of the rewrite negative.
+
+The original six-case lane's passing history is not a pass for this expanded
+ten-case lane. The normative hub spec requires no staged/live change on rewrite
+or gate failure but does not prescribe this local-1 terminal error code. The
+producer owner must adjudicate whether deterministic tool failures need a
+distinct terminal error classification or whether the fixture should instead
+qualify queued/retry no-effect semantics. Do not change production merely to fit
+an invented terminal contract, normalize the actual wire response, increase the
+request deadline or silently treat acquisition failure as the intended refusal.
+The original nine pending full-hub groups remain pending in either case.
+
 ## Real boundaries
 
 The harness speaks diagnostic CBOR to a thin Python bridge. The bridge sends the
@@ -206,9 +230,10 @@ actual operator request: successful transform source query, then exit-1 rewrite
 with no gate for rewrite failure; successful source query and rewrite followed by
 an exit-1 native gate for gate failure. Missing acquisition, an earlier failure,
 a successful gate, absent exit, overlap or an extra tool invocation cannot pass.
-The builder's existing supervisor maps these tool failures to the exact
-nonretryable local-1 resource_exhausted terminal receipt; the bridge never changes
-that result. Parser controls exercise missing/reordered/cross-masked phases.
+The proposed vectors expect a nonretryable local-1 resource_exhausted terminal
+receipt, but actual execution currently remains queued: see Current qualification
+status. The bridge never changes that result. Parser controls exercise
+missing/reordered/cross-masked phases.
 
 All four negatives share the independently reopened all-table no-publication
 oracle, exact immutable intent/terminal/audit checks, no target patch/receipt
