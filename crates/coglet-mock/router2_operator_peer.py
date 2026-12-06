@@ -73,7 +73,13 @@ def main():
     exe = Path(os.environ["COGLET_ROUTER2_INSTALLED_EXE"])
     if not exe.is_absolute() or not exe.is_file():
         raise ValueError("build and select the actual router2_installed test executable")
-    test = f"protected::{implementation}_protected_publication_native_deploy_and_retry"
+    case = os.environ.get("COGLET_FIXTURE_PUBLICATION_CASE", "protected-initial-deploy")
+    suffixes = {"protected-initial-deploy": "protected_publication_native_deploy_and_retry",
+                "protected-source-substitution": "protected_source_substitution",
+                "protected-output-pin-substitution": "protected_output_pin_substitution"}
+    if case not in suffixes:
+        raise ValueError("unknown protected publication case")
+    test = f"protected::{implementation}_{suffixes[case]}"
     root = Path(tempfile.mkdtemp(prefix="router2-operator-"))
     child = None
     success = False
@@ -83,7 +89,9 @@ def main():
                 env={**os.environ, "COGLET_ROUTER2_INSTALLED_CHILD": test,
                      "COGLET_ROUTER2_INSTALLED_ROOT": str(root),
                      "COGLET_ROUTER2_OPERATOR_WIRE": "1"}, stdout=log, stderr=log)
-            deadline = time.monotonic() + 15
+            # Refusal fixtures first require successful real protected config
+            # acquisition, so missing CI cannot masquerade as source refusal.
+            deadline = time.monotonic() + 120
             ready = root / "operator-ready"
             while not ready.exists():
                 if child.poll() is not None:
@@ -96,10 +104,14 @@ def main():
             status = child.wait(timeout=30)
             output = (root / "child.log").read_text()
             if target := os.environ.get("COGLET_ROUTER2_PUBLICATION_DIR"):
-                target = Path(target) / implementation
+                target = (Path(target) / implementation if case == "protected-initial-deploy"
+                          else Path(target) / case / implementation)
                 target.mkdir(parents=True, exist_ok=True)
-                for name in ("child.log", "operator-request.json", "operator-reply.json"):
+                for name in ("child.log", "operator-request.json", "operator-reply.json",
+                             "publication-pins.json", "fixture-original.wasm", "fixture-rewritten.wasm"):
                     shutil.copyfile(root / name, target / name)
+                for name in ("guest.wat", "manifest.json"):
+                    shutil.copyfile(root / "source-retired" / name, target / name)
             if status or f"test {test} ... ok" not in output.splitlines():
                 raise RuntimeError(f"fixture/oracles failed: exit={status}\n{output}")
             success = True

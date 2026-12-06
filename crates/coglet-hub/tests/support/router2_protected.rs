@@ -5,6 +5,9 @@ use super::*;
 use coglet_hub::{Store, build::R3Config};
 use coglet_proto::{authority::Scope, manage_patch::Patch};
 use std::{io::Write, os::unix::fs::OpenOptionsExt};
+#[path = "router2_publication_refusal.rs"]
+mod refusals;
+pub use refusals::{baseline, verify_refusal};
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
 async fn reference_protected_publication_native_deploy_and_retry() {
@@ -21,6 +24,34 @@ async fn mock_protected_publication_native_deploy_and_retry() {
         "mock",
     )
     .await;
+}
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn reference_protected_source_substitution() {
+    run_fixture(
+        "protected::reference_protected_source_substitution",
+        "reference",
+    )
+    .await;
+}
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn mock_protected_source_substitution() {
+    run_fixture("protected::mock_protected_source_substitution", "mock").await;
+}
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn reference_protected_output_pin_substitution() {
+    run_fixture(
+        "protected::reference_protected_output_pin_substitution",
+        "reference",
+    )
+    .await;
+}
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn mock_protected_output_pin_substitution() {
+    run_fixture("protected::mock_protected_output_pin_substitution", "mock").await;
+}
+pub fn refusal() -> bool {
+    let test = std::env::var(CHILD).unwrap();
+    test.ends_with("_source_substitution") || test.ends_with("_output_pin_substitution")
 }
 fn pins() -> Value {
     serde_json::from_str(include_str!("../build/qualified-ci.json")).unwrap()
@@ -49,11 +80,35 @@ pub fn profile(root: &Path, source: &str, manifest: &[u8]) -> Profile {
         .unwrap()
         .output;
     assert_ne!(original, output, "fixture must actually rewrite");
+    std::fs::write(root.join("fixture-original.wasm"), &original).unwrap();
+    std::fs::write(root.join("fixture-rewritten.wasm"), &output).unwrap();
+    let expected_output = if std::env::var(CHILD)
+        .unwrap()
+        .ends_with("_output_pin_substitution")
+    {
+        // Valid digest syntax, deliberately not the independently computed
+        // rewritten bytes. Acquisition/transform still run normally.
+        let wrong = hash(b"not the qualified rewritten output");
+        assert_ne!(wrong, hash(&output));
+        wrong
+    } else {
+        hash(&output)
+    };
+    std::fs::write(
+        root.join("publication-pins.json"),
+        serde_json::to_vec(&json!({
+            "source_sha256":hash(source.as_bytes()), "manifest_sha256":hash(manifest),
+            "original_sha256":hash(&original), "rewritten_sha256":hash(&output),
+            "configured_output_sha256":expected_output
+        }))
+        .unwrap(),
+    )
+    .unwrap();
     Profile::r3_wat(
         "fixture",
         hash(source.as_bytes()),
         hash(manifest),
-        hash(&output),
+        expected_output,
         R3Config {
             trust,
             run_id: pins["run_id"].as_u64().unwrap(),

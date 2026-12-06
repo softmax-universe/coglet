@@ -1,7 +1,8 @@
-# Protected initial-deploy composition lane
+# Protected deployment and substitution-refusal composition lane
 
-This opt-in lane drives the **same** `conformance/hub2-publication` case against
-both the reference transport adapter and `coglet-mock::hub`. It is not a replacement
+This opt-in lane drives the **same three** `conformance/hub2-publication` cases
+against both the reference transport adapter and `coglet-mock::hub`: initial
+deployment, source-tree substitution refusal, and rewritten-output pin refusal. It is not a replacement
 for `run_router2_conformance.py`, and does not close any of that gate's remaining
 original acceptance groups. In particular it does not qualify installed R3
 promotion, journal/trap replay, saturation fairness or crash/revocation atomicity.
@@ -61,6 +62,33 @@ That last control is a **cached terminal retry**, not daemon restart or uncertai
 publication recovery. Existing separate installed lost-ack tests do not turn this
 protected initial-deploy lane into protected installed-promotion qualification.
 
+## Substitution refusals
+
+The two negative cases retain the positive case's original source, target,
+request-tree, authority and protected acquisition pins. Source substitution adds
+only a valid WAT comment after the request/profile hashes were computed; output
+pin substitution changes only the configured expected rewritten digest to a
+valid but different digest. Neither changes the incoming local-1 request. Both
+use the real receiving `Builder::new` protected acquisition path. The source
+case stops before rewrite; the output-pin case reaches actual rewrite and exact
+output admission. These are admission controls, not a malicious transform tool,
+post-signature substitution, richer journal/trap replay or installed promotion.
+
+After the actual operator returns its complete canonical rejected receipt, the
+independent oracle requires all device tables byte-for-byte logically unchanged,
+no target patch/receipt callbacks, and every router table unchanged except the
+three explicit rejected-operation tables. The oracle checks the exact original
+canonical intent/digest/response, one empty saga, and exactly admission plus
+rejected-finish audits. The admin sequence, build artifacts/evidence, registry,
+authority, relay and dedupe are not exempted. Removing the source and protected
+issuer then retrying must preserve the identical terminal rejection and complete
+router/device snapshots. Only public assertion summaries and raw forwarding
+logs are exported; no private keys or arbitrary database dumps.
+
+These cases are bounded failure-before-publication proof. They do not promote
+`publish-rewrite-substitution-rejected` or any other original acceptance group;
+that inventory remains unchanged pending complete wire/oracle coverage.
+
 ## Run
 
 From the repository root on native Linux x86_64 with GitHub access to the pinned
@@ -88,5 +116,5 @@ The actual full hub gate remains the separate required acceptance inventory:
 python3 crates/coglet-mock/run_router2_conformance.py
 ```
 
-A green two-case publication composition does not override that gate's
+A green six-case publication/refusal composition does not override that gate's
 `INCOMPLETE` exit status or imply full-card approval, CI completion or merge.

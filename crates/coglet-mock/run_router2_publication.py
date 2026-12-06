@@ -14,14 +14,16 @@ import xml.etree.ElementTree as ET
 
 ROOT = Path(__file__).resolve().parents[2]
 HERE = Path(__file__).resolve().parent
+CASES = ("protected-initial-deploy", "protected-source-substitution",
+         "protected-output-pin-substitution")
 
 
 def verify_report(report):
     cases = ET.parse(report).findall(".//testcase")
-    expected = {(f"router2-{backend}.hub2-publication", "protected-initial-deploy")
-                for backend in ("reference", "mock")}
+    expected = {(f"router2-{backend}.hub2-publication", case)
+                for backend in ("reference", "mock") for case in CASES}
     found = [(c.get("classname"), c.get("name")) for c in cases]
-    if len(found) != 2 or set(found) != expected:
+    if len(found) != len(expected) or set(found) != expected:
         raise ValueError(f"missing/duplicate protected publication cases: {found}")
     if any(c.find(tag) is not None for c in cases for tag in ("failure", "error", "skipped")):
         raise ValueError("protected publication fixture/oracle failure")
@@ -59,7 +61,7 @@ def main():
                         str(HERE / "router2-publication.toml"), "--junit", str(junit)],
                        cwd=ROOT, env=env, stdout=log, stderr=subprocess.STDOUT, check=True)
     count = verify_report(junit)
-    print(f"Protected initial deploy: {count} exact dual-listener cases PASS; zero skips.")
+    print(f"Protected deployment and refusal lane: {count} exact dual-listener cases PASS; zero skips.")
     print("Scoped composition only; NOT full hub acceptance, promotion, or paired-native journal replay.")
     return 0
 

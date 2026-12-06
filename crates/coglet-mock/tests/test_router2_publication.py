@@ -11,6 +11,7 @@ import socket
 import struct
 import tempfile
 import threading
+import tomllib
 import unittest
 
 HERE = Path(__file__).resolve().parents[1]
@@ -68,23 +69,57 @@ class OperatorBridgeTests(unittest.TestCase):
                 self.assertFalse((root / "operator-eof").exists())
 
 
+class RegistryTests(unittest.TestCase):
+    def test_exact_fixture_product_and_unchanged_requests(self):
+        registry = tomllib.loads((HERE / "router2-publication.toml").read_text())
+        rows = registry["implementations"]
+        self.assertEqual({r["name"] for r in rows}, {"router2-reference", "router2-mock"})
+        self.assertEqual(len(rows), 2)
+        cases = {p.stem for p in (runner.ROOT / "conformance/hub2-publication").glob("*.json")}
+        self.assertEqual(cases, set(runner.CASES))
+        original = json.loads((runner.ROOT / "conformance/hub2-publication/protected-initial-deploy.json").read_text())
+        for row in rows:
+            backend = row["name"].removeprefix("router2-")
+            self.assertTrue(row["finish_on_eof"])
+            self.assertEqual(row["suites"], ["hub2-publication"])
+            self.assertEqual(row["peer_roles"], ["operator"])
+            self.assertEqual(set(row["fixtures"]), {"hub2-publication." + case for case in cases})
+            for case in cases:
+                env = row["fixtures"]["hub2-publication." + case]["env"]
+                self.assertTrue(all(k.startswith("COGLET_FIXTURE_") and isinstance(v, str)
+                                    for k, v in env.items()))
+                self.assertEqual(env["COGLET_FIXTURE_IMPLEMENTATION"], backend)
+                self.assertEqual(env.get("COGLET_FIXTURE_PUBLICATION_CASE", "protected-initial-deploy"), case)
+        for case in cases - {"protected-initial-deploy"}:
+            v = json.loads((runner.ROOT / f"conformance/hub2-publication/{case}.json").read_text())
+            self.assertEqual(v["steps"][0], original["steps"][0], "negative must preserve original request pins")
+            self.assertEqual(v["steps"][1]["within_ms"], original["steps"][1]["within_ms"])
+            self.assertEqual(v["steps"][1]["expect"]["receipt"], {
+                "operation_id": "01" * 16, "state": "failed", "step": None,
+                "error": {"code": "permission_denied", "message": "permission_denied", "retryable": False, "details": {}}})
+
+
 class ReportTests(unittest.TestCase):
     def test_exact_dual_product_and_all_failure_tags(self):
-        rows = ['<testcase classname="router2-reference.hub2-publication" name="protected-initial-deploy"/>',
-                '<testcase classname="router2-mock.hub2-publication" name="protected-initial-deploy"/>']
+        rows = [f'<testcase classname="router2-{backend}.hub2-publication" name="{case}"/>'
+                for backend in ("reference", "mock") for case in runner.CASES]
         with tempfile.TemporaryDirectory() as tmp:
             report = Path(tmp) / "report.xml"
             def write(items):
                 report.write_text("<testsuite>" + "".join(items) + "</testsuite>")
             write(rows)
-            self.assertEqual(runner.verify_report(report), 2)
+            self.assertEqual(runner.verify_report(report), 6)
+            for missing in range(len(rows)):
+                write(rows[:missing] + rows[missing + 1:])
+                with self.assertRaises(ValueError):
+                    runner.verify_report(report)
             for items in (rows[:1], rows + rows[:1], [rows[0], rows[0]],
                           [r.replace("hub2-publication", "hub2") for r in rows]):
                 write(items)
                 with self.assertRaises(ValueError):
                     runner.verify_report(report)
             for tag in ("failure", "error", "skipped"):
-                write([rows[0].replace("/>", f"><{tag}/></testcase>"), rows[1]])
+                write([rows[0].replace("/>", f"><{tag}/></testcase>"), *rows[1:]])
                 with self.assertRaises(ValueError):
                     runner.verify_report(report)
 

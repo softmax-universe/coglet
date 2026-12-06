@@ -391,6 +391,33 @@ async fn exercise(implementation: &str) {
     if protected {
         deploy["timeout_ms"] = json!(120_000);
     }
+    #[cfg(feature = "r3-qualification")]
+    let refusal_baseline = if protected && protected::refusal() {
+        if std::env::var(CHILD)
+            .unwrap()
+            .ends_with("_source_substitution")
+        {
+            // Change only source after BOTH request-tree and profile pins were
+            // computed. It remains valid WAT, so malformed input cannot mask
+            // source identity admission. Never rewrite the caller's request.
+            let changed = format!("{source_wat}\n;; substituted after pinning\n");
+            wat::parse_str(&changed).unwrap();
+            std::fs::write(root.path().join("source/guest.wat"), changed).unwrap();
+            assert_ne!(source_tree(&root.path().join("source")), tree);
+        }
+        // A refused negative cannot qualify merely because protected CI/key
+        // acquisition was unavailable. The exact configured Builder must load
+        // successfully before the operator sees the request. No dev fallback.
+        let recipe = executor.recipes[0].clone();
+        tokio::task::spawn_blocking(move || {
+            coglet_hub::build::Builder::new(recipe.target, recipe.profile).unwrap();
+        })
+        .await
+        .unwrap();
+        Some(protected::baseline(&router, root.path()))
+    } else {
+        None
+    };
     let external = protected && std::env::var_os("COGLET_ROUTER2_OPERATOR_WIRE").is_some();
     let result = if external {
         // Test-only bridge forwards local-1 frames unchanged. Qualification
@@ -429,13 +456,32 @@ async fn exercise(implementation: &str) {
         .await
         .unwrap()
     };
+    #[cfg(feature = "r3-qualification")]
+    if let Some(baseline) = refusal_baseline {
+        protected::verify_refusal(
+            &router,
+            root.path(),
+            uid,
+            &deploy,
+            &result,
+            &observed,
+            baseline,
+        )
+        .await;
+    } else {
+        assert_eq!(
+            result["receipt"]["state"], "applied",
+            "{implementation}: {result}"
+        );
+    }
+    #[cfg(not(feature = "r3-qualification"))]
     assert_eq!(
         result["receipt"]["state"], "applied",
         "{implementation}: {result}"
     );
     let session = router.session(device).await.unwrap();
     #[cfg(feature = "r3-qualification")]
-    if protected {
+    if protected && !protected::refusal() {
         protected::verify(
             &router,
             &handler,
