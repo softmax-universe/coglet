@@ -2,7 +2,9 @@
 //! hub replies. The finite listener is test-owned and joins before WAL reopen.
 use super::*;
 use std::io::{Read, Write};
-use std::os::{fd::AsRawFd, unix::net::UnixStream};
+#[cfg(target_os = "linux")]
+use std::os::fd::AsRawFd;
+use std::os::unix::net::UnixStream;
 #[path = "incoming_action_configured.rs"]
 mod configured;
 #[path = "incoming_action_controls.rs"]
@@ -11,6 +13,17 @@ mod controls;
 mod pressure;
 #[path = "incoming_action_relay_tests.rs"]
 mod relay_tests;
+
+fn adapter_socket(_root: &std::fs::File, _path: &Path) -> PathBuf {
+    #[cfg(target_os = "linux")]
+    {
+        PathBuf::from(format!("/proc/self/fd/{}/ad/s", _root.as_raw_fd()))
+    }
+    #[cfg(not(target_os = "linux"))]
+    {
+        _path.join("ad/s")
+    }
+}
 
 async fn action_env(seed: u8, reference: bool) -> Env {
     let mut options = Options {
@@ -25,7 +38,7 @@ async fn action_env(seed: u8, reference: bool) -> Env {
     env.config.grants = json!({"coglet":env.coglet,"operations":["expression.set_expression"],"resources":["display.face"]});
     if std::env::var_os("COGLET_INCOMING_CONFIGURED").is_some() {
         let root = std::fs::File::open(&env.root).unwrap();
-        let socket = PathBuf::from(format!("/proc/self/fd/{}/ad/s", root.as_raw_fd()));
+        let socket = adapter_socket(&root, &env.root);
         let binding = env.root.join("adapter-binding.json");
         std::fs::write(&binding, serde_json::to_vec(&json!({"surface":format!("surface:{}", "bc".repeat(32)),"permitted_coglets":[env.coglet]})).unwrap()).unwrap();
         env.config.adapter = Some(
@@ -74,7 +87,7 @@ impl Adapter {
             .adapter
             .as_ref()
             .map(|a| a.socket.clone())
-            .unwrap_or_else(|| PathBuf::from(format!("/proc/self/fd/{}/ad/s", root.as_raw_fd())));
+            .unwrap_or_else(|| adapter_socket(&root, &env.root));
         let surface = format!("surface:{}", "bc".repeat(32));
         let service = env
             .handler
