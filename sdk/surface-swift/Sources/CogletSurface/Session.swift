@@ -370,12 +370,59 @@ public final class SurfaceSession {
         return true
     }
 
+    /// Associate an original call already admitted by the native runtime's atomic
+    /// provider/ingress path. This is NOT admission or provider-disclosure authority.
+    /// Retains only IDs/name (never arguments), shares the four pending / 128 total
+    /// per-owner limits, and refuses duplicate IDs, including terminal tombstones.
+    /// Emits nothing: the native final writer alone owns ingress and publication.
+    @discardableResult
+    public func associateNativeSpeechWork(_ token: NativeObservationToken, expectedEpoch: UInt64,
+                                          turn: String, call: String, name: String) throws -> Bool {
+        guard connected, negotiated, !ledger.killed, observationTokens[token.owner] == token,
+              token.epoch == ledger.epoch, expectedEpoch == ledger.workEpoch else { return false }
+        let now = try sample()
+        guard let operation = operations["speech.work_intent"] else { throw NativeSurfaceError("unavailable") }
+        try authorize(owner: token.owner, operation: operation, epoch: token.epoch,
+                      deadline: now == UInt64.max ? now : now + 1, now: now)
+        let metadata = CBORValue.record([("turn", .text(turn)), ("call", .text(call)),
+            ("epoch", .unsigned(expectedEpoch)), ("name", .text(name)), ("arguments", .map([]))])
+        try CBORCodec.validate("speech::work-intent", metadata)
+        return try speechWork.stage(owner: token.owner, payload: metadata, native: true)
+    }
+
+    /// Reconcile a terminal native final-writer callback (success, failure or
+    /// cancellation) without publishing work_done or dispatching a provider send.
+    /// Call only after the native runtime terminal is known; this API cannot
+    /// authenticate a transport result. False means fenced, unknown or already
+    /// terminal. Keep the original token/epoch; never reacquire them in a callback.
+    @discardableResult
+    public func settleNativeSpeechWork(_ token: NativeObservationToken, expectedEpoch: UInt64,
+                                       turn: String, call: String) throws -> Bool {
+        guard connected, negotiated, !ledger.killed, observationTokens[token.owner] == token,
+              token.epoch == ledger.epoch, expectedEpoch == ledger.workEpoch else { return false }
+        let now = try sample()
+        guard let operation = operations["speech.work_done"] else { throw NativeSurfaceError("unavailable") }
+        try authorize(owner: token.owner, operation: operation, epoch: token.epoch,
+                      deadline: now == UInt64.max ? now : now + 1, now: now)
+        try CBORCodec.validate("common::correlation-id", .text(turn))
+        try CBORCodec.validate("common::correlation-id", .text(call))
+        guard let i = speechWork.calls.firstIndex(where: {
+            $0.owner == token.owner && $0.payload["call"] == .text(call) && !$0.finished
+        }) else { return false }
+        guard speechWork.calls[i].native,
+              speechWork.calls[i].payload["turn"] == .text(turn),
+              speechWork.calls[i].payload["epoch"] == .unsigned(expectedEpoch) else { throw NativeSurfaceError("conflict") }
+        speechWork.calls[i].finished = true
+        return true
+    }
+
     /// Fence before notifying callbacks. Durable epoch is never reused, including
     /// after an orderly restart; uncertain restart still requires reconciliation.
     public func fenceSpeechWork(_ token: NativeObservationToken, deliver: Bool = true) throws {
         guard observationTokens[token.owner] == token else { return }
         guard ledger.workEpoch < UInt64.max else { throw SurfaceFailure.exhausted }
-        let cancelled = speechWork.calls.filter { $0.owner == token.owner && !$0.finished }
+        // Native cancellations/publication belong exclusively to the final writer.
+        let cancelled = speechWork.calls.filter { $0.owner == token.owner && !$0.finished && !$0.native }
         ledger.workEpoch += 1; try ledger.save()
         speechWork.calls.removeAll { $0.owner == token.owner }
         guard deliver, let operation = operations["speech.work_done"] else { return }
