@@ -119,8 +119,18 @@ async fn shared_original_admission_does_not_retain_or_repin_retired_receiver() {
     let files = original.files().clone();
     let witness = Arc::new(admit(&env, files.clone()).await);
     let shared = Arc::clone(&witness);
+    assert!(!original.original_receiver_retired());
+    assert!(!witness.basis().original_receiver_retired());
     witness.check_current_for_new_effect().await.unwrap();
     let wal = env.retire_handler().await;
+    tokio::time::timeout(Duration::from_secs(2), async {
+        while !original.original_receiver_retired() {
+            tokio::task::yield_now().await;
+        }
+    })
+    .await
+    .unwrap();
+    assert!(witness.basis().original_receiver_retired());
     // This independently obtains actual exclusive WAL custody even while two
     // immutable admission owners survive; neither retains a receiver/service.
     drop(coglet_runtime::DurableStore::open(&wal).unwrap());
@@ -130,6 +140,11 @@ async fn shared_original_admission_does_not_retain_or_repin_retired_receiver() {
     );
     env.reopen_handler(true).await;
     let reopened = basis(&env).await;
+    assert!(
+        original.original_receiver_retired(),
+        "equal replacement cannot resurrect original lifetime"
+    );
+    assert!(!reopened.original_receiver_retired());
     assert_eq!(reopened.applied(), original.applied());
     assert_eq!(reopened.files(), original.files());
     assert_eq!(

@@ -40,7 +40,7 @@ async fn native_world_live_authority_qualifies_lkg_across_cold_receiver() {
 #[ignore = "private proof child; parent must reap producer threads before custody cleanup"]
 async fn proof_child() {
     assert!(std::env::var_os("COGLET_TEST_WORLD_LKG_CUSTODY").is_some());
-    proof(false, false).await;
+    proof(false, false, true).await;
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
@@ -55,7 +55,7 @@ async fn native_world_fresh_health_cannot_rescue_missed_probation_timeout() {
 #[ignore = "private timeout child; parent owns process-group cleanup"]
 async fn timeout_child() {
     assert!(std::env::var_os("COGLET_TEST_WORLD_LKG_CUSTODY").is_some());
-    proof(true, false).await;
+    proof(true, false, true).await;
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
@@ -70,7 +70,25 @@ async fn native_world_budget_equality_restores_retained_lkg() {
 #[ignore = "private budget child; parent owns process-group cleanup"]
 async fn budget_child() {
     assert!(std::env::var_os("COGLET_TEST_WORLD_LKG_CUSTODY").is_some());
-    proof(false, true).await;
+    proof(false, true, true).await;
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+#[ignore = "explicit compiled world; same-owner encrypted apply then cold native healthy LKG only, NOT retained restore"]
+async fn native_world_same_owner_apply_qualifies_healthy_lkg() {
+    tokio::time::timeout(
+        Duration::from_secs(240),
+        owner::isolated_same_owner_lkg_proof(),
+    )
+    .await
+    .expect("bounded same-owner apply and cold native LKG");
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+#[ignore = "private same-owner LKG proof child; parent owns process-group cleanup"]
+async fn same_owner_lkg_child() {
+    assert!(std::env::var_os("COGLET_TEST_WORLD_LKG_CUSTODY").is_some());
+    proof(false, false, false).await;
 }
 
 #[path = "world_lifecycle_owner.rs"]
@@ -196,7 +214,7 @@ async fn connect(
     .expect("stock native enrollment");
     (session, server)
 }
-async fn proof(miss_observation: bool, budget_failure: bool) {
+async fn proof(miss_observation: bool, budget_failure: bool, restore_after_lkg: bool) {
     let rendezvous = tempfile::tempdir().unwrap();
     let ready = rendezvous.path().join("ready");
     let child_log = std::fs::File::create(rendezvous.path().join("bootstrap.log")).unwrap();
@@ -301,7 +319,7 @@ async fn proof(miss_observation: bool, budget_failure: bool) {
     )
     .unwrap();
     let (peer, _other) = tokio::net::UnixStream::pair().unwrap();
-    let authority = Arc::new(
+    let mut authority = Arc::new(
         operator
             .evaluate_world(&mut store, &peer, qualified, suite, None)
             .unwrap(),
@@ -321,8 +339,44 @@ async fn proof(miss_observation: bool, budget_failure: bool) {
     let handler = stopped_handler(&root, &config);
     let basis = operator.installed_basis(&peer, &handler).await.unwrap();
     assert_eq!(basis.applied(), &original);
-    drop(handler);
-    assert_no_wal_handles(&root);
+    let admission = Arc::new(
+        handler
+            .admit_installed_patch(
+                operator.installed_basis(&peer, &handler).await.unwrap(),
+                qualified_files.clone(),
+            )
+            .await
+            .unwrap(),
+    );
+    Arc::get_mut(&mut authority)
+        .unwrap()
+        .attach_installed_manifest(admission.clone())
+        .unwrap();
+    // Keep this ORIGINAL receiver live through all NEW-effect checks, signing,
+    // encrypted send and actual receipt. No producer listener is bound here.
+    let device_key = SecretKey::from_bytes(
+        &std::fs::read(root.join("device.key"))
+            .unwrap()
+            .try_into()
+            .unwrap(),
+    );
+    let endpoint = LifecyclePeer::bind(device_key).await.unwrap();
+    let (temporary_peer, device_session, session) =
+        LifecyclePeer::connect(endpoint, &router, Arc::new(handler.clone()))
+            .await
+            .unwrap();
+    let incoming = session.clone();
+    let serving_kernel = kernel.clone();
+    let temporary_server = tokio::spawn(async move {
+        let _ = incoming.serve(Arc::new(serving_kernel)).await;
+    });
+    let enrolled = device_session
+        .request(json!({"method":"hub.enroll","target":null,
+        "correlation_id":"f0".repeat(16),"timeout_ms":1000,
+        "params":{"offer":{"versions":["2.0"]},"invite":null}}))
+        .await
+        .unwrap();
+    assert_eq!(enrolled["type"], "reply", "{enrolled}");
     config["hub_addr"] = json!(router.addr().ip_addrs().next().unwrap());
     let old_stop = "ea".repeat(16);
     let future_stop = "eb".repeat(16);
@@ -334,18 +388,8 @@ async fn proof(miss_observation: bool, budget_failure: bool) {
         &old_stop,
     );
     write(&root.join("handoff-config.json"), &config);
-    let mut daemon = ManagedDaemon::spawn(&mut command(&root, "A")).unwrap();
-    let (session, server) = connect(&router, &kernel, &target, &actor).await;
-    let initial = client(&root, &config, &original);
-    kernel
-        .adopt_initial_promotion(uid, &"01".repeat(16), initial.clone())
-        .await
-        .unwrap();
-    let attested = initial.attest().await.unwrap();
-    let enabled = emergency_native::raw(&root.join("producer"), &actor, &target, "enable_output_lease",
-        json!({"generation":original["generation"],"commit":original["commit"],
-            "executable_sha256":original["executable_sha256"],"daemon_instance":attested.daemon_instance()})).await;
-    assert_eq!(enabled["ok"], true, "fresh initial cold gate: {enabled}");
+    // Initial adoption was retained by the authentic bootstrap producer before
+    // its process was killed. No native daemon co-owns this temporary WAL.
     kernel
         .bind_policy_registry(&target, "application", "repo:game")
         .await
@@ -430,7 +474,7 @@ async fn proof(miss_observation: bool, budget_failure: bool) {
         key,
         calls: AtomicUsize::new(0),
     });
-    let dispatched = kernel
+    let mut dispatched = kernel
         .dispatch_promotion(
             &target,
             &operation,
@@ -440,7 +484,63 @@ async fn proof(miss_observation: bool, budget_failure: bool) {
         )
         .await
         .unwrap();
+    let receipt_deadline = tokio::time::Instant::now() + Duration::from_secs(20);
+    while dispatched["result"]["state"] == "queued" {
+        assert!(
+            tokio::time::Instant::now() < receipt_deadline,
+            "{dispatched}"
+        );
+        tokio::task::yield_now().await;
+        dispatched = kernel
+            .dispatch_promotion(
+                &target,
+                &operation,
+                session.clone(),
+                authority.clone(),
+                signer.clone(),
+            )
+            .await
+            .unwrap();
+    }
+    super::world_installed::retain_evidence(
+        "gridbot-same-owner-applied",
+        &store,
+        &db,
+        &proposed,
+        Some(&dispatched),
+        &authority.report().evidence_ref,
+    );
     assert_eq!(dispatched["result"]["state"], "applied", "{dispatched}");
+    assert!(
+        admission.check_current_for_new_effect().await.is_err(),
+        "consumed old witness cannot authorize a new effect"
+    );
+    // Successful dispatch awaited its blocking Driver to completion. Close both
+    // real transport tasks, drop all original handler owners, then OBSERVE WAL
+    // quiescence; never keep a dead receiver as new-effect authority.
+    temporary_server.abort();
+    let _ = temporary_server.await;
+    temporary_peer.close().await;
+    drop(device_session);
+    drop(session);
+    drop(handler);
+    tokio::time::timeout(Duration::from_secs(2), async {
+        loop {
+            let open = std::fs::read_dir("/proc/self/fd").unwrap().any(|entry| {
+                std::fs::read_link(entry.unwrap().path())
+                    .is_ok_and(|p| p.starts_with(root.join("wal")))
+            });
+            if admission.basis().original_receiver_retired() && !open {
+                break;
+            }
+            tokio::time::sleep(Duration::from_millis(5)).await;
+        }
+    })
+    .await
+    .expect("actual original receiver/WAL owner retirement");
+    assert_no_wal_handles(&root);
+    let mut daemon = ManagedDaemon::spawn(&mut command(&root, "A")).unwrap();
+    let (session, server) = connect(&router, &kernel, &target, &actor).await;
     let artifact = store.build_artifact(uid, &operation).unwrap().unwrap();
     assert_eq!(artifact.signed["base"], original["commit"]);
     let applied_binding = json!({"generation":generation,"commit":scope.candidate,"executable_sha256":scope.wasm_sha256});
@@ -454,8 +554,37 @@ async fn proof(miss_observation: bool, budget_failure: bool) {
             .unwrap()
             .result()
             .output_lease_state,
-        OutputLeaseState::Revoked
+        OutputLeaseState::Closed
     );
+    // A is a genuine COLD receiver with a never-enabled Closed gate. Start
+    // once and enable it once under its pinned old-stop obligation. Otherwise
+    // retire_for_restart has no actual old stop to reconcile on B. This does
+    // not enable the temporary receiver's consumed gate or retry any guest.
+    let started = session
+        .request(json!({"method":"hub.start","target":target,
+        "correlation_id":"e9".repeat(16),"timeout_ms":5000,
+        "context":{"actor":actor},"params":{}}))
+        .await
+        .unwrap();
+    assert_eq!(started["result"]["state"], "applied", "{started}");
+    let enabled_a = emergency_native::raw(
+        &root.join("producer"),
+        &actor,
+        &target,
+        "enable_output_lease",
+        json!({"generation":generation,"commit":scope.candidate,
+            "executable_sha256":scope.wasm_sha256,"daemon_instance":applied.daemon_instance()}),
+    )
+    .await;
+    if let Some(evidence) = std::env::var_os("COGLET_M3_EVIDENCE_DIR") {
+        write(
+            &std::path::PathBuf::from(evidence).join("cold-A-first-enable.json"),
+            &json!({"start":started,"enable":enabled_a,"applied":applied.result(),
+                "original_receiver_retired":admission.basis().original_receiver_retired(),
+                "limitation":"first enable on cold A only; no rearm of temporary receiver; no probation begun yet"}),
+        );
+    }
+    assert_eq!(enabled_a["ok"], true, "cold A first enable: {enabled_a}");
     let original_stop = emergency(&root, &config, &old_stop);
     daemon
         .retire_for_restart(applied_client.clone(), session.peer(), original_stop)
@@ -615,21 +744,23 @@ async fn proof(miss_observation: bool, budget_failure: bool) {
     daemon.retire(&stop).await.unwrap();
     server.abort();
     let _ = server.await;
-    restore::proof(
-        &root,
-        &config,
-        &router,
-        &kernel,
-        &build.builder,
-        &build.request,
-        &revision,
-        applied.result(),
-        &files,
-        &signer.key,
-        budget_failure,
-        &evidence_clock,
-    )
-    .await;
+    if restore_after_lkg {
+        restore::proof(
+            &root,
+            &config,
+            &router,
+            &kernel,
+            &build.builder,
+            &build.request,
+            &revision,
+            applied.result(),
+            &files,
+            &signer.key,
+            budget_failure,
+            &evidence_clock,
+        )
+        .await;
+    }
     // All callbacks retained the same committed pending guard. Teardown is not
     // healthy retirement or host-death recovery; the child owner leaves pending.
     let guard: (bool,bool,bool) = db.query_row("SELECT c.pending,c.reported,s.faulted FROM promotion_clock_check c JOIN promotion_supervisor_clock s USING(singleton)",[],|r|Ok((r.get(0)?,r.get(1)?,r.get(2)?))).unwrap();

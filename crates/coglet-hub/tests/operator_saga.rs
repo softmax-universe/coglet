@@ -181,6 +181,12 @@ async fn installed_r3_uses_authenticated_operator_and_exact_native_evaluation() 
 }
 
 #[cfg(feature = "optimizer-operator")]
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn installed_r3_applies_with_original_live_receiver_admission() {
+    exercise_mode_kind(None, false, true, None, true).await;
+}
+
+#[cfg(feature = "optimizer-operator")]
 #[path = "promotion/operator_installed.rs"]
 mod operator_installed;
 #[cfg(feature = "r3-qualification")]
@@ -247,6 +253,19 @@ async fn exercise_mode(
     qualified_operator: bool,
     world: Option<&str>,
 ) {
+    exercise_mode_kind(crash, daemon, qualified_operator, world, false).await;
+}
+
+async fn exercise_mode_kind(
+    crash: Option<&'static str>,
+    daemon: bool,
+    qualified_operator: bool,
+    world: Option<&str>,
+    apply_installed: bool,
+) {
+    assert!(
+        !apply_installed || (qualified_operator && !daemon && crash.is_none() && world.is_none())
+    );
     #[cfg(feature = "r3-qualification")]
     let late_ack = matches!(
         world,
@@ -816,6 +835,7 @@ async fn exercise_mode(
                 &handler,
                 &executor,
                 &session,
+                apply_installed,
             )
             .await;
         }
@@ -828,6 +848,34 @@ async fn exercise_mode(
                         actor: p.actor.clone(),
                         ticket: None,
                     },
+                )
+                .await
+                .unwrap();
+            // Retain authentic initial adoption while its ORIGINAL producer is
+            // still alive. The parent must not reconstruct this after applying
+            // the successor on a different receiver lifetime.
+            kernel
+                .adopt_initial_promotion(
+                    uid,
+                    &"01".repeat(16),
+                    coglet_hub::kernel::promotion::local_applied::AppliedClient::new(
+                        coglet_hub::kernel::promotion::local_applied::AppliedBinding {
+                            socket: root.path().join("producer"),
+                            producer_uid: uid,
+                            principal: "m3-consumer".into(),
+                            actor: p.actor.clone(),
+                            target: target.clone(),
+                            ticket: None,
+                            generation: basis.applied_generation(),
+                            commit: basis.tree().into(),
+                            executable_sha256: basis.applied()["executable_sha256"]
+                                .as_str()
+                                .unwrap()
+                                .into(),
+                            router: router.id().to_string(),
+                        },
+                    )
+                    .unwrap(),
                 )
                 .await
                 .unwrap();
@@ -968,7 +1016,7 @@ async fn exercise_mode(
     }
     let stop = json!({"version":"local-1","operation_id":"03".repeat(16),"op":"stop","timeout_ms":30000,"params":{"device":device.to_string(),"target":target}});
     let stopped = call(&router_root, &stop).await;
-    if qualified_operator {
+    if qualified_operator && !apply_installed {
         // The publication/currentness control deliberately revokes the receiver
         // delegation permanently. Do not regrant it for generic fixture cleanup.
         assert_eq!(stopped["receipt"]["state"], "failed", "{stopped}");

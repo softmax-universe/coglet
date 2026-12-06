@@ -40,6 +40,15 @@ pub struct InstalledPatchBasis {
     applied: Value,
 }
 impl InstalledPatchBasis {
+    /// True only after this observation's ORIGINAL receiver has lost every
+    /// strong owner. Zero cannot be resurrected by the receiver's weak recovery
+    /// tasks. False is not a lease; true is not WAL/service/process retirement:
+    /// the embedding must separately drain transport/workers and verify external
+    /// service/WAL owners before opening custody in another native receiver.
+    /// This read-only lifetime diagnostic never upgrades or replaces the receiver.
+    pub fn original_receiver_retired(&self) -> bool {
+        self.receiver.strong_count() == 0
+    }
     pub fn router(&self) -> &str {
         &self.router
     }

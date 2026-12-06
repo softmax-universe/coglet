@@ -145,6 +145,12 @@ receiver configuration supplies grant/catalog/profile identity; replacing it
 requires revoking the embedding's original Optimizer epoch, not retaining an
 obsolete handler as authority.
 
+`InstalledPatchBasis::original_receiver_retired` is a read-only diagnostic: true
+means the ORIGINAL handler has no strong owners and its weak recovery tasks cannot
+resurrect it. It does not retire independent service, transport or WAL owners.
+The embedding must drain them and verify exclusive custody separately before
+launching another receiver. False grants no lease or new-effect permission.
+
 `matches_observation` compares authenticated snapshots only, NOT current grant
 or base validity. `revalidate_installed_patch` performs a fresh observation for a
 NEW effect and refuses pending custody or any changed basis (including ABA).
@@ -170,9 +176,11 @@ This API alone is not semantic state compatibility, build/R3 qualification,
 promotion permission or six-gate M3 acceptance. The Optimizer now separately
 enforces a protected explicit private-state decision over the exact build scope;
 that assertion is not inferred from native replay or from this receiver witness.
-Binding this witness into the ORIGINAL authority at propose, promote, NEW-effect
-dispatch and Kernel-selected restore is still NOT implemented here. Existing
-exact reviewed-code comparisons must not be relabelled current guest-grant proof.
+The Router's trusted-local Optimizer host binds this witness into the ORIGINAL
+installed qualification/authority, installed reservation, NEW-effect dispatch and
+Kernel-selected restore. That composition is not implemented by this runtime API
+alone. Its native freeze qualification remains separate; existing exact
+reviewed-code comparisons must not be relabelled semantic guest-state proof.
 The installed_manifest tests use real signed receiver operations but do not run
 native sandbox evaluation or qualify Mac execution.
 

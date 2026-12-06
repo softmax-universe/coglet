@@ -4,6 +4,20 @@ use rusqlite::types::ValueRef;
 use serde_json::{Value, json};
 use std::path::{Path, PathBuf};
 
+pub fn retain(fixture: &Path, name: &str, value: &Value) {
+    let Some(parent) = std::env::var_os("COGLET_INSTALLED_ADMISSION_EVIDENCE") else {
+        return;
+    };
+    assert!(name.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'-'));
+    let destination = PathBuf::from(parent).join(fixture.file_name().unwrap());
+    std::fs::create_dir_all(&destination).unwrap();
+    std::fs::write(
+        destination.join(format!("{name}.json")),
+        serde_json::to_vec(value).unwrap(),
+    )
+    .unwrap();
+}
+
 pub struct Capture {
     destination: PathBuf,
     hub: PathBuf,

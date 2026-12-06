@@ -79,7 +79,7 @@ pub(super) async fn proof(
     )
     .unwrap();
     let (peer, _other) = tokio::net::UnixStream::pair().unwrap();
-    let authority = Arc::new(
+    let mut authority = Arc::new(
         operator
             .evaluate_world(&mut store, &peer, qualified, suite, None)
             .unwrap(),
@@ -100,30 +100,43 @@ pub(super) async fn proof(
     let basis = operator.installed_basis(&peer, &temporary).await.unwrap();
     assert_eq!(basis.applied(), stable);
     assert_eq!(basis.files(), stable_files);
-    drop(temporary);
-    assert_no_wal_handles(root);
-    write(&root.join("handoff-config.json"), &config);
-    let mut daemon = ManagedDaemon::spawn(&mut command(root, "successor-dispatch")).unwrap();
-    let (session, server) = connect(router, kernel, target, &actor).await;
-    let old_stop = emergency(root, &config, &"eb".repeat(16));
-    assert_eq!(
-        old_stop.reconcile_stop().await.unwrap(),
-        StopReconciliation::Stopped {
-            operation_id: "eb".repeat(16)
-        }
+    let admission = Arc::new(
+        temporary
+            .admit_installed_patch(
+                operator.installed_basis(&peer, &temporary).await.unwrap(),
+                candidate.code_files().unwrap(),
+            )
+            .await
+            .unwrap(),
     );
-    let started = session
-        .request(json!({"method":"hub.start","target":target,
-        "correlation_id":"f4".repeat(16),"timeout_ms":10000,
-        "context":{"actor":actor},"params":{}}))
+    Arc::get_mut(&mut authority)
+        .unwrap()
+        .attach_installed_manifest(admission.clone())
+        .unwrap();
+    // Real SAME-owner encrypted apply, before any cold receiver is launched.
+    let device_key = SecretKey::from_bytes(
+        &std::fs::read(root.join("device.key"))
+            .unwrap()
+            .try_into()
+            .unwrap(),
+    );
+    let endpoint = LifecyclePeer::bind(device_key).await.unwrap();
+    let (temporary_peer, device_session, session) =
+        LifecyclePeer::connect(endpoint, router, Arc::new(temporary.clone()))
+            .await
+            .unwrap();
+    let incoming = session.clone();
+    let serving_kernel = kernel.clone();
+    let temporary_server = tokio::spawn(async move {
+        let _ = incoming.serve(Arc::new(serving_kernel)).await;
+    });
+    let enrolled = device_session
+        .request(json!({"method":"hub.enroll","target":null,
+        "correlation_id":"f4".repeat(16),"timeout_ms":1000,
+        "params":{"offer":{"versions":["2.0"]},"invite":null}}))
         .await
         .unwrap();
-    assert_eq!(started["result"]["state"], "applied", "{started}");
-    let before = client(root, &config, stable).attest().await.unwrap();
-    let enabled = emergency_native::raw(&root.join("producer"), &actor, target, "enable_output_lease",
-        json!({"generation":stable["generation"],"commit":stable["commit"],
-            "executable_sha256":stable["executable_sha256"],"daemon_instance":before.daemon_instance()})).await;
-    assert_eq!(enabled["ok"], true, "fresh stock gate: {enabled}");
+    assert_eq!(enrolled["type"], "reply", "{enrolled}");
     let caller = PromotionCaller {
         actor: actor.clone(),
         ticket: None,
@@ -166,7 +179,7 @@ pub(super) async fn proof(
         key: key.clone(),
         calls: AtomicUsize::new(0),
     });
-    let applied = kernel
+    let mut applied = kernel
         .dispatch_promotion(
             target,
             &operation,
@@ -176,7 +189,48 @@ pub(super) async fn proof(
         )
         .await
         .unwrap();
+    let receipt_deadline = tokio::time::Instant::now() + Duration::from_secs(20);
+    while applied["result"]["state"] == "queued" {
+        assert!(tokio::time::Instant::now() < receipt_deadline, "{applied}");
+        tokio::task::yield_now().await;
+        applied = kernel
+            .dispatch_promotion(
+                target,
+                &operation,
+                session.clone(),
+                authority.clone(),
+                signer.clone(),
+            )
+            .await
+            .unwrap();
+    }
+    super::super::world_installed::retain_evidence(
+        "gridbot-same-owner-successor",
+        &store,
+        &db,
+        &proposed,
+        Some(&applied),
+        &authority.report().evidence_ref,
+    );
     assert_eq!(applied["result"]["state"], "applied", "{applied}");
+    assert!(admission.check_current_for_new_effect().await.is_err());
+    temporary_server.abort();
+    let _ = temporary_server.await;
+    temporary_peer.close().await;
+    drop(device_session);
+    drop(session);
+    drop(temporary);
+    tokio::time::timeout(Duration::from_secs(2), async {
+        while !admission.basis().original_receiver_retired() {
+            tokio::task::yield_now().await;
+        }
+    })
+    .await
+    .unwrap();
+    assert_no_wal_handles(root);
+    write(&root.join("handoff-config.json"), &config);
+    let mut daemon = ManagedDaemon::spawn(&mut command(root, "successor-dispatch")).unwrap();
+    let (session, server) = connect(router, kernel, target, &actor).await;
     let failed_client = client(
         root,
         &config,
@@ -191,7 +245,27 @@ pub(super) async fn proof(
             .unwrap()
             .result()
             .output_lease_state,
-        OutputLeaseState::Revoked
+        OutputLeaseState::Closed
+    );
+    let old_stop = emergency(root, &config, &"eb".repeat(16));
+    assert_eq!(
+        old_stop.reconcile_stop().await.unwrap(),
+        StopReconciliation::Stopped {
+            operation_id: "eb".repeat(16)
+        }
+    );
+    let started = session
+        .request(json!({"method":"hub.start","target":target,
+        "correlation_id":"e7".repeat(16),"timeout_ms":5000,"context":{"actor":actor},"params":{}}))
+        .await
+        .unwrap();
+    assert_eq!(started["result"]["state"], "applied", "{started}");
+    let first_enable = emergency_native::raw(&root.join("producer"), &actor, target, "enable_output_lease",
+        json!({"generation":generation,"commit":scope.candidate,"executable_sha256":scope.wasm_sha256,
+            "daemon_instance":dispatched_attestation.daemon_instance()})).await;
+    assert_eq!(
+        first_enable["ok"], true,
+        "successor cold first enable: {first_enable}"
     );
     daemon
         .retire_for_restart(
@@ -223,10 +297,6 @@ pub(super) async fn proof(
         dispatched_attestation.daemon_instance()
     );
     assert_eq!(fresh.result(), dispatched_attestation.result());
-    assert!(
-        HealthClient::new(&before).observe().await.is_err(),
-        "old stable generation cannot supply successor probation health"
-    );
     let supervisor =
         ProbationSupervisor::new(&operation, session.peer(), failed_client.clone(), stop).unwrap();
     let threshold_evidence = threshold::exercise(
@@ -242,6 +312,12 @@ pub(super) async fn proof(
         authority.clone(),
     )
     .await;
+    if let Some(evidence) = std::env::var_os("COGLET_M3_EVIDENCE_DIR") {
+        let destination =
+            std::path::PathBuf::from(evidence).join("gridbot-threshold-before-restore");
+        std::fs::create_dir_all(&destination).unwrap();
+        write(&destination.join("threshold.json"), &threshold_evidence);
+    }
     // Build the historical stable source again through REAL pinned R3. The
     // rollback authority is fresh permission from this failed candidate's SAME
     // original Operator/clock; it is not a gate, arbitrary commit, or fixture.
@@ -250,7 +326,7 @@ pub(super) async fn proof(
         .optimizer_build("repo:game", Some(scope.candidate.clone()), revision)
         .unwrap();
     assert_eq!(stable_qualified.files(), stable_files);
-    let restore_authority = Arc::new(
+    let mut restore_authority = Arc::new(
         operator
             .retained_restore_authority(
                 &store,
@@ -272,6 +348,26 @@ pub(super) async fn proof(
             )
             .unwrap(),
     );
+    assert!(
+        operator.installed_basis(&peer, &handler).await.is_err(),
+        "forward Operator remains pinned to its pre-promotion base; never repin it for restore"
+    );
+    let reverse_admission = Arc::new(
+        handler
+            .admit_installed_patch(
+                restore_authority
+                    .installed_basis(&peer, &handler)
+                    .await
+                    .unwrap(),
+                stable_files.clone(),
+            )
+            .await
+            .unwrap(),
+    );
+    Arc::get_mut(&mut restore_authority)
+        .unwrap()
+        .attach_installed_manifest(reverse_admission)
+        .unwrap();
     let restore_signer = Arc::new(RestoreSigner {
         root: root.join("router"),
         key: key.clone(),

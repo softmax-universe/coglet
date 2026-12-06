@@ -76,6 +76,35 @@ impl Operator {
     }
 }
 impl RetainedRestoreAuthority {
+    /// Authenticate the original protected restore reader before disclosure of
+    /// the CURRENT failed basis. The forward Operator remains pinned to its
+    /// original pre-promotion base and cannot be repurposed as this reader.
+    /// This shares the original failing Operator's clock/epoch/expiry; it issues
+    /// no replacement authority and performs no report-based reconstruction.
+    pub async fn installed_basis(
+        &self,
+        peer: &tokio::net::UnixStream,
+        handler: &coglet_runtime::DeviceHandler,
+    ) -> Result<coglet_runtime::InstalledPatchBasis> {
+        self.current()?;
+        if peer.peer_cred().map_err(|_| Error::Denied)?.uid() != self.pin.uid {
+            return Err(Error::Denied);
+        }
+        let reader = coglet_proto::authority::Scope {
+            actor: self.pin.actor.clone(),
+            ticket: self.pin.ticket.as_ref().map(|t| t.ticket_id.clone()),
+        };
+        let basis = handler
+            .installed_patch_basis(&self.pin.scope.coglet, &reader)
+            .await
+            .map_err(|_| Error::Denied)?;
+        self.current()?;
+        if self.pin.scope.base.as_deref() != Some(basis.tree()) {
+            return Err(Error::Denied);
+        }
+        Ok(basis)
+    }
+
     /// Attach once to the ORIGINAL authority, preserving its clock, epoch,
     /// consent challenge and expiry. Trusted-local in-process embedding only.
     pub fn attach_installed_manifest(

@@ -1,5 +1,8 @@
 //! Retained-LKG recovery for the trusted, in-process optimizer embedding only.
 //! Historical stability is not current permission. Output remains revoked.
+#[cfg(test)]
+#[path = "restore/freshness_tests.rs"]
+mod freshness_tests;
 mod signing;
 
 use super::durable_probation::{ProbationSupervisor, SupervisionDecision};
@@ -154,10 +157,65 @@ fn recheck_unsigned_signing(
 ) -> Result<()> {
     let (i, _, files) = load(tx, e.operation)?;
     let caller: PromotionCaller = serde_json::from_value(i["caller"].clone())?;
-    let revision = authorize(e, tx, &caller, false)?;
+    with_current_authorization(e, tx, &caller, |checked, revision| {
+        recheck_unsigned_signing_at(checked, tx, expected, &i, &files, revision)
+    })
+}
+
+/// Fence the complete pre-signer callback sequence, not only the first check.
+fn with_current_authorization<T>(
+    e: &Eligibility<'_>,
+    tx: &Transaction<'_>,
+    caller: &PromotionCaller,
+    work: impl FnOnce(&Eligibility<'_>, &str) -> Result<T>,
+) -> Result<T> {
+    // Carry every observed clock sample across the entire callback sequence,
+    // not merely across each individual authorize() call. Refusal is sticky for
+    // this recheck; a later recovered sample cannot rescue a regression.
+    let high_water = std::cell::Cell::new(None::<u64>);
+    let fault = std::cell::Cell::new(false);
+    let clock = || {
+        if fault.get() {
+            return None;
+        }
+        match (e.clock)() {
+            Some(now) if high_water.get().is_none_or(|old| now >= old) => {
+                high_water.set(Some(now));
+                Some(now)
+            }
+            _ => {
+                fault.set(true);
+                None
+            }
+        }
+    };
+    let checked = Eligibility {
+        target: e.target,
+        operation: e.operation,
+        device: e.device,
+        authority: e.authority,
+        hub: e.hub,
+        clock: &clock,
+    };
+    let revision = authorize(&checked, tx, caller, false)?;
+    let result = work(&checked, &revision)?;
+    // Build/compatibility/executable callbacks can revoke rollback permission
+    // or cross registration expiry. Post-sign retention refusal is too late.
+    require(authorize(&checked, tx, caller, false)? == revision)?;
+    Ok(result)
+}
+
+fn recheck_unsigned_signing_at(
+    e: &Eligibility<'_>,
+    tx: &Transaction<'_>,
+    expected: &GateBinding,
+    i: &Value,
+    files: &BTreeMap<String, String>,
+    revision: &str,
+) -> Result<()> {
     let r = registration::load(tx, e.target)?;
     let (policy, _, repo) = current_policy(tx, e.target)?;
-    let b = binding(&i)?;
+    let b = binding(i)?;
     require(
         i["authorization"] == revision
             && i["target"] == e.target
@@ -186,12 +244,12 @@ fn recheck_unsigned_signing(
     let built = e.authority.built_candidate(&b)?;
     require(i["signature_ref"] == built.signature_ref && built.wasm_sha256 == b.wasm_sha256)?;
     e.authority.compatibility(&b, &built)?;
-    e.authority.executable_policy(&b, &built, &files)?;
+    e.authority.executable_policy(&b, &built, files)?;
     super::installed_basis::stable_provenance(
         tx,
         &e.device.to_string(),
         &i["stable_applied"],
-        &files,
+        files,
     )?;
     custody::require_signing_claim(tx, e.operation)
 }

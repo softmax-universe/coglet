@@ -68,12 +68,12 @@ cargo test --locked -p coglet-hub --features r3-qualification --test operator_sa
 "$private/python/bin/python" -I -B -c '
 import pathlib, sys
 actual = set(line.removesuffix(": test") for line in pathlib.Path(sys.argv[1]).read_text().splitlines() if line.endswith(": test"))
-expected = {"world_lifecycle::native_world_live_authority_qualifies_lkg_across_cold_receiver", "world_lifecycle::native_world_budget_equality_restores_retained_lkg", "world_lifecycle::native_world_fresh_health_cannot_rescue_missed_probation_timeout"}
+expected = {"world_lifecycle::native_world_live_authority_qualifies_lkg_across_cold_receiver", "world_lifecycle::native_world_budget_equality_restores_retained_lkg", "world_lifecycle::native_world_fresh_health_cannot_rescue_missed_probation_timeout", "world_lifecycle::native_world_same_owner_apply_qualifies_healthy_lkg"}
 assert actual == expected, (actual, expected)
 ' "$private/lifecycle.list"
 cargo test --locked -p coglet-hub --features r3-qualification --test operator_saga \
   world_lifecycle::native_world_ -- --ignored --nocapture --test-threads=1 | tee "$private/lifecycle.log"
 "$private/python/bin/python" -I -B -c '
 import pathlib, sys
-assert "test result: ok. 3 passed; 0 failed; 0 ignored;" in pathlib.Path(sys.argv[1]).read_text()
+assert "test result: ok. 4 passed; 0 failed; 0 ignored;" in pathlib.Path(sys.argv[1]).read_text()
 ' "$private/lifecycle.log"

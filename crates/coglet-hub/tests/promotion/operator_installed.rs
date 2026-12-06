@@ -1,5 +1,6 @@
 //! Trusted-local in-process receiver basis -> authenticated Optimizer authority ->
-//! reserved installed R3 publication. No transport/apply/restart qualification.
+//! reserved installed R3 publication and optional encrypted apply on the SAME
+//! receiver. DEV-only CI/WAT replay control, not world/probation/restart qualification.
 use coglet_hub::{
     Kernel, Store,
     build::operator::{AuthorityEpoch, Operator, OperatorPin},
@@ -40,6 +41,7 @@ pub async fn exercise(
     handler: &DeviceHandler,
     executor: &Executor,
     session: &coglet_proto::transport::Session,
+    apply: bool,
 ) {
     let _evidence = evidence::Capture::new(root, fixture);
     let recipe = &executor.recipes[0];
@@ -315,28 +317,67 @@ pub async fn exercise(
         delegation: recipe.delegation.clone(),
         key: executor.key.clone(),
         calls: AtomicUsize::new(0),
+        revoke_after_publication: !apply,
     });
-    // The real builder publishes under the original witness; the boundary then
-    // revokes the RECEIVER delegation and returns authentic signed bytes. Dispatch
-    // must refuse its outside-lock post-sign currentness check BEFORE first send.
+    // Both cases use the ORIGINAL receiver and witness through real builder
+    // signing. The negative permanently revokes receiver delegation; the positive
+    // sends the authentic patch on encrypted iroh and observes its own receipt.
     let receiver_before = patch_custody(&fixture.join("device.db"));
-    assert!(
-        k.dispatch_promotion(
+    let dispatched = k
+        .dispatch_promotion(
             target,
             &sign.operation_id,
             session.clone(),
-            authority,
-            signer.clone()
+            authority.clone(),
+            signer.clone(),
         )
-        .await
-        .is_err()
-    );
+        .await;
+    if apply {
+        let mut result = dispatched.expect("same-owner authenticated installed dispatch");
+        let deadline = tokio::time::Instant::now() + std::time::Duration::from_secs(20);
+        while result["result"]["state"] == "queued" {
+            assert!(tokio::time::Instant::now() < deadline, "{result}");
+            tokio::task::yield_now().await;
+            result = k
+                .dispatch_promotion(
+                    target,
+                    &sign.operation_id,
+                    session.clone(),
+                    authority.clone(),
+                    signer.clone(),
+                )
+                .await
+                .unwrap();
+        }
+        evidence::retain(fixture, "dispatch-receipt", &result);
+        assert_eq!(result["result"]["state"], "applied", "{result}");
+        assert!(
+            admission.check_current_for_new_effect().await.is_err(),
+            "applied successor invalidates the original pre-effect witness"
+        );
+        let repeated = k
+            .dispatch_promotion(
+                target,
+                &sign.operation_id,
+                session.clone(),
+                authority.clone(),
+                signer.clone(),
+            )
+            .await
+            .unwrap();
+        assert_eq!(
+            repeated, result,
+            "historical receipt does not revalidate the old base"
+        );
+    } else {
+        assert!(dispatched.is_err());
+        assert_eq!(
+            patch_custody(&fixture.join("device.db")),
+            receiver_before,
+            "receiver code-operation/staging/audit/watermark custody unchanged"
+        );
+    }
     assert_eq!(signer.calls.load(Ordering::SeqCst), 1);
-    assert_eq!(
-        patch_custody(&fixture.join("device.db")),
-        receiver_before,
-        "receiver code-operation/staging/audit/watermark custody unchanged"
-    );
     let attempts: i64 = db
         .query_row(
             "SELECT count(*) FROM promotion_dispatch_attempts WHERE operation_id=?1",
@@ -345,8 +386,9 @@ pub async fn exercise(
         )
         .unwrap();
     assert_eq!(
-        attempts, 0,
-        "currentness refusal precedes first-send transport claim"
+        attempts,
+        i64::from(apply),
+        "only the same-owner apply case claims first-send transport"
     );
     let artifact = store
         .build_artifact(uid, &sign.operation_id)
@@ -381,13 +423,38 @@ pub async fn exercise(
         .unwrap()
         .unwrap();
     assert_eq!(artifact, reopened);
-    assert!(
-        handler
-            .installed_patch_basis(target, &reader)
-            .await
-            .is_err(),
-        "original delegation remains revoked; no refresh/regrant/retry"
-    );
+    if apply {
+        let applied = AppliedClient::new(AppliedBinding {
+            socket: fixture.join("producer"),
+            producer_uid: uid,
+            principal: "m3-consumer".into(),
+            actor: reader.actor.clone(),
+            target: target.clone(),
+            ticket: None,
+            generation,
+            commit: scope.candidate.clone(),
+            executable_sha256: scope.wasm_sha256.clone(),
+            router: hub.to_string(),
+        })
+        .unwrap()
+        .attest()
+        .await
+        .unwrap();
+        evidence::retain(fixture, "applied-attestation", applied.result());
+        assert_eq!(applied.result()["code"]["operation_id"], sign.operation_id);
+        assert_eq!(applied.result()["generation"], generation);
+        assert_eq!(applied.result()["commit"], scope.candidate);
+        // No enable/rearm, install/start or probation is attempted. The consumed
+        // output gate is a real boundary, not a reason to refresh authority.
+    } else {
+        assert!(
+            handler
+                .installed_patch_basis(target, &reader)
+                .await
+                .is_err(),
+            "original delegation remains revoked; no refresh/regrant/retry"
+        );
+    }
     std::fs::write(recipe.target.source_root.join("guest.wat"), original_source).unwrap();
     std::fs::write(
         recipe.target.source_root.join("manifest.json"),
@@ -403,6 +470,7 @@ struct PublicationOnly {
     delegation: Delegation,
     key: iroh::SecretKey,
     calls: AtomicUsize,
+    revoke_after_publication: bool,
 }
 impl PromotionBoundary for PublicationOnly {
     fn prepare(
@@ -434,7 +502,10 @@ impl PromotionBoundary for PublicationOnly {
                 &authority,
                 || Some(super::NOW),
             )?;
-        Authority::open(&self.device_db)?.revoke_delegation(self.key.public(), &binding.coglet)?;
+        if self.revoke_after_publication {
+            Authority::open(&self.device_db)?
+                .revoke_delegation(self.key.public(), &binding.coglet)?;
+        }
         Ok(BoundaryIntent {
             sha256: super::hash(&artifact.patch),
             patch: artifact.patch,

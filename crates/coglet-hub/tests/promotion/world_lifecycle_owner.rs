@@ -7,6 +7,9 @@ use std::{
     time::Duration,
 };
 
+pub(super) async fn isolated_same_owner_lkg_proof() {
+    isolated("world_lifecycle::same_owner_lkg_child").await;
+}
 pub(super) async fn isolated_proof() {
     isolated("world_lifecycle::proof_child").await;
 }
@@ -38,6 +41,30 @@ async fn isolated(selector: &str) {
         tokio::time::sleep(Duration::from_millis(20)).await;
     }
     let status = owner.reap();
+    // Preserve actual native daemon logs on BOTH success and failure before
+    // owned receiver custody is removed. No raw authority DB/keys are copied.
+    if let (Some(evidence), Ok(root)) = (
+        std::env::var_os("COGLET_M3_EVIDENCE_DIR"),
+        std::fs::read_to_string(&owner.custody_path),
+    ) {
+        let destination = PathBuf::from(evidence)
+            .join(selector.rsplit("::").next().unwrap())
+            .join("daemon-logs");
+        if let Err(error) = (|| -> std::io::Result<()> {
+            std::fs::create_dir_all(&destination)?;
+            for entry in std::fs::read_dir(root)? {
+                let entry = entry?;
+                if entry.file_type()?.is_file()
+                    && entry.path().extension().is_some_and(|x| x == "log")
+                {
+                    std::fs::copy(entry.path(), destination.join(entry.file_name()))?;
+                }
+            }
+            Ok(())
+        })() {
+            eprintln!("native log retention failed after original outcome: {error}");
+        }
+    }
     let output = std::fs::read_to_string(&log).unwrap();
     assert!(status.success(), "native proof child failed: {output}");
     eprintln!("{output}");

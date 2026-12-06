@@ -493,7 +493,11 @@ may retain a component unsigned intent, but cannot open installed NEW signing.
 Unsupported `PromotionAuthority` implementations deny manifest admission by default.
 After unlocked receiver I/O, promotion and restore refresh their original hub
 eligibility before invoking the signer, without reclaiming signing or refreshing
-reports. The actual builder retention writer also checks both original ticket
+reports. Restore also fences the complete subsequent build/compatibility/code
+callback sequence: rollback authorization and registration expiry are checked
+again before signer invocation, under one nonregressing observation high-water.
+An uncertain or regressed sample cannot be rescued inside that sequence. The
+actual builder retention writer also checks both original ticket
 contexts and current role/repository/policy identity. The post-claim authority
 revision regression is a component control, not the complete native held-receiver
 wait/ticket-tombstone race matrix, which still requires qualification.
@@ -503,13 +507,32 @@ state review. Kernel binds it to the actual failed-current basis and selected LK
 files before burning; no caller-selected commit is introduced. Neither attachment
 replaces the original clock, high-water, epoch, consent challenge or expiry.
 
-A weak receiver witness intentionally dies with its original owner. Earlier
-cold-handoff world/LKG fixtures described above have NOT been requalified against
-this mandatory witness path. Retaining a temporary receiver only for observation,
-dropping it, then signing through a cold daemon now refuses. Same-owner encrypted
-apply followed by genuine quiescence/cold native probation still needs integration
-and qualification; do not repin, reconstruct authority, or rearm the consumed
-output gate to make it pass. Explicit private-state assertions do not establish a
-genuinely incompatible-state program or semantic data rollback. The six exact
-ADR0019 gates, actual Mac execution, final whole-branch independent approval and
-protected merged queue CI remain prerequisites for qualified freeze.
+A weak receiver witness intentionally dies with its original owner. Retaining a
+temporary receiver only for observation, dropping it, then signing through a cold
+daemon refuses. `installed_r3_applies_with_original_live_receiver_admission`
+adds a DEV-CI WAT/replay component with real encrypted same-owner apply, matching
+receipt and producer attestation. Its original witness correctly refuses new
+effects afterward while original-operation receipt reconciliation still succeeds.
+
+The explicit `world_lifecycle::native_world_same_owner_apply_qualifies_healthy_lkg`
+control joins a Rust-compiled world/replay attempt, original receiver admission,
+one real signed/apply operation and actual weak-owner retirement plus Linux WAL
+handle quiescence. It then uses cold native daemons, with each fresh Closed gate
+enabled only once under its own original stop obligation, to qualify healthy LKG.
+The SAME original Operator, authority, epoch and OS-domain source remain live.
+Its installed native probation is idle health (zero attempted/committed counters),
+not new surface-action execution during probation. This separate LKG-only control
+does not itself prove restore, crash recovery, Mac execution or final acceptance.
+An initial composition failed at cold `recover_closed` before probation; its
+reports/applied receipt and failure log remain separate evidence, not retroactive
+success. Do not repin, reconstruct authority or rearm a consumed gate.
+
+Restore readers must use the ORIGINAL `RetainedRestoreAuthority::installed_basis`
+with its reverse scope and shared original clock/epoch/expiry. The forward
+Operator remains pinned to its pre-promotion base and correctly refuses the
+failed-current tree; this is not permission to change that forward pin.
+
+Explicit private-state assertions do not establish a genuinely incompatible-state
+program or semantic data rollback. The six exact ADR0019 gates, held-receiver
+ticket-tombstone race matrix, actual Mac execution, final whole-branch independent
+approval and protected merged queue CI remain prerequisites for qualified freeze.
