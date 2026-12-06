@@ -61,6 +61,10 @@ def main():
                         str(HERE / "router2-publication.toml"), "--junit", str(junit)],
                        cwd=ROOT, env=env, stdout=log, stderr=subprocess.STDOUT, check=True)
     count = verify_report(junit)
+    from router2_publication_replay_oracle import verify
+    oracles = {backend: verify(out / "publication" / backend)
+               for backend in ("reference", "mock")}
+    (out / "independent-replay-oracles.json").write_text(json.dumps(oracles, indent=2) + "\n")
     print(f"Protected deployment and refusal lane: {count} exact dual-listener cases PASS; zero skips.")
     print("Scoped composition only; NOT full hub acceptance, promotion, or paired-native journal replay.")
     return 0

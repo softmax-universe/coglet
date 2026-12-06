@@ -8,6 +8,40 @@ use std::{io::Write, os::unix::fs::OpenOptionsExt};
 #[path = "router2_publication_refusal.rs"]
 mod refusals;
 pub use refusals::{baseline, verify_refusal};
+#[path = "../build/r3_guest.rs"]
+mod observable_guest;
+#[path = "router2_publication_replay.rs"]
+mod replay;
+pub fn guest() -> String {
+    observable_guest::wat()
+}
+
+#[test]
+fn observable_source_matches_neutral_request_tree() {
+    let root = tempfile::tempdir().unwrap();
+    let target = format!("coglet:{}", SecretKey::from_bytes(&[73; 32]).public());
+    let manifest = json!({"version":"1.0","id":target,
+        "subscriptions":[],"required_capabilities":[],"exclusive_outputs":[],
+        "budgets":{"compute":10000,"compute_mode":"wamr-2.4.3-fast-cumulative-v1",
+        "memory_pages":2,"wall_time_us":5_000_000,"max_events":16,"host_bytes":65536}});
+    std::fs::write(root.path().join("guest.wat"), guest()).unwrap();
+    std::fs::write(
+        root.path().join("manifest.json"),
+        serde_json::to_vec(&manifest).unwrap(),
+    )
+    .unwrap();
+    let tree = source_tree(root.path());
+    for raw in [
+        include_str!("../../../../conformance/hub2-publication/protected-initial-deploy.json"),
+        include_str!("../../../../conformance/hub2-publication/protected-source-substitution.json"),
+        include_str!(
+            "../../../../conformance/hub2-publication/protected-output-pin-substitution.json"
+        ),
+    ] {
+        let case: Value = serde_json::from_str(raw).unwrap();
+        assert_eq!(case["steps"][0]["send"]["params"]["source_tree"], tree);
+    }
+}
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
 async fn reference_protected_publication_native_deploy_and_retry() {
@@ -339,6 +373,17 @@ pub async fn verify(
     assert_eq!(status["result"]["state"], "running", "{status}");
     assert_eq!(status["result"]["generation"], 1);
     assert_eq!(status["result"]["live_tree"], artifact.signed["revision"]);
+    // Reexecute exactly the installed, protected rewritten bytes. This local
+    // replay has its own labelled WAL and does not masquerade as device wakes.
+    let replay_files = basis.files().clone();
+    let replay_wasm = inputs["rewritten"].clone();
+    let replay_export = export.clone();
+    let replay_target = target.to_owned();
+    tokio::task::spawn_blocking(move || {
+        replay::verify(&replay_export, &replay_files, &replay_target, &replay_wasm)
+    })
+    .await
+    .unwrap();
     // A same-ID terminal retry cannot require rebuilding or fresh issuer access.
     std::fs::rename(root.join("source"), root.join("source-retired")).unwrap();
     std::fs::remove_file(root.join("issuer.secret")).unwrap();
@@ -395,6 +440,12 @@ pub async fn verify(
             if entry.file_type().unwrap().is_file() {
                 std::fs::copy(entry.path(), out.join(entry.file_name())).unwrap();
             }
+        }
+        std::fs::create_dir(out.join("replay")).unwrap();
+        for entry in std::fs::read_dir(export.join("replay")).unwrap() {
+            let entry = entry.unwrap();
+            assert!(entry.file_type().unwrap().is_file());
+            std::fs::copy(entry.path(), out.join("replay").join(entry.file_name())).unwrap();
         }
         std::fs::create_dir(out.join("evidence")).unwrap();
         for entry in std::fs::read_dir(blobs).unwrap() {

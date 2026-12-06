@@ -212,11 +212,11 @@ async fn exercise(implementation: &str) {
     let uid = unsafe { libc::geteuid() };
     let source = root.path().join("source");
     std::fs::create_dir(&source).unwrap();
-    let source_wat = if protected {
-        "(module (memory (export \"memory\") 1 2) (func (export \"abi_alloc\") (param i32) (result i32) i32.const 0) (func (export \"handle\") (param i32 i32 i64 i64 i64) (result i32) f32.const nan:0x12345 f32.const 1 f32.add drop i32.const 0))"
-    } else {
-        lifecycle::WAT
-    };
+    let source_wat = lifecycle::WAT;
+    #[cfg(feature = "r3-qualification")]
+    let observable_source = protected.then(protected::guest);
+    #[cfg(feature = "r3-qualification")]
+    let source_wat = observable_source.as_deref().unwrap_or(source_wat);
     let manifest = serde_json::to_vec(&json!({"version":"1.0","id":target,
         "subscriptions":[],"required_capabilities":[],"exclusive_outputs":[],
         "budgets":{"compute":10000,"compute_mode":"wamr-2.4.3-fast-cumulative-v1",

@@ -5,7 +5,7 @@ against both the reference transport adapter and `coglet-mock::hub`: initial
 deployment, source-tree substitution refusal, and rewritten-output pin refusal. It is not a replacement
 for `run_router2_conformance.py`, and does not close any of that gate's remaining
 original acceptance groups. In particular it does not qualify installed R3
-promotion, journal/trap replay, saturation fairness or crash/revocation atomicity.
+promotion, device-wire journal/trap replay, saturation fairness or crash/revocation atomicity.
 
 ## Real boundaries
 
@@ -31,8 +31,10 @@ execution and it never authenticates its own unfinished workflow aggregate.
 The separately provisioned admission issuer is outside `/code`; no coglet private
 key enters a build API. A new 5,000,000-us guest budget is selected **before**
 source hashing/build/signing; existing native fixtures and wire deadlines are not
-relaxed. This finite float fixture really rewrites but does not claim the richer
-journal/trap corpus of the paired-native R3 runtime proof.
+relaxed. The observable guest is shared unchanged with the existing R3 native
+qualification fixture: payload-preserving copy/sign operations and NaN arithmetic
+reach the real `log` import; the same admitted module traps after a staged log
+at step two. Its source/manifest/output pins are selected before publication.
 
 After the harness receives its exact terminal reply, `finish_on_eof` closes the
 bridge input. The bridge requires the real Rust child to finish its independent
@@ -61,6 +63,29 @@ The independent oracles reopen the receiving router Store and device SQLite:
 That last control is a **cached terminal retry**, not daemon restart or uncertain
 publication recovery. Existing separate installed lost-ack tests do not turn this
 protected initial-deploy lane into protected installed-promotion qualification.
+
+## Exact-artifact local native replay
+
+The existing positive now also executes the exact protected rewritten module and
+complete `/code` tree independently recovered from the receiving device's
+installed patch basis. A fresh, explicitly local `RuntimeService` records two
+committed steps and one trapping step, closing and reopening its WAL between
+attempts. Literal expected hex payloads check copy/sign preservation and canonical
+arithmetic; real `log` imports, full filesystem hashes and trap rollback must
+match. `Runtime::replay` then reexecutes those actual records with native WAMR.
+A changed host-call message on the rolled-back trapping record must fail replay,
+even though that trap has the same input/output state hash.
+
+Public `replay/` outputs retain setup, original local WAL, full journals, original
+outcomes, record list and summary. After the real child passes, an independent
+Python observer verifies record checksums/chains, literal host calls, exact signed
+code and raw payload bytes, Git SHA-256 input/output snapshots, and every original
+local-WAL frame/checksum/chain/journal plus its final files/cursor/empty queue.
+Its explicitly synthetic mutation tests are parser controls only. No rewrite, imported/re-signed publication or
+manufactured journal occurs in replay. This is local exact-artifact reexecution
+on the executing architecture, **not the device's original WAL**, real wire wake
+scheduling, authenticated trace acquisition, ARM paired replay or full original
+`publish-rewrite-record-and-replay` acceptance. That group remains pending.
 
 ## Substitution refusals
 
