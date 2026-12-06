@@ -122,6 +122,81 @@ fn seq(f: &Fixture) -> i64 {
 }
 
 #[test]
+fn compiled_fresh_child_never_resets_or_adopts_existing_original_session() {
+    use coglet_memory_runner::session::Session;
+    let _guard = NATIVE.lock().unwrap_or_else(|e| e.into_inner());
+    let f = Fixture::new();
+    f.actor_seed();
+    f.store()
+        .memory_provision_grant(&f.write_grant(), Some(10))
+        .unwrap();
+    let root = path(&f);
+    let (session, _, head) = Session::create(
+        f.store(),
+        unsafe { ProtectedRoot::open(&root).unwrap() },
+        &f.w,
+        f.actor_plan(1),
+        || Some(11),
+    )
+    .unwrap();
+    drop(session);
+    let wal = slot(&f, &root);
+    let original_wal = std::fs::read(&wal).unwrap();
+    let parent = parent(&f);
+    let request =
+        super::work_executor::claim_for(&f, &parent, &"d5".repeat(16), "blue moon", "recall");
+    let tables = [
+        "audit",
+        "work_memory_children_v1",
+        "work_memory_child_clocks_v1",
+        "scoped_memory_actor_sessions_v1",
+        "scoped_memory_capsule_commands_v1",
+        "scoped_memory_records",
+        "scoped_memory_runtime",
+        "scoped_memory_epochs",
+    ];
+    let before: Vec<_> = tables.iter().map(|t| count(&f, t)).collect();
+    let entry = unsafe { ChildWorkEntry::authenticated(&parent, &request, true, 900_000, &now) };
+    assert!(
+        execute(
+            &f,
+            &entry,
+            unsafe { ProtectedRoot::open(&root).unwrap() },
+            "recall"
+        )
+        .is_err()
+    );
+    for (table, before) in tables.iter().zip(before) {
+        assert_eq!(count(&f, table), before, "{table}");
+    }
+    assert_eq!(std::fs::read(&wal).unwrap(), original_wal);
+    assert_eq!(seq(&f), 3);
+    assert_eq!(
+        f.store()
+            .work_router_state(WorkRole::Executor, request["request"].as_str().unwrap())
+            .unwrap()
+            .as_deref(),
+        Some("claimed")
+    );
+    // Failure did not create child ownership or poison the retained original:
+    // its independent legacy current-history positive still succeeds.
+    assert!(
+        f.store()
+            .memory_session_history(
+                &f.w,
+                &coglet_hub::memory_boundary::SessionRequest {
+                    id: "e9".repeat(16),
+                    deadline_unix_s: 90,
+                    head,
+                    additions: vec![],
+                },
+                || Some(12),
+            )
+            .is_ok()
+    );
+}
+
+#[test]
 fn compiled_child_completed_history_refuses_fresh_same_target_work_after_parent_revoke() {
     use coglet_hub::memory_boundary::{ActorSession, Intent, Purpose, RuntimePin};
     let _guard = NATIVE.lock().unwrap_or_else(|e| e.into_inner());

@@ -108,8 +108,11 @@ custody in one IMMEDIATE transaction. Use move-only attempt/execution objects,
 not serializable capabilities. Reuse actor_session admission, transition and
 completed-original checks without modifying their target equalities.
 
-Keep existing same-target Work-memory APIs unchanged and refuse legacy actor
-entry for a command owned by child custody. Do not connect public Work to private
+Preserve existing same-target Work-memory identity and grant contracts; its
+legacy admission/history/consume/run/completion gates reject child-owned targets,
+including paths that call transaction-local actor-session helpers directly.
+Refuse legacy actor entry for a command owned by child custody. Do not connect
+public Work to private
 Unix services. Use existing TargetPin/coordinator reuse only as runtime ownership,
 never as grant proof. Reuse the transport owner's per-poll publication fences and
 original-operation drain registry rather than creating a second authority store.
