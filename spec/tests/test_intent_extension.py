@@ -29,7 +29,9 @@ class IntentExtensionCatalogContractTests(unittest.TestCase):
         cases = [(value, True)]
         for key, replacement in [('kind', 'example.unknown'), ('payload', {'steps': 0}),
                                  ('payload', {'steps': 11}), ('payload', {'steps': 1, 'extra': True}),
-                                 ('catalog', 'not-a-pin'), ('body', ''), ('epoch', 0)]:
+                                 ('catalog', 'not-a-pin'), ('catalog', pin + '\n'),
+                                 ('catalog', pin[:-1] + '\n'), ('catalog', pin[:-1] + 'g'),
+                                 ('body', ''), ('epoch', 0)]:
             bad = copy.deepcopy(value)
             bad[key] = replacement
             cases.append((bad, False))
