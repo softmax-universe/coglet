@@ -389,7 +389,7 @@ fn compiled_child_remember_continuation_checks_write_before_history_callback() {
                 &writes,
                 900_000,
                 true,
-                &clock,
+                clock,
                 |history, check| {
                     reached.set(true);
                     assert_eq!(history.len(), 1);
