@@ -63,10 +63,11 @@ final class NativeSpeechIngressTests: XCTestCase {
         XCTAssertTrue(try s.settleNativeSpeechWork(token, expectedEpoch: s.workEpoch, turn: id, call: id))
         // Ordinary event keeps its own new sequence; the reserved event never
         // appears in SDK output before OR after acknowledgement.
-        try start(s, token)
+        XCTAssertTrue(try s.publishObservation(token, kind: "speech.start", payload: .record([
+            ("utterance", .text(String(repeating: "2", count: 32))), ("position_ms", .unsigned(0))])))
         let after = try s.drain().map { try SurfaceWire.decode($0, from: .surface) }
         XCTAssertEqual(after.count, 1)
-        XCTAssertEqual(after[0]["body"]?["seq"], .unsigned(r.sequence + 1))
+        XCTAssertEqual(try XCTUnwrap(after.first)["body"]?["seq"], .unsigned(r.sequence + 1))
         try s.close()
     }
     func testQueuedFramesAndSecondReservationCannotOverwriteBarrier() throws {
