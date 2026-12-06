@@ -27,10 +27,11 @@ backup; notarization uses the existing ASC key selected by
 `~/.appstoreconnect/asc.env`, independently validated with `notarytool history`
 before provision. The initial app-specific-password probe failed; it is not used.
 Do not export other identities or rotate shared Apple credentials for this app.
-Keep the Ed25519 backup in Nexus Secrets as
-`company/COGLET_SOFTMAX_MAC_SPARKLE_ED25519` with JSON fields `private_key` and
-`public_key`. For routine provisioning, recover the current key there and verify
-its public half against `Info.plist` and `release_policy.py`.
+Keep the Ed25519 backup in `token-broker` as approval-tier
+`user/coglet-sparkle-signing-key` (`SPARKLE_PRIVATE_KEY` and `SPARKLE_PUBLIC_KEY`)
+and/or Nexus Secrets (`company/COGLET_SOFTMAX_MAC_SPARKLE_ED25519` with JSON fields
+`private_key` and `public_key`). For routine provisioning, recover the current key
+there and verify its public half against `Info.plist` and `release_policy.py`.
 
 For an intentional rotation, update both public pins in one reviewed PR. Update
 `SOFTMAX_MAC_SPARKLE_PRIVATE_KEY` to the matching seed after the PR merges and before
