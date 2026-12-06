@@ -275,11 +275,19 @@ executor gate immediately before TCP progress. Bare
 and cannot publish through the native writer. Pending drops the SQL/runtime locks;
 readiness creates no lease. Any refusal aborts the retained ciphertext/socket.
 
-This composition is not installed/native orchestration qualification. Component
-fixtures stage explicit ABI request/result actions after real ingress and use an
-explicit stand-in device callback; their passes do NOT qualify the signed
-DeviceHandler-to-native-writer join. That joined race matrix and independent
-security approval remain activation prerequisites.
+The separately selected signed fixture uses two real signed installed consumers,
+qualified compiled Face/browser guests, original authenticated TLS ingress and the
+public DeviceHandler final-writer API. It exercises current signed delegations,
+actual TCP WouldBlock/readiness and lifecycle refusal without a stand-in device
+callback. Its assignment/report ingress and browser responses remain trusted-local
+adapter fixtures, not remote WorkRouter delivery, enrolled native browser effects,
+RuntimeHost activation or live provider service acceptance. Component fixtures
+that stage ABI actions and use a stand-in callback qualify only their narrower
+mechanics. Installed orchestration and its independent security approval remain
+activation prerequisites. A capture-mode host must retire the old speech link
+with its existing purge/epoch-replacement seam before replacing capture; changing
+a UI mode is not itself an authorization. The signed reset control exercises that
+link retirement, not a deployed capture device.
 
 The native writer retains bounded TLS ciphertext only inside that exclusive
 borrow. Every ciphertext syscall requires the non-constructible poll-scoped

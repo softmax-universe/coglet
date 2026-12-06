@@ -598,6 +598,15 @@ async fn run(mode: &str, seed: u8) {
         drop(writer);
         let wire = peer.done.join().unwrap();
         assert_eq!(wire.len(), before_fence, "post-fence ciphertext escaped");
+        assert!(origin.lock().unwrap().browser_report_receipt(id).is_ok());
+        assert!(
+            consumer.lock().unwrap().state.dispatches.values().any(|d| {
+                d.outcome
+                    .as_ref()
+                    .is_some_and(|outcome| outcome.to_string().contains("PRIVATE_CANARY"))
+            }),
+            "private local receipt evidence was discarded"
+        );
     }
 }
 fn decode_client_frames(mut bytes: &[u8]) -> String {
