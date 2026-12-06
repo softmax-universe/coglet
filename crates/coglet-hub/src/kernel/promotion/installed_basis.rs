@@ -308,6 +308,23 @@ pub struct InstalledPromotionSnapshot {
     pub(crate) snapshot: StagedCodeSnapshot,
 }
 impl InstalledPromotionSnapshot {
+    /// Immutable reservation metadata; no receiver I/O inside the signing writer.
+    #[cfg(feature = "optimizer-operator")]
+    pub(crate) fn check_manifest_binding(
+        &self,
+        db: &Connection,
+        admission: &coglet_runtime::InstalledManifestAdmission,
+    ) -> Result<()> {
+        let basis = admission.basis();
+        let (metadata, snapshot) = encode(basis)?;
+        let same: bool = db.query_row(
+            "SELECT EXISTS(SELECT 1 FROM promotion_installed_bases_v1 WHERE operation_id=?1
+                AND target=?2 AND device=?3 AND generation=?4 AND floor=?5 AND metadata=?6 AND snapshot=?7)",
+            params![self.operation_id,basis.target(),basis.device(),self.generation.to_string(),
+                basis.generation_floor().to_string(),metadata,snapshot], |r| r.get(0),
+        )?;
+        require(same)
+    }
     pub(crate) fn check_builder(
         &self,
         tx: &Transaction<'_>,
@@ -330,7 +347,36 @@ impl InstalledPromotionSnapshot {
              WHERE s.target=?1 AND s.state='activating' AND i.operation_id=?2 AND i.generation=?3)",
             params![self.target,self.operation_id,self.generation.to_string()],|r|r.get(0),
         )?;
-        require(eligible)
+        require(eligible)?;
+        let bytes: Vec<u8> = tx.query_row(
+            "SELECT intent FROM promotion_unsigned_intents_v1 WHERE operation_id=?1 AND length(intent)<=65536",
+            [&self.operation_id], |r| r.get(0),
+        )?;
+        let intent = wire::decode(&bytes).map_err(|_| Error::Invalid)?;
+        for field in ["proposal_context", "promote_context"] {
+            let caller: PromotionCaller = serde_json::from_value(intent[field].clone())?;
+            if let Some(ticket) = caller.ticket {
+                let ended: bool = tx.query_row(
+                    "SELECT EXISTS(SELECT 1 FROM ended_tickets WHERE actor=?1 AND ticket=?2)",
+                    params![caller.actor, ticket.ticket_id],
+                    |r| r.get(0),
+                )?;
+                require(!ended)?;
+            }
+        }
+        let (role,repo,revision,document): (String,String,String,Vec<u8>) = tx.query_row(
+            "SELECT r.role,r.repo,c.revision,p.document FROM policy_registry r
+             JOIN policy_current c ON c.target=r.target JOIN policy_revisions p ON p.target=c.target AND p.revision=c.revision
+             WHERE r.target=?1 AND length(p.document)<=65536", [&self.target],
+            |r| Ok((r.get(0)?,r.get(1)?,r.get(2)?,r.get(3)?)),
+        )?;
+        use sha2::{Digest, Sha256};
+        require(
+            intent["role"] == role
+                && intent["binding"]["repo"] == repo
+                && intent["binding"]["policy_revision"] == revision
+                && intent["policy_sha256"] == hex::encode(Sha256::digest(&document)),
+        )
     }
 
     pub fn operation_id(&self) -> &str {

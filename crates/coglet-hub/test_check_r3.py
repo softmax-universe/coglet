@@ -82,7 +82,8 @@ class PairTests(unittest.TestCase):
             (p/"publication.json").write_text(json.dumps({"reproduction":{"evidence":{"blobs":{"raw-ci":pin}}}}))
             with self.assertRaises(FileNotFoundError):check.publication_files(p)
             (p/"evidence"/pin).write_bytes(blob)
-            self.assertIn(f"evidence/{pin}",check.publication_files(p))
+            with mock.patch.object(check, "m3_files", return_value=set()):
+                self.assertIn(f"evidence/{pin}",check.publication_files(p))
             (p/"evidence"/pin).write_bytes(b"changed")
             with self.assertRaises(AssertionError):check.publication_files(p)
     def test_rejects_changed_retained_bytes(self):
@@ -183,6 +184,49 @@ class WorkflowDiagnosticTests(unittest.TestCase):
             with self.assertRaises(AssertionError):check.verify_runtime_pair(p,"a"*40,"123","1")
 
 class OperatorInventoryTests(unittest.TestCase):
+    def test_m3_inventory_requires_two_executed_gates_and_exact_raw_bytes(self):
+        with tempfile.TemporaryDirectory() as d:
+            root = Path(d)
+            for name in ("operator_saga", "operator_saga.build.jsonl"):
+                (root / name).write_text("synthetic parser control only")
+            for world, gate in check.M3_TESTS.items():
+                p = root / world; p.mkdir()
+                blob = b"synthetic raw acquisition control only"
+                pin = hashlib.sha256(blob).hexdigest()
+                (p / pin).write_bytes(blob)
+                record = {"acquisition": dict.fromkeys(("request_sha256", "report_sha256", "archive_sha256"), pin)}
+                for name in ("factory.json", "proposal.json", "evaluation.cbor"):
+                    (p / name).write_text("synthetic parser control only")
+                (p / "evaluated.json").write_text(json.dumps({"evaluation": record}))
+                for name in (("applied.json", "patch.json") if world == "gridbot" else ("rejected.json",)):
+                    (p / name).write_text("synthetic parser control only")
+                (root / f"{gate}.log").write_text(f"test {gate} ... ok\ntest result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 9 filtered out\n")
+            check.m3_files(root)
+            gate = check.M3_TESTS["cartpole"]; p = root / "cartpole"
+            blob = b"synthetic raw acquisition control only"; pin = hashlib.sha256(blob).hexdigest()
+            log = root / f"{gate}.log"; original = log.read_text()
+            for bad in ("", original.replace(" ... ok", " ... ignored"), original.replace("1 passed", "0 passed")):
+                log.write_text(bad)
+                with self.assertRaises(AssertionError): check.m3_files(root)
+            log.write_text(original)
+            (p / pin).write_bytes(b"changed")
+            with self.assertRaises(AssertionError): check.m3_files(root)
+            (p / pin).write_bytes(blob); (p / "unexpected").touch()
+            with self.assertRaises(AssertionError): check.m3_files(root)
+
+    def test_publication_refuses_failed_native_join_before_sealing(self):
+        with tempfile.TemporaryDirectory() as d, \
+                mock.patch.dict(os.environ, {"COGLET_R3_PUBLICATION_DIR": str(Path(d)/"out")}), \
+                mock.patch.object(check.platform, "system", return_value="Linux"), \
+                mock.patch.object(check.platform, "machine", return_value="x86_64"), \
+                mock.patch.object(check.subprocess, "run") as run, \
+                mock.patch.object(check, "run_inventory"), \
+                mock.patch.object(check, "seal") as seal:
+            run.side_effect = [subprocess.CompletedProcess([], 0), subprocess.CompletedProcess([], 1, "failed join", "")]
+            with self.assertRaises(subprocess.CalledProcessError): check.publication()
+            self.assertEqual(run.call_args.args[0], ["bash", "scripts/check_m3_installed.sh"])
+            seal.assert_not_called()
+
     def test_qualification_enables_default_off_native_authority(self):
         import tomllib
         manifest=tomllib.loads(Path(__file__).with_name("Cargo.toml").read_text())

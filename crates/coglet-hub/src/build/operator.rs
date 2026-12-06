@@ -25,6 +25,9 @@ use std::{
 
 mod factory;
 pub use factory::PendingFactoryEvaluation;
+mod state_preservation;
+use state_preservation::check_review;
+pub use state_preservation::{PrivateStateDecision, PrivateStateReview};
 mod world;
 pub use world::{NativeWorldSuite, WorldCase, WorldDeployment};
 enum FactoryStage<'a> {
@@ -154,8 +157,7 @@ impl ObservationClock {
     }
 }
 
-/// Exact operator-reviewed code/state compatibility allowlist. It permits no
-/// manifest/capability change beyond these bytes and makes no data-undo claim.
+/// Exact build identity, not semantic state review or live guest admission.
 #[derive(Clone, Debug, Serialize, Deserialize, PartialEq, Eq)]
 #[serde(deny_unknown_fields)]
 pub struct BuildScope {
@@ -174,6 +176,7 @@ pub struct OperatorPin {
     pub uid: u32,
     pub actor: String,
     pub scope: BuildScope,
+    pub state_preservation: Option<PrivateStateReview>,
     pub replay: ReplayPin,
     pub ticket: Option<TicketLink>,
     /// Protected authority epoch, advanced on revoke/repin, never reused.
@@ -623,6 +626,7 @@ impl Operator {
         };
         let mut record =
             serde_json::json!({"report":report,"scope":build.scope,(field):acquisition});
+        record["private_state_review"] = serde_json::to_value(&pin.state_preservation)?;
         if let Some(replay) = &replay_report {
             record["reports"] = serde_json::json!([report, replay]);
         }
@@ -651,6 +655,7 @@ impl Operator {
         self.evaluation_clock(&pin, observed)?;
         tx.commit()?;
         Ok(OperatorAuthority {
+            manifest_admission: None,
             pin,
             build,
             report,
@@ -671,6 +676,7 @@ fn initialize(db: &rusqlite::Connection) -> Result<()> {
 /// Only evaluate constructs this service; it is neither Clone nor Deserialize.
 /// Repeated verification reads immutable native evidence, never consumes/rearms it.
 pub struct OperatorAuthority {
+    manifest_admission: Option<Arc<coglet_runtime::InstalledManifestAdmission>>,
     pin: OperatorPin,
     build: QualifiedBuild,
     report: GateReport,
@@ -680,6 +686,35 @@ pub struct OperatorAuthority {
     clock: Arc<ObservationClock>,
 }
 impl OperatorAuthority {
+    /// One-time attachment to the ORIGINAL evaluated authority. No clock/epoch
+    /// replacement or refresh; fresh receiver checks precede NEW publication.
+    pub fn attach_installed_manifest(
+        &mut self,
+        admission: Arc<coglet_runtime::InstalledManifestAdmission>,
+    ) -> Result<()> {
+        self.current()?;
+        self.check_manifest(&admission)?;
+        if self.manifest_admission.is_some() {
+            return Err(Error::Denied);
+        }
+        self.manifest_admission = Some(admission);
+        Ok(())
+    }
+    fn check_manifest(&self, admission: &coglet_runtime::InstalledManifestAdmission) -> Result<()> {
+        let basis = admission.basis();
+        let scope = &self.build.scope;
+        if scope.base.as_deref() != Some(basis.tree())
+            || scope.coglet != basis.target()
+            || scope.candidate != admission.tree()
+            || &self.build.files != admission.files()
+            || basis.reader().actor != self.pin.actor
+            || basis.reader().ticket.as_deref()
+                != self.pin.ticket.as_ref().map(|t| t.ticket_id.as_str())
+        {
+            return Err(Error::Denied);
+        }
+        Ok(())
+    }
     pub fn report(&self) -> &GateReport {
         &self.report
     }
@@ -688,7 +723,7 @@ impl OperatorAuthority {
     pub fn reports(&self) -> impl Iterator<Item = &GateReport> {
         std::iter::once(&self.report).chain(self.replay_report.as_ref())
     }
-    fn current(&self) -> Result<()> {
+    fn current(&self) -> Result<u64> {
         let now = self.clock.now()?;
         if self.epoch.current()? != self.pin.epoch
             || now < self.report.checked_at_ms
@@ -696,7 +731,7 @@ impl OperatorAuthority {
         {
             return Err(Error::Denied);
         }
-        Ok(())
+        Ok(now)
     }
     fn binding(&self, b: &GateBinding, allow_empty_wasm: bool) -> Result<()> {
         self.current()?;
@@ -716,12 +751,17 @@ impl OperatorAuthority {
     /// Only the reservation/one-shot-dispatch bridge may use it for installed R3.
     pub fn qualify_installed(&self, mut candidate: Candidate) -> Result<Candidate> {
         self.current()?;
-        // The world acquisition bridge alone supplies no receiver manifest/state
-        // admission. Keep installed publication closed until that join is qualified.
-        if self.replay_report.is_some()
-            || self.report.status != "passed"
-            || self.build.scope.base.is_none()
-        {
+        // A rejected behavioral assertion still has a successful independent
+        // replay. Require BOTH facts, then the separate exact receiver/state
+        // admission below. Replay alone must never qualify a failed world.
+        let reports = match (&self.report.kind, &self.replay_report) {
+            (GateKind::JournalReplay, None) => true,
+            (GateKind::HeadlessGame, Some(replay)) => {
+                replay.kind == GateKind::JournalReplay && replay.status == "passed"
+            }
+            _ => false,
+        };
+        if !reports || self.report.status != "passed" || self.build.scope.base.is_none() {
             return Err(Error::Denied);
         }
         let rebuilt = candidate.optimizer_build(
@@ -732,7 +772,13 @@ impl OperatorAuthority {
         if rebuilt.scope != self.build.scope || rebuilt.files != self.build.files {
             return Err(Error::Denied);
         }
+        check_review(self.pin.state_preservation.as_ref(), &self.build.scope)?;
+        let admission = self.manifest_admission.as_ref().ok_or(Error::Denied)?;
+        self.check_manifest(admission)?;
         candidate.installed_r3 = Some(InstalledQualification {
+            manifest_admission: admission.clone(),
+            state_review: self.pin.state_preservation.clone().ok_or(Error::Denied)?,
+            scope: self.build.scope.clone(),
             base: self.build.scope.base.clone().ok_or(Error::Denied)?,
             candidate: self.build.scope.candidate.clone(),
             evidence_ref: self.report.evidence_ref.clone(),
@@ -745,6 +791,9 @@ impl OperatorAuthority {
     }
 }
 pub(super) struct InstalledQualification {
+    manifest_admission: Arc<coglet_runtime::InstalledManifestAdmission>,
+    state_review: PrivateStateReview,
+    scope: BuildScope,
     base: String,
     candidate: String,
     pub(super) evidence_ref: String,
@@ -754,7 +803,65 @@ pub(super) struct InstalledQualification {
     clock: Arc<ObservationClock>,
 }
 impl InstalledQualification {
+    /// Blocking API, outside the builder's writer. Currentness is never invoked
+    /// for historical receipt reconciliation. Cancellation cannot free a worker's
+    /// capacity early; the original authority still must pass after this wait.
+    pub(super) fn check_new_publication(&self, files: &BTreeMap<String, String>) -> Result<()> {
+        self.check(
+            self.scope.base.as_deref().ok_or(Error::Denied)?,
+            &self.scope.candidate,
+        )?;
+        let admission = &self.manifest_admission;
+        if admission.files() != files || admission.tree() != self.scope.candidate {
+            return Err(Error::Denied);
+        }
+        std::thread::scope(|scope| {
+            scope
+                .spawn(|| {
+                    tokio::runtime::Builder::new_current_thread()
+                        .enable_all()
+                        .build()
+                        .map_err(|_| Error::Unavailable)?
+                        .block_on(admission.check_current_for_new_effect())
+                        .map_err(|_| Error::Denied)
+                })
+                .join()
+                .map_err(|_| Error::Unavailable)?
+        })?;
+        self.check(
+            self.scope.base.as_deref().ok_or(Error::Denied)?,
+            &self.scope.candidate,
+        )
+    }
+    pub(super) fn check_reservation(
+        &self,
+        db: &rusqlite::Connection,
+        reserved: &crate::kernel::promotion::InstalledPromotionSnapshot,
+    ) -> Result<()> {
+        reserved.check_manifest_binding(db, &self.manifest_admission)?;
+        let bytes: Vec<u8> = db.query_row(
+            "SELECT intent FROM promotion_unsigned_intents_v1 WHERE operation_id=?1 AND length(intent)<=65536",
+            [reserved.operation_id()], |r| r.get(0),
+        )?;
+        let intent = coglet_proto::wire::decode(&bytes).map_err(|_| Error::Invalid)?;
+        let scope = &self.scope;
+        if intent["binding"]
+            != serde_json::json!({"coglet":scope.coglet,"repo":scope.repo,
+            "candidate":scope.candidate,"base":scope.base,"policy_revision":scope.policy_revision,"wasm_sha256":scope.wasm_sha256})
+            || !intent["proposal_request"]["gates"]
+                .as_array()
+                .is_some_and(|reports| {
+                    reports
+                        .iter()
+                        .any(|r| r["evidence_ref"].as_str() == Some(self.evidence_ref.as_str()))
+                })
+        {
+            return Err(Error::Denied);
+        }
+        self.check(&reserved.snapshot.tree, &scope.candidate)
+    }
     pub(super) fn check(&self, base: &str, revision: &str) -> Result<()> {
+        self.state_review.check(&self.scope)?;
         if self.base != base
             || self.candidate != revision
             || self.expected_epoch != self.epoch.current()?
@@ -780,8 +887,7 @@ impl GateAuthority for OperatorAuthority {
 }
 impl PromotionAuthority for OperatorAuthority {
     fn now_ms(&self) -> Result<u64> {
-        self.current()?;
-        self.clock.now()
+        self.current()
     }
     fn authorize(&self, caller: &PromotionCaller, target: &str, operation: &str) -> Result<String> {
         self.current()?;
@@ -806,6 +912,7 @@ impl PromotionAuthority for OperatorAuthority {
     }
     fn compatibility(&self, binding: &GateBinding, built: &BuiltCandidate) -> Result<()> {
         self.binding(binding, false)?;
+        check_review(self.pin.state_preservation.as_ref(), &self.build.scope)?;
         if self.built_candidate(binding)? != *built {
             return Err(Error::Denied);
         }

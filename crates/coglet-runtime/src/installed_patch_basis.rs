@@ -24,6 +24,7 @@ async fn bounded_read<T: Send + 'static>(
 /// lease, or installed-R3 qualification. It may become stale immediately.
 #[derive(Debug)]
 pub struct InstalledPatchBasis {
+    receiver: std::sync::Weak<Inner>,
     router: String,
     device: String,
     target: String,
@@ -77,13 +78,134 @@ impl InstalledPatchBasis {
     }
 }
 
+/// Receiver-created exact manifest/ABI observation, not authority, state review
+/// or a lease. No constructor, deserializer or Clone; sharing never owns a WAL.
+/// ```compile_fail
+/// let _: coglet_runtime::InstalledManifestAdmission = serde_json::from_str("{}").unwrap();
+/// ```
+/// ```compile_fail
+/// fn duplicate(w: coglet_runtime::InstalledManifestAdmission) { let _ = w.clone(); }
+/// ```
+#[derive(Debug)]
+pub struct InstalledManifestAdmission {
+    basis: InstalledPatchBasis,
+    files: BTreeMap<String, String>,
+    tree: String,
+}
+impl InstalledManifestAdmission {
+    pub fn basis(&self) -> &InstalledPatchBasis {
+        &self.basis
+    }
+    pub fn files(&self) -> &BTreeMap<String, String> {
+        &self.files
+    }
+    pub fn tree(&self) -> &str {
+        &self.tree
+    }
+    /// Exact observations only, not live currentness. Replacements cannot repin.
+    pub fn matches_observation(
+        &self,
+        basis: &InstalledPatchBasis,
+        files: &BTreeMap<String, String>,
+    ) -> bool {
+        self.basis.receiver.strong_count() > 0
+            && same_basis(&self.basis, basis)
+            && self.files == *files
+    }
+    /// NEW effects only; never receipt reconciliation. Call outside all Kernel,
+    /// Store, service and receiver locks. The worker retains its capacity/owner
+    /// even if its waiter is cancelled. Refusal never replaces this observation.
+    /// A successful check still requires original authority/deadline and base CAS.
+    pub async fn check_current_for_new_effect(self: &Arc<Self>) -> Result<()> {
+        let admission = Arc::clone(self);
+        let runtime = tokio::runtime::Handle::current();
+        bounded_read(&READERS, move || {
+            let inner = admission.basis.receiver.upgrade().ok_or("conflict")?;
+            let handler = DeviceHandler { inner };
+            let fresh = handler.installed_patch_basis_blocking(
+                &runtime,
+                &admission.basis.target,
+                &admission.basis.reader,
+                Some(&admission.files),
+            )?;
+            if !same_basis(&admission.basis, &fresh) {
+                return Err("conflict".into());
+            }
+            Ok(())
+        })
+        .await
+    }
+}
+fn same_basis(a: &InstalledPatchBasis, b: &InstalledPatchBasis) -> bool {
+    a.receiver.ptr_eq(&b.receiver)
+        && a.router == b.router
+        && a.device == b.device
+        && a.target == b.target
+        && a.reader.actor == b.reader.actor
+        && a.reader.ticket == b.reader.ticket
+        && a.grant_generation == b.grant_generation
+        && a.delegation_generation == b.delegation_generation
+        && a.files == b.files
+        && a.tree == b.tree
+        && a.applied_generation == b.applied_generation
+        && a.receiver_high_water == b.receiver_high_water
+        && a.applied == b.applied
+}
 impl DeviceHandler {
+    /// Trusted-local in-process only. Check the complete candidate against actual
+    /// effective guest grants/catalog/profile in the final authenticated basis
+    /// cut. The manage.patch reader grant is NOT a guest capability witness.
+    /// Nothing is executed, staged, reserved or signed; state review is separate.
+    pub async fn admit_installed_patch(
+        &self,
+        basis: InstalledPatchBasis,
+        files: BTreeMap<String, String>,
+    ) -> Result<InstalledManifestAdmission> {
+        if !basis.receiver.ptr_eq(&Arc::downgrade(&self.inner)) {
+            return Err("conflict".into());
+        }
+        let handler = self.clone();
+        let runtime = tokio::runtime::Handle::current();
+        bounded_read(&READERS, move || {
+            if files.len() > 4096 {
+                return Err("resource_exhausted".into());
+            }
+            let mut total = 0usize;
+            for (path, bytes) in &files {
+                total = total
+                    .checked_add(path.len())
+                    .and_then(|n| n.checked_add(bytes.len()))
+                    .filter(|n| *n <= 2 * MAX_CODE_BYTES)
+                    .ok_or("resource_exhausted")?;
+                if path.len() > 4096 {
+                    return Err("resource_exhausted".into());
+                }
+            }
+            let tree = coglet_proto::manage_patch::code_tree_hash(&files)
+                .map_err(|e| e.code().to_owned())?;
+            let fresh = handler.installed_patch_basis_blocking(
+                &runtime,
+                &basis.target,
+                &basis.reader,
+                Some(&files),
+            )?;
+            if !same_basis(&basis, &fresh) {
+                return Err("conflict".into());
+            }
+            Ok(InstalledManifestAdmission {
+                basis: fresh,
+                files,
+                tree,
+            })
+        })
+        .await
+    }
     /// Observe a basis for a future installed filesystem patch. Trusted embedding
     /// API only: the caller must authenticate its local operator and reader scope.
     /// Supplying an actor/ticket does not authenticate a remote caller. This API is
     /// deliberately NOT exposed on any hub or policy-local socket and never reads
-    /// the preinstall staging row as live code. Separate-process integration still
-    /// requires a reviewed bounded transport; the 64 KiB local contract is unchanged.
+    /// the preinstall staging row as live code. The supported composition is
+    /// trusted-local in-process embedding; the 64 KiB local contract is unchanged.
     pub async fn installed_patch_basis(
         &self,
         target: &str,
@@ -94,7 +216,7 @@ impl DeviceHandler {
         let reader = reader.clone();
         let runtime = tokio::runtime::Handle::current();
         bounded_read(&READERS, move || {
-            handler.installed_patch_basis_blocking(&runtime, &target, &reader)
+            handler.installed_patch_basis_blocking(&runtime, &target, &reader, None)
         })
         .await
     }
@@ -104,6 +226,7 @@ impl DeviceHandler {
         runtime: &tokio::runtime::Handle,
         target: &str,
         reader: &Scope,
+        candidate: Option<&BTreeMap<String, String>>,
     ) -> Result<InstalledPatchBasis> {
         let pin = self.pin(target)?;
         let pins = coglet_proto::authority::patches::PatchPins {
@@ -198,8 +321,13 @@ impl DeviceHandler {
                 {
                     return Err(StoreError::Conflict);
                 }
+                if let Some(candidate) = candidate {
+                    self.verify_patch_code(target, candidate)
+                        .map_err(StoreError::Patch)?;
+                }
                 gate()?;
                 Ok(InstalledPatchBasis {
+                    receiver: Arc::downgrade(&self.inner),
                     router: pins.hub.to_string(),
                     device: pins.device.to_string(),
                     target: target.to_owned(),
