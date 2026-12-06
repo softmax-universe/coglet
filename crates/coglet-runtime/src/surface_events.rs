@@ -186,6 +186,11 @@ impl RuntimeService {
             });
         }
         if kind == "browser.stopped" {
+            for grant in next.browser_custody.private_execution.values_mut() {
+                if grant.registration.binding.browser_adapter == session.surface() {
+                    grant.revoked = true;
+                }
+            }
             for work in next.browser_custody.work.values_mut() {
                 if work.registration.binding.browser_adapter == session.surface() {
                     work.fenced = true;
@@ -285,6 +290,17 @@ impl RuntimeService {
         #[cfg(feature = "native-engine")]
         self.revoke_execution_source(surface, epoch);
         let mut next = self.state.clone();
+        let mut private_grant_fenced = false;
+        for grant in next.browser_custody.private_execution.values_mut() {
+            if !grant.revoked
+                && ((grant.router_source == surface && grant.router_epoch == epoch)
+                    || (grant.registration.binding.browser_adapter == surface
+                        && grant.browser_epoch == epoch))
+            {
+                grant.revoked = true;
+                private_grant_fenced = true;
+            }
+        }
         for work in next.browser_custody.work.values_mut() {
             if (work.config.router_source == surface && work.router_epoch == epoch)
                 || (work.registration.binding.browser_adapter == surface
@@ -294,7 +310,9 @@ impl RuntimeService {
             }
         }
         let origin_fenced = epoch > 0 && Self::fence_browser_origins(&mut next, surface, |_| true);
-        let browser_fenced = origin_fenced || next.browser_custody.work.values().any(|w| w.fenced);
+        let browser_fenced = private_grant_fenced
+            || origin_fenced
+            || next.browser_custody.work.values().any(|w| w.fenced);
         let old_heard = next.heard_pending.len();
         next.heard_pending
             .retain(|_, p| p.surface != surface || p.epoch != epoch);

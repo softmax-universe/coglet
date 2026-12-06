@@ -5,6 +5,9 @@ mod device_adapters;
 use crate::output_lease::OutputGate;
 use crate::policy_local::ProducerProfile;
 use crate::{ContractProfile, DurableStore, Result, RuntimeService, digest, validate};
+#[cfg(all(unix, feature = "browser-provider-native"))]
+#[path = "browser_provider_device.rs"]
+mod browser_provider_device;
 #[path = "browser_registration.rs"]
 mod browser_registration;
 use device_adapters::validate_adapters;
