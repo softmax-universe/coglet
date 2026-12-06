@@ -159,6 +159,7 @@ public final class SurfaceSession {
     // evaluated before emitEvent (not only persistence/enqueue itself).
     private var emittingEvent = false
     private var savingLedger = false
+    private var ledgerSaveDeferred = false
     public var workEpoch: UInt64 { ledger.workEpoch }
     public var grantEpoch: UInt64 { ledger.epoch }
     /// Trusted embedding hosts may reconstruct native admission tombstones, never
@@ -247,6 +248,7 @@ public final class SurfaceSession {
     /// exhaustion, or a disconnect/kill/retire observed after the save, e.g. from
     /// a store callback) is terminal for this instance and returns no value.
     public func reserveSourceIncarnation() throws -> UInt64 {
+        guard !savingLedger else { throw NativeSurfaceError("conflict") }
         guard !retired else { throw SurfaceFailure.closed }
         var reserved: UInt64 = 0
         try guarded {
@@ -491,11 +493,9 @@ public final class SurfaceSession {
         return associated
     }
 
-    /// Associate an original call already admitted by the native runtime's atomic
-    /// provider/ingress path. This is NOT admission or provider-disclosure authority.
-    /// Retains only IDs/name (never arguments), shares the four pending / 128 total
-    /// per-owner limits, and refuses duplicate IDs, including terminal tombstones.
-    /// Emits nothing: the native final writer alone owns ingress and publication.
+    /// Metadata-only association of original native ingress, NOT admission or
+    /// disclosure authority. Shares four/128 limits; refuses all reused IDs.
+    /// Only the native final writer publishes; no event is emitted here.
     @discardableResult
     public func associateNativeSpeechWork(_ token: NativeObservationToken, expectedEpoch: UInt64,
                                           turn: String, call: String, name: String) throws -> Bool {
@@ -702,7 +702,7 @@ public final class SurfaceSession {
         // Native hardware stop must ALREADY have happened, independently of the
         // control queue. Repeat it here as a defense in depth.
         backend.stop(owner: nil)
-        try guarded {
+        try guarded(lifecycle: true) {
             ledger.killed = true; grants = []
             // Local kill remains durable even after link loss or a bad clock.
             if ledger.epoch < UInt64.max { ledger.epoch += 1 }
@@ -723,7 +723,7 @@ public final class SurfaceSession {
     /// Stop external callbacks before calling. This instance is retired even if
     /// the final save throws: reopen to recover, never reuse it.
     public func close() throws {
-        guard !disconnecting, !savingLedger else { throw NativeSurfaceError("conflict") }
+        guard !disconnecting else { throw NativeSurfaceError("conflict") }
         let wasEmitting = emittingEvent; emittingEvent = true
         defer { emittingEvent = wasEmitting }
         guard !retired else { throw SurfaceFailure.closed }
@@ -775,16 +775,15 @@ public final class SurfaceSession {
     }
 
     private func saveLedger() throws {
-        guard !savingLedger else { throw NativeSurfaceError("conflict") }
-        // Even a lifecycle save can synchronously reenter before its encoded
-        // snapshot commits. Never let native ingress escape from that callback.
-        let previouslySaving = savingLedger; savingLedger = true
-        defer { savingLedger = previouslySaving }
-        try ledger.save()
+        if savingLedger { ledgerSaveDeferred = true; return }
+        // Defer reentrant lifecycle saves until the outer snapshot commits.
+        savingLedger = true
+        defer { savingLedger = false }
+        repeat { ledgerSaveDeferred = false; try ledger.save() } while ledgerSaveDeferred
     }
 
-    private func guarded(_ operation: () throws -> Void) throws {
-        guard !savingLedger else { throw NativeSurfaceError("conflict") }
+    private func guarded(lifecycle: Bool = false, _ operation: () throws -> Void) throws {
+        guard !savingLedger || lifecycle else { throw NativeSurfaceError("conflict") }
         do { try operation() }
         catch { disconnect(); throw error }
     }
@@ -971,6 +970,7 @@ public final class SurfaceSession {
         try emitEvent(kind: "action.outcome", payload: outcome, correlationID: outcome["correlation_id"]!.textValue!, now: now)
     }
     private func emitEvent(kind: String, payload: CBORValue, correlationID: String, now: UInt64, observationOwner: String? = nil, extensionOperation: String? = nil, beforeEmit: (() throws -> Void)? = nil) throws {
+        guard !savingLedger else { throw NativeSurfaceError("conflict") }
         guard connected, !retired else { throw SurfaceFailure.closed }
         guard nativeSpeechIngress == nil else { throw SurfaceFailure.protocolViolation("native ingress unresolved") }
         // The not-yet-queued frame already owns an earlier source position.

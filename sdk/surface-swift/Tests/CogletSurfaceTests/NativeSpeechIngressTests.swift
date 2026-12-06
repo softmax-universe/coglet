@@ -239,8 +239,8 @@ final class NativeSpeechIngressTests: XCTestCase {
         var called = false
         store.beforeSave = {
             store.beforeSave = nil; called = true
-            XCTAssertThrowsError(try self.start(s, t))
-            XCTAssertThrowsError(try s.close())
+            XCTAssertThrowsError(try s.publishObservation(t, kind: "speech.start", payload: .record([
+                ("utterance", .text(self.id)), ("position_ms", .unsigned(0))])))
         }
         try start(s, t)
         XCTAssertTrue(called); XCTAssertEqual(try store.sequence, before + 1)
