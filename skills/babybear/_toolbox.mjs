@@ -1,6 +1,6 @@
 // Data-only helpers. No transport, credentials, authority, or ambient clock.
 export const act = (tool, args = {}) => ({ tool, args });
-export const rows = result => result?.items ?? [];
+export const rows = result => Array.isArray(result?.items) ? result.items : [];
 export const untrusted = (value, source) => Object.freeze({
   trust: 'untrusted', source, value,
 });

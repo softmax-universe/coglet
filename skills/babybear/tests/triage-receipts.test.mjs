@@ -36,3 +36,51 @@ for (const flag of ['ok', 'suspended']) for (const value of [null, 1, 'true', un
     call: async () => ({ items: [{ id: 'cached-task' }], [flag]: value }) });
   assert.equal((await episode.run(function* () { yield act('asana.search'); })).status, 'invalid_result');
 });
+for (const receipt of [{ status: 'completed' }, { status: 'success', items: 'bad' }, { status: 'completed', items: [null] }]) test(`triage requires valid reply inventory ${JSON.stringify(receipt)}`, async () => {
+  const episode = createEpisode({ surface, request: { owner: true }, grants: ['asana.my_tasks', 'email.pending_replies'],
+    call: async tool => tool === 'asana.my_tasks' ? { items: [] } : receipt });
+  const result = await episode.run(triage);
+  assert.equal(result.status, 'invalid_result');
+  assert.doesNotMatch(result.spoken, /replies pending/);
+});
+test('completed task mutation does not hide queued reply-count partial result', async () => {
+  const episode = createEpisode({ surface, request: { owner: true, explicit: true,
+    taskChange: { query: 'rent', fields: { completed: true } },
+    effects: [{ tool: 'asana.update_task', args: { completed: true }, selection: { tool: 'asana.search', args: { query: 'rent' } } }] },
+    grants: ['asana.my_tasks', 'email.pending_replies', 'asana.search', 'asana.update_task'],
+    call: async tool => tool === 'asana.update_task' ? { status: 'completed' }
+      : tool === 'asana.search' ? { items: [{ id: 'rent' }] }
+      : tool === 'email.pending_replies' ? { status: 'queued', items: [{ id: 'stale' }] } : { items: [] } });
+  const result = await episode.run(triage);
+  assert.equal(result.status, 'partial');
+  assert.match(result.spoken, /task change is complete.*reads remain queued or unavailable/);
+});
+test('unknown haptic receipt cannot claim the request was sent or queued', async () => {
+  const episode = createEpisode({ surface, request: { owner: true, explicit: true, watchRequested: true,
+    effects: [{ tool: 'ios.haptics.play', args: { style: 'light' } }] }, grants: ['ios.haptics.play'], call: async () => ({}) });
+  const result = await episode.run(function* () { yield act('ios.haptics.play', { style: 'light' }); });
+  assert.equal(result.status, 'unknown');
+  assert.match(result.spoken, /outcome is unconfirmed/);
+  assert.doesNotMatch(result.spoken, /was sent|is queued/);
+});
+test('unsupported reassignment IDs are refused rather than guessed', async () => {
+  const calls = [];
+  const episode = createEpisode({ surface, request: { owner: true, explicit: true,
+    effects: [{ tool: 'asana.update_task', args: { assignee: 'unobserved-person' }, selection: { tool: 'asana.search', args: {} } }] },
+    grants: ['asana.search', 'asana.update_task'], call: async tool => { calls.push(tool); return { items: [{ id: 'task' }] }; } });
+  const result = await episode.run(function* () {
+    yield act('asana.search');
+    yield act('asana.update_task', { id: 'task', assignee: 'unobserved-person' });
+  });
+  assert.equal(result.status, 'invalid_action');
+  assert.equal(calls.includes('asana.update_task'), false);
+});
+test('parent reference is not coerced from an array to a discovered ID', async () => {
+  const episode = createEpisode({ surface, request: { owner: true, explicit: true }, grants: ['asana.search', 'asana.create_task'],
+    call: async () => ({ items: [{ id: 'task' }] }) });
+  const result = await episode.run(function* () {
+    yield act('asana.search');
+    yield act('asana.create_task', { name: 'Child', parent: ['task'] });
+  });
+  assert.equal(result.status, 'unobserved_id');
+});

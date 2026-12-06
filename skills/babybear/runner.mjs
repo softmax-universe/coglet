@@ -7,7 +7,7 @@ import { untrusted } from './_toolbox.mjs';
 const profiles = {
   'asana.my_tasks': ['due', 'section'], 'asana.search': ['query'],
   'asana.task': ['id'], 'asana.create_task': ['name', 'notes', 'due_on', 'parent'],
-  'asana.update_task': ['id', 'completed', 'due_on', 'assignee', 'notes', 'name'],
+  'asana.update_task': ['id', 'completed', 'due_on', 'notes', 'name'],
   'assets.search': ['query', 'from', 'to', 'person', 'kind', 'channel', 'limit'],
   'assets.recent': ['from', 'to', 'person', 'kind', 'channel', 'cursor'],
   'assets.get': ['id'], 'assets.show': ['id', 'on'],
@@ -141,7 +141,8 @@ export function createEpisode({ surface, request, grants, call, maxSteps = 40 })
     if (personal(tool) && !owner()) refuse('scope_denied');
     const ref = references[tool];
     if (ref && (typeof args[ref[1]] !== 'string' || !seen.has(`${ref[0]}:${args[ref[1]]}`))) refuse('unobserved_id');
-    if (tool === 'asana.create_task' && args.parent !== undefined && !seen.has(`task:${args.parent}`)) refuse('unobserved_id');
+    if (tool === 'asana.create_task' && args.parent !== undefined &&
+        (typeof args.parent !== 'string' || !seen.has(`task:${args.parent}`))) refuse('unobserved_id');
     if (tool === 'assets.show') {
       if (!fetchedAssets.has(args.id)) refuse('asset_not_fetched');
       if (!seen.has(`display:${args.on}`)) refuse('unobserved_id');
@@ -202,6 +203,8 @@ export function createEpisode({ surface, request, grants, call, maxSteps = 40 })
     let status = normalizeReceipt(tool, result);
     if (tool === 'email.pending_replies' && Array.isArray(result?.items) &&
         !Object.hasOwn(result, 'status') && !Object.hasOwn(result, 'state') && result.suspended !== true) status = 'completed';
+    if (tool === 'email.pending_replies' && status === 'completed' &&
+        (!Array.isArray(result.items) || result.items.some(item => typeof item?.id !== 'string' || !item.id))) refuse('invalid_result');
     if (writes.has(tool)) effects.push({ tool, status, registered: tool === 'when' &&
       [result?.status, result?.state].filter(state => state !== undefined).length > 0 &&
       [result?.status, result?.state].filter(state => state !== undefined).every(state => ['registered', 'completed', 'success'].includes(state)) && status === 'scheduled' });
@@ -238,10 +241,14 @@ export function createEpisode({ surface, request, grants, call, maxSteps = 40 })
           ? 'The transition watch setup is queued; registration and any tap are unconfirmed.'
           : 'The transition watch setup is unconfirmed; no tap is confirmed.')
         : last.tool === 'assets.show' ? (last.status === 'completed' ? 'The asset is displayed.' : 'The display request is queued or unconfirmed.')
-        : ['watch.notify', 'ios.haptics.play'].includes(last.tool) ? 'The wrist request was sent or queued; no tap is confirmed.'
+        : ['watch.notify', 'ios.haptics.play'].includes(last.tool) ? (last.status === 'unknown'
+          ? 'The wrist request outcome is unconfirmed; no tap is confirmed.'
+          : `The wrist request is ${last.status}; no tap is confirmed.`)
         : sends.has(last.tool) ? (last.status === 'delivered' ? 'The reply was delivered.' : last.status === 'sent' ? 'The reply was sent; delivery is unconfirmed.' : 'Reply delivery is queued or unconfirmed.')
         : last.status === 'completed' ? 'The requested task change is complete.' : 'The task change is queued or unconfirmed.';
-      return { status: last.status, spoken };
+      const partial = value?.status === 'partial';
+      return { status: partial && last.status === 'completed' ? 'partial' : last.status,
+        spoken: partial ? `${spoken} Some requested reads remain queued or unavailable.` : spoken };
     }
     if (value?.status === 'awaiting_approval') refuse('invalid_result');
     return { status: value?.status ?? 'completed', spoken: safeText(value?.spoken ?? '') };

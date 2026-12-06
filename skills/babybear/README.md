@@ -135,6 +135,10 @@ approval results can produce an approval prompt; adapter status fields cannot.
   replies first. Task writes additionally require exact effects. A synchronous
   `{items: [...]}` pending-replies result is complete; explicit pending/queued/
   unknown receipts withhold rows and report the reply count as unavailable.
+  Completed reply inventories must contain an array of identified rows. Partial
+  reads stay partial even if a requested task update completes. Reassignment is
+  deliberately not exposed: this pack has no person-ID discovery profile and
+  refuses `assignee` rather than accepting an invented ID.
 - Find/show: `request.query`, `person`, `kind`, `from`, `to`, `display` optional.
   Defaults are whiteboard, me, image; host should normalize other search requests.
   “Thursday” resolves relative to `observation.today` (owner-local YYYY-MM-DD),
