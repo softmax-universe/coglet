@@ -249,6 +249,32 @@ compiled child-consumer clocks, private assignment or whole Work dispatch custod
 All private/provider gates stay OFF. Tests with synthetic WAT or a test-driven
 Adapter loop must retain those labels; neither grants live rollout authority.
 
+## Installed nonprivate executor assignment connection custody
+
+`intent.assign` now retains the same actual Unix connection owner, with a
+separate assignment-purpose digest of the original pin/request/correlation/body.
+Registration and every assignment syscall retain the strict assigned-state,
+exact-body, current Witness/peering and sampled-clock predicate. A one-way trusted
+local phase changes only after the complete encoded frame and final writer
+commit succeed; partial bytes, WouldBlock, attachment or materialization cannot
+advance it. No per-event receiver acknowledgment or new wire capability exists.
+
+After full transmission, connection-owner checks still require the original
+immutable request digest, current epoch/Witness/link/peering authority, nonprivate
+nonbrowser classification, cancellation and original deadline fences. Normal
+`assigned` to `terminal` to `returned` work progression is allowed: completion
+scrubs the original body, but is not proof the fd or queued receiver bytes have
+retired. A retained body, when present, must still match exactly. This owner-only
+predicate is not exposed by assignment materialization or its write API and
+cannot authorize terminal assignment retransmission. It preserves completion
+accept/outcome while the live owner continues to block successful invalidators.
+
+The actual stream closes before registrations drop; extra owners and failed
+retirement persistence still retain their obligations. Assignment and origin
+report registrations share the existing per-connection encoded-byte/row bounds.
+This is nonprivate transport custody, not receiving application drain, execution
+revocation, private assignment, provider currency or consumer composition.
+
 ## Unqualified integrations
 
 The mechanism presently guards ONLY opted-in registrations, the five named

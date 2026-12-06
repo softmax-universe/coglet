@@ -406,6 +406,40 @@ pub(crate) fn authorize_delivery_in(
     payload: &Value,
     mut clock: impl FnMut() -> AdapterNow,
 ) -> Result<()> {
+    authorize_delivery_or_owner_in(tx, pin, w, request, correlation, payload, false, &mut clock)
+}
+
+/// Post-full-frame executor CONNECTION custody only. Not assignment disclosure:
+/// completion scrubs the body, but neither terminal nor returned acknowledges
+/// consumption of bytes in the Unix receiver. Keep original immutable digest,
+/// current authority and clocks without confusing work state with fd retirement.
+#[allow(clippy::too_many_arguments)]
+pub(crate) fn authorize_assignment_owner_in(
+    tx: &Transaction<'_>,
+    pin: &AdapterEpoch,
+    w: &Witness,
+    request: &str,
+    correlation: &str,
+    payload: &Value,
+    clock: impl FnMut() -> AdapterNow,
+) -> Result<()> {
+    if pin.role != WorkRole::Executor {
+        return Err(Error::Denied);
+    }
+    authorize_delivery_or_owner_in(tx, pin, w, request, correlation, payload, true, clock)
+}
+
+#[allow(clippy::too_many_arguments)]
+fn authorize_delivery_or_owner_in(
+    tx: &Transaction<'_>,
+    pin: &AdapterEpoch,
+    w: &Witness,
+    request: &str,
+    correlation: &str,
+    payload: &Value,
+    owner_only: bool,
+    mut clock: impl FnMut() -> AdapterNow,
+) -> Result<()> {
     let now = clock();
     check_delivery_epoch_tx(tx, pin, w, &now)?;
     let (item, link) = guard_item(tx, pin.role, request)?;
@@ -416,11 +450,14 @@ pub(crate) fn authorize_delivery_in(
     now.work.logical_us.ok_or(Error::DeadlineExceeded)?;
     match pin.role {
         WorkRole::Executor => {
-            if item.cancel
-                || item.state != "assigned"
-                || correlation != request
-                || item.body.as_ref() != Some(payload)
-            {
+            let state_current = if owner_only {
+                matches!(item.state.as_str(), "assigned" | "terminal" | "returned")
+                    && item.digest == digest(payload)?
+                    && item.body.as_ref().is_none_or(|body| body == payload)
+            } else {
+                item.state == "assigned" && item.body.as_ref() == Some(payload)
+            };
+            if item.cancel || !state_current || correlation != request {
                 return Err(Error::Denied);
             }
         }

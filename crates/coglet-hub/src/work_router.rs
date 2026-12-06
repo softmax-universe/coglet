@@ -43,7 +43,7 @@ use serde_json::{Value, json};
 use sha2::{Digest, Sha256};
 
 mod adapter;
-pub(crate) use adapter::authorize_delivery_in;
+pub(crate) use adapter::{authorize_assignment_owner_in, authorize_delivery_in};
 mod browser;
 pub use browser::BrowserRequestPin;
 pub(crate) use browser::validate_peering_intent;

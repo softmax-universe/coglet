@@ -902,17 +902,36 @@ impl Adapter {
                         result.ok_or(Error::Unavailable)
                     })?;
                 } else {
+                    let bytes = coglet_proto::wire::encode(&frame)
+                        .map_err(|_| Error::Invalid)?
+                        .len();
+                    self.link.reserve_report(bytes)?;
+                    let assignment = publication::register_assignment(
+                        &self.publication_authority,
+                        &self.incarnation,
+                        pin,
+                        request.clone(),
+                        corr,
+                        payload,
+                        self.clocks,
+                    )?;
+                    self.link
+                        .retain_report(assignment.publication.clone(), bytes);
                     self.link.send_guarded(&frame, |poll| {
-                        self.store.work_adapter_poll_delivery(
-                            &pin,
-                            &self.witness,
-                            &request,
-                            &corr,
-                            &payload,
-                            || self.clocks.now(),
-                            poll,
-                        )
+                        let mut result = None;
+                        assignment
+                            .publication
+                            .with_poll(&mut || {
+                                result = Some(poll());
+                                Ok(())
+                            })
+                            .map_err(|_| Error::Unavailable)?;
+                        result.ok_or(Error::Unavailable)
                     })?;
+                    // Not a receiver ACK or retirement. Only relax work-state
+                    // checks for connection custody AFTER the complete frame and
+                    // final Authority commit. No resend API uses this mode.
+                    assignment.transmitted();
                 }
             }
             // Materialization-only refusals are request-local. Once entering

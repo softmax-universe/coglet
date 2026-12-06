@@ -188,8 +188,39 @@ async fn installed_origin_and_executor_services_deliver_two_native_daemon_peer_r
     // Give the live native runtime time to consume frames; WAL assertions below
     // independently require actual event admission, not only sender state.
     tokio::time::sleep(Duration::from_millis(500)).await;
+    // Assignment terminal/returned state and a fully transmitted frame are NOT
+    // AF_UNIX receiver acknowledgements. The installed executor still owns its
+    // durable publication until actual service exit and fd close.
+    let publications = || {
+        rusqlite::Connection::open(&env.b.path)
+            .unwrap()
+            .query_row(
+                "SELECT count(*) FROM proto_publications WHERE active=1",
+                [],
+                |r| r.get::<_, i64>(0),
+            )
+            .unwrap()
+    };
+    assert_eq!(
+        publications(),
+        1,
+        "installed executor owner after native completion"
+    );
+    assert!(matches!(
+        env.b().peering_latch_local_kill(),
+        Err(Error::Unavailable)
+    ));
     a.stop();
     b.stop();
+    let until = std::time::Instant::now() + Duration::from_secs(5);
+    while publications() != 0 {
+        assert!(
+            std::time::Instant::now() < until,
+            "actual executor owner never retired"
+        );
+        tokio::time::sleep(Duration::from_millis(10)).await;
+    }
+    env.b().peering_latch_local_kill().unwrap();
     origin.stop();
     executor.stop();
     for (d, expected, capability) in [

@@ -1,6 +1,7 @@
 //! Actual Adapter/Link Unix writer and durable owner, synthetic NONPRIVATE
 //! custody and a test-driven loop. Not compiled consumer/provider qualification.
 use super::*;
+mod assignment_tests;
 use coglet_proto::{
     authority::{Grant, Scope},
     signing,
