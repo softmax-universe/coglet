@@ -41,6 +41,8 @@ mod installed_slice;
 mod memory_executor;
 #[path = "support/work_receipt_durability.rs"]
 mod receipt_durability;
+#[path = "support/work_catalog.rs"]
+mod work_catalog;
 
 struct Node {
     _dir: tempfile::TempDir,
@@ -48,9 +50,13 @@ struct Node {
     store: Arc<Mutex<Store>>,
     authority: Authority,
     witness: Witness,
+    registrar: Option<Witness>,
 }
 /// Authenticated runtime for `coglet`: enrolled hub, exact scope/grant, signed delegation.
 fn node(coglet: &SecretKey) -> Node {
+    node_catalog(coglet, false)
+}
+fn node_catalog(coglet: &SecretKey, catalog: bool) -> Node {
     let dir = tempfile::tempdir().unwrap();
     let path = dir.path().join("kernel.db");
     let store = Store::open(&path).unwrap();
@@ -68,13 +74,27 @@ fn node(coglet: &SecretKey) -> Node {
         generation: 5,
         expires: u64::MAX,
     };
+    let registrar_grant = Grant {
+        method: "manage.write".into(),
+        ..grant.clone()
+    };
+    let grants = if catalog {
+        vec![grant.clone(), registrar_grant.clone()]
+    } else {
+        vec![grant.clone()]
+    };
     authority.open_window(Duration::from_secs(60)).unwrap();
     let invite = authority
-        .issue_invite(hub, Duration::from_secs(60), vec![grant.clone()])
+        .issue_invite(hub, Duration::from_secs(60), grants)
         .unwrap();
     authority.enroll(hub, Some(&invite)).unwrap();
     authority.provision_scope(hub, &scope, &grant).unwrap();
-    let statement = json!({"purpose":"delegation","coglet":target,"hub":hub.to_string(),"device":device.to_string(),"generation":4,"expires":u64::MAX,"methods":["hub.inbox"]});
+    if catalog {
+        authority
+            .provision_scope(hub, &scope, &registrar_grant)
+            .unwrap();
+    }
+    let statement = json!({"purpose":"delegation","coglet":target,"hub":hub.to_string(),"device":device.to_string(),"generation":4,"expires":u64::MAX,"methods":if catalog {vec!["hub.inbox","manage.write"]}else{vec!["hub.inbox"]}});
     let sig = coglet.sign(&signing::preimage("delegation", &statement).unwrap());
     authority.accept_delegation(hub,device,&target,&json!({"statement":statement,"signer":coglet.public().to_string(),"signature":hex::encode(sig.to_bytes())}),||Some(10)).unwrap();
     Node {
@@ -82,6 +102,14 @@ fn node(coglet: &SecretKey) -> Node {
         path,
         store: Arc::new(Mutex::new(store)),
         authority,
+        registrar: catalog.then(|| Witness {
+            hub,
+            device,
+            target: target.clone(),
+            scope: scope.clone(),
+            grant: registrar_grant,
+            delegation_generation: 4,
+        }),
         witness: Witness {
             hub,
             device,
@@ -185,9 +213,16 @@ impl Env {
         Self::with_face_owner(false).await
     }
     async fn with_face_owner(face_is_owner: bool) -> Self {
+        Self::with_catalog(face_is_owner, false).await
+    }
+    async fn with_catalog(face_is_owner: bool, catalog: bool) -> Self {
         let face_key = SecretKey::generate();
         let exec_key = SecretKey::generate();
-        let (a, b) = (node(&face_key), node(&exec_key));
+        let (a, b) = if catalog {
+            (node_catalog(&face_key, true), node_catalog(&exec_key, true))
+        } else {
+            (node(&face_key), node(&exec_key))
+        };
         let mk = || async {
             Endpoint::builder(presets::Minimal)
                 .alpns(vec![PEERING_ALPN.to_vec()])
