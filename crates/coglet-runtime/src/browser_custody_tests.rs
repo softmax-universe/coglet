@@ -557,14 +557,19 @@ fn browser_native_permit_keeps_exact_origin_fence_through_gate() {
         let holder = std::thread::spawn(move || {
             let _held = held_gate.hold_browser_publication_for_test();
             entered.send(()).unwrap();
-            wait.recv().unwrap();
+            wait.recv_timeout(std::time::Duration::from_secs(2))
+                .unwrap();
             if mode == "origin_grant_expired" {
                 k.store(820, Ordering::SeqCst);
             }
         });
-        ready.recv().unwrap();
-        release.send(()).unwrap();
+        ready
+            .recv_timeout(std::time::Duration::from_secs(2))
+            .unwrap();
         let (result, received) = socket(&mut attempt, &gate, |writer, attempt| {
+            // The writer and exact original permit are ready while publication
+            // is still excluded; only this actual write invocation releases it.
+            release.send(()).unwrap();
             writer.poll_write(&permit, &attempt.bytes, &mut || Ok(()))
         });
         holder.join().unwrap();
@@ -572,8 +577,14 @@ fn browser_native_permit_keeps_exact_origin_fence_through_gate() {
             assert!(matches!(result, Poll::Ready(Ok(_))));
             assert_eq!(received, attempt.bytes);
         } else {
-            assert!(matches!(result, Poll::Ready(Err(_))));
-            assert!(received.is_empty());
+            assert!(
+                matches!(result, Poll::Ready(Err(e)) if e.kind() == std::io::ErrorKind::PermissionDenied),
+                "{mode}"
+            );
+            assert!(
+                received.is_empty(),
+                "{mode}: refused origin crossed syscall"
+            );
         }
     }
 }
