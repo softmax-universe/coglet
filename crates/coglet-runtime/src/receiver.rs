@@ -33,13 +33,13 @@ pub(super) struct ReceiverState {
     cancellations: BTreeMap<String, ReceiverCancellation>,
     #[serde(default)]
     rejected_actions: BTreeMap<String, ReceiverRejectedAction>,
-    #[serde(default)]
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
     incoming_actions: BTreeMap<String, action_dispatch::IncomingAction>,
-    #[serde(default)]
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
     incoming_action_aliases: BTreeMap<String, String>,
-    #[serde(default)]
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
     action_events: Vec<Value>,
-    #[serde(default)]
+    #[serde(default, skip_serializing_if = "zero_action_offset")]
     action_events_ack: usize,
     operations: BTreeMap<String, ReceiverOperation>,
     pending: Vec<String>,
@@ -77,6 +77,10 @@ struct ReceiverCancellation {
 struct ReceiverRejectedAction {
     request: Value,
     accept: Value,
+}
+
+fn zero_action_offset(offset: &usize) -> bool {
+    *offset == 0
 }
 
 impl ReceiverState {

@@ -2,6 +2,25 @@
 use super::*;
 #[path = "receiver_browser_tests.rs"]
 mod browser;
+
+#[test]
+fn incoming_action_empty_extension_preserves_original_receiver_shape() {
+    let encoded = serde_json::to_value(ReceiverState::default()).unwrap();
+    for name in [
+        "incoming_actions",
+        "incoming_action_aliases",
+        "action_events",
+        "action_events_ack",
+    ] {
+        assert!(
+            encoded.get(name).is_none(),
+            "empty incoming custody changed frozen receiver oracle shape: {name}"
+        );
+    }
+    let recovered: ReceiverState = serde_json::from_value(encoded).unwrap();
+    assert!(recovered.incoming_actions.is_empty());
+    assert_eq!(recovered.action_events_ack, 0);
+}
 #[path = "receiver_collision_tests.rs"]
 mod collisions;
 

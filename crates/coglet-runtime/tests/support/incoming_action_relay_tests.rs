@@ -67,7 +67,12 @@ async fn incoming_action_kernel_dispatch_and_durable_relay_both_listeners() {
         let wal = env.retire_handler().await;
         let store = coglet_runtime::DurableStore::open(&wal).unwrap();
         let retained = store.state().unwrap()["receiver"]["action_events"].clone();
-        assert_eq!(store.state().unwrap()["receiver"]["action_events_ack"], 0);
+        assert_eq!(
+            store.state().unwrap()["receiver"]["action_events_ack"]
+                .as_u64()
+                .unwrap_or(0),
+            0
+        );
         drop(store);
         // Real router commit with the acknowledgement deliberately NOT applied
         // to the runtime WAL models the delivery/ACK crash cut. The restarted
