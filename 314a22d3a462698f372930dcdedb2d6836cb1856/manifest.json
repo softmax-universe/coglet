@@ -1,0 +1,30 @@
+{
+  "head": "314a22d3a462698f372930dcdedb2d6836cb1856",
+  "sha256": "732304c71ac16ef1471b33dee25753d5fb36cda4ee5994d4a9db54220a3d9f8d",
+  "parts": [
+    {
+      "name": "part-000",
+      "blob": "c3a785ffdb71c26baa9e8f18c73eff4d400e4dc6",
+      "bytes": 67108864,
+      "sha256": "9d53eb195bb943f38fc9e4dbf4c403cbdeb0d234dd699ed3df7657c3440da327"
+    },
+    {
+      "name": "part-001",
+      "blob": "5cfbd27db03fc8c6fdf8e477d46001b17c72e443",
+      "bytes": 67108864,
+      "sha256": "9337d10b7bcdf3d3c2b1e90751215dd4ffaa8a30d79afce5e060a8cc00498595"
+    },
+    {
+      "name": "part-002",
+      "blob": "dcabe6f82719a15340536ae7a76cce66c0eefe4e",
+      "bytes": 67108864,
+      "sha256": "ade95689d81fff0f5176d198e136ec6510791797635d721313dae378d7c60259"
+    },
+    {
+      "name": "part-003",
+      "blob": "5b9a10ed80a0513ecb16fbc18db78a39c267b135",
+      "bytes": 43732894,
+      "sha256": "08ddb703359516333f4124b691d0ee1da290000d5bb27c4168a578d82c9658a7"
+    }
+  ]
+}
