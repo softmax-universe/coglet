@@ -16,6 +16,7 @@ from coglet_surface.transport import Frames, Output
 from coglet_sim.surface import WorldSurface, runtime_binding
 from coglet_sim.worlds import Cartpole, Gridbot
 from coglet_sim._native_diagnostics import retain_failure
+from coglet_sim.code_bundle import CodeBundle
 
 ROOT = Path(__file__).resolve().parents[2]
 S = 'surface:' + 'a' * 64
@@ -147,12 +148,17 @@ class _EvaluatorLink:
         self.parser, self.pending = Frames(), Output()
 
 
-def evaluate(tmp_path, tools, wasm, *, world, seed, max_steps=16, minimum_actions=1, coglet=C, archive=None):
+def evaluate(tmp_path, tools, wasm, *, world, seed, max_steps=16, minimum_actions=1, coglet=C, archive=None,
+             code_files=None):
     """Execute exact rewritten bytes, independently replay, check behavior.
 
     Caller pins tools, world and assertions. Returned data is unsigned, not a
     transferable policy report. Infrastructure/protocol/replay failures raise;
     behavioral assertion failures return passed=False. No live deployment occurs.
+    With code_files, acquire the COMPLETE builder map without substituting fixture
+    manifest, budgets, provenance or auxiliary files. This remains unsigned data,
+    not a build attestation or production gate report. Without it the historical
+    executable-only fixture route is retained explicitly.
     """
     # Replay checks inherited from M2 use assertions; never silently omit them.
     if not __debug__:
@@ -167,6 +173,11 @@ def evaluate(tmp_path, tools, wasm, *, world, seed, max_steps=16, minimum_action
         raise ValueError('u64 seed required')
     if type(max_steps) is not int or not 1 <= max_steps <= 1024:
         raise ValueError('bounded max_steps required')
+    # Snapshot and check before spawning a daemon or opening a fresh world ledger.
+    bundle = CodeBundle(code_files) if code_files is not None else None
+    config = setup(wasm, world, seed, coglet)
+    if bundle is not None:
+        config = bundle.setup(config, wasm, coglet)
     name = world
     kind = Gridbot if name == 'gridbot' else Cartpole
     # Hosted coordinator credentials have no role in local native acquisition.
@@ -178,7 +189,6 @@ def evaluate(tmp_path, tools, wasm, *, world, seed, max_steps=16, minimum_action
         path = Path(short)
         assert len(str(path / 'sock/control').encode()) < 104
         world = make_world(seed)
-        config = setup(wasm, name, seed, coglet)
         (path / 'setup.json').write_text(json.dumps(config))
         (path / 'binding.json').write_text(json.dumps(runtime_binding(S, [coglet])))
         surface = WorldSurface(S, [coglet], path / 'ledger', world)
@@ -289,7 +299,10 @@ def evaluate(tmp_path, tools, wasm, *, world, seed, max_steps=16, minimum_action
                 failure = 'episode_terminated_early'
             elif len(actions) < minimum_actions:
                 failure = 'minimum_actions'
+            identity = bundle.identity() if bundle is not None else {}
             return dict(world=name, seed=seed, max_steps=max_steps, minimum_actions=minimum_actions, coglet=coglet,
+                        acquisition='complete-code' if bundle is not None else 'fixture-executable-only',
+                        **{k: v for k, v in identity.items() if k != 'rewritten_sha256'},
                         rewritten_sha256=sha256(wasm).hexdigest(), action_count=len(actions),
                         world_hashes=snapshots, runtime_state_hashes=report['state_hashes'],
                         independent_guest_reexecution=True, passed=failure is None, failure=failure)
