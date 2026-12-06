@@ -264,9 +264,6 @@ async fn operator_window_and_invite_audit_rollback_expiry_and_lost_reply() {
     lost.write_all(&bytes).await.unwrap();
     lost.shutdown().await.unwrap();
     drop(lost);
-    if let Ok(result) = tokio::time::timeout(Duration::from_millis(100), &mut task).await {
-        panic!("operator server retired before lost-reply retry: {result:?}");
-    }
     let applied = tokio::select! {
         response = call(&path, &fresh) => response,
         result = &mut task => panic!("operator server retired at lost-reply cut: {result:?}"),

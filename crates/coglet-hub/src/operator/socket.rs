@@ -28,7 +28,11 @@ fn verified_peer(
     credential: io::Result<PeerIdentity>,
     service_uid: u32,
 ) -> io::Result<PeerIdentity> {
-    let peer = credential?;
+    // Credential discovery is per accepted client, not listener health. macOS
+    // can report ENOTCONN after that client closes before getpeereid. Reject it
+    // without cached identity; do not turn one unauthenticated peer into listener
+    // termination. Errors from listener.accept itself remain fatal upstream.
+    let peer = credential.map_err(|_| denied())?;
     if peer.uid != service_uid {
         return Err(denied());
     }
@@ -40,7 +44,15 @@ mod tests {
     use super::*;
     #[test]
     fn operator_fail_closed_creds() {
-        assert!(verified_peer(Err(io::Error::other("credentials unavailable")), 1000).is_err());
+        for error in [
+            io::Error::other("credentials unavailable"),
+            io::Error::from(io::ErrorKind::NotConnected),
+        ] {
+            assert_eq!(
+                verified_peer(Err(error), 1000).unwrap_err().kind(),
+                io::ErrorKind::PermissionDenied
+            );
+        }
         for uid in [0, 1001] {
             assert_eq!(
                 verified_peer(
