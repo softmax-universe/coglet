@@ -15,45 +15,6 @@ fn checked_preparation<T, R>(
     use_prepared(prepared)
 }
 
-#[cfg(test)]
-mod preparation_fence_tests {
-    use super::*;
-    #[test]
-    fn actual_native_engine_preparation_expiry_never_enters_replay_callback() {
-        let wasm =
-            std::fs::read(std::env::var("COGLET_MEMORY_WASM").expect("qualified guest required"))
-                .unwrap();
-        let expired = std::cell::Cell::new(false);
-        let entered = std::cell::Cell::new(false);
-        let check = || {
-            if expired.get() {
-                Err(coglet_hub::Error::DeadlineExceeded)
-            } else {
-                Ok(())
-            }
-        };
-        let result = checked_preparation(
-            &check,
-            || {
-                let engine = NativeEngine::new(wasm, &legacy_query_budgets(), 32000000, 262144)
-                    .map_err(|_| anyhow!("actual engine construction failed"))?;
-                expired.set(true);
-                Ok(engine)
-            },
-            |_engine| {
-                entered.set(true);
-                Ok(())
-            },
-        );
-        assert!(expired.get(), "actual compiled engine preparation reached");
-        assert!(result.is_err(), "lost authority must refuse before replay");
-        assert!(
-            !entered.get(),
-            "replay callback must never start after preparation expiry"
-        );
-    }
-}
-
 /// Trusted-local receiving boundary, not a request-derived credential. Parent and
 /// child original Witnesses remain distinct; clocks name independent runtimes.
 pub struct ChildWorkEntry<'a> {
@@ -496,5 +457,43 @@ impl<'a> ChildWorkEntry<'a> {
             )?;
         }
         Ok(())
+    }
+}
+#[cfg(test)]
+mod preparation_fence_tests {
+    use super::*;
+    #[test]
+    fn actual_native_engine_preparation_expiry_never_enters_replay_callback() {
+        let wasm =
+            std::fs::read(std::env::var("COGLET_MEMORY_WASM").expect("qualified guest required"))
+                .unwrap();
+        let expired = std::cell::Cell::new(false);
+        let entered = std::cell::Cell::new(false);
+        let check = || {
+            if expired.get() {
+                Err(coglet_hub::Error::DeadlineExceeded)
+            } else {
+                Ok(())
+            }
+        };
+        let result = checked_preparation(
+            &check,
+            || {
+                let engine = NativeEngine::new(wasm, &legacy_query_budgets(), 32000000, 262144)
+                    .map_err(|_| anyhow!("actual engine construction failed"))?;
+                expired.set(true);
+                Ok(engine)
+            },
+            |_engine| {
+                entered.set(true);
+                Ok(())
+            },
+        );
+        assert!(expired.get(), "actual compiled engine preparation reached");
+        assert!(result.is_err(), "lost authority must refuse before replay");
+        assert!(
+            !entered.get(),
+            "replay callback must never start after preparation expiry"
+        );
     }
 }
