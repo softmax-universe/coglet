@@ -113,3 +113,23 @@ test('normalization exposes only non-protected combobox selection state', () => 
   assert.equal(s.nodes[0].selectionValue, 'yes'); assert.equal(s.nodes[1].selectionValue, undefined);
   assert.equal(s.nodes[2].value, undefined); assert.equal(JSON.stringify(s).includes('SECRET'), false);
 });
+
+for (const source of ['browser.open', 'browser.snapshot', 'browser.batch']) {
+  test(`${source} receipts cannot bypass normalized snapshot value removal`, async () => {
+    const h = host({ nodes: [control('a', 'textbox', 'Name', { value: 'PRIVATE' }),
+      control('b', 'combobox', 'Row: Item', { value: 'yes' })] });
+    function strategy(obs, mem) {
+      if (!mem.phase) return source === 'browser.open'
+        ? act('browser.open', { url: 'https://example.test/' }, { phase: 'observed' })
+        : snapshotAct(7, { phase: source === 'browser.batch' ? 'batch' : 'observed' });
+      if (mem.phase === 'batch') return batchAct(obs.snapshot, [{ kind: 'scroll', dy_px: 1 }], { phase: 'observed' });
+      const tree = source === 'browser.batch' ? obs.receipt.snapshot : obs.receipt;
+      assert.equal(tree.nodes[0].value, undefined);
+      assert.equal(obs.snapshot.nodes[0].value, undefined);
+      assert.equal(tree.nodes[1].selectionValue, 'yes');
+      return terminal('completed', 'normalized', { tree });
+    }
+    const r = await runSkill({ skill: strategy, transport: h.transport, capabilities });
+    assert.equal(r.outcome, 'completed'); assert.equal(JSON.stringify(r).includes('PRIVATE'), false);
+  });
+}
