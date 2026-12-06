@@ -212,6 +212,15 @@ class MacPathsTests(unittest.TestCase):
         self.assertIn('runs-on: blacksmith-12vcpu-macos-27', macos_job)
         self.assertNotIn('runs-on: macos-latest', macos_job)
         self.assertIn('runs-on: macos-latest', snapshots_job)
+        self.assertIn('timeout-minutes: 50', snapshots_job)
+        snapshots_timeout = int(
+            next(
+                line.split(':', 1)[1].strip()
+                for line in snapshots_job.splitlines()
+                if line.startswith('    timeout-minutes:')
+            )
+        )
+        self.assertGreaterEqual(snapshots_timeout, 45)
         self.assertIn("&& needs.changes.outputs.ui_app == 'true'", snapshots_job)
         self.assertEqual(release_wf.count('runs-on: blacksmith-12vcpu-macos-27'), 2)
         self.assertNotIn('runs-on: macos-latest', release_wf)
