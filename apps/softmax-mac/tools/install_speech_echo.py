@@ -33,6 +33,77 @@ def run(command, **kwargs):
 
 
 WORK_GRANTS = frozenset({"intent.request", "intent.cancel", "intent.report"})
+INTENT_V2_PIN = "c0ee1bb0d9c26c3ba75628ca62214f830ae68110dac4a1dd21869575eea16ea7"
+BROWSER_PIN = "2df861732ad08d678789647fa34249f291f66a497e72d442c469a39f802ab91e"
+BROWSER_GRANTS = frozenset({"intent.assign", "intent.complete", "browser.open", "browser.keep", "browser.stopped"})
+
+
+def identity(value, prefixes):
+    return isinstance(value, str) and any(re.fullmatch(re.escape(p) + r"[0-9a-f]{64}", value) for p in prefixes)
+
+
+def closed_pairs(pairs):
+    result = {}
+    for key, value in pairs:
+        if key in result:
+            raise ValueError("duplicate work configuration field")
+        result[key] = value
+    return result
+
+
+def browser_binding(value):
+    """Syntax only. Cannot manufacture authenticated Rust BrowserRegistration."""
+    if (not isinstance(value, dict) or set(value) != {
+            "role", "browser_executor", "wasm_sha256", "browser_adapter",
+            "intent_catalog_sha256", "browser_catalog_sha256", "generation"}
+            or value["role"] != "browser-work/v1"
+            or not identity(value["browser_executor"], ["coglet:"])
+            or not identity(value["wasm_sha256"], [""])
+            or not identity(value["browser_adapter"], ["surface:"])
+            or value["intent_catalog_sha256"] != INTENT_V2_PIN
+            or value["browser_catalog_sha256"] != BROWSER_PIN
+            or type(value["generation"]) is not int or not 0 < value["generation"] <= 2**64 - 1):
+        raise ValueError("invalid closed browser binding")
+    return value
+
+
+def browser_catalogs():
+    records = []
+    for path, pin in [("spec/catalogs/intent.catalog.v2.json", INTENT_V2_PIN),
+                      ("apps/softmax-mac/Resources/Catalogs/browser.catalog.v1.json", BROWSER_PIN)]:
+        raw = (ROOT / path).read_bytes()
+        if digest(raw) != pin:
+            raise ValueError("browser catalog artifact mismatch")
+        records.append({"json": raw.decode(), "sha256": pin})
+    return records
+
+
+def prepare_browser_work(path, *, coglet, surface, grants):
+    raw = Path(path).read_bytes()
+    if len(raw) > 16384:
+        raise ValueError("browser configuration exceeds 16384 bytes")
+    config = json.loads(raw, object_pairs_hook=closed_pairs)
+    if not isinstance(config, dict) or set(config) != {"binding", "owner", "router_source", "origins"}:
+        raise ValueError("invalid closed browser consumer configuration")
+    binding = browser_binding(config["binding"])
+    if (coglet != binding["browser_executor"] or surface != binding["browser_adapter"]
+            or not identity(config["owner"], ["coglet:"]) or config["owner"] == coglet
+            or not identity(config["router_source"], ["surface:"]) or config["router_source"] == surface):
+        raise ValueError("browser consumer/runtime binding mismatch")
+    origins = config["origins"]
+    def origin(value):
+        if not isinstance(value, str) or not value.startswith("https://"):
+            return False
+        host = value[8:]
+        labels = host.split(".")
+        return (len(host) <= 253 and len(labels) >= 2
+                and not all(re.fullmatch(r"[0-9]+|0x[0-9a-f]+", label) for label in labels)
+                and all(re.fullmatch(r"[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?", label) for label in labels))
+    if not isinstance(origins, list) or not 1 <= len(origins) <= 64 or not all(map(origin, origins)):
+        raise ValueError("browser consumer needs exact HTTPS origins")
+    if len(grants) != len(BROWSER_GRANTS) or set(grants) != BROWSER_GRANTS:
+        raise ValueError("browser consumer needs independent exact operation selections")
+    return raw, browser_catalogs(), binding
 
 
 def prepare_face_work(path, *, coglet, surface, grants):
@@ -41,25 +112,22 @@ def prepare_face_work(path, *, coglet, surface, grants):
     Produces provisioning bytes only, NOT an installed router or executor. The
     single-binding Mac helper currently refuses this setup before native start.
     """
-    def identity(value, prefixes):
-        return isinstance(value, str) and any(re.fullmatch(re.escape(p) + r"[0-9a-f]{64}", value) for p in prefixes)
-
-    def closed_pairs(pairs):
-        result = {}
-        for key, value in pairs:
-            if key in result:
-                raise ValueError("duplicate Face work configuration field")
-            result[key] = value
-        return result
 
     raw = Path(path).read_bytes()
     if len(raw) > 2048:
         raise ValueError("Face work configuration exceeds 2048 bytes")
     config = json.loads(raw, object_pairs_hook=closed_pairs)
-    if not isinstance(config, dict) or set(config) != {"catalog_sha256", "speech_source", "router_source", "executor", "timeout_us"}:
+    if not isinstance(config, dict) or set(config) - {"browser"} != {"catalog_sha256", "speech_source", "router_source", "executor", "timeout_us"}:
         raise ValueError("Face work requires the exact closed configuration schema")
-    catalog = (ROOT / "spec/catalogs/intent.catalog.v1.json").read_bytes()
-    pin = (ROOT / "spec/catalogs/intent.catalog.v1.sha256").read_text().strip()
+    if "browser" in config:
+        binding = browser_binding(config["browser"])
+        if binding["browser_executor"] != config["executor"]:
+            raise ValueError("Face browser executor mismatch")
+        catalog_record = browser_catalogs()[0]
+        catalog, pin = catalog_record["json"].encode(), catalog_record["sha256"]
+    else:
+        catalog = (ROOT / "spec/catalogs/intent.catalog.v1.json").read_bytes()
+        pin = (ROOT / "spec/catalogs/intent.catalog.v1.sha256").read_text().strip()
     if digest(catalog) != pin or config["catalog_sha256"] != pin:
         raise ValueError("Face work catalog pin mismatch")
     if not identity(coglet, ["coglet:"]) or not identity(surface, ["surface:"]):
@@ -76,19 +144,27 @@ def prepare_face_work(path, *, coglet, surface, grants):
     return raw, {"json": catalog.decode(), "sha256": pin}
 
 
-def install(output, wal, trap=False, realtime_route=None, *, work_config=None, work_grants=(), coglet=None, surface=None):
+def install(output, wal, trap=False, realtime_route=None, *, work_config=None, work_grants=(), coglet=None, surface=None,
+            browser_config=None, browser_grants=()):
     if realtime_route not in (None, "openai_realtime", "gemini_live"):
         raise ValueError("unsupported realtime route")
     if trap and realtime_route:
         raise ValueError("trap-injection is a local echo test only")
     work = None
+    browser = None
+    if browser_config is not None:
+        if work_config is not None or work_grants or trap or realtime_route:
+            raise ValueError("browser consumer must be provisioned independently from Face")
+        browser = prepare_browser_work(browser_config, coglet=coglet, surface=surface, grants=browser_grants)
+    elif browser_grants:
+        raise ValueError("browser grants require explicit browser config")
     if work_config is not None:
         if trap or realtime_route is None:
             raise ValueError("Face work requires an explicit realtime route and the Face guest")
         work = prepare_face_work(work_config, coglet=coglet, surface=surface, grants=work_grants)
-    elif work_grants or coglet is not None or surface is not None:
+    elif not browser and (work_grants or coglet is not None or surface is not None):
         raise ValueError("work grants and identities require --work-config")
-    installed_coglet, installed_surface = (coglet, surface) if work else (COGLET, SURFACE)
+    installed_coglet, installed_surface = (coglet, surface) if work or browser else (COGLET, SURFACE)
     output = Path(output).resolve()
     wal = Path(wal)
     if not wal.is_absolute():
@@ -100,6 +176,8 @@ def install(output, wal, trap=False, realtime_route=None, *, work_config=None, w
     output.chmod(0o700)
     target = Path(os.environ.get("CARGO_TARGET_DIR", ROOT / "target" / ("speech-echo-trap" if trap else "face-app"))).resolve()
     manifest = ROOT / ("coglets/speech-echo/Cargo.toml" if trap else "coglets/face/Cargo.toml")
+    if browser:
+        manifest = ROOT / "coglets/browser-work/Cargo.toml"
     command = ["cargo", "rustc", "--manifest-path", str(manifest), "--target", "wasm32-wasip1",
                "--release", "--lib", "--locked"]
     if trap:
@@ -107,7 +185,7 @@ def install(output, wal, trap=False, realtime_route=None, *, work_config=None, w
     command += ["--", "-C", "link-arg=--max-memory=16777216"]
     env = dict(os.environ, CARGO_TARGET_DIR=str(target))
     run(command, env=env)
-    artifact = "coglet_speech_echo.wasm" if trap else "coglet_face.wasm"
+    artifact = "coglet_browser_work.wasm" if browser else ("coglet_speech_echo.wasm" if trap else "coglet_face.wasm")
     raw = (target / "wasm32-wasip1/release" / artifact).read_bytes()
     guest = output / "step.wasm"
     guest.write_bytes(raw)
@@ -119,6 +197,8 @@ def install(output, wal, trap=False, realtime_route=None, *, work_config=None, w
     wasm = guest.read_bytes()
     if not wasm.startswith(b"\0asm\x01\0\0\0"):
         raise ValueError("compiler output is not core Wasm")
+    if browser and digest(wasm) != browser[2]["wasm_sha256"]:
+        raise ValueError("compiled browser artifact differs from explicitly reviewed binding")
     source_commit = subprocess.check_output(["git", "rev-parse", "HEAD"], cwd=ROOT, text=True).strip()
     recipe = json.dumps(command, separators=(",", ":")).encode()
     provenance = {
@@ -141,12 +221,16 @@ def install(output, wal, trap=False, realtime_route=None, *, work_config=None, w
     if work:
         manifest_value["subscriptions"] += ["intent.report"]
         manifest_value["required_capabilities"] += ["intent.request", "intent.cancel"]
+    if browser:
+        manifest_value["subscriptions"] = ["intent.assign", "browser.stopped", "action.outcome"]
+        manifest_value["required_capabilities"] = ["intent.complete", "browser.open", "browser.keep"]
+        manifest_value["exclusive_outputs"] = []
     setup = {"manifest": manifest_value,
              "initial_files": {"/code/bin/step.wasm": wasm.hex(),
                                "/code/build/provenance.cbor": encode(provenance).hex()},
              "initial_effect_ids": {"actions": [], "timers": [], "llm_requests": []},
              "initial_actions": [], "initial_timers": [], "initial_llm_requests": [], "initial_inbox_wakes": []}
-    if not trap:
+    if not trap and not browser:
         setup["initial_files"]["/code/face/identity.json"] = json.dumps({"coglet": installed_coglet}).encode().hex()
     if realtime_route:
         setup["initial_files"]["/code/face/realtime.json"] = json.dumps({"route": realtime_route}).encode().hex()
@@ -155,7 +239,15 @@ def install(output, wal, trap=False, realtime_route=None, *, work_config=None, w
                                    "runtime_bytes": 33_554_432, "stack_bytes": 262_144}}
     if work:
         setup["initial_files"]["/code/face/work.json"] = work[0].hex()
-        runtime["trusted_extension_catalog"] = work[1]
+        if work[1]["sha256"] == INTENT_V2_PIN:
+            setup["contract_profile"] = "surface-0.2"
+            runtime["trusted_extension_catalogs"] = browser_catalogs()
+        else:
+            runtime["trusted_extension_catalog"] = work[1]
+    if browser:
+        setup["contract_profile"] = "surface-0.2"
+        setup["initial_files"]["/code/browser-work/config.json"] = browser[0].hex()
+        runtime["trusted_extension_catalogs"] = browser[1]
     binding = {"surface": installed_surface, "permitted_coglets": [installed_coglet]}
     for name, value in [("binding.json", binding), ("runtime.json", runtime), ("build.json", provenance)]:
         path = output / name
@@ -192,9 +284,12 @@ def main():
     parser.add_argument("--work-grant", action="append", default=[], choices=sorted(WORK_GRANTS))
     parser.add_argument("--coglet-id", help="Exact installed Face actor (required with --work-config)")
     parser.add_argument("--surface-id", help="Exact authenticated speech surface (required with --work-config)")
+    parser.add_argument("--browser-config", type=Path, help="Explicit independent browser-work consumer config; no execution activation")
+    parser.add_argument("--browser-grant", action="append", default=[], choices=sorted(BROWSER_GRANTS))
     args = parser.parse_args()
     install(args.output_dir, args.wal, args.trap_injection, args.realtime_route,
-            work_config=args.work_config, work_grants=args.work_grant, coglet=args.coglet_id, surface=args.surface_id)
+            work_config=args.work_config, work_grants=args.work_grant, coglet=args.coglet_id, surface=args.surface_id,
+            browser_config=args.browser_config, browser_grants=args.browser_grant)
 
 
 if __name__ == "__main__":

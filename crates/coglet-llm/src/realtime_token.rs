@@ -167,10 +167,21 @@ impl<S: SecretStore> RealtimeTokenMinter<S> {
 
     /// Resolve the provider key and mint one ephemeral token.
     pub fn mint(&mut self, now_unix: u64) -> Result<EphemeralToken> {
-        let key = self
-            .secrets
-            .get(&self.config.secret_name)
-            .map_err(|_| "realtime provider secret unavailable")?;
+        self.mint_with_secret(|secrets, name| {
+            let key = secrets
+                .get(name)
+                .map_err(|_| "realtime provider secret unavailable")?;
+            Ok((key, now_unix))
+        })
+    }
+
+    /// Resolve exactly once under the host's current authority guard, then release
+    /// that custody before provider I/O. The returned time includes secret wait.
+    pub fn mint_with_secret(
+        &mut self,
+        resolve: impl FnOnce(&mut S, &str) -> Result<(String, u64)>,
+    ) -> Result<EphemeralToken> {
+        let (key, now_unix) = resolve(&mut self.secrets, &self.config.secret_name)?;
         let mut builder = self.client.post(self.endpoint.clone());
         match self.config.provider {
             RealtimeProvider::OpenAiRealtime => {

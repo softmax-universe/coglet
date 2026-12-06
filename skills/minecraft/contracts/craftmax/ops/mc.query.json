@@ -1,0 +1,289 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://softmax.com/craftmax/spec/v0.1/ops/mc.query.json",
+  "title": "mc.query params",
+  "description": "Read-only question, answered in this result (no separate observation event).",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "body",
+    "deadline_s",
+    "args"
+  ],
+  "properties": {
+    "body": {
+      "$ref": "../defs.json#/$defs/body_id"
+    },
+    "deadline_s": {
+      "$ref": "../defs.json#/$defs/deadline_s"
+    },
+    "args": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "what": {
+          "type": "string",
+          "enum": [
+            "nearest_blocks",
+            "inventory",
+            "entities",
+            "clear_path"
+          ]
+        }
+      },
+      "required": [
+        "what"
+      ]
+    }
+  },
+  "$defs": {
+    "done": {
+      "description": "The result when status is done.",
+      "type": "object",
+      "required": [
+        "status",
+        "code",
+        "evidence"
+      ],
+      "properties": {
+        "status": {
+          "const": "done"
+        },
+        "code": {
+          "const": "queried"
+        },
+        "evidence": {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "what": {
+              "type": "string",
+              "enum": [
+                "nearest_blocks",
+                "inventory",
+                "entities",
+                "clear_path"
+              ]
+            },
+            "blocks": {
+              "type": "array",
+              "items": {
+                "type": "object",
+                "additionalProperties": false,
+                "required": [
+                  "pos",
+                  "block"
+                ],
+                "properties": {
+                  "pos": {
+                    "$ref": "../defs.json#/$defs/pos"
+                  },
+                  "block": {
+                    "$ref": "../defs.json#/$defs/resource_id"
+                  }
+                }
+              },
+              "maxItems": 4096
+            },
+            "inventory": {
+              "type": "array",
+              "items": {
+                "$ref": "../defs.json#/$defs/held"
+              }
+            },
+            "entities": {
+              "type": "array",
+              "items": {
+                "type": "object",
+                "additionalProperties": false,
+                "required": [
+                  "kind",
+                  "pos"
+                ],
+                "properties": {
+                  "kind": {
+                    "$ref": "../defs.json#/$defs/resource_id"
+                  },
+                  "pos": {
+                    "$ref": "../defs.json#/$defs/pos"
+                  },
+                  "player": {
+                    "$ref": "../defs.json#/$defs/player_id"
+                  },
+                  "data_class": {
+                    "$ref": "../defs.json#/$defs/data_class"
+                  }
+                }
+              },
+              "maxItems": 256
+            },
+            "clear": {
+              "type": "boolean"
+            }
+          },
+          "required": [
+            "what"
+          ],
+          "oneOf": [
+            {
+              "properties": {
+                "what": {
+                  "const": "nearest_blocks"
+                },
+                "blocks": {}
+              },
+              "required": [
+                "blocks"
+              ],
+              "not": {
+                "anyOf": [
+                  {
+                    "required": [
+                      "inventory"
+                    ],
+                    "properties": {
+                      "inventory": {}
+                    }
+                  },
+                  {
+                    "required": [
+                      "entities"
+                    ],
+                    "properties": {
+                      "entities": {}
+                    }
+                  },
+                  {
+                    "required": [
+                      "clear"
+                    ],
+                    "properties": {
+                      "clear": {}
+                    }
+                  }
+                ]
+              }
+            },
+            {
+              "properties": {
+                "what": {
+                  "const": "inventory"
+                },
+                "inventory": {}
+              },
+              "required": [
+                "inventory"
+              ],
+              "not": {
+                "anyOf": [
+                  {
+                    "required": [
+                      "blocks"
+                    ],
+                    "properties": {
+                      "blocks": {}
+                    }
+                  },
+                  {
+                    "required": [
+                      "entities"
+                    ],
+                    "properties": {
+                      "entities": {}
+                    }
+                  },
+                  {
+                    "required": [
+                      "clear"
+                    ],
+                    "properties": {
+                      "clear": {}
+                    }
+                  }
+                ]
+              }
+            },
+            {
+              "properties": {
+                "what": {
+                  "const": "entities"
+                },
+                "entities": {}
+              },
+              "required": [
+                "entities"
+              ],
+              "not": {
+                "anyOf": [
+                  {
+                    "required": [
+                      "blocks"
+                    ],
+                    "properties": {
+                      "blocks": {}
+                    }
+                  },
+                  {
+                    "required": [
+                      "inventory"
+                    ],
+                    "properties": {
+                      "inventory": {}
+                    }
+                  },
+                  {
+                    "required": [
+                      "clear"
+                    ],
+                    "properties": {
+                      "clear": {}
+                    }
+                  }
+                ]
+              }
+            },
+            {
+              "properties": {
+                "what": {
+                  "const": "clear_path"
+                },
+                "clear": {}
+              },
+              "required": [
+                "clear"
+              ],
+              "not": {
+                "anyOf": [
+                  {
+                    "required": [
+                      "blocks"
+                    ],
+                    "properties": {
+                      "blocks": {}
+                    }
+                  },
+                  {
+                    "required": [
+                      "inventory"
+                    ],
+                    "properties": {
+                      "inventory": {}
+                    }
+                  },
+                  {
+                    "required": [
+                      "entities"
+                    ],
+                    "properties": {
+                      "entities": {}
+                    }
+                  }
+                ]
+              }
+            }
+          ]
+        }
+      }
+    }
+  }
+}

@@ -163,13 +163,17 @@ class ParallelQualification(unittest.TestCase):
 
     def test_memory_locks_are_fetched_on_the_capture_runner(self):
         core = jobs()['rust-core']
-        marker = 'name: Complete standalone Memory Cargo closure for all three workspaces'
+        marker = 'name: Complete Memory Cargo closure for all four workspaces'
         self.assertLess(core.index(marker), core.index('uses: ./.github/actions/dependency-capture'))
         step = core.split(marker, 1)[1]
         step = step.split('      - uses: ./.github/actions/dependency-capture', 1)[0]
         self.assertIn("if: inputs.bundle-mode == 'prepare'", step)
-        for workspace in ('', '/host', '/runner'):
-            manifest = f'coglets/memory{workspace}/Cargo.toml'
+        for manifest in (
+            'coglets/memory/Cargo.toml',
+            'coglets/memory/host/Cargo.toml',
+            'coglets/memory/runner/Cargo.toml',
+            'hosted-memory/Cargo.toml',
+        ):
             self.assertTrue((ROOT / manifest).with_name('Cargo.lock').is_file())
             self.assertIn(f'cargo fetch --locked --manifest-path {manifest}', step)
 

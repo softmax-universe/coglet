@@ -1,0 +1,109 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://softmax.com/craftmax/spec/v0.1/ops/menu.open.json",
+  "title": "menu.open params",
+  "description": "Instantly open an owner-only chest job menu. Title and labels pass moderation. Slots must be unique (adapter semantic validation); slot 26 is reserved for adapter-owned Stop. Inventory identity fences stale windows; no menu ID is sent.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "body",
+    "deadline_s",
+    "args"
+  ],
+  "properties": {
+    "body": {
+      "$ref": "../defs.json#/$defs/body_id"
+    },
+    "deadline_s": {
+      "$ref": "../defs.json#/$defs/deadline_s"
+    },
+    "args": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "title",
+        "items"
+      ],
+      "properties": {
+        "title": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 120
+        },
+        "items": {
+          "description": "Zero to 26 job items with distinct slots 0..25. Adapter rejects duplicate slots even when item contents differ.",
+          "type": "array",
+          "minItems": 0,
+          "maxItems": 26,
+          "uniqueItems": true,
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "slot",
+              "icon",
+              "label",
+              "job",
+              "params"
+            ],
+            "properties": {
+              "slot": {
+                "type": "integer",
+                "minimum": 0,
+                "maximum": 25
+              },
+              "icon": {
+                "$ref": "../defs.json#/$defs/resource_id"
+              },
+              "label": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 300
+              },
+              "job": {
+                "$ref": "../defs.json#/$defs/menu_job"
+              },
+              "params": {
+                "$ref": "../defs.json#/$defs/menu_params"
+              }
+            }
+          }
+        }
+      }
+    }
+  },
+  "$defs": {
+    "done": {
+      "description": "The result when status is done.",
+      "type": "object",
+      "required": [
+        "status",
+        "code",
+        "evidence"
+      ],
+      "properties": {
+        "status": {
+          "const": "done"
+        },
+        "code": {
+          "const": "menu_opened"
+        },
+        "evidence": {
+          "description": "Job item count only, excluding adapter-owned Stop; no private menu contents.",
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "slots"
+          ],
+          "properties": {
+            "slots": {
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 26
+            }
+          }
+        }
+      }
+    }
+  }
+}

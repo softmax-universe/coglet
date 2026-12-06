@@ -92,6 +92,35 @@ and exact permitted entitlements. Only the overlay worker receives JIT.
 remains unsigned for ordinary CI and development; do not alter development-only
 `build-dev.sh` / `sign-dev.sh` to implement release signing.
 
+## Browser identity
+
+Required invariant: only the exact canonical publisher extension origin and a
+browser satisfying its pinned Apple code-signing requirement may connect. Opt-in,
+same-UID checks, host/app signatures, private socket token and consent remain
+mandatory. Other browsers stay disabled until their identities are verified.
+
+Chrome's publisher supplied the public SPKI key from the Chrome Web Store draft
+item's Package > View public key. The draft package came from main `8010f503`;
+it has not been submitted for review or published. `apps/browser-extension/manifest.json`
+records that public key, SHA-256
+`2ad5dd6d199818f3adaa168ad5d99a4fa3376766c9cfeef8252fa1fbe6c8201f`.
+SHA-256(DER)[:16], mapping hexadecimal nibbles to a-p, gives
+`cknfnngnbjjibipdknkkbgiknfnjjkep`. The Dashboard item ID should equal that
+derivation (the publisher supplied the key, not a separate Dashboard ID readback).
+This stable draft identity requires neither public publication nor a sideload.
+
+The pinned vendor is `com.google.Chrome`, Team ID `EQHXZ8M8AV`, independently
+read from the Mac mini's installed Developer ID Google LLC signature. Arc, Brave,
+Edge and Vivaldi retain nil pins. Identity configuration is not signed five-browser
+acceptance or store availability; do not claim either from the policy tests.
+
+Suggested mechanism: run `python3 -m unittest discover -s apps/softmax-mac/scripts/tests -p test_browser_release_identity.py -v`
+to derive the ID from the actual manifest and check the release table, then run
+`BrowserBridgeProtocolTests` on macOS to exercise the real host trust policy with
+injected signing checks (matching pins, wrong origin, wrong vendor/team). Real
+Security.framework/signed-browser physical acceptance is a separate owner/gate.
+See Chrome's [manifest key documentation](https://developer.chrome.com/docs/extensions/reference/manifest/key).
+
 ## Local development Hub identity (Debug only)
 
 Run `bash apps/softmax-mac/scripts/build-dev.sh`, then open the printed app path.

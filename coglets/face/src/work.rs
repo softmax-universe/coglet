@@ -26,6 +26,25 @@ pub(super) struct WorkState {
     pending: BTreeMap<String, Binding>,
 }
 impl WorkState {
+    /// Only original browser request receipts from the configured router may
+    /// join host-materialized inbox wakes. Other work owners are unchanged.
+    pub(super) fn browser_receipt(&self, own: &str, raw: &serde_json::Value) -> Option<Event> {
+        let config = self.config.as_ref()?;
+        let id = raw["payload"]["id"].as_str()?;
+        let binding = if raw["kind"] == "runtime.action_rejected" && raw["source"] == own {
+            self.pending
+                .values()
+                .find(|p| p.result_action.as_deref() == Some(id))?
+        } else if raw["kind"] == "action.outcome" && raw["source"] == config.router_source {
+            self.pending.get(id)?
+        } else {
+            return None;
+        };
+        if binding.browser.is_none() || raw["correlation_id"] != binding.correlation {
+            return None;
+        }
+        serde_json::from_value(raw.clone()).ok()
+    }
     pub(super) fn is_empty(&self) -> bool {
         self.config.is_none() && self.ledger.is_empty()
     }
@@ -41,6 +60,9 @@ struct Binding {
     deadline: u64,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     browser: Option<BrowserBinding>,
+    /// Original unpublished result ID, not result data.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    result_action: Option<String>,
 }
 fn executor<'a>(p: &'a Binding, c: &'a Config) -> &'a str {
     p.browser
@@ -270,7 +292,7 @@ pub(super) fn route<H: Host>(
     let expired: Vec<_> = s
         .pending
         .iter()
-        .filter(|(_, p)| ctx.logical_time >= p.deadline)
+        .filter(|(_, p)| p.result_action.is_none() && ctx.logical_time >= p.deadline)
         .map(|(k, _)| k.clone())
         .collect();
     for k in expired {
@@ -279,6 +301,33 @@ pub(super) fn route<H: Host>(
         finish(ctx, own, &p, "failed", unknown())?;
     }
     for e in events {
+        if e.kind == "runtime.action_rejected" && e.source == own {
+            let key = s
+                .pending
+                .iter()
+                .find(|(_, p)| {
+                    p.browser.is_some()
+                        && p.result_action.as_deref() == text(&e.payload, "id").ok()
+                        && e.correlation_id == p.correlation
+                        && text(&e.payload, "correlation_id").ok() == Some(p.correlation.as_str())
+                        && e.payload.get("accepted") == Some(&Value::Bool(false))
+                        && e.payload
+                            .get("error")
+                            .is_some_and(|error| error == &tools::error_value("permission_denied"))
+                })
+                .map(|(id, _)| id.clone());
+            if let Some(key) = key {
+                let p = s.pending.remove(&key).unwrap();
+                finish(
+                    ctx,
+                    own,
+                    &p,
+                    "failed",
+                    tools::error_value("permission_denied"),
+                )?;
+            }
+            continue;
+        }
         if e.kind == "speech.work_intent" {
             if e.source != c.speech_source || s.seq.is_some_and(|n| e.seq <= n) {
                 continue;
@@ -315,6 +364,7 @@ pub(super) fn route<H: Host>(
             s.ledger.push(call.into());
             let mut p = Binding {
                 browser: None,
+                result_action: None,
                 request: ctx.next_id()?,
                 turn: turn.into(),
                 call: call.into(),
@@ -410,7 +460,10 @@ pub(super) fn route<H: Host>(
             let Some(p) = s.pending.get(id) else {
                 continue;
             };
-            if e.correlation_id != p.correlation || ctx.logical_time >= p.deadline {
+            if p.result_action.is_some()
+                || e.correlation_id != p.correlation
+                || ctx.logical_time >= p.deadline
+            {
                 continue;
             }
             if e.kind == "action.outcome" {
@@ -479,14 +532,31 @@ pub(super) fn route<H: Host>(
                     (Value::Text("summary".into()), Value::Text(summary.into())),
                 ])
             };
-            let p = s.pending.remove(id).unwrap();
-            finish(
-                ctx,
-                own,
-                &p,
-                if bad { "failed" } else { "succeeded" },
-                value,
-            )?;
+            let mut p = s.pending.remove(id).unwrap();
+            if p.browser.is_some() && !bad {
+                let result_id = ctx.next_id()?;
+                ctx.emit(&Action {
+                    id: result_id.clone(),
+                    coglet: own.into(),
+                    capability: "speech.work_result".into(),
+                    args: work_result(&p.turn, &p.call, p.epoch, "succeeded", value),
+                    deadline: ctx
+                        .logical_time
+                        .checked_add(30_000_000)
+                        .ok_or(HostError::InvalidArgument)?,
+                    correlation_id: p.correlation.clone(),
+                })?;
+                p.result_action = Some(result_id);
+                s.pending.insert(p.request.clone(), p);
+            } else {
+                finish(
+                    ctx,
+                    own,
+                    &p,
+                    if bad { "failed" } else { "succeeded" },
+                    value,
+                )?;
+            }
         }
     }
     // All trusted lifecycle events advance the source sequence fence.

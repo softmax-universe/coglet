@@ -64,6 +64,12 @@ mod log_stream_forgery_tests;
 #[path = "boundary_stage_tests.rs"]
 mod boundary_stage_tests;
 #[cfg(feature = "device")]
+#[path = "browser_report.rs"]
+mod browser_report;
+#[cfg(feature = "device")]
+#[path = "browser_result.rs"]
+mod browser_result;
+#[cfg(feature = "device")]
 #[path = "browser_runtime.rs"]
 mod browser_runtime;
 #[cfg(feature = "native-engine")]
@@ -958,6 +964,57 @@ impl RuntimeService {
                 !revoked.contains_key(&ordinal) || attempted.contains(&ordinal)
             });
             normalized = true;
+        }
+        // Browser receiver receipts survive restart for metadata reconciliation,
+        // never as entry/publication leases. Even an in-process caller retaining
+        // the old SurfaceSession must not use it with this new runtime instance.
+        for work in state.browser_custody.work.values_mut() {
+            if !work.fenced {
+                work.fenced = true;
+                normalized = true;
+            }
+        }
+        // Origin restart fences work even BEFORE request preparation/report
+        // admission. Otherwise a pending request could acquire fresh adapter
+        // epochs, or a retained old session could admit its first report.
+        if !fresh {
+            normalized |= Self::fence_browser_restart_attempt(&mut state);
+        }
+        let retired_origins: Vec<_> = state
+            .runtime
+            .pending_actions
+            .iter()
+            .filter(|(_, a)| a["capability"] == "intent.request" && a["args"]["kind"] == "do")
+            .map(|(id, _)| id.clone())
+            .chain(
+                state
+                    .dispatches
+                    .iter()
+                    .filter(|(_, d)| {
+                        d.browser_origin.is_some()
+                            || (d.intent["capability"] == "intent.request"
+                                && d.intent["args"]["kind"] == "do")
+                    })
+                    .map(|(id, _)| id.clone()),
+            )
+            .collect();
+        for id in retired_origins.into_iter().filter(|_| !fresh) {
+            if let Some(d) = state.dispatches.get_mut(&id)
+                && !d.stopped
+            {
+                d.stopped = true;
+                normalized = true;
+            }
+            normalized |= state.browser_custody.retired_reports.insert(id);
+        }
+        // Report admission is not continuing permission to publish the original
+        // provider result. A successor runtime may query the tombstone, but must
+        // never dispatch even an already-journaled speech.work_result for it.
+        for request in state.browser_custody.reports.keys() {
+            normalized |= state
+                .browser_custody
+                .retired_reports
+                .insert(request.clone());
         }
         let mut service = Self {
             gateway_origin,

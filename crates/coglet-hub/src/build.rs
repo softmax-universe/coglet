@@ -69,7 +69,7 @@ fn patch_error(e: PatchError) -> Error {
     match e {
         PatchError::Conflict(_) => Error::Conflict(0),
         PatchError::Size => Error::Full,
-        PatchError::Signature => Error::Denied,
+        PatchError::Signature | PatchError::PermissionDenied(_) => Error::Denied,
         PatchError::Invalid(_) => Error::Invalid,
     }
 }

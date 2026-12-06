@@ -1,0 +1,87 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://softmax.com/craftmax/spec/v0.1/ops/villager.say.json",
+  "title": "villager.say params",
+  "description": "Answer one session-bound villager click privately, after moderation. The handler requires body == args.villager and a live, unconsumed click for this villager/player/session.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "body",
+    "deadline_s",
+    "args"
+  ],
+  "properties": {
+    "body": {
+      "$ref": "../defs.json#/$defs/body_id"
+    },
+    "deadline_s": {
+      "$ref": "../defs.json#/$defs/deadline_s"
+    },
+    "args": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "villager": {
+          "$ref": "../defs.json#/$defs/body_id"
+        },
+        "player": {
+          "$ref": "../defs.json#/$defs/player_id"
+        },
+        "click": {
+          "$ref": "../defs.json#/$defs/villager_click"
+        },
+        "text": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 1000
+        }
+      },
+      "required": [
+        "villager",
+        "player",
+        "click",
+        "text"
+      ]
+    }
+  },
+  "$defs": {
+    "done": {
+      "description": "The result when status is done.",
+      "type": "object",
+      "required": [
+        "status",
+        "code",
+        "evidence"
+      ],
+      "properties": {
+        "status": {
+          "const": "done"
+        },
+        "code": {
+          "const": "shown"
+        },
+        "evidence": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "shown",
+            "moderation"
+          ],
+          "properties": {
+            "shown": {
+              "type": "string",
+              "maxLength": 1000
+            },
+            "moderation": {
+              "type": "string",
+              "enum": [
+                "passed",
+                "rewritten"
+              ]
+            }
+          }
+        }
+      }
+    }
+  }
+}

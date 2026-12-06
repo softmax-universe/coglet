@@ -352,6 +352,30 @@ impl RuntimeService {
             successor_trace: Some(trace),
             code_revision: Some(revision.clone()),
         });
+        if next.runtime.files.files().get("/code/face/work.json")
+            != successor.files.files().get("/code/face/work.json")
+            || next.runtime.files.files().get("/code/bin/step.wasm")
+                != successor.files.files().get("/code/bin/step.wasm")
+        {
+            // A code/configuration successor never inherits old browser
+            // publication authority, including an unprepared original request.
+            let retired: Vec<_> = next
+                .runtime
+                .pending_actions
+                .iter()
+                .filter(|(_, a)| a["capability"] == "intent.request" && a["args"]["kind"] == "do")
+                .map(|(id, _)| id.clone())
+                .collect();
+            next.browser_custody.retired_reports.extend(retired);
+            for d in next.dispatches.values_mut() {
+                if d.browser_origin.is_some() {
+                    d.stopped = true;
+                }
+            }
+            next.browser_custody
+                .retired_reports
+                .extend(next.browser_custody.reports.keys().cloned());
+        }
         next.runtime = successor;
         next.fenced_staged_prefix = None;
         let managed = next.managed.as_mut().unwrap();

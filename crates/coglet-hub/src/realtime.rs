@@ -11,6 +11,8 @@ use coglet_llm::{
     realtime_token::{RealtimeProvider, RealtimeTokenConfig, RealtimeTokenMinter},
 };
 use serde::Deserialize;
+#[cfg(test)]
+mod secret_access_tests;
 use serde_json::Value;
 use std::{
     collections::{BTreeMap, VecDeque},
@@ -27,6 +29,16 @@ pub enum MintError {
     Unavailable,
 }
 
+/// Original-request custody for a synchronous bounded secret read. Implementations
+/// must check fresh authority and deadline before/after `access`, holding the
+/// existing revocation serialization throughout, and return fresh Unix time.
+pub trait SecretAccess {
+    fn with_secret(
+        &self,
+        access: &mut dyn FnMut(u64) -> Result<(), MintError>,
+    ) -> Result<u64, MintError>;
+}
+
 /// Host-side minting seam. Called on a bounded blocking thread, never the reactor.
 pub trait RealtimeMinter: Send + Sync + 'static {
     /// Whether `route` has trusted host policy.
@@ -34,6 +46,16 @@ pub trait RealtimeMinter: Send + Sync + 'static {
     /// Mint one token for a route that is already authorized. Returns the
     /// `hub-realtime-token-result` object.
     fn mint(&self, route: &str, now_unix: u64) -> Result<Value, MintError>;
+    /// Compatibility minters run entirely under custody. Production must narrow
+    /// this to secret acquisition and release custody before provider network I/O.
+    fn mint_guarded(&self, route: &str, guard: &dyn SecretAccess) -> Result<Value, MintError> {
+        let mut result = None;
+        guard.with_secret(&mut |now| {
+            result = Some(self.mint(route, now)?);
+            Ok(())
+        })?;
+        result.ok_or(MintError::Unavailable)
+    }
 }
 
 /// Production minter over `coglet_llm::RealtimeTokenMinter`; one per route.
@@ -89,6 +111,43 @@ impl<S: SecretStore + Send + 'static> RealtimeMinter for LlmRealtimeMinter<S> {
                 } else {
                     MintError::Unavailable
                 }
+            })?;
+        Ok(token.to_json())
+    }
+    fn mint_guarded(&self, route: &str, guard: &dyn SecretAccess) -> Result<Value, MintError> {
+        // Route serialization must precede the fresh authorization/secret boundary.
+        let mut minter = self
+            .routes
+            .get(route)
+            .ok_or(MintError::Unavailable)?
+            .lock()
+            .map_err(|_| MintError::Unavailable)?;
+        let mut denied = None;
+        let token = minter
+            .mint_with_secret(|secrets, name| {
+                let mut key = None;
+                let now = guard
+                    .with_secret(&mut |_| {
+                        key = Some(secrets.get(name).map_err(|_| MintError::Unavailable)?);
+                        Ok(())
+                    })
+                    .map_err(|e| {
+                        denied = Some(e);
+                        "realtime secret access refused"
+                    })?;
+                Ok((key.ok_or("realtime secret unavailable")?, now))
+            })
+            .map_err(|e| {
+                denied.unwrap_or_else(|| {
+                    let text = e.to_string();
+                    if text.contains("permission_denied") {
+                        MintError::PermissionDenied
+                    } else if text.contains("resource_exhausted") {
+                        MintError::ResourceExhausted
+                    } else {
+                        MintError::Unavailable
+                    }
+                })
             })?;
         Ok(token.to_json())
     }

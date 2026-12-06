@@ -16,6 +16,7 @@ use std::{
 
 mod admission;
 mod catalog;
+mod continuity;
 mod coordinator;
 mod dispatch;
 mod historical_record;
@@ -24,6 +25,7 @@ mod outbox;
 mod protocol;
 pub use admission::{Admission, Pins};
 pub use catalog::{CellType, Column, TypedStatement};
+pub use continuity::ContinuityError;
 pub use coordinator::{
     CORRUPTION, Decision, HALTED, HELD, Journal, Recovered, StepId, recovery_abort_record,
     recovery_abort_record_with_profile,
@@ -274,6 +276,13 @@ impl Database {
     /// Caller supplies a trusted host-only root and authenticated owner identity.
     /// The guest never receives this method, a path, or a connection.
     pub fn open(root: &Path, owner: &str) -> Result<Self> {
+        Self::open_mode(root, owner, true)
+    }
+    /// Restart admission: never creates a database or initializes host tables.
+    pub fn open_existing(root: &Path, owner: &str) -> Result<Self> {
+        Self::open_mode(root, owner, false)
+    }
+    fn open_mode(root: &Path, owner: &str, create: bool) -> Result<Self> {
         if owner.is_empty() || owner.len() > 128 {
             return Err("invalid owner".into());
         }
@@ -284,7 +293,11 @@ impl Database {
             use std::os::unix::fs::DirBuilderExt;
             builder.mode(0o700);
         }
-        match builder.create(&directory) {
+        match if create {
+            builder.create(&directory)
+        } else {
+            fs::metadata(&directory).map(|_| ())
+        } {
             Ok(()) => {}
             Err(e) if e.kind() == std::io::ErrorKind::AlreadyExists => {}
             Err(e) => return Err(e.to_string()),
@@ -331,8 +344,12 @@ impl Database {
         let connection = Connection::open_with_flags(
             &path,
             OpenFlags::SQLITE_OPEN_READ_WRITE
-                | OpenFlags::SQLITE_OPEN_CREATE
-                | OpenFlags::SQLITE_OPEN_NOFOLLOW,
+                | OpenFlags::SQLITE_OPEN_NOFOLLOW
+                | if create {
+                    OpenFlags::SQLITE_OPEN_CREATE
+                } else {
+                    OpenFlags::empty()
+                },
         )
         .map_err(|e| e.to_string())?;
         #[cfg(unix)]
@@ -349,7 +366,9 @@ impl Database {
         if settings != ("wal".into(), 2, 1, 0) {
             return Err("database durability configuration refused".into());
         }
-        admission::initialize(&connection)?;
+        if create {
+            admission::initialize(&connection)?;
+        }
         Ok(Self {
             connection,
             path,

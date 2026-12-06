@@ -16,6 +16,8 @@ pub const MAX_PATCH: u64 = 67_108_864;
 pub enum PatchError {
     #[error("invalid_argument: {0}")]
     Invalid(&'static str),
+    #[error("permission_denied: {0}")]
+    PermissionDenied(&'static str),
     #[error("conflict: {0}")]
     Conflict(&'static str),
     #[error("unauthenticated: signature")]
@@ -27,6 +29,7 @@ impl PatchError {
     pub fn code(&self) -> &'static str {
         match self {
             Self::Invalid(_) => "invalid_argument",
+            Self::PermissionDenied(_) => "permission_denied",
             Self::Conflict(_) => "conflict",
             Self::Signature => "unauthenticated",
             Self::Size => "resource_exhausted",
@@ -34,7 +37,9 @@ impl PatchError {
     }
     pub fn reason(&self) -> &'static str {
         match self {
-            Self::Invalid(reason) | Self::Conflict(reason) => reason,
+            Self::Invalid(reason) | Self::Conflict(reason) | Self::PermissionDenied(reason) => {
+                reason
+            }
             Self::Signature => "signature",
             Self::Size => "patch_size",
         }

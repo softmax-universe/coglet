@@ -23,6 +23,8 @@ use std::{
 const CAPS: [&str; 3] = ["intent.request", "intent.cancel", "intent.report"];
 #[path = "support/peering_drive.rs"]
 mod drive;
+#[path = "support/peering_readiness.rs"]
+mod readiness;
 
 struct Node {
     _dir: tempfile::TempDir,
@@ -176,7 +178,6 @@ async fn actual_serve_peering_claims_without_executor_and_refuses_private() {
     let router = Arc::new(PeeringRouter::new(ep.id(), a.store.clone(), Arc::new(|| Some(100)), Arc::new(|| true), PeeringLimits::default()));
     let serving = tokio::spawn(session.clone().serve(router as Arc<dyn PeeringHandler>));
     assert_eq!(session.enroll(json!({"method":"peer.enroll","correlation_id":"81".repeat(16),"household":household,"sender":hub_a,"receiver":hub_b,"attending":hub_a,"offer":{"versions":["0.1"]}})).await.unwrap()["method"], "peer.enrolled");
-    while !session.is_mutually_enrolled() { tokio::time::sleep(Duration::from_millis(10)).await; }
     let request = "11".repeat(16);
     let payload = json!({"request":request,"owner":owner,"executor":exec,"turn":"22".repeat(16),"call":"33".repeat(16),"epoch":1,"deadline":u64::MAX,"kind":"ask","text":"synthetic daemon custody proof"});
     let route = json!({"method":"peer.route","correlation_id":"91".repeat(16),"household":household,"sender":hub_a,"receiver":hub_b,"origin":face,"target":exec,"actor":actor_a,"capability":"intent.request","deadline":u64::MAX,"payload":payload});
@@ -185,6 +186,7 @@ async fn actual_serve_peering_claims_without_executor_and_refuses_private() {
     expired["payload"]["request"] = json!("10".repeat(16));
     expired["payload"]["deadline"] = json!(1);
     expired["deadline"] = json!(1);
+    readiness::remote_ready(&session, &expired).await;
     let refused = session.route(expired).await.unwrap();
     assert_eq!(refused["method"], "peer.failure");
     assert_eq!(refused["error"]["code"], "deadline_exceeded");

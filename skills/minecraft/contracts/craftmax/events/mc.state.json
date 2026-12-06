@@ -1,0 +1,150 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://softmax.com/craftmax/spec/v0.1/events/mc.state.json",
+  "title": "mc.state event params",
+  "description": "Fresh picture after results (coalesced to negotiated state_per_s_max per body) and visible block/inventory changes checked once a second. Whole UTF-8 notification is bounded by state_bytes_max.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "seq",
+    "at",
+    "body",
+    "data"
+  ],
+  "properties": {
+    "seq": {
+      "$ref": "../defs.json#/$defs/seq"
+    },
+    "at": {
+      "$ref": "../defs.json#/$defs/at"
+    },
+    "body": {
+      "$ref": "../defs.json#/$defs/body_id"
+    },
+    "data": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "pos": {
+          "$ref": "../defs.json#/$defs/pos"
+        },
+        "hp": {
+          "type": "number",
+          "minimum": 0
+        },
+        "inventory": {
+          "type": "array",
+          "items": {
+            "$ref": "../defs.json#/$defs/held"
+          }
+        },
+        "owner": {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "online": {
+              "type": "boolean"
+            },
+            "pos": {
+              "$ref": "../defs.json#/$defs/pos"
+            },
+            "away_work": {
+              "type": "string",
+              "enum": [
+                "on",
+                "off"
+              ],
+              "description": "Owner-controlled away work. Omission by a legacy producer means off; reference adapter always emits it."
+            }
+          },
+          "required": [
+            "online"
+          ]
+        },
+        "near": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "pos",
+              "block"
+            ],
+            "properties": {
+              "pos": {
+                "$ref": "../defs.json#/$defs/pos"
+              },
+              "block": {
+                "$ref": "../defs.json#/$defs/resource_id"
+              }
+            }
+          },
+          "maxItems": 4096
+        },
+        "scan": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "pos",
+              "block"
+            ],
+            "properties": {
+              "pos": {
+                "$ref": "../defs.json#/$defs/pos"
+              },
+              "block": {
+                "$ref": "../defs.json#/$defs/resource_id"
+              }
+            }
+          },
+          "maxItems": 4096
+        },
+        "entities": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "kind",
+              "pos"
+            ],
+            "properties": {
+              "kind": {
+                "$ref": "../defs.json#/$defs/resource_id"
+              },
+              "pos": {
+                "$ref": "../defs.json#/$defs/pos"
+              },
+              "player": {
+                "$ref": "../defs.json#/$defs/player_id"
+              },
+              "data_class": {
+                "$ref": "../defs.json#/$defs/data_class"
+              }
+            }
+          },
+          "maxItems": 256
+        },
+        "task": {
+          "$ref": "../defs.json#/$defs/action_id_or_null"
+        },
+        "truncated": {
+          "type": "boolean",
+          "description": "True when observations were omitted to fit the full UTF-8 notification cap."
+        }
+      },
+      "required": [
+        "pos",
+        "hp",
+        "inventory",
+        "owner",
+        "near",
+        "scan",
+        "entities",
+        "task"
+      ]
+    }
+  }
+}
