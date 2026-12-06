@@ -82,7 +82,7 @@ impl<'a> BrowserWorkSocketWriter<'a> {
         self
     }
     /// The Store-created guard must be forwarded unchanged. It performs only
-    /// fresh clock/bound checks and must not block, allocate, acquire locks or
+    /// fresh clock/bound checks and must not block, acquire application locks or
     /// re-enter SQL. It runs after physical gate acquisition, on EVERY poll.
     pub fn poll_write(
         &mut self,
