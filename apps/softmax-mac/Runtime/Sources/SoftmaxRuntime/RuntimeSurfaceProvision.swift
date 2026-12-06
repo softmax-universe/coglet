@@ -22,11 +22,22 @@ struct RuntimeSurfaceProvision {
     let enablesMacOS: Bool
     let faceWork: FaceWorkProvisioning?
     let browserWork: BrowserBinding?
+    private var acceptanceBinding: (surface: String, coglet: String)? = nil
 
     init(configuration: Data) throws {
         guard let root = try ClosedWorkJSON.object(configuration),
               let setup = root["setup"] as? [String: Any] else { throw NativeSurfaceError("invalid_argument") }
-        if let files = setup["initial_files"] as? [String: Any], files[BrowserWorkProvision.path] != nil {
+        if let files = setup["initial_files"] as? [String: Any], files[AcceptanceSurfaceProvisioning.path] != nil {
+            let attended = try AcceptanceSurfaceProvisioning(root: root, setup: setup, files: files)
+            profile = .surface02; catalog = attended.catalog; operations = attended.operations
+            operationNames = attended.operationNames; resources = attended.resources
+            enablesApp = false; enablesBrowser = operationNames.contains { $0.hasPrefix("browser.") }
+            enablesScreen = operationNames.contains { $0.hasPrefix("screen.") }
+            enablesOverlay = operationNames.contains { $0.hasPrefix("overlay.") }
+            enablesMacOS = operationNames.contains { $0.hasPrefix("macos.") }
+            faceWork = nil; browserWork = nil
+            acceptanceBinding = (attended.surface, attended.coglet)
+        } else if let files = setup["initial_files"] as? [String: Any], files[BrowserWorkProvision.path] != nil {
             let consumer = try BrowserWorkProvision(root: root, setup: setup, files: files)
             profile = .surface02; catalog = consumer.catalog; operations = consumer.operations
             operationNames = Set(operations.map(\.name)); resources = []
@@ -61,6 +72,8 @@ struct RuntimeSurfaceProvision {
 
     /// Compare the independent runtime binding before any helper or grant exists.
     func validateBinding(surface: String, coglet: String) throws {
+        if let attended = acceptanceBinding,
+           (attended.surface != surface || attended.coglet != coglet) { throw NativeSurfaceError("permission_denied") }
         if let work = faceWork, work.speechSource != surface { throw NativeSurfaceError("permission_denied") }
         if let binding = browserWork, faceWork == nil,
            (binding.browserAdapter != surface || binding.browserExecutor != coglet) {

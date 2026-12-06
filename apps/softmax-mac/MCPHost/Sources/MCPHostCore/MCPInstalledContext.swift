@@ -29,7 +29,10 @@ public struct MCPInstalledContext: Equatable, Sendable {
         let binding = try readPrivate(directory, name: "mcp-binding.json")
         let speech = try readPrivate(directory, name: "binding.json")
         let router = try readPrivate(directory, name: "router_binding.json")
-        let runtime = try readPrivate(directory, name: "runtime.json")
+        // The opt-in SDK acceptance reactor is published as hex plus five
+        // pinned catalogs. Retain the old metadata limit for identity files;
+        // only runtime configuration gets a bounded 4 MiB read, gated below.
+        let runtime = try readPrivate(directory, name: "runtime.json", maximum: 4_194_304)
 
         let ledger = openat(directory, "mcp-surface", O_RDONLY | O_DIRECTORY | O_NOFOLLOW | O_CLOEXEC)
         guard ledger >= 0 else { throw Failure.invalidInstallation }
@@ -67,6 +70,24 @@ public struct MCPInstalledContext: Equatable, Sendable {
               work["permitted_coglets"] as? [String] == owners else {
             throw Failure.invalidInstallation
         }
+        if runtime.count > 1_048_576 {
+            // No default production size-limit change. Larger installs require
+            // the explicit attended profile bound to this exact coglet/source.
+            guard let files = setup["initial_files"] as? [String: Any],
+                  let hex = files["/code/acceptance/config.json"] as? String,
+                  !hex.isEmpty, hex.utf8.count <= 131072, hex.utf8.count % 2 == 0,
+                  hex.utf8.allSatisfy({ (48...57).contains($0) || (97...102).contains($0) }) else {
+                throw Failure.invalidInstallation
+            }
+            let chars = Array(hex.utf8)
+            func digit(_ b: UInt8) -> UInt8 { b <= 57 ? b - 48 : b - 87 }
+            let raw = Data(stride(from: 0, to: chars.count, by: 2).map { digit(chars[$0]) * 16 + digit(chars[$0 + 1]) })
+            guard let plan = try JSONSerialization.jsonObject(with: raw) as? [String: Any],
+                  plan["profile"] as? String == "adr0049-attended-v1",
+                  plan["coglet"] as? String == owners[0], plan["surface"] as? String == faceSurface else {
+                throw Failure.invalidInstallation
+            }
+        }
         if let pin = expectedCatalogPin {
             // Match RuntimeHost's installer configuration precedence. The
             // running service separately checks its actual WAL-fenced catalog.
@@ -100,18 +121,18 @@ public struct MCPInstalledContext: Equatable, Sendable {
             throw Failure.invalidInstallation
         }
     }
-    private static func readPrivate(_ directory: Int32, name: String) throws -> Data {
+    private static func readPrivate(_ directory: Int32, name: String, maximum: Int = 1_048_576) throws -> Data {
         let fd = openat(directory, name, O_RDONLY | O_NOFOLLOW | O_NONBLOCK | O_CLOEXEC)
         guard fd >= 0 else { throw Failure.invalidInstallation }
         defer { close(fd) }
-        try requirePrivate(fd, directory: false, maximum: 1_048_576)
+        try requirePrivate(fd, directory: false, maximum: Int64(maximum))
         var bytes = Data(), buffer = [UInt8](repeating: 0, count: 8192)
         while true {
             let count = read(fd, &buffer, buffer.count)
             if count < 0 && errno == EINTR { continue }
             guard count >= 0 else { throw Failure.invalidInstallation }
             if count == 0 { return bytes }
-            guard bytes.count + count <= 1_048_576 else { throw Failure.invalidInstallation }
+            guard bytes.count + count <= maximum else { throw Failure.invalidInstallation }
             bytes.append(contentsOf: buffer.prefix(count))
         }
     }

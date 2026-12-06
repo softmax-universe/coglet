@@ -224,8 +224,13 @@ final class ShellModel: ObservableObject {
     lazy var mcpSettings = MCPSettingsOwner(runtime: runtime)
     let updates = UpdateController()
     let runtime: RuntimeHost = {
-        #if DEBUG
         let args = ProcessInfo.processInfo.arguments
+        // Supported, explicit attended-acceptance install selection in signed
+        // releases. Never replace or migrate the production runtime/WAL.
+        if let i = args.firstIndex(of: "--companion-acceptance-directory"), args.indices.contains(i + 1) {
+            return RuntimeHost(directory: URL(fileURLWithPath: args[i + 1]))
+        }
+        #if DEBUG
         if args.contains("--ui-testing"), let i = args.firstIndex(of: "--runtime-lifecycle-proof-directory"), args.indices.contains(i + 1) {
             return RuntimeHost(directory: URL(fileURLWithPath: args[i + 1]))
         }
