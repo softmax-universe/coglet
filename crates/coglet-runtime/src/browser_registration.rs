@@ -25,6 +25,14 @@ impl DeviceHandler {
             return Err("invalid_argument: distinct browser clock owners required".into());
         }
         self.pin(owner)?;
+        if self
+            .inner
+            .browser_clock_binding
+            .as_ref()
+            .is_some_and(|b| b != binding)
+        {
+            return Err("permission_denied: browser startup binding mismatch".into());
+        }
         self.authenticate_browser_registration(binding).await?;
         let source = self
             .share_service(owner)
@@ -64,6 +72,10 @@ impl DeviceHandler {
         } else {
             origins.insert(binding.browser_executor.clone(), selected);
         }
+        drop(origins);
+        drop(target);
+        // Recovery may expose only a running target with matching retained epoch.
+        self.start_adapter(&binding.browser_executor);
         Ok(())
     }
 
@@ -80,6 +92,14 @@ impl DeviceHandler {
             return Err("permission_denied".into());
         }
         self.pin(owner)?;
+        if self
+            .inner
+            .browser_clock_binding
+            .as_ref()
+            .is_some_and(|b| b != binding)
+        {
+            return Err("permission_denied: browser startup binding mismatch".into());
+        }
         self.authenticate_browser_registration(binding).await?;
         let source = self.share_service(owner).ok_or("unavailable")?;
         let epoch = {

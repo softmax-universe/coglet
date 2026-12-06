@@ -167,13 +167,24 @@ async fn run(mode: &str, seed: u8) {
             )
             .unwrap();
     }
-    let handler = DeviceHandler::new_with_adapters(
-        env.config.clone(),
-        Authority::open(&authority_path).unwrap(),
-        validator_path(),
-        clock_fn(&env.clock, &env.reads, &env.trap),
-        adapters,
-    )
+    let handler = if mode == "common-epoch" {
+        DeviceHandler::new_with_browser_work_adapters(
+            env.config.clone(),
+            Authority::open(&authority_path).unwrap(),
+            validator_path(),
+            clock_fn(&env.clock, &env.reads, &env.trap),
+            adapters,
+            pin.clone(),
+        )
+    } else {
+        DeviceHandler::new_with_adapters(
+            env.config.clone(),
+            Authority::open(&authority_path).unwrap(),
+            validator_path(),
+            clock_fn(&env.clock, &env.reads, &env.trap),
+            adapters,
+        )
+    }
     .unwrap();
     env.serve = tokio::spawn(serve(env.device_session.clone(), handler.clone()));
     env.handler = Some(handler.clone());
@@ -221,6 +232,14 @@ async fn run(mode: &str, seed: u8) {
     let origin = handler.share_service(&owner).unwrap();
     let consumer = handler.share_service(&executor).unwrap();
     if mode == "common-epoch" {
+        assert!(
+            consumer.lock().unwrap().state.clock_anchor.is_none(),
+            "explicit consumer listener must not independently anchor at install"
+        );
+        assert!(
+            !env.root.join("adapter-1.sock").exists(),
+            "consumer listener stays absent before selected authorized start"
+        );
         // Select before SurfaceSession::with_service establishes an independent
         // target anchor. Both starts still traverse the ordinary signed gate.
         env.coglet = owner.clone();

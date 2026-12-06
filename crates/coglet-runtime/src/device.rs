@@ -407,6 +407,9 @@ struct Inner {
     /// Explicit finite same-host browser selection. Metadata, not a grant.
     /// No default, serialized config, remote mutation or replacement operation.
     browser_clock_origins: Mutex<BTreeMap<String, browser_registration::BrowserClockOrigin>>,
+    /// Optional exact browser composition. Defer its consumer listener until
+    /// authorized shared-epoch start; legacy constructors remain unchanged.
+    browser_clock_binding: Option<crate::browser_work::BrowserBinding>,
     receiver_drains: BTreeMap<String, Arc<tokio::sync::Mutex<()>>>,
     patch_recovery: BTreeMap<String, Arc<tokio::sync::Notify>>,
     adapters: BTreeMap<String, (AdapterConfig, crate::SurfaceBinding)>,
@@ -479,7 +482,48 @@ impl DeviceHandler {
         clock: Arc<dyn Fn() -> Option<u64> + Send + Sync>,
         adapters: Vec<AdapterConfig>,
     ) -> Result<Self> {
+        Self::new_with_adapters_inner(config, authority, validator, clock, adapters, None)
+    }
+
+    /// Explicit finite browser composition, not activation/enrollment. The exact
+    /// consumer's listener must not establish an independent epoch at install,
+    /// before its selected origin can be authenticated. No target auto-starts.
+    pub fn new_with_browser_work_adapters(
+        config: DeviceConfig,
+        authority: Authority,
+        validator: impl AsRef<Path>,
+        clock: Arc<dyn Fn() -> Option<u64> + Send + Sync>,
+        adapters: Vec<AdapterConfig>,
+        binding: crate::browser_work::BrowserBinding,
+    ) -> Result<Self> {
+        if !binding.valid()
+            || !config.targets.contains_key(&binding.browser_executor)
+            || !adapters
+                .iter()
+                .any(|a| a.coglet == binding.browser_executor)
+        {
+            return Err("invalid_argument: exact browser consumer adapter required".into());
+        }
+        Self::new_with_adapters_inner(config, authority, validator, clock, adapters, Some(binding))
+    }
+
+    fn new_with_adapters_inner(
+        config: DeviceConfig,
+        authority: Authority,
+        validator: impl AsRef<Path>,
+        clock: Arc<dyn Fn() -> Option<u64> + Send + Sync>,
+        adapters: Vec<AdapterConfig>,
+        browser_clock_binding: Option<crate::browser_work::BrowserBinding>,
+    ) -> Result<Self> {
         let adapters = validate_adapters(&config, adapters)?;
+        if let Some(binding) = &browser_clock_binding {
+            if adapters
+                .get(&binding.browser_executor)
+                .is_none_or(|(_, b)| b.surface() != binding.browser_adapter)
+            {
+                return Err("permission_denied: browser adapter startup identity mismatch".into());
+            }
+        }
         if config.hub == config.device {
             return Err("hub and device pins must differ".into());
         }
@@ -542,6 +586,7 @@ impl DeviceHandler {
                 clock,
                 services: Mutex::new(BTreeMap::new()),
                 browser_clock_origins: Mutex::new(BTreeMap::new()),
+                browser_clock_binding,
                 adapter_started: Mutex::new(BTreeSet::new()),
                 gates,
                 daemon_instance,
@@ -1449,6 +1494,30 @@ impl DeviceHandler {
                 started.remove(coglet);
                 return;
             };
+            if self
+                .inner
+                .browser_clock_binding
+                .as_ref()
+                .is_some_and(|b| b.browser_executor == coglet)
+            {
+                let ready = (|| -> Result<bool> {
+                    let locked = service.lock().map_err(|_| "unavailable")?;
+                    let origins = self
+                        .inner
+                        .browser_clock_origins
+                        .lock()
+                        .map_err(|_| "unavailable")?;
+                    let Some(origin) = origins.get(coglet) else {
+                        return Ok(false);
+                    };
+                    Ok(locked.managed_status()["state"] == "running"
+                        && locked.browser_clock_epoch()? == origin.epoch)
+                })();
+                if ready != Ok(true) {
+                    started.remove(coglet);
+                    return;
+                }
+            }
             // Every launch path (including identical install receipt replay)
             // obeys the durable recovery fence. Listener construction can
             // retain a missing clock, but cannot authorize fault recovery.
