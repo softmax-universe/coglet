@@ -218,10 +218,10 @@ async fn run(mode: &str, seed: u8) {
             &owner,
             &speech_source,
             vec![
-                "speech.work_intent".into(),
-                "speech.start".into(),
-                "speech.end".into(),
                 "speech.barge_in".into(),
+                "speech.end".into(),
+                "speech.start".into(),
+                "speech.work_intent".into(),
             ],
             std::collections::BTreeSet::new(),
         )
