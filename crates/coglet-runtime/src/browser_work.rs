@@ -225,20 +225,49 @@ pub(crate) struct BrowserProviderDisclosure {
     pub approved_at: u64,
     pub revoked: bool,
 }
+/// Non-constructible, poll-scoped borrow of the sole current runtime writer.
+/// Only RuntimeService mints it after its current authority checks. It cannot
+/// survive that call or be constructed by safe external code.
+///
+/// ```compile_fail
+/// use coglet_runtime::{RuntimeService, browser_work::BrowserProviderWritePermit};
+/// fn forge(runtime: &mut RuntimeService) {
+///     let _permit = BrowserProviderWritePermit { _runtime: runtime };
+/// }
+/// ```
+///
+/// ```compile_fail
+/// use coglet_runtime::{NativeBrowserProviderConnection, browser_work::BrowserProviderWriter};
+/// fn bypass(connection: &mut NativeBrowserProviderConnection, cx: &mut std::task::Context<'_>) {
+///     let mut writer = connection.bind_original_call("observed-call").unwrap();
+///     BrowserProviderWriter::poll_write(&mut writer, cx, b"private bytes");
+/// }
+/// ```
+#[cfg(feature = "device")]
+pub struct BrowserProviderWritePermit<'a> {
+    pub(crate) _runtime: &'a mut crate::RuntimeService,
+}
+
 /// Final provider egress only. A buffered WebSocket enqueue is NOT this writer.
 ///
 /// # Safety
 /// Implementations must bind destination to the actual authenticated connection,
-/// perform at most one nonblocking wire-progress poll, and MUST NOT retain bytes
-/// or flush them in a detached task after returning Pending or Ready. The owner
-/// must hold the original Store/runtime/current-delegation guards through poll.
+/// perform at most one nonblocking wire-progress syscall per poll. Retained TLS
+/// ciphertext MUST be exclusively bound to this attempt, inaccessible to ordinary
+/// send/read/flush/shutdown paths, and may progress ONLY on a freshly authorized
+/// poll. No background I/O or destructor may flush it. Abort destroys unsent bytes
+/// and shuts down the socket without a TLS close-notify. The owner must hold the
+/// original Store/runtime/current-delegation guards through every poll.
 /// Revoke/fence must precede reset/cancel; never reuse a connection incarnation.
 /// URLSessionWebSocketTask.send cannot meet this contract and is ineligible.
 #[cfg(feature = "device")]
 pub unsafe trait BrowserProviderWriter {
+    /// Burn the connection/attempt; never flush unsent private bytes.
+    fn abort(&mut self);
     fn destination(&self) -> &BrowserProviderDestination;
     fn poll_write(
         &mut self,
+        permit: &mut BrowserProviderWritePermit<'_>,
         cx: &mut std::task::Context<'_>,
         bytes: &[u8],
     ) -> std::task::Poll<std::io::Result<usize>>;

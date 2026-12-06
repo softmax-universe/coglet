@@ -205,9 +205,11 @@ impl RuntimeService {
         })();
         if let Err(error) = checked {
             attempt.abandoned = true;
+            writer.abort();
             return Err(error);
         }
-        match writer.poll_write(cx, &attempt.frames[attempt.written..]) {
+        let mut permit = crate::browser_work::BrowserProviderWritePermit { _runtime: self };
+        match writer.poll_write(&mut permit, cx, &attempt.frames[attempt.written..]) {
             Poll::Pending => Ok(Poll::Pending),
             Poll::Ready(Ok(n)) if n > 0 && n <= attempt.frames.len() - attempt.written => {
                 attempt.written += n;
@@ -215,6 +217,7 @@ impl RuntimeService {
             }
             Poll::Ready(result) => {
                 attempt.abandoned = true;
+                writer.abort();
                 Ok(Poll::Ready(Err(result.err().unwrap_or_else(|| {
                     std::io::Error::new(
                         std::io::ErrorKind::WriteZero,
@@ -253,7 +256,7 @@ fn websocket_text(_: &[u8]) -> Result<Vec<u8>> {
 
 /// RFC6455 masked client text frame. Fresh mask per frame, no provider secrets.
 #[cfg(unix)]
-fn websocket_text(bytes: &[u8]) -> Result<Vec<u8>> {
+pub(super) fn websocket_text(bytes: &[u8]) -> Result<Vec<u8>> {
     if bytes.len() > 32_000 {
         return Err(denied());
     }

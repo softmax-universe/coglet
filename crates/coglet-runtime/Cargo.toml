@@ -13,6 +13,8 @@ default = ["device"]
 device = ["dep:coglet-proto", "dep:iroh", "dep:coglet-engine", "dep:tokio"]
 # Partial ADR-0038 foundation only. No manage/private-read qualification.
 private-ownership-foundation = ["device"]
+# Opt-in original provider connection; never enabled by app/runtime defaults.
+browser-provider-native = ["private-ownership-foundation", "dep:rustls", "dep:rustls-platform-verifier", "dep:sha1", "dep:base64"]
 # Explicit release-only M1 qualification target; does not enable fixture
 # constructors in production binaries (they are never called there).
 m1-tests = ["native-engine"]
@@ -23,6 +25,10 @@ echo-smoke = ["native-engine"]
 native-engine = ["dep:coglet-engine", "dep:coglet-engine-wamr", "dep:wasmparser", "dep:coglet-db"]
 
 [dependencies]
+rustls = { version = "=0.23.46", default-features = false, features = ["std", "ring", "tls12"], optional = true }
+rustls-platform-verifier = { version = "=0.7.1", optional = true }
+sha1 = { version = "0.10", optional = true }
+base64 = { version = "=0.22.1", optional = true }
 coglet-db = { path = "../coglet-db", optional = true }
 coglet-engine = { path = "../coglet-engine", optional = true }
 coglet-engine-wamr = { path = "../coglet-engine-wamr", optional = true }

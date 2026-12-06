@@ -236,6 +236,30 @@ qualify native/provider disclosure. Default browser activation remains OFF,
 and RuntimeHost's browserWork refusal remains until the separately qualified
 installed join supplies the real writer, signed consumer and enrolled adapter.
 Local raw-socket fixtures are not TLS/provider acceptance or user enrollment.
+
+The explicitly selected `browser-provider-native` feature provides
+`NativeBrowserProviderConnection` as the sole owner of an original TCP/rustls
+WebSocket session from its initial authenticated upgrade; it cannot adopt a
+Foundation connection or transfer a call to a successor connection. It validates
+platform TLS trust, the fixed provider host/path, and WebSocket upgrade acceptance;
+redirects/extensions are refused. `bind_original_call` accepts only a `face.do`
+call observed on that authenticated connection and returns an exclusive opaque
+`NativeBrowserProviderWriter`. It is provenance, not disclosure permission, and
+is not yet the installed local-native-call/work mapping. That exact mapping and
+the actual current DeviceHandler owner/delegation guards remain mandatory
+activation prerequisites; runtime-instance checks alone do not supply them.
+
+The native writer retains bounded TLS ciphertext only inside that exclusive
+borrow. Every ciphertext syscall requires the non-constructible poll-scoped
+`BrowserProviderWritePermit` minted by the runtime after current checks. Ordinary
+read/send/flush cannot coexist with the borrow. Each poll performs at most one
+nonblocking TCP write, preserving the same plaintext/ciphertext cursor across
+partial writes and Pending. `wait_writable` observes readiness only and confers no
+authority; the next write must re-enter the runtime with fresh time. Denial,
+uncertainty or incomplete writer drop destroys unsent state and TCP-shuts down
+without TLS close-notify or queue drain. Unsupported fragmented/binary/control
+frames fail closed in this bounded connection path. Its native TLS fixtures
+prove mechanics only, not installed orchestration, deployment or service acceptance.
 No key, publisher, enrollment, release or public/private ingress guard changes
 are authorized by this seam.
 

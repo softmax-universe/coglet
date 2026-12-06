@@ -1,6 +1,9 @@
 //! Final-writer tests use actual nonblocking local sockets, never deployment
 //! credentials, browser enrollment, TLS/provider acceptance or native activation.
 use super::*;
+#[cfg(feature = "browser-provider-native")]
+#[path = "browser_provider_native_tests.rs"]
+mod native;
 
 #[test]
 fn browser_provider_denial_releases_only_fixed_public_failure_once() {
@@ -111,10 +114,16 @@ impl SocketWriter {
 // SAFETY: fixture socket is owned, no deferred writes/queues/TLS flush; destination
 // is immutable fixture metadata. A production authenticated writer is NOT inferred.
 unsafe impl BrowserProviderWriter for SocketWriter {
+    fn abort(&mut self) {} // Unbuffered fixture: no retained bytes to flush.
     fn destination(&self) -> &BrowserProviderDestination {
         &self.destination
     }
-    fn poll_write(&mut self, _: &mut Context<'_>, bytes: &[u8]) -> Poll<std::io::Result<usize>> {
+    fn poll_write(
+        &mut self,
+        _: &mut crate::browser_work::BrowserProviderWritePermit<'_>,
+        _: &mut Context<'_>,
+        bytes: &[u8],
+    ) -> Poll<std::io::Result<usize>> {
         self.polls += 1;
         if self.pending {
             return Poll::Pending;
