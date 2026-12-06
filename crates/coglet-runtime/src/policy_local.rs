@@ -677,6 +677,13 @@ mod unix {
         }
     }
 
+    // Darwin inherits O_NONBLOCK from the listener. Only accept is polled;
+    // synchronous connection workers require blocking reads/writes with timeouts.
+    pub(super) fn blocking_connection(stream: UnixStream) -> std::io::Result<UnixStream> {
+        stream.set_nonblocking(false)?;
+        Ok(stream)
+    }
+
     /// Each connection has its own thread, bounded at 16. This
     /// pool alone gives revoke NO liveness under ordinary saturation (ADR-0043).
     fn serve_ordinary(
@@ -689,8 +696,12 @@ mod unix {
         let mut connections = Connections::default();
         while !stop.load(Ordering::SeqCst) {
             connections.reap(false);
-            let stream = match bound.listener.accept() {
-                Ok((stream, _)) => stream,
+            let stream = match bound
+                .listener
+                .accept()
+                .and_then(|(stream, _)| blocking_connection(stream))
+            {
+                Ok(stream) => stream,
                 Err(error) if error.kind() == std::io::ErrorKind::WouldBlock => {
                     std::thread::sleep(Duration::from_millis(10));
                     continue;
@@ -735,8 +746,12 @@ mod unix {
         let mut connections = Connections::default();
         while !stop.load(Ordering::SeqCst) {
             connections.reap(false);
-            let stream = match bound.listener.accept() {
-                Ok((stream, _)) => stream,
+            let stream = match bound
+                .listener
+                .accept()
+                .and_then(|(stream, _)| blocking_connection(stream))
+            {
+                Ok(stream) => stream,
                 Err(error) if error.kind() == std::io::ErrorKind::WouldBlock => {
                     std::thread::sleep(Duration::from_millis(10));
                     continue;
@@ -1182,6 +1197,23 @@ mod tests {
         fn sibling(socket: &std::path::Path) -> PathBuf {
             PathBuf::from(format!("{}.revoke", socket.display()))
         }
+        #[test]
+        fn connection_workers_clear_inherited_nonblocking() {
+            use std::os::fd::AsRawFd;
+            let (stream, _peer) = UnixStream::pair().unwrap();
+            // Reproduce Darwin accept inheritance even on Linux.
+            stream.set_nonblocking(true).unwrap();
+            let flags = |stream: &UnixStream| {
+                // SAFETY: F_GETFL only reads flags from this live descriptor.
+                let flags = unsafe { libc::fcntl(stream.as_raw_fd(), libc::F_GETFL) };
+                assert!(flags >= 0);
+                flags
+            };
+            assert_ne!(flags(&stream) & libc::O_NONBLOCK, 0);
+            let stream = unix::blocking_connection(stream).unwrap();
+            assert_eq!(flags(&stream) & libc::O_NONBLOCK, 0);
+        }
+
         #[test]
         fn owned_retirement_drains_both_lanes_before_releasing_ops() {
             struct Held {
