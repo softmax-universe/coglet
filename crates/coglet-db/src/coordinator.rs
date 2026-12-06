@@ -507,7 +507,7 @@ impl Database {
         fs::remove_file(path).map_err(io)?;
         sync_dir(&self.prepared_dir())
     }
-    fn marker(&self, id: &StepId) -> Result<Option<(String, String, u64, bool)>> {
+    pub(super) fn marker(&self, id: &StepId) -> Result<Option<(String, String, u64, bool)>> {
         let row: Option<(String, String, Vec<u8>, bool)> = self
             .connection
             .query_row(

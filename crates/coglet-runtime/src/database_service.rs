@@ -390,6 +390,46 @@ impl WalJournal<'_, '_> {
 }
 
 impl RuntimeService {
+    /// Open only an existing operator-provisioned DB, then verify WAL continuity.
+    /// Initial DB creation/migration remains a separate trusted caller operation.
+    pub fn open_database(
+        &self,
+        root: &std::path::Path,
+    ) -> std::result::Result<Database, coglet_db::ContinuityError> {
+        let owner = self.state.runtime.manifest["id"]
+            .as_str()
+            .ok_or(coglet_db::ContinuityError::Mismatch)?;
+        let db = Database::open_existing(root, owner)
+            .map_err(|_| coglet_db::ContinuityError::Unavailable)?;
+        self.verify_database(&db)?;
+        Ok(db)
+    }
+
+    /// Existing markers atomically bind each successful DB decision to its WAL
+    /// record. Legacy pairs use the same witness; no absent marker is rebound.
+    pub fn verify_database(
+        &self,
+        db: &Database,
+    ) -> std::result::Result<(), coglet_db::ContinuityError> {
+        use coglet_db::ContinuityError;
+        if self.state.runtime.manifest["id"].as_str() != Some(db.owner()) {
+            return Err(ContinuityError::Mismatch);
+        }
+        // The store retains prior segments too; active runtime records alone
+        // would lose the origin witness after an archive cut.
+        for (index, record) in self.store.records().iter().enumerate() {
+            if record["status"] == "committed" && record.get("db_after").is_some() {
+                db.verify_committed(
+                    self.store
+                        .database_record_bytes(index)
+                        .ok_or(ContinuityError::Mismatch)?,
+                    database_profile(self.state.contract_profile),
+                )?;
+            }
+        }
+        Ok(())
+    }
+
     /// Run the next batch through a real or mock shared engine with the ABI 0.2
     /// database import. Mirrors `run_next`: Ok(None) when nothing is queued. Any
     /// error after guest entry leaves the attempt fenced; call
@@ -413,6 +453,7 @@ impl RuntimeService {
             gate,
         } = step;
         self.require_deliverable()?;
+        self.verify_database(db).map_err(|e| e.to_string())?;
         // Previous decisions must be reconciled before a new step (held).
         db.reconciled()?;
         // Authenticated deployment pins must be exactly what the durable
@@ -522,6 +563,7 @@ impl RuntimeService {
         db: &mut Database,
         gate: Option<JournalGate<'_>>,
     ) -> Result<Recovered> {
+        self.verify_database(db).map_err(|e| e.to_string())?;
         Self::validate_gateway_origin(
             &self.state,
             self.store.records(),

@@ -64,6 +64,22 @@ ask/remember/recall shapes or custody rules. Implementation must retain old
 catalog artifacts and explicitly select a new reviewed pin; no grants,
 enrollment, canonical bytes or native execution are added by this amendment.
 
+## Implementation amendment: browser-private authority prerequisite
+
+The [browser-private authority seam](../face-browser-do-contract.md#browser-private-authority-seam-l4b-prerequisite)
+adds distinct, default-absent trusted-local browser execution and provider
+disclosure grants in the existing runtime WAL. Execution is exact-request,
+consumer/artifact/adapter/origin bound; provider disclosure independently pins
+the original owner/executor/request/origin and actual provider connection/call.
+Every final writer poll and Pending wake must re-enter current authority; no
+Surface receipt, speech actor label or queued authorized Value substitutes.
+Revocation fences before cancel, preserves evidence and admits only the bounded
+public terminal failure where the original speech epoch permits it. Existing
+speech/private ownership APIs and all installed privacy refusals remain intact.
+The installed native orchestration follows only after this seam and a real
+qualified provider writer exist; URLSession queue admission is not that writer.
+No browser activation, identities, enrollment or release changes are conferred.
+
 ## Implementation amendment: bounded durable memory custody
 
 [ADR-0048 Amendment B](0048-scoped-memory-query-boundary.md#amendment-b-bounded-private-replay-custody-and-fresh-command-recovery)

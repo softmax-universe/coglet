@@ -1,0 +1,106 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://softmax.com/craftmax/spec/v0.1/ops/mc.clear_area.json",
+  "title": "mc.clear_area params",
+  "description": "Optional bounded composite, without navigation or replacement. Inclusive corners normalize independently; envelope volume <=96, blueprint dimensions and endpoint bounds are runtime checks (invalid_region). Clear: descending y then ascending x,z. Fill/blueprint: ascending y,x,z. Hollow/hut selects boundary cells including floor and roof. Claim-excluded cells skip before world reads. Other failures stop with committed progress. Floor requires size.y=1; wall size.z=1; pillar size.x=size.z=1.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "body",
+    "deadline_s",
+    "args"
+  ],
+  "properties": {
+    "body": {
+      "$ref": "../defs.json#/$defs/body_id"
+    },
+    "deadline_s": {
+      "$ref": "../defs.json#/$defs/deadline_s"
+    },
+    "args": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "x",
+        "y",
+        "z",
+        "x2",
+        "y2",
+        "z2"
+      ],
+      "properties": {
+        "x": {
+          "type": "integer",
+          "minimum": -30000000,
+          "maximum": 30000000
+        },
+        "y": {
+          "type": "integer",
+          "minimum": -2048,
+          "maximum": 2047
+        },
+        "z": {
+          "type": "integer",
+          "minimum": -30000000,
+          "maximum": 30000000
+        },
+        "x2": {
+          "type": "integer",
+          "minimum": -30000000,
+          "maximum": 30000000
+        },
+        "y2": {
+          "type": "integer",
+          "minimum": -2048,
+          "maximum": 2047
+        },
+        "z2": {
+          "type": "integer",
+          "minimum": -30000000,
+          "maximum": 30000000
+        }
+      }
+    }
+  },
+  "$defs": {
+    "done": {
+      "type": "object",
+      "required": [
+        "status",
+        "code",
+        "evidence"
+      ],
+      "properties": {
+        "status": {
+          "const": "done"
+        },
+        "code": {
+          "const": "area_cleared"
+        },
+        "evidence": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "changed",
+            "skipped",
+            "completed"
+          ],
+          "properties": {
+            "changed": {
+              "$ref": "../defs.json#/$defs/changed"
+            },
+            "skipped": {
+              "$ref": "../defs.json#/$defs/skipped"
+            },
+            "completed": {
+              "$ref": "../defs.json#/$defs/completed"
+            },
+            "held": {
+              "$ref": "../defs.json#/$defs/held_or_null"
+            }
+          }
+        }
+      }
+    }
+  }
+}

@@ -196,6 +196,7 @@ async fn production_manage_preinstall_validates_files_and_retains_exact_receipt(
             TargetPin {
                 contract_profile: Default::default(),
                 trusted_extension_catalog: None,
+                trusted_extension_catalogs: None,
                 gateway_origin: None,
                 trace_archive: None,
                 manage: Default::default(),

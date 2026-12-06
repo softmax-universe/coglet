@@ -61,7 +61,10 @@ impl RuntimeService {
         }
         Ok(())
     }
-    fn browser_config(&self, registration: &BrowserRegistration) -> Result<BrowserConfig> {
+    pub(super) fn browser_config(
+        &self,
+        registration: &BrowserRegistration,
+    ) -> Result<BrowserConfig> {
         self.check_browser_registration(registration)?;
         let encoded = self
             .state
@@ -175,6 +178,14 @@ impl RuntimeService {
             .work
             .get(request)
             .ok_or("unavailable: original browser work missing")?;
+        self.check_browser_private_execution(
+            registration,
+            router,
+            browser,
+            &work.request,
+            &work.correlation,
+            now,
+        )?;
         if work.fenced
             || work.registration != registration.pin()
             || work.config != self.browser_config(registration)?
@@ -231,6 +242,14 @@ impl RuntimeService {
         {
             return Err("permission_denied: browser assignment tuple, origin or deadline".into());
         }
+        self.check_browser_private_execution(
+            registration,
+            router,
+            browser,
+            request,
+            correlation,
+            now,
+        )?;
         let d = digest(&cbor(request)?);
         if let Some(old) = self.state.browser_custody.work.get(id) {
             return if old.request_digest == d

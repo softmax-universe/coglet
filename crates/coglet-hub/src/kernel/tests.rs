@@ -118,4 +118,66 @@ async fn disconnect_is_not_lost_when_request_admission_is_saturated() {
     );
 }
 
+#[tokio::test]
+async fn realtime_secret_guard_retains_state_and_boundary_through_callback() {
+    use crate::realtime::SecretAccess;
+    use std::sync::TryLockError;
+    let dir = tempfile::tempdir().unwrap();
+    let hub = iroh::SecretKey::generate().public();
+    let peer = iroh::SecretKey::generate().public();
+    let kernel = Kernel::open(dir.path(), hub, Arc::new(|| Some(1))).unwrap();
+    kernel.open_window(Duration::from_secs(60)).await.unwrap();
+    let invite = kernel
+        .invite(
+            peer,
+            Duration::from_secs(60),
+            vec![Grant {
+                method: coglet_proto::realtime::METHOD.into(),
+                target: None,
+                expires: 100,
+                generation: 1,
+            }],
+        )
+        .await
+        .unwrap();
+    kernel
+        .state
+        .lock()
+        .unwrap()
+        .authority
+        .enroll(peer, Some(&invite))
+        .unwrap();
+    let guard = RealtimeSecretAccess {
+        state: kernel.state.clone(),
+        boundary: kernel.boundary.clone(),
+        generation: 1,
+        context: RequestContext {
+            invocation: Default::default(),
+            peer,
+            local: hub,
+            deadline: tokio::time::Instant::now() + Duration::from_secs(5),
+        },
+    };
+    let mut calls = 0;
+    assert_eq!(
+        guard.with_secret(&mut |now| {
+            assert_eq!(now, 1);
+            assert!(
+                matches!(kernel.state.try_lock(), Err(TryLockError::WouldBlock)),
+                "State custody must cover the actual secret callback"
+            );
+            assert!(
+                matches!(kernel.boundary.try_lock(), Err(TryLockError::WouldBlock)),
+                "boundary custody must cover the actual secret callback"
+            );
+            calls += 1;
+            Ok(())
+        }),
+        Ok(1)
+    );
+    assert_eq!(calls, 1);
+    assert!(kernel.state.try_lock().is_ok());
+    assert!(kernel.boundary.try_lock().is_ok());
+}
+
 pub(super) mod promotion_contention;

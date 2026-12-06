@@ -61,8 +61,8 @@ stdout is passed to the unchanged inventory/result validators; stderr, partial
 progress and summary counts cannot supply missing outcomes. No tests are skipped,
 filtered or normalized by this retention mechanism.
 
-Each command has a 30-minute maximum, with a shared 90-minute foundation budget
-(stricter than the existing three-hour rust-core job limit). Timeout or TERM kills
+Each command has a 10-minute maximum, with a shared 25-minute foundation budget
+(stricter than the existing 45-minute rust-core job limit). Timeout or TERM kills
 the command's process group and fails closed, leaving raw files for upload; reap
 cleanup is bounded to five seconds. SIGKILL of the checker cannot run cleanup,
 but already-written raw files survive and runner orphan cleanup remains required.

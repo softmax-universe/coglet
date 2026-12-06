@@ -306,7 +306,7 @@ async fn exercise_with_operator(
         None
     };
     let handler=DeviceHandler::new(DeviceConfig {hub:router.id(),device,wal_root:root.path().join("wal"),quarantine:root.path().join("device-quarantine"),catalog:json!([]),grants:json!({"coglet":target,"operations":[],"resources":[]}),kill_switch:Some(kill),
-  targets:BTreeMap::from([(target.clone(),TargetPin{trusted_extension_catalog:None,contract_profile: Default::default(),gateway_origin:None,grant_generation:1,delegation_generation:1,native_schedule:Some(json!({"trace_id":"11".repeat(16),"seed":1,"runtime_bytes":8388608,"stack_bytes":65536})),manage:Default::default(),trace_archive:None})]),adapter:None,profile},authority.clone(),&validator,Arc::new(||Some(NOW))).unwrap();
+  targets:BTreeMap::from([(target.clone(),TargetPin{trusted_extension_catalog:None,trusted_extension_catalogs:None,contract_profile: Default::default(),gateway_origin:None,grant_generation:1,delegation_generation:1,native_schedule:Some(json!({"trace_id":"11".repeat(16),"seed":1,"runtime_bytes":8388608,"stack_bytes":65536})),manage:Default::default(),trace_archive:None})]),adapter:None,profile},authority.clone(),&validator,Arc::new(||Some(NOW))).unwrap();
     if crash.is_none() && !daemon {
         handler
             .bind_producer_endpoint(tokio::runtime::Handle::current())

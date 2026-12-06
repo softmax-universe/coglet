@@ -1,0 +1,238 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://softmax.com/craftmax/spec/v0.1/result.schema.json",
+  "title": "Action result (adapter to runtime)",
+  "description": "The result member of a response to an action. Which codes go with which status is codes.json's status table. The done evidence for each op is that op's $defs/done in ops/.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "status",
+    "code",
+    "note",
+    "evidence"
+  ],
+  "properties": {
+    "status": {
+      "type": "string",
+      "enum": [
+        "done",
+        "rejected",
+        "failed",
+        "cancelled",
+        "timed_out"
+      ]
+    },
+    "code": {
+      "type": "string"
+    },
+    "note": {
+      "$ref": "defs.json#/$defs/note"
+    },
+    "evidence": {
+      "description": "Any of the known evidence fields; on done the op's schema says which are required.",
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "pos": {
+          "$ref": "defs.json#/$defs/pos"
+        },
+        "changed": {
+          "$ref": "defs.json#/$defs/changed"
+        },
+        "held": {
+          "$ref": "defs.json#/$defs/held_or_null"
+        },
+        "cancelled": {
+          "$ref": "defs.json#/$defs/action_id_or_null"
+        },
+        "shown": {
+          "type": "string",
+          "maxLength": 1000
+        },
+        "moderation": {
+          "type": "string",
+          "enum": [
+            "passed",
+            "rewritten"
+          ]
+        },
+        "what": {
+          "$ref": "ops/mc.query.json#/$defs/done/properties/evidence/properties/what"
+        },
+        "blocks": {
+          "$ref": "ops/mc.query.json#/$defs/done/properties/evidence/properties/blocks"
+        },
+        "inventory": {
+          "$ref": "ops/mc.query.json#/$defs/done/properties/evidence/properties/inventory"
+        },
+        "entities": {
+          "$ref": "ops/mc.query.json#/$defs/done/properties/evidence/properties/entities"
+        },
+        "clear": {
+          "$ref": "ops/mc.query.json#/$defs/done/properties/evidence/properties/clear"
+        },
+        "retry_after_ms": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 1000
+        },
+        "item": {
+          "$ref": "ops/mc.take.json#/$defs/done/properties/evidence/properties/item"
+        },
+        "count": {
+          "$ref": "ops/mc.take.json#/$defs/done/properties/evidence/properties/count"
+        },
+        "items": {
+          "$ref": "ops/mc.view_container.json#/$defs/done/properties/evidence/properties/items"
+        },
+        "slots": {
+          "$ref": "ops/menu.open.json#/$defs/done/properties/evidence/properties/slots"
+        },
+        "skipped": {
+          "$ref": "defs.json#/$defs/skipped"
+        },
+        "completed": {
+          "$ref": "defs.json#/$defs/completed"
+        }
+      }
+    }
+  },
+  "oneOf": [
+    {
+      "type": "object",
+      "properties": {
+        "status": {
+          "const": "done"
+        },
+        "code": {
+          "enum": [
+            "arrived",
+            "deadline_reached",
+            "broken",
+            "placed",
+            "queried",
+            "stopped",
+            "shown",
+            "taken",
+            "stored",
+            "container_viewed",
+            "picked_up",
+            "menu_opened",
+            "area_cleared",
+            "area_filled",
+            "blueprint_built",
+            "collected"
+          ]
+        }
+      }
+    },
+    {
+      "type": "object",
+      "properties": {
+        "status": {
+          "const": "rejected"
+        },
+        "code": {
+          "enum": [
+            "unknown_body",
+            "not_here",
+            "killed",
+            "unsupported",
+            "busy",
+            "not_in_claim",
+            "out_of_reach",
+            "inventory_full",
+            "no_item",
+            "occupied",
+            "no_support",
+            "unbreakable",
+            "target_changed",
+            "moderation_dropped",
+            "no_owner_online",
+            "rate_limited",
+            "not_a_container",
+            "container_full",
+            "too_late",
+            "invalid_region",
+            "switched_off",
+            "owner_away",
+            "away_cap"
+          ]
+        }
+      }
+    },
+    {
+      "type": "object",
+      "properties": {
+        "status": {
+          "const": "failed"
+        },
+        "code": {
+          "enum": [
+            "no_path",
+            "interrupted"
+          ]
+        }
+      }
+    },
+    {
+      "type": "object",
+      "properties": {
+        "status": {
+          "const": "cancelled"
+        },
+        "code": {
+          "enum": [
+            "stopped",
+            "killed",
+            "disconnected",
+            "crossing",
+            "body_gone",
+            "switched_off",
+            "owner_away",
+            "away_cap"
+          ]
+        }
+      }
+    },
+    {
+      "type": "object",
+      "properties": {
+        "status": {
+          "const": "timed_out"
+        },
+        "code": {
+          "enum": [
+            "deadline"
+          ]
+        }
+      }
+    }
+  ],
+  "anyOf": [
+    {
+      "type": "object",
+      "properties": {
+        "code": {
+          "not": {
+            "const": "rate_limited"
+          }
+        }
+      }
+    },
+    {
+      "type": "object",
+      "properties": {
+        "evidence": {
+          "type": "object",
+          "properties": {
+            "retry_after_ms": {}
+          },
+          "required": [
+            "retry_after_ms"
+          ]
+        }
+      }
+    }
+  ]
+}

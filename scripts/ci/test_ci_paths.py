@@ -48,6 +48,44 @@ class PathClassificationTests(unittest.TestCase):
                 self.assertFalse(ci_paths.needs_suite(suite, paths))
         self.assertTrue(ci_paths.needs_suite("conformance", paths))
 
+    def test_skills_skip_all_unrelated_suites_unless_mixed_with_code(self):
+        skill_paths = ["skills/browser/runner.mjs", "skills/mindustry/tests/runner.test.mjs"]
+        for suite in ci_paths.SUITES:
+            with self.subTest(suite=suite, case="combined"):
+                self.assertFalse(ci_paths.needs_suite(suite, skill_paths))
+            for path in skill_paths:
+                with self.subTest(suite=suite, path=path):
+                    self.assertFalse(ci_paths.needs_suite(suite, [path]))
+
+        mixed = ["skills/browser/runner.mjs", "crates/coglet-runtime/src/lib.rs"]
+        self.assertTrue(ci_paths.needs_suite("rust", mixed))
+
+        with tempfile.TemporaryDirectory() as tmp:
+            repo = Path(tmp)
+            git = lambda *args: subprocess.run(
+                ["git", "-C", str(repo), *args], check=True, text=True, capture_output=True
+            ).stdout.strip()
+            git("init", "-b", "main")
+            git("config", "user.email", "test@example.com")
+            git("config", "user.name", "Test")
+            (repo / "README.md").write_text("base\n")
+            git("add", ".")
+            git("commit", "-m", "base")
+            base = git("rev-parse", "HEAD")
+
+            for rel in skill_paths:
+                full = repo / rel
+                full.parent.mkdir(parents=True, exist_ok=True)
+                full.write_text("export default {};\n")
+            git("add", ".")
+            git("commit", "-m", "add skills")
+            head = git("rev-parse", "HEAD")
+
+            for event in ("pull_request", "merge_group"):
+                for suite in ci_paths.SUITES:
+                    with self.subTest(event=event, suite=suite):
+                        self.assertFalse(ci_paths.should_run(suite, event, repo, base, head))
+
     def test_crates_change_runs_rust_apple_python_conformance_and_skips_go_swift(self):
         paths = ["crates/coglet-engine-wamr/build.rs"]
         for suite in ("rust", "apple-check", "python", "conformance"):

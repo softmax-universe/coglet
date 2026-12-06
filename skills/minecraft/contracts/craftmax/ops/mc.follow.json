@@ -1,0 +1,77 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://softmax.com/craftmax/spec/v0.1/ops/mc.follow.json",
+  "title": "mc.follow params",
+  "description": "Follow the owner for seconds at distance dist; end done at duration, or timed_out if deadline passes first.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "body",
+    "deadline_s",
+    "args"
+  ],
+  "properties": {
+    "body": {
+      "$ref": "../defs.json#/$defs/body_id"
+    },
+    "deadline_s": {
+      "$ref": "../defs.json#/$defs/deadline_s"
+    },
+    "args": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "player": {
+          "$ref": "../defs.json#/$defs/player_id"
+        },
+        "dist": {
+          "type": "integer",
+          "minimum": 2,
+          "maximum": 8,
+          "default": 3
+        },
+        "seconds": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 60
+        }
+      },
+      "required": [
+        "player",
+        "dist",
+        "seconds"
+      ]
+    }
+  },
+  "$defs": {
+    "done": {
+      "description": "The result when status is done.",
+      "type": "object",
+      "required": [
+        "status",
+        "code",
+        "evidence"
+      ],
+      "properties": {
+        "status": {
+          "const": "done"
+        },
+        "code": {
+          "const": "deadline_reached"
+        },
+        "evidence": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "pos"
+          ],
+          "properties": {
+            "pos": {
+              "$ref": "../defs.json#/$defs/pos"
+            }
+          }
+        }
+      }
+    }
+  }
+}

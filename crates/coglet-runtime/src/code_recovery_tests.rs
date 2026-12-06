@@ -107,6 +107,7 @@ impl Fixture {
                 TargetPin {
                     contract_profile: profile,
                     trusted_extension_catalog: None,
+                    trusted_extension_catalogs: None,
                     gateway_origin: None,
                     trace_archive: None,
                     manage: ManageLimits::default(),

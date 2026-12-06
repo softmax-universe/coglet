@@ -166,6 +166,44 @@ final class BrowserBridgeProtocolTests: XCTestCase {
 
     // MARK: Trust / fail closed
 
+    func testReleaseChromePinsManifestAndRejectsOtherOriginsAndVendorIdentities() throws {
+        let chrome = try XCTUnwrap(BrowserTrust.release.entry(for: .chrome))
+        let origin = "chrome-extension://cknfnngnbjjibipdknkkbgiknfnjjkep/"
+        XCTAssertEqual(chrome.extensionOrigin, origin)
+        XCTAssertEqual(chrome.bundleID, "com.google.Chrome")
+        XCTAssertEqual(chrome.teamID, "EQHXZ8M8AV")
+        XCTAssertNil(chrome.unavailableReason)
+        for entry in BrowserTrust.release.entries where entry.kind != .chrome {
+            XCTAssertNil(entry.teamID)
+            XCTAssertNil(entry.extensionID)
+            XCTAssertNotNil(entry.unavailableReason)
+        }
+        let root = try tempDirectory()
+        defer { try? FileManager.default.removeItem(at: root) }
+        let installer = BrowserManifestInstaller(applicationSupport: root,
+            hostExecutable: URL(fileURLWithPath: "/Applications/Softmax.app/Contents/Helpers/SoftmaxBrowserHost"))
+        try installer.install(chrome)
+        let manifest = try BrowserJSON.parse(Data(contentsOf: installer.manifestURL(for: chrome)), maxBytes: 4_096)
+        XCTAssertEqual(manifest["allowed_origins"], .array([.string(origin)]))
+
+        let dir = BrowserRunDirectory(url: root.appendingPathComponent("r", isDirectory: true))
+        func run(_ caller: String, _ identifier: String, _ team: String) -> BrowserHostMain.ExitCode {
+            BrowserHostMain.run(arguments: ["host", caller], parentPID: getppid(),
+                trust: .release, verifier: FakeVerifier(accept: {
+                    $0.identifier == identifier && $0.teamID == team
+                }), runDirectory: dir, nativeIn: -1, nativeOut: -1, log: { _ in })
+        }
+        // Genuine pins pass trust policy and reach the intentionally absent app socket.
+        XCTAssertEqual(run(origin, "com.google.Chrome", "EQHXZ8M8AV"), .appUnavailable)
+        for other in ["chrome-extension://aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa/",
+                      "chrome-extension://cknfnngnbjjibipdknkkbgiknfnjjkep/extra",
+                      "chrome-extension://cknfnngnbjjibipdknkkbgiknfnjjkep.evil/"] {
+            XCTAssertEqual(run(other, "com.google.Chrome", "EQHXZ8M8AV"), .wrongExtension)
+        }
+        XCTAssertEqual(run(origin, "com.google.Chrome", "WRONG12345"), .untrustedParent)
+        XCTAssertEqual(run(origin, "com.example.Impostor", "EQHXZ8M8AV"), .untrustedParent)
+    }
+
     func testReleaseTrustTableFailsClosedUntilRealIdentitiesAreConfigured() throws {
         for entry in BrowserTrust.release.entries {
             // Either fully configured with well-formed real values, or unavailable. Never half-configured.

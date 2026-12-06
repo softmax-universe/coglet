@@ -2,6 +2,7 @@
   "manifest_version": 3,
   "name": "Softmax Browser Companion",
   "version": "0.1.0",
+  "key": "MIIBIjANBgkqhkiG9w0BAQEFAAOCAQ8AMIIBCgKCAQEAuDmNhc51HG8+pbermoAk/GghU+i4i8PVpzoHPmEdlZMTpJZXSw5v4Mt4YkEFUT1tD4EBV9iIN5NeM3LZrJMmov2X+tfhdj+rTFCIudNcGlnK4f0DQYIuYMzuxyR4u2/XeXw8LgDCyjmAc5MRbjp+8czubL+BUeE6Ce94a3QdP0ob7xiwFu3EfX/yxM8CSMCNik0XcZpmfySjDJ614R4xwCc+/6SACPxnPJPk1kaksXc+NyZxUbsGHnw/LAtUNUE0U2wvN/8jqHTZYd+rP5Wte47pqpeLra7UarTqu4CAaix3io0EZmw1EXwGlIK89IVSeuz//IAnfOa9GuWfL3L1RQIDAQAB",
   "description": "Visible, task-grouped browser control with Softmax native consent.",
   "minimum_chrome_version": "120",
   "permissions": ["alarms", "nativeMessaging", "tabs", "tabGroups", "scripting", "activeTab", "storage", "webNavigation", "declarativeNetRequest"],

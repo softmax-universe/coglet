@@ -352,6 +352,7 @@ impl Rig {
                     target.clone(),
                     TargetPin {
                         trusted_extension_catalog: None,
+                        trusted_extension_catalogs: None,
                         contract_profile: Default::default(),
                         gateway_origin: None,
                         grant_generation: 1,

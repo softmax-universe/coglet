@@ -85,7 +85,7 @@ impl RuntimeService {
         }
         self.prepare_browser_result_dispatch(speech, request, action, now)
     }
-    fn check_browser_result(
+    pub(super) fn check_browser_result(
         &self,
         session: &SurfaceSession,
         request: &str,

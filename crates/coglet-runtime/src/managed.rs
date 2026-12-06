@@ -556,6 +556,14 @@ impl RuntimeService {
             return Err("managed service is not installed".into());
         }
         let mut next = self.state.clone();
+        // Retire even consent whose assignment has not arrived yet. START must
+        // never resurrect private authority across a stop/kill boundary.
+        for grant in next.browser_custody.private_execution.values_mut() {
+            grant.revoked = true;
+        }
+        for grant in next.browser_custody.provider_disclosure.values_mut() {
+            grant.revoked = true;
+        }
         let managed = next.managed.as_mut().unwrap();
         // Prepared bytes may not have reached the adapter yet. Never retransmit
         // them after STOP, even on a later START. Original receipts remain valid;

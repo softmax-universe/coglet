@@ -25,6 +25,7 @@ use std::{
 include!("support/database_backup.rs");
 include!("support/database_properties.rs");
 include!("support/database_profile.rs");
+include!("support/database_continuity.rs");
 
 const C: &str = "coglet:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa";
 type Plan = Vec<Vec<(&'static str, Vec<u8>)>>;

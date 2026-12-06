@@ -962,6 +962,10 @@ async fn run_compiled_browser_case(fault: Option<&Value>) {
                     .is_err()
             );
         }
+        // Independent explicit fixture consent; installation/config grants none.
+        service
+            .provision_browser_private_execution(&registration, &router, &browser, &event, 120)
+            .unwrap();
         service
             .admit_browser_work(&registration, &router, &browser, &event, 120)
             .unwrap();

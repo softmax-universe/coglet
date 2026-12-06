@@ -1,0 +1,279 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://softmax.com/craftmax/spec/v0.1/defs.json",
+  "title": "Shared definitions",
+  "$defs": {
+    "pos": {
+      "description": "Integer block coordinates.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "x",
+        "y",
+        "z"
+      ],
+      "properties": {
+        "x": {
+          "type": "integer",
+          "minimum": -30000000,
+          "maximum": 30000000
+        },
+        "y": {
+          "type": "integer",
+          "minimum": -2048,
+          "maximum": 2047
+        },
+        "z": {
+          "type": "integer",
+          "minimum": -30000000,
+          "maximum": 30000000
+        }
+      }
+    },
+    "body_id": {
+      "description": "A helper: h_ plus its stable ID.",
+      "type": "string",
+      "pattern": "^h_[0-9A-Za-z_-]+$",
+      "maxLength": 72
+    },
+    "player_id": {
+      "description": "A player: p_ plus a keyed hash of the account ID.",
+      "type": "string",
+      "pattern": "^p_[0-9A-Za-z_-]+$",
+      "maxLength": 72
+    },
+    "data_class": {
+      "type": "string",
+      "enum": [
+        "minor",
+        "adult"
+      ]
+    },
+    "action_id": {
+      "description": "Runtime-chosen action id, unique per connection.",
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 128
+    },
+    "action_id_or_null": {
+      "oneOf": [
+        {
+          "$ref": "#/$defs/action_id"
+        },
+        {
+          "type": "null"
+        }
+      ]
+    },
+    "resource_id": {
+      "description": "A namespaced Minecraft resource ID, e.g. minecraft:dirt.",
+      "type": "string",
+      "pattern": "^[a-z0-9_.-]+:[a-z0-9_./-]+$",
+      "maxLength": 128
+    },
+    "held": {
+      "description": "The one stack a helper holds.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "item",
+        "count"
+      ],
+      "properties": {
+        "item": {
+          "$ref": "#/$defs/resource_id"
+        },
+        "count": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 64
+        }
+      }
+    },
+    "held_or_null": {
+      "oneOf": [
+        {
+          "$ref": "#/$defs/held"
+        },
+        {
+          "type": "null"
+        }
+      ]
+    },
+    "block_change": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "pos",
+        "from",
+        "to"
+      ],
+      "properties": {
+        "pos": {
+          "$ref": "#/$defs/pos"
+        },
+        "from": {
+          "$ref": "#/$defs/resource_id"
+        },
+        "to": {
+          "$ref": "#/$defs/resource_id"
+        }
+      }
+    },
+    "changed": {
+      "type": "array",
+      "items": {
+        "$ref": "#/$defs/block_change"
+      },
+      "maxItems": 96
+    },
+    "op_name": {
+      "type": "string",
+      "pattern": "^[a-z]+\\.[a-z_]+$",
+      "maxLength": 64
+    },
+    "deadline_s": {
+      "type": "integer",
+      "minimum": 1,
+      "maximum": 60
+    },
+    "seq": {
+      "type": "integer",
+      "minimum": 1
+    },
+    "at": {
+      "description": "Milliseconds since the Unix epoch.",
+      "type": "integer",
+      "minimum": 0
+    },
+    "note": {
+      "type": "string",
+      "maxLength": 1000
+    },
+    "looking_at": {
+      "oneOf": [
+        {
+          "type": "null"
+        },
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "x",
+            "y",
+            "z",
+            "block"
+          ],
+          "properties": {
+            "x": {
+              "type": "integer",
+              "minimum": -30000000,
+              "maximum": 30000000
+            },
+            "y": {
+              "type": "integer",
+              "minimum": -2048,
+              "maximum": 2047
+            },
+            "z": {
+              "type": "integer",
+              "minimum": -30000000,
+              "maximum": 30000000
+            },
+            "block": {
+              "$ref": "#/$defs/resource_id"
+            }
+          }
+        }
+      ]
+    },
+    "region": {
+      "description": "Inclusive normalized box, clipped to claim; reference maximum volume 96 blocks. Ordering/volume enforced by adapter and consumer.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "min",
+        "max"
+      ],
+      "properties": {
+        "min": {
+          "$ref": "#/$defs/pos"
+        },
+        "max": {
+          "$ref": "#/$defs/pos"
+        }
+      }
+    },
+    "menu_job": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 64,
+      "pattern": "^[a-z][a-z0-9_.-]*$"
+    },
+    "menu_params": {
+      "description": "Deliberately bounded flat JSON object: at most 16 scalar values; no nested objects or arrays. Property names are 1..64 lowercase simple identifiers.",
+      "type": "object",
+      "maxProperties": 16,
+      "propertyNames": {
+        "type": "string",
+        "minLength": 1,
+        "maxLength": 64,
+        "pattern": "^[a-z][a-z0-9_.-]*$"
+      },
+      "additionalProperties": {
+        "oneOf": [
+          {
+            "type": "string",
+            "maxLength": 256
+          },
+          {
+            "type": "boolean"
+          },
+          {
+            "type": "number",
+            "minimum": -9007199254740991,
+            "maximum": 9007199254740991
+          },
+          {
+            "type": "null"
+          }
+        ]
+      }
+    },
+    "villager_click": {
+      "description": "Adapter-issued opaque token unique to one click and runtime session; never reusable for another click.",
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 128
+    },
+    "skipped": {
+      "type": "array",
+      "maxItems": 96,
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "pos",
+          "code"
+        ],
+        "properties": {
+          "pos": {
+            "$ref": "#/$defs/pos"
+          },
+          "code": {
+            "enum": [
+              "not_in_claim",
+              "occupied",
+              "already_air"
+            ]
+          }
+        }
+      }
+    },
+    "completed": {
+      "type": "integer",
+      "minimum": 0,
+      "maximum": 96
+    }
+  }
+}

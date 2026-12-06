@@ -50,6 +50,14 @@ pub mod socket;
 mod surface;
 #[cfg(feature = "native-engine")]
 mod wasi;
+#[cfg(all(unix, feature = "browser-provider-native"))]
+pub use execution::browser_provider_ingress::{
+    NativeBrowserCallReceipt, NativeBrowserRequestProof,
+};
+#[cfg(all(unix, feature = "browser-provider-native"))]
+pub use execution::browser_provider_native::{
+    NativeBrowserOriginalCall, NativeBrowserProviderConnection, NativeBrowserProviderWriter,
+};
 #[cfg(feature = "native-engine")]
 pub use execution::guest_read_return::{
     GuestReadOrigin, GuestReadReturnBoundary, GuestReadReturnCancellation, GuestReadReturnConsumer,

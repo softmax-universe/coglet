@@ -39,6 +39,9 @@ subsystems:
   spec_docs:
     paths: ["spec/", "docs/", "OPTIMIZE.md", "AGENTS.md", ".repopt/"]
     fast_check: "python3 scripts/check_structure.py && bash scripts/check-assets.sh && (! command -v repopt >/dev/null 2>&1 || repopt doctor . --quiz)"
+  skills:
+    paths: ["skills/"]
+    fast_check: "python3 -c 'import pathlib,subprocess,sys; files=sorted(str(p) for p in pathlib.Path(\"skills\").rglob(\"*.test.*\") if p.is_file()); sys.exit(subprocess.call([\"node\",\"--test\",*files]) if files else 0)'"
 
 verification:
   blind_first: true
@@ -91,6 +94,8 @@ campaigns:
         title: "Observatory Console & Visualizer"
       - id: "Loopy"
         title: "Loopy 3 Borrows & Browser Extension"
+      - id: "skills"
+        title: "Cogent Strategy Skill Packs (Minecraft, Browser, Mindustry, BabyBear)"
 
 ideation:
   approval_required: true
