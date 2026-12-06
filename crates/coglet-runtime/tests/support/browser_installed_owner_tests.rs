@@ -2,6 +2,8 @@
 //! Ephemeral fixture keys and a socket-pair browser peer are NOT deployment
 //! credentials, typed S4a enrollment, browser effects, or live provider acceptance.
 use super::*;
+#[path = "browser_installed_owner_denial.rs"]
+mod denial;
 use coglet_hub::{Store, memory_boundary::Witness};
 use std::io::{Read, Write};
 
@@ -29,6 +31,12 @@ owner_case!(
     installed_router_rechecks_stopped_executor,
     "owner-executor-stop",
     174
+);
+
+owner_case!(
+    installed_router_denies_unapproved_compiled_request,
+    "owner-unapproved",
+    175
 );
 
 fn witness(env: &Env, target: &str) -> Witness {
@@ -170,6 +178,9 @@ pub(super) async fn run_owner(
             !router.poll().unwrap(),
             "idle compiled guests manufacture no work/result"
         );
+        if mode == "owner-unapproved" {
+            denial::deny_without_execution_approval(env, handler, owner, &mut router).await;
+        }
         if matches!(mode, "owner-stop" | "owner-executor-stop") {
             env.coglet = if mode == "owner-stop" {
                 owner.into()
