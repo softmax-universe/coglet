@@ -161,6 +161,8 @@ export function createEpisode({ surface, request, grants, call, maxSteps = 40 })
     catch { refuse(writes.has(tool) ? 'outcome_unknown' : 'tool_unavailable'); }
     if (result?.ok === false || ['failed', 'error', 'denied'].includes(result?.status ?? result?.state)) refuse('tool_failed');
     if (discovery[tool]) {
+      // A partial/pending discovery response is not an observed ID inventory.
+      if ((result?.status ?? result?.state) !== undefined && normalizeReceipt(tool, result) !== 'completed') refuse('tool_pending');
       if (!Array.isArray(result?.items)) refuse('invalid_result');
       for (const item of result.items) {
         if (typeof item?.id !== 'string' || !item.id) refuse('invalid_result');
@@ -168,7 +170,7 @@ export function createEpisode({ surface, request, grants, call, maxSteps = 40 })
         if (tool === 'displays.list') displayRows.set(item.id, copy(item));
       }
     }
-    if (tool === 'assets.get' && !['too_large', 'deferred_disk'].includes(result?.state)) fetchedAssets.add(args.id);
+    if (tool === 'assets.get' && normalizeReceipt(tool, result) === 'completed') fetchedAssets.add(args.id);
     const status = normalizeReceipt(tool, result);
     if (writes.has(tool)) effects.push({ tool, status });
     return freeze({ ...wrap(result, tool), receipt: { status } });

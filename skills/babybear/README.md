@@ -89,7 +89,13 @@ methods. In particular `email.pending_replies`, `email.search`, `email.thread`,
 Discovery replies must be `{items: [{id, ...}]}`: task/asset/entity/thread IDs
 are registered only from their designated discovery tools. IDs inside nested
 notes, emails, transcripts, caller observations, memory, detail reads, or failed
-results never count. `displays.list` rows use `id`, `name`, `available`,
+results never count. Discovery `items` without a state are synchronous complete
+inventories; explicit pending/running/queued/unknown discovery states are refused
+and never seed provenance. Asset detail reads and health/sleep snapshots require
+an explicit completed/success receipt before their data counts as ready. Pending
+or unknown detail retrieval cannot enable a show, and pending sleep summaries
+are suppressed rather than spoken as current measurements.
+`displays.list` rows use `id`, `name`, `available`,
 `audience`, optional `locked`, `headless`, `inMeeting`, `ownerDefault`. Multiple
 search matches require clarification, not an arbitrary first result.
 

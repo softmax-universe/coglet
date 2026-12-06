@@ -8,5 +8,6 @@ export default function* checkHealthAndSleep(obs, mem) {
     start: Math.max(0, end - Math.ceil(Math.min(days, 31) * 86400)), end });
   const sleep = yield act('eight_sleep.snapshot');
   const waiting = ['scheduled', 'queued', 'unknown'].includes(health.receipt.status);
-  return { status: waiting ? 'partial' : 'completed', spoken: `${waiting ? 'The watch reading is queued or unavailable; open Baby Bear on your watch. ' : `Watch: ${text(health.summary)}. `}Sleep and recovery: ${text(sleep.summary) || 'not available yet'}.` };
+  const sleepWaiting = sleep.receipt.status !== 'completed';
+  return { status: waiting || sleepWaiting ? 'partial' : 'completed', spoken: `${waiting ? 'The watch reading is queued or unavailable; open Baby Bear on your watch. ' : `Watch: ${text(health.summary)}. `}Sleep and recovery: ${sleepWaiting ? 'queued or unconfirmed' : text(sleep.summary) || 'not available yet'}.` };
 }
