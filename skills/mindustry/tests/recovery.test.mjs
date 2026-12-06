@@ -131,3 +131,38 @@ test('regional absence is unknown, not a dead builder or reason to pause admissi
   const full = structuredClone(s); full.context.fullUnitLayer = true;
   assert.equal(make([place('conveyor', {x: 2, y: 2})]).step(full).status, 'paused');
 });
+
+test('no-builder sentinel pauses even without an optional units layer', () => {
+  const s = snapshot(); s.summary.controlled = -1; delete s.slice.units;
+  const out = make([place('conveyor', {x: 2, y: 2})]).step(s);
+  assert.equal(out.status, 'paused'); assert.deepEqual(out.commands, []);
+});
+
+test('deconstruction respects queued claims anywhere in the whole current footprint', () => {
+  const s = snapshot(); s.slice.buildings.push(building('mechanical-drill', 2, 2));
+  s.slice.plans.push([3, 3, 0, 102]);
+  const r = make([{type: 'deconstruct', target: {x: 2, y: 2}}]);
+  assert.deepEqual(r.step(s).commands, []);
+  const clear = advance(s, 2); clear.slice.plans = [];
+  assert.deepEqual(r.step(clear).commands[0].command, ['breakBlock', 2, 2]);
+});
+
+for (const replacement of [true, false]) test(`fresh destructive guard rejects ${replacement ? 'replacement friendly target' : 'revoked ruin approval'}`, () => {
+  const s = snapshot(); s.slice.buildings.push(building('copper-wall', 7, 5, {team: 0}));
+  s.context.recoverableRuins = ['7,5'];
+  const acts = [place('copper-wall', {x: 8, y: 5}), {type: 'deconstruct', target: {x: 7, y: 5}}];
+  const r = make(acts), d = r.step(s).commands[0]; r.step(s, [receipt(d)]);
+  const changed = advance(s, 2); changed.slice.buildings.push(building('copper-wall', 8, 5));
+  if (replacement) changed.slice.buildings[1] = building('duo', 7, 5);
+  else changed.context.recoverableRuins = [];
+  const out = r.step(changed);
+  assert.equal(out.status, 'failed'); assert.equal(out.error, 'TARGET_CHANGED'); assert.deepEqual(out.commands, []);
+});
+
+test('destructive guard is rechecked after queue-full backoff', () => {
+  const s = snapshot(); s.slice.buildings.push(building('conveyor', 2, 2)); s.context.jammedBelts = ['2,2'];
+  const r = make([{type: 'deconstruct', target: {x: 2, y: 2}}]), d = r.step(s).commands[0];
+  r.step(s, [receipt(d, 'queue-full')]);
+  const changed = advance(s, 7); changed.slice.buildings[1] = building('duo', 2, 2);
+  const out = r.step(changed); assert.equal(out.error, 'TARGET_CHANGED'); assert.deepEqual(out.commands, []);
+});

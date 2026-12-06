@@ -51,8 +51,21 @@ export class Runner {
     const result = this.skill({...obs, blocked: new Set([...obs.blocked, ...this.blocked])}, structuredClone(this.mem));
     if (!Array.isArray(result?.act) || result.act.length > 4096) throw new Error('SKILL_OUTPUT');
     this.mem = structuredClone(result.mem ?? this.mem);
-    this.entries = result.act.map((act, index) => ({act: structuredClone(act), index,
-      intentId: `${this.planId}:${this.epoch}:${index}`, state: 'ready', attempt: 0, retries: 0, retryAt: 0}));
+    const future = new Map(obs.occupancy);
+    this.entries = result.act.map((act, index) => {
+      const b = act.type === 'deconstruct' && future.get(key(act.target));
+      const expected = b ? {name: b.name, team: b.team, x: b.x, y: b.y, size: b.size} : null;
+      if (act.type === 'place' && sizeOf(obs, act.block)) {
+        const planned = {...act.target, name: act.block, team: obs.team, size: sizeOf(obs, act.block)};
+        for (const p of footprint(planned, planned.size)) future.set(key(p), planned);
+      } else if (act.type === 'deconstruct' && b) {
+        for (const p of footprint(b, b.size)) future.delete(key(p));
+      }
+      return {act: structuredClone(act), index, expected,
+        ruinApproval: !!b && obs.context.recoverableRuins?.includes(key(act.target)),
+        jamApproval: !!b && obs.context.jammedBelts?.includes(key(act.target)),
+        intentId: `${this.planId}:${this.epoch}:${index}`, state: 'ready', attempt: 0, retries: 0, retryAt: 0};
+    });
   }
   step(input, feedback = [], streamId = this.streamId) {
     if (streamId !== this.streamId) throw new Error('STREAM_CHANGED_NEW_RUNNER_REQUIRED');
@@ -128,12 +141,22 @@ export class Runner {
       // permits resubmission of its now-lost native queue. Mere silence does not.
       pending.state = 'ready'; pending.retryAt = tick;
     }
-    const targetTiles = pending?.act.target ? footprint(pending.act.target,
-      pending.act.type === 'place' ? sizeOf(obs, pending.act.block) ?? 1 : 1) : [];
+    const currentTarget = pending?.act.target && obs.occupancy.get(key(pending.act.target));
+    const targetTiles = pending?.act.target ? footprint(
+      pending.act.type === 'deconstruct' && currentTarget ? currentTarget : pending.act.target,
+      pending.act.type === 'place' ? sizeOf(obs, pending.act.block) ?? 1 :
+        pending.act.type === 'deconstruct' ? currentTarget?.size ?? 1 : 1) : [];
     const queueConflict = targetTiles.some(p => obs.planTiles.has(key(p)));
     if (!this.paused && !this.failed && pending?.state === 'ready' && !queueConflict && obs.plans.length < 64 &&
         tick >= pending.retryAt && tick > this.lastDispatch) {
       try {
+        if (pending.act.type === 'deconstruct') {
+          const shape = currentTarget ? {name: currentTarget.name, team: currentTarget.team,
+            x: currentTarget.x, y: currentTarget.y, size: currentTarget.size} : null;
+          if (!same(shape, pending.expected) || pending.ruinApproval &&
+              !obs.context.recoverableRuins?.includes(key(pending.act.target)) || pending.jamApproval &&
+              !obs.context.jammedBelts?.includes(key(pending.act.target))) throw new Error('TARGET_CHANGED');
+        }
         const command = lower(pending.act, obs.catalog);
         if (Buffer.byteLength(JSON.stringify([command])) > 49152) throw new Error('COMMAND_BYTES');
         pending.state = 'sent'; pending.sentAt = tick; pending.attempt++;

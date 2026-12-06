@@ -147,8 +147,8 @@ export function observe(input) {
   const maxHealth = context.maxHealth ?? {};
   return {stateVersion: tick, team, catalog, context, core, coreItems, buildings, units, builder,
     unitsComplete: Array.isArray(w.units ?? input.units) && (!input.summary || context.fullUnitLayer === true),
-    builderKnown: controlled !== undefined && Array.isArray(w.units ?? input.units) &&
-      (builder !== null || controlled === -1 || !input.summary || context.fullUnitLayer === true),
+    builderKnown: controlled === -1 || controlled !== undefined && Array.isArray(w.units ?? input.units) &&
+      (builder !== null || !input.summary || context.fullUnitLayer === true),
     occupancy, ground, blocked, ores, plans, planTiles,
     scope: JSON.stringify([team, w.region ?? null]),
     powerBalance: s.powerBalance ?? context.powerBalance ?? null,
