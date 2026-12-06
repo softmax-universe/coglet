@@ -390,7 +390,7 @@ fn compiled_child_disclosure_rechecks_retained_source_and_both_full_purpose_unio
                 let mut n = now();
                 if samples.get() >= 3 {
                     match mode {
-                        "final-parent-deadline" => n.parent_logical_us = Some(900_000),
+                        "final-parent-deadline" => n.parent_logical_us = Some(1_000_000),
                         "final-source-deadline" => n.child_logical_us = Some(900_000),
                         "final-source-query-expiry" => n.unix_s = Some(20),
                         _ => (),
