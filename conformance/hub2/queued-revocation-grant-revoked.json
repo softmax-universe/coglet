@@ -5,7 +5,7 @@
     "hub2.queued-revocation-grant-revoked"
   ],
   "timeout_ms": 60000,
-  "description": "Control: the same queued ticketed write loses its delegation (ticket NOT ended). Ordinary revocation fails it permission_denied with no file effect; exact retry is denied and the original WAL is unchanged.",
+  "description": "Control: a durable higher-generation tombstone of exactly manage.write (ticket NOT ended) while the real native step stays live. Ordinary grant revocation fails the queued ticketed write permission_denied with no file effect; exact retry is denied, receipt scope isolation holds and the original WAL is unchanged.",
   "steps": [
     {
       "send": {

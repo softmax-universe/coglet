@@ -168,7 +168,12 @@ impl Fixture {
         let ticket = self.expected["ticket"].as_str().ok_or("ticket")?;
         let before = std::fs::read(&self.wal)?;
         if case == "queued-revocation-grant-revoked" {
-            operator.revoke_delegation(self.hub, &self.target)?;
+            // Durable higher-generation tombstone of exactly manage.write: the
+            // in-flight native step (manage.step) and every other grant stay live.
+            let mut db = rusqlite::Connection::open(&self.authority_path)?;
+            let tx = db.transaction_with_behavior(rusqlite::TransactionBehavior::Immediate)?;
+            Authority::revoke_grant_in(&tx, self.hub, "manage.write", Some(&self.target), 8)?;
+            tx.commit()?;
             if tombstones(&self.authority_path, &self.actor, ticket)? != 0 {
                 return Err("delegation revocation must not end the ticket".into());
             }
@@ -556,6 +561,11 @@ async fn crash_parent(expected: &Value, steps: &[Value]) -> Result<(), Error> {
     }
     let hub: EndpointId = expected["hub"].as_str().ok_or("hub")?.parse()?;
     let device = SecretKey::from_bytes(&[5; 32]).public();
+    let key = SecretKey::from_bytes(&[3; 32]);
+    let target = format!("coglet:{}", key.public());
+    let mut expected = expected.clone();
+    expected["delegation"] = delegation_for(&expected, &key, hub, device, &target)?.0;
+    let expected = &expected;
     let fx = Fixture::new(root.path(), expected, hub, device)?;
     let ticket = expected["ticket"].as_str().ok_or("ticket")?;
     // Original bytes, before any reopen/repair: queued custody and the unresolved

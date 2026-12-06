@@ -39,7 +39,7 @@ TEXT_TICKETED, TEXT_PLAIN = 'ticketed\n', 'plain\n'
 CASES = ('queued-revocation-ticket-end', 'queued-revocation-grant-revoked', 'queued-revocation-crash-atomicity')
 DESCRIPTIONS = {
     'queued-revocation-ticket-end': 'Real native hold queues a ticketed and a ticketless manage.write over the wire; the exact ticket then ends durably. The original-WAL oracle proves the ticketed write is cancelled (not failed, never applied), the ticketless sibling applies once, ended-ticket retry is denied without WAL change and the cross-scope receipt read is not_found.',
-    'queued-revocation-grant-revoked': 'Control: the same queued ticketed write loses its delegation (ticket NOT ended). Ordinary revocation fails it permission_denied with no file effect; exact retry is denied and the original WAL is unchanged.',
+    'queued-revocation-grant-revoked': 'Control: a durable higher-generation tombstone of exactly manage.write (ticket NOT ended) while the real native step stays live. Ordinary grant revocation fails the queued ticketed write permission_denied with no file effect; exact retry is denied, receipt scope isolation holds and the original WAL is unchanged.',
     'queued-revocation-crash-atomicity': 'Real peer process is SIGKILLed after the exact ticket ended but before any receipt publication. Original-WAL bytes still hold the queued custody and unresolved native fence with the tombstone durable in SQLite; a reopened receiver publishes exactly one cancellation, applies nothing and a further reopen appends nothing.',
 }
 
