@@ -211,10 +211,12 @@ impl NativeBrowserProviderConnection {
         let until = Instant::now() + Duration::from_secs(3);
         let filler = [0x5a; 16_384];
         let mut chunk = filler.len();
+        let mut blocked_since = None;
         loop {
             match inner.socket.write(&filler[..chunk]) {
                 Ok(0) => panic!("paused TCP peer unexpectedly closed"),
                 Ok(k) => {
+                    blocked_since = None;
                     n += k;
                     // ACKs/native send-buffer autotuning may free a whole window
                     // after the first WouldBlock. Do not spend the rest of the
@@ -226,10 +228,15 @@ impl NativeBrowserProviderConnection {
                         chunk = 1;
                         continue;
                     }
-                    // A one-byte syscall actually returned WouldBlock. Return
-                    // directly to the final writer instead of sleeping while
-                    // native ACK/autotuning progress reopens the send window.
-                    break;
+                    // Wait for delayed ACK/autotuning progress to cease, rather
+                    // than mistaking the first full send buffer for a closed
+                    // receive window. The signed SQL guard can take longer than
+                    // a native delayed ACK interval before the actual write.
+                    let since = blocked_since.get_or_insert_with(Instant::now);
+                    if since.elapsed() >= Duration::from_millis(150) {
+                        break;
+                    }
+                    thread::sleep(Duration::from_millis(1));
                 }
                 Err(e) => panic!("{e}"),
             }
