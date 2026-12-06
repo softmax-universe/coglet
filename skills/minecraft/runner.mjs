@@ -54,7 +54,7 @@ export class MinecraftRunner {
         await this.checkpoint();
         let receipt;
         try {
-          receipt = validateReceipt(await this.io.act(name, payload, this.config.app), op);
+          receipt = validateReceipt(await this.io.act(name, payload, this.config.app), op, payload);
         } catch (error) {
           this.state.status = 'outcome_unknown';
           this.state.error = `outcome unknown: ${error.message}; inspect body state before any new task`;

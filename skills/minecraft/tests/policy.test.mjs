@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { mkdtemp, writeFile, readFile, rm, mkdir, symlink, chmod } from 'node:fs/promises';
+import { mkdtemp, writeFile, readFile, rm, mkdir, symlink } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join, delimiter } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -19,7 +19,7 @@ async function sandbox(t) {
 }
 async function setupCLI(t, task) {
   const dir = await sandbox(t), data = join(dir, 'data');
-  await mkdir(data); await chmod(fake, 0o755); await symlink(fake, join(dir, 'aide'));
+  await mkdir(data); await symlink(fake, join(dir, 'aide'));
   await writeFile(join(dir, 'config.json'), JSON.stringify({ ...config, intervalMs: 1 }));
   await writeFile(join(dir, 'task.json'), JSON.stringify(task));
   const env = { ...process.env, PATH: dir + delimiter + process.env.PATH, MC_FIXTURE_WORLD: join(dir, 'world.json'), MC_FIXTURE_TRACE: join(dir, 'trace.jsonl'), MC_FIXTURE_CHECKPOINT: join(data, 'tasks', `${task.id}.json`) };

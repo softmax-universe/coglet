@@ -79,8 +79,13 @@ export function validateContract(value, file, pointer) {
   const root = contract(file);
   return validate(value, pointer ? root.$defs[pointer] : root, { file, root });
 }
-export function validateReceipt(value, op) {
+export function validateReceipt(value, op, intent) {
   validateContract(value, 'result.schema.json');
   if (value.status === 'done') validateContract(value, `ops/${op}.json`, 'done');
+  // A schema-valid receipt can still contradict the operation we dispatched.
+  // Keep this at the runner boundary, before releasing durable intent custody.
+  if (value.status === 'done' && intent && ['mc.take', 'mc.store'].includes(op)) {
+    if (value.evidence.item !== intent.args.item || value.evidence.count > intent.args.count) throw new Error('receipt contradicts transfer intent item/count');
+  }
   return value;
 }
