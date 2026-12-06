@@ -273,7 +273,13 @@ impl FaceOrigin {
             "request ID is not the original correlation"
         );
         let mut injected = event.clone();
-        injected["payload"]["summary"] = json!("Opened an unrelated page.");
+        // Schema-valid and original-tuple-matching, but NOT the actual retained
+        // terminal. Removing the Store payload comparison must admit this forged
+        // failure and make the negative control fail, not merely hit a schema gate.
+        injected["payload"]["status"] = json!("failed");
+        injected["payload"]["summary"] = json!("");
+        injected["payload"]["error"] =
+            json!({"code":"unavailable","message":"work failed","retryable":false});
         assert!(
             store
                 .work_browser_receive_report(
