@@ -169,7 +169,10 @@ impl Kernel {
             // Observation only, never a network wait under State/boundary/SQL.
             // An outstanding real owner leaves the original receipt queued and
             // durable denial on. Same-ID retries resume; timeout/drop never ACKs.
-            if !s.authority.publication_drain_ready(&drain)? {
+            // Admission/deny already committed. A readiness storage/custody
+            // failure must preserve that observation, never masquerade as a
+            // pre-admission rejection or clear the durable denial.
+            if !matches!(s.authority.publication_drain_ready(&drain), Ok(true)) {
                 return Ok(admitted);
             }
             let result = s.authority.configure_local(|live| {

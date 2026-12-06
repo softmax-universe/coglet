@@ -211,7 +211,7 @@ async fn operator_window_and_invite_audit_rollback_expiry_and_lost_reply() {
     let dir = tempfile::tempdir().unwrap();
     let hub = SecretKey::generate().public();
     let device = SecretKey::generate().public();
-    let (kernel, stop, task) = start(dir.path(), hub, device).await;
+    let (kernel, stop, mut task) = start(dir.path(), hub, device).await;
     let path = dir.path().join("operator.sock");
     let db = rusqlite::Connection::open(dir.path().join("kernel.db")).unwrap();
     let fail = "CREATE TRIGGER fail_finish BEFORE INSERT ON audit WHEN json_extract(NEW.record,'$.method')='operator.finish' BEGIN SELECT RAISE(ABORT,'injected'); END;";
@@ -264,7 +264,10 @@ async fn operator_window_and_invite_audit_rollback_expiry_and_lost_reply() {
     lost.write_all(&bytes).await.unwrap();
     lost.shutdown().await.unwrap();
     drop(lost);
-    let applied = call(&path, &fresh).await;
+    let applied = tokio::select! {
+        response = call(&path, &fresh) => response,
+        result = &mut task => panic!("operator server retired at lost-reply cut: {result:?}"),
+    };
     assert_eq!(applied["receipt"]["state"], "applied");
     assert_eq!(call(&path, &fresh).await, applied);
     assert_eq!(enroll(&kernel, hub, device, &secret).await["type"], "reply");
