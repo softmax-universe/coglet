@@ -514,7 +514,8 @@ fn ended_ticket_cleanup_cancels_queued_ticketed_writes_without_applying() {
     let scope = receiver_scope(&ticketed);
     let receipt = service
         .receiver_receipt_for(id, &scope.actor, scope.ticket.as_deref())
-        .unwrap();
+        .unwrap()
+        .1;
     assert_eq!(receipt["state"], "cancelled");
     assert!(receipt["error"].is_null());
     assert!(receipt["step"].is_null());
@@ -531,7 +532,8 @@ fn ended_ticket_cleanup_cancels_queued_ticketed_writes_without_applying() {
     assert_eq!(
         reopened
             .receiver_receipt_for(id, &scope.actor, scope.ticket.as_deref())
-            .unwrap()["state"],
+            .unwrap()
+            .1["state"],
         "cancelled"
     );
     // A ticketless queued write is never reclassified: it fails like any denial.
