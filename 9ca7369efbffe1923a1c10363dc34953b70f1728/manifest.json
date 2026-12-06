@@ -1,0 +1,70 @@
+{
+  "head": "9ca7369efbffe1923a1c10363dc34953b70f1728",
+  "archive": "run-evidence.tar.gz",
+  "bytes": 316988970,
+  "sha256": "96fcfa7e5018664bb7d26a180b12f3053a180d2359747522c8d825e41bbefbd1",
+  "files": 1113,
+  "unique_blobs": 458,
+  "chunks": [
+    {
+      "name": "part-000",
+      "oid": "cb6dca08e2613da6c5f33554e897fc51f410af10",
+      "bytes": 33554432,
+      "sha256": "56d6d8dfcf0f9f52e5bc5137b8479c7fdd50cef73549f864f2355af738cd77c2"
+    },
+    {
+      "name": "part-001",
+      "oid": "4370e03d2e0ebb57a1ca2040e1af6d8ed5bc0f5d",
+      "bytes": 33554432,
+      "sha256": "82e6e0608053713d579c9142bf71a9c9d087d51a889c5a9766e7cc102422edf7"
+    },
+    {
+      "name": "part-002",
+      "oid": "cb298cbf5f7e9c9c16840912da5f84743bcd8474",
+      "bytes": 33554432,
+      "sha256": "fce90796df528ff608cbe22a8eec0e552f622b46c56116c53c6c98938726bd79"
+    },
+    {
+      "name": "part-003",
+      "oid": "25ac09a3025537f1220bb951588c2e273a69e8fa",
+      "bytes": 33554432,
+      "sha256": "5f018e63604a81818823bb6255841582cf70a77cf91e4bf48cfb04152e1cb76c"
+    },
+    {
+      "name": "part-004",
+      "oid": "86748755250d908e67bf21dd07538fc6383aba5b",
+      "bytes": 33554432,
+      "sha256": "d9cec45c7685750b7384fc8f30f0647fd440d9032884b27132cafddd8b01fc24"
+    },
+    {
+      "name": "part-005",
+      "oid": "143fecce27c529806117db7a61f88d3d7000fde5",
+      "bytes": 33554432,
+      "sha256": "fd608ffb0047d4a5e522d5ae5991a9b9e3e28d8b2d19eb92e783db5711c81754"
+    },
+    {
+      "name": "part-006",
+      "oid": "3f3159143d0982b98ca6b23621f8efb8069d3583",
+      "bytes": 33554432,
+      "sha256": "97645354e45176727d5338e6f0121bd05921f19591628970d26494e03119d7d1"
+    },
+    {
+      "name": "part-007",
+      "oid": "4537e4a03be6475a01b6187956a5ba732fe7954b",
+      "bytes": 33554432,
+      "sha256": "35cedc59f0d5065058560c9836f6a57b628cb26f738e975bc3b9864fbae06417"
+    },
+    {
+      "name": "part-008",
+      "oid": "d0b57895d0252b6f0a0a5957f081198d8f752271",
+      "bytes": 33554432,
+      "sha256": "1d1db7c93c0d9045d2b2ee5c72922c4a1db4ca879fe67f5f9940fdc1a3913706"
+    },
+    {
+      "name": "part-009",
+      "oid": "2d68128f7e6737f5968d29b85051e89c587ecf3a",
+      "bytes": 14999082,
+      "sha256": "b12f2a5ed2f71089cb968bfb80d83941af63301354719ce5975100859b1cfcd3"
+    }
+  ]
+}
