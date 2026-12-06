@@ -288,21 +288,20 @@ fn origin_cancel(remote_cancelled: bool) {
     let path = root.path().join("kernel.db");
     let db = rusqlite::Connection::open(&path).unwrap();
     let before = retained(&db, "origin");
-    let now = adapter.clocks.now();
     let mut store = Store::open(&path).unwrap();
     let mut foreign = cancel.clone();
     foreign["turn"] = json!("97".repeat(16));
-    assert!(
-        store
-            .work_router_cancel(&witness, &foreign, &now.work)
-            .is_err()
-    );
+    assert!(matches!(
+        store.work_router_cancel(&witness, &foreign, &adapter.clocks.now().work),
+        Err(Error::Denied)
+    ));
     adapter.link.check_publications().unwrap();
     db.execute_batch("CREATE TRIGGER fail_cancel_audit BEFORE INSERT ON audit WHEN json_extract(NEW.record,'$.method')='work_router.cancel' BEGIN SELECT RAISE(ABORT,'cancel audit'); END;").unwrap();
     assert!(
-        store
-            .work_router_cancel(&witness, &cancel, &now.work)
-            .is_err(),
+        matches!(
+            store.work_router_cancel(&witness, &cancel, &adapter.clocks.now().work),
+            Err(Error::Storage(_))
+        ),
         "audit failure must roll back the late fence"
     );
     assert!(
@@ -314,7 +313,7 @@ fn origin_cancel(remote_cancelled: bool) {
     db.execute_batch("DROP TRIGGER fail_cancel_audit").unwrap();
     assert_eq!(
         store
-            .work_router_cancel(&witness, &cancel, &now.work)
+            .work_router_cancel(&witness, &cancel, &adapter.clocks.now().work)
             .unwrap(),
         before.0
     );
@@ -325,7 +324,7 @@ fn origin_cancel(remote_cancelled: bool) {
     assert_eq!(retained(&db, "origin"), before);
     assert_eq!(
         store
-            .work_router_cancel(&witness, &cancel, &now.work)
+            .work_router_cancel(&witness, &cancel, &adapter.clocks.now().work)
             .unwrap(),
         before.0
     );
