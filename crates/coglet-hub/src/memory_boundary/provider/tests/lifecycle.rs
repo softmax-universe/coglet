@@ -464,14 +464,16 @@ fn sole_store_driver_queued_supervisor_drop_destroys_resources_before_actual_lea
     }
     struct CheckRetired {
         resource: Arc<AtomicBool>,
-        _retired: Retired,
+        observed: Option<oneshot::Sender<bool>>,
     }
     impl Drop for CheckRetired {
         fn drop(&mut self) {
-            assert!(
-                self.resource.load(Ordering::Acquire),
-                "lease retired before invocation resources"
-            );
+            // JoinSet drop aborts this queued task; Tokio can catch a destructor
+            // panic without anyone observing its JoinError. Report the value at
+            // THIS boundary instead, and assert it on the owning test thread.
+            if let Some(observed) = self.observed.take() {
+                let _ = observed.send(self.resource.load(Ordering::Acquire));
+            }
         }
     }
     struct Lease {
@@ -502,7 +504,7 @@ fn sole_store_driver_queued_supervisor_drop_destroys_resources_before_actual_lea
                 _lock: StateLock::acquire(f.root.path()).unwrap(),
                 _check: CheckRetired {
                     resource: resource.clone(),
-                    _retired: Retired(Some(lease_tx)),
+                    observed: Some(lease_tx),
                 },
             },
         )
@@ -515,7 +517,13 @@ fn sole_store_driver_queued_supervisor_drop_destroys_resources_before_actual_lea
         drop(attempt);
         release_tx.send(()).unwrap();
         blocker.await.unwrap();
-        signal(lease).await;
+        assert!(
+            tokio::time::timeout(Duration::from_secs(5), lease)
+                .await
+                .expect("queued lease destructor must run")
+                .expect("queued lease destructor must report its observation"),
+            "lease retired before invocation resources"
+        );
         assert!(resource.load(Ordering::Acquire));
         let _successor = StateLock::acquire(f.root.path())
             .expect("queued abort releases actual lease only after resources");

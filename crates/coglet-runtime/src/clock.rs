@@ -179,6 +179,31 @@ impl RuntimeService {
     /// This is metadata, not authority or a cross-host clock mapping. Missing,
     /// unhealthy, rebooted or rolled-back epochs fail without changing the WAL.
     pub fn supervised_clock_mapping(&self) -> Result<(u64, u64)> {
+        let (boot, micros) = self.clock_sample()?;
+        Ok((self.supervised_clock_at(&boot, micros)?, micros))
+    }
+
+    /// Read-only nested runtime mapping from ONE actual native sample:
+    /// (this runtime microseconds, child runtime microseconds, kernel microseconds).
+    /// Both services must retain their original healthy WAL and an already durable
+    /// native epoch. This never creates, adopts or repairs either clock anchor.
+    ///
+    /// Metadata only, not authority or a lease: the composing owner must retain
+    /// BOTH actual runtimes, independently authorize their original identities and
+    /// full source unions under its writer, and resample on every effect/poll.
+    /// Neither runtime's logical epoch may be substituted for the other's. This
+    /// same-process API is NOT a cross-host clock mapping or a process-liveness
+    /// check; the embedding still owns supervision, cancellation and high-waters.
+    pub fn supervised_clock_pair(&self, child: &Self) -> Result<(u64, u64, u64)> {
+        let (boot, micros) = self.clock_sample()?;
+        Ok((
+            self.supervised_clock_at(&boot, micros)?,
+            child.supervised_clock_at(&boot, micros)?,
+            micros,
+        ))
+    }
+
+    fn supervised_clock_at(&self, boot: &str, micros: u64) -> Result<u64> {
         if !self.store.is_healthy() {
             return Err("runtime requires WAL recovery".into());
         }
@@ -187,12 +212,11 @@ impl RuntimeService {
             .clock_anchor
             .as_ref()
             .ok_or("runtime clock mapping missing")?;
-        let (boot, micros) = self.clock_sample()?;
-        let logical = anchor.at(&boot, micros)?;
+        let logical = anchor.at(boot, micros)?;
         if logical < self.state.runtime.time {
             return Err("supervised clock is behind durable runtime".into());
         }
-        Ok((logical, micros))
+        Ok(logical)
     }
 
     /// One kernel sample mapped through the already durable native epoch.
@@ -322,6 +346,9 @@ mod tests {
         (dir, setup)
     }
     include!("clock_process_tests.rs");
+    mod pair {
+        include!("clock_pair_tests.rs");
+    }
     #[test]
     fn same_boot_wal_recovery_preserves_epoch_and_elapsed_time() {
         let (dir, setup) = fixture("same-boot");
