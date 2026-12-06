@@ -60,9 +60,7 @@ final class NativeSpeechIngressTests: XCTestCase {
         let r = try s.reserveNativeSpeechIngress(token, expectedEpoch: s.workEpoch, turn: id)
         XCTAssertEqual(r.sequence, before + 1)
         XCTAssertEqual(try store.sequence, r.sequence + 1)
-        XCTAssertEqual(r.source, source)
-        XCTAssertEqual(r.logicalTime, 0)
-        XCTAssertEqual(r.correlationID, id)
+        XCTAssertEqual(r.source, source); XCTAssertEqual(r.logicalTime, 0); XCTAssertEqual(r.correlationID, id)
         XCTAssertTrue(s.drain().isEmpty)
         XCTAssertTrue(try ack(s, r))
         XCTAssertTrue(s.drain().isEmpty)
@@ -227,8 +225,7 @@ final class NativeSpeechIngressTests: XCTestCase {
             XCTAssertTrue(called); XCTAssertFalse(try ack(s, r))
             try s.localOperatorResetForNextConnection()
             let next = try setup(store)
-            XCTAssertGreaterThan(next.workEpoch, r.workEpoch)
-            XCTAssertGreaterThan(try store.sequence, r.sequence)
+            XCTAssertGreaterThan(next.workEpoch, r.workEpoch); XCTAssertGreaterThan(try store.sequence, r.sequence)
             try next.close()
         }
     }
@@ -288,8 +285,7 @@ final class NativeSpeechIngressTests: XCTestCase {
         }
         try start(s, t)
         XCTAssertTrue(rejected)
-        XCTAssertEqual(try store.sequence, before + 1)
-        let event = try XCTUnwrap(s.drain().first)
+        XCTAssertEqual(try store.sequence, before + 1); let event = try XCTUnwrap(s.drain().first)
         XCTAssertEqual(try SurfaceWire.decode(event, from: .surface)["body"]?["seq"], .unsigned(before))
         let r = try s.reserveNativeSpeechIngress(t, expectedEpoch: s.workEpoch, turn: id)
         XCTAssertEqual(r.sequence, before + 1)
