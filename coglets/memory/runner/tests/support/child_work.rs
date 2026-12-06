@@ -854,7 +854,7 @@ fn compiled_child_original_receipt_rechecks_current_authorities_without_wal_effe
                     .unwrap();
                 assert!(
                     f.store()
-                        .work_child_memory_receipt(&parent, &f.w, &next, true, &now)
+                        .work_child_memory_receipt(&parent, &f.w, &next, true, now)
                         .is_ok()
                 );
             }
@@ -886,7 +886,7 @@ fn compiled_child_original_receipt_rechecks_current_authorities_without_wal_effe
             for _ in 0..2 {
                 assert!(
                     f.store()
-                        .work_child_memory_receipt(&parent, &f.w, &request, true, &now)
+                        .work_child_memory_receipt(&parent, &f.w, &request, true, now)
                         .is_ok()
                 );
             }
@@ -946,7 +946,7 @@ fn compiled_child_receipt_insert_failure_never_reconciles_or_retries_uncertain_e
     f.db().execute_batch("DROP TRIGGER fail_receipt").unwrap();
     assert!(
         f.store()
-            .work_child_memory_receipt(&parent, &f.w, &request, true, &now)
+            .work_child_memory_receipt(&parent, &f.w, &request, true, now)
             .is_err()
     );
     assert!(
@@ -1029,9 +1029,7 @@ fn compiled_child_retained_runtime_owns_original_locks_and_rechecks_before_obser
             );
             assert!(
                 f.store()
-                    .work_child_memory_current_check(
-                        &mut owner, &parent, &f.w, &request, true, &now
-                    )
+                    .work_child_memory_current_check(&mut owner, &parent, &f.w, &request, true, now)
                     .is_ok()
             );
             match mode {
@@ -1072,7 +1070,7 @@ fn compiled_child_retained_runtime_owns_original_locks_and_rechecks_before_obser
             assert_eq!(
                 f.store()
                     .work_child_memory_current_check(
-                        &mut owner, &parent, &f.w, &request, true, &clock
+                        &mut owner, &parent, &f.w, &request, true, clock
                     )
                     .is_ok(),
                 mode == "valid",
