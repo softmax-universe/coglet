@@ -396,6 +396,18 @@
     "runtime-alias-write-ended-ticket",
     "runtime-alias-write-missing-ticket",
     "runtime-alias-write-read-only-actor",
-    "native-alias-pause-step-canonical-retry"
+    "native-alias-pause-step-canonical-retry",
+    "refusal-router-alias-pause-before-cutoff",
+    "refusal-router-alias-pause-cutoff",
+    "refusal-router-alias-pause-missing-clock",
+    "refusal-router-alias-read-before-cutoff",
+    "refusal-router-alias-read-cutoff",
+    "refusal-router-alias-read-missing-clock",
+    "refusal-router-alias-step-before-cutoff",
+    "refusal-router-alias-step-cutoff",
+    "refusal-router-alias-step-missing-clock",
+    "refusal-router-alias-write-before-cutoff",
+    "refusal-router-alias-write-cutoff",
+    "refusal-router-alias-write-missing-clock"
   ]
 }

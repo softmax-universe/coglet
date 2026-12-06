@@ -73,15 +73,29 @@ Seventeen further supplemental cases extend that runtime direction:
   two canonical receiver operations with four queued/applied audit records.
   Counter execution is native; publication provenance remains synthetic setup.
 
+Twelve additional `refusal-router-alias-*` vectors now exercise the ROUTER
+responder's own Session clock on both listeners. A feature-gated trusted-local
+MockHub constructor and equivalent reference adapter inject alias time independently
+of the Kernel authority clock (still valid at 1800000000). Defaults keep using
+system-clock Sessions. Each of read/write/pause/step is sent raw in the
+DEVICE-to-router direction at 1803513599, at 1803513600, and with unavailable
+time. Before cutoff the canonicalized alias reaches the normative wrong-direction
+`permission_denied`; at cutoff/unavailable time it receives `invalid_argument`.
+The SAME-ID canonical spelling then receives `permission_denied`, followed by a
+successful health operation on the SAME connection. Each refusal requires the
+whole canonical error object, terminal EOF and exact unchanged independently
+reopened all-table SQLite snapshot. The health control's exact durable metadata
+and final grants/enrollment are independently checked. These wrong-direction
+cases intentionally do NOT claim authorized manage execution, grant-generation
+or delegated-authority proof, WAL/native execution or Kernel sender dispatch.
+
 `removed-method-and-version-refusal` stays in `additional_pending`. The current
 typed removed-Git/cutoff refusals qualify those specific vectors, not the whole
-group. Still needed: router-responder dated-clock coverage and further delegated
-and grant-generation/expiry/revocation authority controls. Current debug.* names are
-temporary dated aliases, not unconditionally removed methods. The backend
-listeners still use system-clock Sessions; runtime responder fixture clock proof
-does not pretend to change their clock. This raw accepted-connection sender seam
+group. Still needed: further delegated and grant-generation/expiry/revocation
+authority controls. Current debug.* names are temporary dated aliases, not
+unconditionally removed methods. This raw accepted-connection sender seam
 does not qualify Kernel sender-policy dispatch, publication, crash, or native
-execution. The setup uses synthetic code/provenance and a synthetic state producer.
+execution. The runtime setup uses synthetic code/provenance and a synthetic state producer.
 
 Neither this tranche nor a passing implemented subset closes whole-card
 acceptance; the runner continues to return INCOMPLETE while any group is pending.

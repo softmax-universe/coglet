@@ -27,15 +27,18 @@ pub struct Reference {
 }
 impl Reference {
     pub async fn start() -> Result<Self> {
-        Self::configured(None).await
+        Self::configured(None, None).await
     }
     pub async fn with_operator(provisioning: Provisioning, executor: Executor) -> Result<Self> {
         if executor.key.public() != SecretKey::from_bytes(&[2; 32]).public() {
             return Err("executor identity differs from router endpoint".into());
         }
-        Self::configured(Some((provisioning, executor))).await
+        Self::configured(Some((provisioning, executor)), None).await
     }
-    async fn configured(operator: Option<(Provisioning, Executor)>) -> Result<Self> {
+    async fn configured(
+        operator: Option<(Provisioning, Executor)>,
+        session_clock: Option<Arc<dyn Fn() -> Option<u64> + Send + Sync>>,
+    ) -> Result<Self> {
         let state = tempfile::tempdir()?;
         #[cfg(unix)]
         {
@@ -81,9 +84,14 @@ impl Reference {
                         let sessions = active.clone();
                         let retirement = retirement.clone();
                         let local = server.id();
+                        let session_clock = session_clock.clone();
                         tasks.spawn(async move {
                             let Ok(Ok(connection)) = tokio::time::timeout(Duration::from_secs(5), incoming).await else { return };
-                            let Ok(session) = Session::new(connection.clone(), local, Role::Hub) else { return };
+                            let session = match session_clock {
+                                Some(clock) => Session::with_clock(connection.clone(), local, Role::Hub, clock),
+                                None => Session::new(connection.clone(), local, Role::Hub),
+                            };
+                            let Ok(session) = session else { return };
                             let peer = session.peer();
                             let Ok(token) = kernel.transport_connected(peer).await else { return };
                             sessions.lock().await.insert(peer, (token, session.clone(), connection));
@@ -128,6 +136,25 @@ pub enum Backend {
     Mock(MockHub),
 }
 impl Backend {
+    /// Local responder clock only; Kernel authorization remains at fixture time.
+    pub async fn with_session_clock(
+        clock: Arc<dyn Fn() -> Option<u64> + Send + Sync>,
+    ) -> Result<Self> {
+        match std::env::var("COGLET_FIXTURE_IMPLEMENTATION")?.as_str() {
+            "reference" => Ok(Self::Reference(
+                Reference::configured(None, Some(clock)).await?,
+            )),
+            "mock" => Ok(Self::Mock(
+                MockHub::with_session_clock(
+                    SecretKey::from_bytes(&[2; 32]),
+                    Arc::new(|| Some(1_800_000_000)),
+                    clock,
+                )
+                .await?,
+            )),
+            _ => Err("unknown router implementation".into()),
+        }
+    }
     pub async fn start() -> Result<Self> {
         match std::env::var("COGLET_FIXTURE_IMPLEMENTATION")?.as_str() {
             "reference" => Ok(Self::Reference(Reference::start().await?)),

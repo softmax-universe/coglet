@@ -15,6 +15,35 @@ import run_router2_conformance as gate
 
 
 class Router2GateTests(unittest.TestCase):
+    def test_router_responder_alias_matrix_is_exact_and_reproducible(self):
+        import importlib.util
+        from unittest.mock import patch
+        spec = importlib.util.spec_from_file_location('router_clock_inputs', HERE / 'generate_router2_router_clock_cases.py')
+        assert spec is not None and spec.loader is not None
+        model = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(model)
+        expected = {f'refusal-router-alias-{m}-{c}' for m in ('read', 'write', 'pause', 'step')
+                    for c in ('before-cutoff', 'cutoff', 'missing-clock')}
+        with tempfile.TemporaryDirectory(prefix='router-clock-reproduce-') as directory:
+            with patch.object(model, 'ROOT', Path(directory)):
+                names = model.generate()
+            self.assertEqual(set(names), expected)
+            for name in names:
+                relative = Path(f'conformance/hub2/{name}.json')
+                self.assertEqual((Path(directory) / relative).read_bytes(), (ROOT / relative).read_bytes())
+                body = json.loads((ROOT / relative).read_text())
+                self.assertEqual(len(body['steps']), 6)
+                first, canonical, health = (body['steps'][i]['send'] for i in (0, 2, 4))
+                self.assertEqual({**first, 'method': first['method'].replace('debug.', 'manage.')}, canonical)
+                self.assertEqual(body['steps'][1]['match']['error.code'],
+                                 'permission_denied' if name.endswith('before-cutoff') else 'invalid_argument')
+                self.assertEqual(body['steps'][3]['match']['error.code'], 'permission_denied')
+                self.assertEqual(health['method'], 'hub.health')
+                self.assertEqual(body['steps'][5]['match']['result'], {})
+        active, pending = gate.inventory()
+        self.assertTrue(expected <= set(active))
+        self.assertIn('removed-method-and-version-refusal', pending)
+
     def assert_method_refusal(self, body):
         request = body['steps'][-2]['send']
         self.assertEqual(body['steps'][-1], dict(match={
@@ -83,7 +112,7 @@ class Router2GateTests(unittest.TestCase):
 
     def test_full_legacy_inventory_and_explicit_pending(self):
         active, pending = gate.inventory()
-        self.assertEqual(len(active), 105)
+        self.assertEqual(len(active), 117)
         self.assertEqual(len(pending), 9)
         self.assertIn("original-actor-ticket-receipt-reopen", active)
         self.assertNotIn("original-actor-ticket-receipt-reopen", pending)

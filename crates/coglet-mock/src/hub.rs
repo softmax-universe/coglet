@@ -48,7 +48,18 @@ impl MockHub {
         key: SecretKey,
         clock: Arc<dyn Fn() -> Option<u64> + Send + Sync>,
     ) -> Result<Self> {
-        Self::configured(key, clock, None).await
+        Self::configured(key, clock, None, None).await
+    }
+
+    /// Test-only responder alias clock, independent of Kernel authority time.
+    /// The default listener continues to use the production system-clock Session.
+    #[cfg(feature = "test-controls")]
+    pub async fn with_session_clock(
+        key: SecretKey,
+        authority_clock: Arc<dyn Fn() -> Option<u64> + Send + Sync>,
+        session_clock: Arc<dyn Fn() -> Option<u64> + Send + Sync>,
+    ) -> Result<Self> {
+        Self::configured(key, authority_clock, None, Some(session_clock)).await
     }
 
     /// Explicit trusted-local saga configuration. The executor must use this
@@ -62,13 +73,14 @@ impl MockHub {
         if executor.key.public() != key.public() {
             return Err("executor identity differs from router endpoint".into());
         }
-        Self::configured(key, clock, Some((provisioning, executor))).await
+        Self::configured(key, clock, Some((provisioning, executor)), None).await
     }
 
     async fn configured(
         key: SecretKey,
         clock: Arc<dyn Fn() -> Option<u64> + Send + Sync>,
         operator: Option<(Provisioning, Executor)>,
+        session_clock: Option<Arc<dyn Fn() -> Option<u64> + Send + Sync>>,
     ) -> Result<Self> {
         let state = tempfile::tempdir()?;
         #[cfg(unix)]
@@ -118,9 +130,13 @@ impl MockHub {
                         let active = active.clone();
                         let retirement = retirement.clone();
                         let local = server.id();
+                        let session_clock = session_clock.clone();
                         tasks.spawn(async move {
                             if let Ok(Ok(connection)) = tokio::time::timeout(Duration::from_secs(10), incoming).await
-                                && let Ok(session) = Session::new(connection.clone(), local, Role::Hub) {
+                                && let Ok(session) = match session_clock {
+                                    Some(clock) => Session::with_clock(connection.clone(), local, Role::Hub, clock),
+                                    None => Session::new(connection.clone(), local, Role::Hub),
+                                } {
                                 let peer = session.peer();
                                 if let Ok(token) = kernel.transport_connected(peer).await {
                                     active.lock().await.insert(peer, (token, session.clone(), connection));

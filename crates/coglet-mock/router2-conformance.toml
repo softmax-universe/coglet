@@ -328,6 +328,43 @@ COGLET_FIXTURE_IMPLEMENTATION = "reference"
 [implementations.fixtures."hub2.native-alias-pause-step-canonical-retry".env]
 COGLET_FIXTURE_IMPLEMENTATION = "reference"
 
+
+[implementations.fixtures."hub2.refusal-router-alias-pause-before-cutoff".env]
+COGLET_FIXTURE_IMPLEMENTATION = "reference"
+
+[implementations.fixtures."hub2.refusal-router-alias-pause-cutoff".env]
+COGLET_FIXTURE_IMPLEMENTATION = "reference"
+
+[implementations.fixtures."hub2.refusal-router-alias-pause-missing-clock".env]
+COGLET_FIXTURE_IMPLEMENTATION = "reference"
+
+[implementations.fixtures."hub2.refusal-router-alias-read-before-cutoff".env]
+COGLET_FIXTURE_IMPLEMENTATION = "reference"
+
+[implementations.fixtures."hub2.refusal-router-alias-read-cutoff".env]
+COGLET_FIXTURE_IMPLEMENTATION = "reference"
+
+[implementations.fixtures."hub2.refusal-router-alias-read-missing-clock".env]
+COGLET_FIXTURE_IMPLEMENTATION = "reference"
+
+[implementations.fixtures."hub2.refusal-router-alias-step-before-cutoff".env]
+COGLET_FIXTURE_IMPLEMENTATION = "reference"
+
+[implementations.fixtures."hub2.refusal-router-alias-step-cutoff".env]
+COGLET_FIXTURE_IMPLEMENTATION = "reference"
+
+[implementations.fixtures."hub2.refusal-router-alias-step-missing-clock".env]
+COGLET_FIXTURE_IMPLEMENTATION = "reference"
+
+[implementations.fixtures."hub2.refusal-router-alias-write-before-cutoff".env]
+COGLET_FIXTURE_IMPLEMENTATION = "reference"
+
+[implementations.fixtures."hub2.refusal-router-alias-write-cutoff".env]
+COGLET_FIXTURE_IMPLEMENTATION = "reference"
+
+[implementations.fixtures."hub2.refusal-router-alias-write-missing-clock".env]
+COGLET_FIXTURE_IMPLEMENTATION = "reference"
+
 [[implementations]]
 name = "router2-mock"
 suites = ["hub2"]
@@ -648,4 +685,39 @@ COGLET_FIXTURE_IMPLEMENTATION = "mock"
 COGLET_FIXTURE_IMPLEMENTATION = "mock"
 
 [implementations.fixtures."hub2.native-alias-pause-step-canonical-retry".env]
+COGLET_FIXTURE_IMPLEMENTATION = "mock"
+[implementations.fixtures."hub2.refusal-router-alias-pause-before-cutoff".env]
+COGLET_FIXTURE_IMPLEMENTATION = "mock"
+
+[implementations.fixtures."hub2.refusal-router-alias-pause-cutoff".env]
+COGLET_FIXTURE_IMPLEMENTATION = "mock"
+
+[implementations.fixtures."hub2.refusal-router-alias-pause-missing-clock".env]
+COGLET_FIXTURE_IMPLEMENTATION = "mock"
+
+[implementations.fixtures."hub2.refusal-router-alias-read-before-cutoff".env]
+COGLET_FIXTURE_IMPLEMENTATION = "mock"
+
+[implementations.fixtures."hub2.refusal-router-alias-read-cutoff".env]
+COGLET_FIXTURE_IMPLEMENTATION = "mock"
+
+[implementations.fixtures."hub2.refusal-router-alias-read-missing-clock".env]
+COGLET_FIXTURE_IMPLEMENTATION = "mock"
+
+[implementations.fixtures."hub2.refusal-router-alias-step-before-cutoff".env]
+COGLET_FIXTURE_IMPLEMENTATION = "mock"
+
+[implementations.fixtures."hub2.refusal-router-alias-step-cutoff".env]
+COGLET_FIXTURE_IMPLEMENTATION = "mock"
+
+[implementations.fixtures."hub2.refusal-router-alias-step-missing-clock".env]
+COGLET_FIXTURE_IMPLEMENTATION = "mock"
+
+[implementations.fixtures."hub2.refusal-router-alias-write-before-cutoff".env]
+COGLET_FIXTURE_IMPLEMENTATION = "mock"
+
+[implementations.fixtures."hub2.refusal-router-alias-write-cutoff".env]
+COGLET_FIXTURE_IMPLEMENTATION = "mock"
+
+[implementations.fixtures."hub2.refusal-router-alias-write-missing-clock".env]
 COGLET_FIXTURE_IMPLEMENTATION = "mock"

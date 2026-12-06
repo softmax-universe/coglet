@@ -42,6 +42,7 @@ const VERSION_CASES: &[&str] = &[
 fn supported(case: &str) -> bool {
     VERSION_CASES.contains(&case)
         || (case.starts_with("refusal-removed-") && case.contains("-git-"))
+        || case.starts_with("refusal-router-alias-")
 }
 
 fn pre_enrolled(case: &str) -> bool {
@@ -174,7 +175,22 @@ async fn main() -> Result<()> {
     let fixture: Value =
         serde_json::from_slice(&std::fs::read(format!("conformance/hub2/{case}.json"))?)?;
     let steps = fixture["steps"].as_array().ok_or("bad steps")?;
-    let router = Backend::start().await?;
+    // Trusted local responder time, never read from requester fields. Keep
+    // Kernel authorization at valid 1_800_000_000 independently of this clock.
+    let router = if case.starts_with("refusal-router-alias-") {
+        let now = if case.ends_with("-before-cutoff") {
+            Some(1_803_513_599)
+        } else if case.ends_with("-cutoff") {
+            Some(1_803_513_600)
+        } else if case.ends_with("-missing-clock") {
+            None
+        } else {
+            return Err("unknown router alias clock".into());
+        };
+        Backend::with_session_clock(std::sync::Arc::new(move || now)).await?
+    } else {
+        Backend::start().await?
+    };
     let device = Endpoint::builder(presets::Minimal)
         .secret_key(SecretKey::from_bytes(&[3; 32]))
         .bind()
