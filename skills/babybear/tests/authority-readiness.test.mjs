@@ -68,3 +68,17 @@ test('failure in either receipt field cannot seed discovery provenance', async (
   const f = fixture({ 'asana.search': { status: 'completed', state: 'failed', items: [{ id: 'cached' }] } });
   assert.equal((await f.episode.run(function* () { yield act('asana.search'); })).status, 'tool_failed');
 });
+test('queued transition setup is not spoken as registered or scheduled', async () => {
+  const then = { tool: 'watch.notify', args: { body: 'Washer finished.' } };
+  const f = fixture({ 'ha.search': { items: [{ id: 'sensor.washer' }] }, 'when': { status: 'queued' }, 'watch.notify': {} },
+    { watchRequested: true, effects: [{ tool: 'when', args: { to: 'off', then },
+      selection: { tool: 'ha.search', args: { query: 'washer' } } }] });
+  const result = await f.episode.run(function* () {
+    yield act('ha.search', { query: 'washer' });
+    yield act('when', { entity: 'sensor.washer', to: 'off', then });
+    return { spoken: 'You felt it.', status: 'completed' };
+  });
+  assert.equal(result.status, 'queued');
+  assert.match(result.spoken, /setup is queued.*registration.*unconfirmed/i);
+  assert.doesNotMatch(result.spoken, /is scheduled|you felt/i);
+});

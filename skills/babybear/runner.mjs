@@ -169,9 +169,9 @@ export function createEpisode({ surface, request, grants, call, maxSteps = 40 })
     if (normalizeReceipt(tool, result) === 'failed') refuse('tool_failed');
     if (discovery[tool]) {
       // A partial/pending discovery response is not an observed ID inventory.
-      if (result?.suspended === true || ((result?.status ?? result?.state) !== undefined &&
-          normalizeReceipt(tool, result) !== 'completed')) refuse('tool_pending');
       if (!Array.isArray(result?.items)) refuse('invalid_result');
+      if (result.suspended === true || ((Object.hasOwn(result, 'status') || Object.hasOwn(result, 'state')) &&
+          normalizeReceipt(tool, result) !== 'completed')) refuse('tool_pending');
       for (const item of result.items) {
         if (typeof item?.id !== 'string' || !item.id) refuse('invalid_result');
         seen.set(`${discovery[tool]}:${item.id}`, { tool, args: copy(args) });
@@ -207,8 +207,10 @@ export function createEpisode({ surface, request, grants, call, maxSteps = 40 })
     // Receipt reporting is runner-owned; a strategy cannot turn a queued
     // haptic into "you felt it", nor a pending display into "you saw it".
     if (last) {
-      const spoken = last.tool === 'when' ? (['scheduled', 'queued'].includes(last.status)
-        ? 'The wrist notification is scheduled; no tap is confirmed.' : 'The transition watch setup is unconfirmed; no tap is confirmed.')
+      const spoken = last.tool === 'when' ? (last.status === 'scheduled'
+        ? 'The wrist notification is scheduled; no tap is confirmed.' : last.status === 'queued'
+          ? 'The transition watch setup is queued; registration and any tap are unconfirmed.'
+          : 'The transition watch setup is unconfirmed; no tap is confirmed.')
         : last.tool === 'assets.show' ? (last.status === 'completed' ? 'The asset is displayed.' : 'The display request is queued or unconfirmed.')
         : ['watch.notify', 'ios.haptics.play'].includes(last.tool) ? 'The wrist request was sent or queued; no tap is confirmed.'
         : sends.has(last.tool) ? (last.status === 'delivered' ? 'The reply was delivered.' : last.status === 'sent' ? 'The reply was sent; delivery is unconfirmed.' : 'Reply delivery is queued or unconfirmed.')

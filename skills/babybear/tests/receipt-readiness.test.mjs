@@ -43,7 +43,7 @@ for (const status of ['pending', 'running', 'queued', 'unknown', undefined]) {
   });
 }
 for (const tool of ['asana.search', 'assets.search', 'ha.search', 'email.search', 'displays.list']) {
-  for (const receipt of [{ status: 'pending' }, { suspended: true }, { status: 'completed', suspended: true }]) test(`unready discovery ${tool} ${JSON.stringify(receipt)} does not seed provenance`, async () => {
+  for (const receipt of [{ status: 'pending' }, { suspended: true }, { status: 'completed', suspended: true }, { status: null }, { state: null }, { status: undefined }]) test(`unready discovery ${tool} ${JSON.stringify(receipt)} does not seed provenance`, async () => {
     const f = fixture({ [tool]: { ...receipt, items: [{ id: 'unconfirmed-id' }] } });
     const result = await f.episode.run(function* () { yield act(tool); return { status: 'completed' }; });
     assert.equal(result.status, 'tool_pending');
