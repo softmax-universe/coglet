@@ -4,6 +4,7 @@ use super::*;
 mod capacity;
 mod exclusive;
 mod faults;
+mod lifecycle;
 use crate::{Kernel, operator::service::Service};
 use coglet_proto::{
     signing,

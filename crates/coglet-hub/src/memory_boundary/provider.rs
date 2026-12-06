@@ -6,6 +6,7 @@
 //! Run on ONE bounded blocking worker, retaining capacity until this call and all
 //! fd/buffer destructors return. Secret lookup is outside every Store writer.
 #![allow(dead_code)] // Unwired until the remaining installed authority is qualified.
+mod driver;
 use super::{publication::authorize_in, *};
 use crate::operator::service::CurrentSession;
 use coglet_llm::{
@@ -219,6 +220,27 @@ fn run(
     clock: &dyn Fn() -> Option<u64>,
 ) -> std::result::Result<Outcome, RunError> {
     let _slot = capacity.slots.try_acquire().map_err(not_claimed)?;
+    execute(
+        store, session, witness, intent, call, config, secrets, control, authority, clock,
+    )
+}
+
+/// Synchronous core. Call only while the owning service's admission slot and
+/// exclusive invocation resources remain retained. The driver owns both before
+/// spawning; the borrowed convenience wrapper above reserves before entry.
+#[allow(clippy::too_many_arguments)]
+fn execute(
+    store: &mut Store,
+    session: &CurrentSession,
+    witness: &Witness,
+    intent: &Intent,
+    call: &Call,
+    config: HttpConfig,
+    secrets: &mut impl SecretStore,
+    control: &Control<'_>,
+    authority: &mut impl RemainingAuthority,
+    clock: &dyn Fn() -> Option<u64>,
+) -> std::result::Result<Outcome, RunError> {
     control.check().map_err(not_claimed)?;
     if call.coglet != witness.target
         || call.request["correlation_id"] != intent.id
