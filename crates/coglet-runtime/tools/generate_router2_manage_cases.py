@@ -187,6 +187,9 @@ def generate():
     add('manage-read-revoked-grant',
         'After a durable higher-generation tombstone of manage.read, a previously valid scoped ticket is permission_denied on the live link; unrevoked hub.status still works.',
         [send(read(65, TARGET, T66)), match(error(65, 'permission_denied'))] + status_ok(66, ACTOR, None), baseline)
+    add('manage-read-revoked-delegation',
+        'After the installed delegation is durably revoked, a previously valid scoped manage.read AND the legitimate actor hub.status are permission_denied on the live link (the same fixture without revocation passes in manage-read-scoped-allowed / manage-status-scoped-allowed); unchanged state.',
+        [send(read(67, TARGET, T66)), match(error(67, 'permission_denied'))] + [send(status(68, ACTOR, None)), match(error(68, 'permission_denied'))], baseline)
     add('manage-read-missing-ticket', 'Omitting the ticket selects only absent non-ticket authority.',
         [send(read(43, TARGET)), match(error(43, 'permission_denied'))] + quiescent_read(54), baseline)
     add('manage-read-grant-is-not-write',

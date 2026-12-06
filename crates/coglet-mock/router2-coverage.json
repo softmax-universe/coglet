@@ -411,6 +411,7 @@
     "refusal-router-alias-write-missing-clock",
     "manage-read-expired-scope",
     "manage-read-stale-generation-scope",
-    "manage-read-revoked-grant"
+    "manage-read-revoked-grant",
+    "manage-read-revoked-delegation"
   ]
 }

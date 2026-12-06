@@ -42,6 +42,7 @@ const CASES: &[&str] = &[
     "manage-read-expired-scope",
     "manage-read-stale-generation-scope",
     "manage-read-revoked-grant",
+    "manage-read-revoked-delegation",
     "manage-read-grant-is-not-write",
     "manage-write-stale-snapshot",
     "manage-status-scoped-allowed",
@@ -393,6 +394,11 @@ async fn main() -> Result<(), Error> {
         let tx = db.transaction_with_behavior(rusqlite::TransactionBehavior::Immediate)?;
         Authority::revoke_grant_in(&tx, hub, "manage.read", Some(&target), 8)?;
         tx.commit()?;
+    }
+    if case == "manage-read-revoked-delegation" {
+        // Real durable delegation tombstone through the authority API after
+        // install; the live handler's runtime boundary must refuse on its next check.
+        Authority::open(&authority_path)?.revoke_delegation(hub, &target)?;
     }
     let original_wal = root
         .path()

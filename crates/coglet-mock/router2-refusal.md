@@ -97,8 +97,11 @@ control read/status on the same link. Expired scope: genuinely provisioned with 
 own expiry equal to the authority time. Stale generation: provisioned at
 generation 6 against pinned 7. Revoked grant: a durable tombstone at generation 8
 is committed through `Authority::revoke_grant_in` after install, with the live
-handler refusing on its next check. Delegation revocation and delegated-signer
-controls are still not covered.
+handler refusing on its next check. Delegation revocation is covered by
+`manage-read-revoked-delegation`: a durable `Authority::revoke_delegation` after install makes both a previously valid
+scoped manage.read and the legitimate actor's hub.status `permission_denied` on the live link (every method
+rides the runtime boundary's delegation check), with the WAL independently verified unchanged; a mutant without the
+revocation fails on both backends. Delegated-signer controls are still not covered.
 
 `removed-method-and-version-refusal` stays in `additional_pending`. The current
 typed removed-Git/cutoff refusals qualify those specific vectors, not the whole

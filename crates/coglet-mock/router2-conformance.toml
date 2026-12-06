@@ -141,6 +141,9 @@ COGLET_FIXTURE_IMPLEMENTATION = "reference"
 [implementations.fixtures."hub2.manage-read-revoked-grant".env]
 COGLET_FIXTURE_IMPLEMENTATION = "reference"
 
+[implementations.fixtures."hub2.manage-read-revoked-delegation".env]
+COGLET_FIXTURE_IMPLEMENTATION = "reference"
+
 [implementations.fixtures."hub2.manage-read-grant-is-not-write".env]
 COGLET_FIXTURE_IMPLEMENTATION = "reference"
 
@@ -513,6 +516,9 @@ COGLET_FIXTURE_IMPLEMENTATION = "mock"
 COGLET_FIXTURE_IMPLEMENTATION = "mock"
 
 [implementations.fixtures."hub2.manage-read-revoked-grant".env]
+COGLET_FIXTURE_IMPLEMENTATION = "mock"
+
+[implementations.fixtures."hub2.manage-read-revoked-delegation".env]
 COGLET_FIXTURE_IMPLEMENTATION = "mock"
 
 [implementations.fixtures."hub2.manage-read-grant-is-not-write".env]
