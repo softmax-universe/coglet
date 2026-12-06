@@ -45,7 +45,14 @@ any runtime or provider invocation.
 Every private history/capsule/WAL read, preparation, begin, actual guest step,
 completion, provider poll and return publication must recheck the original parent
 and independently current child plus full dependency union in the same owning
-writer transaction. Preserve each target's own manifest, Session history and WAL
+writer transaction. For a NEW command over completely finished historical epochs,
+"original parent" means this new operation's parent: historical parents, deadlines
+and Write grants remain immutable evidence, not perpetual permission leases.
+Current new-parent authority plus the independently authenticated original child
+must authorize the entire retained Query union before any historical read. A
+pending, begun, aborted or uncertain old operation cannot enter this continuation.
+Cancellation does not erase a completed historical effect or authorize its replay.
+Preserve each target's own manifest, Session history and WAL
 locks. Parent cancellation, expiry, link/config retirement, grant revocation or
 clock rollback refuses further effects/disclosure. The parent receiving-runtime
 logical deadline is immutable; child absolute Unix deadline and child-runtime
@@ -69,8 +76,14 @@ unsafe Store callbacks are restricted to the reviewed embedding and are NOT
 execution receipts. The compiled entry returns only `()`; its typed remember planner emits exactly
 one write and NO query. Raw public capsule/runtime/materialization/session entry
 points conservatively reject child-owned targets, even with valid child grants.
-Only combined transaction-local helpers may enter that custody. Existing Session
-continuation, authenticated child receipts and installed routing remain unqualified.
+Only combined transaction-local helpers may enter that custody. A local
+recall/ask continuation now validates query-shaped completed original Session
+history and full compiled WAL replay under both NEW operation Witnesses. Its
+read-only history loading, derivation and new actor admission share ONE writer;
+there is no persisted planning-only credential or check/admit gap. Existing
+WALs/code/seed are unchanged, and the next epoch uses a fresh exclusive WAL.
+Write-only remember history, aborted history, authenticated child receipts and
+installed routing remain unqualified. The compiled continuation returns only `()`.
 Parent and child logical epochs/deadlines remain independent. Both Witnesses
 must use ONE trusted Unix observation at the sole Store/Authority receiver per
 sample: its pre-existing global Unix high-water cannot accept separate wall-clock

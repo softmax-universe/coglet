@@ -365,6 +365,26 @@ pub(crate) fn history_tx(
     now: Option<u64>,
 ) -> Result<Vec<CompletedEpoch>> {
     refuse_child_target(tx, &w.target)?;
+    combined_history_tx(tx, w, r, now)
+}
+
+// ONLY the combined child owner may bypass the public target fence, while
+// retaining fresh current union authority and exact completed-head checks.
+pub(crate) fn combined_check_tx(
+    tx: &Transaction<'_>,
+    w: &Witness,
+    r: &SessionRequest,
+    now: Option<u64>,
+) -> Result<()> {
+    fresh(tx, w, r, now).map(|_| ())
+}
+
+pub(crate) fn combined_history_tx(
+    tx: &Transaction<'_>,
+    w: &Witness,
+    r: &SessionRequest,
+    now: Option<u64>,
+) -> Result<Vec<CompletedEpoch>> {
     let current = fresh(tx, w, r, now)?;
     completed_tx(tx, w, &current)
 }

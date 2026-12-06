@@ -1,6 +1,8 @@
 //! Real compiled child execution over already-received synthetic Work custody.
 //! No transport authentication, private provider, native fast-loop or hosted proof.
 use super::*;
+#[path = "child_continuation.rs"]
+mod continuation;
 use coglet_hub::work_router::{MemoryChildClock, WorkRole};
 use coglet_memory_runner::{
     ActorWriteInput,

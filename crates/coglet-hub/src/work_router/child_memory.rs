@@ -2,6 +2,7 @@
 //! Local runtime boundaries exist; no private-data handoff/provider/Work-success API.
 //! No configuration or installed serving path calls this opt-in Store API yet.
 use super::*;
+mod continuation;
 mod execution;
 
 /// Independent trusted receiving-runtime observations. Neither epoch is derived
@@ -244,61 +245,11 @@ impl Store {
         let tx = self
             .db
             .transaction_with_behavior(TransactionBehavior::Immediate)?;
-        let first = clock();
-        let (item, link) = gate(&tx, parent, child, request, authority, first)?;
-        if item.state != "claimed" || item.attempted {
-            return Err(Error::Denied);
-        }
-        let id = field(request, "request")?;
-        // No retry/adoption of an independently admitted original child command.
-        let exists: bool = tx.query_row("SELECT EXISTS(SELECT 1 FROM scoped_memory_intents WHERE target=?1 AND key=?2) OR EXISTS(SELECT 1 FROM work_memory_attempts_v1 WHERE target=?1 AND operation=?2)", params![child.target,plan.intent.id], |r|r.get(0))?;
-        if exists {
-            return Err(Error::Denied);
-        }
-        let binding = serde_json::to_string(&Binding {
-            request: request.clone(),
-            link,
-            parent: WitnessPin::of(parent),
-            child: WitnessPin::of(child),
-            plan: plan.clone(),
-        })?;
-        if binding.len() > MAX_BINDING_BYTES {
-            return Err(Error::Full);
-        }
-        let (count,bytes):(i64,i64) = tx.query_row("SELECT COUNT(*),COALESCE(SUM(length(CAST(body AS BLOB))),0) FROM work_memory_children_v1", [], |r|Ok((r.get(0)?,r.get(1)?)))?;
-        if count >= MAX_ITEMS || bytes < 0 || bytes > MAX_METADATA_BYTES - binding.len() as i64 {
-            return Err(Error::Full);
-        }
-        one(tx.execute(
-            "INSERT INTO work_memory_children_v1 VALUES(?1,?2,?3,?4)",
-            params![id, child.target, plan.intent.id, binding],
-        )?)?;
-        execution::clocks(&tx, request, plan, first, true)?;
-        let receipts = memory::actor_session::admit_records_tx(
-            &tx,
-            child,
-            &plan.intent,
-            &plan.session,
-            command,
-            &plan.writes,
-            &plan.imported,
-            &plan.dependencies,
-            first.unix_s,
+        let (attempt, receipts) = admit_tx(
+            &tx, parent, child, request, plan, command, authority, &clock,
         )?;
-        one(tx.execute("UPDATE work_router_items SET state='assigned',attempted=1 WHERE role='executor' AND request=?1 AND state='claimed' AND attempted=0",[id])?)?;
-        audit(
-            &tx,
-            json!({"method":"work.child.memory.admit","request":id,"target":child.target,"operation_id":plan.intent.id,"outcome":"admitted"}),
-        )?;
-        retained(&tx, parent, child, request, authority, clock())?;
         tx.commit()?;
-        Ok((
-            MemoryChildAttempt {
-                request: id.into(),
-                binding,
-            },
-            receipts,
-        ))
+        Ok((attempt, receipts))
     }
     /// Current metadata-only check; never returns private bytes or reusable grant.
     pub fn work_child_memory_check(
@@ -353,4 +304,75 @@ impl Store {
         tx.commit()?;
         Ok(MemoryChildExecution { attempt })
     }
+}
+#[allow(clippy::too_many_arguments)]
+fn admit_tx(
+    tx: &Transaction<'_>,
+    parent: &Witness,
+    child: &Witness,
+    request: &Value,
+    plan: &MemoryChildPlan,
+    command: &[u8],
+    authority: bool,
+    clock: &impl Fn() -> MemoryChildClock,
+) -> Result<(MemoryChildAttempt, Vec<WriteReceipt>)> {
+    shape(request, plan)?;
+    let first = clock();
+    let (item, link) = gate(tx, parent, child, request, authority, first)?;
+    if item.state != "claimed" || item.attempted {
+        return Err(Error::Denied);
+    }
+    let id = field(request, "request")?;
+    // No retry/adoption of an independently admitted original child command.
+    let exists: bool = tx.query_row("SELECT EXISTS(SELECT 1 FROM scoped_memory_intents WHERE target=?1 AND key=?2) OR EXISTS(SELECT 1 FROM work_memory_attempts_v1 WHERE target=?1 AND operation=?2)", params![child.target,plan.intent.id], |r|r.get(0))?;
+    if exists {
+        return Err(Error::Denied);
+    }
+    let binding = serde_json::to_string(&Binding {
+        request: request.clone(),
+        link,
+        parent: WitnessPin::of(parent),
+        child: WitnessPin::of(child),
+        plan: plan.clone(),
+    })?;
+    if binding.len() > MAX_BINDING_BYTES {
+        return Err(Error::Full);
+    }
+    let (count, bytes): (i64, i64) = tx.query_row(
+        "SELECT COUNT(*),COALESCE(SUM(length(CAST(body AS BLOB))),0) FROM work_memory_children_v1",
+        [],
+        |r| Ok((r.get(0)?, r.get(1)?)),
+    )?;
+    if count >= MAX_ITEMS || bytes < 0 || bytes > MAX_METADATA_BYTES - binding.len() as i64 {
+        return Err(Error::Full);
+    }
+    one(tx.execute(
+        "INSERT INTO work_memory_children_v1 VALUES(?1,?2,?3,?4)",
+        params![id, child.target, plan.intent.id, binding],
+    )?)?;
+    execution::clocks(tx, request, plan, first, true)?;
+    let receipts = memory::actor_session::admit_records_tx(
+        tx,
+        child,
+        &plan.intent,
+        &plan.session,
+        command,
+        &plan.writes,
+        &plan.imported,
+        &plan.dependencies,
+        first.unix_s,
+    )?;
+    one(tx.execute("UPDATE work_router_items SET state='assigned',attempted=1 WHERE role='executor' AND request=?1 AND state='claimed' AND attempted=0",[id])?)?;
+    audit(
+        tx,
+        json!({"method":"work.child.memory.admit","request":id,"target":child.target,"operation_id":plan.intent.id,"outcome":"admitted"}),
+    )?;
+    retained(tx, parent, child, request, authority, clock())?;
+    Ok((
+        MemoryChildAttempt {
+            request: id.into(),
+            binding,
+        },
+        receipts,
+    ))
 }
