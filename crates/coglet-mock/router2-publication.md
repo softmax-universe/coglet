@@ -106,7 +106,7 @@ All three inbox deliveries remain applied. Real original-ID `hub.receipt`
 queries and identical mutation retries must reconcile those exact terminal
 receipts without appending one byte to the original device WAL, including the
 trapping turn. The admitted wall budget and all existing fixture deadlines are
-unchanged; only the three additional exact method grants/delegation entries are
+unchanged; only the four additional exact method grants/delegation entries are
 provisioned for this protected fixture (dev installed fixtures are unchanged).
 
 Public `device/` outputs retain a pre-wake original WAL prefix, the complete
@@ -121,11 +121,35 @@ SHA-256 snapshots with the complete unchanged signed code tree. Native
 trap call must specifically fail at native replay step two. In-memory corruption
 controls operate on actual exported evidence, never manufactured executions.
 
+The receiving enrolled encrypted Session now acquires each public ABI 0.1
+record using the existing granted `manage.read @step/<n>` method, in bounded
+16-KiB chunks. Before each record, the same link must refuse an ungranted foreign
+actor with the exact canonical non-disclosing error; the authorized read then
+succeeds. Every acquired byte must equal the corresponding original-WAL record,
+including the trapped host-call observation. Native replay consumes these actual
+acquired records, not a separately constructed journal. Every read/refusal must
+leave the original WAL byte-identical; all device SQL tables must remain unchanged.
+No extra trace RPC, invented signed export, rewriter or compiler is used.
+
+The independent observer checks complete successful/failed receipts, retained
+intent/scope, outer step results, trace binding, and every audit provenance field
+against the original step and independently recomputed filesystem hashes. It also
+checks immutable operations, terminal receipts, message custody, audit prefixes
+and queued membership across every original WAL frame, not only the final state.
+Controls on actual evidence must reach the intended semantic rejection: wake and
+call controls invoke the exact shared semantic validator directly so a stale
+checksum or duplicated-journal mismatch cannot mask a missing semantic assertion.
+Separate intermediate-frame controls reject damage healed in the final snapshot.
+Acquisition controls check disclosure, scope, offset, text, snapshot and EOF.
+Synthetic parser unit fixtures are explicitly not native execution evidence.
+
 This advances from local-artifact replay to actual device-wire/WAL composition
-on the executing architecture. It remains a trusted-local read of the original
-WAL, **not authenticated remote trace acquisition**, paired ARM execution,
-installed promotion, daemon crash recovery or full original-group acceptance.
-No old Git/debug method is restored and no production/kernel ownership changes.
+and enrolled-Session public record acquisition on the executing architecture.
+It is not a standalone authenticated/signed trace archive, private/ABI 1.2 export
+qualification, paired ARM execution, installed promotion, daemon crash recovery
+or full original-group acceptance. No acceptance identities or pending-group
+mappings change. No old Git/debug method is restored and no production/kernel
+ownership changes.
 
 ## Substitution refusals
 

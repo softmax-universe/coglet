@@ -1,9 +1,12 @@
 //! Actual device mutations and original WAL, not the separate local replay.
 //! The enrolled router Session is a trusted-local raw sender, not Kernel relay
-//! policy or authenticated remote trace acquisition. Both listeners use this
+//! policy or a standalone signed trace export. Granted manage.read acquires the
+//! public records over that Session before native replay. Both listeners use this
 //! identical operation schedule after the neutral deploy has completed.
 use super::*;
 use coglet_runtime::{NativeEngine, Runtime};
+#[path = "router2_publication_acquire.rs"]
+mod acquire;
 
 fn save(out: &Path, name: &str, value: &Value) {
     std::fs::write(out.join(name), serde_json::to_vec(value).unwrap()).unwrap();
@@ -37,21 +40,28 @@ fn terminal_state(req: &Value) -> &'static str {
     }
 }
 
+fn expected_receipt(req: &Value) -> Value {
+    let id = req["correlation_id"].as_str().unwrap();
+    let byte = u8::from_str_radix(&id[..2], 16).unwrap();
+    let guest_step = if byte == 0xb0 { 0 } else { (byte - 0xb1) / 2 };
+    let failed = terminal_state(req) == "failed";
+    let step = if req["method"] == "hub.inbox" {
+        guest_step.saturating_sub(1)
+    } else {
+        guest_step
+    };
+    json!({"operation_id":id,"state":terminal_state(req),
+        "step":(!failed).then_some(step),"error":failed.then(||
+        json!({"code":"unavailable","message":"unavailable","retryable":false}))})
+}
+
 async fn mutation(session: &Session, req: &Value, wire: &mut Vec<Value>, out: &Path) -> Value {
     let mut result = exchange(session, req, wire, out).await;
     let deadline = tokio::time::Instant::now() + Duration::from_secs(15);
     loop {
         let receipt = result.get("receipt").unwrap_or(&result);
         if receipt["state"] != "queued" {
-            assert_eq!(receipt["operation_id"], req["correlation_id"]);
-            assert_eq!(receipt["state"], terminal_state(req), "{result}");
-            if terminal_state(req) == "failed" {
-                assert_eq!(
-                    receipt,
-                    &json!({"operation_id":req["correlation_id"],"state":"failed","step":null,
-                    "error":{"code":"unavailable","message":"unavailable","retryable":false}})
-                );
-            }
+            assert_eq!(*receipt, expected_receipt(req), "{result}");
             return result;
         }
         assert!(
@@ -151,10 +161,16 @@ pub async fn verify(
             json!({"operation_id":req["correlation_id"]}),
         );
         let receipt = exchange(session, &poll, &mut wire, &out).await;
-        assert_eq!(receipt["state"], terminal_state(req));
-        assert_eq!(receipt["operation_id"], req["correlation_id"]);
+        assert_eq!(receipt, expected_receipt(req));
         let retry = exchange(session, req, &mut wire, &out).await;
-        assert_eq!(retry.get("receipt").unwrap_or(&retry), &receipt);
+        let expected = if req["method"] == "manage.step" {
+            let byte =
+                u8::from_str_radix(&req["correlation_id"].as_str().unwrap()[..2], 16).unwrap();
+            json!({"step":(byte-0xb2)/2,"receipt":receipt})
+        } else {
+            receipt
+        };
+        assert_eq!(retry, expected);
         assert_eq!(
             std::fs::read(&wal).unwrap(),
             original,
@@ -189,6 +205,61 @@ pub async fn verify(
         for (name, bytes) in files {
             assert_eq!(record["output_files"][format!("/code/{name}")], *bytes);
         }
+        let receiver = &last["receiver"];
+        for req in &mutations[2 * step..2 * step + 2] {
+            let id = req["correlation_id"].as_str().unwrap();
+            let saved = &receiver["operations"][id];
+            let is_step = req["method"] == "manage.step";
+            let actor = if is_step {
+                &req["context"]["actor"]
+            } else {
+                &req["params"]["actor"]
+            };
+            assert_eq!(saved["request"], *req);
+            assert_eq!(
+                saved["scope"],
+                json!({"actor":actor,"method":req["method"]})
+            );
+            assert_eq!(saved["intent"], hash(&coglet_proto::wire::encode(&json!({
+                "method":req["method"],"target":target,"params":req["params"],"context":req["context"]
+            })).unwrap()));
+            assert_eq!(saved["receipt"], expected_receipt(req));
+            assert_eq!(
+                saved["response"],
+                if is_step {
+                    json!({"step":step,"receipt":expected_receipt(req)})
+                } else {
+                    Value::Null
+                }
+            );
+            let audit: Vec<Value> = receiver["audit"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .filter(|a| a["operation_id"] == id)
+                .cloned()
+                .collect();
+            let queued_hash = if is_step {
+                &record["input_hash"]
+            } else {
+                &record["before_hash"]
+            };
+            let after = if is_step {
+                &record["output_hash"]
+            } else {
+                &record["input_hash"]
+            };
+            assert_eq!(
+                audit,
+                vec![
+                    json!({"operation_id":id,"actor":actor,"ticket":null,"method":req["method"],"target":target,
+                    "step":step.saturating_sub(1),"before_hash":queued_hash,"after_hash":queued_hash,"outcome":"queued"}),
+                    json!({"operation_id":id,"actor":actor,"ticket":null,"method":req["method"],"target":target,
+                    "step":if is_step {step} else {step.saturating_sub(1)},"before_hash":record["before_hash"],
+                    "after_hash":after,"outcome":terminal_state(req)})
+                ]
+            );
+        }
         if step < 2 {
             assert_eq!(record["status"], "committed");
         } else {
@@ -197,6 +268,19 @@ pub async fn verify(
             assert_eq!(record["input_files"], record["output_files"]);
         }
     }
+    // Native replay consumes the records actually acquired over the enrolled
+    // encrypted Session, after byte-for-byte comparison with the original WAL.
+    let records = acquire::read(
+        session,
+        target,
+        root,
+        &out,
+        &records,
+        &wal,
+        &original,
+        &records.last().unwrap()["output_hash"],
+    )
+    .await;
     let cases: Value =
         serde_json::from_str(include_str!("../../../../conformance/abi/cases.json")).unwrap();
     let mut setup = cases

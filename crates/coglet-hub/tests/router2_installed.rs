@@ -189,7 +189,7 @@ async fn exercise(implementation: &str) {
     let protected = std::env::var(CHILD).unwrap().starts_with("protected::");
     let mut methods = METHODS.to_vec();
     if protected {
-        methods.extend(["hub.inbox", "manage.pause", "manage.step"]);
+        methods.extend(["hub.inbox", "manage.pause", "manage.step", "manage.read"]);
     }
     let root = FixtureRoot(std::env::var_os(ROOT).unwrap().into());
     // Distinct device identities avoid process-wide scheduler budget aliasing
