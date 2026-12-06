@@ -89,6 +89,30 @@ struct Inner {
     ciphertext_written: usize,
 }
 impl NativeBrowserProviderConnection {
+    // This explicit integration fixture must not enter shipping release builds.
+    // Unit-only TLS fixtures remain cfg(test) and do not need this constructor.
+    /// Integration-fixture ONLY: original TLS upgrade against a loopback peer
+    /// with an explicit ephemeral fixture CA. Never built into release artifacts;
+    /// this proves neither platform trust nor live provider service acceptance.
+    #[cfg(feature = "browser-installed-router-tests")]
+    pub fn fixture_openai_loopback(
+        socket: TcpStream,
+        config: Arc<ClientConfig>,
+    ) -> io::Result<Self> {
+        if !socket.peer_addr()?.ip().is_loopback() || !socket.local_addr()?.ip().is_loopback() {
+            return Err(failure());
+        }
+        Self::upgrade(
+            "openai",
+            "localhost",
+            "/fixture",
+            None,
+            "fixture-session",
+            socket,
+            config,
+        )
+    }
+
     /// Initial original OpenAI session. Uses the EXISTING ephemeral token flow;
     /// no credential minting, persistent keys, enrollment or reconnect is added.
     pub fn connect_openai(token: &str, model: &str, session: &str) -> io::Result<Self> {

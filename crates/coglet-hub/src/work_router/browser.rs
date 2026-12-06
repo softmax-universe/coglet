@@ -9,6 +9,8 @@ mod join_tests;
 #[path = "browser_join.rs"]
 mod joined;
 pub use agreement::BrowserRequestPin;
+pub(super) use agreement::local_retain_origin_pin;
+pub(super) use binding as local_binding;
 use coglet_runtime::browser_work::BrowserRegistration;
 use coglet_types_current::browser_work::{BrowserBinding, INTENT_PIN};
 pub(super) use joined::{check_joined, check_readiness, check_work_readiness};
@@ -44,7 +46,7 @@ fn registration_value(registration: &BrowserRegistration) -> Value {
         "delegation_generation":registration.delegation_generation(),
         "router":registration.router(),"device":registration.device()})
 }
-fn binding(tx: &Connection, link: &str) -> Result<BrowserBinding> {
+pub(super) fn binding(tx: &Connection, link: &str) -> Result<BrowserBinding> {
     let body: String = tx
         .query_row(
             "SELECT b.body FROM work_browser_bindings b JOIN work_browser_heads h
@@ -208,92 +210,13 @@ impl Store {
         registration: &BrowserRegistration,
         now: &WorkClock,
     ) -> Result<()> {
-        let b = registration.binding();
-        let expected_router = match link.role {
-            WorkRole::Origin => &link.remote_router,
-            WorkRole::Executor => &link.local_router,
-        };
-        if !b.valid()
-            || b.browser_executor != link.executor
-            || registration.router()
-                != expected_router
-                    .strip_prefix("hub:")
-                    .unwrap_or(expected_router)
-            || (link.role == WorkRole::Executor
-                && (registration.device() != link.witness.device
-                    || registration.delegation_generation() != link.witness.delegation_generation))
-            // Until a separate runtime clock projection is qualified, refuse
-            // incompatible domains before installing or admitting browser work.
-            || link.clock_offset != 0
-            || link.private.is_some()
-        {
-            return Err(Error::Denied);
-        }
         let tx = self
             .db
             .transaction_with_behavior(TransactionBehavior::Immediate)?;
-        let id = link.id()?;
-        if catalog::contains(&tx, &id)? {
+        if catalog::contains(&tx, &link.id()?)? {
             return Err(Error::Denied);
         }
-        if load_link(&tx, &id)? != *link {
-            return Err(Error::Denied);
-        }
-        check_witness(&tx, &link.witness, Some(w), now.unix_s)?;
-        let body = serde_json::to_string(b)?;
-        let reg = serde_json::to_string(&registration_value(registration))?;
-        let old: Option<(String,String)> = tx.query_row(
-            "SELECT body,registration FROM work_browser_bindings WHERE link=?1 AND generation=?2",
-            params![id,b.generation.to_string()], |r| Ok((r.get(0)?,r.get(1)?)),
-        ).optional()?;
-        if let Some((old_body, old_reg)) = old {
-            // Removal is a tombstone; identical registration cannot reactivate it.
-            if old_body != body || old_reg != reg || binding(&tx, &id)? != *b {
-                return Err(Error::Denied);
-            }
-            return Ok(());
-        }
-        let head: Option<String> = tx
-            .query_row(
-                "SELECT generation FROM work_browser_heads WHERE link=?1",
-                [&id],
-                |r| r.get(0),
-            )
-            .optional()?;
-        if let Some(head) = head {
-            if head.parse::<u64>().map_err(|_| Error::Denied)? >= b.generation {
-                return Err(Error::Denied);
-            }
-            fence(&tx, &id)?;
-        } else {
-            // Never reinterpret historical v1 custody as a newly selected v2 session.
-            let n: i64 = tx.query_row(
-                "SELECT COUNT(*) FROM work_router_items WHERE link=?1",
-                [&id],
-                |r| r.get(0),
-            )?;
-            if n != 0 {
-                return Err(Error::Denied);
-            }
-        }
-        let n: i64 = tx.query_row("SELECT COUNT(*) FROM work_browser_bindings", [], |r| {
-            r.get(0)
-        })?;
-        if n >= MAX_ITEMS {
-            return Err(Error::Full);
-        }
-        if tx.execute(
-            "INSERT INTO work_browser_bindings VALUES(?1,?2,?3,?4)",
-            params![id, b.generation.to_string(), body, reg],
-        )? != 1
-        {
-            return Err(Error::Unavailable);
-        }
-        tx.execute("INSERT INTO work_browser_heads VALUES(?1,?2,1) ON CONFLICT(link) DO UPDATE SET generation=excluded.generation,active=1",params![id,b.generation.to_string()])?;
-        audit(
-            &tx,
-            json!({"method":"work_browser.registration","link":id,"generation":b.generation,"outcome":"pinned_not_activated"}),
-        )?;
+        pin_registration_in(&tx, link, w, registration, now)?;
         tx.commit()?;
         Ok(())
     }
@@ -329,6 +252,104 @@ impl Store {
         Ok(())
     }
 }
+// Shared by ordinary remote metadata pinning and the finite same-Store browser
+// composition. The caller owns the original Store writer in both cases.
+pub(in crate::work_router) fn pin_registration_in(
+    tx: &Transaction<'_>,
+    link: &WorkLink,
+    w: &Witness,
+    registration: &BrowserRegistration,
+    now: &WorkClock,
+) -> Result<()> {
+    if catalog::contains(tx, &link.id()?)? {
+        return Err(Error::Denied);
+    }
+    let b = registration.binding();
+    let expected_router = match link.role {
+        WorkRole::Origin => &link.remote_router,
+        WorkRole::Executor => &link.local_router,
+    };
+    if !b.valid()
+            || b.browser_executor != link.executor
+            || registration.router()
+                != expected_router
+                    .strip_prefix("hub:")
+                    .unwrap_or(expected_router)
+            || (link.role == WorkRole::Executor
+                && (registration.device() != link.witness.device
+                    || registration.delegation_generation() != link.witness.delegation_generation))
+            // Until a separate runtime clock projection is qualified, refuse
+            // incompatible domains before installing or admitting browser work.
+            || link.clock_offset != 0
+            || link.private.is_some()
+    {
+        return Err(Error::Denied);
+    }
+    let id = link.id()?;
+    if load_link(&tx, &id)? != *link {
+        return Err(Error::Denied);
+    }
+    check_witness(&tx, &link.witness, Some(w), now.unix_s)?;
+    let body = serde_json::to_string(b)?;
+    let reg = serde_json::to_string(&registration_value(registration))?;
+    let old: Option<(String, String)> = tx
+        .query_row(
+            "SELECT body,registration FROM work_browser_bindings WHERE link=?1 AND generation=?2",
+            params![id, b.generation.to_string()],
+            |r| Ok((r.get(0)?, r.get(1)?)),
+        )
+        .optional()?;
+    if let Some((old_body, old_reg)) = old {
+        // Removal is a tombstone; identical registration cannot reactivate it.
+        if old_body != body || old_reg != reg || binding(&tx, &id)? != *b {
+            return Err(Error::Denied);
+        }
+        return Ok(());
+    }
+    let head: Option<String> = tx
+        .query_row(
+            "SELECT generation FROM work_browser_heads WHERE link=?1",
+            [&id],
+            |r| r.get(0),
+        )
+        .optional()?;
+    if let Some(head) = head {
+        if head.parse::<u64>().map_err(|_| Error::Denied)? >= b.generation {
+            return Err(Error::Denied);
+        }
+        fence(&tx, &id)?;
+    } else {
+        // Never reinterpret historical v1 custody as a newly selected v2 session.
+        let n: i64 = tx.query_row(
+            "SELECT COUNT(*) FROM work_router_items WHERE link=?1",
+            [&id],
+            |r| r.get(0),
+        )?;
+        if n != 0 {
+            return Err(Error::Denied);
+        }
+    }
+    let n: i64 = tx.query_row("SELECT COUNT(*) FROM work_browser_bindings", [], |r| {
+        r.get(0)
+    })?;
+    if n >= MAX_ITEMS {
+        return Err(Error::Full);
+    }
+    if tx.execute(
+        "INSERT INTO work_browser_bindings VALUES(?1,?2,?3,?4)",
+        params![id, b.generation.to_string(), body, reg],
+    )? != 1
+    {
+        return Err(Error::Unavailable);
+    }
+    tx.execute("INSERT INTO work_browser_heads VALUES(?1,?2,1) ON CONFLICT(link) DO UPDATE SET generation=excluded.generation,active=1",params![id,b.generation.to_string()])?;
+    audit(
+        &tx,
+        json!({"method":"work_browser.registration","link":id,"generation":b.generation,"outcome":"pinned_not_activated"}),
+    )?;
+    Ok(())
+}
+
 fn fence(tx: &Transaction<'_>, link: &str) -> Result<()> {
     // Metadata-only fence in the same sole writer as binding replacement/removal.
     // Cancellation delivery can follow; it cannot make the tuple publishable again.

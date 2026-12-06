@@ -48,6 +48,8 @@ type StagedBoundaryInputs = (
 
 #[path = "clock.rs"]
 mod clock;
+#[cfg(feature = "device")]
+pub(crate) use clock::BrowserClockEpoch;
 #[cfg(unix)]
 pub(crate) use clock::continuous_micros;
 pub use clock::supervisor_clock_sample;
@@ -70,6 +72,9 @@ mod browser_private;
 #[path = "browser_provider.rs"]
 mod browser_provider;
 #[cfg(all(unix, feature = "browser-provider-native"))]
+#[path = "browser_provider_host.rs"]
+pub mod browser_provider_host;
+#[cfg(all(unix, feature = "browser-provider-native"))]
 #[path = "browser_provider_ingress.rs"]
 pub mod browser_provider_ingress;
 #[cfg(all(unix, feature = "browser-provider-native"))]
@@ -89,6 +94,9 @@ mod browser_report;
 #[cfg(feature = "device")]
 #[path = "browser_result.rs"]
 mod browser_result;
+#[cfg(feature = "device")]
+#[path = "browser_router_session.rs"]
+pub(crate) mod browser_router_session;
 #[cfg(feature = "device")]
 #[path = "browser_runtime.rs"]
 mod browser_runtime;

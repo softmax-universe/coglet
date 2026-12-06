@@ -33,6 +33,117 @@ final class SpeechWorkTests: XCTestCase {
         .record([("turn", .text(id)), ("call", .text(String(format: "%032x", n))), ("epoch", .unsigned(epoch)),
             ("name", .text("face.ask")), ("arguments", .record([("question", .text(text))]))])
     }
+    private func associate(_ s: SurfaceSession, _ token: NativeObservationToken, _ n: Int = 1, epoch: UInt64) throws -> Bool {
+        try s.associateNativeSpeechWork(token, expectedEpoch: epoch, turn: id,
+                                       call: String(format: "%032x", n), name: "browser.read")
+    }
+    private func settle(_ s: SurfaceSession, _ token: NativeObservationToken, _ n: Int = 1, epoch: UInt64) throws -> Bool {
+        try s.settleNativeSpeechWork(token, expectedEpoch: epoch, turn: id, call: String(format: "%032x", n))
+    }
+    func testNativeAssociationAndSettlementEmitNothingAndNeverBeginProvider() throws {
+        let backend = WorkBackend(), s = try setup(WorkStore(), backend), epoch = s.workEpoch
+        let token = try s.openNativeObservationSession(owner: owner, epoch: s.grantEpoch)
+        XCTAssertTrue(try associate(s, token, epoch: epoch))
+        XCTAssertTrue(s.drain().isEmpty) // In particular, no duplicate speech.work_intent.
+        XCTAssertTrue(try settle(s, token, epoch: epoch))
+        XCTAssertTrue(s.drain().isEmpty) // Native writer owns terminal publication too.
+        XCTAssertFalse(try settle(s, token, epoch: epoch))
+        XCTAssertFalse(try settle(s, token, 2, epoch: epoch))
+        XCTAssertThrowsError(try associate(s, token, epoch: epoch)) // Retained tombstone.
+        XCTAssertEqual(backend.begins, 0)
+        try s.close()
+    }
+    func testNativeAssociationSharesFourPendingBoundAndSettlementReleasesSlot() throws {
+        let s = try setup(WorkStore(), WorkBackend()), epoch = s.workEpoch
+        let token = try s.openNativeObservationSession(owner: owner, epoch: s.grantEpoch)
+        // Both paths count against the same owner budget.
+        XCTAssertTrue(try s.stageSpeechWork(token, expectedEpoch: epoch, requests: [request(epoch: epoch)]))
+        _ = s.drain()
+        for n in 2...4 { XCTAssertTrue(try associate(s, token, n, epoch: epoch)) }
+        XCTAssertThrowsError(try associate(s, token, 5, epoch: epoch)) { error in
+            XCTAssertEqual((error as? NativeSurfaceError)?.code, "resource_exhausted")
+        }
+        XCTAssertTrue(try settle(s, token, 2, epoch: epoch))
+        XCTAssertTrue(try associate(s, token, 5, epoch: epoch))
+        XCTAssertTrue(s.drain().isEmpty)
+        try s.close()
+    }
+    func testNativeAssociationRetains128TotalBoundIncludingTerminalCalls() throws {
+        let s = try setup(WorkStore(), WorkBackend()), epoch = s.workEpoch
+        let token = try s.openNativeObservationSession(owner: owner, epoch: s.grantEpoch)
+        for n in 1...128 {
+            XCTAssertTrue(try associate(s, token, n, epoch: epoch))
+            XCTAssertTrue(try settle(s, token, n, epoch: epoch))
+        }
+        XCTAssertThrowsError(try associate(s, token, 129, epoch: epoch)) { error in
+            XCTAssertEqual((error as? NativeSurfaceError)?.code, "resource_exhausted")
+        }
+        XCTAssertThrowsError(try associate(s, token, 1, epoch: epoch))
+        XCTAssertTrue(s.drain().isEmpty)
+        try s.close()
+    }
+    func testNativeAssociationRefusesDuplicatesCrossModeAndInvalidMetadata() throws {
+        let s = try setup(WorkStore(), WorkBackend()), epoch = s.workEpoch
+        let token = try s.openNativeObservationSession(owner: owner, epoch: s.grantEpoch)
+        XCTAssertThrowsError(try s.associateNativeSpeechWork(token, expectedEpoch: epoch,
+            turn: "invalid", call: id, name: "browser.read"))
+        XCTAssertThrowsError(try s.associateNativeSpeechWork(token, expectedEpoch: epoch,
+            turn: id, call: id, name: "invalid name"))
+        XCTAssertTrue(try associate(s, token, epoch: epoch))
+        XCTAssertThrowsError(try associate(s, token, epoch: epoch))
+        XCTAssertThrowsError(try s.associateNativeSpeechWork(token, expectedEpoch: epoch,
+            turn: id, call: String(format: "%032x", 1), name: "browser.other"))
+        XCTAssertThrowsError(try s.settleNativeSpeechWork(token, expectedEpoch: epoch,
+            turn: String(repeating: "2", count: 32), call: String(format: "%032x", 1)))
+        XCTAssertThrowsError(try s.stageSpeechWork(token, expectedEpoch: epoch, requests: [request(epoch: epoch)]))
+        XCTAssertTrue(try s.stageSpeechWork(token, expectedEpoch: epoch, requests: [request(2, epoch: epoch)]))
+        _ = s.drain()
+        XCTAssertThrowsError(try associate(s, token, 2, epoch: epoch))
+        XCTAssertThrowsError(try settle(s, token, 2, epoch: epoch))
+        XCTAssertTrue(try settle(s, token, epoch: epoch)) // Conflicts did not finish it.
+        XCTAssertTrue(s.drain().isEmpty)
+        try s.close()
+    }
+    func testNativeFencesRejectLateCallbacksWithoutPublishingNativeCancellation() throws {
+        let s = try setup(WorkStore(), WorkBackend()), epoch = s.workEpoch
+        let token = try s.openNativeObservationSession(owner: owner, epoch: s.grantEpoch)
+        XCTAssertTrue(try associate(s, token, epoch: epoch))
+        try s.fenceSpeechWork(token)
+        XCTAssertTrue(s.drain().isEmpty)
+        XCTAssertFalse(try settle(s, token, epoch: epoch))
+        XCTAssertFalse(try associate(s, token, epoch: epoch))
+        let current = s.workEpoch
+        XCTAssertTrue(try associate(s, token, epoch: current))
+        let replacement = try s.openNativeObservationSession(owner: owner, epoch: s.grantEpoch)
+        XCTAssertFalse(try settle(s, token, epoch: current))
+        XCTAssertFalse(try associate(s, token, epoch: s.workEpoch))
+        XCTAssertFalse(try settle(s, replacement, epoch: current))
+        XCTAssertTrue(try associate(s, replacement, epoch: s.workEpoch))
+        let lastEpoch = s.workEpoch
+        s.closeNativeObservationSession(replacement)
+        XCTAssertFalse(try settle(s, replacement, epoch: lastEpoch))
+        XCTAssertTrue(s.drain().isEmpty)
+        try s.close()
+    }
+    func testNativeCallRejectsOrdinaryWorkResultBeforeProviderDispatch() throws {
+        let b = WorkBackend(), s = try setup(WorkStore(), b), epoch = s.workEpoch
+        let token = try s.openNativeObservationSession(owner: owner, epoch: s.grantEpoch)
+        XCTAssertTrue(try associate(s, token, epoch: epoch))
+        let args = CBORValue.record([("turn", .text(id)), ("call", .text(String(format: "%032x", 1))),
+            ("epoch", .unsigned(epoch)), ("status", .text("succeeded")), ("value", .map([]))])
+        let action = CBORValue.record([("id", .text(id)), ("coglet", .text(owner)), ("capability", .text("speech.work_result")),
+            ("args", args), ("deadline", .unsigned(1_000_000)), ("correlation_id", .text(id))])
+        try s.receive(SurfaceWire.encode(.message("act", .record([
+            ("grant_epoch", .unsigned(s.grantEpoch)), ("action", action)])), from: .runtime))
+        let frames = try s.drain().map { try SurfaceWire.decode($0, from: .surface) }
+        XCTAssertEqual(frames.count, 1)
+        XCTAssertEqual(frames.first?["body"]?["accepted"], .boolean(false))
+        XCTAssertEqual(frames.first?["body"]?["error"]?["code"], .text("permission_denied"))
+        XCTAssertEqual(b.begins, 0)
+        XCTAssertTrue(try settle(s, token, epoch: epoch))
+        XCTAssertTrue(s.drain().isEmpty)
+        try s.close()
+    }
     func testBatchReservesBeforeDispatchAndRejectsFifthWithoutPartialPublication() throws {
         let s = try setup(WorkStore(), WorkBackend()), epoch = s.workEpoch
         let token = try s.openNativeObservationSession(owner: owner, epoch: s.grantEpoch)

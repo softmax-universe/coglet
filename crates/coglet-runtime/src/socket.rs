@@ -4,6 +4,11 @@ use crate::mcp_connector::NativeMcpConnection;
 use crate::native_mcp::{NativeMcpAuthority, Publication, send_nonblocking_before};
 use crate::phase_evidence::{Phase, mark};
 use crate::{OutputGate, Result, SURFACE_MAX_FRAME, SurfaceBinding, SurfaceSession};
+#[cfg(feature = "device")]
+#[path = "browser_socket.rs"]
+mod browser_work;
+#[cfg(feature = "device")]
+pub use browser_work::{BrowserWorkAdapterSession, BrowserWorkSocketWriter};
 #[cfg(all(test, target_os = "linux"))]
 #[path = "d1_socket_tests.rs"]
 mod d1_tests;

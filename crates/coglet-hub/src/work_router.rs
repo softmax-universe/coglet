@@ -44,6 +44,9 @@ use sha2::{Digest, Sha256};
 
 mod adapter;
 mod browser;
+mod browser_delivery;
+mod browser_local;
+mod browser_receiver;
 pub mod catalog;
 pub use browser::BrowserRequestPin;
 pub(crate) use browser::validate_peering_intent;
@@ -327,6 +330,8 @@ pub(crate) fn initialize(db: &Connection) -> Result<()> {
     memory_executor::initialize(db)?;
     browser::initialize(db)?;
     catalog::initialize(db)?;
+    browser_delivery::initialize(db)?;
+    browser_local::initialize(db)?;
     Ok(())
 }
 
@@ -410,6 +415,15 @@ fn check_witness(
     supplied: Option<&Witness>,
     now_unix: Option<u64>,
 ) -> Result<()> {
+    check_witness_window(tx, pin, supplied, now_unix).map(|_| ())
+}
+/// Temporal projection of the SAME verified authority, borrowed from the writer.
+fn check_witness_window<'tx, 'db>(
+    tx: &'tx Transaction<'db>,
+    pin: &WitnessPin,
+    supplied: Option<&Witness>,
+    now_unix: Option<u64>,
+) -> Result<coglet_proto::authority::RuntimeAuthorizationWindow<'tx, 'db>> {
     if supplied.is_some_and(|w| WitnessPin::of(w) != *pin) {
         return Err(Error::Denied);
     }
@@ -417,7 +431,7 @@ fn check_witness(
     // otherwise a rollback could revive an expired runtime grant after restart.
     let now_unix = Some(crate::memory_boundary::clock(tx, now_unix)?);
     let w = pin.witness()?;
-    Authority::authorize_runtime_in(
+    Ok(Authority::authorize_runtime_window_in(
         tx,
         w.hub,
         w.device,
@@ -426,11 +440,9 @@ fn check_witness(
         &w.grant,
         w.delegation_generation,
         now_unix,
-    )?;
-    Ok(())
+    )?)
 }
-// Recheck registration only for the exact link in use, never sibling links
-// sharing a runtime Witness (revocation is link-local).
+/// Recheck BOTH link-scoped trust models without changing sibling links.
 fn check_link_witness(
     tx: &Transaction<'_>,
     link: &WorkLink,
@@ -438,6 +450,7 @@ fn check_link_witness(
     now_unix: Option<u64>,
 ) -> Result<()> {
     check_witness(tx, &link.witness, supplied, now_unix)?;
+    browser_local::check_link_authority(tx, link, now_unix)?;
     let now_unix = Some(crate::memory_boundary::clock(tx, now_unix)?);
     catalog::check_authority(tx, link, now_unix)
 }
@@ -950,6 +963,9 @@ impl Store {
                 .db
                 .transaction_with_behavior(TransactionBehavior::Immediate)?;
             let (item, link) = guard_item(&tx, role, request)?;
+            if browser_local::pair(&tx, &link)?.is_some() {
+                return Err(Error::Denied);
+            }
             check_link_witness(&tx, &link, None, now.unix_s)?;
             if kind == MsgKind::Report && browser::contains(&tx, role, request)? {
                 // No public generic materialization seam may return browser
@@ -1531,14 +1547,20 @@ impl Store {
             browser::check_readiness(&tx, WorkRole::Executor, request, &readiness, &now)?;
         }
         check_link_witness(&tx, &link, consumer, now.unix_s)?;
-        crate::peering::authorize_disclosure_in(
-            &tx,
-            &inbound_pin(&link, false),
-            &link.recv_actor,
-            link.recv_ticket.as_deref(),
-            private_claim(&link).as_ref(),
-            authority_current,
-        )?;
+        if browser_local::pair(&tx, &link)?.is_none() {
+            crate::peering::authorize_disclosure_in(
+                &tx,
+                &inbound_pin(&link, false),
+                &link.recv_actor,
+                link.recv_ticket.as_deref(),
+                private_claim(&link).as_ref(),
+                authority_current,
+            )?;
+        } else if !browser_work || consumer.is_none() {
+            // The local exception is only for the actual browser receiver;
+            // generic WorkRouter assignment must not select another trust model.
+            return Err(Error::Denied);
+        }
         let fresh = observe(&tx)?;
         if fresh.unix_s < now.unix_s || fresh.logical_us < now.logical_us {
             return Err(Error::DeadlineExceeded);
@@ -1707,6 +1729,7 @@ fn cancel_tx(
     if tuple(&req)? != *cancel {
         return Err(Error::Denied);
     }
+    browser_local::cancel_executor_in(tx, &link, &id, cancel)?;
     if !item.live() {
         if (browser::contains(tx, WorkRole::Origin, &id)? || catalog::contains(tx, &item.link)?)
             && !item.cancel
@@ -1896,6 +1919,9 @@ fn apply_inner(tx: &Transaction<'_>, s: &StagedItem) -> Result<Ingested> {
         }
     }
     let (link_id, link) = matched.ok_or(Error::Denied)?;
+    if browser_local::pair(tx, &link)?.is_some() {
+        return Err(Error::Denied);
+    }
     browser::validate(tx, &link_id, &s.capability, &s.payload).map_err(|e| {
         // Remote missing installation is a bounded semantic refusal, not a local
         // receipt-write failure which would retain a poison inbox head forever.

@@ -244,19 +244,113 @@ impl FaceOrigin {
             playback,
         }
     }
+    #[allow(clippy::too_many_arguments)]
+    pub fn check_delivery_fence(
+        &self,
+        report: &Value,
+        store: &mut Store,
+        w: &Witness,
+        executor: &RuntimeService,
+        registration: &coglet_runtime::browser_work::BrowserRegistration,
+        executor_router: &SurfaceSession,
+        browser: &SurfaceSession,
+    ) {
+        let id = report["request"].as_str().unwrap();
+        let event = store
+            .work_browser_retain_delivery(
+                WorkRole::Origin,
+                w,
+                id,
+                &self.router,
+                &AdapterNow {
+                    adapter_us: Some(207),
+                    work: clock(206),
+                },
+            )
+            .unwrap();
+        if self.mode == "delivery-report-epoch" {
+            store
+                .work_adapter_pin_epoch(&AdapterEpoch {
+                    surface: self.router.surface().into(),
+                    role: WorkRole::Origin,
+                    coglet: w.target.clone(),
+                    grant_epoch: 2,
+                    expires_us: 60_000_000,
+                    witness: WitnessPin::of(w),
+                })
+                .unwrap();
+        }
+        let mut origin = self.shared.lock().unwrap();
+        assert!(
+            store
+                .work_browser_deliver_report(
+                    w,
+                    id,
+                    executor,
+                    registration,
+                    executor_router,
+                    browser,
+                    &mut origin,
+                    &self.router,
+                    || AdapterNow {
+                        adapter_us: Some(if self.mode == "delivery-report-expiry" {
+                            60_000_000
+                        } else {
+                            207
+                        }),
+                        work: clock(206)
+                    },
+                    || Ok(207)
+                )
+                .is_err()
+        );
+        assert!(
+            origin.browser_report_receipt(id).is_err(),
+            "current delivery epoch/expiry checked in report receiver writer"
+        );
+        assert_eq!(
+            store
+                .work_browser_delivery(WorkRole::Origin, id)
+                .unwrap()
+                .unwrap(),
+            event
+        );
+        assert!(!store.work_browser_report_acknowledged(id).unwrap());
+    }
+    #[allow(clippy::too_many_arguments)]
     pub fn check_terminal(
         &mut self,
         report: &Value,
         store: &mut Store,
         w: &Witness,
         path: &Path,
+        executor: &RuntimeService,
+        registration: &coglet_runtime::browser_work::BrowserRegistration,
+        executor_router: &SurfaceSession,
+        browser: &SurfaceSession,
         mut observe: impl FnMut() -> coglet_hub::Result<(
             WorkClock,
             coglet_runtime::browser_work::BrowserExecutionReadiness,
         )>,
     ) -> Value {
         let id = report["request"].as_str().unwrap();
-        let event = json!({"source":self.router.surface(),"kind":"intent.report","seq":1,"logical_time":207,"correlation_id":self.request_action["correlation_id"],"payload":report});
+        let event = store
+            .work_browser_retain_delivery(
+                WorkRole::Origin,
+                w,
+                id,
+                &self.router,
+                &AdapterNow {
+                    adapter_us: Some(207),
+                    work: clock(206),
+                },
+            )
+            .unwrap();
+        assert_eq!(event["payload"], *report);
+        assert_eq!(
+            event["correlation_id"],
+            self.request_action["correlation_id"]
+        );
         let mut service = self.shared.lock().unwrap();
         assert!(service.browser_report_receipt(id).is_err());
         let mut wrong = event.clone();
@@ -267,6 +361,77 @@ impl FaceOrigin {
                 .is_err(),
             "request ID is not the original correlation"
         );
+        let mut injected = event.clone();
+        // Schema-valid and original-tuple-matching, but NOT the actual retained
+        // terminal. Removing the Store payload comparison must admit this forged
+        // failure and make the negative control fail, not merely hit a schema gate.
+        injected["payload"]["status"] = json!("failed");
+        injected["payload"]["summary"] = json!("");
+        injected["payload"]["error"] =
+            json!({"code":"unavailable","message":"work failed","retryable":false});
+        assert!(
+            store
+                .work_browser_receive_report(
+                    w,
+                    id,
+                    executor,
+                    registration,
+                    executor_router,
+                    browser,
+                    &mut service,
+                    &self.router,
+                    &injected,
+                    || clock(206),
+                    || Ok(207),
+                )
+                .is_err()
+        );
+        assert!(service.browser_report_receipt(id).is_err());
+        // Distinct receiver time: a still-current executor cannot extend the
+        // origin's expired deadline. Never substitute the executor's epoch.
+        assert!(
+            store
+                .work_browser_receive_report(
+                    w,
+                    id,
+                    executor,
+                    registration,
+                    executor_router,
+                    browser,
+                    &mut service,
+                    &self.router,
+                    &event,
+                    || clock(206),
+                    || Ok(30_000_000),
+                )
+                .is_err()
+        );
+        assert!(service.browser_report_receipt(id).is_err());
+        let db = rusqlite::Connection::open(path).unwrap();
+        db.execute_batch("CREATE TRIGGER suppress_join_report_ack BEFORE INSERT ON work_browser_report_acks BEGIN SELECT RAISE(IGNORE); END;").unwrap();
+        assert!(
+            store
+                .work_browser_deliver_report(
+                    w,
+                    id,
+                    executor,
+                    registration,
+                    executor_router,
+                    browser,
+                    &mut service,
+                    &self.router,
+                    || AdapterNow {
+                        adapter_us: Some(207),
+                        work: clock(206)
+                    },
+                    || Ok(207),
+                )
+                .is_err()
+        );
+        assert!(service.browser_report_receipt(id).is_ok());
+        assert!(!store.work_browser_report_acknowledged(id).unwrap());
+        db.execute_batch("DROP TRIGGER suppress_join_report_ack")
+            .unwrap();
         let receipt = store
             .work_browser_poll_report(w, id, &mut observe, |body| {
                 assert_eq!(body, report);
@@ -303,13 +468,65 @@ impl FaceOrigin {
         let receipt = service
             .admit_browser_report(&self.router, &event, 208)
             .unwrap();
-        store
-            .work_browser_ack_report(w, &receipt, &clock(208))
+        let recovered = store
+            .work_browser_deliver_report(
+                w,
+                id,
+                executor,
+                registration,
+                executor_router,
+                browser,
+                &mut service,
+                &self.router,
+                || AdapterNow {
+                    adapter_us: None,
+                    work: clock(208),
+                },
+                || panic!("historical ack recovery cannot enter the origin receiver"),
+            )
             .unwrap();
+        assert_eq!(serde_json::to_value(recovered).unwrap(), saved);
         store
             .work_browser_ack_report(w, &receipt, &clock(208))
             .unwrap();
         assert!(store.work_browser_report_acknowledged(id).unwrap());
+        let joined = store
+            .work_browser_receive_report(
+                w,
+                id,
+                executor,
+                registration,
+                executor_router,
+                browser,
+                &mut service,
+                &self.router,
+                &event,
+                || clock(208),
+                || Ok(209),
+            )
+            .unwrap();
+        assert_eq!(serde_json::to_value(joined).unwrap(), saved);
+        let mut samples = 0;
+        assert!(matches!(
+            store.work_browser_receive_report(
+                w,
+                id,
+                executor,
+                registration,
+                executor_router,
+                browser,
+                &mut service,
+                &self.router,
+                &event,
+                || {
+                    samples += 1;
+                    clock(if samples == 3 { 209 } else { 210 })
+                },
+                || Ok(209),
+            ),
+            Err(coglet_hub::Error::DeadlineExceeded)
+        ));
+        assert_eq!(samples, 3);
         if self.mode == "restart-before-consume" {
             return saved;
         }

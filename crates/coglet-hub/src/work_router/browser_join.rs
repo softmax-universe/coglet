@@ -152,7 +152,7 @@ impl Store {
             .db
             .transaction_with_behavior(TransactionBehavior::Immediate)?;
         let (item, link) = guard_item(&tx, WorkRole::Origin, request)?;
-        check_witness(&tx, &link.witness, Some(w), now.unix_s)?;
+        check_link_witness(&tx, &link, Some(w), now.unix_s)?;
         let (binding, _) = retained_pin(&tx, WorkRole::Origin, request)?;
         let terminal = item.terminal.as_ref().ok_or(Error::Unavailable)?;
         if data["tuple"] != tuple(terminal)?
@@ -228,7 +228,7 @@ impl Store {
             .db
             .transaction_with_behavior(TransactionBehavior::Immediate)?;
         let (item, link) = guard_item(&tx, WorkRole::Executor, request)?;
-        check_witness(&tx, &link.witness, Some(w), now.unix_s)?;
+        check_link_witness(&tx, &link, Some(w), now.unix_s)?;
         let (binding, reg) = retained_pin(&tx, WorkRole::Executor, request)?;
         if !item.attempted
             || item.state == "claimed"
@@ -317,8 +317,17 @@ impl Store {
         &mut self,
         w: &Witness,
         request: &str,
-        mut observe: impl FnMut() -> Result<(WorkClock, BrowserExecutionReadiness)>,
+        observe: impl FnMut() -> Result<(WorkClock, BrowserExecutionReadiness)>,
         poll: impl FnOnce(&Value) -> T,
+    ) -> Result<T> {
+        self.work_browser_poll_report_inner(w, request, observe, |_, report| poll(report))
+    }
+    pub(in crate::work_router) fn work_browser_poll_report_inner<T>(
+        &mut self,
+        w: &Witness,
+        request: &str,
+        mut observe: impl FnMut() -> Result<(WorkClock, BrowserExecutionReadiness)>,
+        poll: impl FnOnce(&Transaction<'_>, &Value) -> T,
     ) -> Result<T> {
         let tx = self
             .db
@@ -329,7 +338,7 @@ impl Store {
             return Err(Error::Denied);
         }
         let (now, ready) = observe()?;
-        check_witness(&tx, &link.witness, Some(w), now.unix_s)?;
+        check_link_witness(&tx, &link, Some(w), now.unix_s)?;
         check_work_readiness(&tx, WorkRole::Origin, request, &ready, &now)?;
         if report["status"] == "succeeded" {
             check_joined(&tx, WorkRole::Origin, request, report)?;
@@ -351,10 +360,13 @@ impl Store {
         {
             return Err(Error::DeadlineExceeded);
         }
-        check_witness(&tx, &link.witness, Some(w), fresh.unix_s)?;
+        check_link_witness(&tx, &link, Some(w), fresh.unix_s)?;
         check_work_readiness(&tx, WorkRole::Origin, request, &ready, &fresh)?;
-        let result = poll(report);
-        drop(tx);
+        let result = poll(&tx, report);
+        // Authorization observed a durable Unix clock high-water. Do not roll
+        // it back after an external receiver may have committed its WAL. A
+        // commit error is uncertain delivery, resolved only by receiver receipt.
+        tx.commit()?;
         Ok(result)
     }
     /// Actual current runtime readiness is sampled INSIDE the original writer.
@@ -393,7 +405,7 @@ impl Store {
             .db
             .transaction_with_behavior(TransactionBehavior::Immediate)?;
         let (item, link) = guard_item(&tx, role, request)?;
-        check_witness(&tx, &link.witness, Some(w), now.unix_s)?;
+        check_link_witness(&tx, &link, Some(w), now.unix_s)?;
         let (b, reg) = retained_pin(&tx, role, request)?;
         if b != *evidence.binding()
             || item.digest != evidence.request_digest()
@@ -493,7 +505,7 @@ impl Store {
         if fresh.logical_us.ok_or(Error::DeadlineExceeded)? >= item.local_deadline {
             return Err(Error::DeadlineExceeded);
         }
-        check_witness(&tx, &link.witness, Some(w), fresh.unix_s)?;
+        check_link_witness(&tx, &link, Some(w), fresh.unix_s)?;
         if persist {
             tx.commit()?;
         }
@@ -514,7 +526,10 @@ impl Store {
         browser: &SurfaceSession,
         attempt: &mut coglet_runtime::browser_work::BrowserDispatchAttempt,
         mut clock: impl FnMut() -> WorkClock,
-        poll: impl FnOnce(&[u8]) -> std::task::Poll<std::io::Result<usize>>,
+        poll: impl FnOnce(
+            &[u8],
+            &mut dyn FnMut() -> std::io::Result<()>,
+        ) -> std::task::Poll<std::io::Result<usize>>,
     ) -> Result<std::task::Poll<std::io::Result<bool>>> {
         let tx = self
             .db
@@ -522,7 +537,7 @@ impl Store {
         let request = attempt.request();
         let (item, link) = guard_item(&tx, WorkRole::Executor, request)?;
         let now = clock();
-        check_witness(&tx, &link.witness, Some(w), now.unix_s)?;
+        check_link_witness(&tx, &link, Some(w), now.unix_s)?;
         if item.cancel
             || item.terminal.is_some()
             || item.state != "assigned"
@@ -543,18 +558,50 @@ impl Store {
         {
             return Err(Error::DeadlineExceeded);
         }
-        check_witness(&tx, &link.witness, Some(w), fresh.unix_s)?;
+        check_link_witness(&tx, &link, Some(w), fresh.unix_s)?;
         let time = fresh.logical_us.ok_or(Error::DeadlineExceeded)?;
         let ready = runtime
             .browser_work_readiness(registration, router, browser, request, time)
             .map_err(|_| Error::Denied)?;
         check_work_readiness(&tx, WorkRole::Executor, request, &ready, &fresh)?;
+        // The writer freezes rows, not time. Retain the exact selected link's
+        // current bounds, including BOTH witnesses for explicit local pairs.
+        // Never substitute WitnessPin.expires for current DB/proof expiries.
+        let mut windows = vec![check_witness_window(
+            &tx,
+            &link.witness,
+            Some(w),
+            fresh.unix_s,
+        )?];
+        if let Some((origin, executor)) = browser_local::pair(&tx, &link)? {
+            for pin in [&origin.witness, &executor.witness] {
+                windows.push(check_witness_window(&tx, pin, None, fresh.unix_s)?);
+            }
+        }
+        // No SQL/signatures/locks here: the callback is invoked by the actual
+        // writer INSIDE physical publication custody after any gate wait.
+        let mut recheck = || {
+            let current = clock();
+            if current.logical_us < fresh.logical_us
+                || current.logical_us.is_none_or(|t| t >= item.local_deadline)
+                || windows.iter().any(|w| w.check_at(current.unix_s).is_err())
+            {
+                return Err(std::io::Error::new(
+                    std::io::ErrorKind::PermissionDenied,
+                    "original Store browser authority fenced",
+                ));
+            }
+            Ok(())
+        };
         // Runtime/session immutable borrows prevent a local concurrent grant or
         // Stop mutation; the IMMEDIATE writer prevents Store cancellation/revoke.
         // Neither lock purports to fence remote Stop or already-buffered bytes.
         let result = runtime
-            .poll_browser_work_dispatch(registration, router, browser, attempt, time, poll)
+            .poll_browser_work_dispatch(registration, router, browser, attempt, time, |bytes| {
+                poll(bytes, &mut recheck)
+            })
             .map_err(|_| Error::Denied)?;
+        drop(windows);
         drop(tx);
         Ok(result)
     }
@@ -606,12 +653,36 @@ impl Store {
         browser: &SurfaceSession,
         mut clock: impl FnMut() -> WorkClock,
     ) -> Result<coglet_runtime::browser_work::BrowserDispatchAttempt> {
+        self.work_browser_prepare_dispatch_current(
+            w,
+            request,
+            action,
+            runtime,
+            registration,
+            router,
+            browser,
+            |_| clock(),
+        )
+    }
+    /// Native mutable receiver samples its own established clock inside writer.
+    #[allow(clippy::too_many_arguments)]
+    pub fn work_browser_prepare_dispatch_current(
+        &mut self,
+        w: &Witness,
+        request: &str,
+        action: &str,
+        runtime: &mut RuntimeService,
+        registration: &BrowserRegistration,
+        router: &SurfaceSession,
+        browser: &SurfaceSession,
+        mut clock: impl FnMut(&RuntimeService) -> WorkClock,
+    ) -> Result<coglet_runtime::browser_work::BrowserDispatchAttempt> {
         let tx = self
             .db
             .transaction_with_behavior(TransactionBehavior::Immediate)?;
         let (item, link) = guard_item(&tx, WorkRole::Executor, request)?;
-        let now = clock();
-        check_witness(&tx, &link.witness, Some(w), now.unix_s)?;
+        let now = clock(runtime);
+        check_link_witness(&tx, &link, Some(w), now.unix_s)?;
         let ready = runtime
             .browser_work_readiness(
                 registration,
@@ -635,11 +706,11 @@ impl Store {
         {
             return Err(Error::Denied);
         }
-        let fresh = clock();
+        let fresh = clock(runtime);
         if fresh.unix_s < now.unix_s || fresh.logical_us < now.logical_us {
             return Err(Error::DeadlineExceeded);
         }
-        check_witness(&tx, &link.witness, Some(w), fresh.unix_s)?;
+        check_link_witness(&tx, &link, Some(w), fresh.unix_s)?;
         let ready = runtime
             .browser_work_readiness(
                 registration,

@@ -1,0 +1,375 @@
+//! Finite native provider owner for an explicitly selected installed browser path.
+//! Owns the ORIGINAL TLS connection and opaque call associations, never a native
+//! browser executor. Store routing, enrolled S4a transport and SDK lifecycle remain
+//! separate mandatory owners. Construction supplies NO execution/disclosure grant.
+use super::browser_provider_ingress::{NativeBrowserCallReceipt, NativeBrowserRequestProof};
+use super::*;
+use crate::browser_work::{BrowserProviderAttempt, BrowserProviderWriter};
+use crate::{
+    DeviceHandler, NativeBrowserProviderConnection, NativeBrowserProviderWriter, SurfaceSession,
+};
+use std::collections::BTreeMap;
+use std::task::{Context, Poll};
+use std::time::Duration;
+
+/// IDs and original source-position metadata, returned only AFTER atomic WAL
+/// admission for the SDK's suspended ingress reservation acknowledgement. This
+/// copy is neither an opaque ingress receipt nor execution/disclosure authority;
+/// only the installed trusted host may forward it to that same SDK incarnation.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct NativeBrowserSpeechWork {
+    pub owner: String,
+    pub turn: String,
+    pub call: String,
+    pub epoch: u64,
+    pub source: String,
+    pub source_grant_epoch: u64,
+    pub sequence: u64,
+    pub logical_time: u64,
+    pub correlation_id: String,
+    pub name: &'static str,
+}
+struct Call {
+    work: NativeBrowserSpeechWork,
+    receipt: Option<NativeBrowserCallReceipt>,
+    proof: Option<NativeBrowserRequestProof>,
+    terminal: bool,
+}
+
+/// One connection incarnation; no reconnect, generated identities, automatic
+/// enrollment, consent provisioning, queued result Values or public raw writer.
+/// The host must serialize speech source sequence reservation with its SDK pump.
+/// An admission error burns the connection, including uncertain WAL errors.
+/// RuntimeHost must NOT enable browser work merely because this owner exists:
+/// the installed consumer/Store/typed actuator join must also be qualified.
+pub struct InstalledBrowserProvider {
+    handler: DeviceHandler,
+    owner: String,
+    connection: NativeBrowserProviderConnection,
+    calls: BTreeMap<String, Call>,
+}
+impl InstalledBrowserProvider {
+    pub fn attach(
+        handler: DeviceHandler,
+        owner: String,
+        connection: NativeBrowserProviderConnection,
+    ) -> Result<Self> {
+        if !coglet_types::browser_work::principal(&owner, "coglet:") {
+            return Err("invalid_argument: native browser owner".into());
+        }
+        let service = handler
+            .share_service(&owner)
+            .ok_or("unavailable: signed owner not running")?;
+        {
+            let s = service.lock().map_err(|_| "unavailable")?;
+            s.require_managed_running()?;
+            s.supervised_clock_mapping()?;
+            if s.state.runtime.manifest["id"] != owner {
+                return Err("permission_denied".into());
+            }
+        }
+        Ok(Self {
+            handler,
+            owner,
+            connection,
+            calls: BTreeMap::new(),
+        })
+    }
+
+    /// Receive ordinary original authenticated provider traffic. Parsing call
+    /// arguments and generating local IDs remains exclusively in the TLS owner.
+    pub fn receive_text(&mut self) -> std::io::Result<Option<String>> {
+        self.connection.receive_text()
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    pub fn admit_original_call(
+        &mut self,
+        speech: &SurfaceSession,
+        provider_call: &str,
+        turn: &str,
+        epoch: u64,
+        seq: u64,
+        logical_time: u64,
+        correlation: &str,
+    ) -> Result<NativeBrowserSpeechWork> {
+        let result = (|| {
+            if self.calls.len() >= 128 || self.calls.values().filter(|c| !c.terminal).count() >= 4 {
+                return Err("resource_exhausted".into());
+            }
+            let original = self
+                .connection
+                .take_original_call(provider_call)
+                .map_err(|_| "permission_denied")?;
+            let service = self
+                .handler
+                .share_service(&self.owner)
+                .ok_or("unavailable")?;
+            let mut service = service.lock().map_err(|_| "unavailable")?;
+            let now = service.supervised_clock_mapping()?.0;
+            let receipt = service.admit_native_browser_provider_call(
+                speech,
+                original,
+                turn,
+                epoch,
+                seq,
+                logical_time,
+                correlation,
+                now,
+            )?;
+            let work = NativeBrowserSpeechWork {
+                owner: self.owner.clone(),
+                turn: turn.into(),
+                call: receipt.call().into(),
+                epoch,
+                source: speech.surface().into(),
+                source_grant_epoch: speech.grant_epoch(),
+                sequence: seq,
+                logical_time,
+                correlation_id: correlation.into(),
+                name: "face.do",
+            };
+            if self.calls.contains_key(&work.call) {
+                return Err("permission_denied".into());
+            }
+            self.calls.insert(
+                work.call.clone(),
+                Call {
+                    work: work.clone(),
+                    receipt: Some(receipt),
+                    proof: None,
+                    terminal: false,
+                },
+            );
+            Ok(work)
+        })();
+        if result.is_err() {
+            self.connection.close();
+        }
+        result
+    }
+
+    /// Discover ONLY an actual committed and prepared compiled Face request for
+    /// this original call. No caller request ID, arguments, action or report.
+    /// None means Face has not produced/prepared its ordinary request yet.
+    pub fn bind_committed_request(&mut self, call: &str) -> Result<Option<String>> {
+        let c = self.calls.get_mut(call).ok_or("permission_denied")?;
+        if c.terminal {
+            return Err("permission_denied".into());
+        }
+        if let Some(proof) = &c.proof {
+            return Ok(Some(proof.identity.request.clone()));
+        }
+        let service = self
+            .handler
+            .share_service(&self.owner)
+            .ok_or("unavailable")?;
+        let service = service.lock().map_err(|_| "unavailable")?;
+        let mut ids = service
+            .state
+            .dispatches
+            .iter()
+            .filter(|(_, d)| {
+                d.operation() == "intent.request"
+                    && d.intent["args"]["call"] == c.work.call
+                    && d.intent["args"]["turn"] == c.work.turn
+                    && d.intent["args"]["epoch"] == c.work.epoch
+            })
+            .map(|(id, _)| id.clone());
+        let Some(id) = ids.next() else {
+            return Ok(None);
+        };
+        if ids.next().is_some() {
+            self.connection.close();
+            return Err("permission_denied".into());
+        }
+        let receipt = c.receipt.take().ok_or("permission_denied")?;
+        match service.bind_native_browser_provider_request(receipt, &id) {
+            Ok(proof) => {
+                c.proof = Some(proof);
+                Ok(Some(id))
+            }
+            Err(e) => {
+                c.terminal = true;
+                self.connection.close();
+                Err(e)
+            }
+        }
+    }
+
+    /// Actual original authenticated destination metadata for a SEPARATE explicit
+    /// administrator disclosure decision. Reading it creates no consent or lease.
+    pub fn destination(
+        &self,
+        call: &str,
+    ) -> Result<&crate::browser_work::BrowserProviderDestination> {
+        let c = self.calls.get(call).ok_or("permission_denied")?;
+        if c.terminal {
+            return Err("permission_denied".into());
+        }
+        Ok(&c.proof.as_ref().ok_or("unavailable")?.identity.destination)
+    }
+
+    /// Reserve ONLY the actual compiled Face's original pending terminal. The
+    /// result/report checks and independent disclosure remain in RuntimeService;
+    /// this owner accepts no result payload and does not create a success.
+    /// None is delayed completion, never a `started` result. Denial is not silently
+    /// converted into a terminal: explicit refusal requires the separate method.
+    pub fn prepare_terminal<'a>(
+        &'a mut self,
+        call: &str,
+        speech: &'a SurfaceSession,
+    ) -> Result<Option<InstalledBrowserPublication<'a>>> {
+        let c = self.calls.get_mut(call).ok_or("permission_denied")?;
+        if c.terminal {
+            return Err("permission_denied".into());
+        }
+        let proof = c.proof.as_ref().ok_or("unavailable: request not bound")?;
+        let service = self
+            .handler
+            .share_service(&self.owner)
+            .ok_or("unavailable")?;
+        let mut service = service.lock().map_err(|_| "unavailable")?;
+        let mut ids = service
+            .state
+            .runtime
+            .pending_actions
+            .iter()
+            .filter(|(_, a)| {
+                a["capability"] == "speech.work_result"
+                    && a["args"]["call"] == c.work.call
+                    && a["args"]["turn"] == c.work.turn
+                    && a["args"]["epoch"] == c.work.epoch
+            })
+            .map(|(id, _)| id.clone());
+        let Some(action) = ids.next() else {
+            return Ok(None);
+        };
+        if ids.next().is_some() {
+            return Err("permission_denied".into());
+        }
+        let now = service.supervised_clock_mapping()?.0;
+        let attempt = if service
+            .state
+            .browser_custody
+            .denied_results
+            .contains_key(&proof.identity.request)
+        {
+            service.prepare_browser_provider_permission_failure(
+                speech,
+                &proof.identity.request,
+                &action,
+                &proof.identity.destination,
+                now,
+            )?
+        } else {
+            service.prepare_browser_provider_result(
+                speech,
+                &proof.identity.request,
+                &action,
+                &proof.identity.destination,
+                now,
+            )?
+        };
+        drop(service);
+        // After reservation, every failure is uncertain and non-replaceable.
+        c.terminal = true;
+        let writer = self
+            .connection
+            .bind_original_call(c.proof.take().ok_or("permission_denied")?)
+            .map_err(|_| "unavailable")?;
+        Ok(Some(InstalledBrowserPublication {
+            handler: &self.handler,
+            work: &c.work,
+            speech,
+            attempt,
+            writer,
+        }))
+    }
+
+    /// Refuse only actual independent disclosure denial for a NEVER-reserved
+    /// success. Compiled Face must process the retained rejection and emit its
+    /// fixed failure before prepare_terminal can reserve that failure.
+    pub fn refuse_denied_terminal(&mut self, call: &str, speech: &SurfaceSession) -> Result<()> {
+        let c = self.calls.get(call).ok_or("permission_denied")?;
+        if c.terminal {
+            return Err("permission_denied".into());
+        }
+        let proof = c.proof.as_ref().ok_or("unavailable")?;
+        let service = self
+            .handler
+            .share_service(&self.owner)
+            .ok_or("unavailable")?;
+        let mut service = service.lock().map_err(|_| "unavailable")?;
+        let now = service.supervised_clock_mapping()?.0;
+        if service
+            .check_browser_provider_disclosure(
+                &proof.identity.request,
+                &proof.identity.destination,
+                now,
+            )
+            .is_ok()
+        {
+            return Err("permission_denied: disclosure has not been denied".into());
+        }
+        let mut ids = service
+            .state
+            .runtime
+            .pending_actions
+            .iter()
+            .filter(|(_, a)| {
+                a["capability"] == "speech.work_result"
+                    && a["args"]["call"] == c.work.call
+                    && a["args"]["turn"] == c.work.turn
+                    && a["args"]["epoch"] == c.work.epoch
+            })
+            .map(|(id, _)| id.clone());
+        let action = ids.next().ok_or("unavailable")?;
+        if ids.next().is_some() {
+            return Err("permission_denied".into());
+        }
+        service.reject_browser_result_disclosure(speech, &proof.identity.request, &action, now)
+    }
+
+    /// Close is a publication fence, not ordinary cancellation or rollback. The
+    /// installed lifecycle owner must fence runtime work BEFORE sending cancel.
+    pub fn close(&mut self) {
+        self.connection.close();
+    }
+}
+
+/// Exclusive original final writer borrow. No public raw bytes/result Value,
+/// ordinary provider send, connection adoption or successor-connection replay.
+/// Dropping an incomplete publication destroys ciphertext and TCP-shuts down.
+pub struct InstalledBrowserPublication<'a> {
+    handler: &'a DeviceHandler,
+    work: &'a NativeBrowserSpeechWork,
+    speech: &'a SurfaceSession,
+    attempt: BrowserProviderAttempt,
+    writer: NativeBrowserProviderWriter<'a>,
+}
+impl InstalledBrowserPublication<'_> {
+    pub fn work(&self) -> &NativeBrowserSpeechWork {
+        self.work
+    }
+    pub fn finished(&self) -> bool {
+        self.attempt.finished()
+    }
+    /// Readiness carries NO permission. Every following progress poll re-enters
+    /// BOTH current signed delegations and independent runtime authority.
+    pub fn wait_writable(&self, timeout: Duration) -> std::io::Result<bool> {
+        self.writer.wait_writable(timeout)
+    }
+    pub fn poll(&mut self, cx: &mut Context<'_>) -> Result<Poll<std::io::Result<bool>>> {
+        self.handler.poll_native_browser_provider_result(
+            &self.work.owner,
+            self.speech,
+            &mut self.attempt,
+            &mut self.writer,
+            cx,
+        )
+    }
+    pub fn abort(&mut self) {
+        self.writer.abort();
+    }
+}

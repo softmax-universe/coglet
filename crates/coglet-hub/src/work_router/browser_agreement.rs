@@ -8,6 +8,7 @@ pub struct BrowserRequestPin {
     request: String,
     tuple: Value,
     digest: String,
+    correlation: Option<String>,
     origin: WorkLink,
     binding: BrowserBinding,
     registration: Value,
@@ -62,6 +63,47 @@ pub(super) fn check_retained(
     }
     Ok(())
 }
+// Only the same-Store composition can call this, while it owns both the
+// original admitted adapter record and the executor reservation writer.
+pub(in crate::work_router) fn local_retain_origin_pin(
+    tx: &Transaction<'_>,
+    origin: &WorkLink,
+    executor: &WorkLink,
+    request: &Value,
+    request_digest: &str,
+    correlation: &str,
+) -> Result<()> {
+    let o = origin.id()?;
+    let e = executor.id()?;
+    let b = binding(tx, &o)?;
+    let reg = registration(tx, &o, &b)?;
+    if binding(tx, &e)? != b
+        || registration(tx, &e, &b)? != reg
+        || request_digest != digest(request)?
+        || request["kind"] != "do"
+        || request["owner"] != origin.owner
+        || request["executor"] != executor.executor
+    {
+        return Err(Error::Denied);
+    }
+    let n: i64 = tx.query_row("SELECT COUNT(*) FROM work_browser_origin_pins", [], |r| {
+        r.get(0)
+    })?;
+    if n >= MAX_ITEMS {
+        return Err(Error::Full);
+    }
+    let body = json!({"tuple":tuple(request)?,"digest":request_digest,
+        "binding":b,"registration":reg,"correlation":correlation});
+    if tx.execute(
+        "INSERT INTO work_browser_origin_pins VALUES(?1,?2,?3)",
+        params![e, field(request, "request")?, serde_json::to_string(&body)?],
+    )? != 1
+    {
+        return Err(Error::Unavailable);
+    }
+    Ok(())
+}
+
 impl Store {
     /// Observe the actual admitted origin generation/artifact under its current
     /// Witness and writer. This immutable metadata is not a current effect lease.
@@ -75,7 +117,7 @@ impl Store {
             .db
             .transaction_with_behavior(TransactionBehavior::Immediate)?;
         let (item, origin) = guard_item(&tx, WorkRole::Origin, request)?;
-        check_witness(&tx, &origin.witness, Some(w), now.unix_s)?;
+        check_link_witness(&tx, &origin, Some(w), now.unix_s)?;
         if !guard(&tx, WorkRole::Origin, request)?
             || !item.live()
             || item.cancel
@@ -85,10 +127,18 @@ impl Store {
         }
         let binding = binding(&tx, &item.link)?;
         let registration = registration(&tx, &item.link, &binding)?;
+        // Only the accepted original adapter action supplies correlation. A
+        // direct legacy request has no such provenance and remains usable only
+        // by its historical trusted-local fixture path, not the native receiver.
+        let correlation = tx.query_row(
+            "SELECT correlation FROM work_adapter_actions WHERE coglet=?1 AND id=?2 AND request=?2 AND accepted=1 AND capability='intent.request'",
+            params![origin.owner, request], |r| r.get(0),
+        ).optional()?;
         Ok(BrowserRequestPin {
             request: request.into(),
             tuple: tuple(&skeleton(&item)?)?,
             digest: item.digest,
+            correlation,
             origin,
             binding,
             registration,
@@ -108,7 +158,7 @@ impl Store {
             .db
             .transaction_with_behavior(TransactionBehavior::Immediate)?;
         let id = link.id()?;
-        check_witness(&tx, &link.witness, Some(w), now.unix_s)?;
+        check_link_witness(&tx, &link, Some(w), now.unix_s)?;
         if link.role != WorkRole::Executor
             || load_link(&tx, &id)? != *link
             || link.household != pin.origin.household
@@ -125,9 +175,11 @@ impl Store {
         {
             return Err(Error::Denied);
         }
-        let body = serde_json::to_string(
-            &json!({"tuple":pin.tuple,"digest":pin.digest,"binding":pin.binding,"registration":pin.registration}),
-        )?;
+        let mut body = json!({"tuple":pin.tuple,"digest":pin.digest,"binding":pin.binding,"registration":pin.registration});
+        if let Some(correlation) = &pin.correlation {
+            body["correlation"] = json!(correlation);
+        }
+        let body = serde_json::to_string(&body)?;
         let existing: Option<String> = tx
             .query_row(
                 "SELECT body FROM work_browser_origin_pins WHERE link=?1 AND request=?2",

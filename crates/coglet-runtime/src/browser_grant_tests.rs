@@ -21,6 +21,9 @@ fn registration() -> BrowserRegistration {
         device: "fixture".into(),
     }
 }
+pub(crate) fn expires(session: &mut SurfaceSession, owner: &str, deadline: u64) {
+    session.grants.get_mut(owner).unwrap()["expires"] = json!(deadline);
+}
 pub(crate) fn session(
     surface: &str,
     owner: &str,

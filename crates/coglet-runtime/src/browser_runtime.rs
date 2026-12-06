@@ -3,14 +3,203 @@ use super::*;
 use crate::SurfaceSession;
 use crate::browser_work::{
     AssignmentReceiptData, BrowserAdmission, BrowserAssignmentReceipt, BrowserConfig,
-    BrowserDispatchAttempt, BrowserExecutionReadiness, BrowserRegistration, check_browser_grants,
+    BrowserDispatchAttempt, BrowserDispatchWritePermit, BrowserExecutionReadiness,
+    BrowserRegistration, check_browser_grants,
 };
 use coglet_types::browser_work::{KEEP_REASON, SUMMARY, TASK_LABEL, command_url};
 const CONFIG: &str = "/code/browser-work/config.json";
 #[cfg(all(test, feature = "private-ownership-foundation"))]
 #[path = "browser_custody_tests.rs"]
 mod tests;
+impl<'a> BrowserDispatchWritePermit<'a> {
+    /// Retain the actual original Face runtime/session alongside the consumer
+    /// borrow through final syscall publication. This grants no new authority.
+    pub fn with_origin(
+        mut self,
+        origin: &'a RuntimeService,
+        router: &'a SurfaceSession,
+    ) -> Result<Self> {
+        let time = origin.supervised_clock_mapping()?.0;
+        origin.check_browser_origin_work(router, &self.request, time)?;
+        let original = origin
+            .state
+            .dispatches
+            .get(&self.request)
+            .ok_or("original request missing")?;
+        let work = self
+            .runtime
+            .state
+            .browser_custody
+            .work
+            .get(&self.request)
+            .ok_or("browser work missing")?;
+        if original.intent["args"] != work.request
+            || original.intent["correlation_id"] != work.correlation
+            || origin.state.runtime.manifest["id"] != work.request["owner"]
+            || original
+                .browser_origin
+                .as_ref()
+                .is_none_or(|pin| pin.binding != *self.registration.binding())
+        {
+            return Err("permission_denied: original Face work differs".into());
+        }
+        self.origin = Some((origin, router, time));
+        Ok(self)
+    }
+    pub(crate) fn check_bytes(&self, bytes: &[u8]) -> Result<()> {
+        use sha2::{Digest, Sha256};
+        if <[u8; 32]>::from(Sha256::digest(bytes)) != self.expected {
+            return Err("permission_denied: original browser permit bytes differ".into());
+        }
+        Ok(())
+    }
+    pub(crate) fn check_current(&self) -> Result<()> {
+        let now = self.runtime.supervised_clock_mapping()?.0;
+        if now < self.sampled_at || self.runtime.policy_instance.as_ref() != Some(&self.instance) {
+            return Err("permission_denied: original browser instance retired".into());
+        }
+        // Minting performed the full registration/config/digest/byte checks.
+        // These SAME immutable runtime/session borrows remain held, so those
+        // facts cannot change during the gate wait. Recheck live authority and
+        // temporal predicates here without re-decoding config/wasm/envelopes or
+        // acquiring the runtime mutex already held by the supervisor.
+        self.runtime.require_managed_running()?;
+        let work = self
+            .runtime
+            .state
+            .browser_custody
+            .work
+            .get(&self.request)
+            .ok_or("unavailable: original browser work missing")?;
+        let grant = self
+            .runtime
+            .state
+            .browser_custody
+            .private_execution
+            .get(&self.request)
+            .ok_or("permission_denied: original private execution missing")?;
+        let dispatch = self
+            .runtime
+            .state
+            .dispatches
+            .get(&self.action)
+            .ok_or("unavailable: original browser dispatch missing")?;
+        check_browser_grants(
+            self.registration,
+            self.router,
+            &work.config.router_source,
+            work.router_epoch,
+            self.browser,
+            work.browser_epoch,
+            now,
+        )?;
+        if work.fenced
+            || grant.revoked
+            || Some(&grant.instance) != self.runtime.policy_instance.as_ref()
+            || now < work.admitted_at
+            || now < grant.approved_at
+            || self.runtime.surface_epoch(self.router.surface()) != work.router_epoch
+            || self.runtime.surface_epoch(self.browser.surface()) != work.browser_epoch
+        {
+            return Err("permission_denied: original browser authority fenced".into());
+        }
+        // Re-sample immediately before the syscall using the actual retained
+        // work/action records, never a caller limit or projected Instant.
+        let fresh = self.runtime.supervised_clock_mapping()?.0;
+        check_browser_grants(
+            self.registration,
+            self.router,
+            &work.config.router_source,
+            work.router_epoch,
+            self.browser,
+            work.browser_epoch,
+            fresh,
+        )?;
+        dispatch.check_browser_poll_authority(&self.request, fresh)?;
+        if fresh < now
+            || work.request["deadline"].as_u64().is_none_or(|d| fresh >= d)
+            || dispatch.intent["deadline"]
+                .as_u64()
+                .is_none_or(|d| fresh >= d)
+        {
+            return Err("permission_denied: original browser deadline fenced".into());
+        }
+        if let Some((origin, router, sampled)) = self.origin {
+            let time = origin.supervised_clock_mapping()?.0;
+            let original = origin
+                .state
+                .dispatches
+                .get(&self.request)
+                .ok_or("original request missing")?;
+            let pin = original
+                .browser_origin
+                .as_ref()
+                .ok_or("original pin missing")?;
+            origin.require_managed_running()?;
+            router.check_transport_authority()?;
+            router.authorize(
+                work.request["owner"].as_str().ok_or("owner missing")?,
+                "intent.report",
+                "event",
+                time,
+            )?;
+            if time < sampled
+                || origin.code_pending()
+                || original.stopped
+                || origin
+                    .state
+                    .browser_custody
+                    .retired_reports
+                    .contains(&self.request)
+                || origin.surface_epoch(&pin.speech_source) != pin.speech_epoch
+                || origin.surface_epoch(router.surface()) != pin.router_epoch
+                || work.request["deadline"].as_u64().is_none_or(|d| time >= d)
+            {
+                return Err("permission_denied: original Face publication fenced".into());
+            }
+        }
+        Ok(())
+    }
+}
 impl RuntimeService {
+    /// Bind native socket publication to the real original attempt, while the
+    /// supervisor retains runtime/session custody through its Store poll.
+    /// Missing or invalid native clock mappings fail closed (no logical fallback).
+    pub fn browser_dispatch_write_permit<'a>(
+        &'a self,
+        registration: &'a BrowserRegistration,
+        router: &'a SurfaceSession,
+        browser: &'a SurfaceSession,
+        attempt: &mut BrowserDispatchAttempt,
+    ) -> Result<BrowserDispatchWritePermit<'a>> {
+        use sha2::{Digest, Sha256};
+        let now = self.supervised_clock_mapping()?.0;
+        let mut expected = [0; 32];
+        let _ = self.poll_browser_work_dispatch(
+            registration,
+            router,
+            browser,
+            attempt,
+            now,
+            |bytes| {
+                expected = Sha256::digest(bytes).into();
+                std::task::Poll::Pending
+            },
+        )?;
+        Ok(BrowserDispatchWritePermit {
+            runtime: self,
+            registration,
+            router,
+            browser,
+            request: attempt.request.clone(),
+            action: attempt.action.clone(),
+            instance: attempt.instance.clone(),
+            expected,
+            sampled_at: now,
+            written: attempt.written,
+            origin: None,
+        })
+    }
     /// Original authenticated assignment, for same-writer host tuple comparison.
     /// This copy is not an execution or publication permit.
     pub fn browser_work_request(&self, request: &str) -> Result<Value> {
@@ -426,6 +615,7 @@ impl RuntimeService {
         bytes.extend_from_slice(&payload);
         Ok(BrowserDispatchAttempt {
             instance,
+            surface: session.surface().to_owned(),
             request: request_id.to_owned(),
             action: action_id.to_owned(),
             bytes,
@@ -459,7 +649,8 @@ impl RuntimeService {
                 .get(&attempt.action)
                 .ok_or("unavailable: original browser dispatch missing")?;
             let payload = d.browser_poll_bytes(&attempt.request, now)?;
-            if attempt.bytes.get(4..) != Some(payload.as_slice())
+            if attempt.surface != d.surface
+                || attempt.bytes.get(4..) != Some(payload.as_slice())
                 || attempt.bytes.get(..4) != Some((payload.len() as u32).to_be_bytes().as_slice())
             {
                 return Err("permission_denied: original browser transport bytes differ".into());

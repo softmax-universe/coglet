@@ -263,6 +263,7 @@ impl RuntimeService {
         bytes.extend_from_slice(&payload);
         Ok(BrowserResultAttempt(BrowserDispatchAttempt {
             instance,
+            surface: session.surface().to_owned(),
             request: request.into(),
             action: action.into(),
             bytes,
@@ -282,7 +283,10 @@ impl RuntimeService {
         use std::task::Poll;
         let a = &mut cursor.0;
         let checked = (|| {
-            if a.finished() || self.policy_instance.as_ref() != Some(&a.instance) {
+            if a.finished()
+                || a.surface != session.surface()
+                || self.policy_instance.as_ref() != Some(&a.instance)
+            {
                 return Err("original browser result attempt retired".into());
             }
             self.check_browser_result(session, &a.request, &a.action, now)?;

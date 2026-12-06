@@ -154,6 +154,54 @@ pub(super) fn initialize(db: &Connection) -> Result<()> {
     Ok(())
 }
 
+pub(super) fn reserve_seq_in(tx: &Transaction<'_>, surface: &str, count: u64) -> Result<u64> {
+    if count == 0 || count > MAX_SEQ_RESERVE {
+        return Err(Error::Invalid);
+    }
+    let last: i64 = tx
+        .query_row(
+            "SELECT source_seq FROM work_adapter_surfaces WHERE surface=?1",
+            [surface],
+            |r| r.get(0),
+        )
+        .optional()?
+        .ok_or(Error::Denied)?;
+    let last = u64::try_from(last).map_err(|_| Error::Denied)?;
+    let next = last.checked_add(count).ok_or(Error::Full)?;
+    if tx.execute(
+        "UPDATE work_adapter_surfaces SET source_seq=?2 WHERE surface=?1",
+        params![surface, i64_of(next)?],
+    )? != 1
+    {
+        return Err(Error::Unavailable);
+    }
+    Ok(last + 1)
+}
+
+/// Validate the administrator-pinned session epoch without treating it as an
+/// operation grant. Actual receiver admission independently checks those grants.
+pub(super) fn check_event_epoch(
+    tx: &Transaction<'_>,
+    surface: &str,
+    role: WorkRole,
+    owner: &str,
+    epoch: u64,
+    w: &Witness,
+    adapter_us: u64,
+) -> Result<()> {
+    let s = load_surface(tx, surface)?.ok_or(Error::Denied)?;
+    let e = load_epoch(tx, surface, epoch)?.ok_or(Error::Denied)?;
+    if s.role != role
+        || s.coglet != owner
+        || s.epoch != epoch
+        || e.witness != WitnessPin::of(w)
+        || adapter_us >= e.expires_us
+    {
+        return Err(Error::Denied);
+    }
+    Ok(())
+}
+
 fn valid_value(rule: &str, v: &Value) -> bool {
     encode(v).is_ok_and(|b| {
         coglet_types_current::decode_profile(&b)
@@ -333,6 +381,7 @@ fn evaluate(
     w: &Witness,
     now: &AdapterNow,
     adapter_us: u64,
+    readiness: Option<&coglet_runtime::browser_work::BrowserExecutionReadiness>,
 ) -> Result<Applied> {
     // Old/unknown epochs fail for NEW IDs even if the coglet later regains it.
     if e.grant_epoch != surf.epoch {
@@ -364,7 +413,7 @@ fn evaluate(
             (s, Some(field(&e.args, "request")?.to_owned()))
         }
         _ => {
-            let (s, _) = complete_tx(tx, w, &e.args, &now.work)?;
+            let (s, _) = complete_browser_tx(tx, w, &e.args, &now.work, readiness)?;
             (s, Some(field(&e.args, "request")?.to_owned()))
         }
     };
@@ -457,22 +506,9 @@ impl Store {
         let tx = self
             .db
             .transaction_with_behavior(TransactionBehavior::Immediate)?;
-        let last: i64 = tx
-            .query_row(
-                "SELECT source_seq FROM work_adapter_surfaces WHERE surface=?1",
-                [surface],
-                |r| r.get(0),
-            )
-            .optional()?
-            .ok_or(Error::Denied)?;
-        let last = u64::try_from(last).map_err(|_| Error::Denied)?;
-        let next = last.checked_add(count).ok_or(Error::Full)?;
-        tx.execute(
-            "UPDATE work_adapter_surfaces SET source_seq=?2 WHERE surface=?1",
-            params![surface, i64_of(next)?],
-        )?;
+        let first = reserve_seq_in(&tx, surface, count)?;
         tx.commit()?;
-        Ok(last + 1)
+        Ok(first)
     }
 
     // ------------------------------------------------------------------ acts
@@ -510,6 +546,45 @@ impl Store {
         act: &Value,
         now: &AdapterNow,
     ) -> Result<ActOutcome> {
+        self.work_adapter_act_inner(surface, w, act, Some(now), None)
+    }
+
+    /// Ordinary `intent.complete` envelope + terminal + receipt in ONE Store
+    /// writer, with current opaque browser readiness sampled inside that writer.
+    /// This does not run a consumer, grant consent, deliver a report or qualify
+    /// an installed host. The trusted supervisor supplies the ORIGINAL runtime-
+    /// stamped act from its authenticated router session, never a native report.
+    ///
+    /// Exact retries are historical receipt lookup before any observation. For
+    /// a new action, observation failures record nothing. A final fence/time
+    /// failure rolls back terminal, envelope and receipt together. Retrying that
+    /// unchanged action cannot repeat open/keep; it only attempts completion.
+    pub fn work_browser_adapter_complete(
+        &mut self,
+        surface: &str,
+        w: &Witness,
+        act: &Value,
+        mut observe: impl FnMut() -> Result<(
+            AdapterNow,
+            coglet_runtime::browser_work::BrowserExecutionReadiness,
+        )>,
+    ) -> Result<ActOutcome> {
+        self.work_adapter_act_inner(surface, w, act, None, Some(&mut observe))
+    }
+
+    fn work_adapter_act_inner(
+        &mut self,
+        surface: &str,
+        w: &Witness,
+        act: &Value,
+        now: Option<&AdapterNow>,
+        mut observe: Option<
+            &mut dyn FnMut() -> Result<(
+                AdapterNow,
+                coglet_runtime::browser_work::BrowserExecutionReadiness,
+            )>,
+        >,
+    ) -> Result<ActOutcome> {
         let e = parse_envelope(surface, act)?;
         let tx = self
             .db
@@ -525,6 +600,28 @@ impl Store {
         if current.witness != WitnessPin::of(w) {
             return Err(Error::Denied);
         }
+        // A browser completion observer is not a generic request/admission
+        // escape hatch. Only an already admitted browser executor item can use
+        // this branch; the legacy path still refuses browser completion.
+        let sampled = match observe.as_mut() {
+            Some(observe) => {
+                if surf.role != WorkRole::Executor || e.capability != "intent.complete" {
+                    return Err(Error::Denied);
+                }
+                let request = field(&e.args, "request")?;
+                if !browser::guard(&tx, WorkRole::Executor, request)? {
+                    return Err(Error::Denied);
+                }
+                Some(observe()?)
+            }
+            None => None,
+        };
+        let now = sampled
+            .as_ref()
+            .map(|(now, _)| now)
+            .or(now)
+            .ok_or(Error::Denied)?;
+        let readiness = sampled.as_ref().map(|(_, ready)| ready);
         let (Some(adapter_us), Some(_), Some(_)) =
             (now.adapter_us, now.work.unix_s, now.work.logical_us)
         else {
@@ -538,7 +635,7 @@ impl Store {
             return Err(Error::Full);
         }
         tx.execute_batch("SAVEPOINT work_adapter_act")?;
-        let applied = match evaluate(&tx, &e, &surf, w, now, adapter_us) {
+        let applied = match evaluate(&tx, &e, &surf, w, now, adapter_us, readiness) {
             Ok(a) => {
                 tx.execute_batch("RELEASE work_adapter_act")?;
                 Ok(a)
@@ -560,7 +657,7 @@ impl Store {
             ),
             Err(r) => (receipt_for(&e, Some(*r))?, false, None, None),
         };
-        tx.execute(
+        if tx.execute(
             "INSERT INTO work_adapter_actions VALUES(?1,?2,?3,?4,?5,?6,?7,?8,?9,?10,?11,?12)",
             params![
                 e.coglet,
@@ -576,7 +673,10 @@ impl Store {
                 serde_json::to_string(&receipt)?,
                 request
             ],
-        )?;
+        )? != 1
+        {
+            return Err(Error::Unavailable);
+        }
         audit(
             &tx,
             json!({"method":"work_adapter.act","surface":e.surface,"coglet":e.coglet,
@@ -584,6 +684,35 @@ impl Store {
                    "correlation":e.correlation,
                    "outcome":if accepted {"accepted"} else {"rejected"}}),
         )?;
+        if accepted {
+            if let Some(observe) = observe.as_mut() {
+                let (fresh, ready) = observe()?;
+                let fresh_adapter = fresh.adapter_us.ok_or(Error::Denied)?;
+                if fresh.work.unix_s.is_none()
+                    || fresh.work.logical_us.is_none()
+                    || fresh.work.unix_s < now.work.unix_s
+                    || fresh.work.logical_us < now.work.logical_us
+                    || fresh_adapter < adapter_us
+                    || fresh_adapter >= e.deadline
+                    || fresh_adapter >= current.expires_us
+                {
+                    return Err(Error::DeadlineExceeded);
+                }
+                let request = field(&e.args, "request")?;
+                browser::check_work_readiness(
+                    &tx,
+                    WorkRole::Executor,
+                    request,
+                    &ready,
+                    &fresh.work,
+                )?;
+                let (item, link) = guard_item(&tx, WorkRole::Executor, request)?;
+                if fresh.work.logical_us.ok_or(Error::DeadlineExceeded)? >= item.local_deadline {
+                    return Err(Error::DeadlineExceeded);
+                }
+                check_link_witness(&tx, &link, Some(w), fresh.work.unix_s)?;
+            }
+        }
         tx.commit()?;
         Ok(ActOutcome {
             receipt,

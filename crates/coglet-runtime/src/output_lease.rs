@@ -80,6 +80,10 @@ impl OutputGate {
     pub(crate) fn release_recorder(&self) {
         self.recorder.store(false, Ordering::SeqCst);
     }
+    #[cfg(test)]
+    pub(crate) fn hold_browser_publication_for_test(&self) -> std::sync::MutexGuard<'_, ()> {
+        self.publication.lock().unwrap()
+    }
     pub fn state(&self) -> LeaseState {
         match self.state.load(Ordering::SeqCst) {
             CLOSED => LeaseState::Closed,
@@ -207,8 +211,61 @@ impl OutputGate {
             result
         })?
     }
-    /// Send owns publication through its final authority check and one syscall.
-    /// Never acquire service locks, retry, or invoke guest work here.
+    /// One original browser-channel nonblocking poll, with the SAME publication
+    /// exclusion as send. No queued flush, retry or wait survives this call.
+    #[cfg(all(unix, feature = "device"))]
+    pub(crate) fn poll_browser_write(
+        &self,
+        stream: &mut std::os::unix::net::UnixStream,
+        bytes: &[u8],
+        deadline: std::time::Instant,
+    ) -> std::task::Poll<std::io::Result<usize>> {
+        self.poll_browser_dispatch_write(stream, bytes, deadline, None, &mut || Ok(()))
+    }
+    #[cfg(all(unix, feature = "device"))]
+    pub(crate) fn poll_browser_dispatch_write(
+        &self,
+        stream: &mut std::os::unix::net::UnixStream,
+        bytes: &[u8],
+        deadline: std::time::Instant,
+        permit: Option<&crate::browser_work::BrowserDispatchWritePermit<'_>>,
+        store_recheck: &mut dyn FnMut() -> std::io::Result<()>,
+    ) -> std::task::Poll<std::io::Result<usize>> {
+        use std::io::Write;
+        use std::task::Poll;
+        match self.publish(|| {
+            // Re-sample INSIDE publication custody, after any guard wait.
+            if std::time::Instant::now() >= deadline {
+                Err(std::io::Error::new(
+                    std::io::ErrorKind::TimedOut,
+                    "browser channel expired",
+                ))
+            } else if permit.is_some_and(|p| p.check_current().is_err()) {
+                Err(std::io::Error::new(
+                    std::io::ErrorKind::PermissionDenied,
+                    "original browser authority fenced",
+                ))
+            } else {
+                store_recheck().and_then(|()| stream.write(bytes))
+            }
+        }) {
+            Ok(Err(e))
+                if matches!(
+                    e.kind(),
+                    std::io::ErrorKind::WouldBlock | std::io::ErrorKind::Interrupted
+                ) =>
+            {
+                Poll::Pending
+            }
+            Ok(result) => Poll::Ready(result),
+            Err(_) => Poll::Ready(Err(std::io::Error::new(
+                std::io::ErrorKind::PermissionDenied,
+                "output lease fenced",
+            ))),
+        }
+    }
+    /// Only bounded nonblocking sends belong here: do not place blocking callbacks,
+    /// allocations, retries, service locks or guest calls in this critical section.
     fn publish<R>(&self, expose: impl FnOnce() -> R) -> Result<R> {
         let _held = self
             .publication
@@ -381,6 +438,47 @@ mod tests {
         gate.enable().unwrap();
         assert_eq!(gate.publish(|| 7).unwrap(), 7);
         assert!(gate.enable().is_err(), "no double enable");
+    }
+
+    #[test]
+    #[cfg(all(unix, feature = "device"))]
+    fn browser_channel_expiry_is_rechecked_after_publication_guard_wait() {
+        use std::io::Read;
+        use std::task::Poll;
+        use std::time::Instant;
+        let gate = OutputGate::new_closed();
+        gate.enable().unwrap();
+        let (mut stream, mut peer) = std::os::unix::net::UnixStream::pair().unwrap();
+        stream.set_nonblocking(true).unwrap();
+        peer.set_nonblocking(true).unwrap();
+        let held = gate.publication.lock().unwrap();
+        let (entered, ready) = std::sync::mpsc::channel();
+        let deadline = Instant::now() + Duration::from_millis(30);
+        let writer = {
+            let gate = gate.clone();
+            std::thread::spawn(move || {
+                entered.send(()).unwrap();
+                let result =
+                    gate.poll_browser_write(&mut stream, b"expired original bytes", deadline);
+                // Publish EOF before returning the thread result. Relying on
+                // eventual capture destruction can race a nonblocking peer read
+                // even after join; that is not an expired-byte publication.
+                stream.shutdown(std::net::Shutdown::Both).unwrap();
+                drop(stream);
+                result
+            })
+        };
+        ready.recv_timeout(Duration::from_secs(1)).unwrap();
+        std::thread::sleep(
+            deadline.saturating_duration_since(Instant::now()) + Duration::from_millis(1),
+        );
+        drop(held);
+        assert!(
+            matches!(writer.join().unwrap(), Poll::Ready(Err(e)) if e.kind() == std::io::ErrorKind::TimedOut)
+        );
+        // The writer's descriptor has closed; no expired bytes preceded EOF.
+        let mut byte = [0];
+        assert_eq!(peer.read(&mut byte).unwrap(), 0);
     }
 
     #[test]

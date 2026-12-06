@@ -3,6 +3,10 @@ use rusqlite::{Connection, OptionalExtension, Transaction, TransactionBehavior, 
 use serde_json::{Value, json};
 use std::{path::Path, time::Duration};
 
+#[cfg(all(unix, feature = "private-ownership-foundation"))]
+pub mod browser_installed_owner;
+#[cfg(all(unix, feature = "private-ownership-foundation"))]
+pub mod browser_installed_router;
 pub mod build;
 pub mod gateway_worker;
 mod intent_contract;
