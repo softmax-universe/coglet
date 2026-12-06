@@ -95,6 +95,9 @@ mod browser_report;
 #[path = "browser_result.rs"]
 mod browser_result;
 #[cfg(feature = "device")]
+#[path = "browser_router_session.rs"]
+pub(crate) mod browser_router_session;
+#[cfg(feature = "device")]
 #[path = "browser_runtime.rs"]
 mod browser_runtime;
 #[cfg(feature = "native-engine")]

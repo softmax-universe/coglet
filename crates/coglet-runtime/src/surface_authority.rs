@@ -307,6 +307,17 @@ impl SurfaceSession {
     pub fn surface(&self) -> &str {
         self.binding.surface()
     }
+    /// Actual local receiver association, not a principal/epoch comparison or
+    /// an execution grant. Unattached fixture sessions never match a service.
+    pub fn belongs_to_service(
+        &self,
+        service: &std::sync::Arc<std::sync::Mutex<crate::RuntimeService>>,
+    ) -> bool {
+        self.service
+            .as_ref()
+            .is_some_and(|actual| std::sync::Arc::ptr_eq(actual, service))
+    }
+
     pub fn grant_epoch(&self) -> u64 {
         self.epoch
     }

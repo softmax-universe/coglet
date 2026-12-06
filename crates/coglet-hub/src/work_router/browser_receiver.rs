@@ -37,7 +37,7 @@ impl Store {
             router,
             browser,
             event,
-            || AdapterNow {
+            |_| AdapterNow {
                 adapter_us: None,
                 work: clock(),
             },
@@ -53,7 +53,7 @@ impl Store {
         router: &SurfaceSession,
         browser: &SurfaceSession,
         event: &Value,
-        mut clock: impl FnMut() -> AdapterNow,
+        mut clock: impl FnMut(&RuntimeService) -> AdapterNow,
         retained: bool,
     ) -> Result<BrowserAssignmentReceipt> {
         let request = field(&event["payload"], "request")?;
@@ -71,7 +71,7 @@ impl Store {
                 .optional()?
                 .ok_or(Error::Denied)?;
             let pin: Value = serde_json::from_str(&pin)?;
-            let now = clock().work;
+            let now = clock(runtime).work;
             check_link_witness(&tx, &link, Some(witness), now.unix_s)?;
             if !browser::guard(&tx, WorkRole::Executor, request)?
                 || item.cancel
@@ -93,7 +93,7 @@ impl Store {
                 .browser_execution_readiness(registration, router, browser, time)
                 .map_err(|_| Error::Denied)?;
             browser::check_readiness(&tx, WorkRole::Executor, request, &ready, &now)?;
-            let sample = clock();
+            let sample = clock(runtime);
             let fresh = sample.work;
             if retained {
                 super::browser_delivery::check_in(
@@ -134,7 +134,7 @@ impl Store {
             tx.commit()?;
             (receipt, fresh)
         };
-        let ack_clock = clock().work;
+        let ack_clock = clock(runtime).work;
         if ack_clock.unix_s < admitted_clock.unix_s
             || ack_clock.logical_us < admitted_clock.logical_us
         {
@@ -167,7 +167,7 @@ impl Store {
         origin_router: &SurfaceSession,
         event: &Value,
         mut clock: impl FnMut() -> WorkClock,
-        origin_clock: impl FnMut() -> Result<u64>,
+        mut origin_clock: impl FnMut() -> Result<u64>,
     ) -> Result<BrowserReportReceipt> {
         self.work_browser_receive_report_inner(
             witness,
@@ -183,7 +183,7 @@ impl Store {
                 adapter_us: None,
                 work: clock(),
             },
-            origin_clock,
+            |_| origin_clock(),
             false,
         )
     }
@@ -200,7 +200,7 @@ impl Store {
         origin_router: &SurfaceSession,
         event: &Value,
         mut clock: impl FnMut() -> AdapterNow,
-        mut origin_clock: impl FnMut() -> Result<u64>,
+        mut origin_clock: impl FnMut(&RuntimeService) -> Result<u64>,
         retained: bool,
     ) -> Result<BrowserReportReceipt> {
         let observed = std::cell::Cell::new(None);
@@ -238,7 +238,7 @@ impl Store {
                     return Err(Error::Denied);
                 }
                 origin
-                    .admit_browser_report(origin_router, event, origin_clock()?)
+                    .admit_browser_report(origin_router, event, origin_clock(origin)?)
                     .map_err(|_| Error::Denied)
             },
         )??;

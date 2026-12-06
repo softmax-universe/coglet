@@ -618,11 +618,35 @@ impl Store {
         browser: &SurfaceSession,
         mut clock: impl FnMut() -> WorkClock,
     ) -> Result<coglet_runtime::browser_work::BrowserDispatchAttempt> {
+        self.work_browser_prepare_dispatch_current(
+            w,
+            request,
+            action,
+            runtime,
+            registration,
+            router,
+            browser,
+            |_| clock(),
+        )
+    }
+    /// Native mutable receiver samples its own established clock inside writer.
+    #[allow(clippy::too_many_arguments)]
+    pub fn work_browser_prepare_dispatch_current(
+        &mut self,
+        w: &Witness,
+        request: &str,
+        action: &str,
+        runtime: &mut RuntimeService,
+        registration: &BrowserRegistration,
+        router: &SurfaceSession,
+        browser: &SurfaceSession,
+        mut clock: impl FnMut(&RuntimeService) -> WorkClock,
+    ) -> Result<coglet_runtime::browser_work::BrowserDispatchAttempt> {
         let tx = self
             .db
             .transaction_with_behavior(TransactionBehavior::Immediate)?;
         let (item, link) = guard_item(&tx, WorkRole::Executor, request)?;
-        let now = clock();
+        let now = clock(runtime);
         check_link_witness(&tx, &link, Some(w), now.unix_s)?;
         let ready = runtime
             .browser_work_readiness(
@@ -647,7 +671,7 @@ impl Store {
         {
             return Err(Error::Denied);
         }
-        let fresh = clock();
+        let fresh = clock(runtime);
         if fresh.unix_s < now.unix_s || fresh.logical_us < now.logical_us {
             return Err(Error::DeadlineExceeded);
         }

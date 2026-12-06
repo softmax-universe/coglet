@@ -3,6 +3,52 @@ use super::*;
 use crate::browser_work::BrowserOriginPin;
 use coglet_types::browser_work::BrowserBinding;
 impl RuntimeService {
+    /// Current exact original Face publication fence. The installed owner holds
+    /// this runtime mutex through the Store/executor effect poll, so native
+    /// lifecycle admission cannot race a later keep past its retired origin.
+    /// This is neither private execution consent nor provider disclosure.
+    pub fn check_browser_origin_work(
+        &self,
+        router: &SurfaceSession,
+        request: &str,
+        now: u64,
+    ) -> Result<()> {
+        self.require_managed_running()?;
+        self.supervised_clock_mapping()?;
+        let original = self
+            .state
+            .dispatches
+            .get(request)
+            .ok_or("unavailable: original browser request missing")?;
+        let origin = original
+            .browser_origin
+            .as_ref()
+            .ok_or("unavailable: original browser pin missing")?;
+        if self.code_pending()
+            || original.stopped
+            || self.state.browser_custody.retired_reports.contains(request)
+            || self.surface_epoch(&origin.speech_source) != origin.speech_epoch
+            || self.surface_epoch(router.surface()) != origin.router_epoch
+            || original.surface != router.surface()
+            || original.intent["args"]["deadline"]
+                .as_u64()
+                .is_none_or(|d| now >= d)
+            || self.browser_origin_pin(router, &original.intent)?.as_ref() != Some(origin)
+        {
+            return Err("permission_denied: original browser work retired".into());
+        }
+        router.check_transport_authority()?;
+        router.authorize(
+            self.state.runtime.manifest["id"]
+                .as_str()
+                .ok_or("missing owner")?,
+            "intent.report",
+            "event",
+            now,
+        )?;
+        Ok(())
+    }
+
     fn browser_origin_call_key(args: &Value) -> String {
         digest(&crate::cbor(&json!([args["turn"], args["call"], args["epoch"]])).unwrap())
     }

@@ -1,0 +1,613 @@
+//! Finite, explicitly driven local WorkRouter owner over actual runtime sessions.
+//!
+//! This is not activation, a reconnecting service, a consent broker or an
+//! executor callback. The supervisor retains enrollment, browser actuation and
+//! provider disclosure. No request/report payload or action ID enters this API.
+//! Browser effect pumping requires a runtime-owned opaque pending-effect API;
+//! the intent attachment deliberately cannot extract browser.open/keep actions.
+//! Effects already admitted by the original browser channel are joined here.
+use crate::work_router::{AdapterEpoch, AdapterNow, MAX_ITEMS, WitnessPin, WorkClock, WorkRole};
+use crate::{Error, Result, Store, memory_boundary::Witness};
+use coglet_runtime::browser_work::{BrowserRegistration, BrowserRouterSession};
+use coglet_runtime::socket::BrowserWorkAdapterSession;
+use coglet_runtime::{DeviceHandler, RuntimeService};
+use serde_json::{Value, json};
+use sha2::{Digest, Sha256};
+use std::collections::BTreeMap;
+use std::sync::Arc;
+use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
+
+const CATALOG: &[u8] = include_bytes!("../../../spec/catalogs/intent.catalog.v2.json");
+const LEASE_US: u64 = 30_000_000;
+
+#[derive(Clone, Copy)]
+enum Stage {
+    Admitted,
+    Assigned,
+    Received,
+    Complete,
+    Returned,
+}
+
+/// Sole owner of two attached intent sessions, one original browser channel,
+/// and one Store writer. Call `poll` on bounded blocking execution; no task is
+/// spawned. Errors retire the channel. A replacement owner must not redispatch
+/// an uncertain browser effect. Receiver reconciliation uses retained receipts.
+pub struct BrowserInstalledRouter {
+    store: Store,
+    origin: BrowserRouterSession,
+    executor: BrowserRouterSession,
+    browser: BrowserWorkAdapterSession,
+    registration: BrowserRegistration,
+    origin_witness: Witness,
+    executor_witness: Witness,
+    requests: BTreeMap<String, Stage>,
+    until: Instant,
+    retired: bool,
+}
+
+fn sample(runtime: &RuntimeService) -> Result<AdapterNow> {
+    let logical = runtime
+        .supervised_clock_mapping()
+        .map_err(|_| Error::Unavailable)?
+        .0;
+    let unix = SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .map_err(|_| Error::DeadlineExceeded)?
+        .as_secs();
+    Ok(AdapterNow {
+        adapter_us: Some(logical),
+        work: WorkClock {
+            unix_s: Some(unix),
+            logical_us: Some(logical),
+        },
+    })
+}
+
+fn now(session: &BrowserRouterSession) -> Result<AdapterNow> {
+    let service = session.service();
+    let runtime = service.lock().map_err(|_| Error::Unavailable)?;
+    sample(&runtime)
+}
+
+fn send(session: &mut BrowserRouterSession, message: Value) -> Result<()> {
+    session.send(&message).map_err(|_| Error::Unavailable)
+}
+
+fn capabilities() -> Result<Vec<Value>> {
+    if hex::encode(Sha256::digest(CATALOG)) != coglet_types_current::browser_work::INTENT_PIN {
+        return Err(Error::Unavailable);
+    }
+    let catalog: Value = serde_json::from_slice(CATALOG)?;
+    let mut entries = Vec::new();
+    for (name, resources) in catalog["entries"].as_object().ok_or(Error::Invalid)? {
+        let mut entry = json!({"name":name,"events":[],"reads":[],"actions":[],
+            "exclusive":resources,"schemas":{}});
+        for (operation, spec) in catalog["operations"].as_object().ok_or(Error::Invalid)? {
+            if spec["entry"] != *name {
+                continue;
+            }
+            let direction = if spec["direction"] == "event" {
+                "events"
+            } else {
+                "actions"
+            };
+            entry[direction]
+                .as_array_mut()
+                .ok_or(Error::Invalid)?
+                .push(json!(operation));
+            entry["schemas"][operation] = spec["input"].clone();
+        }
+        entries.push(entry);
+    }
+    Ok(entries)
+}
+
+/// Burn the Store epoch BEFORE any negotiation/grant. Failed negotiation cannot
+/// reuse it. Correlations are metadata derived from that durable unique epoch.
+fn negotiate(
+    store: &mut Store,
+    session: &mut BrowserRouterSession,
+    witness: &Witness,
+    role: WorkRole,
+) -> Result<()> {
+    let surface = session.session().surface().to_owned();
+    let previous = store
+        .work_adapter_surface_state(&surface)?
+        .map_or(0, |(e, _)| e);
+    let epoch = previous
+        .max(session.session().grant_epoch())
+        .checked_add(1)
+        .ok_or(Error::Full)?;
+    let start = now(session)?.adapter_us.ok_or(Error::DeadlineExceeded)?;
+    let expires = start.checked_add(LEASE_US).ok_or(Error::DeadlineExceeded)?;
+    store.work_adapter_pin_epoch(&AdapterEpoch {
+        surface: surface.clone(),
+        role,
+        coglet: witness.target.clone(),
+        grant_epoch: epoch,
+        expires_us: expires,
+        witness: WitnessPin::of(witness),
+    })?;
+    let corr = |part: &str| {
+        hex::encode(
+            &Sha256::digest(format!("coglet/installed-work/{surface}/{epoch}/{part}").as_bytes())
+                [..16],
+        )
+    };
+    send(
+        session,
+        json!({"type":"hello","body":{"surface":surface,
+        "offer":{"versions":["0.2","0.1"]},"clock":start,"correlation_id":corr("hello")}}),
+    )?;
+    let clock = now(session)?.adapter_us.ok_or(Error::DeadlineExceeded)?;
+    send(
+        session,
+        json!({"type":"capabilities","body":{"revision":1,
+        "clock":clock,"entries":capabilities()?,"correlation_id":corr("catalog")}}),
+    )?;
+    let operations = match role {
+        WorkRole::Origin => vec!["intent.report", "intent.request", "intent.cancel"],
+        WorkRole::Executor => vec!["intent.assign", "intent.complete"],
+    };
+    send(
+        session,
+        json!({"type":"grants","body":{"epoch":epoch,"entries":[{
+        "coglet":witness.target,"operations":operations,"resources":[],"expires":expires}],
+        "correlation_id":corr("grants")}}),
+    )?;
+    if session.session().is_closed() || session.session().grant_epoch() != epoch {
+        return Err(Error::Denied);
+    }
+    Ok(())
+}
+
+impl BrowserInstalledRouter {
+    /// The handler must own these EXACT services; its clock-origin verification
+    /// is performed here, not accepted as a caller-supplied boolean. Independent
+    /// clock readings are never compared to infer a shared epoch.
+    #[allow(clippy::too_many_arguments)]
+    pub async fn open(
+        mut store: Store,
+        handler: &DeviceHandler,
+        household: &str,
+        mut origin: BrowserRouterSession,
+        mut executor: BrowserRouterSession,
+        browser: BrowserWorkAdapterSession,
+        registration: BrowserRegistration,
+        origin_witness: Witness,
+        executor_witness: Witness,
+        lifetime: Duration,
+    ) -> Result<Self> {
+        if lifetime.is_zero()
+            || lifetime > Duration::from_micros(LEASE_US)
+            || origin_witness.target == executor_witness.target
+            || registration.binding().browser_executor != executor_witness.target
+            || browser.session().surface() != registration.binding().browser_adapter
+            || origin.session().surface() == executor.session().surface()
+            || executor.session().surface() == browser.session().surface()
+        {
+            return Err(Error::Denied);
+        }
+        let os = origin.service();
+        let es = executor.service();
+        let expected_o = handler
+            .share_service(&origin_witness.target)
+            .ok_or(Error::Unavailable)?;
+        let expected_e = handler
+            .share_service(&executor_witness.target)
+            .ok_or(Error::Unavailable)?;
+        if !Arc::ptr_eq(&os, &expected_o)
+            || !Arc::ptr_eq(&es, &expected_e)
+            || Arc::ptr_eq(&os, &es)
+            || !browser.session().belongs_to_service(&es)
+        {
+            return Err(Error::Denied);
+        }
+        handler
+            .verify_browser_clock_origin(&origin_witness.target, registration.binding())
+            .await
+            .map_err(|_| Error::Denied)?;
+        let until = Instant::now()
+            .checked_add(lifetime)
+            .ok_or(Error::DeadlineExceeded)?;
+        store.work_browser_pin_local_pair(
+            household,
+            &origin_witness,
+            &executor_witness,
+            &registration,
+            &now(&origin)?.work,
+        )?;
+        negotiate(&mut store, &mut origin, &origin_witness, WorkRole::Origin)?;
+        negotiate(
+            &mut store,
+            &mut executor,
+            &executor_witness,
+            WorkRole::Executor,
+        )?;
+        {
+            let mut runtime = es.lock().map_err(|_| Error::Unavailable)?;
+            runtime
+                .install_browser_work_boundary(&registration)
+                .map_err(|_| Error::Denied)?;
+            let time = sample(&runtime)?
+                .work
+                .logical_us
+                .ok_or(Error::DeadlineExceeded)?;
+            runtime
+                .browser_execution_readiness(
+                    &registration,
+                    executor.session(),
+                    browser.session(),
+                    time,
+                )
+                .map_err(|_| Error::Denied)?;
+        }
+        Ok(Self {
+            store,
+            origin,
+            executor,
+            browser,
+            registration,
+            origin_witness,
+            executor_witness,
+            requests: BTreeMap::new(),
+            until,
+            retired: false,
+        })
+    }
+
+    /// At most one inbound browser frame, one intent action per runtime, and one
+    /// receiver transition. No waiting, reconnect, arbitrary payload input or
+    /// provider return. `true` means local intent/receiver progress, NOT an effect
+    /// succeeded or Face consumed a report.
+    pub fn poll(&mut self) -> Result<bool> {
+        if self.retired {
+            return Err(Error::Unavailable);
+        }
+        let result = self.poll_inner();
+        if result.is_err() {
+            self.retired = true;
+            self.browser.close();
+        }
+        result
+    }
+
+    fn poll_inner(&mut self) -> Result<bool> {
+        if Instant::now() >= self.until {
+            return Err(Error::DeadlineExceeded);
+        }
+        // These methods acquire their own runtime locks. Never call under es/os.
+        let _ = self
+            .browser
+            .poll_receive()
+            .map_err(|_| Error::Unavailable)?;
+        let _ = self
+            .browser
+            .poll_control()
+            .map_err(|_| Error::Unavailable)?;
+        self.heartbeat()?;
+        self.origin.run_guest().map_err(|_| Error::Unavailable)?;
+        let mut progressed = false;
+        if let Some(act) = self.origin.next_act().map_err(|_| Error::Unavailable)? {
+            self.origin_act(&act)?;
+            progressed = true;
+        }
+        self.executor.run_guest().map_err(|_| Error::Unavailable)?;
+        if let Some(act) = self
+            .executor
+            .next_completion(&self.registration, self.browser.session())
+            .map_err(|_| Error::Unavailable)?
+        {
+            self.executor_act(&act)?;
+            progressed = true;
+        }
+        // Finite scan; never hold a map borrow while performing a transition.
+        let next = self.requests.iter().find_map(|(id, stage)| match stage {
+            Stage::Admitted | Stage::Assigned | Stage::Complete => Some((id.clone(), *stage)),
+            Stage::Received | Stage::Returned => None,
+        });
+        if let Some((id, stage)) = next {
+            self.advance(&id, stage)?;
+            progressed = true;
+        }
+        Ok(progressed)
+    }
+
+    fn heartbeat(&mut self) -> Result<()> {
+        for session in [&mut self.origin, &mut self.executor] {
+            let clock = now(session)?.adapter_us.ok_or(Error::DeadlineExceeded)?;
+            let correlation = hex::encode(
+                &Sha256::digest(
+                    format!(
+                        "installed-work/health/{}/{clock}",
+                        session.session().surface()
+                    )
+                    .as_bytes(),
+                )[..16],
+            );
+            send(
+                session,
+                json!({"type":"health","body":{"state":"ready", "clock":clock,
+                "pending":0,"correlation_id":correlation}}),
+            )?;
+        }
+        Ok(())
+    }
+
+    fn origin_act(&mut self, act: &Value) -> Result<()> {
+        let action = &act["action"];
+        let capability = action["capability"].as_str().ok_or(Error::Invalid)?;
+        if !matches!(capability, "intent.request" | "intent.cancel") {
+            return Err(Error::Denied);
+        }
+        let request = action["args"]["request"]
+            .as_str()
+            .ok_or(Error::Invalid)?
+            .to_owned();
+        let surface = self.origin.session().surface().to_owned();
+        // Exact historical retries are metadata-only and must not re-fence work.
+        let old = self.store.work_adapter_lookup(&surface, act)?;
+        if old.is_none() && capability == "intent.cancel" {
+            self.fence_cancel(action, &request)?;
+        }
+        let outcome = match old {
+            Some(old) => old,
+            None => self.store.work_adapter_act(
+                &surface,
+                &self.origin_witness,
+                act,
+                &now(&self.origin)?,
+            )?,
+        };
+        Self::answer(&mut self.store, &mut self.origin, act, &outcome)?;
+        if outcome.accepted && capability == "intent.request" {
+            if !self.requests.contains_key(&request) && self.requests.len() >= MAX_ITEMS as usize {
+                return Err(Error::Full);
+            }
+            self.requests.entry(request).or_insert(Stage::Admitted);
+        } else if outcome.accepted && capability == "intent.cancel" {
+            self.requests.remove(&request);
+        }
+        Ok(())
+    }
+
+    fn fence_cancel(&mut self, action: &Value, request: &str) -> Result<()> {
+        // Authenticate the original request/owner and exact tuple before the
+        // stricter runtime publication fence. Store still validates cancel epoch,
+        // deadline and current Authority in the ordinary action transaction.
+        let original = self
+            .store
+            .work_adapter_action(&self.origin_witness.target, request)?
+            .ok_or(Error::Denied)?;
+        if !original.accepted
+            || original.capability != "intent.request"
+            || action["coglet"] != self.origin_witness.target
+        {
+            return Err(Error::Denied);
+        }
+        let args = &original.envelope["act"]["action"]["args"];
+        for field in [
+            "request", "owner", "executor", "turn", "call", "epoch", "deadline",
+        ] {
+            if action["args"][field] != args[field] {
+                return Err(Error::Denied);
+            }
+        }
+        let service = self.executor.service();
+        let mut runtime = service.lock().map_err(|_| Error::Unavailable)?;
+        if runtime.browser_assignment_receipt(request).is_ok() {
+            runtime
+                .fence_browser_work(request)
+                .map_err(|_| Error::Unavailable)?;
+        }
+        Ok(())
+    }
+
+    fn executor_act(&mut self, act: &Value) -> Result<()> {
+        if act["action"]["capability"] != "intent.complete" {
+            return Err(Error::Denied);
+        }
+        let request = act["action"]["args"]["request"]
+            .as_str()
+            .ok_or(Error::Invalid)?
+            .to_owned();
+        let surface = self.executor.session().surface().to_owned();
+        let old = self.store.work_adapter_lookup(&surface, act)?;
+        let outcome = match old {
+            Some(old) => old,
+            None => {
+                let service = self.executor.service();
+                let runtime = service.lock().map_err(|_| Error::Unavailable)?;
+                if act["action"]["args"]["status"] == "succeeded" {
+                    let clock = sample(&runtime)?;
+                    let evidence = runtime
+                        .browser_joined_evidence(
+                            &self.registration,
+                            &request,
+                            clock.work.logical_us.ok_or(Error::DeadlineExceeded)?,
+                        )
+                        .map_err(|_| Error::Denied)?;
+                    self.store.work_browser_retain_joined(
+                        WorkRole::Executor,
+                        &self.executor_witness,
+                        &evidence,
+                        &clock.work,
+                    )?;
+                    self.store.work_browser_retain_joined(
+                        WorkRole::Origin,
+                        &self.origin_witness,
+                        &evidence,
+                        &clock.work,
+                    )?;
+                }
+                self.store.work_browser_adapter_complete(
+                    &surface,
+                    &self.executor_witness,
+                    act,
+                    || {
+                        let clock = sample(&runtime)?;
+                        let ready = runtime
+                            .browser_work_readiness(
+                                &self.registration,
+                                self.executor.session(),
+                                self.browser.session(),
+                                &request,
+                                clock.work.logical_us.ok_or(Error::DeadlineExceeded)?,
+                            )
+                            .map_err(|_| Error::Denied)?;
+                        Ok((clock, ready))
+                    },
+                )?
+            }
+        };
+        Self::answer(&mut self.store, &mut self.executor, act, &outcome)?;
+        if outcome.accepted {
+            if !self.requests.contains_key(&request) && self.requests.len() >= MAX_ITEMS as usize {
+                return Err(Error::Full);
+            }
+            self.requests.insert(request, Stage::Complete);
+        }
+        Ok(())
+    }
+
+    fn answer(
+        store: &mut Store,
+        session: &mut BrowserRouterSession,
+        act: &Value,
+        outcome: &crate::work_router::ActOutcome,
+    ) -> Result<()> {
+        send(session, json!({"type":"accept","body":outcome.receipt}))?;
+        if !outcome.accepted {
+            return Ok(());
+        }
+        let id = act["action"]["id"].as_str().ok_or(Error::Invalid)?;
+        let correlation = act["action"]["correlation_id"]
+            .as_str()
+            .ok_or(Error::Invalid)?;
+        let surface = session.session().surface().to_owned();
+        let Some(seq) = store.work_adapter_outcome_reserve(&surface, id)? else {
+            return Ok(());
+        };
+        let clock = now(session)?.adapter_us.ok_or(Error::DeadlineExceeded)?;
+        // This is the ordinary adapter's empty admission outcome, not a browser
+        // execution result. Actual browser success requires joined open AND keep.
+        send(
+            session,
+            json!({"type":"event","body":{"source":surface,
+            "kind":"action.outcome","seq":seq,"logical_time":clock,"correlation_id":correlation,
+            "payload":{"id":id,"correlation_id":correlation,"status":"succeeded","result":{}}}}),
+        )?;
+        store.work_adapter_outcome_delivered(&surface, id)?;
+        Ok(())
+    }
+
+    fn advance(&mut self, request: &str, stage: Stage) -> Result<()> {
+        // One lock order across provider/effect/report owners: origin, executor,
+        // then the Store writer. No runtime lock is acquired after Store entry.
+        let os = self.origin.service();
+        let mut origin = os.lock().map_err(|_| Error::Unavailable)?;
+        let es = self.executor.service();
+        let mut runtime = es.lock().map_err(|_| Error::Unavailable)?;
+        origin
+            .check_browser_origin_work(
+                self.origin.session(),
+                request,
+                sample(&origin)?
+                    .work
+                    .logical_us
+                    .ok_or(Error::DeadlineExceeded)?,
+            )
+            .map_err(|_| Error::Denied)?;
+        match stage {
+            Stage::Admitted => {
+                self.store.work_browser_local_admit(
+                    &self.origin_witness,
+                    request,
+                    &sample(&runtime)?.work,
+                )?;
+                self.store.work_browser_assign_for(
+                    &self.executor_witness,
+                    request,
+                    true,
+                    || {
+                        let clock = sample(&runtime)?.work;
+                        let ready = runtime
+                            .browser_execution_readiness(
+                                &self.registration,
+                                self.executor.session(),
+                                self.browser.session(),
+                                clock.logical_us.ok_or(Error::DeadlineExceeded)?,
+                            )
+                            .map_err(|_| Error::Denied)?;
+                        Ok((clock, ready))
+                    },
+                )?;
+                self.requests.insert(request.to_owned(), Stage::Assigned);
+            }
+            Stage::Assigned => {
+                // Runtime receipt reconciliation precedes any new event delivery.
+                // The Store receiver owns the event, sequence and acknowledgement.
+                self.store.work_browser_deliver_assignment_current(
+                    &self.executor_witness,
+                    request,
+                    &self.registration,
+                    &mut runtime,
+                    self.executor.session(),
+                    self.browser.session(),
+                    |runtime| sample(runtime).unwrap_or_default(),
+                )?;
+                self.requests.insert(request.to_owned(), Stage::Received);
+            }
+            Stage::Complete => {
+                let observe = || {
+                    let clock = sample(&runtime)?.work;
+                    let ready = runtime
+                        .browser_work_readiness(
+                            &self.registration,
+                            self.executor.session(),
+                            self.browser.session(),
+                            request,
+                            clock.logical_us.ok_or(Error::DeadlineExceeded)?,
+                        )
+                        .map_err(|_| Error::Denied)?;
+                    Ok((clock, ready))
+                };
+                if !self
+                    .store
+                    .work_browser_local_report(&self.origin_witness, request, observe)?
+                {
+                    self.requests.remove(request);
+                    return Ok(());
+                }
+                self.store.work_browser_take_report(
+                    &self.origin_witness,
+                    request,
+                    true,
+                    &sample(&runtime)?.work,
+                    observe,
+                )?;
+                self.store.work_browser_deliver_report_current(
+                    &self.origin_witness,
+                    request,
+                    &runtime,
+                    &self.registration,
+                    self.executor.session(),
+                    self.browser.session(),
+                    &mut origin,
+                    self.origin.session(),
+                    || sample(&runtime).unwrap_or_default(),
+                    |origin| {
+                        sample(origin)?
+                            .work
+                            .logical_us
+                            .ok_or(Error::DeadlineExceeded)
+                    },
+                )?;
+                self.requests.insert(request.to_owned(), Stage::Returned);
+            }
+            Stage::Received | Stage::Returned => (),
+        }
+        Ok(())
+    }
+}

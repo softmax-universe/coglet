@@ -513,6 +513,7 @@ async fn browser_installed_delivery_tests() {
     for phase in [
         "delivery_storage",
         "delivery_expiry",
+        "delivery_receiver_expiry",
         "delivery_epoch",
         "delivery_recovery",
     ] {
@@ -1327,23 +1328,42 @@ async fn run_compiled_browser_case(fault: Option<&Value>) {
                 })
                 .unwrap();
             }
-            let attempt = b.work_browser_deliver_assignment(
+            let receiver = (&*service as *const RuntimeService) as usize;
+            let mut observations = 0;
+            let attempt = b.work_browser_deliver_assignment_current(
                 &wb,
                 id,
                 &registration,
                 &mut service,
                 &router,
                 &browser,
-                || AdapterNow {
-                    adapter_us: Some(if phase == "delivery_expiry" {
-                        60_000_000
-                    } else {
-                        120
-                    }),
-                    work: clock(120),
+                |actual| {
+                    assert_eq!(
+                        (actual as *const RuntimeService) as usize,
+                        receiver,
+                        "fresh observer receives the actual borrowed receiver"
+                    );
+                    observations += 1;
+                    AdapterNow {
+                        adapter_us: Some(if phase == "delivery_expiry" {
+                            60_000_000
+                        } else {
+                            120
+                        }),
+                        work: clock(
+                            if phase == "delivery_receiver_expiry" && observations >= 3 {
+                                request["deadline"].as_u64().unwrap()
+                            } else {
+                                120
+                            },
+                        ),
+                    }
                 },
             );
-            if matches!(phase, "delivery_epoch" | "delivery_expiry") {
+            if matches!(
+                phase,
+                "delivery_epoch" | "delivery_expiry" | "delivery_receiver_expiry"
+            ) {
                 assert!(attempt.is_err());
                 assert!(
                     service.browser_assignment_receipt(id).is_err(),

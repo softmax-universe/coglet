@@ -189,6 +189,29 @@ impl Store {
         browser: &SurfaceSession,
         mut clock: impl FnMut() -> AdapterNow,
     ) -> Result<BrowserAssignmentReceipt> {
+        self.work_browser_deliver_assignment_current(
+            w,
+            request,
+            registration,
+            runtime,
+            router,
+            browser,
+            |_| clock(),
+        )
+    }
+    /// Native receiver clock is sampled from the actual locked runtime inside
+    /// each writer observation, including after staging and before admission.
+    #[allow(clippy::too_many_arguments)]
+    pub fn work_browser_deliver_assignment_current(
+        &mut self,
+        w: &Witness,
+        request: &str,
+        registration: &BrowserRegistration,
+        runtime: &mut RuntimeService,
+        router: &SurfaceSession,
+        browser: &SurfaceSession,
+        mut clock: impl FnMut(&RuntimeService) -> AdapterNow,
+    ) -> Result<BrowserAssignmentReceipt> {
         if let Ok(receipt) = runtime.browser_assignment_receipt(request) {
             let (source, epoch, event) =
                 load(&self.db, WorkRole::Executor, request)?.ok_or(Error::Denied)?;
@@ -201,14 +224,18 @@ impl Store {
             {
                 return Err(Error::Denied);
             }
-            self.work_browser_ack_assignment(w, &receipt, &clock().work)?;
+            self.work_browser_ack_assignment(w, &receipt, &clock(runtime).work)?;
             return Ok(receipt);
         }
         let event = match self.work_browser_delivery(WorkRole::Executor, request)? {
             Some(event) => event,
-            None => {
-                self.work_browser_retain_delivery(WorkRole::Executor, w, request, router, &clock())?
-            }
+            None => self.work_browser_retain_delivery(
+                WorkRole::Executor,
+                w,
+                request,
+                router,
+                &clock(runtime),
+            )?,
         };
         self.work_browser_receive_assignment_inner(
             w,
@@ -236,8 +263,36 @@ impl Store {
         browser: &SurfaceSession,
         origin: &mut RuntimeService,
         origin_router: &SurfaceSession,
+        clock: impl FnMut() -> AdapterNow,
+        mut origin_clock: impl FnMut() -> Result<u64>,
+    ) -> Result<BrowserReportReceipt> {
+        self.work_browser_deliver_report_current(
+            w,
+            request,
+            executor,
+            registration,
+            executor_router,
+            browser,
+            origin,
+            origin_router,
+            clock,
+            |_| origin_clock(),
+        )
+    }
+    /// Receiving origin samples its own native mapping at final admission.
+    #[allow(clippy::too_many_arguments)]
+    pub fn work_browser_deliver_report_current(
+        &mut self,
+        w: &Witness,
+        request: &str,
+        executor: &RuntimeService,
+        registration: &BrowserRegistration,
+        executor_router: &SurfaceSession,
+        browser: &SurfaceSession,
+        origin: &mut RuntimeService,
+        origin_router: &SurfaceSession,
         mut clock: impl FnMut() -> AdapterNow,
-        origin_clock: impl FnMut() -> Result<u64>,
+        origin_clock: impl FnMut(&RuntimeService) -> Result<u64>,
     ) -> Result<BrowserReportReceipt> {
         if let Ok(receipt) = origin.browser_report_receipt(request) {
             let (source, epoch, event) =
