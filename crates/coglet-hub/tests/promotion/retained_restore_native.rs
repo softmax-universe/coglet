@@ -643,6 +643,7 @@ async fn proof_control(fail_signer: bool, late_receipt: bool, replace_policy: bo
         .unwrap();
     let signer = Arc::new(JoinedSigner {
         root: root.join("router"),
+        restore_key: coglet_hub::kernel::promotion::RestoreSigningKey::new(hub_key.clone()),
         key: hub_key,
         builder,
         source: source.clone(),
@@ -802,6 +803,11 @@ async fn proof_control(fail_signer: bool, late_receipt: bool, replace_policy: bo
         .await
         .unwrap()
         .unwrap_err();
+    assert_eq!(
+        signer.restore_key.invocations(),
+        usize::from(!fail_signer),
+        "observe actual key use, even if a post-sign SQL check rolls retention back"
+    );
     assert_eq!(outcome.revocation.lease(), RevokedLease::Revoked);
     assert!(outcome.revocation.in_flight_drained());
     assert!(

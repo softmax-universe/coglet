@@ -98,7 +98,7 @@ pub trait PromotionBoundary: Send + Sync {
     /// then checks complete restore eligibility at the actual key invocation.
     /// Unsupported signers refuse; prepare() is never a restore fallback.
     /// ```compile_fail
-    /// fn retry(sign: coglet_hub::kernel::promotion::RestoreSignOnce<'_>, key: &iroh::SecretKey) {
+    /// fn retry(sign: coglet_hub::kernel::promotion::RestoreSignOnce<'_>, key: &coglet_hub::kernel::promotion::RestoreSigningKey) {
     ///     let _ = sign(key);
     ///     let _ = sign(key); // FnOnce: even a failed key invocation is consumed
     /// }

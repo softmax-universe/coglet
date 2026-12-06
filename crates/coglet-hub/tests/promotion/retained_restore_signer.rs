@@ -2,6 +2,7 @@ use super::*;
 pub(super) struct JoinedSigner {
     pub(super) root: std::path::PathBuf,
     pub(super) key: SecretKey,
+    pub(super) restore_key: coglet_hub::kernel::promotion::RestoreSigningKey,
     pub(super) builder: coglet_hub::build::Builder,
     pub(super) source: std::path::PathBuf,
     pub(super) operation: String,
@@ -56,7 +57,7 @@ impl PromotionBoundary for JoinedSigner {
             })?;
             self.barrier_committed.store(true, Ordering::SeqCst);
         }
-        let result = sign(&self.key);
+        let result = sign(&self.restore_key);
         if self.fail_restore {
             assert!(
                 matches!(result, Err(coglet_hub::Error::Denied)),

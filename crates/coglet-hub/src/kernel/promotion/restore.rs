@@ -683,7 +683,7 @@ impl Kernel {
                     // and the actual router key invocation. Revocation uses the
                     // same fence/writer; receiver I/O has already completed.
                     let mut signed = preview.value().clone();
-                    signed["signature"] = json!(hex::encode(key.sign(&preimage).to_bytes()));
+                    signed["signature"] = json!(hex::encode(key.sign(&preimage)));
                     let patch = wire::encode(&signed).map_err(|_| Error::Invalid)?;
                     written(tx.execute("INSERT INTO promotion_restore_signed_v1 VALUES(?1,?2)",params![o,patch])?)?;
                     check(&e,&tx,false)?;
