@@ -33,6 +33,7 @@ BUILD_TESTS = {
     "r3::authenticated_transform_publication_admission",
     "r3::operator::native_operator_authentication_build_and_gate_bindings_fail_closed",
     "r3::operator::native_operator_clock_regression_latches_and_deadline_is_not_extended",
+    "r3::operator::native_operator_now_returns_only_the_checked_observation",
     "r3::operator::native_operator_factory_signature_and_exact_done_result_are_required",
     "r3::operator::native_operator_pending_factory_preserves_exact_reports_clocks_and_burn",
     "r3::operator::rejected_native_evaluation_is_terminal_and_wrong_environment_refuses",

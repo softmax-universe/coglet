@@ -751,12 +751,17 @@ impl OperatorAuthority {
     /// Only the reservation/one-shot-dispatch bridge may use it for installed R3.
     pub fn qualify_installed(&self, mut candidate: Candidate) -> Result<Candidate> {
         self.current()?;
-        // The world acquisition bridge alone supplies no receiver manifest/state
-        // admission. Keep installed publication closed until that join is qualified.
-        if self.replay_report.is_some()
-            || self.report.status != "passed"
-            || self.build.scope.base.is_none()
-        {
+        // A rejected behavioral assertion still has a successful independent
+        // replay. Require BOTH facts, then the separate exact receiver/state
+        // admission below. Replay alone must never qualify a failed world.
+        let reports = match (&self.report.kind, &self.replay_report) {
+            (GateKind::JournalReplay, None) => true,
+            (GateKind::HeadlessGame, Some(replay)) => {
+                replay.kind == GateKind::JournalReplay && replay.status == "passed"
+            }
+            _ => false,
+        };
+        if !reports || self.report.status != "passed" || self.build.scope.base.is_none() {
             return Err(Error::Denied);
         }
         let rebuilt = candidate.optimizer_build(

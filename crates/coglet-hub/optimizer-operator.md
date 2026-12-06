@@ -57,8 +57,10 @@ Policy stays DRAFT; this is not full M3 qualification.
   native replay from protected `WorldDeployment` source/tool/environment pins. It uses
   the SAME sole-Store burn and original clock/epoch as journal evaluation, retaining
   request/report/archive bytes atomically. A rejected world can still replay exactly.
-  These authorities cannot qualify installed publication: receiver/state admission,
-  restart, probation, restore and the six joined gates remain unqualified. No rearm.
+  Installed qualification additionally requires BOTH passed world/replay reports,
+  the original receiver's manifest admission and exact explicit state review.
+  A passing replay never rescues rejected behavior. Restart, healthy probation,
+  restore and the complete six-gate freeze remain unqualified. No rearm.
 - Ticketed work uses `evaluate_world_pending_factory` (or journal equivalent) before
   the Factory signs the actual proposal. The non-deserializable pending object has no
   promotion/signing API. `with_factory_result` consumes that original live object,
@@ -107,3 +109,17 @@ real signed receiver basis and one-shot reserved installed-R3 publication. It
 observes actual encrypted receiver application and matching producer/receipt custody,
 not healthy probation, automatic restore or compiled-world acceptance. Test CI metadata is explicitly
 DEV-ONLY; hosted protected R3 qualification remains the real CI provenance gate.
+
+The explicitly selected `operator_saga` tests
+`gridbot_candidate_promotes_after_native_evaluation` and
+`cartpole_candidate_rejects_failed_evaluation` reuse that receiver/dispatch path
+with compiled Rust pilots and authenticated protected-CI acquisition instead of
+DEV-only build metadata. They require the same protected world environment as
+`scripts/check_m3_world.sh` plus an explicit `COGLET_M3_EVIDENCE_DIR`. The protected
+local Factory signer completes the exact proposal AFTER native world/replay;
+receiver scope, reservation, rewritten executable, applied attestation and receipt
+remain independently checked. Raw acquisition blobs and the audit observation are
+retained before temporary Store cleanup. These two Linux tests alone are not
+six-gate acceptance, durable clock/authority recovery, native Mac proof or freeze.
+Run them with `COGLET_M3_EVIDENCE_DIR=/absolute/retained/output bash
+scripts/check_m3_installed.sh`; the wrapper also runs the original world component.

@@ -166,6 +166,20 @@ async fn installed_r3_uses_authenticated_operator_and_exact_native_evaluation() 
     exercise_with_operator(None, false, true).await;
 }
 
+#[cfg(feature = "r3-qualification")]
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+#[ignore = "explicit compiled guests, protected world tools and authentic R3 CI provisioning"]
+async fn gridbot_candidate_promotes_after_native_evaluation() {
+    exercise_mode(None, false, true, Some("gridbot")).await;
+}
+
+#[cfg(feature = "r3-qualification")]
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+#[ignore = "explicit compiled guests, protected world tools and authentic R3 CI provisioning"]
+async fn cartpole_candidate_rejects_failed_evaluation() {
+    exercise_mode(None, false, true, Some("cartpole")).await;
+}
+
 #[cfg(feature = "optimizer-operator")]
 #[path = "promotion/operator_installed.rs"]
 mod operator_installed;
@@ -214,6 +228,15 @@ async fn exercise_with_operator(
     crash: Option<&'static str>,
     daemon: bool,
     qualified_operator: bool,
+) {
+    exercise_mode(crash, daemon, qualified_operator, None).await;
+}
+
+async fn exercise_mode(
+    crash: Option<&'static str>,
+    daemon: bool,
+    qualified_operator: bool,
+    world: Option<&str>,
 ) {
     let root = tempfile::tempdir().unwrap();
     let router_root = root.path().join("router");
@@ -294,18 +317,38 @@ async fn exercise_with_operator(
     let uid = unsafe { libc::geteuid() };
     let profile = if crash.is_none() && !daemon {
         Some(
-            serde_json::from_value(emergency_native::profile(
-                &root.path().join("producer"),
-                uid,
-                &actor,
-                &target,
-            ))
+            serde_json::from_value({
+                let mut profile =
+                    emergency_native::profile(&root.path().join("producer"), uid, &actor, &target);
+                if world.is_some() {
+                    let mut ticketed = profile["principals"][0].clone();
+                    ticketed["principal"] = json!("m3-ticket");
+                    ticketed["ticket"] = json!("f1".repeat(16));
+                    ticketed["stop"]["ticket"] = json!("f1".repeat(16));
+                    ticketed["stop"]["operation_id"] = json!("ed".repeat(16));
+                    profile["principals"].as_array_mut().unwrap().push(ticketed);
+                }
+                profile
+            })
             .unwrap(),
         )
     } else {
         None
     };
-    let handler=DeviceHandler::new(DeviceConfig {hub:router.id(),device,wal_root:root.path().join("wal"),quarantine:root.path().join("device-quarantine"),catalog:json!([]),grants:json!({"coglet":target,"operations":[],"resources":[]}),kill_switch:Some(kill),
+    let operations = world
+        .map(|w| {
+            vec![
+                format!("sim.{w}_state"),
+                format!("sim.{w}_{}", if w == "gridbot" { "move" } else { "force" }),
+            ]
+        })
+        .unwrap_or_default();
+    let catalog = if world.is_some() {
+        json!([{ "name":"sim.world", "events":[operations[0]], "reads":[], "actions":[operations[1]], "exclusive":[], "schemas":{} }])
+    } else {
+        json!([])
+    };
+    let handler=DeviceHandler::new(DeviceConfig {hub:router.id(),device,wal_root:root.path().join("wal"),quarantine:root.path().join("device-quarantine"),catalog,grants:json!({"coglet":target,"operations":operations,"resources":[]}),kill_switch:Some(kill),
   targets:BTreeMap::from([(target.clone(),TargetPin{trusted_extension_catalog:None,trusted_extension_catalogs:None,contract_profile: Default::default(),gateway_origin:None,grant_generation:1,delegation_generation:1,native_schedule:Some(json!({"trace_id":"11".repeat(16),"seed":1,"runtime_bytes":8388608,"stack_bytes":65536})),manage:Default::default(),trace_archive:None})]),adapter:None,profile},authority.clone(),&validator,Arc::new(||Some(NOW))).unwrap();
     if crash.is_none() && !daemon {
         handler
@@ -717,6 +760,7 @@ async fn exercise_with_operator(
                 &handler,
                 &executor,
                 &session,
+                world,
             )
             .await;
         }
