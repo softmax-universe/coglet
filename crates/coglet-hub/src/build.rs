@@ -820,6 +820,13 @@ impl Candidate {
             POLICY
         };
         let files = self.tree(policy)?;
+        #[cfg(feature = "optimizer-operator")]
+        if staged.is_some() && self.r3.is_some() {
+            self.installed_r3
+                .as_ref()
+                .ok_or(Error::Denied)?
+                .check_new_publication(&files)?;
+        }
         // Preflight under a disposable NON-router identity with the receiver's
         // own Patch::prepare policy (paths, revision, executable, provenance).
         // The qualified router key signs only inside the retention transaction.
@@ -872,6 +879,15 @@ impl Candidate {
                 &provision.signed,
                 &clock,
             )?;
+            // The R3 issuer signs too. Recheck after the unlocked receiver wait
+            // and writer acquisition, before invoking either signing authority.
+            if let Some(reserved) = reserved {
+                reserved.check_builder(tx, key.public(), clock().ok_or(Error::Denied)?)?;
+                #[cfg(feature = "optimizer-operator")]
+                if self.r3.is_some() {
+                    self.installed_r3.as_ref().ok_or(Error::Denied)?.check_reservation(tx, reserved)?;
+                }
+            }
             let admission = self.r3.as_ref().map(|r3| r3.admit(&self, request, provision, key, &revision, clock().ok_or(Error::Denied)?)).transpose()?;
             let mut reproduction = if let Some(r3) = &self.r3 {
                 json!({"evidence_manifest_sha256":hash(&serde_json::to_vec(&r3.manifest)?),"evidence":r3.manifest,"admission":admission,"delegation":provision,"profile":self.profile,"target":self.target,"request":self.request})
@@ -911,7 +927,7 @@ impl Candidate {
                     return Err(Error::Denied);
                     #[cfg(feature = "optimizer-operator")]
                     self.installed_r3.as_ref().ok_or(Error::Denied)?
-                        .check(&reserved.snapshot.tree, &revision)?;
+                        .check_reservation(tx, reserved)?;
                 }
             }
             let (patch, patch_bytes) =

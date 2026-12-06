@@ -33,6 +33,12 @@ fn pins(scope: BuildScope, suite: &NativeReplaySuite) -> OperatorPin {
     OperatorPin {
         uid: unsafe { libc::geteuid() },
         actor: format!("hub:{}", iroh::SecretKey::from_bytes(&[8; 32]).public()),
+        state_preservation: Some(coglet_hub::build::operator::PrivateStateReview {
+            scope: scope.clone(),
+            evidence_ref: "review:fixture-stateless".into(),
+            decision:
+                coglet_hub::build::operator::PrivateStateDecision::PreserveSurvivingStateWithoutUndo,
+        }),
         scope,
         replay: suite.pin().unwrap(),
         ticket: None,
@@ -209,13 +215,18 @@ async fn native_operator_authentication_build_and_gate_bindings_fail_closed() {
             .approval(&caller, &b, "request", "approval")
             .is_err()
     );
-    let qualified = authority.qualify_installed(candidate).unwrap();
+    assert!(
+        authority
+            .qualify_installed(f.builder.compile(&f.request).unwrap())
+            .is_err(),
+        "native evidence and state review do not replace receiver admission"
+    );
     let mut signing = Signing::new();
     signing.request.base = scope.base.clone();
     signing.request.generation = 8;
     // Neither an evaluated build nor an opaque snapshot replaces the one-shot reservation.
     assert!(
-        qualified
+        candidate
             .sign_reserved_installed_and_retain(
                 &mut signing.store,
                 &signing.request,
@@ -294,6 +305,50 @@ async fn native_operator_clock_regression_latches_and_deadline_is_not_extended()
     clock.store(1000, Ordering::SeqCst);
     assert!(authority.qualify_installed(candidate).is_err());
 }
+#[tokio::test]
+async fn native_operator_now_returns_only_the_checked_observation() {
+    let root = tempfile::tempdir().unwrap();
+    let mut store = Store::open(root.path().join("kernel.db")).unwrap();
+    let f = r3_fixture(&float_wat(), false);
+    let (candidate, episode) = setup(&f);
+    let build = candidate
+        .optimizer_build("repo:game", Some("11".repeat(32)), &"aa".repeat(16))
+        .unwrap();
+    let pin = pins(build.scope().clone(), &suite(&episode));
+    let clock = Arc::new(AtomicU64::new(100));
+    let advance = Arc::new(std::sync::atomic::AtomicBool::new(false));
+    let operator = Operator::new(
+        pin,
+        ed25519_dalek::SigningKey::from_bytes(&[67; 32]).verifying_key(),
+        Arc::new(AuthorityEpoch::open(&mut store, "optimizer").unwrap()),
+        {
+            let clock = clock.clone();
+            let advance = advance.clone();
+            Arc::new(move || {
+                Ok(if advance.load(Ordering::SeqCst) {
+                    clock.fetch_add(1, Ordering::SeqCst)
+                } else {
+                    clock.load(Ordering::SeqCst)
+                })
+            })
+        },
+    )
+    .unwrap();
+    let (peer, _remote) = tokio::net::UnixStream::pair().unwrap();
+    let authority = operator
+        .evaluate(&mut store, &peer, build, suite(&episode), None)
+        .unwrap();
+    clock.store(999, Ordering::SeqCst);
+    advance.store(true, Ordering::SeqCst);
+    assert_eq!(authority.now_ms().unwrap(), 999);
+    assert_eq!(
+        clock.load(Ordering::SeqCst),
+        1000,
+        "one source sample, never unchecked second observation"
+    );
+    assert!(authority.now_ms().is_err(), "expiry equality refuses");
+}
+
 #[tokio::test]
 async fn native_operator_factory_signature_and_exact_done_result_are_required() {
     let root = tempfile::tempdir().unwrap();

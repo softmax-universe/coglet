@@ -126,6 +126,16 @@ The separate [trusted-local restart composition](../coglet-hub/trusted-local-res
 uses this same in-process basis for actual changed-Wasm successor dispatch and
 native execution; it adds no cross-process basis transport or production build authority.
 
+`admit_installed_patch` additionally checks a complete candidate against the original
+receiver's effective guest grants, catalog, contract profile and Wasm ABI at the
+authenticated basis cut. Its opaque `InstalledManifestAdmission` holds only a weak
+receiver identity. Replacements, ABA provenance changes and unresolved custody cannot
+refresh it. `check_current_for_new_effect` must run outside Store/Kernel/service locks;
+it is an observation, never a lease or historical-receipt check. Original authority,
+fixed deadlines and receiver base/generation CAS remain mandatory. This witness does
+not decide semantic private-state compatibility, qualify a build, or establish any
+of ADR-0019's six joined native acceptance gates.
+
 ## Fixed gateway-origin prerequisite (trusted local opt-in)
 
 `device::TargetPin.gateway_origin` optionally freezes one ABI 1.0 origin under

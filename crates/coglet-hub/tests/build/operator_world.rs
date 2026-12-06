@@ -42,6 +42,7 @@ async fn native_world_operator_exact_build_rejection_and_immutable_custody() {
             uid: unsafe { libc::geteuid() },
             actor: format!("hub:{}", iroh::SecretKey::from_bytes(&[8; 32]).public()),
             scope: scope.clone(),
+            state_preservation: None,
             replay: make_suite().pin().unwrap(),
             ticket: Some(ticket.clone()),
             epoch: 1,

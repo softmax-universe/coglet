@@ -9,6 +9,167 @@ fn scope(env: &Env) -> Scope {
     }
 }
 
+// Receiver admission is an observation, not a lease or native-world acceptance.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn installed_manifest_binds_original_receiver_and_refuses_changed_basis() {
+    let mut env = Env::new(199, Options::default()).await.unwrap();
+    let a = env.bundle(1, None, &[("payload", b"original")]);
+    assert_eq!(env.push(&a).await["result"]["state"], "applied");
+    assert_eq!(
+        env.install(&a.initial, &env.delegation()).await["result"]["state"],
+        "applied"
+    );
+    let reader = scope(&env);
+    let handler = env.handler.as_ref().unwrap();
+    let basis = handler
+        .installed_patch_basis(&env.coglet, &reader)
+        .await
+        .unwrap();
+    let files = basis.files().clone();
+    let admission = Arc::new(
+        handler
+            .admit_installed_patch(basis, files.clone())
+            .await
+            .unwrap(),
+    );
+    assert_eq!(admission.tree(), a.tip);
+    assert_eq!(admission.files(), &files);
+    admission.check_current_for_new_effect().await.unwrap();
+    let observed = handler
+        .installed_patch_basis(&env.coglet, &reader)
+        .await
+        .unwrap();
+    assert!(admission.matches_observation(&observed, &files));
+    let mut invalid = files.clone();
+    invalid.insert("bin/step.wasm".into(), hex::encode(b"not wasm"));
+    assert!(
+        handler
+            .admit_installed_patch(observed, invalid)
+            .await
+            .is_err()
+    );
+    let b = env.bundle(2, Some(&a.tip), &[("payload", b"successor")]);
+    assert_eq!(env.push(&b).await["result"]["state"], "applied");
+    assert!(admission.check_current_for_new_effect().await.is_err());
+    // Same code after ABA does not refresh the original provenance.
+    let back = env.bundle(3, Some(&b.tip), &[("payload", b"original")]);
+    assert_eq!(back.tip, a.tip);
+    assert_eq!(env.push(&back).await["result"]["state"], "applied");
+    assert!(admission.check_current_for_new_effect().await.is_err());
+    let handler = env.handler.as_ref().unwrap();
+    let basis = handler
+        .installed_patch_basis(&env.coglet, &reader)
+        .await
+        .unwrap();
+    let current = Arc::new(
+        handler
+            .admit_installed_patch(basis, files.clone())
+            .await
+            .unwrap(),
+    );
+    current.check_current_for_new_effect().await.unwrap();
+    let old = handler
+        .installed_patch_basis(&env.coglet, &reader)
+        .await
+        .unwrap();
+    env.restart_handler().await;
+    let handler = env.handler.as_ref().unwrap();
+    let reopened = handler
+        .installed_patch_basis(&env.coglet, &reader)
+        .await
+        .unwrap();
+    assert_eq!(reopened.files(), &files);
+    assert!(
+        !current.matches_observation(&reopened, &files),
+        "replacement receiver is not the original witness"
+    );
+    assert!(current.check_current_for_new_effect().await.is_err());
+    assert!(handler.admit_installed_patch(old, files).await.is_err());
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn installed_manifest_checks_guest_grants_abi_and_revoked_reader() {
+    let mut env = Env::new(200, Options::default()).await.unwrap();
+    env.config.catalog = json!([{"name":"expression.control","events":[],"reads":[],
+        "actions":["expression.set_expression"],"exclusive":[],
+        "schemas":{"expression.set_expression":"https://coglet.dev/spec/messages/expression.schema.json#/$defs/set-expression"}}]);
+    env.restart_handler().await;
+    let a = env.bundle(1, None, &[]);
+    assert_eq!(env.push(&a).await["result"]["state"], "applied");
+    assert_eq!(
+        env.install(&a.initial, &env.delegation()).await["result"]["state"],
+        "applied"
+    );
+    let handler = env.handler.as_ref().unwrap();
+    let reader = scope(&env);
+    let basis = handler
+        .installed_patch_basis(&env.coglet, &reader)
+        .await
+        .unwrap();
+    let files = basis.files().clone();
+    let db = rusqlite::Connection::open(env.root.join("authority.sqlite")).unwrap();
+    let custody = || {
+        db.query_row("SELECT (SELECT count(*) FROM proto_patch_operations), (SELECT count(*) FROM proto_patch_audit)", [], |r| Ok((r.get::<_,i64>(0)?, r.get::<_,i64>(1)?))).unwrap()
+    };
+    let before = custody();
+    let mut missing_grant = files.clone();
+    let mut manifest: Value =
+        serde_json::from_slice(&hex::decode(&files["manifest.json"]).unwrap()).unwrap();
+    manifest["required_capabilities"] = json!(["expression.set_expression"]);
+    missing_grant.insert(
+        "manifest.json".into(),
+        hex::encode(serde_json::to_vec(&manifest).unwrap()),
+    );
+    coglet_proto::manage_code::validate_code(&missing_grant, coglet_runtime::MAX_CODE_BYTES)
+        .unwrap();
+    assert_eq!(
+        handler
+            .admit_installed_patch(basis, missing_grant)
+            .await
+            .unwrap_err(),
+        "permission_denied"
+    );
+    let basis = handler
+        .installed_patch_basis(&env.coglet, &reader)
+        .await
+        .unwrap();
+    let mut missing_abi = files.clone();
+    let wasm = wat::parse_str("(module (memory (export \"memory\") 1 2))").unwrap();
+    missing_abi.insert("bin/step.wasm".into(), hex::encode(&wasm));
+    let mut provenance =
+        coglet_proto::wire::decode(&hex::decode(&files["build/provenance.cbor"]).unwrap()).unwrap();
+    provenance["rewritten_sha256"] = json!(hex::encode(Sha256::digest(&wasm)));
+    missing_abi.insert(
+        "build/provenance.cbor".into(),
+        hex::encode(coglet_proto::wire::encode(&provenance).unwrap()),
+    );
+    coglet_proto::manage_code::validate_code(&missing_abi, coglet_runtime::MAX_CODE_BYTES).unwrap();
+    assert_eq!(
+        handler
+            .admit_installed_patch(basis, missing_abi)
+            .await
+            .unwrap_err(),
+        "invalid_argument"
+    );
+    assert_eq!(
+        custody(),
+        before,
+        "admission cannot stage, reserve or audit a patch"
+    );
+    let basis = handler
+        .installed_patch_basis(&env.coglet, &reader)
+        .await
+        .unwrap();
+    let admission = Arc::new(handler.admit_installed_patch(basis, files).await.unwrap());
+    admission.check_current_for_new_effect().await.unwrap();
+    Authority::open(env.root.join("authority.sqlite"))
+        .unwrap()
+        .revoke_peer(env.hub.id())
+        .unwrap();
+    assert!(admission.check_current_for_new_effect().await.is_err());
+    assert_eq!(custody(), before);
+}
+
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn installed_basis_tracks_live_aba_not_preinstall_staging_and_reopens() {
     let mut env = Env::new(196, Options::default()).await.unwrap();

@@ -16,8 +16,11 @@ Policy stays DRAFT; this is not full M3 qualification.
   are inside the existing trusted-local operator boundary.
 - Provision `OperatorPin`, Factory verifying key, source/profile/output pins,
   compatibility scope, replay corpus/prediction identities and supervisor clock
-  outside candidate/request control. The exact manifest/code allowlist is the
-  compatibility decision; it is not automatic capability or data-migration review.
+  outside candidate/request control. Exact build identity is not semantic state
+  compatibility. Installed transitions require an explicit `PrivateStateReview`
+  pinned before evaluation and retained with its immutable evidence: missing,
+  uncertain, data-undo or mismatched full-build decisions refuse. This protected
+  assertion is not automatic program analysis or an incompatible-state native proof.
 - Only `Candidate::optimizer_build` creates a non-deserializable qualified build.
   It requires the existing R3 verifier's authenticated CI/tool/issuer evidence;
   integer-only fixtures and caller build records cannot qualify. Native replay
@@ -44,6 +47,12 @@ Policy stays DRAFT; this is not full M3 qualification.
   retained exact reservation, strictly greater generation, one-shot dispatch signing
   claim, fresh publication/delegation authority, original staged-tip CAS and exact
   artifact retention. `sign_installed_and_retain` alone still refuses R3.
+  Attach an exact receiver-created `InstalledManifestAdmission` once to the original
+  authority. New publication checks its original receiver outside Store writers,
+  then rechecks exact reservation, original ticket contexts, current policy and
+  registration under the signing writer before both issuer and patch signatures.
+  A replacement receiver or equal-code ABA cannot refresh the witness. Historical
+  receipt reconciliation does not require the pre-effect basis still to be current.
 - `evaluate_world` acquires genuine isolated Gridbot/Cartpole behavior plus independent
   native replay from protected `WorldDeployment` source/tool/environment pins. It uses
   the SAME sole-Store burn and original clock/epoch as journal evaluation, retaining
@@ -73,7 +82,8 @@ Policy stays DRAFT; this is not full M3 qualification.
    writer during native execution. Keep the returned `OperatorAuthority` pinned
    in the embedding. Do not reconstruct a passing service from serialized reports.
 4. Use its report at propose and the runtime's opaque installed basis at promote.
-   Pass the same authority to dispatch. Within the existing one-shot boundary
+   Obtain receiver manifest admission over the exact candidate and attach it once
+   before installed qualification. Pass the same authority to dispatch. Within the existing one-shot boundary
    preparation callback, qualify the exact recompilation and call
    `sign_reserved_installed_and_retain`. Retain/transmit/reconcile the resulting
    patch using the existing command/receipt path. Publication is not activation.
@@ -94,6 +104,6 @@ clock regression, terminal evaluations and wrong-environment refusal.
 `cargo test --locked -p coglet-hub --features optimizer-operator --test operator_saga
 installed_r3_uses_authenticated_operator_and_exact_native_evaluation` composes a
 real signed receiver basis and one-shot reserved installed-R3 publication. It
-intentionally refuses transmission after retention; it does not fabricate apply,
-restart, probation or world-effect results. Test CI metadata is explicitly
+observes actual encrypted receiver application and matching producer/receipt custody,
+not healthy probation, automatic restore or compiled-world acceptance. Test CI metadata is explicitly
 DEV-ONLY; hosted protected R3 qualification remains the real CI provenance gate.

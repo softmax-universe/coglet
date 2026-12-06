@@ -166,6 +166,18 @@ async fn exercise_control(
         .optimizer_build("repo:fixture", Some(base.clone()), &revision)
         .unwrap();
     let scope = qualified.scope().clone();
+    let admission = Arc::new(
+        handler
+            .admit_installed_patch(
+                handler
+                    .installed_patch_basis(target, &reader)
+                    .await
+                    .unwrap(),
+                qualified.files().clone(),
+            )
+            .await
+            .unwrap(),
+    );
     let episode = native::corpus(qualified.files());
     let suite = native::suite(&episode);
     let mut store = Store::open(root.join("kernel.db")).unwrap();
@@ -175,6 +187,10 @@ async fn exercise_control(
             uid,
             actor: actor.clone(),
             scope: scope.clone(),
+            state_preservation: Some(coglet_hub::build::operator::PrivateStateReview {
+                scope: scope.clone(), evidence_ref: "review:fixture-stateless".into(),
+                decision: coglet_hub::build::operator::PrivateStateDecision::PreserveSurvivingStateWithoutUndo,
+            }),
             replay: suite.pin().unwrap(),
             ticket: None,
             epoch: 1,
@@ -186,11 +202,17 @@ async fn exercise_control(
     )
     .unwrap();
     let (peer, _remote) = tokio::net::UnixStream::pair().unwrap();
-    let authority = Arc::new(
-        operator
-            .evaluate(&mut store, &peer, qualified, suite, None)
-            .unwrap(),
+    let mut authority = operator
+        .evaluate(&mut store, &peer, qualified, suite, None)
+        .unwrap();
+    authority
+        .attach_installed_manifest(admission.clone())
+        .unwrap();
+    assert!(
+        authority.attach_installed_manifest(admission).is_err(),
+        "no witness refresh"
     );
+    let authority = Arc::new(authority);
     assert_eq!(authority.report().status, "passed");
     let candidate = authority.qualify_installed(candidate).unwrap();
     k.bind_policy_registry(target, "application", "repo:fixture")
