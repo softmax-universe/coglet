@@ -13,7 +13,7 @@ impl PromotionBoundary for JoinedSigner {
         &self,
         binding: &GateBinding,
         generation: u64,
-        sign: Box<dyn FnOnce(&SecretKey) -> coglet_hub::Result<()> + '_>,
+        sign: coglet_hub::kernel::promotion::RestoreSignOnce<'_>,
     ) -> coglet_hub::Result<()> {
         if self.fail_restore && std::env::var_os("COGLET_TEST_RESTORE_KILL_READY").is_some() {
             return self.prepare(binding, generation).map(|_| ());

@@ -98,7 +98,7 @@ pub trait PromotionBoundary: Send + Sync {
     /// Consume exactly one key-use callback in Kernel's checked signing writer,
     /// not arbitrary signed bytes. No Store/receiver I/O inside `sign`.
     /// ```compile_fail
-    /// let sign: Box<dyn FnOnce(&iroh::SecretKey) -> coglet_hub::Result<()>> = Box::new(|_| Ok(()));
+    /// let sign: coglet_hub::kernel::promotion::RestoreSignOnce<'_> = Box::new(|_| Ok(()));
     /// let key = iroh::SecretKey::generate();
     /// sign(&key).unwrap();
     /// sign(&key).unwrap(); // a failed first signature cannot be retried
@@ -107,7 +107,7 @@ pub trait PromotionBoundary: Send + Sync {
         &self,
         _binding: &GateBinding,
         _generation: u64,
-        _sign: Box<dyn FnOnce(&iroh::SecretKey) -> Result<()> + '_>,
+        _sign: super::RestoreSignOnce<'_>,
     ) -> Result<()> {
         Err(Error::Denied)
     }
