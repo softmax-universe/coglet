@@ -269,7 +269,8 @@ final class SoftmaxUITests: XCTestCase {
             // Only Chrome has verified release pins. Availability is not opt-in:
             // every browser still starts unchecked in this isolated policy fixture.
             XCTAssertEqual(toggle.isEnabled, kind == "chrome", kind)
-            XCTAssertEqual(toggle.value as? String, "0", kind)
+            // Native AppKit checkboxes expose their AX value as NSNumber.
+            XCTAssertEqual((toggle.value as? NSNumber)?.intValue, 0, kind)
         }
         let origin = settings.textFields["settings.connectedapps.origin"]
         origin.click(); origin.typeText("https://example.com")
