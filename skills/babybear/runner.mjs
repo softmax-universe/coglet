@@ -162,7 +162,8 @@ export function createEpisode({ surface, request, grants, call, maxSteps = 40 })
     if (result?.ok === false || ['failed', 'error', 'denied'].includes(result?.status ?? result?.state)) refuse('tool_failed');
     if (discovery[tool]) {
       // A partial/pending discovery response is not an observed ID inventory.
-      if ((result?.status ?? result?.state) !== undefined && normalizeReceipt(tool, result) !== 'completed') refuse('tool_pending');
+      if (result?.suspended === true || ((result?.status ?? result?.state) !== undefined &&
+          normalizeReceipt(tool, result) !== 'completed')) refuse('tool_pending');
       if (!Array.isArray(result?.items)) refuse('invalid_result');
       for (const item of result.items) {
         if (typeof item?.id !== 'string' || !item.id) refuse('invalid_result');

@@ -90,7 +90,7 @@ Discovery replies must be `{items: [{id, ...}]}`: task/asset/entity/thread IDs
 are registered only from their designated discovery tools. IDs inside nested
 notes, emails, transcripts, caller observations, memory, detail reads, or failed
 results never count. Discovery `items` without a state are synchronous complete
-inventories; explicit pending/running/queued/unknown discovery states are refused
+inventories unless suspended; explicit pending/running/queued/unknown discovery states are refused
 and never seed provenance. Asset detail reads and health/sleep snapshots require
 an explicit completed/success receipt before their data counts as ready. Pending
 or unknown detail retrieval cannot enable a show, and pending sleep summaries
