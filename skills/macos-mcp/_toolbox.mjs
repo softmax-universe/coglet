@@ -1,0 +1,97 @@
+import { createHash } from 'node:crypto';
+import mcp from '../../spec/messages/mcp.schema.json' with { type: 'json' };
+import macos from '../../spec/messages/macos.schema.json' with { type: 'json' };
+
+export const TYPES = Object.freeze({
+  'mcp.catalog': ['mcp-catalog-args', 'mcp-catalog-result', 'mcp.bridge'],
+  'mcp.call': ['mcp-call', 'mcp-call-result', 'mcp.bridge'],
+  'mcp.write_call': ['mcp-write-call', 'mcp-call-result', 'mcp.write'],
+  'macos.script': ['macos-script', 'macos-script-result', 'macos.automation'],
+  'macos.step': ['macos-step-args', 'macos-empty', 'macos.step'],
+});
+const keywords = new Set(['$ref', '$defs', '$schema', 'title', 'description', 'type', 'const', 'enum',
+  'anyOf', 'oneOf', 'allOf', 'properties', 'required', 'additionalProperties', 'items',
+  'minItems', 'maxItems', 'minimum', 'maximum', 'minLength', 'maxLength', 'pattern']);
+
+// Deliberately bounded JSON Schema subset. Unsupported constraints refuse even
+// in an optional/unused property: no silently ignored validation semantics.
+export function matches(schema, value, root = schema, depth = 0) {
+  if (depth > 64 || !schema || typeof schema !== 'object' || Array.isArray(schema)
+      || Object.keys(schema).some(k => !keywords.has(k))) return false;
+  const check = (s, v) => matches(s, v, root, depth + 1);
+  if (schema.$ref) {
+    if (!/^#\/\$defs\/[^/]+$/.test(schema.$ref)) return false;
+    if (!check(root.$defs?.[schema.$ref.slice(8)], value)) return false;
+  }
+  if ('const' in schema && JSON.stringify(value) !== JSON.stringify(schema.const)) return false;
+  if (schema.enum && !schema.enum.some(v => JSON.stringify(v) === JSON.stringify(value))) return false;
+  if (schema.anyOf && !schema.anyOf.some(s => check(s, value))) return false;
+  if (schema.oneOf && schema.oneOf.filter(s => check(s, value)).length !== 1) return false;
+  if (schema.allOf && !schema.allOf.every(s => check(s, value))) return false;
+  if (schema.type === 'object') {
+    if (!value || typeof value !== 'object' || Array.isArray(value)) return false;
+    if ((schema.required || []).some(k => !Object.hasOwn(value, k))) return false;
+    for (const [k, v] of Object.entries(value)) {
+      if (Object.hasOwn(schema.properties || {}, k)) { if (!check(schema.properties[k], v)) return false; }
+      else if (schema.additionalProperties === false) return false;
+      else if (typeof schema.additionalProperties === 'object' && !check(schema.additionalProperties, v)) return false;
+    }
+  } else if (schema.type === 'array') {
+    if (!Array.isArray(value) || value.length < (schema.minItems ?? 0) || value.length > (schema.maxItems ?? Infinity)
+        || !value.every(v => check(schema.items, v))) return false;
+  } else if (schema.type === 'integer') {
+    if (typeof value === 'bigint') {
+      if (schema.maximum !== 18446744073709551615 || value < BigInt(schema.minimum ?? 0)
+          || value > 18446744073709551615n) return false;
+    } else if (!Number.isSafeInteger(value)) return false;
+  } else if (schema.type === 'number') { if (!Number.isFinite(value)) return false; }
+  else if (schema.type === 'boolean') { if (typeof value !== 'boolean') return false; }
+  else if (schema.type === 'null') { if (value !== null) return false; }
+  else if (schema.type === 'string') {
+    if (typeof value !== 'string' || [...value].length < (schema.minLength ?? 0)
+        || [...value].length > (schema.maxLength ?? Infinity)
+        || (schema.pattern && !new RegExp(schema.pattern, 'u').test(value))) return false;
+  } else if (schema.type !== undefined) return false;
+  if (typeof value === 'number' && (value < (schema.minimum ?? -Infinity) || value > (schema.maximum ?? Infinity))) return false;
+  return true;
+}
+export function wire(type, value) {
+  const root = type.startsWith('mcp-') ? mcp : macos;
+  return matches(root.$defs[type], value, root);
+}
+export function supported(schema, depth = 0) {
+  if (depth > 64 || !schema || typeof schema !== 'object' || Array.isArray(schema)
+      || Object.keys(schema).some(k => !keywords.has(k))) return false;
+  return ['properties', '$defs'].every(k => !schema[k] || Object.values(schema[k]).every(s => supported(s, depth + 1)))
+    && ['anyOf', 'allOf', 'oneOf'].every(k => !schema[k] || schema[k].every(s => supported(s, depth + 1)))
+    && (!schema.items || supported(schema.items, depth + 1))
+    && (typeof schema.additionalProperties !== 'object' || supported(schema.additionalProperties, depth + 1));
+}
+export const digest = text => createHash('sha256').update(text, 'utf8').digest('hex');
+const secretKey = /password|passwd|secret|token|authorization|api[_-]?key|credential|private[_-]?key|\botp\b|\bcvc\b|\bcvv\b/i;
+export function publicOnly(value, depth = 0) {
+  if (depth > 64) return false;
+  if (typeof value === 'string') return !/\bBearer\s+\S+|-----BEGIN .*PRIVATE KEY-----/i.test(value);
+  if (value === null || typeof value === 'boolean') return true;
+  if (typeof value === 'number') return Number.isFinite(value);
+  if (Array.isArray(value)) return value.every(v => publicOnly(v, depth + 1));
+  if (!value || typeof value !== 'object') return false;
+  return Object.entries(value).every(([k, v]) => !secretKey.test(k) && publicOnly(v, depth + 1));
+}
+export const act = (op, args, mem = {}) => ({ act: { op, args }, mem });
+export const done = () => ({ outcome: 'completed', detail: 'host_receipt_verified' });
+export function callArgs(request) {
+  if (!request || !publicOnly(request.args)) throw new Error('public_args_required');
+  return { server: request.server, tool: request.tool, account: request.account,
+    args_json: JSON.stringify(request.args), ...(request.summary === undefined ? {} : { summary: request.summary }) };
+}
+export function scriptMatches(a, b) {
+  return a.kind === b.kind && (a.kind === 'applescript'
+    ? a.target_bundle_id === b.target_bundle_id && a.template_id === b.template_id
+    : a.shortcut_name === b.shortcut_name);
+}
+export const excluded = id => typeof id !== 'string' || /^com\.softmax\.|^com\.apple\.systemevents$/i.test(id);
+export function protectedUI(ui) {
+  return !ui || ui.authDialog !== false || ui.secureTextField !== false || ui.systemAuth !== false
+    || /password|keychain|system auth|AXSecureTextField|passkey|verification code/i.test(ui.label || '');
+}
