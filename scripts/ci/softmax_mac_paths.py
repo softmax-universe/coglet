@@ -46,6 +46,7 @@ RUNTIME_ONLY_FILES = frozenset({
     "crates/coglet-runtime/examples/qualify_apple_guest.rs",
     "crates/coglet-runtime/src/surface.rs",
     "crates/coglet-runtime/src/lib.rs",
+    "crates/coglet-runtime/Cargo.toml",
     "spikes/cross-engine-hash/host-wasmtime/src/nancanon.rs",
     "Cargo.toml",
     "Cargo.lock",
