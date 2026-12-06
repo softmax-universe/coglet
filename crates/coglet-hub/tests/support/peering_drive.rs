@@ -168,7 +168,33 @@ async fn actual_two_daemons_drive_original_request_cancel_and_terminal_return() 
         assert!(expired_report["error"].get("details").is_none());
         // The driver keeps current authority, not a cached startup boolean.
         // Revoking the exact WorkLink leaves a new admission denied locally.
-        a.store.lock().unwrap().work_router_revoke_link(&link_a).unwrap();
+        // An accepted report/cancel is not local FIN-ACK/last-owner retirement.
+        // The direct setter now truthfully refuses while that actual owner lives.
+        // Retry ONLY its typed refusal; do not change authority or its original
+        // values merely to make the old fixture's immediate-success unwrap pass.
+        let retirement_deadline = Instant::now() + Duration::from_secs(5);
+        let mut refused = 0;
+        loop {
+            let result = a.store.lock().unwrap().work_router_revoke_link(&link_a);
+            match result {
+                Ok(()) => break,
+                Err(Error::Unavailable) => {
+                    refused += 1;
+                    if Instant::now() >= retirement_deadline {
+                        let db = rusqlite::Connection::open(&a.path).unwrap();
+                        let active: i64 = db.query_row("SELECT count(*) FROM proto_publications WHERE active=1",[],|r|r.get(0)).unwrap();
+                        panic!("actual publication retirement missing after {refused} typed refusals; active={active}; a={} b={}; child_a={:?} child_b={:?}",
+                            a.path.display(),b.path.display(),child_a.0.try_wait(),child_b.0.try_wait());
+                    }
+                    tokio::time::sleep(Duration::from_millis(10)).await;
+                }
+                Err(error) => panic!("unexpected revoke failure, not a retirement wait: {error:?}"),
+            }
+        }
+        let db = rusqlite::Connection::open(&a.path).unwrap();
+        assert_eq!(db.query_row("SELECT count(*) FROM proto_publications WHERE active=1",[],|r|r.get::<_,i64>(0)).unwrap(),0,
+            "successful direct revoke requires actual durable publication retirement");
+        eprintln!("actual two-daemon revoke after {refused} typed retirement refusals: OK");
         let mut denied=body.clone();denied["request"]=json!("17".repeat(16));
         assert!(matches!(a.store.lock().unwrap().work_router_admit_request(&a.witness,&denied,&now()),Err(Error::Denied)));
         child_a.0.kill().unwrap();child_a.0.wait().unwrap();child_b.0.kill().unwrap();child_b.0.wait().unwrap();

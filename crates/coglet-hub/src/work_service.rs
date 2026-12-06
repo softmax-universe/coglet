@@ -372,6 +372,9 @@ pub fn connect_authenticated(path: &Path, uid: u32) -> Result<UnixStream> {
 }
 
 // --------------------------------------------------------------------- link
+#[cfg(test)]
+type AfterWrite = dyn FnMut(usize, &std::io::Result<usize>) + Send;
+
 /// Length-prefixed canonical-CBOR `surface-message` frames with ABSOLUTE
 /// deadlines: a slow-drip peer cannot extend a frame by sending more bytes.
 pub struct Link {
@@ -381,6 +384,12 @@ pub struct Link {
     // including if shutdown fails. No per-event AF_UNIX receiver ACK exists.
     publications: Vec<Arc<DurablePublication>>,
     publication_bytes: usize,
+    // Observation only, outside the Authority writer. No synthetic write result
+    // or authorization substitute; production builds have no hook.
+    #[cfg(test)]
+    before_report_write: Option<Box<dyn FnMut(usize) + Send>>,
+    #[cfg(test)]
+    after_write: Option<Box<AfterWrite>>,
 }
 impl Drop for Link {
     fn drop(&mut self) {
@@ -423,6 +432,10 @@ impl Link {
             frame_budget: FRAME_BUDGET,
             publications: Vec::new(),
             publication_bytes: 0,
+            #[cfg(test)]
+            before_report_write: None,
+            #[cfg(test)]
+            after_write: None,
         })
     }
     pub fn with_frame_budget(mut self, d: Duration) -> Self {
@@ -503,13 +516,24 @@ impl Link {
             if Instant::now() >= until {
                 return Err(Error::DeadlineExceeded);
             }
-            match gate(&mut || {
+            #[cfg(test)]
+            if !self.publications.is_empty()
+                && let Some(observe) = &mut self.before_report_write
+            {
+                observe(off);
+            }
+            let written = gate(&mut || {
                 // SQL/authority queueing consumes the SAME frame budget.
                 if Instant::now() >= until {
                     return Err(std::io::ErrorKind::TimedOut.into());
                 }
                 (&self.stream).write(&buf[off..])
-            })? {
+            })?;
+            #[cfg(test)]
+            if let Some(observe) = &mut self.after_write {
+                observe(off, &written);
+            }
+            match written {
                 Ok(0) => return Err(Error::Unavailable),
                 Ok(n) => off += n,
                 Err(e) if e.kind() == std::io::ErrorKind::TimedOut => {

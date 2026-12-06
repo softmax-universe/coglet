@@ -24,8 +24,27 @@ const CAPS: [&str; 3] = ["intent.request", "intent.cancel", "intent.report"];
 #[path = "support/peering_drive.rs"]
 mod drive;
 
+// Retain synthetic original Store and epoch custody on assertion/timeout failure.
+struct EvidenceDir(tempfile::TempDir);
+impl std::ops::Deref for EvidenceDir {
+    type Target = tempfile::TempDir;
+    fn deref(&self) -> &Self::Target {
+        &self.0
+    }
+}
+impl Drop for EvidenceDir {
+    fn drop(&mut self) {
+        if std::thread::panicking() {
+            self.0.disable_cleanup(true);
+            eprintln!(
+                "retained peering failure custody: {}",
+                self.0.path().display()
+            );
+        }
+    }
+}
 struct Node {
-    _dir: tempfile::TempDir,
+    _dir: EvidenceDir,
     path: std::path::PathBuf,
     store: Arc<Mutex<Store>>,
     witness: Witness,
@@ -58,7 +77,7 @@ fn node(coglet: &SecretKey) -> Node {
     let sig = coglet.sign(&signing::preimage("delegation", &statement).unwrap());
     authority.accept_delegation(hub,device,&target,&json!({"statement":statement,"signer":coglet.public().to_string(),"signature":hex::encode(sig.to_bytes())}),||Some(10)).unwrap();
     Node {
-        _dir: dir,
+        _dir: EvidenceDir(dir),
         path,
         store: Arc::new(Mutex::new(store)),
         witness: Witness {
