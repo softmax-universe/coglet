@@ -195,7 +195,10 @@ fn origin_initial_cancellation_report_remains_deliverable_and_owned() {
     assert_eq!(active(&root.path().join("kernel.db")), 0);
 }
 
-fn admit_cancelled_report(adapter: &mut Adapter, request: &Value) {
+pub(in crate::work_service::publication_tests) fn admit_cancelled_report(
+    adapter: &mut Adapter,
+    request: &Value,
+) {
     let link: WorkLink = serde_json::from_str(
         &adapter
             .store
@@ -244,7 +247,7 @@ fn admit_cancelled_report(adapter: &mut Adapter, request: &Value) {
     report["status"] = json!("cancelled");
     report["summary"] = json!("original executor cancelled");
     report["error"] = json!({"code":"cancelled","message":"executor cancelled","retryable":false});
-    let route = json!({"method":"peer.route","correlation_id":"98".repeat(16),"household":link.household,"sender":link.remote_router,"receiver":link.local_router,"origin":link.executor,"target":link.origin,"actor":link.recv_actor,"capability":"intent.report","deadline":5_000_000u64,"payload":report});
+    let route = json!({"method":"peer.route","correlation_id":request["request"],"household":link.household,"sender":link.remote_router,"receiver":link.local_router,"origin":link.executor,"target":link.origin,"actor":link.recv_actor,"capability":"intent.report","deadline":5_000_000u64,"payload":report});
     let input = RouteAdmissionInput {
         mutual_enrollment: true,
         transport_peer_hub: link.remote_router,
@@ -266,6 +269,62 @@ fn admit_cancelled_report(adapter: &mut Adapter, request: &Value) {
             .work_router_cancel_flag(WorkRole::Origin, request["request"].as_str().unwrap())
             .unwrap()
     );
+}
+
+/// Cancellation after Link's entry check must still fence the ACTUAL syscall,
+/// even when the original cancelled report payload does not change at all.
+#[test]
+fn origin_originally_cancelled_report_late_cancel_after_entry_emits_no_byte() {
+    let mut cancel = None;
+    let (root, mut adapter, mut peer, witness, _) = ready_origin_terminal(|adapter, request| {
+        admit_cancelled_report(adapter, request);
+        cancel = Some(cancel_tuple(request));
+    });
+    let path = root.path().join("kernel.db");
+    let db = rusqlite::Connection::open(&path).unwrap();
+    let before = retained(&db, "origin");
+    let cancel = cancel.unwrap();
+    let callback_path = path.clone();
+    let callback_cancel = cancel.clone();
+    let callback_clocks = adapter.clocks;
+    let (observed_tx, observed_rx) = mpsc::sync_channel(1);
+    adapter.link.before_report_write = Some(Box::new(move |offset| {
+        assert_eq!(offset, 0, "original cancellation precedes the first byte");
+        assert_eq!(active(&callback_path), 1, "actual report owner registered");
+        let mut store = Store::open(&callback_path).unwrap();
+        store
+            .work_router_cancel(&witness, &callback_cancel, &callback_clocks.now().work)
+            .unwrap();
+        observed_tx.send(()).unwrap();
+    }));
+    assert!(matches!(adapter.deliver_one(), Err(Error::Unavailable)));
+    observed_rx.recv_timeout(Duration::from_secs(5)).unwrap();
+    let mut bytes = Vec::new();
+    peer.stream.read_to_end(&mut bytes).unwrap();
+    assert!(
+        bytes.is_empty(),
+        "no cancelled report byte may escape the poll fence"
+    );
+    let after = retained(&db, "origin");
+    // The installed materialization path legitimately advances terminal ->
+    // reported BEFORE entering Link. Cancellation must preserve that state
+    // and the exact terminal evidence; refusing a syscall does not undo it.
+    assert_eq!(before.0, "terminal");
+    assert_eq!(after.0, "reported");
+    assert_eq!((after.1, after.2, after.3), (before.1, before.2, before.3));
+    assert!(
+        Store::open(&path)
+            .unwrap()
+            .work_router_cancel_flag(WorkRole::Origin, cancel["request"].as_str().unwrap(),)
+            .unwrap()
+    );
+    assert_eq!(
+        active(&path),
+        1,
+        "actual shutdown is not last-owner retirement"
+    );
+    drop(adapter);
+    assert_eq!(active(&path), 0);
 }
 
 fn origin_cancel(remote_cancelled: bool) {

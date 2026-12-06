@@ -271,26 +271,31 @@ fn origin_report_original_revoke_after_entry_check_emits_no_first_byte() {
 
 #[test]
 fn origin_report_real_wouldblock_readiness_wake_keeps_current_authority() {
-    pending_reports(false, false);
+    pending_reports(false, false, false);
 }
 
 #[test]
 fn origin_report_real_wouldblock_original_revoke_fences_readiness_wake() {
-    pending_reports(true, false);
+    pending_reports(true, false, false);
 }
 
 #[test]
 fn origin_report_real_wouldblock_rechecks_original_link_without_drain() {
-    pending_reports(false, true);
+    pending_reports(false, true, false);
 }
 
 /// Fill only with legitimately admitted/expired original report frames, never
 /// arbitrary socket padding or a fabricated WouldBlock. This proves a real
 /// registered report wake, not necessarily a partial write within that report.
-fn pending_reports(revoke_on_pending: bool, corrupt_link: bool) {
+#[test]
+fn origin_originally_cancelled_report_real_wouldblock_late_cancel_fences_wake() {
+    pending_reports(false, false, true);
+}
+
+fn pending_reports(revoke_on_pending: bool, corrupt_link: bool, cancel_on_pending: bool) {
     use std::io::Read;
     const REQUESTS: usize = 32;
-    let deny = revoke_on_pending || corrupt_link;
+    let deny = revoke_on_pending || corrupt_link || cancel_on_pending;
     let root = tests::private_dir();
     std::fs::set_permissions(root.path(), std::fs::Permissions::from_mode(0o700)).unwrap();
     let (cfg, template, witness) = seed(root.path());
@@ -339,7 +344,17 @@ fn pending_reports(revoke_on_pending: bool, corrupt_link: bool) {
             "args":request,"deadline":adapter.adapter_us().unwrap()+10_000_000,"correlation_id":id}})).unwrap();
     }
     paused_rx.recv_timeout(Duration::from_secs(5)).unwrap();
-    adapter.store.work_router_expire(Some(5_000_000)).unwrap();
+    if cancel_on_pending {
+        for index in 0..REQUESTS {
+            let id = format!("{:032x}", index + 1);
+            let mut request = template.clone();
+            request["request"] = json!(id);
+            request["call"] = json!(id);
+            assignment_tests::late_cancel::admit_cancelled_report(&mut adapter, &request);
+        }
+    } else {
+        adapter.store.work_router_expire(Some(5_000_000)).unwrap();
+    }
     let size: libc::c_int = 1024;
     // SAFETY: the actual live Unix fd and a correctly sized integer option.
     assert_eq!(
@@ -364,6 +379,8 @@ fn pending_reports(revoke_on_pending: bool, corrupt_link: bool) {
     let callback_revoke = revoke.clone();
     let callback_path = path.clone();
     let mut resume = Some(resume_tx);
+    let callback_clocks = adapter.clocks;
+    let callback_template = template.clone();
     adapter.link.after_write = Some(Box::new(move |_offset, result| {
         let mut seen = seen.lock().unwrap();
         match result {
@@ -392,6 +409,33 @@ fn pending_reports(revoke_on_pending: bool, corrupt_link: bool) {
                             .unwrap(),
                             0
                         );
+                    }
+                    if cancel_on_pending {
+                        // Authentic original tuple cancellation, not raw SQL or a
+                        // staged publication drain masking the callback predicate.
+                        let mut store = Store::open(&callback_path).unwrap();
+                        for index in 0..REQUESTS {
+                            let id = format!("{:032x}", index + 1);
+                            let mut cancel = callback_template.clone();
+                            cancel.as_object_mut().unwrap().remove("text");
+                            cancel.as_object_mut().unwrap().remove("kind");
+                            cancel["request"] = json!(id);
+                            cancel["call"] = json!(id);
+                            store
+                                .work_router_cancel(&witness, &cancel, &callback_clocks.now().work)
+                                .unwrap();
+                        }
+                        let db = rusqlite::Connection::open(&callback_path).unwrap();
+                        assert_eq!(
+                            db.query_row(
+                                "SELECT count(*) FROM proto_publication_drains",
+                                [],
+                                |r| r.get::<_, i64>(0)
+                            )
+                            .unwrap(),
+                            0
+                        );
+                        assert_eq!(db.query_row("SELECT count(*) FROM work_router_items WHERE role='origin' AND cancel=1 AND json_extract(terminal,'$.status')='cancelled'", [], |r| r.get::<_, i64>(0)).unwrap(), REQUESTS as i64);
                     }
                     if revoke_on_pending {
                         let queued = callback_operator.call(&callback_revoke);
