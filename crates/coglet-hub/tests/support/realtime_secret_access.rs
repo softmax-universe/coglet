@@ -244,6 +244,10 @@ async fn actual_secret_read_holds_revocation_custody_but_actual_provider_does_no
         .await
         .is_err();
     secret_release.send(()).unwrap();
+    if !pending {
+        let _ = tokio::time::timeout(Duration::from_secs(2), task).await;
+        panic!("revocation committed inside actual SecretStore::get");
+    }
     arrived(provider_rx).await;
     let revoked = tokio::time::timeout(Duration::from_secs(1), &mut revoke).await;
     // Always retire the held real HTTP call, even when a boundary mutant fails.

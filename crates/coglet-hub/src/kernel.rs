@@ -930,8 +930,9 @@ impl Kernel {
         self.realtime = Some(minter);
         self
     }
-    /// authorize -> admit -> audit attempt -> mint (own thread, no kernel lock)
-    /// -> re-authorize -> audit outcome. The token is never persisted or audited.
+    /// authorize -> admit -> audit attempt -> guarded secret read (bounded worker)
+    /// -> provider (no kernel lock) -> re-authorize -> audit outcome.
+    /// The token is never persisted or audited.
     async fn realtime_token(&self, context: RequestContext, request: Value) -> Result<Value> {
         let peer = context.peer;
         let route = request["params"]["route"]
