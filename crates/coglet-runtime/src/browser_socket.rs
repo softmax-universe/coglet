@@ -76,6 +76,14 @@ impl<'a> BrowserWorkSocketWriter<'a> {
             used: false,
         }
     }
+    #[cfg(test)]
+    pub(crate) fn without_gate_for_test(mut self) -> Self {
+        self.gate = None;
+        self
+    }
+    /// The Store-created guard must be forwarded unchanged. It performs only
+    /// fresh clock/bound checks and must not block, allocate, acquire locks or
+    /// re-enter SQL. It runs after physical gate acquisition, on EVERY poll.
     pub fn poll_write(
         &mut self,
         permit: &crate::browser_work::BrowserDispatchWritePermit<'_>,

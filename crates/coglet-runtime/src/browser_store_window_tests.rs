@@ -1,6 +1,7 @@
 //! Component proof of actual signed SQLite authority bounds at the native
 //! physical writer. Initial-ABI runtime + explicit ephemeral fixture identities;
 //! NOT installed orchestration, browser enrollment or provider acceptance.
+//! These tests exercise a guard, never a native execution callback.
 use super::*;
 use coglet_proto::authority::{Authority, Grant, Scope};
 use std::{
@@ -12,6 +13,114 @@ use std::{
     },
     task::Poll,
 };
+
+#[test]
+fn browser_store_guard_reentered_after_pending_with_or_without_gate() {
+    use std::io::Write;
+    for gated in [true, false] {
+        let mut f = Fixture::new();
+        let kernel = Arc::new(AtomicU64::new(100));
+        let sample = kernel.clone();
+        f.service.test_clock_sample = Some(Arc::new(move || {
+            Ok(("socket-fixture".into(), sample.load(Ordering::SeqCst)))
+        }));
+        f.service.supervised_now().unwrap();
+        f.admit();
+        kernel.store(220, Ordering::SeqCst);
+        let mut attempt = f.dispatch("4", 120).unwrap();
+        let gate = crate::OutputGate::new_closed();
+        gate.enable().unwrap();
+        let (mut stream, mut peer) = UnixStream::pair().unwrap();
+        stream.set_nonblocking(true).unwrap();
+        peer.set_nonblocking(true).unwrap();
+        // Fill the REAL original socket until it is non-writable. Do not fake
+        // Pending or copy action bytes into another executor/connection.
+        let mut filled = 0;
+        loop {
+            match stream.write(&[0x5a; 4096]) {
+                Ok(n) if n > 0 => filled += n,
+                Err(e) if e.kind() == std::io::ErrorKind::WouldBlock => break,
+                result => panic!("unexpected socket fill: {result:?}"),
+            }
+        }
+        // Some native sockets refuse a large write while a shorter frame still
+        // fits. Exhaust one-byte writes too, so Pending is not size-assumed.
+        loop {
+            match stream.write(&[0x5a]) {
+                Ok(1) => filled += 1,
+                Err(e) if e.kind() == std::io::ErrorKind::WouldBlock => break,
+                result => panic!("unexpected final socket fill: {result:?}"),
+            }
+        }
+        assert!(filled > 0);
+        let mut inflight = None;
+        let mut poisoned = false;
+        for poll in 0..2 {
+            let permit = f
+                .service
+                .browser_dispatch_write_permit(&f.registration, &f.router, &f.browser, &mut attempt)
+                .unwrap();
+            let mut writer = crate::socket::BrowserWorkSocketWriter::for_dispatch_test(
+                &mut stream,
+                &gate,
+                &mut inflight,
+                &mut poisoned,
+                &attempt,
+            );
+            if !gated {
+                writer = writer.without_gate_for_test();
+            }
+            let mut checked = false;
+            let mut recheck = || {
+                checked = true;
+                if poll == 0 {
+                    Ok(())
+                } else {
+                    Err(std::io::Error::new(
+                        std::io::ErrorKind::PermissionDenied,
+                        "fixture Store window revoked between Pending polls",
+                    ))
+                }
+            };
+            let result = f
+                .service
+                .poll_browser_work_dispatch(
+                    &f.registration,
+                    &f.router,
+                    &f.browser,
+                    &mut attempt,
+                    120,
+                    |bytes| writer.poll_write(&permit, bytes, &mut recheck),
+                )
+                .unwrap();
+            drop(writer);
+            assert!(checked, "gated={gated}, poll={poll}");
+            if poll == 0 {
+                assert!(matches!(result, Poll::Pending));
+                assert_eq!(attempt.written, 0);
+                assert!(!attempt.finished());
+                let mut bytes = Vec::new();
+                assert_eq!(
+                    peer.read_to_end(&mut bytes).unwrap_err().kind(),
+                    std::io::ErrorKind::WouldBlock
+                );
+                assert_eq!(bytes, vec![0x5a; filled]);
+            } else {
+                assert!(
+                    matches!(result, Poll::Ready(Err(e)) if e.kind() == std::io::ErrorKind::PermissionDenied)
+                );
+                assert!(attempt.finished());
+                assert!(poisoned);
+                let mut bytes = Vec::new();
+                peer.read_to_end(&mut bytes).unwrap();
+                assert!(
+                    bytes.is_empty(),
+                    "no action bytes after Pending fence, gated={gated}"
+                );
+            }
+        }
+    }
+}
 
 #[test]
 fn browser_store_windows_checked_after_physical_wait() {
