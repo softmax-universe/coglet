@@ -2,6 +2,58 @@
 use super::*;
 use coglet_hub::work_router::{MemoryChildAttempt, MemoryChildClock, MemoryChildPlan};
 
+// Preparation may block/compile. Authorization before it is not a lease to use
+// its result: sample again immediately before the actual replay callback.
+fn checked_preparation<T, R>(
+    check: &dyn Fn() -> coglet_hub::Result<()>,
+    prepare: impl FnOnce() -> Result<T>,
+    use_prepared: impl FnOnce(T) -> Result<R>,
+) -> Result<R> {
+    check()?;
+    let prepared = prepare()?;
+    check()?;
+    use_prepared(prepared)
+}
+
+#[cfg(test)]
+mod preparation_fence_tests {
+    use super::*;
+    #[test]
+    fn actual_native_engine_preparation_expiry_never_enters_replay_callback() {
+        let wasm =
+            std::fs::read(std::env::var("COGLET_MEMORY_WASM").expect("qualified guest required"))
+                .unwrap();
+        let expired = std::cell::Cell::new(false);
+        let entered = std::cell::Cell::new(false);
+        let check = || {
+            if expired.get() {
+                Err(coglet_hub::Error::DeadlineExceeded)
+            } else {
+                Ok(())
+            }
+        };
+        let result = checked_preparation(
+            &check,
+            || {
+                let engine = NativeEngine::new(wasm, &legacy_query_budgets(), 32000000, 262144)
+                    .map_err(|_| anyhow!("actual engine construction failed"))?;
+                expired.set(true);
+                Ok(engine)
+            },
+            |_engine| {
+                entered.set(true);
+                Ok(())
+            },
+        );
+        assert!(expired.get(), "actual compiled engine preparation reached");
+        assert!(result.is_err(), "lost authority must refuse before replay");
+        assert!(
+            !entered.get(),
+            "replay callback must never start after preparation expiry"
+        );
+    }
+}
+
 /// Trusted-local receiving boundary, not a request-derived credential. Parent and
 /// child original Witnesses remain distinct; clocks name independent runtimes.
 pub struct ChildWorkEntry<'a> {
@@ -213,6 +265,7 @@ impl<'a> ChildWorkEntry<'a> {
                             let wal = root.slot(&child.target, old.epoch, true)?;
                             let mut service = RuntimeService::open_completed(&wal, &old.setup, 16)
                                 .map_err(|_| anyhow!("historical runtime refused"))?;
+                            check()?;
                             ensure!(
                                 Runner::observe(&mut service, &old)? == *epoch.final_pin(),
                                 "historical runtime custody mismatch"
@@ -229,16 +282,23 @@ impl<'a> ChildWorkEntry<'a> {
                             check()?;
                             let mut replay = Runtime::from_fixture(&old.setup)
                                 .map_err(|_| anyhow!("historical replay refused"))?;
-                            let mut engine = NativeEngine::new(
-                                old.wasm.clone(),
-                                &old.setup["manifest"]["budgets"],
-                                32000000,
-                                262144,
-                            )
-                            .map_err(|_| anyhow!("historical engine refused"))?;
-                            let hashes = replay
-                                .replay(service.records(), &mut engine)
-                                .map_err(|_| anyhow!("historical replay mismatch"))?;
+                            let hashes = checked_preparation(
+                                check,
+                                || {
+                                    NativeEngine::new(
+                                        old.wasm.clone(),
+                                        &old.setup["manifest"]["budgets"],
+                                        32000000,
+                                        262144,
+                                    )
+                                    .map_err(|_| anyhow!("historical engine refused"))
+                                },
+                                |mut engine| {
+                                    replay
+                                        .replay(service.records(), &mut engine)
+                                        .map_err(|_| anyhow!("historical replay mismatch"))
+                                },
+                            )?;
                             ensure!(
                                 hashes
                                     == vec![
