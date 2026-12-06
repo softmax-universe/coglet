@@ -68,6 +68,11 @@ pub(super) async fn run_host(
     assert_eq!(work.owner, owner);
     assert_eq!(work.turn, "2".repeat(32));
     assert_eq!(work.epoch, 1);
+    assert_eq!(work.source, speech.lock().unwrap().surface());
+    assert_eq!(work.sequence, 1);
+    assert_eq!(work.logical_time, 105);
+    assert_eq!(work.correlation_id, "d".repeat(32));
+    assert_eq!(work.name, "face.do");
     assert!(host.bind_committed_request(&work.call).unwrap().is_none());
     let request_action = {
         let mut s = origin.lock().unwrap();

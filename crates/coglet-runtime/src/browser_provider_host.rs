@@ -12,14 +12,21 @@ use std::collections::BTreeMap;
 use std::task::{Context, Poll};
 use std::time::Duration;
 
-/// IDs only, for the SDK's metadata-only original-call ledger association. This
-/// copy is neither an ingress receipt nor execution/disclosure authorization.
+/// IDs and original source-position metadata, returned only AFTER atomic WAL
+/// admission for the SDK's suspended ingress reservation acknowledgement. This
+/// copy is neither an opaque ingress receipt nor execution/disclosure authority;
+/// only the installed trusted host may forward it to that same SDK incarnation.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct NativeBrowserSpeechWork {
     pub owner: String,
     pub turn: String,
     pub call: String,
     pub epoch: u64,
+    pub source: String,
+    pub sequence: u64,
+    pub logical_time: u64,
+    pub correlation_id: String,
+    pub name: &'static str,
 }
 struct Call {
     work: NativeBrowserSpeechWork,
@@ -114,6 +121,11 @@ impl InstalledBrowserProvider {
                 turn: turn.into(),
                 call: receipt.call().into(),
                 epoch,
+                source: speech.surface().into(),
+                sequence: seq,
+                logical_time,
+                correlation_id: correlation.into(),
+                name: "face.do",
             };
             if self.calls.contains_key(&work.call) {
                 return Err("permission_denied".into());
