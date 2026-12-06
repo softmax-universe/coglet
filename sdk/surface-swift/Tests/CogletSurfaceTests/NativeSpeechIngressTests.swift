@@ -43,7 +43,8 @@ final class NativeSpeechIngressTests: XCTestCase {
             turn: id, call: call ?? id, name: "face.do")
     }
     private func start(_ s: SurfaceSession, _ token: NativeObservationToken) throws {
-        XCTAssertTrue(try s.publishObservation(token, kind: "speech.start", payload: .record([("utterance", .text(id))])))
+        XCTAssertTrue(try s.publishObservation(token, kind: "speech.start", payload: .record([
+            ("utterance", .text(id)), ("position_ms", .unsigned(0))])))
     }
     func testReservationUsesSameDurableAllocatorAndAckEmitsNoDuplicateIngress() throws {
         let store = IngressStore(), s = try setup(store)
@@ -88,8 +89,11 @@ final class NativeSpeechIngressTests: XCTestCase {
             let s = try setup(IngressStore())
             let token = try s.openNativeObservationSession(owner: owner, epoch: s.grantEpoch)
             let r = try s.reserveNativeSpeechIngress(token, expectedEpoch: s.workEpoch)
-            let payload: CBORValue = event == "speech.start" ? .record([("utterance", .text(id))]) :
-                .record([("item", .text(id)), ("played_ms", .unsigned(0)), ("policy", .text("duck"))])
+            let payload: CBORValue = event == "speech.start" ? .record([
+                ("utterance", .text(id)), ("position_ms", .unsigned(0))]) :
+                .record([("utterance", .text(id)), ("stream", .text(id)), ("item", .text(id)),
+                         ("played_ms", .unsigned(0)), ("position_ms", .unsigned(0)), ("reflex", .text("ducked"))])
+            try CBORCodec.validate(event == "speech.start" ? "speech::speech-start" : "speech::speech-barge-in", payload)
             XCTAssertThrowsError(try s.publishObservation(token, kind: event, payload: payload))
             XCTAssertTrue(s.drain().isEmpty)
             XCTAssertFalse(try ack(s, r))
@@ -125,6 +129,7 @@ final class NativeSpeechIngressTests: XCTestCase {
     func testLifecycleReplacementAndUnknownAdmissionCannotResumeReservation() throws {
         for fence in 0...5 {
             let store = IngressStore(), s = try setup(store)
+            let oldEpoch = s.workEpoch
             let token = try s.openNativeObservationSession(owner: owner, epoch: s.grantEpoch)
             let r = try s.reserveNativeSpeechIngress(token, expectedEpoch: s.workEpoch)
             switch fence {
@@ -144,7 +149,7 @@ final class NativeSpeechIngressTests: XCTestCase {
             // still cannot attach to the new session even with equal identities.
             if fence != 4 {
                 let restarted = try setup(store)
-                XCTAssertGreaterThan(restarted.workEpoch, 0)
+                XCTAssertGreaterThan(restarted.workEpoch, oldEpoch)
                 XCTAssertThrowsError(try ack(restarted, r))
                 try restarted.close()
             }
