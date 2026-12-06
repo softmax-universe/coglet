@@ -139,7 +139,7 @@ pub fn verify(
     }
     let db = Connection::open_with_flags(db_path, OpenFlags::SQLITE_OPEN_READ_ONLY)?;
     let (intent, digest, response, admission, private_state, reserved, payload, policy_digest):
-        (Vec<u8>, String, String, String, String, u64, String, String) = db.query_row(
+        (Vec<u8>, String, String, String, String, i64, String, String) = db.query_row(
         "SELECT o.intent,o.digest,o.response,a.admission,p.state,p.reserved,p.payload,m.digest
          FROM operator_operations o
          JOIN operator_observations a ON a.uid=o.uid AND a.id=o.id
@@ -199,7 +199,7 @@ pub fn verify(
             "result": null, "error": null,
         })
         || private_state != "committed"
-        || reserved != payload.len() as u64
+        || reserved != i64::try_from(payload.len())?
         || serde_json::from_str::<Value>(&payload)? != expected_result
     {
         return Err(format!("{op}: wrong terminal receipt or committed private result").into());
