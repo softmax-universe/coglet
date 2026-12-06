@@ -26,6 +26,9 @@ use std::{
 const KEY: &str = "sk-host-secret-canary-7f3a";
 const METHOD: &str = "hub.realtime_token";
 
+#[path = "support/realtime_publication.rs"]
+mod publication_regressions;
+
 struct Provider {
     endpoint: String,
     seen: Arc<Mutex<Vec<(String, Value)>>>,
@@ -65,7 +68,7 @@ fn provider(
                 .unwrap()
                 .push((head, serde_json::from_slice(&body).unwrap()));
             if let Some((arrived, release)) = &hold {
-                arrived.send(()).unwrap();
+                let _ = arrived.send(());
                 release.recv().unwrap();
             }
             let text = reply.to_string();
@@ -373,6 +376,212 @@ async fn revocation_during_mint_never_discloses_and_one_mint_in_flight() {
 }
 
 #[tokio::test]
+async fn held_provider_token_expiry_and_real_peer_revocation_refuse_disclosure() {
+    for revoke in [false, true] {
+        let (arrived_tx, arrived) = mpsc::channel();
+        let (release, release_rx) = mpsc::channel();
+        let p = provider(200, token_reply(), Some((arrived_tx, release_rx)));
+        let tmp = tempfile::tempdir().unwrap();
+        let (script, _) = aws(tmp.path());
+        let f = Arc::new(fixture(Some(minter(&script, &p.endpoint)), vec![grant(1, 1000)]).await);
+        let task = {
+            let f = f.clone();
+            tokio::spawn(async move { f.handle(request("openai_realtime", 1)).await })
+        };
+        tokio::task::spawn_blocking(move || arrived.recv_timeout(Duration::from_secs(5)).unwrap())
+            .await
+            .unwrap();
+        if revoke {
+            f.kernel.revoke_peer(f.device).await.unwrap();
+        } else {
+            f.clock.store(61, Ordering::SeqCst);
+        } // Token expired; grant still valid.
+        release.send(()).unwrap();
+        let reply = task.await.unwrap();
+        assert_eq!(reply["type"], "error", "revoke={revoke}: {reply}");
+        assert!(!reply.to_string().contains("ek_ephemeral_canary_91"));
+        assert!(!f.durable().contains("ek_ephemeral_canary_91"));
+    }
+}
+
+#[tokio::test]
+async fn held_publication_refuses_after_token_expiry_or_revoke() {
+    for revoke in [false, true] {
+        let p = provider(200, token_reply(), None);
+        let tmp = tempfile::tempdir().unwrap();
+        let (script, _) = aws(tmp.path());
+        let f = fixture(Some(minter(&script, &p.endpoint)), vec![grant(1, 1000)]).await;
+        let context = RequestContext {
+            invocation: Default::default(),
+            peer: f.device,
+            local: f.hub,
+            deadline: tokio::time::Instant::now() + Duration::from_secs(10),
+        };
+        let req = request("openai_realtime", 1);
+        let reply = f.kernel.handle(context.clone(), req.clone()).await;
+        assert_eq!(reply["type"], "reply");
+        let publication = f
+            .kernel
+            .publication(&context, &req, &reply)
+            .expect("token replies require publication custody");
+        if revoke {
+            f.kernel.revoke_peer(f.device).await.unwrap();
+        } else {
+            f.clock.store(61, Ordering::SeqCst);
+        }
+        let mut polled = false;
+        assert!(
+            publication
+                .with_poll(&mut || {
+                    polled = true;
+                    Ok(())
+                })
+                .is_err()
+        );
+        assert!(!polled, "no actual write poll after authorization expires");
+    }
+}
+
+async fn replace_grant(f: &Fixture) {
+    use coglet_hub::operator::{
+        PeerIdentity, Request,
+        server::Handler,
+        service::{Provisioning, Service},
+    };
+    let p: Provisioning = serde_json::from_value(json!({"uid":7,"actor":format!("hub:{}",f.hub),
+        "operations":["grant.provision"],"max_window_ms":0,
+        "grants":[{"peer":f.device.to_string(),"method":METHOD,"target":null,"max_expires_unix_s":1000}]})).unwrap();
+    let service = Service::new(f.kernel.clone(), 7, p).unwrap();
+    let r = json!({"version":"local-1","operation_id":"77".repeat(16),"op":"grant.provision","timeout_ms":1000,
+        "params":{"peer":f.device.to_string(),"method":METHOD,"target":null,"generation":2,"expires_unix_s":1000}});
+    let reply = service
+        .admit(
+            PeerIdentity {
+                uid: 7,
+                gid: None,
+                pid: None,
+            },
+            Request::parse(&serde_json::to_vec(&r).unwrap()).unwrap(),
+        )
+        .await
+        .unwrap()
+        .response(tokio::time::Instant::now() + Duration::from_secs(2))
+        .await
+        .unwrap();
+    assert_eq!(reply["receipt"]["state"], "applied", "{reply}");
+}
+
+#[tokio::test]
+async fn original_generation_cannot_be_rebound_during_mint_or_publication() {
+    for after_mint in [false, true] {
+        let (arrived_tx, arrived) = mpsc::channel();
+        let (release, release_rx) = mpsc::channel();
+        let p = provider(200, token_reply(), Some((arrived_tx, release_rx)));
+        let tmp = tempfile::tempdir().unwrap();
+        let (script, _) = aws(tmp.path());
+        let f = Arc::new(fixture(Some(minter(&script, &p.endpoint)), vec![grant(1, 1000)]).await);
+        let c = RequestContext {
+            invocation: Default::default(),
+            peer: f.device,
+            local: f.hub,
+            deadline: tokio::time::Instant::now() + Duration::from_secs(10),
+        };
+        let req = request("openai_realtime", 1);
+        let task = {
+            let (f, c, req) = (f.clone(), c.clone(), req.clone());
+            tokio::spawn(async move { f.kernel.handle(c, req).await })
+        };
+        tokio::task::spawn_blocking(move || arrived.recv_timeout(Duration::from_secs(5)).unwrap())
+            .await
+            .unwrap();
+        if !after_mint {
+            replace_grant(&f).await;
+        }
+        release.send(()).unwrap();
+        let reply = task.await.unwrap();
+        if after_mint {
+            assert_eq!(reply["type"], "reply");
+            let publication = f
+                .kernel
+                .publication(&c, &req, &reply)
+                .expect("publication fence");
+            replace_grant(&f).await;
+            let mut polled = false;
+            assert!(
+                publication
+                    .with_poll(&mut || {
+                        polled = true;
+                        Ok(())
+                    })
+                    .is_err()
+            );
+            assert!(!polled);
+        } else {
+            assert_eq!(code(&reply), "permission_denied", "{reply}");
+        }
+        // A fresh invocation uses the new authority, unlike the original one.
+        let next = {
+            let f = f.clone();
+            tokio::spawn(async move { f.handle(request("openai_realtime", 2)).await })
+        };
+        // Provider channel is still live; release its second request.
+        release.send(()).unwrap();
+        assert_eq!(next.await.unwrap()["type"], "reply");
+    }
+}
+
+#[tokio::test]
+async fn request_deadline_is_rechecked_after_mint_and_before_publication() {
+    for after_mint in [false, true] {
+        let (arrived_tx, arrived) = mpsc::channel();
+        let (release, release_rx) = mpsc::channel();
+        let p = provider(200, token_reply(), Some((arrived_tx, release_rx)));
+        let tmp = tempfile::tempdir().unwrap();
+        let (script, _) = aws(tmp.path());
+        let f = Arc::new(fixture(Some(minter(&script, &p.endpoint)), vec![grant(1, 1000)]).await);
+        let c = RequestContext {
+            invocation: Default::default(),
+            peer: f.device,
+            local: f.hub,
+            deadline: tokio::time::Instant::now() + Duration::from_secs(2),
+        };
+        let req = request("openai_realtime", 1);
+        let task = {
+            let (f, c, req) = (f.clone(), c.clone(), req.clone());
+            tokio::spawn(async move { f.kernel.handle(c, req).await })
+        };
+        tokio::task::spawn_blocking(move || arrived.recv_timeout(Duration::from_secs(5)).unwrap())
+            .await
+            .unwrap();
+        if !after_mint {
+            tokio::time::sleep_until(c.deadline).await;
+        }
+        release.send(()).unwrap();
+        let reply = task.await.unwrap();
+        if after_mint {
+            assert_eq!(reply["type"], "reply");
+            let publication = f
+                .kernel
+                .publication(&c, &req, &reply)
+                .expect("publication fence");
+            tokio::time::sleep_until(c.deadline).await;
+            let mut polled = false;
+            assert!(
+                publication
+                    .with_poll(&mut || {
+                        polled = true;
+                        Ok(())
+                    })
+                    .is_err()
+            );
+            assert!(!polled);
+        } else {
+            assert_eq!(reply["type"], "error", "{reply}");
+        }
+    }
+}
+
+#[tokio::test]
 async fn provider_failures_map_to_classes_without_provider_text() {
     let tmp = tempfile::tempdir().unwrap();
     let (script, _marker) = aws(tmp.path());
@@ -435,8 +644,8 @@ async fn framed_method_over_real_iroh_session_is_grant_gated_and_schema_checked(
         let tmp = tempfile::tempdir().unwrap();
         let (script, _marker) = aws(tmp.path());
         let dir = tempfile::tempdir().unwrap();
-        let hub = Endpoint::builder(presets::Minimal).alpns(vec![ALPN.to_vec()]).bind().await.unwrap();
-        let device = Endpoint::builder(presets::Minimal).bind().await.unwrap();
+        let hub = Endpoint::builder(presets::Minimal).bind_addr("127.0.0.1:0").unwrap().alpns(vec![ALPN.to_vec()]).bind().await.unwrap();
+        let device = Endpoint::builder(presets::Minimal).bind_addr("127.0.0.1:0").unwrap().bind().await.unwrap();
         let kernel = Kernel::open(dir.path(), hub.id(), Arc::new(|| Some(1)))
             .unwrap()
             .with_realtime(minter(&script, &p.endpoint));
@@ -505,11 +714,18 @@ async fn pair() -> Pair {
     let (script, marker) = aws(tmp.path());
     let dir = tempfile::tempdir().unwrap();
     let hub = Endpoint::builder(presets::Minimal)
+        .bind_addr("127.0.0.1:0")
+        .unwrap()
         .alpns(vec![ALPN.to_vec()])
         .bind()
         .await
         .unwrap();
-    let device = Endpoint::builder(presets::Minimal).bind().await.unwrap();
+    let device = Endpoint::builder(presets::Minimal)
+        .bind_addr("127.0.0.1:0")
+        .unwrap()
+        .bind()
+        .await
+        .unwrap();
     let kernel = Kernel::open(dir.path(), hub.id(), Arc::new(|| Some(1)))
         .unwrap()
         .with_realtime(minter(&script, &provider.endpoint));

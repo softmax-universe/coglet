@@ -1,9 +1,9 @@
 # ADR-0050: Grant-gated `hub.realtime_token` router method
 
-- Status: Proposed
+- Status: Accepted (PR #290)
 - Date: 2026-12-01
 - Authors: Softmax Mac S1 (card t_70d4b42c814d4a58)
-- Related PR: This ADR's own PR; must be submitted and linked before the spec/implementation commit lands
+- Related PR: https://github.com/softmax-universe/coglet/pull/290 (merged as `4dad6725499c2292b43fe088cff6670a2036791f`)
 - Supersedes / superseded by: Supplements ADR-0049 §1 (which says only that the hub/auth service mints the token); no method list change in ADR-0049 itself
 
 ## Context
@@ -33,7 +33,7 @@ Add router method `hub.realtime_token` (Router 2.2):
   generation, checked before the secret is resolved and again before reply.
 - Result `hub-realtime-token-result = {route, token, expires_at, model, url}`.
 - Not idempotent; never replayed from a saved reply; per-peer 6/min and one in
-  flight; control-class scheduling.
+  flight; ordinary unary scheduling (separate bounded mint workers, never control-class).
 - Spec edits: `spec/hub-protocol.md` (new section), `spec/messages/hub/generate.py`
   and its generated `hub.cddl`, `hub.schema.json`, `fixtures/hub/cases.json`, and
   regenerated SDK outputs.
@@ -69,4 +69,5 @@ session with a loopback fake provider.
 
 ## Approval
 
-Pending independent review and accepting PR. This ADR is not yet a decision.
+Accepted by merged PR #290 (reviewed head `fcd5a370617d0a0d90922185ac636da79f6a7e55`).
+Scheduling follows the merged normative `spec/hub-protocol.md`, not the earlier proposal's control-class wording.
