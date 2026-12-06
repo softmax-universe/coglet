@@ -148,6 +148,32 @@ final class NativeSpeechIngressTests: XCTestCase {
         try s.close()
     }
 
+    func testReservationCannotOvertakeAnEventInsideItsPersistenceCallback() throws {
+        let store = IngressStore(), s = try setup(store)
+        let t = try s.openNativeObservationSession(owner: owner, epoch: s.grantEpoch)
+        let before = try store.sequence
+        var rejected = false
+        store.onSave = {
+            store.onSave = nil
+            do {
+                _ = try s.reserveNativeSpeechIngress(t, expectedEpoch: s.workEpoch, turn: self.id)
+                XCTFail("an earlier source event is not yet queued")
+            } catch {
+                rejected = true
+                XCTAssertEqual((error as? NativeSurfaceError)?.code, "conflict")
+            }
+        }
+        try start(s, t)
+        XCTAssertTrue(rejected)
+        XCTAssertEqual(try store.sequence, before + 1)
+        let event = try XCTUnwrap(s.drain().first)
+        XCTAssertEqual(try SurfaceWire.decode(event, from: .surface)["body"]?["seq"], .unsigned(before))
+        let r = try s.reserveNativeSpeechIngress(t, expectedEpoch: s.workEpoch, turn: id)
+        XCTAssertEqual(r.sequence, before + 1)
+        XCTAssertTrue(try ack(s, r))
+        try s.close()
+    }
+
     func testQueuedFramesAndSecondReservationCannotOverwriteBarrier() throws {
         let store = IngressStore(), s = try setup(store)
         let token = try s.openNativeObservationSession(owner: owner, epoch: s.grantEpoch)

@@ -154,6 +154,7 @@ public final class SurfaceSession {
     private var normalizers: [String: SpeechObservations] = [:]
     private let speechWork = SpeechWork()
     private var nativeSpeechIngress: NativeSpeechIngressReservation?
+    private var emittingEvent = false
     public var workEpoch: UInt64 { ledger.workEpoch }
     public var grantEpoch: UInt64 { ledger.epoch }
     /// Trusted embedding hosts may reconstruct native admission tombstones, never
@@ -404,7 +405,7 @@ public final class SurfaceSession {
         guard connected, negotiated, !ledger.killed, !retired,
               observationTokens[token.owner] == token, token.epoch == ledger.epoch,
               expectedEpoch == ledger.workEpoch else { throw SurfaceFailure.closed }
-        guard output.isEmpty, nativeSpeechIngress == nil else { throw NativeSurfaceError("conflict") }
+        guard output.isEmpty, nativeSpeechIngress == nil, !emittingEvent else { throw NativeSurfaceError("conflict") }
         var result: NativeSpeechIngressReservation?
         try guarded {
             let now = try sample()
@@ -419,7 +420,7 @@ public final class SurfaceSession {
             guard connected, !retired, !ledger.killed,
                   observationTokens[token.owner] == token, token.epoch == ledger.epoch,
                   expectedEpoch == ledger.workEpoch else { throw SurfaceFailure.closed }
-            guard output.isEmpty, nativeSpeechIngress == nil else { throw NativeSurfaceError("conflict") }
+            guard output.isEmpty, nativeSpeechIngress == nil, !emittingEvent else { throw NativeSurfaceError("conflict") }
             guard speechWork.pending(owner: token.owner) < 4,
                   speechWork.calls.filter({ $0.owner == token.owner }).count < 128 else {
                 throw NativeSurfaceError("resource_exhausted")
@@ -933,6 +934,10 @@ public final class SurfaceSession {
     private func emitEvent(kind: String, payload: CBORValue, correlationID: String, now: UInt64, observationOwner: String? = nil, extensionOperation: String? = nil, beforeEmit: (() throws -> Void)? = nil) throws {
         guard connected, !retired else { throw SurfaceFailure.closed }
         guard nativeSpeechIngress == nil else { throw SurfaceFailure.protocolViolation("native ingress unresolved") }
+        // The not-yet-queued frame already owns an earlier source position.
+        // Keep native reservations out of save/beforeEmit callbacks too.
+        let previouslyEmitting = emittingEvent; emittingEvent = true
+        defer { emittingEvent = previouslyEmitting }
         guard ledger.sequence < UInt64.max else { throw SurfaceFailure.exhausted }
         let seq = ledger.sequence; ledger.sequence += 1
         try ledger.save()
