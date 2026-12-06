@@ -99,6 +99,7 @@ export function createEpisode({ surface, request, grants, call, maxSteps = 40 })
   const displayRows = new Map();
   const fetchedAssets = new Set();
   const pending = new Map();
+  const approvalResults = new WeakSet();
   const effects = [];
   const usedIntents = new Set();
   let steps = 0;
@@ -164,6 +165,7 @@ export function createEpisode({ surface, request, grants, call, maxSteps = 40 })
   }
   async function dispatch(tool, args) {
     let result;
+    if (tool === 'assets.get') fetchedAssets.delete(args.id);
     try { result = copy(await call(tool, copy(args))); }
     catch { refuse(writes.has(tool) ? 'outcome_unknown' : 'tool_unavailable'); }
     if (normalizeReceipt(tool, result) === 'failed') refuse('tool_failed');
@@ -172,6 +174,16 @@ export function createEpisode({ surface, request, grants, call, maxSteps = 40 })
       if (!Array.isArray(result?.items)) refuse('invalid_result');
       if (result.suspended === true || ((Object.hasOwn(result, 'status') || Object.hasOwn(result, 'state')) &&
           normalizeReceipt(tool, result) !== 'completed')) refuse('tool_pending');
+      const selector = { tool, args: copy(args) };
+      // A refreshed inventory replaces, rather than accumulates, that selector's
+      // observations. In particular, a missing display is not still eligible.
+      for (const [key, source] of seen) {
+        if (isDeepStrictEqual(source, selector)) {
+          seen.delete(key);
+          if (discovery[tool] === 'asset') fetchedAssets.delete(key.slice('asset:'.length));
+        }
+      }
+      if (tool === 'displays.list') displayRows.clear();
       for (const item of result.items) {
         if (typeof item?.id !== 'string' || !item.id) refuse('invalid_result');
         seen.set(`${discovery[tool]}:${item.id}`, { tool, args: copy(args) });
@@ -198,7 +210,9 @@ export function createEpisode({ surface, request, grants, call, maxSteps = 40 })
     if (sends.has(tool)) {
       const id = randomUUID();
       pending.set(id, freeze({ tool, args: copy(args) }));
-      return freeze({ status: 'awaiting_approval', approvalId: id, draft: copy(args) });
+      const staged = freeze({ status: 'awaiting_approval', approvalId: id, draft: copy(args) });
+      approvalResults.add(staged);
+      return staged;
     }
     return dispatch(tool, args);
   }
@@ -217,6 +231,7 @@ export function createEpisode({ surface, request, grants, call, maxSteps = 40 })
         : last.status === 'completed' ? 'The requested task change is complete.' : 'The task change is queued or unconfirmed.';
       return { status: last.status, spoken };
     }
+    if (value?.status === 'awaiting_approval') refuse('invalid_result');
     return { status: value?.status ?? 'completed', spoken: safeText(value?.spoken ?? '') };
   }
   return Object.freeze({
@@ -232,7 +247,7 @@ export function createEpisode({ surface, request, grants, call, maxSteps = 40 })
         let step = generator.next();
         while (!step.done) {
           const result = await perform(step.value);
-          if (result.status === 'awaiting_approval') {
+          if (approvalResults.has(result)) {
             generator.return?.();
             return { ...result, spoken: 'Draft ready. Please approve this exact reply before it is sent.' };
           }
