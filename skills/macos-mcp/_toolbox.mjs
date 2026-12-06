@@ -28,30 +28,32 @@ export function matches(schema, value, root = schema, depth = 0) {
   if (schema.anyOf && !schema.anyOf.some(s => check(s, value))) return false;
   if (schema.oneOf && schema.oneOf.filter(s => check(s, value)).length !== 1) return false;
   if (schema.allOf && !schema.allOf.every(s => check(s, value))) return false;
-  if (schema.type === 'object') {
-    if (!value || typeof value !== 'object' || Array.isArray(value)) return false;
+  const types = { object: v => v !== null && typeof v === 'object' && !Array.isArray(v),
+    array: Array.isArray, string: v => typeof v === 'string', boolean: v => typeof v === 'boolean',
+    null: v => v === null, number: v => typeof v === 'number' && Number.isFinite(v),
+    integer: v => Number.isSafeInteger(v) || (typeof v === 'bigint'
+      && schema.maximum === 18446744073709551615 && v >= BigInt(schema.minimum ?? 0)
+      && v <= 18446744073709551615n) };
+  if (schema.type !== undefined && (typeof schema.type !== 'string'
+      || !Object.hasOwn(types, schema.type) || !types[schema.type](value))) return false;
+  // JSON Schema keywords apply to the instance's kind, even without `type`.
+  // Composition and local refs frequently place constraints in separate arms.
+  if (types.object(value)) {
     if ((schema.required || []).some(k => !Object.hasOwn(value, k))) return false;
     for (const [k, v] of Object.entries(value)) {
       if (Object.hasOwn(schema.properties || {}, k)) { if (!check(schema.properties[k], v)) return false; }
       else if (schema.additionalProperties === false) return false;
       else if (typeof schema.additionalProperties === 'object' && !check(schema.additionalProperties, v)) return false;
     }
-  } else if (schema.type === 'array') {
-    if (!Array.isArray(value) || value.length < (schema.minItems ?? 0) || value.length > (schema.maxItems ?? Infinity)
-        || !value.every(v => check(schema.items, v))) return false;
-  } else if (schema.type === 'integer') {
-    if (typeof value === 'bigint') {
-      if (schema.maximum !== 18446744073709551615 || value < BigInt(schema.minimum ?? 0)
-          || value > 18446744073709551615n) return false;
-    } else if (!Number.isSafeInteger(value)) return false;
-  } else if (schema.type === 'number') { if (!Number.isFinite(value)) return false; }
-  else if (schema.type === 'boolean') { if (typeof value !== 'boolean') return false; }
-  else if (schema.type === 'null') { if (value !== null) return false; }
-  else if (schema.type === 'string') {
-    if (typeof value !== 'string' || [...value].length < (schema.minLength ?? 0)
-        || [...value].length > (schema.maxLength ?? Infinity)
+  }
+  if (Array.isArray(value)) {
+    if (value.length < (schema.minItems ?? 0) || value.length > (schema.maxItems ?? Infinity)
+        || (schema.items && !value.every(v => check(schema.items, v)))) return false;
+  }
+  if (typeof value === 'string') {
+    if ([...value].length < (schema.minLength ?? 0) || [...value].length > (schema.maxLength ?? Infinity)
         || (schema.pattern && !new RegExp(schema.pattern, 'u').test(value))) return false;
-  } else if (schema.type !== undefined) return false;
+  }
   if (typeof value === 'number' && (value < (schema.minimum ?? -Infinity) || value > (schema.maximum ?? Infinity))) return false;
   return true;
 }
@@ -74,6 +76,7 @@ export function publicOnly(value, depth = 0) {
   if (typeof value === 'string') return !/\bBearer\s+\S+|-----BEGIN .*PRIVATE KEY-----/i.test(value);
   if (value === null || typeof value === 'boolean') return true;
   if (typeof value === 'number') return Number.isFinite(value);
+  if (typeof value === 'bigint') return value >= 0n && value <= 18446744073709551615n;
   if (Array.isArray(value)) return value.every(v => publicOnly(v, depth + 1));
   if (!value || typeof value !== 'object') return false;
   return Object.entries(value).every(([k, v]) => !secretKey.test(k) && publicOnly(v, depth + 1));

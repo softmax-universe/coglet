@@ -225,6 +225,31 @@ test('UTF-8 byte limit, float-free wire and full u64 boundaries', async () => {
   assert.equal((await runSkill({ ...f.options, skill: query, params: { ...request('get'), args: { id: 'é'.repeat(40000) } } })).detail, 'invalid_tool_args');
 });
 
+test('absent-type constraints and composition still validate by instance kind', async () => {
+  const constrained = { properties: { id: { minLength: 5, pattern: '^safe-' } }, required: ['id'], additionalProperties: false };
+  for (const schema of [constrained, { allOf: [{ type: 'object' }, constrained] },
+    { $defs: { target: constrained }, $ref: '#/$defs/target' }]) {
+    assert.ok(matches(schema, { id: 'safe-id' }));
+    for (const value of [{}, { id: 'x' }, { id: 'safe-id', extra: true }]) assert.ok(!matches(schema, value));
+  }
+  const array = { minItems: 1, maxItems: 2, items: { minLength: 3 } };
+  assert.ok(matches(array, ['abc']));
+  for (const value of [[], ['x'], ['abc', 'def', 'ghi']]) assert.ok(!matches(array, value));
+  assert.ok(matches({ minLength: 100 }, 42)); // Inapplicable keyword is not a type assertion.
+  const schema_json = JSON.stringify(constrained);
+  const f = fixture({ schemas: [{ server: 'app', tool: 'get', schema_json }],
+    reply: () => ({ revision: 1, tools: [{ ...tools[0], schema_sha256: digest(schema_json) }] }) });
+  const r = await runSkill({ ...f.options, skill: query, params: { ...request('get'), args: {} } });
+  assert.equal(r.detail, 'invalid_tool_args'); assert.equal(f.calls.length, 1);
+});
+
+test('full u64 display identifiers pass the runner without JSON rounding', async () => {
+  const f = fixture();
+  const params = { kind: 'click', target_bundle_id: 'org.example.App', description: 'Click public control', display_id: 18446744073709551615n, x_milli: 0, y_milli: 10000 };
+  assert.equal((await runSkill({ ...f.options, skill: step, params })).outcome, 'completed');
+  assert.equal(f.calls[1].args.display_id, 18446744073709551615n);
+});
+
 test('recall phrases match source declarations; exact whole phrase only, params separate', async () => {
   for (const s of skills) {
     const source = await readFile(new URL(`../skills/${s.name}.mjs`, import.meta.url), 'utf8');
