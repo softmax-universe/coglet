@@ -81,6 +81,12 @@ impl PeerScheduler {
         registry.insert((local, peer), result.0.clone());
         Ok(result)
     }
+    #[cfg(test)]
+    pub(crate) fn usage(&self) -> (usize, usize, usize) {
+        let state = self.0.lock().unwrap();
+        (state.streams, state.unclassified, state.bytes)
+    }
+
     pub fn classify(&self) -> Result<Classification, Exhausted> {
         let mut state = self.0.lock().unwrap();
         if state.streams >= 16 || state.unclassified >= 2 {

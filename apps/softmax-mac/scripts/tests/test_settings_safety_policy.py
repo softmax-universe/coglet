@@ -52,6 +52,70 @@ class SettingsSafetyPolicy(unittest.TestCase):
             command = (APP / file).read_text().split(method, 1)[1]
             self.assertLess(command.index('guard context == nil else { throw ControlRegistryFailure.unsupported }'), command.index(effect))
 
+    def test_automation_trust_controls_are_observable_but_not_guest_invokable(self):
+        source = (APP / 'Automation/MacOSAutomationSettings.swift').read_text()
+        helper = source.split('@MainActor private extension View {', 1)[1].split('struct MacOSAutomationSettings', 1)[0]
+        self.assertIn('sensitive: true', helper)
+        self.assertIn('throw ControlRegistryFailure.unsupported', helper)
+        self.assertIn('"redacted"', helper)
+        self.assertNotIn('policy.', helper)
+        self.assertEqual(source.count('.nativeAutomationSetting(id:'), 4)
+        for suffix in ['supervised_drive', 'finder_window_counts', 'accessibility_settings', 'input_monitoring_settings']:
+            self.assertEqual(source.count('id: "settings.connectedapps.macos.' + suffix + '"'), 1)
+        self.assertNotIn('CogletToggle(', source)
+        self.assertIn('MacOSAutomationSettings(registry: model.appControls, failure: model.appControlFailure)',
+                      (APP / 'Windows.swift').read_text())
+
+    def test_automation_copy_uses_opaque_surface_ink(self):
+        source = (APP / 'Automation/MacOSAutomationSettings.swift').read_text()
+        self.assertIn('@Environment(\\.colorScheme) private var scheme', source)
+        self.assertIn('.foregroundColor(scheme == .dark ? SoftmaxDesignTokens.Dark.ink : SoftmaxDesignTokens.Light.ink)', source)
+        self.assertNotIn('.foregroundStyle(.primary)', source)
+
+    def test_automation_audit_renders_complete_group_and_preserves_scrolling(self):
+        source = (ROOT / 'Tests/SoftmaxUITests/SoftmaxUITests.swift').read_text()
+        audit = source.split('private func auditOnboardingAndSettings(', 1)[1].split('private func resizeSettings(', 1)[0]
+        self.assertLess(audit.index('resizeSettings(settings, height: originalHeight + 180, width: originalWidth + 200)'),
+                        audit.index('viewport.contains(settings.groups["Connected Apps settings"].frame)'))
+        settings_audit = audit.split('for section in [', 1)[1]
+        self.assertLess(settings_audit.index('viewport.contains(settings.groups["Connected Apps settings"].frame)'),
+                        settings_audit.index('try app.performAccessibilityAudit'))
+        self.assertIn('return self.isSystemChrome(issue)', audit)
+        self.assertIn('resizeSettings(settings, height: originalHeight, width: originalWidth)', audit)
+        resize = source.split('private func resizeSettings(', 1)[1].split('private func revealAutomationPolicy(', 1)[0]
+        self.assertIn('screen.visibleFrame', resize)
+        self.assertIn('titlebar.press(', resize)
+        self.assertIn('min(height, visible.height)', resize)
+        self.assertIn('min(width ?? settings.frame.width, visible.width)', resize)
+        self.assertIn('abs(settings.frame.width - targetWidth)', resize)
+        self.assertIn('CGVector(dx: 1, dy: 0.5)', resize)
+        self.assertIn('CGVector(dx: 0.5, dy: 1)', resize)
+        self.assertNotIn('CGVector(dx: 1, dy: 1)', resize)
+        # Every other section retains the shipping-size native contrast audit.
+        self.assertLess(audit.index('if section == "Connected Apps"'),
+                        audit.index('resizeSettings(settings, height: originalHeight + 180'))
+        self.assertIn('standard-automation-scrolled', audit)
+        self.assertIn('largest-automation-scrolled', source)
+        chrome = source.split('private func isSystemChrome(', 1)[1].split('func testOnboardingAndEverySettingsSectionAccessibilityAudit', 1)[0]
+        self.assertNotIn('.contrast', chrome)
+
+    def test_long_automation_warning_uses_predicate_not_identifier_subscript(self):
+        source = (ROOT / 'Tests/SoftmaxUITests/SoftmaxUITests.swift').read_text()
+        reveal = source.split('private func revealAutomationPolicy(', 1)[1].split('private func reveal(', 1)[0]
+        self.assertIn('settings.staticTexts.matching(NSPredicate(format: "value == %@ OR label == %@",', reveal)
+        self.assertIn('guard warning.waitForExistence(timeout: 5) else {', reveal)
+        self.assertNotIn('settings.staticTexts[', reveal)
+        self.assertIn('Existing name allowlists do not authorize execution.', reveal)
+
+    def test_isolated_automation_tests_exclude_app_settings_ui(self):
+        project = (ROOT / 'project.yml').read_text()
+        target = project.split('  MacOSStepConsentTests:', 1)[1].split('  ScreenCaptureExclusionTests:', 1)[0]
+        self.assertRegex(target, r'      - path: Sources/SoftmaxApp/Automation\n(?:        #[^\n]*\n)*        excludes:\n          - MacOSAutomationSettings.swift')
+        self.assertIn('      - path: Tests/MacOSStepConsentTests', target)
+        app = project.split('  SoftmaxApp:', 1)[1].split('  SoftmaxBrowserHost:', 1)[0]
+        self.assertIn('      - path: Sources/SoftmaxApp\n', app)
+        self.assertNotIn('MacOSAutomationSettings.swift', app)
+
     def test_setting_and_secret_closed_projection_preserved(self):
         source = (APP / 'SoftmaxApp.swift').read_text().split('private func appSnapshot()', 1)[1]
         self.assertNotIn('dictionaryRepresentation', source)

@@ -97,6 +97,20 @@ def _outputs():
     ]:
         v = deepcopy(base); v[key] = value
         cases.append({'name':'intent-'+label, 'type':rule, 'valid':False, 'value':v})
+    browser = deepcopy(request)
+    browser.update(kind='do', app='browser', text='open https://example.com/')
+    cases.append({'name': 'intent-browser-open', 'type': 'intent-request', 'valid': True,
+                  'value': browser})
+    for label, key, val in [('alias-case', 'app', 'Browser'), ('alias-space', 'app', 'browser '),
+                            ('alias-principal', 'app', browser['executor']),
+                            ('alias-unicode', 'app', 'brоwser'), ('alias-wildcard', 'app', '*'),
+                            ('browser-extra', 'url', 'https://example.com/')]:
+        v = deepcopy(browser); v[key] = val
+        cases.append({'name': 'intent-' + label, 'type': 'intent-request', 'valid': False, 'value': v})
+    v = deepcopy(browser); del v['app']
+    cases.append({'name': 'intent-browser-missing-app', 'type': 'intent-request', 'valid': False, 'value': v})
+    v = deepcopy(request); v['app'] = 'browser'
+    cases.append({'name': 'intent-memory-forbids-app', 'type': 'intent-request', 'valid': False, 'value': v})
     for code in ['invalid_argument', 'unsupported_version', 'unauthenticated', 'permission_denied',
                  'not_found', 'conflict', 'resource_exhausted', 'unavailable',
                  'deadline_exceeded', 'cancelled', 'internal']:
@@ -112,11 +126,15 @@ def _outputs():
     value = deepcopy(value)
     value['error']['details']['effect'] = 'succeeded'
     cases.append({'name': 'intent-invalid-effect', 'type': 'intent-report', 'valid': False, 'value': value})
+    import cbor2
+    for case in cases:
+        case['cbor_hex'] = cbor2.dumps(case['value'], canonical=True).hex()
     return {
         'spec/messages/intent.schema.json': dump(schema('intent', rules)).encode(),
         'spec/fixtures/intent/cases.json': dump(cases).encode(),
-        'spec/catalogs/intent.catalog.v1.json': raw,
-        'spec/catalogs/intent.catalog.v1.sha256': (hashlib.sha256(raw).hexdigest() + '\n').encode(),
+        # v1 is immutable historical session/WAL interpretation, never regenerated.
+        'spec/catalogs/intent.catalog.v2.json': raw,
+        'spec/catalogs/intent.catalog.v2.sha256': (hashlib.sha256(raw).hexdigest() + '\n').encode(),
     }
 
 if __name__ == '__main__':

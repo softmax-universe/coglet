@@ -4,6 +4,13 @@ from pathlib import Path
 import subprocess
 import tempfile
 import unittest
+import sys
+
+# Share the complete bundle and signature-readback fixtures. These fake tools
+# prove orchestration only, never a real signature or TCC grant.
+sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "scripts/tests"))
+from test_release import app_fixture
+from test_sign_dev import FAKE_CODESIGN
 
 SCRIPT = Path(__file__).resolve().parents[1] / 'scripts/sign-dev.sh'
 
@@ -11,14 +18,23 @@ class DevSigningTests(unittest.TestCase):
     def setUp(self):
         self.tmp = tempfile.TemporaryDirectory(dir=os.environ.get('TMPDIR'))
         self.addCleanup(self.tmp.cleanup)
-        self.root = Path(self.tmp.name)
-        self.app = self.root / 'Softmax.app'
-        (self.app / 'Contents/Frameworks/SoftmaxCore.framework').mkdir(parents=True)
+        self.root = Path(self.tmp.name).resolve()
+        self.app = app_fixture(self.root)
+        framework = self.app / 'Contents/Frameworks/SoftmaxCore.framework'
+        (framework / 'Resources').mkdir(parents=True)
+        import plistlib
+        (framework / 'SoftmaxCore').write_bytes(bytes.fromhex('cffaedfe') + b'fixture')
+        (framework / 'Resources/Info.plist').write_bytes(plistlib.dumps({
+            'CFBundleIdentifier': 'com.softmax.core', 'CFBundleExecutable': 'SoftmaxCore',
+        }))
         self.bin = self.root / 'bin'
         self.bin.mkdir()
         for name, text in {
             'security': '#!/bin/bash\nprintf \'%s\\n\' "$FAKE_IDENTITIES"\n',
-            'codesign': '#!/bin/bash\nprintf \'%s\\n\' "$*" >> "$SIGN_LOG"\n',
+            'lipo': '#!/bin/bash\nprintf arm64\n',
+            'codesign': ('#!' + sys.executable + '\n' + FAKE_CODESIGN.replace(
+                "json.dumps(args)", "' '.join(args)").replace(
+                    "Signature=adhoc", 'Signature={os.environ["FAKE_SIGNATURE"]}')),
         }.items():
             path = self.bin / name
             path.write_text(text)
@@ -27,6 +43,9 @@ class DevSigningTests(unittest.TestCase):
         self.env = dict(os.environ, PATH=str(self.bin)+':'+os.environ['PATH'],
                         FAKE_IDENTITIES=f'  1) {self.identity} "Apple Development: Test"',
                         SIGN_LOG=str(self.root/'sign.log'),
+                        SIGN_TEST_LOG=str(self.root/'sign.log'),
+                        SIGN_TEST_STATE=str(self.root/'state.jsonl'),
+                        FAKE_SIGNATURE='certificate',
                         SOFTMAX_DEV_IDENTITY_FILE=str(self.root/'identity'))
         self.env.pop('SOFTMAX_DEV_SIGNING_IDENTITY', None)
 
@@ -48,7 +67,7 @@ class DevSigningTests(unittest.TestCase):
     def test_bundled_hub_helper_is_signed_before_outer_app(self):
         helper = self.app / 'Contents/Helpers/softmax-hub-link'
         helper.parent.mkdir()
-        helper.write_bytes(b'fixture: not a Mach-O signing proof')
+        helper.write_bytes(bytes.fromhex('cffaedfe') + b'fixture')
         result = self.run_sign()
         self.assertEqual(result.returncode, 0, result.stderr)
         signing = [line for line in (self.root/'sign.log').read_text().splitlines() if '--force' in line]
@@ -63,7 +82,7 @@ class DevSigningTests(unittest.TestCase):
         helpers = self.app / 'Contents/Helpers'
         helpers.mkdir()
         for name in names:
-            (helpers / name).write_bytes(b'fixture: not Mach-O')
+            (helpers / name).write_bytes(bytes.fromhex('cffaedfe') + b'fixture')
         result = self.run_sign()
         self.assertEqual(result.returncode, 0, result.stderr)
         signing = [line for line in (self.root/'sign.log').read_text().splitlines() if '--force' in line]
@@ -80,6 +99,7 @@ class DevSigningTests(unittest.TestCase):
 
     def test_ambiguous_keychain_warns_and_uses_adhoc_without_pin(self):
         self.env['FAKE_IDENTITIES'] += '\n  2) '+ 'B'*40 + ' "Other"'
+        self.env['FAKE_SIGNATURE'] = 'adhoc'
         result = self.run_sign()
         self.assertEqual(result.returncode, 0, result.stderr)
         self.assertIn('ad-hoc', result.stderr)

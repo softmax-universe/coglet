@@ -5,6 +5,7 @@ import AppKit
 @MainActor final class SoundCues {
     enum Cue { case start, submit, error, agentLaunch, agentDone, agentNeedsYou, drawing }
     private var current: NSSound?
+    var isPlaying: Bool { current?.isPlaying == true || workSound?.isPlaying == true }
     /// Async work cues are optional (Audio settings) and subtle.
     var workCuesEnabled = true
     /// True while realtime speech is rendering; work cues duck under it.

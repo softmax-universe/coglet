@@ -63,6 +63,9 @@ mod log_stream_forgery_tests;
 #[cfg(test)]
 #[path = "boundary_stage_tests.rs"]
 mod boundary_stage_tests;
+#[cfg(feature = "device")]
+#[path = "browser_runtime.rs"]
+mod browser_runtime;
 #[cfg(feature = "native-engine")]
 #[path = "database_replay.rs"]
 mod database_replay;
@@ -227,6 +230,8 @@ enum UnavailablePrivateBinding {}
 
 #[derive(Clone, Serialize, Deserialize)]
 struct ServiceState {
+    #[serde(default)]
+    browser_custody: crate::browser_work::BrowserCustody,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     gateway_origin: Option<GatewayOriginPin>,
     #[cfg(feature = "device")]
@@ -395,6 +400,9 @@ impl RuntimeService {
     /// `from_offset` above highwater is `invalid_argument`; equal returns empty.
     /// The offset arithmetic is overflow-checked; no uncommitted byte is visible.
     pub fn read_log(&self, from_offset: u64, max_len: usize) -> Result<Vec<u8>> {
+        if self.state.browser_custody.contained {
+            return Err("permission_denied".into());
+        }
         from_offset
             .checked_add(max_len as u64)
             .ok_or("invalid_argument: log offset overflow")?;
@@ -453,6 +461,9 @@ impl RuntimeService {
     ) -> Result<ServiceState> {
         let mut state: ServiceState =
             serde_json::from_value(saved.clone()).map_err(|e| e.to_string())?;
+        if state.browser_custody.contained && !cfg!(feature = "private-ownership-foundation") {
+            return Err("browser private containment unavailable in this build".into());
+        }
         if state.catalog_pin.as_deref() != catalog.pin() {
             return Err("recovery extension catalog pin differs from configuration".into());
         }
@@ -852,6 +863,7 @@ impl RuntimeService {
             Self::restore(&store, &configured, saved, &catalog, &configured_reads)?
         } else {
             let mut state = ServiceState {
+                browser_custody: Default::default(),
                 gateway_origin: None,
                 #[cfg(feature = "device")]
                 receiver: receiver::ReceiverState::default(),
@@ -1413,13 +1425,22 @@ impl RuntimeService {
         Ok(record)
     }
 
+    /// Sticky containment refuses all history exports, even on device-less
+    /// reopen or after a code cut. Another archive API grants no disclosure.
+    pub(crate) fn require_uncontained_browser_export(&self) -> Result<()> {
+        if self.state.browser_custody.contained {
+            return Err("permission_denied".into());
+        }
+        Ok(())
+    }
     pub fn queued(&self) -> usize {
         self.state.router.len()
     }
-    /// Generic journal access excludes private ABI 1.2 histories. Use
-    /// `guest_read_records` with trace-scoped private-data authorization.
+    /// Generic journal access excludes contained browser and private ABI 1.2 histories.
+    /// `guest_read_records` separately authorizes ABI 1.2, never browser export.
     pub fn records(&self) -> &[Value] {
-        if guest_read::selected(&self.state.runtime.manifest)
+        if self.state.browser_custody.contained
+            || guest_read::selected(&self.state.runtime.manifest)
             || self
                 .state
                 .completed_segments
@@ -1437,6 +1458,7 @@ impl RuntimeService {
         trace_id: &Value,
         authorize: &dyn Fn(&Value, &Value) -> Result<()>,
     ) -> Result<&[Value]> {
+        self.require_uncontained_browser_export()?;
         validate("correlation-id", trace_id)?;
         let mut offset = 0;
         for segment in &self.state.completed_segments {

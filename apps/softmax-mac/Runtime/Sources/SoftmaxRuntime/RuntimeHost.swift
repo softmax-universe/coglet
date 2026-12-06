@@ -315,6 +315,8 @@ private actor RuntimeExecutor {
     private var appConnection: AppSurfaceConnection?
     private var browserConnection: BrowserSurfaceConnection?
     private var screenConnection: ExtensionSurfaceConnection?
+    private var macOSConnection: ExtensionSurfaceConnection?
+    private var macOSResourceGranted = false
     private var overlayConnection: ExtensionSurfaceConnection?
     private var overlayResourceGranted = false
     private var owner: String?
@@ -488,7 +490,10 @@ private actor RuntimeExecutor {
 
     private func launchWorkHub(config: WorkRouterConfig, work: FaceWorkProvisioning, cogletID: String, routerSocket: URL) throws {
         let serveConfigURL = root.appendingPathComponent("helper/work_hub_config.json")
-        let serveData = try config.buildServeConfigJSON(work: work, cogletID: cogletID, routerSocket: routerSocket)
+        guard let control = helper?.mcpControl else { throw HostFailure("Runtime clock control unavailable") }
+        let mapping = try control.sampleWorkClock()
+        let serveData = try config.buildServeConfigJSON(work: work, cogletID: cogletID, routerSocket: routerSocket,
+                                                      runtimeClock: mapping)
         try writePrivate(serveData, serveConfigURL)
         var fds: [Int32] = [0, 0]
         guard pipe(&fds) == 0 else { throw HostFailure("Cannot open work router readiness pipe") }
@@ -554,7 +559,10 @@ private actor RuntimeExecutor {
                screenSnapshots: [String: CBORValue] = [:],
                overlayHandler: (any ExtensionSurfaceHandler)? = nil,
                overlayMailbox: ExtensionSurfaceMailbox? = nil,
-               overlaySnapshots: [String: CBORValue] = [:]) throws -> [InstalledCoglet] {
+               overlaySnapshots: [String: CBORValue] = [:],
+               macOSHandler: (any ExtensionSurfaceHandler)? = nil,
+               macOSMailbox: ExtensionSurfaceMailbox? = nil,
+               macOSSnapshots: [String: CBORValue] = [:]) throws -> [InstalledCoglet] {
         guard !active else { throw HostFailure("Runtime already running") }
         #if COGLET_RUNTIME_TEST_HOOKS
         tracePump("start begin generation=\(generation) localReset=\(localReset)")
@@ -614,6 +622,9 @@ private actor RuntimeExecutor {
             guard !provision.enablesOverlay || (overlayHandler != nil && overlayMailbox != nil) else {
                 throw HostFailure("Overlay surface native owner not installed")
             }
+            guard !provision.enablesMacOS || (macOSHandler != nil && macOSMailbox != nil) else {
+                throw HostFailure("macOS automation native owner not installed")
+            }
             guard !provision.enablesBrowser || browserMailbox != nil else {
                 throw HostFailure("Browser surface native owner not installed")
             }
@@ -622,9 +633,11 @@ private actor RuntimeExecutor {
                 ? ExtensionSurfaceBackend(mailbox: screenMailbox!, handler: screenHandler!) : nil
             let overlayBackend = (provision.enablesOverlay && overlayHandler != nil && overlayMailbox != nil)
                 ? ExtensionSurfaceBackend(mailbox: overlayMailbox!, handler: overlayHandler!) : nil
+            let macOSBackend = (provision.enablesMacOS && macOSHandler != nil && macOSMailbox != nil)
+                ? ExtensionSurfaceBackend(mailbox: macOSMailbox!, handler: macOSHandler!) : nil
             let composite = RuntimeSurfaceBackend(face: sink, mailbox: provision.enablesApp ? appMailbox : nil,
                                                   browser: provision.enablesBrowser ? browserMailbox : nil,
-                                                  screen: screenBackend, overlay: overlayBackend)
+                                                  screen: screenBackend, overlay: overlayBackend, macOS: macOSBackend)
             backend = composite
             try launchHelper(binding: root.appendingPathComponent("binding.json"), config: config, wal: wal,
                              profile: provision.profile, cogletID: id, faceWork: provision.faceWork, workRouter: workRouter)
@@ -689,6 +702,12 @@ private actor RuntimeExecutor {
             } else {
                 overlayResourceGranted = false
             }
+            if provision.enablesMacOS, let macOSMailbox {
+                macOSConnection = try ExtensionSurfaceConnection(session: surface, mailbox: macOSMailbox, grant: grant,
+                    operations: speechDefs, prefix: "macos.", snapshots: macOSSnapshots)
+                macOSResourceGranted = resources.contains("macos.gui")
+            }
+            try macOSConnection?.adoptSetupCustody(from: surface)
             try appConnection?.adoptSetupCustody(from: surface)
             try screenConnection?.adoptSetupCustody(from: surface)
             try overlayConnection?.adoptSetupCustody(from: surface)
@@ -696,7 +715,7 @@ private actor RuntimeExecutor {
             self.generation = generation
             // Any native extension or app guest must not see caps/grants or state
             // before MainActor attaches native listeners and publishes baseline.
-            if appConnection == nil && screenConnection == nil && overlayConnection == nil {
+            if appConnection == nil && screenConnection == nil && overlayConnection == nil && macOSConnection == nil {
                 #if COGLET_RUNTIME_TEST_HOOKS
                 tracePump("startup pump begin")
                 #endif
@@ -719,14 +738,17 @@ private actor RuntimeExecutor {
         try appConnection?.validate(surface); try browserConnection?.validate(surface)
         try screenConnection?.validate(surface)
         try overlayConnection?.validate(surface)
+        try macOSConnection?.validate(surface)
         try backend?.reconcile(surface)
         try appConnection?.publishEvents(surface); try browserConnection?.publishEvents(surface)
         try screenConnection?.publishEvents(surface)
         try overlayConnection?.publishEvents(surface)
+        try macOSConnection?.publishEvents(surface)
         for iteration in 0..<128 {
             try appConnection?.validate(surface); try browserConnection?.validate(surface)
             try screenConnection?.validate(surface)
             try overlayConnection?.validate(surface)
+            try macOSConnection?.validate(surface)
             let generated = surface.drain()
             guard queued.count + generated.count <= 128 else { throw HostFailure("Surface control queue exhausted") }
             queued += generated
@@ -746,6 +768,7 @@ private actor RuntimeExecutor {
             try appConnection?.validate(surface); try browserConnection?.validate(surface)
             try screenConnection?.validate(surface)
             try overlayConnection?.validate(surface)
+            try macOSConnection?.validate(surface)
             if let raw = try link.receive() {
                 #if COGLET_RUNTIME_TEST_HOOKS
                 traceFrame("received", raw)
@@ -753,10 +776,12 @@ private actor RuntimeExecutor {
                 try appConnection?.validate(surface); try browserConnection?.validate(surface)
                 try screenConnection?.validate(surface)
                 try overlayConnection?.validate(surface)
+                try macOSConnection?.validate(surface)
                 try surface.receive(raw)
                 try appConnection?.validate(surface); try browserConnection?.validate(surface)
                 try screenConnection?.validate(surface)
                 try overlayConnection?.validate(surface)
+                try macOSConnection?.validate(surface)
             }
             else {
                 #if COGLET_RUNTIME_TEST_HOOKS
@@ -831,9 +856,9 @@ private actor RuntimeExecutor {
         guard generation == expected, let appConnection else { return nil }
         return (appConnection.incarnation, appConnection.epoch)
     }
-    func extensionSources(generation expected: UInt64) -> (screen: Bool, overlay: Bool, overlayResource: Bool) {
-        guard generation == expected else { return (false, false, false) }
-        return (screenConnection != nil, overlayConnection != nil, overlayResourceGranted)
+    func extensionSources(generation expected: UInt64) -> (screen: Bool, overlay: Bool, overlayResource: Bool, macOS: Bool, macOSResource: Bool) {
+        guard generation == expected else { return (false, false, false, false, false) }
+        return (screenConnection != nil, overlayConnection != nil, overlayResourceGranted, macOSConnection != nil, macOSResourceGranted)
     }
     func finishAppStartup(generation expected: UInt64) throws {
         guard generation == expected else { throw HostFailure("Stale app startup") }
@@ -911,7 +936,7 @@ private actor RuntimeExecutor {
         }
         try? session?.close(); session = nil; token = nil; owner = nil; queued = []
         link?.close(); link = nil
-        appConnection = nil; browserConnection = nil; screenConnection = nil; overlayConnection = nil; backend = nil
+        appConnection = nil; browserConnection = nil; screenConnection = nil; overlayConnection = nil; macOSConnection = nil; macOSResourceGranted = false; backend = nil
         // Graceful helper shutdown: terminate both coglet-hub and cogletd before
         // releasing the supervision lock (no orphaned daemons).
         stopping = true
@@ -989,6 +1014,8 @@ private final class HelperExitRelay: @unchecked Sendable {
     private var browserMailbox: BrowserSurfaceMailbox?
     private var screenHandler: (any ExtensionSurfaceHandler)?
     private var screenMailbox: ExtensionSurfaceMailbox?
+    private var macOSHandler: (any ExtensionSurfaceHandler)?
+    private var macOSMailbox: ExtensionSurfaceMailbox?
     private var overlayHandler: (any ExtensionSurfaceHandler)?
     private var overlayMailbox: ExtensionSurfaceMailbox?
     private var activeExtensionOwner: String?
@@ -1072,6 +1099,11 @@ private final class HelperExitRelay: @unchecked Sendable {
         detachExtensionSurfaces()
         overlayHandler = handler
     }
+    public func installMacOSSurface(_ handler: any ExtensionSurfaceHandler) {
+        guard !isTerminating else { return }
+        detachExtensionSurfaces()
+        macOSHandler = handler
+    }
     private func detachAppSurface() {
         appMailbox?.retire(); setAppEvents?(nil); appMailbox = nil; appIncarnation = nil
         browserMailbox?.retire(); browserMailbox = nil
@@ -1080,16 +1112,19 @@ private final class HelperExitRelay: @unchecked Sendable {
     private func detachExtensionSurfaces() {
         screenMailbox?.retire(); screenMailbox = nil
         overlayMailbox?.retire(); overlayMailbox = nil
+        macOSMailbox?.retire(); macOSMailbox = nil
         let owner = activeExtensionOwner; activeExtensionOwner = nil
-        let screen = screenHandler, overlay = overlayHandler
+        let screen = screenHandler, overlay = overlayHandler, macOS = macOSHandler
         let previous = extensionTeardownTask
         extensionTeardownTask = Task { @MainActor in
             await previous?.value
             await screen?.attachEvents(nil)
             await overlay?.attachEvents(nil)
+            await macOS?.attachEvents(nil)
             if let owner {
                 await screen?.releaseResource(owner: owner)
                 await overlay?.releaseResource(owner: owner)
+                await macOS?.releaseResource(owner: owner)
             }
         }
     }
@@ -1114,6 +1149,12 @@ private final class HelperExitRelay: @unchecked Sendable {
             for ticket in overlayMailbox.queuedTickets() { overlayMailbox.execute(overlayHandler, ticket: ticket) }
             if let snaps = try? await overlayHandler.captureReadSnapshot(owner: owner) {
                 overlayMailbox.updateSnapshots(snaps)
+            }
+        }
+        if let macOSHandler, let macOSMailbox {
+            for ticket in macOSMailbox.queuedTickets() { macOSMailbox.execute(macOSHandler, ticket: ticket) }
+            if let snaps = try? await macOSHandler.captureReadSnapshot(owner: owner) {
+                macOSMailbox.updateSnapshots(snaps)
             }
         }
     }
@@ -1178,6 +1219,8 @@ private final class HelperExitRelay: @unchecked Sendable {
             screenMailbox = nextScreenMailbox
             let nextOverlayMailbox = overlayHandler.map { _ in ExtensionSurfaceMailbox() }
             overlayMailbox = nextOverlayMailbox
+            let nextMacOSMailbox = macOSHandler.map { _ in ExtensionSurfaceMailbox() }
+            macOSMailbox = nextMacOSMailbox
             // Native capture failures do not break legacy built-in-only hosts;
             // the control owner refuses app/extension startup when required.
             let capture: AppSurfaceCapture?
@@ -1190,13 +1233,18 @@ private final class HelperExitRelay: @unchecked Sendable {
                 .flatMap { $0["id"] as? String } ?? ""
             let screenSnapshots = (try? await screenHandler?.captureReadSnapshot(owner: ownerID)) ?? [:]
             let overlaySnapshots = (try? await overlayHandler?.captureReadSnapshot(owner: ownerID)) ?? [:]
+            let wantsMacOS = (try? Data(contentsOf: configURL)).flatMap {
+                try? RuntimeSurfaceProvision(configuration: $0).enablesMacOS
+            } ?? false
+            let macOSSnapshots = wantsMacOS ? ((try? await macOSHandler?.captureReadSnapshot(owner: ownerID)) ?? [:]) : [:]
             await beforeBootHandoff?()
             guard !isTerminating, generation == expected else { return }
             let installed = try await executor.start(localReset: localReset, generation: expected,
                 appMailbox: mailbox, appCapture: capture,
                 browserMailbox: browser, requireFreshTaskStream: scheduledBrowserTask != nil,
                 screenHandler: screenHandler, screenMailbox: nextScreenMailbox, screenSnapshots: screenSnapshots,
-                overlayHandler: overlayHandler, overlayMailbox: nextOverlayMailbox, overlaySnapshots: overlaySnapshots)
+                overlayHandler: overlayHandler, overlayMailbox: nextOverlayMailbox, overlaySnapshots: overlaySnapshots,
+                macOSHandler: macOSHandler, macOSMailbox: nextMacOSMailbox, macOSSnapshots: macOSSnapshots)
             await afterBootHandoff?()
             guard !isTerminating, generation == expected else { return }
             coglets = installed
@@ -1213,7 +1261,7 @@ private final class HelperExitRelay: @unchecked Sendable {
                 })
                 try refreshAppSurface()
             } else { appMailbox = nil }
-            if let installedID = installed.first?.id, (extSources.screen || extSources.overlay) {
+            if let installedID = installed.first?.id, (extSources.screen || extSources.overlay || extSources.macOS) {
                 activeExtensionOwner = installedID
                 if extSources.screen, let screenHandler, let nextScreenMailbox {
                     try await screenHandler.acquireResource(owner: installedID)
@@ -1231,11 +1279,20 @@ private final class HelperExitRelay: @unchecked Sendable {
                         catch { nextOverlayMailbox.retire() }
                     }
                 } else { overlayMailbox = nil }
+                if extSources.macOS, let macOSHandler, let nextMacOSMailbox {
+                    if extSources.macOSResource {
+                        try await macOSHandler.acquireResource(owner: installedID)
+                    }
+                    await macOSHandler.attachEvents { [nextMacOSMailbox] operation, payload in
+                        do { try nextMacOSMailbox.observe(operation: operation, payload: payload) }
+                        catch { nextMacOSMailbox.retire() }
+                    }
+                } else { macOSMailbox = nil }
                 await refreshExtensionSurfaces()
             } else {
-                screenMailbox = nil; overlayMailbox = nil
+                screenMailbox = nil; overlayMailbox = nil; macOSMailbox = nil
             }
-            if source != nil || extSources.screen || extSources.overlay {
+            if source != nil || extSources.screen || extSources.overlay || extSources.macOS {
                 try await executor.finishAppStartup(generation: expected)
                 guard !isTerminating, generation == expected else { return }
             }

@@ -346,7 +346,11 @@ pub(crate) fn prepare_outbound_in(
         .to_owned();
     let raw_deadline = request["deadline"].as_u64().ok_or(Error::Invalid)?;
 
-    validate_capability_payload(&capability, &request["payload"])?;
+    if capability.starts_with("intent.") {
+        crate::work_router::validate_peering_intent(tx, &request, true)?;
+    } else {
+        validate_capability_payload(&capability, &request["payload"])?;
+    }
 
     let intent_digest = hex::encode(Sha256::digest(
         encode(&request).map_err(|_| Error::Invalid)?,
@@ -1098,7 +1102,11 @@ impl Store {
         check_four_layer_intersection(&tx, capability, kill_gen)?;
 
         // 8. Selected capability payload validation.
-        validate_capability_payload(capability, &request["payload"])?;
+        if capability.starts_with("intent.") {
+            crate::work_router::validate_peering_intent(&tx, request, false)?;
+        } else {
+            validate_capability_payload(capability, &request["payload"])?;
+        }
 
         // 9. Retained ADR-0038 private observation classification & owner gate.
         let rkey = route_key(household, sender, receiver, origin, target, capability);

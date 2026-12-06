@@ -3,6 +3,93 @@ use iroh::{Endpoint, endpoint::presets};
 use serde_json::{Value, json};
 use std::{future::Future, pin::Pin, sync::Arc};
 
+#[tokio::test]
+async fn unknown_and_removed_methods_return_typed_failure_without_dispatch() {
+    use coglet_proto::wire::{read_frame, write_frame};
+    use std::sync::atomic::{AtomicUsize, Ordering};
+    struct NeverDispatch(AtomicUsize);
+    impl OperationHandler for NeverDispatch {
+        fn handle<'a>(
+            &'a self,
+            _: RequestContext,
+            _: Value,
+        ) -> Pin<Box<dyn Future<Output = Value> + Send + 'a>> {
+            self.0.fetch_add(1, Ordering::SeqCst);
+            Box::pin(async { panic!("unknown method dispatched") })
+        }
+    }
+    tokio::time::timeout(std::time::Duration::from_secs(15), async {
+        let hub = Endpoint::builder(presets::Minimal)
+            .alpns(vec![ALPN.to_vec()])
+            .bind()
+            .await
+            .unwrap();
+        let device = Endpoint::builder(presets::Minimal).bind().await.unwrap();
+        let accept = {
+            let hub = hub.clone();
+            tokio::spawn(async move { hub.accept().await.unwrap().await.unwrap() })
+        };
+        let connection = device.connect(hub.addr(), ALPN).await.unwrap();
+        let receiver = Session::with_clock(
+            accept.await.unwrap(),
+            hub.id(),
+            Role::Hub,
+            Arc::new(|| Some(coglet_proto::manage_names::ALIAS_CUTOFF_UNIX_SECONDS)),
+        )
+        .unwrap();
+        let handler = Arc::new(NeverDispatch(AtomicUsize::new(0)));
+        let serving = tokio::spawn(receiver.serve(handler.clone()));
+        for method in [
+            "unknown.method",
+            "git.push",
+            "git.fetch",
+            "git.status",
+            "debug.read",
+            "debug.step",
+            "debug.patch",
+        ] {
+            let request = json!({"method":method,"correlation_id":"ab".repeat(16),
+                "target":format!("coglet:{}",device.id()),"timeout_ms":1000,"params":{},
+                "context":{"actor":format!("hub:{}",hub.id())}});
+            let (mut send, mut recv) = connection.open_bi().await.unwrap();
+            write_frame(&mut send, &request).await.unwrap();
+            send.finish().unwrap();
+            let reply = read_frame(&mut recv).await.unwrap();
+            assert_eq!(reply["correlation_id"], request["correlation_id"]);
+            assert_eq!(
+                reply["error"]["code"], "invalid_argument",
+                "{method}: {reply}"
+            );
+            assert_eq!(reply["error"]["retryable"], false);
+            assert!(recv.read(&mut [0]).await.unwrap().is_none());
+        }
+        // Bad envelope fields still reset, rather than manufacturing a reply.
+        for bad in [
+            json!({"extra":true}),
+            json!({"correlation_id":"bad"}),
+            json!({"timeout_ms":0}),
+            json!({"params":[]}),
+        ] {
+            let mut request = json!({"method":"unknown.method","correlation_id":"ab".repeat(16),
+                "target":null,"timeout_ms":1000,"params":{}});
+            request
+                .as_object_mut()
+                .unwrap()
+                .extend(bad.as_object().unwrap().clone());
+            let (mut send, mut recv) = connection.open_bi().await.unwrap();
+            write_frame(&mut send, &request).await.unwrap();
+            send.finish().unwrap();
+            assert!(read_frame(&mut recv).await.is_err());
+        }
+        assert_eq!(handler.0.load(Ordering::SeqCst), 0);
+        device.close().await;
+        hub.close().await;
+        serving.abort();
+    })
+    .await
+    .unwrap();
+}
+
 struct Handler;
 struct ForgedEnrollment;
 impl OperationHandler for ForgedEnrollment {

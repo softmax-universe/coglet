@@ -16,6 +16,9 @@ use std::time::{SystemTime, UNIX_EPOCH};
 pub struct Settings {
     pub epoch: String,
     pub initial_logical_us: u64,
+    /// Exact same-host sample paired with initial_logical_us; no peer mapping.
+    #[serde(default)]
+    pub runtime_continuous_at_sample_us: Option<u64>,
     pub peers: BTreeMap<String, Peer>,
 }
 #[derive(Deserialize)]
@@ -58,6 +61,10 @@ impl Driver {
                 return Err(Error::Denied);
             }
         }
+        let native = settings
+            .runtime_continuous_at_sample_us
+            .map(crate::work_service::NativeEpoch::new)
+            .transpose()?;
         let tx = store
             .db
             .transaction_with_behavior(rusqlite::TransactionBehavior::Immediate)?;
@@ -111,7 +118,11 @@ impl Driver {
         let started = Instant::now();
         let initial = settings.initial_logical_us;
         let clock: Arc<dyn Fn() -> Option<u64> + Send + Sync> = Arc::new(move || {
-            initial.checked_add(u64::try_from(started.elapsed().as_micros()).ok()?)
+            let elapsed = match native {
+                Some(native) => native.elapsed()?,
+                None => started.elapsed(),
+            };
+            initial.checked_add(u64::try_from(elapsed.as_micros()).ok()?)
         });
         let mut peers = BTreeMap::new();
         let mut dial = Vec::new();

@@ -37,6 +37,17 @@ The closed catalog record supplies reviewed schema bytes. The top-level
 daemon recovery tasks or listeners. Install and recovery load the exact pinned
 bytes under the target's profile and require the installed setup to agree.
 The adapter listener shares that managed runtime service.
+For explicit multi-artifact managed targets, the same catalog record may include
+`additional: [{json, sha256}, ...]` with at most seven additional artifacts (eight
+in total). This is a flat list: nested `additional` records are refused. Each
+artifact is independently digest/profile validated, then the existing
+`TrustedExtensionCatalog::compose` rejects all operation/schema/resource
+collisions and retains each individual operation's exact pin. Empty/omitted
+`additional` preserves the original single-artifact pin and behavior. This only
+provisions schemas; it grants no assignment, browser operation, private transport,
+provider disclosure, publisher trust or native enrollment. In particular browser
+work needs the independently pinned intent and browser artifacts; default
+speech-only targets are not changed.
 The existing WAL catalog/profile pin refuses recovery with omitted or different
 catalog bytes; whitespace-only changes require a new WAL too. Omission preserves
 built-ins-only behavior. No remote install request can provision this authority.

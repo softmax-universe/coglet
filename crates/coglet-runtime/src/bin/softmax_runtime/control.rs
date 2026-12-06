@@ -105,6 +105,7 @@ struct Attach {
 enum Command {
     Attach(Attach),
     Disable,
+    Clock,
     ParentClosed,
 }
 
@@ -154,6 +155,7 @@ impl Inbox {
         };
         let command = match frame {
             [b'D'] => Command::Disable,
+            [b'C'] => Command::Clock,
             [b'A', body @ ..] => Command::Attach(
                 serde_json::from_slice(body).map_err(|_| "invalid app attach command")?,
             ),
@@ -357,42 +359,67 @@ pub(super) fn serve(
     catalog: Option<TrustedExtensionCatalog>,
     installed: Option<SurfaceBinding>,
 ) -> Result<(), String> {
-    supervise(&mut stream, |request| {
-        #[cfg(target_os = "macos")]
-        {
-            start_native(
-                request.0,
-                installed.clone(),
-                catalog.clone(),
-                service.clone(),
-                request.1.try_clone().map_err(|e| e.to_string())?,
-            )
-        }
-        #[cfg(not(target_os = "macos"))]
-        {
-            let _ = (&request, &service, &catalog, &installed);
-            Err("app control signing provenance requires macOS".into())
-        }
-    })
+    let clock_service = service.clone();
+    supervise(
+        &mut stream,
+        |request| {
+            #[cfg(target_os = "macos")]
+            {
+                start_native(
+                    request.0,
+                    installed.clone(),
+                    catalog.clone(),
+                    service.clone(),
+                    request.1.try_clone().map_err(|e| e.to_string())?,
+                )
+            }
+            #[cfg(not(target_os = "macos"))]
+            {
+                let _ = (&request, &service, &catalog, &installed);
+                Err("app control signing provenance requires macOS".into())
+            }
+        },
+        || sample_clock(&clock_service),
+    )
+}
+
+fn sample_clock(service: &Mutex<RuntimeService>) -> Result<Option<(u64, u64)>, String> {
+    // Never block the control/revocation thread behind a native guest.
+    match service.try_lock() {
+        Ok(service) => service.supervised_clock_mapping().map(Some),
+        Err(std::sync::TryLockError::WouldBlock) => Ok(None),
+        Err(std::sync::TryLockError::Poisoned(_)) => Err("runtime clock custody poisoned".into()),
+    }
 }
 
 fn supervise(
     stream: &mut UnixStream,
     mut attach: impl FnMut((Attach, &UnixStream)) -> Result<Driver, String>,
+    mut clock: impl FnMut() -> Result<Option<(u64, u64)>, String>,
 ) -> Result<(), String> {
     let mut inbox = Inbox::default();
     let mut driver: Option<Driver> = None;
+    let mut clock_requested: Option<Instant> = None;
     while !STOPPING.load(Ordering::Relaxed) {
         // Check parent EOF/control before replying readiness, including when a
         // setup worker just finished or an expiry/disable is simultaneously due.
         match inbox.read(stream)? {
             Some(Command::ParentClosed) => break,
             Some(Command::Disable) => {
+                clock_requested = None;
                 drop(driver.take());
                 reply(stream, DISABLED)?;
             }
+            Some(Command::Clock) => {
+                // Startup only; never interleave a multi-byte reply with MCP
+                // status/revocation. This command grants no surface operation.
+                if driver.is_some() || clock_requested.is_some() {
+                    return Err("overlapping runtime clock or MCP request".into());
+                }
+                clock_requested = Some(Instant::now());
+            }
             Some(Command::Attach(request)) => {
-                if driver.is_some() {
+                if driver.is_some() || clock_requested.is_some() {
                     // No implicit replacement or retry of a consumed approval.
                     return Err("app sent overlapping MCP attachments".into());
                 }
@@ -402,6 +429,26 @@ fn supervise(
                 }
             }
             None => {}
+        }
+        if let Some(requested) = clock_requested {
+            // A listener/scheduler may briefly own the service immediately
+            // after socket readiness. Retry only contention, under the existing
+            // control bound, while still polling parent EOF/disable each turn.
+            // Invalid epochs and poisoned custody remain fatal. The app's own
+            // shorter clock-reply deadline is unchanged.
+            if requested.elapsed() >= CONTROL_TIMEOUT {
+                return Err("runtime clock custody wait expired".into());
+            }
+            if let Some((logical, continuous)) = clock()? {
+                let mut response = [0; 17];
+                response[0] = b'C';
+                response[1..9].copy_from_slice(&logical.to_be_bytes());
+                response[9..].copy_from_slice(&continuous.to_be_bytes());
+                stream
+                    .write_all(&response)
+                    .map_err(|_| "runtime clock reply failed")?;
+                clock_requested = None;
+            }
         }
         if let Some(running) = &mut driver {
             if running.finished() {
@@ -441,6 +488,176 @@ mod tests {
     use std::process::{Command, Stdio};
 
     const DRIVER_PROBE: &str = "SOFTMAX_TEST_STUCK_CONTROL_DRIVER";
+
+    #[test]
+    fn startup_clock_waits_for_service_custody_without_losing_parent_supervision() {
+        let cases: serde_json::Value =
+            serde_json::from_str(include_str!("../../../../../conformance/abi/cases.json"))
+                .unwrap();
+        let setup = &cases
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|case| case["name"] == "no-effects")
+            .unwrap()["steps"][0]["send"];
+        let root = tempfile::tempdir().unwrap();
+        let mut service = RuntimeService::open(&root.path().join("test.wal"), setup, 128).unwrap();
+        service.supervised_now().unwrap();
+        let service = Arc::new(Mutex::new(service));
+        let held = service.lock().unwrap();
+        let (mut app, mut runtime) = UnixStream::pair().unwrap();
+        runtime.set_nonblocking(true).unwrap();
+        app.set_read_timeout(Some(Duration::from_secs(1))).unwrap();
+        let (seen, busy) = std::sync::mpsc::channel();
+        let server_service = service.clone();
+        let server = thread::spawn(move || {
+            let mut seen = Some(seen);
+            supervise(
+                &mut runtime,
+                |_| panic!("clock must not attach"),
+                || {
+                    let sample = sample_clock(&server_service);
+                    if let Some(seen) = seen.take() {
+                        seen.send(()).unwrap();
+                    }
+                    sample
+                },
+            )
+        });
+        app.write_all(&[0, 0, 0, 1, b'C']).unwrap();
+        busy.recv_timeout(Duration::from_secs(1)).unwrap();
+        // The request has actually encountered the held mutex, not merely been
+        // written while a delayed worker had yet to start.
+        drop(held);
+        let mut response = [0; 17];
+        let result = app.read_exact(&mut response);
+        drop(app);
+        let outcome = server.join().unwrap();
+        result.unwrap();
+        assert!(outcome.is_ok(), "{outcome:?}");
+        assert_eq!(response[0], b'C');
+        let logical = u64::from_be_bytes(response[1..9].try_into().unwrap());
+        let continuous = u64::from_be_bytes(response[9..].try_into().unwrap());
+        let current = service.lock().unwrap().supervised_clock_mapping().unwrap();
+        assert_eq!(current.0 - logical, current.1 - continuous);
+    }
+
+    #[test]
+    fn busy_clock_keeps_parent_eof_and_disable_live() {
+        for disable in [false, true] {
+            let (mut app, mut runtime) = UnixStream::pair().unwrap();
+            runtime.set_nonblocking(true).unwrap();
+            app.set_read_timeout(Some(Duration::from_secs(1))).unwrap();
+            let (seen, busy) = std::sync::mpsc::channel();
+            let (done, exited) = std::sync::mpsc::channel();
+            let server = thread::spawn(move || {
+                let mut seen = Some(seen);
+                let result = supervise(
+                    &mut runtime,
+                    |_| panic!("unexpected attach"),
+                    || {
+                        if let Some(seen) = seen.take() {
+                            seen.send(()).unwrap();
+                        }
+                        Ok(None)
+                    },
+                );
+                done.send(result).unwrap();
+            });
+            app.write_all(&[0, 0, 0, 1, b'C']).unwrap();
+            busy.recv_timeout(Duration::from_secs(1)).unwrap();
+            if disable {
+                app.write_all(&[0, 0, 0, 1, b'D']).unwrap();
+                let mut response = [0];
+                app.read_exact(&mut response).unwrap();
+                assert_eq!(response, [DISABLED], "no clock data after disable");
+            }
+            drop(app);
+            // Still below both the helper wait and the app reply bounds; EOF
+            // must be observed rather than waiting for clock-custody timeout.
+            assert!(
+                exited
+                    .recv_timeout(Duration::from_millis(500))
+                    .unwrap()
+                    .is_ok()
+            );
+            server.join().unwrap();
+        }
+    }
+
+    #[test]
+    fn busy_clock_is_bounded_and_overlapping_requests_are_refused() {
+        for overlap in [false, true] {
+            let (mut app, mut runtime) = UnixStream::pair().unwrap();
+            runtime.set_nonblocking(true).unwrap();
+            app.write_all(&[0, 0, 0, 1, b'C']).unwrap();
+            if overlap {
+                app.write_all(&[0, 0, 0, 1, b'C']).unwrap();
+            }
+            let result = supervise(&mut runtime, |_| panic!("unexpected attach"), || Ok(None));
+            assert_eq!(
+                result.unwrap_err(),
+                if overlap {
+                    "overlapping runtime clock or MCP request"
+                } else {
+                    "runtime clock custody wait expired"
+                }
+            );
+            app.set_nonblocking(true).unwrap();
+            assert_eq!(
+                app.read(&mut [0; 17]).unwrap_err().kind(),
+                ErrorKind::WouldBlock,
+                "busy custody cannot publish guessed clock metadata"
+            );
+        }
+    }
+
+    #[test]
+    fn startup_clock_reply_is_exact_and_does_not_attach_a_consumer() {
+        let (mut app, mut runtime) = UnixStream::pair().unwrap();
+        runtime.set_nonblocking(true).unwrap();
+        app.set_read_timeout(Some(Duration::from_secs(1))).unwrap();
+        let server = thread::spawn(move || {
+            supervise(
+                &mut runtime,
+                |_| panic!("clock must not attach a consumer"),
+                || Ok(Some((9_001_000, 50_000_000))),
+            )
+        });
+        app.write_all(&[0, 0, 0, 1, b'C']).unwrap();
+        let mut response = [0; 17];
+        app.read_exact(&mut response).unwrap();
+        assert_eq!(response[0], b'C');
+        assert_eq!(
+            u64::from_be_bytes(response[1..9].try_into().unwrap()),
+            9_001_000
+        );
+        assert_eq!(
+            u64::from_be_bytes(response[9..].try_into().unwrap()),
+            50_000_000
+        );
+        drop(app);
+        assert!(server.join().unwrap().is_ok());
+    }
+
+    #[test]
+    fn malformed_clock_command_and_unavailable_mapping_fail_closed() {
+        for payload in [vec![b'C', 0], vec![b'C']] {
+            let (mut app, mut runtime) = UnixStream::pair().unwrap();
+            runtime.set_nonblocking(true).unwrap();
+            app.write_all(&(payload.len() as u32).to_be_bytes())
+                .unwrap();
+            app.write_all(&payload).unwrap();
+            assert!(
+                supervise(
+                    &mut runtime,
+                    |_| panic!("unexpected attach"),
+                    || Err("mapping unavailable".into())
+                )
+                .is_err()
+            );
+        }
+    }
 
     #[test]
     fn app_eof_exits_with_blocked_authentication_or_service_custody() {
@@ -512,29 +729,33 @@ mod tests {
             entered.recv_timeout(Duration::from_secs(1)).unwrap();
             drop(app);
         });
-        let _ = supervise(&mut runtime, |(request, _)| {
-            let worker_started = worker_started.clone();
-            let service = service.clone();
-            Driver::start(cutoff, move |slot, _| {
-                if block_service {
-                    let binding =
-                        SurfaceBinding::new(request.surface, vec![request.owner]).unwrap();
-                    let (approval, revoke) = coglet_runtime::mcp_connector::NativeMcpApproval::
+        let _ = supervise(
+            &mut runtime,
+            |(request, _)| {
+                let worker_started = worker_started.clone();
+                let service = service.clone();
+                Driver::start(cutoff, move |slot, _| {
+                    if block_service {
+                        let binding =
+                            SurfaceBinding::new(request.surface, vec![request.owner]).unwrap();
+                        let (approval, revoke) = coglet_runtime::mcp_connector::NativeMcpApproval::
                         from_trusted_supervisor_until(binding, &["mcp.accounts"], cutoff).unwrap();
-                    slot.lock().unwrap().revoker = Some(revoke);
-                    worker_started.send(()).unwrap();
-                    let service = service.lock().unwrap();
-                    let _ = approval.check_runtime(&service);
-                } else {
-                    // Stand-in for a synchronous Security.framework call. No
-                    // approval or stop handle exists at this stage.
-                    worker_started.send(()).unwrap();
-                    loop {
-                        thread::park();
+                        slot.lock().unwrap().revoker = Some(revoke);
+                        worker_started.send(()).unwrap();
+                        let service = service.lock().unwrap();
+                        let _ = approval.check_runtime(&service);
+                    } else {
+                        // Stand-in for a synchronous Security.framework call. No
+                        // approval or stop handle exists at this stage.
+                        worker_started.send(()).unwrap();
+                        loop {
+                            thread::park();
+                        }
                     }
-                }
-            })
-        });
+                })
+            },
+            || Err("unexpected clock request".into()),
+        );
         peer.join().unwrap();
     }
 }

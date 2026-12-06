@@ -107,6 +107,9 @@ impl RuntimeService {
         offset: u64,
         limit: u64,
     ) -> Result<Value> {
+        if self.state.browser_custody.contained {
+            return Err("permission_denied".into());
+        }
         #[cfg(feature = "private-ownership-foundation")]
         self.private_read_gate(actor, path)?;
         #[cfg(not(feature = "private-ownership-foundation"))]
@@ -143,6 +146,9 @@ impl RuntimeService {
     /// streaming publication, method/path scope and current Authority.
     #[cfg(feature = "private-ownership-foundation")]
     pub(crate) fn private_tail_gate(&self, actor: &str) -> Result<Vec<PrivateStamp>> {
+        if self.state.browser_custody.contained {
+            return Err(deny());
+        }
         if self.private_unclassified_export_gate().is_ok() {
             return Ok(Vec::new());
         }
@@ -189,6 +195,9 @@ impl RuntimeService {
     /// remain unavailable instead of borrowing the last successful turn's pins.
     #[cfg(feature = "private-ownership-foundation")]
     pub(crate) fn private_status_gate(&self, actor: &str) -> Result<Vec<PrivateStamp>> {
+        if self.state.browser_custody.contained {
+            return Err(deny());
+        }
         if self.private_unclassified_export_gate().is_ok() {
             return Ok(Vec::new());
         }
@@ -227,6 +236,9 @@ impl RuntimeService {
     /// per-target export fence and re-run this immediately before replying.
     #[cfg(feature = "private-ownership-foundation")]
     pub(crate) fn private_read_gate(&self, actor: &str, path: &str) -> Result<Vec<PrivateStamp>> {
+        if self.state.browser_custody.contained {
+            return Err(deny());
+        }
         if path == heard::PATH {
             return self.private_file_authorized(actor, path);
         }
@@ -310,6 +322,9 @@ impl RuntimeService {
 
     #[cfg(feature = "private-ownership-foundation")]
     pub(crate) fn private_unclassified_export_gate(&self) -> Result<()> {
+        if self.state.browser_custody.contained {
+            return Err(deny());
+        }
         if !self.state.private_bindings.is_empty()
             || !self.state.private_file_provenance.is_empty()
             || self

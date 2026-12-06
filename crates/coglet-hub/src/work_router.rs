@@ -43,6 +43,9 @@ use serde_json::{Value, json};
 use sha2::{Digest, Sha256};
 
 mod adapter;
+mod browser;
+pub use browser::BrowserRequestPin;
+pub(crate) use browser::validate_peering_intent;
 mod memory_executor;
 pub use adapter::{
     ActOutcome, ActionRecord, AdapterEpoch, AdapterNow, MAX_ACTION_AHEAD_US, MAX_ACTIONS,
@@ -320,6 +323,7 @@ pub(crate) fn initialize(db: &Connection) -> Result<()> {
     )?;
     adapter::initialize(db)?;
     memory_executor::initialize(db)?;
+    browser::initialize(db)?;
     Ok(())
 }
 
@@ -746,6 +750,29 @@ impl Store {
         now: &WorkClock,
         guard: impl FnOnce(&Transaction<'_>) -> Result<T>,
     ) -> Result<(Value, T)> {
+        self.work_router_take_report_browser_guarded(
+            w,
+            request,
+            authority_current,
+            now,
+            guard,
+            None,
+        )
+    }
+    fn work_router_take_report_browser_guarded<T>(
+        &mut self,
+        w: &Witness,
+        request: &str,
+        authority_current: bool,
+        now: &WorkClock,
+        guard: impl FnOnce(&Transaction<'_>) -> Result<T>,
+        mut browser_current: Option<
+            &mut dyn FnMut() -> Result<(
+                WorkClock,
+                coglet_runtime::browser_work::BrowserExecutionReadiness,
+            )>,
+        >,
+    ) -> Result<(Value, T)> {
         let (item, link) = {
             let tx = self
                 .db
@@ -775,6 +802,31 @@ impl Store {
         // peering authorization. Materialize only the CURRENT terminal bytes.
         let (item, _) = guard_item(&tx, WorkRole::Origin, request)?;
         let report = item.terminal.clone().ok_or(Error::Unavailable)?;
+        if !item.cancel
+            && report["status"] == "succeeded"
+            && browser::guard(&tx, WorkRole::Origin, request)?
+        {
+            let (fresh, ready) = browser_current.as_mut().ok_or(Error::Unavailable)?()?;
+            if fresh.unix_s < now.unix_s
+                || fresh.logical_us < now.logical_us
+                || fresh.logical_us.ok_or(Error::DeadlineExceeded)? >= item.local_deadline
+            {
+                return Err(Error::DeadlineExceeded);
+            }
+            check_witness(&tx, &link.witness, Some(w), fresh.unix_s)?;
+            browser::check_work_readiness(&tx, WorkRole::Origin, request, &ready, &fresh)?;
+            browser::check_joined(&tx, WorkRole::Origin, request, &report)?;
+            if item.remote_terminal {
+                crate::peering::authorize_disclosure_in(
+                    &tx,
+                    &inbound_pin(&link, true),
+                    &link.recv_actor,
+                    link.recv_ticket.as_deref(),
+                    private_claim(&link).as_ref(),
+                    authority_current,
+                )?;
+            }
+        }
         tx.execute(
             "UPDATE work_router_items SET state='reported' WHERE role='origin' AND request=?1 AND terminal IS NOT NULL",
             [request],
@@ -881,6 +933,11 @@ impl Store {
                 .transaction_with_behavior(TransactionBehavior::Immediate)?;
             let (item, link) = guard_item(&tx, role, request)?;
             check_witness(&tx, &link.witness, None, now.unix_s)?;
+            if kind == MsgKind::Report && browser::contains(&tx, role, request)? {
+                // No public generic materialization seam may return browser
+                // report bytes without current joined runtime publication custody.
+                return Err(Error::Denied);
+            }
             if let Some(state) = msg_state(&tx, &corr)? {
                 if state == "accepted" {
                     return Ok(None);
@@ -897,7 +954,10 @@ impl Store {
                     item.body.clone().ok_or(Error::Denied)?
                 }
                 MsgKind::Cancel => {
-                    if !item.cancel || !item.attempted || item.terminal.is_some() {
+                    if !item.cancel
+                        || !item.attempted
+                        || (item.terminal.is_some() && !browser::contains(&tx, role, request)?)
+                    {
                         return Err(Error::Denied);
                     }
                     tuple(&skeleton(&item)?)?
@@ -940,7 +1000,10 @@ impl Store {
             check_witness(&tx, &link2.witness, None, now.unix_s)?;
             let fenced = match kind {
                 MsgKind::Request => item.state == "admitted" && !item.cancel,
-                MsgKind::Cancel => item.cancel && item.terminal.is_none(),
+                MsgKind::Cancel => {
+                    item.cancel
+                        && (item.terminal.is_none() || browser::contains(&tx, role, request)?)
+                }
                 MsgKind::Report => item.state == "terminal",
             };
             if !fenced
@@ -1030,6 +1093,11 @@ impl Store {
         let kind = plan.kind;
         let (payload, link, deadline) = {
             let (item, link) = guard_item(&tx, role, request)?;
+            // The generic peering driver has no current runtime/browser custody.
+            // A retained completion is not a lease for later report transmission.
+            if kind == MsgKind::Report && browser::guard(&tx, role, request)? {
+                return Err(Error::Unavailable);
+            }
             check_witness(&tx, &link.witness, None, now.unix_s)?;
             let corr = match kind {
                 MsgKind::Request => request.to_owned(),
@@ -1053,7 +1121,10 @@ impl Store {
                 MsgKind::Request if item.state == "admitted" && !item.cancel => {
                     item.body.clone().ok_or(Error::Denied)?
                 }
-                MsgKind::Cancel if item.cancel && item.terminal.is_none() => {
+                MsgKind::Cancel
+                    if item.cancel
+                        && (item.terminal.is_none() || browser::contains(&tx, role, request)?) =>
+                {
                     tuple(&skeleton(&item)?)?
                 }
                 MsgKind::Report if item.state == "terminal" => {
@@ -1391,7 +1462,19 @@ impl Store {
         consumer: Option<&Witness>,
         request: &str,
         authority_current: bool,
+        observe: impl FnMut(&Transaction<'_>) -> Result<WorkClock>,
+    ) -> Result<Value> {
+        self.work_router_assign_inner_browser(consumer, request, authority_current, observe, None)
+    }
+    fn work_router_assign_inner_browser(
+        &mut self,
+        consumer: Option<&Witness>,
+        request: &str,
+        authority_current: bool,
         mut observe: impl FnMut(&Transaction<'_>) -> Result<WorkClock>,
+        mut browser_current: Option<
+            &mut dyn FnMut() -> Result<coglet_runtime::browser_work::BrowserExecutionReadiness>,
+        >,
     ) -> Result<Value> {
         // ONE writer owns the exact link/item, current Authority, peering and
         // assignment mutation. Separate disclosure/read transactions allow an
@@ -1400,11 +1483,16 @@ impl Store {
             .db
             .transaction_with_behavior(TransactionBehavior::Immediate)?;
         let (item, link) = guard_item(&tx, WorkRole::Executor, request)?;
+        let browser_work = browser::guard(&tx, WorkRole::Executor, request)?;
         if consumer.is_some() && link.private.is_some() {
             return Err(Error::Denied);
         }
         let now = observe(&tx)?;
         now.logical_us.ok_or(Error::DeadlineExceeded)?;
+        if browser_work {
+            let readiness = browser_current.as_mut().ok_or(Error::Unavailable)?()?;
+            browser::check_readiness(&tx, WorkRole::Executor, request, &readiness, &now)?;
+        }
         check_witness(&tx, &link.witness, consumer, now.unix_s)?;
         crate::peering::authorize_disclosure_in(
             &tx,
@@ -1419,6 +1507,10 @@ impl Store {
             return Err(Error::DeadlineExceeded);
         }
         check_witness(&tx, &link.witness, consumer, fresh.unix_s)?;
+        if browser_work {
+            let readiness = browser_current.as_mut().ok_or(Error::Unavailable)?()?;
+            browser::check_readiness(&tx, WorkRole::Executor, request, &readiness, &fresh)?;
+        }
         if item.cancel
             || !matches!(item.state.as_str(), "claimed" | "assigned")
             || fresh.logical_us.ok_or(Error::DeadlineExceeded)? >= item.local_deadline
@@ -1498,7 +1590,12 @@ fn admit_request_tx(
     request: &Value,
     now: &WorkClock,
 ) -> Result<(WorkReceipt, bool)> {
-    intent_contract::validate_payload("intent.request", request)?;
+    // Shape check only: selected per-link catalog below decides interpretation.
+    intent_contract::validate_payload_at_pin(
+        coglet_types_current::browser_work::INTENT_PIN,
+        "intent.request",
+        request,
+    )?;
     let id = field(request, "request")?.to_owned();
     let (owner, executor) = (field(request, "owner")?, field(request, "executor")?);
     let deadline = num(request, "deadline")?;
@@ -1512,6 +1609,7 @@ fn admit_request_tx(
         .optional()?
         .ok_or(Error::Denied)?;
     let link = load_link(tx, &link_id)?;
+    browser::validate(tx, &link_id, "intent.request", request)?;
     check_witness(tx, &link.witness, Some(w), now.unix_s)?;
     let d = digest(request)?;
     if let Some(old) = load_item(tx, WorkRole::Origin, &id)? {
@@ -1536,6 +1634,7 @@ fn admit_request_tx(
         return Err(Error::Full);
     }
     let wd = link.witness.digest()?;
+    browser::retain(tx, WorkRole::Origin, &link_id, request)?;
     tx.execute(
         "INSERT INTO work_router_items(role,request,link,digest,body,state,witness_digest,deadline,local_deadline)
          VALUES('origin',?1,?2,?3,?4,'admitted',?5,?6,?6)",
@@ -1572,6 +1671,18 @@ fn cancel_tx(
         return Err(Error::Denied);
     }
     if !item.live() {
+        if browser::contains(tx, WorkRole::Origin, &id)? && !item.cancel {
+            // Preserve terminal evidence, but fence any report not yet exposed.
+            tx.execute(
+                "UPDATE work_router_items SET cancel=1 WHERE role='origin' AND request=?1",
+                [&id],
+            )?;
+            audit(
+                tx,
+                json!({"method":"work_router.cancel","request":id,"outcome":"terminal_publication_fenced"}),
+            )?;
+            return Ok((item.state, true));
+        }
         return Ok((item.state, false));
     }
     tx.execute(
@@ -1598,6 +1709,15 @@ fn complete_tx(
     report: &Value,
     now: &WorkClock,
 ) -> Result<(String, bool)> {
+    complete_browser_tx(tx, w, report, now, None)
+}
+fn complete_browser_tx(
+    tx: &Transaction<'_>,
+    w: &Witness,
+    report: &Value,
+    now: &WorkClock,
+    readiness: Option<&coglet_runtime::browser_work::BrowserExecutionReadiness>,
+) -> Result<(String, bool)> {
     intent_contract::validate_payload("intent.complete", report)?;
     let id = field(report, "request")?.to_owned();
     let status = field(report, "status")?.to_owned();
@@ -1613,6 +1733,18 @@ fn complete_tx(
             return Ok(("terminal".into(), true));
         }
         return Err(Error::Conflict(0));
+    }
+    if browser::guard(tx, WorkRole::Executor, &id)? {
+        browser::check_work_readiness(
+            tx,
+            WorkRole::Executor,
+            &id,
+            readiness.ok_or(Error::Unavailable)?,
+            now,
+        )?;
+        if status == "succeeded" {
+            browser::check_joined(tx, WorkRole::Executor, &id, report)?;
+        }
     }
     if item.state != "assigned" || tuple(&skeleton(&item)?)? != tuple(report)? {
         return Err(Error::Denied);
@@ -1683,7 +1815,12 @@ fn apply_inner(tx: &Transaction<'_>, s: &StagedItem) -> Result<Ingested> {
         CAP_REPORT => WorkRole::Origin,
         _ => return Err(Error::Denied),
     };
-    intent_contract::validate_payload(&s.capability, &s.payload)?;
+    // Structural union validation is not catalog negotiation. Exact link pin is checked below.
+    intent_contract::validate_payload_at_pin(
+        coglet_types_current::browser_work::INTENT_PIN,
+        &s.capability,
+        &s.payload,
+    )?;
     let request = field(&s.payload, "request")?.to_owned();
     let (owner, executor) = (field(&s.payload, "owner")?, field(&s.payload, "executor")?);
     // Exact link by every identity the wire asserted (peering already verified
@@ -1718,6 +1855,15 @@ fn apply_inner(tx: &Transaction<'_>, s: &StagedItem) -> Result<Ingested> {
         }
     }
     let (link_id, link) = matched.ok_or(Error::Denied)?;
+    browser::validate(tx, &link_id, &s.capability, &s.payload).map_err(|e| {
+        // Remote missing installation is a bounded semantic refusal, not a local
+        // receipt-write failure which would retain a poison inbox head forever.
+        if matches!(e, Error::Unavailable) {
+            Error::Denied
+        } else {
+            e
+        }
+    })?;
     let wd = link.witness.digest()?;
     match s.capability.as_str() {
         CAP_REQUEST => {
@@ -1738,6 +1884,7 @@ fn apply_inner(tx: &Transaction<'_>, s: &StagedItem) -> Result<Ingested> {
                 .checked_add_signed(link.clock_offset)
                 .filter(|d| *d > 0)
                 .ok_or(Error::DeadlineExceeded)?;
+            browser::retain(tx, role, &link_id, &s.payload)?;
             tx.execute(
                 "INSERT INTO work_router_items(role,request,link,digest,body,state,witness_digest,deadline,local_deadline)
                  VALUES('executor',?1,?2,?3,?4,'claimed',?5,?6,?7)",
@@ -1754,7 +1901,7 @@ fn apply_inner(tx: &Transaction<'_>, s: &StagedItem) -> Result<Ingested> {
             if item.link != link_id || tuple(&skeleton(&item)?)? != s.payload {
                 return Err(Error::Denied);
             }
-            if item.live() {
+            if item.live() || browser::contains(tx, role, &request)? {
                 tx.execute(
                     "UPDATE work_router_items SET cancel=1 WHERE role='executor' AND request=?1",
                     [&request],
@@ -1772,6 +1919,11 @@ fn apply_inner(tx: &Transaction<'_>, s: &StagedItem) -> Result<Ingested> {
                 return Err(Error::Denied);
             }
             let status = field(&s.payload, "status")?;
+            if browser::guard(tx, role, &request)? && status == "succeeded" {
+                // A peer summary alone is never evidence. Only an opaque local
+                // runtime receipt import can establish this immutable join.
+                browser::check_joined(tx, role, &request, &s.payload)?;
+            }
             let terminal = is_terminal_status(status);
             if terminal && item.terminal.is_none() {
                 set_terminal(tx, role, &request, &s.payload, true)?;

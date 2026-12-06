@@ -48,6 +48,8 @@ public struct RealtimePCMEncoder {
     private var completed: Int64 = 0
     private var generation = UUID()
     public init(device: any FacePlaybackDevice) { self.device = device }
+    /// Remains active until the native dataPlayedBack callback or a flush.
+    public var hasPendingAudio: Bool { scheduled > completed }
     public var renderedFrames: Int64 { min(scheduled, max(completed, max(0, device.renderedFrames))) }
     public func sample() { onRendered?(renderedFrames) }
     public func schedule(_ frame: PCMFrame, completion: @escaping @MainActor () -> Void) throws {

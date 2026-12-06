@@ -147,26 +147,26 @@
             "kind": {
               "const": "applescript"
             },
-            "script": {
+            "target_bundle_id": {
+              "$ref": "#/$defs/macos-bundle-id"
+            },
+            "template_id": {
               "allOf": [
                 {
                   "type": "string"
                 },
                 {
-                  "maxLength": 8192,
+                  "maxLength": 128,
                   "minLength": 1,
                   "type": "string"
                 }
               ]
-            },
-            "target_bundle_id": {
-              "$ref": "#/$defs/macos-bundle-id"
             }
           },
           "required": [
             "kind",
             "target_bundle_id",
-            "script"
+            "template_id"
           ],
           "type": "object"
         },

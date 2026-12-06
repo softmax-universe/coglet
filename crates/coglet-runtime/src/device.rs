@@ -4,10 +4,9 @@
 mod device_adapters;
 use crate::output_lease::OutputGate;
 use crate::policy_local::ProducerProfile;
-use crate::{
-    ContractProfile, DurableStore, Result, RuntimeService, admit_manifest_with_profile, digest,
-    validate,
-};
+use crate::{ContractProfile, DurableStore, Result, RuntimeService, digest, validate};
+#[path = "browser_registration.rs"]
+mod browser_registration;
 use device_adapters::validate_adapters;
 #[path = "code_recovery.rs"]
 mod code_recovery;
@@ -154,16 +153,35 @@ pub struct TargetPin {
 pub struct TrustedExtensionCatalogPin {
     pub json: String,
     pub sha256: String,
+    /// Optional explicit flat composition. Every artifact keeps its own exact
+    /// authenticated operation pin. This installs schemas, never any grants.
+    #[serde(default)]
+    pub additional: Vec<TrustedExtensionCatalogPin>,
 }
 
 impl TargetPin {
     fn extension_catalog(&self) -> Result<crate::TrustedExtensionCatalog> {
         match &self.trusted_extension_catalog {
-            Some(pin) => crate::TrustedExtensionCatalog::from_pinned_bytes_with_profile(
-                pin.json.as_bytes(),
-                &pin.sha256,
-                self.contract_profile,
-            ),
+            Some(pin) => {
+                if pin.additional.len() > 7
+                    || pin.additional.iter().any(|p| !p.additional.is_empty())
+                {
+                    return Err(
+                        "invalid_argument: catalog composition must be flat and bounded".into(),
+                    );
+                }
+                let catalogs = std::iter::once(pin)
+                    .chain(pin.additional.iter())
+                    .map(|p| {
+                        crate::TrustedExtensionCatalog::from_pinned_bytes_with_profile(
+                            p.json.as_bytes(),
+                            &p.sha256,
+                            self.contract_profile,
+                        )
+                    })
+                    .collect::<Result<Vec<_>>>()?;
+                crate::TrustedExtensionCatalog::compose(catalogs)
+            }
             None => Ok(crate::TrustedExtensionCatalog::without_artifact(
                 self.contract_profile,
             )),
@@ -942,12 +960,18 @@ impl DeviceHandler {
 
     fn admit_target_manifest(&self, coglet: &str, setup: &Value) -> Result<()> {
         self.check_setup_profile(coglet, setup)?;
-        admit_manifest_with_profile(
+        crate::admission::admit_manifest_typed(
             &setup["manifest"],
             &self.inner.config.catalog,
             self.effective_grants(coglet)?,
             self.pin(coglet)?.contract_profile,
         )
+        .map_err(|error| match error {
+            crate::admission::ManifestAdmissionError::PermissionDenied(_) => {
+                "permission_denied".into()
+            }
+            crate::admission::ManifestAdmissionError::Invalid(reason) => reason,
+        })
     }
 
     fn open_service(&self, coglet: &str, setup: &Value) -> Result<Arc<Mutex<RuntimeService>>> {

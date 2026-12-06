@@ -1,6 +1,7 @@
 //! Deterministic CBOR (RFC 8949 §4.2.1 core deterministic, spec/conventions.md profile)
 //! runtime plus a fail-closed validator for the generated schema IR.
 
+pub mod browser_work;
 mod generated;
 pub mod sealed;
 pub mod staged_read;

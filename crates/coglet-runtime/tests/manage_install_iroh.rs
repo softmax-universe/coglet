@@ -327,6 +327,7 @@ async fn patch_install_status_successor_reopen_and_start(
             target.trusted_extension_catalog = Some(coglet_runtime::TrustedExtensionCatalogPin {
                 json: raw.into(),
                 sha256: hash(raw.as_bytes()),
+                additional: Vec::new(),
             });
         }
         configured

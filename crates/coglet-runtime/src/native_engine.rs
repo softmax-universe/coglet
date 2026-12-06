@@ -267,6 +267,10 @@ pub(super) fn engine_failure(error: coglet_engine::Error) -> Value {
 }
 
 #[cfg(test)]
+#[path = "browser_guest_wasi_tests.rs"]
+mod browser_guest_wasi_tests;
+
+#[cfg(test)]
 #[path = "native_expiry_tests.rs"]
 mod expiry;
 

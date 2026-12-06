@@ -90,6 +90,38 @@ pub enum ManageError {
     #[error(transparent)]
     Transport(#[from] TransportError),
 }
+// Unknown methods have no parameter schema. Validate the common envelope and
+// profile map instead, preserving reset semantics for malformed/extra fields.
+fn validate_unknown_envelope(request: &Value) -> Result<(), TransportError> {
+    let fields = request.as_object().ok_or_else(|| error("request map"))?;
+    if fields.keys().any(|key| {
+        !matches!(
+            key.as_str(),
+            "method" | "target" | "correlation_id" | "timeout_ms" | "params" | "context"
+        )
+    }) {
+        return Err(error("unknown request field"));
+    }
+    for (field, rule) in [
+        ("method", "method-name"),
+        ("target", "hub-target"),
+        ("correlation_id", "correlation-id"),
+        ("timeout_ms", "hub-timeout"),
+        ("params", "profile-map"),
+    ] {
+        validate(
+            rule,
+            fields
+                .get(field)
+                .ok_or_else(|| error("missing request field"))?,
+        )?;
+    }
+    if let Some(context) = fields.get("context") {
+        validate("hub-context", context)?;
+    }
+    Ok(())
+}
+
 fn error(e: impl std::fmt::Display) -> TransportError {
     TransportError(e.to_string())
 }
@@ -1141,6 +1173,37 @@ impl Session {
             let received = Instant::now();
             let invocation = Arc::new(());
             let arrival_version = self.selected.load(Ordering::Acquire);
+            // Classify unknown/expired names before method-specific schema
+            // validation. Only a closed, well-framed envelope may receive a
+            // correlated refusal; it is never passed to an operation handler.
+            let unknown_method = request["method"].as_str().is_some_and(|method| {
+                crate::manage_names::canonical_method(method, (self.clock)())
+                    .map_or(true, |name| validate("hub-method", &json!(name)).is_err())
+            });
+            if unknown_method {
+                validate_unknown_envelope(&request)?;
+                let bytes = serde_json::to_vec(&request).map_err(error)?.len() * 2;
+                // A complete envelope is classified bulk work even while FIN
+                // is outstanding. Never retain the two provisional slots for
+                // a caller-controlled operation timeout and starve control RPCs.
+                let _permit = classification
+                    .admit(request["method"].as_str().unwrap(), bytes)
+                    .map_err(error)?;
+                let duration = Duration::from_millis(request["timeout_ms"].as_u64().unwrap());
+                timeout_at(received + duration, async {
+                    if recv.read(&mut [0]).await.map_err(error)?.is_some() {
+                        return Err(error("trailing request"));
+                    }
+                    write_frame(send, &failure(&request, "invalid_argument"))
+                        .await
+                        .map_err(error)?;
+                    send.finish().map_err(error)?;
+                    Ok::<_, TransportError>(())
+                })
+                .await
+                .map_err(error)??;
+                return Ok(());
+            }
             let request = self.canonical_request(request)?;
             // An otherwise-valid patch envelope exceeding the encoded cap has
             // a normative typed refusal, not a malformed-stream reset. Validate

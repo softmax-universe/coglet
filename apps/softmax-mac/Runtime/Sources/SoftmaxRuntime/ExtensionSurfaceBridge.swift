@@ -10,6 +10,7 @@ public enum ExtensionSurfaceFailure: Swift.Error, Sendable {
     case unsupported
     case notFound
     case cancelled
+    case deadlineExceeded
     case unavailable
 
     func nativeError() -> NativeSurfaceError {
@@ -21,6 +22,7 @@ public enum ExtensionSurfaceFailure: Swift.Error, Sendable {
         case .unsupported: return NativeSurfaceError("unsupported")
         case .notFound: return NativeSurfaceError("not_found")
         case .cancelled: return NativeSurfaceError("cancelled")
+        case .deadlineExceeded: return NativeSurfaceError("deadline_exceeded")
         case .unavailable: return NativeSurfaceError("unavailable")
         }
     }
@@ -41,6 +43,13 @@ public protocol ExtensionSurfaceHandler: AnyObject, Sendable {
     func attachEvents(_ emit: (@Sendable (String, CBORValue) -> Void)?) async
     func acquireResource(owner: String) async throws
     func releaseResource(owner: String) async
+}
+
+/// For actions that can wait for a person or enter a sequence of native effects,
+/// recheck the original ticket and grant at the effect boundary.
+public protocol ExtensionSurfaceAuthorizedHandler: ExtensionSurfaceHandler {
+    func performAuthorizedAction(operation: String, args: CBORValue, owner: String, actionID: String,
+                                 authorized: @escaping @Sendable () -> Bool) async throws -> CBORValue
 }
 
 /// Thread-safe action/read/event custody mailbox for a single extension surface
@@ -207,8 +216,16 @@ public final class ExtensionSurfaceMailbox: @unchecked Sendable {
                     self.finish(ticket, result: .failed(NativeSurfaceError("cancelled")))
                     return
                 }
-                let value = try await handler.performAction(operation: ticket.operation, args: ticket.args,
+                let value: CBORValue
+                if let scoped = handler as? any ExtensionSurfaceAuthorizedHandler {
+                    value = try await scoped.performAuthorizedAction(operation: ticket.operation, args: ticket.args,
+                        owner: ticket.owner, actionID: ticket.id, authorized: { [weak self] in
+                            self?.authorize(ticket) == true
+                        })
+                } else {
+                    value = try await handler.performAction(operation: ticket.operation, args: ticket.args,
                                                             owner: ticket.owner, actionID: ticket.id)
+                }
                 result = .succeeded(value)
             } catch {
                 result = .failed(Self.failure(error))
