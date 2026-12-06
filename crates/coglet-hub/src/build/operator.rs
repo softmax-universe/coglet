@@ -25,8 +25,6 @@ use std::{
 
 mod factory;
 pub use factory::PendingFactoryEvaluation;
-mod restore;
-pub use restore::{RetainedRestoreAuthority, RetainedRestorePin};
 mod state_preservation;
 use state_preservation::check_review;
 pub use state_preservation::{PrivateStateDecision, PrivateStateReview};
@@ -703,12 +701,19 @@ impl OperatorAuthority {
         Ok(())
     }
     fn check_manifest(&self, admission: &coglet_runtime::InstalledManifestAdmission) -> Result<()> {
-        restore::check_manifest_scope(
-            admission,
-            &self.build,
-            &self.pin.actor,
-            self.pin.ticket.as_ref(),
-        )
+        let basis = admission.basis();
+        let scope = &self.build.scope;
+        if scope.base.as_deref() != Some(basis.tree())
+            || scope.coglet != basis.target()
+            || scope.candidate != admission.tree()
+            || &self.build.files != admission.files()
+            || basis.reader().actor != self.pin.actor
+            || basis.reader().ticket.as_deref()
+                != self.pin.ticket.as_ref().map(|t| t.ticket_id.as_str())
+        {
+            return Err(Error::Denied);
+        }
+        Ok(())
     }
     pub fn report(&self) -> &GateReport {
         &self.report

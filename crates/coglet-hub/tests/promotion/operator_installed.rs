@@ -234,7 +234,7 @@ async fn exercise_control(
     });
     let mut store = Store::open(root.join("kernel.db")).unwrap();
     let epoch = Arc::new(AuthorityEpoch::open(&mut store, "optimizer").unwrap());
-    let (boot, start) = coglet_runtime::supervisor_clock_sample().unwrap();
+    let start = std::time::Instant::now();
     let world_clock = world.is_some();
     let operator = Operator::new(
         OperatorPin {
@@ -252,14 +252,7 @@ async fn exercise_control(
         },
         SigningKey::from_bytes(&[67; 32]).verifying_key(),
         epoch,
-        Arc::new(move || {
-            if !world_clock { return Ok(100); }
-            // ORIGINAL OS-domain anchor survives receiver lifecycles in this
-            // live embedding; never reconstruct the Operator from reports.
-            let (current, micros) = coglet_runtime::supervisor_clock_sample().map_err(|_| coglet_hub::Error::Denied)?;
-            if current != boot { return Err(coglet_hub::Error::Denied); }
-            100u64.checked_add(micros.checked_sub(start).ok_or(coglet_hub::Error::Denied)? / 1000).ok_or(coglet_hub::Error::Denied)
-        }),
+        Arc::new(move || Ok(100 + if world_clock { u64::try_from(start.elapsed().as_millis()).map_err(|_| coglet_hub::Error::Denied)? } else { 0 })),
     )
     .unwrap();
     let (peer, _remote) = tokio::net::UnixStream::pair().unwrap();

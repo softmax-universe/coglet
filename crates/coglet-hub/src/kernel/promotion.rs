@@ -33,8 +33,6 @@ pub use admission::{
     TicketLink, TicketRules,
 };
 pub use supervisor_clock::SupervisorTime;
-/// One consumed, Kernel-owned restore key invocation; not a signing authority.
-pub type RestoreSignOnce<'a> = Box<dyn FnOnce(&iroh::SecretKey) -> Result<()> + 'a>;
 
 impl crate::Kernel {
     /// Trusted-local Optimizer revocation: serialize with dispatch's existing

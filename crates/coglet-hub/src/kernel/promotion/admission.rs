@@ -56,16 +56,8 @@ pub trait PromotionAuthority: GateAuthority + Send + Sync {
         proposal_request_id: &str,
         approval_ref: &str,
     ) -> Result<()>;
-    /// Immutable receiver-created NEW-effect witness. Check its currentness
-    /// outside all Store/Kernel locks; unsupported authorities fail closed.
-    fn installed_manifest(
-        &self,
-        _binding: &GateBinding,
-    ) -> Result<Arc<coglet_runtime::InstalledManifestAdmission>> {
-        Err(Error::Denied)
-    }
-    /// Verify immutable code/state bindings without receiver I/O. Data undo is
-    /// not implemented; historical receipt checks need no live old receiver.
+    /// Independently verify current capability grants, candidate manifest and
+    /// code/state restoration compatibility. Data rollback is not implemented.
     fn compatibility(&self, binding: &GateBinding, built: &BuiltCandidate) -> Result<()>;
     /// Verify the resulting tree's ABI, manifest and exact authenticated build
     /// provenance against the selected executable policy. No permissive default.
@@ -95,22 +87,6 @@ pub trait PromotionAuthority: GateAuthority + Send + Sync {
 /// callback must be bounded. A failed or abandoned call is never retried.
 pub trait PromotionBoundary: Send + Sync {
     fn prepare(&self, binding: &GateBinding, generation: u64) -> Result<BoundaryIntent>;
-    /// Consume exactly one key-use callback in Kernel's checked signing writer,
-    /// not arbitrary signed bytes. No Store/receiver I/O inside `sign`.
-    /// ```compile_fail
-    /// let sign: coglet_hub::kernel::promotion::RestoreSignOnce<'_> = Box::new(|_| Ok(()));
-    /// let key = iroh::SecretKey::generate();
-    /// sign(&key).unwrap();
-    /// sign(&key).unwrap(); // a failed first signature cannot be retried
-    /// ```
-    fn prepare_restore(
-        &self,
-        _binding: &GateBinding,
-        _generation: u64,
-        _sign: super::RestoreSignOnce<'_>,
-    ) -> Result<()> {
-        Err(Error::Denied)
-    }
 }
 #[derive(Clone, Debug, Serialize, Deserialize, PartialEq, Eq)]
 #[serde(deny_unknown_fields)]
