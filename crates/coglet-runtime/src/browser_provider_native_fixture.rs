@@ -4,6 +4,9 @@ use super::*;
 use std::{net::TcpListener, process::Command, sync::mpsc, thread};
 
 impl NativeBrowserProviderWriter<'_> {
+    pub(crate) fn test_replace_request_pin(&mut self, request: String) {
+        self.identity.request = request;
+    }
     pub(crate) fn test_ciphertext_written(&self) -> usize {
         self.connection.inner.as_ref().unwrap().ciphertext_written
     }
@@ -126,9 +129,9 @@ pub(crate) fn pair(provider: &str) -> (NativeBrowserProviderConnection, Peer) {
         )));
         stream.write_all(format!("HTTP/1.1 101 Switching Protocols\r\nUpgrade: websocket\r\nConnection: Upgrade\r\nSec-WebSocket-Accept: {accept}\r\n\r\n").as_bytes()).unwrap();
         let call = if server_provider == "openai" {
-            serde_json::json!({"type":"response.function_call_arguments.done","name":"face.do","call_id":"fixture-original-call","arguments":"{}"})
+            serde_json::json!({"type":"response.function_call_arguments.done","name":"face.do","call_id":"fixture-original-call","arguments":"{\"app\":\"browser\",\"request\":\"open https://example.com/\"}"})
         } else {
-            serde_json::json!({"toolCall":{"functionCalls":[{"id":"fixture-original-call","name":"face.do","args":{}}]}})
+            serde_json::json!({"toolCall":{"functionCalls":[{"id":"fixture-original-call","name":"face.do","args":{"app":"browser","request":"open https://example.com/"}}]}})
         };
         let payload = serde_json::to_vec(&call).unwrap();
         let mut frame = vec![0x81, 126];

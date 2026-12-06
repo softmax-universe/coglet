@@ -242,12 +242,41 @@ The explicitly selected `browser-provider-native` feature provides
 WebSocket session from its initial authenticated upgrade; it cannot adopt a
 Foundation connection or transfer a call to a successor connection. It validates
 platform TLS trust, the fixed provider host/path, and WebSocket upgrade acceptance;
-redirects/extensions are refused. `bind_original_call` accepts only a `face.do`
-call observed on that authenticated connection and returns an exclusive opaque
-`NativeBrowserProviderWriter`. It is provenance, not disclosure permission, and
-is not yet the installed local-native-call/work mapping. That exact mapping and
-the actual current DeviceHandler owner/delegation guards remain mandatory
-activation prerequisites; runtime-instance checks alone do not supply them.
+redirects/extensions are refused. `take_original_call` consumes an opaque,
+non-cloneable TLS observation with exact browser arguments and a fresh local call
+ID. `admit_native_browser_provider_call` constructs the `speech.work_intent` from
+those authenticated bytes and commits its bounded metadata association in the
+SAME WAL frame as ordinary authenticated speech ingress; existing speech/private
+admission guards still apply. An already-emitted call cannot acquire a
+retrospective association. `bind_native_browser_provider_request` consumes that
+receipt and verifies the original owner/executor/request, turn/call/work epoch,
+argument digest, correlation and original speech source/epoch. Only its opaque
+exact-request proof can enter `bind_original_call` on the SAME connection.
+
+The native writer compares that immutable original proof against the CURRENT
+attempt identity carried by `BrowserProviderWritePermit` before each write, not
+just the separately approved provider destination. Concurrent calls with equal
+arguments/destination metadata cannot substitute request identities. Consumed
+calls retain bounded tombstones; restart cannot revive the runtime association.
+These APIs provide provenance, not execution/disclosure consent.
+`DeviceHandler::poll_native_browser_provider_result` composes the actual current
+owner/executor runtime locks with `Authority::browser_delegation_boundary`: both
+exact signed execution delegations are held in one SQL writer transaction through
+the nonblocking poll, independently of the browser-private request grants. It
+checks the executor's original authenticated installed registration/code/history,
+request grant and binding again under those locks. The native syscall resamples
+the original durable supervisor microsecond clock (never the authority's Unix
+seconds), current disclosure/result/speech checks, kill state and the guarded
+current-delegation/executor gate immediately before TCP progress. Bare
+`RuntimeService::poll_browser_provider_result` supplies no DeviceHandler boundary
+and cannot publish through the native writer. Pending drops the SQL/runtime locks;
+readiness creates no lease. Any refusal aborts the retained ciphertext/socket.
+
+This composition is not installed/native orchestration qualification. Component
+fixtures stage explicit ABI request/result actions after real ingress and use an
+explicit stand-in device callback; their passes do NOT qualify the signed
+DeviceHandler-to-native-writer join. That joined race matrix and independent
+security approval remain activation prerequisites.
 
 The native writer retains bounded TLS ciphertext only inside that exclusive
 borrow. Every ciphertext syscall requires the non-constructible poll-scoped

@@ -13,6 +13,63 @@ fn denied() -> String {
 }
 
 impl RuntimeService {
+    #[cfg(all(unix, feature = "browser-provider-native"))]
+    pub(crate) fn browser_provider_owner_guard(
+        &self,
+        attempt: &BrowserProviderAttempt,
+    ) -> Result<(String, crate::browser_work::BrowserProviderPollIdentity)> {
+        self.require_managed_running()?;
+        if self.code_pending() {
+            return Err(denied());
+        }
+        let d = self
+            .state
+            .dispatches
+            .get(&attempt.original.0.request)
+            .ok_or_else(denied)?;
+        let owner = d.intent["args"]["owner"].as_str().ok_or_else(denied)?;
+        if self.state.runtime.manifest["id"] != owner {
+            return Err(denied());
+        }
+        Ok((
+            owner.into(),
+            crate::browser_work::BrowserProviderPollIdentity {
+                instance: self.policy_instance.clone().ok_or_else(denied)?,
+                request: attempt.original.0.request.clone(),
+                request_digest: digest(&cbor(&d.intent["args"])?),
+                correlation: d.intent["correlation_id"]
+                    .as_str()
+                    .ok_or_else(denied)?
+                    .into(),
+                origin: d.browser_origin.clone().ok_or_else(denied)?,
+                destination: attempt.destination.clone(),
+            },
+        ))
+    }
+
+    #[cfg(all(unix, feature = "browser-provider-native"))]
+    pub(crate) fn browser_provider_executor_guard(
+        &self,
+        identity: &crate::browser_work::BrowserProviderPollIdentity,
+        now: u64,
+    ) -> Result<crate::browser_work::RegistrationPin> {
+        let w = self
+            .state
+            .browser_custody
+            .work
+            .get(&identity.request)
+            .ok_or_else(denied)?;
+        if w.fenced
+            || w.request_digest != identity.request_digest
+            || w.correlation != identity.correlation
+            || w.registration.binding != identity.origin.binding
+            || !self.browser_private_receipt_allowed(w, "browser.keep", &json!({}), now)
+        {
+            return Err(denied());
+        }
+        Ok(w.registration.clone())
+    }
+
     /// Trusted-local administrator consent for the exact original request and
     /// independently authenticated provider connection. Config/receipts do not
     /// call this API. It grants no execution, operation or browser enrollment.
@@ -189,6 +246,19 @@ impl RuntimeService {
         now: u64,
         cx: &mut Context<'_>,
     ) -> Result<Poll<std::io::Result<bool>>> {
+        self.poll_browser_provider_result_with_boundary(speech, attempt, writer, now, cx, None)
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    pub(crate) fn poll_browser_provider_result_with_boundary(
+        &mut self,
+        speech: &SurfaceSession,
+        attempt: &mut BrowserProviderAttempt,
+        writer: &mut impl BrowserProviderWriter,
+        now: u64,
+        cx: &mut Context<'_>,
+        boundary: Option<&dyn Fn(u64) -> Result<()>>,
+    ) -> Result<Poll<std::io::Result<bool>>> {
         let a = &attempt.original.0;
         let checked = (|| {
             if attempt.finished()
@@ -208,7 +278,26 @@ impl RuntimeService {
             writer.abort();
             return Err(error);
         }
-        let mut permit = crate::browser_work::BrowserProviderWritePermit { _runtime: self };
+        let original = self.state.dispatches.get(&a.request).ok_or_else(denied)?;
+        let identity = crate::browser_work::BrowserProviderPollIdentity {
+            instance: a.instance.clone(),
+            request: a.request.clone(),
+            request_digest: digest(&cbor(&original.intent["args"])?),
+            correlation: original.intent["correlation_id"]
+                .as_str()
+                .ok_or_else(denied)?
+                .into(),
+            origin: original.browser_origin.clone().ok_or_else(denied)?,
+            destination: attempt.destination.clone(),
+        };
+        let mut permit = crate::browser_work::BrowserProviderWritePermit {
+            _runtime: self,
+            identity,
+            speech,
+            action: &a.action,
+            public_failure: attempt.public_failure,
+            boundary,
+        };
         match writer.poll_write(&mut permit, cx, &attempt.frames[attempt.written..]) {
             Poll::Pending => Ok(Poll::Pending),
             Poll::Ready(Ok(n)) if n > 0 && n <= attempt.frames.len() - attempt.written => {
@@ -226,6 +315,25 @@ impl RuntimeService {
                 }))))
             }
         }
+    }
+}
+
+#[cfg(all(unix, feature = "browser-provider-native"))]
+impl crate::browser_work::BrowserProviderWritePermit<'_> {
+    pub(crate) fn recheck_native_boundary(&self) -> Result<()> {
+        // Authority clocks are Unix seconds. Never reinterpret them as runtime
+        // microseconds: sample the original established supervisor mapping.
+        let now = self._runtime.supervised_clock_mapping()?.0;
+        self.boundary.ok_or_else(denied)?(now)?;
+        if !self.public_failure {
+            self._runtime.check_browser_provider_disclosure(
+                &self.identity.request,
+                &self.identity.destination,
+                now,
+            )?;
+        }
+        self._runtime
+            .check_browser_result(self.speech, &self.identity.request, self.action, now)
     }
 }
 

@@ -9,7 +9,7 @@ use base64::{Engine as _, engine::general_purpose::STANDARD};
 use rustls::{ClientConfig, ClientConnection};
 use sha1::{Digest as _, Sha1};
 use std::{
-    collections::BTreeSet,
+    collections::{BTreeMap, BTreeSet},
     io::{self, Read, Write},
     net::{Shutdown, TcpStream, ToSocketAddrs},
     sync::Arc,
@@ -48,6 +48,22 @@ fn quoted(s: &str) -> String {
         .collect()
 }
 
+/// Authenticated original TLS observation. Cannot be forged, cloned, serialized,
+/// or rebound to another provider connection. Its call ID is receiver-generated.
+/// ```compile_fail
+/// use coglet_runtime::NativeBrowserOriginalCall;
+/// fn duplicate(call: NativeBrowserOriginalCall) { let _ = call.clone(); }
+/// ```
+pub struct NativeBrowserOriginalCall {
+    pub(crate) destination: BrowserProviderDestination,
+    pub(crate) arguments: serde_json::Value,
+    pub(crate) local_call: String,
+}
+impl NativeBrowserOriginalCall {
+    pub fn call(&self) -> &str {
+        &self.local_call
+    }
+}
 /// Sole socket/TLS owner. Not Clone, serializable, reopenable or Debug.
 /// A connection incarnation and its observed calls are never reused on restart.
 /// Credentials are used only for the initial upgrade and never retained here.
@@ -58,8 +74,9 @@ pub struct NativeBrowserProviderConnection {
     session: String,
     incarnation: String,
     input: Vec<u8>,
-    calls: BTreeSet<String>,
+    calls: BTreeMap<String, NativeBrowserOriginalCall>,
     bound: BTreeSet<String>,
+    issued: BTreeSet<String>,
 }
 struct Inner {
     tls: ClientConnection,
@@ -194,8 +211,9 @@ impl NativeBrowserProviderConnection {
             session: session.into(),
             incarnation: hex::encode(random()?),
             input: Vec::new(),
-            calls: BTreeSet::new(),
+            calls: BTreeMap::new(),
             bound: BTreeSet::new(),
+            issued: BTreeSet::new(),
         })
     }
     /// Readiness-only users may wait for readability/writability externally;
@@ -267,51 +285,91 @@ impl NativeBrowserProviderConnection {
             && value["type"] == "response.function_call_arguments.done"
             && value["name"] == "face.do"
         {
-            observed.push(value["call_id"].as_str().ok_or_else(failure)?.to_owned());
+            let args: serde_json::Value =
+                serde_json::from_str(value["arguments"].as_str().ok_or_else(failure)?)
+                    .map_err(|_| failure())?;
+            observed.push((
+                value["call_id"].as_str().ok_or_else(failure)?.to_owned(),
+                args,
+            ));
         }
         if self.provider == "gemini"
             && let Some(calls) = value["toolCall"]["functionCalls"].as_array()
         {
             for call in calls {
                 if call["name"] == "face.do" {
-                    observed.push(call["id"].as_str().ok_or_else(failure)?.to_owned());
+                    observed.push((
+                        call["id"].as_str().ok_or_else(failure)?.to_owned(),
+                        call["args"].clone(),
+                    ));
                 }
             }
         }
-        for call in observed {
+        for (call, arguments) in observed {
             if !atom(&call)
-                || self.calls.len() >= 128
+                || self.calls.len() + self.bound.len() >= 128
                 || self.bound.contains(&call)
-                || !self.calls.insert(call)
+                || self.calls.contains_key(&call)
             {
                 return Err(failure());
             }
+            if arguments.as_object().is_none_or(|a| a.len() != 2)
+                || arguments["app"] != "browser"
+                || !arguments["request"]
+                    .as_str()
+                    .is_some_and(|s| coglet_types::browser_work::command_url(s).is_some())
+            {
+                return Err(failure());
+            }
+            let destination = BrowserProviderDestination {
+                provider: self.provider.clone(),
+                endpoint: self.endpoint.clone(),
+                session: self.session.clone(),
+                call: call.clone(),
+                connection: self.incarnation.clone(),
+            };
+            self.calls.insert(
+                call,
+                NativeBrowserOriginalCall {
+                    destination,
+                    arguments,
+                    local_call: hex::encode(random()?),
+                },
+            );
         }
         Ok(Some(text))
     }
-    /// Borrow the sole egress owner for an original face.do call observed on this
-    /// socket. This is provenance, NOT independent execution/disclosure consent.
-    /// Installed composition must bind the local native call to this same handle.
+    /// Consume the authenticated incoming call once, including exact arguments.
+    /// This handle must enter RuntimeService's authenticated ingress path.
+    pub fn take_original_call(&mut self, call: &str) -> io::Result<NativeBrowserOriginalCall> {
+        if self.inner.is_none() || self.bound.contains(call) {
+            return Err(failure());
+        }
+        let observed = self.calls.remove(call).ok_or_else(failure)?;
+        self.bound.insert(call.into());
+        Ok(observed)
+    }
+    /// Borrow the sole egress owner only with a runtime-minted exact-request
+    /// proof from this connection's ORIGINAL admitted call, never a raw call ID.
     pub fn bind_original_call(
         &mut self,
-        call: &str,
+        proof: super::browser_provider_ingress::NativeBrowserRequestProof,
     ) -> io::Result<NativeBrowserProviderWriter<'_>> {
         if self.inner.as_ref().is_none_or(|i| i.tls.wants_write())
-            || !self.calls.remove(call)
-            || !self.bound.insert(call.into())
+            || proof.identity.destination.provider != self.provider
+            || proof.identity.destination.endpoint != self.endpoint
+            || proof.identity.destination.session != self.session
+            || proof.identity.destination.connection != self.incarnation
+            || !self.bound.contains(&proof.identity.destination.call)
+            || !self.issued.insert(proof.identity.destination.call.clone())
         {
             return Err(failure());
         }
-        let destination = BrowserProviderDestination {
-            provider: self.provider.clone(),
-            endpoint: self.endpoint.clone(),
-            session: self.session.clone(),
-            call: call.into(),
-            connection: self.incarnation.clone(),
-        };
+        let destination = proof.identity.destination.clone();
         Ok(NativeBrowserProviderWriter {
             connection: self,
             destination,
+            identity: proof.identity,
             plaintext: None,
             complete: false,
         })
@@ -405,6 +463,7 @@ fn take_text(bytes: &mut Vec<u8>) -> io::Result<Option<String>> {
 pub struct NativeBrowserProviderWriter<'a> {
     connection: &'a mut NativeBrowserProviderConnection,
     destination: BrowserProviderDestination,
+    identity: crate::browser_work::BrowserProviderPollIdentity,
     plaintext: Option<(usize, [u8; 32])>,
     complete: bool,
 }
@@ -441,6 +500,7 @@ struct OneWrite<'a> {
     max: usize,
     blocked: bool,
     written: usize,
+    gate: &'a dyn Fn() -> io::Result<()>,
 }
 impl Write for OneWrite<'_> {
     fn write(&mut self, bytes: &[u8]) -> io::Result<usize> {
@@ -448,6 +508,7 @@ impl Write for OneWrite<'_> {
             return Err(io::ErrorKind::WouldBlock.into());
         }
         self.used = true;
+        (self.gate)()?;
         let result = self.socket.write(&bytes[..bytes.len().min(self.max)]);
         self.blocked = result
             .as_ref()
@@ -475,13 +536,17 @@ unsafe impl BrowserProviderWriter for NativeBrowserProviderWriter<'_> {
     }
     fn poll_write(
         &mut self,
-        _: &mut crate::browser_work::BrowserProviderWritePermit<'_>,
+        permit: &mut crate::browser_work::BrowserProviderWritePermit<'_>,
         cx: &mut Context<'_>,
         bytes: &[u8],
     ) -> Poll<io::Result<usize>> {
         use sha2::Digest as _;
         let result = (|| {
-            if self.complete || bytes.is_empty() || bytes.len() > 64_000 {
+            if self.identity != permit.identity
+                || self.complete
+                || bytes.is_empty()
+                || bytes.len() > 64_000
+            {
                 return Err(failure());
             }
             let fingerprint: [u8; 32] = sha2::Sha256::digest(bytes).into();
@@ -513,6 +578,7 @@ unsafe impl BrowserProviderWriter for NativeBrowserProviderWriter<'_> {
                 max,
                 blocked: false,
                 written: 0,
+                gate: &|| permit.recheck_native_boundary().map_err(|_| failure()),
             };
             let result = inner.tls.write_tls(&mut wire);
             #[cfg(test)]

@@ -1,19 +1,257 @@
 use super::*;
 use crate::execution::browser_provider_native::fixture::pair;
 
+// Component fixture: the request/result actions remain the explicit ABI fixture,
+// not compiled guest output. Stage them AFTER real authenticated ingress so the
+// production admission API cannot retrospectively attach an observed call.
+fn admitted(
+    provider: &str,
+) -> (
+    crate::NativeBrowserProviderConnection,
+    crate::execution::browser_provider_native::fixture::Peer,
+    ResultFixture,
+    crate::NativeBrowserCallReceipt,
+) {
+    let (mut connection, peer) = pair(provider);
+    assert!(connection.take_original_call("forged-call").is_err());
+    let call = connection
+        .take_original_call("fixture-original-call")
+        .unwrap();
+    assert!(
+        connection
+            .take_original_call("fixture-original-call")
+            .is_err()
+    );
+    let mut f = ResultFixture::new_with_call("succeeded", success(), true, call.call());
+    let actions = std::mem::take(&mut f.fixture.service.state.runtime.pending_actions);
+    let dispatches = std::mem::take(&mut f.fixture.service.state.dispatches);
+    // Inject a kernel CLOCK SAMPLE only. Component fixtures use an explicit
+    // stand-in current-device callback below, not a real signed DeviceHandler.
+    f.fixture.service.test_clock_sample =
+        Some(std::sync::Arc::new(|| Ok(("native-fixture".into(), 100))));
+    let base = f.fixture.service.supervised_now().unwrap();
+    f.fixture.service.test_clock_sample = Some(std::sync::Arc::new(move || {
+        Ok(("native-fixture".into(), 1099 - base))
+    }));
+    f.fixture
+        .service
+        .private_provision_owner(
+            f.speech.surface(),
+            vec!["speech.work_intent".into()],
+            std::collections::BTreeSet::new(),
+        )
+        .unwrap();
+    let receipt = f
+        .fixture
+        .service
+        .admit_native_browser_provider_call(
+            &f.speech,
+            call,
+            f.request["turn"].as_str().unwrap(),
+            1,
+            1,
+            101,
+            &"d".repeat(32),
+            110,
+        )
+        .unwrap();
+    f.fixture.service.state.runtime.pending_actions = actions;
+    f.fixture.service.state.dispatches = dispatches;
+    f.report();
+    (connection, peer, f, receipt)
+}
+
+fn original(
+    provider: &str,
+) -> (
+    crate::NativeBrowserProviderConnection,
+    crate::execution::browser_provider_native::fixture::Peer,
+    ResultFixture,
+    crate::NativeBrowserRequestProof,
+) {
+    let (connection, peer, f, receipt) = admitted(provider);
+    let proof = f
+        .fixture
+        .service
+        .bind_native_browser_provider_request(receipt, &"1".repeat(32))
+        .unwrap();
+    (connection, peer, f, proof)
+}
+
+#[test]
+fn browser_native_ingress_exact_request_mapping_rejects_substitution() {
+    for field in [
+        "call",
+        "turn",
+        "epoch",
+        "text",
+        "owner",
+        "executor",
+        "correlation",
+        "source_epoch",
+        "retired",
+        "instance",
+    ] {
+        let (mut connection, peer, mut f, receipt) = admitted("openai");
+        let id = "1".repeat(32);
+        match field {
+            "retired" => {
+                f.fixture
+                    .service
+                    .state
+                    .browser_custody
+                    .retired_reports
+                    .insert(id.clone());
+            }
+            "instance" => {
+                f.fixture.service.policy_instance = Some("different-runtime".into());
+            }
+            _ => {
+                let d = f.fixture.service.state.dispatches.get_mut(&id).unwrap();
+                match field {
+                    "correlation" => d.intent["correlation_id"] = json!("a".repeat(32)),
+                    "source_epoch" => d.browser_origin.as_mut().unwrap().speech_epoch += 1,
+                    "epoch" => d.intent["args"][field] = json!(2),
+                    _ => d.intent["args"][field] = json!("different"),
+                }
+            }
+        }
+        assert!(
+            f.fixture
+                .service
+                .bind_native_browser_provider_request(receipt, &id)
+                .is_err(),
+            "{field}"
+        );
+        peer.start.send(true).unwrap();
+        connection.close();
+        assert!(peer.done.join().unwrap().is_empty());
+    }
+}
+
+#[test]
+fn browser_native_poll_identity_cannot_be_retargeted_after_binding() {
+    let (mut connection, peer, mut f, proof) = original("openai");
+    // Internal adversarial fixture mutation: the non-constructible proof would
+    // be exact for the first request, but never for an independently approved
+    // second runtime request using identical provider destination metadata.
+    let mut writer = connection.bind_original_call(proof).unwrap();
+    let d = writer.destination().clone();
+    let id = "1".repeat(32);
+    f.fixture
+        .service
+        .provision_browser_provider_disclosure(&id, &d, 998)
+        .unwrap();
+    let mut attempt = f
+        .fixture
+        .service
+        .prepare_browser_provider_result(&f.speech, &id, &"7".repeat(32), &d, 999)
+        .unwrap();
+    writer.test_replace_request_pin("a".repeat(32));
+    let mut cx = Context::from_waker(Waker::noop());
+    assert!(matches!(
+        f.fixture.service.poll_browser_provider_result(
+            &f.speech,
+            &mut attempt,
+            &mut writer,
+            999,
+            &mut cx
+        ),
+        Ok(Poll::Ready(Err(_)))
+    ));
+    drop(writer);
+    peer.start.send(true).unwrap();
+    assert!(peer.done.join().unwrap().is_empty());
+}
+
+#[test]
+fn browser_native_syscall_requires_current_device_gate_and_fresh_runtime_clock() {
+    for mode in ["absent", "revoke", "expiry", "clock_missing"] {
+        let (mut connection, peer, mut f, proof) = original("openai");
+        connection.test_limit_write(1);
+        let mut writer = connection.bind_original_call(proof).unwrap();
+        let d = writer.destination().clone();
+        let id = "1".repeat(32);
+        f.fixture
+            .service
+            .provision_browser_provider_disclosure(&id, &d, 998)
+            .unwrap();
+        let mut attempt = f
+            .fixture
+            .service
+            .prepare_browser_provider_result(&f.speech, &id, &"7".repeat(32), &d, 999)
+            .unwrap();
+        let mut cx = Context::from_waker(Waker::noop());
+        let live = std::cell::Cell::new(true);
+        let gate = |_| {
+            if live.get() {
+                Ok(())
+            } else {
+                Err("permission_denied".into())
+            }
+        };
+        let expected = if mode == "absent" {
+            0
+        } else {
+            assert!(
+                f.fixture
+                    .service
+                    .poll_browser_provider_result_with_boundary(
+                        &f.speech,
+                        &mut attempt,
+                        &mut writer,
+                        999,
+                        &mut cx,
+                        Some(&gate)
+                    )
+                    .unwrap()
+                    .is_pending()
+            );
+            assert_eq!(writer.test_ciphertext_written(), 1);
+            1
+        };
+        match mode {
+            "revoke" => live.set(false),
+            "expiry" => {
+                f.fixture.service.test_clock_sample =
+                    Some(std::sync::Arc::new(|| Ok(("native-fixture".into(), 1100))));
+            }
+            "clock_missing" => {
+                f.fixture.service.state.clock_anchor = None;
+            }
+            _ => (),
+        }
+        let result = f
+            .fixture
+            .service
+            .poll_browser_provider_result_with_boundary(
+                &f.speech,
+                &mut attempt,
+                &mut writer,
+                999,
+                &mut cx,
+                if mode == "absent" { None } else { Some(&gate) },
+            );
+        assert!(matches!(result, Ok(Poll::Ready(Err(_)))), "{mode}");
+        drop(writer);
+        peer.start.send(true).unwrap();
+        assert_eq!(
+            peer.done.join().unwrap().len(),
+            expected,
+            "{mode}: no post-fence syscall"
+        );
+        assert!(f.fixture.service.browser_report_receipt(&id).is_ok());
+    }
+}
+
 #[test]
 fn browser_native_tls_original_call_fixed_frames_and_partial_ciphertext() {
     for provider in ["openai", "gemini"] {
-        let (mut connection, peer) = pair(provider);
-        // Unknown call cannot become an original provider call by metadata alone.
-        assert!(connection.bind_original_call("forged-call").is_err());
+        let (mut connection, peer, mut f, proof) = original(provider);
         connection.test_limit_write(1);
-        let mut writer = connection
-            .bind_original_call("fixture-original-call")
-            .unwrap();
+        let mut writer = connection.bind_original_call(proof).unwrap();
         let d = writer.destination().clone();
-        let mut f = ResultFixture::new("succeeded", success());
-        f.report();
+
         let id = "1".repeat(32);
         let action = "7".repeat(32);
         f.fixture
@@ -31,7 +269,14 @@ fn browser_native_tls_original_call_fixed_frames_and_partial_ciphertext() {
             match f
                 .fixture
                 .service
-                .poll_browser_provider_result(&f.speech, &mut attempt, &mut writer, 999, &mut cx)
+                .poll_browser_provider_result_with_boundary(
+                    &f.speech,
+                    &mut attempt,
+                    &mut writer,
+                    999,
+                    &mut cx,
+                    Some(&|_| Ok(())),
+                )
                 .unwrap()
             {
                 Poll::Ready(Ok(true)) => break,
@@ -44,7 +289,7 @@ fn browser_native_tls_original_call_fixed_frames_and_partial_ciphertext() {
         drop(writer);
         assert!(
             connection
-                .bind_original_call("fixture-original-call")
+                .take_original_call("fixture-original-call")
                 .is_err()
         );
         peer.start.send(false).unwrap();
@@ -67,14 +312,11 @@ fn browser_native_tls_original_call_fixed_frames_and_partial_ciphertext() {
 
 #[test]
 fn browser_native_tls_actual_tcp_pending_revoke_no_later_ciphertext() {
-    let (mut connection, peer) = pair("openai");
+    let (mut connection, peer, mut f, proof) = original("openai");
     connection.test_limit_write(1);
-    let mut writer = connection
-        .bind_original_call("fixture-original-call")
-        .unwrap();
+    let mut writer = connection.bind_original_call(proof).unwrap();
     let d = writer.destination().clone();
-    let mut f = ResultFixture::new("succeeded", success());
-    f.report();
+
     let id = "1".repeat(32);
     f.fixture
         .service
@@ -93,7 +335,14 @@ fn browser_native_tls_actual_tcp_pending_revoke_no_later_ciphertext() {
         assert!(
             f.fixture
                 .service
-                .poll_browser_provider_result(&f.speech, &mut attempt, &mut writer, 999, &mut cx)
+                .poll_browser_provider_result_with_boundary(
+                    &f.speech,
+                    &mut attempt,
+                    &mut writer,
+                    999,
+                    &mut cx,
+                    Some(&|_| Ok(()))
+                )
                 .unwrap()
                 .is_pending()
         );
@@ -123,7 +372,14 @@ fn browser_native_tls_actual_tcp_pending_revoke_no_later_ciphertext() {
     assert!(
         f.fixture
             .service
-            .poll_browser_provider_result(&f.speech, &mut attempt, &mut writer, 999, &mut cx)
+            .poll_browser_provider_result_with_boundary(
+                &f.speech,
+                &mut attempt,
+                &mut writer,
+                999,
+                &mut cx,
+                Some(&|_| Ok(()))
+            )
             .is_err()
     );
     drop(writer);
@@ -145,14 +401,11 @@ fn browser_native_tls_actual_tcp_pending_revoke_no_later_ciphertext() {
 
 #[test]
 fn browser_native_tls_drop_partial_burns_socket_without_flush() {
-    let (mut connection, peer) = pair("gemini");
+    let (mut connection, peer, mut f, proof) = original("gemini");
     connection.test_limit_write(1);
-    let mut writer = connection
-        .bind_original_call("fixture-original-call")
-        .unwrap();
+    let mut writer = connection.bind_original_call(proof).unwrap();
     let d = writer.destination().clone();
-    let mut f = ResultFixture::new("succeeded", success());
-    f.report();
+
     let id = "1".repeat(32);
     f.fixture
         .service
@@ -167,7 +420,14 @@ fn browser_native_tls_drop_partial_burns_socket_without_flush() {
     assert!(
         f.fixture
             .service
-            .poll_browser_provider_result(&f.speech, &mut attempt, &mut writer, 999, &mut cx)
+            .poll_browser_provider_result_with_boundary(
+                &f.speech,
+                &mut attempt,
+                &mut writer,
+                999,
+                &mut cx,
+                Some(&|_| Ok(()))
+            )
             .unwrap()
             .is_pending()
     );

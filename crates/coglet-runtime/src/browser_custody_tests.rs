@@ -295,12 +295,16 @@ impl ResultFixture {
         Self::new_at_boundary(status, value, true)
     }
     fn new_at_boundary(status: &str, value: Value, prepared: bool) -> Self {
+        Self::new_with_call(status, value, prepared, &"3".repeat(32))
+    }
+    fn new_with_call(status: &str, value: Value, prepared: bool, call: &str) -> Self {
         let mut f = Fixture::new();
         let mut setup = f.setup.clone();
         let owner = setup["manifest"]["id"].as_str().unwrap().to_owned();
         let mut binding = f.registration.binding().clone();
         binding.browser_executor = format!("coglet:{}", "e".repeat(64));
         let mut request = f.assign["payload"].clone();
+        request["call"] = json!(call);
         request["owner"] = json!(owner);
         request["executor"] = json!(binding.browser_executor);
         request["deadline"] = json!(1000);

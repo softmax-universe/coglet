@@ -237,15 +237,45 @@ pub(crate) struct BrowserProviderDisclosure {
 /// ```
 ///
 /// ```compile_fail
-/// use coglet_runtime::{NativeBrowserProviderConnection, browser_work::BrowserProviderWriter};
-/// fn bypass(connection: &mut NativeBrowserProviderConnection, cx: &mut std::task::Context<'_>) {
-///     let mut writer = connection.bind_original_call("observed-call").unwrap();
-///     BrowserProviderWriter::poll_write(&mut writer, cx, b"private bytes");
+/// use coglet_runtime::{NativeBrowserProviderWriter, browser_work::BrowserProviderWriter};
+/// fn bypass(writer: &mut NativeBrowserProviderWriter<'_>, cx: &mut std::task::Context<'_>) {
+///     BrowserProviderWriter::poll_write(writer, cx, b"private bytes");
 /// }
 /// ```
 #[cfg(feature = "device")]
+#[cfg_attr(not(feature = "browser-provider-native"), allow(dead_code))]
 pub struct BrowserProviderWritePermit<'a> {
     pub(crate) _runtime: &'a mut crate::RuntimeService,
+    #[cfg_attr(not(feature = "browser-provider-native"), allow(dead_code))]
+    pub(crate) identity: BrowserProviderPollIdentity,
+    pub(crate) speech: &'a SurfaceSession,
+    pub(crate) action: &'a str,
+    pub(crate) public_failure: bool,
+    pub(crate) boundary: Option<&'a dyn Fn(u64) -> Result<()>>,
+}
+
+#[derive(Clone, PartialEq, Eq)]
+pub(crate) struct BrowserProviderPollIdentity {
+    pub instance: String,
+    pub request: String,
+    pub request_digest: String,
+    pub correlation: String,
+    pub origin: BrowserOriginPin,
+    pub destination: BrowserProviderDestination,
+}
+
+#[derive(Clone, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+#[serde(deny_unknown_fields)]
+pub(crate) struct NativeBrowserCallBinding {
+    pub instance: String,
+    pub destination: BrowserProviderDestination,
+    pub call: String,
+    pub turn: String,
+    pub epoch: u64,
+    pub arguments_sha256: String,
+    pub correlation: String,
+    pub source: String,
+    pub source_epoch: u64,
 }
 
 /// Final provider egress only. A buffered WebSocket enqueue is NOT this writer.
@@ -315,6 +345,8 @@ pub(crate) struct BrowserPrivateExecution {
 #[derive(Clone, Default, serde::Serialize, serde::Deserialize)]
 #[serde(deny_unknown_fields)]
 pub(crate) struct BrowserCustody {
+    #[serde(default, skip_serializing_if = "std::collections::BTreeMap::is_empty")]
+    pub native_provider_calls: std::collections::BTreeMap<String, NativeBrowserCallBinding>,
     /// Explicit trusted-local request grants. Old WAL/config has none; deny.
     #[serde(default, skip_serializing_if = "std::collections::BTreeMap::is_empty")]
     pub private_execution: std::collections::BTreeMap<String, BrowserPrivateExecution>,

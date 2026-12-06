@@ -70,6 +70,9 @@ mod browser_private;
 #[path = "browser_provider.rs"]
 mod browser_provider;
 #[cfg(all(unix, feature = "browser-provider-native"))]
+#[path = "browser_provider_ingress.rs"]
+pub mod browser_provider_ingress;
+#[cfg(all(unix, feature = "browser-provider-native"))]
 #[path = "browser_provider_native.rs"]
 pub mod browser_provider_native;
 #[cfg(feature = "device")]

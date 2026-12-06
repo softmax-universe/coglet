@@ -1,0 +1,127 @@
+use super::*;
+use crate::{authority::accepted_refs::AcceptedRefStore, signing};
+use serde_json::json;
+use std::cell::Cell;
+
+fn fixture() -> (
+    tempfile::TempDir,
+    Authority,
+    EndpointId,
+    EndpointId,
+    [String; 2],
+) {
+    let dir = tempfile::tempdir().unwrap();
+    let a = Authority::open(dir.path().join("authority.sqlite")).unwrap();
+    AcceptedRefStore::new(a.clone()).unwrap();
+    let hub = SecretKey::from_bytes(&[2; 32]).public();
+    let device = SecretKey::from_bytes(&[3; 32]).public();
+    let keys = [
+        SecretKey::from_bytes(&[5; 32]),
+        SecretKey::from_bytes(&[6; 32]),
+    ];
+    let targets = keys.each_ref().map(|k| format!("coglet:{}", k.public()));
+    a.open_window(Duration::from_secs(60)).unwrap();
+    let grants = targets
+        .iter()
+        .map(|t| Grant {
+            method: "hub.start".into(),
+            target: Some(t.clone()),
+            expires: 1000,
+            generation: 7,
+        })
+        .collect();
+    let invite = a
+        .issue_invite(hub, Duration::from_secs(60), grants)
+        .unwrap();
+    a.enroll(hub, Some(&invite)).unwrap();
+    for (key, target) in keys.iter().zip(&targets) {
+        let statement = json!({"purpose":"delegation","coglet":target,"hub":hub.to_string(),"device":device.to_string(),"generation":13,"expires":1000,"methods":["hub.start"]});
+        let sig = key.sign(&signing::preimage("delegation", &statement).unwrap());
+        let signed = json!({"statement":statement,"signer":key.public().to_string(),"signature":hex::encode(sig.to_bytes())});
+        a.accept_delegation(hub, device, target, &signed, || Some(1))
+            .unwrap();
+    }
+    (dir, a, hub, device, targets)
+}
+
+#[test]
+fn browser_delegation_both_original_targets_current_generation_and_time_required() {
+    for revoked in 0..2 {
+        let (_dir, a, hub, device, t) = fixture();
+        let call = |generation, clock| {
+            a.browser_delegation_boundary(
+                hub,
+                device,
+                [(&t[0], 13), (&t[1], generation)],
+                || clock,
+                |recheck| recheck().map(|_| ()),
+            )
+        };
+        assert!(call(13, Some(1)).is_ok());
+        assert!(call(14, Some(1)).is_err());
+        assert!(call(13, None).is_err());
+        assert!(call(13, Some(1000)).is_err());
+        a.revoke_delegation(hub, &t[revoked]).unwrap();
+        assert!(call(13, Some(1)).is_err());
+    }
+}
+
+#[test]
+fn browser_delegation_resamples_expiry_and_clock_rollback_inside_guard() {
+    let (_dir, a, hub, device, t) = fixture();
+    for expired in [0, 1000] {
+        let now = Cell::new(1);
+        let result = a.browser_delegation_boundary(
+            hub,
+            device,
+            [(&t[0], 13), (&t[1], 13)],
+            || Some(now.get()),
+            |recheck| {
+                now.set(expired);
+                assert!(recheck().is_err());
+                Ok(())
+            },
+        );
+        assert!(result.is_ok());
+    }
+}
+
+#[test]
+fn browser_delegation_other_connection_revoke_waits_for_final_poll_fence() {
+    let (dir, a, hub, device, t) = fixture();
+    let other = Authority::open(dir.path().join("authority.sqlite")).unwrap();
+    let target = t[1].clone();
+    let (entered, ready) = std::sync::mpsc::channel();
+    let (finished, done) = std::sync::mpsc::channel();
+    let join = a
+        .browser_delegation_boundary(
+            hub,
+            device,
+            [(&t[0], 13), (&t[1], 13)],
+            || Some(1),
+            |recheck| {
+                let join = std::thread::spawn(move || {
+                    entered.send(()).unwrap();
+                    other.revoke_delegation(hub, &target).unwrap();
+                    finished.send(()).unwrap();
+                });
+                ready.recv_timeout(Duration::from_secs(2)).unwrap();
+                assert!(done.recv_timeout(Duration::from_millis(100)).is_err());
+                recheck()?;
+                Ok(join)
+            },
+        )
+        .unwrap();
+    join.join().unwrap();
+    done.recv_timeout(Duration::from_secs(2)).unwrap();
+    assert!(
+        a.browser_delegation_boundary(
+            hub,
+            device,
+            [(&t[0], 13), (&t[1], 13)],
+            || Some(1),
+            |_| Ok(())
+        )
+        .is_err()
+    );
+}
