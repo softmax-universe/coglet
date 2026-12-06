@@ -78,11 +78,13 @@ public struct NativeObservationToken: Equatable, Sendable {
 /// write completion is not acknowledgement; uncertainty retires the connection.
 public struct NativeSpeechIngressReservation: Equatable, Sendable {
     public let source: String
+    public var owner: String { token.owner }
+    public let turn: String
+    public let workEpoch: UInt64
     public let sequence: UInt64
     public let logicalTime: UInt64
     public let correlationID: String
     fileprivate let token: NativeObservationToken
-    fileprivate let workEpoch: UInt64
     fileprivate let nonce: UUID
 }
 
@@ -397,7 +399,7 @@ public final class SurfaceSession {
     /// native effect permit. Any need to emit/replace/fence before ack retires the
     /// SDK link; the installed owner must fence runtime publication FIRST.
     public func reserveNativeSpeechIngress(_ token: NativeObservationToken,
-                                           expectedEpoch: UInt64) throws -> NativeSpeechIngressReservation {
+                                           expectedEpoch: UInt64, turn: String) throws -> NativeSpeechIngressReservation {
         guard connected, negotiated, !ledger.killed, !retired,
               observationTokens[token.owner] == token, token.epoch == ledger.epoch,
               expectedEpoch == ledger.workEpoch else { throw SurfaceFailure.closed }
@@ -415,9 +417,11 @@ public final class SurfaceSession {
             guard ledger.sequence < UInt64.max else { throw SurfaceFailure.exhausted }
             let id = correlation()
             try CBORCodec.validate("common::correlation-id", .text(id))
+            try CBORCodec.validate("common::correlation-id", .text(turn))
             let reservation = NativeSpeechIngressReservation(source: ledger.identity,
+                turn: turn, workEpoch: expectedEpoch,
                 sequence: ledger.sequence, logicalTime: now, correlationID: id,
-                token: token, workEpoch: expectedEpoch, nonce: UUID())
+                token: token, nonce: UUID())
             // Install BEFORE save so a reentrant store callback cannot publish
             // a later source frame, or replace the observation and reuse this slot.
             nativeSpeechIngress = reservation
@@ -444,6 +448,7 @@ public final class SurfaceSession {
     /// fatal; an interrupted reservation has no retry or rollback path.
     @discardableResult
     public func acknowledgeNativeSpeechIngress(_ reservation: NativeSpeechIngressReservation,
+                                              owner: String, workEpoch: UInt64,
                                               source: String, sequence: UInt64, logicalTime: UInt64,
                                               correlationID: String, turn: String, call: String,
                                               name: String) throws -> Bool {
@@ -451,6 +456,8 @@ public final class SurfaceSession {
         var associated = false
         try guarded {
             guard nativeSpeechIngress == reservation, source == reservation.source,
+                  owner == reservation.owner, workEpoch == reservation.workEpoch,
+                  turn == reservation.turn, name == "face.do",
                   sequence == reservation.sequence, logicalTime == reservation.logicalTime,
                   correlationID == reservation.correlationID,
                   observationTokens[reservation.token.owner] == reservation.token,
@@ -477,6 +484,8 @@ public final class SurfaceSession {
         guard connected, negotiated, !ledger.killed, observationTokens[token.owner] == token,
               token.epoch == ledger.epoch, expectedEpoch == ledger.workEpoch else { return false }
         let now = try sample()
+        guard connected, negotiated, !ledger.killed, observationTokens[token.owner] == token,
+              token.epoch == ledger.epoch, expectedEpoch == ledger.workEpoch else { return false }
         guard let operation = operations["speech.work_intent"] else { throw NativeSurfaceError("unavailable") }
         try authorize(owner: token.owner, operation: operation, epoch: token.epoch,
                       deadline: now == UInt64.max ? now : now + 1, now: now)
