@@ -53,7 +53,21 @@ test('completed task mutation does not hide queued reply-count partial result', 
       : tool === 'email.pending_replies' ? { status: 'queued', items: [{ id: 'stale' }] } : { items: [] } });
   const result = await episode.run(triage);
   assert.equal(result.status, 'partial');
-  assert.match(result.spoken, /task change is complete.*reads remain queued or unavailable/);
+  assert.match(result.spoken, /task change is complete.*tasks overdue or due today.*pending-reply count is queued or unavailable/);
+});
+for (const pending of [false, true]) test(`task create preserves redacted daily plate and reply availability, pending=${pending}`, async () => {
+  const episode = createEpisode({ surface, request: { owner: true, explicit: true,
+    taskChange: { kind: 'create', fields: { name: 'Buy milk' } },
+    effects: [{ tool: 'asana.create_task', args: { name: 'Buy milk' } }] },
+    grants: ['asana.my_tasks', 'email.pending_replies', 'asana.create_task'],
+    call: async tool => tool === 'asana.create_task' ? { status: 'completed' }
+      : tool === 'email.pending_replies' ? { status: pending ? 'queued' : 'completed', items: [{ id: 'reply' }] }
+      : { items: [{ id: 'opaque-task-fixture', name: 'Pay rent opaque-task-fixture' }] } });
+  const result = await episode.run(triage);
+  assert.equal(result.status, pending ? 'partial' : 'completed');
+  assert.match(result.spoken, /task change is complete.*1 tasks overdue or due today: Pay rent/);
+  assert.match(result.spoken, pending ? /pending-reply count is queued or unavailable/ : /1 replies pending/);
+  assert.doesNotMatch(result.spoken, /opaque-task-fixture/);
 });
 test('unknown haptic receipt cannot claim the request was sent or queued', async () => {
   const episode = createEpisode({ surface, request: { owner: true, explicit: true, watchRequested: true,

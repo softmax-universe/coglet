@@ -247,8 +247,13 @@ export function createEpisode({ surface, request, grants, call, maxSteps = 40 })
         : sends.has(last.tool) ? (last.status === 'delivered' ? 'The reply was delivered.' : last.status === 'sent' ? 'The reply was sent; delivery is unconfirmed.' : 'Reply delivery is queued or unconfirmed.')
         : last.status === 'completed' ? 'The requested task change is complete.' : 'The task change is queued or unconfirmed.';
       const partial = value?.status === 'partial';
+      // Task triage describes observed work, not a pod/watch receipt. Preserve
+      // its redacted summary alongside the authoritative task-write outcome.
+      // Never append strategy speech to a display/send/wrist effect (or a
+      // mixed episode), where it could contradict delivery/receipt semantics.
+      const taskSummary = effects.every(effect => effect.tool.startsWith('asana.')) ? safeText(value?.spoken) : '';
       return { status: partial && last.status === 'completed' ? 'partial' : last.status,
-        spoken: partial ? `${spoken} Some requested reads remain queued or unavailable.` : spoken };
+        spoken: taskSummary ? `${spoken} ${taskSummary}` : partial ? `${spoken} Some requested reads remain queued or unavailable.` : spoken };
     }
     if (value?.status === 'awaiting_approval') refuse('invalid_result');
     return { status: value?.status ?? 'completed', spoken: safeText(value?.spoken ?? '') };
