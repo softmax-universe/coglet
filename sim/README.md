@@ -108,3 +108,14 @@ reexecution under a two-page manifest. It is not a replacement SDK, a general
 CBOR decoder, production build signing or joined policy/restore acceptance. Its
 effect IDs assume a fresh sandbox episode with bounded step/event indices; no
 cross-trace lifetime or world recovery claim is made.
+
+For the native private-state incompatibility control, the protected builder also
+pins `COGLET_PILOT_STATE_VERSION` and copies `bounded_state.rs` into the retained
+source/recipe. Default/0 keeps the historical stateless pilot. V1 and V2 use the
+existing restricted WASI `/data` preopen; V2 consumes V1 and writes a schema-2
+counter, while retained V1 refuses schema-2 input. All filesystem return codes,
+lengths and counter overflow are checked. A successful step commits state before
+it is used in a separate reverse pairing; an aborted step cannot undo it.
+This is qualification-only state, not a new capability or a migration protocol.
+The component control in `m3_world` retains actual compiled code and pairing
+results, and does not claim installed rollback or the ADR0019 qualified freeze.

@@ -567,7 +567,35 @@ itself is audited; once the authority clock is revoked, new admission cannot
 fabricate a rejection timestamp or receipt and must leave request custody unchanged. This tests the
 supervisor's Optimizer authority revision, not an OS boot/session rollover.
 
-Explicit private-state assertions do not establish a genuinely incompatible-state
-program or semantic data rollback. The six exact ADR0019 gates, held-receiver
+Explicit private-state assertions alone do not establish a genuinely incompatible-state
+program or semantic data rollback. Additional component controls distinguish these
+boundaries:
+
+- `world_installed::native_world_ungranted_action_refuses_evaluated_candidate` and
+  `world_installed::native_world_ungranted_subscription_refuses_evaluated_candidate`
+  each provision a distinct original receiver whose catalog knows the capability
+  but whose immutable guest grants omit it. The exact compiled Gridbot candidate
+  passes protected native world evaluation and independent replay without a code
+  substitution. Actual receiver admission then refuses. A passing policy proposal
+  remains only a proposal: installed reservation preflight refuses without an
+  installed-manifest witness, generation allocation, signing or dispatch. Complete
+  receiver/Store contents and installed provenance remain unchanged by that refusal.
+  This early API error is not an audited promote-rejection receipt.
+- `compiled_state::native_compiled_state_pair_refuses_forward_and_independent_reverse_review`
+  builds two Rust pilots with identical manifests and actual qualified R3 code.
+  Disposable native Runtime pairings prove V1 consumes V1 state, V2 consumes V1
+  and commits V2 state, V2 consumes V2, and retained V1 rejects the unchanged
+  candidate-produced V2 bytes before emitting. The reverse abort preserves all
+  input files and their hash. Exact compiled bytes/provenance are used without
+  rewriting provenance digests. The protected test embedding cites this real
+  execution matrix in its forward `RequiresDataUndo` decision, which prevents
+  compatibility/installed qualification despite passing native world/replay.
+  A separate reverse scope/review refuses retained-restore authority under the
+  same original epoch/clock/expiry. These are disposable semantic pairings and
+  test-owned review decisions, not automatic program analysis, an installed
+  unsafe candidate, Kernel LKG selection or an executed rollback. The control
+  never approves the incompatible candidate merely to manufacture a restore.
+
+The six exact ADR0019 gates, held-receiver
 ticket-tombstone race matrix, actual Mac execution, final whole-branch independent
 approval and protected merged queue CI remain prerequisites for qualified freeze.

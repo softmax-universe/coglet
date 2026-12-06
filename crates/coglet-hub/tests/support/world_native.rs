@@ -85,12 +85,22 @@ pub fn live_build_variant(
     device: &str,
     reverse: bool,
 ) -> (Fixture, TempDir) {
-    live_build_with_pins(world, coglet, device, reverse, 0)
+    live_build_with_pins(world, coglet, device, reverse, 0, 0)
 }
 // Shared file also compiles in the component-only m3_world target.
 #[allow(dead_code)]
 pub fn live_build_identity_variant(world: &str, coglet: &str, device: &str) -> (Fixture, TempDir) {
-    live_build_with_pins(world, coglet, device, false, 1)
+    live_build_with_pins(world, coglet, device, false, 1, 0)
+}
+#[allow(dead_code)]
+pub fn live_build_state_variant(
+    world: &str,
+    coglet: &str,
+    device: &str,
+    version: u8,
+) -> (Fixture, TempDir) {
+    assert!(matches!(version, 1 | 2));
+    live_build_with_pins(world, coglet, device, false, 0, version)
 }
 fn live_build_with_pins(
     world: &str,
@@ -98,6 +108,7 @@ fn live_build_with_pins(
     device: &str,
     reverse: bool,
     identity_offset: u64,
+    state_version: u8,
 ) -> (Fixture, TempDir) {
     let mut f = fixture();
     let protected = tempfile::tempdir().unwrap();
@@ -112,6 +123,11 @@ fn live_build_with_pins(
     let source_path =
         std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../sim/guests/bounded_pilot.rs");
     fs::copy(&source_path, f.dir.path().join("pilot.rs")).unwrap();
+    fs::copy(
+        source_path.with_file_name("bounded_state.rs"),
+        f.dir.path().join("bounded_state.rs"),
+    )
+    .unwrap();
     let compiler = std::process::Command::new("rustc")
         .arg("-vV")
         .output()
@@ -144,7 +160,8 @@ fn live_build_with_pins(
             "compiler":"pilot-rustc.txt","arguments":arguments,"source":"pilot.rs",
             "output":"guest.wat","COGLET_PILOT_ID":manifest["id"],
             "COGLET_PILOT_REVERSE_GRIDBOT":if reverse {"1"} else {"0"},
-            "COGLET_PILOT_ACTION_ID_OFFSET":identity_offset
+            "COGLET_PILOT_ACTION_ID_OFFSET":identity_offset,
+            "COGLET_PILOT_STATE_VERSION":state_version, "state_source":"bounded_state.rs"
         }))
         .unwrap(),
     )
@@ -160,6 +177,7 @@ fn live_build_with_pins(
             if reverse { "1" } else { "0" },
         )
         .env("COGLET_PILOT_ACTION_ID_OFFSET", identity_offset.to_string())
+        .env("COGLET_PILOT_STATE_VERSION", state_version.to_string())
         .status()
         .unwrap();
     assert!(compiled.success(), "actual bounded Rust source compilation");

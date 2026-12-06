@@ -3,7 +3,7 @@
 set -euo pipefail
 cd "$(dirname "$0")/.."
 mkdir -p target/sandbox
-rustfmt --edition 2024 --check sim/guests/bounded_pilot.rs sim/guests/bounded_pilot_tests.rs
+rustfmt --edition 2024 --check sim/guests/bounded_pilot.rs sim/guests/bounded_pilot_tests.rs sim/guests/bounded_state.rs
 rustc --edition 2024 --test -D warnings sim/guests/bounded_pilot.rs -o target/sandbox/bounded-pilot-tests
 target/sandbox/bounded-pilot-tests
 rustc --edition 2024 --crate-type=cdylib --target wasm32-unknown-unknown \

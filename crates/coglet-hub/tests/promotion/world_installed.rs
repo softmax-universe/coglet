@@ -204,6 +204,30 @@ mod factory_controls;
 
 #[path = "world_compatibility_controls.rs"]
 mod compatibility_controls;
+#[path = "world_guest_grants.rs"]
+mod guest_grants;
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+#[ignore = "compiled native world passes; original receiver lacks the exact guest action grant"]
+async fn native_world_ungranted_action_refuses_evaluated_candidate() {
+    tokio::time::timeout(
+        Duration::from_secs(180),
+        super::exercise_mode(None, false, false, Some("gridbot-ungranted-action")),
+    )
+    .await
+    .expect("bounded native receiver action-grant refusal");
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+#[ignore = "compiled native world passes; original receiver lacks the exact guest subscription grant"]
+async fn native_world_ungranted_subscription_refuses_evaluated_candidate() {
+    tokio::time::timeout(
+        Duration::from_secs(180),
+        super::exercise_mode(None, false, false, Some("gridbot-ungranted-subscription")),
+    )
+    .await
+    .expect("bounded native receiver subscription-grant refusal");
+}
 
 #[path = "world_admission_atomic.rs"]
 mod admission_atomic;
@@ -315,6 +339,8 @@ pub async fn exercise(
         22 => "gridbot-ticket-suite-ceiling",
         23 => "gridbot-receiver-revoked-before-dispatch",
         24 => "gridbot-supervisor-authority-epoch",
+        25 => "gridbot-ungranted-action",
+        26 => "gridbot-ungranted-subscription",
         _ if std::env::var_os(managed_restart::CHILD_ENV).is_some() => "gridbot-restart",
         _ if late_ack => "gridbot-late-ack",
         _ => world,
@@ -547,6 +573,28 @@ pub async fn exercise(
         None,
         &authority.report().evidence_ref,
     );
+    if matches!(clock_fault, 25 | 26) {
+        guest_grants::prove(
+            kernel,
+            root,
+            fixture,
+            handler,
+            &operator,
+            &peer,
+            &reader,
+            &original,
+            &caller,
+            &proposal,
+            &scope,
+            &reviewed_files,
+            authority.clone(),
+            boundary,
+            evidence_label,
+            clock_fault,
+        )
+        .await;
+        return;
+    }
     if passed {
         let admission = Arc::new(
             handler

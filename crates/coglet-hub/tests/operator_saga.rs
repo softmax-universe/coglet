@@ -304,6 +304,8 @@ async fn exercise_mode_kind(
         Some("gridbot-ticket-suite-ceiling") => 22,
         Some("gridbot-receiver-revoked-before-dispatch") => 23,
         Some("gridbot-supervisor-authority-epoch") => 24,
+        Some("gridbot-ungranted-action") => 25,
+        Some("gridbot-ungranted-subscription") => 26,
         _ => 0,
     };
     // Private child mode provisions only the original deployment. The parent
@@ -323,6 +325,8 @@ async fn exercise_mode_kind(
         | "gridbot-approval-revoked-before-dispatch"
         | "gridbot-receiver-revoked-before-dispatch"
         | "gridbot-supervisor-authority-epoch"
+        | "gridbot-ungranted-action"
+        | "gridbot-ungranted-subscription"
         | "gridbot-reviewed-code-compatibility"
         | "gridbot-durable-evidence-session"
         | "gridbot-factory-completion"
@@ -428,7 +432,30 @@ async fn exercise_mode_kind(
     } else {
         None
     };
-    let handler=DeviceHandler::new(DeviceConfig {hub:router.id(),device,wal_root:root.path().join("wal"),quarantine:root.path().join("device-quarantine"),catalog:world.map(world_catalog).unwrap_or_else(||json!([])),grants:json!({"coglet":target,"operations":world.map(world_operations).unwrap_or_default(),"resources":[]}),kill_switch:Some(kill),
+    let guest_operations = world.map(world_operations).unwrap_or_default();
+    #[cfg(feature = "r3-qualification")]
+    let guest_operations: Vec<_> = guest_operations
+        .into_iter()
+        .filter(|name| match clock_fault {
+            // Immutable ORIGINAL guest grants, not a revoked manage.patch reader and
+            // never temporarily expanded to obtain a passing receiver witness.
+            25 => name != "sim.gridbot_move",
+            26 => name != "sim.gridbot_state",
+            _ => true,
+        })
+        .collect();
+    #[cfg(feature = "r3-qualification")]
+    if matches!(clock_fault, 25 | 26) {
+        std::fs::write(
+            root.path().join("original-guest-pins.json"),
+            serde_json::to_vec(&json!({
+                "catalog":world.map(world_catalog).unwrap(), "operations":guest_operations,
+            }))
+            .unwrap(),
+        )
+        .unwrap();
+    }
+    let handler=DeviceHandler::new(DeviceConfig {hub:router.id(),device,wal_root:root.path().join("wal"),quarantine:root.path().join("device-quarantine"),catalog:world.map(world_catalog).unwrap_or_else(||json!([])),grants:json!({"coglet":target,"operations":guest_operations,"resources":[]}),kill_switch:Some(kill),
   targets:BTreeMap::from([(target.clone(),TargetPin{trusted_extension_catalog:None,contract_profile: Default::default(),gateway_origin:None,grant_generation:1,delegation_generation:1,native_schedule:Some(json!({"trace_id":"11".repeat(16),"seed":1,"runtime_bytes":8388608,"stack_bytes":65536})),manage:Default::default(),trace_archive:None})]),adapter:None,profile},authority.clone(),&validator,Arc::new(||Some(NOW))).unwrap();
     if crash.is_none() && !daemon {
         handler

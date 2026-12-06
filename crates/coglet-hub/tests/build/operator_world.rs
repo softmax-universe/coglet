@@ -13,6 +13,8 @@ use std::{
 #[path = "../support/world_native.rs"]
 mod native;
 use native::{deployment, hash, suite};
+#[path = "operator_compiled_state.rs"]
+mod compiled_state;
 #[path = "operator_world_faults.rs"]
 mod faults;
 #[path = "operator_world_state.rs"]

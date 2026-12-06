@@ -300,6 +300,10 @@ unsafe extern "C" {
     fn emit(ptr: u32, len: u32) -> i32;
 }
 
+#[cfg(any(target_arch = "wasm32", test))]
+#[path = "bounded_state.rs"]
+mod bounded_state;
+
 #[cfg(test)]
 #[path = "bounded_pilot_tests.rs"]
 mod tests;
@@ -321,8 +325,9 @@ pub extern "C" fn handle(ptr: u32, len: u32, step: u64, time: u64, seed: u64) ->
     // SAFETY: only the checked owned input allocation is borrowed; the synchronous
     // host copies the separate stack-owned action before returning.
     let raw = unsafe { core::slice::from_raw_parts(base, len as usize) };
-    if run(raw, step, time, seed, |raw| unsafe {
-        emit(raw.as_ptr() as u32, raw.len() as u32) == 0
+    if run(raw, step, time, seed, |raw| {
+        bounded_state::advance().is_some()
+            && unsafe { emit(raw.as_ptr() as u32, raw.len() as u32) == 0 }
     })
     .is_some()
     {
