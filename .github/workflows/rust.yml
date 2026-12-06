@@ -133,7 +133,7 @@ jobs:
           if-no-files-found: error
   transform-publication:
     needs: [source]
-    timeout-minutes: 90
+    timeout-minutes: 45
     if: needs.source.outputs.run-rust == 'true' && needs.source.outputs.reuse-verified != 'true'
     runs-on: blacksmith-8vcpu-ubuntu-2404
     permissions:
@@ -201,7 +201,7 @@ jobs:
           if-no-files-found: warn
   transform-runtime-arm:
     needs: [source, transform-publication]
-    timeout-minutes: 180
+    timeout-minutes: 45
     if: needs.source.outputs.run-rust == 'true' && needs.source.outputs.reuse-verified != 'true'
     runs-on: blacksmith-4vcpu-ubuntu-2404-arm
     steps:
@@ -249,7 +249,7 @@ jobs:
           if-no-files-found: warn
   factory:
     needs: [source]
-    timeout-minutes: 90
+    timeout-minutes: 45
     if: needs.source.outputs.run-rust == 'true' && needs.source.outputs.reuse-verified != 'true'
     # Independent runner/private target: preserve the entire owned qualification
     # while removing its serial cost from the core critical path.
@@ -410,7 +410,7 @@ jobs:
 
   rust-core:
     needs: [source]
-    timeout-minutes: 180
+    timeout-minutes: 45
     if: needs.source.outputs.run-rust == 'true' && needs.source.outputs.reuse-verified != 'true'
     runs-on: blacksmith-8vcpu-ubuntu-2404
     steps:
@@ -545,7 +545,7 @@ jobs:
 
   rust-e2e:
     needs: [source]
-    timeout-minutes: 120
+    timeout-minutes: 45
     if: needs.source.outputs.run-rust == 'true' && needs.source.outputs.reuse-verified != 'true'
     runs-on: blacksmith-8vcpu-ubuntu-2404
     steps:

@@ -108,7 +108,7 @@ jobs:
   conformance:
     if: always()
     needs: [changes]
-    timeout-minutes: 180
+    timeout-minutes: 45
     runs-on: blacksmith-8vcpu-ubuntu-2404
     steps:
       - name: Require path classification and verify reuse invariants
