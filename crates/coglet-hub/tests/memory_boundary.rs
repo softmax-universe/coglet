@@ -14,6 +14,9 @@ use std::time::Duration;
 mod actor_session;
 #[path = "memory_boundary/completed_history.rs"]
 mod completed_history;
+#[cfg(unix)]
+#[path = "memory_boundary/poll_publication.rs"]
+mod poll_publication;
 #[path = "memory_boundary/replay_capsules.rs"]
 mod replay_capsules;
 

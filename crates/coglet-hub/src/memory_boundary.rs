@@ -15,6 +15,8 @@ pub(crate) mod actor_session;
 mod actor_write;
 pub use actor_session::{ActorSession, CompletedEpoch, SessionHead, SessionRequest};
 mod epoch_custody;
+pub(crate) mod publication;
+pub use publication::PollError;
 pub mod replay_capsules;
 mod runtime_custody;
 #[cfg(test)]
@@ -564,29 +566,33 @@ impl Store {
         let tx = self
             .db
             .transaction_with_behavior(TransactionBehavior::Immediate)?;
-        let o = observe(&tx, w, &i.purpose, now, &[])?;
-        if now.is_none_or(|n| n >= i.deadline_unix_s) {
-            return Err(Error::Denied);
-        }
-        let body = intent_body(w, i, &o)?;
-        let old: Option<String> = tx
-            .query_row(
-                "SELECT body FROM scoped_memory_intents WHERE target=?1 AND key=?2",
-                params![w.target, i.id],
-                |r| r.get(0),
-            )
-            .optional()?;
-        match old {
-            Some(old) if old != body => return Err(Error::Denied),
-            None if publication => return Err(Error::Denied),
-            None => {
-                require_one(tx.execute(
-                    "INSERT INTO scoped_memory_intents VALUES(?1,?2,?3)",
-                    params![w.target, i.id, body],
-                )?)?;
+        let o = if publication {
+            publication::authorize_in(&tx, w, i, now)?
+        } else {
+            let o = observe(&tx, w, &i.purpose, now, &[])?;
+            if now.is_none_or(|n| n >= i.deadline_unix_s) {
+                return Err(Error::Denied);
             }
-            _ => {}
-        }
+            let body = intent_body(w, i, &o)?;
+            let old: Option<String> = tx
+                .query_row(
+                    "SELECT body FROM scoped_memory_intents WHERE target=?1 AND key=?2",
+                    params![w.target, i.id],
+                    |r| r.get(0),
+                )
+                .optional()?;
+            match old {
+                Some(old) if old != body => return Err(Error::Denied),
+                None => {
+                    require_one(tx.execute(
+                        "INSERT INTO scoped_memory_intents VALUES(?1,?2,?3)",
+                        params![w.target, i.id, body],
+                    )?)?;
+                }
+                _ => {}
+            }
+            o
+        };
         audit(
             &tx,
             json!({"method":if publication {"memory.publication.observe"} else {"memory.query.admit"},"target":w.target,"operation_id":i.id,"outcome":"authorized"}),
@@ -613,23 +619,7 @@ impl Store {
         let tx = self
             .db
             .transaction_with_behavior(TransactionBehavior::Immediate)?;
-        let check = |now: Option<u64>| -> Result<Observation> {
-            let o = observe(&tx, w, &i.purpose, now, &[])?;
-            if now.is_none_or(|n| n >= i.deadline_unix_s) {
-                return Err(Error::Denied);
-            }
-            let original: Option<String> = tx
-                .query_row(
-                    "SELECT body FROM scoped_memory_intents WHERE target=?1 AND key=?2",
-                    params![w.target, i.id],
-                    |r| r.get(0),
-                )
-                .optional()?;
-            if original.as_deref() != Some(&intent_body(w, i, &o)?) {
-                return Err(Error::Denied);
-            }
-            Ok(o)
-        };
+        let check = |now| publication::authorize_in(&tx, w, i, now);
         let o = check(clock())?;
         for (index, r) in candidates.iter().enumerate() {
             if !o.dependencies.contains(&r.source)
