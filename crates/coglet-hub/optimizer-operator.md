@@ -596,6 +596,62 @@ boundaries:
   unsafe candidate, Kernel LKG selection or an executed rollback. The control
   never approves the incompatible candidate merely to manufacture a restore.
 
-The six exact ADR0019 gates, held-receiver
-ticket-tombstone race matrix, actual Mac execution, final whole-branch independent
-approval and protected merged queue CI remain prerequisites for qualified freeze.
+Qualification builds retain the exact rustc inputs as deterministic `gzip -n`
+archives in the complete pinned source tree, with original/archive hashes, byte
+lengths and decoding metadata in the compiler recipe. Each archive is round-tripped
+against the actual compiler input before any build/code-tree pin is created. Raw
+compiler inputs remain separately available to the test evidence owner. This is
+lossless qualification-source packaging, not a new runtime transport, omitted
+source, changed provenance digest or relaxed frame/resource ceiling. The original
+unpacked Gridbot integration attempt failed at actual producer attestation because
+its applied-provenance reply exceeded the unchanged 64 KiB frame. That failed
+attempt is not retroactive success; packed candidates use fresh complete code
+identities/Stores and their original authorities/deadlines.
+
+### Joined Gridbot promotion gate
+
+`world_installed::gridbot_candidate_promotes_after_native_evaluation` adds
+unconditional complete native scope/report/acquisition assertions to the original
+compiled Gridbot path. Both headless evaluation and independent replay must pass
+for the exact complete code and policy. It observes separate proposal and installed
+reservation cuts: neither can change any actual receiver SQL, complete basis or
+transport request; reservation must not already retain a signed build artifact.
+Only the original installed boundary signer can apply the candidate. The resulting
+complete receiver code equals the reviewed code, its applied generation increases,
+and the exact original evaluation reference binds the signed artifact. A real
+producer attestation must match the original receiver mutation receipt and applied
+provenance. Existing concurrent CAS and admission audit/receipt fault controls
+remain on that same one-evaluation path. No healthy probation, remote Git
+publication, physical effect or Mac qualification is inferred from activation.
+
+### Joined Cartpole rejection gate
+
+`world_installed::cartpole_candidate_rejects_failed_evaluation` replaces the
+narrower Cartpole applied-provenance component with additional joined assertions;
+its name alone is not qualification. It requires one actual Rust-compiled native
+Cartpole run with a protected `minimum_actions=17` assertion over 16 steps. The
+behavioral gate must reject specifically `minimum_actions`, while actual
+independent journal reexecution passes. Both original authority reports, their
+complete build/policy scope, the retained acquisition result, and all three
+content-addressed acquisition blobs are checked even without an artifact-output
+environment variable. Failed world evaluation cannot qualify installed signing.
+
+Required invariant: rejection changes only one audited decision and its exact
+request/context/response receipt. Complete typed SQL contents (including
+WITHOUT ROWID tables) must otherwise remain identical: no local live/ref,
+proposal, allocator, evidence, signing or outbox movement. The original receiver's
+SQL, complete code/tree/applied provenance, high-water, identity, reader and
+grant/delegation generations and dispatch requests remain identical. Receipt-only
+reconciliation after sole-Store connection reopen is byte-exact and adds no
+writes, using the original live authority rather than reconstructed authority or
+another candidate evaluation. Rejected audit retains the installed policy revision
+and no proposal/evidence references; the exact retained request binds the gates.
+Suggested mechanism: the proof's typed-row snapshots and per-table diagnostic
+hash inventories; equivalent complete comparisons satisfy the invariant.
+
+This gate covers trusted-local Store/ref custody and the actual installed
+receiver, not remote Git publication or process-crash authority recovery. A local
+Linux pass is not actual Mac proof, protected hosted acceptance or permission to
+freeze. The other four named gates, held-receiver ticket-tombstone race matrix,
+actual Mac execution, final whole-branch independent approval and protected merged
+queue CI remain prerequisites for qualified freeze.

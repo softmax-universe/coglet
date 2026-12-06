@@ -201,7 +201,55 @@ fn live_build_with_pins(
         serde_json::to_vec(&manifest).unwrap(),
     )
     .unwrap();
-    f.request.source_tree = source_tree(f.dir.path());
+    // Keep the complete exact compiler inputs without making the existing
+    // 64 KiB policy-local applied-provenance frame carry uncompressed Rust
+    // text twice through code-file hex and patch JSON. This is qualification
+    // source packaging BEFORE the build tree is pinned, never a digest rewrite.
+    let staged = protected.path().join("source");
+    fs::create_dir(&staged).unwrap();
+    let mut archives = serde_json::Map::new();
+    for entry in fs::read_dir(f.dir.path()).unwrap() {
+        let entry = entry.unwrap();
+        let name = entry.file_name().into_string().unwrap();
+        if matches!(name.as_str(), "pilot.rs" | "bounded_state.rs") {
+            let raw = fs::read(entry.path()).unwrap();
+            let compressed = std::process::Command::new("gzip")
+                .args(["-n", "-9", "-c"])
+                .arg(entry.path())
+                .output()
+                .unwrap();
+            assert!(
+                compressed.status.success(),
+                "lossless compiler-source packaging"
+            );
+            let path = format!("{name}.gz");
+            fs::write(staged.join(&path), &compressed.stdout).unwrap();
+            let decoded = std::process::Command::new("gzip")
+                .arg("-dc")
+                .arg(staged.join(&path))
+                .output()
+                .unwrap();
+            assert!(decoded.status.success());
+            assert_eq!(decoded.stdout, raw, "exact ORIGINAL rustc input bytes");
+            archives.insert(
+                name,
+                json!({"path":path,"sha256":hash(&raw),
+                "archive_sha256":hash(&compressed.stdout),"bytes":raw.len()}),
+            );
+        } else {
+            fs::copy(entry.path(), staged.join(name)).unwrap();
+        }
+    }
+    let recipe_path = staged.join("pilot-recipe.json");
+    let mut recipe: Value = serde_json::from_slice(&fs::read(&recipe_path).unwrap()).unwrap();
+    recipe["source_encoding"] = json!("gzip");
+    recipe["source_archives"] = json!(archives);
+    let recipe = serde_json::to_vec(&recipe).unwrap();
+    fs::write(&recipe_path, &recipe).unwrap();
+    // Retained raw source/recipe evidence remains available at f.dir for native
+    // matrix diagnostics; the Builder consumes only the explicit staged root.
+    fs::write(f.dir.path().join("pilot-recipe.json"), &recipe).unwrap();
+    f.request.source_tree = source_tree(&staged);
     f.request.profile_id = "r3-live-reviewed".into();
     let pins: Value = serde_json::from_str(include_str!("../build/qualified-ci.json")).unwrap();
     let mut trust: coglet_transform::TrustRoot =
@@ -227,7 +275,8 @@ fn live_build_with_pins(
         issuer: hex::encode(issuer.verifying_key().as_bytes()),
         engine_gate_sha256: pins["engine_gates"]["x86_64"].as_str().unwrap().into(),
     };
-    let (target, profile) = profile(&f, config, coglet, device);
+    let (mut target, profile) = profile(&f, config, coglet, device);
+    target.source_root = staged;
     f.builder = Builder::new(target, profile).expect("genuine pinned CI, not fixture evidence");
     (f, protected)
 }

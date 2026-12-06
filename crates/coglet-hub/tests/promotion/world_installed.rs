@@ -53,7 +53,7 @@ async fn native_world_signed_human_approval_and_revocation() {
 }
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
 #[ignore = "explicit authentic CI + compiled native world/installed activation"]
-async fn native_gridbot_world_authority_applies_installed_candidate() {
+async fn gridbot_candidate_promotes_after_native_evaluation() {
     tokio::time::timeout(
         Duration::from_secs(180),
         super::exercise_mode(None, false, false, Some("gridbot")),
@@ -63,7 +63,7 @@ async fn native_gridbot_world_authority_applies_installed_candidate() {
 }
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
 #[ignore = "explicit authentic CI + compiled native world/installed rejection"]
-async fn native_cartpole_world_rejection_preserves_receiver_basis() {
+async fn cartpole_candidate_rejects_failed_evaluation() {
     tokio::time::timeout(
         Duration::from_secs(180),
         super::exercise_mode(None, false, false, Some("cartpole")),
@@ -299,6 +299,11 @@ async fn native_world_late_ack_reconciles_without_resigning_or_reexecution() {
     .await
     .expect("bounded authentic late-ack reconciliation");
 }
+
+#[path = "world_cartpole_rejection.rs"]
+mod cartpole_rejection;
+#[path = "world_gridbot_promotion.rs"]
+mod gridbot_promotion;
 
 #[allow(clippy::too_many_arguments)]
 pub async fn exercise(
@@ -748,6 +753,39 @@ pub async fn exercise(
         );
         return;
     }
+    if !passed {
+        cartpole_rejection::prove(
+            kernel,
+            root,
+            fixture,
+            executor.key.public(),
+            handler,
+            &reader,
+            &original,
+            &caller,
+            &proposal,
+            &scope,
+            &store,
+            authority,
+            candidate,
+            boundary,
+        )
+        .await;
+        return;
+    }
+    let mut gridbot_proof = if clock_fault == 0
+        && !late_ack
+        && std::env::var_os(managed_restart::CHILD_ENV).is_none()
+    {
+        Some(
+            gridbot_promotion::Proof::begin(
+                &store, &db, fixture, handler, &reader, &scope, &proposal, &authority, boundary,
+            )
+            .await,
+        )
+    } else {
+        None
+    };
     let proposed = coglet_proto::wire::decode(
         &kernel
             .promotion_request(
@@ -760,6 +798,13 @@ pub async fn exercise(
     )
     .unwrap();
     assert_eq!(proposed["ok"], passed, "{proposed}");
+    if let Some(proof) = &mut gridbot_proof {
+        proof
+            .admission_cut(
+                &db, fixture, handler, &reader, &scope, &proposal, &proposed, boundary,
+            )
+            .await;
+    }
     if clock_fault == 12 {
         factory_controls::accepted(
             kernel,
@@ -829,45 +874,6 @@ pub async fn exercise(
         replay, proposed,
         "sole-Store replay retains the exact admitted/rejected receipt"
     );
-    if !passed {
-        retain_evidence(
-            evidence_label,
-            &store,
-            &db,
-            &proposed,
-            None,
-            &authority.report().evidence_ref,
-        );
-        assert!(authority.qualify_installed(candidate).is_err());
-        assert_eq!(
-            handler
-                .installed_patch_basis(target, &reader)
-                .await
-                .unwrap()
-                .applied(),
-            &original
-        );
-        let db = rusqlite::Connection::open(root.join("kernel.db")).unwrap();
-        assert_eq!(
-            db.query_row(
-                "SELECT count(*) FROM promotion_signing_reservations",
-                [],
-                |r| r.get::<_, i64>(0)
-            )
-            .unwrap(),
-            0
-        );
-        assert_eq!(
-            db.query_row(
-                "SELECT generation FROM promotion_state WHERE target=?1",
-                [target],
-                |r| r.get::<_, String>(0)
-            )
-            .unwrap(),
-            generation.to_string()
-        );
-        return;
-    }
     let candidate = authority.qualify_installed(candidate).unwrap();
     let promote = json!({"version":"0.1","op":"promote","correlation_id":"c3".repeat(16),
         "coglet":target,"proposal_id":proposed["result"]["proposal_id"],"expected_generation":generation});
@@ -961,6 +967,15 @@ pub async fn exercise(
     );
     let next = next.parse::<u64>().unwrap();
     assert!(next > generation);
+    if let Some(proof) = &gridbot_proof {
+        assert!(
+            store.build_artifact(uid, &operation).unwrap().is_none(),
+            "reservation is not signing or activation"
+        );
+        proof
+            .receiver_unchanged(fixture, handler, &reader, target, boundary)
+            .await;
+    }
     let signer = Arc::new(InstalledSigner {
         store: Mutex::new(Store::open(root.join("kernel.db")).unwrap()),
         authority: Authority::open(root.join("kernel.db")).unwrap(),
@@ -1175,6 +1190,20 @@ pub async fn exercise(
         artifact
     );
     assert_eq!(current.applied()["code"]["patch"], artifact.signed);
+    if let Some(proof) = gridbot_proof {
+        proof
+            .applied(
+                fixture,
+                &scope,
+                &reviewed_files,
+                &current,
+                &receipt,
+                &operation,
+                &artifact,
+                uid,
+            )
+            .await;
+    }
     if clock_fault == 20 {
         factory_controls::applied(
             root,
