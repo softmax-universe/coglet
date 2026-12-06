@@ -356,6 +356,39 @@ def generate():
             'Actual raw QUIC request requires correlated nonretryable invalid_argument for removed method or expired/unverifiable debug alias; original durable state unchanged, same-link canonical control follows. No dispatch or adapter normalization.',
             quiescent_read(106) + [send(raw), method_refusal(105)], baseline)
 
+    # The mutation and receipt frames use the actual production client sender;
+    # read frames remain explicitly raw independent controls, not read sender proof.
+    import copy
+    for name, op, request, reply, controls, want in (
+        ('sender-write-receipt-retry', 60, write_req, applied_match, changed(61), applied),
+        ('sender-inbox-receipt-retry', 80, inbox(80), inbox_applied, read_inbox, delivered),
+    ):
+        poll = dict(correlation_id=cid(92), method='hub.receipt', target=TARGET,
+                    params=dict(operation_id=cid(op)), context=ctx(ACTOR), timeout_ms=2000)
+        poll_reply: dict[str, Any] = copy.deepcopy(reply)
+        poll_reply['match']['correlation_id'] = cid(92)
+        add(name, 'Production Service client mutation/receipt/retry reaches actual DeviceHandler; '
+            'typed sender denials independently require no callback, unchanged WAL and all-table SQL. '
+            'Read controls are raw; synthetic installed state is not native or full all-method proof.',
+            [send(request), reply, send(poll), poll_reply, send(request), reply] + controls,
+            copy.deepcopy(want))
+
+    for kind, op in [('write', 60), ('inbox', 80)]:
+        source_body, source_state = cases[f'sender-{kind}-receipt-retry']
+        body, want = copy.deepcopy(source_body), copy.deepcopy(source_state)
+        name = f'sender-ticketed-{kind}-receipt'
+        body.update(name=name, fixtures=['hub2.' + name], description=body['description'] +
+                    ' Explicit hub client actor and ticket remain unchanged at sender/receiver, never borrowed router scope.')
+        for step in body['steps']:
+            req = step.get('send')
+            if req and req['method'] in ('manage.write', 'hub.inbox', 'hub.receipt'):
+                req['params' if req['method'] != 'hub.receipt' else 'context'].update(actor=ACTOR, ticket=T77)
+        want['operations'][cid(op)]['scope'].update(actor=ACTOR, ticket=T77)
+        want['operations'][cid(op)]['params'].update(actor=ACTOR, ticket=T77)
+        for row in want['audit'] + want['changes']:
+            row.update(actor=ACTOR, ticket=T77)
+        cases[name] = (body, want)
+
     for name, (body, want) in cases.items():
         want['base_files'] = hexed(s0)
         want['has_staged_boundary'] = bool(want['changes'])

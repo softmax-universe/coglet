@@ -113,3 +113,104 @@ execution. The runtime setup uses synthetic code/provenance and a synthetic stat
 
 Neither this tranche nor a passing implemented subset closes whole-card
 acceptance; the runner continues to return INCOMPLETE while any group is pending.
+
+Wave 2a: all-method positive relay and exact grants
+-------------------------------------------------
+
+Ten `sender-*` cases map to `all-method-positive-relay-and-exact-grants` in
+`additional_implemented`. They consume production sender APIs, not raw receiver
+vectors relabelled as sender proof:
+
+- `sender-write-receipt-retry`, `sender-inbox-receipt-retry`: Service::send_client
+  admits actual DeviceHandler mutations, original-ID receipt polling and retry.
+  Neutral Python models pin all original receiver WAL files/intents/audit/wakes;
+  receipt and retry must leave the original WAL byte-identical.
+- `sender-ticketed-write-receipt`, `sender-ticketed-inbox-receipt`: the same
+  production path with an explicit hub client actor and ticket. No absent-ticket
+  union or borrowed router scope. A coglet actor is not a positive mutation
+  control: the runtime boundary requires an authenticated hub actor for these
+  methods. This distinction is preserved rather than normalizing a refusal.
+- `sender-native-pause-step-receipt`: actual production pause/step and original
+  receipt through DeviceHandler into native WAMR counter execution, with strict
+  independent original-WAL counter/log/journal/receiver custody proof.
+- `sender-native-inbox-cancel`: actual production sender queued inbox/cancel
+  during a real bounded native attempt; independently checked original custody
+  and immutable original cancellation through native completion and receiver
+  reopen. A separately mapped/granted foreign actor is locally denied with no
+  receiver callback, WAL append or authority/router SQL change.
+- `sender-native-observe-read-tail`: existing production local-2 observation
+  Service attached to the selected enrolled Session reads real native counter
+  data and tails the exact ordered log stream. Local-2 replies remain local-2,
+  never fabricated hub replies. Exact-path denial has no receiver callback;
+  every observation preserves original receiver WAL bytes. Independent read-only
+  versus tail-only mappings, exact paths, UID/device/target isolation, exact
+  peer-grant and actor-scope removal and generation mismatches require typed
+  local rejection and unchanged callback trace, WAL and all router SQL tables.
+- `sender-lifecycle-deploy-stop-status`: actual local-1 Unix operator drives the
+  production Builder/Executor deploy saga, then status, stop and stopped status.
+  Every actual receiver callback must equal one of eight independently derived
+  saga children with exact ID/actor/target and authenticated endpoint identities.
+  Independent signed-transfer SQL, retained operator custody and checksum-chained
+  original WAL bind the installed code, running-to-stopped lifecycle and zero
+  guest steps. Its integer-WAT build profile is DEV-only, not protected R3 or
+  publication/replay qualification. Missing exact sender grants are tested before
+  build/I/O, permitting only the failed local saga receipt/audit custody.
+- `sender-action-semantic-relay`, `sender-action-ticketed-semantic-relay`:
+  production Kernel prepare/dispatch preserves the neutral action, actor and
+  ticket absence or exact ticket into the actual DeviceHandler. The authenticated
+  Unix socket adapter is the real Rust SDK Surface with SemanticBackend, not a
+  hand-written acceptance/outcome responder. Independent semantic state must
+  contain the requested expression, intensity and duration. The original runtime
+  outcome must traverse DeviceHandler's production durable event relay into the
+  router's original SQL. Cached original-ID sending creates no second receiver
+  WAL append. Strict original framed-CBOR/checksum/chain parsing binds the exact
+  incoming request, authority generations, adapter dispatch/accept/outcome,
+  original receipt and event cursor; corrupt cloned custody must fail the oracle.
+  Read-only SQL separately binds original intent, request, attempted bit, reply
+  and terminal event. Sender actor/ticket/capability/target controls return typed
+  local errors with no callback, original WAL/SQL or semantic-state change. A
+  receiver-only exact hub.actions grant withdrawal leaves sender authority live,
+  requires a real callback and canonical permission_denied, and changes neither
+  original receiver WAL/authority SQL nor semantic state. The SDK's test-local
+  clock is fixed; sender deadlines use the fresh receiving-runtime clock.
+
+The write/inbox peers isolate local sender denials (missing/foreign actor,
+wrong or omitted ticket, independent method mapping across all six client
+methods including receipt/cancel, foreign UID and target) from real receiver-only
+grant revocation. Local typed API errors are checked as errors, never converted
+into manufactured wire failure frames. Receiver-only refusal requires an actual
+callback and the complete canonical permission_denied frame while sender grants
+remain live. Ticketed cases additionally end the real sender ticket and require
+local refusal with unchanged independently reopened SQL/WAL and callback trace.
+Read-only SQL observers separately require exact original sender delivery rows,
+UID, intent, attempted state, actor and optional ticket; receipts create no rows.
+
+Each of the six client methods additionally withdraws only its exact sender
+peer grant and then its exact actor/ticket scope while mappings and neighboring
+authority stay live. Baselines follow each trusted-local withdrawal; the typed
+Authority PermissionDenied must leave all SQL, original WAL and callback trace
+unchanged (policy refusals separately require local Denied). Exact SQL
+values are restored before the unchanged positive request. Receipt/cancel controls
+require an actually admitted same-UID/target/actor/ticket original, so absent
+ownership cannot mask a grant refusal. Cancellation withdrawal controls run after
+the native writer retires, not across its timed completion. Actions withdraw only the exact
+sender hub.actions peer grant before preparation, with unchanged SQL/WAL/semantic
+state and no callback. Lifecycle and observation have their own exact-method
+withdrawal controls described above.
+
+The canonical 2.0 method mapping is complete: lifecycle covers install/start/stop/
+status/patch; client senders cover write/pause/step/inbox/receipt/cancel; local-2
+covers read/tail_log; semantic actions cover actions and the production events
+relay. Existing legacy-mapped enrollment, health and event cases supply the
+device-to-router direction with real Sessions, enrollment/relay binding and
+independent SQL observers. Those identities remain in their original mapping,
+not duplicated into this group. Presence (2.1) and realtime_token (2.2) are not
+part of this canonical 2.0 group.
+
+Raw lifecycle setup in other peers, independent raw read/status controls,
+synthetic manage-state provenance and native hold setup remain explicitly
+distinct from the production lifecycle sender case. The action cases qualify finite semantic
+adapter admission and relay, not hardware effects. This group qualifies its
+finite dual-listener relay/exact-authority matrix, not publication replay,
+sender crash or daemon restart. All eight other pending obligations are unchanged;
+the overall runner still returns INCOMPLETE until those separate groups pass.

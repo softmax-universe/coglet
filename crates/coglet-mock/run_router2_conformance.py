@@ -74,7 +74,7 @@ def inventory():
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--no-build", action="store_true", help="reuse a previously built peer")
+    parser.add_argument("--no-build", action="store_true", help="reuse wire peers; Cargo still pins the lifecycle test executable")
     parser.add_argument("--junit", type=Path, default=ROOT / "target/router2-conformance.xml")
     args = parser.parse_args()
     expected, pending = inventory()
@@ -86,6 +86,21 @@ def main():
             subprocess.run(["bash", "sdk/guest-rust/build-guests.sh"], cwd=ROOT, env=env, check=True)
         # Native WAMR needs an explicit feature, independent of device-only peers.
         subprocess.run(["cargo", "build", "--locked", "-j", "2", "-p", "coglet-runtime", "--features", "native-engine", "--example", "router2_native_peer", "--example", "router2_action_peer", "--example", "router2_caps_peer", "--example", "router2_boundary_peer"], cwd=ROOT, env=env, check=True)
+        # DEV-only integer-WAT lifecycle bridge uses the real local-1 Service,
+        # Builder, native DeviceHandler and independent original SQL/WAL oracle.
+    # Do not choose a lifecycle binary by mtime/name or an inherited override.
+    # Even --no-build asks Cargo to validate the current checkout's freshness.
+    artifact = subprocess.run(["cargo", "test", "--locked", "-j", "2", "-p", "coglet-hub", "--features", "optimizer-operator", "--test", "router2_installed", "--no-run", "--message-format=json"], cwd=ROOT, env=env, check=True, stdout=subprocess.PIPE, text=True)
+    paths = []
+    for line in artifact.stdout.splitlines():
+        message = json.loads(line)
+        if (message.get("reason") == "compiler-artifact"
+                and message.get("target", {}).get("name") == "router2_installed"
+                and message.get("executable")):
+            paths.append(message["executable"])
+    if len(paths) != 1 or not Path(paths[0]).is_file():
+        raise ValueError("Cargo did not identify exactly one lifecycle test executable")
+    env["COGLET_ROUTER2_INSTALLED_EXE"] = str(Path(paths[0]).resolve())
     counter = Path(os.environ.get("COGLET_COUNTER_WASM", ROOT / "target/guests/wasm32-wasip1/release/coglet_counter.wasm"))
     if not counter.is_file():
         raise SystemExit(f"qualified coglet-counter wasm missing ({counter}); run sdk/guest-rust/build-guests.sh or set COGLET_COUNTER_WASM")

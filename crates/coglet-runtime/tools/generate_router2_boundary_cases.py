@@ -179,6 +179,17 @@ def generate():
                 description='Actual native WAMR unresolved step fences inbox application. Original-WAL checkpoints before healing prove queued custody, actor-isolated cancellation, exact retries and no inbox append; guest really completes before reopen. Raw trusted-local sender seam, not Kernel sender policy.',
                 steps=schedules())
     base.dump(ROOT/'conformance/hub2'/f'{CASE}.json', body)
+    sender_case = 'sender-native-inbox-cancel'
+    steps = schedules()
+    # Foreign cancellation is checked as a typed local API denial by the peer;
+    # it has no receiver frame and MUST NOT be synthesized into a wire error.
+    steps = steps[:4] + steps[6:]
+    base.dump(ROOT/'conformance/hub2'/f'{sender_case}.json', dict(
+        name=sender_case, peer_role='hub', fixtures=['hub2.'+sender_case], timeout_ms=30000,
+        description='Production client sender admits actual queued inbox and original-actor cancel on both listeners. '
+        'A separately mapped/granted actor is locally denied. Original WAL independently proves cancellation, '
+        'no materialized inbox, immutable original receipt across native completion and receiver reopen. '
+        'Native hold/lifecycle setup are raw, not lifecycle sender proof.', steps=steps))
     pressure_case = 'native-queue-backpressure'
     body = dict(name=pressure_case, peer_role='hub', fixtures=['hub2.'+pressure_case], timeout_ms=60000,
                 description='255 real QUIC inbox admissions plus an actual native WAMR step occupy all 256 mutation slots. Overflow returns retryable resource_exhausted without any WAL change; independent original-WAL custody and materialization checks before and after actual guest completion. Not sender relay or stream fairness qualification.',

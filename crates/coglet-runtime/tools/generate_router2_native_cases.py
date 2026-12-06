@@ -31,7 +31,7 @@ HUB, TARGET, ACTOR = base.HUB, base.TARGET, base.ACTOR
 cid, ctx, send = base.cid, base.ctx, base.send
 snapshot_tree, obj = base.snapshot_tree, base.obj
 
-CASES = ('native-pause-single-step', 'native-single-step-requires-pause', 'native-lifecycle-start-stop',
+CASES = ('sender-native-observe-read-tail', 'sender-native-pause-step-receipt', 'native-pause-single-step', 'native-single-step-requires-pause', 'native-lifecycle-start-stop',
          'native-alias-pause-step-canonical-retry')
 TRACE = '11' * 16
 SCHEDULE = dict(trace_id=TRACE, seed=1, runtime_bytes=33554432, stack_bytes=65536)
@@ -166,10 +166,49 @@ def schedules():
         *read(0x18, '/logs/events.jsonl', log_text(1)),
         *status(0x19, 'paused', 0),
     ]
+    # Only pause/step/receipt are production sender operations here; lifecycle
+    # setup and read/status controls remain explicitly raw, not relabelled proof.
+    out['sender-native-pause-step-receipt'] = [
+        send(start), applied(0x10, 0), send(pause), applied(0x12, 0),
+        send(step0), stepped(0x13, 0),
+        send(request(0x40, 'hub.receipt', dict(operation_id=cid(0x13)))),
+        reply(0x40, **{'result.operation_id': cid(0x13), 'result.state': 'applied', 'result.step': 0,
+                      'result.error': None}),
+        *read(0x14, '/data/count', counter_text(1)),
+        *read(0x18, '/logs/events.jsonl', log_text(1)), *status(0x19, 'paused', 0),
+    ]
+    device = '6e7a1cdd29b0b78fd13af4c5598feff4ef2a97166e3ca6f2e4fbfccd80505bf1'
+    def local(op, method, fields):
+        return dict(version='local-2', operation_id=cid(op), op=method, timeout_ms=2000,
+                    params=dict(device=device, target=TARGET, **fields))
+    local_read = local(0x41, 'manage.read', dict(read=dict(path='/data/count', offset=0, limit=64)))
+    local_tail = local(0x42, 'manage.tail_log', dict(tail=dict(from_offset=0)))
+    denied_read = local(0x43, 'manage.read', dict(read=dict(path='/data/private', offset=0, limit=64)))
+    tail_bytes = (json.dumps(dict(file_offset=0, hex=log_line(1).hex(), path='/logs/events.jsonl'),
+                             sort_keys=True, separators=(',', ':')) + '\n').encode()
+    def local_match(op, method, **fields):
+        return match(dict(version='local-2', operation_id=cid(op), op=method, **fields))
+    out['sender-native-observe-read-tail'] = [
+        send(start), applied(0x10, 0), send(pause), applied(0x12, 0), send(step0), stepped(0x13, 0),
+        send(local_read), local_match(0x41, 'manage.read', **{'receipt.state':'applied', 'error':None,
+            'result.text':'1', 'result.next_offset':1, 'result.eof':True, 'result.step':0}),
+        send(local_tail), local_match(0x42, 'manage.tail_log', **{'receipt.state':'applied', 'error':None,
+            'result.hex':tail_bytes.hex(), 'result.next_offset':len(tail_bytes)}),
+        send(denied_read), local_match(0x43, 'manage.read', **{'error.code':'permission_denied', 'result':None}),
+        *status(0x19, 'paused', 0),
+    ]
     return out
 
 
 DESCRIPTIONS = {
+    'sender-native-observe-read-tail': (
+        'Real local-2 production observation Service uses the selected enrolled Session on each listener '
+        'to read actual native counter data and tail actual ordered log bytes. Exact path denial has '
+        'no receiver callback; all local operations preserve original WAL. Native lifecycle is raw setup.'),
+    'sender-native-pause-step-receipt': (
+        'Production Service::send_client pause, step and original-ID receipt reach real DeviceHandler '
+        'and native WAMR counter. Retired original WAL proves one canonical step/receipt/audit/count/log. '
+        'Raw start/read/status remain setup/independent controls, not lifecycle/observation sender proof.'),
     'native-alias-pause-step-canonical-retry': (
         'At responder Session cutoff-1 debug.pause/debug.step use canonical-only grants and retain canonical '
         'original intents/receipts/audit/wake. Same-ID manage retries are WAL-read-only, return exact original '
@@ -236,6 +275,8 @@ def expected(case, wasm):
         req = item.get('send')
         if req is None:
             continue
+        if req.get('version') == 'local-2':
+            continue  # read-only observations leave no DeviceHandler operation or WAL changes
         req = dict(req, method={'debug.pause': 'manage.pause', 'debug.step': 'manage.step'}.get(
             req['method'], req['method']))
         op, method = req['correlation_id'], req['method']
@@ -294,7 +335,7 @@ def expected(case, wasm):
     return dict(
         target=TARGET, actor=ACTOR, hub=HUB, code_revision=h_code,
         code_files={p: raw.hex() for p, raw in sorted(code.items())},
-        schedule=SCHEDULE, lifecycle_methods=list(LIFECYCLE_METHODS), generation=PATCH_GENERATION,
+        schedule=SCHEDULE, lifecycle_methods=list(LIFECYCLE_METHODS) + (["manage.tail_log"] if case == "sender-native-observe-read-tail" else []), generation=PATCH_GENERATION,
         grant_generation=GRANT_GENERATION, delegation_generation=DELEGATION_GENERATION,
         wasm_sha256=sha(wasm), conflicts=conflicts, reads=reads,
         managed=dict(running=running, paused=paused, operations=managed_ops, recovery=recovery),
