@@ -19,13 +19,13 @@ require canonical full failure objects and terminal EOF, not just matching a cod
 
 Six removed-Git transport regressions send historical push/fetch requests (and
 an explicitly constructed unknown `hub.git.refs` request) before and after
-negotiation. They observe actual schema rejection: exact QUIC reset1, zero bytes,
+negotiation. They require the actual correlated, nonretryable
+`invalid_argument` frame with canonical message and no extra fields, exact EOF,
 no durable effect, followed by a real 2.0 positive control on the same link.
-They DO NOT qualify the normative typed unknown-method `invalid_argument` rule
-(spec/hub-protocol.md method table), nor resolve its interaction with the
-malformed-schema stream-reset rule. No production or spec behavior was changed
-here to make these observations pass. Their success is supplemental, not a
-replacement for any original acceptance case.
+These well-framed removed methods are distinct from malformed framing, which
+still requires reset1. The raw peer and neutral vectors do not normalize producer
+errors or restore removed methods. Their success remains supplemental, not a
+replacement for any original activation/publication acceptance case.
 
 Thirteen additional runtime-facing cases use `router2_manage_peer` and the
 actual `DeviceHandler` on each backend's enrolled encrypted connection. Frames
@@ -42,7 +42,8 @@ Before cutoff, `debug.read` discloses the independently expected exact committed
 read under canonical grants, and `debug.write` followed by same-ID `manage.write`
 proves one canonical original request/intent/scope/receipt and two audit records
 (queued/applied), with no second WAL append. At cutoff and with missing Session
-time, all four debug aliases require the actual exact reset1 with zero bytes.
+time, all four debug aliases require the actual canonical correlated nonretryable
+`invalid_argument` frame and EOF, with no extra fields.
 Every negative first proves canonical read admission, then verifies exact
 original WAL bytes and every table in independently reopened read-only authority
 and router SQLite snapshots. A fresh raw stream on the SAME connection must
@@ -72,9 +73,9 @@ Seventeen further supplemental cases extend that runtime direction:
   two canonical receiver operations with four queued/applied audit records.
   Counter execution is native; publication provenance remains synthetic setup.
 
-`removed-method-and-version-refusal` stays in `additional_pending`. Still needed:
-full typed unknown-method policy (the observed resets do NOT qualify normative
-`invalid_argument`), router-responder dated-clock coverage, and further delegated
+`removed-method-and-version-refusal` stays in `additional_pending`. The current
+typed removed-Git/cutoff refusals qualify those specific vectors, not the whole
+group. Still needed: router-responder dated-clock coverage and further delegated
 and grant-generation/expiry/revocation authority controls. Current debug.* names are
 temporary dated aliases, not unconditionally removed methods. The backend
 listeners still use system-clock Sessions; runtime responder fixture clock proof

@@ -143,6 +143,15 @@ unchanged. Complete errors plus EOF prevent private fields hiding in subset
 matches. Committed isolated SQL and original-WAL projection mutants exercise
 scope/ticket/grant/delegation/receipt/effect corruption refusal.
 
+The whole-fixture completion limit is 120 seconds for this matrix only: it
+includes all checkpoint/reopen work and the post-wire isolated SQL/WAL mutation
+controls. An earlier 30-second completion limit interrupted a late SQL-copy
+control after all wire operations had completed. Every wire request still has
+its original 10-second deadline and every credit/terminal match its original
+4-second window. All corruption controls and clean-exit verification remain
+mandatory; a timeout or late panic still fails the case. Other installed cases
+retain their 30-second completion limit.
+
 `additional_implemented` binds completed additional groups to actual case lists;
 the gate preserves the fixed union of six original additional obligations and
 rejects overlaps, missing case references or dropped groups. Other pending groups

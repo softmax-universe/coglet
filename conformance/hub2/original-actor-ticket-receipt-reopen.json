@@ -5,7 +5,7 @@
     "hub2.original-actor-ticket-receipt-reopen"
   ],
   "description": "Original coglet actor/ticket receipts for preinstall patch, install and installed delta; fully authorized foreign actor/ticket/absent-ticket/target and unknown ID nondisclosure, exact retry and real receiver/Authority/WAL reopen; original-method expiry and durable ticket end are distinct. No daemon crash or sender-policy claim.",
-  "timeout_ms": 30000,
+  "timeout_ms": 120000,
   "steps": [
     {
       "send": {

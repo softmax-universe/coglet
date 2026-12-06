@@ -407,8 +407,15 @@ def generate(conformance, expected_path):
                     scopes=[dict(peer=inputs.hub, actor='hub:' + inputs.hub, ticket='', method=m, target=inputs.target,
                                  expires=str(NOW + 1000), generation='7') for m in sorted(METHODS)])
     for name, (description, s) in cases.items():
+        # The original-scope matrix also reopens every checkpoint and runs all
+        # isolated SQL/WAL corruption controls after the final wire reply. The
+        # former 30s whole-fixture limit killed mutant 11 during VACUUM INTO,
+        # after all protocol operations completed. Give only this fixture's
+        # completion/oracle work more time; request deadlines and match windows
+        # below remain byte-for-byte unchanged.
+        completion_ms = 120000 if name == 'original-actor-ticket-receipt-reopen' else 30000
         body = dict(name=name, peer_role='hub', fixtures=['hub2.' + name], description=description,
-                    timeout_ms=30000, steps=s.steps)
+                    timeout_ms=completion_ms, steps=s.steps)
         (conformance / f'{name}.json').write_text(json.dumps(body, indent=2) + '\n')
         expected['cases'][name] = s.expected()
         expected['cases'][name]['checkpoints'] = s.snapshots

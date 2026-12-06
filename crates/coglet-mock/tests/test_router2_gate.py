@@ -426,6 +426,15 @@ class Router2GateTests(unittest.TestCase):
         global_state = json.loads((ROOT / 'crates/coglet-runtime/examples/support/router2-installed-expected.json').read_text())
         state = global_state['cases'][name]
         body = json.loads((ROOT / f'conformance/hub2/{name}.json').read_text())
+        # Only post-wire fixture completion may use the extended oracle budget.
+        # Wire deadlines and terminal/credit windows retain their original bounds.
+        self.assertEqual(body['timeout_ms'], 120000)
+        self.assertEqual({s['send']['timeout_ms'] for s in body['steps']
+                          if 'method' in s.get('send', {})}, {10000})
+        self.assertEqual({s['within_ms'] for s in body['steps'] if 'match' in s}, {4000})
+        for other in global_state['cases'].keys() - {name}:
+            fixture = json.loads((ROOT / f'conformance/hub2/{other}.json').read_text())
+            self.assertEqual(fixture['timeout_ms'], 30000)
         states = list(state['states'].values())
         self.assertEqual(len(states), 4)  # installed base, delta, method expiry, ticket end
         initial = state['states'][state['checkpoints']['2']]['authority']
