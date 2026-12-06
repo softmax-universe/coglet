@@ -37,8 +37,13 @@ mod observation_isolation;
 #[allow(dead_code)]
 #[path = "support/router2_native_oracle.rs"]
 mod oracle;
+#[allow(dead_code)]
+#[path = "support/router2_sender.rs"]
+mod sender;
 #[path = "support/router2_sender_oracle.rs"]
 mod sender_oracle;
+#[path = "../../coglet-mock/examples/support/router2_sql_snapshot.rs"]
+mod sql_snapshot;
 use backend::Backend;
 type Error = Box<dyn std::error::Error + Send + Sync>;
 const NOW: u64 = 1_800_000_000;
@@ -273,29 +278,30 @@ async fn main() -> Result<(), Error> {
         // Independently pinned normative cutoff, not the producer constant.
         session_time.store(1_803_513_599, Ordering::Release);
     }
-    if sender_mode {
+    let sender_policy = if sender_mode {
         use coglet_hub::operator::service::{SenderMapping, SenderPolicy};
-        router
-            .service()
-            .configure_sender(SenderPolicy {
-                uid: 1000,
-                mappings: vec![SenderMapping {
-                    actor: actor.clone(),
-                    ticket: None,
-                    device: device.to_string(),
-                    target: target.clone(),
-                    methods: vec![
-                        "manage.pause".into(),
-                        "manage.step".into(),
-                        "hub.receipt".into(),
-                    ],
-                    write_paths: vec![],
-                    inbox_senders: vec![],
-                    max_expires_unix_s: NOW + 1000,
-                }],
-            })
-            .await?;
-    }
+        let policy = SenderPolicy {
+            uid: 1000,
+            mappings: vec![SenderMapping {
+                actor: actor.clone(),
+                ticket: None,
+                device: device.to_string(),
+                target: target.clone(),
+                methods: vec![
+                    "manage.pause".into(),
+                    "manage.step".into(),
+                    "hub.receipt".into(),
+                ],
+                write_paths: vec![],
+                inbox_senders: vec![],
+                max_expires_unix_s: NOW + 1000,
+            }],
+        };
+        router.service().configure_sender(policy.clone()).await?;
+        Some(policy)
+    } else {
+        None
+    };
     let observation = if case == "sender-native-observe-read-tail" {
         use coglet_hub::operator::service::{ObservationMapping, ObservationPolicy, Service};
         let service = Service::unprovisioned(router.kernel().clone()).with_observation(
@@ -389,6 +395,15 @@ async fn main() -> Result<(), Error> {
                                 "manage.pause" | "manage.step" | "hub.receipt"
                             )
                         {
+                            sender::exact_authority(
+                                &router,
+                                sender_policy.as_ref().ok_or("sender policy")?,
+                                &wal,
+                                &authority_path,
+                                &root.trace,
+                                &frame,
+                            )
+                            .await?;
                             return Ok(router
                                 .service()
                                 .send_client(

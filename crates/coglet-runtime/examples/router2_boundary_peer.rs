@@ -23,6 +23,9 @@ mod handler_trace;
 mod oracle;
 #[path = "support/router2_pressure.rs"]
 mod pressure;
+#[allow(dead_code)]
+#[path = "support/router2_sender.rs"]
+mod sender;
 #[path = "support/router2_sender_oracle.rs"]
 mod sender_oracle;
 #[path = "../../coglet-mock/examples/support/router2_sql_snapshot.rs"]
@@ -250,7 +253,7 @@ async fn main() -> Result<(), Error> {
     if installed["result"]["state"] != "applied" {
         return Err(format!("trusted-local install failed: {installed}").into());
     }
-    if sender_mode {
+    let sender_policy = if sender_mode {
         use coglet_hub::operator::service::{SenderMapping, SenderPolicy};
         let mappings = [
             &actor,
@@ -272,14 +275,15 @@ async fn main() -> Result<(), Error> {
             max_expires_unix_s: NOW + 1000,
         })
         .collect();
-        router
-            .service()
-            .configure_sender(SenderPolicy {
-                uid: 1000,
-                mappings,
-            })
-            .await?;
-    }
+        let policy = SenderPolicy {
+            uid: 1000,
+            mappings,
+        };
+        router.service().configure_sender(policy.clone()).await?;
+        Some(policy)
+    } else {
+        None
+    };
     let wal = root
         .path()
         .join("wal")
@@ -384,6 +388,15 @@ async fn main() -> Result<(), Error> {
                     sql_snapshot::identical(&sql_before.0, &sql_snapshot::dump(&authority_path)?)?;
                     sql_snapshot::identical(&sql_before.1, &sql_snapshot::dump(&router_db)?)?;
                 }
+                sender::exact_authority(
+                    &router,
+                    sender_policy.as_ref().ok_or("sender policy")?,
+                    &wal,
+                    &authority_path,
+                    &trace,
+                    &frame,
+                )
+                .await?;
                 router
                     .service()
                     .send_client(client_peer(), frame.clone())
@@ -460,6 +473,15 @@ async fn main() -> Result<(), Error> {
     // Retry cancellation after native progress, before reopen: immutable original receipt.
     let before = std::fs::read(&wal)?;
     let reply = if sender_mode {
+        sender::exact_authority(
+            &router,
+            sender_policy.as_ref().ok_or("sender policy")?,
+            &wal,
+            &authority_path,
+            &trace,
+            &expected["requests"]["cancel"],
+        )
+        .await?;
         router
             .service()
             .send_client(client_peer(), expected["requests"]["cancel"].clone())
@@ -502,6 +524,15 @@ async fn main() -> Result<(), Error> {
     )?);
     let reopened_serving = tokio::spawn(device_session.serve(recovered.clone()));
     let retry = if sender_mode {
+        sender::exact_authority(
+            &router,
+            sender_policy.as_ref().ok_or("sender policy")?,
+            &wal,
+            &authority_path,
+            &trace,
+            &expected["requests"]["cancel"],
+        )
+        .await?;
         router
             .service()
             .send_client(client_peer(), expected["requests"]["cancel"].clone())

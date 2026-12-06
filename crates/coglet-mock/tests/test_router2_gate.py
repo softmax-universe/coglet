@@ -113,7 +113,7 @@ class Router2GateTests(unittest.TestCase):
     def test_full_legacy_inventory_and_explicit_pending(self):
         active, pending = gate.inventory()
         self.assertEqual(len(active), 131)
-        self.assertEqual(len(pending), 9)
+        self.assertEqual(len(pending), 8)
         self.assertIn("original-actor-ticket-receipt-reopen", active)
         self.assertNotIn("original-actor-ticket-receipt-reopen", pending)
         self.assertNotIn("queue-backpressure", pending)
@@ -121,7 +121,7 @@ class Router2GateTests(unittest.TestCase):
         for migrated in ("pause-single-step", "single-step-requires-pause", "lifecycle-start-stop"):
             self.assertNotIn(migrated, pending)
         self.assertIn("git-push-activate", pending)
-        self.assertIn("all-method-positive-relay-and-exact-grants", pending)
+        self.assertNotIn("all-method-positive-relay-and-exact-grants", pending)
         self.assertNotIn("presence-2.1", pending)
 
     def test_inventory_rejects_status_replacement_and_group_identity_drift(self):
@@ -671,7 +671,7 @@ class Router2GateTests(unittest.TestCase):
         self.assertEqual(final['operations'][hold_id]['receipt']['state'], 'failed')
         self.assertEqual([a['outcome'] for a in final['audit']], ['queued', 'applied', 'queued', 'applied', 'queued', 'queued', 'cancelled', 'failed'])
 
-    def test_sender_supplemental_matrix_preserves_original_context_and_obligation(self):
+    def test_sender_complete_matrix_preserves_original_context_and_obligation(self):
         active, pending = gate.inventory()
         names = {n for n in active if n.startswith("sender-")}
         self.assertEqual(names, {"sender-write-receipt-retry", "sender-inbox-receipt-retry",
@@ -679,7 +679,11 @@ class Router2GateTests(unittest.TestCase):
             "sender-native-pause-step-receipt", "sender-native-inbox-cancel", "sender-native-observe-read-tail",
             "sender-action-semantic-relay", "sender-action-ticketed-semantic-relay",
             "sender-lifecycle-deploy-stop-status"})
-        self.assertIn("all-method-positive-relay-and-exact-grants", pending)
+        self.assertNotIn("all-method-positive-relay-and-exact-grants", pending)
+        coverage = json.loads((HERE / "router2-coverage.json").read_text())
+        self.assertEqual(set(coverage["additional_implemented"][
+            "all-method-positive-relay-and-exact-grants"]), names)
+        self.assertTrue(names.isdisjoint(coverage["supplemental_cases"]))
         expected = json.loads((ROOT / "crates/coglet-runtime/examples/support/router2-manage-expected.json").read_text())
         for name in names:
             body = json.loads((ROOT / f"conformance/hub2/{name}.json").read_text())

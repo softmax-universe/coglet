@@ -114,11 +114,11 @@ execution. The runtime setup uses synthetic code/provenance and a synthetic stat
 Neither this tranche nor a passing implemented subset closes whole-card
 acceptance; the runner continues to return INCOMPLETE while any group is pending.
 
-Wave 2a work-in-progress: production sender integration
------------------------------------------------------
+Wave 2a: all-method positive relay and exact grants
+-------------------------------------------------
 
-Ten `sender-*` cases are supplemental while the complete all-method group is
-still pending. They consume the landed production sender API, not raw receiver
+Ten `sender-*` cases map to `all-method-positive-relay-and-exact-grants` in
+`additional_implemented`. They consume production sender APIs, not raw receiver
 vectors relabelled as sender proof:
 
 - `sender-write-receipt-retry`, `sender-inbox-receipt-retry`: Service::send_client
@@ -185,11 +185,30 @@ local refusal with unchanged independently reopened SQL/WAL and callback trace.
 Read-only SQL observers separately require exact original sender delivery rows,
 UID, intent, attempted state, actor and optional ticket; receipts create no rows.
 
+Each of the six client methods additionally withdraws only its exact sender
+peer grant and then its exact actor/ticket scope while mappings and neighboring
+authority stay live. Baselines follow each trusted-local withdrawal; typed local
+Denied must leave all SQL, original WAL and callback trace unchanged. Exact SQL
+values are restored before the unchanged positive request. Receipt/cancel controls
+require an actually admitted same-UID/target/actor/ticket original, so absent
+ownership cannot mask a grant refusal. Actions separately withdraw only the exact
+sender hub.actions peer grant before preparation, with unchanged SQL/WAL/semantic
+state and no callback. Lifecycle and observation have their own exact-method
+withdrawal controls described above.
+
+The canonical 2.0 method mapping is complete: lifecycle covers install/start/stop/
+status/patch; client senders cover write/pause/step/inbox/receipt/cancel; local-2
+covers read/tail_log; semantic actions cover actions and the production events
+relay. Existing legacy-mapped enrollment, health and event cases supply the
+device-to-router direction with real Sessions, enrollment/relay binding and
+independent SQL observers. Those identities remain in their original mapping,
+not duplicated into this group. Presence (2.1) and realtime_token (2.2) are not
+part of this canonical 2.0 group.
+
 Raw lifecycle setup in other peers, independent raw read/status controls,
 synthetic manage-state provenance and native hold setup remain explicitly
 distinct from the production lifecycle sender case. The action cases qualify finite semantic
-adapter admission and relay, not hardware effects. No complete all-method acceptance,
-publication replay, sender crash
-or daemon restart claim is made by these supplemental cases. The all-method
-pending obligation must only move after the remaining complete matrix is proven
-on both listeners; other pending groups are unchanged.
+adapter admission and relay, not hardware effects. This group qualifies its
+finite dual-listener relay/exact-authority matrix, not publication replay,
+sender crash or daemon restart. All eight other pending obligations are unchanged;
+the overall runner still returns INCOMPLETE until those separate groups pass.

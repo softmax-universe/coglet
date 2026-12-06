@@ -247,6 +247,61 @@ pub async fn run(case: &str) -> Result<(), Error> {
             return Err(format!("sender {field} refusal had receiver effect").into());
         }
     }
+    // The live action mapping cannot substitute for the exact peer grant.
+    // Preserve SQLite values, including their storage types, rather than
+    // reconstructing expiry/generation from the fixture's semantic grant.
+    let db = rusqlite::Connection::open(&kernel_db)?;
+    let predicate = "peer=?1 AND method='hub.actions' AND target=?2";
+    let mut query = db.prepare(&format!("SELECT * FROM proto_grants WHERE {predicate}"))?;
+    let columns = query.column_count();
+    let saved: Vec<rusqlite::types::Value> = query
+        .query_row(rusqlite::params![device.to_string(), target], |r| {
+            (0..columns).map(|c| r.get(c)).collect()
+        })?;
+    drop(query);
+    if db.execute(
+        &format!("DELETE FROM proto_grants WHERE {predicate}"),
+        rusqlite::params![device.to_string(), target],
+    )? != 1
+    {
+        return Err("exact action grant withdrawal did not select one row".into());
+    }
+    let result: Result<(), Error> = async {
+        let withdrawn = sql_snapshot::dump(&kernel_db)?;
+        if !matches!(
+            router
+                .kernel()
+                .prepare_action(
+                    &target,
+                    inputs[0]["params"]["action"].clone(),
+                    inputs[0]["context"].clone(),
+                    Some(0),
+                )
+                .await,
+            Err(coglet_hub::Error::Denied)
+        ) {
+            return Err("sender accepted action without exact peer grant".into());
+        }
+        sql_snapshot::identical(&withdrawn, &sql_snapshot::dump(&kernel_db)?)?;
+        sql_snapshot::identical(&baseline.2, &sql_snapshot::dump(&authority_path)?)?;
+        if std::fs::read(&wal)? != baseline.0
+            || root.trace.snapshot() != baseline.3
+            || semantic.state(0) != baseline.4
+        {
+            return Err("missing exact action grant refusal had receiver effect".into());
+        }
+        Ok(())
+    }
+    .await;
+    let placeholders = vec!["?"; columns].join(",");
+    db.execute(
+        &format!("INSERT INTO proto_grants VALUES({placeholders})"),
+        rusqlite::params_from_iter(saved),
+    )?;
+    sql_snapshot::identical(&baseline.1, &sql_snapshot::dump(&kernel_db)?)?;
+    sql_snapshot::identical(&baseline.2, &sql_snapshot::dump(&authority_path)?)?;
+    result?;
+    drop(db);
     // Start the SDK only after pre-I/O policy controls: handshake itself owns
     // legitimate clock/grant WAL writes and must not race their no-effect oracle.
     let adapter_job =

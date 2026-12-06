@@ -127,6 +127,89 @@ pub async fn denials(
     }
     Ok(())
 }
+/// Withdraw only the request's exact sender authority row, leaving all trusted
+/// mappings and neighboring authority live. Restore SQL even on a failed oracle.
+pub async fn exact_authority(
+    router: &Backend,
+    policy: &SenderPolicy,
+    wal: &std::path::Path,
+    authority: &std::path::Path,
+    trace: &handler_trace::Trace,
+    request: &Value,
+) -> Result<(), Error> {
+    let method = request["method"].as_str().ok_or("method")?;
+    if !METHODS.contains(&method) {
+        return Err("exact sender control requires a client method".into());
+    }
+    let scope = if matches!(method, "manage.write" | "hub.inbox") {
+        &request["params"]
+    } else {
+        &request["context"]
+    };
+    let actor = scope["actor"].as_str().ok_or("actor")?;
+    let ticket = scope["ticket"].as_str().unwrap_or("");
+    let target = request["target"].as_str().ok_or("target")?;
+    let kernel_db = router.state_path().join("kernel.db");
+    let original = (
+        sql_snapshot::dump(&kernel_db)?,
+        sql_snapshot::dump(authority)?,
+    );
+    let db = rusqlite::Connection::open(&kernel_db)?;
+    if matches!(method, "hub.receipt" | "hub.cancel") {
+        let operation = request["params"]["operation_id"]
+            .as_str()
+            .ok_or("original operation id")?;
+        let original_request: String = db.query_row(
+            "SELECT request FROM client_deliveries WHERE target=?1 AND id=?2 AND uid=?3 AND attempted=1",
+            rusqlite::params![target, operation, UID],
+            |r| r.get(0),
+        )?;
+        let original_request: Value = serde_json::from_str(&original_request)?;
+        let original_scope = if matches!(
+            original_request["method"].as_str(),
+            Some("manage.write" | "hub.inbox")
+        ) {
+            &original_request["params"]
+        } else {
+            &original_request["context"]
+        };
+        if original_scope["actor"].as_str() != Some(actor)
+            || original_scope["ticket"].as_str().unwrap_or("") != ticket
+        {
+            return Err("exact receipt/cancel control lacks same-scope admitted original".into());
+        }
+    }
+    for table in ["proto_grants", "proto_scopes"] {
+        let filter = if table == "proto_scopes" {
+            " AND actor=?4 AND ticket=?5"
+        } else {
+            " AND ?4=?4 AND ?5=?5"
+        };
+        let predicate = format!("peer=?1 AND method=?2 AND target=?3{filter}");
+        let args = rusqlite::params![policy.mappings[0].device, method, target, actor, ticket];
+        let mut query = db.prepare(&format!("SELECT * FROM {table} WHERE {predicate}"))?;
+        let columns = query.column_count();
+        let saved: Vec<rusqlite::types::Value> =
+            query.query_row(args, |r| (0..columns).map(|c| r.get(c)).collect())?;
+        drop(query);
+        if db.execute(&format!("DELETE FROM {table} WHERE {predicate}"), args)? != 1 {
+            return Err("exact sender withdrawal did not select one authority row".into());
+        }
+        // denied snapshots AFTER the deliberate withdrawal, including every SQL
+        // table on both peers, the original WAL and the actual callback trace.
+        let result = denied(router, wal, authority, trace, request.clone(), false).await;
+        let placeholders = vec!["?"; columns].join(",");
+        db.execute(
+            &format!("INSERT INTO {table} VALUES({placeholders})"),
+            rusqlite::params_from_iter(saved),
+        )?;
+        sql_snapshot::identical(&original.0, &sql_snapshot::dump(&kernel_db)?)?;
+        sql_snapshot::identical(&original.1, &sql_snapshot::dump(authority)?)?;
+        result?;
+    }
+    Ok(())
+}
+
 async fn denied(
     router: &Backend,
     wal: &std::path::Path,

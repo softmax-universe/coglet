@@ -63,7 +63,7 @@ class LifecycleTests(unittest.TestCase):
                     peer.bridge(io.BytesIO(raw), io.BytesIO(), root / 'absent', root)
                 self.assertFalse((root / 'operator-eof').exists())
 
-    def test_neutral_schedule_reproduces_without_retiring_coverage_group(self):
+    def test_neutral_schedule_reproduces_in_complete_relay_group(self):
         path = ROOT / 'crates/coglet-runtime/tools/generate_router2_sender_lifecycle.py'
         spec = importlib.util.spec_from_file_location('sender_lifecycle_inputs', path)
         assert spec is not None and spec.loader is not None
@@ -80,7 +80,7 @@ class LifecycleTests(unittest.TestCase):
         self.assertTrue(all('method' not in r and 'context' not in r for r in requests))
         active, pending = gate.inventory()
         self.assertIn(generator.CASE, active)
-        self.assertIn('all-method-positive-relay-and-exact-grants', pending)
+        self.assertNotIn('all-method-positive-relay-and-exact-grants', pending)
         self.assertIn('NOT protected R3', body['description'])
 
 

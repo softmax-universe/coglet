@@ -465,7 +465,7 @@ async fn main() -> Result<(), Error> {
     } else {
         None
     };
-    if sender_mode {
+    let sender_policy = if sender_mode {
         let policy_actor = &actor;
         let ticket = ticketed.then_some(TICKET_77);
         let policy = sender::policy(&device.to_string(), &target, policy_actor, ticket, &actor);
@@ -503,7 +503,10 @@ async fn main() -> Result<(), Error> {
             &inbox,
         )
         .await?;
-    }
+        Some(policy)
+    } else {
+        None
+    };
     // Independently pinned from spec/hub-protocol.md, not the producer constant.
     let cutoff = 1_803_513_600; // 2027-02-25T00:00:00Z
     if case.contains("missing-clock") {
@@ -552,6 +555,15 @@ async fn main() -> Result<(), Error> {
                             .ok_or("client id")?
                             .to_owned(),
                     );
+                sender::exact_authority(
+                    &router,
+                    sender_policy.as_ref().ok_or("sender policy")?,
+                    &original_wal,
+                    &authority_path,
+                    &trace,
+                    &frame,
+                )
+                .await?;
                 client_reply = Some(router.service().send_client(sender::peer(), frame).await?);
                 if read_only && std::fs::read(&original_wal)? != before {
                     return Err("client receipt/retry appended original WAL".into());
