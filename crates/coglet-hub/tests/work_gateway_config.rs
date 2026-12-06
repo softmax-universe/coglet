@@ -74,6 +74,90 @@ fn refused(config: &Value, message: &str) {
     );
 }
 
+fn refused_retained_work_policy(router_sender: bool) {
+    let dir = tempfile::tempdir().unwrap();
+    let root = dir.path().join("hub");
+    let identity = Command::new(env!("CARGO_BIN_EXE_coglet-hub"))
+        .args(["identity", root.to_str().unwrap()])
+        .output()
+        .unwrap();
+    assert!(identity.status.success());
+    let hub: Value = serde_json::from_slice(&identity.stdout).unwrap();
+    let original = gateway('2', '1');
+    let work = gateway('3', '4');
+    let legacy = root.join("llm-gateway.db");
+    let additive = root.join(format!("llm-work-gateway-{}.db", "3".repeat(64)));
+    for (path, settings) in [(&legacy, &original), (&additive, &work)] {
+        let db = rusqlite::Connection::open(path).unwrap();
+        db.execute_batch(
+            "CREATE TABLE gateway_host_policy(singleton INTEGER PRIMARY KEY, policy BLOB NOT NULL)",
+        )
+        .unwrap();
+        let policy =
+            serde_json::to_vec(&json!({"version":1,"hub":hub["hub"],"settings":settings})).unwrap();
+        db.execute("INSERT INTO gateway_host_policy VALUES(1,?1)", [&policy])
+            .unwrap();
+    }
+    let before = [fs::read(&legacy).unwrap(), fs::read(&additive).unwrap()];
+    let mut changed = work;
+    let expected = if router_sender {
+        changed["actor"] = json!(format!("hub:{}", hub["hub"].as_str().unwrap()));
+        "gateway requires a dedicated non-router sender"
+    } else {
+        changed["route"] = json!("edited-route");
+        "gateway retained Work host policy mismatch"
+    };
+    let path = dir.path().join("config.json");
+    private(
+        &path,
+        &serde_json::to_vec(
+            &json!({"gateway":original,"work_gateway":changed,"work_adapter":adapter()}),
+        )
+        .unwrap(),
+    );
+    let mut child = Command::new(env!("CARGO_BIN_EXE_coglet-hub"))
+        .arg("serve")
+        .arg(&root)
+        .arg(path)
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped())
+        .spawn()
+        .unwrap();
+    let deadline = Instant::now() + Duration::from_secs(10);
+    while child.try_wait().unwrap().is_none() {
+        if Instant::now() >= deadline {
+            let _ = child.kill();
+            let _ = child.wait();
+            panic!("retained Work policy refusal exceeded subprocess lifetime");
+        }
+        std::thread::sleep(Duration::from_millis(5));
+    }
+    let output = child.wait_with_output().unwrap();
+    assert!(!output.status.success());
+    assert!(
+        String::from_utf8_lossy(&output.stderr).contains(expected),
+        "{output:?}"
+    );
+    assert!(output.stdout.is_empty());
+    assert!(
+        !root.join("kernel.db").exists(),
+        "Work admitted before policy refusal"
+    );
+    assert!(!root.join("operator.sock").exists());
+    assert_eq!(fs::read(legacy).unwrap(), before[0]);
+    assert_eq!(fs::read(additive).unwrap(), before[1]);
+}
+
+#[test]
+fn cli_existing_work_policy_mismatch_refuses_before_admission() {
+    refused_retained_work_policy(false);
+}
+
+#[test]
+fn cli_work_router_sender_refuses_before_admission() {
+    refused_retained_work_policy(true);
+}
+
 #[test]
 fn cli_foreign_nested_gateway_origin_refuses_before_admission() {
     refused(

@@ -42,7 +42,11 @@ before enabling this additive option; it is not a same-startup bootstrap path.
 Before creating the Kernel, binding listeners or starting either worker, startup
 compares the complete configured original policy with its retained bytes. This
 read-only preflight prevents the additive worker racing a legacy worker's later
-policy refusal. Worker-side checks remain in place; preflight is no authority lease.
+policy refusal. It also checks any existing additive ledger read-only against the
+complete Work policy and rejects the router identity as its sender before adapter
+admission. An absent additive ledger is not created by preflight; malformed or
+changed retained custody is refused without repair. Worker-side checks remain in
+place; preflight is no authority lease.
 
 No new provider credentials are installed by this option. It reuses the existing
 SecretStore resolution and supported pool transport; it does not authorize a paid

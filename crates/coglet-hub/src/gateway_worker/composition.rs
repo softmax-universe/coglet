@@ -105,6 +105,33 @@ pub fn preflight_work_gateway(
             return Err("gateway retained host policy mismatch".into());
         }
         check_retained_original(root, additional, hub)?;
+        if additional.actor == format!("hub:{hub}") {
+            return Err("gateway requires a dedicated non-router sender".into());
+        }
+        // Existing additive custody is immutable too. Refuse deterministic policy
+        // errors before any adapter admission, without creating a missing ledger.
+        let path = ledger_path(root, &additional.origin)?;
+        if path
+            .try_exists()
+            .map_err(|_| "gateway Work policy storage")?
+        {
+            let db = rusqlite::Connection::open_with_flags(
+                path,
+                rusqlite::OpenFlags::SQLITE_OPEN_READ_ONLY,
+            )
+            .map_err(|_| "gateway Work policy storage")?;
+            let retained: Vec<u8> = db.query_row(
+                "SELECT policy FROM gateway_host_policy WHERE singleton=1 AND length(policy)<=1048576",
+                [], |row| row.get(0),
+            ).map_err(|_| "gateway Work policy unavailable")?;
+            let expected = serde_json::to_vec(&json!({
+                "version":1,"hub":hub.to_string(),"settings":additional
+            }))
+            .map_err(|_| "gateway policy encoding")?;
+            if retained != expected {
+                return Err("gateway retained Work host policy mismatch".into());
+            }
+        }
     }
     Ok(())
 }
@@ -310,5 +337,29 @@ mod tests {
         assert_eq!(std::fs::read(&legacy).unwrap(), before);
         assert!(!ledger_path(root.path(), &work.origin).unwrap().exists());
         check(&original).unwrap();
+        let additive = ledger_path(root.path(), &work.origin).unwrap();
+        pin_policy(&additive, &work, hub).unwrap();
+        let additive_before = std::fs::read(&additive).unwrap();
+        check(&original).unwrap();
+        let mut changed = work.clone();
+        changed.route = "edited-route".into();
+        assert_eq!(
+            preflight_work_gateway(
+                root.path(),
+                hub,
+                Some(&original),
+                Some(&adapter),
+                Some(&changed)
+            ),
+            Err("gateway retained Work host policy mismatch".into())
+        );
+        assert_eq!(std::fs::read(&additive).unwrap(), additive_before);
+        check(&original).unwrap();
+        std::fs::write(&additive, b"invalid retained additive custody").unwrap();
+        assert!(check(&original).is_err());
+        assert_eq!(
+            std::fs::read(&additive).unwrap(),
+            b"invalid retained additive custody"
+        );
     }
 }
