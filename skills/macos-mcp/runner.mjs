@@ -2,9 +2,10 @@ import { TYPES, wire, matches, supported, digest, publicOnly, scriptMatches, exc
 
 const outcomes = new Set(['completed', 'refused', 'stopped_by_user', 'budget_exhausted', 'no_progress']);
 function unwrap(raw) {
+  if (raw?.escape_pressed || raw?.stopped_by_user) return { error: 'stopped_by_user' };
   if (raw?.kind === 'macos.interrupted') return { error: 'stopped_by_user' };
   if (raw?.kind === 'mcp.catalog_changed') return { error: 'catalog_changed' };
-  if (raw?.kind === 'action.outcome') raw = raw.payload;
+  if (raw?.kind === 'action.outcome') return unwrap(raw.payload);
   if (raw?.status === 'succeeded') return { result: raw.result };
   if (raw?.status || raw?.error || raw?.escape_pressed || raw?.stopped_by_user) {
     const code = raw?.error?.code || raw?.status;

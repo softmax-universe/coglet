@@ -166,6 +166,8 @@ for (const update of [u => { u.authDialog = true; }, u => { u.systemAuth = true;
 
 for (const reply of [
   { stopped_by_user: true }, { escape_pressed: true },
+  { status: 'succeeded', result: {}, escape_pressed: true },
+  { kind: 'action.outcome', payload: { status: 'succeeded', result: {}, stopped_by_user: true } },
   { status: 'cancelled', error: { code: 'cancelled' } },
   { kind: 'macos.interrupted', payload: { action_id: 'a'.repeat(32), reason: 'user_escape' } },
   { kind: 'action.outcome', payload: { status: 'failed', error: { code: 'escape_pressed' } } },
@@ -255,6 +257,20 @@ test('boolean schemas, including items:false, never silently drop a constraint',
   const f = fixture({ schemas: [{ server: 'app', tool: 'get', schema_json }],
     reply: () => ({ revision: 1, tools: [{ ...tools[0], schema_sha256: digest(schema_json) }] }) });
   const r = await runSkill({ ...f.options, skill: query, params: { ...request('get'), args: { ids: ['forbidden'] } } });
+  assert.equal(r.detail, 'invalid_tool_args'); assert.equal(f.calls.length, 1);
+});
+
+test('const and enum use JSON equality, including object order under oneOf', async () => {
+  const a = { a: 1, b: [2, { x: 3, y: 4 }] }, b = { b: [2, { y: 4, x: 3 }], a: 1 };
+  assert.ok(matches({ const: a }, b));
+  assert.ok(matches({ enum: [a] }, b));
+  assert.ok(!matches({ oneOf: [{ const: a }, { const: b }] }, a));
+  assert.ok(!matches({ oneOf: [{ enum: [a] }, { enum: [b] }] }, b));
+  assert.ok(!matches({ oneOf: [{ const: 0 }, { const: -0 }] }, 0));
+  const schema_json = JSON.stringify({ type: 'object', properties: { choice: { oneOf: [{ const: a }, { const: b }] } }, required: ['choice'] });
+  const f = fixture({ schemas: [{ server: 'app', tool: 'get', schema_json }],
+    reply: () => ({ revision: 1, tools: [{ ...tools[0], schema_sha256: digest(schema_json) }] }) });
+  const r = await runSkill({ ...f.options, skill: query, params: { ...request('get'), args: { choice: a } } });
   assert.equal(r.detail, 'invalid_tool_args'); assert.equal(f.calls.length, 1);
 });
 

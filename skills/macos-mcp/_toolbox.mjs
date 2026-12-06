@@ -13,6 +13,18 @@ const keywords = new Set(['$ref', '$defs', '$schema', 'title', 'description', 't
   'anyOf', 'oneOf', 'allOf', 'properties', 'required', 'additionalProperties', 'items',
   'minItems', 'maxItems', 'minimum', 'maximum', 'minLength', 'maxLength', 'pattern']);
 
+// JSON equality ignores object insertion order and treats -0 as 0. Using text
+// equality here can turn two equivalent oneOf arms into one apparent match.
+export function jsonEqual(a, b) {
+  if (a === b) return true;
+  if (!a || !b || typeof a !== 'object' || typeof b !== 'object'
+      || Array.isArray(a) !== Array.isArray(b)) return false;
+  if (Array.isArray(a)) return a.length === b.length && a.every((v, i) => jsonEqual(v, b[i]));
+  const keys = Object.keys(a);
+  return keys.length === Object.keys(b).length
+    && keys.every(k => Object.hasOwn(b, k) && jsonEqual(a[k], b[k]));
+}
+
 // Deliberately bounded JSON Schema subset. Unsupported constraints refuse even
 // in an optional/unused property: no silently ignored validation semantics.
 export function matches(schema, value, root = schema, depth = 0) {
@@ -24,8 +36,8 @@ export function matches(schema, value, root = schema, depth = 0) {
     if (!/^#\/\$defs\/[^/]+$/.test(schema.$ref)) return false;
     if (!check(root.$defs?.[schema.$ref.slice(8)], value)) return false;
   }
-  if ('const' in schema && JSON.stringify(value) !== JSON.stringify(schema.const)) return false;
-  if (schema.enum && !schema.enum.some(v => JSON.stringify(v) === JSON.stringify(value))) return false;
+  if ('const' in schema && !jsonEqual(value, schema.const)) return false;
+  if (schema.enum && !schema.enum.some(v => jsonEqual(v, value))) return false;
   if (schema.anyOf && !schema.anyOf.some(s => check(s, value))) return false;
   if (schema.oneOf && schema.oneOf.filter(s => check(s, value)).length !== 1) return false;
   if (schema.allOf && !schema.allOf.every(s => check(s, value))) return false;
