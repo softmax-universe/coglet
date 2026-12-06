@@ -2,6 +2,7 @@ import Foundation
 import CogletSurface
 import CogletTypes
 import class SoftmaxCore.BrowserSurfaceMailbox
+import class SoftmaxCore.BrowserTaskLifetime
 
 /// Expiry/rollback fences native custody even inside SDK tick/save callbacks.
 /// Freeze SDK time to prevent survivor grants; the enclosing call closes the
@@ -41,6 +42,8 @@ final class InstalledBrowserSurfaceStream {
 
     private let transport: SurfaceSocketTransport
     private let mailbox: BrowserSurfaceMailbox
+    private let task: BrowserTaskLifetime
+    private var sameTurn: Bool { !mailbox.isControlClosed && mailbox.taskLifetime === task }
     private let backend: BrowserSurfaceBackend
     private let session: SurfaceSession
     private let grant: EffectiveSurfaceGrant
@@ -63,6 +66,7 @@ final class InstalledBrowserSurfaceStream {
          store: any SurfaceLedgerStore, mailbox: BrowserSurfaceMailbox,
          deadline: UInt64, clock: @escaping () -> UInt64) throws {
         self.transport = transport; self.mailbox = mailbox
+        task = mailbox.taskLifetime
         // Native command checks run independently of pump wakes. Narrow their
         // grant too, so no queued command survives the original stream lifetime.
         let streamGrant = EffectiveSurfaceGrant(coglet: grant.coglet, operations: grant.operations,
@@ -117,7 +121,7 @@ final class InstalledBrowserSurfaceStream {
               session.grantEpoch == epoch, !session.isKilled else {
             throw NativeSurfaceError("unavailable")
         }
-        if mailbox.isControlClosed {
+        if !sameTurn {
             try? backend.reconcile(session) // Retain receipts locally, never flush them after Stop.
             throw NativeSurfaceError("unavailable")
         }
@@ -130,7 +134,7 @@ final class InstalledBrowserSurfaceStream {
         try validate()
         if let connection {
             _ = try connection.emit(session: session) {
-                guard !mailbox.isControlClosed else { throw NativeSurfaceError("unavailable") }
+                guard sameTurn else { throw NativeSurfaceError("unavailable") }
                 try transport.flush()
             }
         } else {

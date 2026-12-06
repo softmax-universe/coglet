@@ -200,7 +200,7 @@ final class InstalledBrowserSurfaceStreamTests: XCTestCase {
         XCTAssertTrue(f.stream!.isClosed); XCTAssertNil(f.mailbox.nextRunnable()); f.assertEOF()
     }
     func testPrivateOpenSnapshotUsesOriginalReceiptStreamOnly() throws {
-        for stop in [false, true] {
+        for stop in 0...2 {
         let f = try InstalledStreamFixture(); try f.construct(); try f.negotiate()
         try f.act("browser.open", args: installedRecord([
             ("url", .text("https://example.com/")), ("task_label", .text("Face browser"))]))
@@ -211,8 +211,9 @@ final class InstalledBrowserSurfaceStreamTests: XCTestCase {
             ("url", .text("https://example.com/")), ("title", .text("private fixture title")),
             ("nodes", .array([])), ("truncated", .boolean(false))])
         f.mailbox.finish(command, .succeeded(try CBORCodec.encodeProfile(snapshot)))
-        if stop {
+        if stop != 0 {
             f.mailbox.observe(operation: "browser.stopped", payload: try CBORCodec.encodeProfile(installedRecord([("reason", .text("user_toolbar_stop"))])))
+            if stop == 2 { f.mailbox.openTurn() }
             XCTAssertThrowsError(try f.stream!.pump()); f.assertEOF()
             XCTAssertNotNil(try CBORCodec.decodeProfile(f.store.bytes)["records"]?[f.owner + "/" + command.id]?["outcome"])
             continue

@@ -26,12 +26,13 @@ final class NativeSpeechIngressTests: XCTestCase {
     private let source = "surface:" + String(repeating: "a", count: 64)
     private let id = String(repeating: "1", count: 32)
     private func setup(_ store: any SurfaceLedgerStore, clock: @escaping () -> UInt64 = { 0 },
-                       correlation: (() -> String)? = nil, backend: IngressBackend = IngressBackend()) throws -> SurfaceSession {
+                       correlation: (() -> String)? = nil, backend: IngressBackend = IngressBackend(), other: String? = nil) throws -> SurfaceSession {
         let operations = SurfaceOperation.builtins.filter { $0.entry == "speech.work" || $0.entry == "speech.control" }
-        let s = try SurfaceSession(identity: source, boundCoglets: [owner], operations: operations,
+        let s = try SurfaceSession(identity: source, boundCoglets: [owner] + [other].compactMap { $0 }, operations: operations,
             store: store, backend: backend, initialGrants: [
                 .init(coglet: owner, operations: Set(operations.map(\.name)), resources: ["audio.mic", "audio.speaker"], expires: 100_000_000)
-            ], clock: clock, correlation: { correlation?() ?? String(repeating: "1", count: 32) })
+            ] + (other.map { [.init(coglet: $0, operations: ["speech.config"], resources: [], expires: 100_000_000)] } ?? []),
+            clock: clock, correlation: { correlation?() ?? String(repeating: "1", count: 32) })
         try s.start(); _ = s.drain()
         try s.receive(SurfaceWire.encode(.message("hello_reply", .record([
             ("selection", .record([("version", .text("0.1"))])), ("correlation_id", .text(id))])), from: .runtime))
@@ -58,12 +59,10 @@ final class NativeSpeechIngressTests: XCTestCase {
         try start(s, token)
         let before = try SurfaceWire.decode(s.drain().first!, from: .surface)["body"]!["seq"]!.uintValue!
         let r = try s.reserveNativeSpeechIngress(token, expectedEpoch: s.workEpoch, turn: id)
-        XCTAssertEqual(r.sequence, before + 1)
-        XCTAssertEqual(try store.sequence, r.sequence + 1)
+        XCTAssertEqual(r.sequence, before + 1); XCTAssertEqual(try store.sequence, r.sequence + 1)
         XCTAssertEqual(r.source, source); XCTAssertEqual(r.logicalTime, 0); XCTAssertEqual(r.correlationID, id)
         XCTAssertTrue(s.drain().isEmpty)
-        XCTAssertTrue(try ack(s, r))
-        XCTAssertTrue(s.drain().isEmpty)
+        XCTAssertTrue(try ack(s, r)); XCTAssertTrue(s.drain().isEmpty)
         XCTAssertTrue(try s.settleNativeSpeechWork(token, expectedEpoch: s.workEpoch, turn: id, call: id))
 
         XCTAssertTrue(try s.publishObservation(token, kind: "speech.start", payload: .record([
@@ -249,6 +248,19 @@ final class NativeSpeechIngressTests: XCTestCase {
         store.beforeSave = { store.beforeSave = nil; XCTAssertThrowsError(try s.close()) }
         XCTAssertThrowsError(try s.reserveSourceIncarnation())
         let next = try setup(store); XCTAssertFalse(next.isKilled); try next.close()
+    }
+    func testOtherOwnerEpochFenceCannotStrandNativePendingSlots() throws {
+        let other = "coglet:" + String(repeating: "c", count: 64), s = try setup(IngressStore(), other: other)
+        let t = try s.openNativeObservationSession(owner: owner, epoch: s.grantEpoch)
+        let b = try s.openNativeObservationSession(owner: other, epoch: s.grantEpoch), epoch = s.workEpoch
+        for n in 1...4 {
+            let r = try s.reserveNativeSpeechIngress(t, expectedEpoch: epoch, turn: id)
+            XCTAssertTrue(try ack(s, r, call: String(format: "%032x", n)))
+        }
+        s.closeNativeObservationSession(b)
+        XCTAssertFalse(try s.settleNativeSpeechWork(t, expectedEpoch: epoch, turn: id, call: id))
+        let r = try s.reserveNativeSpeechIngress(t, expectedEpoch: s.workEpoch, turn: id)
+        XCTAssertTrue(try ack(s, r)); try s.close()
     }
     func testKillInsideSaveCannotPublishTheFencedObservation() throws {
         let store = IngressStore(), s = try setup(store)

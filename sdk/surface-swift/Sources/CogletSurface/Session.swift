@@ -564,7 +564,7 @@ public final class SurfaceSession {
         // Native cancellations/publication belong exclusively to the final writer.
         let cancelled = speechWork.calls.filter { $0.owner == token.owner && !$0.finished && !$0.native }
         ledger.workEpoch += 1; try saveLedger()
-        speechWork.calls.removeAll { $0.owner == token.owner }
+        speechWork.calls.removeAll { $0.owner == token.owner || $0.native }
         guard deliver, let operation = operations["speech.work_done"] else { return }
         let now = try sample()
         try authorize(owner: token.owner, operation: operation, epoch: token.epoch, deadline: now + 1, now: now)
