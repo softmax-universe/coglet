@@ -77,9 +77,10 @@ struct AcceptanceSurfaceProvisioning {
         })
         // MCP is admitted by the runtime but its authenticated helper owns its
         // independent finite grants. Never place MCP operations on Face's socket.
-        operationNames = Set(selected.filter { !$0.hasPrefix("mcp.") }).union(["speech.start", "speech.end"])
+        let admittedNames = Set(selected.filter { !$0.hasPrefix("mcp.") }).union(["speech.start", "speech.end"])
+        operationNames = admittedNames
         let available = SurfaceOperation.builtins + catalog.operations
-        operations = available.filter { operationNames.contains($0.name) }
+        operations = available.filter { admittedNames.contains($0.name) }
         guard Set(operations.map(\.name)) == operationNames else { throw NativeSurfaceError("permission_denied") }
         resources = leases; surface = source; coglet = own
     }
