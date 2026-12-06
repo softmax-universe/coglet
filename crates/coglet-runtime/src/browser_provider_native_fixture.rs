@@ -72,6 +72,26 @@ pub(crate) fn pair(provider: &str) -> (NativeBrowserProviderConnection, Peer) {
         .with_root_certificates(roots)
         .with_no_client_auth();
     let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+    // Pin the receive window before SYN negotiation. Native autotuning can keep
+    // accepting tiny writes after a large write has returned WouldBlock; an
+    // unbounded default receive window is not a deterministic Pending fixture.
+    {
+        use std::os::fd::AsRawFd;
+        let size: libc::c_int = 4096;
+        // SAFETY: live listener, matching initialized c_int and socklen_t.
+        assert_eq!(
+            unsafe {
+                libc::setsockopt(
+                    listener.as_raw_fd(),
+                    libc::SOL_SOCKET,
+                    libc::SO_RCVBUF,
+                    (&size as *const libc::c_int).cast(),
+                    std::mem::size_of_val(&size) as libc::socklen_t,
+                )
+            },
+            0
+        );
+    }
     let socket = TcpStream::connect(listener.local_addr().unwrap()).unwrap();
     let (start, rx) = mpsc::channel();
     let provider = provider.to_owned();
