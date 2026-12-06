@@ -1144,82 +1144,7 @@ impl Store {
         let tx = self
             .db
             .transaction_with_behavior(TransactionBehavior::Immediate)?;
-        let now = clock();
-        let kind = plan.kind;
-        let (payload, link, deadline) = {
-            let (item, link) = guard_item(&tx, role, request)?;
-            // The generic peering driver has no current runtime/browser custody.
-            // A retained completion is not a lease for later report transmission.
-            if kind == MsgKind::Report && browser::guard(&tx, role, request)? {
-                return Err(Error::Unavailable);
-            }
-            check_witness(&tx, &link.witness, None, now.unix_s)?;
-            let corr = match kind {
-                MsgKind::Request => request.to_owned(),
-                k => derived_corr(k.as_str(), request),
-            };
-            if corr != plan.corr {
-                return Err(Error::Denied);
-            }
-            let (state, attempts): (String, u32) = tx
-                .query_row(
-                    "SELECT state,attempts FROM work_router_msgs WHERE corr=?1 AND role=?2",
-                    params![corr, role.as_str()],
-                    |r| Ok((r.get(0)?, r.get(1)?)),
-                )
-                .optional()?
-                .ok_or(Error::Denied)?;
-            if state != "attempted" || attempts != plan.attempt {
-                return Err(Error::Denied);
-            }
-            let payload = match kind {
-                MsgKind::Request if item.state == "admitted" && !item.cancel => {
-                    item.body.clone().ok_or(Error::Denied)?
-                }
-                MsgKind::Cancel
-                    if item.cancel
-                        && (item.terminal.is_none() || browser::contains(&tx, role, request)?) =>
-                {
-                    tuple(&skeleton(&item)?)?
-                }
-                MsgKind::Report if item.state == "terminal" => {
-                    item.terminal.clone().ok_or(Error::Denied)?
-                }
-                _ => return Err(Error::Denied),
-            };
-            if kind != MsgKind::Report
-                && now.logical_us.ok_or(Error::DeadlineExceeded)? >= item.deadline
-            {
-                return Err(Error::DeadlineExceeded);
-            }
-            (payload, link, item.deadline)
-        };
-        // No independently committing Store or Authority method runs here.
-        if kind == MsgKind::Report {
-            crate::peering::authorize_disclosure_in(
-                &tx,
-                &inbound_pin(&link, false),
-                &link.recv_actor,
-                link.recv_ticket.as_deref(),
-                private_claim(&link).as_ref(),
-                true,
-            )?;
-        }
-        let route = build_route(&link, kind, &plan.corr, deadline, &payload);
-        // The retained row makes this re-prepare a pure re-check: kill latch,
-        // bilateral link, exact route and sending policy are re-evaluated and
-        // the identical retained bytes (deadline mapped once) are returned.
-        let prepared = crate::peering::prepare_outbound_in(&tx, true, route, clock_offset, true)?;
-        if prepared.request != plan.route {
-            return Err(Error::Conflict(0));
-        }
-        // The checks can be expensive. Sample again after all SQL work and
-        // refuse elapsed authority/deadline before the actual transport poll.
-        let fresh = clock();
-        check_witness(&tx, &link.witness, None, fresh.unix_s)?;
-        if kind != MsgKind::Report && fresh.logical_us.ok_or(Error::DeadlineExceeded)? >= deadline {
-            return Err(Error::DeadlineExceeded);
-        }
+        authorize_dispatch_in(&tx, role, request, plan, clock_offset, clock)?;
         let result = poll();
         // Retain the current Unix high-water observed by check_witness, even
         // when I/O returned Pending. A later poll/reopen cannot accept rollback
@@ -1996,6 +1921,96 @@ fn apply_inner(tx: &Transaction<'_>, s: &StagedItem) -> Result<Ingested> {
     }
 }
 
+// Transaction-local predicate shared by component polling and installed publication.
+// This function never acquires another Store/Authority writer.
+#[allow(clippy::too_many_arguments)]
+fn authorize_dispatch_in(
+    tx: &Transaction<'_>,
+    role: WorkRole,
+    request: &str,
+    plan: &DispatchPlan,
+    clock_offset: Option<i64>,
+    clock: impl Fn() -> WorkClock,
+) -> Result<()> {
+    let now = clock();
+    let kind = plan.kind;
+    let (payload, link, deadline) = {
+        let (item, link) = guard_item(tx, role, request)?;
+        // The generic peering driver has no current runtime/browser custody.
+        // A retained completion is not a lease for later report transmission.
+        if kind == MsgKind::Report && browser::guard(tx, role, request)? {
+            return Err(Error::Unavailable);
+        }
+        check_witness(tx, &link.witness, None, now.unix_s)?;
+        let corr = match kind {
+            MsgKind::Request => request.to_owned(),
+            k => derived_corr(k.as_str(), request),
+        };
+        if corr != plan.corr {
+            return Err(Error::Denied);
+        }
+        let (state, attempts): (String, u32) = tx
+            .query_row(
+                "SELECT state,attempts FROM work_router_msgs WHERE corr=?1 AND role=?2",
+                params![corr, role.as_str()],
+                |r| Ok((r.get(0)?, r.get(1)?)),
+            )
+            .optional()?
+            .ok_or(Error::Denied)?;
+        if state != "attempted" || attempts != plan.attempt {
+            return Err(Error::Denied);
+        }
+        let payload = match kind {
+            MsgKind::Request if item.state == "admitted" && !item.cancel => {
+                item.body.clone().ok_or(Error::Denied)?
+            }
+            MsgKind::Cancel
+                if item.cancel
+                    && (item.terminal.is_none() || browser::contains(tx, role, request)?) =>
+            {
+                tuple(&skeleton(&item)?)?
+            }
+            MsgKind::Report if item.state == "terminal" => {
+                item.terminal.clone().ok_or(Error::Denied)?
+            }
+            _ => return Err(Error::Denied),
+        };
+        if kind != MsgKind::Report
+            && now.logical_us.ok_or(Error::DeadlineExceeded)? >= item.deadline
+        {
+            return Err(Error::DeadlineExceeded);
+        }
+        (payload, link, item.deadline)
+    };
+    // No independently committing Store or Authority method runs here.
+    if kind == MsgKind::Report {
+        crate::peering::authorize_disclosure_in(
+            tx,
+            &inbound_pin(&link, false),
+            &link.recv_actor,
+            link.recv_ticket.as_deref(),
+            private_claim(&link).as_ref(),
+            true,
+        )?;
+    }
+    let route = build_route(&link, kind, &plan.corr, deadline, &payload);
+    // The retained row makes this re-prepare a pure re-check: kill latch,
+    // bilateral link, exact route and sending policy are re-evaluated and
+    // the identical retained bytes (deadline mapped once) are returned.
+    let prepared = crate::peering::prepare_outbound_in(tx, true, route, clock_offset, true)?;
+    if prepared.request != plan.route {
+        return Err(Error::Conflict(0));
+    }
+    // The checks can be expensive. Sample again after all SQL work and
+    // refuse elapsed authority/deadline before the actual transport poll.
+    let fresh = clock();
+    check_witness(tx, &link.witness, None, fresh.unix_s)?;
+    if kind != MsgKind::Report && fresh.logical_us.ok_or(Error::DeadlineExceeded)? >= deadline {
+        return Err(Error::DeadlineExceeded);
+    }
+    Ok(())
+}
+
 pub mod drive {
     //! Async glue: ONE message over an already mutually-enrolled
     //! `PeeringSession`. The Store mutex is never held across network I/O.
@@ -2008,8 +2023,9 @@ pub mod drive {
     //! durable Authority/peering state and fences every transport poll.
     use super::*;
     use coglet_proto::{
+        authority::{AuthorityError, publication::DurablePublication},
         peering::{AtomicRouteFence, PeeringSession},
-        transport::TransportError,
+        transport::{ReplyPublication, TransportError},
     };
     use std::sync::{
         Arc, Mutex,
@@ -2114,7 +2130,8 @@ pub mod drive {
     /// for the Store. Cancellation is checked after the writer/checks, before
     /// I/O. Every worker encloses the actual poll, not a renewable lease.
     struct LiveFence {
-        refused: AtomicU8,
+        refused: Arc<AtomicU8>,
+        publication: Option<Arc<DurablePublication>>,
         polled: AtomicBool,
         store: Arc<Mutex<Store>>,
         role: WorkRole,
@@ -2125,7 +2142,7 @@ pub mod drive {
         cancel: Arc<Cancel>,
         freshness: Duration,
         interval: Duration,
-        _permit: tokio::sync::OwnedSemaphorePermit,
+        _permit: Arc<tokio::sync::OwnedSemaphorePermit>,
     }
     impl LiveFence {
         fn refuse(&self, reason: u8) {
@@ -2148,11 +2165,40 @@ pub mod drive {
             std::task::Poll<std::result::Result<Value, TransportError>>,
             TransportError,
         > {
-            let started = Instant::now();
+            self.poll_queued(Instant::now(), poll)
+        }
+        fn poll_queued(
+            &self,
+            started: Instant,
+            poll: &mut dyn FnMut() -> std::task::Poll<std::result::Result<Value, TransportError>>,
+        ) -> std::result::Result<
+            std::task::Poll<std::result::Result<Value, TransportError>>,
+            TransportError,
+        > {
             let result = (|| {
+                if started.elapsed() >= self.freshness {
+                    return Err(Error::Denied);
+                }
                 if self.reason() != REASON_NONE || self.cancel.flag.load(Ordering::Acquire) {
                     self.refuse(REASON_CANCELLED);
                     return Err(Error::Denied);
+                }
+                if let Some(publication) = &self.publication {
+                    let mut outcome = None;
+                    publication
+                        .with_poll(&mut || {
+                            if self.cancel.flag.load(Ordering::Acquire)
+                                || started.elapsed() >= self.freshness
+                            {
+                                self.refuse(REASON_CANCELLED);
+                                return Err(coglet_proto::transport::PublicationRefused);
+                            }
+                            self.polled.store(true, Ordering::Release);
+                            outcome = Some(poll());
+                            Ok(())
+                        })
+                        .map_err(|_| Error::Denied)?;
+                    return Ok(outcome.expect("successful publication executes one poll"));
                 }
                 let mut store = self.store.lock().map_err(|_| Error::Unavailable)?;
                 store.work_router_poll_dispatch(
@@ -2186,6 +2232,11 @@ pub mod drive {
         fn recheck(&self) -> Duration {
             self.interval
         }
+        fn transport_attached(&self) {
+            if let Some(publication) = &self.publication {
+                publication.transport_attached();
+            }
+        }
     }
 
     /// Writer-bound WorkRouter dispatcher. Each nonblocking transport poll runs
@@ -2200,6 +2251,7 @@ pub mod drive {
         receiver_clock_offset: Option<i64>,
         limits: LiveLimits,
         capacity: Arc<Semaphore>,
+        publication_owner: Option<(Authority, String)>,
     }
 
     impl LiveDriver {
@@ -2223,7 +2275,26 @@ pub mod drive {
                 receiver_clock_offset,
                 capacity: Arc::new(Semaphore::new(limits.max_in_flight)),
                 limits,
+                publication_owner: None,
             })
+        }
+
+        /// Installed NONPRIVATE path: join the same-file Authority and actual
+        /// transport last-owner custody. This does not qualify private execution.
+        pub fn with_publication_owner(
+            mut self,
+            authority: Authority,
+            incarnation: String,
+        ) -> Result<Self> {
+            if incarnation.len() != 64
+                || !incarnation
+                    .bytes()
+                    .all(|b| b.is_ascii_digit() || (b'a'..=b'f').contains(&b))
+            {
+                return Err(Error::Invalid);
+            }
+            self.publication_owner = Some((authority, incarnation));
+            Ok(self)
         }
 
         /// Free driver slots (test/ops visibility).
@@ -2284,11 +2355,15 @@ pub mod drive {
             request: String,
             kind: MsgKind,
         ) -> Result<Option<String>> {
+            // Every uncancellable setup worker retains capacity too.
+            let _permit = Arc::new(_permit);
             // 2a durable begin, off the reactor. Capacity remains in this child.
             let begin = {
                 let (s, r, c) = (store.clone(), request.clone(), self.clock.clone());
                 let (ready, offset) = (session.is_mutually_enrolled(), self.receiver_clock_offset);
+                let capacity = _permit.clone();
                 tokio::task::spawn_blocking(move || {
+                    let _capacity = capacity;
                     let mut g = s.lock().map_err(|_| Error::Unavailable)?;
                     let now = c();
                     // Local atomic polling alone does not qualify the private
@@ -2311,8 +2386,81 @@ pub mod drive {
             let Some((plan, _local_deadline)) = begin else {
                 return Ok(None);
             };
+            let refused = Arc::new(AtomicU8::new(REASON_NONE));
+            let publication = if let Some((authority, incarnation)) = &self.publication_owner {
+                let (authority, incarnation) = (authority.clone(), incarnation.clone());
+                let (r, p, clock, offset, reason) = (
+                    request.clone(),
+                    plan.clone(),
+                    self.clock.clone(),
+                    self.receiver_clock_offset,
+                    refused.clone(),
+                );
+                let custody = hex::encode(Sha256::digest(
+                    encode(&json!({
+                        "purpose":"installed-work-dispatch-publication-v1", "role":role,
+                        "request":request,"correlation":plan.corr,"kind":plan.kind.as_str(),
+                        "attempt":plan.attempt,"route":plan.route,"offset":offset
+                    }))
+                    .map_err(|_| Error::Invalid)?,
+                ));
+                let capacity = _permit.clone();
+                let registration = tokio::task::spawn_blocking(move || {
+                    let _capacity = capacity;
+                    authority.register_publication_pending_transport(
+                        &incarnation,
+                        &custody,
+                        move |tx| {
+                            let result = (|| {
+                                let (_, link) = guard_item(tx, role, &r)?;
+                                if link.private.is_some() {
+                                    return Err(Error::Denied);
+                                }
+                                authorize_dispatch_in(tx, role, &r, &p, offset, || clock())
+                            })();
+                            result.map_err(|e| {
+                                let value = if matches!(e, Error::DeadlineExceeded) {
+                                    REASON_DEADLINE
+                                } else {
+                                    REASON_DENIED
+                                };
+                                let _ = reason.compare_exchange(
+                                    REASON_NONE,
+                                    value,
+                                    Ordering::AcqRel,
+                                    Ordering::Acquire,
+                                );
+                                AuthorityError::PermissionDenied
+                            })
+                        },
+                    )
+                })
+                .await
+                .map_err(|_| Error::Unavailable)?;
+                match registration {
+                    Ok(publication) => Some(publication),
+                    Err(_) => {
+                        let (s, p) = (store.clone(), plan.clone());
+                        tokio::task::spawn_blocking(move || {
+                            s.lock()
+                                .map_err(|_| Error::Unavailable)?
+                                .work_router_abort_unsent(role, &p)
+                        })
+                        .await
+                        .map_err(|_| Error::Unavailable)??;
+                        return Err(if refused.load(Ordering::Acquire) == REASON_DEADLINE {
+                            Error::DeadlineExceeded
+                        } else {
+                            Error::Unavailable
+                        });
+                    }
+                }
+            } else {
+                None
+            };
             let fence = Arc::new(LiveFence {
-                refused: AtomicU8::new(REASON_NONE),
+                refused,
+                publication,
                 polled: AtomicBool::new(false),
                 store: store.clone(),
                 role,

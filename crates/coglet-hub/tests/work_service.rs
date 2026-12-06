@@ -5,6 +5,8 @@
 #[path = "support/work_daemon_fixture.rs"]
 #[allow(dead_code, unused_imports)]
 mod fixture;
+#[path = "support/installed_dispatch_publication.rs"]
+mod installed_dispatch_publication;
 #[allow(dead_code)]
 #[path = "support/work_adapter_probe.rs"]
 mod probe;
@@ -1148,6 +1150,8 @@ fn installed_autonomous_hubs_and_native_daemons_round_trip_without_test_pump() {
     }
     assert!(child_a.wait().unwrap().success());
     assert!(child_b.wait().unwrap().success());
+    installed_dispatch_publication::assert_retired(&db_a, "origin", &req_id, "request");
+    installed_dispatch_publication::assert_retired(&db_b, "executor", &req_id, "report");
     d_origin.stop();
     d_exec.stop();
 

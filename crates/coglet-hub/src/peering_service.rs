@@ -85,9 +85,14 @@ impl Service {
         // Receiver-local logical clock, NEVER Unix time. Senders must already
         // possess this process epoch's explicit clock mapping; ingress does not
         // discover a runtime map or authorize replay across receiver restart.
+        let publications = Authority::open(root.join("kernel.db"))?;
+        let incarnation = hex::encode(iroh::SecretKey::generate().to_bytes());
         let driver = settings
             .drive
-            .map(|s| drive::Driver::open(&mut store, s, &links).map(Arc::new))
+            .map(|s| {
+                drive::Driver::open(&mut store, s, &links, &publications, &incarnation)
+                    .map(Arc::new)
+            })
             .transpose()?;
         let started = Instant::now();
         let clock = driver
@@ -107,8 +112,8 @@ impl Service {
             router,
             operations: Arc::new(tokio::sync::Semaphore::new(32)),
             driver,
-            publications: Authority::open(root.join("kernel.db"))?,
-            incarnation: hex::encode(iroh::SecretKey::generate().to_bytes()),
+            publications,
+            incarnation,
             clock,
         })
     }

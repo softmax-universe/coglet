@@ -42,6 +42,8 @@ impl Driver {
         store: &mut Store,
         settings: Settings,
         links: &BTreeMap<EndpointId, PeerLinkPin>,
+        publications: &Authority,
+        incarnation: &str,
     ) -> crate::Result<Self> {
         if settings.epoch.len() != 32
             || !settings
@@ -156,7 +158,8 @@ impl Driver {
                         max_in_flight: 4,
                         ..LiveLimits::default()
                     },
-                )?,
+                )?
+                .with_publication_owner(publications.clone(), incarnation.to_owned())?,
             );
         }
         Ok(Self {

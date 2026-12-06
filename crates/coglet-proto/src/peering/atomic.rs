@@ -18,7 +18,19 @@ pub trait AtomicRouteFence: Send + Sync + 'static {
         &self,
         poll: &mut dyn FnMut() -> Poll<Result<Value, TransportError>>,
     ) -> Result<Poll<Result<Value, TransportError>>, TransportError>;
+    /// Queue-inclusive start instant supplied before spawn_blocking. Legacy
+    /// component fences may keep their existing policy via the default.
+    fn poll_queued(
+        &self,
+        _enqueued: std::time::Instant,
+        poll: &mut dyn FnMut() -> Poll<Result<Value, TransportError>>,
+    ) -> Result<Poll<Result<Value, TransportError>>, TransportError> {
+        self.poll(poll)
+    }
     fn recheck(&self) -> Duration;
+    /// Called only after the ordered I/O owner retains this fence, before any
+    /// validation or poll. That owner destroys all I/O before releasing it.
+    fn transport_attached(&self) {}
 }
 
 // A Pending worker result owns both the stream future and the fence. A caller
@@ -32,10 +44,23 @@ struct OwnedRoute<F> {
 
 type RoutePoll<F> = (Option<OwnedRoute<F>>, Option<Result<Value, TransportError>>);
 impl<F: Future<Output = Result<Value, TransportError>>> OwnedRoute<F> {
-    fn poll_once(mut self, waker: Waker, mut ready: impl FnMut() -> bool) -> RoutePoll<F> {
+    fn new(io: F, fence: Arc<dyn AtomicRouteFence>) -> Self {
+        let owned = Self {
+            io: Box::pin(io),
+            fence,
+        };
+        owned.fence.transport_attached();
+        owned
+    }
+    fn poll_once(
+        mut self,
+        waker: Waker,
+        enqueued: std::time::Instant,
+        mut ready: impl FnMut() -> bool,
+    ) -> RoutePoll<F> {
         let gate = self.fence.clone();
         let mut cx = Context::from_waker(&waker);
-        let result = gate.poll(&mut || {
+        let result = gate.poll_queued(enqueued, &mut || {
             if !ready() {
                 return Poll::Ready(Err(err("atomic peering session expired or revoked")));
             }
@@ -74,22 +99,26 @@ impl PeeringSession {
         request: Value,
         fence: Arc<dyn AtomicRouteFence>,
     ) -> Result<Value, TransportError> {
-        validate_peering("peer-route", &request).map_err(err)?;
-        if fence.recheck().is_zero() {
+        let corr = request["correlation_id"].clone();
+        let validation = validate_peering("peer-route", &request).map_err(err);
+        let session = self.clone();
+        let mut owned = OwnedRoute::new(
+            async move { session.exchange_io_mode(&request, true).await },
+            fence,
+        );
+        // Even validation refusal retires through the same ordered owner. An
+        // unpolled exchange has no separately owned streams or queued bytes.
+        validation?;
+        if owned.fence.recheck().is_zero() {
             return Err(err("zero atomic route recheck"));
         }
-        let corr = request["correlation_id"].clone();
-        let session = self.clone();
-        let mut owned = OwnedRoute {
-            io: Box::pin(async move { session.exchange_io(&request).await }),
-            fence,
-        };
         let wake = Arc::new(WakePoll(Notify::new()));
         let expires = Instant::now() + DEFAULT_STREAM_TIMEOUT;
         loop {
             let (session, wake_worker) = (self.clone(), wake.clone());
+            let enqueued = std::time::Instant::now();
             let (next, outcome) = tokio::task::spawn_blocking(move || {
-                owned.poll_once(Waker::from(wake_worker), || {
+                owned.poll_once(Waker::from(wake_worker), enqueued, || {
                     // Recheck after writer acquisition, immediately before I/O.
                     session.is_mutually_enrolled() && Instant::now() < expires
                 })

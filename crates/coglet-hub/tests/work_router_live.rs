@@ -41,6 +41,9 @@ use tokio::sync::mpsc;
 
 const CAPS: [&str; 3] = ["intent.request", "intent.cancel", "intent.report"];
 
+#[path = "support/work_dispatch_publication.rs"]
+mod dispatch_publication;
+
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
 async fn private_link_is_refused_before_attempt_or_stream() {
     let mut rig = Rig::with_private(Mode::Scripted(None), true).await;

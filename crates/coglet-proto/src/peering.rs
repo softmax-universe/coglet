@@ -514,6 +514,14 @@ impl PeeringSession {
     }
 
     async fn exchange_io(&self, request: &Value) -> Result<Value, TransportError> {
+        self.exchange_io_mode(request, false).await
+    }
+
+    async fn exchange_io_mode(
+        &self,
+        request: &Value,
+        require_ack: bool,
+    ) -> Result<Value, TransportError> {
         let (send, recv) = self.connection.open_bi().await.map_err(err)?;
         let mut streams = StreamGuard::new(send, recv);
         let send = streams
@@ -530,6 +538,14 @@ impl PeeringSession {
             != 0
         {
             return Err(err("trailing bytes after peering reply"));
+        }
+        // Reply EOF alone does not acknowledge our outgoing FIN. Keep reset
+        // custody through actual FIN acknowledgement, including Pending wakes.
+        if require_ack {
+            match send.stopped().await.map_err(err)? {
+                None => {}
+                Some(_) => return Err(err("peering request stopped before acknowledgment")),
+            }
         }
         streams.completed = true;
         Ok(reply)
