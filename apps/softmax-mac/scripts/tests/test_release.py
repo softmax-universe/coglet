@@ -398,7 +398,7 @@ class ReleasePolicyTests(unittest.TestCase):
                  patch.object(release.subprocess, 'run', side_effect=slices) as display:
                 release.verify_signature(worker, worker, release.IDENTITY, release.TEAM,
                                          'com.softmax.overlay-worker', JIT)
-                self.assertIn(f'anchor apple generic and certificate leaf = H"{release.IDENTITY}"',
+                self.assertIn(f'=anchor apple generic and certificate leaf = H"{release.IDENTITY}"',
                               run.call_args_list[0].args)
                 self.assertEqual([call.args[0][3] for call in display.call_args_list], ['arm64', 'x86_64'])
                 self.assertTrue(all('--xml' in call.args[0] for call in display.call_args_list),
