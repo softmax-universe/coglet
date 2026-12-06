@@ -461,6 +461,73 @@ async fn immutable_child_replace_update_delete_and_id_collision_refuse() {
     f.env.close().await;
 }
 #[tokio::test]
+async fn child_capacity_is_reserved_before_permanent_actor_or_work_effects() {
+    for rows in [false, true] {
+        let f = Fixture::new("recall").await;
+        let db = f.db();
+        // Deliberately inert quota fixtures, NOT authenticated child bindings.
+        // Exercise the actual aggregate query and admission order without
+        // decoding, consuming or exporting any of these synthetic bodies.
+        let n = if rows { 4096 } else { 128 };
+        let body = if rows {
+            "{}".to_string()
+        } else {
+            "x".repeat(1024 * 1024)
+        };
+        db.execute("WITH RECURSIVE seq(n) AS (SELECT 0 UNION ALL SELECT n+1 FROM seq WHERE n+1<?1) INSERT INTO work_memory_children_v1 SELECT 'quota-'||n,'quota-target',CAST(n AS TEXT),?2 FROM seq",rusqlite::params![n,body]).unwrap();
+        assert!(matches!(f.admit(), Err(Error::Full)), "row ceiling={rows}");
+        assert_eq!(f.count("work_memory_children_v1"), n);
+        assert_eq!(f.count("scoped_memory_intents"), 0);
+        assert_eq!(f.count("scoped_memory_actor_sessions_v1"), 0);
+        assert_eq!(
+            f.env
+                .b()
+                .work_router_state(WorkRole::Executor, f.request["request"].as_str().unwrap())
+                .unwrap()
+                .as_deref(),
+            Some("claimed")
+        );
+        f.env.close().await;
+    }
+}
+
+#[tokio::test]
+async fn simultaneous_connections_admit_only_one_original_child_attempt() {
+    let f = Fixture::new("recall").await;
+    let mut first = Store::open(&f.env.b.path).unwrap();
+    let mut second = Store::open(&f.env.b.path).unwrap();
+    let barrier = std::sync::Barrier::new(2);
+    let attempt = |store: &mut Store| {
+        barrier.wait();
+        store
+            .work_child_memory_admit(
+                &f.env.b.witness,
+                &f.child,
+                &f.request,
+                &f.plan,
+                b"{}",
+                true,
+                || NOW,
+            )
+            .is_ok()
+    };
+    let winners = std::thread::scope(|scope| {
+        let a = scope.spawn(|| attempt(&mut first));
+        let b = scope.spawn(|| attempt(&mut second));
+        usize::from(a.join().unwrap()) + usize::from(b.join().unwrap())
+    });
+    assert_eq!(winners, 1);
+    assert_eq!(f.count("work_memory_children_v1"), 1);
+    assert_eq!(f.count("scoped_memory_actor_sessions_v1"), 1);
+    assert_eq!(f.count("work_memory_children_consumed_v1"), 0);
+    assert!(
+        f.admit().is_err(),
+        "lost winning capability cannot be recovered"
+    );
+    f.env.close().await;
+}
+
+#[tokio::test]
 async fn child_delegation_and_exact_operation_grant_are_independent() {
     for revoke_delegation in [false, true] {
         let f = Fixture::new("recall").await;
