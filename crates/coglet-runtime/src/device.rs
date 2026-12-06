@@ -404,6 +404,9 @@ struct Inner {
     validator: PathBuf,
     clock: Arc<dyn Fn() -> Option<u64> + Send + Sync>,
     services: Mutex<BTreeMap<String, Arc<Mutex<RuntimeService>>>>,
+    /// Explicit finite same-host browser selection. Metadata, not a grant.
+    /// No default, serialized config, remote mutation or replacement operation.
+    browser_clock_origins: Mutex<BTreeMap<String, browser_registration::BrowserClockOrigin>>,
     receiver_drains: BTreeMap<String, Arc<tokio::sync::Mutex<()>>>,
     patch_recovery: BTreeMap<String, Arc<tokio::sync::Notify>>,
     adapters: BTreeMap<String, (AdapterConfig, crate::SurfaceBinding)>,
@@ -538,6 +541,7 @@ impl DeviceHandler {
                 validator: validator.as_ref().to_owned(),
                 clock,
                 services: Mutex::new(BTreeMap::new()),
+                browser_clock_origins: Mutex::new(BTreeMap::new()),
                 adapter_started: Mutex::new(BTreeSet::new()),
                 gates,
                 daemon_instance,
@@ -1123,7 +1127,16 @@ impl DeviceHandler {
         // durable administrative write too, not an authority-free observation.
         self.require_kill_clear()?;
         gate()?;
-        if self.inner.config.profile.is_some() {
+        let browser_epoch = self
+            .inner
+            .browser_clock_origins
+            .lock()
+            .map_err(|_| "unavailable")?
+            .get(coglet)
+            .map(|p| p.epoch.clone());
+        if let Some(epoch) = browser_epoch {
+            locked.start_in_browser_clock_epoch(&epoch)?;
+        } else if self.inner.config.profile.is_some() {
             // Authorized fresh start, before running state/receipt or output
             // eligibility: retain the native epoch even for an idle coglet.
             // Health observation itself must remain lookup-only. Existing

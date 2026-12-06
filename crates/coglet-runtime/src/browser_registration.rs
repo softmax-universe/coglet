@@ -2,7 +2,99 @@
 use super::*;
 use crate::browser_work::{BrowserBinding, BrowserRegistration};
 
+#[derive(PartialEq, Eq)]
+pub(super) struct BrowserClockOrigin {
+    owner: String,
+    binding: BrowserBinding,
+    pub(super) epoch: crate::execution::BrowserClockEpoch,
+}
+
 impl DeviceHandler {
+    /// Explicit trusted-local opt-in for a signed installed consumer's NEXT
+    /// authorized start. Selection writes no runtime WAL, starts no guest and
+    /// grants no operation/private authority. Existing incompatible anchors are
+    /// NEVER rewritten; the authorized start refuses them. Call before starting
+    /// a pristine consumer. The source must already be managed/running with a
+    /// healthy durable native epoch. No caller clock pair or remote API exists.
+    pub async fn select_browser_clock_origin(
+        &self,
+        owner: &str,
+        binding: &BrowserBinding,
+    ) -> Result<()> {
+        if owner == binding.browser_executor {
+            return Err("invalid_argument: distinct browser clock owners required".into());
+        }
+        self.pin(owner)?;
+        self.authenticate_browser_registration(binding).await?;
+        let source = self
+            .share_service(owner)
+            .ok_or("unavailable: browser origin not running")?;
+        let epoch = {
+            let source = source.lock().map_err(|_| "unavailable")?;
+            source.require_managed_running()?;
+            source.browser_clock_epoch()?
+        };
+        let target = self
+            .share_service(&binding.browser_executor)
+            .ok_or("unavailable")?;
+        let target = target.lock().map_err(|_| "unavailable")?;
+        // Running targets may only select their exact already-retained epoch.
+        // An idle installed target is checked again at its authorized start.
+        if target.managed_status()["state"] == "running" && target.browser_clock_epoch()? != epoch {
+            return Err("unavailable: incompatible browser runtime clock epoch".into());
+        }
+        let selected = BrowserClockOrigin {
+            owner: owner.into(),
+            binding: binding.clone(),
+            epoch,
+        };
+        self.require_kill_clear()?;
+        let mut origins = self
+            .inner
+            .browser_clock_origins
+            .lock()
+            .map_err(|_| "unavailable")?;
+        if let Some(old) = origins.get(&binding.browser_executor) {
+            if old != &selected {
+                return Err("permission_denied: browser clock selection cannot be replaced".into());
+            }
+        } else {
+            origins.insert(binding.browser_executor.clone(), selected);
+        }
+        Ok(())
+    }
+
+    /// Revalidate actual established epochs after start/recovery, before using
+    /// zero-offset WorkLinks. A previous selection or same-host label is NOT
+    /// proof. Both services retain and sample their OWN native clock anchors.
+    /// This is continuity metadata only, never permission or a current work lease.
+    pub async fn verify_browser_clock_origin(
+        &self,
+        owner: &str,
+        binding: &BrowserBinding,
+    ) -> Result<()> {
+        if owner == binding.browser_executor {
+            return Err("permission_denied".into());
+        }
+        self.pin(owner)?;
+        self.authenticate_browser_registration(binding).await?;
+        let source = self.share_service(owner).ok_or("unavailable")?;
+        let epoch = {
+            let source = source.lock().map_err(|_| "unavailable")?;
+            source.require_managed_running()?;
+            source.browser_clock_epoch()?
+        };
+        let target = self
+            .share_service(&binding.browser_executor)
+            .ok_or("unavailable")?;
+        let target = target.lock().map_err(|_| "unavailable")?;
+        target.require_managed_running()?;
+        if target.browser_clock_epoch()? != epoch {
+            return Err("unavailable: incompatible browser runtime clock epoch".into());
+        }
+        self.require_kill_clear()
+    }
+
     /// Observe exact key-backed delegation and authenticated installed artifact.
     /// Does not register a bridge or activate browser execution. Call again to
     /// recheck current code/delegation before each admission/publication boundary.
