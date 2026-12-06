@@ -17,6 +17,9 @@ import subprocess
 
 ROOT = Path(__file__).resolve().parents[2]
 COMPILED = {
+    "child_work::remember::compiled_child_remember_continuation_checks_write_before_history_callback",
+    "child_work::remember::compiled_child_remember_continuation_appends_only_new_write_then_recall_and_ask",
+    "child_work::remember::compiled_child_remember_continuation_refuses_missing_current_authority_and_grammar_without_new_effects",
     "child_work::compiled_child_retained_runtime_owns_original_locks_and_rechecks_before_observation",
     'child_work::compiled_fresh_child_never_resets_or_adopts_existing_original_session',
     'child_work::compiled_child_completed_history_refuses_fresh_same_target_work_after_parent_revoke',

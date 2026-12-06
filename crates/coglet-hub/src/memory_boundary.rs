@@ -12,7 +12,7 @@ use serde::{Deserialize, Serialize};
 use serde_json::json;
 
 pub(crate) mod actor_session;
-mod actor_write;
+pub(crate) mod actor_write;
 pub use actor_session::{ActorSession, CompletedEpoch, SessionHead, SessionRequest};
 mod epoch_custody;
 pub mod replay_capsules;

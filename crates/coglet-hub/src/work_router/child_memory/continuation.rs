@@ -19,8 +19,16 @@ fn fresh_parent(
         || now.child_logical_us.is_none_or(|n| n >= child_deadline_us)
         || now.unix_s.is_none_or(|n| n >= fence.deadline_unix_s)
         || request["request"] == fence.id
-        || !matches!(request["kind"].as_str(), Some("ask" | "recall"))
-        || !fence.additions.is_empty()
+        || !matches!(
+            request["kind"].as_str(),
+            Some("ask" | "recall" | "remember")
+        )
+        || match request["kind"].as_str() {
+            Some("remember") => {
+                fence.additions.len() != 1 || fence.additions[0].target != child.target
+            }
+            _ => !fence.additions.is_empty(),
+        }
     {
         return Err(Error::Denied);
     }
@@ -28,11 +36,13 @@ fn fresh_parent(
 }
 
 impl Store {
-    /// Validate completed original history, derive a NEW recall/ask memory
+    /// Validate completed original history, derive a NEW remember/recall/ask memory
     /// command locally and admit it atomically under both current Witnesses.
     /// Unlike old-command reconciliation, historical deadlines/grants are only
     /// integrity evidence. The NEW parent and child authorize the complete union.
-    /// No pending/begun/uncertain predecessor, old ID, new write or export is allowed.
+    /// No pending/begun/uncertain predecessor, old ID or export is allowed.
+    /// A remember admits exactly one new actor write with its own current grant;
+    /// its source is authorized in the full Query union BEFORE loading history.
     ///
     /// # Safety
     /// The reviewed local runner must verify every historical completed WAL and
@@ -52,6 +62,7 @@ impl Store {
         child: &Witness,
         request: &Value,
         fence: &SessionRequest,
+        writes: &[ActorWrite],
         child_deadline_us: u64,
         authority: bool,
         clock: impl Fn() -> MemoryChildClock,
@@ -64,6 +75,24 @@ impl Store {
         let tx = self
             .db
             .transaction_with_behavior(TransactionBehavior::Immediate)?;
+        // Proposed metadata is fixed before any historical private read. Query
+        // over the complete proposed union never stands in for current Write.
+        if (request["kind"] == "remember" && writes.len() != 1)
+            || (request["kind"] != "remember" && !writes.is_empty())
+            || fence.additions
+                != writes
+                    .iter()
+                    .map(|w| w.record.source.clone())
+                    .collect::<Vec<_>>()
+        {
+            return Err(Error::Denied);
+        }
+        let check_writes = |now| -> Result<()> {
+            for write in writes {
+                memory::actor_write::authorize_in(&tx, child, write, now)?;
+            }
+            Ok(())
+        };
         let first = clock();
         fresh_parent(
             &tx,
@@ -75,6 +104,7 @@ impl Store {
             authority,
             first,
         )?;
+        check_writes(first.unix_s)?;
         let history = memory::actor_session::combined_history_tx(&tx, child, fence, first.unix_s)?;
         let check = || {
             let sample = clock();
@@ -88,6 +118,7 @@ impl Store {
                 authority,
                 sample,
             )?;
+            check_writes(sample.unix_s)?;
             memory::actor_session::combined_check_tx(&tx, child, fence, sample.unix_s)
         };
         check()?;
@@ -98,7 +129,19 @@ impl Store {
             || plan.intent.deadline_unix_s != fence.deadline_unix_s
             || plan.session.epoch != fence.head.epoch + 1
             || plan.session.parent.as_ref() != Some(&fence.head.pin)
-            || !plan.writes.is_empty()
+            || match request["kind"].as_str() {
+                Some("remember") => {
+                    plan.writes.len() != 1
+                        || fence.additions
+                            != plan
+                                .writes
+                                .iter()
+                                .map(|w| w.record.source.clone())
+                                .collect::<Vec<_>>()
+                }
+                _ => !plan.writes.is_empty(),
+            }
+            || plan.writes != writes
             || !plan.imported.is_empty()
         {
             return Err(Error::Denied);

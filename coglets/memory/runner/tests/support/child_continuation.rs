@@ -51,7 +51,7 @@ fn original(f: &Fixture, root: &std::path::Path) -> SessionHead {
     head
 }
 
-fn original_remember(f: &Fixture, root: &std::path::Path, p: &Witness) -> SessionHead {
+pub(super) fn original_remember(f: &Fixture, root: &std::path::Path, p: &Witness) -> SessionHead {
     f.store()
         .memory_provision_grant(&f.write_grant(), Some(10))
         .unwrap();

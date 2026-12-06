@@ -614,7 +614,36 @@ fn check_lineage(
     plan: &QueryPlan,
     command: &[u8],
 ) -> Result<()> {
-    let mut derived = Runner::derive_next(old, pin, last, target, &request_from_plan(plan)?)?;
+    // Identify the actual finite grammar before deriving; a completed remember
+    // has no synthetic query. Exact suffix+wakes and final command bytes remain
+    // mandatory for BOTH grammars.
+    history_command_count(plan)?;
+    let (req, write_only) = match request_from_plan(plan) {
+        Ok(req) => (req, false),
+        Err(_) => (
+            ContinuationRequest {
+                id: plan.intent.id.clone(),
+                deadline_unix_s: plan.intent.deadline_unix_s,
+                query: String::new(),
+                limit: 0,
+                writes: plan
+                    .writes
+                    .iter()
+                    .zip(
+                        plan.actor_generations
+                            .as_ref()
+                            .ok_or_else(|| anyhow!("actor plan required"))?,
+                    )
+                    .map(|(write, generation)| ActorWriteInput {
+                        write: write.clone(),
+                        grant_generation: *generation,
+                    })
+                    .collect(),
+            },
+            true,
+        ),
+    };
+    let mut derived = Runner::derive_next_command(old, pin, last, target, &req, write_only)?;
     let key = "/code/memory/budget-policy.json";
     if plan.setup["initial_files"][key] != derived.setup["initial_files"][key] {
         derived = derived.with_representative_write_budget()?;

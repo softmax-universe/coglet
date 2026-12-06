@@ -80,15 +80,21 @@ its typed remember planner emits exactly one write and NO query. Raw public
 capsule/runtime/materialization/session entry
 points conservatively reject child-owned targets, even with valid child grants.
 Only combined transaction-local helpers may enter that custody. A local
-recall/ask continuation now validates query-shaped OR exactly one-write remember
-completed original Session history and full compiled WAL replay under both NEW
-operation Witnesses. Its
-read-only history loading, derivation and new actor admission share ONE writer;
-there is no persisted planning-only credential or check/admit gap. Existing
-WALs/code/seed are unchanged, and the next epoch uses a fresh exclusive WAL.
-NEW write-only remember continuation, aborted history, integrated provider
-composition and installed routing remain unqualified. The compiled
-continuation returns only `()`.
+remember/recall/ask continuation validates query-shaped OR exactly one-write
+remember completed original Session history and full compiled WAL replay under
+both NEW operation Witnesses. Remember appends exactly one fresh actor write,
+with an empty query and zero limit; it never fabricates a query or repeats an old
+write. Its proposed exact write metadata and new source binding are fixed before
+history loading. The current exact-generation Write grant/full Write union and
+full Query union (including proposed additions) are rechecked before private
+history and at every supplied same-writer check. The derived plan must retain
+those exact proposed writes. Historical Write grants remain integrity evidence,
+not new effect permission. Read-only history loading, derivation and new actor
+admission share ONE writer; there is no persisted planning-only credential or
+check/admit gap. Existing WALs/code/seed are unchanged, and the next epoch uses a
+fresh exclusive WAL. Aborted history, integrated provider composition and
+installed routing remain unqualified. The compiled continuation returns only
+`()` or its distinct no-result retained runtime owner below.
 
 Original local completion now persists an immutable receipt in the SAME commit
 as actor-session sequence 3, after compiled execution and complete WAL replay.

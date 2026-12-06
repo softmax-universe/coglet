@@ -115,17 +115,14 @@ impl Store {
     }
 }
 
-/// Shared transaction seam: continuation batch admission uses this without an
-/// independent commit, so a refused sibling write or stale epoch rolls back ALL
-/// record revisions, receipts and audits together with the epoch reservation.
-pub(super) fn actor_write_admit_tx(
+/// Current metadata-only full Write-union and exact-generation authorization.
+/// No record/receipt admission, audit, independent writer or publication lease.
+pub(crate) fn authorize_in(
     tx: &Transaction<'_>,
     w: &Witness,
     write: &ActorWrite,
     now: Option<u64>,
-    continuation: bool,
-    allow_new: bool,
-) -> Result<WriteReceipt> {
+) -> Result<AccessGrant> {
     let r = &write.record;
     if !valid("correlation-id", &write.id)
         || !opaque(&r.id)
@@ -137,7 +134,6 @@ pub(super) fn actor_write_admit_tx(
         return Err(Error::Invalid);
     }
     let o = observe_as(tx, w, &Purpose::Write, now, std::slice::from_ref(&r.source))?;
-    let now = now.ok_or(Error::Denied)?;
     let actor_grant = o
         .grants
         .iter()
@@ -146,6 +142,23 @@ pub(super) fn actor_write_admit_tx(
     if actor_grant.generation != write.grant_generation || actor_grant.purpose != Purpose::Write {
         return Err(Error::Denied);
     }
+    Ok(actor_grant.clone())
+}
+
+/// Shared transaction seam: continuation batch admission uses this without an
+/// independent commit, so a refused sibling write or stale epoch rolls back ALL
+/// record revisions, receipts and audits together with the epoch reservation.
+pub(super) fn actor_write_admit_tx(
+    tx: &Transaction<'_>,
+    w: &Witness,
+    write: &ActorWrite,
+    now: Option<u64>,
+    continuation: bool,
+    allow_new: bool,
+) -> Result<WriteReceipt> {
+    let actor_grant = authorize_in(tx, w, write, now)?;
+    let r = &write.record;
+    let now = now.ok_or(Error::Denied)?;
     let mut witness = json!({"hub":w.hub.to_string(),"device":w.device.to_string(),"target":w.target,"actor":w.scope.actor,"grant":w.grant,"delegation_generation":w.delegation_generation});
     if let Some(ticket) = &w.scope.ticket {
         witness["ticket"] = json!(ticket);

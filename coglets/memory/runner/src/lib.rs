@@ -1099,6 +1099,20 @@ impl Runner {
         target: &str,
         req: &ContinuationRequest,
     ) -> Result<QueryPlan> {
+        Self::derive_next_command(previous, pin, last, target, req, false)
+    }
+    fn derive_next_command(
+        previous: &QueryPlan,
+        pin: &RuntimePin,
+        last: &Value,
+        target: &str,
+        req: &ContinuationRequest,
+        write_only: bool,
+    ) -> Result<QueryPlan> {
+        ensure!(
+            req.writes.len() <= MAX_WRITES && req.writes.iter().all(|w| w.grant_generation > 0),
+            "write bound"
+        );
         let writes: Vec<LocalWriteInput> = req.writes.iter().map(|x| x.write.clone()).collect();
         let aborted = last["status"] == "aborted";
         let mut index = if aborted {
@@ -1137,9 +1151,16 @@ impl Runner {
                 .write_local(x.record.clone(), x.expected_revision)
                 .map_err(|_| anyhow!("write refused"))?;
         }
-        index
-            .query(&req.query, req.limit)
-            .map_err(|_| anyhow!("invalid query"))?;
+        if write_only {
+            ensure!(
+                writes.len() == 1 && req.query.is_empty() && req.limit == 0,
+                "one write-only command required"
+            );
+        } else {
+            index
+                .query(&req.query, req.limit)
+                .map_err(|_| anyhow!("invalid query"))?;
+        }
 
         ensure!(
             last["output_hash"].as_str() == Some(pin.snapshot.as_str()),
@@ -1179,7 +1200,14 @@ impl Runner {
                 },
             "inbox mismatch"
         );
-        let (commands, command_digest) = command_batch(&writes, &req.id, &req.query, req.limit)?;
+        let (commands, command_digest) = if write_only {
+            let w = &writes[0];
+            let command = json!({"version":1,"command":{"op":"write","record":w.record,"expected_revision":w.expected_revision}});
+            let hash = digest(&serde_json::to_vec(&vec![&command])?);
+            (vec![(w.id.clone(), command)], hash)
+        } else {
+            command_batch(&writes, &req.id, &req.query, req.limit)?
+        };
         inbox.extend(inbox_rows(target, &commands, base)?);
         files.insert("/data/inbox.jsonl".into(), json!(hex::encode(inbox)));
         let generations: Vec<u64> = req.writes.iter().map(|x| x.grant_generation).collect();

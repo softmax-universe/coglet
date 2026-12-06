@@ -69,27 +69,12 @@ impl<'a> ChildWorkEntry<'a> {
                     plan.writes.len() == 1 && plan.writes[0].record.text == text,
                     "child remember command mismatch"
                 );
-                let w = &plan.writes[0];
-                let commands = vec![(
-                    w.id.clone(),
-                    json!({"version":1,"command":{"op":"write","record":w.record,"expected_revision":w.expected_revision}}),
-                )];
-                let actual = hex::decode(
-                    plan.setup["initial_files"]["/data/inbox.jsonl"]
-                        .as_str()
-                        .ok_or_else(|| anyhow!("inbox required"))?,
-                )?;
                 ensure!(
-                    actual
-                        == inbox_rows(
-                            plan.setup["manifest"]["id"]
-                                .as_str()
-                                .ok_or_else(|| anyhow!("target required"))?,
-                            &commands,
-                            0
-                        )?,
+                    history_command_count(plan)? == 1,
                     "remember must be write-only"
                 );
+                // Exact appended bytes AND wakes are validated at inbox_base.
+                // A query-shaped single write has count 2 and cannot pass.
             }
             _ => return Err(anyhow!("unsupported Work kind")),
         }
@@ -213,8 +198,9 @@ impl<'a> ChildWorkEntry<'a> {
     /// Continue a completed original Session locally under a NEW parent and child
     /// command. No results, Session handle, receipts or success authority escape.
     /// Recall/ask may read query-shaped or exactly ONE-write remember history;
-    /// every old command remains byte-identical. New writes and aborted histories
-    /// still refuse rather than rewriting any command.
+    /// every old command remains byte-identical. Remember appends exactly one
+    /// NEW write (empty query, zero limit); its own current Write grant and the
+    /// full current Query union are required. Aborted histories still refuse.
     #[allow(clippy::too_many_arguments)]
     pub fn execute_continuation(
         &self,
@@ -240,18 +226,61 @@ impl<'a> ChildWorkEntry<'a> {
         req: ContinuationRequest,
         approved_guest: &str,
     ) -> Result<MemoryChildRuntime<ProtectedRoot>> {
-        ensure!(
-            matches!(self.request["kind"].as_str(), Some("ask" | "recall"))
-                && self.request["text"] == req.query
-                && req.writes.is_empty(),
-            "read-only continuation command required"
-        );
+        let write_only = self.request["kind"] == "remember";
+        if write_only {
+            ensure!(
+                req.query.is_empty()
+                    && req.limit == 0
+                    && req.writes.len() == 1
+                    && req.writes[0].grant_generation > 0
+                    && self.request["text"] == req.writes[0].write.record.text,
+                "one write-only remember continuation required"
+            );
+        } else {
+            ensure!(
+                matches!(self.request["kind"].as_str(), Some("ask" | "recall"))
+                    && self.request["text"] == req.query
+                    && req.writes.is_empty(),
+                "read-only continuation command required"
+            );
+        }
         let fence = SessionRequest {
             id: req.id.clone(),
             deadline_unix_s: req.deadline_unix_s,
             head,
-            additions: Vec::new(),
+            additions: req
+                .writes
+                .iter()
+                .map(|w| SourceBinding {
+                    source: w.write.record.provenance.source_id.clone(),
+                    target: child.target.clone(),
+                    owner: w.write.record.provenance.owner_principal.clone(),
+                    scope: w.write.record.provenance.scope.clone(),
+                    generation: w.write.record.provenance.source_generation,
+                })
+                .collect(),
         };
+        let writes: Vec<ActorWrite> = req
+            .writes
+            .iter()
+            .map(|w| ActorWrite {
+                id: w.write.id.clone(),
+                record: Record {
+                    id: w.write.record.id.clone(),
+                    revision: w.write.record.revision,
+                    source: SourceBinding {
+                        source: w.write.record.provenance.source_id.clone(),
+                        target: child.target.clone(),
+                        owner: w.write.record.provenance.owner_principal.clone(),
+                        scope: w.write.record.provenance.scope.clone(),
+                        generation: w.write.record.provenance.source_generation,
+                    },
+                    text_digest: digest(w.write.record.text.as_bytes()),
+                },
+                expected_revision: w.write.expected_revision,
+                grant_generation: w.grant_generation,
+            })
+            .collect();
         let mut derived = None;
         // SAFETY: callback owns the protected root; every old WAL is mounted
         // existing-only and read-only. No Store reentry or export. Captured plan
@@ -262,6 +291,7 @@ impl<'a> ChildWorkEntry<'a> {
                 child,
                 self.request,
                 &fence,
+                &writes,
                 self.child_deadline_us,
                 self.authority,
                 self.clock,
@@ -334,11 +364,18 @@ impl<'a> ChildWorkEntry<'a> {
                         }
                         let (old, pin, last) = previous.ok_or_else(|| anyhow!("empty history"))?;
                         check()?;
-                        let mut plan = Runner::derive_next(&old, &pin, &last, &child.target, &req)?;
+                        let mut plan = Runner::derive_next_command(
+                            &old,
+                            &pin,
+                            &last,
+                            &child.target,
+                            &req,
+                            write_only,
+                        )?;
                         self.matches(&plan)?;
                         let (mut binding, command) = self.bind(&mut plan)?;
                         // Old imports were already validated by complete history;
-                        // this new read-only command admits no imported metadata.
+                        // this new command admits no imported metadata.
                         binding.imported.clear();
                         Ok((plan, binding, command))
                     };
