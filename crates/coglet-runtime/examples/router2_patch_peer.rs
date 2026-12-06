@@ -15,6 +15,8 @@ use tokio::io::AsyncWriteExt;
 pub mod backend;
 #[path = "support/router2_patch_oracle.rs"]
 mod oracle;
+#[path = "../../coglet-mock/examples/support/router2_sql_snapshot.rs"]
+mod sql_snapshot;
 use backend::Backend;
 type Error = Box<dyn std::error::Error + Send + Sync>;
 const NOW: u64 = 1_800_000_000;
@@ -27,6 +29,8 @@ async fn main() -> Result<(), Error> {
         "patch-staging-retry"
             | "patch-hash-mismatch"
             | "patch-invalid-signature"
+            | "patch-coglet-signer"
+            | "patch-foreign-signer"
             | "patch-offset-gap"
             | "receipt-original-scope"
             | "receipt-unknown"
@@ -158,6 +162,11 @@ async fn main() -> Result<(), Error> {
     let mut input = tokio::io::stdin();
     let mut output = tokio::io::stdout();
     let mut active: Option<(iroh::endpoint::SendStream, iroh::endpoint::RecvStream, bool)> = None;
+    let signer_control = matches!(
+        case.as_str(),
+        "patch-coglet-signer" | "patch-foreign-signer"
+    );
+    let mut baseline = None;
     for (index, step) in steps.iter().enumerate() {
         if step.get("send").is_some() {
             let frame = wire::read_frame(&mut input).await?;
@@ -192,6 +201,31 @@ async fn main() -> Result<(), Error> {
                     return Err("unexpected trailing receiver bytes".into());
                 }
                 active.take();
+            }
+            if signer_control && matches!(reply["type"].as_str(), Some("reply" | "error")) {
+                let authority_db = root.path().join("authority.db");
+                let router_db = router.state_path().join("kernel.db");
+                let current = tokio::task::spawn_blocking(move || -> Result<_, Error> {
+                    Ok((
+                        sql_snapshot::dump(&authority_db)?,
+                        sql_snapshot::dump(&router_db)?,
+                    ))
+                })
+                .await??;
+                if let Some((ref a, ref r)) = baseline {
+                    sql_snapshot::identical(a, &current.0)?;
+                    sql_snapshot::identical(r, &current.1)?;
+                } else {
+                    baseline = Some(current);
+                }
+                oracle::no_uploads(&root.path().join("quarantine"))?;
+                if reply["type"] == "error"
+                    && reply
+                        != json!({"type":"error", "correlation_id":reply["correlation_id"],
+                    "error":{"code":"unauthenticated","message":"unauthenticated","retryable":false}})
+                {
+                    return Err(format!("noncanonical signer refusal: {reply}").into());
+                }
             }
             if index + 1 == steps.len() {
                 observe(root.path(), &handler, &target, &case).await?;

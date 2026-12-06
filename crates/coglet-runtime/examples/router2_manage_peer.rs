@@ -127,7 +127,16 @@ async fn main() -> Result<(), Error> {
     let sender_mode = case.starts_with("sender-");
     let ticketed = case.starts_with("sender-ticketed-");
     let refusal = case.starts_with("runtime-alias-") || case.starts_with("runtime-removed-");
-    if !CASES.contains(&case.as_str()) && !refusal {
+    let authority_control = case.starts_with("authority-");
+    let lifetime_control = matches!(
+        case.as_str(),
+        "manage-read-expired-scope"
+            | "manage-read-stale-generation-scope"
+            | "manage-read-revoked-grant"
+            | "manage-read-revoked-delegation"
+    );
+    let observe_only = refusal || authority_control || lifetime_control;
+    if !CASES.contains(&case.as_str()) && !refusal && !authority_control {
         return Err("unsupported manage fixture".into());
     }
     let fixture: Value =
@@ -172,7 +181,17 @@ async fn main() -> Result<(), Error> {
             generation: 7,
         })
         .collect();
-    let statement = json!({"purpose":"delegation","hub":hub.to_string(),"device":device.to_string(),"coglet":target,"generation":9,"expires":NOW+1000,"methods":methods});
+    let delegated_methods: Vec<_> = methods
+        .iter()
+        .copied()
+        .filter(|m| case != "authority-delegation-missing-method" || *m != "manage.read")
+        .collect();
+    let delegation_expires = if case == "authority-delegation-expired" {
+        NOW + 10
+    } else {
+        NOW + 1000
+    };
+    let statement = json!({"purpose":"delegation","hub":hub.to_string(),"device":device.to_string(),"coglet":target,"generation":9,"expires":delegation_expires,"methods":delegated_methods});
     let signature = hex::encode(
         key.sign(&signing::preimage("delegation", &statement)?)
             .to_bytes(),
@@ -198,7 +217,15 @@ async fn main() -> Result<(), Error> {
     let authority_path = root.path().join("authority.db");
     let authority = Authority::open(&authority_path)?;
     authority.open_window(Duration::from_secs(60))?;
-    let invite_hub = authority.issue_invite(hub, Duration::from_secs(60), grants.clone())?;
+    let mut peer_grants = grants.clone();
+    if case == "authority-peer-grant-expired" {
+        peer_grants
+            .iter_mut()
+            .find(|g| g.method == "manage.read")
+            .ok_or("read grant")?
+            .expires = NOW + 10;
+    }
+    let invite_hub = authority.issue_invite(hub, Duration::from_secs(60), peer_grants)?;
     authority.enroll(hub, Some(&invite_hub))?;
     // Legitimate router actor: no ticket, every method incl. staging/install.
     grant_for(&authority, hub, &grants, &methods, &actor, None)?;
@@ -345,12 +372,19 @@ async fn main() -> Result<(), Error> {
         profile: None,
     };
     drop(authority);
+    let authority_time = Arc::new(AtomicU64::new(NOW));
     let new_handler = || -> Result<Arc<DeviceHandler>, Error> {
         Ok(Arc::new(DeviceHandler::new(
             config.clone(),
             Authority::open(&authority_path)?,
             root.path().join("unused-git-validator"),
-            Arc::new(|| Some(NOW)),
+            {
+                let time = authority_time.clone();
+                Arc::new(move || match time.load(Ordering::Acquire) {
+                    0 => None,
+                    n => Some(n),
+                })
+            },
         )?))
     };
     let mut handler = new_handler()?;
@@ -369,14 +403,15 @@ async fn main() -> Result<(), Error> {
         }),
     )?;
     let trace = handler_trace::Trace::default();
-    let responder: Arc<dyn coglet_proto::transport::OperationHandler> = if sender_mode {
-        Arc::new(handler_trace::Observed {
-            inner: handler.clone(),
-            trace: trace.clone(),
-        })
-    } else {
-        handler.clone()
-    };
+    let responder: Arc<dyn coglet_proto::transport::OperationHandler> =
+        if sender_mode || authority_control {
+            Arc::new(handler_trace::Observed {
+                inner: handler.clone(),
+                trace: trace.clone(),
+            })
+        } else {
+            handler.clone()
+        };
     let mut serving = tokio::spawn(device_session.clone().serve(responder));
     let enrolled = device_session.request(json!({"method":"hub.enroll","target":null,"timeout_ms":2000,"correlation_id":"ff".repeat(16),"params":{"invite":invite,"offer":{"versions":["2.0"]}}})).await?;
     if enrolled["result"]["selection"]["version"] != "2.0" {
@@ -421,6 +456,17 @@ async fn main() -> Result<(), Error> {
             .map_err(|_| "poisoned runtime")?
             .managed_start()?;
     }
+    if matches!(
+        case.as_str(),
+        "manage-read-revoked-grant" | "manage-read-revoked-delegation"
+    ) {
+        let positive = unary(&connection, json!({"method":"manage.read","target":target,
+            "params":{"path":"/data/test.txt","offset":0,"limit":64},
+            "context":{"actor":target,"ticket":TICKET_66},"timeout_ms":2000,"correlation_id":"b1".repeat(16)})).await?;
+        if positive["type"] != "reply" || positive["result"]["text"] != "original" {
+            return Err(format!("pre-revocation read failed: {positive}").into());
+        }
+    }
     if case == "manage-read-revoked-grant" {
         // Real durable grant tombstone at a strictly higher generation, applied
         // through the authority API after install; the live handler must refuse
@@ -445,7 +491,72 @@ async fn main() -> Result<(), Error> {
     } else {
         None
     };
-    let sql_baseline = if refusal {
+    if authority_control {
+        // Check actual current authority on the live link before changing one layer.
+        // Missing-method is independently provisioned without read; status stays live.
+        let method = if case == "authority-delegation-missing-method" {
+            "hub.status"
+        } else {
+            "manage.read"
+        };
+        let params = if method == "manage.read" {
+            json!({"path":"/data/test.txt","offset":0,"limit":64})
+        } else {
+            json!({})
+        };
+        let positive = unary(
+            &connection,
+            json!({"method":method,"target":target,"params":params,
+            "context":{"actor":actor},"timeout_ms":2000,"correlation_id":"b0".repeat(16)}),
+        )
+        .await?;
+        if positive["type"] != "reply"
+            || (method == "manage.read" && positive["result"]["text"] != "original")
+        {
+            return Err(format!("pre-transition authority control failed: {positive}").into());
+        }
+        if case == "authority-peer-grant-generation" {
+            let mut db = rusqlite::Connection::open(&authority_path)?;
+            let tx = db.transaction_with_behavior(rusqlite::TransactionBehavior::Immediate)?;
+            Authority::configure_grant_in(
+                &tx,
+                hub,
+                &Grant {
+                    method: "manage.read".into(),
+                    target: Some(target.clone()),
+                    expires: NOW + 1000,
+                    generation: 8,
+                },
+                Some(NOW),
+            )?;
+            tx.commit()?;
+        }
+        if case == "authority-delegation-generation" {
+            let mut successor = delegation.clone();
+            successor["statement"]["generation"] = json!(10);
+            successor["signature"] = json!(hex::encode(
+                key.sign(&signing::preimage("delegation", &successor["statement"])?)
+                    .to_bytes()
+            ));
+            Authority::open(&authority_path)?.replace_delegation(
+                hub,
+                device,
+                &target,
+                &successor,
+                || Some(NOW),
+            )?;
+        }
+        if matches!(
+            case.as_str(),
+            "authority-peer-grant-expired" | "authority-delegation-expired"
+        ) {
+            authority_time.store(NOW + 10, Ordering::Release);
+        }
+        if case == "authority-clock-unavailable" {
+            authority_time.store(0, Ordering::Release);
+        }
+    }
+    let sql_baseline = if observe_only {
         let authority = authority_path.clone();
         let router_db = router.state_path().join("kernel.db");
         Some(
@@ -460,7 +571,7 @@ async fn main() -> Result<(), Error> {
     } else {
         None
     };
-    let mut last_wal = if refusal {
+    let mut last_wal = if observe_only {
         Some(std::fs::read(&original_wal)?)
     } else {
         None
@@ -532,6 +643,7 @@ async fn main() -> Result<(), Error> {
     let mut client_reply: Option<Value> = None;
     let mut client_originals = std::collections::BTreeSet::new();
     let mut completed = 0usize;
+    let mut install_trace = None;
     for step in steps {
         if step.get("send").is_some() {
             let frame = wire::read_frame(&mut input).await?;
@@ -570,6 +682,28 @@ async fn main() -> Result<(), Error> {
                 }
                 continue;
             }
+            if authority_control && frame["method"] == "hub.install" {
+                install_trace = Some(trace.snapshot());
+                // A closed, well-framed bad proof gets a typed refusal below.
+                // An extra envelope field remains malformed and MUST reset1.
+                let mut malformed = frame.clone();
+                malformed["unexpected"] = json!(true);
+                let (mut send, mut recv) = connection.open_bi().await?;
+                wire::write_frame(&mut send, &malformed).await?;
+                send.finish()?;
+                let result =
+                    tokio::time::timeout(Duration::from_secs(3), recv.read(&mut [0; 4])).await?;
+                if !matches!(result, Err(iroh::endpoint::ReadError::Reset(code)) if code.into_inner() == 1)
+                {
+                    return Err(format!(
+                        "malformed install must reset1 without disclosure: {result:?}"
+                    )
+                    .into());
+                }
+                if install_trace.as_ref() != Some(&trace.snapshot()) {
+                    return Err("malformed install invoked receiver handler".into());
+                }
+            }
             let (mut send, recv) = connection.open_bi().await?;
             wire::write_frame(&mut send, &frame).await?;
             send.finish()?;
@@ -586,10 +720,16 @@ async fn main() -> Result<(), Error> {
             let reply =
                 tokio::time::timeout(Duration::from_secs(8), wire::read_frame(recv)).await??;
             oracle::check_denial(&reply)?;
+            if request["method"] == "hub.install"
+                && authority_control
+                && install_trace.take().as_ref() != Some(&trace.snapshot())
+            {
+                return Err("invalid install proof invoked receiver handler".into());
+            }
             if reply["correlation_id"] != request["correlation_id"] {
                 return Err("manage reply changed original correlation".into());
             }
-            if refusal {
+            if observe_only {
                 let bytes = std::fs::read(&original_wal)?;
                 // Only the first alias write may change WAL. The canonical exact
                 // retry must be read-only despite its original expected_hash.

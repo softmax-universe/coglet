@@ -42,7 +42,7 @@ class Router2GateTests(unittest.TestCase):
                 self.assertEqual(body['steps'][5]['match']['result'], {})
         active, pending = gate.inventory()
         self.assertTrue(expected <= set(active))
-        self.assertIn('removed-method-and-version-refusal', pending)
+        self.assertNotIn('removed-method-and-version-refusal', pending)
 
     def assert_method_refusal(self, body):
         request = body['steps'][-2]['send']
@@ -112,8 +112,8 @@ class Router2GateTests(unittest.TestCase):
 
     def test_full_legacy_inventory_and_explicit_pending(self):
         active, pending = gate.inventory()
-        self.assertEqual(len(active), 131)
-        self.assertEqual(len(pending), 8)
+        self.assertEqual(len(active), 142)
+        self.assertEqual(len(pending), 7)
         self.assertIn("original-actor-ticket-receipt-reopen", active)
         self.assertNotIn("original-actor-ticket-receipt-reopen", pending)
         self.assertNotIn("queue-backpressure", pending)
@@ -239,7 +239,7 @@ class Router2GateTests(unittest.TestCase):
             with patch.object(generator, "ROOT", destination):
                 generator.generate()
             generated = sorted(destination.rglob("*.json"))
-            self.assertEqual(len(generated), 56)  # 22 manage + 29 runtime + 4 sender + expected state
+            self.assertEqual(len(generated), 65)  # previous 56 plus nine independent authority vectors
             for item in generated:
                 relative = item.relative_to(destination)
                 self.assertEqual(item.read_bytes(), (ROOT / relative).read_bytes(), str(relative))
@@ -256,7 +256,7 @@ class Router2GateTests(unittest.TestCase):
                 self.assertLessEqual(methods, {"manage.read", "manage.write", "debug.read", "debug.write",
                                                "debug.pause", "debug.step", "manage.pause", "manage.step", "hub.git.push", "hub.git.fetch", "hub.git.refs"})
                 continue  # historical/alias requests intentionally are not canonical new-client inputs
-            self.assertLessEqual(methods, {"manage.read", "manage.write", "hub.status", "hub.inbox", "manage.step"}
+            self.assertLessEqual(methods, {"manage.read", "manage.write", "hub.status", "hub.inbox", "manage.step", "hub.install"}
                                  | ({"hub.receipt"} if name.startswith("sender-") else set()), name)
             self.assertFalse(any("debug" in m for m in methods), name)
             for step in body["steps"]:
@@ -277,7 +277,7 @@ class Router2GateTests(unittest.TestCase):
 
     def test_runtime_refusal_clocks_and_canonical_original_write_are_explicit(self):
         active, pending = gate.inventory()
-        self.assertIn("removed-method-and-version-refusal", pending)
+        self.assertNotIn("removed-method-and-version-refusal", pending)
         names = {n for n in active if n.startswith("runtime-")}
         self.assertEqual(len(names), 29)
         expected = json.loads((ROOT / "crates/coglet-runtime/examples/support/router2-manage-expected.json").read_text())
@@ -366,7 +366,7 @@ class Router2GateTests(unittest.TestCase):
             self.assertEqual(msg["event"]["payload"]["text"], "hello\nworld λ")
             self.assertEqual(msg["index"], 0)
 
-    def test_refusal_vectors_are_reproducible_without_retiring_incomplete_group(self):
+    def test_refusal_vectors_are_reproducible_in_completed_refusal_group(self):
         import importlib.util
         from unittest.mock import patch
         path = HERE / "generate_router2_refusal_cases.py"
@@ -384,8 +384,8 @@ class Router2GateTests(unittest.TestCase):
                 self.assertEqual((destination / relative).read_bytes(), (ROOT / relative).read_bytes())
         active, pending = gate.inventory()
         self.assertTrue(set(names) <= set(active))
-        self.assertIn("removed-method-and-version-refusal", pending)
-        # Negative removed-Git vectors are supplemental observations, never a
+        self.assertNotIn("removed-method-and-version-refusal", pending)
+        # Removed-Git vectors belong to this group, never a
         # shortcut to mark the legacy activation/publication acceptance done.
         self.assertIn("git-push-activate", pending)
         re_enroll = json.loads((ROOT / "conformance/hub2/refusal-version-reenroll-obsolete.json").read_text())
@@ -741,7 +741,7 @@ class Router2GateTests(unittest.TestCase):
     def test_port_changes_only_explicit_protocol_differences(self):
         active, _ = gate.inventory()
         for name in active:
-            if name in ("action-expired-current", "original-actor-ticket-receipt-reopen") or name.startswith(("patch-", "receipt-", "tail-", "manage-", "refusal-", "installed-", "native-", "runtime-", "sender-")):
+            if name in ("action-expired-current", "original-actor-ticket-receipt-reopen") or name.startswith(("authority-", "patch-", "receipt-", "tail-", "manage-", "refusal-", "installed-", "native-", "runtime-", "sender-")):
                 continue  # ADR-0031 replacement vectors, not renamed legacy Git.
             original = json.loads((ROOT / f"conformance/hub/{name}.json").read_text())
             ported = json.loads((ROOT / f"conformance/hub2/{name}.json").read_text())
