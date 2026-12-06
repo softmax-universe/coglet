@@ -28,6 +28,8 @@ const METHOD: &str = "hub.realtime_token";
 
 #[path = "support/realtime_publication.rs"]
 mod publication_regressions;
+#[path = "support/realtime_secret_access.rs"]
+mod secret_access_regressions;
 
 struct Provider {
     endpoint: String,

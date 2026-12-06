@@ -888,6 +888,41 @@ impl State {
         Ok((now, generation))
     }
 }
+struct RealtimeSecretAccess {
+    state: Arc<Mutex<State>>,
+    boundary: Arc<Mutex<DispatchFence>>,
+    context: RequestContext,
+    generation: u64,
+}
+impl crate::realtime::SecretAccess for RealtimeSecretAccess {
+    fn with_secret(
+        &self,
+        access: &mut dyn FnMut(u64) -> std::result::Result<(), crate::realtime::MintError>,
+    ) -> std::result::Result<u64, crate::realtime::MintError> {
+        use crate::realtime::MintError::PermissionDenied;
+        let s = self.state.lock().map_err(|_| PermissionDenied)?;
+        let fence = self.boundary.lock().map_err(|_| PermissionDenied)?;
+        let current = || {
+            if self.context.local != s.hub
+                || fence.revoked.contains(&self.context.peer)
+                || self.context.deadline <= tokio::time::Instant::now()
+            {
+                return Err(PermissionDenied);
+            }
+            let (now, _) = s
+                .authorize_realtime(self.context.peer, Some(self.generation))
+                .map_err(|_| PermissionDenied)?;
+            if self.context.deadline <= tokio::time::Instant::now() {
+                return Err(PermissionDenied);
+            }
+            Ok(now)
+        };
+        access(current()?)?;
+        // Keep State -> boundary custody through the actual bounded host read,
+        // but never through provider HTTP. Resample expiry and token-policy time.
+        current()
+    }
+}
 impl Kernel {
     /// Install trusted host realtime policy (ADR-0050). Without it every request
     /// from a granted peer fails `unavailable`; an ungranted peer is still denied.
@@ -907,7 +942,7 @@ impl Kernel {
         let (minter, gate) = (self.realtime.clone(), self.realtime_gate.clone());
         let (first_route, first_id, first_request) = (route.clone(), id.clone(), request);
         let first_context = context.clone();
-        let (now, generation, slot, minter) = self
+        let (generation, slot, minter) = self
             .work(move |s| {
                 if first_context.local != s.hub || !valid("hub-request", &first_request) {
                     return Err(Error::Invalid);
@@ -916,13 +951,13 @@ impl Kernel {
                     return Err(Error::Full);
                 }
                 // Authorization precedes any configuration disclosure or secret read.
-                let (now, generation) = s.authorize_realtime(peer, None)?;
+                let (_, generation) = s.authorize_realtime(peer, None)?;
                 let minter = minter
                     .filter(|m| m.has_route(&first_route))
                     .ok_or(Error::Unavailable)?;
                 let slot = gate.admit(&peer.to_string()).ok_or(Error::Full)?;
                 s.record(json!({"method":coglet_proto::realtime::METHOD,"peer":peer.to_string(),"route":first_route,"operation_id":first_id,"outcome":"attempt"}))?;
-                Ok((now, generation, slot, minter))
+                Ok((generation, slot, minter))
             })
             .await?;
         let permit = self
@@ -931,9 +966,15 @@ impl Kernel {
             .try_acquire_owned()
             .map_err(|_| Error::Full)?;
         let mint_route = route.clone();
+        let secret_access = RealtimeSecretAccess {
+            state: self.state.clone(),
+            boundary: self.boundary.clone(),
+            context: context.clone(),
+            generation,
+        };
         let minted = tokio::task::spawn_blocking(move || {
             let (_permit, _slot) = (permit, slot);
-            minter.mint(&mint_route, now)
+            minter.mint_guarded(&mint_route, &secret_access)
         })
         .await
         .unwrap_or(Err(crate::realtime::MintError::Unavailable));
