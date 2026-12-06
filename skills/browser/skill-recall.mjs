@@ -99,7 +99,11 @@ export function recall(request) {
         if (['match', 'matching'].includes(key)) {
           if (params.match !== undefined) return null;
           params.match = reader.string();
-        } else if (['action', 'summary'].includes(key)) params[key] = reader.string();
+        } else if (key === 'action') {
+          const action = reader.string();
+          if (params.action && params.action.toLowerCase() !== action.toLowerCase()) return null;
+          params.action = action;
+        } else if (key === 'summary') params.summary = reader.string();
         else if (['rows', 'selected', 'unselected', 'count'].includes(key)) {
           params.selection ||= {};
           params.selection[({ rows: 'rowPrefix', count: 'countTemplate' })[key] || key] = reader.string();

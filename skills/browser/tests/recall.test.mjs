@@ -9,7 +9,7 @@ for (const s of skills) test(`phrase index mirrors ${s.name} source declaration`
   assert.deepEqual(text.match(/^\/\/ phrases: (.+)$/m)[1].split('; '), [...s.phrases]);
   for (const phrase of s.phrases) {
     const suffix = s.name === 'fill-form-safely' ? ' tab 7 "Name"="Ada"'
-      : s.name === 'triage-list-and-commit' ? ' tab 7 match "Invoice" action "Archive"'
+      : s.name === 'triage-list-and-commit' ? ` tab 7 match "Invoice" action "${({ archive: 'Archive', delete: 'Delete', approve: 'Approve' })[phrase.split(' ')[0]] || 'Archive'}"`
       : s.name === 'compare-tabs-table' ? ' https://a.test/ https://b.test/' : ' tab 7';
     assert.equal(recall(phrase + suffix)?.name, s.name, phrase);
   }
