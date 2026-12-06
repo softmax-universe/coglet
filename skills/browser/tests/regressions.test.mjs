@@ -1,11 +1,12 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { runSkill } from '../runner.mjs';
-import { recall } from '../skill-recall.mjs';
+import { recall, runRequest } from '../skill-recall.mjs';
 import { act, batchAct, terminal, snapshotAct, keepAct, normalizeSnapshot } from '../_toolbox.mjs';
 import fill from '../skills/fill-form-safely.mjs';
 import triage from '../skills/triage-list-and-commit.mjs';
 import extract from '../skills/open-and-extract.mjs';
+import compare from '../skills/compare-tabs-table.mjs';
 import { capabilities, control, snapshot, host } from './support.mjs';
 
 for (const options of [{ health: null }, { capabilities: null }, { capabilities: {} }, { health: [] }]) {
@@ -109,7 +110,7 @@ test('recall parses explicit observable-selection configuration', () => {
 });
 test('normalization exposes only non-protected combobox selection state', () => {
   const s = normalizeSnapshot(snapshot([control('a', 'combobox', 'Row: Item', { value: 'yes' }),
-    control('b', 'combobox', '[redacted]', { value: 'SECRET' }), control('c', 'textbox', 'Name', { value: 'PRIVATE' })]));
+    control('b', 'combobox', '[redacted]', { value: 'SECRET' }), control('c', 'textbox', 'Name', { value: 'PRIVATE' })]), selection);
   assert.equal(s.nodes[0].selectionValue, 'yes'); assert.equal(s.nodes[1].selectionValue, undefined);
   assert.equal(s.nodes[2].value, undefined); assert.equal(JSON.stringify(s).includes('SECRET'), false);
 });
@@ -129,7 +130,37 @@ for (const source of ['browser.open', 'browser.snapshot', 'browser.batch']) {
       assert.equal(tree.nodes[1].selectionValue, 'yes');
       return terminal('completed', 'normalized', { tree });
     }
-    const r = await runSkill({ skill: strategy, transport: h.transport, capabilities });
+    const r = await runSkill({ skill: strategy, params: { selection }, transport: h.transport, capabilities });
     assert.equal(r.outcome, 'completed'); assert.equal(JSON.stringify(r).includes('PRIVATE'), false);
   });
 }
+
+test('recall never drops false boolean field before final submission', async () => {
+  const h = host({ nodes: [control('n', 'textbox', 'Name'), control('a', 'textbox', 'Agree'), control('s', 'button', 'Send')] });
+  const r = await runRequest('fill form safely tab 7 "Name"="Ada" "Agree"=false submit "Send"', { transport: h.transport, capabilities });
+  assert.equal(r.outcome, 'refused'); assert.equal(r.prompt.type, 'selection_state_unavailable');
+  assert.deepEqual(h.calls.map(a => a.op), ['browser.snapshot', 'browser.keep']);
+});
+for (const assignment of ['"Agree"=falsex', '"Agree"=0', '"Agree"=', '"Agree"="unterminated', '"Agree"=true,']) {
+  test(`malformed or unsupported assignment refuses intact: ${assignment}`, () => {
+    assert.equal(recall(`fill form safely tab 7 "Name"="Ada" ${assignment} submit "Send"`), null);
+  });
+}
+test('editable ARIA combobox text is not exposed as native selection state', async () => {
+  const h = host({ nodes: [control('a', 'combobox', 'Search', { value: 'PRIVATE_TYPED_TEXT' }),
+    control('b', 'combobox', 'Row: Search', { value: 'OTHER_PRIVATE_TEXT' })] });
+  function strategy(obs, mem) {
+    if (!mem.phase) return snapshotAct(7, { phase: 1 });
+    assert.equal(obs.snapshot.nodes[0].selectionValue, undefined);
+    assert.equal(obs.snapshot.nodes[1].selectionValue, undefined);
+    return terminal('completed', 'sanitized', obs.receipt);
+  }
+  const r = await runSkill({ skill: strategy, params: { selection }, transport: h.transport, capabilities });
+  assert.equal(r.outcome, 'completed'); assert.equal(JSON.stringify(r).includes('PRIVATE'), false);
+});
+for (const skill of [extract, compare]) test(`${skill.name} empty extraction is typed no_progress`, async () => {
+  const h = host({ intercept(a, s) { if (a.op === 'browser.extract') return { tab_id: s.tab_id, nav_seq: s.nav_seq, text: '', truncated: false }; } });
+  const r = await runSkill({ skill, params: { tab_id: 7, urls: ['https://a.test/', 'https://b.test/'] }, transport: h.transport, capabilities });
+  assert.equal(r.outcome, 'no_progress'); assert.equal(r.prompt.type, 'empty_extraction');
+  assert.equal(h.calls.at(-1).args.why, 'waiting');
+});

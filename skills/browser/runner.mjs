@@ -112,12 +112,12 @@ export async function runSkill({ skill, params = {}, transport, capabilities = [
     obs.receipt = r;
     try {
       if (['browser.open', 'browser.snapshot'].includes(action.op)) {
-        obs.snapshot = normalizeSnapshot(r);
+        obs.snapshot = normalizeSnapshot(r, params.selection);
         obs.receipt = obs.snapshot;
       }
       if (action.op === 'browser.batch') {
         if (r.completed > action.args.steps.length || r.snapshot.tab_id !== r.tab_id || r.snapshot.nav_seq !== r.nav_seq) return finish('refused', 'invalid_batch_receipt');
-        obs.snapshot = normalizeSnapshot(r.snapshot);
+        obs.snapshot = normalizeSnapshot(r.snapshot, params.selection);
         obs.receipt = { ...r, snapshot: obs.snapshot };
         if (['error', 'dialog'].includes(r.stop) || (r.stop === 'done' && r.completed !== action.args.steps.length)) unresolvedBarrier = true;
         // A later unrelated successful batch cannot erase a refusal/dialog.

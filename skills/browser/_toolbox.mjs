@@ -55,13 +55,16 @@ export function protectedControl(node) {
   return node?.name === '[redacted]' || /password|passkey|webauthn|one[- ]time[- ]code|verification[- ]code|security[- ]code|two[- ]factor|\b2fa\b|\botp\b|\bcc-|credit card|card number|card expiry|card expiration|\bcvc\b|\bcvv\b/i.test(node?.name || '');
 }
 export function hasProtected(snapshot) { return snapshot?.nodes?.some(protectedControl) || false; }
-export function normalizeSnapshot(snapshot) {
+export function normalizeSnapshot(snapshot, selection) {
   if (!matchesSchema('browser-snapshot-result', snapshot)) throw new Error('invalid_snapshot');
   return { ...snapshot, nodes: snapshot.nodes.map(n => {
     const { value, ...safe } = n;
     // Only public select state is needed for idempotent row selection. Never
     // expose textbox values, and strip every protected control's value.
-    return n.role === 'combobox' && !protectedControl(n) && value !== undefined
+    return n.role === 'combobox' && !protectedControl(n)
+      && typeof selection?.rowPrefix === 'string' && selection.rowPrefix.length > 0
+      && n.name.startsWith(selection.rowPrefix) && typeof value === 'string'
+      && value.length <= 256 && [selection.selected, selection.unselected].includes(value)
       ? { ...safe, selectionValue: value } : safe;
   }) };
 }

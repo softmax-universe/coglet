@@ -15,6 +15,7 @@ export default function openAndExtract(obs, mem = {}, params = {}) {
       { phase: 'extracted', page: mem.page || 1, previousText: mem.previousText });
   }
   if (mem.phase === 'extracted') {
+    if (!obs.receipt.text.trim()) return waiting(obs.snapshot.tab_id, 'empty_extraction', 'The host returned no extraction data. Review the retained page.', 'no_progress');
     if (obs.receipt.truncated) return waiting(obs.snapshot.tab_id, 'extraction_truncated', 'The host extraction was truncated. Narrow the page or choose explicit pagination.');
     if (mem.page > 1 && mem.previousText === obs.receipt.text) {
       return waiting(obs.snapshot.tab_id, 'pagination_no_progress', 'Pagination returned unchanged content. Review the retained page.', 'no_progress');

@@ -13,6 +13,7 @@ export default function compareTabsTable(obs, mem = {}, params = {}) {
     tab_id: obs.snapshot.tab_id, mode: 'tables', max_bytes: params.maxBytes ?? 65536,
   }, { phase: 'extracted', index, pages });
   if (mem.phase === 'extracted') {
+    if (!obs.receipt.text.trim()) return waiting(obs.snapshot.tab_id, 'empty_extraction', 'This comparison page returned no table data. Review the retained page.', 'no_progress');
     if (obs.receipt.truncated) return waiting(obs.snapshot.tab_id, 'extraction_truncated', 'Comparison data was truncated; narrow this page before comparing.');
     const page = { url: obs.snapshot.url, title: obs.snapshot.title,
       rows: obs.receipt.text === '' ? [] : obs.receipt.text.split('\n').map(r => r.split('\t')) };

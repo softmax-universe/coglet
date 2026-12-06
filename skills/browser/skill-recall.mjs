@@ -51,8 +51,12 @@ export function recall(request) {
       nextLabel: quoted(text, 'next'), maxPages: integer(command, 'pages') ?? 1,
       keep: !/\bwithout keep\b/i.test(command) };
     else if (chosen.name === 'fill-form-safely') {
-      const fields = [...text.matchAll(/"([^"\r\n]+)"\s*=\s*("(?:[^"\\]|\\.)*"|true)/g)]
-        .map(m => ({ name: m[1], value: m[2] === 'true' ? true : JSON.parse(m[2]) }));
+      const assignment = /("(?:[^"\\]|\\.)*")\s*=\s*("(?:[^"\\]|\\.)*"|true|false)(?=\s|$)/g;
+      const fields = [...text.matchAll(assignment)]
+        .map(m => ({ name: JSON.parse(m[1]), value: JSON.parse(m[2]) }));
+      const remainder = text.replace(assignment, '').replace(/"(?:[^"\\]|\\.)*"/g, '')
+        .replace(/https?:\/\/[^\s"<>]+/g, '');
+      if (remainder.includes('=') || fields.some(f => !f.name)) return null;
       if (!fields.length) return null;
       params = { ...base, fields, submit: quoted(text, 'submit'), summary: quoted(text, 'summary') };
     } else if (chosen.name === 'triage-list-and-commit') {

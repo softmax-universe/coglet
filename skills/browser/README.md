@@ -60,8 +60,10 @@ client; a result cannot be validated as correlated from its browser body alone.
   tree. Truncated control trees likewise require user handoff. One safety keep
   may exceed the work-operation budget; no extra page effect is admitted.
 - Normalized observations remove textbox values and all protected values. Only
-  public combobox values are exposed as `selectionValue` for idempotent
-  selection verification. Extraction results normalize host-owned TSV into
+  configured row combobox values matching one of the two known selection tokens
+  (at most 256 characters) are exposed as `selectionValue` for idempotent
+  selection verification. Arbitrary editable ARIA combobox text is omitted.
+  Extraction results normalize host-owned TSV into
   `rows`; article text stays text. Neither is evaluated as HTML or JavaScript.
 - Batch steps are a conservative subset: click/hover/check/type/select/scroll/
   wait_for with live refs. Coordinates, unanchored keys and banner dismissal
