@@ -40,6 +40,17 @@ fn head(raw: &[u8]) -> Option<(u8, u64, usize)> {
     for byte in raw.get(1..1 + width)? {
         value = value.checked_mul(256)?.checked_add(u64::from(*byte))?;
     }
+    if width > 0
+        && value
+            < match width {
+                1 => 24,
+                2 => 256,
+                4 => 65536,
+                _ => 4294967296,
+            }
+    {
+        return None;
+    }
     Some((first >> 5, value, 1 + width))
 }
 fn length(raw: &[u8], depth: usize) -> Option<usize> {
@@ -50,15 +61,31 @@ fn length(raw: &[u8], depth: usize) -> Option<usize> {
     match major {
         0 | 1 => (),
         3 => {
-            offset = offset.checked_add(usize::try_from(count).ok()?)?;
-            raw.get(..offset)?;
+            let end = offset.checked_add(usize::try_from(count).ok()?)?;
+            core::str::from_utf8(raw.get(offset..end)?).ok()?;
+            offset = end;
         }
         4 | 5 => {
             let count = count.checked_mul(if major == 5 { 2 } else { 1 })?;
             if count > 1024 {
                 return None;
             }
-            for _ in 0..count {
+            let mut previous: Option<&[u8]> = None;
+            for index in 0..count {
+                if major == 5 && index % 2 == 0 {
+                    let start = offset;
+                    if head(raw.get(start..)?)?.0 != 3 {
+                        return None;
+                    }
+                    let end = start.checked_add(length(raw.get(start..)?, depth + 1)?)?;
+                    let key = raw.get(start..end)?;
+                    if let Some(prior) = previous {
+                        if (prior.len(), prior) >= (key.len(), key) {
+                            return None;
+                        }
+                    }
+                    previous = Some(key);
+                }
                 offset = offset.checked_add(length(raw.get(offset..)?, depth + 1)?)?;
             }
         }

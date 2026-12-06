@@ -5,12 +5,49 @@ from hashlib import sha256
 from pathlib import Path
 import subprocess
 import sys
+import signal
 
 import pytest
 from coglet_sim.evaluation import C, ROOT
 from test_evaluation_bundle import files_for
 
 TOOLS = ('COGLET_SANDBOX_DAEMON', 'COGLET_SANDBOX_PROOF', 'COGLET_BOUNDED_PILOT')
+
+
+def run_owned(command, timeout=60):
+    child = subprocess.Popen(command, start_new_session=True)
+    try:
+        # WNOWAIT retains PID/group custody until cleanup, including success.
+        import time
+        deadline = time.monotonic() + timeout
+        while os.waitid(os.P_PID, child.pid, os.WEXITED | os.WNOHANG | os.WNOWAIT) is None:
+            if time.monotonic() >= deadline:
+                raise subprocess.TimeoutExpired(command, timeout)
+            time.sleep(.01)
+    finally:
+        os.killpg(child.pid, signal.SIGKILL)
+        status = child.wait()
+    if status:
+        raise subprocess.CalledProcessError(status, command)
+
+
+@pytest.mark.skipif(sys.platform != 'linux', reason='Linux process custody; no native Mac proof')
+def test_owned_caller_timeout_kills_descendant(tmp_path):
+    import time
+    marker = tmp_path / 'pid'
+    code = ("import pathlib, subprocess, sys, time; "
+            "p=subprocess.Popen([sys.executable,'-c','import time;time.sleep(60)']); "
+            "pathlib.Path(sys.argv[1]).write_text(str(p.pid)); time.sleep(60)")
+    with pytest.raises(subprocess.TimeoutExpired):
+        run_owned([sys.executable, '-c', code, str(marker)], timeout=1)
+    pid = int(marker.read_text())
+    for _ in range(100):
+        stat = Path(f'/proc/{pid}/stat')
+        if not stat.exists() or stat.read_text().split(') ', 1)[1][0] == 'Z':
+            break
+        time.sleep(.01)
+    else:
+        pytest.fail('caller timeout left executing descendant')
 
 
 @pytest.mark.skipif(not all(os.environ.get(k) for k in TOOLS), reason='compiled bounded guest/native tools required')
@@ -30,9 +67,9 @@ def test_compiled_bounded_pilot_native_world_and_replay(tmp_path, world, minimum
     request_path.write_bytes(raw)
     output = tmp_path / 'acquired'
     output.mkdir()
-    subprocess.run([sys.executable, '-I', '-B',
+    run_owned([sys.executable, '-I', '-B',
                     str(ROOT / 'sim/coglet_sim/native_operator.py'),
-                    str(request_path), str(output)], check=True, timeout=60)
+                    str(request_path), str(output)])
     acquired = json.loads((output / 'result.json').read_bytes())
     assert acquired['request_sha256'] == sha256(raw).hexdigest()
     assert acquired['archive_sha256'] == sha256((output / 'archive.json').read_bytes()).hexdigest()

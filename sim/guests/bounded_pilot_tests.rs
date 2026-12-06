@@ -1,5 +1,17 @@
 use super::*;
 #[test]
+fn malformed_cbor_profile_never_emits() {
+    for raw in [
+        vec![0x98, 1, 0xa0],                            // non-shortest length
+        vec![0x81, 0xa1, 0, 0],                         // non-text key
+        vec![0x81, 0xa1, 0x61, b'x', 0x61, 0xff],       // invalid UTF-8
+        vec![0x81, 0xa2, 0x61, b'x', 0, 0x61, b'x', 0], // duplicate key
+        vec![0x81, 0xa2, 0x61, b'z', 0, 0x61, b'a', 0], // unsorted keys
+    ] {
+        assert!(run(&raw, 0, 0, 0, |_| panic!("malformed action")).is_none());
+    }
+}
+#[test]
 fn successor_reverses_only_grid_directions_under_explicit_pin() {
     for (forward, reverse) in [
         (b"east".as_slice(), b"west".as_slice()),
