@@ -99,9 +99,17 @@ pub(super) async fn run_owner(
     let catalog: Value = serde_json::from_str(BROWSER).unwrap();
     let mut entries = Vec::new();
     for (name, resources) in catalog["entries"].as_object().unwrap() {
+        if name != "browser.control" {
+            continue;
+        }
         let mut entry = json!({"name":name,"events":[],"reads":[],"actions":[],"exclusive":resources,"schemas":{}});
         for (op, spec) in catalog["operations"].as_object().unwrap() {
-            if spec["entry"] != *name {
+            if spec["entry"] != *name
+                || !matches!(
+                    op.as_str(),
+                    "browser.open" | "browser.keep" | "browser.stopped"
+                )
+            {
                 continue;
             }
             let direction = match spec["direction"].as_str().unwrap() {
