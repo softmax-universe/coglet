@@ -15,9 +15,9 @@ import sys
 import time
 import traceback
 
-# Stricter than rust-core's three-hour job limit; leave time to upload evidence.
-COMMAND_TIMEOUT_SECONDS = 30 * 60
-FOUNDATION_TIMEOUT_SECONDS = 90 * 60
+# Stricter than rust-core's 45-minute job limit; leave time to upload evidence.
+COMMAND_TIMEOUT_SECONDS = 10 * 60
+FOUNDATION_TIMEOUT_SECONDS = 25 * 60
 
 ROOT = Path(__file__).resolve().parents[2]
 REQUIRED = {
