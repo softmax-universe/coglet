@@ -409,7 +409,7 @@ impl Driver {
                     Record {
                         decision: "rollback_required",
                         reason: Some(reason),
-                        clock: evidence.clock.as_ref(),
+                        clock: evidence.clock.as_deref(),
                         snapshot: evidence.snapshot.as_deref(),
                         health: evidence.health.as_deref(),
                         revoke: Some(&raw),
@@ -580,7 +580,7 @@ struct FailureEvidence {
     snapshot: Option<Vec<u8>>,
     pins: Option<StartPins>,
     retain_guard: bool,
-    clock: Option<ClockEvidence>,
+    clock: Option<Box<ClockEvidence>>,
 }
 
 struct StartPins {
@@ -603,7 +603,7 @@ enum Evaluation {
         &'static str,
         Option<Vec<u8>>,
         Option<StartPins>,
-        Option<ClockEvidence>,
+        Option<Box<ClockEvidence>>,
     ),
 }
 
@@ -710,7 +710,7 @@ impl Check<'_> {
         policy: Option<&Policy>,
         previous: Option<(Snapshot, HealthClock)>,
         clock: Clock,
-        clock_evidence: &mut Option<ClockEvidence>,
+        clock_evidence: &mut Option<Box<ClockEvidence>>,
     ) -> std::result::Result<(ProbationDecision, Snapshot), &'static str> {
         // Sampling here includes all pre-writer wait, socket reads, and
         // original eligibility checks. Peer time is used only to reject stale
@@ -735,7 +735,7 @@ impl Check<'_> {
                 .checked_sub(sample.clock().continuous_millis)
                 .is_none_or(|age| age >= reducer.limits.health_timeout_ms)
         {
-            *clock_evidence = Some(ClockEvidence::capture(
+            *clock_evidence = Some(Box::new(ClockEvidence::capture(
                 &boot,
                 now,
                 &sample.clock().supervisor_boot,
@@ -743,7 +743,7 @@ impl Check<'_> {
                 &reducer.epoch,
                 reducer.last_now,
                 reducer.limits.health_timeout_ms,
-            ));
+            )));
             return Err("health_clock_epoch_or_age");
         }
         if let Some((snapshot, previous_clock)) = &previous

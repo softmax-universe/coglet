@@ -574,7 +574,11 @@ begin with `health_clock_epoch_or_age` after stable LKG; its threshold guest and
 restore were not reached. That attempt lacked the final supervisor comparison and
 cannot retrospectively establish which clause failed. A new instrumented attempt
 has its own Store/build/one-use authority and outcome; it never repairs or relabels
-the old refusal. Historical successful restores likewise do not establish a pass
+the old refusal. A captured initial-LKG refusal is also not proof of a later
+successor or restore failure: distinguish those phases in retained evidence.
+Final eligibility work is charged against producer-sample freshness, never hidden
+by moving the comparison earlier or sampling a replacement after refusal.
+Historical successful restores likewise do not establish a pass
 for a different source head. The six-gate freeze and actual Mac proof remain
 unqualified until their independent requirements are executed.
 
