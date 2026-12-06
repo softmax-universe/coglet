@@ -30,6 +30,32 @@ impl Store {
         event: &Value,
         mut clock: impl FnMut() -> WorkClock,
     ) -> Result<BrowserAssignmentReceipt> {
+        self.work_browser_receive_assignment_inner(
+            witness,
+            registration,
+            runtime,
+            router,
+            browser,
+            event,
+            || AdapterNow {
+                adapter_us: None,
+                work: clock(),
+            },
+            false,
+        )
+    }
+    #[allow(clippy::too_many_arguments)]
+    pub(super) fn work_browser_receive_assignment_inner(
+        &mut self,
+        witness: &Witness,
+        registration: &BrowserRegistration,
+        runtime: &mut RuntimeService,
+        router: &SurfaceSession,
+        browser: &SurfaceSession,
+        event: &Value,
+        mut clock: impl FnMut() -> AdapterNow,
+        retained: bool,
+    ) -> Result<BrowserAssignmentReceipt> {
         let request = field(&event["payload"], "request")?;
         let (receipt, admitted_clock) = {
             let tx = self
@@ -45,7 +71,7 @@ impl Store {
                 .optional()?
                 .ok_or(Error::Denied)?;
             let pin: Value = serde_json::from_str(&pin)?;
-            let now = clock();
+            let now = clock().work;
             check_witness(&tx, &link.witness, Some(witness), now.unix_s)?;
             if !browser::guard(&tx, WorkRole::Executor, request)?
                 || item.cancel
@@ -67,7 +93,19 @@ impl Store {
                 .browser_execution_readiness(registration, router, browser, time)
                 .map_err(|_| Error::Denied)?;
             browser::check_readiness(&tx, WorkRole::Executor, request, &ready, &now)?;
-            let fresh = clock();
+            let sample = clock();
+            let fresh = sample.work;
+            if retained {
+                super::browser_delivery::check_in(
+                    &tx,
+                    WorkRole::Executor,
+                    request,
+                    router,
+                    event,
+                    witness,
+                    sample.adapter_us.ok_or(Error::DeadlineExceeded)?,
+                )?;
+            }
             if fresh.unix_s < now.unix_s || fresh.logical_us < now.logical_us {
                 return Err(Error::DeadlineExceeded);
             }
@@ -96,7 +134,7 @@ impl Store {
             tx.commit()?;
             (receipt, fresh)
         };
-        let ack_clock = clock();
+        let ack_clock = clock().work;
         if ack_clock.unix_s < admitted_clock.unix_s
             || ack_clock.logical_us < admitted_clock.logical_us
         {
@@ -129,14 +167,51 @@ impl Store {
         origin_router: &SurfaceSession,
         event: &Value,
         mut clock: impl FnMut() -> WorkClock,
+        origin_clock: impl FnMut() -> Result<u64>,
+    ) -> Result<BrowserReportReceipt> {
+        self.work_browser_receive_report_inner(
+            witness,
+            request,
+            executor,
+            registration,
+            executor_router,
+            browser,
+            origin,
+            origin_router,
+            event,
+            || AdapterNow {
+                adapter_us: None,
+                work: clock(),
+            },
+            origin_clock,
+            false,
+        )
+    }
+    #[allow(clippy::too_many_arguments)]
+    pub(super) fn work_browser_receive_report_inner(
+        &mut self,
+        witness: &Witness,
+        request: &str,
+        executor: &RuntimeService,
+        registration: &BrowserRegistration,
+        executor_router: &SurfaceSession,
+        browser: &SurfaceSession,
+        origin: &mut RuntimeService,
+        origin_router: &SurfaceSession,
+        event: &Value,
+        mut clock: impl FnMut() -> AdapterNow,
         mut origin_clock: impl FnMut() -> Result<u64>,
+        retained: bool,
     ) -> Result<BrowserReportReceipt> {
         let observed = std::cell::Cell::new(None);
-        let receipt = self.work_browser_poll_report(
+        let adapter_time = std::cell::Cell::new(None);
+        let receipt = self.work_browser_poll_report_inner(
             witness,
             request,
             || {
-                let now = clock();
+                let sample = clock();
+                adapter_time.set(sample.adapter_us);
+                let now = sample.work;
                 let time = now.logical_us.ok_or(Error::DeadlineExceeded)?;
                 let ready = executor
                     .browser_work_readiness(registration, executor_router, browser, request, time)
@@ -144,7 +219,18 @@ impl Store {
                 observed.set(Some(now));
                 Ok((now, ready))
             },
-            |report| {
+            |tx, report| {
+                if retained {
+                    super::browser_delivery::check_in(
+                        tx,
+                        WorkRole::Origin,
+                        request,
+                        origin_router,
+                        event,
+                        witness,
+                        adapter_time.get().ok_or(Error::DeadlineExceeded)?,
+                    )?;
+                }
                 if event["payload"] != *report
                     || event["kind"] != "intent.report"
                     || event["source"] != origin_router.surface()
@@ -156,7 +242,7 @@ impl Store {
                     .map_err(|_| Error::Denied)
             },
         )??;
-        let ack_clock = clock();
+        let ack_clock = clock().work;
         let admitted_clock = observed.get().ok_or(Error::Unavailable)?;
         if ack_clock.unix_s < admitted_clock.unix_s
             || ack_clock.logical_us < admitted_clock.logical_us

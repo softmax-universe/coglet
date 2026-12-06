@@ -44,6 +44,7 @@ use sha2::{Digest, Sha256};
 
 mod adapter;
 mod browser;
+mod browser_delivery;
 mod browser_receiver;
 pub use browser::BrowserRequestPin;
 pub(crate) use browser::validate_peering_intent;
@@ -325,6 +326,7 @@ pub(crate) fn initialize(db: &Connection) -> Result<()> {
     adapter::initialize(db)?;
     memory_executor::initialize(db)?;
     browser::initialize(db)?;
+    browser_delivery::initialize(db)?;
     Ok(())
 }
 

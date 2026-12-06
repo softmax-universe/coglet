@@ -261,7 +261,23 @@ impl FaceOrigin {
         )>,
     ) -> Value {
         let id = report["request"].as_str().unwrap();
-        let event = json!({"source":self.router.surface(),"kind":"intent.report","seq":1,"logical_time":207,"correlation_id":self.request_action["correlation_id"],"payload":report});
+        let event = store
+            .work_browser_retain_delivery(
+                WorkRole::Origin,
+                w,
+                id,
+                &self.router,
+                &AdapterNow {
+                    adapter_us: Some(207),
+                    work: clock(206),
+                },
+            )
+            .unwrap();
+        assert_eq!(event["payload"], *report);
+        assert_eq!(
+            event["correlation_id"],
+            self.request_action["correlation_id"]
+        );
         let mut service = self.shared.lock().unwrap();
         assert!(service.browser_report_receipt(id).is_err());
         let mut wrong = event.clone();
@@ -322,7 +338,7 @@ impl FaceOrigin {
         db.execute_batch("CREATE TRIGGER suppress_join_report_ack BEFORE INSERT ON work_browser_report_acks BEGIN SELECT RAISE(IGNORE); END;").unwrap();
         assert!(
             store
-                .work_browser_receive_report(
+                .work_browser_deliver_report(
                     w,
                     id,
                     executor,
@@ -331,8 +347,10 @@ impl FaceOrigin {
                     browser,
                     &mut service,
                     &self.router,
-                    &event,
-                    || clock(206),
+                    || AdapterNow {
+                        adapter_us: Some(207),
+                        work: clock(206)
+                    },
                     || Ok(207),
                 )
                 .is_err()
@@ -377,9 +395,24 @@ impl FaceOrigin {
         let receipt = service
             .admit_browser_report(&self.router, &event, 208)
             .unwrap();
-        store
-            .work_browser_reconcile_report_receiver(w, &service, id, &clock(208))
+        let recovered = store
+            .work_browser_deliver_report(
+                w,
+                id,
+                executor,
+                registration,
+                executor_router,
+                browser,
+                &mut service,
+                &self.router,
+                || AdapterNow {
+                    adapter_us: None,
+                    work: clock(208),
+                },
+                || panic!("historical ack recovery cannot enter the origin receiver"),
+            )
             .unwrap();
+        assert_eq!(serde_json::to_value(recovered).unwrap(), saved);
         store
             .work_browser_ack_report(w, &receipt, &clock(208))
             .unwrap();

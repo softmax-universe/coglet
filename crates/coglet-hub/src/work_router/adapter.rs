@@ -154,6 +154,54 @@ pub(super) fn initialize(db: &Connection) -> Result<()> {
     Ok(())
 }
 
+pub(super) fn reserve_seq_in(tx: &Transaction<'_>, surface: &str, count: u64) -> Result<u64> {
+    if count == 0 || count > MAX_SEQ_RESERVE {
+        return Err(Error::Invalid);
+    }
+    let last: i64 = tx
+        .query_row(
+            "SELECT source_seq FROM work_adapter_surfaces WHERE surface=?1",
+            [surface],
+            |r| r.get(0),
+        )
+        .optional()?
+        .ok_or(Error::Denied)?;
+    let last = u64::try_from(last).map_err(|_| Error::Denied)?;
+    let next = last.checked_add(count).ok_or(Error::Full)?;
+    if tx.execute(
+        "UPDATE work_adapter_surfaces SET source_seq=?2 WHERE surface=?1",
+        params![surface, i64_of(next)?],
+    )? != 1
+    {
+        return Err(Error::Unavailable);
+    }
+    Ok(last + 1)
+}
+
+/// Validate the administrator-pinned session epoch without treating it as an
+/// operation grant. Actual receiver admission independently checks those grants.
+pub(super) fn check_event_epoch(
+    tx: &Transaction<'_>,
+    surface: &str,
+    role: WorkRole,
+    owner: &str,
+    epoch: u64,
+    w: &Witness,
+    adapter_us: u64,
+) -> Result<()> {
+    let s = load_surface(tx, surface)?.ok_or(Error::Denied)?;
+    let e = load_epoch(tx, surface, epoch)?.ok_or(Error::Denied)?;
+    if s.role != role
+        || s.coglet != owner
+        || s.epoch != epoch
+        || e.witness != WitnessPin::of(w)
+        || adapter_us >= e.expires_us
+    {
+        return Err(Error::Denied);
+    }
+    Ok(())
+}
+
 fn valid_value(rule: &str, v: &Value) -> bool {
     encode(v).is_ok_and(|b| {
         coglet_types_current::decode_profile(&b)
@@ -457,22 +505,9 @@ impl Store {
         let tx = self
             .db
             .transaction_with_behavior(TransactionBehavior::Immediate)?;
-        let last: i64 = tx
-            .query_row(
-                "SELECT source_seq FROM work_adapter_surfaces WHERE surface=?1",
-                [surface],
-                |r| r.get(0),
-            )
-            .optional()?
-            .ok_or(Error::Denied)?;
-        let last = u64::try_from(last).map_err(|_| Error::Denied)?;
-        let next = last.checked_add(count).ok_or(Error::Full)?;
-        tx.execute(
-            "UPDATE work_adapter_surfaces SET source_seq=?2 WHERE surface=?1",
-            params![surface, i64_of(next)?],
-        )?;
+        let first = reserve_seq_in(&tx, surface, count)?;
         tx.commit()?;
-        Ok(last + 1)
+        Ok(first)
     }
 
     // ------------------------------------------------------------------ acts

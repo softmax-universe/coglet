@@ -4,6 +4,7 @@
 //! a remote evidence transport, provider disclosure or the full L3 fault matrix.
 #![cfg(all(feature = "private-ownership-foundation", feature = "native-engine"))]
 use super::*;
+use coglet_hub::work_router::{AdapterEpoch, AdapterNow};
 use coglet_hub::{
     Store,
     memory_boundary::Witness,
@@ -491,6 +492,18 @@ async fn compiled_browser_operation_entry_crash_cases() {
         run_compiled_browser_case(Some(case)).await;
     }
 }
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+#[ignore = "requires compiled browser; retained original local delivery controls"]
+async fn browser_installed_delivery_tests() {
+    for phase in [
+        "delivery_storage",
+        "delivery_expiry",
+        "delivery_epoch",
+        "delivery_recovery",
+    ] {
+        run_compiled_browser_case(Some(&json!({"phase":phase}))).await;
+    }
+}
 /// IntentWorkAdmissionTests: actual signed compiled artifact, negotiated full
 /// capabilities and independently withheld per-operation grants.
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
@@ -966,7 +979,74 @@ async fn run_compiled_browser_case(fault: Option<&Value>) {
                 ))
             })
             .unwrap();
-        let event = json!({"source":source,"kind":"intent.assign","seq":1,"logical_time":120,"payload":assigned,"correlation_id":correlation});
+        let epoch_pin = AdapterEpoch {
+            surface: source.clone(),
+            role: WorkRole::Executor,
+            coglet: env.coglet.clone(),
+            grant_epoch: 1,
+            expires_us: 60_000_000,
+            witness: WitnessPin::of(&wb),
+        };
+        let delivery_case = fault.is_some_and(|f| {
+            f["phase"]
+                .as_str()
+                .is_some_and(|p| p.starts_with("delivery_"))
+        });
+        let event = if fault.is_none() || delivery_case {
+            b.work_adapter_pin_epoch(&epoch_pin).unwrap();
+            let now = AdapterNow {
+                adapter_us: Some(120),
+                work: clock(120),
+            };
+            let db = rusqlite::Connection::open(&path_b).unwrap();
+            if fault.is_some_and(|f| f["phase"] == "delivery_storage") {
+                for table in ["work_browser_deliveries", "audit"] {
+                    db.execute_batch(&format!("CREATE TRIGGER suppress_delivery BEFORE INSERT ON {table} BEGIN SELECT RAISE(IGNORE); END;")).unwrap();
+                    assert!(
+                        b.work_browser_retain_delivery(WorkRole::Executor, &wb, id, &router, &now)
+                            .is_err()
+                    );
+                    assert!(
+                        b.work_browser_delivery(WorkRole::Executor, id)
+                            .unwrap()
+                            .is_none()
+                    );
+                    let seq: i64 = db
+                        .query_row(
+                            "SELECT source_seq FROM work_adapter_surfaces WHERE surface=?1",
+                            [&source],
+                            |r| r.get(0),
+                        )
+                        .unwrap();
+                    assert_eq!(seq, 0, "failed custody must roll back the sequence");
+                    assert!(service.browser_assignment_receipt(id).is_err());
+                    db.execute_batch("DROP TRIGGER suppress_delivery").unwrap();
+                }
+            }
+            let event = b
+                .work_browser_retain_delivery(WorkRole::Executor, &wb, id, &router, &now)
+                .unwrap();
+            assert_eq!(event["payload"], assigned);
+            assert_eq!(event["correlation_id"], correlation);
+            assert_eq!(event["seq"], 1);
+            assert_eq!(
+                b.work_browser_retain_delivery(WorkRole::Executor, &wb, id, &router, &now)
+                    .unwrap(),
+                event
+            );
+            let next = b.work_adapter_reserve_seq(&source, 1).unwrap();
+            assert_eq!(next, 2, "identical retain cannot consume another sequence");
+            b = Store::open(&path_b).unwrap();
+            assert_eq!(
+                b.work_browser_delivery(WorkRole::Executor, id)
+                    .unwrap()
+                    .unwrap(),
+                event
+            );
+            event
+        } else {
+            json!({"source":source,"kind":"intent.assign","seq":1,"logical_time":120,"payload":assigned,"correlation_id":correlation})
+        };
         assert!(
             service.browser_assignment_receipt(id).is_err(),
             "sender assignment transition is not a receiver acknowledgement"
@@ -1004,6 +1084,72 @@ async fn run_compiled_browser_case(fault: Option<&Value>) {
         service
             .provision_browser_private_execution(&registration, &router, &browser, &event, 120)
             .unwrap();
+        if delivery_case {
+            let phase = fault.unwrap()["phase"].as_str().unwrap();
+            if phase == "delivery_epoch" {
+                b.work_adapter_pin_epoch(&AdapterEpoch {
+                    grant_epoch: 2,
+                    ..epoch_pin.clone()
+                })
+                .unwrap();
+            }
+            let attempt = b.work_browser_deliver_assignment(
+                &wb,
+                id,
+                &registration,
+                &mut service,
+                &router,
+                &browser,
+                || AdapterNow {
+                    adapter_us: Some(if phase == "delivery_expiry" {
+                        60_000_000
+                    } else {
+                        120
+                    }),
+                    work: clock(120),
+                },
+            );
+            if matches!(phase, "delivery_epoch" | "delivery_expiry") {
+                assert!(attempt.is_err());
+                assert!(
+                    service.browser_assignment_receipt(id).is_err(),
+                    "current delivery epoch/expiry checked at receiver entry"
+                );
+                return;
+            }
+            let receipt = attempt.unwrap();
+            let encoded = serde_json::to_value(&receipt).unwrap();
+            b.work_adapter_pin_epoch(&AdapterEpoch {
+                grant_epoch: 2,
+                ..epoch_pin
+            })
+            .unwrap();
+            service.revoke_browser_private_execution(id).unwrap();
+            // The retained original receipt, not current execution, resolves an
+            // ack retry. This branch must not try to admit a fenced event again.
+            let recovered = b
+                .work_browser_deliver_assignment(
+                    &wb,
+                    id,
+                    &registration,
+                    &mut service,
+                    &router,
+                    &browser,
+                    || AdapterNow {
+                        adapter_us: None,
+                        work: clock(121),
+                    },
+                )
+                .unwrap();
+            assert_eq!(serde_json::to_value(recovered).unwrap(), encoded);
+            assert_eq!(
+                b.work_browser_delivery(WorkRole::Executor, id)
+                    .unwrap()
+                    .unwrap(),
+                event
+            );
+            return;
+        }
         if fault.is_some_and(|c| c["phase"] == "receiver_clock") {
             let db = rusqlite::Connection::open(&path_b).unwrap();
             let suppressed = fault.unwrap()["suppressed"] == true;
@@ -1065,14 +1211,17 @@ async fn run_compiled_browser_case(fault: Option<&Value>) {
             let ack_db = rusqlite::Connection::open(&path_b).unwrap();
             ack_db.execute_batch("CREATE TRIGGER suppress_join_ack BEFORE INSERT ON work_browser_assignment_acks BEGIN SELECT RAISE(IGNORE); END;").unwrap();
             assert!(
-                b.work_browser_receive_assignment(
+                b.work_browser_deliver_assignment(
                     &wb,
+                    id,
                     &registration,
                     &mut service,
                     &router,
                     &browser,
-                    &event,
-                    || clock(120),
+                    || AdapterNow {
+                        adapter_us: Some(120),
+                        work: clock(120)
+                    },
                 )
                 .is_err()
             );

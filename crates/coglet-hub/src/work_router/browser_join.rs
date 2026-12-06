@@ -317,8 +317,17 @@ impl Store {
         &mut self,
         w: &Witness,
         request: &str,
-        mut observe: impl FnMut() -> Result<(WorkClock, BrowserExecutionReadiness)>,
+        observe: impl FnMut() -> Result<(WorkClock, BrowserExecutionReadiness)>,
         poll: impl FnOnce(&Value) -> T,
+    ) -> Result<T> {
+        self.work_browser_poll_report_inner(w, request, observe, |_, report| poll(report))
+    }
+    pub(in crate::work_router) fn work_browser_poll_report_inner<T>(
+        &mut self,
+        w: &Witness,
+        request: &str,
+        mut observe: impl FnMut() -> Result<(WorkClock, BrowserExecutionReadiness)>,
+        poll: impl FnOnce(&Transaction<'_>, &Value) -> T,
     ) -> Result<T> {
         let tx = self
             .db
@@ -353,7 +362,7 @@ impl Store {
         }
         check_witness(&tx, &link.witness, Some(w), fresh.unix_s)?;
         check_work_readiness(&tx, WorkRole::Origin, request, &ready, &fresh)?;
-        let result = poll(report);
+        let result = poll(&tx, report);
         // Authorization observed a durable Unix clock high-water. Do not roll
         // it back after an external receiver may have committed its WAL. A
         // commit error is uncertain delivery, resolved only by receiver receipt.
