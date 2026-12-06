@@ -70,6 +70,25 @@ public struct NativeObservationToken: Equatable, Sendable {
     fileprivate let session: UUID
 }
 
+/// One position in the SAME durable source allocator used by ordinary events.
+/// Not an event, permission, or proof of receiver admission. The installed host
+/// must deliver all preceding frames to the real recipient, then use these exact
+/// fields for atomic native provider ingress. No later SDK frame may pass until
+/// that recipient's actual admission acknowledgement is reconciled. Transport
+/// write completion is not acknowledgement; uncertainty retires the connection.
+public struct NativeSpeechIngressReservation: Equatable, Sendable {
+    public let source: String
+    public var owner: String { token.owner }
+    public var grantEpoch: UInt64 { token.epoch }
+    public let turn: String
+    public let workEpoch: UInt64
+    public let sequence: UInt64
+    public let logicalTime: UInt64
+    public let correlationID: String
+    fileprivate let token: NativeObservationToken
+    fileprivate let nonce: UUID
+}
+
 /// Operation-scoped product event custody, independent of speech capture.
 public struct ExtensionObservationToken: Equatable, Sendable {
     fileprivate let owner: String
@@ -123,6 +142,7 @@ public final class SurfaceSession {
     private var lastReceived: UInt64
     private var lastHealth: UInt64
     private var connected = true
+    private var disconnecting = false
     private var retired = false
     private var negotiated = false
     private var helloSent = false
@@ -134,6 +154,11 @@ public final class SurfaceSession {
     private var extensionTokens: [String: ExtensionObservationToken] = [:]
     private var normalizers: [String: SpeechObservations] = [:]
     private let speechWork = SpeechWork()
+    private var nativeSpeechIngress: NativeSpeechIngressReservation?
+    // Covers output preparation, including callbacks before emitEvent.
+    private var emittingEvent = false
+    private var savingLedger = false
+    private var ledgerSaveDeferred = false
     public var workEpoch: UInt64 { ledger.workEpoch }
     public var grantEpoch: UInt64 { ledger.epoch }
     /// Trusted embedding hosts may reconstruct native admission tombstones, never
@@ -193,11 +218,13 @@ public final class SurfaceSession {
             try validateGrants(initialGrants, now: now)
             grants = initialGrants
         }
-        try ledger.save()
+        try saveLedger()
     }
     deinit { if !retired { backend.stop(owner: nil) } }
 
     public func start() throws {
+        let wasEmitting = emittingEvent; emittingEvent = true
+        defer { emittingEvent = wasEmitting }
         try guarded {
             guard connected, !helloSent else { throw SurfaceFailure.protocolViolation("duplicate start") }
             let now = try sample()
@@ -220,13 +247,15 @@ public final class SurfaceSession {
     /// exhaustion, or a disconnect/kill/retire observed after the save, e.g. from
     /// a store callback) is terminal for this instance and returns no value.
     public func reserveSourceIncarnation() throws -> UInt64 {
+        guard !savingLedger else { throw NativeSurfaceError("conflict") }
         guard !retired else { throw SurfaceFailure.closed }
         var reserved: UInt64 = 0
         try guarded {
             guard connected, !ledger.killed else { throw SurfaceFailure.closed }
+            guard nativeSpeechIngress == nil else { throw SurfaceFailure.protocolViolation("native ingress unresolved") }
             guard ledger.sequence < UInt64.max else { throw SurfaceFailure.exhausted }
             let value = ledger.sequence; ledger.sequence += 1
-            try ledger.save()
+            try saveLedger()
             _ = try sample()
             guard connected, !ledger.killed, !retired else { throw SurfaceFailure.closed }
             reserved = value
@@ -237,6 +266,8 @@ public final class SurfaceSession {
     /// Called before capture/provider generation begins. Replacing the token
     /// fences a native session even within the SAME grant epoch.
     public func openNativeObservationSession(owner: String, epoch: UInt64) throws -> NativeObservationToken {
+        let wasEmitting = emittingEvent; emittingEvent = true
+        defer { emittingEvent = wasEmitting }
         guard connected, negotiated, !ledger.killed, epoch == ledger.epoch,
               boundCoglets.contains(owner), let grant = grants.first(where: { $0.coglet == owner }),
               grant.expires > clock() else { throw NativeSurfaceError("permission_denied") }
@@ -244,11 +275,14 @@ public final class SurfaceSession {
         backend.stop(owner: owner)
         output.removeAll { $0.observationOwner == owner && $0.extensionOperation == nil }
         if let old = observationTokens[owner] { try fenceSpeechWork(old, deliver: false) }
+        guard connected, !retired else { throw SurfaceFailure.closed }
         let token = NativeObservationToken(owner: owner, epoch: epoch, session: UUID())
         observationTokens[owner] = token; normalizers[owner] = SpeechObservations()
         return token
     }
     public func closeNativeObservationSession(_ token: NativeObservationToken) {
+        let wasEmitting = emittingEvent; emittingEvent = true
+        defer { emittingEvent = wasEmitting }
         guard observationTokens[token.owner] == token else { return }
         egressCustody = UUID()
         backend.stop(owner: token.owner)
@@ -288,6 +322,8 @@ public final class SurfaceSession {
 
     @discardableResult
     public func publishExtensionObservation(_ token: ExtensionObservationToken, payload: CBORValue) throws -> Bool {
+        let wasEmitting = emittingEvent; emittingEvent = true
+        defer { emittingEvent = wasEmitting }
         guard extensionObservationIsCurrent(token) else { return false }
         try guarded {
             let now = try sample()
@@ -319,6 +355,8 @@ public final class SurfaceSession {
     /// Uses the SAME durable sequence allocator and bounded queue as outcomes.
     @discardableResult
     public func publishObservation(_ token: NativeObservationToken, kind: String, payload: CBORValue) throws -> Bool {
+        let wasEmitting = emittingEvent; emittingEvent = true
+        defer { emittingEvent = wasEmitting }
         guard connected, negotiated, !ledger.killed, token.epoch == ledger.epoch,
               observationTokens[token.owner] == token else { return false }
         guard kind != "speech.work_intent", kind != "speech.work_done" else { throw NativeSurfaceError("permission_denied") }
@@ -348,6 +386,8 @@ public final class SurfaceSession {
     /// The caller captures expectedEpoch when its provider generation starts.
     @discardableResult
     public func stageSpeechWork(_ token: NativeObservationToken, expectedEpoch: UInt64, requests: [CBORValue]) throws -> Bool {
+        let wasEmitting = emittingEvent; emittingEvent = true
+        defer { emittingEvent = wasEmitting }
         guard connected, negotiated, !ledger.killed, observationTokens[token.owner] == token,
               token.epoch == ledger.epoch, expectedEpoch == ledger.workEpoch else { return false }
         let now = try sample()
@@ -370,14 +410,161 @@ public final class SurfaceSession {
         return true
     }
 
+    /// Burn one sequence with an empty queue and all drained frames recipient-acked
+    /// by the trusted host (not provable here). Only the ORIGINAL TLS owner admits
+    /// speech.work_intent. Never await with a native effect permit. Emission or
+    /// fencing before ack retires this link; fence runtime publication FIRST.
+    public func reserveNativeSpeechIngress(_ token: NativeObservationToken,
+                                           expectedEpoch: UInt64, turn: String) throws -> NativeSpeechIngressReservation {
+        guard connected, negotiated, !ledger.killed, !retired,
+              observationTokens[token.owner] == token, token.epoch == ledger.epoch,
+              expectedEpoch == ledger.workEpoch else { throw SurfaceFailure.closed }
+        guard output.isEmpty, nativeSpeechIngress == nil, !emittingEvent, !savingLedger else { throw NativeSurfaceError("conflict") }
+        var result: NativeSpeechIngressReservation?
+        try guarded {
+            let id = correlation()
+            // A correlation callback may publish AND drain an earlier event.
+            // Sample afterwards so this source position cannot move time back.
+            let now = try sample()
+            guard let operation = operations["speech.work_intent"] else { throw NativeSurfaceError("unavailable") }
+            try authorize(owner: token.owner, operation: operation, epoch: token.epoch,
+                          deadline: now == UInt64.max ? now : now + 1, now: now)
+            try CBORCodec.validate("common::correlation-id", .text(id))
+            try CBORCodec.validate("common::correlation-id", .text(turn))
+            // Recheck after injected callbacks, before consuming the source slot.
+            guard connected, !retired, !ledger.killed,
+                  observationTokens[token.owner] == token, token.epoch == ledger.epoch,
+                  expectedEpoch == ledger.workEpoch else { throw SurfaceFailure.closed }
+            guard output.isEmpty, nativeSpeechIngress == nil, !emittingEvent, !savingLedger else { throw NativeSurfaceError("conflict") }
+            guard speechWork.pending(owner: token.owner) < 4,
+                  speechWork.calls.filter({ $0.owner == token.owner }).count < 128 else {
+                throw NativeSurfaceError("resource_exhausted")
+            }
+            guard ledger.sequence < UInt64.max else { throw SurfaceFailure.exhausted }
+            let reservation = NativeSpeechIngressReservation(source: ledger.identity,
+                turn: turn, workEpoch: expectedEpoch,
+                sequence: ledger.sequence, logicalTime: now, correlationID: id,
+                token: token, nonce: UUID())
+            // Install before save to exclude callback publication/reuse.
+            nativeSpeechIngress = reservation
+            ledger.sequence += 1
+            try saveLedger()
+            let fresh = try sample()
+            guard connected, !retired, nativeSpeechIngress == reservation,
+                  observationTokens[token.owner] == token, expectedEpoch == ledger.workEpoch else {
+                throw SurfaceFailure.closed
+            }
+            try authorize(owner: token.owner, operation: operation, epoch: token.epoch,
+                          deadline: fresh == UInt64.max ? fresh : fresh + 1, now: fresh)
+            result = reservation
+        }
+        return result!
+    }
+
+    /// Trusted-local recipient atomic-ingress metadata, NOT socket-write success,
+    /// authority or a cryptographic receipt. Never expose to providers/guests.
+    /// Sends no event/result. Duplicate/foreign/mismatched ack is fatal;
+    /// interrupted reservations have no retry or rollback path.
+    @discardableResult
+    public func acknowledgeNativeSpeechIngress(_ reservation: NativeSpeechIngressReservation,
+                                              owner: String, workEpoch: UInt64, grantEpoch: UInt64,
+                                              source: String, sequence: UInt64, logicalTime: UInt64,
+                                              correlationID: String, turn: String, call: String,
+                                              name: String) throws -> Bool {
+        guard connected, !retired, !emittingEvent else { return false }
+        var associated = false
+        try guarded {
+            guard nativeSpeechIngress == reservation, source == reservation.source,
+                  owner == reservation.owner, workEpoch == reservation.workEpoch,
+                  grantEpoch == reservation.grantEpoch,
+                  turn == reservation.turn, name == "face.do",
+                  sequence == reservation.sequence, logicalTime == reservation.logicalTime,
+                  correlationID == reservation.correlationID,
+                  observationTokens[reservation.token.owner] == reservation.token,
+                  ledger.workEpoch == reservation.workEpoch else {
+                throw SurfaceFailure.protocolViolation("native ingress acknowledgement mismatch")
+            }
+            associated = try associateNativeSpeechWork(reservation.token, expectedEpoch: reservation.workEpoch,
+                                                       turn: turn, call: call, name: name, reservation: reservation)
+            guard associated else { throw SurfaceFailure.closed }
+            nativeSpeechIngress = nil // Release only after charging the shared ledger.
+        }
+        return associated
+    }
+
+    /// Metadata-only, no admission/disclosure authority or events. Shares four/128
+    /// limits, refuses reused IDs; only the native final writer publishes.
+    @discardableResult
+    public func associateNativeSpeechWork(_ token: NativeObservationToken, expectedEpoch: UInt64,
+                                          turn: String, call: String, name: String) throws -> Bool {
+        try associateNativeSpeechWork(token, expectedEpoch: expectedEpoch, turn: turn, call: call, name: name, reservation: nil)
+    }
+
+    private func associateNativeSpeechWork(_ token: NativeObservationToken, expectedEpoch: UInt64,
+                                          turn: String, call: String, name: String,
+                                          reservation: NativeSpeechIngressReservation?) throws -> Bool {
+        guard !savingLedger, !emittingEvent else { throw NativeSurfaceError("conflict") }
+        guard nativeSpeechIngress == reservation else { throw NativeSurfaceError("conflict") }
+        guard connected, negotiated, !ledger.killed, observationTokens[token.owner] == token,
+              token.epoch == ledger.epoch, expectedEpoch == ledger.workEpoch else { return false }
+        let now = try sample()
+        guard connected, negotiated, !ledger.killed, observationTokens[token.owner] == token,
+              token.epoch == ledger.epoch, expectedEpoch == ledger.workEpoch,
+              nativeSpeechIngress == reservation else { return false }
+        guard let operation = operations["speech.work_intent"] else { throw NativeSurfaceError("unavailable") }
+        try authorize(owner: token.owner, operation: operation, epoch: token.epoch,
+                      deadline: now == UInt64.max ? now : now + 1, now: now)
+        let metadata = CBORValue.record([("turn", .text(turn)), ("call", .text(call)),
+            ("epoch", .unsigned(expectedEpoch)), ("name", .text(name)), ("arguments", .map([]))])
+        try CBORCodec.validate("speech::work-intent", metadata)
+        return try speechWork.stage(owner: token.owner, payload: metadata, native: true)
+    }
+
+    /// Reconcile a terminal native final-writer callback (success, failure or
+    /// cancellation) without publishing work_done or dispatching a provider send.
+    /// Call only after the native runtime terminal is known; this API cannot
+    /// authenticate a transport result. False means fenced, unknown or already
+    /// terminal. Keep the original token/epoch; never reacquire them in a callback.
+    @discardableResult
+    public func settleNativeSpeechWork(_ token: NativeObservationToken, expectedEpoch: UInt64,
+                                       turn: String, call: String) throws -> Bool {
+        guard connected, negotiated, !ledger.killed, observationTokens[token.owner] == token,
+              token.epoch == ledger.epoch, expectedEpoch == ledger.workEpoch else { return false }
+        let now = try sample()
+        guard connected, negotiated, !ledger.killed, observationTokens[token.owner] == token,
+              token.epoch == ledger.epoch, expectedEpoch == ledger.workEpoch else { return false }
+        guard let operation = operations["speech.work_done"] else { throw NativeSurfaceError("unavailable") }
+        try authorize(owner: token.owner, operation: operation, epoch: token.epoch,
+                      deadline: now == UInt64.max ? now : now + 1, now: now)
+        try CBORCodec.validate("common::correlation-id", .text(turn))
+        try CBORCodec.validate("common::correlation-id", .text(call))
+        guard let i = speechWork.calls.firstIndex(where: {
+            $0.owner == token.owner && $0.payload["call"] == .text(call) && !$0.finished
+        }) else { return false }
+        guard speechWork.calls[i].native,
+              speechWork.calls[i].payload["turn"] == .text(turn),
+              speechWork.calls[i].payload["epoch"] == .unsigned(expectedEpoch) else { throw NativeSurfaceError("conflict") }
+        speechWork.calls[i].finished = true
+        return true
+    }
+
     /// Fence before notifying callbacks. Durable epoch is never reused, including
     /// after an orderly restart; uncertain restart still requires reconciliation.
     public func fenceSpeechWork(_ token: NativeObservationToken, deliver: Bool = true) throws {
+        let wasEmitting = emittingEvent; emittingEvent = true
+        defer { emittingEvent = wasEmitting }
         guard observationTokens[token.owner] == token else { return }
+        if nativeSpeechIngress != nil {
+            // Admission may already have committed in another process. Do not
+            // release later frames or permit a successor epoch on this stream.
+            disconnect()
+            throw SurfaceFailure.closed
+        }
         guard ledger.workEpoch < UInt64.max else { throw SurfaceFailure.exhausted }
-        let cancelled = speechWork.calls.filter { $0.owner == token.owner && !$0.finished }
-        ledger.workEpoch += 1; try ledger.save()
-        speechWork.calls.removeAll { $0.owner == token.owner }
+        // Native cancellations/publication belong exclusively to the final writer.
+        let cancelled = speechWork.calls.filter { $0.owner == token.owner && !$0.finished && !$0.native }
+        ledger.workEpoch += 1; try saveLedger()
+        speechWork.calls.removeAll { $0.owner == token.owner || $0.native }
         guard deliver, let operation = operations["speech.work_done"] else { return }
         let now = try sample()
         try authorize(owner: token.owner, operation: operation, epoch: token.epoch, deadline: now + 1, now: now)
@@ -389,6 +576,8 @@ public final class SurfaceSession {
     }
 
     public func receive(_ bytes: [UInt8]) throws {
+        let wasEmitting = emittingEvent; emittingEvent = true
+        defer { emittingEvent = wasEmitting }
         try guarded {
             guard connected, helloSent else { throw SurfaceFailure.closed }
             let message = try SurfaceWire.decode(bytes, from: .runtime, contractProfile: wireProfile)
@@ -422,6 +611,8 @@ public final class SurfaceSession {
     /// Install authenticated local policy intersected with OS/privacy permissions.
     /// Invalid replacements leave the prior snapshot intact. Epoch always advances.
     public func installGrants(_ replacement: [EffectiveSurfaceGrant]) throws {
+        let wasEmitting = emittingEvent; emittingEvent = true
+        defer { emittingEvent = wasEmitting }
         let admissionTime = clock()
         // Local configuration failure is atomic, not a peer protocol failure.
         try validateGrants(replacement, now: admissionTime)
@@ -436,11 +627,13 @@ public final class SurfaceSession {
             observationTokens = [:]; extensionTokens = [:]; normalizers = [:]
             try cancelPending(status: "cancelled", code: "cancelled", now: now, deliver: false)
             ledger.epoch += 1; grants = replacement
-            try ledger.save()
+            try saveLedger()
             if negotiated { try publishGrants() }
         }
     }
     public func tick() throws {
+        let wasEmitting = emittingEvent; emittingEvent = true
+        defer { emittingEvent = wasEmitting }
         try guarded {
             guard connected else { throw SurfaceFailure.closed }
             let now = try sample()
@@ -465,6 +658,8 @@ public final class SurfaceSession {
     /// Callback carries the epoch captured at begin; delayed callbacks cannot
     /// complete an action under a replacement owner. Exactly one terminal result.
     public func complete(owner: String, id: String, epoch: UInt64, result: NativeSurfaceResult) throws {
+        let wasEmitting = emittingEvent; emittingEvent = true
+        defer { emittingEvent = wasEmitting }
         try guarded {
             guard connected, !ledger.killed, epoch == ledger.epoch else { return }
             let key = owner + "/" + id
@@ -499,12 +694,14 @@ public final class SurfaceSession {
         }
     }
     public func kill(reason: String) throws {
+        let wasEmitting = emittingEvent; emittingEvent = true
+        defer { emittingEvent = wasEmitting }
         guard !retired else { throw SurfaceFailure.closed }
         egressCustody = UUID()
         // Native hardware stop must ALREADY have happened, independently of the
         // control queue. Repeat it here as a defense in depth.
         backend.stop(owner: nil)
-        try guarded {
+        try guarded(lifecycle: true) {
             ledger.killed = true; grants = []
             // Local kill remains durable even after link loss or a bad clock.
             if ledger.epoch < UInt64.max { ledger.epoch += 1 }
@@ -513,7 +710,8 @@ public final class SurfaceSession {
             for token in Array(observationTokens.values) { try fenceSpeechWork(token, deliver: false) }
             observationTokens = [:]; extensionTokens = [:]; normalizers = [:]
             try cancelPending(status: "cancelled", code: "cancelled", now: now, deliver: false)
-            try ledger.save()
+            try saveLedger()
+            guard !savingLedger else { throw NativeSurfaceError("conflict") }
             if connected && negotiated {
                 try emit(.message("kill", .record([("reason", .text(reason)), ("correlation_id", .text(correlation()))])))
                 try emitHealth(now: now)
@@ -525,32 +723,41 @@ public final class SurfaceSession {
     /// Stop external callbacks before calling. This instance is retired even if
     /// the final save throws: reopen to recover, never reuse it.
     public func close() throws {
+        guard !disconnecting else { throw NativeSurfaceError("conflict") }
+        let wasEmitting = emittingEvent; emittingEvent = true
+        defer { emittingEvent = wasEmitting }
         guard !retired else { throw SurfaceFailure.closed }
         disconnect()
         retired = true
         do {
             try cancelPending(status: "cancelled", code: "cancelled", now: lastClock, deliver: false)
             ledger.running = false
-            try ledger.save()
+            try saveLedger()
         } catch {
             ledger.running = true; ledger.killed = true
             throw error
         }
+        if savingLedger { throw NativeSurfaceError("conflict") } // Retirement is not durable yet.
     }
 
     public func disconnect() {
-        guard !retired else { return }
+        guard !retired, !disconnecting else { return }
+        disconnecting = true
+        defer { disconnecting = false }
+        let wasConnected = connected
+        connected = false // Fence native callbacks BEFORE backend.stop reentry.
+        nativeSpeechIngress = nil // Burned position; never resume/redispatch it.
         egressCustody = UUID()
         backend.stop(owner: nil)
-        guard connected else { return }
-        connected = false; grants = []; output = []
+        guard wasConnected else { return }
+        grants = []; output = []
         for token in Array(observationTokens.values) { try? fenceSpeechWork(token, deliver: false) }
         observationTokens = [:]; extensionTokens = [:]; normalizers = [:]
         // Even on storage failure, never resume effects. Reopen must reconcile.
         do {
             try cancelPending(status: "cancelled", code: "cancelled", now: lastClock, deliver: false)
             if ledger.epoch < UInt64.max { ledger.epoch += 1 }
-            try ledger.save()
+            try saveLedger()
         } catch { /* no further receipt or work is permitted on this instance */ }
     }
 
@@ -559,16 +766,25 @@ public final class SurfaceSession {
     /// Never expose this method to a coglet, provider or hub message dispatcher.
     public func localOperatorResetForNextConnection() throws {
         guard !retired else { throw SurfaceFailure.closed }
-        guard !connected else { throw SurfaceFailure.protocolViolation("reset requires closed connection") }
-        backend.stop(owner: nil)
+        guard !connected, !disconnecting, !savingLedger, !emittingEvent else { throw SurfaceFailure.protocolViolation("reset requires closed connection") }
         retired = true
+        backend.stop(owner: nil)
         ledger.killed = false
         ledger.running = false
-        do { try ledger.save() }
+        do { try saveLedger() }
         catch { ledger.killed = true; ledger.running = true; throw error }
     }
 
-    private func guarded(_ operation: () throws -> Void) throws {
+    private func saveLedger() throws {
+        if savingLedger { ledgerSaveDeferred = true; return }
+        // Defer reentrant lifecycle saves until the outer snapshot commits.
+        savingLedger = true
+        defer { savingLedger = false }
+        repeat { ledgerSaveDeferred = false; try ledger.save() } while ledgerSaveDeferred
+    }
+
+    private func guarded(lifecycle: Bool = false, _ operation: () throws -> Void) throws {
+        guard !savingLedger || lifecycle else { throw NativeSurfaceError("conflict") }
         do { try operation() }
         catch { disconnect(); throw error }
     }
@@ -578,6 +794,10 @@ public final class SurfaceSession {
         lastClock = now; return now
     }
     private func emit(_ value: CBORValue, observationOwner: String? = nil, extensionOperation: String? = nil) throws {
+        // Save callbacks can synchronously retire this instance. Clearing the
+        // reservation during disconnect is never permission to resume emission.
+        guard connected, !retired else { throw SurfaceFailure.closed }
+        guard nativeSpeechIngress == nil else { throw SurfaceFailure.protocolViolation("native ingress unresolved") }
         guard output.count < SurfaceWire.maximumQueuedMessages else { throw SurfaceFailure.exhausted }
         output.append((try SurfaceWire.encode(value, from: .surface, contractProfile: wireProfile), observationOwner, extensionOperation))
     }
@@ -696,7 +916,7 @@ public final class SurfaceSession {
         } catch let error as NativeSurfaceError { rejection = error }
         let receipt = accept(action, error: rejection)
         ledger.records[key] = .init(envelope: bytes, accept: receipt)
-        try ledger.save() // admission/rejection before ack or physical effect
+        try saveLedger() // admission/rejection before ack or physical effect
         try emit(.message("accept", receipt))
         guard rejection == nil else { return }
         if name == "speech.work_result" {
@@ -744,17 +964,26 @@ public final class SurfaceSession {
         let outcome = Self.outcome(record: record, status: status, result: value)
         try CBORCodec.validate("common::action-outcome", outcome)
         ledger.records[key]?.outcome = outcome
-        try ledger.save()
+        try saveLedger()
         if deliver { try emitOutcome(outcome, now: now) }
     }
     private func emitOutcome(_ outcome: CBORValue, now: UInt64) throws {
         try emitEvent(kind: "action.outcome", payload: outcome, correlationID: outcome["correlation_id"]!.textValue!, now: now)
     }
     private func emitEvent(kind: String, payload: CBORValue, correlationID: String, now: UInt64, observationOwner: String? = nil, extensionOperation: String? = nil, beforeEmit: (() throws -> Void)? = nil) throws {
+        guard !savingLedger else { throw NativeSurfaceError("conflict") }
+        guard connected, !retired else { throw SurfaceFailure.closed }
+        guard nativeSpeechIngress == nil else { throw SurfaceFailure.protocolViolation("native ingress unresolved") }
+        // The not-yet-queued frame already owns an earlier source position.
+        // Keep native reservations out of save/beforeEmit callbacks too.
+        let previouslyEmitting = emittingEvent; emittingEvent = true
+        defer { emittingEvent = previouslyEmitting }
         guard ledger.sequence < UInt64.max else { throw SurfaceFailure.exhausted }
+        let custody = egressCustody
         let seq = ledger.sequence; ledger.sequence += 1
-        try ledger.save()
+        try saveLedger()
         try beforeEmit?()
+        guard egressCustody == custody else { throw SurfaceFailure.closed }
         try emit(.message("event", .record([("source", .text(ledger.identity)), ("kind", .text(kind)),
             ("seq", .unsigned(seq)), ("logical_time", .unsigned(now)), ("payload", payload),
             ("correlation_id", .text(correlationID))])), observationOwner: observationOwner, extensionOperation: extensionOperation)
