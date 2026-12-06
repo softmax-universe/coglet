@@ -400,6 +400,23 @@ pub(crate) struct ReportReceiptData {
 #[derive(serde::Serialize)]
 #[serde(transparent)]
 pub struct BrowserReportReceipt(pub(crate) ReportReceiptData);
+#[cfg(feature = "device")]
+/// Native syscall-scoped authority borrowed from the already-held runtime and
+/// actual sessions. No caller deadline, boolean, callback, or second mutex lock.
+/// Mint anew for each Store-guarded poll; it cannot outlive runtime custody.
+pub struct BrowserDispatchWritePermit<'a> {
+    pub(crate) runtime: &'a crate::RuntimeService,
+    pub(crate) registration: &'a BrowserRegistration,
+    pub(crate) router: &'a SurfaceSession,
+    pub(crate) browser: &'a SurfaceSession,
+    pub(crate) request: String,
+    pub(crate) action: String,
+    pub(crate) instance: String,
+    pub(crate) expected: [u8; 32],
+    pub(crate) sampled_at: u64,
+    pub(crate) written: usize,
+    pub(crate) origin: Option<(&'a crate::RuntimeService, &'a SurfaceSession, u64)>,
+}
 /// One non-reconstructible original transport attempt. No public bytes, clone,
 /// serialization or reopen recovery: a lost attempt is unknown, never resend.
 #[cfg(feature = "device")]

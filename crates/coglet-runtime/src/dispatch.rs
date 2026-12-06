@@ -96,6 +96,13 @@ impl Dispatch {
     /// Retained bytes for one writer-bound continuation poll, not redispatch.
     #[cfg(feature = "device")]
     pub(super) fn browser_poll_bytes(&self, request: &str, now: u64) -> Result<Vec<u8>> {
+        self.check_browser_poll_authority(request, now)?;
+        hex::decode(&self.envelope_hex).map_err(|_| "invalid retained browser envelope".into())
+    }
+    /// Read-only final native authority check: do not decode/allocate the
+    /// already-validated envelope while physical publication custody is held.
+    #[cfg(feature = "device")]
+    pub(super) fn check_browser_poll_authority(&self, request: &str, now: u64) -> Result<()> {
         if self.stopped
             || self.accept.is_some()
             || self.terminal_at.is_some()
@@ -107,7 +114,7 @@ impl Dispatch {
         {
             return Err("permission_denied: browser dispatch publication fenced".into());
         }
-        hex::decode(&self.envelope_hex).map_err(|_| "invalid retained browser envelope".into())
+        Ok(())
     }
     fn check_accept(&self, body: &Value) -> Result<()> {
         validate("action-accept", body)?;

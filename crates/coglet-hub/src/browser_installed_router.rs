@@ -3,9 +3,9 @@
 //! This is not activation, a reconnecting service, a consent broker or an
 //! executor callback. The supervisor retains enrollment, browser actuation and
 //! provider disclosure. No request/report payload or action ID enters this API.
-//! Browser effect pumping requires a runtime-owned opaque pending-effect API;
-//! the intent attachment deliberately cannot extract browser.open/keep actions.
-//! Effects already admitted by the original browser channel are joined here.
+//! Browser effects use only runtime-owned original attempts and Store polls.
+//! This owner still requires upper typed-actuator/provider/lifecycle qualification;
+//! it does not activate installed browser work by itself.
 use crate::work_router::{AdapterEpoch, AdapterNow, MAX_ITEMS, WitnessPin, WorkClock, WorkRole};
 use crate::{Error, Result, Store, memory_boundary::Witness};
 use coglet_runtime::browser_work::{BrowserRegistration, BrowserRouterSession};
@@ -42,6 +42,7 @@ pub struct BrowserInstalledRouter {
     origin_witness: Witness,
     executor_witness: Witness,
     requests: BTreeMap<String, Stage>,
+    dispatch: Option<coglet_runtime::browser_work::BrowserDispatchAttempt>,
     until: Instant,
     retired: bool,
 }
@@ -252,6 +253,7 @@ impl BrowserInstalledRouter {
             origin_witness,
             executor_witness,
             requests: BTreeMap::new(),
+            dispatch: None,
             until,
             retired: false,
         })
@@ -282,10 +284,11 @@ impl BrowserInstalledRouter {
             .browser
             .poll_receive()
             .map_err(|_| Error::Unavailable)?;
-        let _ = self
+        let control_ready = self
             .browser
             .poll_control()
-            .map_err(|_| Error::Unavailable)?;
+            .map_err(|_| Error::Unavailable)?
+            .is_ready();
         self.heartbeat()?;
         self.origin.run_guest().map_err(|_| Error::Unavailable)?;
         let mut progressed = false;
@@ -302,6 +305,9 @@ impl BrowserInstalledRouter {
             self.executor_act(&act)?;
             progressed = true;
         }
+        if control_ready || self.dispatch.is_some() {
+            progressed |= self.poll_effect()?;
+        }
         // Finite scan; never hold a map borrow while performing a transition.
         let next = self.requests.iter().find_map(|(id, stage)| match stage {
             Stage::Admitted | Stage::Assigned | Stage::Complete => Some((id.clone(), *stage)),
@@ -312,6 +318,97 @@ impl BrowserInstalledRouter {
             progressed = true;
         }
         Ok(progressed)
+    }
+
+    fn poll_effect(&mut self) -> Result<bool> {
+        // A single original connection cannot interleave different action frames.
+        // Retain the SAME opaque cursor across Pending, never reserve a second
+        // attempt or fall back to the generic/private runtime dispatch pump.
+        let selected = if self.dispatch.is_none() {
+            let mut selected = None;
+            for (request, stage) in &self.requests {
+                if matches!(stage, Stage::Received) {
+                    if let Some(action) = self
+                        .executor
+                        .pending_effect(request)
+                        .map_err(|_| Error::Denied)?
+                    {
+                        selected = Some((request.clone(), action));
+                        break;
+                    }
+                }
+            }
+            selected
+        } else {
+            None
+        };
+        if self.dispatch.is_none() && selected.is_none() {
+            return Ok(false);
+        }
+        let os = self.origin.service();
+        let origin = os.lock().map_err(|_| Error::Unavailable)?;
+        let es = self.executor.service();
+        let mut runtime = es.lock().map_err(|_| Error::Unavailable)?;
+        let request = self
+            .dispatch
+            .as_ref()
+            .map(|a| a.request().to_owned())
+            .or_else(|| selected.as_ref().map(|(r, _)| r.clone()))
+            .ok_or(Error::Invalid)?;
+        origin
+            .check_browser_origin_work(
+                self.origin.session(),
+                &request,
+                sample(&origin)?
+                    .work
+                    .logical_us
+                    .ok_or(Error::DeadlineExceeded)?,
+            )
+            .map_err(|_| Error::Denied)?;
+        if let Some((request, action)) = selected {
+            self.dispatch = Some(self.store.work_browser_prepare_dispatch_current(
+                &self.executor_witness,
+                &request,
+                &action,
+                &mut runtime,
+                &self.registration,
+                self.executor.session(),
+                self.browser.session(),
+                |runtime| sample(runtime).map(|n| n.work).unwrap_or_default(),
+            )?);
+        }
+        let attempt = self.dispatch.as_mut().ok_or(Error::Invalid)?;
+        let (browser, mut writer) = self
+            .browser
+            .dispatch_parts(attempt)
+            .map_err(|_| Error::Unavailable)?;
+        let permit = runtime
+            .browser_dispatch_write_permit(
+                &self.registration,
+                self.executor.session(),
+                browser,
+                attempt,
+            )
+            .and_then(|p| p.with_origin(&origin, self.origin.session()))
+            .map_err(|_| Error::Denied)?;
+        let result = self.store.work_browser_poll_dispatch(
+            &self.executor_witness,
+            &runtime,
+            &self.registration,
+            self.executor.session(),
+            browser,
+            attempt,
+            || sample(&runtime).map(|n| n.work).unwrap_or_default(),
+            |bytes| writer.poll_write(&permit, bytes),
+        )?;
+        match result {
+            std::task::Poll::Ready(Ok(true)) => {
+                self.dispatch = None;
+                Ok(true)
+            }
+            std::task::Poll::Ready(Ok(false)) | std::task::Poll::Pending => Ok(false),
+            std::task::Poll::Ready(Err(_)) => Err(Error::Unavailable),
+        }
     }
 
     fn heartbeat(&mut self) -> Result<()> {

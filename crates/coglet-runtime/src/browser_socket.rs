@@ -44,14 +44,63 @@ pub struct BrowserWorkSocketWriter<'a> {
     until: Instant,
     inflight: &'a mut Option<(String, String, usize)>,
     poisoned: &'a mut bool,
+    identity: (String, String, String, usize),
     expected: [u8; 32],
     remaining: usize,
     used: bool,
 }
-impl BrowserWorkSocketWriter<'_> {
-    pub fn poll_write(&mut self, bytes: &[u8]) -> Poll<std::io::Result<usize>> {
+impl<'a> BrowserWorkSocketWriter<'a> {
+    #[cfg(test)]
+    pub(crate) fn for_dispatch_test(
+        stream: &'a mut UnixStream,
+        gate: &'a OutputGate,
+        inflight: &'a mut Option<(String, String, usize)>,
+        poisoned: &'a mut bool,
+        attempt: &crate::browser_work::BrowserDispatchAttempt,
+    ) -> Self {
+        let bytes = &attempt.bytes[attempt.written..];
+        Self {
+            stream,
+            gate: Some(gate),
+            until: Instant::now() + Duration::from_secs(30),
+            inflight,
+            poisoned,
+            identity: (
+                attempt.request.clone(),
+                attempt.action.clone(),
+                attempt.instance.clone(),
+                attempt.written,
+            ),
+            expected: Sha256::digest(bytes).into(),
+            remaining: bytes.len(),
+            used: false,
+        }
+    }
+    pub fn poll_write(
+        &mut self,
+        permit: &crate::browser_work::BrowserDispatchWritePermit<'_>,
+        bytes: &[u8],
+    ) -> Poll<std::io::Result<usize>> {
+        self.poll_write_inner(Some(permit), bytes)
+    }
+    #[cfg(test)]
+    fn poll_write_transport_fixture(&mut self, bytes: &[u8]) -> Poll<std::io::Result<usize>> {
+        self.poll_write_inner(None, bytes)
+    }
+    fn poll_write_inner(
+        &mut self,
+        permit: Option<&crate::browser_work::BrowserDispatchWritePermit<'_>>,
+        bytes: &[u8],
+    ) -> Poll<std::io::Result<usize>> {
         if self.used
             || Instant::now() >= self.until
+            || permit.is_some_and(|p| {
+                p.request != self.identity.0
+                    || p.action != self.identity.1
+                    || p.instance != self.identity.2
+                    || p.written != self.identity.3
+                    || p.check_bytes(bytes).is_err()
+            })
             || bytes.len() != self.remaining
             || <[u8; 32]>::from(Sha256::digest(bytes)) != self.expected
         {
@@ -64,11 +113,17 @@ impl BrowserWorkSocketWriter<'_> {
         }
         self.used = true;
         let result = match self.gate {
-            Some(gate) => gate.poll_browser_write(self.stream, bytes, self.until),
+            Some(gate) => gate.poll_browser_dispatch_write(self.stream, bytes, self.until, permit),
             None if Instant::now() >= self.until => Poll::Ready(Err(std::io::Error::new(
                 std::io::ErrorKind::TimedOut,
                 "browser channel expired",
             ))),
+            None if permit.is_some_and(|p| p.check_current().is_err()) => {
+                Poll::Ready(Err(std::io::Error::new(
+                    std::io::ErrorKind::PermissionDenied,
+                    "original browser authority fenced",
+                )))
+            }
             None => match self.stream.write(bytes) {
                 Err(e)
                     if matches!(
@@ -192,6 +247,12 @@ impl BrowserWorkAdapterSession {
                 until: self.until,
                 inflight: &mut self.inflight,
                 poisoned: &mut self.poisoned,
+                identity: (
+                    attempt.request.clone(),
+                    attempt.action.clone(),
+                    attempt.instance.clone(),
+                    attempt.written,
+                ),
                 expected: Sha256::digest(bytes).into(),
                 remaining: bytes.len(),
                 used: false,

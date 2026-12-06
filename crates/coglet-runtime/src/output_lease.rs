@@ -72,6 +72,10 @@ impl OutputGate {
     pub(crate) fn release_recorder(&self) {
         self.recorder.store(false, Ordering::SeqCst);
     }
+    #[cfg(test)]
+    pub(crate) fn hold_browser_publication_for_test(&self) -> std::sync::MutexGuard<'_, ()> {
+        self.publication.lock().unwrap()
+    }
     pub fn state(&self) -> LeaseState {
         match self.state.load(Ordering::SeqCst) {
             CLOSED => LeaseState::Closed,
@@ -183,12 +187,22 @@ impl OutputGate {
     }
     /// One original browser-channel nonblocking poll, with the SAME publication
     /// exclusion as send. No queued flush, retry or wait survives this call.
-    #[cfg(unix)]
+    #[cfg(all(unix, feature = "device"))]
     pub(crate) fn poll_browser_write(
         &self,
         stream: &mut std::os::unix::net::UnixStream,
         bytes: &[u8],
         deadline: std::time::Instant,
+    ) -> std::task::Poll<std::io::Result<usize>> {
+        self.poll_browser_dispatch_write(stream, bytes, deadline, None)
+    }
+    #[cfg(all(unix, feature = "device"))]
+    pub(crate) fn poll_browser_dispatch_write(
+        &self,
+        stream: &mut std::os::unix::net::UnixStream,
+        bytes: &[u8],
+        deadline: std::time::Instant,
+        permit: Option<&crate::browser_work::BrowserDispatchWritePermit<'_>>,
     ) -> std::task::Poll<std::io::Result<usize>> {
         use std::io::Write;
         use std::task::Poll;
@@ -198,6 +212,11 @@ impl OutputGate {
                 Err(std::io::Error::new(
                     std::io::ErrorKind::TimedOut,
                     "browser channel expired",
+                ))
+            } else if permit.is_some_and(|p| p.check_current().is_err()) {
+                Err(std::io::Error::new(
+                    std::io::ErrorKind::PermissionDenied,
+                    "original browser authority fenced",
                 ))
             } else {
                 stream.write(bytes)
@@ -395,7 +414,7 @@ mod tests {
     }
 
     #[test]
-    #[cfg(unix)]
+    #[cfg(all(unix, feature = "device"))]
     fn browser_channel_expiry_is_rechecked_after_publication_guard_wait() {
         use std::io::Read;
         use std::task::Poll;

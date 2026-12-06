@@ -236,6 +236,231 @@ impl Fixture {
         );
     }
 }
+#[cfg(unix)]
+#[test]
+fn browser_original_deadlines_rechecked_after_physical_gate_wait() {
+    use std::{
+        io::Read,
+        os::unix::net::UnixStream,
+        sync::{
+            Arc,
+            atomic::{AtomicU64, Ordering},
+        },
+        task::Poll,
+    };
+    for mode in ["live", "both", "work", "action", "clock_rollback"] {
+        let mut f = Fixture::new();
+        // Only the kernel sampler is injected; native authority still uses the
+        // actual durable epoch, admission, retained dispatch and session grants.
+        let kernel = Arc::new(AtomicU64::new(100));
+        let sample = kernel.clone();
+        f.service.test_clock_sample = Some(Arc::new(move || {
+            Ok(("socket-fixture".into(), sample.load(Ordering::SeqCst)))
+        }));
+        f.service.supervised_now().unwrap();
+        f.admit();
+        kernel.store(220, Ordering::SeqCst);
+        let mut attempt = f.dispatch("4", 120).unwrap();
+        // Normal admission requires equal deadlines. Separate the retained
+        // records ONLY in this component test to detect dropping either final
+        // check independently; no synthetic limit is passed to the writer.
+        if mode == "work" {
+            f.service
+                .state
+                .dispatches
+                .get_mut(&attempt.action)
+                .unwrap()
+                .intent["deadline"] = json!(2_000_000);
+        } else if mode == "action" {
+            f.service
+                .state
+                .dispatches
+                .get_mut(&attempt.action)
+                .unwrap()
+                .intent["deadline"] = json!(500_000);
+        }
+        let permit = f
+            .service
+            .browser_dispatch_write_permit(&f.registration, &f.router, &f.browser, &mut attempt)
+            .unwrap();
+        let gate = crate::OutputGate::new_closed();
+        gate.enable().unwrap();
+        let (mut stream, mut peer) = UnixStream::pair().unwrap();
+        stream.set_nonblocking(true).unwrap();
+        let (started, entered) = std::sync::mpsc::channel();
+        let (locked, held) = std::sync::mpsc::channel();
+        let other = gate.clone();
+        let sample = kernel.clone();
+        let holder = std::thread::spawn(move || {
+            let _guard = other.hold_browser_publication_for_test();
+            locked.send(()).unwrap();
+            entered
+                .recv_timeout(std::time::Duration::from_secs(2))
+                .unwrap();
+            // The publication mutex is still held when the original native
+            // epoch crosses the retained logical deadline.
+            sample.store(
+                match mode {
+                    "live" => 221,
+                    "clock_rollback" => 99,
+                    "action" => 500_100,
+                    _ => 1_000_100,
+                },
+                Ordering::SeqCst,
+            );
+        });
+        held.recv_timeout(std::time::Duration::from_secs(2))
+            .unwrap();
+        let mut inflight = None;
+        let mut poisoned = false;
+        let mut writer = crate::socket::BrowserWorkSocketWriter::for_dispatch_test(
+            &mut stream,
+            &gate,
+            &mut inflight,
+            &mut poisoned,
+            &attempt,
+        );
+        let result = f
+            .service
+            .poll_browser_work_dispatch(
+                &f.registration,
+                &f.router,
+                &f.browser,
+                &mut attempt,
+                120,
+                |bytes| {
+                    started.send(()).unwrap();
+                    writer.poll_write(&permit, bytes)
+                },
+            )
+            .unwrap();
+        holder.join().unwrap();
+        drop(writer);
+        drop(stream);
+        if mode == "live" {
+            assert!(matches!(result, Poll::Ready(Ok(true))));
+        } else {
+            assert!(
+                matches!(result, Poll::Ready(Err(e)) if e.kind() == std::io::ErrorKind::PermissionDenied),
+                "{mode}"
+            );
+        }
+        let mut received = Vec::new();
+        peer.read_to_end(&mut received).unwrap();
+        if mode == "live" {
+            assert_eq!(received, attempt.bytes);
+        } else {
+            assert!(received.is_empty(), "{mode}: expired bytes crossed syscall");
+        }
+        assert!(gate.is_open(), "refusal must not change global lease");
+    }
+}
+#[cfg(unix)]
+#[test]
+fn browser_native_permit_identity_and_final_sample_grants() {
+    use std::{
+        io::Read,
+        os::unix::net::UnixStream,
+        sync::{
+            Arc,
+            atomic::{AtomicBool, AtomicUsize, Ordering},
+        },
+        task::Poll,
+    };
+    for mode in [
+        "request",
+        "action",
+        "instance",
+        "cursor",
+        "live",
+        "grant_final_sample",
+    ] {
+        let mut f = Fixture::new();
+        let armed = Arc::new(AtomicBool::new(false));
+        let count = Arc::new(AtomicUsize::new(0));
+        let (a, c) = (armed.clone(), count.clone());
+        f.service.test_clock_sample = Some(Arc::new(|| Ok(("permit-fixture".into(), 100))));
+        f.service.supervised_now().unwrap();
+        f.service.test_clock_sample = Some(Arc::new(move || {
+            let kernel = if !a.load(Ordering::SeqCst) {
+                220
+            } else if c.fetch_add(1, Ordering::SeqCst) == 0 {
+                220
+            } else {
+                820
+            };
+            Ok(("permit-fixture".into(), kernel))
+        }));
+        f.service.supervised_now().unwrap();
+        f.admit();
+        let mut attempt = f.dispatch("4", 120).unwrap();
+        if mode == "grant_final_sample" {
+            crate::surface::browser_test_grant_expires(
+                &mut f.browser,
+                &f.registration.binding().browser_executor,
+                500,
+            );
+        }
+        // A partial suffix can match another original frame byte-for-byte. This
+        // narrow fixture changes identity ONLY: no hash-collision assumption.
+        attempt.written = attempt.bytes.len() - 1;
+        let permit = f
+            .service
+            .browser_dispatch_write_permit(&f.registration, &f.router, &f.browser, &mut attempt)
+            .unwrap();
+        let gate = crate::OutputGate::new_closed();
+        gate.enable().unwrap();
+        let (mut stream, mut peer) = UnixStream::pair().unwrap();
+        stream.set_nonblocking(true).unwrap();
+        let mut inflight = None;
+        let mut poisoned = false;
+        // Snapshot A's actual identity while the supplied B permit retains the
+        // same suffix digest. Identity disagreement must deny before any write.
+        let saved = (
+            attempt.request.clone(),
+            attempt.action.clone(),
+            attempt.instance.clone(),
+            attempt.written,
+        );
+        match mode {
+            "request" => attempt.request = "f".repeat(32),
+            "action" => attempt.action = "f".repeat(32),
+            "instance" => attempt.instance = "other-instance".into(),
+            "cursor" => {
+                attempt.bytes.insert(0, 0);
+                attempt.written += 1;
+            }
+            _ => (),
+        }
+        let mut writer = crate::socket::BrowserWorkSocketWriter::for_dispatch_test(
+            &mut stream,
+            &gate,
+            &mut inflight,
+            &mut poisoned,
+            &attempt,
+        );
+        if mode == "grant_final_sample" {
+            armed.store(true, Ordering::SeqCst);
+        }
+        let result = writer.poll_write(&permit, &attempt.bytes[attempt.written..]);
+        drop(writer);
+        drop(stream);
+        let mut received = Vec::new();
+        peer.read_to_end(&mut received).unwrap();
+        if mode == "live" {
+            assert!(matches!(result, Poll::Ready(Ok(1))));
+            assert_eq!(received.len(), 1);
+        } else {
+            assert!(
+                matches!(result, Poll::Ready(Err(e)) if e.kind() == std::io::ErrorKind::PermissionDenied),
+                "{mode}"
+            );
+            assert!(received.is_empty(), "{mode}");
+        }
+        // Original dispatch remains unchanged in runtime; no synthetic effect.
+        assert!(f.service.state.dispatches.contains_key(&saved.1));
+    }
+}
 fn assert_exports_refused(service: &RuntimeService) {
     assert!(service.records().is_empty());
     #[cfg(feature = "native-engine")]

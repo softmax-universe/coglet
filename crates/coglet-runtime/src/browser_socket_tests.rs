@@ -137,14 +137,17 @@ fn browser_channel_original_writer_refuses_payload_swap_and_second_poll() {
         let original = attempt(hello());
         let (_, mut writer) = channel.dispatch_parts(&original).unwrap();
         if swap {
-            assert!(matches!(writer.poll_write(&[0; 4]), Poll::Ready(Err(_))));
+            assert!(matches!(
+                writer.poll_write_transport_fixture(&[0; 4]),
+                Poll::Ready(Err(_))
+            ));
         } else {
             assert!(matches!(
-                writer.poll_write(&original.bytes),
+                writer.poll_write_transport_fixture(&original.bytes),
                 Poll::Ready(Ok(_))
             ));
             assert!(matches!(
-                writer.poll_write(&original.bytes),
+                writer.poll_write_transport_fixture(&original.bytes),
                 Poll::Ready(Err(_))
             ));
         }
@@ -178,7 +181,7 @@ fn browser_channel_partial_cursor_no_control_interleave_and_gate_revoke() {
     );
     let mut original = attempt(vec![0x55; SURFACE_MAX_FRAME]);
     let (_, mut writer) = channel.dispatch_parts(&original).unwrap();
-    let Poll::Ready(Ok(n)) = writer.poll_write(&original.bytes) else {
+    let Poll::Ready(Ok(n)) = writer.poll_write_transport_fixture(&original.bytes) else {
         panic!("expected first partial nonblocking write")
     };
     drop(writer);
@@ -202,7 +205,7 @@ fn browser_channel_partial_cursor_no_control_interleave_and_gate_revoke() {
     gate.revoke().unwrap();
     let (_, mut writer) = channel.dispatch_parts(&original).unwrap();
     assert!(matches!(
-        writer.poll_write(&original.bytes[n..]),
+        writer.poll_write_transport_fixture(&original.bytes[n..]),
         Poll::Ready(Err(_))
     ));
     drop(writer);
