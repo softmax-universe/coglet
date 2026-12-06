@@ -73,6 +73,38 @@ async fn assign(e: &Env, r: &Value) {
     );
 }
 #[tokio::test]
+async fn intent_catalog_contract_tests_oversized_dag_rejected_before_runtime_loader() {
+    let e = Env::with_catalog(false, true).await;
+    let mut cat: Value = serde_json::from_slice(RAW).unwrap();
+    cat["rules"]["dag0"] = json!({"op":"primitive","name":"text"});
+    for level in 1..=24 {
+        let reference = json!({"op":"ref","name":format!("dag{}", level - 1)});
+        cat["rules"][format!("dag{level}")] =
+            json!({"op":"union","items":[reference.clone(), reference]});
+    }
+    let raw = serde_json::to_vec(&cat).unwrap();
+    assert!(raw.len() < 65536);
+    let mut b = binding();
+    b.pin = hex::encode(Sha256::digest(&raw));
+    let started = std::time::Instant::now();
+    assert!(
+        e.a()
+            .work_catalog_register(
+                &e.link_a,
+                e.a.registrar.as_ref().unwrap(),
+                &e.a.witness,
+                &raw,
+                &b,
+                &NOW,
+            )
+            .is_err()
+    );
+    assert!(started.elapsed() < std::time::Duration::from_secs(3));
+    // Rejection must leave the link available for a valid registration.
+    register(&e);
+    e.close().await;
+}
+#[tokio::test]
 async fn intent_catalog_contract_tests_registration_is_digest_pinned_and_grant_gated() {
     let e = Env::with_catalog(false, true).await;
     let b = binding();

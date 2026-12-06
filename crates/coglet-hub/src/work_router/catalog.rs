@@ -104,8 +104,7 @@ fn artifact(raw: &[u8], b: &WorkCatalogBinding) -> Result<String> {
     let legacy: Value = serde_json::from_slice(include_bytes!(
         "../../../../spec/catalogs/intent.catalog.v1.json"
     ))?;
-    coglet_runtime::TrustedExtensionCatalog::from_pinned_bytes(raw, &b.pin)
-        .map_err(|_| Error::Invalid)?;
+
     for key in ["version", "namespace", "entries", "operations", "schemas"] {
         if v.get(key) != legacy.get(key) {
             return Err(Error::Invalid);
@@ -126,6 +125,10 @@ fn artifact(raw: &[u8], b: &WorkCatalogBinding) -> Result<String> {
     for (name, rule) in rules {
         bounded(rule, rules, &mut vec![name.clone()], 0, &mut 0)?;
     }
+    // The runtime loader traverses references too: fence expansion BEFORE it
+    // runs, including unused rules in otherwise valid pinned artifacts.
+    coglet_runtime::TrustedExtensionCatalog::from_pinned_bytes(raw, &b.pin)
+        .map_err(|_| Error::Invalid)?;
     Ok(serde_json::to_string(rules)?)
 }
 #[derive(Deserialize)]
