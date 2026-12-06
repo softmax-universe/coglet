@@ -1050,15 +1050,15 @@ async fn emergency_output_revoke_is_synchronous_without_router() {
     assert_eq!(revoked["result"]["gate"], "closed");
     assert_eq!(revoked["result"]["in_flight_drained"], true, "{revoked}");
     db.execute_batch("ROLLBACK;").unwrap();
-    // The guest KEEPS running after revoke (observation continues) and keeps
-    // producing actions, but not one further byte reaches the adapter.
+    // Publication refusal may disconnect the adapter and discard queued events;
+    // another guest commit after revoke is not required. The physical output
+    // oracle is unchanged kernel receive-queue bytes, including after the
+    // session ends quiescent so SIGKILL cannot interrupt a guest attempt.
     let queued = queued_bytes(&link);
-    let step = d.step().await;
     for seq in 3..=6 {
         let _ = feed(&mut link, &d.surface, seq).await;
     }
-    restart_adapter::step_at_least(&mut d.env, step + 1).await;
-    tokio::time::sleep(Duration::from_millis(700)).await;
+    d.adapter_session_ended(&mut link, &a, 6).await;
     assert_eq!(queued_bytes(&link), queued, "action exposed after revoke");
     let mut raw = vec![0; queued];
     link.read_exact(&mut raw).await.unwrap();
