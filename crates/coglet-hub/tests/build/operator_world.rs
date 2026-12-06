@@ -15,6 +15,8 @@ mod native;
 use native::{deployment, hash, suite};
 #[path = "operator_world_faults.rs"]
 mod faults;
+#[path = "operator_world_state.rs"]
+mod state;
 #[tokio::test]
 async fn native_world_operator_exact_build_rejection_and_immutable_custody() {
     let tools = deployment();
