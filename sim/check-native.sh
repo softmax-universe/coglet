@@ -18,5 +18,7 @@ export COGLET_SANDBOX_WASM="$PWD/target/sandbox/pilot.wasm"
 mkdir -p target/sandbox/tmp
 export TMPDIR="${TMPDIR:-$PWD/target/sandbox/tmp}"
 # Keep only the small reports/logs as CI artifacts, never large per-test WALs.
-uv run --project sim --locked pytest sim/tests/test_native.py sim/tests/test_native_diagnostics.py sim/tests/test_evaluation.py sim/tests/test_gate_artifacts.py sim/tests/test_gate_adversarial.py sim/tests/test_gate_service.py -v -s \
+uv run --project sim --locked pytest sim/tests/test_native.py sim/tests/test_native_diagnostics.py sim/tests/test_evaluation.py sim/tests/test_evaluation_bundle.py sim/tests/test_gate_artifacts.py sim/tests/test_gate_adversarial.py sim/tests/test_gate_service.py -v -s \
   --basetemp=target/sandbox/pytest --junitxml=target/sandbox/native-junit.xml
+bash sim/check-bounded-pilot.sh
+uv run --project sim --locked python -m unittest discover -s tests -p 'test_native_operator*.py' -v

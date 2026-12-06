@@ -80,6 +80,10 @@ mod managed_catalog_tests;
 #[path = "wal_handler_admission_tests.rs"]
 mod wal_handler_admission_tests;
 
+#[path = "receiver_action_authority.rs"]
+mod receiver_action_authority;
+#[path = "receiver_action_relay.rs"]
+mod receiver_action_relay;
 #[path = "receiver_actions.rs"]
 mod receiver_actions;
 use serde::Deserialize;

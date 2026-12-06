@@ -44,8 +44,10 @@ use sha2::{Digest, Sha256};
 
 mod adapter;
 mod browser;
+pub mod catalog;
 pub use browser::BrowserRequestPin;
 pub(crate) use browser::validate_peering_intent;
+pub use catalog::WorkCatalogBinding;
 mod memory_executor;
 pub use adapter::{
     ActOutcome, ActionRecord, AdapterEpoch, AdapterNow, MAX_ACTION_AHEAD_US, MAX_ACTIONS,
@@ -324,6 +326,7 @@ pub(crate) fn initialize(db: &Connection) -> Result<()> {
     adapter::initialize(db)?;
     memory_executor::initialize(db)?;
     browser::initialize(db)?;
+    catalog::initialize(db)?;
     Ok(())
 }
 
@@ -426,11 +429,26 @@ fn check_witness(
     )?;
     Ok(())
 }
+// Recheck registration only for the exact link in use, never sibling links
+// sharing a runtime Witness (revocation is link-local).
+fn check_link_witness(
+    tx: &Transaction<'_>,
+    link: &WorkLink,
+    supplied: Option<&Witness>,
+    now_unix: Option<u64>,
+) -> Result<()> {
+    check_witness(tx, &link.witness, supplied, now_unix)?;
+    let now_unix = Some(crate::memory_boundary::clock(tx, now_unix)?);
+    catalog::check_authority(tx, link, now_unix)
+}
 fn guard_item(tx: &Transaction<'_>, role: WorkRole, request: &str) -> Result<(Item, WorkLink)> {
     let item = load_item(tx, role, request)?.ok_or(Error::Denied)?;
     let link = load_link(tx, &item.link)?;
     if link.role() != role || link.witness.digest()? != item.witness_digest {
         return Err(Error::Denied);
+    }
+    if let Some(body) = &item.body {
+        catalog::validate_opt(tx, &item.link, "intent.request", body)?;
     }
     Ok((item, link))
 }
@@ -778,7 +796,7 @@ impl Store {
                 .db
                 .transaction_with_behavior(TransactionBehavior::Immediate)?;
             let (item, link) = guard_item(&tx, WorkRole::Origin, request)?;
-            check_witness(&tx, &link.witness, Some(w), now.unix_s)?;
+            check_link_witness(&tx, &link, Some(w), now.unix_s)?;
             (item, link)
         };
         if item.terminal.is_none() {
@@ -796,7 +814,7 @@ impl Store {
         let tx = self
             .db
             .transaction_with_behavior(TransactionBehavior::Immediate)?;
-        check_witness(&tx, &link.witness, Some(w), now.unix_s)?;
+        check_link_witness(&tx, &link, Some(w), now.unix_s)?;
         let guarded = guard(&tx)?;
         // Cancellation/acknowledgement may have committed during the external
         // peering authorization. Materialize only the CURRENT terminal bytes.
@@ -813,7 +831,7 @@ impl Store {
             {
                 return Err(Error::DeadlineExceeded);
             }
-            check_witness(&tx, &link.witness, Some(w), fresh.unix_s)?;
+            check_link_witness(&tx, &link, Some(w), fresh.unix_s)?;
             browser::check_work_readiness(&tx, WorkRole::Origin, request, &ready, &fresh)?;
             browser::check_joined(&tx, WorkRole::Origin, request, &report)?;
             if item.remote_terminal {
@@ -932,7 +950,7 @@ impl Store {
                 .db
                 .transaction_with_behavior(TransactionBehavior::Immediate)?;
             let (item, link) = guard_item(&tx, role, request)?;
-            check_witness(&tx, &link.witness, None, now.unix_s)?;
+            check_link_witness(&tx, &link, None, now.unix_s)?;
             if kind == MsgKind::Report && browser::contains(&tx, role, request)? {
                 // No public generic materialization seam may return browser
                 // report bytes without current joined runtime publication custody.
@@ -956,7 +974,9 @@ impl Store {
                 MsgKind::Cancel => {
                     if !item.cancel
                         || !item.attempted
-                        || (item.terminal.is_some() && !browser::contains(&tx, role, request)?)
+                        || (item.terminal.is_some()
+                            && !browser::contains(&tx, role, request)?
+                            && !catalog::contains(&tx, &item.link)?)
                     {
                         return Err(Error::Denied);
                     }
@@ -966,7 +986,11 @@ impl Store {
                     if item.state != "terminal" {
                         return Err(Error::Denied); // terminal BEFORE report
                     }
-                    item.terminal.clone().ok_or(Error::Denied)?
+                    if item.cancel && catalog::contains(&tx, &item.link)? {
+                        cancelled_report(&skeleton(&item)?, "cancelled before publication")?
+                    } else {
+                        item.terminal.clone().ok_or(Error::Denied)?
+                    }
                 }
             };
             if kind != MsgKind::Report
@@ -997,12 +1021,14 @@ impl Store {
                 .db
                 .transaction_with_behavior(TransactionBehavior::Immediate)?;
             let (item, link2) = guard_item(&tx, role, request)?;
-            check_witness(&tx, &link2.witness, None, now.unix_s)?;
+            check_link_witness(&tx, &link2, None, now.unix_s)?;
             let fenced = match kind {
                 MsgKind::Request => item.state == "admitted" && !item.cancel,
                 MsgKind::Cancel => {
                     item.cancel
-                        && (item.terminal.is_none() || browser::contains(&tx, role, request)?)
+                        && (item.terminal.is_none()
+                            || browser::contains(&tx, role, request)?
+                            || catalog::contains(&tx, &item.link)?)
                 }
                 MsgKind::Report => item.state == "terminal",
             };
@@ -1098,7 +1124,7 @@ impl Store {
             if kind == MsgKind::Report && browser::guard(&tx, role, request)? {
                 return Err(Error::Unavailable);
             }
-            check_witness(&tx, &link.witness, None, now.unix_s)?;
+            check_link_witness(&tx, &link, None, now.unix_s)?;
             let corr = match kind {
                 MsgKind::Request => request.to_owned(),
                 k => derived_corr(k.as_str(), request),
@@ -1123,12 +1149,18 @@ impl Store {
                 }
                 MsgKind::Cancel
                     if item.cancel
-                        && (item.terminal.is_none() || browser::contains(&tx, role, request)?) =>
+                        && (item.terminal.is_none()
+                            || browser::contains(&tx, role, request)?
+                            || catalog::contains(&tx, &item.link)?) =>
                 {
                     tuple(&skeleton(&item)?)?
                 }
                 MsgKind::Report if item.state == "terminal" => {
-                    item.terminal.clone().ok_or(Error::Denied)?
+                    if item.cancel && catalog::contains(&tx, &item.link)? {
+                        cancelled_report(&skeleton(&item)?, "cancelled before publication")?
+                    } else {
+                        item.terminal.clone().ok_or(Error::Denied)?
+                    }
                 }
                 _ => return Err(Error::Denied),
             };
@@ -1161,7 +1193,7 @@ impl Store {
         // The checks can be expensive. Sample again after all SQL work and
         // refuse elapsed authority/deadline before the actual transport poll.
         let fresh = clock();
-        check_witness(&tx, &link.witness, None, fresh.unix_s)?;
+        check_link_witness(&tx, &link, None, fresh.unix_s)?;
         if kind != MsgKind::Report && fresh.logical_us.ok_or(Error::DeadlineExceeded)? >= deadline {
             return Err(Error::DeadlineExceeded);
         }
@@ -1484,6 +1516,11 @@ impl Store {
             .transaction_with_behavior(TransactionBehavior::Immediate)?;
         let (item, link) = guard_item(&tx, WorkRole::Executor, request)?;
         let browser_work = browser::guard(&tx, WorkRole::Executor, request)?;
+        if catalog::contains(&tx, &item.link)? && (consumer.is_none() || item.state != "claimed") {
+            // Assignment is a possibly-entered effect boundary. Never hand it to
+            // an executor twice, including after reopen or a lost delivery.
+            return Err(Error::Denied);
+        }
         if consumer.is_some() && link.private.is_some() {
             return Err(Error::Denied);
         }
@@ -1493,7 +1530,7 @@ impl Store {
             let readiness = browser_current.as_mut().ok_or(Error::Unavailable)?()?;
             browser::check_readiness(&tx, WorkRole::Executor, request, &readiness, &now)?;
         }
-        check_witness(&tx, &link.witness, consumer, now.unix_s)?;
+        check_link_witness(&tx, &link, consumer, now.unix_s)?;
         crate::peering::authorize_disclosure_in(
             &tx,
             &inbound_pin(&link, false),
@@ -1506,7 +1543,7 @@ impl Store {
         if fresh.unix_s < now.unix_s || fresh.logical_us < now.logical_us {
             return Err(Error::DeadlineExceeded);
         }
-        check_witness(&tx, &link.witness, consumer, fresh.unix_s)?;
+        check_link_witness(&tx, &link, consumer, fresh.unix_s)?;
         if browser_work {
             let readiness = browser_current.as_mut().ok_or(Error::Unavailable)?()?;
             browser::check_readiness(&tx, WorkRole::Executor, request, &readiness, &fresh)?;
@@ -1590,27 +1627,27 @@ fn admit_request_tx(
     request: &Value,
     now: &WorkClock,
 ) -> Result<(WorkReceipt, bool)> {
-    // Shape check only: selected per-link catalog below decides interpretation.
-    intent_contract::validate_payload_at_pin(
-        coglet_types_current::browser_work::INTENT_PIN,
-        "intent.request",
-        request,
-    )?;
+    // Bounded common tuple only; exact link selects the immutable schema.
+    catalog::validate_tuple(request)?;
     let id = field(request, "request")?.to_owned();
     let (owner, executor) = (field(request, "owner")?, field(request, "executor")?);
     let deadline = num(request, "deadline")?;
     let pin = WitnessPin::of(w);
-    let link_id: String = tx
-        .query_row(
-            "SELECT link FROM work_router_links WHERE role='origin' AND origin=?1 AND owner=?2 AND executor=?3 AND witness_digest=?4 AND active=1",
-            params![w.target, owner, executor, pin.digest()?],
-            |r| r.get(0),
-        )
-        .optional()?
-        .ok_or(Error::Denied)?;
+    let mut links = tx.prepare(
+        "SELECT link FROM work_router_links WHERE role='origin' AND origin=?1 AND owner=?2 AND executor=?3 AND witness_digest=?4 AND active=1",
+    )?;
+    let ids = links
+        .query_map(params![w.target, owner, executor, pin.digest()?], |r| {
+            r.get::<_, String>(0)
+        })?
+        .collect::<std::result::Result<Vec<_>, _>>()?;
+    let link_id = match ids.as_slice() {
+        [id] => id.clone(),
+        _ => return Err(Error::Denied),
+    };
     let link = load_link(tx, &link_id)?;
     browser::validate(tx, &link_id, "intent.request", request)?;
-    check_witness(tx, &link.witness, Some(w), now.unix_s)?;
+    check_link_witness(tx, &link, Some(w), now.unix_s)?;
     let d = digest(request)?;
     if let Some(old) = load_item(tx, WorkRole::Origin, &id)? {
         if old.digest != d || old.link != link_id {
@@ -1665,13 +1702,15 @@ fn cancel_tx(
     intent_contract::validate_payload("intent.cancel", cancel)?;
     let id = field(cancel, "request")?.to_owned();
     let (item, link) = guard_item(tx, WorkRole::Origin, &id)?;
-    check_witness(tx, &link.witness, Some(w), now.unix_s)?;
+    check_link_witness(tx, &link, Some(w), now.unix_s)?;
     let req = skeleton(&item)?;
     if tuple(&req)? != *cancel {
         return Err(Error::Denied);
     }
     if !item.live() {
-        if browser::contains(tx, WorkRole::Origin, &id)? && !item.cancel {
+        if (browser::contains(tx, WorkRole::Origin, &id)? || catalog::contains(tx, &item.link)?)
+            && !item.cancel
+        {
             // Preserve terminal evidence, but fence any report not yet exposed.
             tx.execute(
                 "UPDATE work_router_items SET cancel=1 WHERE role='origin' AND request=?1",
@@ -1722,7 +1761,10 @@ fn complete_browser_tx(
     let id = field(report, "request")?.to_owned();
     let status = field(report, "status")?.to_owned();
     let (item, link) = guard_item(tx, WorkRole::Executor, &id)?;
-    check_witness(tx, &link.witness, Some(w), now.unix_s)?;
+    check_link_witness(tx, &link, Some(w), now.unix_s)?;
+    if item.cancel && status == "succeeded" && catalog::contains(tx, &item.link)? {
+        return Err(Error::Denied);
+    }
     // A crash can happen after durable completion but before the ordinary
     // adapter outcome reaches its runtime. Reconcile only the identical
     // original terminal under the SAME current authenticated Witness; this
@@ -1815,12 +1857,8 @@ fn apply_inner(tx: &Transaction<'_>, s: &StagedItem) -> Result<Ingested> {
         CAP_REPORT => WorkRole::Origin,
         _ => return Err(Error::Denied),
     };
-    // Structural union validation is not catalog negotiation. Exact link pin is checked below.
-    intent_contract::validate_payload_at_pin(
-        coglet_types_current::browser_work::INTENT_PIN,
-        &s.capability,
-        &s.payload,
-    )?;
+    // Exact link validation follows bounded common tuple extraction.
+    catalog::validate_tuple(&s.payload)?;
     let request = field(&s.payload, "request")?.to_owned();
     let (owner, executor) = (field(&s.payload, "owner")?, field(&s.payload, "executor")?);
     // Exact link by every identity the wire asserted (peering already verified
@@ -1851,6 +1889,9 @@ fn apply_inner(tx: &Transaction<'_>, s: &StagedItem) -> Result<Ingested> {
         };
         if *o == s.origin && *t == s.target && l.recv_actor == s.actor && l.recv_ticket == s.ticket
         {
+            if matched.is_some() {
+                return Err(Error::Denied);
+            }
             matched = Some((id, l));
         }
     }
@@ -1901,7 +1942,10 @@ fn apply_inner(tx: &Transaction<'_>, s: &StagedItem) -> Result<Ingested> {
             if item.link != link_id || tuple(&skeleton(&item)?)? != s.payload {
                 return Err(Error::Denied);
             }
-            if item.live() || browser::contains(tx, role, &request)? {
+            if item.live()
+                || browser::contains(tx, role, &request)?
+                || catalog::contains(tx, &item.link)?
+            {
                 tx.execute(
                     "UPDATE work_router_items SET cancel=1 WHERE role='executor' AND request=?1",
                     [&request],

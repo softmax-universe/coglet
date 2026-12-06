@@ -10,6 +10,10 @@ same original WAL lock through the receiver-owned service. See the
 [supported recovery seam and named tests](docs/wal-recovery.md); a separate
 consumer preflight/open cycle is not equivalent custody.
 
+Incoming `hub.actions` use receiver-owned adapter custody, separate from guest
+ABI emissions. See [incoming router actions](docs/incoming-actions.md) for the
+admission/receipt/relay seams and explicit qualification boundaries.
+
 This crate is **not yet an M1-qualified runtime**. The current library provides:
 
 - arrival-ordered bounded batching (`Router`);

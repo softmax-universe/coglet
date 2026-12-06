@@ -579,7 +579,13 @@ impl Adapter {
         {
             return Err(Error::UnsupportedVersion);
         }
-        let cat = catalog()?;
+        let cat = match self
+            .store
+            .work_catalog_for(self.cfg.role, &self.cfg.coglet)?
+        {
+            Some(raw) => serde_json::from_slice(&raw)?,
+            None => catalog()?,
+        };
         let mut entries = vec![];
         for (name, resources) in cat["entries"].as_object().ok_or(Error::Invalid)? {
             let mut e = json!({"name":name,"events":[],"reads":[],"actions":[],"exclusive":resources,"schemas":{}});

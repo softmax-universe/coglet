@@ -115,6 +115,9 @@ pub(super) fn validate(
     operation: &str,
     payload: &Value,
 ) -> Result<()> {
+    if catalog::validate_opt(tx, link, operation, payload)? {
+        return Ok(());
+    }
     let pin: Option<String> = tx
         .query_row(
             "SELECT b.body FROM work_browser_bindings b JOIN work_browser_heads h
@@ -131,6 +134,8 @@ pub(super) fn validate(
         INTENT_PIN
     } else {
         if payload["kind"] == "do" {
+            // Preserve structural error classification before missing-install refusal.
+            intent_contract::validate_payload_at_pin(INTENT_PIN, operation, payload)?;
             return Err(Error::Unavailable);
         }
         intent_contract::LEGACY_PIN
@@ -228,6 +233,9 @@ impl Store {
             .db
             .transaction_with_behavior(TransactionBehavior::Immediate)?;
         let id = link.id()?;
+        if catalog::contains(&tx, &id)? {
+            return Err(Error::Denied);
+        }
         if load_link(&tx, &id)? != *link {
             return Err(Error::Denied);
         }
@@ -300,6 +308,9 @@ impl Store {
             .db
             .transaction_with_behavior(TransactionBehavior::Immediate)?;
         let id = link.id()?;
+        if catalog::contains(&tx, &id)? {
+            return Err(Error::Denied);
+        }
         if load_link(&tx, &id)? != *link {
             return Err(Error::Denied);
         }

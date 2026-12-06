@@ -450,10 +450,28 @@ impl SurfaceSession {
                 }
             };
             crate::phase_evidence::mark(&self.phase, crate::phase_evidence::Phase::DispatchEnter);
-            let next = service
-                .lock()
-                .map_err(|_| "runtime service poisoned".to_string())
-                .and_then(|mut guard| guard.next_dispatch(self, &self.sent_dispatches, now));
+            #[cfg(feature = "device")]
+            let incoming = {
+                let driver = service
+                    .lock()
+                    .map_err(|_| "runtime service poisoned")?
+                    .receiver_action_driver
+                    .clone();
+                match driver {
+                    Some(driver) => driver.next(self, now)?,
+                    None => None,
+                }
+            };
+            #[cfg(not(feature = "device"))]
+            let incoming: Option<(String, Vec<u8>)> = None;
+            let next = if incoming.is_some() {
+                Ok(incoming)
+            } else {
+                service
+                    .lock()
+                    .map_err(|_| "runtime service poisoned".to_string())
+                    .and_then(|mut guard| guard.next_dispatch(self, &self.sent_dispatches, now))
+            };
             let next = crate::phase_evidence::returned(
                 &self.phase,
                 crate::phase_evidence::Phase::DispatchReturn,
@@ -510,6 +528,25 @@ impl SurfaceSession {
     }
     pub(crate) fn output_depth(&self) -> usize {
         self.output.len()
+    }
+    #[cfg(feature = "device")]
+    pub(crate) fn publish_receiver_action(
+        &self,
+        raw: &[u8],
+        send: &mut crate::receiver_action_driver::IncomingActionSend<'_>,
+    ) -> Result<bool> {
+        let Some(service) = &self.service else {
+            return Ok(false);
+        };
+        let driver = service
+            .lock()
+            .map_err(|_| "runtime service poisoned")?
+            .receiver_action_driver
+            .clone();
+        match driver {
+            Some(driver) => driver.publish(self, raw, send),
+            None => Ok(false),
+        }
     }
     pub fn pop(&mut self) -> Option<Vec<u8>> {
         self.pop_queued_frame().map(|frame| frame.bytes)

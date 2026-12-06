@@ -564,6 +564,8 @@ impl RuntimeService {
         for grant in next.browser_custody.provider_disclosure.values_mut() {
             grant.revoked = true;
         }
+        #[cfg(feature = "device")]
+        Self::cancel_undispatched_incoming(&mut next);
         let managed = next.managed.as_mut().unwrap();
         // Prepared bytes may not have reached the adapter yet. Never retransmit
         // them after STOP, even on a later START. Original receipts remain valid;
@@ -988,6 +990,8 @@ impl RuntimeService {
         Ok(())
     }
     fn cancel_managed_undelivered(next: &mut ServiceState, now: u64) -> Result<()> {
+        #[cfg(feature = "device")]
+        Self::cancel_undispatched_incoming(next);
         let runtime = next
             .staged_boundary
             .as_ref()

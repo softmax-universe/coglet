@@ -24,6 +24,8 @@ mod browser_registration;
 #[path = "multi_adapter_daemon.rs"]
 mod multi_adapter_daemon;
 
+#[path = "support/incoming_action_listener.rs"]
+mod incoming_listener;
 #[path = "support/installed_basis.rs"]
 mod installed_basis;
 #[path = "support/patch_receipt_custody.rs"]
@@ -262,6 +264,8 @@ struct Env {
     reads: Clock,
     trap: Trap,
     hub: MockHub,
+    _reference_listener: Option<incoming_listener::Backend>,
+    _adapter_root: Option<std::fs::File>,
     hub_key: SecretKey,
     coglet_key: SecretKey,
     coglet: String,
@@ -282,12 +286,20 @@ impl Env {
     /// `seed` gives each concurrent test distinct router/device/coglet identities;
     /// session scheduler budgets are shared per authenticated (local, peer).
     async fn new(seed: u8, options: Options) -> Result<Self> {
+        Self::new_listener(seed, options, false).await
+    }
+
+    async fn new_listener(seed: u8, options: Options, reference: bool) -> Result<Self> {
         let dir = tempfile::tempdir()?;
         let root = dir.path().to_owned();
         let clock: Clock = Arc::new(AtomicU64::new(T0));
         let reads: Clock = Arc::new(AtomicU64::new(0));
         let trap: Trap = Arc::new(Mutex::new(None));
-        let hub_key = key(seed, 1);
+        let hub_key = if reference {
+            SecretKey::from_bytes(&[2; 32])
+        } else {
+            key(seed, 1)
+        };
         let device_key = key(seed, 2);
         let coglet_key = key(seed, 3);
         let coglet = format!("coglet:{}", coglet_key.public());
@@ -416,7 +428,19 @@ impl Env {
             validator_path(),
             clock_fn(&clock, &reads, &trap),
         )?;
-        let (device_session, session, serve) = attach(&hub, &endpoint, &handler).await?;
+        let reference_listener = if reference {
+            Some(incoming_listener::Backend::Reference(
+                incoming_listener::Reference::start().await?,
+            ))
+        } else {
+            None
+        };
+        let (device_session, session, serve) = match &reference_listener {
+            Some(reference) => {
+                incoming_listener::attach_reference(reference, &endpoint, &handler, &coglet).await?
+            }
+            None => attach(&hub, &endpoint, &handler, Some(&coglet)).await?,
+        };
         Ok(Self {
             _dir: dir,
             root,
@@ -424,6 +448,8 @@ impl Env {
             reads,
             trap,
             hub,
+            _reference_listener: reference_listener,
+            _adapter_root: None,
             hub_key,
             coglet_key,
             coglet,
@@ -721,17 +747,29 @@ async fn attach(
     hub: &MockHub,
     endpoint: &Endpoint,
     handler: &DeviceHandler,
+    target: Option<&str>,
 ) -> Result<(Session, Session, JoinHandle<()>)> {
     let invite = hub
         .invite(
             endpoint.id(),
             Duration::from_secs(60),
-            vec![Grant {
+            std::iter::once(Grant {
                 method: "hub.health".into(),
                 target: None,
                 expires: u64::MAX,
                 generation: 0,
-            }],
+            })
+            .chain(target.into_iter().flat_map(|target| {
+                ["hub.actions", "hub.events"]
+                    .into_iter()
+                    .map(move |method| Grant {
+                        method: method.into(),
+                        target: Some(target.into()),
+                        expires: T0 + 1000,
+                        generation: GRANT_GEN,
+                    })
+            }))
+            .collect(),
         )
         .await?;
     let connection = endpoint.connect(hub.addr(), ALPN).await?;
@@ -1255,7 +1293,7 @@ async fn unauthorized_peer_context_ticket_and_target_are_denied() {
             .await
             .unwrap();
         let (_device_session, rogue_session, job) =
-            attach(&rogue, &env.endpoint, env.handler.as_ref().unwrap())
+            attach(&rogue, &env.endpoint, env.handler.as_ref().unwrap(), None)
                 .await
                 .unwrap();
         let reply = rogue_session

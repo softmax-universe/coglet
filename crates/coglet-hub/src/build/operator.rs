@@ -23,6 +23,15 @@ use std::{
     },
 };
 
+mod factory;
+pub use factory::PendingFactoryEvaluation;
+mod world;
+pub use world::{NativeWorldSuite, WorldCase, WorldDeployment};
+enum FactoryStage<'a> {
+    Completed(Option<&'a [u8]>),
+    Pending,
+}
+
 const FACTORY_DOMAIN: &str = "coglet/optimizer/factory-result/v1";
 const MAX_CERTIFICATE: usize = 64 * 1024;
 
@@ -284,43 +293,42 @@ pub struct ReplayPin {
     pub corpus_sha256: String,
     pub prediction_sha256: String,
 }
+fn validate_archive_build(build: &QualifiedBuild, archive: &Value) -> Result<()> {
+    let files = archive["initial_files"].as_object().ok_or(Error::Denied)?;
+    let code: BTreeMap<String, String> = files
+        .iter()
+        .filter_map(|(path, value)| path.strip_prefix("/code/").map(|path| (path, value)))
+        .map(|(path, value)| Ok((path.into(), value.as_str().ok_or(Error::Denied)?.into())))
+        .collect::<Result<_>>()?;
+    // This adapter qualifies independent reexecution of an exact isolated
+    // candidate recording. It must not borrow a baseline manifest,
+    // budgets or guest-visible code tree to qualify a different bundle.
+    if code != build.files {
+        return Err(Error::Denied);
+    }
+    let key = archive["manifest_hash"].as_str().ok_or(Error::Denied)?;
+    let raw = hex::decode(archive["blobs"][key].as_str().ok_or(Error::Denied)?)
+        .map_err(|_| Error::Denied)?;
+    if hash(&raw) != key {
+        return Err(Error::Denied);
+    }
+    let manifest = coglet_proto::wire::decode(&raw).map_err(|_| Error::Denied)?;
+    let built_manifest: Value = serde_json::from_slice(
+        &hex::decode(build.files.get("manifest.json").ok_or(Error::Denied)?)
+            .map_err(|_| Error::Denied)?,
+    )?;
+    if manifest != built_manifest {
+        return Err(Error::Denied);
+    }
+    Ok(())
+}
 impl NativeReplaySuite {
     fn validate_build(&self, build: &QualifiedBuild) -> Result<()> {
         if self.corpus.is_empty() {
             return Err(Error::Denied);
         }
         for episode in &self.corpus {
-            let files = episode.archive["initial_files"]
-                .as_object()
-                .ok_or(Error::Denied)?;
-            let code: BTreeMap<String, String> = files
-                .iter()
-                .filter_map(|(path, value)| path.strip_prefix("/code/").map(|path| (path, value)))
-                .map(|(path, value)| Ok((path.into(), value.as_str().ok_or(Error::Denied)?.into())))
-                .collect::<Result<_>>()?;
-            // This adapter qualifies independent reexecution of an exact isolated
-            // candidate recording. It must not borrow a baseline manifest,
-            // budgets or guest-visible code tree to qualify a different bundle.
-            if code != build.files {
-                return Err(Error::Denied);
-            }
-            let key = episode.archive["manifest_hash"]
-                .as_str()
-                .ok_or(Error::Denied)?;
-            let raw = hex::decode(
-                episode.archive["blobs"][key]
-                    .as_str()
-                    .ok_or(Error::Denied)?,
-            )
-            .map_err(|_| Error::Denied)?;
-            let manifest = coglet_proto::wire::decode(&raw).map_err(|_| Error::Denied)?;
-            let built_manifest: Value = serde_json::from_slice(
-                &hex::decode(build.files.get("manifest.json").ok_or(Error::Denied)?)
-                    .map_err(|_| Error::Denied)?,
-            )?;
-            if manifest != built_manifest {
-                return Err(Error::Denied);
-            }
+            validate_archive_build(build, &episode.archive)?;
         }
         Ok(())
     }
@@ -433,6 +441,69 @@ impl Operator {
         suite: NativeReplaySuite,
         factory_result: Option<&[u8]>,
     ) -> Result<OperatorAuthority> {
+        self.evaluate_with_factory(
+            store,
+            peer,
+            build,
+            suite,
+            FactoryStage::Completed(factory_result),
+        )
+    }
+
+    fn evaluate_with_factory(
+        &self,
+        store: &mut Store,
+        peer: &tokio::net::UnixStream,
+        build: QualifiedBuild,
+        suite: NativeReplaySuite,
+        factory_stage: FactoryStage<'_>,
+    ) -> Result<OperatorAuthority> {
+        suite.validate_build(&build)?;
+        let (pin, ticket, key, now) =
+            self.begin_evaluation(store, peer, &build, &suite.pin()?, factory_stage)?;
+        let evidence = suite
+            .gate
+            .rehearse(&build.wasm, &suite.prediction)
+            .map_err(|_| Error::Denied)?;
+        let passed = matches!(
+            suite.gate.admit_candidate(coglet_gate::Candidate {
+                wasm: &build.wasm,
+                prediction: Some(&suite.prediction),
+                rehearsal: Some(&evidence),
+            }),
+            GateVerdict::Approved(_)
+        );
+        self.finish_evaluation(
+            store,
+            build,
+            pin,
+            ticket,
+            key,
+            now,
+            GateKind::JournalReplay,
+            suite.id,
+            passed,
+            serde_json::to_value(evidence.scorecard())?,
+            &[],
+        )
+    }
+
+    fn evaluation_clock(&self, pin: &OperatorPin, minimum: u64) -> Result<u64> {
+        let now = self.clock.now()?;
+        if now < minimum || now >= pin.expires_at_ms || self.epoch.current()? != pin.epoch {
+            return Err(Error::Denied);
+        }
+        Ok(now)
+    }
+
+    fn begin_evaluation(
+        &self,
+        store: &mut Store,
+        peer: &tokio::net::UnixStream,
+        build: &QualifiedBuild,
+        suite_pin: &ReplayPin,
+        factory_stage: FactoryStage<'_>,
+    ) -> Result<(OperatorPin, Option<FactoryResult>, String, u64)> {
         // Read from the accepted stream itself, never from JSON or PeerIdentity
         // fields synthesized by the requester. This reuses local operator UID trust.
         if peer.peer_cred().map_err(|_| Error::Denied)?.uid() != self.pin.uid {
@@ -442,26 +513,34 @@ impl Operator {
             return Err(Error::Denied);
         }
         let pin = self.pin.clone();
-        suite.validate_build(&build)?;
         let now = self.clock.now()?;
         if pin.scope != build.scope
-            || pin.replay != suite.pin()?
+            || pin.replay != *suite_pin
             || pin.epoch != self.epoch.current()?
             || now >= pin.expires_at_ms
         {
             return Err(Error::Denied);
         }
 
-        let ticket: Option<FactoryResult> = factory_result
-            .map(|raw| authenticate(raw, &self.factory, FACTORY_DOMAIN))
-            .transpose()?;
-        if ticket.as_ref().map(|t| &t.ticket) != pin.ticket.as_ref()
-            || ticket.as_ref().is_some_and(|t| {
-                t.scope != build.scope || t.epoch != pin.epoch || t.status != "done"
-            })
-        {
-            return Err(Error::Denied);
-        }
+        let ticket: Option<FactoryResult> = match factory_stage {
+            FactoryStage::Completed(raw) => {
+                let ticket: Option<FactoryResult> = raw
+                    .map(|raw| authenticate(raw, &self.factory, FACTORY_DOMAIN))
+                    .transpose()?;
+                if ticket.as_ref().map(|t| &t.ticket) != pin.ticket.as_ref()
+                    || ticket.as_ref().is_some_and(|t| {
+                        t.scope != build.scope || t.epoch != pin.epoch || t.status != "done"
+                    })
+                {
+                    return Err(Error::Denied);
+                }
+                ticket
+            }
+            // The only callers immediately seal the resulting authority inside
+            // PendingFactoryEvaluation. That type exposes no promotion/signing API.
+            FactoryStage::Pending if pin.ticket.is_some() => None,
+            FactoryStage::Pending => return Err(Error::Denied),
+        };
         // Burn the candidate, not its labels or test configuration. Neither a new
         // policy/prediction/corpus nor actor/epoch rotation rearms failed work.
         let key = hash(
@@ -474,6 +553,7 @@ impl Operator {
         let tx = store
             .db
             .transaction_with_behavior(TransactionBehavior::Immediate)?;
+        self.evaluation_clock(&pin, now)?;
         let exists: bool = tx.query_row(
             "SELECT EXISTS(SELECT 1 FROM optimizer_native_evaluations_v1 WHERE id=?1)",
             [&key],
@@ -490,26 +570,35 @@ impl Operator {
             &tx,
             serde_json::json!({"method":"local.optimizer.evaluate.begin","evidence_ref":key}),
         )?;
+        self.evaluation_clock(&pin, now)?;
         tx.commit()?;
-        let evidence = suite
-            .gate
-            .rehearse(&build.wasm, &suite.prediction)
-            .map_err(|_| Error::Denied)?;
-        let passed = matches!(
-            suite.gate.admit_candidate(coglet_gate::Candidate {
-                wasm: &build.wasm,
-                prediction: Some(&suite.prediction),
-                rehearsal: Some(&evidence),
-            }),
-            GateVerdict::Approved(_)
-        );
-        let observed = self.clock.now()?;
-        if observed < now || observed >= pin.expires_at_ms || pin.epoch != self.epoch.current()? {
-            return Err(Error::Denied);
-        }
+        Ok((pin, ticket, key, now))
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    fn finish_evaluation(
+        &self,
+        store: &mut Store,
+        build: QualifiedBuild,
+        pin: OperatorPin,
+        ticket: Option<FactoryResult>,
+        key: String,
+        now: u64,
+        kind: GateKind,
+        suite: String,
+        passed: bool,
+        acquisition: Value,
+        blobs: &[Vec<u8>],
+    ) -> Result<OperatorAuthority> {
+        let observed = self.evaluation_clock(&pin, now)?;
+        let field = if kind == GateKind::JournalReplay {
+            "scorecard"
+        } else {
+            "acquisition"
+        };
         let report = GateReport {
-            kind: GateKind::JournalReplay,
-            suite: suite.id,
+            kind,
+            suite,
             candidate: build.scope.candidate.clone(),
             base: build.scope.base.clone(),
             policy_revision: build.scope.policy_revision.clone(),
@@ -517,13 +606,35 @@ impl Operator {
             status: if passed { "passed" } else { "rejected" }.into(),
             evidence_ref: format!("optimizer-native:{key}"),
         };
-        let bytes = coglet_proto::wire::encode(&serde_json::json!({"report":report,"scope":build.scope,"scorecard":evidence.scorecard()})).map_err(|_| Error::Invalid)?;
+        // A world run includes actual independent native journal reexecution.
+        // Retain both distinct facts from that one burned attempt: behavioral
+        // rejection does not pretend journal replay failed, or permit a rerun.
+        let replay_report = if kind == GateKind::HeadlessGame {
+            if acquisition["result"]["independent_guest_reexecution"] != true {
+                return Err(Error::Denied);
+            }
+            Some(GateReport {
+                kind: GateKind::JournalReplay,
+                status: "passed".into(),
+                ..report.clone()
+            })
+        } else {
+            None
+        };
+        let mut record =
+            serde_json::json!({"report":report,"scope":build.scope,(field):acquisition});
+        if let Some(replay) = &replay_report {
+            record["reports"] = serde_json::json!([report, replay]);
+        }
+        let bytes = coglet_proto::wire::encode(&record).map_err(|_| Error::Invalid)?;
         if bytes.len() > 1024 * 1024 {
             return Err(Error::Full);
         }
+        super::evidence::initialize(&store.db)?;
         let tx = store
             .db
             .transaction_with_behavior(TransactionBehavior::Immediate)?;
+        super::evidence::retain(&tx, blobs)?;
         if tx.execute(
             "UPDATE optimizer_native_evaluations_v1 SET report=?1 WHERE id=?2 AND report IS NULL",
             params![bytes, key],
@@ -535,11 +646,15 @@ impl Operator {
             &tx,
             serde_json::json!({"method":"local.optimizer.evaluate.complete","evidence_ref":key,"sha256":hash(&bytes),"passed":passed}),
         )?;
+        // Recheck after writer acquisition, retention and audit. Waiting for a
+        // writer must not publish late authority or extend the original deadline.
+        self.evaluation_clock(&pin, observed)?;
         tx.commit()?;
         Ok(OperatorAuthority {
             pin,
             build,
             report,
+            replay_report,
             ticket,
             epoch: self.epoch.clone(),
             clock: self.clock.clone(),
@@ -559,6 +674,7 @@ pub struct OperatorAuthority {
     pin: OperatorPin,
     build: QualifiedBuild,
     report: GateReport,
+    replay_report: Option<GateReport>,
     ticket: Option<FactoryResult>,
     epoch: Arc<AuthorityEpoch>,
     clock: Arc<ObservationClock>,
@@ -566,6 +682,11 @@ pub struct OperatorAuthority {
 impl OperatorAuthority {
     pub fn report(&self) -> &GateReport {
         &self.report
+    }
+    /// Both facts belong to the same burned attempt; behavioral rejection does
+    /// not erase a successful independent native journal replay.
+    pub fn reports(&self) -> impl Iterator<Item = &GateReport> {
+        std::iter::once(&self.report).chain(self.replay_report.as_ref())
     }
     fn current(&self) -> Result<()> {
         let now = self.clock.now()?;
@@ -595,7 +716,12 @@ impl OperatorAuthority {
     /// Only the reservation/one-shot-dispatch bridge may use it for installed R3.
     pub fn qualify_installed(&self, mut candidate: Candidate) -> Result<Candidate> {
         self.current()?;
-        if self.report.status != "passed" || self.build.scope.base.is_none() {
+        // The world acquisition bridge alone supplies no receiver manifest/state
+        // admission. Keep installed publication closed until that join is qualified.
+        if self.replay_report.is_some()
+            || self.report.status != "passed"
+            || self.build.scope.base.is_none()
+        {
             return Err(Error::Denied);
         }
         let rebuilt = candidate.optimizer_build(
@@ -642,7 +768,11 @@ impl InstalledQualification {
 impl GateAuthority for OperatorAuthority {
     fn verify(&self, report: &GateReport, binding: &GateBinding) -> Result<()> {
         self.binding(binding, false)?;
-        if serde_json::to_value(report)? != serde_json::to_value(&self.report)? {
+        let expected = self
+            .reports()
+            .find(|r| r.kind == report.kind)
+            .ok_or(Error::Denied)?;
+        if serde_json::to_value(report)? != serde_json::to_value(expected)? {
             return Err(Error::Denied);
         }
         Ok(())
