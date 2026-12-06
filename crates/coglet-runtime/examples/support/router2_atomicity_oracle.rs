@@ -86,8 +86,7 @@ fn check(frames: &[native::Frame], expected: &Value, phase: &str) -> Result<(), 
         same(&state["managed"][key], value, key)?;
     }
     same(&state["runtime"]["trace_id"], &expected["schedule"]["trace_id"], "native trace")?;
-    let live = phase != expected["final_phase"].as_str().ok_or("final phase")?;
-    if live {
+    if want["fenced"] == json!(true) {
         same(&state["runtime"]["step"], &json!(1), "committed step while fenced")?;
         let attempt = &state["runtime"]["unresolved_attempt"];
         let events = attempt["events"].as_array().ok_or("missing native unresolved-attempt fence")?;

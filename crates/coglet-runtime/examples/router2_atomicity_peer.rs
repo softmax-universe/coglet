@@ -575,9 +575,16 @@ async fn crash_parent(expected: &Value, steps: &[Value]) -> Result<(), Error> {
     if tombstones(&fx.authority_path, &fx.actor, ticket)? != 1 {
         return Err("exact ticket tombstone was not durable across SIGKILL".into());
     }
-    // Recovery publishes the cancellation exactly once; nothing is applied.
+    // Restart: the unresolved native attempt stays fenced, so the accepted queue
+    // keeps its exact custody. No receipt is invented, nothing is applied and the
+    // original WAL bytes are not appended to, across several driver ticks.
     let handler = fx.handler()?;
-    let recovered = fx.wait_phase("recovered", 30).await?;
+    tokio::time::sleep(Duration::from_millis(3000)).await;
+    let recovered = std::fs::read(&fx.wal)?;
+    oracle::checkpoint(&recovered, expected, "recovered")?;
+    if recovered != original {
+        return Err("recovery appended to fenced queued custody".into());
+    }
     drop(handler);
     oracle::verify(&recovered, expected)?;
     // A further reopen is idempotent: no second append, no reclassification.

@@ -82,8 +82,8 @@ def expected(wasm, case):
                                           receipt=boundary.receipt(op, 'queued'))
         rec['pending'].append(cid(op))
         audit(op, ticket, 'queued', 0, h0, h0)
-    phases = dict(held=dict(receiver=held['receiver']['held'], files=held['files'], staged=None),
-                  queued=dict(receiver=json.loads(json.dumps(rec)), files=held['files'], staged=None))
+    phases = dict(held=dict(receiver=held['receiver']['held'], files=held['files'], staged=None, fenced=True),
+                  queued=dict(receiver=json.loads(json.dumps(rec)), files=held['files'], staged=None, fenced=True))
     # The hold's own guest failure is the real WAMR wall budget, as in boundary.
     hold = boundary.HOLD
     error = dict(code='unavailable', message='unavailable', retryable=False)
@@ -118,7 +118,12 @@ def expected(wasm, case):
         rec['pending'] = [p for p in rec['pending'] if p != cid(op)]
     rec['pending'] = []
     final = 'recovered' if case == 'queued-revocation-crash-atomicity' else 'final'
-    phases[final] = dict(receiver=rec, files=held['files'], staged=staged)
+    phases[final] = dict(receiver=rec, files=held['files'], staged=staged, fenced=False)
+    if case == 'queued-revocation-crash-atomicity':
+        # SIGKILL leaves the native attempt unresolved. Restart keeps unknown guest
+        # attempts fenced (receiver_pending never re-selects them), so the accepted
+        # queue keeps its exact custody: no receipt is invented, nothing is applied.
+        phases[final] = dict(receiver=phases['queued']['receiver'], files=held['files'], staged=None, fenced=True)
     pre_sends = wire_steps(case, h0)[1]
     return dict(held, phases=phases, case=case, final_phase=final,
                 lifecycle_methods=list(METHODS), ticket=TICKET,
