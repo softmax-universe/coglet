@@ -84,7 +84,7 @@ async fn shared_original_admission_fresh_check_is_read_only_and_not_a_lease() {
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn shared_original_admission_cannot_refresh_after_real_aba() {
-    let env = installed(216).await;
+    let mut env = installed(216).await;
     let original = basis(&env).await;
     let files = original.files().clone();
     let witness = Arc::new(admit(&env, files.clone()).await);
@@ -146,7 +146,7 @@ async fn shared_original_admission_does_not_retain_or_repin_retired_receiver() {
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
-async fn shared_original_admission_cancelled_waiter_keeps_actual_worker_custody() {
+async fn shared_original_admission_cancelled_waiter_retains_bounded_work() {
     let env = installed(218).await;
     let original = basis(&env).await;
     let witness = Arc::new(admit(&env, original.files().clone()).await);
@@ -165,9 +165,10 @@ async fn shared_original_admission_cancelled_waiter_keeps_actual_worker_custody(
         .await
         .unwrap()
         .unwrap();
-    // The waiter and its ACTUAL bounded blocking worker each hold the original
-    // Arc, in addition to this observer. Do not infer worker start from an outer
-    // Tokio task or clock hook alone (a receiver recovery task could sample it).
+    // The waiter and the bounded closure each hold the original Arc, in
+    // addition to this observer. The closure may still be queued: a receiver
+    // recovery worker could own this clock barrier. This proves cancellation
+    // retains bounded work, NOT that this check already upgraded the receiver.
     tokio::time::timeout(Duration::from_secs(5), async {
         while Arc::strong_count(&witness) < 3 {
             tokio::task::yield_now().await;
