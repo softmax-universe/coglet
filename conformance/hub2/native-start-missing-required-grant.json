@@ -5,7 +5,7 @@
     "hub2.native-start-missing-required-grant"
   ],
   "timeout_ms": 45000,
-  "description": "PENDING original start-missing-capability acceptance: capable native control FIRST, then an independently installed stopped receiver with the full catalog and lifecycle grants but only the manifest-required operation grant withdrawn. Exact nonretryable permission_denied, unchanged original WAL/full SQL, absent start receipt and no guest execution are required. Not active qualification until the runtime preserves capability-denial classification.",
+  "description": "Original start-missing-capability acceptance: capable native control FIRST, then an independently installed stopped receiver with the full catalog and lifecycle grants but only the manifest-required operation grant withdrawn. Exact nonretryable permission_denied, unchanged original WAL/full SQL, absent start receipt and no guest execution are required. Trusted-local raw router transport, not Kernel sender-policy qualification.",
   "steps": [
     {
       "send": {

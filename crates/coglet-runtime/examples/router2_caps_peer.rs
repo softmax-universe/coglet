@@ -98,8 +98,9 @@ async fn main() -> Result<(), Error> {
     let case = std::env::var("COGLET_CONFORMANCE_CASE")?;
     let grant_denial = case == "native-start-missing-required-grant";
     let directory = match case.as_str() {
-        "native-start-missing-capability" => "conformance/hub2",
-        "native-start-missing-required-grant" => "crates/coglet-mock/pending-router2/hub2",
+        "native-start-missing-capability" | "native-start-missing-required-grant" => {
+            "conformance/hub2"
+        }
         _ => return Err("unsupported caps fixture".into()),
     };
     let fixture: Value =

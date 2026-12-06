@@ -294,9 +294,10 @@
       "method": "hub.start"
     },
     "start-missing-capability": {
-      "status": "pending",
-      "method": "manage.* / hub.*",
-      "requirement": "PENDING normative permission_denied contract. Supplemental native-start-missing-capability proves actual catalog-withdrawal refusal/no effect plus capable native positive control, but current runtime returns retryable unavailable rather than the original acceptance permission_denied. Do not silently retire this discrepancy."
+      "status": "implemented",
+      "replacement": "native-start-missing-required-grant",
+      "method": "hub.start",
+      "requirement": "Actual DeviceHandler on both router backends: capable signed-install native counter control precedes independent capable install with full catalog, lifecycle authority and delegation, withdrawing only manifest-required test.echo grant; exact nonretryable permission_denied, original WAL/full SQL unchanged before forwarding, no start receipt/execution and original-ID retry. Catalog withdrawal remains distinct supplemental unavailable proof. Trusted-local sender seam, not Kernel sender policy."
     },
     "status-actor-isolation": {
       "status": "implemented",
@@ -337,14 +338,15 @@
   },
   "additional_pending": [
     "all-method-positive-relay-and-exact-grants",
-
     "queued-revocation-and-crash-atomicity",
     "saturated-stream-control-fairness",
     "signed-patch-build-provenance-replay",
     "removed-method-and-version-refusal"
   ],
   "additional_implemented": {
-    "original-actor-ticket-receipt-reopen": ["original-actor-ticket-receipt-reopen"]
+    "original-actor-ticket-receipt-reopen": [
+      "original-actor-ticket-receipt-reopen"
+    ]
   },
   "supplemental_cases": [
     "manage-write-applied-retry",

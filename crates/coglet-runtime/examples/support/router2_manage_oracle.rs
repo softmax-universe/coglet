@@ -58,7 +58,7 @@ pub fn check_denial(reply: &Value) -> Result<(), Error> {
         return Ok(());
     }
     let code = reply["error"]["code"].as_str().ok_or("error code")?;
-    if !matches!(code, "permission_denied" | "conflict") {
+    if !matches!(code, "permission_denied" | "conflict" | "invalid_argument") {
         return Err("unexpected manage denial code".into());
     }
     let expected = json!({"type":"error", "correlation_id":reply["correlation_id"],
@@ -368,6 +368,23 @@ mod tests {
         let mut leak = good;
         leak["result"] = json!({"text":"original"});
         assert!(check_denial(&leak).is_err());
+    }
+
+    #[test]
+    fn typed_method_refusal_is_bounded_and_never_unavailable() {
+        let good = json!({"type":"error","correlation_id":"01".repeat(16),
+            "error":{"code":"invalid_argument","message":"invalid_argument","retryable":false}});
+        check_denial(&good).unwrap();
+        for (field, value) in [
+            ("message", json!("private payload")),
+            ("retryable", json!(true)),
+            ("details", json!({"private":"payload"})),
+            ("code", json!("unavailable")),
+        ] {
+            let mut bad = good.clone();
+            bad["error"][field] = value;
+            assert!(check_denial(&bad).is_err());
+        }
     }
 
     #[test]

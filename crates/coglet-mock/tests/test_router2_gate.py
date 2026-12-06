@@ -83,8 +83,8 @@ class Router2GateTests(unittest.TestCase):
 
     def test_full_legacy_inventory_and_explicit_pending(self):
         active, pending = gate.inventory()
-        self.assertEqual(len(active), 104)
-        self.assertEqual(len(pending), 10)
+        self.assertEqual(len(active), 105)
+        self.assertEqual(len(pending), 9)
         self.assertIn("original-actor-ticket-receipt-reopen", active)
         self.assertNotIn("original-actor-ticket-receipt-reopen", pending)
         self.assertNotIn("queue-backpressure", pending)
@@ -540,7 +540,7 @@ class Router2GateTests(unittest.TestCase):
         self.assertIn('action-expired-current', active)
         self.assertNotIn('action-expired', pending)
         self.assertIn('native-start-missing-capability', active)
-        self.assertIn('start-missing-capability', pending)  # unavailable != permission_denied
+        self.assertNotIn('start-missing-capability', pending)  # required grant is typed permission_denied
         path = ROOT / 'crates/coglet-runtime/tools/generate_router2_action_cases.py'
         spec = importlib.util.spec_from_file_location('action_model', path)
         assert spec is not None and spec.loader is not None
@@ -553,10 +553,10 @@ class Router2GateTests(unittest.TestCase):
         self.assertLess(want['live_deadline'], want['router_wall_seconds'])
         self.assertEqual(len(want['checkpoints']), 5)
 
-    def test_required_grant_reproducer_is_exact_and_stays_pending(self):
+    def test_required_grant_case_is_exact_and_active(self):
         import tomllib
         name = 'native-start-missing-required-grant'
-        candidate = json.loads((HERE / 'pending-router2/hub2' / (name + '.json')).read_text())
+        candidate = json.loads((ROOT / 'conformance/hub2' / (name + '.json')).read_text())
         self.assertEqual(candidate['name'], name)
         self.assertEqual(candidate['fixtures'], ['hub2.' + name])
         steps = candidate['steps']
@@ -581,16 +581,16 @@ class Router2GateTests(unittest.TestCase):
         self.assertEqual(len(starts), 2)
         self.assertEqual(starts[0], starts[1])
         active, pending = gate.inventory()
-        self.assertNotIn(name, active)
-        self.assertIn('start-missing-capability', pending)
-        registry = tomllib.loads((HERE / 'router2-pending-grant.toml').read_text())
+        self.assertIn(name, active)
+        self.assertNotIn('start-missing-capability', pending)
+        registry = tomllib.loads((HERE / 'router2-conformance.toml').read_text())
         implementations = registry['implementations']
         self.assertEqual({row['name'] for row in implementations}, set(gate.BACKENDS))
         self.assertEqual(len(implementations), 2)
         for row in implementations:
-            self.assertEqual(row['command'], ['target/debug/examples/router2_caps_peer'])
+            self.assertEqual(row['command'], ['python3', 'crates/coglet-mock/router2_peer.py'])
             self.assertTrue(row['finish_on_eof'])
-            self.assertEqual(set(row['fixtures']), {'hub2.' + name})
+            self.assertIn('hub2.' + name, row['fixtures'])
             self.assertEqual(row['fixtures']['hub2.' + name]['env']['COGLET_FIXTURE_IMPLEMENTATION'],
                              row['name'].removeprefix('router2-'))
 
