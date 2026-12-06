@@ -179,11 +179,10 @@ fn origin_late_cancel_fences_originally_cancelled_report_connection() {
 #[test]
 fn origin_initial_cancellation_report_remains_deliverable_and_owned() {
     let (root, mut adapter, mut peer, _, _) = ready_origin_terminal(|adapter, request| {
-        let witness = adapter.witness.clone();
         let now = adapter.clocks.now();
         adapter
             .store
-            .work_router_cancel(&witness, &cancel_tuple(request), &now.work)
+            .work_router_cancel(&adapter.witness, &cancel_tuple(request), &now.work)
             .unwrap();
     });
     assert!(adapter.deliver_one().unwrap());
