@@ -142,6 +142,7 @@ public final class SurfaceSession {
     private var lastReceived: UInt64
     private var lastHealth: UInt64
     private var connected = true
+    private var disconnecting = false
     private var retired = false
     private var negotiated = false
     private var helloSent = false
@@ -746,7 +747,9 @@ public final class SurfaceSession {
     }
 
     public func disconnect() {
-        guard !retired else { return }
+        guard !retired, !disconnecting else { return }
+        disconnecting = true
+        defer { disconnecting = false }
         let wasConnected = connected
         connected = false // Fence native callbacks BEFORE backend.stop reentry.
         nativeSpeechIngress = nil // Burned position; never resume/redispatch it.
@@ -769,9 +772,9 @@ public final class SurfaceSession {
     /// Never expose this method to a coglet, provider or hub message dispatcher.
     public func localOperatorResetForNextConnection() throws {
         guard !retired else { throw SurfaceFailure.closed }
-        guard !connected else { throw SurfaceFailure.protocolViolation("reset requires closed connection") }
-        backend.stop(owner: nil)
+        guard !connected, !disconnecting, !savingLedger, !emittingEvent else { throw SurfaceFailure.protocolViolation("reset requires closed connection") }
         retired = true
+        backend.stop(owner: nil)
         ledger.killed = false
         ledger.running = false
         do { try saveLedger() }

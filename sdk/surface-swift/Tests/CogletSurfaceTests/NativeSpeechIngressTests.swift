@@ -220,6 +220,23 @@ final class NativeSpeechIngressTests: XCTestCase {
         }
     }
 
+    func testDisconnectStopCannotResetAndOverwriteSuccessorLedger() throws {
+        let store = IngressStore(), backend = IngressBackend(), s = try setup(store, backend: backend)
+        let t = try s.openNativeObservationSession(owner: owner, epoch: s.grantEpoch)
+        let r = try s.reserveNativeSpeechIngress(t, expectedEpoch: s.workEpoch, turn: id)
+        var called = false
+        backend.onStop = {
+            backend.onStop = nil; called = true
+            XCTAssertThrowsError(try s.localOperatorResetForNextConnection())
+        }
+        s.disconnect()
+        XCTAssertTrue(called); XCTAssertFalse(try ack(s, r))
+        try s.localOperatorResetForNextConnection()
+        let next = try setup(store)
+        XCTAssertGreaterThan(next.workEpoch, r.workEpoch)
+        XCTAssertGreaterThan(try store.sequence, r.sequence)
+        try next.close()
+    }
     func testLifecycleSaveCannotReturnANativeReservationBeforeItsSnapshotCommits() throws {
         let store = IngressStore(), s = try setup(store)
         let t = try s.openNativeObservationSession(owner: owner, epoch: s.grantEpoch)
