@@ -42,6 +42,10 @@ impl Fixture {
         let root = tempfile::tempdir().unwrap();
         let make = || async {
             Endpoint::builder(presets::Minimal)
+                .clear_ip_transports()
+                .bind_addr("127.0.0.1:0")
+                .unwrap()
+                .portmapper_config(iroh::endpoint::PortmapperConfig::Disabled)
                 .alpns(vec![ALPN.to_vec()])
                 .bind()
                 .await
@@ -55,9 +59,14 @@ impl Fixture {
             .invite(device.id(), Duration::from_secs(60), vec![])
             .await
             .unwrap();
-        let (out, inc) = tokio::join!(device.connect(hub.addr(), ALPN), async {
-            hub.accept().await.unwrap().await.unwrap()
-        });
+        let address = iroh::EndpointAddr::new(hub.id()).with_ip_addr(hub.bound_sockets()[0]);
+        let (out, inc) = tokio::time::timeout(Duration::from_secs(10), async {
+            tokio::join!(device.connect(address, ALPN), async {
+                hub.accept().await.unwrap().await.unwrap()
+            })
+        })
+        .await
+        .expect("bounded actual loopback Session setup");
         let remote = Session::new(out.unwrap(), device.id(), Role::Device).unwrap();
         let local = Session::new(inc, hub.id(), Role::Hub).unwrap();
         let serving_session = local.clone();
