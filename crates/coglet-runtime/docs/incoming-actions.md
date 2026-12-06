@@ -115,7 +115,11 @@ Named tests are:
 
 Component controls separately exercise recovered pending count/bytes, lifetime
 capacity and bidirectional guest-ID collision/reopen. They are not physical
-adapter proof. `incoming_action_local_grant_expiry_fences_a_prepared_publication_wait`
+adapter proof. `incoming_action_browser_fence_rechecked_at_prepare_and_publication`
+injects a later browser-code ownership transition and verifies queued preparation
+and already-prepared generic publication both refuse; it does not qualify the
+signed code-install producer.
+`incoming_action_local_grant_expiry_fences_a_prepared_publication_wait`
 prepares a real translated frame, holds the actual output-publication mutex past
 the earlier local-grant cutoff, then verifies zero bytes from the final socket
 writer. This is a component final-writer proof, not a full router race matrix.

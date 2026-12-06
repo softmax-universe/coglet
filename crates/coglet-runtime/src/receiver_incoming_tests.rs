@@ -1,5 +1,7 @@
 //! Component pressure/recovery controls, separate from real listener proof.
 use super::*;
+#[path = "receiver_browser_tests.rs"]
+mod browser;
 #[path = "receiver_collision_tests.rs"]
 mod collisions;
 

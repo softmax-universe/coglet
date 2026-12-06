@@ -156,6 +156,15 @@ impl RuntimeService {
         {
             return Ok(None);
         }
+        if self
+            .state
+            .runtime
+            .files
+            .files()
+            .contains_key("/code/browser-work/config.json")
+        {
+            return Ok(None);
+        }
         for (operation, saved) in self.state.receiver.incoming_actions.clone() {
             if operation != operation_id {
                 continue;
@@ -297,7 +306,16 @@ impl RuntimeService {
         request: &Value,
     ) -> Result<std::time::Instant> {
         self.require_managed_running()?;
-        if !self.store.is_healthy() || self.code_pending() {
+        if !self.store.is_healthy()
+            || self.code_pending()
+            || self.state.browser_custody.contained
+            || self
+                .state
+                .runtime
+                .files
+                .files()
+                .contains_key("/code/browser-work/config.json")
+        {
             return Err("unavailable".into());
         }
         let now = self.supervised_now()?;
