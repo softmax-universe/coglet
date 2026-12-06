@@ -461,6 +461,151 @@ fn browser_native_permit_identity_and_final_sample_grants() {
         assert!(f.service.state.dispatches.contains_key(&saved.1));
     }
 }
+#[cfg(unix)]
+#[test]
+fn browser_native_permit_keeps_exact_origin_fence_through_gate() {
+    use std::{
+        io::Read,
+        os::unix::net::UnixStream,
+        sync::{
+            Arc,
+            atomic::{AtomicU64, Ordering},
+        },
+        task::Poll,
+    };
+    // Explicit initial-ABI component fixture, not compiled installed orchestration.
+    for mode in [
+        "live",
+        "origin_grant_expired",
+        "wrong_tuple",
+        "retired_origin",
+    ] {
+        let mut f = Fixture::new();
+        f.service.test_clock_sample = Some(Arc::new(|| Ok(("executor-fixture".into(), 100))));
+        f.service.supervised_now().unwrap();
+        f.service.test_clock_sample = Some(Arc::new(|| Ok(("executor-fixture".into(), 220))));
+        f.admit();
+        let mut attempt = f.dispatch("4", 120).unwrap();
+        let request = f.assign["payload"].clone();
+        let id = request["request"].as_str().unwrap();
+        let owner = request["owner"].as_str().unwrap();
+        let mut setup = f.setup.clone();
+        setup["manifest"]["id"] = json!(owner);
+        setup["manifest"]["subscriptions"] = json!(["intent.report"]);
+        setup["initial_files"]
+            .as_object_mut()
+            .unwrap()
+            .remove("/code/browser-work/config.json");
+        setup["initial_files"]["/code/face/work.json"] = json!(hex::encode(
+            serde_json::to_vec(&json!({
+                "browser":f.registration.binding(), "router_source":f.router.surface(),
+                "speech_source":f.browser.surface(), "catalog_sha256":INTENT_PIN,
+            }))
+            .unwrap()
+        ));
+        let mut intent = json!({"id":id, "coglet":owner, "capability":"intent.request", "args":request,
+            "deadline":1_000_000, "correlation_id":"d".repeat(32)});
+        if mode == "wrong_tuple" {
+            intent["args"]["call"] = json!("f".repeat(32));
+        }
+        setup["initial_actions"] = json!([intent]);
+        setup["initial_effect_ids"]["actions"] = json!([id]);
+        let dir = tempfile::tempdir().unwrap();
+        let scope = crate::execution::ReceiptScope {
+            actor: "local".into(),
+            ticket: None,
+            method: "hub.install".into(),
+        };
+        let mut origin = RuntimeService::open_for_install_with_catalog(
+            &dir.path().join("wal"),
+            &setup,
+            128,
+            f.catalog.clone(),
+            (
+                &json!({"live_commit":"0".repeat(40)}),
+                &"f".repeat(32),
+                &scope,
+            ),
+            None,
+            &|| Ok(1),
+        )
+        .unwrap();
+        origin.managed_start().unwrap();
+        let kernel = Arc::new(AtomicU64::new(100));
+        let k = kernel.clone();
+        origin.test_clock_sample = Some(Arc::new(move || {
+            Ok(("origin-fixture".into(), k.load(Ordering::SeqCst)))
+        }));
+        origin.supervised_now().unwrap();
+        kernel.store(220, Ordering::SeqCst);
+        let mut router = crate::surface::browser_test_session(
+            f.router.surface(),
+            owner,
+            include_bytes!("../../../spec/catalogs/intent.catalog.v2.json"),
+            INTENT_PIN,
+            &[("intent.request", "action"), ("intent.report", "event")],
+        );
+        if mode == "origin_grant_expired" {
+            crate::surface::browser_test_grant_expires(&mut router, owner, 500);
+        }
+        origin.record_surface_epoch(router.surface(), 1).unwrap();
+        origin.record_surface_epoch(f.browser.surface(), 1).unwrap();
+        origin.prepare_dispatch(&router, id, 110).unwrap();
+        if mode == "retired_origin" {
+            origin.state.dispatches.get_mut(id).unwrap().stopped = true;
+        }
+        let permit = f
+            .service
+            .browser_dispatch_write_permit(&f.registration, &f.router, &f.browser, &mut attempt)
+            .unwrap()
+            .with_origin(&origin, &router);
+        if matches!(mode, "wrong_tuple" | "retired_origin") {
+            assert!(permit.is_err(), "{mode}");
+            continue;
+        }
+        let permit = permit.unwrap();
+        let gate = crate::OutputGate::new_closed();
+        gate.enable().unwrap();
+        let (mut stream, mut peer) = UnixStream::pair().unwrap();
+        stream.set_nonblocking(true).unwrap();
+        let mut inflight = None;
+        let mut poisoned = false;
+        let mut writer = crate::socket::BrowserWorkSocketWriter::for_dispatch_test(
+            &mut stream,
+            &gate,
+            &mut inflight,
+            &mut poisoned,
+            &attempt,
+        );
+        let held_gate = gate.clone();
+        let k = kernel.clone();
+        let (entered, ready) = std::sync::mpsc::channel();
+        let (release, wait) = std::sync::mpsc::channel();
+        let holder = std::thread::spawn(move || {
+            let _held = held_gate.hold_browser_publication_for_test();
+            entered.send(()).unwrap();
+            wait.recv().unwrap();
+            if mode == "origin_grant_expired" {
+                k.store(820, Ordering::SeqCst);
+            }
+        });
+        ready.recv().unwrap();
+        release.send(()).unwrap();
+        let result = writer.poll_write(&permit, &attempt.bytes);
+        holder.join().unwrap();
+        drop(writer);
+        drop(stream);
+        let mut received = Vec::new();
+        peer.read_to_end(&mut received).unwrap();
+        if mode == "live" {
+            assert!(matches!(result, Poll::Ready(Ok(_))));
+            assert_eq!(received, attempt.bytes);
+        } else {
+            assert!(matches!(result, Poll::Ready(Err(_))));
+            assert!(received.is_empty());
+        }
+    }
+}
 fn assert_exports_refused(service: &RuntimeService) {
     assert!(service.records().is_empty());
     #[cfg(feature = "native-engine")]
