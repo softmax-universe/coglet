@@ -1,5 +1,57 @@
 # coglet-hub — kernel part 1 (in progress)
 
+## Client-originated intervention sender
+
+On Unix, the trusted embedding/operator owner configures the production
+`operator::service::Service` with
+`async fn configure_sender(&self, policy: SenderPolicy) -> Result<()>`, then calls
+`async fn send_client(&self, peer: PeerIdentity, request: serde_json::Value) -> Result<serde_json::Value>`.
+`PeerIdentity` must be obtained from authenticated OS credentials by that owner;
+this in-process API is not an authentication protocol and must never accept a
+UID from client JSON. `coglet_mock::hub::MockHub::service()` exposes the identical
+Service API on the mock listener, not a raw `Session::request` bypass.
+
+`SenderPolicy { uid, mappings }` is protected operator configuration. Each
+`SenderMapping` names one exact actor, optional ticket, device, target, independent
+canonical methods, exact write paths, validated inbox relay sources and Unix
+expiry. The closed method set is `manage.write`, `manage.pause`, `manage.step`,
+`hub.inbox`, `hub.receipt`, `hub.cancel`. The caller supplies an unchanged current
+`hub-request`: write/inbox provenance is in params; all other provenance is at
+request level. Missing actor is invalid; a foreign actor/ticket/UID, ended ticket,
+missing method grant, disallowed write path or unvalidated inbox source refuses
+before device I/O. No alias, ticket omission fallback or kernel-actor substitution
+is supported. Existing lifecycle, patch, action and observation senders retain
+ownership of their separate paths; this is not a generic arbitrary-method relay.
+
+Kernel checks intersect the protected policy, current registration/device,
+enrollment, exact peer method grant, signed delegation and shared Authority's
+exact actor/ticket scope before admission and every transport poll. Two reserved
+sender control slots keep explicit receipt/cancel requests available while all
+eight ordinary dispatch slots are occupied; local teardown retains its separate
+reserved executor. Successful replies must identify the exact requested original
+operation, including nested step receipts. Receipt and
+cancel also require the retained original UID/target/actor/ticket and current
+original-method authority; a foreign scope cannot probe an operation ID. Policy
+replacement retires old Service policies through a digest in the sole Store.
+
+Mutation intent (excluding timeout), original envelope and attempted marking are
+retained with audit in the existing Kernel Store before I/O, capped at 4096
+permanent IDs. A repeated/ambiguous mutation is never resent: an identical retry
+queries `hub.receipt` for the original operation and returns that wire reply
+(which is a mutation receipt even when the original was `manage.step`). Recovery
+therefore needs an independent receipt grant. A transport error remains uncertain,
+not an applied or cancelled claim. `hub.cancel` returns the receiver's result,
+including conflict; repeating cancellation observes the referenced original.
+Receipt-only lookups do not consume permanent mutation capacity. No remote
+process execution, runtime effect guarantee, or ticket-ended physical rollback
+is implied by this sender boundary.
+
+This is an additive trusted-local library API, not a change to ADR-0047's frozen
+read-only `local-2` socket catalog or the `local-1` administration catalog; neither
+socket accepts these new operations. Reference and mock encrypted-listener tests
+in `coglet-mock/tests/client_sender.rs` exercise production sender policy against
+a scripted device observer, not DeviceHandler/runtime effect qualification.
+
 ## Completed-memory receiver fence (draft, not private-service qualification)
 
 `work_router::completed_memory_inbox` pairs a channel with sole-Store completed

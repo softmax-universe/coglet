@@ -31,6 +31,8 @@ pub mod promotion;
 mod realtime_publication;
 #[cfg(unix)]
 pub mod saga;
+#[cfg(unix)]
+mod sender;
 #[cfg(test)]
 mod tests;
 
@@ -91,6 +93,8 @@ pub struct Kernel {
     blocking: Arc<Semaphore>,
     control: Arc<Semaphore>,
     dispatch: Arc<Semaphore>,
+    #[cfg(unix)]
+    control_dispatch: Arc<Semaphore>,
     #[cfg(unix)]
     probation: Arc<Semaphore>,
     boundary: Arc<Mutex<DispatchFence>>,
@@ -443,6 +447,8 @@ impl Kernel {
         let store = Store::open(root.as_ref().join("kernel.db"))?;
         store.db.execute_batch("CREATE TABLE IF NOT EXISTS registry(target TEXT PRIMARY KEY, config TEXT NOT NULL); CREATE TABLE IF NOT EXISTS ended_tickets(actor TEXT, ticket TEXT, PRIMARY KEY(actor,ticket)); CREATE TABLE IF NOT EXISTS provisioning(target TEXT PRIMARY KEY, config TEXT NOT NULL); CREATE TABLE IF NOT EXISTS health_grants(peer TEXT PRIMARY KEY, generation TEXT NOT NULL); CREATE TABLE IF NOT EXISTS realtime_grants(peer TEXT PRIMARY KEY, generation TEXT NOT NULL); CREATE TABLE IF NOT EXISTS presence_peer_grants(peer TEXT NOT NULL, method TEXT NOT NULL, generation TEXT NOT NULL, PRIMARY KEY(peer,method)); CREATE TABLE IF NOT EXISTS health(peer TEXT PRIMARY KEY, metadata TEXT NOT NULL); CREATE TABLE IF NOT EXISTS deliveries(target TEXT, id TEXT, intent TEXT NOT NULL, request TEXT NOT NULL, attempted INTEGER NOT NULL DEFAULT 0, reply TEXT, PRIMARY KEY(target,id));")?;
         let authority = Authority::open(root.as_ref().join("kernel.db"))?;
+        #[cfg(unix)]
+        sender::initialize(&store.db)?;
         Ok(Self {
             state: Arc::new(Mutex::new(State {
                 realtime_replies: Vec::new(),
@@ -462,6 +468,8 @@ impl Kernel {
             blocking: Arc::new(Semaphore::new(8)),
             control: Arc::new(Semaphore::new(2)),
             dispatch: Arc::new(Semaphore::new(8)),
+            #[cfg(unix)]
+            control_dispatch: Arc::new(Semaphore::new(2)),
             #[cfg(unix)]
             probation: Arc::new(Semaphore::new(8)),
             boundary: Arc::new(Mutex::new(DispatchFence::default())),
