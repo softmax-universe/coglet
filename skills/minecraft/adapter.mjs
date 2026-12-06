@@ -1,15 +1,17 @@
 import { contract, validate, validateContract } from './schema.mjs';
 import { intentCells } from './intent.mjs';
+import { OPTIONAL_OPERATIONS, optionalArgs, optionalPayload } from './survival-contract.mjs';
 const NAME = /^[a-z][a-z0-9_]{0,63}$/;
 export const OPERATIONS = Object.freeze(['mc.goto', 'mc.follow', 'mc.dig', 'mc.place', 'mc.collect', 'mc.blueprint', 'mc.fill_area', 'mc.clear_area', 'mc.take', 'mc.store', 'mc.pickup', 'mc.stop']);
+export const ALL_OPERATIONS = Object.freeze([...OPERATIONS, ...OPTIONAL_OPERATIONS]);
 export function checkConfig(config) {
   if (!config || typeof config.app !== 'string' || !config.app) throw new Error('an explicit app ID is required');
   validate(config.body, contract('defs.json').$defs.body_id);
   validate(config.owner, contract('defs.json').$defs.player_id);
-  if (!NAME.test(config.state) || (config.query !== undefined && !NAME.test(config.query))) throw new Error('use explicit AIDE-safe sensor names; dotted CraftMax methods are not AIDE names');
+  if (!NAME.test(config.state) || (config.query !== undefined && !NAME.test(config.query)) || (config.survival !== undefined && !NAME.test(config.survival))) throw new Error('use explicit AIDE-safe sensor names; dotted CraftMax methods are not AIDE names');
   const names = new Set();
   for (const [op, name] of Object.entries(config.operations || {})) {
-    if (!OPERATIONS.includes(op) || !NAME.test(name) || names.has(name)) throw new Error('invalid or ambiguous operation mapping');
+    if (!ALL_OPERATIONS.includes(op) || !NAME.test(name) || names.has(name)) throw new Error('invalid or ambiguous operation mapping');
     names.add(name);
   }
   return config;
@@ -37,9 +39,9 @@ export function capability(app, kind, name, payload) {
   return cap;
 }
 export function translate(act, config) {
-  if (!act || !OPERATIONS.includes(`mc.${act.kind}`)) throw new Error(`unsupported act: ${act?.kind}`);
+  if (!act || !ALL_OPERATIONS.includes(`mc.${act.kind}`)) throw new Error(`unsupported act: ${act?.kind}`);
   const op = `mc.${act.kind}`, file = `ops/${op}.json`;
-  const allowed = new Set(Object.keys(contract(file).properties.args.properties));
+  const allowed = new Set(Object.keys(optionalArgs[op]?.properties ?? contract(file).properties.args.properties));
   const args = {};
   for (const [key, value] of Object.entries(act)) {
     if (['kind', 'tag', 'timeout'].includes(key)) continue;
@@ -47,7 +49,8 @@ export function translate(act, config) {
     args[key] = value;
   }
   const payload = { body: config.body, deadline_s: act.timeout ?? 60, args };
-  validateContract(payload, file);
+  if (optionalArgs[op]) validate(payload, optionalPayload(op));
+  else validateContract(payload, file);
   intentCells(op, args); // Runtime composite bounds are stricter than structural JSON Schema.
   return { op, name: config.operations?.[op], payload };
 }

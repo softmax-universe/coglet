@@ -1,6 +1,9 @@
 import { checkConfig, registration, capability, translate, normalize } from './adapter.mjs';
 import { validateContract, validateReceipt } from './schema.mjs';
 import { checkTask, skills } from './library.mjs';
+import { OPTIONAL_OPERATIONS, survivalStateSchema, validateOptionalReceipt } from './survival-contract.mjs';
+import { validate } from './schema.mjs';
+import { skillAvailability, wave2Requirements } from './capabilities.mjs';
 
 // IO is the AIDE CLI boundary; fixtures use this same interface, not a different runner.
 export class MinecraftRunner {
@@ -9,7 +12,7 @@ export class MinecraftRunner {
     this.config = checkConfig(config);
     this.task = checkTask(task);
     this.save = save;
-    const binding = { app: config.app, body: config.body, owner: config.owner, state: config.state, query: config.query ?? null, operations: config.operations };
+    const binding = { app: config.app, body: config.body, owner: config.owner, state: config.state, query: config.query ?? null, ...(config.survival ? { survival: config.survival } : {}), operations: config.operations };
     this.state = snapshot ? structuredClone(snapshot) : { task: this.task, binding, mem: {}, sequence: 0, last: null, status: 'running' };
     if (JSON.stringify(this.state.task) !== JSON.stringify(this.task)) throw new Error('checkpoint task does not match command');
     if (JSON.stringify(this.state.binding) !== JSON.stringify(binding)) throw new Error('checkpoint app/body/owner/capability binding changed; reconcile instead of resuming');
@@ -35,11 +38,24 @@ export class MinecraftRunner {
         queries[what] = result.evidence;
       }
     }
-    return normalize(state, queries, { ...this.config, task: this.task, last: this.state.last, sequence: ++this.state.sequence });
+    const obs = normalize(state, queries, { ...this.config, task: this.task, last: this.state.last, sequence: ++this.state.sequence });
+    if (this.config.survival) {
+      capability(app, 'pull', this.config.survival, stateArgs);
+      const extra = await this.io.pull(this.config.survival, stateArgs, this.config.app);
+      validate(extra, survivalStateSchema);
+      if (extra.body !== this.config.body) throw new Error('survival state belongs to another body');
+      for (const k of ['food', 'light', 'sky']) if (extra[k] !== undefined) obs.own[k] = extra[k];
+      if (extra.daylight !== undefined) obs.time = { isDay: extra.daylight };
+    }
+    return obs;
   }
   async tick() {
     if (this.state.status !== 'running') return this.result();
     try {
+      if (wave2Requirements[this.task.skill]) {
+        const availability = skillAvailability(this.task.skill, { registry: await this.io.registry(this.config.app), config: this.config, params: this.task.params });
+        if (!availability.supported) throw new Error(availability.reason);
+      }
       const obs = await this.observe(); // Always a fresh pull after an act; no buffered pre-act state.
       if (obs.bodyTask !== null) throw new Error('body busy: do not adopt another running action');
       const output = skills[this.task.skill].policy(obs, this.state.mem) || {};
@@ -54,7 +70,8 @@ export class MinecraftRunner {
         await this.checkpoint();
         let receipt;
         try {
-          receipt = validateReceipt(await this.io.act(name, payload, this.config.app), op, payload);
+          const raw = await this.io.act(name, payload, this.config.app);
+          receipt = OPTIONAL_OPERATIONS.includes(op) ? validateOptionalReceipt(raw, op, payload) : validateReceipt(raw, op, payload);
         } catch (error) {
           this.state.status = 'outcome_unknown';
           this.state.error = `outcome unknown: ${error.message}; inspect body state before any new task`;

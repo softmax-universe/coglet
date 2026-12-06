@@ -2,6 +2,8 @@
 
 Adapted from softmax-universe/coworld-minecraft at 5effc0c6668f554775ab3b50255d4ef414305e9a: game-pack/skills/_toolbox.js, build-shelter.js, gather-wood.js, go-to.js, follow-friend.js, unstick.js, scout-stash.js; bot/sdk/controller.js and bot/skills/skill-recall.js. Changed to standard ESM imports, namespaced CraftMax resources, bounded integer actions, evidence-based completion, explicit storage coordinates and registration-bound AIDE 2 execution. No Mineflayer code or dependencies are included.
 
+Wave 2 additionally adapts craft-tools.js, mine-stone.js, mine-iron.js, mine-down-safely.js, delve.js, tech-tree.js, prepare-for-night.js, eat-when-hungry.js, get-food.js, fight-hostile.js, flee-and-return.js and guard-friend.js plus seal_lava.js from that same source revision. Shared recipe, food, staged progression, retreat and liquid-cover ideas are rewritten over the registration-gated terminal-act boundary. The optional survival profile is a locally documented offline simulation, not an upstream CraftMax schema snapshot. No injected game-data chunks, generated source concatenation or Mineflayer implementation is bundled.
+
 The provenance and MIT license texts below are retained from the upstream notices. References to bot files describe upstream provenance, not additional files bundled here.
 
 ## Mindcraft (ported)

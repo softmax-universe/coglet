@@ -9,6 +9,7 @@ import { promisify } from 'node:util';
 import { AideCLI } from '../aide-cli.mjs';
 import { runPolicy, atomicJSON } from '../policy.mjs';
 import { config, FixtureAide } from './fixture.mjs';
+import { fullConfig } from './survival-fixture.mjs';
 const exec = promisify(execFile);
 const fake = fileURLToPath(new URL('./fake-aide.mjs', import.meta.url));
 const policy = fileURLToPath(new URL('../policy.mjs', import.meta.url));
@@ -41,6 +42,23 @@ test('actual daemon entrypoint runs subscribe/pull/act/chat via spawned aide CLI
   const after = (await readFile(join(setup.dir, 'trace.jsonl'), 'utf8')).trim().split('\n').map(JSON.parse);
   assert.equal(after.filter(t => t.verb === 'act').length, 1);
   assert.equal(JSON.parse(await readFile(join(setup.data, 'tasks', 'cli.json'))).status, 'done');
+});
+
+test('survival phrase runs through actual daemon, fresh optional sensor and terminal act CLI', async t => {
+  const setup = await setupCLI(t, { id: 'survival-cli', text: 'eat', requester: config.owner });
+  await writeFile(join(setup.dir, 'config.json'), JSON.stringify({ ...fullConfig, intervalMs: 1 }));
+  const env = { ...setup.env, MC_FIXTURE_SURVIVAL: 'yes' };
+  const first = await exec(process.execPath, setup.args, { env, timeout: 30000 });
+  assert.equal(JSON.parse(first.stdout).done, true);
+  const trace = (await readFile(join(setup.dir, 'trace.jsonl'), 'utf8')).trim().split('\n').map(JSON.parse);
+  assert.ok(trace.some(c => c.verb === 'pull' && c.args[0] === 'fixture_survival'));
+  const acts = trace.filter(c => c.verb === 'act');
+  assert.equal(acts.length, 1); assert.equal(acts[0].args[0], 'fixture_eat');
+  assert.deepEqual(acts[0].payload.args, { item: 'minecraft:bread' });
+  assert.equal(JSON.parse(await readFile(join(setup.dir, 'world.json'))).food, 16);
+  await exec(process.execPath, setup.args, { env, timeout: 30000 });
+  const after = (await readFile(join(setup.dir, 'trace.jsonl'), 'utf8')).trim().split('\n').map(JSON.parse);
+  assert.equal(after.filter(c => c.verb === 'act').length, 1);
 });
 
 test('lost CLI receipt persists unknown outcome and blocks even a different task after restart', async t => {
