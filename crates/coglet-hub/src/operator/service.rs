@@ -16,7 +16,9 @@ use std::{
     sync::{Arc, Mutex},
 };
 mod observe;
+pub(crate) mod sender;
 pub use observe::{ObservationMapping, ObservationPolicy};
+pub use sender::{SenderMapping, SenderPolicy};
 type Observers = BTreeMap<String, tokio::sync::watch::Sender<Value>>;
 type ObservationObservers = BTreeMap<String, tokio::sync::watch::Sender<bool>>;
 
@@ -175,6 +177,7 @@ pub use current_session::CurrentSession;
 
 pub struct Service {
     kernel: Kernel,
+    sender_policy: tokio::sync::Mutex<Option<Arc<SenderPolicy>>>,
     provisioning: Option<Provisioning>,
     executor: Option<Executor>,
     sessions: Arc<Mutex<BTreeMap<String, (u64, Session)>>>,
@@ -193,6 +196,7 @@ impl Service {
         provisioning.validate(service_uid)?;
         Ok(Self {
             kernel,
+            sender_policy: tokio::sync::Mutex::new(None),
             provisioning: Some(provisioning),
             executor: None,
             sessions: Arc::new(Mutex::new(BTreeMap::new())),
@@ -210,6 +214,7 @@ impl Service {
     pub fn unprovisioned(kernel: Kernel) -> Self {
         Self {
             kernel,
+            sender_policy: tokio::sync::Mutex::new(None),
             provisioning: None,
             executor: None,
             sessions: Arc::new(Mutex::new(BTreeMap::new())),
