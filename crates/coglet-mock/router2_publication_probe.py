@@ -12,7 +12,7 @@ def verify_trace(text, root, case):
         raise ValueError("unknown refusal probe case")
     lines = text.splitlines()
     begin = [i for i, line in enumerate(lines)
-             if f'"{root}/operator-ready"' in line and "O_WRONLY" in line
+             if f'"{root}/operator-ready.pending"' in line and "O_WRONLY" in line
              and re.search(r"= [0-9]+", line)]
     end = [i for i, line in enumerate(lines)
            if f'"{root}/operator-request.json"' in line and "O_RDONLY" in line

@@ -414,12 +414,19 @@ async fn exercise(implementation: &str) {
         // Test-only bridge forwards local-1 frames unchanged. Qualification
         // remains in independent receiving Store/device oracles after EOF.
         std::fs::write(
-            root.path().join("operator-ready"),
+            root.path().join("operator-ready.pending"),
             router
                 .state_path()
                 .join("operator.sock")
                 .as_os_str()
                 .as_encoded_bytes(),
+        )
+        .unwrap();
+        // Existence is the bridge's readiness signal: publish fully written
+        // contents atomically, never an empty/truncated socket pathname.
+        std::fs::rename(
+            root.path().join("operator-ready.pending"),
+            root.path().join("operator-ready"),
         )
         .unwrap();
         tokio::time::timeout(Duration::from_secs(150), async {

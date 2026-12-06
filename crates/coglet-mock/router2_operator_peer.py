@@ -13,6 +13,7 @@ import shutil
 import signal
 import socket
 import struct
+import stat
 import subprocess
 import sys
 import tempfile
@@ -69,6 +70,22 @@ def bridge(reader, writer, path, root):
     (root / "operator-eof").touch()
 
 
+def wait_ready(child, root, timeout=15):
+    deadline = time.monotonic() + timeout
+    ready = root / "operator-ready"
+    while not ready.exists():
+        if child.poll() is not None:
+            raise RuntimeError("fixture exited before real operator readiness")
+        if time.monotonic() >= deadline:
+            raise TimeoutError("real operator readiness")
+        time.sleep(.01)
+    contents = ready.read_text()
+    path = Path(contents)
+    if not contents or not path.is_absolute() or not stat.S_ISSOCK(path.stat().st_mode):
+        raise ValueError("invalid atomically published operator socket path")
+    return path
+
+
 def interrupted(signum, _frame):
     # Harness cancellation must retire the tracer AND real receiver process.
     raise SystemExit(128 + signum)
@@ -107,16 +124,9 @@ def main():
                 env={**os.environ, "COGLET_ROUTER2_INSTALLED_CHILD": test,
                      "COGLET_ROUTER2_INSTALLED_ROOT": str(root),
                      "COGLET_ROUTER2_OPERATOR_WIRE": "1"}, stdout=log, stderr=log, start_new_session=True)
-            deadline = time.monotonic() + 15
-            ready = root / "operator-ready"
-            while not ready.exists():
-                if child.poll() is not None:
-                    raise RuntimeError("fixture exited before real operator readiness")
-                if time.monotonic() >= deadline:
-                    raise TimeoutError("real operator readiness")
-                time.sleep(.01)
+            path = wait_ready(child, root)
             print("COGLET_OPERATOR_READY", file=sys.stderr, flush=True)
-            bridge(sys.stdin.buffer, sys.stdout.buffer, Path(ready.read_text()), root)
+            bridge(sys.stdin.buffer, sys.stdout.buffer, path, root)
             status = child.wait(timeout=30)
             output = (root / "child.log").read_text()
             if status or f"test {test} ... ok" not in output.splitlines():

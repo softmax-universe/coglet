@@ -70,10 +70,63 @@ class OperatorBridgeTests(unittest.TestCase):
                 self.assertFalse((root / "operator-eof").exists())
 
 
+class ReadinessTests(unittest.TestCase):
+    def test_delayed_writer_is_invisible_until_atomic_publication(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            path = root / "operator.sock"
+            pending = root / "operator-ready.pending"
+            pending.write_text("")  # Deterministically hold the old bad interleaving.
+            waiting = threading.Event()
+            class Child:
+                def poll(self):
+                    waiting.set()
+                    return None
+            result = []
+            with socket.socket(socket.AF_UNIX, socket.SOCK_STREAM) as server:
+                server.bind(str(path))
+                thread = threading.Thread(target=lambda: result.append(peer.wait_ready(Child(), root, 2)))
+                thread.start()
+                self.assertTrue(waiting.wait(1))
+                self.assertTrue(thread.is_alive())
+                self.assertFalse((root / "operator-ready").exists())
+                pending.write_text(str(path))
+                pending.replace(root / "operator-ready")
+                thread.join(timeout=2)
+                self.assertFalse(thread.is_alive())
+                self.assertEqual(result, [path])
+
+    def test_invalid_marker_never_becomes_relative_connect(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            class Child:
+                def poll(self):
+                    return None
+            regular = root / "not-socket"
+            regular.touch()
+            for text in ("", ".", str(regular)):
+                (root / "operator-ready").write_text(text)
+                with self.subTest(text=text), self.assertRaises(ValueError):
+                    peer.wait_ready(Child(), root)
+
+    def test_missing_readiness_requires_live_child_and_bounded_wait(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            class Child:
+                def poll(self):
+                    return 1
+            with self.assertRaises(RuntimeError):
+                peer.wait_ready(Child(), Path(tmp))
+            class LiveChild:
+                def poll(self):
+                    return None
+            with self.assertRaises(TimeoutError):
+                peer.wait_ready(LiveChild(), Path(tmp), 0)
+
+
 class ProbeParserTests(unittest.TestCase):
     # Parser controls only; actual syscall traces are required by the live lane.
     ROOT = "/owned/fixture"
-    BEGIN = '10 openat(AT_FDCWD, "/owned/fixture/operator-ready", O_WRONLY|O_CREAT, 0666) = 8</owned/fixture/operator-ready>'
+    BEGIN = '10 openat(AT_FDCWD, "/owned/fixture/operator-ready.pending", O_WRONLY|O_CREAT, 0666) = 8</owned/fixture/operator-ready.pending>'
     END = '10 openat(AT_FDCWD, "/owned/fixture/operator-request.json", O_RDONLY|O_CLOEXEC) = 8</owned/fixture/operator-request.json>'
     OPENS = ['11 openat(5</owned/fixture/source>, "guest.wat", O_RDONLY|O_NOFOLLOW|O_CLOEXEC) = 6</owned/fixture/source/guest.wat>',
              '11 openat(5</owned/fixture/source>, "manifest.json", O_RDONLY|O_NOFOLLOW|O_CLOEXEC) = 6</owned/fixture/source/manifest.json>']
