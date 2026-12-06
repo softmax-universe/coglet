@@ -133,7 +133,14 @@ by eleven independent controls:
   signature under the target key. Target-signed setup and same-link canonical
   read are positive controls. These require exact correlated nonretryable
   invalid_argument and EOF at receiving Session install-envelope validation;
-  they are not mislabelled runtime grant or patch-signature refusals.
+  they are not mislabelled runtime grant or patch-signature refusals. Each also
+  sends an extra-field malformed envelope, requiring actual code-1 reset with
+  no bytes, no handler callback, and the same no-effect custody checks. A
+  schema-valid bad proof also must not invoke the receiver handler. Initial live
+  execution exposed Session treating such bad proofs as malformed resets;
+  Session now classifies only closed schema-valid install proof failures into
+  the existing bounded correlated invalid_argument refusal path. Unknown fields
+  and malformed signature shape retain reset1; no authorization is added.
 - `patch-{coglet-signer,foreign-signer}`: after genuine router-signed staging,
   a higher-generation patch has a mathematically valid signature under the
   coglet key or an unrelated key, over the exact frozen manage.patch preimage.
