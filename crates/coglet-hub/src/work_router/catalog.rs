@@ -104,7 +104,9 @@ fn artifact(raw: &[u8], b: &WorkCatalogBinding) -> Result<String> {
     let legacy: Value = serde_json::from_slice(include_bytes!(
         "../../../../spec/catalogs/intent.catalog.v1.json"
     ))?;
-    for key in ["namespace", "entries", "operations"] {
+    coglet_runtime::TrustedExtensionCatalog::from_pinned_bytes(raw, &b.pin)
+        .map_err(|_| Error::Invalid)?;
+    for key in ["version", "namespace", "entries", "operations", "schemas"] {
         if v.get(key) != legacy.get(key) {
             return Err(Error::Invalid);
         }
@@ -217,18 +219,19 @@ fn authorize(tx: &Transaction<'_>, pin: &WitnessPin, now: Option<u64>) -> Result
 }
 pub(super) fn check_authority(
     tx: &Transaction<'_>,
-    pin: &WitnessPin,
+    link: &WorkLink,
     now: Option<u64>,
 ) -> Result<()> {
-    let mut q = tx.prepare("SELECT c.link FROM work_catalog_bindings c JOIN work_router_links l ON c.link=l.link WHERE l.witness_digest=?1")?;
-    let ids = q
-        .query_map([pin.digest()?], |r| r.get::<_, String>(0))?
-        .collect::<std::result::Result<Vec<_>, _>>()?;
-    for id in ids {
-        let link = load_link(tx, &id)?;
-        let s = saved(tx, &id)?.ok_or(Error::Denied)?;
+    let id = link.id()?;
+    let pin = &link.witness;
+    if let Some(s) = saved(tx, &id)? {
+        if load_link(tx, &id)? != *link {
+            return Err(Error::Denied);
+        }
         if link.witness != *pin
             || s.consumer != *pin
+            || s.consumer.method != "hub.inbox"
+            || s.registrar == s.consumer
             || link.private.is_some()
             || s.registrar.method != "manage.write"
             || s.registrar.target != pin.target
@@ -263,6 +266,8 @@ impl Store {
             || r.hub != link.witness.hub
             || r.device != link.witness.device
             || c != link.witness
+            || c.method != "hub.inbox"
+            || r == c
         {
             return Err(Error::Denied);
         }

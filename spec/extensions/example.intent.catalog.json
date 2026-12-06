@@ -769,8 +769,12 @@
           "name": "catalog",
           "optional": false,
           "type": {
-            "name": "intent-text",
-            "op": "ref"
+            "op": "intersection",
+            "items": [
+              { "op": "primitive", "name": "tstr" },
+              { "op": "size", "min": 64, "max": 64 },
+              { "op": "regexp", "pattern": "^[0-9a-f]{64}" }
+            ]
           }
         }
       ],

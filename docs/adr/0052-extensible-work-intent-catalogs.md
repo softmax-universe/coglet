@@ -25,8 +25,9 @@ link's runtime. This ADR adds a trusted-local use of that configuration authorit
 it does NOT extend the frozen `manage.write` wire request or expose registration
 to a remote file writer. The registrar Witness and the registered runtime
 consumer Witness are supplied separately. The consumer must equal the already
-pinned WorkLink Witness and hold its OWN current grant and actor/ticket scope;
-registrar authority never substitutes for consumption authority. Both exact pins
+pinned WorkLink Witness and hold its OWN current `hub.inbox` grant and actor/ticket scope;
+registrar authority never substitutes for consumption authority. The `manage.write`
+configuration Witness cannot also serve as the consumer. Both exact pins
 are retained and re-intersected with current Authority at execution, dispatch
 (including actual transport polls), completion and report disclosure boundaries.
 Shape validation grants no configuration, execution, provider disclosure or
@@ -41,8 +42,9 @@ Unknown pins/kinds, mismatched scope, extra envelope fields, invalid tuple,
 profile violations and request bytes over 8192 fail closed before admission.
 
 Catalogs use the existing catalog JSON/IR format and five intent operations.
-Namespace, entries, operations and every legacy rule except `intent-request`
-are unchanged. `intent-request` and additional payload rules may be supplied;
+Version, namespace, schema URI mappings, entries, operations and every legacy rule except `intent-request`
+are unchanged. The complete artifact must pass the same runtime catalog loader
+before persistence. `intent-request` and additional payload rules may be supplied;
 all references must exist, be acyclic and satisfy finite expansion bounds.
 Raw bytes are limited to 64 KiB, rules to 256, expansion to depth 64 / 8192 nodes
 per rule. The built-in common tuple is checked independently of supplied rules.

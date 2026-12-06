@@ -169,6 +169,75 @@ async fn intent_catalog_contract_tests_registration_is_digest_pinned_and_grant_g
     e.close().await;
 }
 #[tokio::test]
+async fn intent_catalog_contract_tests_reject_configuration_witness_as_consumer() {
+    let e = Env::with_catalog(false, true).await;
+    let registrar = e.a.registrar.as_ref().unwrap();
+    let mut link = e.link_a.clone();
+    link.witness = WitnessPin::of(registrar);
+    link.remote_router = format!("hub:{}", SecretKey::generate().public());
+    e.a().work_router_pin_link(&link).unwrap();
+    assert!(
+        e.a()
+            .work_catalog_register(&link, registrar, registrar, RAW, &binding(), &NOW)
+            .is_err()
+    );
+    e.close().await;
+}
+#[tokio::test]
+async fn intent_catalog_contract_tests_full_artifact_and_schema_mapping_validation() {
+    let e = Env::with_catalog(false, true).await;
+    for mutation in 0..4 {
+        let mut cat: Value = serde_json::from_slice(RAW).unwrap();
+        match mutation {
+            0 => cat["version"] = json!(999),
+            1 => {
+                let schemas = cat["schemas"].as_object_mut().unwrap();
+                let report = schemas
+                    .keys()
+                    .find(|k| k.contains("report"))
+                    .unwrap()
+                    .clone();
+                schemas.insert(report, json!("intent-empty"));
+            }
+            2 => cat["unexpected"] = json!(true),
+            _ => cat["rules"]["unused-invalid"] = json!({"op":"not-an-ir-op"}),
+        }
+        let raw = serde_json::to_vec(&cat).unwrap();
+        let mut b = binding();
+        b.pin = hex::encode(Sha256::digest(&raw));
+        assert!(
+            e.a()
+                .work_catalog_register(
+                    &e.link_a,
+                    e.a.registrar.as_ref().unwrap(),
+                    &e.a.witness,
+                    &raw,
+                    &b,
+                    &NOW
+                )
+                .is_err(),
+            "mutation {mutation}"
+        );
+    }
+    // Failed validation must not permanently occupy the immutable link.
+    register(&e);
+    e.close().await;
+}
+#[tokio::test]
+async fn intent_catalog_contract_tests_revoked_sibling_does_not_poison_legacy_link() {
+    let e = Env::with_catalog(false, true).await;
+    register(&e);
+    e.a().work_router_revoke_link(&e.link_a).unwrap();
+    let mut legacy = e.link_a.clone();
+    legacy.remote_router = format!("hub:{}", SecretKey::generate().public());
+    e.a().work_router_pin_link(&legacy).unwrap();
+    let r = e.request("c6", 1_000_000);
+    e.a()
+        .work_router_admit_request(&e.a.witness, &r, &NOW)
+        .unwrap();
+    e.close().await;
+}
+#[tokio::test]
 async fn intent_work_admission_tests_unknown_kind_body_target_and_schema_fail_closed() {
     let e = Env::with_catalog(false, true).await;
     let r = request(&e, "c1");

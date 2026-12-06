@@ -427,8 +427,19 @@ fn check_witness(
         w.delegation_generation,
         now_unix,
     )?;
-    catalog::check_authority(tx, pin, now_unix)?;
     Ok(())
+}
+// Recheck registration only for the exact link in use, never sibling links
+// sharing a runtime Witness (revocation is link-local).
+fn check_link_witness(
+    tx: &Transaction<'_>,
+    link: &WorkLink,
+    supplied: Option<&Witness>,
+    now_unix: Option<u64>,
+) -> Result<()> {
+    check_witness(tx, &link.witness, supplied, now_unix)?;
+    let now_unix = Some(crate::memory_boundary::clock(tx, now_unix)?);
+    catalog::check_authority(tx, link, now_unix)
 }
 fn guard_item(tx: &Transaction<'_>, role: WorkRole, request: &str) -> Result<(Item, WorkLink)> {
     let item = load_item(tx, role, request)?.ok_or(Error::Denied)?;
@@ -785,7 +796,7 @@ impl Store {
                 .db
                 .transaction_with_behavior(TransactionBehavior::Immediate)?;
             let (item, link) = guard_item(&tx, WorkRole::Origin, request)?;
-            check_witness(&tx, &link.witness, Some(w), now.unix_s)?;
+            check_link_witness(&tx, &link, Some(w), now.unix_s)?;
             (item, link)
         };
         if item.terminal.is_none() {
@@ -803,7 +814,7 @@ impl Store {
         let tx = self
             .db
             .transaction_with_behavior(TransactionBehavior::Immediate)?;
-        check_witness(&tx, &link.witness, Some(w), now.unix_s)?;
+        check_link_witness(&tx, &link, Some(w), now.unix_s)?;
         let guarded = guard(&tx)?;
         // Cancellation/acknowledgement may have committed during the external
         // peering authorization. Materialize only the CURRENT terminal bytes.
@@ -820,7 +831,7 @@ impl Store {
             {
                 return Err(Error::DeadlineExceeded);
             }
-            check_witness(&tx, &link.witness, Some(w), fresh.unix_s)?;
+            check_link_witness(&tx, &link, Some(w), fresh.unix_s)?;
             browser::check_work_readiness(&tx, WorkRole::Origin, request, &ready, &fresh)?;
             browser::check_joined(&tx, WorkRole::Origin, request, &report)?;
             if item.remote_terminal {
@@ -939,7 +950,7 @@ impl Store {
                 .db
                 .transaction_with_behavior(TransactionBehavior::Immediate)?;
             let (item, link) = guard_item(&tx, role, request)?;
-            check_witness(&tx, &link.witness, None, now.unix_s)?;
+            check_link_witness(&tx, &link, None, now.unix_s)?;
             if kind == MsgKind::Report && browser::contains(&tx, role, request)? {
                 // No public generic materialization seam may return browser
                 // report bytes without current joined runtime publication custody.
@@ -1010,7 +1021,7 @@ impl Store {
                 .db
                 .transaction_with_behavior(TransactionBehavior::Immediate)?;
             let (item, link2) = guard_item(&tx, role, request)?;
-            check_witness(&tx, &link2.witness, None, now.unix_s)?;
+            check_link_witness(&tx, &link2, None, now.unix_s)?;
             let fenced = match kind {
                 MsgKind::Request => item.state == "admitted" && !item.cancel,
                 MsgKind::Cancel => {
@@ -1113,7 +1124,7 @@ impl Store {
             if kind == MsgKind::Report && browser::guard(&tx, role, request)? {
                 return Err(Error::Unavailable);
             }
-            check_witness(&tx, &link.witness, None, now.unix_s)?;
+            check_link_witness(&tx, &link, None, now.unix_s)?;
             let corr = match kind {
                 MsgKind::Request => request.to_owned(),
                 k => derived_corr(k.as_str(), request),
@@ -1182,7 +1193,7 @@ impl Store {
         // The checks can be expensive. Sample again after all SQL work and
         // refuse elapsed authority/deadline before the actual transport poll.
         let fresh = clock();
-        check_witness(&tx, &link.witness, None, fresh.unix_s)?;
+        check_link_witness(&tx, &link, None, fresh.unix_s)?;
         if kind != MsgKind::Report && fresh.logical_us.ok_or(Error::DeadlineExceeded)? >= deadline {
             return Err(Error::DeadlineExceeded);
         }
@@ -1519,7 +1530,7 @@ impl Store {
             let readiness = browser_current.as_mut().ok_or(Error::Unavailable)?()?;
             browser::check_readiness(&tx, WorkRole::Executor, request, &readiness, &now)?;
         }
-        check_witness(&tx, &link.witness, consumer, now.unix_s)?;
+        check_link_witness(&tx, &link, consumer, now.unix_s)?;
         crate::peering::authorize_disclosure_in(
             &tx,
             &inbound_pin(&link, false),
@@ -1532,7 +1543,7 @@ impl Store {
         if fresh.unix_s < now.unix_s || fresh.logical_us < now.logical_us {
             return Err(Error::DeadlineExceeded);
         }
-        check_witness(&tx, &link.witness, consumer, fresh.unix_s)?;
+        check_link_witness(&tx, &link, consumer, fresh.unix_s)?;
         if browser_work {
             let readiness = browser_current.as_mut().ok_or(Error::Unavailable)?()?;
             browser::check_readiness(&tx, WorkRole::Executor, request, &readiness, &fresh)?;
@@ -1636,7 +1647,7 @@ fn admit_request_tx(
     };
     let link = load_link(tx, &link_id)?;
     browser::validate(tx, &link_id, "intent.request", request)?;
-    check_witness(tx, &link.witness, Some(w), now.unix_s)?;
+    check_link_witness(tx, &link, Some(w), now.unix_s)?;
     let d = digest(request)?;
     if let Some(old) = load_item(tx, WorkRole::Origin, &id)? {
         if old.digest != d || old.link != link_id {
@@ -1691,7 +1702,7 @@ fn cancel_tx(
     intent_contract::validate_payload("intent.cancel", cancel)?;
     let id = field(cancel, "request")?.to_owned();
     let (item, link) = guard_item(tx, WorkRole::Origin, &id)?;
-    check_witness(tx, &link.witness, Some(w), now.unix_s)?;
+    check_link_witness(tx, &link, Some(w), now.unix_s)?;
     let req = skeleton(&item)?;
     if tuple(&req)? != *cancel {
         return Err(Error::Denied);
@@ -1750,7 +1761,7 @@ fn complete_browser_tx(
     let id = field(report, "request")?.to_owned();
     let status = field(report, "status")?.to_owned();
     let (item, link) = guard_item(tx, WorkRole::Executor, &id)?;
-    check_witness(tx, &link.witness, Some(w), now.unix_s)?;
+    check_link_witness(tx, &link, Some(w), now.unix_s)?;
     if item.cancel && status == "succeeded" && catalog::contains(tx, &item.link)? {
         return Err(Error::Denied);
     }
