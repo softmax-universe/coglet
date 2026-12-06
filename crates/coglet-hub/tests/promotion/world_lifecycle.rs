@@ -215,6 +215,7 @@ async fn connect(
     (session, server)
 }
 async fn proof(miss_observation: bool, budget_failure: bool, restore_after_lkg: bool) {
+    let exercise_surface = !miss_observation && !restore_after_lkg;
     let rendezvous = tempfile::tempdir().unwrap();
     let ready = rendezvous.path().join("ready");
     let child_log = std::fs::File::create(rendezvous.path().join("bootstrap.log")).unwrap();
@@ -600,6 +601,9 @@ async fn proof(miss_observation: bool, budget_failure: bool, restore_after_lkg: 
         &target,
         &future_stop,
     );
+    if exercise_surface {
+        cold_surface::configure(&root, &mut config, &target);
+    }
     write(&root.join("handoff-config.json"), &config);
     daemon.launch_replacement(&mut command(&root, "B")).unwrap();
     let (session, server) = connect(&router, &kernel, &target, &actor).await;
@@ -624,6 +628,11 @@ async fn proof(miss_observation: bool, budget_failure: bool, restore_after_lkg: 
         stop.clone(),
     )
     .unwrap();
+    let mut pilot = if exercise_surface {
+        Some(cold_surface::Pilot::connect(&config, &target).await)
+    } else {
+        None
+    };
     // SAME Arc authority, SAME original Operator and live monotonic source. No
     // persisted-report import, re-evaluation, fresh clock or deadline extension.
     let begin_started = std::time::Instant::now();
@@ -659,6 +668,14 @@ async fn proof(miss_observation: bool, budget_failure: bool, restore_after_lkg: 
         router.close().await;
         return;
     }
+    // One real schema-valid event runs through the stock daemon's UID surface
+    // and native scheduler INSIDE this original window. No direct host seam,
+    // counter injection, gate rearm, repeated begin or deadline extension.
+    let surface_evidence = if let Some(pilot) = &mut pilot {
+        Some(pilot.emit_once().await)
+    } else {
+        None
+    };
     let mut cadence = tokio::time::interval(Duration::from_millis(10));
     cadence.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Skip);
     let deadline = tokio::time::Instant::now() + Duration::from_secs(5);
@@ -721,7 +738,7 @@ async fn proof(miss_observation: bool, budget_failure: bool, restore_after_lkg: 
         applied_client.attest().await.unwrap().result(),
         applied.result()
     );
-    let history = healthy_history(&db, &operation);
+    let history = healthy_history(&db, &operation, u64::from(exercise_surface));
     super::world_installed::retain_evidence(
         "gridbot-live-lkg",
         &store,
@@ -740,6 +757,9 @@ async fn proof(miss_observation: bool, budget_failure: bool, restore_after_lkg: 
             "files":files,"signed":artifact.signed}),
         );
         write(&evidence.join("history.json"), &json!(history));
+        if let Some(surface_evidence) = &surface_evidence {
+            write(&evidence.join("surface-action.json"), surface_evidence);
+        }
     }
     daemon.retire(&stop).await.unwrap();
     server.abort();
@@ -779,6 +799,8 @@ async fn proof(miss_observation: bool, budget_failure: bool, restore_after_lkg: 
         "authentic compiled Gridbot qualified retained LKG generation {generation}; original live Operator/clock across cold native receiver; one evaluation, one signature"
     );
 }
+#[path = "world_cold_surface.rs"]
+mod cold_surface;
 #[path = "world_lifecycle_history.rs"]
 mod history;
 #[path = "world_lkg_restore.rs"]

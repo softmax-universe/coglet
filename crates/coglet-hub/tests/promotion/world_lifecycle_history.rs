@@ -107,7 +107,11 @@ pub(super) fn retain_refusal(db: &rusqlite::Connection, operation: &str) {
     }
 }
 
-pub(super) fn healthy_history(db: &rusqlite::Connection, operation: &str) -> Vec<Value> {
+pub(super) fn healthy_history(
+    db: &rusqlite::Connection,
+    operation: &str,
+    expected_commits: u64,
+) -> Vec<Value> {
     let mut query = db.prepare("SELECT decision,snapshot,health FROM promotion_probation_history WHERE operation=?1 ORDER BY sequence").unwrap();
     let history: Vec<Value> = query
         .query_map([operation], |r| {
@@ -129,6 +133,7 @@ pub(super) fn healthy_history(db: &rusqlite::Connection, operation: &str) -> Vec
     let mut max_age = 0;
     let mut sequence = 0;
     let producer = &history[0]["health"]["result"]["producer_instance"];
+    let mut previous_committed = 0;
     for row in &history {
         let reducer = &row["snapshot"]["reducer"];
         let sample = &row["health"]["result"];
@@ -145,10 +150,16 @@ pub(super) fn healthy_history(db: &rusqlite::Connection, operation: &str) -> Vec
         assert!(next_sequence > sequence);
         assert_eq!(decimal(&water["sequence"]), next_sequence);
         sequence = next_sequence;
-        for field in ["attempted", "committed", "failed", "budget_exceeded"] {
+        let committed = sample["counters"]["committed"].as_u64().unwrap();
+        assert!(committed >= previous_committed && committed <= expected_commits);
+        assert_eq!(sample["counters"]["attempted"], committed);
+        assert_eq!(decimal(&water["attempted"]), committed);
+        assert_eq!(decimal(&water["committed"]), committed);
+        previous_committed = committed;
+        for field in ["failed", "budget_exceeded"] {
             assert_eq!(
                 sample["counters"][field], 0,
-                "idle native health, not workload qualification"
+                "actual native healthy observations must retain zero failures"
             );
             assert_eq!(decimal(&water[field]), 0);
         }
@@ -180,6 +191,8 @@ pub(super) fn healthy_history(db: &rusqlite::Connection, operation: &str) -> Vec
         previous = now;
     }
     assert!(previous.checked_sub(start).unwrap() >= 1000);
+    assert_eq!(history[0]["health"]["result"]["counters"]["committed"], 0);
+    assert_eq!(previous_committed, expected_commits);
     eprintln!(
         "authentic native LKG: {} current observations, max gap {max_gap}ms, max age {max_age}ms, full window {}ms",
         history.len(),
