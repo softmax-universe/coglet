@@ -96,8 +96,8 @@ export class Runner {
           e.state = 'ready'; e.retryAt = tick + Math.min(240, 6 * 2 ** Math.min(e.retries++, 6));
         } else if (native === 'builder-dead' || native === 'unit-dead') {
           e.state = 'ready'; this.paused = true;
-          this.deadBuilder = obs.builder?.id ?? null;
-          this.deadAt = tick;
+          this.deadBuilder = e.builderId ?? null;
+          this.deadAt = f.stateVersion;
         } else if (native === 'invalid-place') {
           this.blocked.add(key(e.act.target)); reroute = true;
         } else {

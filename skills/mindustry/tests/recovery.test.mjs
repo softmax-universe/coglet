@@ -101,3 +101,13 @@ test('static obstacles without a current building row cannot be declared broken 
   assert.deepEqual(r.step(advance(s, 2)).remainingIndices, [0]);
   assert.equal(r.step(advance(s, 3), [{...receipt(d), stateVersion: 3, status: 'succeeded', reasonCode: 'OK'}]).status, 'succeeded');
 });
+
+for (const native of ['builder-dead', 'unit-dead']) test(`delayed ${native} feedback does not strand an already-respawned builder`, () => {
+  const s = snapshot(), r = make([place('conveyor', {x: 2, y: 2})]), d = r.step(s).commands[0];
+  const live = advance(s, 3); live.summary.controlled = live.slice.units[0][0] = 8;
+  const recovered = r.step(live, [receipt(d, native, 2)]);
+  assert.equal(recovered.status, 'running');
+  assert.equal(recovered.commands[0].attempt, 2);
+  assert.deepEqual(recovered.remainingIndices, [0]);
+  assert.deepEqual(recovered.mem.anchor, {x: 12, y: 12, core: '12,12'});
+});
