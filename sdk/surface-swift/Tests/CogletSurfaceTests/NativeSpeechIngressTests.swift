@@ -253,7 +253,7 @@ final class NativeSpeechIngressTests: XCTestCase {
     func testKillInsideSaveCannotPublishTheFencedObservation() throws {
         let store = IngressStore(), s = try setup(store)
         let t = try s.openNativeObservationSession(owner: owner, epoch: s.grantEpoch)
-        store.beforeSave = { store.beforeSave = nil; try s.kill(reason: "test") }
+        store.beforeSave = { store.beforeSave = nil; XCTAssertThrowsError(try s.kill(reason: "test")); XCTAssertTrue(s.drain().isEmpty) }
         XCTAssertThrowsError(try s.publishObservation(t, kind: "speech.start", payload: .record([
             ("utterance", .text(id)), ("position_ms", .unsigned(0))])))
         XCTAssertTrue(s.drain().isEmpty); try s.close()

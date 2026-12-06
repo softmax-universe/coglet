@@ -155,8 +155,7 @@ public final class SurfaceSession {
     private var normalizers: [String: SpeechObservations] = [:]
     private let speechWork = SpeechWork()
     private var nativeSpeechIngress: NativeSpeechIngressReservation?
-    // Covers the WHOLE output-preparation window, including injected callbacks
-    // evaluated before emitEvent (not only persistence/enqueue itself).
+    // Covers output preparation, including callbacks before emitEvent.
     private var emittingEvent = false
     private var savingLedger = false
     private var ledgerSaveDeferred = false
@@ -493,9 +492,8 @@ public final class SurfaceSession {
         return associated
     }
 
-    /// Metadata-only association of original native ingress, NOT admission or
-    /// disclosure authority. Shares four/128 limits; refuses all reused IDs.
-    /// Only the native final writer publishes; no event is emitted here.
+    /// Metadata-only, no admission/disclosure authority or events. Shares four/128
+    /// limits, refuses reused IDs; only the native final writer publishes.
     @discardableResult
     public func associateNativeSpeechWork(_ token: NativeObservationToken, expectedEpoch: UInt64,
                                           turn: String, call: String, name: String) throws -> Bool {
@@ -713,6 +711,7 @@ public final class SurfaceSession {
             observationTokens = [:]; extensionTokens = [:]; normalizers = [:]
             try cancelPending(status: "cancelled", code: "cancelled", now: now, deliver: false)
             try saveLedger()
+            guard !savingLedger else { throw NativeSurfaceError("conflict") }
             if connected && negotiated {
                 try emit(.message("kill", .record([("reason", .text(reason)), ("correlation_id", .text(correlation()))])))
                 try emitHealth(now: now)

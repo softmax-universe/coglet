@@ -129,7 +129,10 @@ final class InstalledBrowserSurfaceStream {
     private func flush() throws {
         try validate()
         if let connection {
-            _ = try connection.emit(session: session) { try transport.flush() }
+            _ = try connection.emit(session: session) {
+                guard !mailbox.isControlClosed else { throw NativeSurfaceError("unavailable") }
+                try transport.flush()
+            }
         } else {
             // Only the public hello can be queued before negotiation/activation.
             _ = try transport.flush()
@@ -146,10 +149,8 @@ final class InstalledBrowserSurfaceStream {
         try flush()
     }
 
-    /// A bounded nonblocking wake; caller schedules subsequent wakes on the SAME
-    /// serialized owner. No Task/dispatch callback retains an autonomous writer.
-    /// Expiry is checked before SDK tick: no host grant install/renewal occurs.
-    /// Any SDK custody/epoch change is terminal, never adopted by this stream.
+    /// Bounded wake on the SAME serialized owner; no autonomous writer.
+    /// Expiry precedes tick; any custody/epoch change is terminal, never renewed.
     func pump() throws {
         do {
             try validate()
