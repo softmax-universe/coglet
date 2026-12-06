@@ -159,6 +159,25 @@ async fn native_world_factory_ceilings_refuse_without_signing_or_activation() {
     }
 }
 
+#[path = "world_receiver_revocation.rs"]
+mod receiver_revocation;
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+#[ignore = "compiled native world; real receiver delegation revoked after admission refuses before signing"]
+async fn native_world_revoked_receiver_refuses_before_signing() {
+    tokio::time::timeout(
+        Duration::from_secs(180),
+        super::exercise_mode(
+            None,
+            false,
+            false,
+            Some("gridbot-receiver-revoked-before-dispatch"),
+        ),
+    )
+    .await
+    .expect("bounded native receiver revocation");
+}
+
 #[path = "world_evidence_session.rs"]
 mod evidence_session;
 #[path = "world_factory_controls.rs"]
@@ -275,6 +294,7 @@ pub async fn exercise(
         20 => "gridbot-ticketed-activation",
         21 => "gridbot-ticket-approval-ceiling",
         22 => "gridbot-ticket-suite-ceiling",
+        23 => "gridbot-receiver-revoked-before-dispatch",
         _ if std::env::var_os(managed_restart::CHILD_ENV).is_some() => "gridbot-restart",
         _ if late_ack => "gridbot-late-ack",
         _ => world,
@@ -862,6 +882,31 @@ pub async fn exercise(
         key: executor.key.clone(),
         calls: AtomicUsize::new(0),
     });
+    if clock_fault == 23 {
+        receiver_revocation::prove(
+            kernel,
+            root,
+            fixture,
+            executor.key.public(),
+            target,
+            &operation,
+            session,
+            authority.clone(),
+            signer.clone(),
+            boundary,
+            evidence_label,
+        )
+        .await;
+        retain_evidence(
+            evidence_label,
+            &store,
+            &db,
+            &proposed,
+            None,
+            &authority.report().evidence_ref,
+        );
+        return;
+    }
     if clock_fault == 9 {
         let before_requests = boundary.requests.lock().unwrap().clone();
         approval_controls::revoke_before_dispatch(

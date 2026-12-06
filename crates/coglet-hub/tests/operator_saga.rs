@@ -300,6 +300,7 @@ async fn exercise_mode_kind(
         Some("gridbot-ticketed-activation") => 20,
         Some("gridbot-ticket-approval-ceiling") => 21,
         Some("gridbot-ticket-suite-ceiling") => 22,
+        Some("gridbot-receiver-revoked-before-dispatch") => 23,
         _ => 0,
     };
     // Private child mode provisions only the original deployment. The parent
@@ -317,6 +318,7 @@ async fn exercise_mode_kind(
         | "gridbot-human-approved"
         | "gridbot-approval-revoked-before-promote"
         | "gridbot-approval-revoked-before-dispatch"
+        | "gridbot-receiver-revoked-before-dispatch"
         | "gridbot-reviewed-code-compatibility"
         | "gridbot-durable-evidence-session"
         | "gridbot-factory-completion"
@@ -1016,7 +1018,17 @@ async fn exercise_mode_kind(
     }
     let stop = json!({"version":"local-1","operation_id":"03".repeat(16),"op":"stop","timeout_ms":30000,"params":{"device":device.to_string(),"target":target}});
     let stopped = call(&router_root, &stop).await;
-    if qualified_operator && !apply_installed {
+    let receiver_revoked = {
+        #[cfg(feature = "r3-qualification")]
+        {
+            clock_fault == 23
+        }
+        #[cfg(not(feature = "r3-qualification"))]
+        {
+            false
+        }
+    };
+    if (qualified_operator && !apply_installed) || receiver_revoked {
         // The publication/currentness control deliberately revokes the receiver
         // delegation permanently. Do not regrant it for generic fixture cleanup.
         assert_eq!(stopped["receipt"]["state"], "failed", "{stopped}");
@@ -1098,8 +1110,10 @@ async fn exercise_mode_kind(
         "status retry must retain original running observation"
     );
     // The independent original-deploy conflict controls require the original
-    // delegation; the qualified publication branch intentionally revoked it.
-    if crash.is_none() && !qualified_operator {
+    // delegation. Qualified publication and receiver-revocation controls revoke
+    // it permanently; their refusal assertions above must not regrant it merely
+    // to execute this unrelated tail. Ordinary saga cases retain all controls.
+    if crash.is_none() && !qualified_operator && !receiver_revoked {
         let db = rusqlite::Connection::open(router_root.join("kernel.db")).unwrap();
         let progress: String = db
             .query_row(
