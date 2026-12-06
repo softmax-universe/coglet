@@ -113,10 +113,11 @@ async fn retired_wal(path: &std::path::Path) -> DurableStore {
     // not a fixed sleep or a Weak upgrade; no other recovery error is retried.
     let deadline = std::time::Instant::now() + std::time::Duration::from_secs(2);
     loop {
-        match DurableStore::open(path) {
+        match DurableStore::open_completed(path) {
             Ok(store) => return store,
             Err(error)
-                if error.starts_with("WAL already owned:")
+                if error
+                    == "WAL already owned: lock acquisition failed because the operation would block"
                     && std::time::Instant::now() < deadline =>
             {
                 tokio::time::sleep(std::time::Duration::from_millis(5)).await;
@@ -385,14 +386,20 @@ async fn target_pin_composition_public_owner_session_and_original_wal() {
         .provision_private_owner(&owner, &source, kinds, BTreeSet::new())
         .await
         .unwrap_err();
-    assert!(error.contains("catalog"), "{error}");
+    assert_eq!(
+        error,
+        "original WAL origin/catalog/profile pins differ from configuration"
+    );
     drop(handler);
     drop(retired_wal(&wal).await);
     assert_eq!(std::fs::read(&wal).unwrap(), before);
     let mut wrong_profile = target_pin;
     wrong_profile.contract_profile = crate::ContractProfile::Surface02;
     let handler = open(wrong_profile);
-    assert!(handler.private_status(&owner, &source).await.is_err());
+    assert_eq!(
+        handler.private_status(&owner, &source).await.unwrap_err(),
+        "installed target contract profile mismatch"
+    );
     drop(handler);
     drop(retired_wal(&wal).await);
     assert_eq!(std::fs::read(&wal).unwrap(), before);
