@@ -16,5 +16,6 @@ export default function* triageDailyPlate(obs, mem) {
     }
   }
   const tasks = [...new Map([...rows(overdue), ...rows(today)].map(t => [t.id, t])).values()];
-  return { spoken: `${tasks.length} tasks overdue or due today: ${tasks.slice(0, 3).map(t => text(t.name)).join('; ') || 'none'}. ${rows(replies).length} replies pending.` };
+  const repliesWaiting = replies.receipt.status !== 'completed';
+  return { status: repliesWaiting ? 'partial' : 'completed', spoken: `${tasks.length} tasks overdue or due today: ${tasks.slice(0, 3).map(t => text(t.name)).join('; ') || 'none'}. ${repliesWaiting ? 'The pending-reply count is queued or unavailable.' : `${rows(replies).length} replies pending.`}` };
 }

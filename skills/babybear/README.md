@@ -113,7 +113,9 @@ Receipts retain provider state and expose `receipt.status`: pending/running mean
 scheduled; queued/suspended/push/saved means queued; absent confirmation means
 unknown. A registered `when` always means scheduled, never triggered. Push is not
 proof of display, nor is a haptic acknowledgement proof the owner felt it. The
-runner considers both `status` and `state`, with any failure or pending marker
+speech distinguishes confirmed registration from a scheduled pending/running
+setup whose registration remains unconfirmed, and queued setup from both.
+The runner considers both `status` and `state`, with any failure or pending marker
 reducing certainty. Non-completed measurement/file payloads are withheld from
 strategies, not merely hidden by the shipped health strategy's final summary.
 The runner owns final effect wording, overriding strategy claims. Email delivery
@@ -130,7 +132,9 @@ approval results can produce an approval prompt; adapter status fields cannot.
 
 - Daily plate: `request.taskChange?: {kind: 'create', fields}` or
   `{query, fields}` for updates. No delete. Reads overdue, today and pending
-  replies first. Task writes additionally require exact effects.
+  replies first. Task writes additionally require exact effects. A synchronous
+  `{items: [...]}` pending-replies result is complete; explicit pending/queued/
+  unknown receipts withhold rows and report the reply count as unavailable.
 - Find/show: `request.query`, `person`, `kind`, `from`, `to`, `display` optional.
   Defaults are whiteboard, me, image; host should normalize other search requests.
   “Thursday” resolves relative to `observation.today` (owner-local YYYY-MM-DD),

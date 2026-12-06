@@ -170,6 +170,8 @@ export function createEpisode({ surface, request, grants, call, maxSteps = 40 })
     if (tool === 'assets.get') fetchedAssets.delete(args.id);
     try { result = copy(await call(tool, copy(args))); }
     catch { refuse(writes.has(tool) ? 'outcome_unknown' : 'tool_unavailable'); }
+    if (!result || typeof result !== 'object' || Array.isArray(result) ||
+        ['ok', 'suspended'].some(key => Object.hasOwn(result, key) && typeof result[key] !== 'boolean')) refuse('invalid_result');
     if (normalizeReceipt(tool, result) === 'failed') refuse('tool_failed');
     if (discovery[tool]) {
       // A partial/pending discovery response is not an observed ID inventory.
@@ -197,9 +199,13 @@ export function createEpisode({ surface, request, grants, call, maxSteps = 40 })
       discoveries.push({ selection: { tool, args: copy(args) }, ids: [...new Set(result.items.map(item => item.id))] });
     }
     if (tool === 'assets.get' && normalizeReceipt(tool, result) === 'completed') fetchedAssets.add(args.id);
-    const status = normalizeReceipt(tool, result);
-    if (writes.has(tool)) effects.push({ tool, status });
-    if (['ios.health.read', 'eight_sleep.snapshot', 'assets.get'].includes(tool) && status !== 'completed') {
+    let status = normalizeReceipt(tool, result);
+    if (tool === 'email.pending_replies' && Array.isArray(result?.items) &&
+        !Object.hasOwn(result, 'status') && !Object.hasOwn(result, 'state') && result.suspended !== true) status = 'completed';
+    if (writes.has(tool)) effects.push({ tool, status, registered: tool === 'when' &&
+      [result?.status, result?.state].filter(state => state !== undefined).length > 0 &&
+      [result?.status, result?.state].filter(state => state !== undefined).every(state => ['registered', 'completed', 'success'].includes(state)) && status === 'scheduled' });
+    if (['ios.health.read', 'eight_sleep.snapshot', 'assets.get', 'email.pending_replies'].includes(tool) && status !== 'completed') {
       // Pending data is not a measurement or a retrieved file. Withhold stale
       // payloads even from an errant editable strategy, not just from speech.
       return freeze({ status: result?.status, state: result?.state, suspended: result?.suspended, receipt: { status } });
@@ -227,7 +233,8 @@ export function createEpisode({ surface, request, grants, call, maxSteps = 40 })
     // haptic into "you felt it", nor a pending display into "you saw it".
     if (last) {
       const spoken = last.tool === 'when' ? (last.status === 'scheduled'
-        ? 'The wrist notification is scheduled; no tap is confirmed.' : last.status === 'queued'
+        ? (last.registered ? 'The wrist notification is scheduled; no tap is confirmed.'
+          : 'The transition watch setup is scheduled; registration and any tap are unconfirmed.') : last.status === 'queued'
           ? 'The transition watch setup is queued; registration and any tap are unconfirmed.'
           : 'The transition watch setup is unconfirmed; no tap is confirmed.')
         : last.tool === 'assets.show' ? (last.status === 'completed' ? 'The asset is displayed.' : 'The display request is queued or unconfirmed.')
