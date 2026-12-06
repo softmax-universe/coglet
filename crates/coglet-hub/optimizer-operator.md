@@ -524,6 +524,15 @@ killed/reaped-child writer controls bind that observation to the actual runtime
 writer; portable APIs alone are not evidence of actual Mac execution. The world
 executor still uses the Linux-only `build::process` supervisor; its non-Linux
 path returns `Denied`. The portable lock probe does not remove that limitation.
+An actual arm64 Darwin strict-supervisor experiment reached the unreaped-leader
+custody control but failed three positive execution/resource tests: setting the
+unchanged 512 MiB `RLIMIT_AS` returned kernel `EINVAL` (22), leaving the limit
+unchanged. CPU/file-size probes alone do not establish equivalent memory bounds.
+The attempted Darwin execution path was not adopted; do not turn this into a
+permissive resource-limit fallback or count fail-closed negative tests as Mac
+native acceptance. The Linux supervisor additionally tests exact capture limits,
+EOF versus process exit, missing-stdout cleanup, descendants holding the pipe,
+and actual inherited CPU/address-space/file-size limits.
 It then uses cold native daemons, with each fresh Closed gate
 enabled only once under its own original stop obligation, to qualify healthy LKG.
 The SAME original Operator, authority, epoch and OS-domain source remain live.

@@ -1033,7 +1033,7 @@ pub async fn exercise(
         )
         .await;
     } else {
-        kernel
+        let dispatched = kernel
             .dispatch_promotion(
                 target,
                 &operation,
@@ -1041,8 +1041,48 @@ pub async fn exercise(
                 authority.clone(),
                 signer.clone(),
             )
+            .await;
+        if dispatched.is_err() {
+            // The observer may time out before its detached signer finishes.
+            // Never read SQL until that original driver has relinquished custody.
+            let quiesced = tokio::time::timeout(Duration::from_secs(2), async {
+                while Arc::strong_count(&signer) != 1 {
+                    tokio::task::yield_now().await;
+                }
+            })
             .await
-            .unwrap();
+            .is_ok();
+            if let Some(out) = std::env::var_os("COGLET_M3_EVIDENCE_DIR") {
+                let diagnostic = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+                    let out = std::path::PathBuf::from(out).join(evidence_label);
+                    std::fs::create_dir_all(&out).unwrap();
+                    let audit = if quiesced {
+                        Some(
+                            db.prepare("SELECT record FROM audit ORDER BY id")
+                                .unwrap()
+                                .query_map([], |r| r.get::<_, String>(0))
+                                .unwrap()
+                                .collect::<Result<Vec<_>, _>>()
+                                .unwrap(),
+                        )
+                    } else {
+                        None
+                    };
+                    std::fs::write(out.join("original-dispatch-refusal.json"), serde_json::to_vec(
+                    &json!({"result":format!("{dispatched:?}"), "quiesced":quiesced,
+                        "signer_calls":signer.calls.load(Ordering::SeqCst),
+                        "requests":*boundary.requests.lock().unwrap(),
+                        "receipts":*boundary.receipts.lock().unwrap(), "audit":audit,
+                        "limitation":"terminal diagnostics only; no retry or retrospective cause assigned to older failures"})).unwrap()).unwrap();
+                }));
+                if diagnostic.is_err() {
+                    eprintln!(
+                        "terminal diagnostics failed; original dispatch outcome remains {dispatched:?}"
+                    );
+                }
+            }
+        }
+        dispatched.unwrap();
     }
     assert_eq!(signer.calls.load(Ordering::SeqCst), 1);
     let artifact = store.build_artifact(uid, &operation).unwrap().unwrap();

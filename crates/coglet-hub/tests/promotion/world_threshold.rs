@@ -232,13 +232,17 @@ pub(super) async fn exercise(
     };
     // Prepare the exact installed engine and surface before the single unchanged
     // probation deadline. This is not a fresh authority or a restarted window.
-    assert!(matches!(
-        kernel
-            .begin_promotion_probation(supervisor, authority)
-            .await
-            .unwrap(),
-        SupervisionDecision::Observing
-    ));
+    let begun = kernel
+        .begin_promotion_probation(supervisor, authority)
+        .await;
+    match begun {
+        Ok(decision) => require_decision(decision, false, db, operation),
+        Err(error) => {
+            // Keep the original refusal; diagnostics never call begin a second
+            // time, sample a replacement clock, or extend the original deadline.
+            panic!("original native probation begin refused: {error:?}; operation={operation}");
+        }
+    }
     let mut journals = Vec::new();
     // First produce an actual committed no-op in this same installed generation.
     // No output grant is needed; this is a terminal event for the existing pilot.
