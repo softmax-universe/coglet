@@ -15,9 +15,14 @@ use std::{
 struct Db(PathBuf);
 impl Db {
     fn new() -> Self {
+        static NEXT: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
+        // SystemTime has coarser-than-call resolution on Darwin. Two fixtures
+        // in one test must not alias even when they have the same timestamp.
+        let sequence = NEXT.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
         let root = std::env::temp_dir().join(format!(
-            "llm-tx-{}-{}",
+            "llm-tx-{}-{}-{}",
             std::process::id(),
+            sequence,
             std::time::SystemTime::now()
                 .duration_since(std::time::UNIX_EPOCH)
                 .unwrap()
