@@ -1,0 +1,350 @@
+//! Opt-in real protected publication in the receiving router's sole Store.
+//! This is composition proof, not the neutral full hub acceptance gate or hosted
+//! paired-native replay. Never call the dev-only installed-publication helper.
+use super::*;
+use coglet_hub::{Store, build::R3Config};
+use coglet_proto::{authority::Scope, manage_patch::Patch};
+use std::{io::Write, os::unix::fs::OpenOptionsExt};
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn reference_protected_publication_native_deploy_and_retry() {
+    run_fixture(
+        "protected::reference_protected_publication_native_deploy_and_retry",
+        "reference",
+    )
+    .await;
+}
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn mock_protected_publication_native_deploy_and_retry() {
+    run_fixture(
+        "protected::mock_protected_publication_native_deploy_and_retry",
+        "mock",
+    )
+    .await;
+}
+fn pins() -> Value {
+    serde_json::from_str(include_str!("../build/qualified-ci.json")).unwrap()
+}
+pub fn profile(root: &Path, source: &str, manifest: &[u8]) -> Profile {
+    let pins = pins();
+    let mut trust: coglet_transform::TrustRoot =
+        serde_json::from_value(pins["trust"].clone()).unwrap();
+    if let Some(client) = std::env::var_os("COGLET_R3_GITHUB_CLIENT") {
+        trust.github_client = client.into();
+    }
+    // Protected configuration lives outside source; the builder receives no
+    // coglet private key. This issuer is not the router's patch signing key.
+    let issuer = ed25519_dalek::SigningKey::from_bytes(&SecretKey::generate().to_bytes());
+    let path = root.join("issuer.secret");
+    let mut file = std::fs::OpenOptions::new()
+        .write(true)
+        .create_new(true)
+        .mode(0o600)
+        .open(&path)
+        .unwrap();
+    file.write_all(&issuer.to_bytes()).unwrap();
+    drop(file);
+    let original = wat::parse_str(source).unwrap();
+    let output = coglet_transform::rewrite(&original, &coglet_transform::Pins::default())
+        .unwrap()
+        .output;
+    assert_ne!(original, output, "fixture must actually rewrite");
+    Profile::r3_wat(
+        "fixture",
+        hash(source.as_bytes()),
+        hash(manifest),
+        hash(&output),
+        R3Config {
+            trust,
+            run_id: pins["run_id"].as_u64().unwrap(),
+            run_attempt: pins["run_attempt"].as_u64().unwrap(),
+            issuer_secret_file: path,
+            issuer: hex::encode(issuer.verifying_key().as_bytes()),
+            engine_gate_sha256: pins["engine_gates"]["x86_64"].as_str().unwrap().into(),
+        },
+    )
+}
+#[allow(clippy::too_many_arguments)]
+pub async fn verify(
+    router: &Backend,
+    handler: &DeviceHandler,
+    root: &Path,
+    uid: u32,
+    deploy: &Value,
+    result: &Value,
+    observed: &LoseAck,
+    session: &Session,
+) {
+    let id = deploy["operation_id"].as_str().unwrap();
+    let target = deploy["params"]["target"].as_str().unwrap();
+    let hub = SecretKey::from_bytes(&[2; 32]).public();
+    let store = Store::open(router.state_path().join("kernel.db")).unwrap();
+    let artifact = store.build_artifact(uid, id).unwrap().unwrap();
+    let expected_audit = json!({"method":"local.build.retain","uid":uid,"operation_id":id,
+        "patch_sha256":hash(&artifact.patch),"tree":artifact.signed["revision"],"generation":1});
+    let build_audit = |s: &Store| {
+        s.audit()
+            .unwrap()
+            .into_iter()
+            .filter(|r| r["method"] == "local.build.retain" && r["operation_id"] == id)
+            .collect::<Vec<_>>()
+    };
+    assert_eq!(build_audit(&store), vec![expected_audit.clone()]);
+    let patch = Patch::decode(&artifact.patch).unwrap();
+    assert_eq!(patch.value(), &artifact.signed);
+    patch.verify(&hub.to_string(), target).unwrap();
+    assert!(artifact.signed.get("base").is_none());
+    assert_eq!(artifact.signed["generation"], 1);
+    assert_eq!(artifact.reproduction["target"]["coglet"], target);
+    assert_eq!(
+        artifact.reproduction["target"]["device"],
+        deploy["params"]["device"]
+    );
+    assert_eq!(
+        artifact.reproduction["request"]["source_tree"],
+        deploy["params"]["source_tree"]
+    );
+    assert_eq!(artifact.reproduction["request"]["profile_id"], "fixture");
+    let evidence = &artifact.reproduction["evidence"];
+    let pins = pins();
+    for field in ["run_id", "run_attempt"] {
+        assert_eq!(evidence["ci"][field], pins[field]);
+    }
+    assert_eq!(evidence["ci"]["head_sha"], pins["trust"]["head_sha"]);
+    let export = root.join("publication");
+    std::fs::create_dir(&export).unwrap();
+    let blobs = export.join("evidence");
+    std::fs::create_dir(&blobs).unwrap();
+    let mut inputs = BTreeMap::new();
+    for (name, digest) in evidence["blobs"].as_object().unwrap() {
+        let digest = digest.as_str().unwrap();
+        let bytes = store
+            .build_evidence(digest)
+            .unwrap()
+            .expect("retained public evidence");
+        assert_eq!(hash(&bytes), digest, "{name}");
+        std::fs::write(blobs.join(digest), &bytes).unwrap();
+        inputs.insert(name.clone(), bytes);
+    }
+    for (name, pin) in pins["trust"]["artifacts"].as_object().unwrap() {
+        assert_eq!(
+            hash(&inputs[&format!("artifact/{name}.zip")]),
+            pin["archive_sha256"]
+        );
+    }
+    assert_ne!(inputs["original"], inputs["rewritten"]);
+    assert_eq!(
+        inputs["source"],
+        std::fs::read(root.join("source/guest.wat")).unwrap()
+    );
+    assert_eq!(
+        evidence["gates"]["output_sha256"],
+        hash(&inputs["rewritten"])
+    );
+    assert_eq!(
+        evidence["gates"]["compute_mode"],
+        "wamr-2.4.3-fast-cumulative-v1"
+    );
+    assert_eq!(evidence["gates"]["exact_output"], true);
+    for (field, name) in [
+        ("source_tree", ""),
+        ("original_sha256", "original"),
+        ("rewritten_sha256", "rewritten"),
+        ("policy_sha256", "policy"),
+    ] {
+        if name.is_empty() {
+            assert_eq!(artifact.provenance[field], deploy["params"][field]);
+        } else {
+            assert_eq!(artifact.provenance[field], hash(&inputs[name]));
+        }
+    }
+    let manifest_digest = artifact.reproduction["evidence_manifest_sha256"]
+        .as_str()
+        .unwrap();
+    let manifest_bytes = store.build_evidence(manifest_digest).unwrap().unwrap();
+    assert_eq!(hash(&manifest_bytes), manifest_digest);
+    assert_eq!(
+        serde_json::from_slice::<Value>(&manifest_bytes).unwrap(),
+        *evidence
+    );
+    let db = rusqlite::Connection::open_with_flags(
+        router.state_path().join("kernel.db"),
+        rusqlite::OpenFlags::SQLITE_OPEN_READ_ONLY,
+    )
+    .unwrap();
+    let progress: String = db
+        .query_row(
+            "SELECT progress FROM operator_sagas WHERE uid=?1 AND id=?2",
+            rusqlite::params![uid, id],
+            |r| r.get(0),
+        )
+        .unwrap();
+    let progress: Value = serde_json::from_str(&progress).unwrap();
+    let children = progress["children"].as_array().unwrap();
+    assert_eq!(
+        children
+            .iter()
+            .map(|c| c["method"].as_str().unwrap())
+            .collect::<Vec<_>>(),
+        [
+            "hub.status",
+            "manage.patch",
+            "hub.install",
+            "hub.start",
+            "hub.status"
+        ]
+    );
+    let operation = children[1]["correlation_id"].as_str().unwrap();
+    for (index, suffix) in ["preflight", "patch", "install", "start", "running"]
+        .iter()
+        .enumerate()
+    {
+        let digest = Sha256::digest(format!("local-1/saga/{uid}/{id}/{suffix}"));
+        assert_eq!(
+            children[index]["correlation_id"],
+            hex::encode(&digest[..16])
+        );
+        assert_eq!(children[index]["target"], target);
+        assert_eq!(
+            children[index]["context"],
+            json!({"actor":format!("hub:{hub}")})
+        );
+        assert_eq!(progress["attempted"][index], true);
+        assert_eq!(progress["outcomes"][index]["state"], "applied");
+    }
+    assert_eq!(progress["outcomes"][4]["observation"]["state"], "running");
+    assert_eq!(
+        progress["outcomes"][4]["observation"]["live_tree"],
+        artifact.signed["revision"]
+    );
+    assert_eq!(children[1]["params"]["sha256"], hash(&artifact.patch));
+    assert_eq!(children[1]["params"]["size"], artifact.patch.len());
+    assert_eq!(
+        children[2]["params"]["initial"],
+        artifact.signed["revision"]
+    );
+    assert_eq!(
+        *observed.patches.lock().unwrap(),
+        vec![operation.to_owned()]
+    );
+    // Independent read-only receiving-device custody: exact signed transfer
+    // bytes, not just an observer of the outbound request envelope.
+    let device_db = rusqlite::Connection::open_with_flags(
+        root.join("device.db"),
+        rusqlite::OpenFlags::SQLITE_OPEN_READ_ONLY,
+    )
+    .unwrap();
+    let (request, bytes, receipt): (String, Vec<u8>, String) = device_db.query_row("SELECT request,patch,receipt FROM proto_patch_operations WHERE peer=?1 AND operation_id=?2 AND target=?3", rusqlite::params![hub.to_string(),operation,target], |r| Ok((r.get(0)?,r.get(1)?,r.get(2)?))).unwrap();
+    assert_eq!(bytes, artifact.patch);
+    assert_eq!(
+        serde_json::from_str::<Value>(&request).unwrap(),
+        children[1]
+    );
+    assert_eq!(
+        serde_json::from_str::<Value>(&receipt).unwrap()["state"],
+        "applied"
+    );
+    let basis = handler
+        .installed_patch_basis(
+            target,
+            &Scope {
+                actor: format!("hub:{hub}"),
+                ticket: None,
+            },
+        )
+        .await
+        .unwrap();
+    assert_eq!(basis.tree(), artifact.signed["revision"].as_str().unwrap());
+    assert_eq!(basis.applied_generation(), 1);
+    assert_eq!(basis.router(), hub.to_string());
+    assert_eq!(basis.device(), deploy["params"]["device"].as_str().unwrap());
+    assert_eq!(basis.target(), target);
+    assert_eq!(basis.applied()["code"]["operation_id"], operation);
+    assert_eq!(basis.applied()["code"]["patch"], artifact.signed);
+    let prepared = patch
+        .prepare(
+            &hub.to_string(),
+            target,
+            &BTreeMap::new(),
+            None,
+            0,
+            |files| coglet_proto::manage_code::validate_code(files, 64 * 1024 * 1024),
+        )
+        .unwrap();
+    assert_eq!(basis.files(), prepared.files());
+    assert_eq!(
+        basis.files()["bin/step.wasm"],
+        hex::encode(&inputs["rewritten"])
+    );
+    assert_eq!(
+        basis.files()["build/evidence.json"],
+        hex::encode(&manifest_bytes)
+    );
+    let status = session.request(json!({"method":"hub.status","target":target,"timeout_ms":2000,"correlation_id":"ac".repeat(16),"params":{},"context":{"actor":format!("hub:{hub}")}})).await.unwrap();
+    assert_eq!(status["result"]["state"], "running", "{status}");
+    assert_eq!(status["result"]["generation"], 1);
+    assert_eq!(status["result"]["live_tree"], artifact.signed["revision"]);
+    // A same-ID terminal retry cannot require rebuilding or fresh issuer access.
+    std::fs::rename(root.join("source"), root.join("source-retired")).unwrap();
+    std::fs::remove_file(root.join("issuer.secret")).unwrap();
+    let retry = call(router.state_path(), deploy).await;
+    assert_eq!(&retry, result);
+    assert_eq!(
+        Store::open(router.state_path().join("kernel.db"))
+            .unwrap()
+            .build_artifact(uid, id)
+            .unwrap()
+            .unwrap(),
+        artifact
+    );
+    assert_eq!(
+        build_audit(&Store::open(router.state_path().join("kernel.db")).unwrap()),
+        vec![expected_audit]
+    );
+    assert_eq!(
+        *observed.patches.lock().unwrap(),
+        vec![operation.to_owned()]
+    );
+    std::fs::write(
+        export.join("publication.json"),
+        serde_json::to_vec(&artifact).unwrap(),
+    )
+    .unwrap();
+    std::fs::write(export.join("publication.patch"), &artifact.patch).unwrap();
+    std::fs::write(
+        export.join("saga.json"),
+        serde_json::to_vec(&progress).unwrap(),
+    )
+    .unwrap();
+    std::fs::write(
+        export.join("status.json"),
+        serde_json::to_vec(&status).unwrap(),
+    )
+    .unwrap();
+    std::fs::write(
+        export.join("receipt.json"),
+        serde_json::to_vec(result).unwrap(),
+    )
+    .unwrap();
+    // Optional caller-owned evidence directory retains only public artifacts,
+    // never private router/coglet/issuer keys or protected configuration.
+    if let Some(out) = std::env::var_os("COGLET_ROUTER2_PUBLICATION_DIR") {
+        let out = std::path::PathBuf::from(out).join(if matches!(router, Backend::Reference(_)) {
+            "reference"
+        } else {
+            "mock"
+        });
+        std::fs::create_dir_all(&out).unwrap();
+        for entry in std::fs::read_dir(&export).unwrap() {
+            let entry = entry.unwrap();
+            if entry.file_type().unwrap().is_file() {
+                std::fs::copy(entry.path(), out.join(entry.file_name())).unwrap();
+            }
+        }
+        std::fs::create_dir(out.join("evidence")).unwrap();
+        for entry in std::fs::read_dir(blobs).unwrap() {
+            let entry = entry.unwrap();
+            std::fs::copy(entry.path(), out.join("evidence").join(entry.file_name())).unwrap();
+        }
+    }
+}

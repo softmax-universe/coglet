@@ -1,0 +1,124 @@
+#!/usr/bin/env python3
+"""Test-only CBOR diagnostic bridge to the actual local-1 Unix operator.
+
+This does not implement publication or return fixture replies. The selected Rust
+fixture owns the real listener, protected builder, native receiver, and durable
+post-EOF oracles. A successful terminal reply alone is insufficient: child exit
+and its exact named test PASS are mandatory. No request IDs/identities are remapped.
+"""
+import json
+import os
+from pathlib import Path
+import shutil
+import socket
+import struct
+import subprocess
+import sys
+import tempfile
+import time
+
+ROOT = Path(__file__).resolve().parents[2]
+sys.path.insert(0, str(ROOT / "conformance"))
+from wire import decode, encode
+
+
+def read_exact(stream, count):
+    chunks = bytearray()
+    while len(chunks) < count:
+        data = stream.read(count - len(chunks))
+        if not data:
+            raise EOFError("truncated operator bridge frame")
+        chunks.extend(data)
+    return bytes(chunks)
+
+
+def bridge(reader, writer, path, root):
+    prefix = reader.read(4)
+    if not prefix:
+        raise EOFError("deployment request required")
+    prefix += read_exact(reader, 4 - len(prefix))
+    length = struct.unpack(">I", prefix)[0]
+    if not 1 <= length <= 1_048_576:
+        raise ValueError("operator bridge frame size")
+    request = decode(read_exact(reader, length))
+    payload = json.dumps(request, separators=(",", ":")).encode()
+    if len(payload) > 1_048_576:
+        raise ValueError("operator JSON size")
+    with socket.socket(socket.AF_UNIX, socket.SOCK_STREAM) as connection:
+        connection.settimeout(125)
+        connection.connect(str(path))
+        connection.sendall(struct.pack(">I", len(payload)) + payload)
+        with connection.makefile("rb") as incoming:
+            size = struct.unpack(">I", read_exact(incoming, 4))[0]
+            if not 1 <= size <= 1_048_576:
+                raise ValueError("operator reply size")
+            raw = read_exact(incoming, size)
+            reply = json.loads(raw)
+            if incoming.read(1):
+                raise ValueError("trailing operator reply")
+    (root / "operator-request.json").write_text(json.dumps(request))
+    (root / "operator-reply.json").write_text(json.dumps(reply))
+    encoded = encode(reply)
+    writer.write(struct.pack(">I", len(encoded)) + encoded)
+    writer.flush()
+    if reader.read(1):
+        raise ValueError("only one deploy per fixture; no trailing frames")
+    (root / "operator-eof").touch()
+
+
+def main():
+    implementation = os.environ["COGLET_FIXTURE_IMPLEMENTATION"]
+    if implementation not in ("reference", "mock"):
+        raise ValueError("unknown implementation")
+    exe = Path(os.environ["COGLET_ROUTER2_INSTALLED_EXE"])
+    if not exe.is_absolute() or not exe.is_file():
+        raise ValueError("build and select the actual router2_installed test executable")
+    test = f"protected::{implementation}_protected_publication_native_deploy_and_retry"
+    root = Path(tempfile.mkdtemp(prefix="router2-operator-"))
+    child = None
+    success = False
+    try:
+        with (root / "child.log").open("wb") as log:
+            child = subprocess.Popen([str(exe), "--exact", test, "--nocapture"],
+                env={**os.environ, "COGLET_ROUTER2_INSTALLED_CHILD": test,
+                     "COGLET_ROUTER2_INSTALLED_ROOT": str(root),
+                     "COGLET_ROUTER2_OPERATOR_WIRE": "1"}, stdout=log, stderr=log)
+            deadline = time.monotonic() + 15
+            ready = root / "operator-ready"
+            while not ready.exists():
+                if child.poll() is not None:
+                    raise RuntimeError("fixture exited before real operator readiness")
+                if time.monotonic() >= deadline:
+                    raise TimeoutError("real operator readiness")
+                time.sleep(.01)
+            print("COGLET_OPERATOR_READY", file=sys.stderr, flush=True)
+            bridge(sys.stdin.buffer, sys.stdout.buffer, Path(ready.read_text()), root)
+            status = child.wait(timeout=30)
+            output = (root / "child.log").read_text()
+            if target := os.environ.get("COGLET_ROUTER2_PUBLICATION_DIR"):
+                target = Path(target) / implementation
+                target.mkdir(parents=True, exist_ok=True)
+                for name in ("child.log", "operator-request.json", "operator-reply.json"):
+                    shutil.copyfile(root / name, target / name)
+            if status or f"test {test} ... ok" not in output.splitlines():
+                raise RuntimeError(f"fixture/oracles failed: exit={status}\n{output}")
+            success = True
+    finally:
+        if child is not None and child.poll() is None:
+            child.kill()
+            child.wait()
+        if success:
+            shutil.rmtree(root)
+        else:
+            # Retire the real process before retaining its original router root.
+            marker = root / "router-root.txt"
+            if marker.exists():
+                router = Path(marker.read_text())
+                if router.exists():
+                    shutil.move(str(router), root / "router-original")
+            print(f"operator fixture failed; original root retained: {root}", file=sys.stderr)
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

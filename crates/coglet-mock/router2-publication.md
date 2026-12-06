@@ -1,0 +1,92 @@
+# Protected initial-deploy composition lane
+
+This opt-in lane drives the **same** `conformance/hub2-publication` case against
+both the reference transport adapter and `coglet-mock::hub`. It is not a replacement
+for `run_router2_conformance.py`, and does not close any of that gate's remaining
+original acceptance groups. In particular it does not qualify installed R3
+promotion, journal/trap replay, saturation fairness or crash/revocation atomicity.
+
+## Real boundaries
+
+The harness speaks diagnostic CBOR to a thin Python bridge. The bridge sends the
+same values as length-prefixed JSON to the **actual trusted-local `local-1` Unix
+operator socket**. It does not implement a builder, substitute IDs/targets, create
+CI responses, import a detached artifact, or generate an expected reply. The
+operator drives the receiving router's actual `Executor`/`Builder::new`/
+`Profile::r3_wat`/`R3Config::load` path and the real encrypted Iroh target session.
+This is a local-operator caller driving hub wire effects, not a new hub RPC.
+
+Both backends use the same protected source, manifest, device, target, operation
+ID and source-tree pin. Their fixture processes are isolated: they do not share a
+process-wide transport scheduler. Existing dev-only installed-promotion tests
+retain their distinct-device fixtures and their original deadlines/assertions.
+
+The protected recipe uses the unchanged reviewed `tests/build/qualified-ci.json`
+trust, native archive and engine-gate pins. It authenticates the actual successful
+historical CI run and both native qualification archives. An installed `gh` path
+may be supplied through the already-supported protected
+`COGLET_R3_GITHUB_CLIENT` setting. No CI-run identity is invented for this local
+execution and it never authenticates its own unfinished workflow aggregate.
+The separately provisioned admission issuer is outside `/code`; no coglet private
+key enters a build API. A new 5,000,000-us guest budget is selected **before**
+source hashing/build/signing; existing native fixtures and wire deadlines are not
+relaxed. This finite float fixture really rewrites but does not claim the richer
+journal/trap corpus of the paired-native R3 runtime proof.
+
+After the harness receives its exact terminal reply, `finish_on_eof` closes the
+bridge input. The bridge requires the real Rust child to finish its independent
+oracles and its exact named test to pass before it exits successfully. A late
+oracle panic/nonzero/zero-test process cannot become a PASS. Readiness follows
+real enrollment plus operator socket binding; no sleep substitutes for readiness.
+
+The independent oracles reopen the receiving router Store and device SQLite:
+
+- exact signed publication/delegation target and source/profile custody in that
+  router's `kernel.db`, never another build fixture's Store;
+- one matching `local.build.retain` audit record, authentic CI head/run/attempt,
+  both exact archive hashes, and **every** digest-addressed public evidence blob;
+- original and rewritten modules differ; provenance source/output/policy hashes
+  bind actual retained bytes and the evidence manifest is independently rehashed;
+- the saga's real status → patch → install → start → running-status children;
+- exact retained signed patch bytes in the receiving device's original-ID SQL
+  custody and an applied receipt, not merely an observer of the request envelope;
+- independently prepared full code tree equals the receiver's installed files,
+  exact rewritten executable and evidence manifest, and encrypted fresh status
+  reports running at that revision;
+- deleting the protected issuer and moving the source makes rebuilding
+  impossible, while the same-ID terminal retry returns the identical response,
+  artifact and sole retention audit without another patch.
+
+That last control is a **cached terminal retry**, not daemon restart or uncertain
+publication recovery. Existing separate installed lost-ack tests do not turn this
+protected initial-deploy lane into protected installed-promotion qualification.
+
+## Run
+
+From the repository root on native Linux x86_64 with GitHub access to the pinned
+public qualification artifacts:
+
+```sh
+export COGLET_R3_GITHUB_CLIENT="$(command -v gh)"
+python3 crates/coglet-mock/run_router2_publication.py \
+  --evidence-dir /absolute/fresh/publication-evidence
+```
+
+The runner builds the real transform tools and native test executable from the
+current checkout, discovers that exact executable from Cargo's JSON messages,
+and runs the unchanged language-neutral harness with `router2-publication.toml`.
+It fails on missing credentials/artifacts, missing backend identities, duplicates,
+SKIPs, failing cases or late oracle failures. It never falls back to dev evidence.
+The output directory must be fresh. It retains raw builds/wire log, JUnit and both
+real signed public publications with their public evidence blobs; private issuer,
+router and coglet keys are not exported. Failure roots/logs are retained locally
+and reported on stderr. Do not archive a failure's private issuer file.
+
+The actual full hub gate remains the separate required acceptance inventory:
+
+```sh
+python3 crates/coglet-mock/run_router2_conformance.py
+```
+
+A green two-case publication composition does not override that gate's
+`INCOMPLETE` exit status or imply full-card approval, CI completion or merge.

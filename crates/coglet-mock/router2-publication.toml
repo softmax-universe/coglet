@@ -1,0 +1,24 @@
+# Opt-in protected acquisition. Not the completed full hub gate. No SKIP fallback.
+[[implementations]]
+name = "router2-reference"
+suites = ["hub2-publication"]
+peer_roles = ["operator"]
+transport = "stdio"
+command = ["python3", "crates/coglet-mock/router2_operator_peer.py"]
+ready_line = "COGLET_OPERATOR_READY"
+connect_timeout_ms = 20000
+finish_on_eof = true
+[implementations.fixtures."hub2-publication.protected-initial-deploy".env]
+COGLET_FIXTURE_IMPLEMENTATION = "reference"
+
+[[implementations]]
+name = "router2-mock"
+suites = ["hub2-publication"]
+peer_roles = ["operator"]
+transport = "stdio"
+command = ["python3", "crates/coglet-mock/router2_operator_peer.py"]
+ready_line = "COGLET_OPERATOR_READY"
+connect_timeout_ms = 20000
+finish_on_eof = true
+[implementations.fixtures."hub2-publication.protected-initial-deploy".env]
+COGLET_FIXTURE_IMPLEMENTATION = "mock"

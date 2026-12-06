@@ -1,7 +1,8 @@
 //! Thin dual-listener composition of landed installed-promotion APIs.
 //! Real native replay, reserved signing, encrypted DeviceHandler activation and
-//! reopened-coordinator terminal retry. DEV-ONLY R3 provisioning, not hosted build proof
-//! or the language-neutral hub acceptance gate.
+//! Reopened-coordinator terminal retry for the DEV-ONLY installed R3 case.
+//! The opt-in `r3-qualification` cases instead exercise protected initial deploy
+//! in each receiving router's sole Store; neither is the neutral hub gate.
 #![cfg(all(target_os = "linux", feature = "optimizer-operator"))]
 #[allow(dead_code)]
 #[path = "../../coglet-mock/examples/support/router2_backend.rs"]
@@ -11,6 +12,9 @@ mod backend;
 mod installed;
 #[path = "support/lifecycle.rs"]
 mod lifecycle;
+#[cfg(feature = "r3-qualification")]
+#[path = "support/router2_protected.rs"]
+mod protected;
 use backend::Backend;
 use coglet_hub::{
     Registration,
@@ -138,7 +142,12 @@ async fn run_fixture(test: &str, implementation: &str) {
             .spawn()
             .unwrap(),
     );
-    let deadline = tokio::time::Instant::now() + Duration::from_secs(90);
+    let deadline = tokio::time::Instant::now()
+        + Duration::from_secs(if test.starts_with("protected::") {
+            180
+        } else {
+            90
+        });
     let status = loop {
         if let Some(status) = child.0.try_wait().unwrap() {
             break Some(status);
@@ -177,10 +186,11 @@ impl FixtureRoot {
     }
 }
 async fn exercise(implementation: &str) {
+    let protected = std::env::var(CHILD).unwrap().starts_with("protected::");
     let root = FixtureRoot(std::env::var_os(ROOT).unwrap().into());
     // Distinct device identities avoid process-wide scheduler budget aliasing
     // when these two native fixtures execute concurrently.
-    let device_seed = if implementation == "reference" {
+    let device_seed = if protected || implementation == "reference" {
         71
     } else {
         72
@@ -202,12 +212,17 @@ async fn exercise(implementation: &str) {
     let uid = unsafe { libc::geteuid() };
     let source = root.path().join("source");
     std::fs::create_dir(&source).unwrap();
+    let source_wat = if protected {
+        "(module (memory (export \"memory\") 1 2) (func (export \"abi_alloc\") (param i32) (result i32) i32.const 0) (func (export \"handle\") (param i32 i32 i64 i64 i64) (result i32) f32.const nan:0x12345 f32.const 1 f32.add drop i32.const 0))"
+    } else {
+        lifecycle::WAT
+    };
     let manifest = serde_json::to_vec(&json!({"version":"1.0","id":target,
         "subscriptions":[],"required_capabilities":[],"exclusive_outputs":[],
         "budgets":{"compute":10000,"compute_mode":"wamr-2.4.3-fast-cumulative-v1",
-        "memory_pages":2,"wall_time_us":100000,"max_events":16,"host_bytes":65536}}))
+        "memory_pages":2,"wall_time_us":if protected {5_000_000} else {100_000},"max_events":16,"host_bytes":65536}}))
     .unwrap();
-    std::fs::write(source.join("guest.wat"), lifecycle::WAT).unwrap();
+    std::fs::write(source.join("guest.wat"), source_wat).unwrap();
     std::fs::write(source.join("manifest.json"), &manifest).unwrap();
     let tree = source_tree(&source);
     let delegation = lifecycle::sign(
@@ -216,6 +231,18 @@ async fn exercise(implementation: &str) {
         "hub":hub.to_string(),"device":device.to_string(),"coglet":target,
         "generation":1,"expires":NOW+10000,"methods":METHODS}),
     );
+    let profile = Profile::integer_wat(
+        "fixture",
+        hash(source_wat.as_bytes()),
+        hash(&manifest),
+        hash(&wat::parse_str(source_wat).unwrap()),
+    );
+    #[cfg(feature = "r3-qualification")]
+    let profile = if protected {
+        protected::profile(root.path(), source_wat, &manifest)
+    } else {
+        profile
+    };
     let executor = Executor {
         key,
         recipes: vec![Recipe {
@@ -224,12 +251,7 @@ async fn exercise(implementation: &str) {
                 coglet: target.clone(),
                 device: device.to_string(),
             },
-            profile: Profile::integer_wat(
-                "fixture",
-                hash(lifecycle::WAT.as_bytes()),
-                hash(&manifest),
-                hash(&wat::parse_str(lifecycle::WAT).unwrap()),
-            ),
+            profile,
             delegation: Delegation {
                 id: "fixture".into(),
                 signed: delegation.clone(),
@@ -365,47 +387,103 @@ async fn exercise(implementation: &str) {
     }));
     let deploy = json!({"version":"local-1","operation_id":"01".repeat(16),"op":"deploy","timeout_ms":30000,
         "params":{"device":device.to_string(),"target":target,"source_tree":tree,"build_profile":"fixture","delegation_id":"fixture"}});
-    let result = tokio::time::timeout(Duration::from_secs(35), call(router.state_path(), &deploy))
+    let mut deploy = deploy;
+    if protected {
+        deploy["timeout_ms"] = json!(120_000);
+    }
+    let external = protected && std::env::var_os("COGLET_ROUTER2_OPERATOR_WIRE").is_some();
+    let result = if external {
+        // Test-only bridge forwards local-1 frames unchanged. Qualification
+        // remains in independent receiving Store/device oracles after EOF.
+        std::fs::write(
+            root.path().join("operator-ready"),
+            router
+                .state_path()
+                .join("operator.sock")
+                .as_os_str()
+                .as_encoded_bytes(),
+        )
+        .unwrap();
+        tokio::time::timeout(Duration::from_secs(150), async {
+            while !root.path().join("operator-eof").exists() {
+                tokio::time::sleep(Duration::from_millis(10)).await;
+            }
+        })
         .await
         .unwrap();
+        let incoming: Value = serde_json::from_slice(
+            &std::fs::read(root.path().join("operator-request.json")).unwrap(),
+        )
+        .unwrap();
+        assert_eq!(
+            incoming, deploy,
+            "neutral driver must not rewrite deploy identity or inputs"
+        );
+        serde_json::from_slice(&std::fs::read(root.path().join("operator-reply.json")).unwrap())
+            .unwrap()
+    } else {
+        tokio::time::timeout(
+            Duration::from_secs(if protected { 125 } else { 35 }),
+            call(router.state_path(), &deploy),
+        )
+        .await
+        .unwrap()
+    };
     assert_eq!(
         result["receipt"]["state"], "applied",
         "{implementation}: {result}"
     );
     let session = router.session(device).await.unwrap();
-    observed.patches.lock().unwrap().clear();
-    observed.armed.store(true, Ordering::SeqCst);
-    installed::exercise_lost_ack(
-        router.kernel(),
-        router.state_path(),
-        root.path(),
-        uid,
-        &handler,
-        &executor,
-        &session,
-    )
-    .await;
-    let lost = observed
-        .lost
-        .lock()
-        .unwrap()
-        .clone()
-        .expect("actual applied reply was dropped");
-    assert_eq!(lost["reply"]["result"]["state"], "applied");
-    let operation = lost["request"]["correlation_id"].as_str().unwrap();
-    assert_eq!(
-        *observed.patches.lock().unwrap(),
-        vec![operation.to_owned()],
-        "reconciliation must not resend"
-    );
-    assert!(
-        observed.receipts.lock().unwrap().iter().any(
-            |entry| entry["request"]["params"]["operation_id"] == operation
-                && entry["reply"]["result"]["operation_id"] == operation
-                && entry["reply"]["result"]["state"] == "applied"
-        ),
-        "actual original-ID receiver receipt required"
-    );
+    #[cfg(feature = "r3-qualification")]
+    if protected {
+        protected::verify(
+            &router,
+            &handler,
+            root.path(),
+            uid,
+            &deploy,
+            &result,
+            &observed,
+            &session,
+        )
+        .await;
+    }
+    if !protected {
+        observed.patches.lock().unwrap().clear();
+        observed.armed.store(true, Ordering::SeqCst);
+        installed::exercise_lost_ack(
+            router.kernel(),
+            router.state_path(),
+            root.path(),
+            uid,
+            &handler,
+            &executor,
+            &session,
+        )
+        .await;
+        let lost = observed
+            .lost
+            .lock()
+            .unwrap()
+            .clone()
+            .expect("actual applied reply was dropped");
+        assert_eq!(lost["reply"]["result"]["state"], "applied");
+        let operation = lost["request"]["correlation_id"].as_str().unwrap();
+        assert_eq!(
+            *observed.patches.lock().unwrap(),
+            vec![operation.to_owned()],
+            "reconciliation must not resend"
+        );
+        assert!(
+            observed.receipts.lock().unwrap().iter().any(
+                |entry| entry["request"]["params"]["operation_id"] == operation
+                    && entry["reply"]["result"]["operation_id"] == operation
+                    && entry["reply"]["result"]["state"] == "applied"
+            ),
+            "actual original-ID receiver receipt required"
+        );
+    }
+
     let _ = stop.send(());
     tokio::time::timeout(Duration::from_secs(5), operator)
         .await
