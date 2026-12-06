@@ -42,7 +42,7 @@ pub struct BrowserWorkSocketWriter<'a> {
     used: bool,
 }
 impl<'a> BrowserWorkSocketWriter<'a> {
-    #[cfg(test)]
+    #[cfg(all(test, feature = "private-ownership-foundation"))]
     pub(crate) fn for_dispatch_test(
         stream: &'a mut UnixStream,
         gate: &'a OutputGate,
