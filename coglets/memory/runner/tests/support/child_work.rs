@@ -1019,6 +1019,39 @@ fn compiled_child_retained_runtime_owns_original_locks_and_rechecks_before_obser
                 )
             }
             .unwrap();
+            // Compare projection to independently retained ORIGINAL command and
+            // verified completion, not to another caller-supplied pin.
+            let command: Vec<u8> = f.db().query_row(
+                "SELECT bytes FROM scoped_memory_capsule_commands_v1 WHERE target=?1 AND key=?2",
+                rusqlite::params![f.w.target, "e5".repeat(16)], |r| r.get(0),
+            ).unwrap();
+            let command: Value = serde_json::from_slice(&command).unwrap();
+            let receipt: String = f
+                .db()
+                .query_row(
+                    "SELECT body FROM work_memory_child_receipts_v1 WHERE request=?1",
+                    [request["request"].as_str().unwrap()],
+                    |r| r.get(0),
+                )
+                .unwrap();
+            let receipt: Value = serde_json::from_str(&receipt).unwrap();
+            assert_eq!(owner.original_operation(), "e5".repeat(16));
+            assert_ne!(
+                owner.original_operation(),
+                request["request"].as_str().unwrap()
+            );
+            let original = owner.original_pin().clone();
+            assert_eq!(serde_json::to_value(&original).unwrap(), receipt["pin"]);
+            assert_eq!(
+                original.configuration,
+                digest(&serde_json::to_vec(&command["setup"]).unwrap())
+            );
+            // Copies are plain metadata; changing them cannot mutate the owner.
+            let mut detached = original.clone();
+            detached.configuration = "00".repeat(32);
+            detached.snapshot = "11".repeat(32);
+            detached.trace = "22".repeat(32);
+            assert_ne!(owner.original_pin(), &detached);
             let wal = slot(&f, &root);
             let before = std::fs::read(&wal).unwrap();
             assert!(
@@ -1081,6 +1114,12 @@ fn compiled_child_retained_runtime_owns_original_locks_and_rechecks_before_obser
             if mode == "post-observation-expiry" {
                 assert_eq!(samples.get(), 2);
             }
+            assert_eq!(owner.original_operation(), "e5".repeat(16));
+            assert_eq!(
+                owner.original_pin(),
+                &original,
+                "{kind}/{mode}: immutable metadata remains historical, never an authorization lease"
+            );
             assert_eq!(
                 std::fs::read(&wal).unwrap(),
                 before,

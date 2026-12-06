@@ -71,6 +71,23 @@ pub(super) fn finish_in<K>(
 }
 
 impl<K> MemoryChildRuntime<K> {
+    /// Immutable ORIGINAL command identity for composing another retained owner.
+    /// Metadata only: neither this value nor `original_pin` authenticates current
+    /// authority, reconstructs this owner, or permits runtime/result access.
+    pub fn original_operation(&self) -> &str {
+        &self.operation
+    }
+
+    /// Immutable ORIGINAL final configuration/snapshot/trace metadata. The
+    /// configuration digest is SHA-256 of the exact original serialized setup.
+    /// This is NOT a fresh observation or a publication lease. A composed owner
+    /// must retain this actual runtime and call `authorize_in` under its supplied
+    /// writer before/after materialization and every real Pending wake. Saved or
+    /// caller-modified copies cannot replace the live owner or its original pin.
+    pub fn original_pin(&self) -> &memory::RuntimePin {
+        &self.pin
+    }
+
     /// The concrete service stays owned across ALL Pending wakes. Recheck under
     /// the actual publication writer, before materialization/each real poll;
     /// this method is NOT a lease and performs no provider or network operation.
