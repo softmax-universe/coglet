@@ -521,7 +521,9 @@ the original runtime's existing exclusive WAL lock. A nonmutating `File::try_loc
 probe uses the same platform lock as `DurableStore`, never opens a runtime service
 or repairs a torn tail, and refuses missing files and IO errors. Same-process and
 killed/reaped-child writer controls bind that observation to the actual runtime
-writer; portable APIs alone are not evidence of actual Mac execution.
+writer; portable APIs alone are not evidence of actual Mac execution. The world
+executor still uses the Linux-only `build::process` supervisor; its non-Linux
+path returns `Denied`. The portable lock probe does not remove that limitation.
 It then uses cold native daemons, with each fresh Closed gate
 enabled only once under its own original stop obligation, to qualify healthy LKG.
 The SAME original Operator, authority, epoch and OS-domain source remain live.
@@ -551,7 +553,9 @@ failed-current tree; this is not permission to change that forward pin.
 keeps the original compiled-world authority and live OS-domain session, then uses
 `Kernel::revoke_optimizer_authority` under the existing boundary fence to advance
 the retained Optimizer epoch. The original reports and proposal must refuse,
-without signing, receiver movement or authority reconstruction. This tests the
+without signing, receiver movement or authority reconstruction. The revocation
+itself is audited; once the authority clock is revoked, new admission cannot
+fabricate a rejection timestamp or receipt and must leave request custody unchanged. This tests the
 supervisor's Optimizer authority revision, not an OS boot/session rollover.
 
 Explicit private-state assertions do not establish a genuinely incompatible-state

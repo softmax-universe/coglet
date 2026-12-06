@@ -324,9 +324,9 @@ pub async fn exercise(
     let actor = format!("hub:{}", executor.key.public());
     let reader = Scope {
         actor: actor.clone(),
-        ticket: matches!(clock_fault, 20..=22).then(|| "f1".repeat(16)),
+        ticket: matches!(clock_fault, 12 | 20..=22).then(|| "f1".repeat(16)),
     };
-    if matches!(clock_fault, 20..=22) {
+    if matches!(clock_fault, 12 | 20..=22) {
         factory_controls::provision_ticket_scope(
             root, fixture, handler, executor, session, &reader,
         );

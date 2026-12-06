@@ -67,46 +67,38 @@ pub(super) async fn prove(
     for report in authority.reports() {
         assert!(authority.verify(report, &binding).is_err());
     }
-    let reply = coglet_proto::wire::decode(
-        &kernel
-            .promotion_request(
-                caller.clone(),
-                coglet_proto::wire::encode(proposal).unwrap(),
-                authority.clone(),
-            )
-            .await
-            .unwrap(),
-    )
-    .unwrap();
+    let result = kernel
+        .promotion_request(
+            caller.clone(),
+            coglet_proto::wire::encode(proposal).unwrap(),
+            authority.clone(),
+        )
+        .await;
     // Preserve the original result and immutable report BEFORE verdict assertions.
     let after = super::admission_atomic::custody(&db);
     if let Some(path) = std::env::var_os("COGLET_M3_EVIDENCE_DIR") {
         let dir = std::path::PathBuf::from(path).join(label);
         std::fs::create_dir_all(&dir).unwrap();
         std::fs::write(dir.join("supervisor-authority-epoch.json"), serde_json::to_vec(&json!({
-            "before_epoch":1,"after_epoch":epoch.current().unwrap(),"request":proposal,"reply":reply,
+            "before_epoch":1,"after_epoch":epoch.current().unwrap(),"request":proposal,"result":format!("{result:?}"),
             "scope":scope,"reports":authority.reports().collect::<Vec<_>>(),
             "custody_before_refusal":before,"custody_after_refusal":after,
             "limitation":"original live OS evidence session; supervisor Optimizer authority epoch changed through Kernel; NOT OS boot/session rollover or reconstructed authority"
         })).unwrap()).unwrap();
     }
-    super::policy_controls::rejected_record(
-        &db,
-        caller,
-        proposal,
-        &reply,
-        original,
-        "permission_denied",
+    // The revoked epoch also invalidates the authority's audit clock. Kernel
+    // must not fabricate a rejection receipt or timestamp. The earlier trusted
+    // revocation itself remains audited; this request makes NO Store mutation.
+    assert!(
+        matches!(result, Err(coglet_hub::Error::Denied)),
+        "{result:?}"
     );
-    for ((table, old), (new_table, new)) in before.iter().zip(&after) {
-        assert_eq!(table, new_table);
-        if matches!(table.as_str(), "audit" | "promotion_receipts") {
-            assert_eq!(new.len(), old.len() + 1, "{table}");
-            assert!(old.iter().all(|row| new.contains(row)));
-        } else {
-            assert_eq!(new, old, "epoch-refused proposal changed {table}");
-        }
-    }
+    assert_eq!(before, after);
+    let revoked: i64 = db.query_row(
+        "SELECT count(*) FROM audit WHERE json_extract(record,'$.method')='local.optimizer.authority.revoke' AND json_extract(record,'$.authority')='optimizer' AND json_extract(record,'$.generation')=2",
+        [], |r| r.get(0),
+    ).unwrap();
+    assert_eq!(revoked, 1);
     assert_eq!(
         super::admission_atomic::custody(
             &rusqlite::Connection::open(root.join("kernel.db")).unwrap()
