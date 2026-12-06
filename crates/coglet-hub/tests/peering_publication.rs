@@ -194,7 +194,11 @@ async fn installed_service_original_custody_and_first_write_revalidation() {
                 "receipt" => {
                     // Disposable corruption control; no original custody is edited
                     // in production. Exact digest mismatch must refuse publication.
-                    rusqlite::Connection::open(&path).unwrap().execute("UPDATE peering_receipts SET request_digest=?1",["55".repeat(32)]).unwrap();
+                    let mut db = rusqlite::Connection::open(&path).unwrap();
+                    let tx = db.transaction().unwrap();
+                    tx.execute_batch("DROP TRIGGER peering_receipts_no_update").unwrap();
+                    assert_eq!(tx.execute("UPDATE peering_receipts SET request_digest=?1",["55".repeat(32)]).unwrap(), 1);
+                    tx.commit().unwrap();
                 },
                 "normal" => {},
                 _ => unreachable!(),
