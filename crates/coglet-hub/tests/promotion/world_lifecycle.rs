@@ -495,6 +495,10 @@ async fn proof(miss_observation: bool, budget_failure: bool, restore_after_lkg: 
     })
     .await
     .is_ok();
+    assert!(
+        quiesced,
+        "original dispatch driver did not retire; SQL diagnostics deliberately skipped: {first_dispatch:?}"
+    );
     let diagnostic = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
         dispatch_observation::retain(
             &root,
@@ -505,10 +509,7 @@ async fn proof(miss_observation: bool, budget_failure: bool, restore_after_lkg: 
             signer.calls.load(Ordering::SeqCst),
         );
     }));
-    assert!(
-        quiesced,
-        "original dispatch driver did not retire: {first_dispatch:?}"
-    );
+
     assert!(
         diagnostic.is_ok(),
         "dispatch diagnostic failed after original result: {first_dispatch:?}"

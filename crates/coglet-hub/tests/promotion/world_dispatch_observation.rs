@@ -26,6 +26,14 @@ impl ObservedReceiver {
     }
 }
 impl OperationHandler for ObservedReceiver {
+    fn publication(
+        &self,
+        context: &RequestContext,
+        request: &Value,
+        reply: &Value,
+    ) -> Option<Arc<dyn coglet_proto::transport::ReplyPublication>> {
+        self.handler.publication(context, request, reply)
+    }
     fn handle<'a>(
         &'a self,
         context: RequestContext,
