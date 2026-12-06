@@ -166,7 +166,12 @@ fn compiled_child_completed_history_refuses_fresh_same_target_work_after_parent_
     let intent = Intent {
         id: request["request"].as_str().unwrap().into(),
         command_digest: digest(b"{}"),
-        corpus_revision: plan(&f, "recall").intent.corpus_revision,
+        corpus_revision: digest(
+            &Index::build(1, f.records.clone())
+                .unwrap()
+                .encode()
+                .unwrap(),
+        ),
         deadline_unix_s: 90,
         purpose: Purpose::Query,
     };
