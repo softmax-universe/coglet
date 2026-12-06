@@ -1,7 +1,10 @@
 use super::*;
 #[test]
 fn successor_reverses_only_grid_directions_under_explicit_pin() {
-    for (forward, reverse) in [(b"east".as_slice(), b"west".as_slice()), (b"north", b"south")] {
+    for (forward, reverse) in [
+        (b"east".as_slice(), b"west".as_slice()),
+        (b"north", b"south"),
+    ] {
         assert_eq!(reverse_direction(forward, false), forward);
         assert_eq!(reverse_direction(forward, true), reverse);
         assert_eq!(reverse_direction(reverse, true), forward);

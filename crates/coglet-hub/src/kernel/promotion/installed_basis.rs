@@ -363,6 +363,7 @@ pub struct InstalledPromotionSnapshot {
 impl InstalledPromotionSnapshot {
     /// Exact immutable receiver metadata retained at reservation, not a fresh
     /// receiver read or a lease. Safe inside the builder's Store transaction.
+    #[cfg(feature = "optimizer-operator")]
     pub(crate) fn check_manifest_binding(
         &self,
         db: &Connection,

@@ -516,8 +516,13 @@ effects afterward while original-operation receipt reconciliation still succeeds
 
 The explicit `world_lifecycle::native_world_same_owner_apply_qualifies_healthy_lkg`
 control joins a Rust-compiled world/replay attempt, original receiver admission,
-one real signed/apply operation and actual weak-owner retirement plus Linux WAL
-handle quiescence. It then uses cold native daemons, with each fresh Closed gate
+one real signed/apply operation and actual weak-owner retirement plus release of
+the original runtime's existing exclusive WAL lock. A nonmutating `File::try_lock`
+probe uses the same platform lock as `DurableStore`, never opens a runtime service
+or repairs a torn tail, and refuses missing files and IO errors. Same-process and
+killed/reaped-child writer controls bind that observation to the actual runtime
+writer; portable APIs alone are not evidence of actual Mac execution.
+It then uses cold native daemons, with each fresh Closed gate
 enabled only once under its own original stop obligation, to qualify healthy LKG.
 The SAME original Operator, authority, epoch and OS-domain source remain live.
 Its installed probation sends one schema-valid Gridbot event through the actual
@@ -541,6 +546,13 @@ Restore readers must use the ORIGINAL `RetainedRestoreAuthority::installed_basis
 with its reverse scope and shared original clock/epoch/expiry. The forward
 Operator remains pinned to its pre-promotion base and correctly refuses the
 failed-current tree; this is not permission to change that forward pin.
+
+`world_installed::native_world_supervisor_authority_epoch_refuses_original_reports`
+keeps the original compiled-world authority and live OS-domain session, then uses
+`Kernel::revoke_optimizer_authority` under the existing boundary fence to advance
+the retained Optimizer epoch. The original reports and proposal must refuse,
+without signing, receiver movement or authority reconstruction. This tests the
+supervisor's Optimizer authority revision, not an OS boot/session rollover.
 
 Explicit private-state assertions do not establish a genuinely incompatible-state
 program or semantic data rollback. The six exact ADR0019 gates, held-receiver

@@ -119,18 +119,20 @@ fn read(path: &Path) -> Value {
 fn write(path: &Path, value: &Value) {
     std::fs::write(path, serde_json::to_vec(value).unwrap()).unwrap();
 }
-fn assert_no_wal_handles(root: &Path) {
-    // This is actual process-handle evidence, not an assumed exclusive process
-    // prerequisite. InstalledPatchBasis owns only bytes; the temporary handler
-    // must release its cached service/WAL before a native receiver may launch.
-    for entry in std::fs::read_dir("/proc/self/fd").unwrap() {
-        if let Ok(path) = std::fs::read_link(entry.unwrap().path()) {
-            assert!(
-                !path.starts_with(root.join("wal")),
-                "retained WAL owner: {path:?}"
-            );
-        }
-    }
+fn wal_unowned(root: &Path, target: &str) -> bool {
+    // Required invariant: the original runtime writer released its existing WAL
+    // lock. A read-only-in-effect lock probe observes that custody on Linux AND
+    // Apple without scanning /proc or opening/repairing a RuntimeService.
+    wal_custody::unowned(
+        &root
+            .join("wal")
+            .join(hash(target.as_bytes()))
+            .join("state.wal"),
+    )
+    .expect("observe original WAL lock without mutation")
+}
+fn assert_wal_unowned(root: &Path, target: &str) {
+    assert!(wal_unowned(root, target), "original runtime still owns WAL");
 }
 fn stopped_handler(root: &Path, config: &Value) -> DeviceHandler {
     DeviceHandler::new(
@@ -279,7 +281,8 @@ async fn proof(
     // Bootstrap is not behavioral evidence. Its whole process (all handlers,
     // endpoints and WAL owners) dies before any genuine candidate is evaluated.
     drop(bootstrap);
-    assert_no_wal_handles(&root);
+    let target = config["grants"]["coglet"].as_str().unwrap().to_owned();
+    assert_wal_unowned(&root, &target);
     let key = SecretKey::from_bytes(
         &std::fs::read(root.join("hub.key"))
             .unwrap()
@@ -295,7 +298,6 @@ async fn proof(
     let router_root = root.join("router");
     let kernel = Kernel::open(&router_root, router.id(), Arc::new(|| Some(NOW))).unwrap();
     let uid = unsafe { libc::geteuid() };
-    let target = config["grants"]["coglet"].as_str().unwrap().to_owned();
     let actor = format!("hub:{}", router.id());
     let (build, _protected) =
         native::live_build("gridbot", &target, config["device"].as_str().unwrap());
@@ -583,11 +585,7 @@ async fn proof(
     drop(handler);
     tokio::time::timeout(Duration::from_secs(2), async {
         loop {
-            let open = std::fs::read_dir("/proc/self/fd").unwrap().any(|entry| {
-                std::fs::read_link(entry.unwrap().path())
-                    .is_ok_and(|p| p.starts_with(root.join("wal")))
-            });
-            if admission.basis().original_receiver_retired() && !open {
+            if admission.basis().original_receiver_retired() && wal_unowned(&root, &target) {
                 break;
             }
             tokio::time::sleep(Duration::from_millis(5)).await;
@@ -595,7 +593,7 @@ async fn proof(
     })
     .await
     .expect("actual original receiver/WAL owner retirement");
-    assert_no_wal_handles(&root);
+    assert_wal_unowned(&root, &target);
     let mut daemon = ManagedDaemon::spawn(&mut command(&root, "A")).unwrap();
     let (session, server) = connect(&router, &kernel, &target, &actor).await;
     let artifact = store.build_artifact(uid, &operation).unwrap().unwrap();
@@ -649,7 +647,7 @@ async fn proof(
         .unwrap();
     server.abort();
     let _ = server.await;
-    assert_no_wal_handles(&root);
+    assert_wal_unowned(&root, &target);
     config["profile"] = emergency_native::profile_with_stop(
         &root.join("producer"),
         uid,

@@ -234,6 +234,8 @@ mod initial_native;
 mod installed_basis;
 #[path = "promotion/managed_restart.rs"]
 mod managed_restart;
+#[path = "support/wal_custody.rs"]
+mod wal_custody;
 
 async fn exercise(crash: Option<&'static str>, daemon: bool) {
     exercise_with_operator(crash, daemon, false).await;
@@ -301,6 +303,7 @@ async fn exercise_mode_kind(
         Some("gridbot-ticket-approval-ceiling") => 21,
         Some("gridbot-ticket-suite-ceiling") => 22,
         Some("gridbot-receiver-revoked-before-dispatch") => 23,
+        Some("gridbot-supervisor-authority-epoch") => 24,
         _ => 0,
     };
     // Private child mode provisions only the original deployment. The parent
@@ -319,6 +322,7 @@ async fn exercise_mode_kind(
         | "gridbot-approval-revoked-before-promote"
         | "gridbot-approval-revoked-before-dispatch"
         | "gridbot-receiver-revoked-before-dispatch"
+        | "gridbot-supervisor-authority-epoch"
         | "gridbot-reviewed-code-compatibility"
         | "gridbot-durable-evidence-session"
         | "gridbot-factory-completion"

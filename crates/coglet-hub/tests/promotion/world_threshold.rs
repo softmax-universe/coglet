@@ -79,7 +79,7 @@ pub(super) async fn cold_embedding(
     target: &str,
     actor: &str,
 ) -> Embedding {
-    assert_no_wal_handles(root);
+    assert_wal_unowned(root, target);
     let mut config = config.clone();
     let stop_id = "ee".repeat(16);
     config["profile"] = emergency_native::profile_with_stop(

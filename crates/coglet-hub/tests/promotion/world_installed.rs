@@ -14,6 +14,25 @@ use std::sync::{
     Mutex,
     atomic::{AtomicUsize, Ordering},
 };
+#[path = "world_epoch_controls.rs"]
+mod epoch_controls;
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+#[ignore = "compiled native world; original live OS session; supervisor Optimizer authority epoch revocation"]
+async fn native_world_supervisor_authority_epoch_refuses_original_reports() {
+    tokio::time::timeout(
+        Duration::from_secs(180),
+        super::exercise_mode(
+            None,
+            false,
+            false,
+            Some("gridbot-supervisor-authority-epoch"),
+        ),
+    )
+    .await
+    .expect("bounded original-authority supervisor epoch control");
+}
+
 #[path = "../support/world_native.rs"]
 pub(super) mod native;
 
@@ -295,6 +314,7 @@ pub async fn exercise(
         21 => "gridbot-ticket-approval-ceiling",
         22 => "gridbot-ticket-suite-ceiling",
         23 => "gridbot-receiver-revoked-before-dispatch",
+        24 => "gridbot-supervisor-authority-epoch",
         _ if std::env::var_os(managed_restart::CHILD_ENV).is_some() => "gridbot-restart",
         _ if late_ack => "gridbot-late-ack",
         _ => world,
@@ -356,7 +376,7 @@ pub async fn exercise(
     // Protected monotonic embedding clock; never frozen wall time during the
     // world execution. Bounds are fixed before the candidate's one attempt.
     let clock = Arc::new(NativeClock::new());
-    let durable_clock = matches!(clock_fault, 11 | 19..=22).then(|| {
+    let durable_clock = matches!(clock_fault, 11 | 19..=22 | 24).then(|| {
         coglet_hub::kernel::promotion::SupervisorEvidenceSession::begin(&mut store).unwrap()
     });
     let expires_at_ms = durable_clock.as_ref().map_or(60_100, |session| {
@@ -542,6 +562,32 @@ pub async fn exercise(
             .unwrap()
             .attach_installed_manifest(admission)
             .unwrap();
+    }
+    if clock_fault == 24 {
+        epoch_controls::prove(
+            kernel,
+            root,
+            fixture,
+            handler,
+            &reader,
+            &original,
+            &caller,
+            &proposal,
+            &scope,
+            authority.clone(),
+            epoch.clone(),
+            evidence_label,
+        )
+        .await;
+        retain_evidence(
+            evidence_label,
+            &store,
+            &db,
+            &proposal,
+            None,
+            &authority.report().evidence_ref,
+        );
+        return;
     }
     if matches!(clock_fault, 21 | 22) {
         factory_controls::ceiling_refused(

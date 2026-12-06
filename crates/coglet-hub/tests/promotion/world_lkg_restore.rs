@@ -23,9 +23,9 @@ pub(super) async fn proof(
     budget_failure: bool,
     evidence_clock: &coglet_hub::kernel::promotion::SupervisorEvidenceSession,
 ) {
-    assert_no_wal_handles(root);
     let uid = unsafe { libc::geteuid() };
     let target = config["grants"]["coglet"].as_str().unwrap();
+    assert_wal_unowned(root, target);
     let actor = format!("hub:{}", router.id());
     let db = rusqlite::Connection::open(root.join("router/kernel.db")).unwrap();
     // The reversed executable is a permanent rejected control, never rerun to
@@ -228,7 +228,7 @@ pub(super) async fn proof(
     })
     .await
     .unwrap();
-    assert_no_wal_handles(root);
+    assert_wal_unowned(root, target);
     write(&root.join("handoff-config.json"), &config);
     let mut daemon = ManagedDaemon::spawn(&mut command(root, "successor-dispatch")).unwrap();
     let (session, server) = connect(router, kernel, target, &actor).await;
@@ -279,7 +279,7 @@ pub(super) async fn proof(
     server.abort();
     let _ = server.await;
     drop(daemon);
-    assert_no_wal_handles(root);
+    assert_wal_unowned(root, target);
     let (handler, endpoint, session, server, stop) =
         threshold::cold_embedding(root, &config, router, kernel, target, &actor).await;
     let reader = Scope {
