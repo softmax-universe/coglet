@@ -264,6 +264,8 @@ public final class SurfaceSession {
     /// Called before capture/provider generation begins. Replacing the token
     /// fences a native session even within the SAME grant epoch.
     public func openNativeObservationSession(owner: String, epoch: UInt64) throws -> NativeObservationToken {
+        let wasEmitting = emittingEvent; emittingEvent = true
+        defer { emittingEvent = wasEmitting }
         guard connected, negotiated, !ledger.killed, epoch == ledger.epoch,
               boundCoglets.contains(owner), let grant = grants.first(where: { $0.coglet == owner }),
               grant.expires > clock() else { throw NativeSurfaceError("permission_denied") }
@@ -277,6 +279,8 @@ public final class SurfaceSession {
         return token
     }
     public func closeNativeObservationSession(_ token: NativeObservationToken) {
+        let wasEmitting = emittingEvent; emittingEvent = true
+        defer { emittingEvent = wasEmitting }
         guard observationTokens[token.owner] == token else { return }
         egressCustody = UUID()
         backend.stop(owner: token.owner)
@@ -473,7 +477,7 @@ public final class SurfaceSession {
                                               source: String, sequence: UInt64, logicalTime: UInt64,
                                               correlationID: String, turn: String, call: String,
                                               name: String) throws -> Bool {
-        guard connected, !retired else { return false }
+        guard connected, !retired, !emittingEvent else { return false }
         var associated = false
         try guarded {
             guard nativeSpeechIngress == reservation, source == reservation.source,
@@ -743,11 +747,13 @@ public final class SurfaceSession {
 
     public func disconnect() {
         guard !retired else { return }
+        let wasConnected = connected
+        connected = false // Fence native callbacks BEFORE backend.stop reentry.
         nativeSpeechIngress = nil // Burned position; never resume/redispatch it.
         egressCustody = UUID()
         backend.stop(owner: nil)
-        guard connected else { return }
-        connected = false; grants = []; output = []
+        guard wasConnected else { return }
+        grants = []; output = []
         for token in Array(observationTokens.values) { try? fenceSpeechWork(token, deliver: false) }
         observationTokens = [:]; extensionTokens = [:]; normalizers = [:]
         // Even on storage failure, never resume effects. Reopen must reconcile.

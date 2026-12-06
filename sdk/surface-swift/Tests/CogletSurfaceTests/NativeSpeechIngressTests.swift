@@ -15,10 +15,11 @@ private final class IngressStore: SurfaceLedgerStore {
 }
 private final class IngressBackend: SurfaceNativeBackend {
     var begins = 0
+    var onStop: (() -> Void)?
     func preflight(action: CBORValue, now: UInt64) throws {}
     func begin(action: CBORValue, epoch: UInt64, now: UInt64) throws -> NativeSurfaceResult? { begins += 1; return nil }
     func read(operation: String, args: CBORValue, owner: String, now: UInt64) throws -> CBORValue { .map([]) }
-    func stop(owner: String?) {}
+    func stop(owner: String?) { onStop?() }
 }
 
 /// SDK-only ordering/metadata tests. Ack calls below stand for a trusted host;
@@ -28,10 +29,10 @@ final class NativeSpeechIngressTests: XCTestCase {
     private let source = "surface:" + String(repeating: "a", count: 64)
     private let id = String(repeating: "1", count: 32)
     private func setup(_ store: any SurfaceLedgerStore, clock: @escaping () -> UInt64 = { 0 },
-                       correlation: (() -> String)? = nil) throws -> SurfaceSession {
+                       correlation: (() -> String)? = nil, backend: IngressBackend = IngressBackend()) throws -> SurfaceSession {
         let operations = SurfaceOperation.builtins.filter { $0.entry == "speech.work" || $0.entry == "speech.control" }
         let s = try SurfaceSession(identity: source, boundCoglets: [owner], operations: operations,
-            store: store, backend: IngressBackend(), initialGrants: [
+            store: store, backend: backend, initialGrants: [
                 .init(coglet: owner, operations: Set(operations.map(\.name)), resources: ["audio.mic", "audio.speaker"], expires: 100_000_000)
             ], clock: clock, correlation: { correlation?() ?? String(repeating: "1", count: 32) })
         try s.start(); _ = s.drain()
@@ -193,6 +194,28 @@ final class NativeSpeechIngressTests: XCTestCase {
             let r = try s.reserveNativeSpeechIngress(t, expectedEpoch: s.workEpoch, turn: id)
             XCTAssertEqual(r.logicalTime, 10)
             XCTAssertTrue(try ack(s, r))
+            try s.close()
+        }
+    }
+
+    func testStopCallbackCannotReserveOrAcknowledgeDuringLifecycleFencing() throws {
+        for fence in 0...2 {
+            let backend = IngressBackend(), s = try setup(IngressStore(), backend: backend)
+            let t = try s.openNativeObservationSession(owner: owner, epoch: s.grantEpoch)
+            let r = fence == 0 ? nil : try s.reserveNativeSpeechIngress(t, expectedEpoch: s.workEpoch, turn: id)
+            var called = false
+            backend.onStop = {
+                backend.onStop = nil; called = true
+                do {
+                    _ = try s.reserveNativeSpeechIngress(t, expectedEpoch: s.workEpoch, turn: self.id)
+                    XCTFail("stop callback cannot reserve native ingress")
+                } catch {}
+                if let r { XCTAssertEqual(try? self.ack(s, r), false) }
+            }
+            if fence == 0 { s.disconnect() }
+            else if fence == 1 { s.closeNativeObservationSession(t) }
+            else { XCTAssertThrowsError(try s.openNativeObservationSession(owner: owner, epoch: s.grantEpoch)) }
+            XCTAssertTrue(called); XCTAssertTrue(s.drain().isEmpty)
             try s.close()
         }
     }
