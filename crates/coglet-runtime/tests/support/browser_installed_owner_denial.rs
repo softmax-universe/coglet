@@ -78,13 +78,13 @@ pub(super) async fn deny_without_execution_approval(
         "capabilities",
         json!({"revision":1,"clock":now(),"entries":[{"name":"speech.work","events":["speech.work_intent"],"reads":[],"actions":["speech.work_result"],"exclusive":[],"schemas":{
         "speech.work_intent":"https://coglet.dev/spec/messages/speech.schema.json#/$defs/work-intent",
-        "speech.work_result":"https://coglet.dev/spec/messages/speech.schema.json#/$defs/work-result"}}],"correlation_id":"b".repeat(32)}),
+        "speech.work_result":"https://coglet.dev/spec/messages/speech.schema.json#/$defs/work-result"}}, {"name":"speech.control","events":[],"reads":[],"actions":[],"exclusive":["audio.mic","audio.speaker"],"schemas":{}}],"correlation_id":"b".repeat(32)}),
     );
     send_speech(
         &mut speech,
         &runtime,
         "grants",
-        json!({"epoch":1,"entries":[{"coglet":owner,"operations":["speech.work_intent","speech.work_result"],"resources":[],"expires":now()+30_000_000}],"correlation_id":"c".repeat(32)}),
+        json!({"epoch":1,"entries":[{"coglet":owner,"operations":["speech.work_intent","speech.work_result"],"resources":["audio.mic","audio.speaker"],"expires":now()+30_000_000}],"correlation_id":"c".repeat(32)}),
     );
     let logical = now();
     send_speech(
