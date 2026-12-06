@@ -162,9 +162,11 @@ reporting success. The actual peer acceptance test verifies setter refusal while
 the installed Service reply is owned, staged deny, real code-1 reset (including
 a partial-frame case), durable last-owner retirement, THEN setter success.
 
-A pristine standalone Store may provision before the first Authority initializes
-its registry. An incomplete Authority schema is NOT that pristine case and fails
-closed. Existing Store handles opened before Authority initialization re-read the
+A current standalone Store initializes publication/drain custody atomically with
+its schema, even before Authority is opened; this creates no peers or grants.
+An older pristine Store may provision before Authority initializes its registry.
+An incomplete Authority schema is NOT that pristine case and fails closed.
+Existing Store handles opened before Authority initialization re-read the
 registry under the writer; no cached startup `no publications` verdict is used.
 This is an explicit check in the ten audited setter methods, NOT a database-wide
 trigger on arbitrary raw SQL. Admission, permanent receipts, inbox dequeue,
@@ -177,6 +179,45 @@ None of this is remote application-drain acknowledgment. Actual provider
 authority, receiving consumer clocks, final Work result joins and all private
 paths remain unqualified and disabled. These implementation checks do not
 authorize activation or a hosted rollout of this bounded subset.
+
+## Memory source/grant and abort invalidation
+
+Required invariant: a successful source fence, grant replacement/revoke or runtime
+abort must not precede actual affected publication-owner retirement. A refusal is
+NOT a successful revoke, abort, remote cancellation or receipt acknowledgment.
+
+Suggested mechanism here: additive INSERT/UPDATE/DELETE triggers on
+`scoped_memory_sources`, `scoped_memory_fences`, `scoped_memory_grants` and
+`scoped_memory_aborted_v1` conservatively refuse while ANY publication in the
+same Store is active. Direct Store calls propagate their normal storage failure
+and roll back their transaction, including clock/history/audit changes. Supplied
+transaction callers must propagate the failure too: SQLite ABORT rolls back the
+statement, not earlier statements in a caller's transaction. REPLACE (including
+implicit rowid collisions), UPSERT and independent connections cannot bypass the
+row gate. Existing immutability and authority checks are not weakened.
+
+The shared publication custody initializer runs inside the Store schema writer,
+so Store-first and Authority-first startup install the same registry without a
+nested transaction, a second database, or synthesizing authority. Reopening an
+older memory schema adds gates without rewriting original rows or retiring owners.
+Normal successful runtime custody and monotone dependency extension are not
+blanket-frozen. They do not acknowledge cancellation; actual current-union checks
+at each private poll/materialization remain separately required and unqualified.
+
+The existing operator memory configuration path already stages its original
+UID/actor/intent drain and joins effect/receipt/audit/completion. Direct source
+fence and Session abort APIs do not gain an invented operation ID or drain
+executor: their authenticated owner must first supervise its original deny/drain.
+An unfinished owner leaves them unavailable; no process-exclusion rule is added.
+
+Controls cover direct independent Store writers and raw SQL aliases; actual
+registered NONPRIVATE executor Adapter/Unix fd controls pair memory configuration
+with original OS-credential operator receipt, no-first-byte denial, terminal
+completion distinct from transport retirement, observed EOF, extra-owner hold,
+final audit rollback and exact retry. Their synthetic memory grant is NOT an
+authenticated dependency of that Work item. They establish local invalidator
+ordering, not compiled private memory, provider authority, supervised nested
+clocks, receiver processing, or private ask/remember/recall qualification.
 
 ## Separate Kernel action-ticket invalidation
 
@@ -279,11 +320,11 @@ revocation, private assignment, provider currency or consumer composition.
 
 The mechanism presently guards ONLY opted-in registrations, the five named
 proto authority tables, the ten audited peering setter methods, Kernel's
-separate action-ticket mutator, and the three audited Work/adapter setters. It
-is not automatic integration of every invalidator: memory source and grants,
-runtime durable ownership controls, and private
-Work-link retirement still need their own joined admission/operation/receipt
-fences. Direct peering setters now refuse while live, but their callers still
+separate action-ticket mutator, the three audited Work/adapter setters, and the
+four named memory invalidator tables. It is not automatic integration of every
+invalidator: direct memory source/abort callers still require their authenticated
+original-operation deny/drain join, as do other runtime durable ownership
+controls and private Work-link retirement. Direct peering setters now refuse while live, but their callers still
 need original-operation drain execution rather than assuming refusal cancelled
 anything. All installed
 private/provider gates therefore remain OFF. No cross-host ACK or remote

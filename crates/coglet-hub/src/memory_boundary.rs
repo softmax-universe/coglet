@@ -97,7 +97,10 @@ pub struct Observation {
     pub grants: Vec<AccessGrant>,
 }
 
-pub(crate) fn initialize(db: &Connection) -> Result<()> {
+pub(crate) fn initialize(db: &Transaction<'_>) -> Result<()> {
+    // Registry custody and memory invalidator triggers share this schema writer;
+    // do not depend on whether Authority or Store happens to open first.
+    Authority::initialize_publication_custody_in(db)?;
     let (clock_exists, sources_exist):(bool,bool)=db.query_row("SELECT EXISTS(SELECT 1 FROM sqlite_master WHERE type='table' AND name='scoped_memory_clock'),EXISTS(SELECT 1 FROM sqlite_master WHERE type='table' AND name='scoped_memory_sources')",[],|r|Ok((r.get(0)?,r.get(1)?)))?;
     if sources_exist && !clock_exists {
         return Err(Error::Denied);
@@ -169,6 +172,27 @@ pub(crate) fn initialize(db: &Connection) -> Result<()> {
     }
     replay_capsules::initialize(db)?;
     actor_session::initialize(db)?;
+    // Conservative domain-wide invalidation fence. Existing immutable custody
+    // triggers still apply. Cover direct Store APIs, supplied operator writers,
+    // independent connections, and SQLite REPLACE/UPSERT aliases alike. A
+    // successful invalidator may not precede actual last-owner retirement.
+    // Successful normal runtime progress and monotone dependency extension are
+    // NOT retirement claims; their own per-poll union checks remain mandatory.
+    for table in [
+        "scoped_memory_sources",
+        "scoped_memory_fences",
+        "scoped_memory_grants",
+        "scoped_memory_aborted_v1",
+    ] {
+        for event in ["INSERT", "UPDATE", "DELETE"] {
+            db.execute_batch(&format!(
+                "CREATE TRIGGER IF NOT EXISTS {table}_publication_{event}
+                 BEFORE {event} ON {table}
+                 WHEN EXISTS(SELECT 1 FROM proto_publications WHERE active=1)
+                 BEGIN SELECT RAISE(ABORT,'live publication requires drain'); END;"
+            ))?;
+        }
+    }
     Ok(())
 }
 // Additive fence also upgrades existing databases without rewriting custody.

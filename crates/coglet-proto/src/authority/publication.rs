@@ -30,8 +30,36 @@ pub const MAX_RETAINED_PUBLICATIONS: i64 = 4096;
 
 pub(super) fn initialize(db: &mut Connection) -> Result<()> {
     let tx = db.transaction_with_behavior(TransactionBehavior::Immediate)?;
-    tx.execute_batch(
-        "
+    Authority::initialize_publication_custody_in(&tx)?;
+    // Authority's own tables are initialized before this entry point. A bare
+    // consumer Store can initialize registry custody without creating authority.
+    for table in [
+        "proto_peers",
+        "proto_grants",
+        "proto_scopes",
+        "proto_ended_tickets",
+        "proto_delegations",
+    ] {
+        for event in ["INSERT", "UPDATE", "DELETE"] {
+            tx.execute_batch(&format!(
+                "CREATE TRIGGER IF NOT EXISTS {table}_publication_{event}
+                 BEFORE {event} ON {table}
+                 WHEN EXISTS(SELECT 1 FROM proto_publications WHERE active=1)
+                 BEGIN SELECT RAISE(ABORT,'live publication requires drain'); END;"
+            ))?;
+        }
+    }
+    tx.commit()?;
+    Ok(())
+}
+
+impl Authority {
+    /// Initialize ONLY publication/drain custody in a consumer's existing schema
+    /// writer. Does not create peers/grants, authenticate an owner, register I/O,
+    /// retire an obligation or complete a drain. Safe in either Store-open order.
+    pub fn initialize_publication_custody_in(tx: &Transaction<'_>) -> Result<()> {
+        tx.execute_batch(
+            "
         CREATE TABLE IF NOT EXISTS proto_publications(
             id TEXT PRIMARY KEY, owner TEXT NOT NULL, custody TEXT NOT NULL,
             active INTEGER NOT NULL CHECK(active IN (0,1))
@@ -72,28 +100,9 @@ pub(super) fn initialize(db: &mut Connection) -> Result<()> {
                 SELECT 1 FROM proto_publication_drains WHERE operation=NEW.operation)
             BEGIN SELECT RAISE(ABORT,'retained publication drain identity'); END;
     ",
-    )?;
-    // Deliberately conservative domain-wide exclusion, including provisioning
-    // replacements, ticket ending, direct `_in` callers and OR REPLACE aliases.
-    // Zero-row writer acquisition does not run these row triggers.
-    for table in [
-        "proto_peers",
-        "proto_grants",
-        "proto_scopes",
-        "proto_ended_tickets",
-        "proto_delegations",
-    ] {
-        for event in ["INSERT", "UPDATE", "DELETE"] {
-            tx.execute_batch(&format!(
-                "CREATE TRIGGER IF NOT EXISTS {table}_publication_{event}
-                 BEFORE {event} ON {table}
-                 WHEN EXISTS(SELECT 1 FROM proto_publications WHERE active=1)
-                 BEGIN SELECT RAISE(ABORT,'live publication requires drain'); END;"
-            ))?;
-        }
+        )?;
+        Ok(())
     }
-    tx.commit()?;
-    Ok(())
 }
 
 /// Original retained operation and digest of its exact inputs. These are local

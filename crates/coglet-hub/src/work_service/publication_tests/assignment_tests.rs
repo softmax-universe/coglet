@@ -2,6 +2,7 @@
 //! trusted-local peering admission are synthetic NONPRIVATE fixtures, not remote
 //! enrollment/compiled consumer/provider qualification.
 use super::*;
+mod memory_invalidators;
 use crate::peering::{
     AuthorityLayer, OriginBinding, PeerLinkPin, PeerRoutePin, PeeringLimits, RouteAdmissionInput,
 };

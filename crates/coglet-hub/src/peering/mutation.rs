@@ -14,27 +14,39 @@ pub(crate) fn require_retirement_in(tx: &Transaction<'_>) -> Result<()> {
     tx.execute("UPDATE peering_links SET active=active WHERE 0", [])?;
     let registry_tables: i64 = tx.query_row(
         "SELECT count(*) FROM sqlite_schema WHERE type='table' AND name IN
-         ('proto_peers','proto_publications','proto_publication_drains')",
+         ('proto_publications','proto_publication_drains')",
         [],
         |r| r.get(0),
     )?;
-    if registry_tables == 0 {
-        // Standalone Store has historically supported provisioning before the
-        // first Authority opens this same file. It cannot have registrations.
-        // Never interpret an incomplete Authority schema as that pristine case.
+    // A current Store initializes ONLY the two custody tables. Authority adds
+    // all seven core tables. Do not confuse that intentional Store-only shape
+    // with a damaged Authority missing peers (or any other core table).
+    let authority_tables: i64 = tx.query_row(
+        "SELECT count(*) FROM sqlite_schema WHERE type='table' AND name IN
+         ('proto_peers','proto_grants','proto_scopes','proto_ended_tickets',
+          'proto_delegations','proto_invites','proto_operator_windows')",
+        [],
+        |r| r.get(0),
+    )?;
+    if authority_tables == 0 {
         let partial: bool = tx.query_row(
-            "SELECT EXISTS(SELECT 1 FROM sqlite_schema
-             WHERE type='table' AND name GLOB 'proto_*')",
+            "SELECT EXISTS(SELECT 1 FROM sqlite_schema WHERE type='table'
+             AND name GLOB 'proto_*'
+             AND name NOT IN ('proto_publications','proto_publication_drains'))",
             [],
             |r| r.get(0),
         )?;
-        return if partial {
-            Err(Error::Unavailable)
-        } else {
-            Ok(())
-        };
+        if partial {
+            return Err(Error::Unavailable);
+        }
+        if registry_tables == 0 {
+            // Historical pristine Store: no Authority/registry could own I/O.
+            return Ok(());
+        }
+    } else if authority_tables != 7 {
+        return Err(Error::Unavailable);
     }
-    if registry_tables != 3 {
+    if registry_tables != 2 {
         return Err(Error::Unavailable);
     }
     let active: bool = tx.query_row(

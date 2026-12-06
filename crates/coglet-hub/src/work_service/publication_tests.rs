@@ -672,6 +672,23 @@ struct Operator {
 }
 impl Operator {
     fn new(root: &Path, witness: &Witness) -> Self {
+        Self::with_policy(
+            root,
+            witness,
+            json!({"uid":tests::uid(),"actor":format!("coglet:{}","11".repeat(32)),
+            "operations":["grant.revoke"],"max_window_ms":0,"grants":[{"peer":witness.hub.to_string(),"method":"hub.inbox",
+            "target":witness.target,"max_expires_unix_s":u64::MAX}]}),
+        )
+    }
+    fn with_policy(root: &Path, witness: &Witness, policy: Value) -> Self {
+        Self::with_clock(root, witness, policy, Arc::new(|| Some(1)))
+    }
+    fn with_clock(
+        root: &Path,
+        witness: &Witness,
+        policy: Value,
+        clock: Arc<dyn Fn() -> Option<u64> + Send + Sync>,
+    ) -> Self {
         use crate::operator::{
             server,
             service::{Provisioning, Service},
@@ -683,16 +700,16 @@ impl Operator {
             .build()
             .unwrap();
         let lock = StateLock::acquire(root).unwrap();
-        let (stop,task) = runtime.block_on(async {
-            let kernel = crate::Kernel::open(root, witness.hub, Arc::new(|| Some(1))).unwrap();
-            let policy: Provisioning = serde_json::from_value(json!({"uid":tests::uid(),"actor":format!("coglet:{}","11".repeat(32)),
-                "operations":["grant.revoke"],"max_window_ms":0,"grants":[{"peer":witness.hub.to_string(),"method":"hub.inbox",
-                "target":witness.target,"max_expires_unix_s":u64::MAX}]})).unwrap();
+        let (stop, task) = runtime.block_on(async {
+            let kernel = crate::Kernel::open(root, witness.hub, clock).unwrap();
+            let policy: Provisioning = serde_json::from_value(policy).unwrap();
             let service = Arc::new(Service::new(kernel, tests::uid(), policy).unwrap());
             let socket = OperatorSocket::bind_locked(&lock).await.unwrap();
-            let (stop,rx) = tokio::sync::oneshot::channel();
-            let task = tokio::spawn(server::serve(socket,service,8,async {let _=rx.await;}));
-            (stop,task)
+            let (stop, rx) = tokio::sync::oneshot::channel();
+            let task = tokio::spawn(server::serve(socket, service, 8, async {
+                let _ = rx.await;
+            }));
+            (stop, task)
         });
         Self {
             runtime,

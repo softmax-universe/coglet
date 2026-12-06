@@ -1,3 +1,5 @@
+mod publication;
+
 #[test]
 fn memory_clock_cannot_be_replaced_rolled_back_or_reconstructed_after_loss() {
     let root = tempfile::tempdir().unwrap();

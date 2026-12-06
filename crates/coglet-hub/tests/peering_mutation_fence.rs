@@ -177,15 +177,47 @@ fn peering_setters_refuse_live_custody_without_effect_or_success_audit() {
 
 #[test]
 fn peering_setter_missing_publication_registry_in_authority_store_fails_closed() {
+    for table in [
+        "proto_publications",
+        "proto_publication_drains",
+        "proto_peers",
+        "proto_grants",
+        "proto_scopes",
+        "proto_ended_tickets",
+        "proto_delegations",
+        "proto_invites",
+        "proto_operator_windows",
+    ] {
+        let mut f = Fixture::new();
+        Authority::open(&f.path).unwrap();
+        let db = rusqlite::Connection::open(&f.path).unwrap();
+        db.execute_batch(&format!("DROP TABLE {table}")).unwrap();
+        let before = f.snapshot();
+        assert!(
+            f.mutate("kill").is_err(),
+            "partial Authority schema missing {table} is not custody-only startup"
+        );
+        assert_eq!(f.snapshot(), before, "missing {table}");
+    }
+}
+
+#[test]
+fn peering_custody_only_partial_schema_is_not_pristine() {
+    for table in ["proto_publications", "proto_publication_drains"] {
+        let mut f = Fixture::new();
+        let db = rusqlite::Connection::open(&f.path).unwrap();
+        db.execute_batch(&format!("DROP TABLE {table}")).unwrap();
+        let before = f.snapshot();
+        assert!(f.mutate("kill").is_err(), "missing {table}");
+        assert_eq!(f.snapshot(), before);
+    }
     let mut f = Fixture::new();
-    Authority::open(&f.path).unwrap();
-    let db = rusqlite::Connection::open(&f.path).unwrap();
-    db.execute_batch("DROP TABLE proto_publications").unwrap();
+    rusqlite::Connection::open(&f.path)
+        .unwrap()
+        .execute_batch("CREATE TABLE proto_incomplete_owner(id TEXT)")
+        .unwrap();
     let before = f.snapshot();
-    assert!(
-        f.mutate("kill").is_err(),
-        "partial Authority schema is not an empty publication set"
-    );
+    assert!(f.mutate("kill").is_err());
     assert_eq!(f.snapshot(), before);
 }
 
