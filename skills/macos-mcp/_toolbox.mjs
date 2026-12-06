@@ -16,6 +16,7 @@ const keywords = new Set(['$ref', '$defs', '$schema', 'title', 'description', 't
 // Deliberately bounded JSON Schema subset. Unsupported constraints refuse even
 // in an optional/unused property: no silently ignored validation semantics.
 export function matches(schema, value, root = schema, depth = 0) {
+  if (typeof schema === 'boolean') return schema;
   if (depth > 64 || !schema || typeof schema !== 'object' || Array.isArray(schema)
       || Object.keys(schema).some(k => !keywords.has(k))) return false;
   const check = (s, v) => matches(s, v, root, depth + 1);
@@ -48,7 +49,7 @@ export function matches(schema, value, root = schema, depth = 0) {
   }
   if (Array.isArray(value)) {
     if (value.length < (schema.minItems ?? 0) || value.length > (schema.maxItems ?? Infinity)
-        || (schema.items && !value.every(v => check(schema.items, v)))) return false;
+        || (Object.hasOwn(schema, 'items') && !value.every(v => check(schema.items, v)))) return false;
   }
   if (typeof value === 'string') {
     if ([...value].length < (schema.minLength ?? 0) || [...value].length > (schema.maxLength ?? Infinity)
@@ -62,6 +63,7 @@ export function wire(type, value) {
   return matches(root.$defs[type], value, root);
 }
 export function supported(schema, depth = 0) {
+  if (typeof schema === 'boolean') return true;
   if (depth > 64 || !schema || typeof schema !== 'object' || Array.isArray(schema)
       || Object.keys(schema).some(k => !keywords.has(k))) return false;
   return ['properties', '$defs'].every(k => !schema[k] || Object.values(schema[k]).every(s => supported(s, depth + 1)))

@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
 import { runSkill } from '../runner.mjs';
 import { skills, recall, runRequest } from '../skill-recall.mjs';
-import { digest, wire, matches } from '../_toolbox.mjs';
+import { digest, wire, matches, supported } from '../_toolbox.mjs';
 import query from '../skills/query-mcp-tool.mjs';
 import write from '../skills/stage-mcp-write.mjs';
 import script from '../skills/run-pinned-shortcut.mjs';
@@ -240,6 +240,21 @@ test('absent-type constraints and composition still validate by instance kind', 
   const f = fixture({ schemas: [{ server: 'app', tool: 'get', schema_json }],
     reply: () => ({ revision: 1, tools: [{ ...tools[0], schema_sha256: digest(schema_json) }] }) });
   const r = await runSkill({ ...f.options, skill: query, params: { ...request('get'), args: {} } });
+  assert.equal(r.detail, 'invalid_tool_args'); assert.equal(f.calls.length, 1);
+});
+
+test('boolean schemas, including items:false, never silently drop a constraint', async () => {
+  for (const s of [false, { items: false }, { type: 'array', items: false }, { allOf: [true, { items: false }] }]) {
+    assert.ok(supported(s));
+    assert.ok(!matches(s, ['forbidden']));
+    if (s !== false) assert.ok(matches(s, []));
+  }
+  assert.ok(matches({ items: true }, ['allowed']));
+  assert.ok(!matches({ properties: { id: false } }, { id: 'forbidden' }));
+  const schema_json = JSON.stringify({ type: 'object', properties: { ids: { type: 'array', items: false } }, required: ['ids'], additionalProperties: false });
+  const f = fixture({ schemas: [{ server: 'app', tool: 'get', schema_json }],
+    reply: () => ({ revision: 1, tools: [{ ...tools[0], schema_sha256: digest(schema_json) }] }) });
+  const r = await runSkill({ ...f.options, skill: query, params: { ...request('get'), args: { ids: ['forbidden'] } } });
   assert.equal(r.detail, 'invalid_tool_args'); assert.equal(f.calls.length, 1);
 });
 
