@@ -1,6 +1,9 @@
 import XCTest
 import CogletTypes
 @testable import CogletSurface
+#if os(macOS)
+import Darwin
+#endif
 
 private final class IngressStore: SurfaceLedgerStore {
     var bytes: [UInt8] = [0xa0]
@@ -23,7 +26,7 @@ final class NativeSpeechIngressTests: XCTestCase {
     private let owner = "coglet:" + String(repeating: "b", count: 64)
     private let source = "surface:" + String(repeating: "a", count: 64)
     private let id = String(repeating: "1", count: 32)
-    private func setup(_ store: IngressStore, clock: @escaping () -> UInt64 = { 0 }) throws -> SurfaceSession {
+    private func setup(_ store: any SurfaceLedgerStore, clock: @escaping () -> UInt64 = { 0 }) throws -> SurfaceSession {
         let operations = SurfaceOperation.builtins.filter { $0.entry == "speech.work" || $0.entry == "speech.control" }
         let s = try SurfaceSession(identity: source, boundCoglets: [owner], operations: operations,
             store: store, backend: IngressBackend(), initialGrants: [
@@ -161,6 +164,7 @@ final class NativeSpeechIngressTests: XCTestCase {
             let store = IngressStore(), s = try setup(store)
             let token = try s.openNativeObservationSession(owner: owner, epoch: s.grantEpoch)
             if pending { _ = try s.reserveNativeSpeechIngress(token, expectedEpoch: s.workEpoch) }
+            let before = try store.sequence
             var callbacks = 0
             store.onSave = {
                 callbacks += 1
@@ -171,6 +175,7 @@ final class NativeSpeechIngressTests: XCTestCase {
             store.onSave = nil
             // The disconnect cleanup saves too. In the pending case it must
             // already see connected=false: no event frame is allocated/saved.
+            XCTAssertEqual(try store.sequence, pending ? before : before + 1)
             XCTAssertTrue(s.drain().isEmpty)
             XCTAssertFalse(try s.publishObservation(token, kind: "speech.start", payload: .record([
                 ("utterance", .text(id)), ("position_ms", .unsigned(0))])))
@@ -197,6 +202,56 @@ final class NativeSpeechIngressTests: XCTestCase {
             try s.close()
         }
     }
+    func testRealProcessLossBurnsReservationAndReopenCannotResume() throws {
+#if os(macOS)
+        let envKey = "COGLET_TEST_NATIVE_SPEECH_INGRESS_CHILD"
+        if let path = ProcessInfo.processInfo.environment[envKey] {
+            let root = URL(fileURLWithPath: path)
+            let s = try setup(FileSurfaceLedger(directory: root.appendingPathComponent("identity"), newIdentity: true))
+            let t = try s.openNativeObservationSession(owner: owner, epoch: s.grantEpoch)
+            let r = try s.reserveNativeSpeechIngress(t, expectedEpoch: s.workEpoch)
+            // Only test synchronization metadata; the actual reservation was
+            // already fsynced by FileSurfaceLedger before this file is visible.
+            try Data("\(r.sequence) \(s.workEpoch)".utf8).write(to: root.appendingPathComponent("ready"), options: .atomic)
+            _ = Darwin.kill(getpid(), SIGSTOP)
+            _exit(91) // Parent must kill, not resume or cleanly close this SDK.
+        }
+        let root = FileManager.default.temporaryDirectory.appendingPathComponent("coglet-native-ingress-" + UUID().uuidString)
+        try FileManager.default.createDirectory(at: root, withIntermediateDirectories: false)
+        defer { try? FileManager.default.removeItem(at: root) }
+        let child = Process()
+        child.executableURL = URL(fileURLWithPath: "/usr/bin/xcrun")
+        child.arguments = ["xctest", "-XCTest", "CogletSurfaceTests.NativeSpeechIngressTests/testRealProcessLossBurnsReservationAndReopenCannotResume",
+                           Bundle(for: NativeSpeechIngressTests.self).bundleURL.path]
+        var env = ProcessInfo.processInfo.environment; env[envKey] = root.path; child.environment = env
+        child.standardOutput = FileHandle.nullDevice; child.standardError = FileHandle.nullDevice
+        try child.run()
+        defer { if child.isRunning { _ = Darwin.kill(child.processIdentifier, SIGKILL); child.waitUntilExit() } }
+        let ready = root.appendingPathComponent("ready"), deadline = Date().addingTimeInterval(15)
+        while !FileManager.default.fileExists(atPath: ready.path), child.isRunning, Date() < deadline {
+            Thread.sleep(forTimeInterval: 0.02)
+        }
+        XCTAssertTrue(child.isRunning)
+        let fields = try String(contentsOf: ready, encoding: .utf8).split(separator: " ").map { try XCTUnwrap(UInt64($0)) }
+        XCTAssertEqual(fields.count, 2)
+        XCTAssertEqual(Darwin.kill(child.processIdentifier, SIGKILL), 0)
+        child.waitUntilExit()
+        XCTAssertEqual(child.terminationReason, .uncaughtSignal)
+        XCTAssertEqual(child.terminationStatus, SIGKILL)
+        let ledger = try FileSurfaceLedger(directory: root.appendingPathComponent("identity"))
+        let raw = try CBORCodec.decodeProfile(ledger.load())
+        XCTAssertEqual(raw["sequence"], .unsigned(fields[0] + 1))
+        XCTAssertEqual(raw["running"], .boolean(true))
+        let reopened = try setup(ledger)
+        XCTAssertTrue(reopened.isKilled)
+        XCTAssertGreaterThan(reopened.workEpoch, fields[1])
+        XCTAssertThrowsError(try reopened.openNativeObservationSession(owner: owner, epoch: reopened.grantEpoch))
+        try reopened.close()
+#else
+        throw XCTSkip("real native SDK process-loss proof requires Mac mini XCTest")
+#endif
+    }
+
     func testExpiredGrantRollbackAndSequenceExhaustionFailClosed() throws {
         for mode in 0...2 {
             let store = IngressStore(); var now: UInt64 = 1

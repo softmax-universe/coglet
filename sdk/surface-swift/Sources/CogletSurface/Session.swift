@@ -728,6 +728,9 @@ public final class SurfaceSession {
         lastClock = now; return now
     }
     private func emit(_ value: CBORValue, observationOwner: String? = nil, extensionOperation: String? = nil) throws {
+        // Save callbacks can synchronously retire this instance. Clearing the
+        // reservation during disconnect is never permission to resume emission.
+        guard connected, !retired else { throw SurfaceFailure.closed }
         guard nativeSpeechIngress == nil else { throw SurfaceFailure.protocolViolation("native ingress unresolved") }
         guard output.count < SurfaceWire.maximumQueuedMessages else { throw SurfaceFailure.exhausted }
         output.append((try SurfaceWire.encode(value, from: .surface, contractProfile: wireProfile), observationOwner, extensionOperation))
@@ -902,6 +905,8 @@ public final class SurfaceSession {
         try emitEvent(kind: "action.outcome", payload: outcome, correlationID: outcome["correlation_id"]!.textValue!, now: now)
     }
     private func emitEvent(kind: String, payload: CBORValue, correlationID: String, now: UInt64, observationOwner: String? = nil, extensionOperation: String? = nil, beforeEmit: (() throws -> Void)? = nil) throws {
+        guard connected, !retired else { throw SurfaceFailure.closed }
+        guard nativeSpeechIngress == nil else { throw SurfaceFailure.protocolViolation("native ingress unresolved") }
         guard ledger.sequence < UInt64.max else { throw SurfaceFailure.exhausted }
         let seq = ledger.sequence; ledger.sequence += 1
         try ledger.save()
