@@ -1,0 +1,19 @@
+Independent blind-first review: APPROVE
+Reviewed exact head: 989037e1f9e3b1d0661a96060ca60adcdde4540c
+Reviewer: isolated subagent sa-0-a70c2a99 (gpt-6.1-sol), not the implementation author.
+Order: active frozen spec read first; unit, real native smoke and refusal commands before implementation/diff inspection. No PR author prose or earlier reviews supplied.
+AXIS_1_FAITHFUL: PASS — real WAMR NativeEngine, runtime admission, WASI state reads/writes, durable journal commit, local recorded effects, durable reopen/native replay; timing boundaries distinct; unavailable internal phases explicit; 120-second watchdog.
+AXIS_2_IMPACT: PASS — actual reviewer smoke emitted 120 contiguous samples, 20 warmup and 100 measured; all state hashes distinct and equal to native replay hashes; raw sample digest equals receipt. No voice/JS/concurrency extrapolation.
+AXIS_3_REPO: PASS — four changed files entirely inside owned example/support paths; no dependencies, production or shared files changed; structure passes.
+Commands executed by reviewer:
+ cargo test --locked -p coglet-runtime --features native-engine --example step_cost_probe (3 passed)
+ cargo run --locked -p coglet-runtime --features native-engine --example step_cost_probe -- --out "$OUT" --warmup 20 --steps 100 --rate-hz 10 (exit0, actual native smoke and replay pass)
+ Refusal variants: warmup0/steps0, rate0, rate11, and existing output path (all exit1)
+ python3 scripts/check_structure.py (0 findings)
+ Python count/index/provenance/statehash/timing/receipt agreement validation passed.
+Blocking defects: none found.
+Prior review of 48b512552015159374b5056078a7c4217da0b130 rejected E0277 in guest fixture decode; corrected in the exact reviewed head above.
+Builder raw samples: https://gist.githubusercontent.com/daveey/f6bcf9fbf5012b3966010d9221032377/raw/7d061d6cb87f3ac694b10cdf0b766fcc098713e0/samples-1.jsonl
+Builder custody receipt: https://gist.githubusercontent.com/daveey/f6bcf9fbf5012b3966010d9221032377/raw/4563f9c91eae709e218e003e9321153f08ac11dd/samples-1.jsonl.custody.json
+Raw SHA256: 9d0bdca04cd488d3e4f6dc3903af935cb8efa700d855ddfc8d190248f75161ab
+Required all-eight exact-head CI and queue merge are separate, not claimed by this review.
