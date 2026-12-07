@@ -32,6 +32,10 @@ def read(root, path):
 def subsystems(text):
     """Read only the simple subsystem section; never guess at YAML semantics."""
     lines = text.splitlines()
+    # Quoted top-level keys could encode a second subsystem declaration (even
+    # with YAML escapes). This simple manifest dialect uses plain root keys.
+    if any(line.startswith(('"', "'", "?", "&", "!", "<<", "---", "%")) for line in lines):
+        raise ValueError(f"{MANIFEST}: unsupported top-level manifest syntax")
     headers = [line for line in lines if re.match(r"subsystems\s*:", line)]
     if headers != ["subsystems:"]:
         raise ValueError(f"{MANIFEST}: expected one plain subsystems section")
