@@ -7,6 +7,8 @@ import CogletSurface
 public struct AppSurfaceProvisioning {
     public static let catalogPin = "c8f4f18356dabc47996b520fff2d8a3190de2fb61fd02fea227b1f31cfdd4e5f"
     public static let screenCatalogPin = "8ccf3072cf5cefb5e4836099801bd73493a0c627f597bbe87fa21fa7b8c7ddf5"
+    /// Immutable rc9 catalog: retain its ledger identity; only unchanged native schemas are admitted.
+    public static let legacyOverlayCatalogPin = "bcc43a4e883b6e06a93bfc09d65d6af365bbd2b5b8464ecaab78f452168f079f"
     public static let overlayCatalogPin = "54e9877093c91e48ef34493db1945b784b0a3b264c2f6d91506e0299ad4191ef"
     public static let mcpCatalogPin = "614cc845aaafee6d6b881b8b5738d5e4174dc91987a0e347a10dd458f57dbfc1"
     public static let macOSCatalogPin = "1fc426b99e81c2c0ebf61f7afd5ef838de75a7fbc6dd7466b176719953529024"
@@ -48,7 +50,7 @@ public struct AppSurfaceProvisioning {
         } else {
             rawCatalogRecords = []
         }
-        var allowedPins: Set<String> = [Self.catalogPin, FaceWorkProvisioning.catalogPin, Self.screenCatalogPin, Self.overlayCatalogPin, Self.mcpCatalogPin, Self.macOSCatalogPin]
+        var allowedPins: Set<String> = [Self.catalogPin, FaceWorkProvisioning.catalogPin, Self.screenCatalogPin, Self.overlayCatalogPin, Self.legacyOverlayCatalogPin, Self.mcpCatalogPin, Self.macOSCatalogPin]
         if faceWork?.browser != nil {
             guard profile == .surface02 else { throw AppSurfaceFailure.permissionDenied }
             allowedPins.formUnion([FaceWorkProvisioning.browserIntentPin, FaceWorkProvisioning.browserCatalogPin])
@@ -63,7 +65,7 @@ public struct AppSurfaceProvisioning {
                 throw AppSurfaceFailure.permissionDenied
             }
             if let workPin = faceWork?.catalogSHA256, rawCatalogRecords.count == 1, pin != workPin,
-               !([Self.catalogPin, Self.screenCatalogPin, Self.overlayCatalogPin, Self.mcpCatalogPin, Self.macOSCatalogPin].contains(pin)) {
+               !([Self.catalogPin, Self.screenCatalogPin, Self.overlayCatalogPin, Self.legacyOverlayCatalogPin, Self.mcpCatalogPin, Self.macOSCatalogPin].contains(pin)) {
                 throw AppSurfaceFailure.permissionDenied
             }
             let parsed = try TrustedExtensionCatalog(json: Array(json.utf8), sha256: pin, contractProfile: profile)
@@ -103,14 +105,23 @@ public struct AppSurfaceProvisioning {
             ? ["intent.request", "intent.cancel", "intent.report"] : []
         let screen: Set<String> = loadedPins.contains(Self.screenCatalogPin)
             ? ["screen.active_window", "screen.capture", "screen.document", "screen.frame_ready", "screen.revoked"] : []
-        let overlay: Set<String> = loadedPins.contains(Self.overlayCatalogPin)
+        // rc9 figure parts carry recipe_json, not the native params schema.
+        // Do not translate, reinterpret, or grant those operations. Keeping the
+        // original bytes (including unused types) preserves combined catalog/WAL
+        // identity. A manifest asking for either changed operation fails closed.
+        guard !(loadedPins.contains(Self.overlayCatalogPin) && loadedPins.contains(Self.legacyOverlayCatalogPin)) else {
+            throw AppSurfaceFailure.permissionDenied
+        }
+        let legacyOverlay = loadedPins.contains(Self.legacyOverlayCatalogPin)
+        let overlay: Set<String> = (loadedPins.contains(Self.overlayCatalogPin) || legacyOverlay)
             ? ["overlay.state", "overlay.point", "overlay.highlight", "overlay.card",
                "overlay.sketch", "overlay.figure", "overlay.edit",
                "overlay.pause", "overlay.resume", "overlay.clear",
                "overlay.action", "overlay.dismissed"] : []
         let macOS: Set<String> = loadedPins.contains(Self.macOSCatalogPin)
             ? ["macos.apps", "macos.script", "macos.step", "macos.interrupted"] : []
-        let permitted = foundation.union(intent).union(screen).union(overlay).union(macOS)
+        let qualifiedOverlay = legacyOverlay ? overlay.subtracting(["overlay.figure", "overlay.edit"]) : overlay
+        let permitted = foundation.union(intent).union(screen).union(qualifiedOverlay).union(macOS)
         let available = builtins + (catalog?.operations.filter { permitted.contains($0.name) } ?? [])
         // Hub and runtime observations are not adapter capabilities.
         // Capture a local value, not partially initialized self, in the filter.

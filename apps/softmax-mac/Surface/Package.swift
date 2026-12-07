@@ -14,6 +14,6 @@ let package = Package(
         .testTarget(name: "SoftmaxAppSurfaceTests", dependencies: [
             "SoftmaxAppSurface", .product(name: "CogletSurface", package: "surface-swift"),
             .product(name: "CogletTypes", package: "surface-swift")
-        ])
+        ], exclude: ["Fixtures"])
     ]
 )
