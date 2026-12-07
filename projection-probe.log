@@ -1,0 +1,11 @@
+    Blocking waiting for file lock on build directory
+   Compiling coglet-proto v0.1.0 (/tmp/hermes-work/cf2f6df7-0ae4-4943-b9f0-66ad7ecde4a2/work/crates/coglet-proto)
+    Finished `test` profile [optimized] target(s) in 1m 07s
+     Running tests/independent_projection_probe.rs (target/debug/build/coglet-proto/8fa6817a6f199169/out/independent_projection_probe-8fa6817a6f199169)
+
+running 2 tests
+test exhaustive_short_ascii_escape_injectivity ... ok
+test structured_uri_cross_product_is_unique_and_parent_free ... ok
+
+test result: ok. 2 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.01s
+

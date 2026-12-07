@@ -1,0 +1,738 @@
+   Compiling proc-macro2 v1.0.107
+   Compiling unicode-ident v1.0.27
+   Compiling quote v1.0.47
+   Compiling libc v0.2.191
+   Compiling cfg-if v1.0.5
+   Compiling pin-project-lite v0.2.18
+   Compiling typenum v1.20.1
+   Compiling version_check v0.9.5
+   Compiling serde_core v1.0.229
+   Compiling bytes v1.12.2
+   Compiling syn v3.0.10
+   Compiling syn v2.0.119
+   Compiling cfg_aliases v0.2.2
+   Compiling futures-core v0.3.34
+   Compiling shlex v2.0.1
+   Compiling find-msvc-tools v0.1.15
+   Compiling cc v1.11.3
+   Compiling socket2 v0.6.5
+   Compiling mio v1.2.5
+   Compiling synstructure v0.14.0
+   Compiling generic-array v0.14.7
+   Compiling log v0.4.35
+   Compiling slab v0.4.12
+   Compiling rand_core v0.10.1
+   Compiling once_cell v1.21.4
+   Compiling zeroize_derive v1.5.0
+   Compiling subtle v2.6.1
+   Compiling stable_deref_trait v1.2.1
+   Compiling futures-sink v0.3.34
+   Compiling serde v1.0.229
+   Compiling futures-task v0.3.34
+   Compiling zeroize v1.9.2
+   Compiling crypto-common v0.1.7
+   Compiling tokio-macros v2.7.2
+   Compiling zerofrom-derive v0.1.8
+   Compiling futures-macro v0.3.34
+   Compiling yoke-derive v0.8.4
+   Compiling tokio v1.54.1
+   Compiling futures-util v0.3.34
+   Compiling serde_derive v1.0.229
+   Compiling zerofrom v0.1.8
+   Compiling yoke v0.8.4
+   Compiling zerovec-derive v0.11.7
+   Compiling zerovec v0.11.9
+   Compiling displaydoc v0.2.7
+   Compiling itoa v1.0.19
+   Compiling ring v0.17.14
+   Compiling bitflags v2.13.2
+   Compiling rustls-pki-types v1.16.0
+   Compiling smallvec v1.16.6
+   Compiling tinystr v0.8.5
+   Compiling tracing-core v0.1.36
+   Compiling tracing-attributes v0.1.31
+   Compiling getrandom v0.2.17
+   Compiling utf_types v1.0.0
+   Compiling untrusted v0.9.0
+   Compiling litemap v0.8.3
+   Compiling cpufeatures v0.3.1
+   Compiling writeable v0.6.4
+   Compiling utf8_iter v1.1.0
+   Compiling icu_locale_core v2.4.0
+   Compiling tracing v0.1.44
+   Compiling zerotrie v0.2.5
+   Compiling potential_utf v0.1.6
+   Compiling icu_normalizer_data v2.4.0
+   Compiling icu_properties_data v2.4.0
+   Compiling cpufeatures v0.2.17
+   Compiling rustls v0.23.46
+   Compiling semver v1.0.28
+   Compiling unicode-segmentation v1.13.3
+   Compiling getrandom v0.4.3
+   Compiling convert_case v0.10.0
+   Compiling rustc_version v0.4.1
+   Compiling icu_provider v2.4.0
+   Compiling icu_collections v2.4.0
+   Compiling http v1.5.0
+   Compiling unicode-xid v0.2.6
+   Compiling foldhash v0.2.0
+   Compiling rustls-webpki v0.103.17
+   Compiling derive_more-impl v2.1.1
+   Compiling tokio-util v0.7.20
+   Compiling fastrand v2.5.0
+   Compiling httparse v1.10.1
+   Compiling percent-encoding v2.3.2
+   Compiling icu_properties v2.4.0
+   Compiling derive_more v2.1.1
+   Compiling icu_normalizer v2.4.0
+   Compiling http-body v1.1.0
+   Compiling hybrid-array v0.4.15
+   Compiling thiserror v2.0.21
+   Compiling zerocopy v0.8.64
+   Compiling base64ct v1.8.3
+   Compiling idna_adapter v1.2.2
+   Compiling chacha20 v0.10.2
+   Compiling pem-rfc7468 v1.0.0
+   Compiling thiserror-impl v2.0.21
+   Compiling n0-error-macros v1.0.3
+   Compiling zerocopy-derive v0.8.64
+   Compiling spez v0.1.2
+   Compiling futures-channel v0.3.34
+   Compiling tower-service v0.3.3
+   Compiling try-lock v0.2.5
+   Compiling atomic-waker v1.1.2
+   Compiling ipnet v2.12.2
+   Compiling const-oid v0.10.3
+   Compiling der v0.8.3
+   Compiling want v0.3.2
+   Compiling n0-error v1.0.3
+   Compiling rand v0.10.4
+   Compiling idna v1.1.0
+   Compiling block-buffer v0.12.1
+   Compiling crypto-common v0.2.2
+   Compiling form_urlencoded v1.2.3
+   Compiling hashbrown v0.17.2
+   Compiling pin-project-internal v1.2.0
+   Compiling inout v0.1.4
+   Compiling curve25519-dalek-derive v0.1.1
+   Compiling n0-future v0.3.2
+   Compiling cordyceps v0.3.5
+   Compiling httpdate v1.0.3
+   Compiling spin v0.10.1
+   Compiling futures-io v0.3.34
+   Compiling parking v2.2.1
+   Compiling diatomic-waker v0.2.3
+   Compiling fixedbitset v0.5.9
+   Compiling futures-lite v2.6.1
+   Compiling hyper v1.12.0
+   Compiling futures-buffered v0.2.14
+   Compiling pin-project v1.2.0
+   Compiling cipher v0.4.4
+   Compiling url v2.5.9
+   Compiling digest v0.11.3
+   Compiling spki v0.8.1
+   Compiling tokio-rustls v0.26.6
+   Compiling curve25519-dalek v5.0.0
+   Compiling universal-hash v0.5.1
+   Compiling sync_wrapper v1.0.2
+   Compiling heck v0.5.0
+   Compiling rustversion v1.0.23
+   Compiling equivalent v1.0.3
+   Compiling openssl-probe v0.2.2
+   Compiling winnow v1.0.5
+   Compiling base64 v0.23.1
+   Compiling tower-layer v0.3.3
+   Compiling opaque-debug v0.3.1
+   Compiling base16ct v1.0.0
+   Compiling serdect v0.4.3
+   Compiling indexmap v2.14.2
+   Compiling polyval v0.6.2
+   Compiling tower v0.5.3
+   Compiling hyper-util v0.1.21
+   Compiling toml_parser v1.1.6+spec-1.1.0
+   Compiling rustls-native-certs v0.8.5
+   Compiling pkcs8 v0.11.0
+   Compiling block-buffer v0.10.4
+   Compiling signature v3.0.0
+   Compiling noq-udp v1.5.0
+   Compiling portable-atomic v1.15.0
+   Compiling rustc-hash v2.1.3
+   Compiling data-encoding v2.11.1
+   Compiling toml_datetime v1.1.3+spec-1.1.0
+   Compiling memchr v2.8.3
+   Compiling data-encoding-macro-internal v0.1.19
+   Compiling toml_edit v0.25.20+spec-1.1.0
+   Compiling ed25519 v3.0.0
+   Compiling digest v0.10.7
+   Compiling hyper-rustls v0.27.10
+   Compiling rustls-platform-verifier v0.7.1
+   Compiling tower-http v0.6.11
+   Compiling ghash v0.5.1
+   Compiling sha2 v0.11.1
+   Compiling aes v0.8.4
+   Compiling ctr v0.9.2
+   Compiling http-body-util v0.1.5
+   Compiling aead v0.5.2
+   Compiling slotmap v1.1.1
+   Compiling n0-dns-resolver v0.1.1
+   Compiling netlink-packet-core v0.9.0
+   Compiling zmij v1.0.23
+   Compiling data-encoding-macro v0.1.21
+   Compiling aes-gcm v0.10.3
+   Compiling reqwest v0.13.5
+   Compiling ed25519-dalek v3.0.0
+   Compiling proc-macro-crate v3.5.0
+   Compiling strum_macros v0.28.0
+   Compiling lru v0.18.5
+   Compiling netlink-sys v0.9.0
+   Compiling webpki-roots v1.0.12
+   Compiling simple-dns v0.13.1
+   Compiling enum-assoc v1.4.2
+   Compiling rand_pcg v0.10.3
+   Compiling blake3 v1.8.7
+   Compiling iroh-dns v1.5.0
+   Compiling noq v1.5.0
+   Compiling serde_json v1.0.154
+   Compiling sorted-index-buffer v0.2.1
+   Compiling pkg-config v0.3.34
+   Compiling identity-hash v0.1.0
+   Compiling lru-slab v0.1.3
+   Compiling tinyvec v1.13.3
+   Compiling vcpkg v0.2.15
+   Compiling netdev v0.47.0
+   Compiling rustix v1.1.6
+   Compiling libsqlite3-sys v0.36.0
+   Compiling noq-proto v1.5.0
+   Compiling strum v0.28.0
+   Compiling num_enum_derive v0.7.6
+   Compiling iroh-base v1.5.0
+   Compiling netlink-packet-route v0.33.0
+   Compiling arc-swap v1.9.5
+   Compiling aho-corasick v1.1.5
+   Compiling iroh-metrics-derive v1.0.1
+   Compiling half v2.7.1
+   Compiling cobs v0.3.0
+   Compiling tokio-stream v0.1.19
+   Compiling hashbrown v0.16.1
+   Compiling curve25519-dalek v4.1.3
+   Compiling postcard-derive v0.2.3
+   Compiling iroh-relay v1.5.0
+   Compiling netwatch v0.20.2
+   Compiling base64 v0.22.1
+   Compiling ciborium-io v0.2.2
+   Compiling arrayvec v0.7.8
+   Compiling constant_time_eq v0.4.2
+   Compiling ryu v1.0.23
+   Compiling crc32fast v1.5.5
+   Compiling linux-raw-sys v0.12.1
+   Compiling sha1_smol v1.0.1
+   Compiling mac-addr v0.3.0
+   Compiling simdutf8 v0.1.5
+   Compiling regex-syntax v0.8.12
+   Compiling tokio-websockets v0.13.3
+   Compiling regex-automata v0.4.19
+   Compiling iroh-metrics v1.0.3
+   Compiling ciborium-ll v0.2.2
+   Compiling postcard v1.2.0
+   Compiling n0-watcher v1.0.1
+   Compiling num_enum v0.7.6
+   Compiling netlink-proto v0.13.0
+   Compiling sha2 v0.10.9
+   Compiling lru v0.19.2
+   Compiling serde_bytes v0.11.19
+   Compiling iroh v1.5.0
+   Compiling nix v0.31.4
+   Compiling signature v2.2.0
+   Compiling seize v0.5.1
+   Compiling adler2 v2.0.1
+   Compiling simd-adler32 v0.3.10
+   Compiling cmov v0.5.4
+   Compiling ctutils v0.4.8
+   Compiling miniz_oxide v0.9.1
+   Compiling papaya v0.2.5
+   Compiling ed25519 v2.2.3
+   Compiling ciborium v0.2.2
+   Compiling tempfile v3.27.0
+   Compiling regex v1.13.2
+   Compiling hashlink v0.11.1
+   Compiling backon v1.6.0
+   Compiling fs2 v0.4.3
+   Compiling fallible-iterator v0.3.0
+   Compiling fallible-streaming-iterator v0.1.9
+   Compiling wasmparser v0.245.1
+   Compiling coglet-fs v0.1.0 (/tmp/hermes-work/cf2f6df7-0ae4-4943-b9f0-66ad7ecde4a2/work/crates/coglet-fs)
+   Compiling coglet-types v0.1.0 (/tmp/hermes-work/cf2f6df7-0ae4-4943-b9f0-66ad7ecde4a2/work/crates/coglet-types)
+   Compiling rusqlite v0.38.0
+   Compiling flate2 v1.1.11
+   Compiling ed25519-dalek v2.2.0
+   Compiling sha1 v0.10.7
+   Compiling hex v0.4.3
+   Compiling coglet-proto v0.1.0 (/tmp/hermes-work/cf2f6df7-0ae4-4943-b9f0-66ad7ecde4a2/work/crates/coglet-proto)
+    Finished `test` profile [optimized] target(s) in 3m 11s
+     Running unittests src/lib.rs (target/debug/build/coglet-proto/fe470e177adf50ec/out/coglet_proto-fe470e177adf50ec)
+
+running 101 tests
+test authority::accepted_refs::retention_tests::operation_receipt_storage_is_completion_only_and_terminal_immutable ... ok
+test authority::accepted_refs::retention_tests::retained_receipt_never_borrows_patch_authority_or_foreign_identity ... ok
+test authority::accepted_refs::retention_tests::push_receipt_for_scope_denies_missing_clock_unknown_and_expiry_indistinguishably ... ok
+test authority::accepted_refs::retention_tests::retired_queue_gate_preserves_original_custody_across_reopen ... ok
+test authority::accepted_refs::retention_tests::push_receipt_for_scope_cross_connection_revoke_cannot_interleave_authorized_read ... ok
+test authority::accepted_refs::retention_tests::push_receipt_for_scope_samples_clock_after_lock_wait_and_denies_stale_expiry ... ok
+test authority::accepted_refs::retention_tests::retired_queue_gate_accepts_only_valid_terminal_receipts_without_changes ... ok
+test authority::authority_schema_never_recognizes_retired_methods ... ok
+test authority::accepted_refs::retention_tests::retired_queue_gate_refuses_corruption_and_allows_absent_ledger ... ok
+test authority::accepted_refs::retention_tests::retired_queue_gate_waits_for_original_sql_writer_before_reading_terminal ... ok
+test authority::browser_boundary::tests::browser_delegation_both_original_targets_current_generation_and_time_required ... ok
+test authority::browser_boundary::tests::browser_delegation_resamples_expiry_and_clock_rollback_inside_guard ... ok
+test authority::patches_tests::admission_commit_gate_rolls_back_both_before_and_after_insert ... ok
+test authority::patches_tests::basis::installed_basis_crosschecks_original_applied_operation_not_reader_scope ... ok
+test authority::browser_boundary::tests::browser_delegation_other_connection_revoke_waits_for_final_poll_fence ... ok
+test authority::patches_tests::basis::installed_basis_rechecks_clock_and_exact_reader_before_disclosure ... ok
+test authority::patches_tests::basis::installed_basis_refuses_both_queues_and_preserves_witnessed_floor ... ok
+test authority::patches_tests::basis::installed_basis_holds_sql_writer_across_observation ... ok
+test authority::patches_tests::basis::installed_basis_corrupt_floor_fails_before_observation_and_reopens_read_only ... ok
+test authority::patches_tests::cancellation::cancellation_foreign_and_unknown_are_identical_with_both_scopes_provisioned ... ok
+test authority::patches_tests::cancellation::cancellation_capacity_refuses_before_effect_but_keeps_original_retries ... ok
+test authority::patches_tests::cancellation::cancellation_rechecks_both_authorities_time_absence_and_liveness_before_commit ... ok
+test authority::patches_tests::cancellation::cancellation_rolls_back_audit_original_and_intent_on_each_sql_fault ... ok
+test authority::accepted_refs::retention_tests::retired_queue_gate_refuses_terminal_shaped_malformed_schema_after_constructor ... ok
+test authority::patches_tests::custody::generation_custody_missing_or_regressed_summaries_refuse_before_verification ... ok
+test authority::patches_tests::cancellation::cancellation_reopen_retains_both_ids_and_fences_new_patch_and_lifecycle_ids ... ok
+test authority::patches_tests::install_consumption_rederives_exact_original_patch_under_sql_writer ... ok
+test authority::patches_tests::cancellation::cancellation_and_completion_serialize_under_independent_sql_writers ... ok
+test authority::patches_tests::installed_patch_gate_uses_original_pins_and_persistent_watermark ... ok
+test authority::patches_tests::installed_patch_sql_mirror_recovers_original_wal_after_revocation ... ok
+test authority::patches_tests::lifetime::generation_lifetime_survives_device_delegation_replacement_and_original_sql_reopen ... ok
+test authority::patches_tests::lifetime::generation_lifetime_uint64_exhaustion_fails_closed_after_authority_renewal_and_reopen ... ok
+test authority::patches_tests::patch_admission_rolls_back_on_runtime_id_collision_and_rechecks_time ... ok
+test authority::patches_tests::patch_cas_replay_and_operation_identity_are_durable ... ok
+test authority::patches_tests::patch_completion_audit_receipt_and_watermark_roll_back_together ... ok
+test authority::patches_tests::patch_ids_fence_runtime_boundary_without_blocking_new_ids ... ok
+test authority::patches_tests::patch_recovery_paginates_past_unresolved_first_page ... ok
+test authority::patches_tests::patch_scope_revocation_and_boundary_policy_do_not_advance_watermark ... ok
+test authority::patches_tests::preinstall_authority_failure_audit_and_receipt_commit_together ... ok
+test authority::patches_tests::preinstall_authority_loss_terminalizes_without_effect_and_uncertainty_stays_queued ... ok
+test authority::patches_tests::preinstall_cancel_retains_original_intent_and_atomic_receipt ... ok
+test authority::patches_tests::preinstall_requires_absence_before_policy_and_never_terminalizes_installed_work ... ok
+test authority::runtime_boundary::filesystem_only_boundary_collision_fences_present_ledgers_and_storage_errors ... ok
+test authority::patches_tests::patch_admission_is_not_completion_and_exact_receipts_survive_reopen ... ok
+test authority::runtime_boundary::receipt_tests::receipt_joint_grants_each_expiry_is_rechecked_before_effect ... ok
+test authority::runtime_boundary::tests::joint_obligation_accepts_distinct_original_contexts_and_rechecks_before_effect ... ok
+test authority::runtime_boundary::tests::joint_obligation_both_method_ids_conflict_with_git_without_scope_disclosure ... ok
+test authority::runtime_boundary::tests::joint_obligation_each_expiry_is_exclusive_at_admission_preapply_and_effect ... ok
+test authority::runtime_boundary::tests::joint_obligation_missing_or_regressed_final_clock_never_enables_effect ... ok
+test authority::patches_tests::custody::generation_custody_reopen_detects_lost_rows_and_preserves_original_bytes ... ok
+test authority::runtime_boundary::tests::joint_obligation_revoked_start_or_stop_authority_denies_before_disclosure ... ok
+test authority::runtime_boundary::window_tests::runtime_window_alias_cutoff_bounds_the_entire_verified_proof ... ok
+test authority::runtime_boundary::window_tests::runtime_window_current_rows_not_passed_grant_expiry_and_no_sql_recheck ... ok
+test authority::runtime_boundary::window_tests::runtime_window_each_actual_expiry_is_exclusive_and_clock_is_fail_closed ... ok
+test authority::runtime_boundary::window_tests::runtime_window_preserves_exact_current_authority_and_signed_checks ... ok
+test authority::runtime_boundary::window_tests::runtime_window_transaction_rollback_does_not_publish_authority_changes ... ok
+test authority::runtime_boundary::window_tests::runtime_window_verifies_signature_bindings_and_generation ... ok
+test historical_artifact::tests::retained_build_record_is_closed_canonical_and_version_disjoint ... ok
+test historical_artifact::tests::retained_schema_cannot_validate_wire_or_internal_helper_roots ... ok
+test historical_artifact::tests::retained_signed_ref_shape_rejects_unknown_missing_and_out_of_profile_fields ... ok
+test manage_names::tests::aliases_are_name_only_and_cutoff_is_exclusive ... ok
+test private_ownership::tests::artifacts_are_not_interchangeable_and_signers_are_pinned ... ok
+test private_ownership::tests::full_chain_round_trips_with_two_runtimes ... ok
+test private_ownership::tests::shared_runtime_needs_one_ack_and_missing_or_extra_acks_refuse ... ok
+test private_ownership::tests::tampering_unknown_fields_and_noncanonical_bytes_are_refused ... ok
+test private_ownership::tests::terms_validation_is_closed ... ok
+test quarantine::custody_tests::inherited_lease_defers_drop_and_sweep_until_last_process_exits ... ok
+test authority::runtime_boundary::tests::joint_obligation_one_sql_write_guard_covers_both_methods_through_final_gate ... ok
+test realtime::tests::request_is_closed_and_contextless ... ok
+test realtime::tests::result_shape_and_bounds ... ok
+test realtime::tests::selection_is_greatest_supported_and_fails_closed ... ok
+test retired_method::tests::archive_method_identity_is_closed_and_never_projects_current_methods ... ok
+test scheduler::tests::provisional_slot_sixteen_cannot_become_bulk_even_with_existing_control ... ok
+test scheduler::tests::reconnect_does_not_reset_peer_rate_limits ... ok
+test transport::scheduler_fixture_tests::shared_fixture_classifications_reset_third_enrollment_but_unique_identities_do_not ... ok
+test authority::runtime_boundary::receipt_tests::receipt_joint_grants_hold_independent_writer_through_poll_callback ... ok
+test quarantine::custody_tests::rejections_remove_quarantine_before_returning_despite_forked_lease_copy ... ok
+test validator::archive::tests::historical_tar_charges_before_disclosing_any_overlimit_chunk ... ok
+test authority::patches_tests::custody::generation_custody_missing_schema_is_not_recreated_on_original_store_reopen ... ok
+test validator::archive::tests::historical_tar_exact_limit_and_signed_digest_are_enforced ... ok
+test transport::scheduler_fixture_tests::unknown_method_without_fin_preserves_control_and_releases_capacity ... ok
+test validator::archive::tests::historical_tar_matches_real_git_paths_modes_pax_and_timestamps ... ok
+test validator::archive::tests::historical_tar_matches_real_git_empty_trees_and_block_padding ... ok
+test validator::archive::tests::historical_tar_matches_strict_valid_raw_committer_whitespace ... ok
+test validator::strict::tests::d5c2b_git_differential_tree_order_duplicates_and_references ... ok
+test validator::strict::tests::d5c2b_historical_url_profile_is_not_redefined_by_host_git ... ok
+test validator::strict::tests::d5c2b_git_differential_commit_headers_and_identity ... ok
+test validator::strict::tests::d5c2b_hfs_ignored_codepoints_and_ntfs_kinds_are_independent ... ok
+test validator::strict::tests::d5c2b_module_only_fallback_dispatch ... ok
+test validator::strict::tests::d5c2b_module_parser_linear_retained_header_and_value ... ok
+test validator::strict::tests::d5c2b_shared_attribute_oid_is_checked_once_after_all_trees ... ok
+test validator::strict::tests::strict_checks_references_in_every_stored_object ... ok
+test validator::strict::tests::strict_commit_headers_and_opaque_signed_extensions ... ok
+test validator::strict::tests::strict_identity_accepts_historical_noncanonical_spacing_and_zones ... ok
+test validator::strict::tests::strict_identity_rejects_structure_dates_and_timezone_errors ... ok
+test validator::strict::tests::strict_tree_null_missing_wrong_type_modes_and_aliases ... ok
+test validator::strict::tests::strict_tree_order_and_nonadjacent_file_directory_duplicates ... ok
+test validator::supervision_tests::leader_is_unreaped_until_group_kill ... ok
+test validator::strict::tests::d5c2b_module_config_warning_callback_and_url_match_git ... ok
+test validator::strict::tests::d5c2b_metadata_names_and_attribute_bounds_match_git ... ok
+test transport::tail_publication_tests::guarded_tail_terminal_cursor_and_error_share_stream_publication_custody ... ok
+
+test result: ok. 101 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 2.11s
+
+     Running unittests src/bin/coglet-git-validator.rs (target/debug/build/coglet-proto/e4ee542fe15fa7f7/out/coglet_git_validator-e4ee542fe15fa7f7)
+
+running 0 tests
+
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+     Running tests/authority.rs (target/debug/build/coglet-proto/26eed7ff33240e0d/out/authority-26eed7ff33240e0d)
+
+running 4 tests
+test concurrent_redemptions_have_one_winner_and_attempts_are_limited ... ok
+test closed_expired_and_restart_windows_never_redeem_secrets ... ok
+test one_use_enrollment_commits_exact_grants_and_survives_restart ... ok
+test failed_grant_write_rolls_back_invite_consumption_and_allowlist ... ok
+
+test result: ok. 4 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.10s
+
+     Running tests/bundle_envelope.rs (target/debug/build/coglet-proto/de108d1ce613386e/out/bundle_envelope-de108d1ce613386e)
+
+running 3 tests
+test truncated_pack_cannot_pass_envelope_preflight ... ok
+test real_iroh_git_bundle_envelope_is_bound_to_signed_ref_and_retains_cleanup_custody ... ok
+test envelope_rejections_are_bounded_atomic_and_specific ... ok
+
+test result: ok. 3 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.17s
+
+     Running tests/bundle_validator.rs (target/debug/build/coglet-proto/89bf379fee9d365c/out/bundle_validator-89bf379fee9d365c)
+
+running 25 tests
+test attacks::validator_malicious_delta_chain_hits_depth_before_reconstruction ... ok
+test attacks::validator_rejects_dag_archive_bomb_before_running_archive ... ok
+test attacks::validator_rejects_missing_delta_base_and_delta_result_bomb ... ok
+test attacks::validator_strict_fsck_rejects_invalid_commit_identity ... ok
+test attacks::validator_rejects_symlinks_gitlinks_and_traversal_without_checkout ... ok
+test attacks::validator_wall_deadline_cleans_real_bundle_without_accepting ... ok
+test d5c2b_historical_name_limit_checks_ancestor_not_only_tip ... ok
+test d5c2b_metadata_fallback_disk_ledger_and_ordinary_no_repository ... ok
+test d5c2b_metadata_fallback_healthy_aliases_match_git ... ok
+test d5c2b_metadata_fallback_malicious_aliases_match_git ... ok
+test d5c2b_attribute_helper_signed_digest_history_and_no_repository ... ok
+test attacks::validator_compression_bomb_is_bounded_independent_of_build_speed ... ok
+test validator_accepts_real_logs_bundle_and_retains_private_cleanup_custody ... ok
+test validator_accepts_real_delta_bundle ... ok
+test validator_cancellation_keeps_cleanup_with_worker_until_helper_stops ... ok
+test validator_content_export_larger_than_pipe_buffer_and_within_limit ... ok
+test validator_enforces_expanded_object_and_disk_fences ... ok
+test attacks::validator_kernel_cpu_fence_terminates_deterministic_busy_helper ... ok
+test validator_exports_immutable_bounded_verified_contents ... ok
+test validator_code_requires_valid_wasm_and_canonical_output_bound_provenance ... ok
+test validator_precharges_empty_logs_archive_before_git ... ok
+test validator_rejects_archive_digest_and_pack_corruption ... ok
+test validator_rejects_component_even_with_matching_provenance ... ok
+test d5c2b_modules_actual_helper_warning_error_and_ancestor_custody ... ok
+test validator_rejects_forbidden_paths_and_logs_code_smuggling ... ok
+
+test result: ok. 25 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 1.27s
+
+     Running tests/channel_binding_iroh.rs (target/debug/build/coglet-proto/7e1a4ae08120bba5/out/channel_binding_iroh-7e1a4ae08120bba5)
+
+running 1 test
+test exporter_binds_real_enrolled_connection_and_refuses_closed_or_unenrolled ... ok
+
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.03s
+
+     Running tests/classification_iroh.rs (target/debug/build/coglet-proto/31126fe18d1ee1eb/out/classification_iroh-31126fe18d1ee1eb)
+
+running 2 tests
+test malformed_frames_reset_code_one_without_poisoning_other_connection ... ok
+test unclassified_budget_is_shared_across_connections_and_expires_before_enrollment ... ok
+
+test result: ok. 2 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 2.01s
+
+     Running tests/client_resets_iroh.rs (target/debug/build/coglet-proto/b0004a2353bc56c0/out/client_resets_iroh-b0004a2353bc56c0)
+
+running 1 test
+test timeout_cancellation_malformed_and_trailing_replies_stop_with_code_one ... ok
+
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.11s
+
+     Running tests/delegation.rs (target/debug/build/coglet-proto/32b5c74bbd647332/out/delegation-32b5c74bbd647332)
+
+running 7 tests
+test absent_delegation_revocation_does_not_claim_a_fence ... ok
+test foreign_coglet_and_wrong_signer_are_not_delegation_authority ... ok
+test expiry_or_clock_loss_during_admission_rolls_back_binding ... ok
+test peer_revocation_fences_delegation_even_after_reenrollment ... ok
+test signed_delegation_binds_identity_method_and_trusted_expiry ... ok
+test concurrent_replacement_cannot_rewind_across_separate_database_handles ... ok
+test replacement_is_operator_only_and_tombstone_survives_restart ... ok
+
+test result: ok. 7 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.10s
+
+     Running tests/delegation_iroh.rs (target/debug/build/coglet-proto/b0794a099654e701/out/delegation_iroh-b0794a099654e701)
+
+running 1 test
+test operator_replacement_fences_existing_real_iroh_session ... ok
+
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.01s
+
+     Running tests/enrollment_expiry.rs (target/debug/build/coglet-proto/f2616230343fbb61/out/enrollment_expiry-f2616230343fbb61)
+
+running 1 test
+test invite_that_expires_waiting_for_transaction_is_not_consumed ... ok
+
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.29s
+
+     Running tests/enrollment_iroh.rs (target/debug/build/coglet-proto/937459a45a41d5e3/out/enrollment_iroh-937459a45a41d5e3)
+
+running 1 test
+test enrollment_grants_and_live_revocation_on_real_iroh ... ok
+
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.07s
+
+     Running tests/framing.rs (target/debug/build/coglet-proto/e16a41ebcdf01e20/out/framing-e16a41ebcdf01e20)
+
+running 2 tests
+test oversize_is_rejected_without_reading_or_allocating_body ... ok
+test framed_values_round_trip_and_frozen_negatives_fail ... ok
+
+test result: ok. 2 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+     Running tests/git_metadata.rs (target/debug/build/coglet-proto/f58a2bb6025c17b4/out/git_metadata-f58a2bb6025c17b4)
+
+running 2 tests
+test observation_skips_generations_but_cas_does_not_skip_old_tip ... ok
+test signed_metadata_pins_hub_target_ref_purpose_and_authoritative_node_key ... ok
+
+test result: ok. 2 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+     Running tests/guarded_transfer.rs (target/debug/build/coglet-proto/14d8fe21c7cae313/out/guarded_transfer-14d8fe21c7cae313)
+
+running 4 tests
+test refusal_before_credit_never_consumes_bytes ... ok
+test revocation_at_chunk_blocks_sink_even_with_outstanding_credit ... ok
+test end_frame_rechecks_authority_and_success_control ... ok
+test revocation_during_sink_io_blocks_further_credit_and_completion ... ok
+
+test result: ok. 4 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.03s
+
+     Running tests/json_profile.rs (target/debug/build/coglet-proto/9dce0237436bdde7/out/json_profile-9dce0237436bdde7)
+
+running 2 tests
+test integer_wire_encoding_is_independent_of_serde_feature_unification ... ok
+test non_profile_json_numbers_are_rejected_without_private_serde_maps ... ok
+
+test result: ok. 2 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+     Running tests/manage_delegation_aliases.rs (target/debug/build/coglet-proto/1b7b75a40b596204/out/manage_delegation_aliases-1b7b75a40b596204)
+
+running 4 tests
+test install_projection_checks_original_signature_cutoff_and_closed_envelope_without_mutation ... ok
+test rewriting_signed_aliases_before_verification_cannot_borrow_the_original_signature ... ok
+test current_delegations_reject_removed_methods_and_keep_canonical_names_after_cutoff ... ok
+test verified_original_alias_methods_authorize_only_the_same_canonical_method_until_cutoff ... ok
+
+test result: ok. 4 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.07s
+
+     Running tests/manage_grant_aliases.rs (target/debug/build/coglet-proto/acf18d501214cfc0/out/manage_grant_aliases-acf18d501214cfc0)
+
+running 4 tests
+test alias_provisioning_requires_time_and_rejects_removed_methods_and_collisions_atomically ... ok
+test runtime_alias_input_is_canonical_under_writer_and_expires_before_effect ... ok
+test operator_transactions_canonicalize_invites_updates_and_revocation_tombstones ... ok
+test provisioned_aliases_share_canonical_keys_and_exact_scope_across_reopen ... ok
+
+test result: ok. 4 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.10s
+
+     Running tests/manage_negotiation_iroh.rs (target/debug/build/coglet-proto/4e3d6ea3272259f6/out/manage_negotiation_iroh-4e3d6ea3272259f6)
+
+running 2 tests
+test greatest_supported_selection_allows_typed_device_presence_on_21 ... ok
+test enrollment_excludes_overlaps_and_preselection_request_without_fin ... ok
+
+test result: ok. 2 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.01s
+
+     Running tests/manage_patch.rs (target/debug/build/coglet-proto/4845f531b9dc1922/out/manage_patch-4845f531b9dc1922)
+
+running 6 tests
+test closed_shape_hex_and_canonical_cbor_are_required ... ok
+test frozen_patch_signature_and_git_tree_vector ... ok
+test installed_base_and_watermark_are_independent_from_candidate_generation ... ok
+test frozen_patch_conflict_replay_paths_and_executable_gate ... ok
+test signature_pins_router_target_and_every_patch_field ... ok
+test candidate_rejects_unsafe_paths_sorting_collisions_and_missing_gate ... ok
+
+test result: ok. 6 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+     Running tests/manage_session_boundaries.rs (target/debug/build/coglet-proto/e4553eea2bc9e12b/out/manage_session_boundaries-e4553eea2bc9e12b)
+
+running 5 tests
+test streaming_management_denial_never_calls_unary_handler_or_polls_source ... ok
+test raw_patch_oversize_is_typed_before_handler_and_other_bad_fields_still_reset ... ok
+test tail_retains_early_typed_refusal_when_credit_is_stopped ... ok
+test signed_patch_dispatch_requires_fin_and_rejects_missing_fin_or_trailing_frames ... ok
+test signed_patch_post_fin_handler_holds_shared_slots_and_deadline_releases_them ... ok
+
+test result: ok. 5 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 5.20s
+
+     Running tests/manage_store_recovery.rs (target/debug/build/coglet-proto/a347997fbe0f37fc/out/manage_store_recovery-a347997fbe0f37fc)
+
+running 6 tests
+test patch_crash_child ... ignored, subprocess fixture: invoked by patch_process_death_retains_exact_original_custody
+test expiry_after_synthetic_verification_retains_terminal_original_and_no_effect ... ok
+test independent_patch_writers_have_one_cas_winner_and_retained_loser ... ok
+test independent_patch_writers_never_rewind_a_newer_generation ... ok
+test precredit_and_original_retry_recheck_authority_without_storage_mutation ... ok
+test patch_process_death_retains_exact_original_custody ... ok
+
+test result: ok. 5 passed; 0 failed; 1 ignored; 0 measured; 0 filtered out; finished in 0.51s
+
+     Running tests/manage_stream_iroh.rs (target/debug/build/coglet-proto/339962ac6bd0c65c/out/manage_stream_iroh-339962ac6bd0c65c)
+
+running 1 test
+test manage_patch_session_stages_signed_bytes_and_retries_original_receipt ... ok
+
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.39s
+
+     Running tests/mcp_skill_patch.rs (target/debug/build/coglet-proto/a24283abff449c46/out/mcp_skill_patch-a24283abff449c46)
+
+running 10 tests
+test integrity_refusal_is_exact_and_does_not_mutate_snapshots ... ok
+test malformed_uris_and_dynamic_manifests_refuse ... ok
+test hashes_overlong_segments_and_deep_tails_without_aliasing_literal_sentinels ... ok
+test segments_escape_reserved_names_and_preserve_clean_ascii ... ok
+test manifest_entry_file_set_root_and_conflicting_duplicates_refuse ... ok
+test skill_paths_are_confined_bounded_and_file_parent_safe ... ok
+test uri_projection_handles_prefix_opaque_empty_and_suffix_collisions ... ok
+test file_count_size_generation_and_existing_tree_collisions_are_bounded ... ok
+test staging_is_sorted_deterministic_and_round_trips_signed_patch_prepare ... ok
+test maximum_unique_manifest_is_accepted_and_one_more_refuses ... ok
+
+test result: ok. 10 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.02s
+
+     Running tests/peering_iroh.rs (target/debug/build/coglet-proto/b5dc4fbddeaca7e5/out/peering_iroh-b5dc4fbddeaca7e5)
+
+running 2 tests
+test peering_validator_matches_all_spec_fixture_cases ... ok
+test mutual_enrollment_pre_enrollment_race_revocation_and_reset_code_1 ... ok
+
+test result: ok. 2 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.01s
+
+     Running tests/quarantine.rs (target/debug/build/coglet-proto/9ddfc3b9ef498d84/out/quarantine-9ddfc3b9ef498d84)
+
+running 2 tests
+test durable_bundle_sink_bounds_before_write_and_cleans_up_on_drop ... ok
+test real_iroh_multiwindow_data_phase_fsyncs_bounded_bundle_file ... ok
+
+test result: ok. 2 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.08s
+
+     Running tests/quarantine_cancel.rs (target/debug/build/coglet-proto/a245453ef18db610/out/quarantine_cancel-a245453ef18db610)
+
+running 1 test
+test cancelled_append_discards_sink_even_if_caller_keeps_it ... ok
+
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.02s
+
+     Running tests/quarantine_sweep.rs (target/debug/build/coglet-proto/a11b47ba563c969f/out/quarantine_sweep-a11b47ba563c969f)
+
+running 2 tests
+test startup_sweep_removes_only_unlocked_owned_orphans ... ok
+test drop_serializes_with_startup_sweep_gate ... ok
+
+test result: ok. 2 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.10s
+
+     Running tests/saturation_iroh.rs (target/debug/build/coglet-proto/c26c8acb736f0839/out/saturation_iroh-c26c8acb736f0839)
+
+running 5 tests
+test handler_panic_and_serve_abort_reset_streams_and_release_shared_capacity ... ok
+test health_enroll_and_control_rates_are_separate_across_connections ... ok
+test one_peer_two_connections_bulk_saturation_preserves_stop_and_cancel ... ok
+test decoded_bytes_across_connections_reject_before_stream_limit_and_preserve_cancel ... ok
+test manage_stream_limit_is_shared_and_released_after_handler_deadline ... ok
+
+test result: ok. 5 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 1.31s
+
+     Running tests/scheduler.rs (target/debug/build/coglet-proto/e985c4c56421c5e4/out/scheduler-e985c4c56421c5e4)
+
+running 5 tests
+test classification_shares_total_capacity_and_is_bounded_to_two ... ok
+test bulk_leaves_one_control_slot_and_permits_release_on_drop ... ok
+test decoded_byte_saturation_leaves_control_dispatch_budget ... ok
+test manage_streams_and_decoded_bytes_have_independent_caps ... ok
+test separate_rate_buckets_do_not_let_health_or_enrollment_starve_stop ... ok
+
+test result: ok. 5 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+     Running tests/scoped_authority.rs (target/debug/build/coglet-proto/50eba0f92ce0d808/out/scoped_authority-50eba0f92ce0d808)
+
+running 1 test
+test ticket_omission_cannot_borrow_authority_and_ended_ticket_stays_revoked ... ok
+
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.08s
+
+     Running tests/signing.rs (target/debug/build/coglet-proto/be2a8125033dfddd/out/signing-be2a8125033dfddd)
+
+running 2 tests
+test frozen_signatures_are_verified_with_pinned_authority_and_domain ... ok
+test historical_ref_signatures_remain_verifiable_but_removed_delegations_are_not_current_authority ... ok
+
+test result: ok. 2 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+     Running tests/stream_credit_iroh.rs (target/debug/build/coglet-proto/470f034559ff7069/out/stream_credit_iroh-470f034559ff7069)
+
+running 4 tests
+test sender_does_not_read_source_before_credit_and_truncation_emits_no_end ... ok
+test failed_durable_sink_never_replenishes_credit ... ok
+test real_iroh_multiwindow_transfer_preserves_exact_bytes ... ok
+test real_iroh_no_new_credit_until_entire_previous_window_is_durable ... ok
+
+test result: ok. 4 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.25s
+
+     Running tests/test_controls.rs (target/debug/build/coglet-proto/65f6d83dc3ed739a/out/test_controls-65f6d83dc3ed739a)
+
+running 0 tests
+
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+     Running tests/ticket_cleanup.rs (target/debug/build/coglet-proto/272973f7dbf55c0d/out/ticket_cleanup-272973f7dbf55c0d)
+
+running 1 test
+test terminal_cleanup_selects_cancel_only_for_the_exact_durably_ended_ticket ... ok
+
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.07s
+
+     Running tests/transfer.rs (target/debug/build/coglet-proto/a1b509aa44087161/out/transfer-a1b509aa44087161)
+
+running 5 tests
+test sender_rejects_excessive_initial_window_and_malformed_credit ... ok
+test sender_waits_for_credit_and_never_exceeds_contiguous_window ... ok
+test receiver_end_is_terminal_and_credit_cannot_reopen_it ... ok
+test transfer_rejects_missing_bytes_bad_digest_and_correlation ... ok
+test transfer_requires_contiguous_credited_durable_bytes_and_complete_hash ... ok
+
+test result: ok. 5 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.05s
+
+     Running tests/transport.rs (target/debug/build/coglet-proto/7e251afa9d9ccc71/out/transport-7e251afa9d9ccc71)
+
+running 3 tests
+test rejects_enrollment_identity_substitution ... ok
+test unknown_and_removed_methods_return_typed_failure_without_dispatch ... ok
+test real_encrypted_connection_negotiates_then_carries_reverse_operation ... ok
+
+test result: ok. 3 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.01s
+
+     Running tests/wire.rs (target/debug/build/coglet-proto/a4a7229a32581285/out/wire-a4a7229a32581285)
+
+running 3 tests
+test preserves_integer_extremes_and_rejects_float_encoding ... ok
+test rejects_all_frozen_invalid_profile_vectors ... ok
+test frozen_golden_profile_round_trips ... ok
+
+test result: ok. 3 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+   Doc-tests coglet_proto
+
+running 2 tests
+test crates/coglet-proto/src/authority/runtime_boundary.rs - authority::runtime_boundary::RuntimeAuthorizationWindow (line 21) - compile fail ... ok
+test crates/coglet-proto/src/authority.rs - authority::Authority (line 85) - compile fail ... ok
+
+test result: ok. 2 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.11s
+
