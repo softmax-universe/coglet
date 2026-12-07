@@ -225,6 +225,7 @@ impl RuntimeService {
                 accept: None,
                 outcome: None,
                 stopped: false,
+                retention_retired_at: None,
             };
             let mut next = self.state.clone();
             next.receiver

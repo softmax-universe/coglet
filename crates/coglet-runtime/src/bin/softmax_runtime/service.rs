@@ -52,12 +52,20 @@ pub(super) fn open(args: &[String]) -> Result<AppService, String> {
     let [_, path, binding, uid, wal, setup_file, options @ ..] = args else {
         return Err("invalid surface service arguments".to_owned());
     };
+    let mut reconcile_retention = false;
     let mut selected_profile = None;
     let mut catalog_configs = Vec::new();
     let mut additional_bindings = Vec::new();
     let mut remaining = options;
     while !remaining.is_empty() {
         remaining = match remaining {
+            [option, rest @ ..] if option == "--reconcile-retained-dispatches" => {
+                if reconcile_retention {
+                    return Err("duplicate local retention restart selector".into());
+                }
+                reconcile_retention = true;
+                rest
+            }
             [option, value, rest @ ..] if option == "--contract-profile" => {
                 if selected_profile.is_some() {
                     return Err("duplicate contract-profile selector".into());
@@ -140,6 +148,12 @@ pub(super) fn open(args: &[String]) -> Result<AppService, String> {
         }
         None => RuntimeService::open(Path::new(wal), &setup, 128)?,
     };
+    // Explicit app restart only, under inherited supervision and exclusive WAL
+    // custody, before listeners, work-router launch or native guest execution.
+    if reconcile_retention {
+        let count = service.retire_expired_dispatches_for_local_restart()?;
+        eprintln!("local retention restart: retired {count} expired dispatches; receipts retained");
+    }
     if let Some(schedule) = setup.get("native_schedule") {
         #[cfg(feature = "native-engine")]
         {
