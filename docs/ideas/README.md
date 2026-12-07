@@ -45,6 +45,7 @@ created: 2026-12-02
 | [Priority think scheduling across many minds, and a stable prompt prefix](think-scheduling-and-prefix-cache.md) | `idea` | medium | [#381](https://github.com/softmax-universe/coglet/issues/381) | [danielsig/ArcDirector](https://github.com/danielsig/ArcDirector) (Think queue, Prompt prefix) |
 | [Memory recall ranking, power-law forgetting and per-reader perspective](memory-recall-and-forgetting.md) | `idea` | medium | [#382](https://github.com/softmax-universe/coglet/issues/382) | [danielsig/ArcDirector](https://github.com/danielsig/ArcDirector) (Memory) |
 | [Agent dev control over a live world, and a queryable AI log](agent-dev-control-and-ai-log.md) | `idea` | low | [#383](https://github.com/softmax-universe/coglet/issues/383) | [danielsig/ArcDirector](https://github.com/danielsig/ArcDirector) (`mcp/`, `control/`) |
+| [Pre-allocation MCP catalog budgets and digest-verified MCP Skills `manage.patch` ingestion](mcpfs-catalog-budget-and-skill-ingest.md) | `ready` | high | [#513](https://github.com/softmax-universe/coglet/issues/513) | [`openai/mcpfs`](https://github.com/openai/mcpfs) (`catalog_budget.rs`, `help.rs`, `mcp.rs`, `tree.rs`) |
 
 Every ArcDirector idea we considered (including the Minecraft-specific ones and
 what we skipped) is listed in the
