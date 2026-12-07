@@ -67,7 +67,10 @@ pub fn fixture() -> anyhow::Result<(Value, Vec<u8>)> {
             .as_str()
             .unwrap(),
     )?;
-    let mut provenance: Value = coglet_types::decode_profile(&bytes)?.deserialized()?;
+    let mut provenance: Value = coglet_types::decode_profile(&bytes)
+        .map_err(anyhow::Error::msg)?
+        .deserialized()
+        .map_err(anyhow::Error::msg)?;
     provenance["rewritten_sha256"] = json!(digest(&code));
     setup["initial_files"]["/code/build/provenance.cbor"] =
         json!(hex::encode(cbor(&provenance).map_err(anyhow::Error::msg)?));
