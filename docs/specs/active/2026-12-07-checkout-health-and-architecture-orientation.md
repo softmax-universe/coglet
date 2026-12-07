@@ -1,11 +1,11 @@
 ---
 proposal_id: 2026-12-07-checkout-health-and-architecture-orientation
-status: proposed
+status: active
 origin: "promoter:t_47b8f7f5573c4579:idea335"
 subsystems: [spec_docs]
 touched_paths: [scripts/check_checkout.py, scripts/test_check_checkout.py, docs/cogent-design/README.md, scripts/check_architecture_spine.py, scripts/test_check_architecture_spine.py]
-critic_verdict: pending
-requires_human_choice: true
+critic_verdict: conditional_pass
+requires_human_choice: false
 issue: 335
 max_runs: 8
 estimate:
@@ -21,6 +21,10 @@ estimate:
   basis: historical 33 unmatched repo samples; dollar costs unknown
 escalated_to_inbox: true
 escalated_at: "2026-12-07T04:24:15+00:00"
+decision: approve_build
+approved_by: "vetter:9711f6ae-3eb9-4384-8589-22494165a320"
+approved_at: "2026-12-07T04:30:58+00:00"
+decision_reason: "Binding ruling card comment45325: approve_both_parallel; $15/spec ceiling; remove only checkout pair broad spec_docs serialization; independent review/CI required."
 ---
 
 # Checkout health and bounded architecture orientation
@@ -49,7 +53,7 @@ Both: `python3 scripts/check_structure.py && bash scripts/check-assets.sh`; offl
 
 ## 4. Subsystem Touch-Set
 
-Both are spec_docs-adjacent tooling. Exact owned paths are frozen in section2/table. No shared implementation/test file. Generated subsystem serialization is retained unless human expressly approves these exact disjoint touchsets as a path-level refinement. Never edit .repopt/repo-loop.yaml to obtain parallelism.
+Both are spec_docs-adjacent tooling. Exact owned paths are frozen in section2/table. No shared implementation/test file. Binding ruling 45325 approves these exact disjoint touchsets as a path-level refinement: remove only A1 -> A2 subsystem_serialization in the dispatched decomposition. Never edit .repopt/repo-loop.yaml to obtain parallelism.
 
 ## 5. Decomposition Slices
 
@@ -60,10 +64,14 @@ Both are spec_docs-adjacent tooling. Exact owned paths are frozen in section2/ta
 
 ## Approval and calibration
 
-Required invariant: no builder dispatch until human approval; every implementation is one reviewed PR merged through the existing main queue. No protected-path, runtime-service, credential, TCC or release changes.
+Required invariant: dispatch is authorized by binding Vetter ruling 45325 on card t_47b8f7f5573c4579 (approve_both_parallel). Every implementation is one independently reviewed PR merged through the existing main queue. Aggregate execution ceiling is $15 per spec; stop and escalate before reaching it. No protected-path, runtime-service, credential, TCC or release changes.
 
-Calibration: `repopt base-rates --slices 2` returned 33 repo samples, zero matched samples, p50 30.2 minutes and p90 199.8 minutes. All cost observations were zero and cannot establish real dollar cost; cost is UNKNOWN, not free. Scoped telemetry has 17 spec_docs completions (p90 982.8 seconds) and 10 rust_runtime completions (p90 14038.8 seconds), but those are not matched examples of these tasks. Retain conservative repo estimates rather than invent a discount to pass the 90-minute gate. Request a $15 execution ceiling per spec, not a claim of predicted cost; stop and escalate before exceeding it.
+Calibration: `repopt base-rates --slices 2` returned 33 repo samples, zero matched samples, p50 30.2 minutes and p90 199.8 minutes. All cost observations were zero and cannot establish real dollar cost; cost is UNKNOWN, not free. Scoped telemetry has 17 spec_docs completions (p90 982.8 seconds) and 10 rust_runtime completions (p90 14038.8 seconds), but those are not matched examples of these tasks. Retain conservative repo estimates rather than invent a discount to pass the 90-minute gate. The binding ruling approves a $15 execution ceiling per spec, not a claim of predicted cost; stop and escalate before reaching it.
 
-Cold Critic: checkout checks and measure-first runtime evidence have the best bounded ROI; the existing handoff/evidence ledger and blind-first Judge already cover most of ideas334/333. Defer broad AIDE relay, new memory/attention semantics, narrator injection, inference credentials and snapshot-start changes because they need wider design/security/integration work. MCPFS and Minecraft are already assigned; do not repost. Exact disjoint paths do not by themselves override manifest subsystem serialization. Human may approve explicit path-level parallel admission; otherwise retain the generated edges.
+Cold Critic: checkout checks and measure-first runtime evidence have the best bounded ROI; the existing handoff/evidence ledger and blind-first Judge already cover most of ideas334/333. Defer broad AIDE relay, new memory/attention semantics, narrator injection, inference credentials and snapshot-start changes because they need wider design/security/integration work. MCPFS and Minecraft are already assigned; do not repost. Exact disjoint paths do not by themselves override manifest subsystem serialization. Binding ruling 45325 approves exact path-level parallel admission for the checkout pair only. Remove only that broad spec_docs edge; keep all other real dependencies.
 
-Suggested mechanism: use the frozen interface below, exercise positive and adversarial fixtures, obtain blind-first independent review, satisfy exact-head CI, enqueue merge, and verify merged main ancestry. No issue closes until its full original acceptance criteria are met; these are bounded phases only.
+Suggested mechanism: use the frozen interface above, exercise positive and adversarial fixtures, obtain blind-first independent review, satisfy exact-head CI, enqueue merge, and verify merged main ancestry. No issue closes until its full original acceptance criteria are met; these are bounded phases only.
+
+## Decision & Outcome
+
+Approved (`approve_build`) by `vetter:9711f6ae-3eb9-4384-8589-22494165a320`: Binding ruling card comment45325: approve_both_parallel; $15/spec ceiling; remove only checkout pair broad spec_docs serialization; independent review/CI required.

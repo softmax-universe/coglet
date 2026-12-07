@@ -1,11 +1,11 @@
 ---
 proposal_id: 2026-12-07-measure-first-runtime-step-cost
-status: proposed
+status: active
 origin: "promoter:t_47b8f7f5573c4579:idea373"
 subsystems: [rust_runtime, spec_docs]
 touched_paths: [crates/coglet-runtime/examples/step_cost_probe.rs, crates/coglet-runtime/examples/step_cost_support/, tools/step-cost/]
-critic_verdict: pending
-requires_human_choice: true
+critic_verdict: conditional_pass
+requires_human_choice: false
 issue: 373
 max_runs: 10
 estimate:
@@ -21,6 +21,10 @@ estimate:
   basis: historical 33 unmatched repo samples; dollar costs unknown
 escalated_to_inbox: true
 escalated_at: "2026-12-07T04:24:15+00:00"
+decision: approve_build
+approved_by: "vetter:9711f6ae-3eb9-4384-8589-22494165a320"
+approved_at: "2026-12-07T04:31:17+00:00"
+decision_reason: "Binding ruling card comment45325: approve_both_parallel; $15/spec ceiling; independent review and CI required."
 ---
 
 # Measure-first real runtime step cost
@@ -33,7 +37,7 @@ ADR0001 engine-only instantiation figures do not establish end-to-end runtime st
 
 ## 2. Black-Box Behavioral Contract & Edge Cases
 
-B1 owns crates/coglet-runtime/examples/step_cost_probe.rs and examples/step_cost_support/ only. Use existing dependencies and APIs: no Cargo manifest/lock changes, no production runtime edits and no new instrumentation hooks. Must exercise real WAMR plus runtime admission, guest /data read/write, state hash and durable journal commit, with a deterministic effect dispatched to a fixture-local recording adapter. No network, user data, private corpus or live service handles. Measure external end-to-end wall times; if internal phases cannot be observed through existing APIs, mark them unavailable instead of pretending to provide a breakdown. Check each effect and final state/journal replay. If existing APIs cannot support this within scope, escalate the exact file:line seam instead of benchmarking Engine alone. Source-unit tests cover config refusal and deterministic sample validation. Smoke invocation `cargo run --locked -p coglet-runtime --example step_cost_probe -- --out "$OUT" --warmup 20 --steps 100 --rate-hz 10`; emit errors nonzero, never fill missing samples with synthetic timings. Use fresh isolated scratch storage and remove only fixture-owned data.
+B1 owns crates/coglet-runtime/examples/step_cost_probe.rs and examples/step_cost_support/ only. Use existing dependencies and APIs: no Cargo manifest/lock changes, no production runtime edits and no new instrumentation hooks. Must exercise real WAMR plus runtime admission, guest /data read/write, state hash and durable journal commit, with a deterministic effect dispatched to a fixture-local recording adapter. No network, user data, private corpus or live service handles. Measure external end-to-end wall times; if internal phases cannot be observed through existing APIs, mark them unavailable instead of pretending to provide a breakdown. Check each effect and final state/journal replay. If existing APIs cannot support this within scope, escalate the exact file:line seam instead of benchmarking Engine alone. Source-unit tests cover config refusal and deterministic sample validation. Smoke invocation `cargo run --locked -p coglet-runtime --features native-engine --example step_cost_probe -- --out "$OUT" --warmup 20 --steps 100 --rate-hz 10`; emit errors nonzero, never fill missing samples with synthetic timings. Use fresh isolated scratch storage and remove only fixture-owned data.
 
 Frozen JSONL v1 contract (this spec owns it; neither builder changes it unilaterally): one JSON object per completed step; required fields schema_version=1, run_id(string), source_commit(40 lowercase hex), host(string), engine="wamr", workload="stateful-runtime-v1", coglets=1, rate_hz=10, sample_index(nonnegative integer), warmup(bool), step_ns(nonnegative integer), event_to_effect_ns(nonnegative integer), missed_slot(bool), state_hash(string SHA256), outcome="ok", phases_ns(object of named nonnegative integer durations, empty allowed). `step_ns` is monotonic elapsed from immediately before runtime step admission through durable commit and local effect recording; event_to_effect_ns includes scheduling delay from planned input arrival. Do not imply equal start boundaries. Timings are host observations, never replay inputs. Record git/host/config once per sample for standalone provenance. Error steps are reported on stderr and abort the run, not successful samples. No credentials, absolute user paths or event payloads. Partial runs remain partial.
 
@@ -43,7 +47,7 @@ Non-goals: snapshot start, instance reuse, ABI/package changes, production sched
 
 ## 3. Executable Acceptance / Blind-Check Command
 
-B1: `cargo test --locked -p coglet-runtime --example step_cost_probe` and the smoke invocation above with raw output attached; actual WAMR/runtime custody and replay must be demonstrated, not MockEngine.
+B1: `cargo test --locked -p coglet-runtime --features native-engine --example step_cost_probe` and the smoke invocation above with raw output attached; actual WAMR/runtime custody and replay must be demonstrated, not MockEngine.
 
 B2: `python3 -m unittest discover -s tools/step-cost -p test_report.py -v`; negative CLI cases exit nonzero. After B1 merges, run report.py against its actual raw output with --expected-steps 100; attach the result and preserve the original samples.
 
@@ -62,10 +66,14 @@ B1 rust_runtime, exact example/support paths only. B2 spec_docs operational tool
 
 ## Approval and calibration
 
-Required invariant: no builder dispatch until human approval; every implementation is one reviewed PR merged through the existing main queue. No protected-path, runtime-service, credential, TCC or release changes.
+Required invariant: dispatch is authorized by binding Vetter ruling 45325 on card t_47b8f7f5573c4579 (approve_both_parallel). Every implementation is one independently reviewed PR merged through the existing main queue. Aggregate execution ceiling is $15 per spec; stop and escalate before reaching it. No protected-path, runtime-service, credential, TCC or release changes.
 
-Calibration: `repopt base-rates --slices 2` returned 33 repo samples, zero matched samples, p50 30.2 minutes and p90 199.8 minutes. All cost observations were zero and cannot establish real dollar cost; cost is UNKNOWN, not free. Scoped telemetry has 17 spec_docs completions (p90 982.8 seconds) and 10 rust_runtime completions (p90 14038.8 seconds), but those are not matched examples of these tasks. Retain conservative repo estimates rather than invent a discount to pass the 90-minute gate. Request a $15 execution ceiling per spec, not a claim of predicted cost; stop and escalate before exceeding it.
+Calibration: `repopt base-rates --slices 2` returned 33 repo samples, zero matched samples, p50 30.2 minutes and p90 199.8 minutes. All cost observations were zero and cannot establish real dollar cost; cost is UNKNOWN, not free. Scoped telemetry has 17 spec_docs completions (p90 982.8 seconds) and 10 rust_runtime completions (p90 14038.8 seconds), but those are not matched examples of these tasks. Retain conservative repo estimates rather than invent a discount to pass the 90-minute gate. The binding ruling approves a $15 execution ceiling per spec, not a claim of predicted cost; stop and escalate before reaching it.
 
-Cold Critic: checkout checks and measure-first runtime evidence have the best bounded ROI; the existing handoff/evidence ledger and blind-first Judge already cover most of ideas334/333. Defer broad AIDE relay, new memory/attention semantics, narrator injection, inference credentials and snapshot-start changes because they need wider design/security/integration work. MCPFS and Minecraft are already assigned; do not repost. Exact disjoint paths do not by themselves override manifest subsystem serialization. Human may approve explicit path-level parallel admission; otherwise retain the generated edges.
+Cold Critic: checkout checks and measure-first runtime evidence have the best bounded ROI; the existing handoff/evidence ledger and blind-first Judge already cover most of ideas334/333. Defer broad AIDE relay, new memory/attention semantics, narrator injection, inference credentials and snapshot-start changes because they need wider design/security/integration work. MCPFS and Minecraft are already assigned; do not repost. Exact disjoint paths do not by themselves override manifest subsystem serialization. Binding ruling 45325 approves exact path-level parallel admission for the checkout pair only. Remove only that broad spec_docs edge; keep all other real dependencies.
 
-Suggested mechanism: use the frozen interface below, exercise positive and adversarial fixtures, obtain blind-first independent review, satisfy exact-head CI, enqueue merge, and verify merged main ancestry. No issue closes until its full original acceptance criteria are met; these are bounded phases only.
+Suggested mechanism: use the frozen interface above, exercise positive and adversarial fixtures, obtain blind-first independent review, satisfy exact-head CI, enqueue merge, and verify merged main ancestry. No issue closes until its full original acceptance criteria are met; these are bounded phases only.
+
+## Decision & Outcome
+
+Approved (`approve_build`) by `vetter:9711f6ae-3eb9-4384-8589-22494165a320`: Binding ruling card comment45325: approve_both_parallel; $15/spec ceiling; independent review and CI required.
