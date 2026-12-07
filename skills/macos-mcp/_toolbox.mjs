@@ -1,4 +1,13 @@
 import { createHash } from 'node:crypto';
+import { Work } from './_budget.mjs';
+export { CatalogBudget, Work } from './_budget.mjs';
+
+// Exhaustion is not a nonmatching branch: unwind the entire evaluation before
+// returning false, so not even a later successful anyOf arm can hide it.
+function bounded(work, fn) {
+  try { return !work.exhausted && fn(); }
+  catch (e) { if (e?.message === 'resource_exhausted') return false; throw e; }
+}
 import mcp from '../../spec/messages/mcp.schema.json' with { type: 'json' };
 import macos from '../../spec/messages/macos.schema.json' with { type: 'json' };
 
@@ -15,32 +24,41 @@ const keywords = new Set(['$ref', '$defs', '$schema', 'title', 'description', 't
 
 // JSON equality ignores object insertion order and treats -0 as 0. Using text
 // equality here can turn two equivalent oneOf arms into one apparent match.
-export function jsonEqual(a, b) {
+export function jsonEqual(a, b, work = new Work()) {
+  return bounded(work, () => equal(a, b, work, 0));
+}
+function equal(a, b, work, depth) {
+  work.visit(depth);
   if (a === b) return true;
   if (!a || !b || typeof a !== 'object' || typeof b !== 'object'
       || Array.isArray(a) !== Array.isArray(b)) return false;
-  if (Array.isArray(a)) return a.length === b.length && a.every((v, i) => jsonEqual(v, b[i]));
+  if (Array.isArray(a)) return a.length === b.length && a.every((v, i) => equal(v, b[i], work, depth + 1));
   const keys = Object.keys(a);
   return keys.length === Object.keys(b).length
-    && keys.every(k => Object.hasOwn(b, k) && jsonEqual(a[k], b[k]));
+    && keys.every(k => Object.hasOwn(b, k) && equal(a[k], b[k], work, depth + 1));
 }
 
 // Deliberately bounded JSON Schema subset. Unsupported constraints refuse even
 // in an optional/unused property: no silently ignored validation semantics.
-export function matches(schema, value, root = schema, depth = 0) {
+export function matches(schema, value, root = schema, depth = 0, work = new Work()) {
+  return bounded(work, () => match(schema, value, root, depth, work));
+}
+function match(schema, value, root, depth, work) {
+  work.visit(depth);
   if (typeof schema === 'boolean') return schema;
   if (depth > 64 || !schema || typeof schema !== 'object' || Array.isArray(schema)
       || Object.keys(schema).some(k => !keywords.has(k))) return false;
-  const check = (s, v) => matches(s, v, root, depth + 1);
+  const check = (s, v) => match(s, v, root, depth + 1, work);
   if (schema.$ref) {
+    work.visit(depth); // pointer dereference, separately from target visit
     if (!/^#\/\$defs\/[^/]+$/.test(schema.$ref)) return false;
     if (!check(root.$defs?.[schema.$ref.slice(8)], value)) return false;
   }
-  if ('const' in schema && !jsonEqual(value, schema.const)) return false;
-  if (schema.enum && !schema.enum.some(v => jsonEqual(v, value))) return false;
-  if (schema.anyOf && !schema.anyOf.some(s => check(s, value))) return false;
-  if (schema.oneOf && schema.oneOf.filter(s => check(s, value)).length !== 1) return false;
-  if (schema.allOf && !schema.allOf.every(s => check(s, value))) return false;
+  if ('const' in schema && !equal(value, schema.const, work, depth + 1)) return false;
+  if (schema.enum && !schema.enum.some(v => { work.visit(depth); return equal(v, value, work, depth + 1); })) return false;
+  if (schema.anyOf && !schema.anyOf.some(s => { work.visit(depth); return check(s, value); })) return false;
+  if (schema.oneOf && schema.oneOf.reduce((n, s) => { work.visit(depth); return n + Number(check(s, value)); }, 0) !== 1) return false;
+  if (schema.allOf && !schema.allOf.every(s => { work.visit(depth); return check(s, value); })) return false;
   const types = { object: v => v !== null && typeof v === 'object' && !Array.isArray(v),
     array: Array.isArray, string: v => typeof v === 'string', boolean: v => typeof v === 'boolean',
     null: v => v === null, number: v => typeof v === 'number' && Number.isFinite(v),
@@ -74,14 +92,36 @@ export function wire(type, value) {
   const root = type.startsWith('mcp-') ? mcp : macos;
   return matches(root.$defs[type], value, root);
 }
-export function supported(schema, depth = 0) {
+export function supported(schema, depth = 0, work = new Work()) {
+  return bounded(work, () => support(schema, schema, depth, work));
+}
+function support(schema, root, depth, work) {
+  work.visit(depth);
   if (typeof schema === 'boolean') return true;
-  if (depth > 64 || !schema || typeof schema !== 'object' || Array.isArray(schema)
+  if (!schema || typeof schema !== 'object' || Array.isArray(schema)
       || Object.keys(schema).some(k => !keywords.has(k))) return false;
-  return ['properties', '$defs'].every(k => !schema[k] || Object.values(schema[k]).every(s => supported(s, depth + 1)))
-    && ['anyOf', 'allOf', 'oneOf'].every(k => !schema[k] || schema[k].every(s => supported(s, depth + 1)))
-    && (!schema.items || supported(schema.items, depth + 1))
-    && (typeof schema.additionalProperties !== 'object' || supported(schema.additionalProperties, depth + 1));
+  const check = s => support(s, root, depth + 1, work);
+  if (Object.hasOwn(schema, '$ref')) {
+    work.visit(depth);
+    if (typeof schema.$ref !== 'string' || !/^#\/\$defs\/[^/]+$/.test(schema.$ref)
+        || !Object.hasOwn(root.$defs || {}, schema.$ref.slice(8))
+        || !check(root.$defs[schema.$ref.slice(8)])) return false;
+  }
+  for (const k of ['properties', '$defs']) {
+    if (!Object.hasOwn(schema, k)) continue;
+    if (!schema[k] || typeof schema[k] !== 'object' || Array.isArray(schema[k])) return false;
+    for (const name in schema[k]) if (Object.hasOwn(schema[k], name) && !check(schema[k][name])) return false;
+  }
+  for (const k of ['anyOf', 'allOf', 'oneOf', 'enum']) {
+    if (!Object.hasOwn(schema, k)) continue;
+    if (!Array.isArray(schema[k])) return false;
+    for (const branch of schema[k]) {
+      work.visit(depth);
+      if (k !== 'enum' && !check(branch)) return false;
+    }
+  }
+  return (!Object.hasOwn(schema, 'items') || check(schema.items))
+    && (typeof schema.additionalProperties !== 'object' || check(schema.additionalProperties));
 }
 export const digest = text => createHash('sha256').update(text, 'utf8').digest('hex');
 const secretKey = /password|passwd|secret|token|authorization|api[_-]?key|credential|private[_-]?key|\botp\b|\bcvc\b|\bcvv\b/i;
