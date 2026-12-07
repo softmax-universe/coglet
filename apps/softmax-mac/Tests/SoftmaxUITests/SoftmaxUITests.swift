@@ -661,7 +661,19 @@ final class SoftmaxUITests: XCTestCase {
             if element.frame == old { break }
         }
         XCTAssertTrue(scroll.frame.contains(element.frame), "Text/control must be fully reachable, not clipped: \(element)")
-        XCTAssertTrue(element.isHittable)
+        // SwiftUI's eager AX frames can reach the viewport before AppKit's
+        // scroll animation/hit-test tree settles. Keep the native hittability
+        // requirement, but observe it after settling rather than at one instant.
+        let reachable = XCTNSPredicateExpectation(predicate: NSPredicate { _, _ in
+            scroll.frame.contains(element.frame) && element.isHittable
+        }, object: element)
+        let result = XCTWaiter.wait(for: [reachable], timeout: 5)
+        if result != .completed {
+            print("Unreachable scrolling target: \(element.debugDescription)\n\(XCUIApplication().debugDescription)")
+            let desktop = XCTAttachment(screenshot: XCUIScreen.main.screenshot())
+            desktop.name = "unreachable-scrolling-desktop"; desktop.lifetime = .keepAlways; add(desktop)
+        }
+        XCTAssertEqual(result, .completed, "Fully visible text/control must become natively hittable: \(element)")
     }
 
     @MainActor
