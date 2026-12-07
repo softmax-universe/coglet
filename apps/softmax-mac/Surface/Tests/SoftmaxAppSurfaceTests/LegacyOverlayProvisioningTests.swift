@@ -42,7 +42,7 @@ final class LegacyOverlayProvisioningTests: XCTestCase {
         for legacy in [true, false] {
             let p = try provision(legacy: legacy, names: names)
             XCTAssertEqual(p.operationNames, Set(names + ["speech.start", "speech.end"]))
-            XCTAssertEqual(p.catalog?.sha256, legacy ? AppSurfaceProvisioning.legacyOverlayCatalogPin : AppSurfaceProvisioning.overlayCatalogPin)
+            XCTAssertEqual(p.catalog?.pin, legacy ? AppSurfaceProvisioning.legacyOverlayCatalogPin : AppSurfaceProvisioning.overlayCatalogPin)
             XCTAssertFalse(p.resources.contains("overlay.surface"))
         }
         for name in ["overlay.figure", "overlay.edit"] {
