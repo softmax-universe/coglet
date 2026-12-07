@@ -42,12 +42,33 @@ Today, when a player asks their Cogent to do something not covered by those 20 s
   - Persists pending ticket records in policy state so when `capabilities.mjs` receives a live AIDE 2 capability refresh containing the missing op(s), `policy.mjs` marks the ticket resolved and sends an in-world AIDE 2 `chat` notification to the player.
 - Replies immediately to the player over AIDE 2 `chat` with a concise message including the ticket ID/URL (e.g., *"I do not have a body act for villager trading yet — I filed a factory ticket (`<id>`) and will let you know when it lands."*).
 
-## 3. Implementation Slices
-
-1. **Slice CG-1:** `skills/minecraft/gap-classifier.mjs` + `skills/minecraft/synthesizer.mjs` + static sandbox checker + `library.mjs` dynamic hot-reload + offline simulator verification tests.
-2. **Slice CG-2 (depends on CG-1):** `skills/minecraft/factory-ticket.mjs` + `policy.mjs` wiring (dedupe, chat reply with ticket ID/URL, pending-ticket resolution on capability refresh) + full 3-path offline simulator tests (`matched`, `missing_skill` -> synthesize -> run, `missing_capability` -> ticket -> capability-refresh wakeup).
-
-## 4. Non-Goals
+### 2.4 Non-Goals
 
 - Embedding Minecraft protocol/Paper code in `coglet` (lives in `softmax-universe/craftmax`).
 - Running arbitrary unverified code outside the static contract + offline simulator gate.
+
+## 3. Executable Acceptance / Blind-Check Command
+
+Run from the repository root:
+
+```sh
+node --test skills/minecraft/tests/*.test.mjs
+```
+
+Acceptance from the [idea doc](../../ideas/minecraft-skill-synthesis-factory-loop.md#acceptance-criteria):
+
+- `node --test skills/minecraft/tests/*.test.mjs` proves all 3 paths (`matched`, `missing_skill` -> synthesize + verify + hot-load + run, and `missing_capability` -> deduplicated ticket + capability-refresh wakeup).
+- Static safety gate rejects forbidden imports/evals/unadvertised ops before simulator execution.
+- Integrates cleanly with `softmax-universe/craftmax` `examples/cogent-e2e/` runner.
+
+## 4. Subsystem Touch-Set
+
+- `skills` (`skills/minecraft/`): classifier, synthesizer, library, ticket filer, policy, and offline simulator tests described above.
+- Minecraft protocol/Paper code remains in sibling repo `softmax-universe/craftmax`; no shared root file changes are required by these slices.
+
+## 5. Decomposition Slices
+
+Depends on Wave 1 & Wave 2 Minecraft Skill Packs (shipped, PR #474+), as recorded in the [idea doc](../../ideas/minecraft-skill-synthesis-factory-loop.md).
+
+1. **Slice CG-1:** `skills/minecraft/gap-classifier.mjs` + `skills/minecraft/synthesizer.mjs` + static sandbox checker + `library.mjs` dynamic hot-reload + offline simulator verification tests.
+2. **Slice CG-2 (depends on CG-1):** `skills/minecraft/factory-ticket.mjs` + `policy.mjs` wiring (dedupe, chat reply with ticket ID/URL, pending-ticket resolution on capability refresh) + full 3-path offline simulator tests (`matched`, `missing_skill` -> synthesize -> run, `missing_capability` -> ticket -> capability-refresh wakeup).
