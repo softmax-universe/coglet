@@ -38,7 +38,10 @@ test('CatalogBudget exact byte/node boundaries and transactional failure', () =>
 });
 
 test('decoded structure, keys, array capacity, strings and projected nodes are charged', () => {
-  assert.ok(cost({ a: 'é' }).bytes > cost({ a: 'a' }).bytes);
+  // UTF-16 storage dominates both ASCII and two-byte UTF-8 characters;
+  // three-byte UTF-8 characters must reserve their larger encoding capacity.
+  assert.equal(cost({ a: 'é' }).bytes, cost({ a: 'a' }).bytes);
+  assert.ok(cost({ a: '漢' }).bytes > cost({ a: 'a' }).bytes);
   assert.ok(cost({ longerKey: '' }).bytes > cost({ a: '' }).bytes);
   assert.ok(cost([null]).bytes > cost([]).bytes);
   assert.equal(cost({}, { projectedNodes: 4 }).nodes - cost({}).nodes, 4);

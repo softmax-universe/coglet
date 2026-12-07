@@ -65,6 +65,19 @@ Its trusted options (NEVER guest `params` or tool-result text) are:
 - `maxOperations`: 0..256, default 32, including catalog pages; `signal`:
   AbortSignal. The host supplies operation deadlines and propagates Escape/Stop
   into cancellation of in-flight native actions, not merely a rejected Promise.
+- `catalogLimits`: `{bytes, nodes}`, default 64 MiB / 262,144. A run-wide
+  `CatalogBudget` reserves decoded structures, keys, string capacities, array
+  slots, retained pagination cursors and projected server/tool nodes before
+  catalog validation, cloning or accumulation. Failed reservations leave both
+  counters unchanged and refuse with `resource_exhausted`. Pinned schema text
+  and decoded schemas also share this allowance. These are conservative storage
+  charges, not an exact JavaScript heap measurement; the embedding transport
+  must separately bound frame sizes before decoding.
+- `workLimits`: `{steps, depth}`, default 4,096 / 64 (depth cannot exceed 64).
+  Schema support inspection and argument matching share one `Work` allowance
+  per invocation, charging nodes, local dereferences, composition/enum branches
+  and structural equality. Exhaustion refuses with `resource_exhausted`, even
+  when a later alternative could match. Neither option can come from guest params.
 
 These are trusted embedding contracts, not a sandbox for arbitrary JavaScript.
 No `params` field can supply route evidence, consent, grants or schema pins.
