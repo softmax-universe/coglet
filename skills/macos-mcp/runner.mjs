@@ -1,4 +1,4 @@
-import { TYPES, wire, matches, supported, digest, publicOnly, scriptMatches, excluded, protectedUI } from './_toolbox.mjs';
+import { CatalogBudget, Work, TYPES, wire, matches, supported, digest, publicOnly, scriptMatches, excluded, protectedUI } from './_toolbox.mjs';
 
 const outcomes = new Set(['completed', 'refused', 'stopped_by_user', 'budget_exhausted', 'no_progress']);
 function unwrap(raw) {
@@ -18,13 +18,20 @@ function unwrap(raw) {
 /** Trusted final-outcome transport and hostPolicy are embedding inputs, never
  * guest params. See README for route evidence, schema pins and consent custody. */
 export async function runSkill({ skill, params = {}, transport, capabilities = [],
-  hostPolicy, schemas = [], inspectUI, signal, maxOperations = 32 } = {}) {
+  hostPolicy, schemas = [], inspectUI, signal, maxOperations = 32,
+  catalogLimits, workLimits } = {}) {
   const operations = [], results = [];
   const finish = (outcome, detail) => ({ outcome, detail, operations: [...operations], results: structuredClone(results) });
   const stop = () => signal?.aborted;
-  let policy, pinnedSchemas;
-  try { policy = structuredClone(hostPolicy); pinnedSchemas = structuredClone(schemas); }
-  catch { return finish('refused', 'invalid_host_context'); }
+  let policy, pinnedSchemas, catalogBudget;
+  try {
+    catalogBudget = new CatalogBudget(catalogLimits);
+    // Bound schema text before copying or later JSON.parse expansion, too.
+    catalogBudget.reserve(schemas);
+    policy = structuredClone(hostPolicy); pinnedSchemas = structuredClone(schemas);
+    new Work(workLimits); // Validate trusted embedding options before transport.
+  } catch (e) { return finish('refused', e?.message === 'resource_exhausted'
+    ? 'resource_exhausted' : 'invalid_host_context'); }
   if (stop()) return finish('stopped_by_user', 'user_stop');
   if (typeof skill !== 'function' || typeof transport !== 'function' || !Array.isArray(capabilities)
       || !Number.isSafeInteger(maxOperations) || maxOperations < 0 || maxOperations > 256
@@ -43,6 +50,13 @@ export async function runSkill({ skill, params = {}, transport, capabilities = [
     if (stop()) throw new Error('stopped_by_user');
     const reply = unwrap(raw);
     if (reply.error) throw new Error(reply.error);
+    if (op === 'mcp.catalog') {
+      catalogBudget.reserve(reply.result, {
+        cursor: typeof reply.result?.next_cursor === 'string' ? reply.result.next_cursor : undefined,
+        // Reserve the projected server/tool path slots before populating tools.
+        projectedNodes: Array.isArray(reply.result?.tools) ? reply.result.tools.length * 2 : 0,
+      });
+    }
     if (!wire(TYPES[op][1], reply.result)) throw new Error('invalid_receipt');
     const r = structuredClone(reply.result);
     if (op.startsWith('mcp.') && op !== 'mcp.catalog') {
@@ -69,7 +83,7 @@ export async function runSkill({ skill, params = {}, transport, capabilities = [
       }
       cursor = page.next_cursor;
       if (cursor && cursors.has(cursor)) throw new Error('catalog_cursor_loop');
-      cursors.add(cursor);
+      if (cursor) cursors.add(cursor);
     } while (cursor);
 
     let obs = { catalog: { revision, tools }, receipt: null, lastAct: null }, mem = {};
@@ -105,8 +119,12 @@ export async function runSkill({ skill, params = {}, transport, capabilities = [
         if (definitions.length !== 1 || typeof definitions[0].schema_json !== 'string'
             || digest(definitions[0].schema_json) !== tool.schema_sha256) throw new Error('schema_pin_mismatch');
         const schema = JSON.parse(definitions[0].schema_json), value = JSON.parse(args.args_json);
-        if (Buffer.byteLength(args.args_json) > 65536 || !publicOnly(value) || !supported(schema)
-            || !matches(schema, value)) throw new Error('invalid_tool_args');
+        catalogBudget.reserve(schema);
+        const work = new Work(workLimits);
+        if (Buffer.byteLength(args.args_json) > 65536 || !publicOnly(value) || !supported(schema, 0, work)
+            || !matches(schema, value, schema, 0, work)) {
+          throw new Error(work.exhausted ? 'resource_exhausted' : 'invalid_tool_args');
+        }
         if (op === 'mcp.write_call') {
           if (effects > successfulReads.length || !successfulReads.some(r => r.server === args.server && r.account === args.account)) throw new Error('read_before_write_required');
         }
@@ -139,7 +157,7 @@ export async function runSkill({ skill, params = {}, transport, capabilities = [
     const code = e?.message;
     const outcome = ['stopped_by_user', 'budget_exhausted', 'no_progress'].includes(code) ? code : 'refused';
     // Do not leak exception text from a strategy, schema, transport or UI probe.
-    const details = new Set(['catalog_changed', 'duplicate_tool', 'unsafe_manifest', 'catalog_cursor_loop',
+    const details = new Set(['resource_exhausted', 'catalog_changed', 'duplicate_tool', 'unsafe_manifest', 'catalog_cursor_loop',
       'capability_missing', 'invalid_receipt', 'tool_failed', 'script_failed', 'host_refused',
       'route_evidence_required', 'prefer_typed_adapter', 'prefer_allowlisted_script', 'script_pin_required',
       'shortcuts_deferred', 'credential_handoff', 'read_before_write_required', 'schema_pin_mismatch',
