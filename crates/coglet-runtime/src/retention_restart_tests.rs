@@ -178,6 +178,144 @@ fn explicit_retention_restart_preserves_old_history_and_accepts_real_late_receip
 }
 
 #[test]
+fn retention_restart_preserves_staged_receipts_exactly_across_wal_reopen() {
+    let (dir, setup, service, _) = fixture();
+    let wal = dir.path().join("wal");
+    let before = serde_json::to_value(&service.state).unwrap();
+    let staged = before["staged_boundary"].clone();
+    assert!(staged.is_object(), "fixture must exercise staged receipts");
+    assert!(
+        !staged["changes"].as_array().unwrap().is_empty(),
+        "a vacant staged frame would not prove receipt preservation"
+    );
+    assert_eq!(before["runtime"]["unresolved_attempt"], Value::Null);
+    let prefix = std::fs::read(&wal).unwrap();
+    drop(service);
+
+    let mut service = RuntimeService::open(&wal, &setup, 128).unwrap();
+    assert_eq!(serde_json::to_value(&service.state).unwrap(), before);
+    sample(&mut service, "boot-a", EXPIRED);
+    assert_eq!(
+        service
+            .retire_expired_dispatches_for_local_restart()
+            .unwrap(),
+        1
+    );
+    let after = serde_json::to_value(&service.state).unwrap();
+    assert_eq!(after["staged_boundary"], staged);
+    assert_eq!(after["runtime"], before["runtime"]);
+    assert_eq!(after["router"], before["router"]);
+    let id = format!("{:032x}", 10);
+    assert_eq!(after["dispatches"][&id]["outcome"], Value::Null);
+    let mut historical = after.clone();
+    historical["dispatches"][&id]["stopped"] = json!(false);
+    historical["dispatches"][&id]
+        .as_object_mut()
+        .unwrap()
+        .remove("retention_retired_at");
+    assert_eq!(historical, before, "no history except the fence may change");
+    let appended = std::fs::read(&wal).unwrap();
+    assert!(appended.starts_with(&prefix));
+    assert!(appended.len() > prefix.len());
+    drop(service);
+
+    let service = RuntimeService::open(&wal, &setup, 128).unwrap();
+    assert_eq!(serde_json::to_value(&service.state).unwrap(), after);
+    assert_eq!(std::fs::read(&wal).unwrap(), appended);
+}
+
+#[test]
+fn retention_restart_refuses_unresolved_attempt_without_changing_history() {
+    let (dir, setup, mut service, _) = fixture();
+    let wal = dir.path().join("wal");
+    // Model an unresolved input fence without inventing an engine completion.
+    let mut next = service.state.clone();
+    next.runtime.unresolved_attempt = Some(setup["inputs"].clone());
+    // Exercise the guard directly: constructing a reservation is not an
+    // engine-attempt fixture and must not be persisted as a valid router prefix.
+    service.state = next;
+    let before = serde_json::to_value(&service.state).unwrap();
+    assert!(before["staged_boundary"].is_object());
+    assert!(before["runtime"]["unresolved_attempt"].is_object());
+    let prefix = std::fs::read(&wal).unwrap();
+    sample(&mut service, "boot-a", EXPIRED);
+    assert!(
+        service
+            .retire_expired_dispatches_for_local_restart()
+            .unwrap_err()
+            .contains("attempt reconciliation")
+    );
+    assert_eq!(serde_json::to_value(&service.state).unwrap(), before);
+    assert_eq!(std::fs::read(&wal).unwrap(), prefix);
+}
+
+#[test]
+fn retention_restart_refuses_browser_origin_and_work_without_writes() {
+    use crate::browser_work::{BrowserAdmission, BrowserBinding, BrowserOriginPin};
+    use coglet_types::browser_work::{BROWSER_PIN, INTENT_PIN};
+
+    // These are guard fixtures, not browser admission/authority qualification.
+    for browser_work in [false, true] {
+        let (dir, setup, mut service, s) = fixture();
+        let wal = dir.path().join("wal");
+        let owner = setup["manifest"]["id"].as_str().unwrap();
+        let binding = BrowserBinding {
+            role: "browser-work/v1".into(),
+            browser_executor: owner.into(),
+            wasm_sha256: "a".repeat(64),
+            browser_adapter: s.surface().into(),
+            intent_catalog_sha256: INTENT_PIN.into(),
+            browser_catalog_sha256: BROWSER_PIN.into(),
+            generation: 1,
+        };
+        let id = format!("{:032x}", 10);
+        let mut next = service.state.clone();
+        let dispatch = next.dispatches.get_mut(&id).unwrap();
+        assert!(!dispatch.stopped && dispatch.terminal_at.is_none());
+        if browser_work {
+            dispatch.browser_work = Some(
+                serde_json::from_value::<BrowserAdmission>(json!({
+                    "registration": {
+                        "binding": binding, "revision": "a".repeat(64),
+                        "code_generation": 1, "delegation_generation": 1,
+                        "history_digest": "b".repeat(64),
+                        "router": s.surface(), "device": "device:test"
+                    },
+                    "config": {"binding": binding, "router_source": s.surface(),
+                        "owner": owner, "origins": ["https://example.com"]},
+                    "request": {}, "request_digest": "c".repeat(64),
+                    "correlation": id, "router_epoch": 1, "browser_epoch": 1,
+                    "admitted_at": PREPARED, "open": null, "keep": null, "fenced": false
+                }))
+                .unwrap(),
+            );
+        } else {
+            dispatch.browser_origin = Some(BrowserOriginPin {
+                binding,
+                config_sha256: "c".repeat(64),
+                speech_source: s.surface().into(),
+                speech_epoch: 1,
+                router_epoch: 1,
+            });
+        }
+        // Reopen has its own browser fencing; isolate this operation's guard.
+        service.state = next;
+        assert!(!service.state.browser_custody.contained);
+        let before = serde_json::to_value(&service.state).unwrap();
+        let prefix = std::fs::read(&wal).unwrap();
+        sample(&mut service, "boot-a", EXPIRED);
+        assert!(
+            service
+                .retire_expired_dispatches_for_local_restart()
+                .unwrap_err()
+                .contains("cannot retire browser work")
+        );
+        assert_eq!(serde_json::to_value(&service.state).unwrap(), before);
+        assert_eq!(std::fs::read(&wal).unwrap(), prefix);
+    }
+}
+
+#[test]
 fn retention_restart_does_not_waive_bounds_or_guess_clock() {
     let (dir, _, mut service, _) = fixture();
     let wal = dir.path().join("wal");

@@ -11,7 +11,9 @@ impl RuntimeService {
         if self.state.managed.is_some() || self.state.browser_custody.contained {
             return Err("local retention restart requires an unmanaged app runtime".into());
         }
-        if self.state.runtime.unresolved_attempt.is_some() || self.state.staged_boundary.is_some() {
+        // A staged receipt is durable history, not an unresolved guest attempt.
+        // commit_dispatch updates that staged frame while preserving its receipt.
+        if self.state.runtime.unresolved_attempt.is_some() {
             return Err("local retention restart requires attempt reconciliation".into());
         }
         if self.state.dispatches.is_empty() {
