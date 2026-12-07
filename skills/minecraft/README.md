@@ -290,3 +290,70 @@ Mindcraft and Voyager MIT attribution, adaptations, and exact AIDE/CraftMax
 reference revisions. Contract snapshots are read-only qualification inputs, not a
 new CraftMax protocol fork. Production connector/native-body verification remains
 separate from this offline skill-pack qualification.
+
+## CG-1: verified skill synthesis and live reload
+
+`classifyRequest({request, recallResult, advertisedOps, skills})` is pure. It
+returns `matched`, `missing_skill`, or `missing_capability` with exact missing
+`mc.*` names and the CraftMax target repository. Recall accepts its existing
+`{skill,params}` shape; `coversIntent:false` marks a rough hit. Explicit op names
+and conservative intent hints override a rough match. Unknown prose is a skill
+gap, not evidence for an invented body capability. A trusted intent resolver may
+also pass `{text,requiredOps}` as the request. Classification never grants acts.
+
+`synthesizeSkill({request, advertisedOps, provider, simulator, synthesizedDir})`
+is an explicit host API, not a background LLM loop. `createLLMProvider({generate})`
+connects the host's real authenticated model client (string or `{source}` reply);
+`fixtureProvider([source1, source2])` is deterministic and network-free. The hook
+receives messages and an AbortSignal. Attempts are limited to 1..2 and model calls
+to 30 seconds each. Failure returns `{kind:'synthesis_failed',gap_kind,attempts,
+failures}` for CG-2; this slice does not file tickets or automatically invoke
+synthesis from player chat.
+
+Generated ESM exports literal `id`, `description`, `requiredOps`, optional
+`phrases`, and a synchronous `step(obs,mem)`. Default object and named exports
+are supported. Without phrases the ID with hyphens replaced by spaces is used.
+Generated skills are fixed-request strategies with no task parameters. Outputs
+use the existing `{act:{kind,...},done,failed}` convention. See the exported
+`generationContract` for the precise generator prompt.
+
+The static checker parses with vendored Acorn 8.15.0 (MIT license in
+`vendor/LICENSE`) and rejects imports (including relative imports), calls,
+globals, eval/Function/process, network APIs, prototypes, loops, getters,
+destructuring, spread and dynamic property keys. The supported subset is literal
+objects/arrays, local variables, if/return, simple assignment, primitive
+arithmetic/comparisons, logical/conditional expressions and property access.
+Every returned act is a literal object with one declared, advertised kind.
+Generated source is never imported or evaluated by Node: a closed AST interpreter
+runs it with JSON-only inputs and no host functions. Source is capped at 32 KiB,
+ASTs at 4,000 nodes, each tick at 10,000 instructions and intermediate JSON values
+at 64 KiB. Sparse-array growth, cycles and nonfinite numbers are refused. Runtime
+act schemas and advertised/declared ops are checked again before dispatch.
+
+The default simulator uses the existing deterministic survival fixture and the
+production `MinecraftRunner`, with a hard 1..200 tick bound. An optional trusted
+`simulator()` factory returns fresh `{io,config,verify?}` fixtures per replay;
+`verify({io,runner,result,ticks})` must return true when supplied, so a scenario
+can enforce a world objective rather than trusting a candidate's `done` flag.
+A boolean "passed" result cannot bypass the runner. Failed/unknown receipts,
+crashes, invalid acts, objective failures and exhausted budgets cannot publish.
+The default gate proves clean termination, not arbitrary natural-language intent
+or live Paper correctness. Deployers should supply request-specific objectives.
+
+Only passing sources are published as owner-private `<id>.mjs` files (default
+`~/.local/share/coglet/skills/minecraft/`) using atomic create-only publication.
+Existing IDs and builtin replacement are refused. `reloadSynthesizedSkills()`
+accepts the same directory, ops, simulator and tick options; it reads bounded
+regular files without following symlinks, statically checks and replays the
+entire directory, then atomically swaps one immutable library snapshot. A bad
+file preserves the old library. Removing a file removes it on the next reload.
+Disk is host-owned; source is still treated as untrusted on every reload.
+
+Existing imports of `skills`, `skill-recall.js`, and `commandTask` see the new
+snapshot immediately in the same process. Reload is explicit (no filesystem
+watcher); the synthesizer triggers it on success. Live registration filtering and
+pre-dispatch schema/capability checks still apply. Running tasks pin their old
+code across reload; synthesized checkpoint bindings include the source digest,
+so a restart cannot resume a checkpoint under changed code. A separately started
+process must explicitly reload its approved directory before dispatch. CG-2 owns
+policy startup/trigger/ticket/capability-refresh orchestration.
