@@ -88,14 +88,19 @@ final class MCPAppControl {
         let now = clock_gettime_nsec_np(CLOCK_UPTIME_RAW)
         guard config.teamID == team, config.runtimeUID == getuid(), config.runtimeSigningIdentifier == "cogletd",
               let deadline = config.approvalDeadlineNS, deadline > now, deadline - now <= 300_000_000_000,
-              config.installedLedger != nil, !config.newIdentity,
-              config.pins.isEmpty, config.localServers.isEmpty, (config.localSecretServers ?? []).isEmpty, config.managedServers.isEmpty,
-              config.leaseEndpoint == nil, config.keychainService == nil, config.keychainAccount == nil else {
+              config.installedLedger != nil, !config.newIdentity else {
             throw MCPFailure("permission_denied")
         }
-        // Arm the original approval cutoff before the final synchronous
-        // ownership check. No further reads consume app control bytes.
+        // Keep the original cutoff armed across synchronous seal verification.
         mcp_parent_watchdog_arm(deadline)
+        try MCPAppInventoryPolicy.validate(pins: config.pins, local: config.localServers,
+            secretLocalIDs: config.localSecretServers ?? [], managed: config.managedServers,
+            leaseEndpoint: config.leaseEndpoint, keychainService: config.keychainService,
+            keychainAccount: config.keychainAccount, authorizeManaged: {
+                _ = try authorizeCredentialDeployment(config: config, resources: MCPBundleResources.current())
+            })
+        // No further reads consume app control bytes; recheck custody after
+        // deployment verification without extending the original cutoff.
         let pid = Int32(bitPattern: peer[5])
         guard getppid() == pid, mcp_peer_owns_socket(0, pid) == 1, try Self.audit() == peer else {
             throw MCPFailure("unauthenticated")

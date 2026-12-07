@@ -24,6 +24,10 @@ final class MCPSettingsOwner: ObservableObject {
     private var generation = UUID()
     private var authentication: LAContext?
     private var reviewAlert: NSAlert?
+    @Published private(set) var managedServerIDs: [String] = []
+    @Published var selectedManagedIDs: Set<String> = []
+    @Published var allowManagedWrites = false
+    private var deploymentBytes: Data?
 
     private var supportRoot: URL {
         FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0]
@@ -35,13 +39,19 @@ final class MCPSettingsOwner: ObservableObject {
     func loadReviewInventory() {
         guard !enabled, !busy else { return }
         installationChecked = false
+        managedServerIDs = []; selectedManagedIDs = []; allowManagedWrites = false; deploymentBytes = nil
         do {
             let verified = try MCPSignedBundle.verify()
             guard verified.inventory.isEmpty else { throw MCPProvisioningError.unsafeConfiguration }
             _ = try MCPInstalledContext.load(runtimeDirectory: runtime.directory, expectedCatalogPin: verified.catalogPin)
             _ = try MCPPrivateStore.runDirectory(in: supportRoot, createIfMissing: false)
+            deploymentBytes = try MCPSignedBundle.managedDeployment()
+            if let deploymentBytes {
+                let deployment = try JSONDecoder().decode(MCPDeploymentAuthority.self, from: deploymentBytes)
+                managedServerIDs = deployment.managedServers.map { $0.selection.id }
+            }
             installationChecked = true
-            status = "Off — no MCP servers or accounts configured"
+            status = managedServerIDs.isEmpty ? "Off — no MCP servers or accounts configured" : "Off — select signed managed servers for native review"
         } catch MCPProvisioningError.unsafeFilesystem {
             status = "Off — the Softmax support directory and any existing run directory must be private"
         } catch {
@@ -52,6 +62,9 @@ final class MCPSettingsOwner: ObservableObject {
     func reviewAndEnable() {
         guard canReview else { return }
         busy = true
+        let selectedIDs = selectedManagedIDs.sorted()
+        let writes = allowManagedWrites
+        let reviewedDeployment = deploymentBytes
         let current = UUID(); generation = current
         Task { @MainActor [weak self] in
             guard let self else { return }
@@ -63,10 +76,30 @@ final class MCPSettingsOwner: ObservableObject {
                 let runtimeGeneration = runtime.generation
                 let installed = try MCPInstalledContext.load(runtimeDirectory: runtime.directory, expectedCatalogPin: verified.catalogPin)
                 _ = try MCPPrivateStore.runDirectory(in: supportRoot, createIfMissing: false)
-                let operations = MCPAppOperationSelection.unconfigured
+                guard try MCPSignedBundle.managedDeployment() == reviewedDeployment else {
+                    throw MCPProvisioningError.unsafeConfiguration
+                }
+                let managed: MCPManagedReview?
+                if !selectedIDs.isEmpty {
+                    guard let reviewedDeployment else { throw MCPProvisioningError.unsafeConfiguration }
+                    managed = try MCPManagedReview(deployment: JSONDecoder().decode(MCPDeploymentAuthority.self, from: reviewedDeployment),
+                                                  serverIDs: selectedIDs, allowWrites: writes)
+                } else { managed = nil }
+                let operations = managed?.operations ?? MCPAppOperationSelection.unconfigured
                 let alert = NSAlert()
-                alert.messageText = "Review MCP metadata access"
+                alert.messageText = managed == nil ? "Review MCP metadata access" : "Review managed MCP access"
                 alert.informativeText = "No servers or accounts are configured. This approval allows only metadata reads.\n\nInstalled coglet: \(installed.coglet)\nMCP surface: \(installed.surface)\nOperations: \(operations.operations.joined(separator: ", "))\nCatalog SHA-256: \(verified.catalogPin)\nDuration: Up to 5 minutes from authentication."
+                if let managed {
+                    alert.informativeText = "Installed coglet: \(installed.coglet)\nMCP surface: \(installed.surface)\nOperations: \(operations.operations.joined(separator: ", "))\nCatalog SHA-256: \(verified.catalogPin)\nDuration: Up to 5 minutes from authentication. No automatic renewal. Account selection is explicit on each call.\n\nThe helper obtains bounded hub gateway leases using the installed node credential; no provider API key is entered or stored here."
+                    let scroll = NSScrollView(frame: NSRect(x: 0, y: 0, width: 540, height: 240))
+                    let text = NSTextView(frame: scroll.bounds)
+                    text.isEditable = false; text.isSelectable = true
+                    text.string = managed.summary
+                    text.textContainer?.widthTracksTextView = true
+                    text.isVerticallyResizable = true
+                    scroll.documentView = text; scroll.hasVerticalScroller = true
+                    alert.accessoryView = scroll
+                }
                 alert.addButton(withTitle: "Continue to authentication")
                 alert.addButton(withTitle: "Cancel")
                 alert.buttons[0].keyEquivalent = ""; alert.buttons[1].keyEquivalent = "\r"
@@ -88,6 +121,7 @@ final class MCPSettingsOwner: ObservableObject {
                 // Revalidate after user/auth delay, immediately before launch.
                 let fresh = try MCPSignedBundle.verify()
                 guard fresh.inventory.isEmpty,
+                      try MCPSignedBundle.managedDeployment() == reviewedDeployment,
                       try MCPInstalledContext.load(runtimeDirectory: runtime.directory, expectedCatalogPin: fresh.catalogPin) == installed,
                       fresh.catalogPin == verified.catalogPin, fresh.teamID == verified.teamID,
                       runtime.generation == runtimeGeneration, runtime.mcpControl() === control,
@@ -95,7 +129,7 @@ final class MCPSettingsOwner: ObservableObject {
                     throw MCPProvisioningError.unsafeConfiguration
                 }
                 try await start(installed: installed, verified: fresh,
-                                control: control, deadline: deadline, epoch: current)
+                                control: control, managed: managed, deadline: deadline, epoch: current)
             } catch MCPProvisioningError.unsafeFilesystem {
                 guard generation == current else { return }
                 shutdown()
@@ -109,14 +143,20 @@ final class MCPSettingsOwner: ObservableObject {
     }
 
     private func start(installed: MCPInstalledContext, verified: MCPSignedBundle.Verified,
-                       control: RuntimeMCPControl, deadline: UInt64, epoch: UUID) async throws {
+                       control: RuntimeMCPControl, managed: MCPManagedReview?, deadline: UInt64, epoch: UUID) async throws {
         let root = supportRoot
         let run = try MCPPrivateStore.runDirectory(in: root, createIfMissing: true)
         let session = run.appendingPathComponent("mcp-" + UUID().uuidString.prefix(8))
         let socket = session.path + "/mcp.sock"
         guard socket.utf8.count < 104 else { throw MCPProvisioningError.unsafeFilesystem }
-        let config = MCPAppHostConfiguration(unconfigured: installed, runtimeUID: getuid(),
-            teamID: verified.teamID, runDirectory: session, approvalDeadlineNS: deadline)
+        let config: MCPAppHostConfiguration
+        if let managed {
+            config = MCPAppHostConfiguration(managed: managed, installed: installed, runtimeUID: getuid(),
+                teamID: verified.teamID, runDirectory: session, approvalDeadlineNS: deadline)
+        } else {
+            config = MCPAppHostConfiguration(unconfigured: installed, runtimeUID: getuid(),
+                teamID: verified.teamID, runDirectory: session, approvalDeadlineNS: deadline)
+        }
         status = "Starting the reviewed MCP helper…"
         let child = try RuntimeMCPHelper(executable: verified.helper, root: root)
         helper = child
@@ -142,7 +182,7 @@ final class MCPSettingsOwner: ObservableObject {
                 throw MCPProvisioningError.unavailable
             case .attached:
                 enabled = true
-                status = "Attached — no MCP servers or accounts configured"
+                status = managed == nil ? "Attached — no MCP servers or accounts configured" : "Attached — reviewed managed MCP access (5 minutes); account reachability is reported by mcp.accounts"
                 watch(control, attempt: attempt, child: child, deadline: deadline, epoch: epoch)
                 return
             }
@@ -195,11 +235,20 @@ struct MCPSettings: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 10) {
-            Text("Local MCP servers").fontWeight(.semibold)
+            Text("MCP servers").fontWeight(.semibold)
             Text(owner.status).textSelection(.enabled)
-            Text("Default off. Native review and macOS device-owner authentication are required. Managed OAuth connections are not available.")
+            Text("Default off. Native review and macOS device-owner authentication are required. Managed servers use an administrator-installed signed hub deployment and node Keychain credential, never a project API key. Connect accounts through the hub; unknown or changed tools stay blocked.")
+            ForEach(owner.managedServerIDs, id: \.self) { id in
+                Toggle(id, isOn: Binding(get: { owner.selectedManagedIDs.contains(id) }, set: { selected in
+                    if selected { owner.selectedManagedIDs.insert(id) } else { owner.selectedManagedIDs.remove(id) }
+                })).disabled(owner.enabled || owner.busy)
+            }
+            if !owner.selectedManagedIDs.isEmpty {
+                Toggle("Allow reviewed write tools (confirmation on every call)", isOn: $owner.allowManagedWrites)
+                    .disabled(owner.enabled || owner.busy)
+            }
             if owner.installationChecked {
-                Button("Review metadata access…") { owner.reviewAndEnable() }
+                Button(owner.selectedManagedIDs.isEmpty ? "Review metadata access…" : "Review managed access…") { owner.reviewAndEnable() }
                     .disabled(!owner.canReview)
                     .accessibilityIdentifier("settings.coglets.mcp.review_enable")
             }

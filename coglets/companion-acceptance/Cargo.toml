@@ -1,0 +1,25 @@
+[package]
+name = "coglet-companion-acceptance"
+version = "0.1.0"
+edition = "2024"
+publish = false
+
+[lib]
+crate-type = ["cdylib", "rlib"]
+
+[dependencies]
+coglet-guest-rust = { path = "../../sdk/guest-rust" }
+ciborium = "0.2"
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+
+[workspace]
+
+# This standalone opt-in artifact must fit the installed MCP context's bounded
+# configuration reader after hex publication. Production profiles are unchanged.
+[profile.release]
+opt-level = "z"
+lto = true
+codegen-units = 1
+strip = true
+panic = "abort"

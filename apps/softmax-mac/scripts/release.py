@@ -275,6 +275,10 @@ def main():
             'ARCHS=arm64 x86_64','ONLY_ACTIVE_ARCH=NO')
         app=archive/'Products/Applications/Softmax.app'
         verify_helpers(app)
+        # Ship an inert SDK-built, R3-validated acceptance guest and installer. No
+        # runtime configuration or grants are activated by packaging the bundle.
+        run(sys.executable, ROOT/'tools/install_companion_acceptance.py', '--build-bundle',
+            app/'Contents/Resources/CompanionAcceptance')
         private, public = prepare_sparkle_key(args.mode)
         configure_bundle(app,version,build,args.mode,public if args.mode=='adhoc' else None)
         sign_tree(app,identity,args.mode)
