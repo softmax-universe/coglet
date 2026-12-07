@@ -59,6 +59,10 @@ final class LegacyOverlayProvisioningTests: XCTestCase {
         let old = try XCTUnwrap(JSONSerialization.jsonObject(with: Data(catalog(legacy: true).utf8)) as? [String: Any])
         let new = try XCTUnwrap(JSONSerialization.jsonObject(with: Data(catalog(legacy: false).utf8)) as? [String: Any])
         let oldRules = try XCTUnwrap(old["rules"] as? [String: Any])
+        for key in ["schemas", "entries"] {
+            XCTAssertTrue(NSDictionary(dictionary: try XCTUnwrap(old[key] as? [String: Any]))
+                .isEqual(to: try XCTUnwrap(new[key] as? [String: Any])), key)
+        }
         let newRules = try XCTUnwrap(new["rules"] as? [String: Any])
         let schemas = try XCTUnwrap(old["schemas"] as? [String: String])
         let operations = try XCTUnwrap(old["operations"] as? [String: [String: Any]])
