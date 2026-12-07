@@ -33,6 +33,29 @@ apps; on a Softmax-hosted runtime, a hub with the factory, memory and a
 database. Apps have adapters, and coglets use the apps through them. The
 outlined coglets are where the cogent is present right now.*
 
+## Implementation and verification map
+
+This checkout map follows the subsystem names and fast checks in the
+[loop manifest](../../.repopt/repo-loop.yaml); it is not a new architecture
+contract. Commands run from the repository root and require each subsystem's
+toolchain (Apple checks require macOS/Swift). Specs remain normative.
+
+| Subsystem | Canonical docs / implementation roots | Fast check (from repository root) |
+| --- | --- | --- |
+| rust_runtime | [Runtime design](coglets-and-runtime.md) · [crates](../../crates/) | `python3 scripts/check_structure.py && cargo test --locked -p coglet-types -p coglet-fs -p coglet-runtime --lib` |
+| wasm_guests | [Coglet design](coglets-and-runtime.md) · [guest SDK](../../sdk/guest-rust/) · [coglets](../../coglets/) | `python3 scripts/check_structure.py && cargo test --locked -p coglet-guest-rust -p coglet-fast-loop -p coglet-memory -p coglet-surface-rust` |
+| conformance | [Plan](../plan.md) · [conformance](../../conformance/) · [codegen](../../codegen/) | `codegen/run --check && python3 scripts/ci/python-tests.py && python3 -m unittest discover -s conformance/tests -v` |
+| python_sdk_sim | [App integration](app-integration.md) · [Python SDK](../../sdk/surface-python/) · [simulator](../../sim/) · [console](../../tools/console/) | `(cd sdk/surface-python && uv run --locked pytest -q) && (cd sim && uv run --locked pytest -q)` |
+| go_sdk | [App integration](app-integration.md) · [Go SDK](../../sdk/surface-go/) | `(cd sdk/surface-go && go test ./...)` |
+| apple_swift | [Softmax app design](softmax-app.md) · [Swift SDK](../../sdk/surface-swift/) · [Face](../../surfaces/face-mac/) · [Softmax app](../../apps/softmax-mac/) | `python3 -m unittest discover -s codegen -p test_swift.py -v && swift test --package-path sdk/surface-swift` |
+| spec_docs | [Plan](../plan.md) · [normative specs](../../spec/) · [loop manifest](../../.repopt/repo-loop.yaml) | `python3 scripts/check_structure.py && bash scripts/check-assets.sh && (! command -v repopt >/dev/null 2>&1 \|\| repopt doctor . --quiz)` |
+| skills | [Coglet design](coglets-and-runtime.md) · [skill packs](../../skills/) | `python3 -c 'import pathlib,subprocess,sys; files=sorted(str(p) for p in pathlib.Path("skills").rglob("*.test.*") if p.is_file()); sys.exit(subprocess.call(["node","--test",*files]) if files else 0)'` |
+
+Run `python3 scripts/check_architecture_spine.py` to enforce the 2,000-line
+spine cap, one map row per manifest subsystem, existing local map targets and
+matching fast-check text. It does not execute those commands or validate general
+Markdown/anchors; the offline documentation check remains responsible for those.
+
 ## Adapter
 
 An adapter is an interface that an app exposes: whatever **observations**,
