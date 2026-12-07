@@ -6,6 +6,7 @@ mod historical_artifact;
 pub mod manage_code;
 pub mod manage_names;
 pub mod manage_patch;
+pub mod mcp_skill_patch;
 pub mod peering;
 pub mod private_ownership;
 pub mod quarantine;

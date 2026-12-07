@@ -252,7 +252,7 @@ fn is_hex(value: Option<&Value>, length: Option<usize>) -> bool {
         .and_then(Value::as_str)
         .is_some_and(|s| lower_hex(s, length))
 }
-fn code_path(path: &str) -> bool {
+pub(crate) fn code_path(path: &str) -> bool {
     let parts: Vec<_> = path.split('/').collect();
     (1..=32).contains(&parts.len())
         && parts.iter().all(|part| {
