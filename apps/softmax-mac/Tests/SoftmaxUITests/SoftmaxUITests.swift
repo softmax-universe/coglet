@@ -654,6 +654,17 @@ final class SoftmaxUITests: XCTestCase {
 
     @MainActor
     private func reveal(_ element: XCUIElement, in scroll: XCUIElement) {
+        // Contained AX frames alone do not establish an interactive application:
+        // failure evidence showed disabled app/window/scroll ancestors while all
+        // three policy targets were fully rendered. Establish native activation
+        // before testing hit reachability, without clicking permission controls.
+        let app = XCUIApplication()
+        app.activate()
+        let foreground = XCTNSPredicateExpectation(predicate: NSPredicate { _, _ in
+            app.state == .runningForeground
+        }, object: app)
+        XCTAssertEqual(XCTWaiter.wait(for: [foreground], timeout: 5), .completed,
+            "Scrolling reachability requires the owning app in the foreground")
         for _ in 0..<8 {
             if scroll.frame.contains(element.frame) { break }
             let old = element.frame
@@ -661,15 +672,18 @@ final class SoftmaxUITests: XCTestCase {
             if element.frame == old { break }
         }
         XCTAssertTrue(scroll.frame.contains(element.frame), "Text/control must be fully reachable, not clipped: \(element)")
-        // SwiftUI's eager AX frames can reach the viewport before AppKit's
-        // scroll animation/hit-test tree settles. Keep the native hittability
-        // requirement, but observe it after settling rather than at one instant.
+        // Preserve both full containment and native hittability throughout the
+        // bounded observation. A timeout alone does not identify scroll timing
+        // as the cause; retain activation, AX and desktop evidence on failure.
         let reachable = XCTNSPredicateExpectation(predicate: NSPredicate { _, _ in
             scroll.frame.contains(element.frame) && element.isHittable
         }, object: element)
         let result = XCTWaiter.wait(for: [reachable], timeout: 5)
         if result != .completed {
-            print("Unreachable scrolling target: \(element.debugDescription)\n\(XCUIApplication().debugDescription)")
+            let nativeApps = NSRunningApplication.runningApplications(withBundleIdentifier: "com.softmax.app")
+                .map { "pid=\($0.processIdentifier) active=\($0.isActive) policy=\($0.activationPolicy.rawValue)" }
+            print("Scrolling activation: state=\(app.state.rawValue) native=\(nativeApps) frontmost=\(NSWorkspace.shared.frontmostApplication?.bundleIdentifier ?? "none")")
+            print("Unreachable scrolling target: \(element.debugDescription)\n\(app.debugDescription)")
             let desktop = XCTAttachment(screenshot: XCUIScreen.main.screenshot())
             desktop.name = "unreachable-scrolling-desktop"; desktop.lifetime = .keepAlways; add(desktop)
         }
