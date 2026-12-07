@@ -15,7 +15,7 @@ import sys
 import time
 import traceback
 
-# Stricter than rust-core's 45-minute job limit; leave time to upload evidence.
+# Stricter than rust-runtime's 30-minute job limit; leave time to upload evidence.
 COMMAND_TIMEOUT_SECONDS = 10 * 60
 FOUNDATION_TIMEOUT_SECONDS = 25 * 60
 

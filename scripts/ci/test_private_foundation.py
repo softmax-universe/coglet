@@ -249,16 +249,17 @@ class FoundationInventoryTests(unittest.TestCase):
                 run.assert_not_called()
             self.assertFalse((root / "manifest.json").exists())
         rust_yml = (checker.ROOT / ".github" / "workflows" / "rust.yml").read_text()
-        rust_core_section = rust_yml.split("\n  rust-core:\n", 1)[1].split("\n  rust-e2e:\n", 1)[0]
-        rust_core_timeout_minutes = int(
+        rust_runtime_section = rust_yml.split("\n  rust-runtime:\n", 1)[1].split("\n  rust-e2e:\n", 1)[0]
+        self.assertIn("python3 scripts/ci/check_private_foundation.py", rust_runtime_section)
+        rust_runtime_timeout_minutes = int(
             next(
                 line.split(":", 1)[1].strip()
-                for line in rust_core_section.splitlines()
+                for line in rust_runtime_section.splitlines()
                 if line.strip().startswith("timeout-minutes:")
             )
         )
         self.assertLess(checker.COMMAND_TIMEOUT_SECONDS, checker.FOUNDATION_TIMEOUT_SECONDS)
-        self.assertLess(checker.FOUNDATION_TIMEOUT_SECONDS, rust_core_timeout_minutes * 60)
+        self.assertLess(checker.FOUNDATION_TIMEOUT_SECONDS, rust_runtime_timeout_minutes * 60)
 
     def test_only_complete_zero_skip_execution_is_accepted(self):
         good = "test a ... ok\ntest b ... ok\ntest result: ok. 2 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.1s\n"
