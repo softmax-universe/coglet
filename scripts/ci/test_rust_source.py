@@ -314,6 +314,7 @@ class WorkflowBinding(unittest.TestCase):
             "transform-runtime-arm": "source, transform-publication",
             "r3-aggregate": "source, transform-native, transform-publication, transform-runtime-arm",
             "rust-core": "source",
+            "rust-runtime": "source",
             "rust-e2e": "source",
             "factory": "source",
         }

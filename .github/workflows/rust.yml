@@ -448,6 +448,61 @@ jobs:
         env:
           COGLET_PARALLEL_PROCESSES: "1"
         run: scripts/ci/cargo-test --workspace --exclude coglet-transform --locked
+      - name: Complete standalone Factory Cargo closure for both runners
+        if: inputs.bundle-mode == 'prepare'
+        run: cargo fetch --locked --manifest-path coglets/factory/Cargo.toml
+      - name: Complete Memory Cargo closure for all four workspaces
+        if: inputs.bundle-mode == 'prepare'
+        # The memory job has a private runner/cache. Its successful prepare build
+        # does not contribute to the shared rust bundle captured here.
+        run: |
+          cargo fetch --locked --manifest-path coglets/memory/Cargo.toml
+          cargo fetch --locked --manifest-path coglets/memory/host/Cargo.toml
+          cargo fetch --locked --manifest-path coglets/memory/runner/Cargo.toml
+          cargo fetch --locked --manifest-path hosted-memory/Cargo.toml
+      - uses: ./.github/actions/dependency-capture
+        if: inputs.bundle-mode == 'prepare'
+        with:
+          job: rust
+
+  rust-runtime:
+    needs: [source]
+    timeout-minutes: 30
+    if: needs.source.outputs.run-rust == 'true' && needs.source.outputs.reuse-verified != 'true'
+    # Independent runner/private target: preserve the post-workspace foundation,
+    # daemon lifecycle, native M3 handoff/restore, AOT fail-closed, and duplex-audio
+    # qualification while removing its serial cost from the rust-core critical path.
+    runs-on: blacksmith-8vcpu-ubuntu-2404
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          # Scope is reported by source; manifests retain this actual checkout.
+          ref: ${{ needs.source.outputs.sha }}
+      - uses: ./.github/actions/dependency-restore
+        with:
+          job: rust
+          mode: ${{ inputs.bundle-mode || 'normal' }}
+          release: ${{ inputs.bundle-release || 'auto' }}
+      - name: Install pinned toolchain
+        run: |
+          rustup show active-toolchain
+          rustup target add wasm32-unknown-unknown
+      - name: Enable fast Linux linker (mold)
+        if: (inputs.bundle-mode || 'normal') == 'normal'
+        run: |
+          if ! command -v mold >/dev/null 2>&1; then
+            sudo apt-get update -qq && sudo apt-get install -y -qq mold || true
+          fi
+          if command -v mold >/dev/null 2>&1; then
+            echo "CARGO_TARGET_X86_64_UNKNOWN_LINUX_GNU_RUSTFLAGS=-C link-arg=-fuse-ld=mold" >>"$GITHUB_ENV"
+          fi
+      - uses: Swatinem/rust-cache@v2
+        if: (inputs.bundle-mode || 'normal') == 'normal'
+        with:
+          key: rust-runtime
+      - uses: astral-sh/setup-uv@v6
+        with:
+          enable-cache: ${{ inputs.bundle-mode != 'proof' }}
       - name: Report private foundation generation
         env:
           PRIVATE_REQUIRED: ${{ needs.source.outputs.private-foundation-required }}
@@ -519,9 +574,6 @@ jobs:
           if-no-files-found: warn
       - name: AOT feature fails closed under ABI v0
         run: scripts/ci/cargo-test --locked -p coglet-engine-wamr --no-default-features --features aot
-      - uses: astral-sh/setup-uv@v6
-        with:
-          enable-cache: ${{ inputs.bundle-mode != 'proof' }}
       - name: Duplex-audio simulator to runtime heard history and offline replay
         if: ${{ (inputs.bundle-mode || 'normal') == 'normal' }}
         run: |
@@ -529,22 +581,6 @@ jobs:
           extra=()
           if [ -n "$args" ]; then mapfile -t extra <<< "$args"; fi
           cargo test --locked -p coglet-runtime --test sim_duplex_heard -- --ignored "${extra[@]}"
-      - name: Complete standalone Factory Cargo closure for both runners
-        if: inputs.bundle-mode == 'prepare'
-        run: cargo fetch --locked --manifest-path coglets/factory/Cargo.toml
-      - name: Complete Memory Cargo closure for all four workspaces
-        if: inputs.bundle-mode == 'prepare'
-        # The memory job has a private runner/cache. Its successful prepare build
-        # does not contribute to the shared rust bundle captured here.
-        run: |
-          cargo fetch --locked --manifest-path coglets/memory/Cargo.toml
-          cargo fetch --locked --manifest-path coglets/memory/host/Cargo.toml
-          cargo fetch --locked --manifest-path coglets/memory/runner/Cargo.toml
-          cargo fetch --locked --manifest-path hosted-memory/Cargo.toml
-      - uses: ./.github/actions/dependency-capture
-        if: inputs.bundle-mode == 'prepare'
-        with:
-          job: rust
 
   rust-e2e:
     needs: [source]
@@ -643,7 +679,7 @@ jobs:
   rust:
     timeout-minutes: 10
     # Preserve the required context; fail closed on any unexpected skip/cancel/failure.
-    needs: [source, transform-native, transform-publication, transform-runtime-arm, r3-aggregate, rust-core, rust-e2e, factory, memory]
+    needs: [source, transform-native, transform-publication, transform-runtime-arm, r3-aggregate, rust-core, rust-runtime, rust-e2e, factory, memory]
     if: always()
     runs-on: blacksmith-2vcpu-ubuntu-2404
     steps:
@@ -659,6 +695,7 @@ jobs:
               test '${{ needs.transform-runtime-arm.result }}' = 'success'
               test '${{ needs.r3-aggregate.result }}' = 'success'
               test '${{ needs.rust-core.result }}' = 'success'
+              test '${{ needs.rust-runtime.result }}' = 'success'
               test '${{ needs.rust-e2e.result }}' = 'success'
               test '${{ needs.factory.result }}' = 'success'
               test '${{ needs.memory.result }}' = 'success'
@@ -672,6 +709,7 @@ jobs:
               test '${{ needs.transform-runtime-arm.result }}' = 'skipped'
               test '${{ needs.r3-aggregate.result }}' = 'skipped'
               test '${{ needs.rust-core.result }}' = 'skipped'
+              test '${{ needs.rust-runtime.result }}' = 'skipped'
               test '${{ needs.rust-e2e.result }}' = 'skipped'
               test '${{ needs.factory.result }}' = 'skipped'
               test '${{ needs.memory.result }}' = 'skipped'
@@ -682,6 +720,7 @@ jobs:
               test '${{ needs.transform-runtime-arm.result }}' = 'skipped'
               test '${{ needs.r3-aggregate.result }}' = 'skipped'
               test '${{ needs.rust-core.result }}' = 'skipped'
+              test '${{ needs.rust-runtime.result }}' = 'skipped'
               test '${{ needs.rust-e2e.result }}' = 'skipped'
               test '${{ needs.factory.result }}' = 'skipped'
               test '${{ needs.memory.result }}' = 'skipped'

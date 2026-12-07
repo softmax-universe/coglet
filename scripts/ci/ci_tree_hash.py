@@ -78,6 +78,7 @@ REQUIRED_RUST_JOBS = (
     "transform-runtime-arm",
     "r3-aggregate",
     "rust-core",
+    "rust-runtime",
     "rust-e2e",
     "factory",
     "memory",
