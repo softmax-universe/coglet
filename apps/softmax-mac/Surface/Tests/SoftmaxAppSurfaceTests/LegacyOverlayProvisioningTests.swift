@@ -129,8 +129,11 @@ final class LegacyOverlayProvisioningTests: XCTestCase {
         XCTAssertEqual(rows.count, 1)
         XCTAssertNotNil(rows.first?.value["outcome"])
         let reopened = try open(p)
-        XCTAssertEqual(try FileSurfaceLedger(directory: dir).load(), before, "opening must not rewrite identity/history")
-        XCTAssertEqual(reopened.grantEpoch, session.grantEpoch)
+        let opened = try CogletTypes.CBORCodec.decodeProfile(FileSurfaceLedger(directory: dir).load())
+        for key in ["identity", "catalog_pin", "contract_profile", "records", "sequence"] { XCTAssertEqual(opened[key], root[key], key) }
+        // A supported reopen advances epoch/work_epoch and marks running; it
+        // must not reset the identity, sequence allocator or receipt history.
+        XCTAssertGreaterThan(reopened.grantEpoch, session.grantEpoch)
         try reopened.start(); try reopened.close()
         let after = try CogletTypes.CBORCodec.decodeProfile(FileSurfaceLedger(directory: dir).load())
         for key in ["identity", "catalog_pin", "contract_profile", "records", "sequence"] { XCTAssertEqual(after[key], root[key], key) }
