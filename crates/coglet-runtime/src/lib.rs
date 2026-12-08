@@ -78,7 +78,7 @@ pub use execution::{Engine, EngineReport, GatewayOriginPin, MockEngine, Runtime,
 pub use execution::{RuntimeClockObservation, supervisor_clock_sample};
 pub use execution::{WorkRetirementBinding, WorkRetirementReceipt};
 mod clock_watch;
-pub use clock_watch::RuntimeClockSource;
+pub use clock_watch::{RuntimeClockSource, RuntimeWorkObservation};
 pub use filesystem::{Snapshot, digest, valid_path};
 pub use host::{EffectLedger, StepHost};
 pub use journal::DurableStore;

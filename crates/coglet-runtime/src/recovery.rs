@@ -214,6 +214,7 @@ impl RuntimeService {
         recovered.time = recovered.time.max(state.runtime.time);
         recovered.retained_blobs = state.runtime.retained_blobs.clone();
         let mut next = state.clone();
+        Self::retain_work_origins(&mut next, record)?;
         next.runtime = recovered;
         Self::retire_browser_attempt_outputs(&mut next);
         if let Some(managed) = &mut next.managed {

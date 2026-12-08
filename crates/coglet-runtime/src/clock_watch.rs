@@ -1,89 +1,154 @@
 //! Live custody of one actual runtime clock, never a configured timestamp pair.
 use crate::{Result, RuntimeClockObservation, RuntimeService};
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex, TryLockError};
 
-/// Process-local supervisor clock source. Binding does not initialize a clock,
-/// change its epoch, or open a WAL. It retains the exact service supplied by its
-/// native owner, including its original WAL custody. Clones share a monotonic
-/// observation floor and sticky invalidation; they cannot renew an old permit.
-///
-/// This is local clock evidence ONLY, not remote peer authentication, Work
-/// admission, or permission to execute/disclose anything. No serde/config
-/// constructor exists. A restarted supervisor must admit NEW work against new
-/// custody; this object is deliberately neither serializable nor recoverable.
+/// Process-local supervisor clock source. Binding never initializes an epoch or
+/// opens a WAL. Every binding to one live service shares its observation floor
+/// and sticky invalidation; dropping/rebinding a source cannot erase rollback.
+/// This is evidence ONLY, not remote authentication or writer permission.
 #[derive(Clone)]
 pub struct RuntimeClockSource {
     inner: Arc<Source>,
 }
 struct Source {
     service: Arc<Mutex<RuntimeService>>,
-    state: Mutex<WatchState>,
+    original: RuntimeClockObservation,
+    invalid: AtomicBool,
 }
-struct WatchState {
-    last: RuntimeClockObservation,
+#[derive(Default)]
+pub(crate) struct WatchState {
+    last: Option<RuntimeClockObservation>,
     invalid: bool,
 }
-impl RuntimeClockSource {
-    /// Bind only an already-open native service with an established healthy
-    /// epoch. Lock acquisition is nonblocking: transient contention refuses this
-    /// observation without confusing it with an invalid clock. Call outside the
-    /// runtime mutex; do not introduce a service -> source lock order.
-    pub fn bind(service: Arc<Mutex<RuntimeService>>) -> Result<Self> {
-        let first = match service.try_lock() {
-            Ok(runtime) => runtime.supervised_clock_observation()?,
-            Err(TryLockError::WouldBlock) => return Err("runtime clock source busy".into()),
-            Err(TryLockError::Poisoned(_)) => return Err("runtime clock source poisoned".into()),
-        };
-        Ok(Self {
-            inner: Arc::new(Source {
-                service,
-                state: Mutex::new(WatchState {
-                    last: first,
-                    invalid: false,
-                }),
-            }),
-        })
-    }
-
-    /// Sample the ORIGINAL service and require its original coglet/anchor plus
-    /// nondecreasing logical AND continuous clocks. A clock/source failure is
-    /// sticky even if a subsequent sample looks healthy. In particular rollback
-    /// above the durable runtime boundary must not silently restore authority.
-    pub fn observe(&self) -> Result<RuntimeClockObservation> {
-        let mut state = match self.inner.state.try_lock() {
-            Ok(state) => state,
-            Err(TryLockError::WouldBlock) => return Err("runtime clock source busy".into()),
-            Err(TryLockError::Poisoned(_)) => return Err("runtime clock source poisoned".into()),
-        };
+impl RuntimeService {
+    /// Called while the ORIGINAL service is borrowed. No recursive service lock.
+    /// This process-local floor is shared across independently bound sources;
+    /// reopened services have a new instance and cannot prove older emissions.
+    pub(crate) fn watched_clock_observation(&self) -> Result<RuntimeClockObservation> {
+        let mut state = self
+            .clock_watch
+            .lock()
+            .map_err(|_| "runtime clock source poisoned")?;
         if state.invalid {
             return Err("runtime clock source invalidated".into());
         }
-        let observed = match self.inner.service.try_lock() {
-            Ok(runtime) => runtime.supervised_clock_observation(),
-            Err(TryLockError::WouldBlock) => return Err("runtime clock source busy".into()),
-            Err(TryLockError::Poisoned(_)) => Err("runtime clock source poisoned".into()),
-        };
-        match observed {
+        match self.supervised_clock_observation() {
             Ok(next)
-                if next.coglet() == state.last.coglet()
-                    && next.anchor() == state.last.anchor()
-                    && next.instance() == state.last.instance()
-                    && next.logical_us() >= state.last.logical_us()
-                    && next.continuous_us() >= state.last.continuous_us() =>
+                if state.last.as_ref().is_none_or(|last| {
+                    next.coglet() == last.coglet()
+                        && next.anchor() == last.anchor()
+                        && next.instance() == last.instance()
+                        && next.logical_us() >= last.logical_us()
+                        && next.continuous_us() >= last.continuous_us()
+                }) =>
             {
-                state.last = next.clone();
+                state.last = Some(next.clone());
                 Ok(next)
             }
+            Err(error) if state.last.is_none() => Err(error),
             _ => {
                 state.invalid = true;
                 Err("runtime clock source changed or rolled back".into())
             }
         }
     }
+}
 
-    /// Identity comparison, not timestamp/manifest equality. A newly bound source
-    /// (including one for the same retained anchor after restart) cannot replace
-    /// a request's original observation custody. Clones retain the same custody.
+/// Exact committed action plus a fresh sample of its ORIGINAL live emitter.
+/// Relies on the runtime's trusted Engine and authenticated recovery contract;
+/// it is not an independent guest replay or assignment/effect permission.
+/// Deliberately not serializable; clones retain the original source custody.
+#[derive(Clone)]
+pub struct RuntimeWorkObservation {
+    action: serde_json::Value,
+    sample: RuntimeClockObservation,
+    source: RuntimeClockSource,
+}
+impl RuntimeWorkObservation {
+    pub fn action(&self) -> &serde_json::Value {
+        &self.action
+    }
+    pub fn sample(&self) -> &RuntimeClockObservation {
+        &self.sample
+    }
+    /// Fresh revalidation; never renews or changes the immutable action.
+    pub fn observe_current(&self) -> Result<Self> {
+        self.source.observe_work_request(&self.action)
+    }
+}
+impl RuntimeClockSource {
+    /// Bind only an already-open native service with an established healthy
+    /// epoch. Contention refuses this observation without invalidating the clock.
+    pub fn bind(service: Arc<Mutex<RuntimeService>>) -> Result<Self> {
+        let original = match service.try_lock() {
+            Ok(runtime) => runtime.watched_clock_observation()?,
+            Err(TryLockError::WouldBlock) => return Err("runtime clock source busy".into()),
+            Err(TryLockError::Poisoned(_)) => return Err("runtime clock source poisoned".into()),
+        };
+        Ok(Self {
+            inner: Arc::new(Source {
+                service,
+                original,
+                invalid: AtomicBool::new(false),
+            }),
+        })
+    }
+    /// Sample the original service with a service-wide sticky monotonic floor.
+    pub fn observe(&self) -> Result<RuntimeClockObservation> {
+        self.with_observation(|_, sample| Ok(sample.clone()))
+    }
+    /// Require the exact committed intent.request, original correlation/tuple
+    /// and origin-domain deadline. No journal backfill or new-instance adoption.
+    pub fn observe_work_request(
+        &self,
+        action: &serde_json::Value,
+    ) -> Result<RuntimeWorkObservation> {
+        self.with_observation(|runtime, sample| {
+            runtime.original_work_action(action, sample)?;
+            Ok(RuntimeWorkObservation {
+                action: action.clone(),
+                sample: sample.clone(),
+                source: self.clone(),
+            })
+        })
+    }
+    fn with_observation<T>(
+        &self,
+        consume: impl FnOnce(&RuntimeService, &RuntimeClockObservation) -> Result<T>,
+    ) -> Result<T> {
+        if self.inner.invalid.load(Ordering::Acquire) {
+            return Err("runtime clock source invalidated".into());
+        }
+        let runtime = match self.inner.service.try_lock() {
+            Ok(runtime) => runtime,
+            Err(TryLockError::WouldBlock) => return Err("runtime clock source busy".into()),
+            Err(TryLockError::Poisoned(_)) => {
+                self.inner.invalid.store(true, Ordering::Release);
+                return Err("runtime clock source poisoned".into());
+            }
+        };
+        let observed = runtime.watched_clock_observation();
+        let sample = match observed {
+            Ok(sample)
+                if sample.coglet() == self.inner.original.coglet()
+                    && sample.anchor() == self.inner.original.anchor()
+                    && sample.instance() == self.inner.original.instance() =>
+            {
+                sample
+            }
+            Err(error) => {
+                self.inner.invalid.store(true, Ordering::Release);
+                return Err(error);
+            }
+            _ => {
+                self.inner.invalid.store(true, Ordering::Release);
+                return Err("runtime clock source changed or rolled back".into());
+            }
+        };
+        consume(&runtime, &sample)
+    }
+    /// Equal timestamps/anchors do not substitute a request's retained source.
     pub fn same_source(&self, other: &Self) -> bool {
         Arc::ptr_eq(&self.inner, &other.inner)
     }
