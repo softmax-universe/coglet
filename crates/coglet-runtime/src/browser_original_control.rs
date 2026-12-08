@@ -54,6 +54,23 @@ struct State {
     fenced: bool,
 }
 impl State {
+    fn encoded_request(&mut self, input: &[u8]) -> Result<Vec<u8>> {
+        let result = (|| {
+            if input.is_empty() || input.len() > MAX_REQUEST {
+                return Err("invalid_argument".into());
+            }
+            let request = serde_json::from_slice(input).map_err(|_| "invalid_argument")?;
+            let reply = serde_json::to_vec(&self.request(request)?).map_err(|_| "unavailable")?;
+            if reply.len() > MAX_REPLY {
+                return Err("resource_exhausted".into());
+            }
+            Ok(reply)
+        })();
+        if result.is_err() {
+            self.fence();
+        }
+        result
+    }
     fn fence(&mut self) {
         self.fenced = true;
         self.position = None;
@@ -287,6 +304,21 @@ impl NativeBrowserOriginalControlPeer {
         }
         result
     }
+    /// Mint the child-local dispatcher capability instead of an in-process C
+    /// table. Only encoded requests/replies may cross the inherited channel;
+    /// this object and its original connection never leave the child. Mutually
+    /// exclusive with the C handoff and permanently fenced on transport loss.
+    pub fn handoff_child(&mut self) -> Result<NativeBrowserChildControl> {
+        if self.handed_off {
+            return Err("permission_denied".into());
+        }
+        self.state.lock().map_err(|_| "unavailable")?.current()?;
+        self.handed_off = true;
+        Ok(NativeBrowserChildControl {
+            state: self.state.clone(),
+        })
+    }
+
     /// Trusted host transfers this single native capability to Swift in-process.
     /// It is NOT a wire address, serializable token, or a helper-process pointer.
     pub fn handoff(&mut self) -> Result<NativeBrowserControlHandle> {
@@ -306,6 +338,33 @@ impl NativeBrowserOriginalControlPeer {
 impl Drop for NativeBrowserOriginalControlPeer {
     fn drop(&mut self) {
         self.state.lock().unwrap_or_else(|p| p.into_inner()).fence();
+    }
+}
+
+/// Child-local original recipient, not a wire constructor or serializable token.
+/// The dispatcher must acknowledge only this result, never its socket write.
+/// An EOF/timeout must drop/fence this BEFORE SDK/actuator teardown; if it cannot
+/// obtain acknowledgement the supervising app must synchronously reap the child.
+pub struct NativeBrowserChildControl {
+    state: Arc<Mutex<State>>,
+}
+impl NativeBrowserChildControl {
+    pub(super) fn is_fenced(&self) -> bool {
+        self.state.lock().map(|s| s.fenced).unwrap_or(true)
+    }
+    pub fn request(&mut self, input: &[u8]) -> Result<Vec<u8>> {
+        self.state
+            .lock()
+            .map_err(|_| "unavailable")?
+            .encoded_request(input)
+    }
+    pub fn fence(&mut self) {
+        self.state.lock().unwrap_or_else(|p| p.into_inner()).fence();
+    }
+}
+impl Drop for NativeBrowserChildControl {
+    fn drop(&mut self) {
+        self.fence();
     }
 }
 
@@ -349,13 +408,7 @@ unsafe extern "C" fn control_request(
             if len == 0 || len > MAX_REQUEST || capacity < MAX_REPLY {
                 return Err("invalid_argument".into());
             }
-            let request = serde_json::from_slice(unsafe { std::slice::from_raw_parts(input, len) })
-                .map_err(|_| "invalid_argument")?;
-            let reply = serde_json::to_vec(&s.request(request)?).map_err(|_| "unavailable")?;
-            if reply.len() > MAX_REPLY {
-                return Err("resource_exhausted".into());
-            }
-            Ok(reply)
+            s.encoded_request(unsafe { std::slice::from_raw_parts(input, len) })
         })();
         if result.is_err() {
             s.fence();

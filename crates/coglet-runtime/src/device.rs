@@ -425,6 +425,8 @@ struct Inner {
     /// Optional exact browser composition. Defer its consumer listener until
     /// authorized shared-epoch start; legacy constructors remain unchanged.
     browser_clock_binding: Option<crate::browser_work::BrowserBinding>,
+    // Reserved before recovery: this speech source has no hidden socket pump.
+    browser_original_owner: Option<String>,
     receiver_drains: BTreeMap<String, Arc<tokio::sync::Mutex<()>>>,
     patch_recovery: BTreeMap<String, Arc<tokio::sync::Notify>>,
     adapters: BTreeMap<String, (AdapterConfig, crate::SurfaceBinding)>,
@@ -496,7 +498,16 @@ impl DeviceHandler {
         validator: impl AsRef<Path>,
         clock: Arc<dyn Fn() -> Option<u64> + Send + Sync>,
     ) -> Result<Self> {
-        Self::new_with_adapters_inner(config, authority, validator, clock, Vec::new(), None, true)
+        Self::new_with_adapters_inner(
+            config,
+            authority,
+            validator,
+            clock,
+            Vec::new(),
+            None,
+            None,
+            true,
+        )
     }
 
     /// Finite trusted-local composition. Validate the entire set and its
@@ -508,7 +519,9 @@ impl DeviceHandler {
         clock: Arc<dyn Fn() -> Option<u64> + Send + Sync>,
         adapters: Vec<AdapterConfig>,
     ) -> Result<Self> {
-        Self::new_with_adapters_inner(config, authority, validator, clock, adapters, None, false)
+        Self::new_with_adapters_inner(
+            config, authority, validator, clock, adapters, None, None, false,
+        )
     }
 
     /// Explicit finite browser composition, not activation/enrollment. The exact
@@ -539,6 +552,44 @@ impl DeviceHandler {
             clock,
             adapters,
             Some(binding),
+            None,
+            false,
+        )
+    }
+
+    /// Child-owned original speech composition. Reserves the exact origin BEFORE
+    /// recovery can launch any listener. Uses the normal path/binding/UID/grant
+    /// validation; unlike the test-only embedded constructor it skips no checks.
+    /// Supplies no start, enrollment, private execution or disclosure authority.
+    #[allow(clippy::too_many_arguments)]
+    pub fn new_with_browser_original_adapters(
+        config: DeviceConfig,
+        authority: Authority,
+        validator: impl AsRef<Path>,
+        clock: Arc<dyn Fn() -> Option<u64> + Send + Sync>,
+        adapters: Vec<AdapterConfig>,
+        binding: crate::browser_work::BrowserBinding,
+        origin: String,
+    ) -> Result<Self> {
+        if !binding.valid()
+            || origin == binding.browser_executor
+            || !config.targets.contains_key(&origin)
+            || !config.targets.contains_key(&binding.browser_executor)
+            || !adapters.iter().any(|a| a.coglet == origin)
+            || !adapters
+                .iter()
+                .any(|a| a.coglet == binding.browser_executor)
+        {
+            return Err("invalid_argument: exact original browser pair required".into());
+        }
+        Self::new_with_adapters_inner(
+            config,
+            authority,
+            validator,
+            clock,
+            adapters,
+            Some(binding),
+            Some(origin),
             false,
         )
     }
@@ -551,6 +602,7 @@ impl DeviceHandler {
         clock: Arc<dyn Fn() -> Option<u64> + Send + Sync>,
         adapters: Vec<AdapterConfig>,
         browser_clock_binding: Option<crate::browser_work::BrowserBinding>,
+        browser_original_owner: Option<String>,
         offline_recovery: bool,
     ) -> Result<Self> {
         let adapters = validate_adapters(&config, adapters)?;
@@ -561,6 +613,7 @@ impl DeviceHandler {
             clock,
             adapters,
             browser_clock_binding,
+            browser_original_owner,
             offline_recovery,
         )
     }
@@ -603,6 +656,7 @@ impl DeviceHandler {
             clock,
             bindings,
             browser_clock_binding,
+            None,
             false,
         )?;
         // Reserve the fixture-owned adapters before signed install can launch a
@@ -639,6 +693,7 @@ impl DeviceHandler {
         clock: Arc<dyn Fn() -> Option<u64> + Send + Sync>,
         adapters: BTreeMap<String, (AdapterConfig, crate::SurfaceBinding)>,
         browser_clock_binding: Option<crate::browser_work::BrowserBinding>,
+        browser_original_owner: Option<String>,
         offline_recovery: bool,
     ) -> Result<Self> {
         if let Some(binding) = &browser_clock_binding
@@ -712,6 +767,7 @@ impl DeviceHandler {
                 services: Mutex::new(BTreeMap::new()),
                 browser_clock_origins: Mutex::new(BTreeMap::new()),
                 browser_clock_binding,
+                browser_original_owner,
                 adapter_started: Mutex::new(BTreeSet::new()),
                 gates,
                 daemon_instance,
@@ -1612,6 +1668,7 @@ impl DeviceHandler {
                 .browser_clock_binding
                 .as_ref()
                 .is_some_and(|b| b.browser_executor == coglet)
+                || self.inner.browser_original_owner.as_deref() == Some(coglet)
             {
                 return;
             }

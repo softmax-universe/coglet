@@ -60,7 +60,8 @@ mod surface;
 mod wasi;
 #[cfg(all(unix, feature = "browser-provider-native"))]
 pub use execution::browser_original_control::{
-    NativeBrowserControlHandle, NativeBrowserOriginalControlPeer, NativeBrowserTerminalReceipt,
+    NativeBrowserChildControl, NativeBrowserControlHandle, NativeBrowserOriginalControlPeer,
+    NativeBrowserTerminalReceipt,
 };
 #[cfg(all(unix, feature = "browser-provider-native"))]
 pub use execution::browser_provider_host::{

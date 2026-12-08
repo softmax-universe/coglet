@@ -81,6 +81,7 @@ struct HostFailure: Swift.Error, CustomStringConvertible {
 final class RuntimeHelperProcess: @unchecked Sendable {
     let pid: pid_t
     private(set) var mcpControl: RuntimeMCPControl?
+    private(set) var browserControl: RuntimeBrowserControl?
     private var source: DispatchSourceProcess?
     private var reaped = false
     private let lock = NSLock()
@@ -99,12 +100,13 @@ final class RuntimeHelperProcess: @unchecked Sendable {
     static func spawn(executable: URL, arguments: [String], root: URL, log: URL, lockFD: Int32?,
                       stdoutPipeWriteFD: Int32? = nil, closeFDs: [Int32] = [],
                       stdinFD: Int32? = nil, control: RuntimeControlPair? = nil,
+                      browserControl: RuntimeControlPair? = nil,
                       terminationSignal: Int32 = SIGTERM,
                       onExit: @escaping @Sendable (pid_t) -> Void) throws -> RuntimeHelperProcess {
         var stagedFDs: [Int32] = []
         defer { stagedFDs.forEach { _ = Darwin.close($0) } }
         func stage(_ fd: Int32) throws -> Int32 {
-            let copy = fcntl(fd, F_DUPFD_CLOEXEC, 5)
+            let copy = fcntl(fd, F_DUPFD_CLOEXEC, 6)
             guard copy >= 0 else { throw HostFailure("Cannot stage helper descriptor (\(errno))") }
             stagedFDs.append(copy)
             return copy
@@ -112,9 +114,11 @@ final class RuntimeHelperProcess: @unchecked Sendable {
         // Keep the original flock's open description, but always remap from a
         // distinct fd so a CLOEXEC lock opened at fd 3 survives exec on Darwin.
         let lockSource = try lockFD.map { try stage($0) }
+        let controlSource = try control.map { try stage($0.child) }
+        let browserSource = try browserControl.map { try stage($0.child) }
         // Stage low stdio sources before the first action can overwrite them.
-        let stdinSource = try stdinFD.map { $0 < 5 ? try stage($0) : $0 }
-        let stdoutSource = try stdoutPipeWriteFD.map { $0 < 5 ? try stage($0) : $0 }
+        let stdinSource = try stdinFD.map { $0 < 6 ? try stage($0) : $0 }
+        let stdoutSource = try stdoutPipeWriteFD.map { $0 < 6 ? try stage($0) : $0 }
         var actions: posix_spawn_file_actions_t? = nil
         var attributes: posix_spawnattr_t? = nil
         guard posix_spawn_file_actions_init(&actions) == 0 else { throw HostFailure("helper spawn setup failed") }
@@ -145,8 +149,11 @@ final class RuntimeHelperProcess: @unchecked Sendable {
         if let lockSource {
             guard posix_spawn_file_actions_adddup2(&actions, lockSource, 3) == 0 else { throw HostFailure("helper lock setup failed") }
         }
-        if let control {
-            guard posix_spawn_file_actions_adddup2(&actions, control.child, 4) == 0 else { throw HostFailure("app control setup failed") }
+        if let controlSource {
+            guard posix_spawn_file_actions_adddup2(&actions, controlSource, 4) == 0 else { throw HostFailure("app control setup failed") }
+        }
+        if let browserSource {
+            guard posix_spawn_file_actions_adddup2(&actions, browserSource, 5) == 0 else { throw HostFailure("browser control setup failed") }
         }
         let controlEndpoint = try control.map { RuntimeMCPControl(descriptor: try $0.retainParent()) }
         // A close request names the parent's fd. If a remap has already
@@ -155,6 +162,7 @@ final class RuntimeHelperProcess: @unchecked Sendable {
         var childDestinations: Set<Int32> = [0, 1, 2]
         if lockSource != nil { childDestinations.insert(3) }
         if control != nil { childDestinations.insert(4) }
+        if browserControl != nil { childDestinations.insert(5) }
         for fd in closeFDs where !childDestinations.contains(fd) {
             guard posix_spawn_file_actions_addclose(&actions, fd) == 0 else { throw HostFailure("helper descriptor close setup failed") }
         }
@@ -171,6 +179,10 @@ final class RuntimeHelperProcess: @unchecked Sendable {
         guard status == 0 else { throw HostFailure("runtime helper spawn failed (\(status))") }
         let helper = RuntimeHelperProcess(pid: pid, terminationSignal: terminationSignal)
         helper.mcpControl = controlEndpoint
+        if let browserControl {
+            helper.browserControl = RuntimeBrowserControl(descriptor: try browserControl.retainParent(),
+                reap: { [weak helper] in helper?.terminate(grace: 0) })
+        }
         controlEndpoint?.setFailureHandler { [weak helper] in helper?.terminate(grace: 0) }
         let source = DispatchSource.makeProcessSource(identifier: pid, eventMask: .exit, queue: .global(qos: .userInitiated))
         source.setEventHandler { onExit(pid) }

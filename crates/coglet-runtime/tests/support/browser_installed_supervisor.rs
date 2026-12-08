@@ -3,7 +3,6 @@
 use super::*;
 use coglet_hub::browser_supervisor::{BrowserInstalledSupervisor, StopReason};
 use coglet_hub::operator::socket::StateLock;
-use coglet_runtime::{SurfaceBinding, SurfaceSession};
 
 #[path = "browser_supervisor_driver.rs"]
 mod driver;
@@ -25,15 +24,17 @@ pub(super) async fn run(
     let lock = StateLock::acquire(&env.root).unwrap();
     let path = env.root.join("authority.sqlite");
     let origin = handler.share_service(owner).unwrap();
-    let speech = SurfaceSession::with_service(
-        SurfaceBinding::new(
-            format!("surface:{}", key(175, 4).public()),
-            vec![owner.into()],
-        )
-        .unwrap(),
-        origin.clone(),
-    )
-    .unwrap();
+    let speech = handler
+        .attach_browser_original_speech(owner, binding)
+        .await
+        .unwrap();
+    assert!(
+        handler
+            .attach_browser_original_speech(owner, binding)
+            .await
+            .is_err(),
+        "reserved original source is once-only"
+    );
     let (connection, provider_peer) = provider;
     let household = "1".repeat(32);
     let opening = BrowserInstalledSupervisor::open(

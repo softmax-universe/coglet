@@ -76,6 +76,9 @@ mod log_stream_forgery_tests;
 #[path = "boundary_stage_tests.rs"]
 mod boundary_stage_tests;
 #[cfg(all(unix, feature = "browser-provider-native"))]
+#[path = "browser_child_control.rs"]
+mod browser_child_control;
+#[cfg(all(unix, feature = "browser-provider-native"))]
 #[path = "browser_original_control.rs"]
 pub mod browser_original_control;
 #[cfg(feature = "device")]
