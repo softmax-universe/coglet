@@ -20,6 +20,7 @@ pub(super) async fn run(
         provider_peer::Peer,
     ),
     publish_terminal: Option<bool>,
+    child_control: bool,
 ) {
     let lock = StateLock::acquire(&env.root).unwrap();
     let path = env.root.join("authority.sqlite");
@@ -64,6 +65,36 @@ pub(super) async fn run(
         }
     };
     assert!(StateLock::acquire(&env.root).is_err());
+    if child_control {
+        let child = supervisor.handoff_child().unwrap();
+        assert!(supervisor.handoff().is_err(), "no mixed C/child handoff");
+        assert!(supervisor.handoff_child().is_err(), "no second child owner");
+        let (parent, socket) = std::os::unix::net::UnixStream::pair().unwrap();
+        parent
+            .set_read_timeout(Some(Duration::from_secs(2)))
+            .unwrap();
+        parent
+            .set_write_timeout(Some(Duration::from_secs(2)))
+            .unwrap();
+        let worker = std::thread::spawn(move || child.serve(socket));
+        let parent = Mutex::new(parent);
+        driver::run(
+            env,
+            handler,
+            owner,
+            &origin,
+            browser_peer,
+            &mut supervisor,
+            &parent,
+            provider_peer,
+            publish_terminal.unwrap(),
+        )
+        .await;
+        // The driver already retired the actual supervisor. The sole control
+        // server must notice retirement even while idle with a live parent fd.
+        assert!(worker.join().unwrap().is_err());
+        return;
+    }
     let handle = supervisor.handoff().unwrap();
     assert!(
         supervisor.handoff().is_err(),

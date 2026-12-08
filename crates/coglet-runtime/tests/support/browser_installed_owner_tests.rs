@@ -41,6 +41,7 @@ owner_cases! {
     installed_supervisor_original_peer_startup_and_fence => ("owner-supervisor", 175),
     installed_supervisor_compiled_terminal_uses_finite_original_driver => ("owner-supervisor-driver", 175),
     installed_supervisor_explicit_disclosure_denial_uses_compiled_failure => ("owner-supervisor-driver-denied", 175),
+    installed_supervisor_child_recipient_drives_original_compiled_terminal => ("owner-supervisor-child", 175),
 }
 
 fn witness(env: &Env, target: &str) -> Witness {
@@ -206,6 +207,7 @@ pub(super) async fn run_owner(
             &mut peer,
             provider_fixture.unwrap(),
             (mode != "owner-supervisor").then_some(mode.ends_with("-denied")),
+            mode == "owner-supervisor-child",
         )
         .await;
         drop(pressure);
