@@ -44,6 +44,16 @@ test('classifier: matched, missing strategy, body capability and rough hit inten
   assert.equal(classifyRequest({...input,request:'unknown request',recallResult:null}).kind,'missing_skill');
 });
 
+test('explicitly rejected recall cannot add unrelated missing body capabilities', () => {
+  for (const request of ['collect marker log', {text:'collect marker log', requiredOps:['mc.collect']}]) {
+    const input = {request, advertisedOps:['mc.collect'], skills};
+    const actual = classifyRequest({...input, recallResult:{skill:'go-to', coversIntent:false}});
+    assert.deepEqual(actual, classifyRequest({...input, recallResult:null}));
+    assert.equal(actual.kind, 'missing_skill');
+    assert.deepEqual(actual.requiredOps, ['mc.collect']);
+  }
+});
+
 for (const bad of [
   ...['fs','node:fs','node:path','child_process','net','http','https','./other.mjs'].map(name => `import x from '${name}'; ${source()}`),
   source('bad', `eval('1'); return {done:true};`),

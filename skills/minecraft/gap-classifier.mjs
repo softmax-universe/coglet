@@ -22,7 +22,8 @@ export function classifyRequest({ request, recallResult, advertisedOps = [], ski
   for (const [pattern, ops] of hints) if (pattern.test(text)) for (const op of ops) required.add(op);
   const skillId = recallResult?.skillId ?? recallResult?.skill;
   const definition = Object.hasOwn(skills, skillId ?? '') ? skills[skillId] : null;
-  const matchedOps = definition ? skillRequirements(skillId, recallResult?.params, skills) : null;
+  // A rejected rough recall hit is not evidence of the request's body needs.
+  const matchedOps = definition && recallResult?.coversIntent !== false ? skillRequirements(skillId, recallResult?.params, skills) : null;
   if (matchedOps) for (const op of matchedOps) required.add(op);
   const available = new Set(advertisedOps);
   const missingOps = [...required].filter(op => !available.has(op)).sort();
