@@ -127,8 +127,9 @@ pub(crate) fn complete_control(
                 .ok_or("missing compiled terminal")?;
             let mut cx = Context::from_waker(Waker::noop());
             // Explicit test Store boundary ONLY: no claim of installed WorkRouter
-            // authorization from this component fixture. DeviceHandler still owns
-            // both actual signed delegations/current runtime clocks through TCP polls.
+            // authorization or current signed delegations from this fixture.
+            // DeviceHandler retains actual runtime owners/clocks through TCP polls;
+            // this test callback intentionally supplies no Store authority check.
             let poll = |p: &mut crate::InstalledBrowserPublication<'_>, cx: &mut Context<'_>| {
                 p.poll_with_store_boundary(cx, |native| native.poll(&|_, _, _| Ok(())))
             };
