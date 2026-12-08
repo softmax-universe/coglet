@@ -7,8 +7,12 @@ export function dedupeKey(gap, request) {
   const semantic = request && typeof request === 'object' ? { skill: request.skill, params: request.params ?? {}, requiredOps: [...new Set(request.requiredOps ?? [])].sort() } : request;
   const canonical = value => Array.isArray(value) ? value.map(canonical) : value && typeof value === 'object' ? Object.fromEntries(Object.keys(value).sort().map(k => [k, canonical(value[k])])) : value;
   const text = typeof request === 'string' ? request : request?.text ?? JSON.stringify(canonical(semantic));
-  const slug = ops.length ? ops.join('-') : String(text).normalize('NFKC').toLowerCase().trim().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '');
-  return `craftmax:gap:${slug || createHash('sha256').update(String(text)).digest('hex')}`;
+  if (ops.length) return `craftmax:gap:${ops.join('-')}`;
+  // Preserve signed coordinates and other semantic punctuation. Only fold
+  // cosmetic prose case, whitespace and terminal sentence punctuation.
+  const normalized = String(text).normalize('NFKC').toLowerCase().trim().replace(/[.!]+$/, '').replace(/\s+/g, ' ');
+  const slug = normalized.replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '').slice(0, 80);
+  return `craftmax:gap:${slug || 'request'}-${createHash('sha256').update(normalized).digest('hex')}`;
 }
 async function load(file) {
   try { return JSON.parse(await readFile(file, 'utf8')); }

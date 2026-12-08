@@ -52,7 +52,11 @@ export function advertisedOperations(registry, config) {
     mappings[op] = name;
   }
   if (new Set(Object.values(mappings)).size !== Object.keys(mappings).length) throw new Error('ambiguous capability mappings');
-  for (const [op, name] of Object.entries(mappings)) if (app.actuators?.filter(a => a.name === name && a.args).length === 1) ops.push(op);
-  if (config.survival && app.sensors?.filter(s => s.name === config.survival && s.pull?.args).length === 1) ops.push('mc.survival');
+  for (const [op, name] of Object.entries(mappings)) {
+    const matches = app.actuators?.filter(a => a.name === name) ?? [];
+    if (matches.length === 1 && matches[0].args) ops.push(op);
+  }
+  const sensors = app.sensors?.filter(s => s.name === config.survival) ?? [];
+  if (config.survival && sensors.length === 1 && sensors[0].pull?.args) ops.push('mc.survival');
   return ops.sort();
 }

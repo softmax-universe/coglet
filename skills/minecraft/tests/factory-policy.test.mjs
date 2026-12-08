@@ -112,8 +112,10 @@ test('CG-2 discovery requires explicit unambiguous connected mappings, not infer
   assert.ok(!advertisedOperations(io.reg, config).includes('mc.trade'));
   const mapped = { ...config, factory: { capabilityMappings: { 'mc.trade': 'mc_trade' } } };
   assert.ok(advertisedOperations(io.reg, mapped).includes('mc.trade'));
-  io.reg.apps[0].actuators.push({ name: 'mc_trade', args: {} });
+  io.reg.apps[0].actuators.push({ name: 'mc_trade' });
   assert.ok(!advertisedOperations(io.reg, mapped).includes('mc.trade'));
+  io.reg.apps[0].sensors.push({ name: config.survival });
+  assert.ok(!advertisedOperations(io.reg, mapped).includes('mc.survival'));
   io.reg.apps[0].connected = false;
   assert.throws(() => advertisedOperations(io.reg, mapped), /connected/);
 });
@@ -128,7 +130,7 @@ test('CG-2 structured stop uses mc.stop only, not prose follow requirements', as
 test('CG-2 owner/control fences run before provider, ticket or act', async t => {
   const s = await setup(t, request('auth', 'trade'));
   let calls = 0; s.provider = async () => { calls++; return source; };
-  for (const command of [{ ...request('other', 'trade'), requester: 'p_other' }, request('stop', 'stop following'), request('no', 'do not trade'), request('or', 'gather wood or mine stone'), request('avoid', 'avoid gathering wood'), request('invalid', 'gather wood 999999')]) {
+  for (const command of [{ ...request('other', 'trade'), requester: 'p_other' }, request('stop', 'stop following'), request('no', 'do not trade'), request('negative', 'no gathering wood'), request('or', 'gather wood or mine stone'), request('avoid', 'avoid gathering wood'), request('invalid', 'gather wood 999999')]) {
     await writeFile(s.taskFile, JSON.stringify(command));
     await assert.rejects(runPolicy(s), /owner|control|malformed/);
   }
@@ -154,6 +156,7 @@ test('CG-2 request identity and interrupted preparation fail closed', async t =>
 });
 
 test('Factory keys canonicalize operation order and prose without command IDs', () => {
+  assert.notEqual(dedupeKey({ kind: 'synthesis_failed' }, 'mark x -1'), dedupeKey({ kind: 'synthesis_failed' }, 'mark x 1'));
   assert.equal(dedupeKey(gap, request('a', 'trade')), 'craftmax:gap:mc.trade');
   assert.equal(dedupeKey({ ...gap, missingOps: ['mc.trade', 'mc.ride', 'mc.trade'] }, ''), dedupeKey({ ...gap, missingOps: ['mc.ride', 'mc.trade'] }, ''));
   assert.equal(dedupeKey({ kind: 'synthesis_failed' }, request('a', 'Build A Dance!')), dedupeKey({ kind: 'synthesis_failed' }, request('b', 'build a dance')));
