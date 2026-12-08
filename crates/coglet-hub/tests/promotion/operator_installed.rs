@@ -416,7 +416,7 @@ async fn prepare_control(
     let approval_control = approval_controls::Control::new(epoch.clone());
     // Compile while the exact candidate source is still present; preparation
     // restores the base source before the cold receiver is activated.
-    let spare_candidate = (approval_control.mode == 5).then(|| builder.compile(request).unwrap());
+    let spare_candidate = (world.is_none() && joined == 0).then(|| builder.compile(request).unwrap());
     let approval_clock = approval_control.clock.clone();
     let operator = Operator::new(
         OperatorPin {
