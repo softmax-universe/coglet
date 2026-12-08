@@ -156,6 +156,89 @@ test('reload is atomic, replays edited source, removes deleted skills and pins i
   await assert.rejects(reloadSynthesizedSkills({synthesizedDir:dir,advertisedOps:ops}));
 });
 
+test('request-specific objectives do not requalify unrelated previously synthesized skills', async t => {
+  await reset(t); const dir = await temp(t);
+  t.after(() => reset(t));
+  for (const [id, x, phrase] of [['first-mark', 7, 'visit first marker'], ['second-mark', 9, 'visit second marker']]) {
+    const candidate = source(id).replaceAll('x:7', `x:${x}`).replaceAll('=== 7', `=== ${x}`).replace('visit marker', phrase);
+    const objective = async () => ({io:new FixtureAide(), config:structuredClone(config), verify:({io}) => io.position.x === x && io.position.z === 3});
+    const result = await synthesizeSkill({request:phrase, advertisedOps:ops, provider:fixtureProvider([candidate]), simulator:objective, synthesizedDir:dir});
+    assert.equal(result.kind, 'synthesized', JSON.stringify(result));
+    assert.equal(result.attempts, 1);
+    assert.equal(skillRequest(phrase, auth)?.skill, id);
+  }
+  assert.deepEqual(await readdir(dir), ['first-mark.mjs', 'second-mark.mjs']);
+  assert.ok(skills['first-mark']); assert.ok(skills['second-mark']);
+});
+
+test('sandbox strict equality compares objects by identity, without coercion', () => {
+  const candidate = sandboxSkill(source('equality', `
+    if (obs.act !== null && obs.act === obs.act && obs.near[0] !== undefined &&
+        obs.near[0] === obs.near[0] && obs.near[0] !== obs.near[1] &&
+        obs.near !== null && obs.near !== obs.view && {} !== {}) return {done:true};
+    return {failed:'identity mismatch'};
+  `), ops);
+  assert.deepEqual(candidate.policy({act:{status:'done'}, near:[{pos:{x:7}}, {pos:{x:7}}], view:[]}, {}), {done:true});
+  assert.deepEqual(candidate.policy({act:null, near:[], view:[]}, {}), {failed:'identity mismatch'});
+  assert.throws(() => sandboxSkill(source('coercion', 'mem.x = obs.act + 1; return {done:true};'), ops).policy({act:{}}, {}), /primitive operands/);
+});
+
+test('optional chains short-circuit the whole chain but not grouped or nonoptional accesses', () => {
+  const candidate = sandboxSkill(source('chain', `
+    mem.x = obs.near[0]?.pos.x ?? 0;
+    mem.z = obs.act?.evidence.pos.z ?? 0;
+    return {done:true};
+  `), ops);
+  const mem = {};
+  assert.deepEqual(candidate.policy({near:[], act:null}, mem), {done:true});
+  assert.deepEqual(mem, {x:0,z:0});
+  candidate.policy({near:[{pos:{x:7}}], act:{evidence:{pos:{z:3}}}}, mem);
+  assert.deepEqual(mem, {x:7,z:3});
+  assert.throws(() => candidate.policy({near:[{pos:null}], act:null}, {}), /null property/);
+  assert.throws(() => sandboxSkill(source('grouped', 'mem.x = (obs.act?.evidence).pos; return {done:true};'), ops).policy({act:null}, {}), /null property/);
+});
+
+test('sibling block bindings are lexical and cannot escape or shadow inputs', () => {
+  const candidate = sandboxSkill(source('blocks', `
+    let count = 0;
+    if (true) { const target = 1; count = count + target; }
+    if (true) { let target = 2; target = target + 1; count = count + target; }
+    { const target = 4; mem.total = count + target; }
+    return {done:true};
+  `), ops);
+  const mem = {};
+  assert.deepEqual(candidate.policy({}, mem), {done:true}); assert.equal(mem.total, 8);
+  for (const body of ['{ const target = 1; } mem.x = target; return {done:true};', '{ const obs = 1; } return {done:true};']) {
+    assert.throws(() => sandboxSkill(source('scope-error', body), ops).policy({}, {}), /unknown sandbox binding|shadowed binding/);
+  }
+  assert.throws(() => sandboxSkill(source('constant', 'const x = 1; x = 2; return {done:true};'), ops).policy({}, {}), TypeError);
+  assert.throws(() => validateSkillSource(source('var-binding', 'var x = 1; return {done:true};'), ops), /const\/let/);
+});
+
+test('large host observations remain readable while generated state and mutation graphs stay bounded', () => {
+  const blocks = Array.from({length:4096}, (_, x) => ({block:'minecraft:stone', pos:{x,y:64,z:3}, solid:true}));
+  const obs = {near:blocks, view:structuredClone(blocks), act:{status:'done'}};
+  assert.ok(JSON.stringify(obs).length > 65536);
+  const before = JSON.stringify(obs), mem = {};
+  const candidate = sandboxSkill(source('large-view', `
+    mem.n = (mem.n ?? 0) + 1;
+    mem.x = obs.near[4095].pos.x;
+    if (obs.act !== null && obs.view[4095] !== undefined) return {done:true};
+    return {failed:'missing view'};
+  `), ops);
+  assert.deepEqual(candidate.policy(obs, mem), {done:true});
+  assert.deepEqual(mem, {n:1,x:4095}); assert.equal(JSON.stringify(obs), before);
+  for (const body of [
+    'mem.copy = obs.near; return {done:true};',
+    'const copy = obs.near; return {done:true};',
+    'obs.near[0].cycle = obs.near[0]; return {done:true};',
+  ]) {
+    const state = {};
+    assert.throws(() => sandboxSkill(source('large-state', body), ops).policy(obs, state));
+    assert.deepEqual(state, {}); assert.equal(JSON.stringify(obs), before);
+  }
+});
+
 test('sandbox resource bounds reject intermediate amplification and sparse arrays without host effects', () => {
   for (const body of [
     'mem.a = []; mem.a.length = 1000000000; return {done:true};',

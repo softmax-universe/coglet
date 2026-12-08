@@ -61,7 +61,9 @@ export async function synthesizeSkill({ request, advertisedOps = [], provider, s
       await link(temp, target); published = true;
       await unlink(temp); temp = null;
       stage = 'reload';
-      await reloadSynthesizedSkills({ synthesizedDir, advertisedOps: ops, simulator, maxTicks });
+      // The request's objective qualifies this candidate only. Existing skills
+      // must retain their own goals, not pass the newest request's objective.
+      await reloadSynthesizedSkills({ synthesizedDir, advertisedOps: ops, maxTicks });
       return { kind: 'synthesized', skillId: skill.id, path: target, attempts: attempt, verification: proof };
     } catch (error) {
       failures.push({ attempt, stage, reason: String(error.message).slice(0, 500) });

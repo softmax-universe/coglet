@@ -49,6 +49,7 @@ function inspect(node, required, advertised) {
   if (node.type === 'LogicalExpression' && !['&&','||','??'].includes(node.operator)) throw new Error('unsupported logical operator');
   if (node.type === 'UnaryExpression' && !['!', '+', '-', 'typeof'].includes(node.operator)) throw new Error('unsupported unary operator');
   if (node.type === 'VariableDeclarator' && node.id.type !== 'Identifier') throw new Error('destructuring forbidden');
+  if (node.type === 'VariableDeclaration' && !['const', 'let'].includes(node.kind)) throw new Error('only const/let declarations supported');
   if (node.type === 'AssignmentExpression' && (node.operator !== '=' || !['Identifier','MemberExpression'].includes(node.left.type))) throw new Error('only simple assignments supported');
 }
 // Explicit walk: braces matter here (an array's if must not capture the else).
@@ -97,16 +98,19 @@ export function validateSkillSource(source, advertisedOps) {
   return Object.freeze({ id, description, requiredOps: Object.freeze([...new Set(requiredOps)]), phrases: Object.freeze([...phrases]), step: step.body });
 }
 
-function jsonCopy(value) {
+function jsonCopy(value, maxLength = 65536) {
   const text = JSON.stringify(value, (_, v) => {
     if (typeof v === 'number' && !Number.isFinite(v)) throw new Error('non-finite sandbox number');
     return v;
   });
-  if (text === undefined || text.length > 65536) throw new Error('sandbox JSON budget exceeded');
+  if (text === undefined || text.length > maxLength) throw new Error('sandbox JSON budget exceeded');
   return JSON.parse(text);
 }
 function evaluate(body, obs, mem) {
-  const env = Object.assign(Object.create(null), { obs, mem });
+  const scopes = [Object.assign(Object.create(null), { obs, mem, undefined })];
+  const binding = name => scopes.findLast(scope => Object.hasOwn(scope, name));
+  // A private sentinel propagates only through the uninterrupted optional chain.
+  const shortCircuit = Symbol('optional chain');
   let fuel = 10000;
   const bounded = value => {
     if (value !== undefined) jsonCopy(value);
@@ -115,27 +119,35 @@ function evaluate(body, obs, mem) {
   const run = n => {
     if (!n || --fuel < 0) throw new Error('sandbox instruction budget exceeded');
     switch (n.type) {
-      case 'BlockStatement': for (const s of n.body) { const r = run(s); if (r?.returned) return r; } return;
+      case 'BlockStatement': {
+        scopes.push(Object.create(null));
+        try { for (const s of n.body) { const r = run(s); if (r?.returned) return r; } }
+        finally { scopes.pop(); }
+        return;
+      }
       case 'EmptyStatement': return;
       case 'ReturnStatement': return { returned: true, value: n.argument ? run(n.argument) : undefined };
       case 'IfStatement': return run(n.test) ? run(n.consequent) : n.alternate ? run(n.alternate) : undefined;
-      case 'VariableDeclaration': for (const d of n.declarations) { if (Object.hasOwn(env, d.id.name)) throw new Error('duplicate/shadowed binding'); env[d.id.name] = d.init ? run(d.init) : undefined; } return;
+      case 'VariableDeclaration': for (const d of n.declarations) { if (binding(d.id.name)) throw new Error('duplicate/shadowed binding'); Object.defineProperty(scopes.at(-1), d.id.name, { value:bounded(d.init ? run(d.init) : undefined), enumerable:true, writable:n.kind === 'let' }); } return;
       case 'ExpressionStatement': run(n.expression); return;
       case 'Literal': return n.value;
-      case 'Identifier': if (!Object.hasOwn(env,n.name)) throw new Error(`unknown sandbox binding: ${n.name}`); return env[n.name];
+      case 'Identifier': { const scope = binding(n.name); if (!scope) throw new Error(`unknown sandbox binding: ${n.name}`); return scope[n.name]; }
       case 'ObjectExpression': { const out = Object.create(null); for (const p of n.properties) out[key(p.key)] = run(p.value); return bounded(out); }
       case 'ArrayExpression': return bounded(n.elements.map(e => e ? run(e) : null));
-      case 'ChainExpression': return run(n.expression);
-      case 'MemberExpression': { const obj = run(n.object), k = key(n.property); if (obj == null && n.optional) return undefined; if (obj == null) throw new Error('null property access'); return Object.hasOwn(Object(obj), k) ? obj[k] : undefined; }
+      case 'ChainExpression': { const value = run(n.expression); return value === shortCircuit ? undefined : value; }
+      case 'MemberExpression': { const obj = run(n.object), k = key(n.property); if (obj === shortCircuit || obj == null && n.optional) return shortCircuit; if (obj == null) throw new Error('null property access'); return Object.hasOwn(Object(obj), k) ? obj[k] : undefined; }
       case 'AssignmentExpression': {
-        const value = run(n.right);
-        if (n.left.type === 'Identifier') { if (!Object.hasOwn(env,n.left.name) || ['obs','mem'].includes(n.left.name)) throw new Error('invalid assignment'); env[n.left.name] = value; }
-        else { const target = run(n.left.object); if (!target || typeof target !== 'object') throw new Error('invalid assignment target'); const k = key(n.left.property); if (Array.isArray(target) && (k === 'length' || !/^(0|[1-9][0-9]{0,2})$/.test(String(k)))) throw new Error('array assignment index must be 0..999'); target[k] = value; }
+        const value = bounded(run(n.right));
+        if (n.left.type === 'Identifier') { const scope = binding(n.left.name); if (!scope || ['obs','mem','undefined'].includes(n.left.name)) throw new Error('invalid assignment'); scope[n.left.name] = value; }
+        else { const target = run(n.left.object); if (!target || typeof target !== 'object') throw new Error('invalid assignment target'); const k = key(n.left.property); if (Array.isArray(target) && (k === 'length' || !/^(0|[1-9][0-9]{0,2})$/.test(String(k)))) throw new Error('array assignment index must be 0..999'); target[k] = value; bounded(target); }
         // Check the changed graph immediately (cycles and alias amplification).
-        for (const v of Object.values(env)) bounded(v);
+        // Host observations can legitimately exceed the generated-state budget.
+        // Reads do not allocate skill state; bindings, mutation targets, memory
+        // and outputs still obey the 64 KiB bound (including cycles/aliases).
+        for (const scope of scopes) for (const [name, v] of Object.entries(scope)) if (name !== 'obs') bounded(v);
         return value;
       }
-      case 'BinaryExpression': { const a = run(n.left), b = run(n.right); if ((a !== null && typeof a === 'object') || (b !== null && typeof b === 'object')) throw new Error('primitive operands required'); return bounded(binary[n.operator](a,b)); }
+      case 'BinaryExpression': { const a = run(n.left), b = run(n.right); if (!['===','!=='].includes(n.operator) && ((a !== null && typeof a === 'object') || (b !== null && typeof b === 'object'))) throw new Error('primitive operands required'); return bounded(binary[n.operator](a,b)); }
       case 'LogicalExpression': { const a = run(n.left); return n.operator === '&&' ? a && run(n.right) : n.operator === '||' ? a || run(n.right) : a ?? run(n.right); }
       case 'UnaryExpression': { const a = run(n.argument); if (n.operator === '!') return !a; if (n.operator === 'typeof') return typeof a; if (a !== null && typeof a === 'object') throw new Error('primitive operand required'); return n.operator === '+' ? +a : -a; }
       case 'ConditionalExpression': return run(n.test) ? run(n.consequent) : run(n.alternate);
@@ -150,7 +162,7 @@ export function sandboxSkill(source, advertisedOps) {
     params: Object.freeze({ type: 'object', additionalProperties: false, properties: {} }), synthesized: true,
     digest: createHash('sha256').update(source).digest('hex'),
     policy(obs, mem) {
-      const local = jsonCopy(mem), output = jsonCopy(evaluate(parsed.step, jsonCopy(obs), local));
+      const local = jsonCopy(mem), output = jsonCopy(evaluate(parsed.step, jsonCopy(obs, Infinity), local));
       if (!output || typeof output !== 'object' || Array.isArray(output)) throw new Error('step must return an output object');
       if (Object.keys(output).some(k => !['act','done','failed'].includes(k))) throw new Error('unknown output field');
       if (output.done !== undefined && typeof output.done !== 'boolean' || output.failed !== undefined && typeof output.failed !== 'string') throw new Error('invalid outcome');
