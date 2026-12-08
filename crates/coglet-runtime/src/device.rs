@@ -568,17 +568,19 @@ impl DeviceHandler {
     // In-process peer fixtures never bind adapter sockets. Keep their per-target
     // native grants without qualifying filesystem path/listener admission.
     #[cfg(all(
-        test,
+        any(test, feature = "browser-installed-router-tests"),
         unix,
         feature = "native-engine",
         feature = "browser-provider-native"
     ))]
-    pub(crate) fn embedded_browser_peer_fixture(
+    #[doc(hidden)]
+    pub fn embedded_browser_peer_fixture(
         config: DeviceConfig,
         authority: Authority,
         validator: impl AsRef<Path>,
         clock: Arc<dyn Fn() -> Option<u64> + Send + Sync>,
         adapters: Vec<AdapterConfig>,
+        browser_clock_binding: Option<crate::browser_work::BrowserBinding>,
     ) -> Result<Self> {
         let mut bindings = BTreeMap::new();
         for a in adapters {
@@ -595,7 +597,13 @@ impl DeviceHandler {
             }
         }
         let handler = Self::new_with_validated_adapters(
-            config, authority, validator, clock, bindings, None, false,
+            config,
+            authority,
+            validator,
+            clock,
+            bindings,
+            browser_clock_binding,
+            false,
         )?;
         // Reserve the fixture-owned adapters before signed install can launch a
         // socket pump. The embedded SurfaceSessions below are their sole owners.
@@ -604,7 +612,22 @@ impl DeviceHandler {
             .adapter_started
             .lock()
             .map_err(|_| "fixture lock")?
-            .extend(handler.inner.adapters.keys().cloned());
+            .extend(
+                handler
+                    .inner
+                    .adapters
+                    .keys()
+                    .filter(|target| {
+                        // The selected installed browser path already suppresses its
+                        // hidden pump and must still burn its real stream claim once.
+                        handler
+                            .inner
+                            .browser_clock_binding
+                            .as_ref()
+                            .is_none_or(|binding| binding.browser_executor != **target)
+                    })
+                    .cloned(),
+            );
         Ok(handler)
     }
 

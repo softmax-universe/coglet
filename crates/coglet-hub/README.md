@@ -1,5 +1,54 @@
 # coglet-hub — kernel part 1 (in progress)
 
+## Explicit installed browser supervisor (default OFF)
+
+On Unix with `browser-provider-native`, the embedding host can explicitly call
+`browser_supervisor::BrowserInstalledSupervisor::open`. It consumes the existing
+Store, the hub's retained `operator::socket::StateLock`, actual DeviceHandler,
+independent origin/executor witnesses, signed binding, original authenticated
+browser channel, original native TLS connection and original speech session.
+It neither installs nor starts guests, enrolls an adapter, creates grants, selects
+a replacement clock, supplies private execution/disclosure consent, or changes
+RuntimeHost's default browser refusal. Startup is bounded to at most 30 seconds;
+the supplied native peers must continue their normal health/control service.
+
+Required Invariant: commit startup custody before exposing a native control
+handoff. Keep the same sole installed router and original Rust/Swift peer, fence
+publication synchronously before ordinary teardown, and never replay an uncertain
+effect or terminal in a successor process. `retire(StopReason)` closes the original
+provider/speech and router channels before its durable write; storage failure
+leaves publication closed and is retryable for durability only. Drop performs the
+same fence; a failed Drop write remains recoverable from the active marker.
+
+Suggested Mechanism: retain this owner in the existing serialized embedding host,
+call `poll` on bounded blocking execution, give `handoff` once to the original
+Swift native-control adapter, and use `drive_original` for finite original-provider
+operations against this installed router's Store boundary. That callback is NOT
+an automatic final-writer run loop: do not wait/await while holding the peer, or
+drop/recreate a Pending publication cursor to retry it. Existing qualified
+final-writer ownership remains mandatory. This library is not wired into default
+`coglet-hub serve` or RuntimeHost startup and is not browser-work activation.
+
+Lifetime metadata is in the SAME Store file. Existing StateLock excludes another
+process; a retained same-process lease rejects overlapping supervisor instances.
+Recovery first fences retained local-pair WorkRouter items, writes nonretryable
+`unavailable`/`details.effect=unknown` terminals for unresolved originals, and
+preserves known terminal bytes as audit history with publication cancelled. It
+uses no recovered wall-clock-to-runtime mapping, delivers no receiver event and
+never renews consent, reconstructs a native call or generates provider output.
+Foreign households/pairs stay unchanged. The selected lifetime identity cannot
+silently change to hide old custody. A new incarnation needs fresh original
+channels and all existing admission checks; recovery does not itself start one.
+
+Named Store/process checks are `browser_supervisor::tests::supervisor_*` in
+`cargo test --locked -p coglet-hub --features browser-provider-native --lib`.
+`supervisor_sigkill_starting_and_running_recover_unknown_without_replay` kills an
+actual child at both committed lifetime states (Store fixture, not browser effect
+qualification). Explicit signed native selector
+`installed_supervisor_original_peer_startup_and_fence` in the runtime's
+`browser_installed_owner` target uses the real signed DeviceHandler/compiled guests
+and TLS peer with an embedded browser fixture; it is not native enrollment or L4.
+
 ## Client-originated intervention sender
 
 On Unix, the trusted embedding/operator owner configures the production

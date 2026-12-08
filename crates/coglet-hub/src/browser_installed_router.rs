@@ -178,6 +178,15 @@ fn negotiate(
 }
 
 impl BrowserInstalledRouter {
+    /// Retire all original entry channels before ordinary cancellation/teardown.
+    /// This is not proof of rollback or of a completed browser effect.
+    pub fn close(&mut self) {
+        self.retired = true;
+        self.origin.close();
+        self.executor.close();
+        self.browser.close();
+    }
+
     /// The handler must own these EXACT services; its clock-origin verification
     /// is performed here, not accepted as a caller-supplied boolean. Independent
     /// clock readings are never compared to infer a shared epoch.

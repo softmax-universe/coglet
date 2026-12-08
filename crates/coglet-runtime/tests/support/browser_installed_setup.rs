@@ -103,14 +103,26 @@ async fn run(mode: &str, seed: u8) {
             )
             .unwrap();
     }
-    let handler = DeviceHandler::new_with_browser_work_adapters(
-        env.config.clone(),
-        Authority::open(&authority_path).unwrap(),
-        validator_path(),
-        clock_fn(&env.clock, &env.reads, &env.trap),
-        adapters,
-        pin.clone(),
-    )
+    let handler = if mode == "owner-supervisor" {
+        // Embedded fixture only: not filesystem listener admission.
+        DeviceHandler::embedded_browser_peer_fixture(
+            env.config.clone(),
+            Authority::open(&authority_path).unwrap(),
+            validator_path(),
+            clock_fn(&env.clock, &env.reads, &env.trap),
+            adapters,
+            Some(pin.clone()),
+        )
+    } else {
+        DeviceHandler::new_with_browser_work_adapters(
+            env.config.clone(),
+            Authority::open(&authority_path).unwrap(),
+            validator_path(),
+            clock_fn(&env.clock, &env.reads, &env.trap),
+            adapters,
+            pin.clone(),
+        )
+    }
     .unwrap();
     env.serve = tokio::spawn(serve(env.device_session.clone(), handler.clone()));
     env.handler = Some(handler.clone());
@@ -160,6 +172,10 @@ async fn run(mode: &str, seed: u8) {
     env.coglet = owner.clone();
     let request = env.request("hub.start", json!({}));
     assert_eq!(env.call(request).await["result"]["state"], "applied");
+    if mode == "owner-supervisor" {
+        // No socket pump initializes the embedded fixture's trusted clock.
+        origin.lock().unwrap().supervised_now().unwrap();
+    }
     origin.lock().unwrap().supervised_clock_mapping().unwrap();
     handler
         .select_browser_clock_origin(&owner, &pin)

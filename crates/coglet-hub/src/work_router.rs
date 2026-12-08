@@ -338,6 +338,12 @@ pub(crate) fn initialize(db: &Connection) -> Result<()> {
     Ok(())
 }
 
+#[cfg(all(unix, feature = "browser-provider-native"))]
+#[path = "work_router/browser_recovery.rs"]
+mod browser_recovery;
+#[cfg(all(unix, feature = "browser-provider-native"))]
+pub(crate) use browser_recovery::retire_browser_local_in;
+
 struct Item {
     link: String,
     digest: String,

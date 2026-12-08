@@ -178,6 +178,7 @@ async fn run(mode: &str, seed: u8) {
             validator_path(),
             clock_fn(&env.clock, &env.reads, &env.trap),
             adapters,
+            None,
         )
     } else if mode == "common-epoch" {
         DeviceHandler::new_with_browser_work_adapters(
