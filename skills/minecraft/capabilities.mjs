@@ -41,3 +41,18 @@ export function skillAvailability(skill, { registry, config, params = {} } = {})
   return { supported: !missing.length, ...(missing.length ? { reason: `unsupported skill ${skill}: missing ${missing.join(', ')}`, missing } : {}) };
 }
 export function availableSkills(names, context) { return names.filter(skill => skillAvailability(skill, context).supported); }
+
+// Refresh discovery from the connected app, never inferred actuator aliases.
+// Future body operations can be watched without granting the runner new acts.
+export function advertisedOperations(registry, config) {
+  const app = registration(registry, config), ops = [];
+  const mappings = { ...config.operations };
+  for (const [op, name] of Object.entries(config.factory?.capabilityMappings ?? {})) {
+    if (!/^mc\.[a-z][a-z0-9_]*$/.test(op) || !/^[a-z][a-z0-9_]{0,63}$/.test(name) || (mappings[op] && mappings[op] !== name)) throw new Error('invalid discovery-only capability mapping');
+    mappings[op] = name;
+  }
+  if (new Set(Object.values(mappings)).size !== Object.keys(mappings).length) throw new Error('ambiguous capability mappings');
+  for (const [op, name] of Object.entries(mappings)) if (app.actuators?.filter(a => a.name === name && a.args).length === 1) ops.push(op);
+  if (config.survival && app.sensors?.filter(s => s.name === config.survival && s.pull?.args).length === 1) ops.push('mc.survival');
+  return ops.sort();
+}

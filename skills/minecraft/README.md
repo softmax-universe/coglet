@@ -63,6 +63,52 @@ optional survival seam below adds nine explicitly mapped verbs. No synthetic
 hidden exploration call is sent. Unsupported options are refused, not dropped.
 Namespaced resources and hashed player IDs are preserved, never repaired.
 
+## Factory gaps and live wakeup (CG-2)
+
+`runPolicy` classifies owner requests against the connected registration each tick.
+Existing matches use the normal runner; a strategy gap calls the injected
+`provider`/`simulator` through `synthesizeSkill`, publishes only after verification,
+and immediately runs the hot-loaded definition. Supply `synthesizedDir` to isolate
+libraries (otherwise the CG-1 default is used). The standalone CLI has no embedded
+LLM credentials/provider: without a host-injected provider, a strategy gap files a
+`synthesis_failed` ticket rather than inventing a result. Negative, control,
+alternative and malformed known-skill commands are rejected before generation.
+
+`config.factory.sink` selects `{type:"file",path:"..."}` (the default is
+`<data>/factory-tickets.jsonl`), `{type:"webhook",url:"...",headers:{...}}`, or
+`{type:"github",repo:"owner/repo",tokenEnv:"GITHUB_TOKEN"}`. Only the GitHub
+transport reads the named environment variable; never store its value in config.
+A webhook receives the structured ticket and `Idempotency-Key`, and returns
+`{id,url?}` or `{url}`. GitHub returns its issue number/URL. Network transports
+are opt-in host-side Factory adapters, not generated-skill capabilities; the AIDE
+world boundary still uses only `aide`.
+
+Pending tickets and immutable request IDs persist under the policy data directory.
+Repeated asks deduplicate by missing ops (sorted) or normalized semantic request,
+not command ID. A lost sink reply retains `submitting` and fails closed: reconcile
+the remote ticket and pending record before retrying. Do not delete that record
+or steal a stale `.lock` while another process could own delivery. Interrupted
+request `preparing` records likewise require reconciliation before reusing the ID.
+Resolution is local pending-state resolution, not automatic closure of a remote
+GitHub issue. Chat delivery is at-least-once across a crash between sending and
+checkpointing, and never resubmits the ticket. Use one policy owner/data directory
+for a body; persistent deduplication is scoped to that directory.
+
+Required invariant: wakeups must use explicit, unambiguous, connected capability
+mappings and never grant a new act or replay the original task. Suggested
+mechanism: `config.factory.capabilityMappings`, for example
+`{"mc.trade":"connector_trade"}`, watches future body operations not yet in the
+runner's operation set. Normal known operations come from `config.operations`;
+`mc.survival` watches the configured optional survival sensor. Each loop polls
+registration via `capabilities.mjs`; after all missing ops appear, the ticket is
+resolved and AIDE `chat` identifies it and invites a new request. Definitions with
+a temporarily absent capability stay loaded but cannot execute; they do not block
+unrelated requests or wakeups.
+
+Offline tests cover all three policy paths, restart dedupe, capability refresh in
+a running loop, sink payloads, unknown delivery, owner/control fences, structured
+stop semantics, and supersession. They are not live webhook/GitHub/Paper proof.
+
 ## Run as a daemon policy
 
 The entrypoint is executable and uses only the installed `aide` command. Let the

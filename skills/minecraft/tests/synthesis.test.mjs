@@ -139,7 +139,7 @@ test('missing skill -> verified publication -> live recall, commandTask, runner 
   const taskFile=join(dir,'command.json'),dataDir=join(dir,'policy');
   await writeFile(taskFile,JSON.stringify({id:'daemon',text:'visit marker',requester:config.owner}));
   const daemonIO=new FixtureAide();
-  assert.equal((await runPolicy({io:daemonIO,config:{...config,intervalMs:1},taskFile,dataDir,once:true})).done,true);
+  assert.equal((await runPolicy({io:daemonIO,config:{...config,intervalMs:1},taskFile,dataDir,synthesizedDir:dir,once:true})).done,true);
   assert.equal(daemonIO.position.z,3);
   io.reg.apps[0].actuators=[];
   assert.equal(skillRequest('visit marker',{...context,registry:await io.registry()}),null);
