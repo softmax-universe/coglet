@@ -4,6 +4,8 @@
 //! The opt-in `r3-qualification` cases instead exercise protected initial deploy
 //! in each receiving router's sole Store; neither is the neutral hub gate.
 #![cfg(all(target_os = "linux", feature = "optimizer-operator"))]
+// Shared compiled Factory fixture uses the generated contract's canonical name.
+extern crate coglet_types_current as coglet_types;
 #[allow(dead_code)]
 #[path = "../../coglet-mock/examples/support/router2_backend.rs"]
 mod backend;
