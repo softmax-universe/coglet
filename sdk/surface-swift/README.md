@@ -79,12 +79,13 @@ must read retained native terminal custody, not infer it from a write or timeout
 
 On any uncertainty, `invalidate()` synchronously invokes the channel's original
 runtime/provider publication fence before disconnecting Session. Session also
-installs a one-shot trusted disconnect hook because its inner `guarded` failure
-can disconnect before an outer catch runs. Fence closures must synchronously stop
-native publication, may not reenter Session, queue a Task or drain/replay TLS.
-The host MUST invoke `invalidate()` before lifecycle changes outside this owner:
-next turn, barge-in, Stop, revocation, binding/capture replacement and shutdown.
-Owner abandonment fences and disconnects too. All calls remain serialized on one
+invokes that fence before native backend teardown, speech-work epoch fences and
+barge publication; its inner `guarded` failure cannot disconnect before the
+original fence. Fence closures must synchronously stop native publication, may
+not reenter Session, queue a Task or drain/replay TLS. The host MUST still invoke
+`invalidate()` before lifecycle changes outside Session, including binding or
+capture replacement and external toolbar Stop. Owner abandonment fences and
+disconnects too. All calls remain serialized on one
 non-audio control owner, with finite channel waits and no held effect permit.
 
 **Missing integration:** this SDK does not implement the authenticated Rust
