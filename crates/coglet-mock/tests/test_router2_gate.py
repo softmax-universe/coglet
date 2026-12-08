@@ -15,6 +15,29 @@ import run_router2_conformance as gate
 
 
 class Router2GateTests(unittest.TestCase):
+    def test_manage_archive_inventory_rejects_missing_extra_and_duplicate_identity(self):
+        from unittest.mock import patch
+        original_glob = Path.glob
+        current = ROOT / 'conformance/hub'
+        archive = ROOT / 'archive/hub0/conformance'
+        for directory, removed, added in (
+            (current, 'manage-traversal', None),
+            (archive, 'git-push-activate', None),
+            (current, None, 'unexpected-case'),
+            (current, None, 'debug-traversal'),
+        ):
+            with self.subTest(directory=directory, removed=removed, added=added):
+                def altered_glob(path, pattern):
+                    paths = list(original_glob(path, pattern))
+                    if path == directory and pattern == '*.json':
+                        paths = [p for p in paths if p.stem != removed]
+                        if added:
+                            paths.append(path / (added + '.json'))
+                    return iter(paths)
+                with patch.object(Path, 'glob', altered_glob):
+                    with self.assertRaisesRegex(ValueError, 'legacy acceptance inventory drift'):
+                        gate.inventory()
+
     def test_router_responder_alias_matrix_is_exact_and_reproducible(self):
         import importlib.util
         from unittest.mock import patch

@@ -75,10 +75,11 @@ def inventory():
         "manage-inbox-protected": "debug-inbox-protected",
         "manage-traversal": "debug-traversal",
     }
-    legacy = {original_names.get(p.stem, p.stem)
-              for p in (ROOT / "conformance/hub").glob("*.json")}
-    legacy |= {p.stem for p in (ROOT / "archive/hub0/conformance").glob("*.json")}
-    if set(entries) != legacy or len(entries) != 60:
+    current = list((ROOT / "conformance/hub").glob("*.json"))
+    archived = list((ROOT / "archive/hub0/conformance").glob("*.json"))
+    legacy = {original_names.get(p.stem, p.stem) for p in current}
+    legacy |= {p.stem for p in archived}
+    if set(entries) != legacy or len(entries) != 60 or len(current) + len(archived) != 60:
         raise ValueError("legacy acceptance inventory drift")
     if data["protocol"] != "2.0":
         raise ValueError("router2 gate requires protocol 2.0")
