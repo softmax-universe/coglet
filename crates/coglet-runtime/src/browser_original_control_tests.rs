@@ -148,7 +148,21 @@ pub(super) fn run_control(
                 .next()
                 .unwrap()
                 .clone();
-            completion(&control, &call);
+            std::thread::scope(|scope| {
+                let (stop, wait) = std::sync::mpsc::channel::<()>();
+                let control = &control;
+                scope.spawn(move || {
+                    while matches!(
+                        wait.recv_timeout(Duration::from_millis(100)),
+                        Err(std::sync::mpsc::RecvTimeoutError::Timeout)
+                    ) {
+                        control.test_health().unwrap();
+                    }
+                });
+                // Sender drop also stops the heartbeat if completion panics.
+                completion(control, &call);
+                drop(stop);
+            });
         }
         assert_eq!(unsafe { stage(i32::from(mode == "control-terminal")) }, 0);
         // Leave the Swift runtime image loaded (native runtime process lifetime).

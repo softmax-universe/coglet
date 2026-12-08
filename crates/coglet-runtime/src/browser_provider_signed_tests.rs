@@ -243,6 +243,25 @@ async fn run(mode: &str, seed: u8) {
         .unwrap();
     let origin = handler.share_service(&owner).unwrap();
     let consumer = handler.share_service(&executor).unwrap();
+    if mode.starts_with("control-terminal") {
+        // Completion crosses runtimes: establish the actual shared epoch before
+        // either SurfaceSession can independently anchor the consumer.
+        env.coglet = owner.clone();
+        let req = env.request("hub.start", json!({}));
+        assert_eq!(env.call(req).await["result"]["state"], "applied");
+        origin.lock().unwrap().supervised_now().unwrap();
+        handler
+            .select_browser_clock_origin(&owner, &pin)
+            .await
+            .unwrap();
+        env.coglet = executor.clone();
+        let req = env.request("hub.start", json!({}));
+        assert_eq!(env.call(req).await["result"]["state"], "applied");
+        handler
+            .verify_browser_clock_origin(&owner, &pin)
+            .await
+            .unwrap();
+    }
     if mode == "common-epoch" {
         assert!(
             consumer.lock().unwrap().state.clock_anchor.is_none(),

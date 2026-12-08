@@ -233,6 +233,22 @@ impl NativeBrowserOriginalControlPeer {
             handed_off: false,
         })
     }
+    #[cfg(test)]
+    pub(crate) fn test_health(&self) -> Result<()> {
+        let mut s = self.state.lock().map_err(|_| "unavailable")?;
+        s.current()?;
+        let now = InstalledBrowserProvider::service(&s.provider.handler, &s.provider.owner)?
+            .lock()
+            .map_err(|_| "unavailable")?
+            .supervised_clock_mapping()?
+            .0;
+        s.frames(vec![hex::encode(crate::cbor(
+            &json!({"type":"health","body":{
+                "state":"ready","clock":now,"pending":0,"correlation_id":"f".repeat(32)
+            }}),
+        )?)])?;
+        Ok(())
+    }
     /// Original host progress only. A receipt cannot be manufactured from metadata;
     /// it must come from InstalledBrowserPublication::into_terminal_receipt.
     pub fn drive<T>(
