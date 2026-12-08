@@ -106,7 +106,7 @@ final class RuntimeBrowserAdministrator: @unchecked Sendable {
                               Set(fields.keys) == (decoded.ok ? ["ok", "result"] : ["ok", "error"]) else {
                             throw HostFailure("Browser administrator reply invalid")
                         }
-                        guard decoded.ok ? decoded.error == nil : decoded.error == "refused" && decoded.result == nil else {
+                        guard decoded.ok, decoded.error == nil else {
                             throw HostFailure("Browser administrator reply invalid")
                         }
                         return decoded // Actual same-supervisor application ack.

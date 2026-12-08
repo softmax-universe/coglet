@@ -101,13 +101,26 @@ fn administrator_ack_is_actual_apply_return_not_queue_acceptance() {
     );
 }
 #[test]
-fn actual_apply_refusal_is_redacted_negative_not_positive_ack() {
+fn mutation_then_apply_error_closes_without_any_definitive_ack() {
     let (mut child, mut parent) = channel();
     parent.write_all(b"{\"op\":\"execution\",\"request\":\"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\",\"allow\":true}\n").unwrap();
-    child
-        .poll_apply(|_| Err("PRIVATE_CANARY: refused by supervisor".into()))
-        .unwrap();
-    assert_eq!(reply(&mut parent), json!({"ok":false,"error":"refused"}));
+    let applied = std::cell::Cell::new(false);
+    assert!(
+        child
+            .poll_apply(|_| {
+                applied.set(true); // Successful mutation followed by failed currentness.
+                Err("PRIVATE_CANARY: post-application uncertainty".into())
+            })
+            .is_err()
+    );
+    assert!(applied.get());
+    let mut byte = [0];
+    assert_eq!(parent.read(&mut byte).unwrap(), 0, "no false known refusal");
+    assert!(
+        child
+            .poll_apply(|_| panic!("never retry possibly applied decision"))
+            .is_err()
+    );
 }
 #[test]
 fn execution_and_disclosure_are_two_separate_explicit_dispatches() {

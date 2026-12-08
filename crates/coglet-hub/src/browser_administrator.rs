@@ -116,10 +116,12 @@ impl Channel {
                             let request = Request::parse(&self.input)?;
                             self.input.clear();
                             // Apply synchronously BEFORE constructing any ack.
-                            let reply = match apply(request) {
-                                Ok(result) => json!({"ok":true,"result":result}),
-                                Err(_) => json!({"ok":false,"error":"refused"}),
-                            };
+                            // The API may fail its post-application currentness
+                            // check after a durable decision was applied. Never
+                            // classify ANY apply error as a definitive refusal:
+                            // close, retire and let the parent synchronously reap.
+                            let result = apply(request)?;
+                            let reply = json!({"ok":true,"result":result});
                             self.output = serde_json::to_vec(&reply).map_err(|_| denied())?;
                             if self.output.len() > MAX_REPLY {
                                 return Err(denied());

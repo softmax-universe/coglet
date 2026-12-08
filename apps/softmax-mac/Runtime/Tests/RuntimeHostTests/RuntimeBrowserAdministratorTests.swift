@@ -59,7 +59,7 @@ final class RuntimeBrowserAdministratorTests: XCTestCase {
         admin.close()
         XCTAssertEqual(reaped.wait(timeout: .now()), .success)
     }
-    func testRefusedDecisionDoesNotMasqueradeAsAppliedOrRetireChannel() throws {
+    func testNegativeApplicationReplyIsUnknownAndReapsBeforeReturning() throws {
         let pair = try RuntimeControlPair(), done = DispatchSemaphore(value: 0), reaped = DispatchSemaphore(value: 0)
         let admin = RuntimeBrowserAdministrator(descriptor: try pair.retainParent(), reap: { reaped.signal() })
         let child = pair.child
@@ -67,12 +67,11 @@ final class RuntimeBrowserAdministratorTests: XCTestCase {
             defer { done.signal() }
             XCTAssertNotNil(Self.receive(child))
             Self.send(child, "{\"ok\":false,\"error\":\"refused\"}")
-            XCTAssertEqual(Self.receive(child)?["op"] as? String, "pending")
-            Self.send(child, "{\"ok\":true,\"result\":{\"execution\":[],\"disclosure\":[]}}")
+
         }
         XCTAssertThrowsError(try admin.decide(.execution, request: Self.requestID, allow: true))
-        XCTAssertEqual(reaped.wait(timeout: .now()), .timedOut)
-        XCTAssertEqual(try admin.pending().execution, [])
+        XCTAssertEqual(reaped.wait(timeout: .now()), .success)
+        XCTAssertThrowsError(try admin.pending())
         XCTAssertEqual(done.wait(timeout: .now() + 1), .success)
     }
     func testUnknownOrMalformedReplyReapsBeforeReturning() throws {

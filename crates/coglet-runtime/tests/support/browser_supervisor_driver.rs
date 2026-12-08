@@ -127,7 +127,7 @@ pub(super) async fn run(
         supervisor.poll().unwrap();
         if approved.is_none() {
             let pending = supervisor.administrator_pending().unwrap();
-            if let id = pending["execution"].as_array().unwrap().first() {
+            if let Some(id) = pending["execution"].as_array().unwrap().first() {
                 let id = id.as_str().unwrap().to_owned();
                 assert!(
                     pending["disclosure"]
