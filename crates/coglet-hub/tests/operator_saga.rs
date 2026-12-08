@@ -1,6 +1,7 @@
 //! Operator socket -> qualified builder -> encrypted manage.patch -> durable runtime.
 //! The mock adapter owns a real iroh peer; DeviceHandler owns all effect receipts.
 #![cfg(target_os = "linux")]
+extern crate coglet_types_current as coglet_types;
 use coglet_hub::{
     Kernel, Registration,
     build::{Delegation, Profile, Target},
@@ -172,6 +173,26 @@ async fn installed_operator_approval_revocation_and_preissued_deadline_controls(
     for mode in 1..=7 {
         exercise_lifecycle(None, false, true, None, false, 0, mode).await;
     }
+}
+
+#[cfg(feature = "optimizer-operator")]
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+#[cfg_attr(
+    not(feature = "r3-qualification"),
+    ignore = "explicit native transform tools and compiled Factory guest"
+)]
+async fn optimizer_factory_guest_result_approval_and_installed_patch() {
+    exercise_lifecycle(None, false, true, None, false, 0, 26).await;
+}
+
+#[cfg(feature = "optimizer-operator")]
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+#[cfg_attr(
+    not(feature = "r3-qualification"),
+    ignore = "explicit native tools and compiled Factory; ticketed retained restore"
+)]
+async fn optimizer_factory_ticket_probation_and_automatic_rollback() {
+    exercise_lifecycle(None, false, true, None, true, 26, 0).await;
 }
 
 #[cfg(feature = "r3-qualification")]
@@ -399,11 +420,15 @@ async fn exercise_lifecycle(
             serde_json::from_value({
                 let mut profile =
                     emergency_native::profile(&root.path().join("producer"), uid, &actor, &target);
-                if world.is_some() || matches!(approval_control, 10 | 11) {
+                if world.is_some()
+                    || matches!(approval_control, 10 | 11 | 26)
+                    || rollback_gate == 26
+                {
                     let mut ticketed = profile["principals"][0].clone();
                     ticketed["principal"] = json!("m3-ticket");
-                    ticketed["ticket"] = json!("f1".repeat(16));
-                    ticketed["stop"]["ticket"] = json!("f1".repeat(16));
+                    let ticket = if rollback_gate == 26 { "f2" } else { "f1" }.repeat(16);
+                    ticketed["ticket"] = json!(ticket);
+                    ticketed["stop"]["ticket"] = json!(ticket);
                     ticketed["stop"]["operation_id"] = json!("ed".repeat(16));
                     profile["principals"].as_array_mut().unwrap().push(ticketed);
                 }
@@ -878,7 +903,7 @@ async fn exercise_lifecycle(
             };
             if retire_receiver {
                 let mut held = held.expect("accepted original Operator");
-                let prepared = if rollback_gate != 0 {
+                let prepared = if rollback_gate != 0 && rollback_gate != 26 {
                     Some(
                         operator_installed::prepare_joined(
                             &kernel,
@@ -960,7 +985,7 @@ async fn exercise_lifecycle(
                         cold,
                         move || workers.retire().unwrap(),
                         held,
-                        prepared.unwrap(),
+                        prepared,
                         &executor,
                         &router,
                         device_key,

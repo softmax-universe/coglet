@@ -68,8 +68,19 @@ pub(super) async fn raw_principal(
     method: &str,
     params: Value,
 ) -> Value {
+    raw_scoped(socket, actor, target, principal, None, method, params).await
+}
+pub(super) async fn raw_scoped(
+    socket: &Path,
+    actor: &str,
+    target: &str,
+    principal: &str,
+    ticket: Option<&str>,
+    method: &str,
+    params: Value,
+) -> Value {
     let frame = json!({"version":1,"method":method,"nonce":format!("native-{method}"),
-        "principal":principal,"actor":actor,"target":target,"ticket":null,"params":params});
+        "principal":principal,"actor":actor,"target":target,"ticket":ticket,"params":params});
     let mut s = UnixStream::connect(socket).await.unwrap();
     let mut bytes = serde_json::to_vec(&frame).unwrap();
     bytes.push(b'\n');

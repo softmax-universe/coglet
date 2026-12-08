@@ -343,6 +343,9 @@ pub fn handle<H: Host + DbHost>(
         ) {
             return ingest_goal(context, &enclosed);
         }
+        if enclosed.kind == "factory.ticket" {
+            return super::tickets::handle(context, &enclosed);
+        }
         if enclosed.kind == "llm.reply" {
             let payload = coglet_types::Value::serialized(&enclosed.payload).map_err(|_| bad())?;
             coglet_types::validate("abi::llm-reply", &payload).map_err(|_| bad())?;
@@ -901,11 +904,14 @@ fn validate<H: DbHost>(
     {
         return Err(bad());
     }
+    if c.subject.id == "factory-ticket-authority" {
+        return Err(bad());
+    }
     // Closed research payloads and immutable attestations cannot acquire generic
     // annotations. Only LEARN may act on an evaluated experiment.
     if matches!(
         c.subject.object_type.as_str(),
-        "experiment" | "evidence" | "knowledge"
+        "experiment" | "evidence" | "knowledge" | "factory_ticket" | "factory_ticket_receipt"
     ) && (c.subject.object_type != "experiment"
         || c.subject.status != "evaluated"
         || !p

@@ -23,6 +23,70 @@ production operator-approval adapter or external dispatcher is certified here.
   update, semantic event append and outbox enqueue in one host step. Its payload
   reports bounded first-page peer/relation counts, not exhaustive scan totals.
 
+## Bounded trusted-local tickets
+
+`src/tickets.rs` adds a private work record, not the DRAFT ticket wire protocol.
+The embedding supplies an authenticated immutable inbox event `factory.ticket`;
+there is no new router method, grant, provider API or raw network guest import.
+The protected `factory-ticket-authority` policy object contains a JSON array of
+allowed source identities. The event source must equal the envelope owner;
+an unlisted source cannot create, mutate, or read tickets. Model decisions and
+the generic transaction probe cannot mutate ticket custody or its source policy.
+
+Required invariants:
+- Admission, phase changes and original `(source, seq)` receipts commit with the
+  enclosing DB/journal step before the host starts the corresponding effect.
+- Submit retries preserve the original owner, target/base, goal and deadline.
+  Conflicting event-ID reuse, skipped/repeated phases and terminal rewrites refuse.
+- Only `queued -> building -> gate_running -> done/failed` is supported. Expiry
+  fails closed on further work; no paid work, budget renewal, amendments,
+  cancellation, subscriptions or migration authority is implied.
+- A done record pins candidate/proposal/report bytes. It is descriptive custody,
+  not native evaluation, human consent, a signature, or permission to deploy.
+  The protected issuer and original live Optimizer authority must independently
+  validate exact committed completion and native evidence before any patch.
+
+Suggested mechanism: store bounded typed records in the existing objects table,
+read the exact owner/ticket row after COMMIT, and pass it to the protected local
+issuer. The source policy is embedding configuration, never a caller credential.
+The default-off router `optimizer-operator` feature supplies `LocalFactoryGuest`
+and `FactoryCompletionIssuer`. The local adapter uses the existing immutable
+inbox and real runtime DB/WAL path, recovers mutation identities and source
+sequences from that inbox, and returns the exact committed guest event receipt.
+Result reads are fresh observations; mutation retries retain their original
+identity. An admitted-but-not-cut read resumes its original inbox message across
+reopen; cached receipt reads still require current source-policy permission.
+Admission is bounded to 1 MiB/1,024 inbox messages and 32 guest steps
+per command; exceeding a bound refuses rather than pruning custody.
+
+The protected issuer is configured before evaluation with exact Factory code,
+manifest, authenticated source, original request and ticket ceilings. It reads
+the reconciled committed ticket itself, checks current source policy and exact
+native reports/proposal, and only then signs and consumes the original pending
+Operator. Factory completion never fabricates human approval or promotes code.
+
+Explicit native tests are
+`optimizer_factory_guest_result_approval_and_installed_patch`,
+`optimizer_factory_ticket_probation_and_automatic_rollback`,
+`committed_factory_issuer_refuses_foreign_unfinished_and_expired_work_before_key_use`
+and `factory_local_transport_reads_current_state_and_reconciles_original_receipt`.
+The transport also checks
+`factory_local_transport_recovers_admitted_read_and_mutation_before_segment_cut`
+and `factory_local_transport_refuses_cached_receipt_after_source_revocation`.
+The required R3 publication inventory explicitly selects both native loop tests
+and the protected issuer controls under `r3-qualification`; ordinary local runs
+without that feature must explicitly select their ignored native-tool tests.
+The rollback composition starts a new ticketed turn after the initial healthy
+native LKG is stable, retains the original boot-aware source across cold receiver
+lifetimes, faults the installed successor through its actual native compute
+budget, and lets Kernel select/sign/apply the retained reverse code tree under
+that same ticket. It neither rearms a consumed gate nor undoes private data.
+
+Tests still use explicit migration/source-policy/approval provisioning. This is
+a bounded trusted-local library composition, not a hosted ticket endpoint,
+autonomous source generator, paid build worker, durable reconstruction of lost
+Operator authority, Mac/remote embedding or physical-output qualification.
+
 ## Actual runtime tests
 
 From repository root, with the pinned toolchain and CMake installed:

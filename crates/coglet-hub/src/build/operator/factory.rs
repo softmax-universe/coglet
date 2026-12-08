@@ -1,6 +1,11 @@
 //! Two-stage trusted-local Factory completion. Never a wire authority import.
 use super::*;
 
+mod issuer;
+pub use issuer::{FactoryCompletionIssuer, FactoryDeployment};
+mod dispatch;
+pub use dispatch::LocalFactoryGuest;
+
 /// One burned attempt awaiting exact Factory completion, not a ticket label.
 /// No Clone/Deserialize/promotion/installed/signing API; refusal leaves the sole-Store burn.
 pub struct PendingFactoryEvaluation {
@@ -62,6 +67,15 @@ impl PendingFactoryEvaluation {
     ) -> Result<OperatorAuthority> {
         self.authority.current()?;
         let t: FactoryResult = authenticate(signed, &self.factory, FACTORY_DOMAIN)?;
+        self.validate_result(proposal, &t)?;
+        self.authority.ticket = Some(t);
+        // Keep the same original clock, epoch, fixed expiry and burned attempt.
+        self.authority.current()?;
+        Ok(self.authority)
+    }
+
+    fn validate_result(&self, proposal: &Value, t: &FactoryResult) -> Result<()> {
+        self.authority.current()?;
         let a = &self.authority;
         let s = &a.build.scope;
         let fields = [
@@ -105,10 +119,6 @@ impl PendingFactoryEvaluation {
         {
             return Err(Error::Denied);
         }
-        self.authority.ticket = Some(t);
-        // Includes original sticky uncertainty, epoch and fixed expiry. No new
-        // source, report timestamp, challenge, deadline or attempt is allocated.
-        self.authority.current()?;
-        Ok(self.authority)
+        Ok(())
     }
 }

@@ -39,6 +39,8 @@ BUILD_TESTS = {
     "r3::operator::retained_restore_permission_is_reverse_exact_rollback_only_and_clock_bound",
     "r3::operator::native_operator_factory_signature_and_exact_done_result_are_required",
     "r3::operator::native_operator_pending_factory_preserves_exact_reports_clocks_and_burn",
+    "r3::operator::local_factory::driver::factory_ticket_runs_compiled_guest_and_survives_reopen",
+    "r3::operator::committed_factory_issuer_refuses_foreign_unfinished_and_expired_work_before_key_use",
     "r3::operator::rejected_native_evaluation_is_terminal_and_wrong_environment_refuses",
     "r3::live::protected_r3_configuration_publishes_from_real_ci",
     "r3::r3_authority_races_and_retention_failure_leave_no_signed_artifact",
@@ -55,7 +57,9 @@ BUILD_TESTS = {
 RUNTIME_TESTS = {"published_r3_runtime_journal_fs_trap_payload_chain"}
 INSTALLED_TESTS = {"installed_r3_uses_authenticated_operator_and_exact_native_evaluation",
                    "installed_operator_approval_revocation_and_preissued_deadline_controls",
-                   "installed_original_clock_boot_change_denies_at_actual_key"}
+                   "installed_original_clock_boot_change_denies_at_actual_key",
+                   "optimizer_factory_guest_result_approval_and_installed_patch",
+                   "optimizer_factory_ticket_probation_and_automatic_rollback"}
 M3_TESTS = {"gridbot": "gridbot_candidate_promotes_after_native_evaluation",
             "cartpole": "cartpole_candidate_rejects_failed_evaluation"}
 M3_ROLLBACK_TESTS = {"rollback_restores_last_known_good_with_new_generation"}
@@ -82,13 +86,29 @@ PUBLICATION_FILES = {"publication.json", "publication.patch", "step.wasm", "runt
 APPROVED_ENGINE = json.loads((Path(__file__).parent / "tests/build/qualified-ci.json").read_text())["runtime_engine"]
 
 
+FACTORY_INSTALLED_FILES = {
+    "audit/mode-26/factory.json", "audit/mode-26/proposal.json",
+    "controls/mode-26/evaluation.cbor", "controls/mode-26/evaluated.json",
+    *{f"controls/mode-{mode}/{name}" for mode in range(1, 10)
+      for name in ("evaluation.cbor", "evaluated.json")},
+    *{f"rollback-26/{name}.json" for name in ("stable", "threshold", "final", "native-A", "native-B")},
+}
+
+
+def factory_installed_files(root):
+    assert inventory(root) == FACTORY_INSTALLED_FILES
+    for name in FACTORY_INSTALLED_FILES:
+        assert (root / name).stat().st_size > 0, name
+    return FACTORY_INSTALLED_FILES
+
+
 def publication_files(root):
     artifact = json.loads((root / "publication.json").read_text())
     pins = set(artifact["reproduction"]["evidence"]["blobs"].values())
     assert pins and all(re.fullmatch(r"[a-f0-9]{64}", pin) for pin in pins)
     for pin in pins:
         assert digest(root / "evidence" / pin) == pin
-    return PUBLICATION_FILES | {f"evidence/{pin}" for pin in pins} | {"build", "build.build.jsonl", "operator_saga", "operator_saga.build.jsonl", "operator-installed.log"} | {f"m3-installed/{name}" for name in m3_files(root / "m3-installed")}
+    return PUBLICATION_FILES | {f"evidence/{pin}" for pin in pins} | {"build", "build.build.jsonl", "operator_saga", "operator_saga.build.jsonl", "operator-installed.log"} | {f"m3-installed/{name}" for name in m3_files(root / "m3-installed")} | {f"factory-installed/{name}" for name in factory_installed_files(root / "factory-installed")}
 
 
 def m3_files(root):
@@ -397,7 +417,7 @@ def verify_runtime_pair(root, head, run_id, attempt):
     return left
 
 
-def run_inventory(target, log, expected, *, exact=False, ignored=False):
+def run_inventory(target, log, expected, *, exact=False, ignored=False, env=None):
     built = subprocess.run(["cargo", "test", "--locked", "-p", "coglet-hub", "--features", "r3-qualification", "--test", target, "--no-run", "--message-format=json"], cwd=ROOT, capture_output=True, text=True)
     print(built.stderr, flush=True)
     built.check_returncode()
@@ -419,7 +439,7 @@ def run_inventory(target, log, expected, *, exact=False, ignored=False):
         assert len(names) == len(set(names)) and expected <= set(names), listed
         filtered = len(names) - len(expected)
         args += ["--exact", *sorted(expected)]
-    result = subprocess.run(args, cwd=ROOT, capture_output=True, text=True)
+    result = subprocess.run(args, cwd=ROOT, capture_output=True, text=True, env=env)
     log.write_text(result.stdout + result.stderr)
     print(result.stdout + result.stderr, flush=True)
     result.check_returncode()
@@ -432,7 +452,12 @@ def publication():
     out.mkdir(parents=True, exist_ok=False)
     subprocess.run(["cargo", "build", "--locked", "-p", "coglet-transform", "--bins"], cwd=ROOT, check=True)
     run_inventory("build", out / "build.log", BUILD_TESTS)
-    run_inventory("operator_saga", out / "operator-installed.log", INSTALLED_TESTS, exact=True)
+    # These native acceptance cases require retained evidence, just like the
+    # subsequent installed-world gates. Keep their directory separate so neither
+    # inventory can overwrite or silently admit the other's proof bytes.
+    run_inventory("operator_saga", out / "operator-installed.log", INSTALLED_TESTS, exact=True,
+                  env={**os.environ, "COGLET_M3_EVIDENCE_DIR": str(out / "factory-installed")})
+    factory_installed_files(out / "factory-installed")
     world = subprocess.run(["bash", "scripts/check_m3_installed.sh"], cwd=ROOT, capture_output=True, text=True,
                            env={**os.environ, "COGLET_M3_EVIDENCE_DIR": str(out / "m3-installed")})
     (out / "m3-world.log").write_text(world.stdout + world.stderr)

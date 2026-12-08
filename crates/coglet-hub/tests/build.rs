@@ -1,4 +1,5 @@
 #![cfg(target_os = "linux")]
+extern crate coglet_types_current as coglet_types;
 #[path = "build/r3.rs"]
 mod r3;
 use coglet_hub::{
