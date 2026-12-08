@@ -19,6 +19,13 @@ scoped-memory-fixture = []
 private-ownership-foundation = ["coglet-runtime/private-ownership-foundation"]
 # Explicit installed original-provider composition; never selected by defaults.
 browser-provider-native = ["private-ownership-foundation", "coglet-runtime/browser-provider-native"]
+# Finite child-owned installed composition; never selected by generic helpers.
+browser-installed-host = ["browser-provider-native", "coglet-runtime/native-engine"]
+
+[[bin]]
+name = "browser-installed-host"
+path = "src/bin/browser_installed_host.rs"
+required-features = ["browser-installed-host"]
 
 [dependencies]
 coglet-proto = { path = "../coglet-proto" }

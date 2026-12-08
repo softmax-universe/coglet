@@ -102,12 +102,13 @@ final class RuntimeHelperProcess: @unchecked Sendable {
                       stdinFD: Int32? = nil, control: RuntimeControlPair? = nil,
                       relayControl: RuntimeControlPair? = nil,
                       browserControl: RuntimeControlPair? = nil,
+                      browserSurface: RuntimeControlPair? = nil,
                       terminationSignal: Int32 = SIGTERM,
                       onExit: @escaping @Sendable (pid_t) -> Void) throws -> RuntimeHelperProcess {
         var stagedFDs: [Int32] = []
         defer { stagedFDs.forEach { _ = Darwin.close($0) } }
         func stage(_ fd: Int32) throws -> Int32 {
-            let copy = fcntl(fd, F_DUPFD_CLOEXEC, 6)
+            let copy = fcntl(fd, F_DUPFD_CLOEXEC, 7)
             guard copy >= 0 else { throw HostFailure("Cannot stage helper descriptor (\(errno))") }
             stagedFDs.append(copy)
             return copy
@@ -118,9 +119,10 @@ final class RuntimeHelperProcess: @unchecked Sendable {
         guard control == nil || relayControl == nil else { throw HostFailure("Conflicting helper control channels") }
         let controlSource = try (control ?? relayControl).map { try stage($0.child) }
         let browserSource = try browserControl.map { try stage($0.child) }
+        let surfaceSource = try browserSurface.map { try stage($0.child) }
         // Stage low stdio sources before the first action can overwrite them.
-        let stdinSource = try stdinFD.map { $0 < 6 ? try stage($0) : $0 }
-        let stdoutSource = try stdoutPipeWriteFD.map { $0 < 6 ? try stage($0) : $0 }
+        let stdinSource = try stdinFD.map { $0 < 7 ? try stage($0) : $0 }
+        let stdoutSource = try stdoutPipeWriteFD.map { $0 < 7 ? try stage($0) : $0 }
         var actions: posix_spawn_file_actions_t? = nil
         var attributes: posix_spawnattr_t? = nil
         guard posix_spawn_file_actions_init(&actions) == 0 else { throw HostFailure("helper spawn setup failed") }
@@ -157,6 +159,9 @@ final class RuntimeHelperProcess: @unchecked Sendable {
         if let browserSource {
             guard posix_spawn_file_actions_adddup2(&actions, browserSource, 5) == 0 else { throw HostFailure("browser control setup failed") }
         }
+        if let surfaceSource {
+            guard posix_spawn_file_actions_adddup2(&actions, surfaceSource, 6) == 0 else { throw HostFailure("browser surface setup failed") }
+        }
         let controlEndpoint = try control.map { RuntimeMCPControl(descriptor: try $0.retainParent()) }
         // A close request names the parent's fd. If a remap has already
         // replaced it, the new child destination must stay open (e.g. when a
@@ -165,6 +170,7 @@ final class RuntimeHelperProcess: @unchecked Sendable {
         if lockSource != nil { childDestinations.insert(3) }
         if control != nil || relayControl != nil { childDestinations.insert(4) }
         if browserControl != nil { childDestinations.insert(5) }
+        if browserSurface != nil { childDestinations.insert(6) }
         for fd in closeFDs where !childDestinations.contains(fd) {
             guard posix_spawn_file_actions_addclose(&actions, fd) == 0 else { throw HostFailure("helper descriptor close setup failed") }
         }

@@ -1,5 +1,43 @@
 # coglet-hub — kernel part 1 (in progress)
 
+## Finite installed browser process (default OFF)
+
+`cargo build --locked -p coglet-hub --features browser-installed-host --bin browser-installed-host`
+builds the child-owned WAMR composition above the runtime/hub dependency boundary.
+`browser-installed-host --config /absolute/protected.json` consumes one bounded
+newline-terminated original-provider bootstrap record from stdin with exactly
+`provider`, `token`, `model`, and `session`. Tokens never enter argv/environment,
+logs, or persistent config. `--features` is a credential-free capability probe.
+
+The closed config names the existing protected hub root, its SAME `kernel.db`
+Authority, validator, exact installed device/pins/adapters, origin/executor
+witness scopes/generations, binding, household and `lifetime_ms` (1–30000).
+It revalidates real signed managed recovery; it does not install/start targets,
+forge a hub request, create an epoch, reset source history, or adopt prior calls.
+An incompatible epoch or previously used original speech source fails closed.
+
+The trusted app must create distinct anonymous socketpairs at spawn: fd5 for
+recipient-acknowledged original control and fd6 for the typed Surface bridge.
+fd6 MUST come from the already authenticated, opted-in native browser owner via
+`InstalledBrowserSurfaceStream`; UID and a config binding are not enrollment.
+After the original provider upgrade, stdout emits a `stage: clock` metadata
+record from the actual retained runtime sample, allowing that SDK bridge to
+start in the same epoch. `stage: ready` follows installed supervisor/control
+handoff. The app must not emit its first speech event before this handoff.
+
+The original control channel accepts closed setup/audio/begin/commit/cancel/
+truncate commands and chunked reads from that SAME original TLS receiver.
+Setup advertises only browser `face.do`; arbitrary provider JSON, text injection
+and tool-result sends are not media operations. Final results still require the
+existing Store/current-runtime final writer and its completion receipt.
+Execution and disclosure remain separate explicit administrator decisions;
+neither startup nor media setup grants them. The process fences before joining
+control, never reconnects, and has a 31-second OS-exit backstop for blocking
+startup work in addition to the installed deadline. The app must still reap the
+original child before SDK/actuator teardown. RuntimeHost/app selection, native
+bridge attachment, administrator UI and signed packaging remain unwired here;
+this optional executable is not browser-do activation or deployed qualification.
+
 ## Explicit installed browser supervisor (default OFF)
 
 On Unix with `browser-provider-native`, the embedding host can explicitly call

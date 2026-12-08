@@ -51,12 +51,13 @@ final class RuntimeSpawnDescriptorTests: XCTestCase {
             XCTAssertEqual(flock(fd, LOCK_EX | LOCK_NB), 0)
             let control = try RuntimeControlPair()
             let browser = try RuntimeControlPair()
+            let surface = try RuntimeControlPair()
             let exited = DispatchSemaphore(value: 0)
             let child = try RuntimeHelperProcess.spawn(
                 executable: URL(fileURLWithPath: "/bin/sh"),
-                arguments: ["-c", "printf '%s\\n' \"$1\" >&3 && printf C >&4 && printf B >&5", "descriptor-probe", String(fd)],
+                arguments: ["-c", "printf '%s\\n' \"$1\" >&3 && printf C >&4 && printf B >&5 && printf S >&6", "descriptor-probe", String(fd)],
                 root: root, log: root.appendingPathComponent("probe.log"), lockFD: fd,
-                control: control, browserControl: browser, onExit: { _ in exited.signal() }
+                control: control, browserControl: browser, browserSurface: surface, onExit: { _ in exited.signal() }
             )
             defer { child.terminate(grace: 0) }
             guard exited.wait(timeout: .now() + 5) == .success else {
@@ -71,6 +72,8 @@ final class RuntimeSpawnDescriptorTests: XCTestCase {
             XCTAssertEqual(byte, 67)
             XCTAssertEqual(Darwin.read(browser.parent, &byte, 1), 1)
             XCTAssertEqual(byte, 66)
+            XCTAssertEqual(Darwin.read(surface.parent, &byte, 1), 1)
+            XCTAssertEqual(byte, 83)
             XCTAssertEqual(fcntl(fd, F_GETFD), FD_CLOEXEC)
         }
     }
