@@ -177,6 +177,17 @@ impl InstalledBrowserProvider {
         self.connection.receive_text()
     }
 
+    /// Bounded local driver inventory. IDs originate only in this connection's
+    /// committed admissions; no provider arguments, result bodies or authority
+    /// escape. Terminal reservations are excluded, including uncertain writes.
+    pub fn pending_calls(&self) -> Vec<String> {
+        self.calls
+            .iter()
+            .filter(|(_, call)| !call.terminal)
+            .map(|(id, _)| id.clone())
+            .collect()
+    }
+
     #[allow(clippy::too_many_arguments)]
     pub fn admit_original_call(
         &mut self,
@@ -311,6 +322,31 @@ impl InstalledBrowserProvider {
             || (args["status"] == "failed"
                 && args["value"]
                     == serde_json::json!({"code":"permission_denied","message":"work failed","retryable":false})))
+    }
+
+    /// Pre-reservation driver readiness, NOT a publication lease. An undecided
+    /// or denied disclosure stays pending until an explicit administrator grant
+    /// or `refuse_denied_terminal` decision. Only the compiled fixed refusal
+    /// after that decision can use the no-private-disclosure path. Every final
+    /// physical poll independently rechecks current authority.
+    pub fn terminal_disclosure_ready(&self, call: &str) -> Result<bool> {
+        let c = Call::current(self.calls.get(call))?;
+        let proof = c.proof.as_ref().ok_or("unavailable: request not bound")?;
+        let service = Self::service(&self.handler, &self.owner)?;
+        let service = service.lock().map_err(|_| "unavailable")?;
+        let now = service.supervised_clock_mapping()?.0;
+        Ok(service
+            .state
+            .browser_custody
+            .denied_results
+            .contains_key(&proof.identity.request)
+            || service
+                .check_browser_provider_disclosure(
+                    &proof.identity.request,
+                    &proof.identity.destination,
+                    now,
+                )
+                .is_ok())
     }
 
     /// Reserve ONLY the actual compiled Face's original pending terminal. The
