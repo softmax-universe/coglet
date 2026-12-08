@@ -72,6 +72,8 @@ pub use execution::browser_provider_ingress::{
     NativeBrowserCallReceipt, NativeBrowserRequestProof,
 };
 #[cfg(all(unix, feature = "browser-provider-native"))]
+pub use execution::browser_provider_media::NativeBrowserMediaCommand;
+#[cfg(all(unix, feature = "browser-provider-native"))]
 pub use execution::browser_provider_native::{
     NativeBrowserOriginalCall, NativeBrowserProviderConnection, NativeBrowserProviderWriter,
 };

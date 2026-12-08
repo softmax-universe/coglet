@@ -38,6 +38,10 @@ enum Request {
         turn: String,
     },
     Terminal,
+    Media {
+        command: crate::NativeBrowserMediaCommand,
+    },
+    ReceiveMedia,
 }
 
 /// Minted only after the original final writer completed; reservation is not completion.
@@ -52,6 +56,7 @@ struct State {
     position: Option<Position>,
     terminal: VecDeque<NativeBrowserSpeechWork>,
     fenced: bool,
+    media_text: Option<String>,
 }
 impl State {
     fn encoded_request(&mut self, input: &[u8]) -> Result<Vec<u8>> {
@@ -75,6 +80,7 @@ impl State {
         self.fenced = true;
         self.position = None;
         self.terminal.clear();
+        self.media_text = None;
         self.provider.close(); // Destroy unsent ciphertext BEFORE SDK teardown.
         self.speech.disconnect(); // Synchronous runtime publication/lifecycle fence.
     }
@@ -218,6 +224,34 @@ impl State {
                 .as_ref()
                 .map(metadata)
                 .unwrap_or(Value::Null)),
+            Request::Media { command } => {
+                self.provider.connection.send_media(command)?;
+                Ok(Value::Null)
+            }
+            Request::ReceiveMedia => {
+                if self.media_text.is_none() {
+                    self.media_text = self
+                        .provider
+                        .receive_text()
+                        .map_err(|_| "unavailable: original media read")?;
+                }
+                let Some(text) = self.media_text.as_mut() else {
+                    return Ok(Value::Null);
+                };
+                // Preserve the 16KiB reply ceiling even for escaped Unicode.
+                // No observation is re-read, re-created or silently dropped.
+                let mut end = text.len().min(2048);
+                while !text.is_char_boundary(end) {
+                    end -= 1;
+                }
+                let chunk = text[..end].to_owned();
+                text.drain(..end);
+                let more = !text.is_empty();
+                if !more {
+                    self.media_text = None;
+                }
+                Ok(json!({"text":chunk,"more":more}))
+            }
         }
     }
 }
@@ -248,6 +282,7 @@ impl NativeBrowserOriginalControlPeer {
             position: None,
             terminal: VecDeque::new(),
             fenced: false,
+            media_text: None,
         };
         // Start BEFORE the first source event: prior source gaps cannot be vouched for.
         state.current()?;

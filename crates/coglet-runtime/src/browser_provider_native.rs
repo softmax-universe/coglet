@@ -77,6 +77,7 @@ pub struct NativeBrowserProviderConnection {
     calls: BTreeMap<String, NativeBrowserOriginalCall>,
     bound: BTreeSet<String>,
     issued: BTreeSet<String>,
+    media_configured: bool,
 }
 struct Inner {
     tls: ClientConnection,
@@ -238,7 +239,22 @@ impl NativeBrowserProviderConnection {
             calls: BTreeMap::new(),
             bound: BTreeSet::new(),
             issued: BTreeSet::new(),
+            media_configured: false,
         })
+    }
+    /// Ordinary setup/audio/control only. Result bytes can enter only through
+    /// the separately guarded final writer. Validation completes before I/O.
+    pub fn send_media(&mut self, command: crate::NativeBrowserMediaCommand) -> crate::Result<()> {
+        let envelopes = command.envelopes(&self.provider)?;
+        if command.is_setup() == self.media_configured {
+            return Err("permission_denied: media setup required exactly once".into());
+        }
+        for envelope in envelopes {
+            self.send_text(&serde_json::to_string(&envelope).map_err(|_| "invalid_argument")?)
+                .map_err(|_| "unavailable: original media connection")?;
+        }
+        self.media_configured = true;
+        Ok(())
     }
     /// Readiness-only users may wait for readability/writability externally;
     /// these methods perform no autonomous I/O and schedule no background flush.

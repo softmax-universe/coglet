@@ -94,6 +94,9 @@ pub mod browser_provider_host;
 #[path = "browser_provider_ingress.rs"]
 pub mod browser_provider_ingress;
 #[cfg(all(unix, feature = "browser-provider-native"))]
+#[path = "browser_provider_media.rs"]
+pub mod browser_provider_media;
+#[cfg(all(unix, feature = "browser-provider-native"))]
 #[path = "browser_provider_native.rs"]
 pub mod browser_provider_native;
 #[cfg(all(
