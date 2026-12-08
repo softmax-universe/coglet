@@ -29,7 +29,9 @@ pub use device::{PrivateExportPermit, PrivateState, PrivateStatus};
 pub use policy_local::{PrincipalBinding, ProducerProfile, StopPlan};
 #[cfg(feature = "native-engine")]
 pub mod database;
+mod entry_authority;
 mod execution;
+pub use entry_authority::{RuntimeEntryApply, RuntimeEntryAuthority};
 use execution::hash_upgrade;
 pub mod ffi;
 mod filesystem;
@@ -81,6 +83,7 @@ pub use execution::guest_read_return::{
 };
 #[cfg(feature = "native-engine")]
 pub use execution::native_engine::{NativeEngine, NativeSchedule};
+
 pub use execution::{Engine, EngineReport, GatewayOriginPin, MockEngine, Runtime, RuntimeService};
 pub use execution::{RuntimeClockObservation, supervisor_clock_sample};
 pub use execution::{WorkRetirementBinding, WorkRetirementReceipt};

@@ -1,5 +1,9 @@
 # Runtime core and native surface service
 
+Trusted local embeddings can bind an existing Store's current exact-target
+Authority to native timer retention and actual entry. See the
+[SQL-before-WAL API and named tests](docs/current-entry-authority.md).
+
 Installed router pushes activate at a serialized runtime boundary, preserve
 private data and reconcile the original push receipt across daemon crashes.
 See [installed push qualification](installed-push-qualification.md) for custody,

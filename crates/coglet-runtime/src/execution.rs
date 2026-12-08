@@ -149,6 +149,7 @@ pub(crate) use private_read::PrivateStamp;
 #[cfg(feature = "native-engine")]
 #[path = "detached.rs"]
 mod detached;
+
 #[cfg(feature = "native-engine")]
 #[path = "native_authority.rs"]
 mod native_authority;
@@ -388,6 +389,8 @@ struct StagedBoundary {
 /// Serial durable coordinator. Admission and consumption commit host metadata
 /// together with files/journal; dispatchers may observe only committed state.
 pub struct RuntimeService {
+    #[cfg(feature = "native-engine")]
+    pub(crate) entry_authority: Option<std::sync::Arc<dyn crate::RuntimeEntryAuthority>>,
     #[cfg(feature = "device")]
     pub(crate) receiver_action_driver:
         Option<std::sync::Arc<dyn crate::receiver_action_driver::ReceiverActionDriver>>,
@@ -427,6 +430,17 @@ pub struct RuntimeService {
     app_guest_fault: native_engine::AppGuestFault,
 }
 impl RuntimeService {
+    #[cfg(feature = "native-engine")]
+    pub(crate) fn entry_target(&self) -> Result<&str> {
+        self.state.runtime.manifest["id"]
+            .as_str()
+            .ok_or_else(|| "manifest id".into())
+    }
+
+    #[cfg(feature = "native-engine")]
+    pub(crate) fn can_bind_entry_authority(&self) -> bool {
+        self.entry_authority.is_none() && self.native.is_none() && !self.detached_execution
+    }
     #[cfg(all(test, feature = "native-engine", unix))]
     pub(crate) fn test_before_next_commit(&mut self, hook: impl FnOnce() + Send + 'static) {
         let mut hook = Some(hook);
@@ -1153,6 +1167,8 @@ impl RuntimeService {
             #[cfg(feature = "native-engine")]
             native: None,
             #[cfg(feature = "native-engine")]
+            entry_authority: None,
+            #[cfg(feature = "native-engine")]
             app_guest_fault: native_engine::AppGuestFault::default(),
         };
         let upgrading = legacy_version(&service.state.runtime.manifest["version"])
@@ -1297,6 +1313,19 @@ impl RuntimeService {
         context: &Value,
         single_wake: bool,
     ) -> Result<Option<(Value, Vec<Value>, ServiceState)>> {
+        #[cfg(feature = "native-engine")]
+        if self.entry_authority.is_some() {
+            return Err("current entry authority required".into());
+        }
+        self.begin_attempt_batch_current(context, single_wake, &|| Ok(()))
+    }
+
+    fn begin_attempt_batch_current(
+        &mut self,
+        context: &Value,
+        single_wake: bool,
+        recheck: &dyn Fn() -> Result<()>,
+    ) -> Result<Option<(Value, Vec<Value>, ServiceState)>> {
         self.guard_gateway_trace(&context["trace_id"])?;
         if context["boundary"].as_array().is_some_and(|changes| {
             changes
@@ -1314,10 +1343,11 @@ impl RuntimeService {
             return Ok(None);
         }
         if !single_wake {
-            self.queue_due_timers(
+            self.queue_due_timers_inner(
                 context["logical_time"]
                     .as_u64()
                     .ok_or("missing logical_time")?,
+                recheck,
             )?;
         }
         let max_events = context["budgets"]["max_events"]
@@ -1455,6 +1485,18 @@ impl RuntimeService {
     /// Atomically retain timer wake and shared source sequence before execution.
     /// A full router defers firing without discarding or reordering admitted input.
     pub fn queue_due_timers(&mut self, now: u64) -> Result<()> {
+        #[cfg(feature = "native-engine")]
+        if self.entry_authority.is_some() {
+            return Err("use queue_due_timers_current without service custody".into());
+        }
+        self.queue_due_timers_inner(now, &|| Ok(()))
+    }
+
+    pub(crate) fn queue_due_timers_inner(
+        &mut self,
+        now: u64,
+        recheck: &dyn Fn() -> Result<()>,
+    ) -> Result<()> {
         #[cfg(feature = "device")]
         let stepping = self.receiver_step_active();
         #[cfg(not(feature = "device"))]
@@ -1507,6 +1549,7 @@ impl RuntimeService {
                 staged.runtime.time = now;
                 staged.runtime.next_source_seq = next.runtime.next_source_seq;
             }
+            recheck()?;
             self.store.commit(
                 &serde_json::to_value(&next).map_err(|e| e.to_string())?,
                 None,
