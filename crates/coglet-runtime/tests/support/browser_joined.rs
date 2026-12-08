@@ -16,10 +16,16 @@ use coglet_hub::{
 };
 use coglet_runtime::{NativeEngine, RuntimeService, SurfaceBinding, SurfaceSession, cbor, digest};
 use coglet_types::browser_work::{BROWSER_PIN, BrowserBinding, INTENT_PIN, SUMMARY};
+#[path = "browser_adapter_completion.rs"]
+mod adapter_completion;
 #[path = "browser_joined_face.rs"]
 mod face;
 #[path = "browser_joined_faults.rs"]
 mod faults;
+#[path = "browser_local_controls.rs"]
+mod local_controls;
+#[path = "browser_store_window_controls.rs"]
+mod store_window_controls;
 const INTENT: &str = include_str!("../../../../spec/catalogs/intent.catalog.v2.json");
 const BROWSER: &str =
     include_str!("../../../../apps/softmax-mac/Resources/Catalogs/browser.catalog.v1.json");
@@ -548,6 +554,21 @@ async fn browser_local_work_router_tests() {
     }
 }
 
+/// Exact selected local pair's independent signed Store windows survive to the
+/// final writer guard. Transport callback is a fixture; physical gate is proved
+/// separately by browser_store_windows_checked_after_physical_wait.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+#[ignore = "requires qualified compiled Face/browser; Store final-time controls"]
+async fn browser_local_store_window_tests() {
+    for side in ["origin", "executor"] {
+        for bound in ["grant", "scope", "delegation"] {
+            run_compiled_browser_case(Some(&json!({"local":true,"with_face":true,
+                "phase":"store_final_window","side":side,"bound":bound})))
+            .await;
+        }
+    }
+}
+
 /// IntentWorkAdmissionTests: actual signed compiled artifact, negotiated full
 /// capabilities and independently withheld per-operation grants.
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
@@ -873,6 +894,7 @@ async fn run_compiled_browser_case(fault: Option<&Value>) {
         ..la.clone()
     };
     let (la, lb) = if local {
+        local_controls::pin_storage(&mut a, &path_a, &la.household, &wa, &wb, &registration);
         let (o, e) = a
             .work_browser_pin_local_pair(&la.household, &wa, &wb, &registration, &clock(110))
             .unwrap();
@@ -964,6 +986,7 @@ async fn run_compiled_browser_case(fault: Option<&Value>) {
         limits: PeeringLimits::default(),
     };
     if local {
+        local_controls::request_storage(&mut a, &path_a, &wa, id);
         let receipt = a.work_browser_local_admit(&wa, id, &clock(110)).unwrap();
         assert_eq!(receipt.state, "claimed");
         assert_eq!(
@@ -1625,6 +1648,29 @@ async fn run_compiled_browser_case(fault: Option<&Value>) {
             check_recovered_assignment(&mut env, id, &ack).await;
             return;
         }
+        if let Some(case) = fault.filter(|c| c["phase"] == "store_final_window") {
+            assert!(local);
+            let signer = if case["side"] == "origin" {
+                &owner_key
+            } else {
+                &env.coglet_key
+            };
+            store_window_controls::check(
+                case,
+                &path_b,
+                &wa,
+                &wb,
+                signer,
+                &mut b,
+                &mut service,
+                &registration,
+                &router,
+                &browser,
+                id,
+                &opened,
+            );
+            return;
+        }
         dispatch(
             &mut b,
             &wb,
@@ -1982,6 +2028,20 @@ async fn run_compiled_browser_case(fault: Option<&Value>) {
             &complete,
             200,
         );
+        if fault.is_some_and(|c| c["phase"] == "adapter_complete") {
+            adapter_completion::exercise(
+                &mut b,
+                &path_b,
+                &wb,
+                &mut service,
+                &registration,
+                &router,
+                &browser,
+                &complete,
+                fault.unwrap()["mode"].as_str().unwrap(),
+            );
+            return;
+        }
         if fault.is_some_and(|c| c["phase"] == "terminal_recheck") {
             let mut calls = 0;
             assert!(
@@ -2074,6 +2134,7 @@ async fn run_compiled_browser_case(fault: Option<&Value>) {
                         .map_err(|_| coglet_hub::Error::Denied)?,
                 ))
             };
+            local_controls::report_storage(&mut a, &path_a, &wa, id, || observe(&service));
             if fault.is_some_and(|c| c["local_control"] == "report_fence") {
                 let mut calls = 0;
                 assert!(
