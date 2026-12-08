@@ -38,10 +38,16 @@ pub(crate) struct ClockAnchor {
 pub struct RuntimeClockObservation {
     coglet: String,
     anchor: String,
+    instance: String,
     logical_us: u64,
     continuous_us: u64,
 }
 impl RuntimeClockObservation {
+    /// Native coordinator-open identity, never restored from the WAL. Equal
+    /// retained anchors across restart do not establish the original live run.
+    pub fn instance(&self) -> &str {
+        &self.instance
+    }
     pub fn coglet(&self) -> &str {
         &self.coglet
     }
@@ -299,6 +305,11 @@ impl RuntimeService {
                 .ok_or("missing runtime identity")?
                 .into(),
             anchor: crate::digest(&serde_json::to_vec(anchor).map_err(|e| e.to_string())?),
+            instance: self
+                .policy_instance
+                .as_ref()
+                .ok_or("runtime instance identity unavailable")?
+                .clone(),
             logical_us: logical,
             continuous_us: micros,
         })
@@ -435,6 +446,7 @@ mod tests {
         (dir, setup)
     }
     include!("clock_process_tests.rs");
+    include!("clock_watch_tests.rs");
     #[test]
     fn same_boot_wal_recovery_preserves_epoch_and_elapsed_time() {
         let (dir, setup) = fixture("same-boot");
@@ -555,6 +567,7 @@ mod tests {
         let again = recovered.supervised_clock_observation().unwrap();
         assert_eq!(again.anchor(), first.anchor());
         assert_eq!(again.coglet(), first.coglet());
+        assert_ne!(again.instance(), first.instance());
         assert!(again.logical_us() >= first.logical_us());
         assert_eq!(std::fs::read(&path).unwrap(), before);
         recovered.test_clock_sample = Some(std::sync::Arc::new(move || {
