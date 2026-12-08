@@ -145,6 +145,16 @@ The hub peering `drive` config pins
 The canonical socket parent must be owned mode 0700 and the socket mode 0600.
 Kernel peer credentials and this trusted-local UID provisioning authenticate
 both ends; mutually hostile processes sharing that UID are outside this boundary.
+The trusted-local recovery policy/request JSON and verifier frames have a shared
+32 MiB encoded ceiling (`MAX_WORK_RECOVERY_BYTES`), checked before reading or
+allocating the declared input. Full original signed-install bindings embed code
+and history, and can legitimately exceed the ordinary 1 MiB configuration/Work
+wire limit. Only the two offline recovery commands and private verifier use the
+larger finite ceiling; ordinary service/router configurations and Work transport
+retain their existing bounds. Owner/mode/no-follow checks, closed typed decoding,
+current authority, exact complete binding and the verifier's five-second absolute
+custody budget remain unchanged. Larger bindings fail closed, never truncate or
+replace original signed history with caller claims.
 The verifier checks authenticated managed-code history and exact effective grants,
 then verifies the complete immutable binding in the actual live original WAL.
 A fresh challenge and bounded five-second session retain the native coordinator
