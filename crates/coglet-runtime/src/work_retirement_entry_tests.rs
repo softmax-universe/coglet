@@ -1,5 +1,83 @@
 //! Coordinator/transport seam controls; MockEngine is not native Wasm proof.
 use super::*;
+use crate::SurfaceSession;
+
+#[test]
+fn original_work_barrier_skips_retired_publications_without_blocking_unrelated_dispatch() {
+    let mut f = Fixture::new();
+    f.service.retire_unentered_work(f.binding.clone()).unwrap();
+    f.service.managed_start().unwrap();
+    let owner = f.setup["manifest"]["id"].as_str().unwrap();
+    let surface = format!("surface:{}", "b".repeat(64));
+    let mut session = SurfaceSession::new(
+        crate::SurfaceBinding::new(surface.clone(), vec![owner.into()]).unwrap(),
+    );
+    for frame in [
+        json!({"type":"hello","body":{"surface":surface,"offer":{"versions":["0.1"]},"clock":100,"correlation_id":"1".repeat(32)}}),
+        json!({"type":"capabilities","body":{"revision":1,"clock":100,"entries":[
+            {"name":"speech.control","events":[],"reads":[],"actions":[],"exclusive":["audio.mic","audio.speaker"],"schemas":{}},
+            {"name":"speech.work","events":[],"reads":[],"actions":["speech.work_result"],"exclusive":[],"schemas":{"speech.work_result":"https://coglet.dev/spec/messages/speech.schema.json#/$defs/work-result"}}
+        ],"correlation_id":"2".repeat(32)}}),
+        json!({"type":"grants","body":{"epoch":1,"entries":[{"coglet":owner,"operations":["speech.work_result"],"resources":["audio.mic","audio.speaker"],"expires":1000000}],"correlation_id":"3".repeat(32)}}),
+    ] {
+        assert_eq!(session.send(&cbor(&frame).unwrap(), 100), 0);
+    }
+    for (i, capability, args) in [
+        (
+            4,
+            "intent.complete",
+            json!({"request":f.binding.request["request"]}),
+        ),
+        (
+            5,
+            "speech.work_result",
+            json!({"turn":f.binding.request["turn"],"call":f.binding.request["call"],"epoch":16,"status":"succeeded","value":{}}),
+        ),
+        (
+            6,
+            "speech.work_result",
+            json!({"turn":"7".repeat(32),"call":"8".repeat(32),"epoch":16,"status":"succeeded","value":{}}),
+        ),
+    ] {
+        let id = format!("{i:032x}");
+        let action = json!({"id":id,"coglet":owner,"capability":capability,"args":args,"deadline":10000,"correlation_id":id});
+        f.service
+            .state
+            .runtime
+            .pending_actions
+            .insert(id.clone(), action);
+        f.service
+            .state
+            .runtime
+            .ledger
+            .get_mut("actions")
+            .unwrap()
+            .insert(id.clone());
+        f.service.state.dispatch_order.push(id);
+    }
+    let before = std::fs::read(f.dir.path().join("state.wal")).unwrap();
+    for i in [4, 5] {
+        assert!(
+            f.service
+                .prepare_dispatch(&session, &format!("{i:032x}"), 100)
+                .unwrap_err()
+                .contains("publication retired")
+        );
+    }
+    assert_eq!(
+        before,
+        std::fs::read(f.dir.path().join("state.wal")).unwrap()
+    );
+    let (id, bytes) = f
+        .service
+        .next_dispatch(&session, &Default::default(), 100)
+        .unwrap()
+        .unwrap();
+    assert_eq!(id, format!("{:032x}", 6));
+    assert!(!bytes.is_empty());
+    assert_eq!(f.service.state.dispatches.len(), 1);
+    assert!(f.service.state.router.is_empty());
+}
 
 fn inbox_change(f: &Fixture, request: &str) -> Value {
     let mut event = f.event();

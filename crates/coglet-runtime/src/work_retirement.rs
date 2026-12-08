@@ -176,6 +176,19 @@ impl RuntimeService {
         Ok(())
     }
 
+    pub(super) fn work_publication_retired(state: &ServiceState, action: &Value) -> bool {
+        (action["capability"] == "intent.complete"
+            && action["args"]["request"]
+                .as_str()
+                .is_some_and(|r| state.work_retirements.contains_key(r)))
+            || (action["capability"] == "speech.work_result"
+                && state.work_retirements.values().any(|b| {
+                    ["turn", "call", "epoch"]
+                        .iter()
+                        .all(|f| action["args"][f] == b.request[f])
+                }))
+    }
+
     pub(super) fn check_work_event(state: &ServiceState, event: &Value) -> Result<()> {
         if event["kind"] == "intent.assign"
             && event["payload"]["request"]

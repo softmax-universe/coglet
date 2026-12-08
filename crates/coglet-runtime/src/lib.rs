@@ -16,7 +16,7 @@ mod device;
 #[cfg(feature = "device")]
 pub use device::{
     AdapterConfig, DeviceConfig, DeviceHandler, InstalledManifestAdmission, InstalledPatchBasis,
-    MAX_CODE_BYTES, ManageLimits, TargetPin, TrustedExtensionCatalogPin,
+    MAX_CODE_BYTES, ManageLimits, TargetPin, TrustedExtensionCatalogPin, WorkRetirementAdmission,
 };
 #[cfg(all(feature = "device", unix))]
 pub use device::{GatewayReadiness, ReadinessEndpoint, ReadinessProfile, ServingGuard};
