@@ -186,7 +186,7 @@ pub(crate) struct NativeEntryBinding {
     pub epoch: u64,
     live: std::sync::Arc<std::sync::atomic::AtomicBool>,
     gate: Option<std::sync::Arc<crate::OutputGate>>,
-    reconciliation: Option<(String, u64, u64)>,
+    reconciliation: Option<(Vec<String>, u64, u64)>,
     #[cfg(unix)]
     native_mcp: Option<std::sync::Arc<crate::native_mcp::NativeMcpAuthority>>,
 }
@@ -209,7 +209,9 @@ impl NativeEntryBinding {
         if self
             .reconciliation
             .as_ref()
-            .is_none_or(|(owner, start, until)| owner != coglet || now < *start || now >= *until)
+            .is_none_or(|(owners, start, until)| {
+                !owners.iter().any(|owner| owner == coglet) || now < *start || now >= *until
+            })
         {
             return Err("permission_denied".into());
         }
@@ -224,13 +226,11 @@ impl SurfaceSession {
             epoch: self.epoch,
             live: self.execution_live.clone(),
             gate: self.gate.clone(),
-            reconciliation: (!self.closed
-                && self.negotiated
-                && self.binding.permitted_coglets.len() == 1)
+            reconciliation: (!self.closed && self.negotiated)
                 .then(|| {
                     self.last_received.checked_add(3_000_000).map(|until| {
                         (
-                            self.binding.permitted_coglets[0].clone(),
+                            self.binding.permitted_coglets.clone(),
                             self.runtime_clock,
                             until,
                         )

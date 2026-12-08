@@ -238,7 +238,23 @@ impl InstalledBrowserProvider {
         let c = Call::current(self.calls.get(call))?;
         let service = Self::service(&self.handler, &self.owner)?;
         let service = service.lock().map_err(|_| "unavailable")?;
-        Ok(c.terminal_action(&service)?.is_some())
+        let Some(action) = c.terminal_action(&service)? else {
+            return Ok(false);
+        };
+        // A rejected success can remain pending until the next compiled wake.
+        // It is not readiness for the separately generated fixed public failure.
+        let denied = c.proof.as_ref().is_some_and(|proof| {
+            service
+                .state
+                .browser_custody
+                .denied_results
+                .contains_key(&proof.identity.request)
+        });
+        let args = &service.state.runtime.pending_actions[&action]["args"];
+        Ok(!denied
+            || (args["status"] == "failed"
+                && args["value"]
+                    == serde_json::json!({"code":"permission_denied","message":"work failed","retryable":false})))
     }
 
     /// Reserve ONLY the actual compiled Face's original pending terminal. The
