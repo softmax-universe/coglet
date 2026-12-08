@@ -41,8 +41,9 @@ enum Phase {
 }
 
 /// Sole owner of two attached intent sessions, one original browser channel,
-/// and one Store writer. Call `poll` on bounded blocking execution; no task is
-/// spawned. Errors retire the channel. A replacement owner must not redispatch
+/// and one Store writer. Call `poll` on bounded blocking execution; native wakes
+/// use one bounded worker while the sole control/cursor owner keeps polling.
+/// Errors retire the channel. A replacement owner must not redispatch
 /// an uncertain browser effect. Receiver reconciliation uses retained receipts.
 pub struct BrowserInstalledRouter {
     store: Store,
@@ -298,6 +299,10 @@ impl BrowserInstalledRouter {
         let result = self.poll_inner();
         if result.is_err() {
             self.retired = true;
+            // Revoke the original entry live bits before abandoning a worker.
+            // No join here: control/Stop must never wait for a blocked guest.
+            self.origin.close();
+            self.executor.close();
             self.browser.close();
         }
         result
@@ -349,8 +354,9 @@ impl BrowserInstalledRouter {
         match self.phase {
             Phase::OriginWake => {
                 self.boundary = "origin_wake";
-                self.origin.run_guest().map_err(|_| Error::Unavailable)?;
-                self.phase = Phase::OriginAction;
+                if self.origin.poll_guest().map_err(|_| Error::Unavailable)? {
+                    self.phase = Phase::OriginAction;
+                }
                 Ok(false)
             }
             Phase::OriginAction => {
@@ -365,8 +371,9 @@ impl BrowserInstalledRouter {
             }
             Phase::ExecutorWake => {
                 self.boundary = "executor_wake";
-                self.executor.run_guest().map_err(|_| Error::Unavailable)?;
-                self.phase = Phase::ExecutorCompletion;
+                if self.executor.poll_guest().map_err(|_| Error::Unavailable)? {
+                    self.phase = Phase::ExecutorCompletion;
+                }
                 Ok(false)
             }
             Phase::ExecutorCompletion => {
@@ -492,6 +499,47 @@ impl BrowserInstalledRouter {
             .map_err(|_| Error::Denied)?;
         self.requests.insert(request.to_owned(), Stage::Approved);
         Ok(())
+    }
+
+    /// Poll the exclusive original provider cursor under this router's selected
+    /// Store pair. No result payload, replacement connection or caller clock is
+    /// accepted. Runtime owners are locked before the sole Store writer; every
+    /// physical progress poll re-enters both current authorization windows.
+    #[cfg(feature = "browser-provider-native")]
+    pub fn poll_provider(
+        &mut self,
+        publication: &mut coglet_runtime::InstalledBrowserPublication<'_>,
+        cx: &mut std::task::Context<'_>,
+    ) -> Result<std::task::Poll<std::io::Result<bool>>> {
+        if self.retired || Instant::now() >= self.until {
+            publication.abort();
+            return Err(Error::Unavailable);
+        }
+        let binding = self.registration.binding();
+        let owner = &self.origin_witness;
+        let result = publication.poll_with_store_boundary(cx, |native| {
+            if native.owner() != owner.target
+                || native.executor() != self.executor_witness.target
+                || native.binding() != binding
+            {
+                return Err("permission_denied".into());
+            }
+            let original = native.request()?;
+            let ready = native.readiness()?;
+            let initial = native.sample()?;
+            self.store
+                .work_browser_poll_provider(
+                    owner,
+                    &original,
+                    native.owner_generation(),
+                    native.executor_generation(),
+                    &ready,
+                    initial,
+                    |check| native.poll(check),
+                )
+                .map_err(|e| e.to_string())?
+        });
+        result.map_err(|_| Error::Denied)
     }
 
     fn poll_effect(&mut self) -> Result<bool> {

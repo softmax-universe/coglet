@@ -52,6 +52,53 @@ this connection or install new grants; construct and negotiate a new session.
 Never expose it as a coglet/provider/hub operation. iOS suspension follows the same
 stop/revoke path; no background-execution promise is made.
 
+### Original native browser speech ingress (trusted local API)
+
+`NativeBrowserSpeechIngressOwner` composes the real `SurfaceSession` allocator,
+metadata-only association and settlement with a required
+`NativeBrowserOriginalControlChannel`. Create it with the observation token
+captured at original provider generation startup, never inside a late callback.
+`admitOriginalCall(turn:)` takes no arguments/result bytes: it drains SDK frames,
+requires recipient source-position acknowledgement **before** burning a slot,
+checks that injected callbacks did not move that position, then admits only via
+the original native owner and checks exact post-WAL source/grant/sequence/time/
+correlation/turn/call/owner/work-epoch/name metadata. No duplicate work event or
+provider send is emitted. `reconcileTerminal()` reads only that same original
+channel's known terminal metadata; nil is not success. Duplicate/foreign terminal
+metadata is fatal. A channel is claimable by one owner only, without reconnect.
+
+The channel constructor requires all four boundary closures; there is no default
+or send-only success implementation. They must retain the actual authenticated
+original runtime/provider incarnation. The local opaque incarnation object is a
+custody identity, **not authentication or a grant**. Barrier replies must come
+from actual recipient consumption of *all* preceding frames, including any frames
+previously drained outside the owner. Admission metadata must come directly from
+`InstalledBrowserProvider::admit_original_call`'s post-WAL
+`NativeBrowserSpeechWork`, not by echoing the reservation. The terminal closure
+must read retained native terminal custody, not infer it from a write or timeout.
+
+On any uncertainty, `invalidate()` synchronously invokes the channel's original
+runtime/provider publication fence before disconnecting Session. Session also
+invokes that fence before native backend teardown, speech-work epoch fences and
+barge publication; its inner `guarded` failure cannot disconnect before the
+original fence. Fence closures must synchronously stop native publication, may
+not reenter Session, queue a Task or drain/replay TLS. The host MUST still invoke
+`invalidate()` before lifecycle changes outside Session, including binding or
+capture replacement and external toolbar Stop. Owner abandonment fences and
+disconnects too. All calls remain serialized on one
+non-audio control owner, with finite channel waits and no held effect permit.
+
+**Missing integration:** this SDK does not implement the authenticated Rust
+control peer or add opcodes to RuntimeMCPControl. The installed host must supply
+actual source-position recipient acknowledgements, post-WAL metadata and native
+terminal/fence operations on its inherited original channel. The Rust TLS owner
+remains the sole final writer; Foundation send is ineligible. The new tests use
+the real SDK and a clearly scoped in-process recipient that decodes SDK frames
+and commits its own metadata file before replying. That fixture is not Rust WAL,
+provider authentication, enrolled browser execution or installed qualification.
+RuntimeHost's default refusal must remain closed until that join is qualified.
+No frozen Surface/provider wire shapes, grants or activation defaults change.
+
 ### AF_UNIX
 
 `SurfaceSocketListener(directory:runtimeUID:)` creates a NEW 0700 directory and

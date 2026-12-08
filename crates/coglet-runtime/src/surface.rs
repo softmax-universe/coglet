@@ -178,7 +178,69 @@ impl Drop for SurfaceSession {
             .store(false, std::sync::atomic::Ordering::SeqCst);
     }
 }
+/// Entry-only snapshot for a prepared native wake. No queues or writer cursors
+/// are cloned; the original session remains exclusively with the control owner.
+#[cfg(feature = "native-engine")]
+pub(crate) struct NativeEntryBinding {
+    pub surface: String,
+    pub epoch: u64,
+    live: std::sync::Arc<std::sync::atomic::AtomicBool>,
+    gate: Option<std::sync::Arc<crate::OutputGate>>,
+    reconciliation: Option<(Vec<String>, u64, u64)>,
+    #[cfg(unix)]
+    native_mcp: Option<std::sync::Arc<crate::native_mcp::NativeMcpAuthority>>,
+}
+#[cfg(feature = "native-engine")]
+impl NativeEntryBinding {
+    pub fn check_transport(&self) -> Result<()> {
+        if !self.live.load(std::sync::atomic::Ordering::SeqCst)
+            || self.gate.as_ref().is_some_and(|gate| !gate.is_open())
+        {
+            return Err("permission_denied".into());
+        }
+        #[cfg(unix)]
+        if let Some(authority) = &self.native_mcp {
+            authority.check_live()?;
+        }
+        Ok(())
+    }
+    pub fn check_reconciliation(&self, coglet: &str, now: u64) -> Result<()> {
+        self.check_transport()?;
+        if self
+            .reconciliation
+            .as_ref()
+            .is_none_or(|(owners, start, until)| {
+                !owners.iter().any(|owner| owner == coglet) || now < *start || now >= *until
+            })
+        {
+            return Err("permission_denied".into());
+        }
+        Ok(())
+    }
+}
 impl SurfaceSession {
+    #[cfg(feature = "native-engine")]
+    pub(crate) fn native_entry_binding(&self) -> NativeEntryBinding {
+        NativeEntryBinding {
+            surface: self.surface().into(),
+            epoch: self.epoch,
+            live: self.execution_live.clone(),
+            gate: self.gate.clone(),
+            reconciliation: (!self.closed && self.negotiated)
+                .then(|| {
+                    self.last_received.checked_add(3_000_000).map(|until| {
+                        (
+                            self.binding.permitted_coglets.clone(),
+                            self.runtime_clock,
+                            until,
+                        )
+                    })
+                })
+                .flatten(),
+            #[cfg(unix)]
+            native_mcp: self.native_mcp.clone(),
+        }
+    }
     #[cfg(test)]
     pub(crate) fn test_set_pump_hook(&mut self, hook: TestPumpHook) {
         self.test_pump_hook = Some(hook);

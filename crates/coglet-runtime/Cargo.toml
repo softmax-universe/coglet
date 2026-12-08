@@ -19,7 +19,7 @@ browser-provider-native = ["private-ownership-foundation", "dep:rustls", "dep:ru
 # constructors in production binaries (they are never called there).
 m1-tests = ["native-engine"]
 # Explicit fixture-only joined owner target; never enabled by app defaults.
-browser-installed-router-tests = ["native-engine", "browser-provider-native", "coglet-hub/private-ownership-foundation"]
+browser-installed-router-tests = ["native-engine", "browser-provider-native", "coglet-hub/browser-provider-native"]
 # Explicit opt-in for fault-injection C symbols; never enable in product builds.
 ffi-test-hooks = []
 # Explicit build-dependent smoke: requires COGLET_ECHO_SMOKE_WASM.

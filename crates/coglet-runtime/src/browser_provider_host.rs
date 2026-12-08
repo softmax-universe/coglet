@@ -14,6 +14,57 @@ use std::sync::{Arc, Mutex};
 use std::task::{Context, Poll};
 use std::time::Duration;
 
+/// Trusted-local final poll vocabulary. Only DeviceHandler constructs the
+/// implementation that owns the original runtime and native writer borrows.
+/// Metadata is not authority; Store must re-intersect it in its own writer.
+pub trait NativeBrowserProviderPoll {
+    fn owner(&self) -> &str;
+    fn executor(&self) -> &str;
+    fn owner_generation(&self) -> u64;
+    fn executor_generation(&self) -> u64;
+    fn request(&self) -> Result<Value>;
+    fn binding(&self) -> &crate::browser_work::BrowserBinding;
+    fn sample(&self) -> Result<(Option<u64>, u64, u64)>;
+    fn readiness(&self) -> Result<crate::browser_work::BrowserExecutionReadiness>;
+    fn poll(
+        &mut self,
+        check: &dyn Fn(Option<u64>, u64, u64) -> Result<()>,
+    ) -> Result<Poll<std::io::Result<bool>>>;
+}
+impl RuntimeService {
+    pub(crate) fn native_provider_store_request(&self, request: &str) -> Result<Value> {
+        self.state
+            .dispatches
+            .get(request)
+            .map(|d| d.intent["args"].clone())
+            .ok_or_else(|| "permission_denied".into())
+    }
+    pub(crate) fn native_provider_store_readiness(
+        &self,
+        identity: &crate::browser_work::BrowserProviderPollIdentity,
+    ) -> Result<crate::browser_work::BrowserExecutionReadiness> {
+        // A fixed public refusal needs no private execution consent; it still
+        // cannot replace the request's original retained registration.
+        let work = self
+            .state
+            .browser_custody
+            .work
+            .get(&identity.request)
+            .ok_or("permission_denied")?;
+        if work.request_digest != identity.request_digest
+            || work.correlation != identity.correlation
+            || work.registration.binding != identity.origin.binding
+        {
+            return Err("permission_denied".into());
+        }
+        Ok(crate::browser_work::BrowserExecutionReadiness {
+            pin: work.registration.clone(),
+            sampled_at: self.supervised_clock_mapping()?.0,
+            request: Some(identity.request.clone()),
+        })
+    }
+}
+
 /// IDs and original source-position metadata, returned only AFTER atomic WAL
 /// admission for the SDK's suspended ingress reservation acknowledgement. This
 /// copy is neither an opaque ingress receipt nor execution/disclosure authority;
@@ -232,6 +283,31 @@ impl InstalledBrowserProvider {
         Ok(&c.proof.as_ref().ok_or("unavailable")?.identity.destination)
     }
 
+    /// Metadata-only readiness for the original call. Does not reserve a result,
+    /// disclose its payload, acknowledge delivery or grant provider permission.
+    pub fn terminal_pending(&self, call: &str) -> Result<bool> {
+        let c = Call::current(self.calls.get(call))?;
+        let service = Self::service(&self.handler, &self.owner)?;
+        let service = service.lock().map_err(|_| "unavailable")?;
+        let Some(action) = c.terminal_action(&service)? else {
+            return Ok(false);
+        };
+        // A rejected success can remain pending until the next compiled wake.
+        // It is not readiness for the separately generated fixed public failure.
+        let denied = c.proof.as_ref().is_some_and(|proof| {
+            service
+                .state
+                .browser_custody
+                .denied_results
+                .contains_key(&proof.identity.request)
+        });
+        let args = &service.state.runtime.pending_actions[&action]["args"];
+        Ok(!denied
+            || (args["status"] == "failed"
+                && args["value"]
+                    == serde_json::json!({"code":"permission_denied","message":"work failed","retryable":false})))
+    }
+
     /// Reserve ONLY the actual compiled Face's original pending terminal. The
     /// result/report checks and independent disclosure remain in RuntimeService;
     /// this owner accepts no result payload and does not create a success.
@@ -338,13 +414,26 @@ impl InstalledBrowserPublication<'_> {
     pub fn wait_writable(&self, timeout: Duration) -> std::io::Result<bool> {
         self.writer.wait_writable(timeout)
     }
-    pub fn poll(&mut self, cx: &mut Context<'_>) -> Result<Poll<std::io::Result<bool>>> {
-        self.handler.poll_native_browser_provider_result(
+    /// No standalone installed poll: runtime authority alone cannot substitute
+    /// for the selected Store pair's current grant/ticket/catalog/cancel fence.
+    pub fn poll(&mut self, _cx: &mut Context<'_>) -> Result<Poll<std::io::Result<bool>>> {
+        self.abort();
+        Err("permission_denied: Store publication boundary required".into())
+    }
+    /// Trusted-local Store composition only. The callback must hold its sole
+    /// IMMEDIATE writer and both verified temporal windows through `poll.poll`.
+    pub fn poll_with_store_boundary(
+        &mut self,
+        cx: &mut Context<'_>,
+        apply: impl FnOnce(&mut dyn NativeBrowserProviderPoll) -> Result<Poll<std::io::Result<bool>>>,
+    ) -> Result<Poll<std::io::Result<bool>>> {
+        self.handler.with_native_browser_provider_poll(
             &self.work.owner,
             self.speech,
             &mut self.attempt,
             &mut self.writer,
             cx,
+            apply,
         )
     }
     pub fn abort(&mut self) {
