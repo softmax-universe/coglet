@@ -2,6 +2,8 @@
 //! inferred from a remote proof. Boot admission precedes daemon readiness.
 #[path = "device_adapters.rs"]
 mod device_adapters;
+#[path = "work_retirement_device.rs"]
+mod work_retirement_device;
 use crate::output_lease::OutputGate;
 use crate::policy_local::ProducerProfile;
 use crate::{ContractProfile, DurableStore, Result, RuntimeService, digest, validate};

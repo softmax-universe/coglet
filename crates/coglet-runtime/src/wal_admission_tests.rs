@@ -281,6 +281,7 @@ fn wal_admission_pending_original_flock_survives_owned_service_handoff() {
         Some(origin(&s)),
         &|| Ok(0),
         Some(store),
+        false,
     )
     .unwrap();
     assert!(observed.load(std::sync::atomic::Ordering::SeqCst));

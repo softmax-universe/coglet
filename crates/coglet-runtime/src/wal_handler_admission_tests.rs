@@ -1,6 +1,8 @@
 use super::*;
 use crate::execution::ReceiptScope;
 use std::io::Write;
+#[path = "work_retirement_admission_tests.rs"]
+mod work_retirement_admission_tests;
 
 const RAW: &str = include_str!("../examples/trusted-extension-catalog.json");
 fn setup() -> Value {

@@ -1,5 +1,7 @@
 //! Trusted-host component qualification, not deployed original-WAL recovery.
 use super::*;
+#[path = "work_retirement_entry_tests.rs"]
+mod entry_tests;
 
 struct Fixture {
     dir: tempfile::TempDir,

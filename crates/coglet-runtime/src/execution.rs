@@ -717,6 +717,29 @@ impl RuntimeService {
             policy,
             gate,
             Some(store),
+            false,
+        )
+    }
+
+    #[cfg(feature = "device")]
+    pub(crate) fn from_work_retirement_store(
+        path: &Path,
+        store: DurableStore,
+        setup: &Value,
+        queue_capacity: usize,
+        catalog: crate::TrustedExtensionCatalog,
+        policy: Option<GatewayOriginPin>,
+    ) -> Result<Self> {
+        Self::open_configured_store(
+            path,
+            setup,
+            queue_capacity,
+            catalog,
+            None,
+            policy,
+            &|| Ok(0),
+            Some(store),
+            true,
         )
     }
 
@@ -785,6 +808,7 @@ impl RuntimeService {
             gateway_origin,
             gate,
             None,
+            false,
         )
     }
     /// Existing-only read-only recovery for completed historical inspection.
@@ -803,6 +827,7 @@ impl RuntimeService {
             None,
             &|| Ok(0),
             Some(store),
+            false,
         )
     }
     #[allow(clippy::too_many_arguments)] // Retains the existing constructor policy and a pre-opened read-only WAL.
@@ -815,6 +840,7 @@ impl RuntimeService {
         gateway_origin: Option<GatewayOriginPin>,
         gate: &dyn Fn() -> Result<u64>,
         existing: Option<DurableStore>,
+        preserve_original: bool,
     ) -> Result<Self> {
         let catalog = std::sync::Arc::new(catalog);
         if crate::ContractProfile::from_setup(setup)? != catalog.contract_profile() {
@@ -1110,6 +1136,14 @@ impl RuntimeService {
         };
         let upgrading = legacy_version(&service.state.runtime.manifest["version"])
             && service.state.runtime.unresolved_attempt.is_none();
+        if preserve_original {
+            if fresh || normalized || upgrading {
+                return Err(
+                    "original Work WAL requires ordinary recovery; retirement refused".into(),
+                );
+            }
+            return Ok(service);
+        }
         if !fresh && let Some((identity, operation_id, scope)) = install {
             // This is lookup-only for an existing managed service. Identity,
             // caller scope and cross-method ID conflicts must refuse BEFORE
@@ -1277,7 +1311,6 @@ impl RuntimeService {
         if events.is_empty() {
             return Ok(None);
         }
-        Self::check_work_inputs(&self.state, &events, context)?;
         let mut next = self.state.clone();
         let mut inputs = context.clone();
         #[cfg(feature = "private-ownership-foundation")]
@@ -1294,6 +1327,7 @@ impl RuntimeService {
             );
             inputs["boundary"] = json!(changes);
         }
+        Self::check_work_inputs(&self.state, &events, &inputs)?;
         inputs["coglet"] = next.runtime.manifest["id"].clone();
         inputs["step"] = json!(next.runtime.step);
         inputs["previous"] = next.runtime.previous.clone();

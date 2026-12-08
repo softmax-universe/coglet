@@ -19,13 +19,31 @@ pub struct WorkRetirementBinding {
 /// Produced only from a committed barrier on a validated, exclusively owned
 /// native runtime. The borrow keeps that WAL owner alive through composition.
 /// Deliberately not Clone, Deserialize, Serialize or caller-constructible.
+/// Generic RuntimeService opens cannot mint an admitted native proof:
+/// ```compile_fail
+/// fn forge(s: &mut coglet_runtime::RuntimeService, b: coglet_runtime::WorkRetirementBinding) {
+///     s.retire_unentered_work(b).unwrap();
+/// }
+/// ```
 pub struct WorkRetirementReceipt<'a> {
     _owner: &'a RuntimeService,
     binding: &'a WorkRetirementBinding,
+    // Set only by DeviceHandler after authenticating its canonical managed WAL.
+    custodian: Option<(String, String)>,
 }
 impl WorkRetirementReceipt<'_> {
     pub fn binding(&self) -> &WorkRetirementBinding {
         self.binding
+    }
+    pub fn custodian(&self) -> Option<(&str, &str)> {
+        self.custodian
+            .as_ref()
+            .map(|(router, device)| (router.as_str(), device.as_str()))
+    }
+    #[cfg(feature = "device")]
+    pub(crate) fn admit(mut self, router: String, device: String) -> Self {
+        self.custodian = Some((router, device));
+        self
     }
 }
 
@@ -69,7 +87,8 @@ impl RuntimeService {
     /// cancellation, clock change, guest call or synthetic receipt is performed.
     /// Store MUST independently authorize the exact original binding under its
     /// writer/current Authority before calling and composing this operation.
-    pub fn retire_unentered_work(
+    #[cfg(feature = "device")]
+    pub(crate) fn retire_unentered_work(
         &mut self,
         binding: WorkRetirementBinding,
     ) -> Result<WorkRetirementReceipt<'_>> {
@@ -96,7 +115,11 @@ impl RuntimeService {
     }
 
     /// Positive proof of the retained barrier, never inferred from absence.
-    pub fn work_retirement_receipt(&self, request: &str) -> Result<WorkRetirementReceipt<'_>> {
+    #[cfg(feature = "device")]
+    pub(crate) fn work_retirement_receipt(
+        &self,
+        request: &str,
+    ) -> Result<WorkRetirementReceipt<'_>> {
         if !self.store.is_healthy() {
             return Err("Work barrier WAL requires recovery".into());
         }
@@ -109,9 +132,11 @@ impl RuntimeService {
         Ok(WorkRetirementReceipt {
             _owner: self,
             binding,
+            custodian: None,
         })
     }
 
+    #[cfg(feature = "device")]
     fn require_unentered_work_retirement(&self) -> Result<()> {
         #[cfg(feature = "native-engine")]
         if self.detached_execution {
@@ -127,6 +152,7 @@ impl RuntimeService {
             || self.state.runtime.unresolved_attempt.is_some()
             || self.state.runtime.sealed
             || !self.state.runtime.pending_actions.is_empty()
+            || !self.state.runtime.pending_llm.is_empty()
             || !self.state.runtime.inbox_wakes.is_empty()
             || !self.state.router.is_empty()
             || self.state.staged_boundary.is_some()
@@ -175,9 +201,6 @@ impl RuntimeService {
             Self::check_work_event(state, event)?;
         }
         let mut runtime = state.runtime.clone();
-        if let Some(staged) = &state.staged_boundary {
-            runtime = staged.runtime.clone();
-        }
         if let Some(changes) = inputs["boundary"].as_array() {
             runtime.apply_boundary_changes(changes)?;
         }
@@ -185,10 +208,19 @@ impl RuntimeService {
         {
             Self::check_work_event(state, &message["event"])?;
         }
+        // Staged state is already materialized. Inspect it independently,
+        // never apply the combined detached input boundary to it a second time.
+        if let Some(staged) = &state.staged_boundary {
+            for message in
+                crate::boundary::inbox_with_profile(&staged.runtime.files, state.contract_profile)?
+            {
+                Self::check_work_event(state, &message["event"])?;
+            }
+        }
         Ok(())
     }
 }
 
-#[cfg(test)]
+#[cfg(all(test, feature = "device"))]
 #[path = "work_retirement_tests.rs"]
 mod tests;

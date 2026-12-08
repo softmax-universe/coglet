@@ -429,6 +429,16 @@ impl RuntimeService {
         }) {
             return Err("permission_denied: original Work completion retired".into());
         }
+        if original.is_some_and(|a| {
+            a["capability"] == "speech.work_result"
+                && self.state.work_retirements.values().any(|b| {
+                    ["turn", "call", "epoch"]
+                        .iter()
+                        .all(|f| a["args"][f] == b.request[f])
+                })
+        }) {
+            return Err("permission_denied: original Work speech retired".into());
+        }
         if original.is_some_and(|action| {
             action["capability"] == "speech.work_result"
                 && self
