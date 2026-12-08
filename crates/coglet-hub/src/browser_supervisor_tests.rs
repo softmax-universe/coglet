@@ -20,6 +20,103 @@ fn executor() -> String {
 fn household() -> String {
     "1".repeat(32)
 }
+
+#[test]
+fn original_driver_keeps_pending_and_partial_publication_until_complete() {
+    let mut polls = 0;
+    let mut waits = 0;
+    finish_publication(
+        Instant::now() + Duration::from_secs(1),
+        || {
+            polls += 1;
+            Ok(match polls {
+                1 => Poll::Pending,
+                2 => Poll::Ready(Ok(false)),
+                3 => Poll::Ready(Ok(true)),
+                _ => panic!("completed cursor must never be polled again"),
+            })
+        },
+        |timeout| {
+            assert!(timeout <= Duration::from_millis(1));
+            waits += 1;
+            Ok(true)
+        },
+    )
+    .unwrap();
+    assert_eq!((polls, waits), (3, 2));
+}
+
+#[test]
+fn original_driver_rechecks_authority_after_pending_readiness() {
+    let mut polls = 0;
+    let mut waits = 0;
+    let result = finish_publication(
+        Instant::now() + Duration::from_secs(1),
+        || {
+            polls += 1;
+            if polls == 1 {
+                Ok(Poll::Pending)
+            } else {
+                Err(Error::Denied)
+            }
+        },
+        |_| {
+            waits += 1;
+            Ok(true)
+        },
+    );
+    assert!(matches!(result, Err(Error::Denied)));
+    assert_eq!((polls, waits), (2, 1));
+}
+
+#[test]
+fn original_driver_expiry_never_polls_or_acknowledges_a_cursor() {
+    assert!(matches!(
+        finish_publication(
+            Instant::now(),
+            || panic!("expired cursor must not write"),
+            |_| panic!("expired cursor must not wait")
+        ),
+        Err(Error::DeadlineExceeded)
+    ));
+}
+
+#[test]
+fn original_driver_write_and_readiness_failure_are_not_terminals() {
+    for write_failure in [true, false] {
+        let mut polls = 0;
+        let result = finish_publication(
+            Instant::now() + Duration::from_secs(1),
+            || {
+                polls += 1;
+                Ok(if write_failure {
+                    Poll::Ready(Err(std::io::Error::other("fixture write failure")))
+                } else {
+                    Poll::Pending
+                })
+            },
+            |_| Err(std::io::Error::other("fixture readiness failure")),
+        );
+        assert!(matches!(result, Err(Error::Unavailable)));
+        assert_eq!(polls, 1);
+    }
+}
+
+#[test]
+fn original_driver_does_not_renew_a_pending_publication_budget() {
+    let until = Instant::now() + Duration::from_millis(5);
+    let result = finish_publication(
+        until,
+        || Ok(Poll::Pending),
+        |timeout| {
+            std::thread::sleep(timeout);
+            Ok(false)
+        },
+    );
+    assert!(matches!(result, Err(Error::DeadlineExceeded)));
+    assert!(Instant::now() >= until);
+}
+
 fn begin(root: &std::path::Path, lock: &StateLock) -> Lifetime {
     Lifetime::begin(
         Store::open(root.join("kernel.db")).unwrap(),

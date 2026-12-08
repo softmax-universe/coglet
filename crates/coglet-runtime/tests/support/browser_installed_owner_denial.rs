@@ -4,7 +4,7 @@
 use super::*;
 use coglet_runtime::{RuntimeService, SurfaceBinding, SurfaceSession};
 #[path = "browser_installed_owner_peer.rs"]
-mod browser_peer;
+pub(super) mod browser_peer;
 
 fn send_speech(
     session: &mut SurfaceSession,
@@ -588,7 +588,7 @@ fn original_open_waiting(peer: &std::os::unix::net::UnixStream) -> bool {
     false
 }
 
-fn decode_provider_frames(mut wire: &[u8]) -> String {
+pub(super) fn decode_provider_frames(mut wire: &[u8]) -> String {
     let mut result = String::new();
     while !wire.is_empty() {
         assert!(wire.len() >= 6 && wire[0] == 0x81 && wire[1] & 0x80 != 0);

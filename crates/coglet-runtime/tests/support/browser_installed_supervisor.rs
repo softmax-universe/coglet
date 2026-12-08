@@ -5,6 +5,9 @@ use coglet_hub::browser_supervisor::{BrowserInstalledSupervisor, StopReason};
 use coglet_hub::operator::socket::StateLock;
 use coglet_runtime::{SurfaceBinding, SurfaceSession};
 
+#[path = "browser_supervisor_driver.rs"]
+mod driver;
+
 #[allow(clippy::too_many_arguments)]
 pub(super) async fn run(
     env: &Env,
@@ -17,6 +20,7 @@ pub(super) async fn run(
         coglet_runtime::NativeBrowserProviderConnection,
         provider_peer::Peer,
     ),
+    publish_terminal: Option<bool>,
 ) {
     let lock = StateLock::acquire(&env.root).unwrap();
     let path = env.root.join("authority.sqlite");
@@ -87,6 +91,22 @@ pub(super) async fn run(
         b"null",
         "startup cannot synthesize a completed call"
     );
+    if let Some(deny_disclosure) = publish_terminal {
+        driver::run(
+            env,
+            handler,
+            owner,
+            &origin,
+            browser_peer,
+            &mut supervisor,
+            &handle,
+            provider_peer,
+            deny_disclosure,
+        )
+        .await;
+        unsafe { (handle.release)(handle.context) };
+        return;
+    }
     assert!(
         !supervisor.poll().unwrap(),
         "idle installed guests do not invent work"

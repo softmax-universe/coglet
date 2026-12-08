@@ -1,6 +1,6 @@
 //! Opt-in installed startup/lifetime owner. This does not enable RuntimeHost.
 //! The embedding host still supplies authenticated native enrollment and its
-//! serialized typed actuator/provider driver. No process restart adopts a call,
+//! serialized typed actuator/original provider ingress. No process restart adopts a call,
 //! resumes an effect cursor, reconstructs speech consent or publishes old results.
 use crate::browser_installed_router::BrowserInstalledRouter;
 use crate::memory_boundary::Witness;
@@ -16,7 +16,37 @@ use coglet_runtime::{
 use rusqlite::{OptionalExtension, TransactionBehavior, params};
 use serde_json::json;
 use std::path::PathBuf;
+use std::task::{Context, Poll, Waker};
 use std::time::{Duration, Instant};
+
+// A final writer borrows the original connection. Never drop/reprepare it on
+// WouldBlock, nor hold the native control mutex indefinitely while waiting for
+// a slow provider. Exhaustion retires the lifetime, not a retryable send.
+const ORIGINAL_PUBLICATION_BUDGET: Duration = Duration::from_millis(100);
+
+fn finish_publication(
+    until: Instant,
+    mut poll: impl FnMut() -> Result<Poll<std::io::Result<bool>>>,
+    mut wait: impl FnMut(Duration) -> std::io::Result<bool>,
+) -> Result<()> {
+    loop {
+        if Instant::now() >= until {
+            return Err(Error::DeadlineExceeded);
+        }
+        match poll()? {
+            Poll::Ready(Ok(true)) => return Ok(()),
+            Poll::Ready(Err(_)) => return Err(Error::Unavailable),
+            Poll::Pending | Poll::Ready(Ok(false)) => {
+                let remaining = until
+                    .checked_duration_since(Instant::now())
+                    .ok_or(Error::DeadlineExceeded)?;
+                // Readiness is not permission: the next poll must re-enter
+                // current runtime owners and Store's original writer boundary.
+                wait(remaining.min(Duration::from_millis(1))).map_err(|_| Error::Unavailable)?;
+            }
+        }
+    }
+}
 
 /// Fixed local lifecycle reasons. No provider/browser payload is retained here.
 #[derive(Clone, Copy)]
@@ -252,18 +282,21 @@ impl BrowserInstalledSupervisor {
         self.peer.handoff().map_err(|_| Error::Denied)
     }
     pub fn poll(&mut self) -> Result<bool> {
-        if self.closed {
-            return Err(Error::Unavailable);
-        }
-        let result = self
-            .peer
-            .drive(|_, _| Ok(((), None)))
-            .map_err(|_| Error::Unavailable)
-            .and_then(|()| self.router.poll());
-        if result.is_err() {
-            self.retire(StopReason::DriverFailure)?;
-        }
-        result
+        self.drive_original(|provider, speech, router| {
+            let progressed = router.poll().map_err(|e| e.to_string())?;
+            // At most four original admissions can be live. Binding discovers
+            // ONLY the compiled Face's committed/prepared ordinary request.
+            for call in provider.pending_calls() {
+                if provider.bind_committed_request(&call)?.is_some()
+                    && provider.terminal_pending(&call)?
+                    && provider.terminal_disclosure_ready(&call)?
+                {
+                    let (published, receipt) = publish_terminal(provider, speech, router, &call)?;
+                    return Ok((progressed || published, receipt));
+                }
+            }
+            Ok((progressed, None))
+        })
     }
     /// Compose the embedding host's finite original-provider driver with THIS
     /// installed Store owner. It must retain any publication borrow/cursor across
@@ -291,6 +324,21 @@ impl BrowserInstalledSupervisor {
         }
         result
     }
+    /// Finite original-provider driver, not a payload/send-only callback. The
+    /// call must already be bound to an actual compiled Face request. False
+    /// means no compiled terminal exists yet, not successful publication.
+    ///
+    /// The embedding owner obtains independent disclosure consent before
+    /// selecting publication. Each physical write still checks both current
+    /// runtime owners and Store's sole IMMEDIATE writer. One opaque publication
+    /// survives Pending inside this bounded scope. On exhaustion/error Drop
+    /// destroys ciphertext before peer retirement; it is never re-prepared.
+    pub fn publish_original_terminal(&mut self, call: &str) -> Result<bool> {
+        self.drive_original(|provider, speech, router| {
+            publish_terminal(provider, speech, router, call)
+        })
+    }
+
     /// Call BEFORE native SDK/actuator teardown, ordinary cancellation or capture
     /// replacement. Durable failure is returned after the synchronous fence; a
     /// second call retries durability without reopening publication.
@@ -305,6 +353,32 @@ impl Drop for BrowserInstalledSupervisor {
     fn drop(&mut self) {
         let _ = self.retire(StopReason::Disconnect);
     }
+}
+
+fn publish_terminal(
+    provider: &mut InstalledBrowserProvider,
+    speech: &SurfaceSession,
+    router: &mut BrowserInstalledRouter,
+    call: &str,
+) -> coglet_runtime::Result<(bool, Option<NativeBrowserTerminalReceipt>)> {
+    let Some(publication) = provider.prepare_terminal(call, speech)? else {
+        return Ok((false, None));
+    };
+    let until = Instant::now() + ORIGINAL_PUBLICATION_BUDGET;
+    let mut cx = Context::from_waker(Waker::noop());
+    // Join synchronous poll/readiness borrows without relinquishing the
+    // original connection between physical polls. No permit survives a wait.
+    let publication = std::cell::RefCell::new(publication);
+    finish_publication(
+        until,
+        || router.poll_provider(&mut publication.borrow_mut(), &mut cx),
+        |timeout| publication.borrow().wait_writable(timeout),
+    )
+    .map_err(|_| "unavailable: original publication retired")?;
+    // `finished()` also includes abandonment. Only this nonconstructible token
+    // proves complete original final-writer custody.
+    let receipt = publication.into_inner().into_terminal_receipt()?;
+    Ok((true, Some(receipt)))
 }
 
 #[cfg(test)]
