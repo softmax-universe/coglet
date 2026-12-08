@@ -28,6 +28,9 @@ pub(super) struct Dispatch {
     pub(super) outcome: Option<Value>,
     #[serde(default)]
     pub(super) stopped: bool,
+    /// Native operator retirement, not an adapter outcome or a retention waiver.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub(super) retention_retired_at: Option<u64>,
 }
 impl Dispatch {
     #[cfg(feature = "device")]
@@ -43,6 +46,13 @@ impl Dispatch {
             return Err("unavailable: authenticated browser operation not successful".into());
         }
         Ok(&self.outcome.as_ref().unwrap()["result"])
+    }
+    fn retained_until(&self) -> u64 {
+        self.intent["deadline"]
+            .as_u64()
+            .unwrap_or(0)
+            .max(self.terminal_at.unwrap_or(0))
+            .saturating_add(86_400_000_000)
     }
     pub(super) fn operation(&self) -> &str {
         self.intent["capability"].as_str().unwrap_or_default()
@@ -69,6 +79,17 @@ impl Dispatch {
         catalog: &TrustedExtensionCatalog,
         incoming: bool,
     ) -> Result<()> {
+        if self.retention_retired_at.is_some_and(|at| {
+            !self.stopped
+                || at < self.prepared_at
+                || at
+                    < self.intent["deadline"]
+                        .as_u64()
+                        .unwrap_or(u64::MAX)
+                        .saturating_add(86_400_000_000)
+        }) {
+            return Err("invalid retained dispatch retirement".into());
+        }
         runtime.contract_profile.validate("action", &self.intent)?;
         validate("surface-id", &json!(self.surface))?;
         if self.intent["id"] != id
@@ -173,6 +194,9 @@ impl Dispatch {
         Ok(())
     }
 }
+#[path = "retention_restart.rs"]
+mod retention_restart;
+
 impl RuntimeService {
     /// A retained product dispatch is unavailable on a downgraded link; its
     /// stored bytes and identity stay untouched for a later 0.2 reconnect.
@@ -470,11 +494,7 @@ impl RuntimeService {
             )?;
             // Completed records may expire at the surface. Never silently retry
             // beyond even the minimum guaranteed retention window.
-            let retained_until = saved.intent["deadline"]
-                .as_u64()
-                .unwrap()
-                .max(saved.terminal_at.unwrap_or(0))
-                .saturating_add(86_400_000_000);
+            let retained_until = saved.retained_until();
             if now < saved.prepared_at || now >= retained_until {
                 return Err("dispatch requires explicit retention reconciliation".into());
             }
@@ -514,6 +534,7 @@ impl RuntimeService {
             accept: None,
             outcome: None,
             stopped: false,
+            retention_retired_at: None,
         };
         let mut next = self.state.clone();
         if let Some(work) = browser_work {

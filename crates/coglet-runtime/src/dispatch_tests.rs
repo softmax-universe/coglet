@@ -15,6 +15,7 @@ fn dispatch(id: &str, session: &str, epoch: u64, operation: &str) -> Dispatch {
         accept: Some(json!({"accepted":true})),
         outcome: Some(json!({"status":"succeeded"})),
         stopped: false,
+        retention_retired_at: None,
     }
 }
 #[test]
