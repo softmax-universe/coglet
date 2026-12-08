@@ -611,6 +611,107 @@ impl Store {
         }
         result
     }
+    /// Final provider publication boundary, entered ONLY from the opaque native
+    /// poll after locking the original origin, then executor. Unlike dispatch,
+    /// both Store items are terminal here; immutable receipts are not permits.
+    /// `poll` performs one nonblocking original-writer poll, invoking `check`
+    /// at every physical write/flush, including a later response.create frame.
+    /// NEVER call Authority or acquire runtime locks inside this callback: both
+    /// signed generations are re-intersected in this SAME IMMEDIATE transaction.
+    #[allow(clippy::too_many_arguments)]
+    pub fn work_browser_poll_provider<T>(
+        &mut self,
+        owner: &Witness,
+        original: &Value,
+        owner_generation: u64,
+        executor_generation: u64,
+        ready: &BrowserExecutionReadiness,
+        initial: (Option<u64>, u64, u64),
+        poll: impl FnOnce(&dyn Fn(Option<u64>, u64, u64) -> std::result::Result<(), String>) -> T,
+    ) -> Result<T> {
+        let tx = self
+            .db
+            .transaction_with_behavior(TransactionBehavior::Immediate)?;
+        let request = field(original, "request")?;
+        let (origin_item, origin_link) = guard_item(&tx, WorkRole::Origin, request)?;
+        let (executor_item, executor_link) = guard_item(&tx, WorkRole::Executor, request)?;
+        let (o, e) = browser_local::pair(&tx, &origin_link)?.ok_or(Error::Denied)?;
+        if origin_item.link != o.id()?
+            || executor_item.link != e.id()?
+            || executor_link.id()? != e.id()?
+            || origin_link.owner != owner.target
+            || original["owner"] != origin_link.owner
+            || original["executor"] != executor_link.executor
+            || origin_link.witness.delegation_generation != owner_generation
+            || executor_link.witness.delegation_generation != executor_generation
+            || ready.delegation_generation() != executor_generation
+            || origin_item.digest != digest(original)?
+            || executor_item.digest != origin_item.digest
+            || tuple(&skeleton(&origin_item)?)? != tuple(original)?
+            || tuple(&skeleton(&executor_item)?)? != tuple(original)?
+            || origin_item.cancel
+            || executor_item.cancel
+            || origin_item.state != "reported"
+            || executor_item.state != "terminal"
+            || origin_item.terminal.is_none()
+            || executor_item.terminal != origin_item.terminal
+        {
+            return Err(Error::Denied);
+        }
+        let (unix, origin_now, executor_now) = initial;
+        if origin_now >= origin_item.local_deadline
+            || executor_now >= executor_item.local_deadline
+            || executor_now < ready.sampled_at()
+        {
+            return Err(Error::DeadlineExceeded);
+        }
+        check_link_witness(&tx, &origin_link, Some(owner), unix)?;
+        check_link_witness(&tx, &executor_link, None, unix)?;
+        // Terminal compaction scrubbed item.body; revalidate the actual original
+        // request against BOTH selected current catalog bindings explicitly.
+        catalog::validate_opt(&tx, &origin_item.link, "intent.request", original)?;
+        catalog::validate_opt(&tx, &executor_item.link, "intent.request", original)?;
+        let sampled = WorkClock {
+            unix_s: unix,
+            logical_us: Some(ready.sampled_at()),
+        };
+        check_work_readiness(&tx, WorkRole::Origin, request, ready, &sampled)?;
+        check_work_readiness(&tx, WorkRole::Executor, request, ready, &sampled)?;
+        let report = origin_item.terminal.as_ref().ok_or(Error::Denied)?;
+        if report["status"] == "succeeded" {
+            check_joined(&tx, WorkRole::Origin, request, report)?;
+            check_joined(&tx, WorkRole::Executor, request, report)?;
+        }
+        let observed = std::cell::Cell::new((
+            unix.ok_or(Error::DeadlineExceeded)?,
+            origin_now,
+            executor_now,
+        ));
+        let refused = std::cell::Cell::new(false);
+        let result = {
+            // These borrowed windows retain BOTH exact grant/scope/ticket and
+            // signed-delegation intervals until the final syscall has returned.
+            let origin_window = check_witness_window(&tx, &o.witness, Some(owner), unix)?;
+            let executor_window = check_witness_window(&tx, &e.witness, None, unix)?;
+            let check = |unix: Option<u64>, origin: u64, executor: u64| {
+                check_provider_poll_clocks(
+                    &observed,
+                    &refused,
+                    (unix, origin, executor),
+                    (origin_item.local_deadline, executor_item.local_deadline),
+                    |u| {
+                        origin_window.check_at(Some(u)).is_ok()
+                            && executor_window.check_at(Some(u)).is_ok()
+                    },
+                )
+            };
+            poll(&check)
+        };
+        // Keep the observed floor even after Pending, callback denial or a
+        // physical error. COMMIT uncertainty must never authorize a new cursor.
+        crate::memory_boundary::clock(&tx, Some(observed.get().0))?;
+        commit_dispatch_boundary(tx, Ok(result))
+    }
     /// Trusted-local cancellation bridge: runtime publication is durably fenced
     /// before committing Store cancellation or returning for ordinary delivery.
     /// A Store commit failure leaves the stricter runtime fence in place.
@@ -746,6 +847,36 @@ impl Store {
     }
 }
 
+// Clock projection only: current-row SQL/signatures are verified by the two
+// transaction-borrowed windows above. Denial is sticky within one physical poll.
+fn check_provider_poll_clocks(
+    observed: &std::cell::Cell<(u64, u64, u64)>,
+    refused: &std::cell::Cell<bool>,
+    current: (Option<u64>, u64, u64),
+    deadlines: (u64, u64),
+    windows: impl FnOnce(u64) -> bool,
+) -> std::result::Result<(), String> {
+    let (old_unix, old_origin, old_executor) = observed.get();
+    let (unix, origin, executor) = current;
+    let valid = !refused.get()
+        && unix.is_some_and(|u| u >= old_unix && windows(u))
+        && origin >= old_origin
+        && executor >= old_executor
+        && origin < deadlines.0
+        && executor < deadlines.1;
+    observed.set((
+        unix.unwrap_or(old_unix).max(old_unix),
+        origin.max(old_origin),
+        executor.max(old_executor),
+    ));
+    if valid {
+        Ok(())
+    } else {
+        refused.set(true);
+        Err("permission_denied".into())
+    }
+}
+
 // Called only AFTER runtime/physical-writer custody has returned. Retain the
 // sampled authorization floor even for Pending and runtime errors: the external
 // boundary may already have reserved or written. SQL failure returns no permit
@@ -758,6 +889,51 @@ fn commit_dispatch_boundary<T>(tx: Transaction<'_>, result: Result<T>) -> Result
 #[cfg(test)]
 mod dispatch_clock_tests {
     use super::*;
+    #[test]
+    fn provider_clock_projection_checks_both_windows_and_both_runtime_epochs() {
+        use std::cell::Cell;
+        // Pure clock unit proof, not signed Store/native-provider qualification.
+        for (owner_bound, executor_bound) in [(200, 300), (300, 200)] {
+            let observed = Cell::new((100, 10, 20));
+            let refused = Cell::new(false);
+            let check = |u| {
+                check_provider_poll_clocks(&observed, &refused, (Some(u), 11, 21), (40, 50), |t| {
+                    t < owner_bound && t < executor_bound
+                })
+            };
+            assert!(check(199).is_ok());
+            assert!(check(200).is_err());
+            assert_eq!(observed.get(), (200, 11, 21));
+            assert!(check(199).is_err(), "expired window cannot be revived");
+        }
+        for current in [
+            (None, 11, 21),
+            (Some(99), 11, 21),
+            (Some(101), 9, 21),
+            (Some(101), 11, 19),
+            (Some(101), 40, 21),
+            (Some(101), 11, 50),
+        ] {
+            let observed = Cell::new((100, 10, 20));
+            let refused = Cell::new(false);
+            assert!(
+                check_provider_poll_clocks(&observed, &refused, current, (40, 50), |_| true)
+                    .is_err()
+            );
+            assert!(
+                check_provider_poll_clocks(
+                    &observed,
+                    &refused,
+                    (Some(102), 39, 49),
+                    (40, 50),
+                    |_| true
+                )
+                .is_err(),
+                "denial is sticky"
+            );
+            assert!(observed.get().0 >= 100);
+        }
+    }
     #[test]
     fn dispatch_commit_failure_never_returns_reserved_token() {
         let dir = tempfile::tempdir().unwrap();

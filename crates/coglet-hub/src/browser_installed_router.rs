@@ -501,6 +501,46 @@ impl BrowserInstalledRouter {
         Ok(())
     }
 
+    /// Poll the exclusive original provider cursor under this router's selected
+    /// Store pair. No result payload, replacement connection or caller clock is
+    /// accepted. Runtime owners are locked before the sole Store writer; every
+    /// physical progress poll re-enters both current authorization windows.
+    pub fn poll_provider(
+        &mut self,
+        publication: &mut coglet_runtime::InstalledBrowserPublication<'_>,
+        cx: &mut std::task::Context<'_>,
+    ) -> Result<std::task::Poll<std::io::Result<bool>>> {
+        if self.retired || Instant::now() >= self.until {
+            publication.abort();
+            return Err(Error::Unavailable);
+        }
+        let binding = self.registration.binding();
+        let owner = &self.origin_witness;
+        let result = publication.poll_with_store_boundary(cx, |native| {
+            if native.owner() != owner.target
+                || native.executor() != self.executor_witness.target
+                || native.binding() != binding
+            {
+                return Err("permission_denied".into());
+            }
+            let original = native.request()?;
+            let ready = native.readiness()?;
+            let initial = native.sample()?;
+            self.store
+                .work_browser_poll_provider(
+                    owner,
+                    &original,
+                    native.owner_generation(),
+                    native.executor_generation(),
+                    &ready,
+                    initial,
+                    |check| native.poll(check),
+                )
+                .map_err(|e| e.to_string())?
+        });
+        result.map_err(|_| Error::Denied)
+    }
+
     fn poll_effect(&mut self) -> Result<bool> {
         // Native guest wakes may queue public health after the earlier control
         // poll. Drain at most one original control frame BEFORE taking runtime

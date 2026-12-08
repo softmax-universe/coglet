@@ -440,10 +440,68 @@ pub(super) async fn drive_compiled_request(
             .unwrap()
             .expect("actual compiled terminal after report");
         provider_peer.start.send(false).unwrap();
+        if mode.starts_with("owner-provider-store-") || mode.starts_with("owner-provider-expiry-") {
+            let target = if mode.ends_with("origin") {
+                owner.to_owned()
+            } else {
+                format!("coglet:{}", key(175, 6).public())
+            };
+            let db = rusqlite::Connection::open(env.root.join("authority.sqlite")).unwrap();
+            if mode.starts_with("owner-provider-store-") {
+                // Remove Store scope only: signed delegation and runtime consent
+                // remain valid, so a runtime-only writer would leak the result.
+                assert_eq!(db.execute(
+                    "DELETE FROM proto_scopes WHERE peer=?1 AND target=?2 AND method='hub.start' AND actor=?3 AND ticket=?4",
+                    rusqlite::params![env.hub.id().to_string(), target, env.actor, env.ticket]
+                ).unwrap(), 1);
+            } else {
+                assert_eq!(db.execute(
+                    "UPDATE proto_scopes SET expires=?1 WHERE peer=?2 AND target=?3 AND method='hub.start' AND actor=?4 AND ticket=?5",
+                    rusqlite::params![(T0 + 100).to_string(), env.hub.id().to_string(), target, env.actor, env.ticket]
+                ).unwrap(), 1);
+                let clock = env.clock.clone();
+                // Sample 1 is Store admission, 2 the pre-write native gate, 3
+                // the real TLS syscall boundary. Advance only Unix time there.
+                let at = env.reads.load(Ordering::SeqCst) + 3;
+                *env.trap.lock().unwrap() = Some((
+                    at,
+                    Box::new(move || {
+                        clock.store(T0 + 100, Ordering::SeqCst);
+                    }),
+                ));
+            }
+            let mut cx = std::task::Context::from_waker(std::task::Waker::noop());
+            assert!(router.poll_provider(&mut publication, &mut cx).is_err());
+            if mode.starts_with("owner-provider-expiry-") {
+                assert!(
+                    env.trap.lock().unwrap().is_none(),
+                    "actual physical clock boundary reached"
+                );
+            }
+            assert!(
+                router.poll_provider(&mut publication, &mut cx).is_err(),
+                "original reservation cannot replay"
+            );
+            drop(publication);
+            host.close();
+            assert!(
+                provider_peer.done.join().unwrap().is_empty(),
+                "zero provider plaintext after Store fence"
+            );
+            assert!(
+                runtime
+                    .lock()
+                    .unwrap()
+                    .browser_report_receipt(approved_request.as_deref().unwrap())
+                    .is_ok(),
+                "local evidence retained"
+            );
+            return;
+        }
         let mut cx = std::task::Context::from_waker(std::task::Waker::noop());
         let deadline = std::time::Instant::now() + Duration::from_secs(5);
         loop {
-            match publication.poll(&mut cx).unwrap() {
+            match router.poll_provider(&mut publication, &mut cx).unwrap() {
                 std::task::Poll::Ready(Ok(true)) => break,
                 std::task::Poll::Ready(Err(error)) => panic!("original provider writer: {error}"),
                 _ => {
