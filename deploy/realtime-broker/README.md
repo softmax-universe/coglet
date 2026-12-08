@@ -42,8 +42,8 @@ The broker owner's existing executable and enrollment remain under that owner's
 custody; no new identity or copied credential is created.
 
 After independent review, green CI and merge, use the normal hub release owner
-to install `scripts/realtime_broker_bridge.py` root-owned mode 0755 at
-`/opt/coglet/bin/realtime-broker-bridge`; install these two root-owned units in
+to ensure `/home/ubuntu/.config/token-broker/sessions` exists (`install -d -m 0700 -o ubuntu -g ubuntu /home/ubuntu/.config/token-broker/sessions`, required by `ReadWritePaths=` so `token-broker`'s `O_RDWR` session-capability lock file works while `/home/ubuntu/.config/token-broker/token` and the rest of `/home/ubuntu` stay `ProtectHome=read-only`), install `scripts/realtime_broker_bridge.py` root-owned mode 0755 at
+`/opt/coglet/bin/realtime-broker-bridge`, and install these two root-owned units in
 `/etc/systemd/system/`. Verify with `systemd-analyze verify`, reload systemd and
 enable/start only `coglet-realtime-broker.socket`. Service startup is lazy and
 must not acquire keys before an authorized mint. Stopping both units revokes
