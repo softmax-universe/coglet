@@ -1,0 +1,37 @@
+    Checking tokio v1.54.1
+    Checking serde_json v1.0.154
+   Compiling coglet-runtime v0.1.0 (/Users/daveey/Library/Caches/hermes-worker/work/e939d40e-ed6b-4072-bd95-888e95ffa914/work/crates/coglet-runtime)
+   Compiling coglet-guest-macros v0.1.0 (/Users/daveey/Library/Caches/hermes-worker/work/e939d40e-ed6b-4072-bd95-888e95ffa914/work/sdk/guest-rust/macros)
+    Checking anyhow v1.0.105
+    Checking coglet-types v0.1.0 (/Users/daveey/Library/Caches/hermes-worker/work/e939d40e-ed6b-4072-bd95-888e95ffa914/work/crates/coglet-types)
+    Checking coglet-fs v0.1.0 (/Users/daveey/Library/Caches/hermes-worker/work/e939d40e-ed6b-4072-bd95-888e95ffa914/work/crates/coglet-fs)
+    Checking coglet-transform v0.1.0 (/Users/daveey/Library/Caches/hermes-worker/work/e939d40e-ed6b-4072-bd95-888e95ffa914/work/crates/coglet-transform)
+    Checking tokio-util v0.7.20
+    Checking tokio-rustls v0.26.6
+    Checking hyper v1.12.0
+    Checking tower v0.5.3
+    Checking n0-future v0.3.2
+    Checking tower-http v0.6.11
+    Checking hyper-util v0.1.21
+    Checking tokio-stream v0.1.19
+    Checking n0-watcher v1.0.1
+    Checking noq v1.5.0
+    Checking tokio-websockets v0.13.3
+    Checking netwatch v0.20.2
+    Checking hyper-rustls v0.27.10
+    Checking reqwest v0.13.5
+    Checking backon v1.6.0
+    Checking n0-dns-resolver v0.1.1
+    Checking iroh-dns v1.5.0
+    Checking iroh-relay v1.5.0
+    Checking iroh v1.5.0
+    Checking coglet-surface-rust v0.1.0 (/Users/daveey/Library/Caches/hermes-worker/work/e939d40e-ed6b-4072-bd95-888e95ffa914/work/sdk/surface-rust)
+    Checking coglet-db v0.1.0 (/Users/daveey/Library/Caches/hermes-worker/work/e939d40e-ed6b-4072-bd95-888e95ffa914/work/crates/coglet-db)
+    Checking coglet-guest-rust v0.1.0 (/Users/daveey/Library/Caches/hermes-worker/work/e939d40e-ed6b-4072-bd95-888e95ffa914/work/sdk/guest-rust)
+    Checking coglet-proto v0.1.0 (/Users/daveey/Library/Caches/hermes-worker/work/e939d40e-ed6b-4072-bd95-888e95ffa914/work/crates/coglet-proto)
+    Checking coglet-factory-host v0.1.0 (/Users/daveey/Library/Caches/hermes-worker/work/e939d40e-ed6b-4072-bd95-888e95ffa914/work/coglets/factory/host)
+    Checking coglet-llm v0.1.0 (/Users/daveey/Library/Caches/hermes-worker/work/e939d40e-ed6b-4072-bd95-888e95ffa914/work/crates/coglet-llm)
+    Checking coglet-hub v0.1.0 (/Users/daveey/Library/Caches/hermes-worker/work/e939d40e-ed6b-4072-bd95-888e95ffa914/work/crates/coglet-hub)
+    Checking coglet-trace v0.1.0 (/Users/daveey/Library/Caches/hermes-worker/work/e939d40e-ed6b-4072-bd95-888e95ffa914/work/crates/coglet-trace)
+    Checking coglet-mock v0.1.0 (/Users/daveey/Library/Caches/hermes-worker/work/e939d40e-ed6b-4072-bd95-888e95ffa914/work/crates/coglet-mock)
+    Finished `dev` profile [optimized] target(s) in 19.62s

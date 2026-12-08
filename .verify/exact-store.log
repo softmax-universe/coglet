@@ -1,0 +1,17 @@
+   Compiling coglet-runtime v0.1.0 (/Users/daveey/Library/Caches/hermes-worker/work/e939d40e-ed6b-4072-bd95-888e95ffa914/work/crates/coglet-runtime)
+   Compiling coglet-hub v0.1.0 (/Users/daveey/Library/Caches/hermes-worker/work/e939d40e-ed6b-4072-bd95-888e95ffa914/work/crates/coglet-hub)
+   Compiling coglet-mock v0.1.0 (/Users/daveey/Library/Caches/hermes-worker/work/e939d40e-ed6b-4072-bd95-888e95ffa914/work/crates/coglet-mock)
+    Finished `test` profile [optimized] target(s) in 50.88s
+     Running unittests src/lib.rs (target/debug/build/coglet-hub/de92a5074885f8cc/out/coglet_hub-de92a5074885f8cc)
+
+running 7 tests
+test browser_supervisor::tests::supervisor_process_loss_child ... ok
+test browser_supervisor::tests::supervisor_changed_pair_cannot_hide_retained_lifetime ... ok
+test browser_supervisor::tests::supervisor_retirement_is_atomic_and_retryable_after_audit_failure ... ok
+test browser_supervisor::tests::supervisor_first_boot_fences_preexisting_local_custody ... ok
+test browser_supervisor::tests::supervisor_same_process_and_foreign_root_refused ... ok
+test browser_supervisor::tests::supervisor_startup_recovery_rolls_back_and_never_wraps_generation ... ok
+test browser_supervisor::tests::supervisor_sigkill_starting_and_running_recover_unknown_without_replay ... ok
+
+test result: ok. 7 passed; 0 failed; 0 ignored; 0 measured; 199 filtered out; finished in 0.16s
+

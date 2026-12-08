@@ -1,0 +1,20 @@
+    Blocking waiting for file lock on build directory
+   Compiling coglet-runtime v0.1.0 (/Users/daveey/Library/Caches/hermes-worker/work/e939d40e-ed6b-4072-bd95-888e95ffa914/work/crates/coglet-runtime)
+    Finished `test` profile [optimized] target(s) in 22.85s
+     Running tests/browser_installed_owner.rs (target/debug/build/coglet-runtime/9ada3931f44029e7/out/browser_installed_owner-9ada3931f44029e7)
+
+running 1 test
+test device_harness::installed_browser::installed_owner::installed_supervisor_original_peer_startup_and_fence ... 
+thread 'device_harness::installed_browser::installed_owner::installed_supervisor_original_peer_startup_and_fence' (201138640) panicked at crates/coglet-runtime/tests/support/browser_installed_setup.rs:227:10:
+called `Result::unwrap()` on an `Err` value: "permission_denied: original browser channel already claimed"
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+FAILED
+
+failures:
+
+failures:
+    device_harness::installed_browser::installed_owner::installed_supervisor_original_peer_startup_and_fence
+
+test result: FAILED. 0 passed; 1 failed; 0 ignored; 0 measured; 36 filtered out; finished in 4.66s
+
+error: test failed, to rerun pass `-p coglet-runtime --test browser_installed_owner`

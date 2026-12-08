@@ -1,0 +1,5 @@
+   Compiling coglet-runtime v0.1.0 (/Users/daveey/Library/Caches/hermes-worker/work/e939d40e-ed6b-4072-bd95-888e95ffa914/work/crates/coglet-runtime)
+    Checking coglet-hub v0.1.0 (/Users/daveey/Library/Caches/hermes-worker/work/e939d40e-ed6b-4072-bd95-888e95ffa914/work/crates/coglet-hub)
+    Checking coglet-trace v0.1.0 (/Users/daveey/Library/Caches/hermes-worker/work/e939d40e-ed6b-4072-bd95-888e95ffa914/work/crates/coglet-trace)
+    Checking coglet-mock v0.1.0 (/Users/daveey/Library/Caches/hermes-worker/work/e939d40e-ed6b-4072-bd95-888e95ffa914/work/crates/coglet-mock)
+    Finished `dev` profile [optimized] target(s) in 10.77s

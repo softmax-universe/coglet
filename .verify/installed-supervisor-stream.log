@@ -1,0 +1,12 @@
+   Compiling coglet-runtime v0.1.0 (/Users/daveey/Library/Caches/hermes-worker/work/e939d40e-ed6b-4072-bd95-888e95ffa914/work/crates/coglet-runtime)
+   Compiling coglet-hub v0.1.0 (/Users/daveey/Library/Caches/hermes-worker/work/e939d40e-ed6b-4072-bd95-888e95ffa914/work/crates/coglet-hub)
+   Compiling coglet-trace v0.1.0 (/Users/daveey/Library/Caches/hermes-worker/work/e939d40e-ed6b-4072-bd95-888e95ffa914/work/crates/coglet-trace)
+   Compiling coglet-mock v0.1.0 (/Users/daveey/Library/Caches/hermes-worker/work/e939d40e-ed6b-4072-bd95-888e95ffa914/work/crates/coglet-mock)
+    Finished `test` profile [optimized] target(s) in 42.14s
+     Running tests/browser_installed_owner.rs (target/debug/build/coglet-runtime/9ada3931f44029e7/out/browser_installed_owner-9ada3931f44029e7)
+
+running 1 test
+test device_harness::installed_browser::installed_owner::installed_supervisor_original_peer_startup_and_fence ... ok
+
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 36 filtered out; finished in 6.12s
+
