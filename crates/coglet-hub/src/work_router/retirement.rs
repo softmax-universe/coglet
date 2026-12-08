@@ -1,0 +1,186 @@
+//! ADR-0053 trusted-local custody. Never execution completion or remote settlement.
+use super::*;
+use coglet_runtime::{DeviceHandler, WorkRetirementAdmission, WorkRetirementBinding};
+
+#[cfg(test)]
+#[path = "retirement_tests.rs"]
+mod tests;
+
+pub(super) fn initialize(db: &Connection) -> Result<()> {
+    db.execute_batch(
+        "CREATE TABLE IF NOT EXISTS work_router_retirements(
+            role TEXT NOT NULL CHECK(role='executor'), request TEXT NOT NULL,
+            binding TEXT NOT NULL, operator TEXT NOT NULL, reason TEXT NOT NULL,
+            PRIMARY KEY(role,request));
+         CREATE TRIGGER IF NOT EXISTS work_retirements_u BEFORE UPDATE ON work_router_retirements
+            BEGIN SELECT RAISE(ABORT,'immutable Work retirement'); END;
+         CREATE TRIGGER IF NOT EXISTS work_retirements_d BEFORE DELETE ON work_router_retirements
+            BEGIN SELECT RAISE(ABORT,'permanent Work retirement'); END;
+         CREATE TRIGGER IF NOT EXISTS work_retired_item_u BEFORE UPDATE ON work_router_items
+            WHEN EXISTS(SELECT 1 FROM work_router_retirements r WHERE r.role=OLD.role AND r.request=OLD.request)
+            BEGIN SELECT RAISE(ABORT,'retired Work custody'); END;
+         CREATE TRIGGER IF NOT EXISTS work_retired_msg_i BEFORE INSERT ON work_router_msgs
+            WHEN EXISTS(SELECT 1 FROM work_router_retirements r WHERE r.role=NEW.role AND r.request=NEW.request)
+            BEGIN SELECT RAISE(ABORT,'retired Work publication'); END;",
+    )?;
+    Ok(())
+}
+
+pub(super) fn contains(db: &Connection, role: WorkRole, request: &str) -> Result<bool> {
+    Ok(db.query_row(
+        "SELECT EXISTS(SELECT 1 FROM work_router_retirements WHERE role=?1 AND request=?2)",
+        params![role.as_str(), request],
+        |r| r.get(0),
+    )?)
+}
+
+fn authorize(
+    tx: &Transaction<'_>,
+    link: &WorkLink,
+    operator: &Witness,
+    unix_s: Option<u64>,
+) -> Result<()> {
+    let pin = WitnessPin::of(operator);
+    if link.role != WorkRole::Executor
+        || link.private.is_some()
+        || pin.method != "manage.write"
+        || pin.hub != link.witness.hub
+        || pin.device != link.witness.device
+        || pin.target != link.executor
+        || link.witness.target != link.executor
+        || pin == link.witness
+        || link.local_router != pin.hub
+    {
+        return Err(Error::Denied);
+    }
+    // Original consumer authority is mandatory, independent of the additional
+    // current administrative authority. No original execution deadline is renewed.
+    check_link_witness(tx, link, None, unix_s)?;
+    check_witness(tx, &pin, Some(operator), unix_s)?;
+    crate::peering::authorize_disclosure_in(
+        tx,
+        &inbound_pin(link, false),
+        &link.recv_actor,
+        link.recv_ticket.as_deref(),
+        None,
+        true,
+    )
+}
+
+fn retained_binding(
+    tx: &Transaction<'_>,
+    request: &str,
+    admission: &WorkRetirementAdmission,
+) -> Result<(WorkRetirementBinding, WorkLink)> {
+    let item = load_item(tx, WorkRole::Executor, request)?.ok_or(Error::Denied)?;
+    let link = load_link(tx, &item.link)?;
+    if item.state != "assigned"
+        || !item.attempted
+        || item.cancel
+        || item.terminal.is_some()
+        || item.remote_terminal
+        || link.private.is_some()
+        || link.role != WorkRole::Executor
+        || link.witness.digest()? != item.witness_digest
+        || link.id()? != item.link
+        || browser::contains(tx, WorkRole::Executor, request)?
+        || browser_local::pair(tx, &link)?.is_some()
+    {
+        return Err(Error::Denied);
+    }
+    let body = item.body.ok_or(Error::Denied)?;
+    catalog::validate_tuple(&body)?;
+    catalog::validate_opt(tx, &item.link, "intent.request", &body)?;
+    if field(&body, "request")? != request
+        || field(&body, "owner")? != link.owner
+        || field(&body, "executor")? != link.executor
+        || digest(&body)? != item.digest
+        || num(&body, "deadline")? != item.deadline
+        || item.deadline.checked_add_signed(link.clock_offset) != Some(item.local_deadline)
+    {
+        return Err(Error::Denied);
+    }
+    // Initial profile has no dispatched reports or transport ambiguities. They
+    // cannot be silently consumed by administrative retirement.
+    let messages: bool = tx.query_row(
+        "SELECT EXISTS(SELECT 1 FROM work_router_msgs WHERE role='executor' AND request=?1)",
+        [request],
+        |r| r.get(0),
+    )?;
+    if messages {
+        return Err(Error::Denied);
+    }
+    let binding = admission
+        .bind_original_work(
+            body,
+            serde_json::to_value(&link)?,
+            item.witness_digest,
+            item.local_deadline,
+        )
+        .map_err(|_| Error::Denied)?;
+    Ok((binding, link))
+}
+
+impl Store {
+    /// Offline trusted-local operator API, never registered as a guest/peer RPC.
+    /// `operator` is an explicit current manage.write Witness for this executor,
+    /// additional to the retained consumer. `admission` owns the authenticated
+    /// canonical native WAL. Caller must sample CURRENT Unix time, never infer a
+    /// new execution clock. The native barrier commits before immutable SQL.
+    /// Startup still refuses until its separate positive-proof join is installed.
+    pub fn work_router_retire_unknown(
+        &mut self,
+        request: &str,
+        operator: &Witness,
+        reason: &str,
+        handler: &DeviceHandler,
+        admission: &WorkRetirementAdmission,
+        mut unix_s: impl FnMut() -> Option<u64>,
+    ) -> Result<Value> {
+        if reason.is_empty() || reason.len() > 1024 || reason.chars().any(char::is_control) {
+            return Err(Error::Invalid);
+        }
+        let tx = self
+            .db
+            .transaction_with_behavior(TransactionBehavior::Immediate)?;
+        let (binding, link) = retained_binding(&tx, request, admission)?;
+        authorize(&tx, &link, operator, unix_s())?;
+        let op = serde_json::to_string(&WitnessPin::of(operator))?;
+        let serialized = serde_json::to_string(&binding)?;
+        let old: Option<(String, String, String)> = tx.query_row(
+            "SELECT binding,operator,reason FROM work_router_retirements WHERE role='executor' AND request=?1",
+            [request], |r| Ok((r.get(0)?,r.get(1)?,r.get(2)?)),
+        ).optional()?;
+        if old
+            .as_ref()
+            .is_some_and(|r| r != &(serialized.clone(), op.clone(), reason.to_owned()))
+        {
+            return Err(Error::Conflict(0));
+        }
+        handler.with_original_work_retirement(admission, &binding, true, |proof| {
+            // Preserve the Store error type, while the native callback retains
+            // WAL custody until after SQL commit (including fsync failures).
+            Ok((|| -> Result<Value> {
+                if proof.binding() != &binding
+                    || proof.custodian() != Some((link.witness.hub.as_str(), link.witness.device.as_str()))
+                { return Err(Error::Denied); }
+                authorize(&tx, &link, operator, unix_s())?;
+                if old.is_none() {
+                    let n = tx.execute(
+                        "INSERT INTO work_router_retirements(role,request,binding,operator,reason) VALUES('executor',?1,?2,?3,?4)",
+                        params![request,serialized,op,reason],
+                    )?;
+                    if n != 1 { return Err(Error::Unavailable); }
+                    audit(&tx, json!({"method":"work_router.retire_unknown","request":request,
+                        "binding_digest":digest(&serde_json::to_value(&binding)?)?,
+                        "operator":WitnessPin::of(operator),"reason":reason,
+                        "administrative_disposition":"retired_unknown",
+                        "execution_evidence":"unknown","remote_settlement":"not_established"}))?;
+                }
+                tx.commit()?;
+                Ok(json!({"request":request,"administrative_disposition":"retired_unknown",
+                    "execution_evidence":"unknown","remote_settlement":"not_established"}))
+            })())
+        }).map_err(|_| Error::Unavailable)?
+    }
+}

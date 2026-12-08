@@ -10,6 +10,22 @@ pub struct WorkRetirementAdmission {
     device: String,
 }
 
+impl WorkRetirementAdmission {
+    /// Compose Store-derived original Work custody with authenticated native
+    /// install custody. This is binding DATA, not proof or authorization. The
+    /// Store must recheck its original row and current authority under its writer.
+    pub fn bind_original_work(
+        &self,
+        request: Value,
+        link: Value,
+        witness_digest: String,
+        local_deadline: u64,
+    ) -> Result<WorkRetirementBinding> {
+        let service = self.service.lock().map_err(|_| "unavailable")?;
+        service.bind_original_work(request, link, witness_digest, local_deadline)
+    }
+}
+
 impl DeviceHandler {
     /// Open and authenticate without starting any recovery driver or guest.
     /// Artifact authentication precedes the caller's Store writer transaction;

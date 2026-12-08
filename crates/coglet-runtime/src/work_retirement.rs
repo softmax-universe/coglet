@@ -83,6 +83,33 @@ impl WorkRetirementBinding {
 }
 
 impl RuntimeService {
+    #[cfg(feature = "device")]
+    pub(crate) fn bind_original_work(
+        &self,
+        request: Value,
+        link: Value,
+        witness_digest: String,
+        local_deadline: u64,
+    ) -> Result<WorkRetirementBinding> {
+        let managed = self
+            .state
+            .managed
+            .as_ref()
+            .ok_or("unmanaged original Work WAL")?;
+        let binding = WorkRetirementBinding {
+            request_digest: digest(&cbor(&request)?),
+            link_digest: digest(&cbor(&link)?),
+            request,
+            link,
+            witness_digest,
+            local_deadline,
+            native_identity: managed.identity().clone(),
+            native_install_binding: managed.work_install_binding(),
+        };
+        binding.validate(&self.state, &self.catalog)?;
+        Ok(binding)
+    }
+
     /// Install only in a demonstrably unentered retained runtime. No clear,
     /// cancellation, clock change, guest call or synthetic receipt is performed.
     /// Store MUST independently authorize the exact original binding under its

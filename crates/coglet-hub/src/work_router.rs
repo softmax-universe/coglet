@@ -52,6 +52,7 @@ pub use browser::BrowserRequestPin;
 pub(crate) use browser::validate_peering_intent;
 pub use catalog::WorkCatalogBinding;
 mod memory_executor;
+mod retirement;
 pub use adapter::{
     ActOutcome, ActionRecord, AdapterEpoch, AdapterNow, MAX_ACTION_AHEAD_US, MAX_ACTIONS,
     MAX_ENVELOPE_BYTES, MAX_EPOCHS, MAX_SEQ_RESERVE, MAX_SURFACES,
@@ -332,6 +333,7 @@ pub(crate) fn initialize(db: &Connection) -> Result<()> {
     catalog::initialize(db)?;
     browser_delivery::initialize(db)?;
     browser_local::initialize(db)?;
+    retirement::initialize(db)?;
     Ok(())
 }
 
@@ -455,6 +457,9 @@ fn check_link_witness(
     catalog::check_authority(tx, link, now_unix)
 }
 fn guard_item(tx: &Transaction<'_>, role: WorkRole, request: &str) -> Result<(Item, WorkLink)> {
+    if retirement::contains(tx, role, request)? {
+        return Err(Error::Denied);
+    }
     let item = load_item(tx, role, request)?.ok_or(Error::Denied)?;
     let link = load_link(tx, &item.link)?;
     if link.role() != role || link.witness.digest()? != item.witness_digest {
@@ -735,6 +740,9 @@ impl Store {
                     .collect::<std::result::Result<_, _>>()?
             };
             for id in ids {
+                if retirement::contains(&tx, role, &id)? {
+                    continue;
+                }
                 let item = load_item(&tx, role, &id)?.ok_or(Error::Denied)?;
                 if now < item.local_deadline {
                     continue;
@@ -1919,6 +1927,14 @@ fn apply_inner(tx: &Transaction<'_>, s: &StagedItem) -> Result<Ingested> {
         }
     }
     let (link_id, link) = matched.ok_or(Error::Denied)?;
+    if retirement::contains(tx, role, &request)? {
+        audit(
+            tx,
+            json!({"method":"work_router.retired.ingest","request":request,
+            "capability":s.capability,"payload_digest":digest(&s.payload)?,"outcome":"audit_only"}),
+        )?;
+        return Ok(Ingested::Rejected);
+    }
     if browser_local::pair(tx, &link)?.is_some() {
         return Err(Error::Denied);
     }
