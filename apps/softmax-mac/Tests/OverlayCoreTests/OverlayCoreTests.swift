@@ -284,6 +284,53 @@ final class OverlayCoreTests: XCTestCase {
         XCTAssertEqual(adapter.currentOwner, "other-coglet")
     }
 
+    func testCanonicalCogletOwnerPreservesExactLeaseAndItemLimits() throws {
+        let adapter = makeFixture().adapter
+        let owner = "coglet:" + String(repeating: "a", count: 64)
+        let other = "coglet:" + String(repeating: "b", count: 64)
+        try adapter.acquireExclusiveResource(owner: owner)
+        try adapter.acquireExclusiveResource(owner: owner)
+        XCTAssertEqual(adapter.currentOwner, owner)
+        let point = try OverlayPointPayload(id: "acceptance-pointer", displayID: primaryDisplay.displayID,
+            xMilli: 2500, yMilli: 5000, durationMS: 1000)
+        try adapter.point(point, owner: owner)
+        XCTAssertEqual(adapter.liveItemCount, 1)
+        XCTAssertThrowsError(try adapter.acquireExclusiveResource(owner: other)) {
+            XCTAssertEqual(($0 as? OverlayError)?.wireCode, "conflict")
+        }
+        XCTAssertThrowsError(try adapter.point(point, owner: other)) {
+            XCTAssertEqual(($0 as? OverlayError)?.wireCode, "conflict")
+        }
+        XCTAssertThrowsError(try adapter.releaseExclusiveResource(owner: other)) {
+            XCTAssertEqual(($0 as? OverlayError)?.wireCode, "permission_denied")
+        }
+        XCTAssertEqual(adapter.currentOwner, owner)
+        XCTAssertEqual(adapter.liveItemCount, 1)
+        // A principal is not an overlay item ID: the wire's 64-character bound stays.
+        XCTAssertThrowsError(try OverlayPointPayload(id: owner, displayID: primaryDisplay.displayID,
+            xMilli: 2500, yMilli: 5000, durationMS: 1000))
+        try adapter.releaseExclusiveResource(owner: owner)
+        XCTAssertNil(adapter.currentOwner)
+        XCTAssertEqual(adapter.liveItemCount, 0)
+        // Implicit acquisition through mutating operations must use the same rule.
+        try adapter.point(point, owner: other)
+        XCTAssertEqual(adapter.currentOwner, other)
+    }
+
+    func testLongNonPrincipalOverlayOwnersRemainInvalid() throws {
+        for owner in ["", String(repeating: "a", count: 65),
+                      "coglet:" + String(repeating: "a", count: 63),
+                      "coglet:" + String(repeating: "a", count: 65),
+                      "coglet:" + String(repeating: "A", count: 64),
+                      "coglet:" + String(repeating: "g", count: 64)] {
+            let adapter = makeFixture().adapter
+            XCTAssertThrowsError(try adapter.acquireExclusiveResource(owner: owner), owner) {
+                XCTAssertEqual(($0 as? OverlayError)?.wireCode, "invalid_argument")
+            }
+            XCTAssertNil(adapter.currentOwner)
+        }
+    }
+
     // MARK: 2. Float-Free Milli-Coordinate (`0..10000`) & Wire Validation
 
     func testFloatFreeMilliCoordinateValidationRejectsOutOfRangeAndFloats() throws {

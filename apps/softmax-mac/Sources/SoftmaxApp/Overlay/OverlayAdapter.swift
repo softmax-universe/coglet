@@ -454,6 +454,17 @@ private struct StrictJSONParser {
 // MARK: - Strict Wire Validation Helpers
 
 public enum OverlayValidation {
+    /// Resource owners are native principals, not overlay wire item/action IDs.
+    /// Keep existing short local labels compatible, and admit the full canonical
+    /// coglet identity without truncating/hashing it or widening wire ID limits.
+    public static func validateOwner(_ value: String) throws {
+        if value.hasPrefix("coglet:"), value.utf8.count == 71,
+           value.utf8.dropFirst(7).allSatisfy({ (48...57).contains($0) || (97...102).contains($0) }) {
+            return
+        }
+        try validateID(value, field: "owner")
+    }
+
     public static func validateID(_ value: String, field: String) throws {
         guard !value.isEmpty, value.count <= OverlayLimits.maxIDLength else {
             throw OverlayError.invalidArgument("\(field) must be 1...64 characters")
@@ -838,7 +849,7 @@ public final class OverlayAdapter {
     /// Acquires the exclusive `display.overlay` lease for `owner`.
     /// Fails with `OverlayError.conflict` if another coglet currently owns `display.overlay`.
     public func acquireExclusiveResource(owner: String) throws {
-        try OverlayValidation.validateID(owner, field: "owner")
+        try OverlayValidation.validateOwner(owner)
         if let existing = activeOwner, existing != owner {
             throw OverlayError.conflict("\(OverlayLimits.exclusiveResourceName) is already owned by '\(existing)'")
         }
@@ -859,7 +870,7 @@ public final class OverlayAdapter {
     }
 
     func enforceOwnership(owner: String) throws {
-        try OverlayValidation.validateID(owner, field: "owner")
+        try OverlayValidation.validateOwner(owner)
         if let existing = activeOwner {
             guard existing == owner else {
                 throw OverlayError.conflict("\(OverlayLimits.exclusiveResourceName) is exclusively owned by '\(existing)'")
