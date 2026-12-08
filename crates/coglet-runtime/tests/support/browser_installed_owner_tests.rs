@@ -95,8 +95,7 @@ pub(super) async fn run_owner(
             .0
     };
     if mode == "owner-provider-swift" {
-        // Actual Swift SDK sends hello/capabilities/grants; no raw fixture
-        // frames or fabricated browser outcome enters this stream.
+        // The actual Swift SDK is the sole peer, without raw fixture frames.
         let until = std::time::Instant::now() + Duration::from_secs(10);
         let mut admitted = 0;
         while admitted < 3 {
@@ -238,6 +237,8 @@ pub(super) async fn run_owner(
                 pressure,
             )
             .await;
+        } else {
+            drop(pressure);
         }
         let stop_origin = matches!(mode, "owner-stop" | "owner-open-origin-stop");
         if stop_origin || matches!(mode, "owner-executor-stop" | "owner-open-executor-stop") {
@@ -272,9 +273,7 @@ pub(super) async fn run_owner(
     if mode == "owner-provider-swift" {
         return;
     }
-    // The idle poll can legitimately publish a public health frame. Verify
-    // complete frames, not a raw zero-byte assertion that confuses that control
-    // traffic with a browser effect. EOF must still follow on this SAME channel.
+    // Parse complete public control/effect frames through EOF on the SAME channel.
     let mut bytes = Vec::new();
     peer.read_to_end(&mut bytes).unwrap();
     let mut cursor = 0;
