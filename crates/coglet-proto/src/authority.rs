@@ -33,6 +33,8 @@ impl From<rusqlite::Error> for AuthorityError {
 }
 type Result<T> = std::result::Result<T, AuthorityError>;
 pub mod accepted_refs;
+mod peering;
+pub use peering::EnrollmentPin;
 mod browser_boundary;
 mod delegation;
 mod operator;

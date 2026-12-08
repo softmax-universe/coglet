@@ -1,4 +1,5 @@
 //! Device-side router session. Operator config only; never log private keys.
+mod home;
 use coglet_proto::{
     authority::Authority,
     transport::{ALPN, Role, Session},
@@ -19,6 +20,8 @@ use std::{
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
 struct FileConfig {
+    #[serde(default)]
+    home_peering: Option<home::Settings>,
     hub: String,
     device: String,
     identity_path: PathBuf,
@@ -59,11 +62,12 @@ pub fn run(path: &str) -> Result<(), String> {
 }
 
 async fn run_async(path: &Path) -> Result<(), String> {
+    let started = std::time::Instant::now();
     let bytes = fs::read(path).map_err(|e| e.to_string())?;
     let value: Value = serde_json::from_slice(&bytes).map_err(|e| e.to_string())?;
     // Serde's struct deserializer also accepts sequences. Trusted-local closed
     // configuration is JSON objects, not positional arrays.
-    if !value.is_object()
+    if !home_config_shape(&value)
         || value
             .get("adapter")
             .is_some_and(|a| !a.is_null() && !a.is_object())
@@ -76,6 +80,19 @@ async fn run_async(path: &Path) -> Result<(), String> {
     }
     // Keep the original parser stream: Value would erase duplicate pin fields.
     let config: FileConfig = serde_json::from_slice(&bytes).map_err(|e| e.to_string())?;
+    if config.home_peering.is_some()
+        && (!config.targets.is_empty()
+            || config.adapter.is_some()
+            || !config.adapters.is_empty()
+            || config.profile.is_some())
+    {
+        return Err("Home peering composition is enrollment-only".into());
+    }
+    let home_storage = config
+        .home_peering
+        .as_ref()
+        .map(|_| storage_available(&config.wal_root))
+        .transpose()?;
     let hub = config.hub.parse().map_err(|e| format!("{e}"))?;
     let device = config.device.parse().map_err(|e| format!("{e}"))?;
     let key = load_key(&config.identity_path)?;
@@ -83,6 +100,10 @@ async fn run_async(path: &Path) -> Result<(), String> {
         return Err("identity does not match pinned device".into());
     }
     let authority = Authority::open(&config.authority_path).map_err(|e| e.to_string())?;
+    if let Some(settings) = &config.home_peering {
+        settings.verify(&authority, device)?;
+    }
+    let home_authority = authority.clone();
     let handler = DeviceHandler::new_with_adapters(
         DeviceConfig {
             hub,
@@ -125,9 +146,13 @@ async fn run_async(path: &Path) -> Result<(), String> {
     // must not depend on router connectivity.
     producers.start()?;
     let readiness_worker = readiness.map(|endpoint| endpoint.start()).transpose()?;
+    let mut alpns = vec![ALPN.to_vec()];
+    if config.home_peering.is_some() {
+        alpns.push(coglet_proto::peering::PEERING_ALPN.to_vec());
+    }
     let endpoint = Endpoint::builder(presets::Minimal)
         .secret_key(key)
-        .alpns(vec![ALPN.to_vec()])
+        .alpns(alpns)
         .bind()
         .await
         .map_err(|e| e.to_string())?;
@@ -144,6 +169,23 @@ async fn run_async(path: &Path) -> Result<(), String> {
     let session =
         Session::new(connection, endpoint.id(), Role::Device).map_err(|e| e.to_string())?;
     enroll(&session, config.invite.as_deref()).await?;
+    if let Some(available_bytes) = home_storage {
+        let uptime = u64::try_from(started.elapsed().as_millis()).map_err(|_| "uptime overflow")?;
+        let reply = session
+            .request(json!({"method":"hub.health","target":null,
+            "correlation_id":hex::encode(&SecretKey::generate().to_bytes()[..16]),"timeout_ms":5000,
+            "params":{"device":device.to_string(),"uptime_ms":uptime,"queue_depth":0,
+                "available_bytes":available_bytes,"coglets":[]}}))
+            .await
+            .map_err(|_| "Home health transport failed")?;
+        if reply["type"] != "reply" || !reply["result"].is_object() {
+            return Err("Home health refused".into());
+        }
+        println!(
+            "{}",
+            json!({"home_health":"ok","device":device.to_string()})
+        );
+    }
     // Readiness is `unavailable` until this point and again once serve ends.
     let _serving = handler.begin_serving(&session)?;
     println!(
@@ -167,12 +209,48 @@ async fn run_async(path: &Path) -> Result<(), String> {
         }
     };
     let serve = session.serve(Arc::new(handler));
-    let result = tokio::select! { result = serve => result, () = relay => unreachable!() };
+    let peering = async {
+        match config.home_peering {
+            Some(settings) => settings.run(endpoint.clone(), home_authority).await,
+            None => std::future::pending().await,
+        }
+    };
+    let result = tokio::select! {
+        result = serve => result.map_err(|e| e.to_string()),
+        () = relay => unreachable!(),
+        result = peering => result.and(Err("Home peering ended".into())),
+    };
     // Serving ended: invalidate the sample BEFORE any potentially slow drain.
     drop(_serving);
     drop(readiness_worker);
     endpoint.close().await;
-    result.map_err(|e| e.to_string())
+    result
+}
+
+/// Explicit operator provisioning, never performed by ordinary service startup.
+pub fn pin_home(path: &str, revoke: bool) -> Result<(), String> {
+    let bytes = fs::read(path).map_err(|e| e.to_string())?;
+    if !home_config_shape(&serde_json::from_slice::<Value>(&bytes).map_err(|e| e.to_string())?) {
+        return Err("router configuration must be an object".into());
+    }
+    let config: FileConfig = serde_json::from_slice(&bytes).map_err(|e| e.to_string())?;
+    let key = load_key(&config.identity_path)?;
+    if key.public().to_string() != config.device {
+        return Err("identity mismatch".into());
+    }
+    let settings = config
+        .home_peering
+        .ok_or("Home peering settings required")?;
+    if settings.pin.local_router != format!("hub:{}", key.public()) {
+        return Err("local pin mismatch".into());
+    }
+    let authority = Authority::open(config.authority_path).map_err(|e| e.to_string())?;
+    if revoke {
+        authority.revoke_enrollment_pin(&settings.pin)
+    } else {
+        authority.pin_enrollment(&settings.pin)
+    }
+    .map_err(|e| e.to_string())
 }
 
 async fn enroll(session: &Session, invite: Option<&str>) -> Result<(), String> {
@@ -196,6 +274,27 @@ async fn enroll(session: &Session, invite: Option<&str>) -> Result<(), String> {
         return Err("enrollment hub binding mismatch".into());
     }
     Ok(())
+}
+
+fn home_config_shape(value: &Value) -> bool {
+    value.is_object()
+        && value
+            .get("home_peering")
+            .is_none_or(|home| home.is_object() && home.get("pin").is_some_and(Value::is_object))
+}
+
+fn storage_available(path: &Path) -> Result<u64, String> {
+    use std::os::unix::ffi::OsStrExt;
+    let path =
+        std::ffi::CString::new(path.as_os_str().as_bytes()).map_err(|_| "storage path invalid")?;
+    let mut value = std::mem::MaybeUninit::<libc::statvfs>::uninit();
+    // SAFETY: valid terminated path and writable statvfs output; read only on success.
+    if unsafe { libc::statvfs(path.as_ptr(), value.as_mut_ptr()) } != 0 {
+        return Err("storage observation unavailable".into());
+    }
+    let value = unsafe { value.assume_init() };
+    u64::try_from(u128::from(value.f_bavail) * u128::from(value.f_frsize))
+        .map_err(|_| "storage overflow".into())
 }
 
 fn load_key(path: &Path) -> Result<SecretKey, String> {
