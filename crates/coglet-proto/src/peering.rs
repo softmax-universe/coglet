@@ -7,6 +7,8 @@
 //! requires successful enrollment in BOTH directions on this connection.
 mod atomic;
 pub use atomic::AtomicRouteFence;
+mod binding;
+pub use binding::PeeringBinding;
 
 use crate::transport::TransportError;
 use crate::wire::{encode, profile, read_frame, write_frame};
@@ -308,6 +310,7 @@ impl PeeringSession {
 
     pub fn is_mutually_enrolled(&self) -> bool {
         !self.revoked.load(Ordering::Acquire)
+            && self.connection.close_reason().is_none()
             && self.inbound_enrolled.load(Ordering::Acquire)
             && self.outbound_enrolled.load(Ordering::Acquire)
     }
@@ -473,6 +476,7 @@ impl PeeringSession {
 
     /// Serve incoming `peer.enroll` and `peer.route` streams on this connection.
     pub async fn serve(self, handler: Arc<dyn PeeringHandler>) -> Result<(), TransportError> {
+        let _serving = binding::ServingBinding(self.clone());
         let mut tasks = tokio::task::JoinSet::new();
         loop {
             while tasks.try_join_next().is_some() {}

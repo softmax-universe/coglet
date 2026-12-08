@@ -54,6 +54,8 @@ fn peering_validator_matches_all_spec_fixture_cases() {
     }
 }
 
+include!("support/peering_binding.rs");
+
 struct MockPeerHandler {
     expected_household: String,
     expected_attending: String,
