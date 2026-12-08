@@ -1008,6 +1008,38 @@
     "valid": false
   },
   {
+    "name": "clock-invalid-anchor-aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\n",
+    "type": "peer-clock-sample",
+    "value": {
+      "method": "peer.clock_sample",
+      "correlation_id": "55555555555555555555555555555555",
+      "sender": "hub:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+      "receiver": "hub:bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+      "coglet": "coglet:cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc",
+      "anchor": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\n",
+      "instance": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+      "logical_us": 378159776747,
+      "continuous_us": 105118250710
+    },
+    "valid": false
+  },
+  {
+    "name": "clock-invalid-instance-bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb\n",
+    "type": "peer-clock-sample",
+    "value": {
+      "method": "peer.clock_sample",
+      "correlation_id": "55555555555555555555555555555555",
+      "sender": "hub:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+      "receiver": "hub:bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+      "coglet": "coglet:cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc",
+      "anchor": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+      "instance": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb\n",
+      "logical_us": 378159776747,
+      "continuous_us": 105118250710
+    },
+    "valid": false
+  },
+  {
     "name": "clock-invalid-logical_us--1",
     "type": "peer-clock-sample",
     "value": {

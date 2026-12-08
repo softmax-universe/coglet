@@ -37,8 +37,8 @@ def outputs():
                       correlation_id=ref('correlation-id'), sender=ref('hub-id'),
                       receiver=ref('hub-id'), coglet=ref('coglet-id'))
         if reply:
-            fields.update(anchor={'type': 'string', 'pattern': '^[0-9a-f]{64}$'},
-                          instance={'type': 'string', 'pattern': '^[0-9a-f]{64}$'},
+            fields.update(anchor={'type': 'string', 'minLength': 64, 'maxLength': 64, 'pattern': '^[0-9a-f]{64}$'},
+                          instance={'type': 'string', 'minLength': 64, 'maxLength': 64, 'pattern': '^[0-9a-f]{64}$'},
                           logical_us=ref('uint64'), continuous_us=ref('uint64'))
         record('peer-clock-sample' if reply else 'peer-clock', fields)
     defs['peering'] = {'oneOf': [local(n) for n in ('peer-enroll', 'peer-enrolled', 'peer-route', 'peer-accepted', 'peer-failure', 'peer-clock', 'peer-clock-sample')]}
@@ -85,6 +85,7 @@ def outputs():
                              ('deadline', -1), ('private', {}), ('ticket', None)]:
         add('route-invalid-'+field, 'peer-route', dict(private, **{field: bad_value}), False)
     for field, invalid in [('anchor', 'A'*64), ('instance', 'b'*63),
+                           ('anchor', 'a'*64+'\n'), ('instance', 'b'*64+'\n'),
                            ('logical_us', -1), ('continuous_us', None),
                            ('logical_us', True), ('continuous_us', '1')]:
         add('clock-invalid-'+field+'-'+str(invalid), 'peer-clock-sample',
