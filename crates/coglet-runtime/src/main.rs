@@ -289,6 +289,12 @@ fn main() {
                 std::process::exit(1);
             }
         }
+        [flag, path] if flag == "--pin-home-peer" || flag == "--revoke-home-peer" => {
+            if let Err(error) = router_service::pin_home(path, flag == "--revoke-home-peer") {
+                eprintln!("cogletd Home provisioning: {error}");
+                std::process::exit(1);
+            }
+        }
         [flag, path] if flag == "--router-service" => {
             if let Err(error) = router_service::run(path) {
                 eprintln!("cogletd router service: {error}");

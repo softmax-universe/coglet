@@ -383,13 +383,14 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
                 | "coglet-identity"
                 | "serve"
                 | "pin-work"
+                | "pin-peer"
                 | "retire-work"
                 | "authorize-work-retirement"
         )
         || (matches!(args[1].as_str(), "identity" | "coglet-identity") && args.len() != 3)
         || (matches!(
             args[1].as_str(),
-            "serve" | "pin-work" | "retire-work" | "authorize-work-retirement"
+            "serve" | "pin-work" | "pin-peer" | "retire-work" | "authorize-work-retirement"
         ) && args.len() != 4)
     {
         return Err(
@@ -443,6 +444,24 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
     if args[1] == "pin-work" {
         let pin: PinWorkConfig = read_private_json(Path::new(&args[3]), service_uid)?;
         println!("{}", pin_work(root, &key, service_uid, pin)?);
+        return Ok(());
+    }
+    if args[1] == "pin-peer" {
+        let pin: coglet_proto::authority::EnrollmentPin =
+            read_private_json(Path::new(&args[3]), service_uid)?;
+        if pin.local_router != format!("hub:{}", key.public()) {
+            return Err("local peer pin must match retained router identity".into());
+        }
+        Store::open(root.join("kernel.db"))?.peering_pin_link(&PeerLinkPin {
+            household: pin.household,
+            local_router: pin.local_router,
+            remote_router: pin.remote_router,
+            attending: pin.attending,
+        })?;
+        println!(
+            "{}",
+            json!({"peering_pin":"installed","grants_installed":false})
+        );
         return Ok(());
     }
     let state_lock = _state_lock;
