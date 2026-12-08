@@ -135,13 +135,21 @@ impl OperatorAuthority {
             .decision
             .set(decision)
             .map_err(|_| Error::Denied)?;
-        self.current()?;
-        crate::audit(
-            &tx,
-            serde_json::json!({"method":"local.optimizer.approval.attach","approval_ref":self.approval.decision().ok_or(Error::Denied)?.approval_ref}),
-        )?;
-        tx.commit()?;
-        Ok(())
+        let committed = (|| {
+            self.current()?;
+            crate::audit(
+                &tx,
+                serde_json::json!({"method":"local.optimizer.approval.attach","approval_ref":self.approval.decision().ok_or(Error::Denied)?.approval_ref}),
+            )?;
+            tx.commit()?;
+            Ok(())
+        })();
+        if committed.is_err() {
+            // Publication is irreversible; any failed audited attachment burns
+            // this live authority and ALL preissued qualifications permanently.
+            self.approval.deadline.store(0, Ordering::SeqCst);
+        }
+        committed
     }
     pub(super) fn check_proposal(&self, proposal: &Value) -> Result<()> {
         self.current()?;
