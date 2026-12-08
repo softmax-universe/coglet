@@ -22,6 +22,8 @@ pub struct BrowserRouterSession {
     sent: BTreeSet<String>,
     closed: bool,
     gate: Option<Arc<crate::OutputGate>>,
+    #[cfg(feature = "native-engine")]
+    wake: Option<std::thread::JoinHandle<Result<()>>>,
 }
 impl BrowserRouterSession {
     pub(crate) fn attach(
@@ -90,6 +92,8 @@ impl BrowserRouterSession {
             sent: BTreeSet::new(),
             closed: false,
             gate,
+            #[cfg(feature = "native-engine")]
+            wake: None,
         })
     }
     pub fn session(&self) -> &SurfaceSession {
@@ -155,6 +159,31 @@ impl BrowserRouterSession {
         {
             Err("unavailable: native engine not built".into())
         }
+    }
+    /// Poll one bounded native wake without transferring the original session,
+    /// output queue or cursor to the worker. The control owner must keep polling
+    /// its original links while false. Health never renews prepared authority.
+    pub fn poll_guest(&mut self) -> Result<bool> {
+        self.check_current()?;
+        #[cfg(feature = "native-engine")]
+        {
+            if let Some(wake) = &self.wake {
+                if !wake.is_finished() {
+                    return Ok(false);
+                }
+                self.wake
+                    .take()
+                    .unwrap()
+                    .join()
+                    .map_err(|_| "unavailable: native wake panicked")??;
+                return Ok(true);
+            }
+            let now = self.runtime()?.supervised_clock_mapping()?.0;
+            self.wake = RuntimeService::spawn_native(&self.service, &self.session, now)?;
+            Ok(self.wake.is_none())
+        }
+        #[cfg(not(feature = "native-engine"))]
+        Err("unavailable: native engine not built".into())
     }
     /// Select only an actual compiled Face intent action; never an arbitrary ID.
     pub fn next_act(&mut self) -> Result<Option<Value>> {

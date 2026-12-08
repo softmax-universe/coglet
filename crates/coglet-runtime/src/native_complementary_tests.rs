@@ -394,7 +394,16 @@ fn socket_retry_samples_fresh_clock_and_never_resends_after_frame_deadline() {
 fn prepared_native_entry_refresh_preserves_original_inactivity_bound_and_purge() {
     // Each branch reserves the actual Wasm engine before a health refresh or
     // disconnect. The shared production predicate runs at the real WAL fence.
-    for scenario in ["fresh", "expired-original", "purged"] {
+    for (asynchronous, scenario) in [
+        (false, "fresh"),
+        (false, "expired-original"),
+        (false, "purged"),
+        (true, "fresh"),
+        (true, "expired-original"),
+        (true, "purged"),
+        (true, "original-disconnect"),
+        (true, "original-drop"),
+    ] {
         let (_dir, service, mut expression, clock) = fixture_with_subscription(true);
         let mut observation = observation_session(&service);
         for (session, operations, resources) in [
@@ -433,8 +442,15 @@ fn prepared_native_entry_refresh_preserves_original_inactivity_bound_and_purge()
                 .unwrap();
         }));
         let worker = service.clone();
-        let scheduler =
-            std::thread::spawn(move || RuntimeService::run_native(&worker, &expression, 2_000_000));
+        let mut original = Some(expression);
+        let scheduler = if asynchronous {
+            RuntimeService::spawn_native(&service, original.as_ref().unwrap(), 2_000_000)
+                .unwrap()
+                .expect("actual prepared wake")
+        } else {
+            let expression = original.take().unwrap();
+            std::thread::spawn(move || RuntimeService::run_native(&worker, &expression, 2_000_000))
+        };
         prepared_rx
             .recv_timeout(std::time::Duration::from_secs(5))
             .unwrap();
@@ -443,6 +459,17 @@ fn prepared_native_entry_refresh_preserves_original_inactivity_bound_and_purge()
         let health = json!({"type":"health","body":{"state":"ready","clock":2_501_000,
             "pending":0,"correlation_id":"8".repeat(32)}});
         assert_eq!(observation.send(&cbor(&health).unwrap(), 2_500_000), 0);
+        if let Some(original) = &mut original {
+            assert_eq!(
+                original.send(&cbor(&health).unwrap(), 2_500_000),
+                0,
+                "original control remains writable while its native wake is held"
+            );
+            assert!(
+                !scheduler.is_finished(),
+                "health did not join or complete the guest"
+            );
+        }
         assert!(
             service
                 .lock()
@@ -452,7 +479,11 @@ fn prepared_native_entry_refresh_preserves_original_inactivity_bound_and_purge()
                 .is_some(),
             "refreshed leases outlive the original reservation"
         );
-        if scenario == "expired-original" {
+        if scenario == "original-disconnect" {
+            original.as_mut().unwrap().disconnect();
+        } else if scenario == "original-drop" {
+            drop(original.take());
+        } else if scenario == "expired-original" {
             clock.store(3_000_000, Ordering::SeqCst);
         } else if scenario == "purged" {
             observation.disconnect();

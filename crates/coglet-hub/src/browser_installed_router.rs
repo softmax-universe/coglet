@@ -41,8 +41,9 @@ enum Phase {
 }
 
 /// Sole owner of two attached intent sessions, one original browser channel,
-/// and one Store writer. Call `poll` on bounded blocking execution; no task is
-/// spawned. Errors retire the channel. A replacement owner must not redispatch
+/// and one Store writer. Call `poll` on bounded blocking execution; native wakes
+/// use one bounded worker while the sole control/cursor owner keeps polling.
+/// Errors retire the channel. A replacement owner must not redispatch
 /// an uncertain browser effect. Receiver reconciliation uses retained receipts.
 pub struct BrowserInstalledRouter {
     store: Store,
@@ -298,6 +299,10 @@ impl BrowserInstalledRouter {
         let result = self.poll_inner();
         if result.is_err() {
             self.retired = true;
+            // Revoke the original entry live bits before abandoning a worker.
+            // No join here: control/Stop must never wait for a blocked guest.
+            self.origin.close();
+            self.executor.close();
             self.browser.close();
         }
         result
@@ -349,8 +354,9 @@ impl BrowserInstalledRouter {
         match self.phase {
             Phase::OriginWake => {
                 self.boundary = "origin_wake";
-                self.origin.run_guest().map_err(|_| Error::Unavailable)?;
-                self.phase = Phase::OriginAction;
+                if self.origin.poll_guest().map_err(|_| Error::Unavailable)? {
+                    self.phase = Phase::OriginAction;
+                }
                 Ok(false)
             }
             Phase::OriginAction => {
@@ -365,8 +371,9 @@ impl BrowserInstalledRouter {
             }
             Phase::ExecutorWake => {
                 self.boundary = "executor_wake";
-                self.executor.run_guest().map_err(|_| Error::Unavailable)?;
-                self.phase = Phase::ExecutorCompletion;
+                if self.executor.poll_guest().map_err(|_| Error::Unavailable)? {
+                    self.phase = Phase::ExecutorCompletion;
+                }
                 Ok(false)
             }
             Phase::ExecutorCompletion => {

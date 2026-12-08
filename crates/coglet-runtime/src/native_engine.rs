@@ -495,6 +495,42 @@ impl crate::RuntimeService {
         session: &crate::SurfaceSession,
         now: u64,
     ) -> Result<()> {
+        if let Some(run) = Self::prepare_native(service, session, now)? {
+            run()?;
+        }
+        Ok(())
+    }
+
+    pub(crate) fn spawn_native(
+        service: &std::sync::Arc<std::sync::Mutex<Self>>,
+        session: &crate::SurfaceSession,
+        now: u64,
+    ) -> Result<Option<std::thread::JoinHandle<Result<()>>>> {
+        // Establish the worker BEFORE moving the engine out of coordinator
+        // custody. Thread exhaustion must not drop a prepared native engine or
+        // strand a detached reservation. The idle worker has no runtime locks.
+        type Wake = Box<dyn FnOnce() -> Result<()> + Send>;
+        let (send, receive) = std::sync::mpsc::sync_channel::<Wake>(1);
+        let worker = std::thread::Builder::new()
+            .name("browser-native-wake".into())
+            .spawn(move || match receive.recv() {
+                Ok(run) => run(),
+                Err(_) => Ok(()),
+            })
+            .map_err(|_| "unavailable: native wake spawn")?;
+        let Some(run) = Self::prepare_native(service, session, now)? else {
+            return Ok(None);
+        };
+        send.send(run)
+            .map_err(|_| "unavailable: native wake worker")?;
+        Ok(Some(worker))
+    }
+
+    fn prepare_native(
+        service: &std::sync::Arc<std::sync::Mutex<Self>>,
+        session: &crate::SurfaceSession,
+        now: u64,
+    ) -> Result<Option<Box<dyn FnOnce() -> Result<()> + Send>>> {
         let Some((run, config, mut engine, source_pins, authority_until)) = ({
             let mut locked = service.lock().map_err(|_| "runtime service poisoned")?;
             locked.check_app_guest_fault()?;
@@ -598,80 +634,84 @@ impl crate::RuntimeService {
                 }
             }
         }) else {
-            return Ok(());
+            return Ok(None);
         };
-        // Test-only barrier after production preparation, outside coordinator
-        // custody. It changes no inputs, grants, deadline or entry predicate.
-        #[cfg(test)]
-        {
-            let hook = service
-                .lock()
-                .map_err(|_| "runtime service poisoned")?
-                .test_native_prepared
-                .take();
-            if let Some(hook) = hook {
-                hook();
+        let binding = session.native_entry_binding();
+        let service = service.clone();
+        Ok(Some(Box::new(move || {
+            // Test-only barrier after production preparation, outside coordinator
+            // custody. It changes no inputs, grants, deadline or entry predicate.
+            #[cfg(test)]
+            {
+                let hook = service
+                    .lock()
+                    .map_err(|_| "runtime service poisoned")?
+                    .test_native_prepared
+                    .take();
+                if let Some(hook) = hook {
+                    hook();
+                }
             }
-        }
-        #[cfg(unix)]
-        let execute_at_entry =
-            (!run.native_mcp.is_empty()).then_some(NativeEngine::execute_at_entry as _);
-        #[cfg(not(unix))]
-        let execute_at_entry = None;
-        let result = Self::execute_detached_with_entry(
-            service,
-            run,
-            &mut engine,
-            &|fence| fence(),
-            &|locked, inputs| {
-                if locked.surface_epoch(session.surface()) != session.grant_epoch() {
-                    return Err("permission_denied".into());
-                }
-                let fresh = locked.supervised_now()?;
-                session
-                    .check_transport_authority()
-                    .map_err(|_| "permission_denied")?;
-                let Some(authority_until) = authority_until else {
-                    session
-                        .check_reconciliation_binding(
-                            inputs["coglet"].as_str().ok_or("manifest id")?,
-                            fresh,
-                        )
-                        .map_err(|_| "permission_denied")?;
-                    return if locked.negative_guest_read_wake()? {
-                        Ok(())
-                    } else {
-                        Err("permission_denied".into())
+            #[cfg(unix)]
+            let execute_at_entry =
+                (!run.native_mcp.is_empty()).then_some(NativeEngine::execute_at_entry as _);
+            #[cfg(not(unix))]
+            let execute_at_entry = None;
+            let result = Self::execute_detached_with_entry(
+                &service,
+                run,
+                &mut engine,
+                &|fence| fence(),
+                &|locked, inputs| {
+                    if locked.surface_epoch(&binding.surface) != binding.epoch {
+                        return Err("permission_denied".into());
+                    }
+                    let fresh = locked.supervised_now()?;
+                    binding.check_transport().map_err(|_| "permission_denied")?;
+                    let Some(authority_until) = authority_until else {
+                        binding
+                            .check_reconciliation(
+                                inputs["coglet"].as_str().ok_or("manifest id")?,
+                                fresh,
+                            )
+                            .map_err(|_| "permission_denied")?;
+                        return if locked.negative_guest_read_wake()? {
+                            Ok(())
+                        } else {
+                            Err("permission_denied".into())
+                        };
                     };
-                };
-                if !locked.native_execution_authorized(
-                    fresh,
-                    &inputs["grants"],
-                    &source_pins,
-                    authority_until,
-                )? {
-                    return Err("permission_denied".into());
-                }
-                Ok(())
-            },
-            execute_at_entry,
-        );
-        let mut locked = service.lock().map_err(|_| "runtime service poisoned")?;
-        locked.native = Some((config, engine));
-        locked.detached_execution = false;
-        // A pre-entry deadline or authority refusal leaves the batch available
-        // for the next pump on the same connection.
-        if result.as_ref().is_err_and(|e| {
-            matches!(
-                e.as_str(),
-                "permission_denied" | "detached attempt reservation changed" | PRE_ENTRY_DEADLINE
-            )
-        }) && locked.state.runtime.unresolved_attempt.is_none()
-        {
-            return Ok(());
-        }
-        result?;
-        locked.check_app_guest_fault()
+                    if !locked.native_execution_authorized(
+                        fresh,
+                        &inputs["grants"],
+                        &source_pins,
+                        authority_until,
+                    )? {
+                        return Err("permission_denied".into());
+                    }
+                    Ok(())
+                },
+                execute_at_entry,
+            );
+            let mut locked = service.lock().map_err(|_| "runtime service poisoned")?;
+            locked.native = Some((config, engine));
+            locked.detached_execution = false;
+            // A pre-entry deadline or authority refusal leaves the batch available
+            // for the next pump on the same connection.
+            if result.as_ref().is_err_and(|e| {
+                matches!(
+                    e.as_str(),
+                    "permission_denied"
+                        | "detached attempt reservation changed"
+                        | PRE_ENTRY_DEADLINE
+                )
+            }) && locked.state.runtime.unresolved_attempt.is_none()
+            {
+                return Ok(());
+            }
+            result?;
+            locked.check_app_guest_fault()
+        })))
     }
 
     /// Only the bundled app supervisor treats a guest trap as a terminal
