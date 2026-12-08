@@ -60,48 +60,6 @@ impl ApprovalState {
         self.decision.get()
     }
 }
-#[cfg(test)]
-mod tests {
-    use super::*;
-    #[test]
-    fn uncommitted_consent_never_exposes_live_deadline() {
-        let state = ApprovalState::new(None, 1000);
-        let decision = ApprovalDecision {
-            challenge: "original-live".into(),
-            scope: BuildScope {
-                coglet: "target".into(),
-                repo: "repo".into(),
-                candidate: "candidate".into(),
-                base: Some("base".into()),
-                policy_revision: "policy".into(),
-                wasm_sha256: "wasm".into(),
-                manifest_sha256: "manifest".into(),
-                r3_evidence_sha256: "evidence".into(),
-            },
-            caller: PromotionCaller {
-                actor: "human".into(),
-                ticket: None,
-            },
-            evaluation_sha256: "evaluation".into(),
-            proposal_sha256: "proposal".into(),
-            proposal_request_id: "request".into(),
-            approval_ref: "approval".into(),
-            epoch: 1,
-            expires_at_ms: 200,
-        };
-        state.deadline.fetch_min(200, Ordering::SeqCst);
-        state.decision.set(decision).unwrap();
-        assert_eq!(state.deadline(), 0, "audit/COMMIT pending or failed: deny");
-        state.committed.store(true, Ordering::SeqCst);
-        assert_eq!(
-            state.deadline(),
-            200,
-            "only the committed decision becomes live"
-        );
-        state.deadline.store(0, Ordering::SeqCst);
-        assert_eq!(state.deadline(), 0, "failure burn cannot be refreshed");
-    }
-}
 impl OperatorAuthority {
     /// Returns a statement for independent human inspection and signing, NOT
     /// consent. The unpredictable challenge belongs only to this live evaluation.
@@ -211,5 +169,47 @@ impl OperatorAuthority {
             return Err(Error::Denied);
         }
         Ok(())
+    }
+}
+#[cfg(test)]
+mod tests {
+    use super::*;
+    #[test]
+    fn uncommitted_consent_never_exposes_live_deadline() {
+        let state = ApprovalState::new(None, 1000);
+        let decision = ApprovalDecision {
+            challenge: "original-live".into(),
+            scope: BuildScope {
+                coglet: "target".into(),
+                repo: "repo".into(),
+                candidate: "candidate".into(),
+                base: Some("base".into()),
+                policy_revision: "policy".into(),
+                wasm_sha256: "wasm".into(),
+                manifest_sha256: "manifest".into(),
+                r3_evidence_sha256: "evidence".into(),
+            },
+            caller: PromotionCaller {
+                actor: "human".into(),
+                ticket: None,
+            },
+            evaluation_sha256: "evaluation".into(),
+            proposal_sha256: "proposal".into(),
+            proposal_request_id: "request".into(),
+            approval_ref: "approval".into(),
+            epoch: 1,
+            expires_at_ms: 200,
+        };
+        state.deadline.fetch_min(200, Ordering::SeqCst);
+        state.decision.set(decision).unwrap();
+        assert_eq!(state.deadline(), 0, "audit/COMMIT pending or failed: deny");
+        state.committed.store(true, Ordering::SeqCst);
+        assert_eq!(
+            state.deadline(),
+            200,
+            "only the committed decision becomes live"
+        );
+        state.deadline.store(0, Ordering::SeqCst);
+        assert_eq!(state.deadline(), 0, "failure burn cannot be refreshed");
     }
 }
