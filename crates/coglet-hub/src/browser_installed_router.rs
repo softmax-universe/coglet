@@ -24,6 +24,8 @@ const LEASE_US: u64 = 30_000_000;
 enum Stage {
     Admitted,
     AwaitingApproval,
+    #[cfg(feature = "browser-provider-native")]
+    Refused,
     Approved,
     Received,
     Complete,
@@ -60,6 +62,39 @@ pub struct BrowserInstalledRouter {
     boundary: &'static str,
     phase: Phase,
 }
+
+// Structural Store reconstruction only; the caller additionally retains the
+// exact current runtime/session/lifetime guards. This is NOT signed admission.
+#[cfg(feature = "browser-provider-native")]
+fn administrator_stored_action(
+    store: &Store,
+    owner: &str,
+    executor: &str,
+    request: &str,
+) -> Result<Value> {
+    let original = store
+        .work_adapter_action(owner, request)?
+        .ok_or(Error::Denied)?;
+    let action = &original.envelope["act"]["action"];
+    if !original.accepted
+        || original.capability != "intent.request"
+        || action["capability"] != "intent.request"
+        || action["coglet"] != owner
+        || action["id"] != request
+        || action["args"]["request"] != request
+        || action["args"]["owner"] != owner
+        || action["args"]["executor"] != executor
+        || action["args"]["kind"] != "do"
+        || action["args"]["app"] != "browser"
+    {
+        return Err(Error::Denied);
+    }
+    Ok(action.clone())
+}
+
+#[cfg(all(test, feature = "browser-provider-native"))]
+#[path = "browser_administrator_store_tests.rs"]
+mod administrator_tests;
 
 fn sample(runtime: &RuntimeService) -> Result<AdapterNow> {
     let logical = runtime
@@ -418,6 +453,8 @@ impl BrowserInstalledRouter {
                         Some((id.clone(), *stage))
                     }
                     Stage::AwaitingApproval | Stage::Received | Stage::Returned => None,
+                    #[cfg(feature = "browser-provider-native")]
+                    Stage::Refused => None,
                 });
                 drop(runtime);
                 let mut progressed = false;
@@ -440,6 +477,80 @@ impl BrowserInstalledRouter {
             .filter(|(_, stage)| matches!(stage, Stage::AwaitingApproval))
             .map(|(id, _)| id.clone())
             .collect()
+    }
+
+    /// Reconstruct only this lifetime's ordinary Store-admitted original. This
+    /// observation grants nothing; administrator IPC never supplies assignments.
+    #[cfg(feature = "browser-provider-native")]
+    pub(crate) fn administrator_original(&self, request: &str) -> Result<Value> {
+        if self.retired || Instant::now() >= self.until || !self.requests.contains_key(request) {
+            return Err(Error::Denied);
+        }
+        self.origin
+            .check_current()
+            .map_err(|_| Error::Unavailable)?;
+        self.executor
+            .check_current()
+            .map_err(|_| Error::Unavailable)?;
+        let action = administrator_stored_action(
+            &self.store,
+            &self.origin_witness.target,
+            &self.executor_witness.target,
+            request,
+        )?;
+        let service = self.origin.service();
+        let runtime = service.lock().map_err(|_| Error::Unavailable)?;
+        runtime
+            .check_browser_origin_work(
+                self.origin.session(),
+                request,
+                sample(&runtime)?
+                    .work
+                    .logical_us
+                    .ok_or(Error::DeadlineExceeded)?,
+            )
+            .map_err(|_| Error::Denied)?;
+        Ok(action.clone())
+    }
+
+    /// Explicit refusal must also suppress receipt reconciliation. It grants
+    /// nothing and does not synthesize a guest report. Existing entered custody
+    /// is fenced before this router can select another physical effect poll.
+    #[cfg(feature = "browser-provider-native")]
+    pub(crate) fn refuse_private_execution(&mut self, request: &str) -> Result<()> {
+        self.administrator_original(request)?;
+        if !matches!(self.requests.get(request), Some(Stage::AwaitingApproval)) {
+            return Err(Error::Denied);
+        }
+        let service = self.executor.service();
+        let mut runtime = service.lock().map_err(|_| Error::Unavailable)?;
+        if runtime.browser_assignment_receipt(request).is_ok() {
+            runtime
+                .fence_browser_work(request)
+                .map_err(|_| Error::Denied)?;
+        }
+        self.requests.insert(request.to_owned(), Stage::Refused);
+        Ok(())
+    }
+
+    /// Independent disclosure for the authenticated ORIGINAL provider destination.
+    /// Neither the IPC caller nor a Store row can nominate a replacement endpoint.
+    #[cfg(feature = "browser-provider-native")]
+    pub(crate) fn provision_original_disclosure(
+        &mut self,
+        request: &str,
+        destination: &coglet_runtime::browser_work::BrowserProviderDestination,
+    ) -> Result<()> {
+        self.administrator_original(request)?;
+        let service = self.origin.service();
+        let mut runtime = service.lock().map_err(|_| Error::Unavailable)?;
+        let time = sample(&runtime)?
+            .work
+            .logical_us
+            .ok_or(Error::DeadlineExceeded)?;
+        runtime
+            .provision_browser_provider_disclosure(request, destination, time)
+            .map_err(|_| Error::Denied)
     }
 
     /// Trusted-local administrator decision for ONE already admitted original
@@ -974,6 +1085,8 @@ impl BrowserInstalledRouter {
                 self.requests.insert(request.to_owned(), Stage::Returned);
             }
             Stage::Received | Stage::Returned => (),
+            #[cfg(feature = "browser-provider-native")]
+            Stage::Refused => (),
         }
         Ok(())
     }
