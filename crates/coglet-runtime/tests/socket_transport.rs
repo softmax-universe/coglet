@@ -59,10 +59,11 @@ fn oversize_zero_partial_header_partial_body_and_uid_mismatch_close() {
     }
     let (mut client, server) = UnixStream::pair().unwrap();
     let wrong_uid = unsafe { libc::geteuid() }.wrapping_add(1);
-    let thread = std::thread::spawn(move || serve(server, wrong_uid, binding()));
+    // Configure before the peer can close: Darwin rejects SO_RCVTIMEO after disconnect.
     client
         .set_read_timeout(Some(Duration::from_secs(1)))
         .unwrap();
+    let thread = std::thread::spawn(move || serve(server, wrong_uid, binding()));
     let mut byte = [0];
     assert_eq!(client.read(&mut byte).unwrap(), 0);
     assert!(thread.join().unwrap().is_err());
@@ -70,10 +71,10 @@ fn oversize_zero_partial_header_partial_body_and_uid_mismatch_close() {
 #[test]
 fn idle_socket_emits_heartbeats_without_incoming_frames_and_disconnects() {
     let (mut client, server) = UnixStream::pair().unwrap();
-    let thread = std::thread::spawn(move || serve(server, unsafe { libc::geteuid() }, binding()));
     client
         .set_read_timeout(Some(Duration::from_secs(4)))
         .unwrap();
+    let thread = std::thread::spawn(move || serve(server, unsafe { libc::geteuid() }, binding()));
     client.write_all(&frame()).unwrap();
     for expected in ["hello_reply", "health", "health"] {
         let mut header = [0; 4];
