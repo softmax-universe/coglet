@@ -28,6 +28,28 @@ The callback receives the exact successful ABI 1.2 payload
 `{id, ok, snapshot, value}` already durably published to that guest. It does not
 receive a second observation or a transformed/synthesized answer.
 
+## Additive exact camera-query association
+
+`RuntimeService::register_guest_camera_read_return(GuestCameraReadOrigin, boundary)`
+returns the existing `GuestReadReturnCancellation`. The origin has `coglet`,
+`surface`, `read_id`, `correlation_id`, `capability`, original `deadline`, `owner`,
+`source_epoch`, `camera_id` and `question`; it has NO `item_id`. It MUST match the
+original pending request on this same RuntimeService and source incarnation.
+Only `babybear.camera_answer` is admitted, with exactly the closed argument map
+`{camera_id, question, owner, source_epoch}`. Camera and owner are nonempty and
+at most 256 UTF-8 bytes each; question is nonempty and at most 4096 UTF-8 bytes;
+source_epoch is exactly 32 lowercase hexadecimal characters. No normalization,
+question omission, invented item identity or second observation is permitted.
+
+`GuestCameraReadReturnBoundary::with_authorized_consumer(origin, release)` has
+exactly the bounded synchronous authorization and final-release obligations below.
+It returns the SAME already-durable successful guest payload once, in process,
+not a history projection or new provider answer. All cancellation, capacity,
+uncertainty, final framework authority and deadline fences below apply unchanged.
+The framework grants no camera capture, provider access or disclosure authority;
+the product caller retains these obligations continuously through final release.
+The existing `GuestReadOrigin` and selected-query/FindMy API remain unchanged.
+
 ## Product authorization and final ordering
 
 `GuestReadReturnBoundary::with_authorized_consumer(origin, release)` is a

@@ -7,6 +7,8 @@ const SURFACE: &str = "surface:bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb
 const OP: &str = "fixture.observe";
 const URI: &str = "https://fixture.invalid/observe";
 
+#[path = "guest_camera_read_return_tests.rs"]
+mod camera_return;
 #[path = "guest_read_return_tests.rs"]
 mod originating_return;
 
