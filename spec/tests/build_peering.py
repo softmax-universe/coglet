@@ -37,8 +37,8 @@ def outputs():
                       correlation_id=ref('correlation-id'), sender=ref('hub-id'),
                       receiver=ref('hub-id'), coglet=ref('coglet-id'))
         if reply:
-            fields.update(anchor={'type': 'string', 'minLength': 64, 'maxLength': 64, 'pattern': '^[0-9a-f]{64}$'},
-                          instance={'type': 'string', 'minLength': 64, 'maxLength': 64, 'pattern': '^[0-9a-f]{64}$'},
+            fields.update(anchor={'type': 'string', 'minLength': 64, 'maxLength': 64, 'pattern': r'^[0-9a-f]{64}(?![\s\S])'},
+                          instance={'type': 'string', 'minLength': 64, 'maxLength': 64, 'pattern': r'^[0-9a-f]{64}(?![\s\S])'},
                           logical_us=ref('uint64'), continuous_us=ref('uint64'))
         record('peer-clock-sample' if reply else 'peer-clock', fields)
     defs['peering'] = {'oneOf': [local(n) for n in ('peer-enroll', 'peer-enrolled', 'peer-route', 'peer-accepted', 'peer-failure', 'peer-clock', 'peer-clock-sample')]}
