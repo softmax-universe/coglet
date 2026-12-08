@@ -5,6 +5,7 @@ pub mod browser_work;
 mod generated;
 pub mod sealed;
 pub mod staged_read;
+pub mod work_clock;
 pub use generated::*;
 
 pub use ciborium::Value;
