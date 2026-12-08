@@ -58,17 +58,18 @@ def main():
          "native-engine,device", "--lib",
          "compiled_browser_guest_reads_large_inbox_and_seeks_later_receipt",
          "--", "--ignored", "--nocapture"], env=env)
-    if sys.platform == "linux":
+    if sys.platform in ("linux", "darwin"):
         run(["cargo", "test", "--locked", "-p", "coglet-runtime", "--features",
              "native-engine,private-ownership-foundation", "--lib",
              "compiled_face_first_request_held_detached_", "--", "--ignored",
              "--nocapture", "--test-threads=1"], env=env)
         run(["cargo", "test", "--locked", "-p", "coglet-runtime", "--features",
-             "native-engine,private-ownership-foundation", "--test", "device_lifecycle",
+             "native-engine,private-ownership-foundation", "--test",
+             "browser_native_custody" if sys.platform == "darwin" else "device_lifecycle",
              "browser_", "--", "--ignored",
-             "--nocapture"], env=env)
+             "--nocapture", "--test-threads=1"], env=env)
     else:
-        print("signed local Store/runtime composition is Linux-only; not executed", flush=True)
+        print("signed local Store/runtime composition requires Linux or macOS; not executed", flush=True)
 
 
 if __name__ == "__main__":

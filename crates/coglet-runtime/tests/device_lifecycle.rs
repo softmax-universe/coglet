@@ -11,33 +11,44 @@
 //! tests prove start fails closed (no mock fallback); with it they prove
 //! start -> running -> stop. A separate native test explicitly invokes the installed
 //! guest through the handler's shared RuntimeService (not an adapter socket).
-#![cfg(target_os = "linux")]
+#![cfg(any(target_os = "linux", target_os = "macos"))]
+// macOS includes this module only as the shared signed-install harness; all
+// lifecycle/fault-injection tests remain Linux-only.
+#![cfg_attr(target_os = "macos", allow(dead_code, unused_imports, unused_macros))]
 
 #[path = "support/browser_joined.rs"]
 mod browser_joined;
+#[cfg(target_os = "linux")]
 #[path = "support/browser_registration.rs"]
 mod browser_registration;
 // Keep the finite composition positives in the existing required native Linux
 // lifecycle CI invocation. The standalone target also executes on macOS (the outer
 // Linux gate here is NOT credited as Apple execution).
-#[cfg(feature = "native-engine")]
+#[cfg(all(target_os = "linux", feature = "native-engine"))]
 #[path = "multi_adapter_daemon.rs"]
 mod multi_adapter_daemon;
 
 #[path = "support/incoming_action_listener.rs"]
 mod incoming_listener;
+#[cfg(target_os = "linux")]
 #[path = "support/installed_basis.rs"]
 mod installed_basis;
+#[cfg(target_os = "linux")]
 #[path = "support/patch_receipt_custody.rs"]
 mod patch_receipt_custody;
+#[cfg(target_os = "linux")]
 #[path = "support/device_receiver.rs"]
 mod receiver_tests;
+#[cfg(target_os = "linux")]
 #[path = "support/retired_receipt.rs"]
 mod retired_receipt;
+#[cfg(target_os = "linux")]
 #[path = "support/wal_readiness.rs"]
 mod wal_readiness;
+#[cfg(target_os = "linux")]
 #[path = "support/wal_snapshot.rs"]
 mod wal_snapshot;
+#[cfg(target_os = "linux")]
 use wal_readiness::{wait_wal_code_fence_released, wal_code_fence_released};
 
 use coglet_mock::hub::MockHub;
@@ -158,6 +169,7 @@ async fn open_wal_when_unowned(
     }
 }
 
+#[cfg(target_os = "linux")]
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn wal_observer_waits_for_a_transient_owner_but_not_a_persistent_one() {
     let dir = tempfile::tempdir().unwrap();
@@ -224,6 +236,8 @@ struct Options {
     /// Provision extra identities (other ticket, no ticket, other actor, narrow
     /// ticket) for hub.receipt cross-identity tests.
     extra_scopes: bool,
+    /// Second signed local identity must be admitted in ORIGINAL enrollment.
+    additional_grants: Vec<Grant>,
 }
 impl Default for Options {
     fn default() -> Self {
@@ -241,6 +255,7 @@ impl Default for Options {
             pin_delegation_generation: DELEGATION_GEN,
             native_schedule: NATIVE,
             extra_scopes: false,
+            additional_grants: vec![],
         }
     }
 }
@@ -340,6 +355,7 @@ impl Env {
                     expires: T0 + 100_000,
                     generation: GRANT_GEN,
                 })
+                .chain(options.additional_grants.clone())
                 .collect();
             let invite =
                 authority.issue_invite(hub.id(), Duration::from_secs(30), grants.clone())?;
@@ -833,21 +849,26 @@ macro_rules! timed {
     };
 }
 
+#[cfg(target_os = "linux")]
 #[path = "support/generation_lifetime.rs"]
 mod generation_lifetime;
+#[cfg(target_os = "linux")]
 #[path = "support/installed_push_cases.rs"]
 mod installed_push_cases;
+#[cfg(target_os = "linux")]
 #[path = "support/preinstall_cancel.rs"]
 mod preinstall_cancel;
 // M1b.1 shadow-turn skeleton. Its two named tests share this file's real iroh/cogletd
 // fixture (Env, MockHub, ChildGuard), so the module lives here instead of a standalone
 // tests/shadow_turn.rs that would need a verbatim copy of that fixture.
 #[cfg(feature = "native-engine")]
+#[cfg(target_os = "linux")]
 #[path = "support/shadow_turn.rs"]
 mod shadow_turn;
 
 // ---- tests ---------------------------------------------------------------
 
+#[cfg(target_os = "linux")]
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
 async fn push_install_stopped_then_stop_and_repeat_receipt() {
     timed!(async {
@@ -885,6 +906,7 @@ async fn push_install_stopped_then_stop_and_repeat_receipt() {
 }
 
 #[cfg(not(feature = "native-engine"))]
+#[cfg(target_os = "linux")]
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
 async fn start_fails_closed_without_native_engine_and_stays_stopped() {
     timed!(async {
@@ -908,6 +930,7 @@ async fn start_fails_closed_without_native_engine_and_stays_stopped() {
 }
 
 #[cfg(feature = "native-engine")]
+#[cfg(target_os = "linux")]
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
 async fn install_start_running_stop_with_native_engine() {
     timed!(async {
@@ -944,6 +967,7 @@ async fn install_start_running_stop_with_native_engine() {
     });
 }
 
+#[cfg(target_os = "linux")]
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
 async fn wal_restart_preserves_installed_and_stopped_state() {
     timed!(async {
@@ -974,6 +998,7 @@ async fn wal_restart_preserves_installed_and_stopped_state() {
     });
 }
 
+#[cfg(target_os = "linux")]
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
 async fn install_rejects_wrong_expired_and_wrong_generation_signed_delegations() {
     timed!(async {
@@ -1120,6 +1145,7 @@ async fn install_rejects_wrong_expired_and_wrong_generation_signed_delegations()
     });
 }
 
+#[cfg(target_os = "linux")]
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
 async fn stored_delegation_expiry_and_clock_loss_deny_at_the_exact_second() {
     timed!(async {
@@ -1155,6 +1181,7 @@ async fn stored_delegation_expiry_and_clock_loss_deny_at_the_exact_second() {
     });
 }
 
+#[cfg(target_os = "linux")]
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
 async fn enrollment_grant_expiry_is_independent_of_delegation_expiry() {
     timed!(async {
@@ -1181,6 +1208,7 @@ async fn enrollment_grant_expiry_is_independent_of_delegation_expiry() {
     });
 }
 
+#[cfg(target_os = "linux")]
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
 async fn wrong_exact_method_and_wrong_generation_pins_are_denied() {
     timed!(async {
@@ -1251,6 +1279,7 @@ async fn wrong_exact_method_and_wrong_generation_pins_are_denied() {
     }
 }
 
+#[cfg(target_os = "linux")]
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
 async fn unauthorized_peer_context_ticket_and_target_are_denied() {
     timed!(async {
@@ -1340,6 +1369,7 @@ async fn unauthorized_peer_context_ticket_and_target_are_denied() {
     });
 }
 
+#[cfg(target_os = "linux")]
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
 async fn install_without_accepted_push_is_refused() {
     timed!(async {
@@ -1356,6 +1386,7 @@ async fn install_without_accepted_push_is_refused() {
     });
 }
 
+#[cfg(target_os = "linux")]
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
 async fn start_and_restart_revalidate_installed_artifact_not_newer_staged_ref() {
     timed!(async {
@@ -1439,6 +1470,7 @@ async fn start_and_restart_revalidate_installed_artifact_not_newer_staged_ref() 
     });
 }
 
+#[cfg(target_os = "linux")]
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
 async fn start_refuses_tampered_retained_bundle_bytes() {
     timed!(async {
@@ -1486,6 +1518,7 @@ async fn start_refuses_tampered_retained_bundle_bytes() {
     });
 }
 
+#[cfg(target_os = "linux")]
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
 async fn start_refuses_after_authority_loses_the_installed_artifact() {
     timed!(async {
@@ -1576,6 +1609,7 @@ async fn expire_while_service_locked(env: &mut Env, request: Value, expiry: u64)
     reply
 }
 
+#[cfg(target_os = "linux")]
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
 async fn delegation_expiring_while_waiting_for_service_mutex_denies_every_method() {
     timed!(async {
@@ -1619,6 +1653,7 @@ async fn delegation_expiring_while_waiting_for_service_mutex_denies_every_method
     });
 }
 
+#[cfg(target_os = "linux")]
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
 async fn start_requires_present_well_formed_clear_kill_switch() {
     timed!(async {
@@ -1666,6 +1701,7 @@ async fn start_requires_present_well_formed_clear_kill_switch() {
 /// Explicit local scheduler invocation, NOT an adapter-socket execution claim.
 /// The service and code come from the authenticated handler's real installation.
 #[cfg(feature = "native-engine")]
+#[cfg(target_os = "linux")]
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
 async fn handler_installed_native_guest_commits_a_real_step_and_journal() {
     timed!(async {
@@ -1770,6 +1806,7 @@ async fn handler_installed_native_guest_commits_a_real_step_and_journal() {
     });
 }
 
+#[cfg(target_os = "linux")]
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
 async fn first_install_expiry_leaves_no_code_identity_and_new_ref_retries_cleanly() {
     timed!(async {
@@ -1848,6 +1885,7 @@ async fn first_install_expiry_leaves_no_code_identity_and_new_ref_retries_cleanl
 }
 
 #[cfg(feature = "native-engine")]
+#[cfg(target_os = "linux")]
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
 async fn lifecycle_operation_retries_cannot_reverse_later_transitions_after_restart() {
     timed!(async {
@@ -1934,27 +1972,33 @@ async fn child_session(
     );
 }
 
+#[cfg(target_os = "linux")]
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
 async fn cogletd_subprocess_enrolls_installs_starts_stops_and_replays_after_sigkill() {
     subprocess_lifecycle(false, false).await;
 }
 
 #[cfg(feature = "native-engine")]
+#[cfg(target_os = "linux")]
 #[path = "support/policy_producers.rs"]
 mod policy_producers;
+#[cfg(target_os = "linux")]
 #[path = "support/restart_adapter.rs"]
 mod restart_adapter;
 #[cfg(feature = "native-engine")]
+#[cfg(target_os = "linux")]
 #[path = "support/restart_admission.rs"]
 mod restart_admission;
 
 #[cfg(feature = "native-engine")]
+#[cfg(target_os = "linux")]
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
 async fn running_coglet_resumes_execution_after_daemon_restart() {
     subprocess_lifecycle(true, false).await;
 }
 
 #[cfg(feature = "native-engine")]
+#[cfg(target_os = "linux")]
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
 async fn restart_revalidation_refuses_tampered_artifact() {
     subprocess_lifecycle(true, true).await;
@@ -2265,6 +2309,7 @@ async fn subprocess_lifecycle(resume: bool, tamper: bool) {
     });
 }
 
+#[cfg(target_os = "linux")]
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
 async fn hub_receipt_preinstall_original_push_completes_before_install() {
     timed!(async {
@@ -2299,6 +2344,7 @@ async fn hub_receipt_preinstall_original_push_completes_before_install() {
     });
 }
 
+#[cfg(target_os = "linux")]
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
 async fn hub_receipt_original_push_retry_retains_single_boundary() {
     timed!(async {
@@ -2373,6 +2419,7 @@ async fn hub_receipt_original_push_retry_retains_single_boundary() {
     });
 }
 
+#[cfg(target_os = "linux")]
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
 async fn hub_receipt_constructor_refuses_missing_recovery_runtime() {
     timed!(async {
@@ -2390,6 +2437,7 @@ async fn hub_receipt_constructor_refuses_missing_recovery_runtime() {
     });
 }
 
+#[cfg(target_os = "linux")]
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
 async fn hub_receipt_pending_recovery_selects_current_original_intent() {
     timed!(async {
@@ -2506,11 +2554,13 @@ async fn hub_receipt_pending_recovery_selects_current_original_intent() {
 
 /// Actual process death with only a durable queued push present. This proves
 /// queued recovery, not ref activation: install has a separate terminal receipt.
+#[cfg(target_os = "linux")]
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
 async fn hub_receipt_cogletd_sigkill_recovers_original_scope_and_no_duplicate_install() {
     original_push_daemon_crash(false).await;
 }
 
+#[cfg(target_os = "linux")]
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
 async fn installed_push_crash_reconciles_exactly_once() {
     original_push_daemon_crash(true).await;
@@ -3071,6 +3121,7 @@ async fn wait_applied(env: &mut Env, id: &str) -> Value {
     .unwrap()
 }
 
+#[cfg(target_os = "linux")]
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
 async fn hub_receipt_preinstall_rechecks_authority_after_queued_admission() {
     timed!(async {
@@ -3204,6 +3255,7 @@ async fn hub_receipt_preinstall_rechecks_authority_after_queued_admission() {
     });
 }
 
+#[cfg(target_os = "linux")]
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
 async fn hub_receipt_preinstall_superseded_original_never_borrows_new_boundary() {
     timed!(async {
@@ -3289,6 +3341,7 @@ async fn hub_receipt_preinstall_superseded_original_never_borrows_new_boundary()
     });
 }
 
+#[cfg(target_os = "linux")]
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
 async fn hub_receipt_git_and_lifecycle_ids_conflict_across_ledgers_and_restart() {
     timed!(async {
@@ -3414,6 +3467,7 @@ async fn push_install_stop(env: &mut Env) -> (Value, Value, Value) {
     (pushed, installed, stopped)
 }
 
+#[cfg(target_os = "linux")]
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
 async fn hub_receipt_original_scope_roundtrip() {
     timed!(async {
@@ -3453,6 +3507,7 @@ async fn hub_receipt_original_scope_roundtrip() {
     });
 }
 
+#[cfg(target_os = "linux")]
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
 async fn hub_receipt_denies_cross_identity() {
     timed!(async {
@@ -3515,6 +3570,7 @@ async fn hub_receipt_denies_cross_identity() {
     });
 }
 
+#[cfg(target_os = "linux")]
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
 async fn hub_receipt_survives_restart() {
     timed!(async {
@@ -3547,6 +3603,7 @@ async fn hub_receipt_survives_restart() {
     });
 }
 
+#[cfg(target_os = "linux")]
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
 async fn hub_receipt_identical_retry_no_reexecute() {
     timed!(async {
@@ -3582,6 +3639,7 @@ async fn installed_ref(env: &Env) -> Value {
         .unwrap_or_else(|| panic!("service not open"))
 }
 
+#[cfg(target_os = "linux")]
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
 async fn hub_receipt_conflicting_intent_typed() {
     timed!(async {
@@ -3613,6 +3671,7 @@ async fn hub_receipt_conflicting_intent_typed() {
     });
 }
 
+#[cfg(target_os = "linux")]
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
 async fn hub_receipt_install_retry_cannot_borrow_scope_or_reuse_stop_id() {
     timed!(async {
@@ -3647,6 +3706,7 @@ async fn hub_receipt_install_retry_cannot_borrow_scope_or_reuse_stop_id() {
     });
 }
 
+#[cfg(target_os = "linux")]
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
 async fn hub_receipt_queued_never_applied_without_boundary() {
     timed!(async {
@@ -3706,6 +3766,7 @@ async fn hub_receipt_queued_never_applied_without_boundary() {
     });
 }
 
+#[cfg(target_os = "linux")]
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
 async fn installed_push_original_id_queued_then_applied() {
     timed!(async {
@@ -3801,6 +3862,7 @@ async fn installed_push_original_id_queued_then_applied() {
     });
 }
 
+#[cfg(target_os = "linux")]
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
 async fn hub_receipt_request_validation_and_fixtures() {
     timed!(async {
