@@ -2,7 +2,7 @@
 // Keep owner-only, unambiguous whole-command dispatch; no overlap guesses, models or bot APIs.
 import { loadPhraseIndex, checkTask } from './library.mjs';
 import { skillAvailability } from './capabilities.mjs';
-const INDEX = loadPhraseIndex();
+// The library snapshot changes atomically; never cache the phrase index.
 const coord = '(-?\\d+)';
 const XYZ = `${coord}[, ]+${coord}[, ]+${coord}`;
 const point = m => ({ x: Number(m[1]), y: Number(m[2]), z: Number(m[3]) });
@@ -12,7 +12,7 @@ export function skillRequest(line, { requester, owner, registry, config } = {}) 
   const text = line.trim().replace(/^please\s+/i, '').replace(/[.!]+$/, '').replace(/\s+/g, ' ');
   if (/[?"'“”`]/.test(text) || /\b(?:not|never|don't|stop|cancel|and|then|or|after|before|unless|if|without)\b/i.test(text)) return null;
   const hits = [];
-  for (const { skill, phrase } of INDEX) {
+  for (const { skill, phrase } of loadPhraseIndex()) {
     if (text.slice(0, phrase.length).toLowerCase() !== phrase || (text.length > phrase.length && text[phrase.length] !== ' ')) continue;
     const tail = text.slice(phrase.length).trim();
     let params = {}, m;

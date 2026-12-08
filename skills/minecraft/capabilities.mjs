@@ -1,5 +1,6 @@
 // Skill discovery is an availability hint; the runner refreshes registration at dispatch.
 import { registration } from './adapter.mjs';
+import { skills } from './library.mjs';
 const wave1Requirements = Object.freeze({
   'build-shelter': ['mc.blueprint', 'mc.collect'], 'gather-wood': ['mc.collect', 'mc.goto'],
   'go-to': ['mc.goto'], 'follow-friend': ['mc.follow'], unstick: ['mc.goto'],
@@ -20,16 +21,21 @@ export const wave2Requirements = Object.freeze({
   'guard-friend': ['mc.attack', 'mc.follow', 'mc.stop'],
   seal_lava: ['mc.place'],
 });
-export function skillAvailability(skill, { registry, config, params = {} } = {}) {
-  if (!registry || !config) return { supported: false, reason: 'connected registration and explicit mappings required' };
-  let app;
-  try { app = registration(registry, config); } catch (e) { return { supported: false, reason: e.message }; }
-  let required = wave2Requirements[skill] || wave1Requirements[skill];
-  if (!required) return { supported: false, reason: `unknown skill: ${skill}` };
+export function skillRequirements(skill, params = {}, library = skills) {
+  let required = library[skill]?.requiredOps || wave2Requirements[skill] || wave1Requirements[skill];
+  if (!required) return null;
   if (skill === 'get-food') required = [params.how === 'sow' ? 'mc.till_sow' : params.how === 'cook' ? 'mc.smelt' : 'mc.harvest'];
   if (skill === 'guard-friend' && params.stop) required = ['mc.stop'];
   if (skill === 'follow-friend' && params.stop) required = ['mc.stop'];
   if (skill === 'scout-stash' && params.mode === 'fetch') required = ['mc.goto', 'mc.take'];
+  return required;
+}
+export function skillAvailability(skill, { registry, config, params = {} } = {}) {
+  if (!registry || !config) return { supported: false, reason: 'connected registration and explicit mappings required' };
+  let app;
+  try { app = registration(registry, config); } catch (e) { return { supported: false, reason: e.message }; }
+  const required = skillRequirements(skill, params);
+  if (!required) return { supported: false, reason: `unknown skill: ${skill}` };
   const missing = required.filter(op => !config.operations?.[op] || app.actuators?.filter(a => a.name === config.operations[op] && a.args).length !== 1);
   if (skill === 'eat-when-hungry' && (!config.survival || app.sensors?.filter(s => s.name === config.survival && s.pull?.args).length !== 1)) missing.push('survival food sensor');
   return { supported: !missing.length, ...(missing.length ? { reason: `unsupported skill ${skill}: missing ${missing.join(', ')}`, missing } : {}) };

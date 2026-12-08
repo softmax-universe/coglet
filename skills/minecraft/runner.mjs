@@ -7,12 +7,13 @@ import { skillAvailability, wave2Requirements } from './capabilities.mjs';
 
 // IO is the AIDE CLI boundary; fixtures use this same interface, not a different runner.
 export class MinecraftRunner {
-  constructor({ io, config, task, snapshot, save = async () => {} }) {
+  constructor({ io, config, task, snapshot, save = async () => {}, skillLibrary = skills }) {
     this.io = io;
     this.config = checkConfig(config);
-    this.task = checkTask(task);
+    this.task = checkTask(task, skillLibrary);
+    this.definition = skillLibrary[this.task.skill]; // A running task pins its code across reloads.
     this.save = save;
-    const binding = { app: config.app, body: config.body, owner: config.owner, state: config.state, query: config.query ?? null, ...(config.survival ? { survival: config.survival } : {}), operations: config.operations };
+    const binding = { app: config.app, body: config.body, owner: config.owner, state: config.state, query: config.query ?? null, ...(config.survival ? { survival: config.survival } : {}), operations: config.operations, ...(this.definition.synthesized ? { skillDigest: this.definition.digest } : {}) };
     this.state = snapshot ? structuredClone(snapshot) : { task: this.task, binding, mem: {}, sequence: 0, last: null, status: 'running' };
     if (JSON.stringify(this.state.task) !== JSON.stringify(this.task)) throw new Error('checkpoint task does not match command');
     if (JSON.stringify(this.state.binding) !== JSON.stringify(binding)) throw new Error('checkpoint app/body/owner/capability binding changed; reconcile instead of resuming');
@@ -58,7 +59,7 @@ export class MinecraftRunner {
       }
       const obs = await this.observe(); // Always a fresh pull after an act; no buffered pre-act state.
       if (obs.bodyTask !== null) throw new Error('body busy: do not adopt another running action');
-      const output = skills[this.task.skill].policy(obs, this.state.mem) || {};
+      const output = this.definition.policy(obs, this.state.mem) || {};
       if (output.failed) { this.state.status = 'failed'; this.state.error = output.failed; }
       else if (output.act) {
         const { op, name, payload } = translate(output.act, this.config);
