@@ -4,10 +4,10 @@ on:
     # Keep Cargo.lock on main pushes only so non-Apple crate dependency bumps
     # (e.g. coglet-llm, coglets/memory) don't jam the self-hosted Mac minis on PRs;
     # apple-check still type-checks the whole workspace for macOS on every PR.
-    paths: ['spikes/wamr-platforms/**', 'crates/coglet-engine/**', 'crates/coglet-engine-wamr/**', 'crates/coglet-proto/**', 'crates/coglet-runtime/**', 'scripts/build-ios-runtime-xcframework.sh', 'scripts/tests/test_ios_runtime.py', 'release/ios_framework.py', 'release/test_ios_framework.py', '.github/workflows/ios-runtime-release.yml', '.github/workflows/wamr-platforms.yml', '!**/*.md']
+    paths: ['scripts/ci/*armv7_dependencies.py', 'spikes/wamr-platforms/**', 'crates/coglet-engine/**', 'crates/coglet-engine-wamr/**', 'crates/coglet-proto/**', 'crates/coglet-runtime/**', 'scripts/build-ios-runtime-xcframework.sh', 'scripts/tests/test_ios_runtime.py', 'release/ios_framework.py', 'release/test_ios_framework.py', '.github/workflows/ios-runtime-release.yml', '.github/workflows/wamr-platforms.yml', '!**/*.md']
   push:
     branches: [main]
-    paths: ['spikes/wamr-platforms/**', 'crates/coglet-engine/**', 'crates/coglet-engine-wamr/**', 'crates/coglet-proto/**', 'crates/coglet-runtime/**', 'Cargo.lock', 'scripts/build-ios-runtime-xcframework.sh', 'scripts/tests/test_ios_runtime.py', 'release/ios_framework.py', 'release/test_ios_framework.py', '.github/workflows/ios-runtime-release.yml', '.github/workflows/wamr-platforms.yml', '!**/*.md']
+    paths: ['scripts/ci/*armv7_dependencies.py', 'spikes/wamr-platforms/**', 'crates/coglet-engine/**', 'crates/coglet-engine-wamr/**', 'crates/coglet-proto/**', 'crates/coglet-runtime/**', 'Cargo.lock', 'scripts/build-ios-runtime-xcframework.sh', 'scripts/tests/test_ios_runtime.py', 'release/ios_framework.py', 'release/test_ios_framework.py', '.github/workflows/ios-runtime-release.yml', '.github/workflows/wamr-platforms.yml', '!**/*.md']
   workflow_dispatch:
 permissions:
   contents: read
@@ -169,7 +169,11 @@ jobs:
     timeout-minutes: 15
     steps:
       - uses: actions/checkout@v4
-      - run: sudo apt-get update && sudo apt-get install -y cmake gcc-arm-linux-gnueabihf g++-arm-linux-gnueabihf libc6-dev-armhf-cross qemu-user wabt time
+      - name: Test bounded ARMv7 provisioning
+        run: python3 -m unittest discover -s scripts/ci -p test_armv7_dependencies.py -v
+      - name: Install ARMv7 dependencies from bounded signed mirrors
+        timeout-minutes: 10
+        run: sudo python3 scripts/ci/install_armv7_dependencies.py
       - run: rustup toolchain install 1.91.1 --profile minimal && rustup target add --toolchain 1.91.1 armv7-unknown-linux-gnueabihf
       - run: bash spikes/wamr-platforms/test-armv7.sh
       - name: Qualify real engine crate on ARMv7 QEMU (not native EO1 evidence)
