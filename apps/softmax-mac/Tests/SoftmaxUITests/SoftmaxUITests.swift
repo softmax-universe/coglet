@@ -1,5 +1,4 @@
 import AppKit
-import ApplicationServices
 import CryptoKit
 import XCTest
 
@@ -633,6 +632,12 @@ final class SoftmaxUITests: XCTestCase {
     private func revealAutomationPolicy(in settings: XCUIElement, attachmentName: String) {
         settings.buttons["settings.tab.connectedapps"].click()
         let scroll = settings.scrollViews.firstMatch
+        let title = settings.staticTexts["settings.detail.title"]
+        let freshRoute = XCTNSPredicateExpectation(predicate: NSPredicate { _, _ in
+            title.exists && scroll.frame.contains(title.frame) && title.isHittable
+        }, object: title)
+        XCTAssertEqual(XCTWaiter.wait(for: [freshRoute], timeout: 5), .completed,
+            "A new settings route must start at its own natively hittable title, not inherit another document's scroll state")
         for id in ["supervised_drive", "finder_window_counts"] {
             let toggle = settings.checkBoxes["settings.connectedapps.macos." + id]
             XCTAssertTrue(toggle.waitForExistence(timeout: 5))
@@ -681,19 +686,6 @@ final class SoftmaxUITests: XCTestCase {
         }, object: element)
         let result = XCTWaiter.wait(for: [reachable], timeout: 5)
         if result != .completed {
-            let center = CGPoint(x: element.frame.midX, y: element.frame.midY)
-            var hit: AXUIElement?
-            let error = AXUIElementCopyElementAtPosition(AXUIElementCreateSystemWide(), Float(center.x), Float(center.y), &hit)
-            print("Native AX hit at \(center): error=\(error.rawValue)")
-            if let hit {
-                var pid: pid_t = 0
-                AXUIElementGetPid(hit, &pid)
-                for attribute in [kAXRoleAttribute, kAXIdentifierAttribute, kAXTitleAttribute, kAXDescriptionAttribute] {
-                    var value: CFTypeRef?
-                    let status = AXUIElementCopyAttributeValue(hit, attribute as CFString, &value)
-                    print("Native AX hit pid=\(pid) \(attribute)=\(String(describing: value)) status=\(status.rawValue)")
-                }
-            }
             let nativeApps = NSRunningApplication.runningApplications(withBundleIdentifier: "com.softmax.app")
                 .map { "pid=\($0.processIdentifier) active=\($0.isActive) policy=\($0.activationPolicy.rawValue)" }
             print("Scrolling activation: state=\(app.state.rawValue) native=\(nativeApps) frontmost=\(NSWorkspace.shared.frontmostApplication?.bundleIdentifier ?? "none")")
