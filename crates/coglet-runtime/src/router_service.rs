@@ -178,7 +178,7 @@ async fn run_async(path: &Path) -> Result<(), String> {
                 "available_bytes":available_bytes,"coglets":[]}}))
             .await
             .map_err(|_| "Home health transport failed")?;
-        if reply["type"] != "reply" || reply["result"]["ok"] != true {
+        if reply["type"] != "reply" || !reply["result"].is_object() {
             return Err("Home health refused".into());
         }
         println!(
