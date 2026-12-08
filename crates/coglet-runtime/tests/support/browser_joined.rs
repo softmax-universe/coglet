@@ -1129,83 +1129,96 @@ async fn run_compiled_browser_case(fault: Option<&Value>) {
             }
             return;
         }
-        if local {
-            if let Some(control) = fault.and_then(|c| c["local_control"].as_str()) {
-                if matches!(control, "origin_revoke" | "executor_revoke" | "cancel") {
-                    if control == "cancel" {
-                        // No runtime assignment was admitted yet, so there is
-                        // no browser publication to retire. This control proves
-                        // the ordinary cancel prevents later assignment only.
-                        assert!(service.browser_assignment_receipt(id).is_err());
-                        let mut cancel = request.clone();
-                        for key in ["kind", "app", "text"] {
-                            cancel.as_object_mut().unwrap().remove(key);
-                        }
-                        let cancel_act = json!({"grant_epoch":1,"action":{"id":"ed".repeat(16),
+        if local
+            && let Some(control) = fault.and_then(|c| c["local_control"].as_str())
+            && matches!(control, "origin_revoke" | "executor_revoke" | "cancel")
+        {
+            if control == "cancel" {
+                // No runtime assignment was admitted yet, so there is
+                // no browser publication to retire. This control proves
+                // the ordinary cancel prevents later assignment only.
+                assert!(service.browser_assignment_receipt(id).is_err());
+                let mut cancel = request.clone();
+                for key in ["kind", "app", "text"] {
+                    cancel.as_object_mut().unwrap().remove(key);
+                }
+                let cancel_act = json!({"grant_epoch":1,"action":{"id":"ed".repeat(16),
                             "coglet":owner,"capability":"intent.cancel","args":cancel,
                             "deadline":30_000_000,"correlation_id":correlation}});
-                        assert!(
-                            a.work_adapter_act(
-                                &origin_surface,
-                                &wa,
-                                &cancel_act,
-                                &AdapterNow {
-                                    adapter_us: Some(120),
-                                    work: clock(120)
-                                }
-                            )
-                            .unwrap()
-                            .accepted
-                        );
-                        assert!(a.work_router_cancel_flag(WorkRole::Origin, id).unwrap());
-                        assert!(b.work_router_cancel_flag(WorkRole::Executor, id).unwrap());
-                    } else {
-                        // Authority removal uses a separate actual SQLite
-                        // connection. No cached startup registration is a lease.
-                        let db = rusqlite::Connection::open(&path_a).unwrap();
-                        let target = if control == "origin_revoke" {
-                            &wa.target
-                        } else {
-                            &wb.target
-                        };
-                        assert_eq!(db.execute("DELETE FROM proto_grants WHERE peer=?1 AND target=?2 AND method=?3",
-                            rusqlite::params![wa.hub.to_string(),target,if control=="origin_revoke" {"hub.inbox"} else {"hub.start"}]).unwrap(),1);
-                        if control == "executor_revoke" {
-                            // A failing local pair is NOT global Witness policy.
-                            let remote = WorkLink {
-                                remote_router: format!("hub:{}", key(seed, 10).public()),
-                                executor: format!("coglet:{}", key(seed, 11).public()),
-                                ..la.clone()
-                            };
-                            a.work_router_pin_link(&remote).unwrap();
-                            let mut unrelated = request.clone();
-                            unrelated["request"] = json!("ef".repeat(16));
-                            unrelated["executor"] = json!(remote.executor);
-                            unrelated["kind"] = json!("ask");
-                            unrelated.as_object_mut().unwrap().remove("app");
-                            a.work_router_admit_request(&wa, &unrelated, &clock(120))
-                                .unwrap();
-                            let mut unrelated_cancel = unrelated;
-                            for key in ["kind", "text"] {
-                                unrelated_cancel.as_object_mut().unwrap().remove(key);
-                            }
-                            a.work_router_cancel(&wa, &unrelated_cancel, &clock(120))
-                                .unwrap();
+                assert!(
+                    a.work_adapter_act(
+                        &origin_surface,
+                        &wa,
+                        &cancel_act,
+                        &AdapterNow {
+                            adapter_us: Some(120),
+                            work: clock(120)
                         }
+                    )
+                    .unwrap()
+                    .accepted
+                );
+                assert!(a.work_router_cancel_flag(WorkRole::Origin, id).unwrap());
+                assert!(b.work_router_cancel_flag(WorkRole::Executor, id).unwrap());
+            } else {
+                // Authority removal uses a separate actual SQLite
+                // connection. No cached startup registration is a lease.
+                let db = rusqlite::Connection::open(&path_a).unwrap();
+                let target = if control == "origin_revoke" {
+                    &wa.target
+                } else {
+                    &wb.target
+                };
+                assert_eq!(
+                    db.execute(
+                        "DELETE FROM proto_grants WHERE peer=?1 AND target=?2 AND method=?3",
+                        rusqlite::params![
+                            wa.hub.to_string(),
+                            target,
+                            if control == "origin_revoke" {
+                                "hub.inbox"
+                            } else {
+                                "hub.start"
+                            }
+                        ]
+                    )
+                    .unwrap(),
+                    1
+                );
+                if control == "executor_revoke" {
+                    // A failing local pair is NOT global Witness policy.
+                    let remote = WorkLink {
+                        remote_router: format!("hub:{}", key(seed, 10).public()),
+                        executor: format!("coglet:{}", key(seed, 11).public()),
+                        ..la.clone()
+                    };
+                    a.work_router_pin_link(&remote).unwrap();
+                    let mut unrelated = request.clone();
+                    unrelated["request"] = json!("ef".repeat(16));
+                    unrelated["executor"] = json!(remote.executor);
+                    unrelated["kind"] = json!("ask");
+                    unrelated.as_object_mut().unwrap().remove("app");
+                    a.work_router_admit_request(&wa, &unrelated, &clock(120))
+                        .unwrap();
+                    let mut unrelated_cancel = unrelated;
+                    for key in ["kind", "text"] {
+                        unrelated_cancel.as_object_mut().unwrap().remove(key);
                     }
-                    assert!(
-                        b.work_browser_assign_for(&wb, id, true, || Ok((
-                            clock(120),
-                            service
-                                .browser_execution_readiness(&registration, &router, &browser, 120)
-                                .map_err(|_| coglet_hub::Error::Denied)?
-                        )))
-                        .is_err()
-                    );
-                    assert!(service.browser_assignment_receipt(id).is_err());
-                    return;
+                    a.work_router_cancel(&wa, &unrelated_cancel, &clock(120))
+                        .unwrap();
                 }
             }
+            assert!(
+                b.work_browser_assign_for(&wb, id, true, || Ok((
+                    clock(120),
+                    service
+                        .browser_execution_readiness(&registration, &router, &browser, 120)
+                        .map_err(|_| coglet_hub::Error::Denied)?
+                )))
+                .is_err()
+            );
+            assert!(service.browser_assignment_receipt(id).is_err());
+            return;
         }
         let assigned = b
             .work_browser_assign_for(&wb, id, true, || {

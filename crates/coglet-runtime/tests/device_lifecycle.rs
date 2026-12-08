@@ -2004,6 +2004,7 @@ async fn restart_revalidation_refuses_tampered_artifact() {
     subprocess_lifecycle(true, true).await;
 }
 
+#[cfg(target_os = "linux")]
 async fn subprocess_lifecycle(resume: bool, tamper: bool) {
     timed!(async {
         use std::os::unix::fs::PermissionsExt;
