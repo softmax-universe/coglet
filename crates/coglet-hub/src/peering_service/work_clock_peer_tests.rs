@@ -3,7 +3,7 @@
 use super::*;
 use coglet_proto::peering::{PEERING_ALPN, peer_enrolled};
 
-struct Client;
+pub(super) struct Client;
 impl PeeringHandler for Client {
     fn supports_work_clock(&self) -> bool {
         true
@@ -29,7 +29,7 @@ impl PeeringHandler for Client {
         })
     }
 }
-async fn endpoint(key: SecretKey) -> iroh::Endpoint {
+pub(super) async fn endpoint(key: SecretKey) -> iroh::Endpoint {
     iroh::Endpoint::builder(iroh::endpoint::presets::Minimal)
         .secret_key(key)
         .alpns(vec![PEERING_ALPN.to_vec()])
