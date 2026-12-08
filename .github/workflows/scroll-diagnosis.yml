@@ -1,7 +1,7 @@
 name: Scroll diagnosis (non-required)
 on:
   push:
-    branches: [fix/main-native-scroll-hit-testing]
+    branches: [fix/main-native-overlay-hit-testing]
 permissions:
   contents: read
   actions: read

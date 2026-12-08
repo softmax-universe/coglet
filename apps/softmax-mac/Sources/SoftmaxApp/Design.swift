@@ -91,7 +91,9 @@ struct DesignGroup<Content: View>: View {
             .background(scheme == .dark ? SoftmaxDesignTokens.Dark.surface : SoftmaxDesignTokens.Light.surface,
                         in: RoundedRectangle(cornerRadius: SoftmaxDesignTokens.radiusGroup))
             .overlay(RoundedRectangle(cornerRadius: SoftmaxDesignTokens.radiusGroup)
-                .strokeBorder(contrast == .increased || forceContrast ? Color.primary : (scheme == .dark ? SoftmaxDesignTokens.Dark.border : SoftmaxDesignTokens.Light.border), lineWidth: contrast == .increased || forceContrast ? 2 : 1))
+                .strokeBorder(contrast == .increased || forceContrast ? Color.primary : (scheme == .dark ? SoftmaxDesignTokens.Dark.border : SoftmaxDesignTokens.Light.border), lineWidth: contrast == .increased || forceContrast ? 2 : 1)
+                .allowsHitTesting(false)
+                .accessibilityHidden(true))
             .accessibilityElement(children: .contain)
             .accessibilityLabel(label)
     }
