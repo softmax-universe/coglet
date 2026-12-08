@@ -70,7 +70,6 @@ pub(super) async fn drive_compiled_request(
     let complete_fixture_browser = mode == "owner-complete" || with_provider_fixture;
     let external_browser = mode == "owner-provider-swift";
     let runtime = handler.share_service(owner).unwrap();
-    // The exact source is signed in Face's installed config (fixture seed 175).
     let source = format!("surface:{}", key(175, 4).public());
     let mut speech = SurfaceSession::with_service(
         SurfaceBinding::new(source.clone(), vec![owner.into()]).unwrap(),
@@ -169,7 +168,7 @@ pub(super) async fn drive_compiled_request(
     while std::time::Instant::now() < until {
         speech_health(&mut speech, &runtime);
         let bytes = coglet_runtime::cbor(&json!({"type":"health","body":{"state":"ready","clock":now(),"pending":0,"correlation_id":"f".repeat(32)}})).unwrap();
-        if !external_browser {
+        if !external_browser && blocked.is_none() {
             peer.write_all(&(bytes.len() as u32).to_be_bytes()).unwrap();
             peer.write_all(&bytes).unwrap();
         }
@@ -229,6 +228,8 @@ pub(super) async fn drive_compiled_request(
                 // Queue real public health while the original cursor is inflight.
                 tokio::time::sleep(Duration::from_millis(1100)).await;
                 speech_health(&mut speech, &runtime);
+                peer.write_all(&(bytes.len() as u32).to_be_bytes()).unwrap();
+                peer.write_all(&bytes).unwrap();
                 router.poll().unwrap();
                 let mut sentinel = vec![0; count];
                 peer.read_exact(&mut sentinel).unwrap();
@@ -242,8 +243,7 @@ pub(super) async fn drive_compiled_request(
         if !router.awaiting_execution_approval().is_empty() {
             waiting_polls += 1;
             if waiting_polls <= 12 {
-                // Multiple full phase cycles must keep servicing live peers
-                // without burning delivery custody before the decision.
+                // Preserve delivery custody while awaiting the decision.
                 continue;
             }
             if !approve_fixture_execution {
