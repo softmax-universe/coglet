@@ -55,15 +55,55 @@ fn peering_validator_matches_all_spec_fixture_cases() {
 }
 
 include!("support/peering_binding.rs");
+include!("support/peering_clock.rs");
 
 struct MockPeerHandler {
     expected_household: String,
     expected_attending: String,
     enroll_calls: AtomicUsize,
     route_calls: AtomicUsize,
+    clock_enabled: bool,
+    clock_calls: AtomicUsize,
+    clock_entered: tokio::sync::Notify,
+    clock_release: tokio::sync::Semaphore,
+    block_enroll: std::sync::atomic::AtomicBool,
+    enroll_entered: tokio::sync::Notify,
+    enroll_release: tokio::sync::Semaphore,
 }
 
 impl PeeringHandler for MockPeerHandler {
+    fn supports_clock(&self) -> bool {
+        self.clock_enabled
+    }
+    fn handle_clock<'a>(
+        &'a self,
+        _binding: coglet_proto::peering::PeeringBinding,
+        coglet: &'a str,
+    ) -> Pin<
+        Box<
+            dyn Future<
+                    Output = Result<
+                        coglet_proto::peering::PeerClockSample,
+                        coglet_proto::transport::TransportError,
+                    >,
+                > + Send
+                + 'a,
+        >,
+    > {
+        Box::pin(async move {
+            self.clock_calls.fetch_add(1, Ordering::SeqCst);
+            self.clock_entered.notify_one();
+            self.clock_release.acquire().await.unwrap().forget();
+            Ok(coglet_proto::peering::PeerClockSample {
+                coglet: coglet.into(),
+                anchor: "a".repeat(64),
+                instance: "b".repeat(64),
+                logical_us: 123,
+                continuous_us: 456,
+            })
+        })
+    }
+
     fn handle_enroll<'a>(
         &'a self,
         _ctx: PeeringContext,
@@ -71,6 +111,10 @@ impl PeeringHandler for MockPeerHandler {
     ) -> Pin<Box<dyn Future<Output = Value> + Send + 'a>> {
         Box::pin(async move {
             self.enroll_calls.fetch_add(1, Ordering::SeqCst);
+            if self.block_enroll.load(Ordering::SeqCst) {
+                self.enroll_entered.notify_one();
+                self.enroll_release.acquire().await.unwrap().forget();
+            }
             let corr = request["correlation_id"].as_str().unwrap();
             if request["household"] != self.expected_household
                 || request["attending"] != self.expected_attending
@@ -112,6 +156,9 @@ struct PeerPair {
 
 impl PeerPair {
     async fn new() -> Self {
+        Self::new_clock(false).await
+    }
+    async fn new_clock(clock_enabled: bool) -> Self {
         let household = "22".repeat(16);
         let a_ep = Endpoint::builder(presets::Minimal)
             .alpns(vec![PEERING_ALPN.to_vec()])
@@ -145,12 +192,26 @@ impl PeerPair {
             expected_attending: attending.clone(),
             enroll_calls: AtomicUsize::new(0),
             route_calls: AtomicUsize::new(0),
+            clock_enabled,
+            clock_calls: AtomicUsize::new(0),
+            clock_entered: tokio::sync::Notify::new(),
+            clock_release: tokio::sync::Semaphore::new(0),
+            block_enroll: std::sync::atomic::AtomicBool::new(false),
+            enroll_entered: tokio::sync::Notify::new(),
+            enroll_release: tokio::sync::Semaphore::new(0),
         });
         let handler_b = Arc::new(MockPeerHandler {
             expected_household: household.clone(),
             expected_attending: attending,
             enroll_calls: AtomicUsize::new(0),
             route_calls: AtomicUsize::new(0),
+            clock_enabled,
+            clock_calls: AtomicUsize::new(0),
+            clock_entered: tokio::sync::Notify::new(),
+            clock_release: tokio::sync::Semaphore::new(0),
+            block_enroll: std::sync::atomic::AtomicBool::new(false),
+            enroll_entered: tokio::sync::Notify::new(),
+            enroll_release: tokio::sync::Semaphore::new(0),
         });
         let serve_a = tokio::spawn(session_a.clone().serve(handler_a.clone()));
         let serve_b = tokio::spawn(session_b.clone().serve(handler_b.clone()));
