@@ -9,6 +9,9 @@ pub struct TicketFactory {
     seq: u64,
     pub owner: String,
 }
+// Shared by runtime guest tests and hub issuer/transport qualification. Each
+// integration target intentionally uses only its own subset of these helpers.
+#[allow(dead_code)]
 impl TicketFactory {
     pub fn host<T>(
         &mut self,
