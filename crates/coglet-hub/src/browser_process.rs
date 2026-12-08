@@ -334,13 +334,13 @@ fn checked_socket(fd: RawFd) -> Result<UnixStream> {
 fn checked_channels(control: RawFd, surface: RawFd) -> Result<(UnixStream, UnixStream)> {
     let a = checked_socket(control)?;
     let b = checked_socket(surface)?;
-    let metadata = |fd| -> Result<(u64, u64)> {
+    let metadata = |fd| -> Result<(libc::dev_t, libc::ino_t)> {
         let mut s = std::mem::MaybeUninit::<libc::stat>::uninit();
         if unsafe { libc::fstat(fd, s.as_mut_ptr()) } != 0 {
             return Err(denied());
         }
         let s = unsafe { s.assume_init() };
-        Ok((s.st_dev as u64, s.st_ino as u64))
+        Ok((s.st_dev, s.st_ino))
     };
     if control == surface || metadata(a.as_raw_fd())? == metadata(b.as_raw_fd())? {
         return Err(denied());
