@@ -188,6 +188,45 @@ retained native clock, freeze a conservative local deadline once, and enforce it
 under current native/Store custody at every effect and disclosure edge. Neither
 wire acceptance nor source lookup alone qualifies that integrated path.
 
+## Amendment: native executor admission and replay projection
+
+The original Work observation is evidence only until the executing native
+runtime admits the exact original binding. Admission MUST consume the opaque
+original-connection evidence under current native runtime/Store custody, bracket
+the whole exchange with its actual retained executor clock, bind both runtime
+anchors and the peer/work epochs, and freeze one conservative local deadline.
+The earlier executor endpoint, checked arithmetic and at-most-30-second validity
+remain mandatory. The immutable original request and origin deadline MUST NOT
+be rewritten, backfilled or rebased. Current authority, epoch, provider/effect
+and final-publication checks remain independent requirements.
+
+Admission materializes the replay-only JSON `ClockMapping` at reserved
+`/data/runtime/work-clock.json` through the ABI runtime-origin boundary method
+`runtime.work_clock` (actor=target, ticket=null, stable audit_id, exact before and
+non-null after bytes). The closed, compact sorted-key JSON is bounded to 4096
+decoded bytes and preserves the existing ClockMapping validity rules. See
+[the normative ABI semantics](../../spec/abi.md#runtime-authored-work-clock-projection-adr-0046).
+This is one active admission per runtime: an overlapping admission MUST refuse,
+not overwrite an in-flight assignment or extend its deadline.
+
+The runtime projection is not signed code or an execution credential. Neither
+file presence nor a restored/replayed boundary reconstructs live opaque native
+evidence. Restart, peer replacement, stale evidence, duplicate/changed binding,
+missing custody and uncertain existing work fail closed; retry cannot renew or
+remap the assignment. Pure offline replay consumes the exact recorded projection
+without native permission, live clock discovery, provider access or code mutation.
+The old `/code/fast-loop/work-clock.json` is not an accepted execution mapping.
+No admission may change the pinned code/Git tree, manifest or immutable Work tuple.
+
+Native filesystem and WASI views reserve the exact new file plus all
+ancestor/descendant file aliases before it exists. Guest mutation (including
+append, truncate, deletion and either rename endpoint) and manage/debug writes
+or deletions MUST deny; reads remain available. Only the authenticated native
+admission can author the live projection. The boundary validator checks replay
+shape and bytes, not authority. No new wire payload, schema or frozen golden is
+introduced by this amendment. It authorizes the integrated security-boundary
+change in this cohesive PR, not production access or rollout.
+
 ## Approval
 
 Pending independent exact-head review, required CI and merge-queue landing.

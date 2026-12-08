@@ -107,8 +107,14 @@ impl SurfaceBinding {
 mod browser_grant_tests;
 #[cfg(all(test, unix, feature = "private-ownership-foundation"))]
 pub(crate) use browser_grant_tests::expires as browser_test_grant_expires;
+#[cfg(test)]
+pub(crate) use browser_grant_tests::expires as work_test_session_expiry;
 #[cfg(all(test, feature = "private-ownership-foundation"))]
 pub(crate) use browser_grant_tests::session as browser_test_session;
+#[cfg(test)]
+pub(crate) use browser_grant_tests::session as work_test_session;
+#[cfg(test)]
+pub(crate) use browser_grant_tests::work_session_at as work_test_session_at;
 
 #[cfg(test)]
 type TestPumpHook = Box<dyn FnMut(&SurfaceSession, u64) + Send>;

@@ -41,6 +41,9 @@ pub use work_retirement::{WorkRetirementBinding, WorkRetirementReceipt};
 #[path = "work_origin.rs"]
 mod work_origin;
 use work_origin::WorkOrigin;
+#[path = "work_execution_admission.rs"]
+mod work_execution_admission;
+use work_execution_admission::WorkAdmission;
 
 /// Files, inbox wakes, pending LLM requests, pending actions and next source
 /// seq, after boundary staging.
@@ -277,6 +280,8 @@ enum UnavailablePrivateBinding {}
 #[derive(Clone, Serialize, Deserialize)]
 struct ServiceState {
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    work_admissions: BTreeMap<String, WorkAdmission>,
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
     work_origins: BTreeMap<String, WorkOrigin>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     work_attempt_origin: Option<WorkOrigin>,
@@ -385,6 +390,8 @@ struct StagedBoundary {
 /// Serial durable coordinator. Admission and consumption commit host metadata
 /// together with files/journal; dispatchers may observe only committed state.
 pub struct RuntimeService {
+    #[cfg(feature = "device")]
+    work_execution: Option<crate::WorkExecutionEvidence>,
     #[cfg(feature = "device")]
     pub(crate) receiver_action_driver:
         Option<std::sync::Arc<dyn crate::receiver_action_driver::ReceiverActionDriver>>,
@@ -519,6 +526,7 @@ impl RuntimeService {
         let mut state: ServiceState =
             serde_json::from_value(saved.clone()).map_err(|e| e.to_string())?;
         Self::validate_work_origins(&state, store.records())?;
+        Self::validate_work_admissions(&state)?;
         if state.work_retirements.len() > 256 {
             return Err("Work retirement custody full".into());
         }
@@ -961,6 +969,7 @@ impl RuntimeService {
             Self::restore(&store, &configured, saved, &catalog, &configured_reads)?
         } else {
             let mut state = ServiceState {
+                work_admissions: BTreeMap::new(),
                 work_origins: BTreeMap::new(),
                 work_attempt_origin: None,
                 work_retirements: BTreeMap::new(),
@@ -1112,6 +1121,8 @@ impl RuntimeService {
                 .insert(request.clone());
         }
         let mut service = Self {
+            #[cfg(feature = "device")]
+            work_execution: None,
             #[cfg(feature = "device")]
             receiver_action_driver: None,
             gateway_origin,
@@ -1296,9 +1307,9 @@ impl RuntimeService {
     ) -> Result<Option<(Value, Vec<Value>, ServiceState)>> {
         self.guard_gateway_trace(&context["trace_id"])?;
         if context["boundary"].as_array().is_some_and(|changes| {
-            changes
-                .iter()
-                .any(|change| change["method"] == guest_read::REPLY)
+            changes.iter().any(|change| {
+                change["method"] == guest_read::REPLY || change["method"] == "runtime.work_clock"
+            })
         }) {
             return Err("guest read replies require native custody".into());
         }
@@ -1551,11 +1562,10 @@ impl RuntimeService {
         changes: &[Value],
     ) -> Result<Value> {
         self.guard_gateway_trace(trace_id)?;
-        if changes
-            .iter()
-            .any(|change| change["method"] == guest_read::REPLY)
-        {
-            return Err("guest read replies require native custody".into());
+        if changes.iter().any(|change| {
+            change["method"] == guest_read::REPLY || change["method"] == "runtime.work_clock"
+        }) {
+            return Err("runtime boundary requires native custody".into());
         }
         if self.state.runtime.unresolved_attempt.is_some() {
             return Err("unresolved attempt prevents sealing".into());

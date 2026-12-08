@@ -84,6 +84,18 @@ impl RuntimeService {
         event: &Value,
         now: u64,
     ) -> Result<Option<String>> {
+        if event["kind"] == "intent.assign"
+            && self
+                .state
+                .runtime
+                .files
+                .files()
+                .contains_key("/code/fast-loop/work.json")
+        {
+            return Err(
+                "permission_denied: Work assignment requires calibrated native admission".into(),
+            );
+        }
         if event["kind"] == "intent.report"
             && event["payload"]["request"].as_str().is_some_and(|id| {
                 self.state

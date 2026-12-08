@@ -8,7 +8,7 @@
 use serde::{Deserialize, Serialize};
 
 pub const MAX_LIFETIME_US: u64 = 30_000_000;
-pub const CLOCK_PATH: &str = "/code/fast-loop/work-clock.json";
+pub const CLOCK_PATH: &str = "/data/runtime/work-clock.json";
 
 /// Trusted supervisor calibration: the original runtime was sampled between
 /// `executor_before` and `executor_after` in the executor's ACTUAL runtime epoch.

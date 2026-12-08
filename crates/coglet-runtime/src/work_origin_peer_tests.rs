@@ -106,6 +106,11 @@ async fn work_origin_request_bound_encrypted_exchange_refuses_unemitted_expired_
         let source = RuntimeClockSource::bind(f.service.clone()).unwrap();
         let mut setup = f.setup.clone();
         setup["manifest"]["id"] = f.action["args"]["executor"].clone();
+        setup["manifest"]["subscriptions"] = json!(["intent.assign"]);
+        let router_id = format!("surface:{}", "c".repeat(64));
+        setup["initial_files"]["/code/fast-loop/work.json"] = json!(hex::encode(serde_json::to_vec(&json!({
+            "owner":f.action["args"]["owner"],"executor":f.action["args"]["executor"],"router_source":router_id
+        })).unwrap()));
         let mut local = RuntimeService::open_with_catalog(
             &f.dir.path().join("executor"),
             &setup,
@@ -218,6 +223,84 @@ async fn work_origin_request_bound_encrypted_exchange_refuses_unemitted_expired_
                 source.observe().unwrap().instance()
             );
             evidence.check_current(&local.lock().unwrap()).unwrap();
+            let event = json!({"source":router_id,"kind":"intent.assign","seq":1,
+                "logical_time":executor_us,"correlation_id":evidence.correlation(),"payload":evidence.request_body()});
+            let mut router = crate::surface::work_test_session(
+                &router_id,
+                setup["manifest"]["id"].as_str().unwrap(),
+                include_bytes!("../../../spec/catalogs/intent.catalog.v1.json"),
+                "7deaacd8a9e63758a25a1a4c8ff47ec994ea104b826d734bd4419e9c12bbe346",
+                &[("intent.assign", "event")],
+            );
+            crate::surface::work_test_session_at(&mut router, executor_us);
+            crate::surface::work_test_session_expiry(
+                &mut router,
+                setup["manifest"]["id"].as_str().unwrap(),
+                executor_us + 30_000_000,
+            );
+            {
+                let mut runtime = local.lock().unwrap();
+                runtime.record_surface_epoch(&router_id, 1).unwrap();
+                let before = std::fs::read(f.dir.path().join("executor")).unwrap();
+                let mut wrong = event.clone();
+                wrong["correlation_id"] = json!("c".repeat(32));
+                assert!(
+                    runtime
+                        .admit_calibrated_work(&router, &wrong, evidence.clone())
+                        .is_err()
+                );
+                assert_eq!(
+                    std::fs::read(f.dir.path().join("executor")).unwrap(),
+                    before
+                );
+                runtime
+                    .admit_calibrated_work(&router, &event, evidence.clone())
+                    .unwrap();
+                runtime.check_calibrated_work(request).unwrap();
+                assert_eq!(
+                    serde_json::to_value(&runtime.state.work_admissions[request]).unwrap()["event"],
+                    event
+                );
+                assert_eq!(
+                    runtime
+                        .state
+                        .staged_boundary
+                        .as_ref()
+                        .unwrap()
+                        .changes
+                        .len(),
+                    1
+                );
+                assert!(
+                    !runtime
+                        .state
+                        .runtime
+                        .files
+                        .files()
+                        .contains_key(coglet_types::work_clock::CLOCK_PATH)
+                );
+                assert!(
+                    runtime
+                        .state
+                        .staged_boundary
+                        .as_ref()
+                        .unwrap()
+                        .runtime
+                        .files
+                        .files()
+                        .contains_key(coglet_types::work_clock::CLOCK_PATH)
+                );
+                let admitted = std::fs::read(f.dir.path().join("executor")).unwrap();
+                assert!(
+                    runtime
+                        .admit_calibrated_work(&router, &event, evidence.clone())
+                        .is_err()
+                );
+                assert_eq!(
+                    std::fs::read(f.dir.path().join("executor")).unwrap(),
+                    admitted
+                );
+            }
             let executor_wal = std::fs::read(f.dir.path().join("executor")).unwrap();
             local_clock.store(1_000_099, Ordering::SeqCst);
             evidence.check_current(&local.lock().unwrap()).unwrap();
@@ -259,6 +342,20 @@ async fn work_origin_request_bound_encrypted_exchange_refuses_unemitted_expired_
         serve_b.abort();
         let _ = serve_a.await;
         let _ = serve_b.await;
+        drop(local_source);
+        drop(local);
+        if work {
+            let reopened = RuntimeService::open_with_catalog(
+                &f.dir.path().join("executor"),
+                &setup,
+                128,
+                f.catalog.clone(),
+            )
+            .unwrap();
+            assert!(reopened.state.work_admissions.contains_key(request));
+            assert!(reopened.check_calibrated_work(request).is_err());
+            assert!(reopened.work_execution.is_none());
+        }
         a.close().await;
         b.close().await;
     }

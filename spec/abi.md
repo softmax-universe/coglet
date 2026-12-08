@@ -98,7 +98,8 @@ match router wire methods: hub.inbox for inbox appends and manage.write for mana
 writes. Runtime terminal receipt materialization uses `runtime.receipt` (not a router
 RPC): actor=target coglet, ticket=null, path=/data/inbox.jsonl. It may only append
 terminal action messages. Journal origin is structural: this method is origin
-`runtime`; `runtime.heard` is also runtime-origin as defined below; other boundary
+`runtime`; `runtime.heard` and `runtime.work_clock` are also runtime-origin as
+defined below; other boundary
 changes are origin `hub` (including router-relayed provider
 replies); guest input-to-output writes and calls
 are origin `coglet`. Exporters MUST preserve or explicitly materialize that origin,
@@ -106,7 +107,8 @@ never flatten both into unattributed state deltas. The boundary audit_id equals
 the router operation_id for router-origin changes; runtime.receipt allocates a stable
 materialization audit ID retained across retries. Actor/ticket/target are unchanged.
 The M-C amendment also defines `runtime.heard` below as a runtime-origin boundary
-mutation, not a router method or guest event. All other origin rules remain unchanged.
+mutation, not a router method or guest event. ADR-0046 adds the runtime-origin
+`runtime.work_clock` projection below. All other origin rules remain unchanged.
 The enclosing record and its before/after hashes identify the boundary; only applied
 mutations appear here, with failed/queued outcomes retained in router receipts/audit.
 
@@ -202,6 +204,46 @@ this does not promise exactly-once physical effects. Aborted emits never become
 pending and cannot receive terminals. A later failed guest wake consumes its
 wake but does not restore the pending action or erase the immutable inbox line.
 Replay checks all these transitions and never dispatches or synthesizes results.
+
+## Runtime-authored Work clock projection (ADR-0046)
+
+`runtime.work_clock` is a runtime-origin boundary-change, not a router RPC,
+Surface capability, guest event, code update or permission grant. Its only path
+is `/data/runtime/work-clock.json`; actor MUST equal target coglet and ticket
+MUST be null. The stable audit_id and exact before/after bytes participate in
+ordinary ordered boundary reconstruction, snapshot hashes, replay and trailing
+boundaries, including zero-step exports. Before MUST equal the prior file bytes
+(or null when absent). After MUST NOT be null.
+
+Decoded after bytes MUST be at most 4096 bytes of compact sorted-key UTF-8 JSON,
+without whitespace, duplicate keys or trailing LF. The object is the closed
+`coglet_types::work_clock::ClockMapping`: exactly `origin_router`,
+`executor_router`, `origin`, `owner`, `executor`, `origin_anchor`,
+`executor_anchor`, `peer_epoch`, `work_epoch`, `origin_sample`,
+`executor_before`, `executor_after`, `valid_until`. Principals and lowercase hex
+identifiers retain their existing formats; routers differ, origin differs from
+executor, work_epoch and samples are positive, executor_before <= executor_after
+< valid_until, and valid_until - executor_before <= 30,000,000 microseconds.
+Projection uses executor_before (never midpoint or later endpoint), checked
+arithmetic, the unchanged immutable origin deadline and a validity cap; it can
+shorten but MUST NOT extend expiry. The original Work tuple is never rewritten.
+
+This is a single-active-admission projection for guest deterministic input,
+NOT authenticated native evidence. Live execution MUST derive it from opaque,
+current native original-Work evidence under actual runtime/peer custody, freeze
+the deadline once, and refuse overlapping admissions. A file, initial snapshot,
+replayed boundary, signature, code revision or JSON request cannot authorize
+execution, restore live evidence after restart, renew expired work or remap an
+uncertain assignment. Pure offline replay needs no live clock and grants no
+provider/effect/disclosure permission. Current native authority and deadline
+checks remain mandatory at every such edge.
+
+The file and every ancestor/descendant file alias are host-reserved even before
+materialization. Guest filesystem/WASI operations may read it but MUST deny
+create, write, append, truncate, unlink, rename-from and rename-to; manage.write
+and retained debug.write MUST deny replacement and deletion, including aliases.
+`/code/fast-loop/work-clock.json` MUST NOT be accepted as an execution mapping:
+clock calibration does not mutate pinned code, its Git tree, manifest or hashes.
 
 ## Runtime-authored heard-history journal record (ADR-0009 M-C)
 

@@ -662,7 +662,7 @@ fn open_allowed(path: &str, mutate: bool, log_append: bool) -> bool {
         return coglet_fs::validate_path(path).is_ok();
     }
     if path.starts_with("/data/") {
-        return !matches!(path, coglet_fs::INBOX | coglet_fs::HEARD);
+        return !crate::filesystem::reserved_collision(path);
     }
     path.starts_with("/logs/") && log_append && path != coglet_fs::EVENTS
 }
