@@ -2,6 +2,57 @@
 //! qualify the cross-crate retirement API, current authority or service restart.
 use super::*;
 
+#[test]
+fn work_retirement_exact_original_locator_compatibility_is_closed() {
+    // Public synthetic original binding; no key, invitation or private payload.
+    let original: Value =
+        serde_json::from_str(include_str!("retirement_original_fixture.json")).unwrap();
+    let body: Value = serde_json::from_str(original["item"]["body"].as_str().unwrap()).unwrap();
+    let link: WorkLink = serde_json::from_value(original["link"].clone()).unwrap();
+    let locator = original["item"]["link"].as_str().unwrap();
+    assert_ne!(link.id().unwrap(), locator);
+    assert!(original_locator_matches(locator, &body, &link).unwrap());
+    // The ordinary derived-ID path is unchanged, including for unrelated rows.
+    assert!(original_locator_matches(&link.id().unwrap(), &body, &link).unwrap());
+    assert!(!original_locator_matches(&"0".repeat(64), &body, &link).unwrap());
+    for field in [
+        "request", "call", "turn", "epoch", "deadline", "text", "owner", "executor", "kind",
+    ] {
+        let mut changed = body.clone();
+        changed[field] = if changed[field].is_number() {
+            json!(17)
+        } else {
+            json!("other")
+        };
+        assert!(
+            !original_locator_matches(locator, &changed, &link).unwrap(),
+            "{field}"
+        );
+    }
+    let mut changed = link.clone();
+    changed.recv_actor = "0".repeat(64);
+    assert!(!original_locator_matches(locator, &body, &changed).unwrap());
+    assert!(original_locator_matches(&changed.id().unwrap(), &body, &changed).unwrap());
+    for sending in [true, false] {
+        changed = link.clone();
+        if sending {
+            changed.send_ticket = Some("other".into());
+        } else {
+            changed.recv_ticket = Some("other".into());
+        }
+        assert!(!original_locator_matches(locator, &body, &changed).unwrap());
+    }
+    changed = link.clone();
+    changed.send_actor = "0".repeat(64);
+    assert!(!original_locator_matches(locator, &body, &changed).unwrap());
+    changed = link.clone();
+    changed.witness.generation += 1;
+    assert!(!original_locator_matches(locator, &body, &changed).unwrap());
+    changed = link.clone();
+    changed.clock_offset += 1;
+    assert!(!original_locator_matches(locator, &body, &changed).unwrap());
+}
+
 fn fixture() -> Connection {
     let db = Connection::open_in_memory().unwrap();
     db.execute_batch("CREATE TABLE work_router_items(role TEXT,request TEXT,state TEXT,body TEXT,attempted INTEGER,deadline TEXT);

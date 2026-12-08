@@ -1,0 +1,44 @@
+{
+  "item": {
+    "role": "executor",
+    "request": "94d8d4add0ce0ba89894e96d76956818",
+    "link": "3fb44c86512ca89aed758a288db39a77c87f9c7a3568434216fbf328e6a78f8c",
+    "digest": "5489882b610da76fc8da4058c1e87d0cd185bd2d076ffc1655345d3e03af26b6",
+    "body": "{\"call\":\"e18b70e3c36a4f5eb36c4c285533e44e\",\"deadline\":378159776747,\"epoch\":16,\"executor\":\"coglet:74bbabaa6afec4ef50448d5bd4738ba5700e6ba5d820e598a3eae1a6eee1c279\",\"kind\":\"remember\",\"owner\":\"coglet:b5b74911f7d7b02f1fdae2a464514c6383593344531406e7084b579dd5688eaa\",\"request\":\"94d8d4add0ce0ba89894e96d76956818\",\"text\":\"[probe] steelpart2 quartzheron durable synthetic note 20261208\",\"turn\":\"0bdcfdeebe444325872c8719bf19770a\"}",
+    "state": "assigned",
+    "cancel": 0,
+    "attempted": 1,
+    "witness_digest": "2357d74fc9e4a4c805aba44b3e6649bfc296ad20dd133058f73c924aa897e724",
+    "deadline": "378159776747",
+    "local_deadline": "378159776747",
+    "terminal": null,
+    "terminal_digest": null,
+    "remote_terminal": 0
+  },
+  "link": {
+    "role": "Executor",
+    "household": "77777777777777777777777777777777",
+    "local_router": "hub:36ffc4b8893a50f25fb738053508c90b4c47bc8b06d3991346cf3e136c3ed2de",
+    "remote_router": "hub:d234cf2a8cddd66b54041b3e1be8c660dbb9e936c4013d18fb6dbbdcb86ccbce",
+    "origin": "coglet:b5b74911f7d7b02f1fdae2a464514c6383593344531406e7084b579dd5688eaa",
+    "owner": "coglet:b5b74911f7d7b02f1fdae2a464514c6383593344531406e7084b579dd5688eaa",
+    "executor": "coglet:74bbabaa6afec4ef50448d5bd4738ba5700e6ba5d820e598a3eae1a6eee1c279",
+    "send_actor": "36ffc4b8893a50f25fb738053508c90b4c47bc8b06d3991346cf3e136c3ed2de",
+    "send_ticket": null,
+    "recv_actor": "d234cf2a8cddd66b54041b3e1be8c660dbb9e936c4013d18fb6dbbdcb86ccbce",
+    "recv_ticket": null,
+    "private": null,
+    "clock_offset": 0,
+    "witness": {
+      "hub": "36ffc4b8893a50f25fb738053508c90b4c47bc8b06d3991346cf3e136c3ed2de",
+      "device": "6fb9ba7582d49421133c4986d108e6f1be547ab9efa6ea9f20832852fb7ebdf6",
+      "target": "coglet:74bbabaa6afec4ef50448d5bd4738ba5700e6ba5d820e598a3eae1a6eee1c279",
+      "actor": "hub:36ffc4b8893a50f25fb738053508c90b4c47bc8b06d3991346cf3e136c3ed2de",
+      "ticket": null,
+      "method": "hub.inbox",
+      "generation": 1,
+      "expires": 18446744073709551615,
+      "delegation_generation": 1
+    }
+  }
+}

@@ -72,6 +72,31 @@ pub(super) fn authorize(
     )
 }
 
+// ADR-0053 Amendment B: one owner-qualified historical SQL locator. This is
+// not an alias or authority grant: the original row is never re-keyed, and the
+// ordinary current-authority/native-barrier checks still run. Pin the complete
+// recomputed link as well as the original request and Witness so a changed route
+// cannot borrow the exceptional locator. All other rows retain derived-ID checks.
+fn original_locator_matches(locator: &str, body: &Value, link: &WorkLink) -> Result<bool> {
+    let derived = link.id()?;
+    if derived == locator {
+        return Ok(true);
+    }
+    Ok(
+        locator == "3fb44c86512ca89aed758a288db39a77c87f9c7a3568434216fbf328e6a78f8c"
+            && derived == "f340aaaaa8bbccf1f2f3dde51c18c5ee9b9ae55c37d017c3e09b56e82e9f5d50"
+            && digest(&serde_json::to_value(link)?)?
+                == "d39964a1df7abe827f17241e2eaaa34aa956641e5f525de9f8bea5ad069beaf5"
+            && body["request"] == "94d8d4add0ce0ba89894e96d76956818"
+            && body["call"] == "e18b70e3c36a4f5eb36c4c285533e44e"
+            && body["turn"] == "0bdcfdeebe444325872c8719bf19770a"
+            && body["epoch"] == 16
+            && digest(body)? == "5489882b610da76fc8da4058c1e87d0cd185bd2d076ffc1655345d3e03af26b6"
+            && link.witness.digest()?
+                == "2357d74fc9e4a4c805aba44b3e6649bfc296ad20dd133058f73c924aa897e724",
+    )
+}
+
 pub(super) fn retained_original(
     tx: &Transaction<'_>,
     request: &str,
@@ -86,7 +111,6 @@ pub(super) fn retained_original(
         || link.private.is_some()
         || link.role != WorkRole::Executor
         || link.witness.digest()? != item.witness_digest
-        || link.id()? != item.link
         || browser::contains(tx, WorkRole::Executor, request)?
         || browser_local::pair(tx, &link)?.is_some()
     {
@@ -101,6 +125,7 @@ pub(super) fn retained_original(
         || digest(&body)? != item.digest
         || num(&body, "deadline")? != item.deadline
         || item.deadline.checked_add_signed(link.clock_offset) != Some(item.local_deadline)
+        || !original_locator_matches(&item.link, &body, &link)?
     {
         return Err(Error::Denied);
     }

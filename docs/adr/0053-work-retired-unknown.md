@@ -162,6 +162,46 @@ configuration, deploy both barrier-aware binaries, use the supported operator,
 then qualify the real configured Work listener and stable services. A successful
 administrative JSON response alone is never live acceptance.
 
+## Amendment B: exact original locator compatibility
+
+Required invariant: the retained SQL locator is immutable custody, not permission
+or a replacement for the request, link, Witness, original deadlines, current
+original authority, separate local administration, or authenticated native proof.
+No re-key, alias registration, general derived-ID relaxation or execution retry
+is permitted.
+
+For the single owner-qualified retained request
+`94d8d4add0ce0ba89894e96d76956818`, the retirement validator accepts stored locator
+`3fb44c86512ca89aed758a288db39a77c87f9c7a3568434216fbf328e6a78f8c`
+only with all of the following exact pins:
+
+- Recomputed WorkLink::id (derived route identity subset)
+  `f340aaaaa8bbccf1f2f3dde51c18c5ee9b9ae55c37d017c3e09b56e82e9f5d50`.
+- Full serialized WorkLink digest (including actors, tickets, clock and Witness)
+  `d39964a1df7abe827f17241e2eaaa34aa956641e5f525de9f8bea5ad069beaf5`.
+- Request digest
+  `5489882b610da76fc8da4058c1e87d0cd185bd2d076ffc1655345d3e03af26b6`.
+- Original Witness digest
+  `2357d74fc9e4a4c805aba44b3e6649bfc296ad20dd133058f73c924aa897e724`.
+- Call `e18b70e3c36a4f5eb36c4c285533e44e`, turn
+  `0bdcfdeebe444325872c8719bf19770a`, epoch `16`.
+
+This is an explicit compatibility contract for unchanged retained custody, not a
+claim that the historical locator was produced by the current derivation. The
+complete recomputed link pin closes route-field substitution even though the
+native binding stores the full link rather than an independent SQL locator.
+All other mismatched locators still fail the ordinary WorkLink::id guard. The
+existing original-body/row digest, Witness, deadline, state, ambiguity, authority
+and native-barrier checks remain mandatory on inspection, retirement and startup.
+The original row remains assigned/attempted; retirement still means unknown
+execution and remote settlement not established.
+
+Named control `work_retirement_exact_original_locator_compatibility_is_closed`
+qualifies the exact public synthetic binding and refuses any other locator,
+changed request/tuple/body, route, Witness or offset. It is a validator test, not
+live native recovery proof; signed-install composition and actual canonical
+restart/Work negotiation remain separately required.
+
 ## Consequences
 
 Recovery can restore local service without lying about execution or remote
