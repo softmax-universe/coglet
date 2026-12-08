@@ -17,6 +17,7 @@ NoNewPrivileges=yes
 PrivateTmp=yes
 ProtectSystem=strict
 ProtectHome=read-only
+ReadWritePaths=/home/ubuntu/.config/token-broker/sessions
 RestrictSUIDSGID=yes
 LimitCORE=0
 TasksMax=16

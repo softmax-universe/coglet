@@ -24,6 +24,16 @@ class BridgeTests(unittest.TestCase):
         self.root = Path(self.temp.name)
         self.broker = self.root / "broker"
         self.marker = self.root / "called"
+        self.home = self.root / "home"
+        (self.home / ".config" / "token-broker" / "sessions").mkdir(mode=0o700, parents=True)
+        previous_home = os.environ.get("HOME")
+        os.environ["HOME"] = str(self.home)
+        def restore_home():
+            if previous_home is None:
+                os.environ.pop("HOME", None)
+            else:
+                os.environ["HOME"] = previous_home
+        self.addCleanup(restore_home)
 
     def executable(self, body):
         self.broker.write_text("#!/usr/bin/python3\n" + body)
@@ -32,12 +42,16 @@ class BridgeTests(unittest.TestCase):
 
     def provider(self):
         return self.executable(
-            "import os,sys\n"
+            "import fcntl,os,pathlib,sys\n"
             "assert sys.argv[1] == 'exec'\n"
             "assert sys.argv[2] == '--scope'\n"
             "assert sys.argv[3] in ('openai.inference','gemini.inference')\n"
             "assert 'OPENAI_API_KEY' not in os.environ\n"
             "assert 'GEMINI_API_KEY' not in os.environ\n"
+            "sess = pathlib.Path(os.environ['HOME']) / '.config' / 'token-broker' / 'sessions' / 'canary'\n"
+            "fd = os.open(sess, os.O_CREAT | os.O_RDWR | os.O_NOFOLLOW, 0o600)\n"
+            "with os.fdopen(fd, 'r+') as stream:\n"
+            "    fcntl.flock(stream, fcntl.LOCK_EX)\n"
             f"open({str(self.marker)!r},'w').write(sys.argv[3])\n"
             "os.environ[sys.argv[-1]]='fixture-only-canary'\n"
             "os.execv(sys.argv[7],sys.argv[7:])\n"
@@ -246,6 +260,33 @@ class BridgeTests(unittest.TestCase):
             finally:
                 _, status = os.waitpid(child, 0)
             self.assertEqual(os.waitstatus_to_exitcode(status), 0)
+
+    @unittest.skipIf(os.getuid() == 0, "root bypasses directory mode bits")
+    def test_readonly_home_fails_without_writable_sessions_dir(self):
+        self.provider()
+        sessions = self.home / ".config" / "token-broker" / "sessions"
+        sessions.chmod(0o500)
+        self.addCleanup(lambda: sessions.chmod(0o700))
+        self.assertEqual(self.exchange(self.argv("openai.inference")), b"")
+        sessions.chmod(0o700)
+        self.assertEqual(self.exchange(self.argv("openai.inference")), b"fixture-only-canary")
+
+
+class UnitHardeningTests(unittest.TestCase):
+    def test_service_keeps_protect_home_readonly_with_narrow_sessions_rw(self):
+        unit = (
+            Path(__file__).resolve().parents[1]
+            / "deploy"
+            / "realtime-broker"
+            / "coglet-realtime-broker.service"
+        ).read_text(encoding="utf-8")
+        lines = {line.strip() for line in unit.splitlines() if line.strip() and not line.strip().startswith("#")}
+        self.assertIn("ProtectSystem=strict", lines)
+        self.assertIn("ProtectHome=read-only", lines)
+        self.assertIn("ReadWritePaths=/home/ubuntu/.config/token-broker/sessions", lines)
+        for line in lines:
+            if line.startswith("ReadWritePaths="):
+                self.assertEqual(line, "ReadWritePaths=/home/ubuntu/.config/token-broker/sessions")
 
 
 if __name__ == "__main__":
