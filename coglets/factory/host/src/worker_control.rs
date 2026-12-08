@@ -51,8 +51,11 @@ impl WorkerJob {
         if value["currency"] != "USD" {
             return Err(invalid());
         }
-        positive(&value, "spend_microunits")?;
-        if value["spend_microunits"].as_u64().unwrap() > 1_000_000_000 {
+        // Aurora persists USD as NUMERIC(12, 4). Refuse sub-quantum
+        // budgets instead of rounding up the admitted spending ceiling, or
+        // letting a small positive amount become zero and trip its breaker.
+        let spend = positive(&value, "spend_microunits")?;
+        if spend > 1_000_000_000 || !spend.is_multiple_of(100) {
             return Err(invalid());
         }
         closed(&value["source"], &["repo", "revision"])?;
@@ -319,7 +322,9 @@ impl AuroraWorker {
         if value["card"]["completion_outcome"] != "passed" {
             return Ok(WorkerStatus::Failed);
         }
-        let candidate = &completion["metadata"]["factory_candidate"];
+        // Run completion is the submitted metadata itself; only the card's
+        // metadata.completion projection has an additional metadata wrapper.
+        let candidate = &completion["factory_candidate"];
         closed(
             candidate,
             &[

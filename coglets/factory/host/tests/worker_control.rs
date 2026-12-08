@@ -73,6 +73,9 @@ impl Server {
                         "adapter must reconcile, not POST again"
                     );
                     let mut card = body;
+                    // PostgreSQL NUMERIC(12, 4), not an unrounded JSON echo.
+                    let budget = card["max_budget_usd"].as_f64().unwrap();
+                    card["max_budget_usd"] = json!((budget * 10_000.0).round() / 10_000.0);
                     card["completion_outcome"] = Value::Null;
                     state.card = Some(card.clone());
                     if std::mem::take(&mut state.drop_create) {
@@ -117,9 +120,9 @@ impl Server {
         s.card.as_mut().unwrap()["completion_outcome"] = json!("passed");
         s.runs = vec![
             json!({"id":RUN,"status":"done","outcome":"completed","ended_at":"2026-12-08T00:00:00+00:00",
-            "completion":{"summary":"synthetic source candidate","metadata":{"factory_candidate":{
+            "summary":"synthetic source candidate","completion":{"factory_candidate":{
                 "request_sha256":job.digest(),"ticket":job.value()["ticket"],"revision":1,"target":job.value()["target"],"base":job.value()["base"],"run_id":RUN,
-                "files":{"/code/src/lib.rs":"666978","/code/src/old.rs":null}}}}}),
+                "files":{"/code/src/lib.rs":"666978","/code/src/old.rs":null}}}}),
         ];
     }
 }
@@ -268,8 +271,7 @@ fn aurora_worker_attempt_result_mutations_are_not_candidates() {
         "files",
         "extra",
     ] {
-        s.state.lock().unwrap().runs[0]["completion"]["metadata"]["factory_candidate"][key] =
-            json!("foreign");
+        s.state.lock().unwrap().runs[0]["completion"]["factory_candidate"][key] = json!("foreign");
         assert!(s.worker().poll(&j, || 200).is_err(), "{key}");
         s.state.lock().unwrap().runs[0] = run.clone();
     }
@@ -296,7 +298,7 @@ fn aurora_worker_patch_path_and_size_limits_are_checked_before_return() {
         "/code/src/a\\b",
         "/code/src/é",
     ] {
-        s.state.lock().unwrap().runs[0]["completion"]["metadata"]["factory_candidate"]["files"] =
+        s.state.lock().unwrap().runs[0]["completion"]["factory_candidate"]["files"] =
             json!({key:"00"});
         assert!(s.worker().poll(&j, || 200).is_err(), "{key}");
     }
@@ -308,24 +310,23 @@ fn aurora_worker_patch_path_and_size_limits_are_checked_before_return() {
         json!({"/code/src/a":"00","/code/src/a/b":"00"}),
         json!({}),
     ] {
-        s.state.lock().unwrap().runs[0]["completion"]["metadata"]["factory_candidate"]["files"] =
-            patch;
+        s.state.lock().unwrap().runs[0]["completion"]["factory_candidate"]["files"] = patch;
         assert!(s.worker().poll(&j, || 200).is_err());
     }
     // One-file positive boundary and two individually bounded files over aggregate.
-    s.state.lock().unwrap().runs[0]["completion"]["metadata"]["factory_candidate"]["files"] =
+    s.state.lock().unwrap().runs[0]["completion"]["factory_candidate"]["files"] =
         json!({"/code/src/a":"00".repeat(65_536)});
     assert!(matches!(
         s.worker().poll(&j, || 200).unwrap(),
         WorkerStatus::Candidate(_)
     ));
-    s.state.lock().unwrap().runs[0]["completion"]["metadata"]["factory_candidate"]["files"] =
+    s.state.lock().unwrap().runs[0]["completion"]["factory_candidate"]["files"] =
         json!({"/code/src/a":"00".repeat(32_768),"/code/src/b":"00".repeat(32_769)});
     assert!(s.worker().poll(&j, || 200).is_err());
     let many: serde_json::Map<String, Value> = (0..33)
         .map(|i| (format!("/code/src/{i}"), Value::Null))
         .collect();
-    s.state.lock().unwrap().runs[0]["completion"]["metadata"]["factory_candidate"]["files"] =
+    s.state.lock().unwrap().runs[0]["completion"]["factory_candidate"]["files"] =
         Value::Object(many);
     assert!(s.worker().poll(&j, || 200).is_err());
     s.state.lock().unwrap().runs[0] = original;
@@ -379,6 +380,54 @@ fn aurora_worker_auth_refusal_is_uncertainty_not_worker_failure_or_absence() {
             .iter()
             .all(|r| r.0 == "GET")
     );
+}
+#[test]
+fn aurora_worker_budget_must_be_exactly_representable_by_cp_numeric() {
+    for spend in [
+        0,
+        1,
+        49,
+        50,
+        99,
+        101,
+        149,
+        150,
+        199,
+        1_000_001,
+        1_000_000_001,
+    ] {
+        let mut v = job().value().clone();
+        v["spend_microunits"] = json!(spend);
+        assert!(WorkerJob::from_admitted(v).is_err(), "{spend}");
+    }
+    for spend in [100, 200, 999_900, 1_000_000, 1_000_000_000] {
+        let mut v = job().value().clone();
+        v["spend_microunits"] = json!(spend);
+        let j = WorkerJob::from_admitted(v).unwrap();
+        let s = Server::new();
+        s.worker().submit(&j, || 100).unwrap();
+        s.finish(&j);
+        assert!(matches!(
+            s.worker().poll(&j, || 200).unwrap(),
+            WorkerStatus::Candidate(_)
+        ));
+        assert_eq!(
+            s.state.lock().unwrap().card.as_ref().unwrap()["max_budget_usd"],
+            json!(spend as f64 / 1_000_000.0)
+        );
+    }
+}
+#[test]
+fn aurora_worker_rejects_non_cp_completion_wrapper() {
+    let s = Server::new();
+    let j = job();
+    s.worker().submit(&j, || 100).unwrap();
+    s.finish(&j);
+    let mut state = s.state.lock().unwrap();
+    let completion = state.runs[0]["completion"].clone();
+    state.runs[0]["completion"] = json!({"metadata": completion});
+    drop(state);
+    assert!(s.worker().poll(&j, || 200).is_err());
 }
 #[test]
 fn aurora_worker_closed_request_and_configuration_boundaries() {
