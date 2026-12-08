@@ -430,33 +430,36 @@ pub fn wake<H: Host>(ctx: &mut Context<'_, H>, events: &[Event]) -> Result<(), H
     }
     state.config = Some(c.clone());
     let fl = engine(&c);
-    if state
+    let rollback = state
         .last_time
-        .is_some_and(|previous| ctx.logical_time < previous)
-    {
-        // Commit the quarantine; Err would roll it back and allow restoration
-        // of the old clock/map to resume an uncertain pending request.
-        state.pending = None;
-        clear_loop(ctx, &fl)?;
-        return save_state(ctx, &state);
-    }
-    state.last_time = Some(ctx.logical_time);
-    let mapping = match ctx.read_file(CLOCK_PATH)? {
+        .is_some_and(|previous| ctx.logical_time < previous);
+    state.last_time = Some(state.last_time.unwrap_or(0).max(ctx.logical_time));
+    let mut mapping = match ctx.read_file(CLOCK_PATH)? {
         Some(raw) if raw.len() <= 4096 => serde_json::from_slice::<ClockMapping>(&raw)
             .ok()
             .filter(ClockMapping::valid),
         Some(_) | None => None,
     };
-    if state.pending.as_ref().is_some_and(|p| {
-        p.execution.as_ref().is_none_or(|execution| {
-            !execution.current(mapping.as_ref(), p.deadline, ctx.logical_time)
+    let quarantine = rollback
+        || state.pending.as_ref().is_some_and(|p| {
+            p.execution
+                .as_ref()
+                .is_none_or(|e| mapping.as_ref() != Some(&e.mapping))
+        });
+    if quarantine {
+        mapping = None;
+    }
+    let mut dirty = quarantine;
+    if quarantine
+        || state.pending.as_ref().is_some_and(|p| {
+            p.execution.as_ref().is_none_or(|execution| {
+                !execution.current(mapping.as_ref(), p.deadline, ctx.logical_time)
+            })
         })
-    }) {
+    {
         state.pending = None;
         clear_loop(ctx, &fl)?;
-        // Quarantine is a successful boundary of its own. Later batch work
-        // (for example an exhausted ledger) must not roll this fence back.
-        return save_state(ctx, &state);
+        dirty = true;
     }
     // Only runtime inbox wakes reach the genuine SDK reply consumer. Untrusted
     // callers cannot inject the private observation kind as a routed event.
@@ -481,9 +484,15 @@ pub fn wake<H: Host>(ctx: &mut Context<'_, H>, events: &[Event]) -> Result<(), H
             continue;
         }
         if state.ledger.len() == 128 {
+            // A capacity refusal must not roll back a quarantine or an earlier
+            // admitted/refused ID. Full ledgers permanently refuse all new IDs.
+            if dirty {
+                continue;
+            }
             return Err(HostError::ResourceExhausted);
         }
         state.ledger.push(p.request.clone());
+        dirty = true;
         // Never reinterpret an original delivery when a mapping is installed
         // or restored later. Mapping refusals consume the same replay fence.
         p.execution = mapping
@@ -491,8 +500,7 @@ pub fn wake<H: Host>(ctx: &mut Context<'_, H>, events: &[Event]) -> Result<(), H
             .filter(|m| m.owner == c.owner && m.executor == c.executor && m.work_epoch == p.epoch)
             .and_then(|m| m.deadline(p.deadline, ctx.logical_time));
         if p.execution.is_none() {
-            // Commit this refusal before a later event can fail and roll it back.
-            return save_state(ctx, &state);
+            continue;
         }
         if kind != "ask" {
             handle_memory_work(ctx, &c, &p, mapping.as_ref(), &kind, &body)?;

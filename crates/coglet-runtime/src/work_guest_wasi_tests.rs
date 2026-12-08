@@ -1,10 +1,9 @@
-//! Compiled guest/real WAMR regression. Synthetic calibration is not native
-//! authentication, current peer proof, or a live installed WorkRouter roundtrip.
+//! Real WAMR/SDK guest, synthetic calibration/replies: NOT authenticated native
+//! WorkRouter/provider integration or installed-host success.
 use super::*;
 use crate::NativeEngine;
 use coglet_types::work_clock::{CLOCK_PATH, ClockMapping};
 use std::collections::BTreeMap;
-
 const OWNER: &str = "coglet:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa";
 const EXEC: &str = "coglet:bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb";
 const ROUTER: &str = "surface:cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc";
@@ -12,14 +11,8 @@ const GATEWAY: &str = "hub:ddddddddddddddddddddddddddddddddddddddddddddddddddddd
 const CORR: &str = "0123456789abcdef0123456789abcdef";
 const STATE: &str = "/data/fast-loop-work.json";
 const MEMORY: &str = "/data/memory-state.json";
-
-fn execute(
-    code: &[u8],
-    files: BTreeMap<String, String>,
-    events: Value,
-    step: u64,
-    now: u64,
-) -> StepHost {
+type Files = BTreeMap<String, String>;
+fn execute(code: &[u8], files: Files, events: Value, step: u64, now: u64) -> StepHost {
     let budgets = json!({"compute_mode":coglet_engine_wamr::COMPUTE_MODE,"compute":1_000_000_000,
         "memory_pages":1024,"host_bytes":64_000_000,"wall_time_us":20_000_000,"max_events":16});
     let inputs = json!({"budgets":budgets,"events":events,"step":step,"logical_time":now,"seed":7,
@@ -36,7 +29,7 @@ fn execute(
     let result = engine.execute(&inputs, &mut host).unwrap();
     assert!(
         result.failure.is_none(),
-        "compiled guest failure at step {step}, now {now}, events {events}: {:?}",
+        "step {step}, now {now}, events {events}: {:?}",
         result.failure
     );
     assert!(
@@ -46,7 +39,21 @@ fn execute(
     );
     host
 }
-fn files(code: &[u8], origin: u64, executor: u64) -> BTreeMap<String, String> {
+fn put(files: &mut Files, path: &str, value: &impl serde::Serialize) {
+    files.insert(path.into(), hex::encode(serde_json::to_vec(value).unwrap()));
+}
+fn state(files: &Files) -> Value {
+    serde_json::from_slice(&hex::decode(&files[STATE]).unwrap()).unwrap()
+}
+fn ledger_len(files: &Files) -> usize {
+    state(files)["ledger"].as_array().unwrap().len()
+}
+fn pressure(files: &mut Files, count: usize) {
+    let mut value = state(files);
+    value["ledger"] = json!((1..=count).map(|n| format!("{n:032x}")).collect::<Vec<_>>());
+    put(files, STATE, &value);
+}
+fn files(code: &[u8], origin: u64, executor: u64) -> Files {
     let cfg = json!({"catalog_sha256":"7deaacd8a9e63758a25a1a4c8ff47ec994ea104b826d734bd4419e9c12bbe346",
         "router_source":ROUTER,"owner":OWNER,"executor":EXEC,"llm_sender":GATEWAY,"route":"reasoning"});
     let mapping = ClockMapping {
@@ -64,33 +71,23 @@ fn files(code: &[u8], origin: u64, executor: u64) -> BTreeMap<String, String> {
         executor_after: executor,
         valid_until: executor + 30_000_000,
     };
-    BTreeMap::from([
-        ("/code/bin/step.wasm".into(), hex::encode(code)),
-        (
-            "/code/fast-loop/work.json".into(),
-            hex::encode(serde_json::to_vec(&cfg).unwrap()),
-        ),
-        (
-            CLOCK_PATH.into(),
-            hex::encode(serde_json::to_vec(&mapping).unwrap()),
-        ),
-    ])
+    let mut files = BTreeMap::from([("/code/bin/step.wasm".into(), hex::encode(code))]);
+    put(&mut files, "/code/fast-loop/work.json", &cfg);
+    put(&mut files, CLOCK_PATH, &mapping);
+    files
 }
 fn assignment(id: u64, deadline: u64, kind: &str) -> Value {
     json!({"kind":"intent.assign","source":ROUTER,"seq":id,"logical_time":1,"correlation_id":CORR,
         "payload":{"request":format!("{id:032x}"),"owner":OWNER,"executor":EXEC,"turn":"1".repeat(32),
         "call":format!("{id:032x}"),"epoch":1,"deadline":deadline,"kind":kind,"text":"synthetic cobalt key"}})
 }
-fn code() -> Vec<u8> {
-    std::fs::read(
-        std::env::var_os("COGLET_FAST_LOOP_WORK_WASM").expect("explicit compiled guest required"),
-    )
-    .unwrap()
-}
 #[test]
 #[ignore = "requires COGLET_FAST_LOOP_WORK_WASM built/qualified from this checkout; engine/SDK only"]
 fn compiled_work_guest_unequal_epochs_memory_reopen_and_expiry() {
-    let code = code();
+    let code = std::fs::read(
+        std::env::var_os("COGLET_FAST_LOOP_WORK_WASM").expect("explicit compiled guest required"),
+    )
+    .unwrap();
     for (origin, executor) in [
         (378_159_776_647, 105_118_250_710),
         (105_118_250_710, 378_159_776_647),
@@ -105,12 +102,8 @@ fn compiled_work_guest_unequal_epochs_memory_reopen_and_expiry() {
         assert_eq!(first.actions[0]["correlation_id"], CORR);
         assert_eq!(first.actions[0]["args"]["status"], "succeeded");
         assert!(first.files.files().contains_key(MEMORY));
-        let second = run(
-            first.files.files().clone(),
-            json!([assignment(2, origin + 100, "recall")]),
-            2,
-            executor + 1,
-        );
+        let recall = json!([assignment(2, origin + 100, "recall")]);
+        let second = run(first.files.files().clone(), recall, 2, executor + 1);
         assert_eq!(second.actions.len(), 1);
         assert!(
             second.actions[0]["args"]["summary"]
@@ -118,96 +111,90 @@ fn compiled_work_guest_unequal_epochs_memory_reopen_and_expiry() {
                 .unwrap()
                 .contains("synthetic cobalt key")
         );
-        let late = run(
-            second.files.files().clone(),
-            json!([assignment(3, origin + 100, "remember")]),
-            3,
-            executor + 100,
-        );
+        let late = json!([assignment(3, origin + 100, "remember")]);
+        let late = run(second.files.files().clone(), late, 3, executor + 100);
         assert!(late.actions.is_empty());
         assert_eq!(late.files.files()[MEMORY], second.files.files()[MEMORY]);
-        let state: Value =
-            serde_json::from_slice(&hex::decode(&late.files.files()[STATE]).unwrap()).unwrap();
-        assert_eq!(state["ledger"].as_array().unwrap().len(), 3);
-        let mut no_mapping = run(fresh(), json!([{"kind":"test.echo","source":EXEC,"seq":1,"logical_time":executor,"correlation_id":CORR,"payload":{}}]), 1, executor).files.files().clone();
-        let original = no_mapping.remove(CLOCK_PATH).unwrap();
-        let mut state: Value =
-            serde_json::from_slice(&hex::decode(&no_mapping[STATE]).unwrap()).unwrap();
-        state["ledger"] = json!((1..128).map(|n| format!("{n:032x}")).collect::<Vec<_>>());
-        no_mapping.insert(
-            STATE.into(),
-            hex::encode(serde_json::to_vec(&state).unwrap()),
-        );
-        let refused = run(
-            no_mapping,
-            json!([
-                assignment(128, origin + 100, "remember"),
-                assignment(129, origin + 100, "ask")
-            ]),
-            2,
-            executor + 1,
-        );
-        assert!(refused.actions.is_empty());
-        assert!(!refused.files.files().contains_key(MEMORY));
-        let mut restored = refused.files.files().clone();
-        restored.insert(CLOCK_PATH.into(), original);
-        let replay = run(
-            restored,
-            json!([assignment(128, origin + 100, "remember")]),
-            3,
-            executor + 2,
-        );
-        assert!(replay.actions.is_empty());
-        assert!(!replay.files.files().contains_key(MEMORY));
-
+        assert_eq!(ledger_len(late.files.files()), 3);
         let request = assignment(1, origin + 100, "ask");
         let ask = run(fresh(), json!([request]), 1, executor);
         assert_eq!(ask.llm_requests.len(), 1);
         assert_eq!(ask.timers[0]["at"], executor + 100);
         let id = ask.llm_requests[0]["id"].clone();
-        for elapsed in [1, 100, 2] {
-            // Explicit synthetic provider reply, consumed by the actual compiled
-            // SDK in a fresh WAMR instance. No network/provider success claim.
+        // All continuations instantiate a fresh actual native guest using only
+        // prior output files, not process globals or a modeled wake rollback.
+        for case in 0..8 {
+            let mut continued = ask.files.files().clone();
+            let original = continued[CLOCK_PATH].clone();
+            let invalid = case >= 2;
+            let now = executor
+                + if case == 1 {
+                    100
+                } else if case == 7 {
+                    0
+                } else {
+                    1
+                };
+            if invalid {
+                if case == 7 {
+                    let mut value = state(&continued);
+                    value["last_time"] = json!(executor + 1);
+                    put(&mut continued, STATE, &value);
+                } else if case == 6 {
+                    let mut map: Value =
+                        serde_json::from_slice(&hex::decode(&original).unwrap()).unwrap();
+                    map["peer_epoch"] = json!("4".repeat(32));
+                    put(&mut continued, CLOCK_PATH, &map);
+                } else {
+                    continued.remove(CLOCK_PATH);
+                }
+                pressure(
+                    &mut continued,
+                    if case == 2 {
+                        128
+                    } else if case == 3 {
+                        127
+                    } else {
+                        1
+                    },
+                );
+                let mut events = json!([
+                    assignment(128, origin + 200, "remember"),
+                    assignment(129, origin + 200, "ask")
+                ]);
+                let quarantined = run(continued, events.clone(), 2, now);
+                assert!(quarantined.actions.is_empty());
+                assert!(quarantined.llm_requests.is_empty());
+                assert!(!quarantined.files.files().contains_key(MEMORY));
+                assert!(state(quarantined.files.files())["pending"].is_null());
+                continued = quarantined.files.files().clone();
+                continued.insert(CLOCK_PATH.into(), original);
+                // Full-ledger new IDs still Err; replay the retained ID here.
+                if case <= 3 {
+                    events.as_array_mut().unwrap().truncate(1);
+                }
+                let replay = run(continued, events, 3, executor + 2);
+                assert!(replay.actions.is_empty());
+                assert!(replay.llm_requests.is_empty());
+                assert!(!replay.files.files().contains_key(MEMORY));
+                continued = replay.files.files().clone();
+            }
             let row = json!({"id":"4".repeat(32),"index":0,"sender":GATEWAY,
                 "event":{"kind":"llm.reply","source":GATEWAY,"seq":1,"logical_time":2,"correlation_id":CORR,
                 "payload":{"request_id":id,"status":"succeeded","output":{"text":"bounded answer"}}}});
             let mut bytes = serde_json::to_vec(&row).unwrap();
             bytes.push(b'\n');
-            let mut continued = ask.files.files().clone();
-            if elapsed == 2 {
-                let original = continued.remove(CLOCK_PATH).unwrap();
-                let mut state: Value =
-                    serde_json::from_slice(&hex::decode(&continued[STATE]).unwrap()).unwrap();
-                state["ledger"] = json!((1..=128).map(|n| format!("{n:032x}")).collect::<Vec<_>>());
-                continued.insert(
-                    STATE.into(),
-                    hex::encode(serde_json::to_vec(&state).unwrap()),
-                );
-                // Full ledger + new admission must not abort invalidation.
-                // execute asserts native guest success, not just action counts.
-                let quarantined = run(
-                    continued,
-                    json!([assignment(129, origin + 100, "ask")]),
-                    2,
-                    executor + 1,
-                );
-                assert!(quarantined.actions.is_empty());
-                let state: Value = serde_json::from_slice(
-                    &hex::decode(&quarantined.files.files()[STATE]).unwrap(),
-                )
-                .unwrap();
-                assert!(state["pending"].is_null());
-                continued = quarantined.files.files().clone();
-                continued.insert(CLOCK_PATH.into(), original);
-            }
             continued.insert("/data/inbox.jsonl".into(), hex::encode(bytes));
             let wake = json!({"kind":"runtime.inbox","source":EXEC,"seq":1,"logical_time":2,"correlation_id":CORR,
                 "payload":{"index":0,"id":"4".repeat(32)}});
-            let completed = run(continued, json!([wake]), 2, executor + elapsed);
-            if elapsed != 1 {
-                assert!(completed.actions.is_empty());
-            } else {
-                assert_eq!(completed.actions.len(), 1);
+            let completed = run(
+                continued,
+                json!([wake]),
+                4,
+                executor + if case == 1 { 100 } else { 3 },
+            );
+            assert_eq!(completed.actions.len(), usize::from(case == 0));
+            if case == 0 {
                 for field in [
                     "request", "owner", "executor", "turn", "call", "epoch", "deadline",
                 ] {
@@ -220,6 +207,38 @@ fn compiled_work_guest_unequal_epochs_memory_reopen_and_expiry() {
                 assert_eq!(completed.actions[0]["correlation_id"], CORR);
                 assert_eq!(completed.actions[0]["args"]["summary"], "bounded answer");
             }
+        }
+        let events = json!([
+            assignment(2, origin + 200, "remember"),
+            assignment(3, origin + 200, "ask")
+        ]);
+        let expired = run(ask.files.files().clone(), events, 2, executor + 100);
+        assert_eq!(expired.actions.len(), 1);
+        assert_eq!(expired.llm_requests.len(), 1);
+        assert_eq!(expired.timers[0]["at"], executor + 200);
+        assert_eq!(ledger_len(expired.files.files()), 3);
+        // No pending work, then two missing-map deliveries under capacity pressure.
+        for count in [0, 127] {
+            let mut files = second.files.files().clone();
+            pressure(&mut files, count);
+            let original = files.remove(CLOCK_PATH).unwrap();
+            let mut events = json!([
+                assignment(128, origin + 100, "remember"),
+                assignment(129, origin + 100, "ask")
+            ]);
+            let refused = run(files, events.clone(), 3, executor + 2);
+            assert!(refused.actions.is_empty());
+            assert!(refused.llm_requests.is_empty());
+            assert_eq!(refused.files.files()[MEMORY], second.files.files()[MEMORY]);
+            let mut restored = refused.files.files().clone();
+            restored.insert(CLOCK_PATH.into(), original);
+            if count == 127 {
+                events.as_array_mut().unwrap().truncate(1);
+            }
+            let replay = run(restored, events, 4, executor + 3);
+            assert!(replay.actions.is_empty());
+            assert!(replay.llm_requests.is_empty());
+            assert_eq!(replay.files.files()[MEMORY], second.files.files()[MEMORY]);
         }
     }
 }
