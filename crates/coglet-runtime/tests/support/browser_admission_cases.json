@@ -1,7 +1,0 @@
-[
-  {"name":"no assignment subscription grant", "missing_grant":"intent.assign"},
-  {"name":"no completion action grant", "missing_grant":"intent.complete"},
-  {"name":"no open action grant", "missing_grant":"browser.open"},
-  {"name":"no keep action grant", "missing_grant":"browser.keep"},
-  {"name":"no Stop subscription grant", "missing_grant":"browser.stopped"}
-]

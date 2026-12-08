@@ -1,2 +1,0 @@
-cbor2==5.6.5
-jsonschema==4.23.0

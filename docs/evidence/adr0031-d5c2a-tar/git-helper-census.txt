@@ -1,7 +1,0 @@
-crates/coglet-fs/tests/state_hash.rs:5:    let mut cmd = Command::new("git");
-crates/coglet-proto/src/validator.rs:619:    let mut command = limited_command(Path::new("/usr/bin/git"), cpu);
-crates/coglet-proto/src/validator/archive_tests.rs:27:    let mut child = Command::new("git")
-crates/coglet-proto/tests/bundle_envelope.rs:28:    let output = Command::new("git")
-crates/coglet-proto/tests/bundle_validator.rs:26:        let output = Command::new("/usr/bin/git")
-crates/coglet-runtime/src/code_recovery_tests.rs:18:    let out = Command::new("/usr/bin/git")
-crates/coglet-runtime/tests/executable_archive.rs:288:        let tag = std::process::Command::new("git")

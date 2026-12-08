@@ -1,8 +1,0 @@
-    Finished `test` profile [unoptimized] target(s) in 0.22s
-     Running tests/device_lifecycle.rs (target/debug/build/coglet-runtime/54e064ccb9162e87/out/device_lifecycle-54e064ccb9162e87)
-
-running 1 test
-test running_coglet_resumes_execution_after_daemon_restart ... ok
-
-test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 75 filtered out; finished in 31.89s
-

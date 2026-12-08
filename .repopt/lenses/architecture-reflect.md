@@ -1,7 +1,0 @@
-# Lens: Architecture Reflection (`coglet`)
-
-Step back across Coglet's architecture spine ([`../../README.md`](../../README.md), [`../../docs/cogent-design/README.md`](../../docs/cogent-design/README.md), [`../../docs/plan.md`](../../docs/plan.md), [`../notes/project.md`](../notes/project.md), [`../repo-loop.yaml`](../repo-loop.yaml) `subsystems`, and closed specs in `docs/specs/implemented/`):
-
-- **Pure Wasm fast-loop vs. router/adapter boundary:** Verify coglets (`sdk/fast-loop/`, `sdk/guest-rust/`, `sdk/memory/`, `coglets/`) stay deterministic, replayable, and secret-free while routers (`crates/coglet-hub/`, `crates/coglet-work/`) carry messages/patches (`manage.*` per [ADR-0031](../../docs/adr/0031-manage-port-and-filesystem-patches.md)) and adapters/`apps/softmax-mac/` isolate OS helpers, credentials, and UI ([ADR-0020](../../docs/adr/0020-vocabulary.md), [ADR-0049](../../docs/adr/0049-softmax-mac-companion-adapters.md)).
-- **Merge-queue serialization hotspots (Ground Rule 7):** Identify shared files (`Cargo.toml`, `codegen/`, `conformance/`) or cross-subsystem couplings that force orthogonal cards to collide in the merge queue or trigger slow macOS CI unnecessarily, and propose clean trait/fixture splits.
-- **Two-tier multi-slice specs:** Draft 5-section executable specs (`docs/specs/proposed/`) only when an architectural change unlocks clear cross-milestone leverage, keeping leaf implementation slices gated strictly on frozen contracts/`git_ancestor` and isolating runtime/DMG release verification in a terminal rollup slice.

@@ -1,9 +1,0 @@
-self-hosted-runner:
-  # coglet Mac minis (daveey-mini-0, daveey-mini-1) plus Blacksmith Linux scale-set labels
-  labels:
-    - coglet-mac
-    - blacksmith-2vcpu-ubuntu-2404
-    - blacksmith-4vcpu-ubuntu-2404
-    - blacksmith-8vcpu-ubuntu-2404
-    - blacksmith-4vcpu-ubuntu-2404-arm
-    - blacksmith-12vcpu-macos-27

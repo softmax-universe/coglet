@@ -1,9 +1,0 @@
-   Compiling coglet-proto v0.1.0 (/home/ubuntu/.hermes/kanban/workspaces/t_01a2104f04bd501f/repo/crates/coglet-proto)
-    Finished `test` profile [unoptimized] target(s) in 3.25s
-     Running unittests src/lib.rs (target/debug/build/coglet-proto/1880ad24372ffb85/out/coglet_proto-1880ad24372ffb85)
-
-running 1 test
-test authority::patches_tests::preinstall_cancel_retains_original_intent_and_atomic_receipt ... ok
-
-test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 31 filtered out; finished in 0.15s
-

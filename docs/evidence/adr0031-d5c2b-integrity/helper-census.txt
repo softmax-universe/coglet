@@ -1,9 +1,0 @@
-crates/coglet-proto/README.md:112:  currently requires Linux, `/usr/bin/prlimit`, `/usr/bin/git`, advisory file
-crates/coglet-proto/src/validator.rs:546:    let needs_legacy_metadata_fsck = strict::check(&objects)?;
-crates/coglet-proto/src/validator.rs:548:    if needs_legacy_metadata_fsck {
-crates/coglet-proto/src/validator.rs:549:        legacy_metadata_fsck(directory, job, &objects, &mut disk)?;
-crates/coglet-proto/src/validator.rs:575:fn legacy_metadata_fsck(
-crates/coglet-proto/src/validator.rs:640:    let mut command = limited_command(Path::new("/usr/bin/git"), cpu);
-crates/coglet-proto/src/validator/strict.rs:19:    let mut needs_legacy_metadata_fsck = false;
-crates/coglet-proto/src/validator/strict.rs:58:                    needs_legacy_metadata_fsck |= entry.name.contains('~')
-crates/coglet-proto/src/validator/strict.rs:73:    Ok(needs_legacy_metadata_fsck)
