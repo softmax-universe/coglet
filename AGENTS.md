@@ -2,6 +2,41 @@
 
 Read docs/plan.md first, especially the Ground rules section. Specs in spec/ are the source of truth, and spec changes go through docs/adr/. Port ideas, never code, from mindister or legacy/v0.
 
+## Cohesive slices, one owner, no ceremony chains
+
+These rules supersede older workflow guidance in plans and card bodies (including
+the separate closeout-review step in docs/plan.md Ground rule 6); they do not
+weaken security, required tests, independent review, or merge-queue gates.
+
+- **Required invariant — one cohesive, working PR per slice (<= 1,500 LOC).**
+  Do not split a feature into sequential "dormant/inert prefix" PRs unless one
+  cohesive PR would exceed 1,500 changed lines (additions + deletions) or cross
+  an independent deploy boundary. Document that exception in the owner card and
+  PR description, and split into the fewest independently testable, working
+  slices. A file boundary, cold-start cost, or a desire for another proof round
+  is not a deploy boundary; do not manufacture smaller slices to evade this rule.
+- **Required invariant — one owner card ships end-to-end.** The owner implements,
+  tests locally, obtains independent cold review inline, addresses findings, and
+  lands through this repository's merge queue (`bb land <branch> --wait` for
+  companion Baby Bear work). Do not create separate multi-round proof/review
+  cards or serial implement → prove → review → ship handoff chains. Keep evidence
+  and review findings on the owner card or PR, not in extra PRs. Complete the
+  owner card after verified landing and its required acceptance checks, without
+  a second card-level review after the inline independent review has passed.
+- **Required invariant — minimize `released` churn.** Complete implementation,
+  relevant local tests, and the PR push/submission in the same working run when
+  unblocked. Do not release after diagnosis alone or a single-file edit when the
+  next implementation/testing step is available. Use a typed wait for external
+  CI/merge/deploy work and checkpoint only when genuinely out of runtime/context;
+  neither is a reason to create another proof card. Done still requires landing
+  and any deployment/acceptance checks the slice actually needs.
+- **Suggested mechanism:** implement and test the integrated slice, run one
+  inline independent cold review (fix and recheck concrete findings), then submit
+  once through the normal queue. Track the existing queued submission rather
+  than repeatedly pushing or restarting review. This is a workflow aid, not a
+  mandatory number of review rounds; any simpler mechanism satisfying the
+  invariants and required gates is valid.
+
 ## CONTRIBUTING
 
 - Follow the [plan's Ground rules](docs/plan.md#ground-rules-implementation-context-every-card-follows-these).
