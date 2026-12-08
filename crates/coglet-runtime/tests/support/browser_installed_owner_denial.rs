@@ -527,7 +527,12 @@ pub(super) async fn drive_compiled_request(
                 }
             }
         }
-        drop(publication);
+        let completed = publication
+            .into_terminal_receipt()
+            .expect("only complete original final writer mints receipt");
+        // Non-constructible/non-cloneable token crosses the native peer seam,
+        // never a host-supplied terminal Value. Its metadata is not a new result.
+        drop(completed);
         assert!(
             host.prepare_terminal(&work.call, &speech).is_err(),
             "one original terminal reservation"

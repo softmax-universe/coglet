@@ -125,15 +125,19 @@ impl Call {
 /// RuntimeHost must NOT enable browser work merely because this owner exists:
 /// the installed consumer/Store/typed actuator join must also be qualified.
 pub struct InstalledBrowserProvider {
-    handler: DeviceHandler,
-    owner: String,
-    connection: NativeBrowserProviderConnection,
+    pub(super) handler: DeviceHandler,
+    pub(super) owner: String,
+    pub(super) connection: NativeBrowserProviderConnection,
+    pub(super) control_incarnation: Arc<()>,
     calls: BTreeMap<String, Call>,
 }
 impl InstalledBrowserProvider {
     // Resolve on each operation: a previously attached service is not authority
     // for a replacement or retired owner.
-    fn service(handler: &DeviceHandler, owner: &str) -> Result<Arc<Mutex<RuntimeService>>> {
+    pub(super) fn service(
+        handler: &DeviceHandler,
+        owner: &str,
+    ) -> Result<Arc<Mutex<RuntimeService>>> {
         handler
             .share_service(owner)
             .ok_or_else(|| "unavailable".into())
@@ -162,6 +166,7 @@ impl InstalledBrowserProvider {
             handler,
             owner,
             connection,
+            control_incarnation: Arc::new(()),
             calls: BTreeMap::new(),
         })
     }
@@ -354,6 +359,7 @@ impl InstalledBrowserProvider {
             .map_err(|_| "unavailable")?;
         Ok(Some(InstalledBrowserPublication {
             handler: &self.handler,
+            control_incarnation: self.control_incarnation.clone(),
             work: &c.work,
             speech,
             attempt,
@@ -397,12 +403,24 @@ impl InstalledBrowserProvider {
 /// Dropping an incomplete publication destroys ciphertext and TCP-shuts down.
 pub struct InstalledBrowserPublication<'a> {
     handler: &'a DeviceHandler,
+    control_incarnation: Arc<()>,
     work: &'a NativeBrowserSpeechWork,
     speech: &'a SurfaceSession,
     attempt: BrowserProviderAttempt,
     writer: NativeBrowserProviderWriter<'a>,
 }
 impl InstalledBrowserPublication<'_> {
+    /// Consume only completed original final-writer custody, never reservation
+    /// or send-only acknowledgement. This token is local and non-constructible.
+    pub fn into_terminal_receipt(self) -> Result<crate::NativeBrowserTerminalReceipt> {
+        if !self.finished() {
+            return Err("unavailable: original publication incomplete".into());
+        }
+        Ok(crate::NativeBrowserTerminalReceipt {
+            work: self.work.clone(),
+            incarnation: self.control_incarnation.clone(),
+        })
+    }
     pub fn work(&self) -> &NativeBrowserSpeechWork {
         self.work
     }

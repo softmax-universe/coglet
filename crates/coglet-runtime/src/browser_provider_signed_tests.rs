@@ -7,6 +7,8 @@ use crate::execution::browser_provider_native::fixture::pair_with_ingress_wait;
 use std::task::{Context, Poll, Waker};
 #[path = "browser_provider_host_tests.rs"]
 mod installed_host;
+#[path = "browser_original_control_tests.rs"]
+mod original_control;
 
 const FACE_OPS: &[&str] = &[
     "intent.request",
@@ -371,28 +373,36 @@ async fn run(mode: &str, seed: u8) {
         "speech.barge_in":{"entry":"speech.control","direction":"event","input":"https://coglet.dev/spec/messages/speech.schema.json#/$defs/speech-barge-in"},
         "speech.work_result":{"entry":"speech.work","direction":"action","input":"https://coglet.dev/spec/messages/speech.schema.json#/$defs/work-result"},
         "speech.speak_chunk":{"entry":"speech.control","direction":"action","input":"https://coglet.dev/spec/messages/speech.schema.json#/$defs/speak-chunk"}}}).to_string();
-    let speech = session_with_grants(
-        origin.clone(),
-        &speech_source,
-        &owner,
-        &speech_ir,
-        &[
-            "speech.work_intent",
-            "speech.start",
-            "speech.end",
-            "speech.barge_in",
-            "speech.work_result",
-            "speech.speak_chunk",
-        ],
-        &[
-            "speech.work_intent",
-            "speech.start",
-            "speech.end",
-            "speech.barge_in",
-            "speech.work_result",
-            "speech.speak_chunk",
-        ],
-    );
+    let speech = if mode == "control-swift" {
+        SurfaceSession::with_service(
+            SurfaceBinding::new(speech_source.clone(), vec![owner.clone()]).unwrap(),
+            origin.clone(),
+        )
+        .unwrap()
+    } else {
+        session_with_grants(
+            origin.clone(),
+            &speech_source,
+            &owner,
+            &speech_ir,
+            &[
+                "speech.work_intent",
+                "speech.start",
+                "speech.end",
+                "speech.barge_in",
+                "speech.work_result",
+                "speech.speak_chunk",
+            ],
+            &[
+                "speech.work_intent",
+                "speech.start",
+                "speech.end",
+                "speech.barge_in",
+                "speech.work_result",
+                "speech.speak_chunk",
+            ],
+        )
+    };
     let origin_router = session_with_grants(
         origin.clone(),
         &source,
@@ -423,6 +433,10 @@ async fn run(mode: &str, seed: u8) {
         let mut s = origin.lock().unwrap();
         s.managed_start().unwrap();
         s.supervised_now().unwrap();
+    }
+    if mode.starts_with("control-") {
+        original_control::run_control(mode, handler, &owner, connection, peer, origin, speech);
+        return;
     }
     let mut heartbeat = SpeechHeartbeat::new(origin.clone(), speech);
     let speech = heartbeat.session.clone();
