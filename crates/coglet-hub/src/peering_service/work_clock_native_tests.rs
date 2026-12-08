@@ -149,10 +149,11 @@ async fn installed_service_real_native_emission_observes_both_clock_signs_and_re
         let (socket, mut app) = UnixStream::pair().unwrap();
         let runtime = original.runtime.clone();
         let deadline = original_action["args"]["deadline"].as_u64().unwrap();
-        let relay = std::thread::spawn(move || {
+        let relay = move || {
             let mut bytes = [0; 101];
             app.set_read_timeout(Some(Duration::from_secs(5))).unwrap();
-            app.read_exact(&mut bytes).unwrap();
+            app.read_exact(&mut bytes)
+                .unwrap_or_else(|e| panic!("relay {mode}: {e}"));
             assert_eq!(&bytes[..5], &[0, 0, 0, 97, 84]);
             let id = std::str::from_utf8(&bytes[5..37]).unwrap();
             let pin = std::str::from_utf8(&bytes[37..]).unwrap();
@@ -186,7 +187,7 @@ async fn installed_service_real_native_emission_observes_both_clock_signs_and_re
                 }
                 Err(_) => app.write_all(&[82]).unwrap(),
             }
-        });
+        };
         let peer_pin = PeerLinkPin {
             household: f.link.household.clone(),
             local_router: f.link.local_router.clone(),
@@ -230,6 +231,7 @@ async fn installed_service_real_native_emission_observes_both_clock_signs_and_re
             assert!(Instant::now() < until);
             tokio::time::sleep(Duration::from_millis(5)).await;
         }
+        let relay = std::thread::spawn(relay);
         let before = executor
             .runtime
             .lock()
