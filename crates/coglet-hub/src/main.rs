@@ -154,8 +154,24 @@ fn read_private_json<T: DeserializeOwned>(
     path: &Path,
     service_uid: u32,
 ) -> Result<T, Box<dyn std::error::Error>> {
-    const LIMIT: u64 = 1_048_576;
-    let bytes = read_private_bytes(path, service_uid, LIMIT)?;
+    read_private_json_limit(path, service_uid, 1_048_576)
+}
+fn read_work_recovery_json<T: DeserializeOwned>(
+    path: &Path,
+    service_uid: u32,
+) -> Result<T, Box<dyn std::error::Error>> {
+    read_private_json_limit(
+        path,
+        service_uid,
+        coglet_runtime::MAX_WORK_RECOVERY_BYTES as u64,
+    )
+}
+fn read_private_json_limit<T: DeserializeOwned>(
+    path: &Path,
+    service_uid: u32,
+    limit: u64,
+) -> Result<T, Box<dyn std::error::Error>> {
+    let bytes = read_private_bytes(path, service_uid, limit)?;
     if bytes.iter().copied().find(|b| !b.is_ascii_whitespace()) != Some(b'{') {
         return Err("config must be a bounded JSON object".into());
     }
@@ -401,7 +417,7 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
     }
     if args[1] == "authorize-work-retirement" {
         let policy: coglet_hub::work_router::WorkRetirementPolicy =
-            read_private_json(Path::new(&args[3]), service_uid)?;
+            read_work_recovery_json(Path::new(&args[3]), service_uid)?;
         if policy.native_hub != key.public().to_string() {
             return Err("foreign administrative hub".into());
         }
@@ -417,7 +433,7 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
         return Ok(());
     }
     if args[1] == "retire-work" {
-        let recovery = read_private_json(Path::new(&args[3]), service_uid)?;
+        let recovery = read_work_recovery_json(Path::new(&args[3]), service_uid)?;
         println!(
             "{}",
             work_recovery_cli::run(root, &key, service_uid, recovery).await?
@@ -648,3 +664,6 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
     }
     Ok(())
 }
+
+#[cfg(test)]
+mod recovery_file_tests;

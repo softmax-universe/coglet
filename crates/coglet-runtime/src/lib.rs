@@ -84,6 +84,9 @@ pub use execution::native_engine::{NativeEngine, NativeSchedule};
 pub use execution::{Engine, EngineReport, GatewayOriginPin, MockEngine, Runtime, RuntimeService};
 pub use execution::{RuntimeClockObservation, supervisor_clock_sample};
 pub use execution::{WorkRetirementBinding, WorkRetirementReceipt};
+/// Encoded trusted-local Work recovery file/frame ceiling. Full original signed
+/// install history embeds code bytes; this is not the ordinary Work wire limit.
+pub const MAX_WORK_RECOVERY_BYTES: usize = 32 * 1024 * 1024;
 mod clock_watch;
 pub use clock_watch::{RuntimeClockSource, RuntimeWorkObservation};
 pub use filesystem::{Snapshot, digest, valid_path};

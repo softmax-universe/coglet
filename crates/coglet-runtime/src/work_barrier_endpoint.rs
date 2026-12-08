@@ -35,7 +35,7 @@ struct Query {
     #[serde(default)]
     custodian: Option<(String, String)>,
 }
-const LIMIT: usize = 1 << 20;
+const LIMIT: usize = crate::MAX_WORK_RECOVERY_BYTES;
 const BUDGET: Duration = Duration::from_secs(5);
 fn io(e: impl std::fmt::Display) -> String {
     e.to_string()
@@ -296,6 +296,28 @@ fn lock_before<T>(m: &Mutex<T>, until: Instant) -> Result<std::sync::MutexGuard<
         }
     }
 }
+#[cfg(test)]
+#[test]
+fn work_barrier_large_original_binding_frame_keeps_finite_ceiling() {
+    // Real retained signed-install bindings can exceed 14 MiB. Exercise both
+    // directions at the exact ceiling, not merely a larger length declaration.
+    assert_eq!(LIMIT, 32 * 1024 * 1024);
+    let (mut a, mut b) = UnixStream::pair().unwrap();
+    let sender = std::thread::spawn(move || {
+        let bytes = vec![b'x'; LIMIT];
+        send(&mut b, &bytes, Instant::now() + BUDGET).unwrap();
+        assert_eq!(frame(&mut b, Instant::now() + BUDGET).unwrap(), bytes);
+        assert!(send(&mut b, &vec![0; LIMIT + 1], Instant::now() + BUDGET).is_err());
+        b.write_all(&((LIMIT as u32) + 1).to_be_bytes()).unwrap();
+    });
+    let bytes = frame(&mut a, Instant::now() + BUDGET).unwrap();
+    assert_eq!(bytes.len(), LIMIT);
+    assert!(bytes.iter().all(|b| *b == b'x'));
+    send(&mut a, &bytes, Instant::now() + BUDGET).unwrap();
+    assert!(frame(&mut a, Instant::now() + BUDGET).is_err());
+    sender.join().unwrap();
+}
+
 #[cfg(test)]
 #[test]
 fn work_barrier_registry_and_coordinator_contention_are_bounded() {
