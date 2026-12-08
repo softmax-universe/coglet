@@ -13,7 +13,7 @@ const GATEWAY: &str = "hub:ddddddddddddddddddddddddddddddddddddddddddddddddddddd
 const STRANGER: &str = "hub:eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee";
 const CORR: &str = "0123456789abcdef0123456789abcdef";
 const LOOP: &str = "/data/fast-loop-ask.json";
-#[derive(Default)]
+#[derive(Clone, Default)]
 struct Sim {
     files: BTreeMap<String, Vec<u8>>,
     llms: Vec<Value>,
@@ -106,6 +106,46 @@ fn inbox(s: &mut Sim, sender: &str, id: &str, status: &str, output: Value) -> Ev
     bytes.extend(serde_json::to_vec(&row).unwrap());
     bytes.push(b'\n');
     serde_json::from_value(json!({"kind":"runtime.inbox","source":EXEC,"seq":index+1,"logical_time":2,"correlation_id":CORR,"payload":{"index":index,"id":format!("{:032x}",index+10)}})).unwrap()
+}
+#[test]
+fn quarantine_commits_before_fallible_batch_and_cannot_revive_after_restore() {
+    for changed in [false, true] {
+        let mut s = sim();
+        let id = accepted(&mut s);
+        let mut state: Value = serde_json::from_slice(&s.files[STATE_PATH]).unwrap();
+        state["ledger"] = json!((1..=128).map(|n| format!("{n:032x}")).collect::<Vec<_>>());
+        s.files
+            .insert(STATE_PATH.into(), serde_json::to_vec(&state).unwrap());
+        let original = s.files.remove(CLOCK_PATH).unwrap();
+        if changed {
+            let mut map: Value = serde_json::from_slice(&original).unwrap();
+            map["peer_epoch"] = json!("4".repeat(32));
+            s.files
+                .insert(CLOCK_PATH.into(), serde_json::to_vec(&map).unwrap());
+        }
+        // Model the real runtime's rollback of all guest state and imports on
+        // wake failure. A direct, immediately-mutating Host masks this bug.
+        let snapshot = s.clone();
+        let result = run(&mut s, 2, 2, &[assign(129)]);
+        if result.is_err() {
+            s = snapshot;
+        }
+        assert_eq!(result, Ok(()));
+        let quarantined: Value = serde_json::from_slice(&s.files[STATE_PATH]).unwrap();
+        assert!(quarantined["pending"].is_null());
+        assert_eq!(quarantined["ledger"].as_array().unwrap().len(), 128);
+        s.files.insert(CLOCK_PATH.into(), original);
+        let reply = inbox(
+            &mut s,
+            GATEWAY,
+            &id,
+            "succeeded",
+            json!({"text":"late restored"}),
+        );
+        run(&mut s, 3, 3, &[reply]).unwrap();
+        assert!(s.actions.is_empty());
+        assert_eq!(s.llms.len(), 1);
+    }
 }
 fn accepted(s: &mut Sim) -> String {
     run(s, 1, 1, &[assign(1)]).unwrap();

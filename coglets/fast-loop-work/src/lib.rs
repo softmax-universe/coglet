@@ -454,6 +454,9 @@ pub fn wake<H: Host>(ctx: &mut Context<'_, H>, events: &[Event]) -> Result<(), H
     }) {
         state.pending = None;
         clear_loop(ctx, &fl)?;
+        // Quarantine is a successful boundary of its own. Later batch work
+        // (for example an exhausted ledger) must not roll this fence back.
+        return save_state(ctx, &state);
     }
     // Only runtime inbox wakes reach the genuine SDK reply consumer. Untrusted
     // callers cannot inject the private observation kind as a routed event.

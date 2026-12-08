@@ -158,7 +158,7 @@ fn compiled_work_guest_unequal_epochs_memory_reopen_and_expiry() {
         assert_eq!(ask.llm_requests.len(), 1);
         assert_eq!(ask.timers[0]["at"], executor + 100);
         let id = ask.llm_requests[0]["id"].clone();
-        for elapsed in [1, 100] {
+        for elapsed in [1, 100, 2] {
             // Explicit synthetic provider reply, consumed by the actual compiled
             // SDK in a fresh WAMR instance. No network/provider success claim.
             let row = json!({"id":"4".repeat(32),"index":0,"sender":GATEWAY,
@@ -167,11 +167,38 @@ fn compiled_work_guest_unequal_epochs_memory_reopen_and_expiry() {
             let mut bytes = serde_json::to_vec(&row).unwrap();
             bytes.push(b'\n');
             let mut continued = ask.files.files().clone();
+            if elapsed == 2 {
+                let original = continued.remove(CLOCK_PATH).unwrap();
+                let mut state: Value =
+                    serde_json::from_slice(&hex::decode(&continued[STATE]).unwrap()).unwrap();
+                state["ledger"] = json!((1..=128).map(|n| format!("{n:032x}")).collect::<Vec<_>>());
+                continued.insert(
+                    STATE.into(),
+                    hex::encode(serde_json::to_vec(&state).unwrap()),
+                );
+                // Full ledger + new admission must not abort invalidation.
+                // execute asserts native guest success, not just action counts.
+                let quarantined = execute(
+                    &code,
+                    continued,
+                    json!([assignment(129, origin + 100, "ask")]),
+                    2,
+                    executor + 1,
+                );
+                assert!(quarantined.actions.is_empty());
+                let state: Value = serde_json::from_slice(
+                    &hex::decode(&quarantined.files.files()[STATE]).unwrap(),
+                )
+                .unwrap();
+                assert!(state["pending"].is_null());
+                continued = quarantined.files.files().clone();
+                continued.insert(CLOCK_PATH.into(), original);
+            }
             continued.insert("/data/inbox.jsonl".into(), hex::encode(bytes));
             let wake = json!({"kind":"runtime.inbox","source":EXEC,"seq":1,"logical_time":2,"correlation_id":CORR,
                 "payload":{"index":0,"id":"4".repeat(32)}});
             let completed = execute(&code, continued, json!([wake]), 2, executor + elapsed);
-            if elapsed == 100 {
+            if elapsed != 1 {
                 assert!(completed.actions.is_empty());
             } else {
                 assert_eq!(completed.actions.len(), 1);

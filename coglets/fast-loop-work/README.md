@@ -37,6 +37,15 @@ and provider export, and refuse stale/revoked authority. A config file or valid
 catalog payload is not that check. No TrustedLocal/admin authority is borrowed.
 There is no memory attachment or implicit private-data export here.
 
+The foundation also requires `/code/fast-loop/work-clock.json` (`CLOCK_PATH`):
+`ClockMapping` metadata projects the immutable origin tuple deadline into the
+executor's local clock without changing the 30-second ceiling. Missing, expired,
+changed or malformed metadata refuses work and quarantines pending replies.
+This file is not authentication: native admission, actual-runtime/peer custody
+and writer-edge checks must supply and independently enforce the mapping before
+production use. Do not manually align clocks or patch a file to authorize work.
+This foundation alone is not ready for an installed-runtime rollout.
+
 The manifest declares required operations, not permission to perform them.
 Production provisioning, daemon installation, gateway configuration, authorization
 and WorkRouter receipt custody remain host responsibilities. This leaf alone is
