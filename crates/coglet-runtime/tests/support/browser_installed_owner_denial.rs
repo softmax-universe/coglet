@@ -162,12 +162,9 @@ pub(super) async fn drive_compiled_request(
     let mut browser_peer = browser_peer::Peer::default();
     let mut report_received = false;
     let mut blocked = None;
+    let mut prepared = false;
     let mut resumed = false;
-    // The real wake releases coordinator custody but this poll still waits for
-    // its bounded execution; repeated polling is not a substitute for source
-    // leases. Maintain both actual fixture peers, never extend production leases.
-    // Independent test observation budget, not a lease/grant/health extension.
-    // Finite phase polls service the real SDK between Store/native transitions.
+    // Service actual fixture peers between finite phases, without extending leases.
     let until = std::time::Instant::now() + Duration::from_secs(25);
     while std::time::Instant::now() < until {
         speech_health(&mut speech, &runtime);
@@ -191,8 +188,11 @@ pub(super) async fn drive_compiled_request(
                 router.last_boundary()
             );
         }
+        prepared |= router.last_boundary() == "browser_prepare";
         if mode == "owner-cursor"
-            && router.last_boundary() == "browser_prepare"
+            && prepared
+            && !resumed
+            && router.last_boundary() == "executor_completion"
             && blocked.is_none()
         {
             // Fill the SAME original socket, without changing the guarded writer.
