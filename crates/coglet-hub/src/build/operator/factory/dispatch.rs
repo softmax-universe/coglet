@@ -29,6 +29,9 @@ impl<E: coglet_engine::Engine> LocalFactoryGuest<'_, E> {
     /// message, not a renewed sequence, ticket deadline or provisional return.
     pub fn command(&mut self, ticket: &str, command: &Value) -> Result<Value> {
         super::super::super::checked("correlation-id", &json!(ticket))?;
+        self.db
+            .check_factory_ticket_source(&self.deployment.source)
+            .map_err(|_| Error::Denied)?;
         let (trace, now, before) = self
             .runtime
             .database_application_inbox(self.db, &self.deployment.manifest, &self.deployment.code)
@@ -45,8 +48,7 @@ impl<E: coglet_engine::Engine> LocalFactoryGuest<'_, E> {
         } else {
             encoded
         };
-        let id = hash(&identity)[..32].to_owned();
-        let next_trace = json!(hash(format!("factory-segment:{id}").as_bytes())[..32]);
+        let mut id = hash(&identity)[..32].to_owned();
         let mut inbox = match &before {
             Some(s) => String::from_utf8(hex::decode(s).map_err(|_| Error::Invalid)?)
                 .map_err(|_| Error::Invalid)?,
@@ -55,6 +57,7 @@ impl<E: coglet_engine::Engine> LocalFactoryGuest<'_, E> {
         let mut count = 0u64;
         let mut high = 0u64;
         let mut found = None;
+        let mut pending_read = None;
         for line in inbox.lines() {
             count += 1;
             if count > 1024 || line.len() > 32_768 {
@@ -64,6 +67,19 @@ impl<E: coglet_engine::Engine> LocalFactoryGuest<'_, E> {
             if m["event"]["source"] == self.deployment.source {
                 let seq = m["event"]["seq"].as_u64().ok_or(Error::Invalid)?;
                 high = high.max(seq);
+                // Admission already lengthened the inbox before a lost cut.
+                // Reuse its last unconsumed read, not a second observation ID.
+                if command == &json!({"op":"result"})
+                    && m["sender"] == self.deployment.source
+                    && m["event"]["kind"] == "factory.ticket"
+                    && m["event"]["payload"] == payload
+                {
+                    pending_read = Some((
+                        m["id"].as_str().ok_or(Error::Invalid)?.to_owned(),
+                        seq,
+                        count,
+                    ));
+                }
                 if m["id"] == id {
                     if m["sender"] != self.deployment.source || m["event"]["payload"] != payload {
                         return Err(Error::Denied);
@@ -72,6 +88,17 @@ impl<E: coglet_engine::Engine> LocalFactoryGuest<'_, E> {
                 }
             }
         }
+        if let Some((original, seq, at)) = pending_read
+            && at == count
+            && self
+                .db
+                .factory_ticket_event(&self.deployment.source, seq)
+                .is_err()
+        {
+            id = original;
+            found = Some((seq, at));
+        }
+        let next_trace = json!(hash(format!("factory-segment:{id}").as_bytes())[..32]);
         let seq =
             if let Some((seq, at)) = found {
                 if let Ok(raw) = self.db.factory_ticket_event(&self.deployment.source, seq) {

@@ -39,6 +39,8 @@ BUILD_TESTS = {
     "r3::operator::retained_restore_permission_is_reverse_exact_rollback_only_and_clock_bound",
     "r3::operator::native_operator_factory_signature_and_exact_done_result_are_required",
     "r3::operator::native_operator_pending_factory_preserves_exact_reports_clocks_and_burn",
+    "r3::operator::local_factory::driver::factory_ticket_runs_compiled_guest_and_survives_reopen",
+    "r3::operator::committed_factory_issuer_refuses_foreign_unfinished_and_expired_work_before_key_use",
     "r3::operator::rejected_native_evaluation_is_terminal_and_wrong_environment_refuses",
     "r3::live::protected_r3_configuration_publishes_from_real_ci",
     "r3::r3_authority_races_and_retention_failure_leave_no_signed_artifact",
@@ -55,7 +57,9 @@ BUILD_TESTS = {
 RUNTIME_TESTS = {"published_r3_runtime_journal_fs_trap_payload_chain"}
 INSTALLED_TESTS = {"installed_r3_uses_authenticated_operator_and_exact_native_evaluation",
                    "installed_operator_approval_revocation_and_preissued_deadline_controls",
-                   "installed_original_clock_boot_change_denies_at_actual_key"}
+                   "installed_original_clock_boot_change_denies_at_actual_key",
+                   "optimizer_factory_guest_result_approval_and_installed_patch",
+                   "optimizer_factory_ticket_probation_and_automatic_rollback"}
 M3_TESTS = {"gridbot": "gridbot_candidate_promotes_after_native_evaluation",
             "cartpole": "cartpole_candidate_rejects_failed_evaluation"}
 M3_ROLLBACK_TESTS = {"rollback_restores_last_known_good_with_new_generation"}

@@ -1,7 +1,7 @@
 // Real compiled Factory + original native replay; protected local issuer only.
 // No hosted dispatcher, paid worker, remote wire or physical output claim.
 #[tokio::test]
-#[ignore = "explicit native tools and compiled Factory issuer controls"]
+#[cfg_attr(not(feature = "r3-qualification"), ignore = "explicit native tools and compiled Factory issuer controls")]
 async fn committed_factory_issuer_refuses_foreign_unfinished_and_expired_work_before_key_use() {
     use coglet_hub::build::operator::{FactoryCompletionIssuer, FactoryDeployment};
     for case in ["valid", "wrong-key", "owner", "ticket", "code", "manifest", "target", "base",

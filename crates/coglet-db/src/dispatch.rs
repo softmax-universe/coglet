@@ -4,6 +4,25 @@ use super::*;
 use rusqlite::OptionalExtension;
 
 impl Database {
+    /// Current private Factory source policy, including receipt-only retries.
+    /// A historical receipt is descriptive state, not ongoing read permission.
+    pub fn check_factory_ticket_source(&self, source: &str) -> Result<()> {
+        self.dispatch_fence()?;
+        if source.is_empty() || source.len() > 1024 {
+            return Err("invalid source".into());
+        }
+        let raw: String = self.connection.query_row(
+            "SELECT data_json FROM objects WHERE id='factory-ticket-authority' AND type='policy' AND status='active' AND length(CAST(data_json AS BLOB))<=16384",
+            [], |r| r.get(0),
+        ).map_err(sqlite_failure)?;
+        let sources: Vec<String> =
+            serde_json::from_str(&raw).map_err(|_| "invalid Factory source policy")?;
+        if !sources.iter().any(|s| s == source) {
+            return Err("Factory source not authorized".into());
+        }
+        self.dispatch_fence()
+    }
+
     /// Exact committed guest receipt for an immutable authenticated source/seq.
     pub fn factory_ticket_event(&self, source: &str, seq: u64) -> Result<String> {
         self.dispatch_fence()?;

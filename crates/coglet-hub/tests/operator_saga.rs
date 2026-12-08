@@ -177,14 +177,20 @@ async fn installed_operator_approval_revocation_and_preissued_deadline_controls(
 
 #[cfg(feature = "optimizer-operator")]
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
-#[ignore = "explicit native transform tools and compiled Factory guest"]
+#[cfg_attr(
+    not(feature = "r3-qualification"),
+    ignore = "explicit native transform tools and compiled Factory guest"
+)]
 async fn optimizer_factory_guest_result_approval_and_installed_patch() {
     exercise_lifecycle(None, false, true, None, false, 0, 26).await;
 }
 
 #[cfg(feature = "optimizer-operator")]
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
-#[ignore = "explicit native tools and compiled Factory; ticketed retained restore"]
+#[cfg_attr(
+    not(feature = "r3-qualification"),
+    ignore = "explicit native tools and compiled Factory; ticketed retained restore"
+)]
 async fn optimizer_factory_ticket_probation_and_automatic_rollback() {
     exercise_lifecycle(None, false, true, None, true, 26, 0).await;
 }

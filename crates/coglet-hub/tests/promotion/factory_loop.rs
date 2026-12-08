@@ -4,6 +4,8 @@
 include!("../../../coglet-runtime/tests/support/factory_database.rs");
 #[path = "../../../coglet-runtime/tests/factory_tickets/mod.rs"]
 pub(super) mod driver;
+#[path = "factory_transport.rs"]
+mod transport_tests;
 
 pub struct TicketRun {
     factory: driver::TicketFactory,
@@ -12,6 +14,13 @@ pub struct TicketRun {
 }
 impl TicketRun {
     fn command(factory: &mut driver::TicketFactory, ticket: &str, command: Value) -> Value {
+        Self::try_command(factory, ticket, command).unwrap()
+    }
+    fn try_command(
+        factory: &mut driver::TicketFactory,
+        ticket: &str,
+        command: Value,
+    ) -> coglet_hub::Result<Value> {
         let (manifest, code) = factory.deployment();
         let deployment = coglet_hub::build::operator::FactoryDeployment {
             manifest,
@@ -31,7 +40,6 @@ impl TicketRun {
                 stack_bytes: 65_536,
             }
             .command(ticket, &command)
-            .unwrap()
         })
     }
     pub fn submit(target: &str, base: &str, successor: bool) -> Self {
@@ -124,7 +132,17 @@ fn factory_local_transport_reads_current_state_and_reconciles_original_receipt()
         let (trace, now, _) = runtime
             .database_application_inbox(db, &manifest, &code)
             .unwrap();
-        runtime.seal_boundary(&trace, now, &[]).unwrap();
+        runtime
+            .seal_boundary(
+                &trace,
+                now,
+                &[json!({
+                    "actor":format!("hub:{}","a".repeat(64)),"audit_id":"fb".repeat(16),
+                    "ticket":null,"method":"manage.write","target":manifest["id"],
+                    "path":"/data/transport-probe","before":null,"after":"31"
+                })],
+            )
+            .unwrap();
         runtime.start_segment(&json!("fa".repeat(16))).unwrap();
     });
     let before = guest.committed(|runtime, _| runtime.records().len());

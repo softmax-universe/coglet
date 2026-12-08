@@ -54,7 +54,9 @@ and `FactoryCompletionIssuer`. The local adapter uses the existing immutable
 inbox and real runtime DB/WAL path, recovers mutation identities and source
 sequences from that inbox, and returns the exact committed guest event receipt.
 Result reads are fresh observations; mutation retries retain their original
-identity. Admission is bounded to 1 MiB/1,024 inbox messages and 32 guest steps
+identity. An admitted-but-not-cut read resumes its original inbox message across
+reopen; cached receipt reads still require current source-policy permission.
+Admission is bounded to 1 MiB/1,024 inbox messages and 32 guest steps
 per command; exceeding a bound refuses rather than pruning custody.
 
 The protected issuer is configured before evaluation with exact Factory code,
@@ -68,6 +70,12 @@ Explicit native tests are
 `optimizer_factory_ticket_probation_and_automatic_rollback`,
 `committed_factory_issuer_refuses_foreign_unfinished_and_expired_work_before_key_use`
 and `factory_local_transport_reads_current_state_and_reconciles_original_receipt`.
+The transport also checks
+`factory_local_transport_recovers_admitted_read_and_mutation_before_segment_cut`
+and `factory_local_transport_refuses_cached_receipt_after_source_revocation`.
+The required R3 publication inventory explicitly selects both native loop tests
+and the protected issuer controls under `r3-qualification`; ordinary local runs
+without that feature must explicitly select their ignored native-tool tests.
 The rollback composition starts a new ticketed turn after the initial healthy
 native LKG is stable, retains the original boot-aware source across cold receiver
 lifetimes, faults the installed successor through its actual native compute

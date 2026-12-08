@@ -19,7 +19,7 @@ mod native;
 use native::{corpus, suite};
 include!("operator_negative.rs");
 include!("operator_factory.rs");
-#[path = "../promotion/factory_loop.rs"]
+#[path = "operator_factory_guest.rs"]
 mod local_factory;
 include!("operator_factory_issuer.rs");
 include!("operator_approval.rs");
