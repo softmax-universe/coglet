@@ -39,9 +39,14 @@ async fn native_operator_pending_factory_preserves_exact_reports_clocks_and_burn
         let key = ed25519_dalek::SigningKey::from_bytes(&[67; 32]);
         let epoch = Arc::new(AuthorityEpoch::open(&mut store, "optimizer").unwrap());
         let clock = Arc::new(AtomicU64::new(100));
+        let human = ed25519_dalek::SigningKey::from_bytes(&[69; 32]);
         let operator = Operator::new(pin.clone(), key.verifying_key(), epoch.clone(), {
             let clock = clock.clone();
             Arc::new(move || Ok(clock.load(Ordering::SeqCst)))
+        })
+        .unwrap()
+        .with_approval_issuer(coglet_hub::build::operator::ApprovalPin {
+            issuer: human.verifying_key(),
         })
         .unwrap();
         let (peer, _remote) = tokio::net::UnixStream::pair().unwrap();
@@ -51,7 +56,7 @@ async fn native_operator_pending_factory_preserves_exact_reports_clocks_and_burn
         let original_reports = serde_json::to_value(pending.reports().collect::<Vec<_>>()).unwrap();
         let mut proposal = json!({"version":"0.1","op":"propose","correlation_id":"c2".repeat(16),
             "coglet":scope.coglet,"candidate":scope.candidate,"base":scope.base,"expected_generation":1,
-            "policy_revision":scope.policy_revision,"gates":original_reports});
+            "policy_revision":scope.policy_revision,"gates":original_reports,"approval_ref":"human:factory"});
         let before: Vec<u8> = rusqlite::Connection::open(&path)
             .unwrap()
             .query_row(
@@ -72,8 +77,11 @@ async fn native_operator_pending_factory_preserves_exact_reports_clocks_and_burn
             proposal_sha256: hash(&coglet_proto::wire::encode(&proposal).unwrap()),
             epoch: 1,
             status: "done".into(),
-            required: vec![],
-            human_approval: false,
+            required: serde_json::from_value(
+                json!([{ "kind":"journal_replay", "suite":"native-replay-v1", "max_age_ms":100 }]),
+            )
+            .unwrap(),
+            human_approval: true,
         };
         match case {
             "status" => result.status = "failed".into(),
@@ -123,9 +131,32 @@ async fn native_operator_pending_factory_preserves_exact_reports_clocks_and_burn
             };
             let b = binding(&scope);
             let built = authority.built_candidate(&b).unwrap();
-            authority
+            let rules = authority
                 .ticket(&caller, &b, &link, &proposal, &built)
                 .unwrap();
+            assert!(rules.human_approval);
+            assert_eq!(rules.required.len(), 1);
+            // Factory completion narrows policy but can never fabricate consent.
+            assert!(authority.approval_proposal(&caller, &b, &proposal).is_err());
+            let challenge = authority.approval_challenge(&proposal, 900).unwrap();
+            assert!(
+                authority
+                    .attach_approval(
+                        &mut store,
+                        &proposal,
+                        &coglet_hub::build::operator::sign_approval(&signer, challenge.clone())
+                            .unwrap()
+                    )
+                    .is_err()
+            );
+            authority
+                .attach_approval(
+                    &mut store,
+                    &proposal,
+                    &coglet_hub::build::operator::sign_approval(&human, challenge).unwrap(),
+                )
+                .unwrap();
+            authority.approval_proposal(&caller, &b, &proposal).unwrap();
             for field in [
                 "correlation_id",
                 "expected_generation",

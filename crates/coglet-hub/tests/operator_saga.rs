@@ -166,6 +166,14 @@ async fn installed_r3_uses_authenticated_operator_and_exact_native_evaluation() 
     exercise_with_operator(None, false, true).await;
 }
 
+#[cfg(feature = "optimizer-operator")]
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn installed_operator_approval_revocation_and_preissued_deadline_controls() {
+    for mode in 1..=7 {
+        exercise_lifecycle(None, false, true, None, false, 0, mode).await;
+    }
+}
+
 #[cfg(feature = "r3-qualification")]
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
 #[ignore = "explicit compiled guests, protected world tools and authentic R3 CI provisioning"]
@@ -238,14 +246,14 @@ async fn exercise_mode(
     qualified_operator: bool,
     world: Option<&str>,
 ) {
-    exercise_lifecycle(crash, daemon, qualified_operator, world, false, 0).await;
+    exercise_lifecycle(crash, daemon, qualified_operator, world, false, 0, 0).await;
 }
 
 #[cfg(all(target_os = "linux", feature = "optimizer-operator"))]
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
 #[ignore = "explicit native tools; lifecycle seam only, not ADR rollback gate"]
 async fn original_operator_survives_receiver_retirement() {
-    exercise_lifecycle(None, false, true, None, true, 0).await;
+    exercise_lifecycle(None, false, true, None, true, 0, 0).await;
 }
 
 #[cfg(all(target_os = "linux", feature = "optimizer-operator"))]
@@ -257,7 +265,7 @@ mod joined_rollback;
 #[ignore = "explicit native tools; joined installed rollback qualification"]
 async fn rollback_restores_last_known_good_with_new_generation() {
     for mode in 1..=4 {
-        exercise_lifecycle(None, false, true, None, true, mode).await;
+        exercise_lifecycle(None, false, true, None, true, mode, 0).await;
     }
 }
 
@@ -268,9 +276,10 @@ async fn exercise_lifecycle(
     world: Option<&str>,
     retire_receiver: bool,
     rollback_gate: u8,
+    approval_control: u8,
 ) {
     #[cfg(not(feature = "optimizer-operator"))]
-    assert!(!retire_receiver);
+    assert!(!retire_receiver && approval_control == 0);
     #[cfg(not(all(target_os = "linux", feature = "optimizer-operator")))]
     assert_eq!(rollback_gate, 0);
     let root = tempfile::tempdir().unwrap();
@@ -806,6 +815,19 @@ async fn exercise_lifecycle(
                     )
                     .await,
                 )
+            } else if approval_control != 0 {
+                operator_installed::approval_controls::exercise(
+                    &kernel,
+                    &router_root,
+                    root.path(),
+                    uid,
+                    &handler,
+                    &executor,
+                    &session,
+                    approval_control,
+                )
+                .await;
+                None
             } else {
                 operator_installed::exercise(
                     &kernel,

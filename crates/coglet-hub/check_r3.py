@@ -34,6 +34,7 @@ BUILD_TESTS = {
     "r3::operator::native_operator_authentication_build_and_gate_bindings_fail_closed",
     "r3::operator::native_operator_clock_regression_latches_and_deadline_is_not_extended",
     "r3::operator::native_operator_now_returns_only_the_checked_observation",
+    "r3::operator::native_operator_human_approval_authenticates_original_live_bindings",
     "r3::operator::retained_restore_permission_is_reverse_exact_rollback_only_and_clock_bound",
     "r3::operator::native_operator_factory_signature_and_exact_done_result_are_required",
     "r3::operator::native_operator_pending_factory_preserves_exact_reports_clocks_and_burn",
@@ -51,7 +52,8 @@ BUILD_TESTS = {
     "verified_fixture_is_signed_and_restart_returns_identical_artifact",
 }
 RUNTIME_TESTS = {"published_r3_runtime_journal_fs_trap_payload_chain"}
-INSTALLED_TESTS = {"installed_r3_uses_authenticated_operator_and_exact_native_evaluation"}
+INSTALLED_TESTS = {"installed_r3_uses_authenticated_operator_and_exact_native_evaluation",
+                   "installed_operator_approval_revocation_and_preissued_deadline_controls"}
 M3_TESTS = {"gridbot": "gridbot_candidate_promotes_after_native_evaluation",
             "cartpole": "cartpole_candidate_rejects_failed_evaluation"}
 M3_ROLLBACK_TESTS = {"rollback_restores_last_known_good_with_new_generation"}
@@ -207,12 +209,12 @@ def run_inventory(target, log, expected, *, exact=False, ignored=False):
         args.append("--ignored")
     filtered = 0
     if exact:
-        assert len(expected) == 1
+        assert expected
         listed = subprocess.check_output([bins[0], "--list"], cwd=ROOT, text=True)
         names = re.findall(r"^([\w:]+): test$", listed, re.M)
         assert len(names) == len(set(names)) and expected <= set(names), listed
         filtered = len(names) - len(expected)
-        args += ["--exact", next(iter(expected))]
+        args += ["--exact", *sorted(expected)]
     result = subprocess.run(args, cwd=ROOT, capture_output=True, text=True)
     log.write_text(result.stdout + result.stderr)
     print(result.stdout + result.stderr, flush=True)

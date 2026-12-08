@@ -28,6 +28,8 @@ use std::{
         atomic::{AtomicUsize, Ordering},
     },
 };
+#[path = "approval_controls.rs"]
+pub mod approval_controls;
 #[path = "../support/operator_native.rs"]
 mod native;
 #[path = "../support/world_native.rs"]
@@ -140,6 +142,7 @@ pub struct PreparedInstalled {
     authority: coglet_hub::build::operator::OperatorAuthority,
     restore: Option<coglet_hub::build::operator::RetainedRestoreAuthority>,
     candidate: Candidate,
+    spare_candidate: Option<Candidate>,
     peer: tokio::net::UnixStream,
     remote: tokio::net::UnixStream,
     base: String,
@@ -156,6 +159,7 @@ pub struct PreparedInstalled {
     request: BuildRequest,
     corpus: serde_json::Value,
     successor: bool,
+    approval_control: approval_controls::Control,
 }
 #[allow(dead_code, clippy::too_many_arguments)]
 pub async fn prepare_joined(
@@ -409,6 +413,12 @@ async fn prepare_control(
     let epoch = Arc::new(AuthorityEpoch::open(&mut store, "optimizer").unwrap());
     let start = std::time::Instant::now();
     let world_clock = world.is_some() || joined != 0;
+    let approval_control = approval_controls::Control::new(epoch.clone());
+    // Compile while the exact candidate source is still present; preparation
+    // restores the base source before the cold receiver is activated.
+    let spare_candidate =
+        (world.is_none() && joined == 0).then(|| builder.compile(request).unwrap());
+    let approval_clock = approval_control.clock.clone();
     let operator = Operator::new(
         OperatorPin {
             uid,
@@ -425,9 +435,11 @@ async fn prepare_control(
         },
         SigningKey::from_bytes(&[67; 32]).verifying_key(),
         epoch,
-        Arc::new(move || Ok(100 + if world_clock { u64::try_from(start.elapsed().as_millis()).map_err(|_| coglet_hub::Error::Denied)? } else { 0 })),
+        Arc::new(move || Ok(100 + if world_clock { u64::try_from(start.elapsed().as_millis()).map_err(|_| coglet_hub::Error::Denied)? } else { approval_clock.load(Ordering::SeqCst) - 100 })),
     )
-    .unwrap();
+    .unwrap().with_approval_issuer(coglet_hub::build::operator::ApprovalPin {
+        issuer: SigningKey::from_bytes(&[68; 32]).verifying_key(),
+    }).unwrap();
     let (peer, _remote) = tokio::net::UnixStream::pair().unwrap();
     let authority = if let Some(suite) = world_suite {
         let pending = operator
@@ -526,6 +538,7 @@ async fn prepare_control(
         operator,
         authority,
         candidate,
+        spare_candidate,
         restore,
         peer,
         remote: _remote,
@@ -543,6 +556,7 @@ async fn prepare_control(
         request: request.clone(),
         corpus: episode.archive,
         successor: previous.is_some(),
+        approval_control,
     }
 }
 #[allow(clippy::too_many_arguments)]
@@ -563,6 +577,7 @@ async fn activate_control(
         operator,
         mut authority,
         candidate,
+        spare_candidate,
         restore,
         peer,
         remote: _remote,
@@ -573,13 +588,14 @@ async fn activate_control(
         ticket,
         files,
         candidate_files,
-        store,
+        mut store,
         source,
         manifest,
         builder: retained_builder,
         request,
         corpus,
         successor,
+        approval_control,
     } = prepared;
     let recipe = &executor.recipes[0];
     let target = &recipe.target.coglet;
@@ -620,7 +636,7 @@ async fn activate_control(
     k.bind_policy_registry(target, "application", "repo:fixture")
         .await
         .unwrap();
-    let mut policy = json!({"version":"0.1","status":"DRAFT","coglet":target,"revision":revision,"control_role":"application","human_approval":false,
+    let mut policy = json!({"version":"0.1","status":"DRAFT","coglet":target,"revision":revision,"control_role":"application","human_approval":world.is_none() && joined == 0,
         "gates":[{"kind":"journal_replay","suite":"native-replay-v1","max_age_ms":100}],
         "probation":{"window_ms":1000,"health_interval_ms":10,"health_timeout_ms":100,"max_consecutive_failures":2,"max_step_failures":3,"max_budget_violations":1}});
     if joined != 0 {
@@ -644,8 +660,41 @@ async fn activate_control(
         actor,
         ticket: ticket.clone(),
     };
-    let proposal = json!({"version":"0.1","op":"propose","correlation_id":propose_id,"coglet":target,"candidate":scope.candidate,"base":base,
+    let mut proposal = json!({"version":"0.1","op":"propose","correlation_id":propose_id,"coglet":target,"candidate":scope.candidate,"base":base,
         "expected_generation":live,"policy_revision":revision,"gates":authority.reports().collect::<Vec<_>>()});
+    // Existing qualifications must observe later consent narrowing; do not issue
+    // a fresh qualification after attachment to conceal stale deadline copies.
+    let candidate = if world != Some("cartpole") {
+        authority.qualify_installed(candidate).unwrap()
+    } else {
+        candidate
+    };
+    let spare = spare_candidate.map(|candidate| authority.qualify_installed(candidate).unwrap());
+    if world.is_none() && joined == 0 && approval_control.mode != 1 {
+        proposal["approval_ref"] = json!("human:installed-native");
+        let expiry = if world.is_some() || joined != 0 {
+            60_000
+        } else {
+            900
+        };
+        let decision = authority.approval_challenge(&proposal, expiry).unwrap();
+        let certificate = coglet_hub::build::operator::sign_approval(
+            &SigningKey::from_bytes(&[68; 32]),
+            decision,
+        )
+        .unwrap();
+        authority
+            .attach_approval(&mut store, &proposal, &certificate)
+            .unwrap();
+    }
+    if approval_control
+        .before_propose(
+            k, root, handler, &reader, &basis, &authority, &caller, &proposal,
+        )
+        .await
+    {
+        return None;
+    }
     let response = wire::decode(
         &k.promotion_request(
             caller.clone(),
@@ -685,7 +734,6 @@ async fn activate_control(
         return None;
     }
     assert_eq!(authority.report().status, "passed");
-    let candidate = authority.qualify_installed(candidate).unwrap();
     assert_eq!(response["ok"], true, "{response}");
     assert_eq!(
         handler
@@ -697,6 +745,14 @@ async fn activate_control(
         "proposal is not receiver activation"
     );
     let promote = json!({"version":"0.1","op":"promote","correlation_id":promote_id,"coglet":target,"proposal_id":response["result"]["proposal_id"],"expected_generation":live});
+    if approval_control
+        .before_promote(
+            k, root, handler, &reader, &basis, &operator, &peer, &authority, &caller, &promote,
+        )
+        .await
+    {
+        return None;
+    }
     let response = wire::decode(
         &k.promotion_request_installed(
             caller,
@@ -723,7 +779,11 @@ async fn activate_control(
     let snapshot = store
         .installed_promotion_snapshot(&sign.operation_id)
         .unwrap();
+    let key_calls = candidate.signing_invocations();
     let signer = Arc::new(InstalledBoundary {
+        root: root.to_path_buf(),
+        key_calls,
+        spare: Mutex::new(spare),
         candidate: Mutex::new(Some(candidate)),
         store: Mutex::new(Store::open(root.join("kernel.db")).unwrap()),
         authority: Authority::open(root.join("kernel.db")).unwrap(),
@@ -731,7 +791,24 @@ async fn activate_control(
         delegation: recipe.delegation.clone(),
         key: executor.key.clone(),
         calls: AtomicUsize::new(0),
+        approval_control: approval_control.clone(),
     });
+    if approval_control
+        .before_dispatch(
+            k,
+            root,
+            handler,
+            &reader,
+            &basis,
+            &authority,
+            &sign,
+            session,
+            signer.clone(),
+        )
+        .await
+    {
+        return None;
+    }
     // Dispatch owns the one-shot signing claim and sends the retained bytes to
     // the actual DeviceHandler. Queued is not an activation observation.
     let first = k
@@ -780,6 +857,11 @@ async fn activate_control(
     assert_eq!(result["type"], "reply", "{result}");
     assert_eq!(result["result"]["state"], "applied", "{result}");
     assert_eq!(signer.calls.load(Ordering::SeqCst), 1);
+    assert_eq!(
+        signer.key_calls.count(),
+        2,
+        "R3 issuer and router actual key calls"
+    );
     let artifact = store
         .build_artifact(uid, &sign.operation_id)
         .unwrap()
@@ -909,6 +991,11 @@ async fn activate_control(
     assert_eq!(retried, result);
     assert_eq!(signer.calls.load(Ordering::SeqCst), 1);
     assert_eq!(
+        signer.key_calls.count(),
+        2,
+        "R3 issuer and router actual key calls"
+    );
+    assert_eq!(
         store
             .build_artifact(uid, &sign.operation_id)
             .unwrap()
@@ -1035,6 +1122,9 @@ fn retain_world(
 }
 
 struct InstalledBoundary {
+    root: PathBuf,
+    key_calls: coglet_hub::build::SigningInvocations,
+    spare: Mutex<Option<Candidate>>,
     candidate: Mutex<Option<Candidate>>,
     store: Mutex<Store>,
     authority: Authority,
@@ -1042,6 +1132,7 @@ struct InstalledBoundary {
     delegation: Delegation,
     key: iroh::SecretKey,
     calls: AtomicUsize,
+    approval_control: approval_controls::Control,
 }
 impl PromotionBoundary for InstalledBoundary {
     fn prepare(
@@ -1058,6 +1149,14 @@ impl PromotionBoundary for InstalledBoundary {
             .map_err(|_| coglet_hub::Error::Unavailable)?;
         let retained = store.installed_promotion_snapshot(&self.sign.operation_id)?;
 
+        if self.approval_control.mode == 6 {
+            // Callback runs outside the Store writer. Independent revocation
+            // commits here; the preissued candidate must refuse at key use.
+            let db = rusqlite::Connection::open(self.root.join("kernel.db")).unwrap();
+            db.busy_timeout(std::time::Duration::ZERO).unwrap();
+            assert_eq!(db.execute("UPDATE optimizer_authority_epochs_v1 SET generation='2' WHERE id='optimizer' AND generation='1'", []).unwrap(), 1);
+        }
+        let ticks = AtomicUsize::new(0);
         let artifact = self
             .candidate
             .lock()
@@ -1070,7 +1169,17 @@ impl PromotionBoundary for InstalledBoundary {
                 &self.delegation,
                 &self.key,
                 &self.authority,
-                || Some(super::NOW),
+                || {
+                    if self.approval_control.mode == 7 && ticks.fetch_add(1, Ordering::SeqCst) == 6
+                    {
+                        let db = rusqlite::Connection::open(self.root.join("kernel.db")).unwrap();
+                        db.busy_timeout(std::time::Duration::ZERO).unwrap();
+                        let error = db.execute_batch("BEGIN IMMEDIATE").unwrap_err();
+                        assert!(matches!(error, rusqlite::Error::SqliteFailure(ref e, _) if e.code == rusqlite::ErrorCode::DatabaseBusy), "actual-key check must own the sole Store writer: {error}");
+                        self.approval_control.clock.store(900, Ordering::SeqCst);
+                    }
+                    Some(super::NOW)
+                },
             )?;
         Ok(BoundaryIntent {
             sha256: super::hash(&artifact.patch),

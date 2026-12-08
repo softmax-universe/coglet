@@ -282,11 +282,28 @@ class OperatorInventoryTests(unittest.TestCase):
                 self.assertEqual(run.call_count, 1)
                 self.assertIn("r3-qualification", run.call_args.args[0])
 
+    def test_multiple_exact_selectors_are_all_executed_and_counted(self):
+        with tempfile.TemporaryDirectory() as d:
+            p=Path(d); exe=p/"fixture"; exe.write_bytes(b"synthetic parser-only runner")
+            names=sorted(check.INSTALLED_TESTS)
+            build=subprocess.CompletedProcess([], 0, json.dumps({"reason":"compiler-artifact", "target":{"name":"operator_saga"}, "executable":str(exe)})+"\n", "")
+            report="".join(f"test {name} ... ok\n" for name in names)
+            report+=f"test result: ok. {len(names)} passed; 0 failed; 0 ignored; 0 measured; 1 filtered out\n"
+            result=subprocess.CompletedProcess([], 0, report, "")
+            listed="".join(f"{name}: test\n" for name in [*names, "unselected"])
+            with mock.patch.object(check.subprocess, "run", side_effect=[build,result]) as run, \
+                    mock.patch.object(check.subprocess, "check_output", return_value=listed):
+                check.run_inventory("operator_saga",p/"operator-installed.log",check.INSTALLED_TESTS,exact=True)
+                self.assertEqual(run.call_args.args[0], [str(exe), "--test-threads=1", "--exact", *names])
     def test_filtered_counts_remain_exact(self):
-        name=next(iter(check.INSTALLED_TESTS))
-        report=f"test {name} ... ok\ntest result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 4 filtered out\n"
+        names=sorted(check.INSTALLED_TESTS)
+        report="".join(f"test {name} ... ok\n" for name in names)
+        report+=f"test result: ok. {len(names)} passed; 0 failed; 0 ignored; 0 measured; 4 filtered out\n"
         check.validate_report(report, check.INSTALLED_TESTS, 4)
         with self.assertRaises(AssertionError):
             check.validate_report(report, check.INSTALLED_TESTS)
+        for name in names:
+            with self.assertRaises(AssertionError):
+                check.validate_report(report.replace(f"test {name} ... ok\n", ""), check.INSTALLED_TESTS, 4)
 
 if __name__=="__main__":unittest.main()

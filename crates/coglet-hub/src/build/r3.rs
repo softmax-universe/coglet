@@ -286,6 +286,7 @@ impl Built {
     pub(super) fn issuer(&self) -> [u8; 32] {
         self.profile.allowlist.issuer
     }
+    #[allow(clippy::too_many_arguments)]
     pub(super) fn admit(
         &self,
         candidate: &Candidate,
@@ -294,6 +295,7 @@ impl Built {
         router: &iroh::SecretKey,
         revision: &str,
         now: u64,
+        before_sign: impl FnOnce() -> Result<()>,
     ) -> Result<Value> {
         use coglet_transform::{AdmissionStatement, Authority};
         let target = &candidate.target;
@@ -344,6 +346,7 @@ impl Built {
             delegation_expires_at_unix: expiry,
             revoked: false,
         };
+        before_sign()?;
         let token = coglet_transform::admit::sign(&self.profile.issuer, s);
         coglet_transform::admit_publication(&token, &self.profile.allowlist, &authority, e)
             .map_err(|_| Error::Denied)?;

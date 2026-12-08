@@ -30,8 +30,10 @@ mod process;
 mod r3;
 #[cfg(test)]
 mod retained_tests;
+mod sign_observation;
 mod source;
 pub use r3::{R3Config, R3Profile};
+pub use sign_observation::SigningInvocations;
 const MAX_INPUT: usize = 64 * 1024;
 const MAX_WASM: usize = 64 * 1024;
 const MAX_SOURCE_FILES: usize = 256;
@@ -159,6 +161,7 @@ pub struct Builder {
 }
 /// Key-free compiled output; fields are private to prevent caller substitution.
 pub struct Candidate {
+    signing_invocations: SigningInvocations,
     target: Target,
     profile: Profile,
     request: BuildRequest,
@@ -173,6 +176,10 @@ pub struct Candidate {
     installed_r3: Option<operator::InstalledQualification>,
 }
 impl Candidate {
+    /// Diagnostics only; does not confer or refresh signing authority.
+    pub fn signing_invocations(&self) -> SigningInvocations {
+        self.signing_invocations.clone()
+    }
     pub fn wasm(&self) -> &[u8] {
         &self.wasm
     }
@@ -313,6 +320,7 @@ impl Builder {
         let provenance = json!({"version":"2.0","source_tree":request.source_tree,"recipe_sha256":hash(&recipe()),"policy_sha256":hash(policy),"transform_sha256":transform,"original_sha256":hash(&original),"rewritten_sha256":hash(&wasm)});
         checked_current("hub-build-record", &provenance)?;
         Ok(Candidate {
+            signing_invocations: SigningInvocations::default(),
             target: self.target.clone(),
             profile: self.profile.clone(),
             request: request.clone(),
@@ -546,6 +554,16 @@ pub(crate) fn sign_patch(
     generation: u64,
     staged: Option<&StagedCodeSnapshot>,
 ) -> Result<(Patch, Vec<u8>)> {
+    sign_patch_checked(key, coglet, files, generation, staged, || Ok(()))
+}
+fn sign_patch_checked(
+    key: &iroh::SecretKey,
+    coglet: &str,
+    files: &BTreeMap<String, String>,
+    generation: u64,
+    staged: Option<&StagedCodeSnapshot>,
+    before_sign: impl FnOnce() -> Result<()>,
+) -> Result<(Patch, Vec<u8>)> {
     let mut changes = BTreeMap::new();
     for (path, bytes) in files {
         if staged.is_none_or(|s| s.files.get(path) != Some(bytes)) {
@@ -567,7 +585,9 @@ pub(crate) fn sign_patch(
     }
     let unsigned = Patch::from_value(value).map_err(patch_error)?;
     let hub = key.public().to_string();
-    let signature = key.sign(&unsigned.preimage(&hub, coglet).map_err(patch_error)?);
+    let preimage = unsigned.preimage(&hub, coglet).map_err(patch_error)?;
+    before_sign()?;
+    let signature = key.sign(&preimage);
     let mut value = unsigned.value().clone();
     value["signature"] = json!(hex::encode(signature.to_bytes()));
     let bytes = coglet_proto::wire::encode(&value).map_err(|_| Error::Invalid)?;
@@ -888,7 +908,20 @@ impl Candidate {
                     self.installed_r3.as_ref().ok_or(Error::Denied)?.check_reservation(tx, reserved)?;
                 }
             }
-            let admission = self.r3.as_ref().map(|r3| r3.admit(&self, request, provision, key, &revision, clock().ok_or(Error::Denied)?)).transpose()?;
+            let before_sign = || -> Result<()> {
+                if let Some(reserved) = reserved {
+                    reserved.check_builder(tx, key.public(), clock().ok_or(Error::Denied)?)?;
+                    if self.r3.is_some() {
+                        #[cfg(not(feature = "optimizer-operator"))]
+                        return Err(Error::Denied);
+                        #[cfg(feature = "optimizer-operator")]
+                        self.installed_r3.as_ref().ok_or(Error::Denied)?.check_reservation(tx, reserved)?;
+                    }
+                }
+                self.signing_invocations.record();
+                Ok(())
+            };
+            let admission = self.r3.as_ref().map(|r3| r3.admit(&self, request, provision, key, &revision, clock().ok_or(Error::Denied)?, before_sign)).transpose()?;
             let mut reproduction = if let Some(r3) = &self.r3 {
                 json!({"evidence_manifest_sha256":hash(&serde_json::to_vec(&r3.manifest)?),"evidence":r3.manifest,"admission":admission,"delegation":provision,"profile":self.profile,"target":self.target,"request":self.request})
             } else {
@@ -931,7 +964,7 @@ impl Candidate {
                 }
             }
             let (patch, patch_bytes) =
-                sign_patch(key, &self.target.coglet, &files, request.generation, staged)?;
+                sign_patch_checked(key, &self.target.coglet, &files, request.generation, staged, before_sign)?;
             if patch.value()["revision"] != revision {
                 return Err(Error::Invalid);
             }
