@@ -142,6 +142,7 @@ pub struct PreparedInstalled {
     authority: coglet_hub::build::operator::OperatorAuthority,
     restore: Option<coglet_hub::build::operator::RetainedRestoreAuthority>,
     candidate: Candidate,
+    spare_candidate: Option<Candidate>,
     peer: tokio::net::UnixStream,
     remote: tokio::net::UnixStream,
     base: String,
@@ -413,6 +414,9 @@ async fn prepare_control(
     let start = std::time::Instant::now();
     let world_clock = world.is_some() || joined != 0;
     let approval_control = approval_controls::Control::new(epoch.clone());
+    // Compile while the exact candidate source is still present; preparation
+    // restores the base source before the cold receiver is activated.
+    let spare_candidate = (approval_control.mode == 5).then(|| builder.compile(request).unwrap());
     let approval_clock = approval_control.clock.clone();
     let operator = Operator::new(
         OperatorPin {
@@ -533,6 +537,7 @@ async fn prepare_control(
         operator,
         authority,
         candidate,
+        spare_candidate,
         restore,
         peer,
         remote: _remote,
@@ -571,6 +576,7 @@ async fn activate_control(
         operator,
         mut authority,
         candidate,
+        spare_candidate,
         restore,
         peer,
         remote: _remote,
@@ -662,15 +668,7 @@ async fn activate_control(
     } else {
         candidate
     };
-    let spare = if approval_control.mode == 5 {
-        Some(
-            authority
-                .qualify_installed(retained_builder.compile(&request).unwrap())
-                .unwrap(),
-        )
-    } else {
-        None
-    };
+    let spare = spare_candidate.map(|candidate| authority.qualify_installed(candidate).unwrap());
     if world.is_none() && joined == 0 && approval_control.mode != 1 {
         proposal["approval_ref"] = json!("human:installed-native");
         let expiry = if world.is_some() || joined != 0 {
