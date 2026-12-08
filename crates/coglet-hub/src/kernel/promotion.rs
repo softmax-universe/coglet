@@ -33,6 +33,8 @@ pub use admission::{
     TicketLink, TicketRules,
 };
 pub use supervisor_clock::SupervisorTime;
+#[cfg(feature = "optimizer-operator")]
+pub(crate) use supervisor_clock::acquire_source;
 /// One consumed, Kernel-owned restore key invocation; not a signing authority.
 pub type RestoreSignOnce<'a> = Box<dyn FnOnce(&RestoreSigningKey) -> Result<()> + 'a>;
 

@@ -24,8 +24,10 @@ use std::{
 };
 
 mod approval;
+mod clock;
 use approval::ApprovalState;
 pub use approval::{ApprovalDecision, ApprovalPin, sign_approval};
+pub use clock::OriginalClockSource;
 mod factory;
 pub use factory::PendingFactoryEvaluation;
 mod restore;
@@ -136,12 +138,14 @@ impl AuthorityEpoch {
     }
 }
 struct ObservationClock {
+    observation: std::sync::Mutex<()>,
     source: Arc<dyn Fn() -> Result<u64> + Send + Sync>,
     high: AtomicU64,
     uncertain: AtomicBool,
 }
 impl ObservationClock {
     fn now(&self) -> Result<u64> {
+        let _observation = self.observation.lock().map_err(|_| Error::Denied)?;
         if self.uncertain.load(Ordering::SeqCst) {
             return Err(Error::Denied);
         }
@@ -383,6 +387,16 @@ pub struct Operator {
     clock: Arc<ObservationClock>,
 }
 impl Operator {
+    /// Production original-source custody. The source is bound to this exact
+    /// sole-Store epoch; every derived authority retains the same callback owner.
+    pub fn with_supervisor_clock(
+        pin: OperatorPin,
+        factory: VerifyingKey,
+        epoch: Arc<AuthorityEpoch>,
+        source: &OriginalClockSource,
+    ) -> Result<Self> {
+        Self::new(pin, factory, epoch.clone(), source.callback(&epoch)?)
+    }
     /// Authenticate existing local operator credentials before receiver disclosure.
     /// The scope is protected configuration, never actor/ticket request strings.
     pub async fn installed_basis(
@@ -428,6 +442,7 @@ impl Operator {
             .ok_or(Error::Invalid)?;
         super::checked("node-id", &serde_json::json!(actor_key))?;
         let clock = Arc::new(ObservationClock {
+            observation: std::sync::Mutex::new(()),
             source: clock,
             high: AtomicU64::new(0),
             uncertain: AtomicBool::new(false),
