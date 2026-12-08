@@ -360,14 +360,14 @@ fn work_origin_unknown_attempt_reconciliation_keeps_original_emitter_not_recover
         RuntimeService::open_with_catalog(&f.dir.path().join("wal"), &f.setup, 128, f.catalog)
             .unwrap();
     service.test_clock_sample = Some(Arc::new(|| Ok(("original-work-boot".into(), 200))));
-    assert!(service.has_unresolved_attempt());
+    assert!(service.state.runtime.unresolved_attempt.is_some());
     assert!(service.state.work_origins.is_empty());
     assert_eq!(
         service.state.work_attempt_origin.as_ref().unwrap().instance,
         original_instance
     );
     service.recover_attempt(&record).unwrap();
-    assert!(!service.has_unresolved_attempt());
+    assert!(service.state.runtime.unresolved_attempt.is_none());
     assert!(service.state.work_attempt_origin.is_none());
     assert_eq!(
         service.state.work_origins["11111111111111111111111111111111"].instance,
@@ -442,7 +442,7 @@ fn work_origin_full_ledger_does_not_strand_an_entered_authentic_outcome() {
     let result = f.emit();
     assert_eq!(result["journal"]["status"], "committed");
     let service = f.service.lock().unwrap();
-    assert!(!service.has_unresolved_attempt());
+    assert!(service.state.runtime.unresolved_attempt.is_none());
     assert_eq!(service.state.work_origins.len(), 4096);
     assert!(
         !service
