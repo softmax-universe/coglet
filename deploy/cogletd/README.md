@@ -35,6 +35,63 @@ Engine, profile and budgets are pinned in the per-target `native_schedule` of
 `router.json`, not in the unit or environment. The unit carries no credential:
 provider and AWS secrets are resolved at dispatch by the host gateway adapter.
 
+## Hub Work startup ordering and expiry recovery
+
+Required invariant: a router-only hub policy (absent/null `work_adapter`) must
+not depend on a Work socket. A configured Work adapter must retain its startup
+ordering fence, current authority and real runtime negotiation. Running
+`cogletd --router-service` does not imply router-only operation: native scheduling
+can bind the configured Work socket in that same process. Do not remove a
+configured Work dependency merely because the daemon uses `--router-service`.
+
+Suggested mechanism: after independent review and required CI, merge through the
+normal `main` merge queue before installing [the config-aware waiter](bin/cogletd-wait-work-sock.py).
+Under the deployment owner's serialization, retain rollback bytes, stage the
+reviewed merged file in `/opt/coglet/bin/` (the destination filesystem), set its
+ownership to `root:root` and mode to 0755, verify its digest, then atomically
+rename it over `/opt/coglet/bin/cogletd-wait-work-sock.py`. Never truncate/copy
+over the installed script: a concurrent startup must see complete old or new
+bytes. Preserve the
+existing `coglet-hub.service` pre-start sequence (including `90-part2.conf` where
+installed). It reads `/etc/cogletd/hub.json` as the service UID and waits at most
+15 seconds for `work_adapter.socket` owned by `work_adapter.runtime_uid`. Only
+an absent/null adapter skips the wait. Missing/malformed policy, malformed Work
+settings, symlinks, wrong socket types and wrong owners refuse startup. This is
+only an ordering probe: it does not connect or consume the runtime listener and
+cannot establish peer readiness. The hub still authenticates ancestry,
+SO_PEERCRED, current authority and the full protocol handshake. Protect policy
+from concurrent replacement using its deployment owner's existing serialization.
+Do not reset other `ExecStartPre` entries or install the general daemon unit over
+an existing deployment's service/drop-ins.
+
+If the configured socket disappears after authority expiry, preserve fail-closed
+ADR-0027 recovery and historical receipts. Inspect the actual target's grant,
+actor/ticket scopes, signed delegation and runtime status. Under the deployment
+owner's serialization, use supported Authority provisioning to renew only the
+approved current target scope with higher generations and a freshly signed
+delegation; editing only SQLite expiry fields does not renew the signature.
+Then send one fresh distinct authorized `hub.start` operation through the
+supported router operator to clear `faulted`. An old applied start receipt is
+historical, not a new start. Resume normal service ordering only after checking
+that operation's applied receipt and `hub.status` running state. Do not delete
+WALs/receipts, replay historical mutations or bypass authority to create a socket.
+Existing ledger-bound gateway policy can also require current-generation operator
+reconciliation; never rewrite its pinned authority just to suppress a refusal.
+
+Deployment acceptance: verify installed bytes against the reviewed merged
+commit; run the waiter as `cogletd` against live policy without connecting;
+read canonical `coglet-hub.service` ActiveState/MainPID/NRestarts and the actual
+socket's listening PID. Do not restart a healthy busy service solely to test this
+stat-only helper. A running hub is not proof of provider credentials, app token
+availability or ADR-0049 acceptance; those require the enrolled, independently
+granted `hub.realtime_token` path and its release owner's live proof.
+
+Fixture tests (no credentials, live policy, or real broker):
+
+```
+python3 -m unittest discover -s deploy/cogletd -p test_work_wait.py -v
+```
+
 ## Backup contract
 
 `coglet backup` (quiesced; the exclusive WAL lock is the proof the daemon stopped)
