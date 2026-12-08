@@ -36,7 +36,7 @@ fn execute(
     let result = engine.execute(&inputs, &mut host).unwrap();
     assert!(
         result.failure.is_none(),
-        "compiled guest failure: {:?}",
+        "compiled guest failure at step {step}, now {now}, events {events}: {:?}",
         result.failure
     );
     assert!(
@@ -95,22 +95,17 @@ fn compiled_work_guest_unequal_epochs_memory_reopen_and_expiry() {
         (378_159_776_647, 105_118_250_710),
         (105_118_250_710, 378_159_776_647),
     ] {
+        let fresh = || files(&code, origin, executor);
+        let run = |files, events, step, now| execute(&code, files, events, step, now);
         let e = assignment(1, origin + 100, "remember");
-        let first = execute(
-            &code,
-            files(&code, origin, executor),
-            json!([e]),
-            1,
-            executor,
-        );
+        let first = run(fresh(), json!([e]), 1, executor);
         assert_eq!(first.actions.len(), 1);
         assert_eq!(first.actions[0]["args"]["deadline"], origin + 100);
         assert_eq!(first.actions[0]["deadline"], executor + 100);
         assert_eq!(first.actions[0]["correlation_id"], CORR);
         assert_eq!(first.actions[0]["args"]["status"], "succeeded");
         assert!(first.files.files().contains_key(MEMORY));
-        let second = execute(
-            &code,
+        let second = run(
             first.files.files().clone(),
             json!([assignment(2, origin + 100, "recall")]),
             2,
@@ -123,8 +118,7 @@ fn compiled_work_guest_unequal_epochs_memory_reopen_and_expiry() {
                 .unwrap()
                 .contains("synthetic cobalt key")
         );
-        let late = execute(
-            &code,
+        let late = run(
             second.files.files().clone(),
             json!([assignment(3, origin + 100, "remember")]),
             3,
@@ -135,26 +129,39 @@ fn compiled_work_guest_unequal_epochs_memory_reopen_and_expiry() {
         let state: Value =
             serde_json::from_slice(&hex::decode(&late.files.files()[STATE]).unwrap()).unwrap();
         assert_eq!(state["ledger"].as_array().unwrap().len(), 3);
-        let mut no_mapping = files(&code, origin, executor);
-        no_mapping.remove(CLOCK_PATH);
-        let refused = execute(
-            &code,
+        let mut no_mapping = run(fresh(), json!([{"kind":"test.echo","source":EXEC,"seq":1,"logical_time":executor,"correlation_id":CORR,"payload":{}}]), 1, executor).files.files().clone();
+        let original = no_mapping.remove(CLOCK_PATH).unwrap();
+        let mut state: Value =
+            serde_json::from_slice(&hex::decode(&no_mapping[STATE]).unwrap()).unwrap();
+        state["ledger"] = json!((1..128).map(|n| format!("{n:032x}")).collect::<Vec<_>>());
+        no_mapping.insert(
+            STATE.into(),
+            hex::encode(serde_json::to_vec(&state).unwrap()),
+        );
+        let refused = run(
             no_mapping,
-            json!([assignment(4, origin + 100, "remember")]),
-            1,
-            executor,
+            json!([
+                assignment(128, origin + 100, "remember"),
+                assignment(129, origin + 100, "ask")
+            ]),
+            2,
+            executor + 1,
         );
         assert!(refused.actions.is_empty());
         assert!(!refused.files.files().contains_key(MEMORY));
+        let mut restored = refused.files.files().clone();
+        restored.insert(CLOCK_PATH.into(), original);
+        let replay = run(
+            restored,
+            json!([assignment(128, origin + 100, "remember")]),
+            3,
+            executor + 2,
+        );
+        assert!(replay.actions.is_empty());
+        assert!(!replay.files.files().contains_key(MEMORY));
 
         let request = assignment(1, origin + 100, "ask");
-        let ask = execute(
-            &code,
-            files(&code, origin, executor),
-            json!([request]),
-            1,
-            executor,
-        );
+        let ask = run(fresh(), json!([request]), 1, executor);
         assert_eq!(ask.llm_requests.len(), 1);
         assert_eq!(ask.timers[0]["at"], executor + 100);
         let id = ask.llm_requests[0]["id"].clone();
@@ -178,8 +185,7 @@ fn compiled_work_guest_unequal_epochs_memory_reopen_and_expiry() {
                 );
                 // Full ledger + new admission must not abort invalidation.
                 // execute asserts native guest success, not just action counts.
-                let quarantined = execute(
-                    &code,
+                let quarantined = run(
                     continued,
                     json!([assignment(129, origin + 100, "ask")]),
                     2,
@@ -197,7 +203,7 @@ fn compiled_work_guest_unequal_epochs_memory_reopen_and_expiry() {
             continued.insert("/data/inbox.jsonl".into(), hex::encode(bytes));
             let wake = json!({"kind":"runtime.inbox","source":EXEC,"seq":1,"logical_time":2,"correlation_id":CORR,
                 "payload":{"index":0,"id":"4".repeat(32)}});
-            let completed = execute(&code, continued, json!([wake]), 2, executor + elapsed);
+            let completed = run(continued, json!([wake]), 2, executor + elapsed);
             if elapsed != 1 {
                 assert!(completed.actions.is_empty());
             } else {

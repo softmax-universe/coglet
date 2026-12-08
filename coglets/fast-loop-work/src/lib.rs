@@ -491,7 +491,8 @@ pub fn wake<H: Host>(ctx: &mut Context<'_, H>, events: &[Event]) -> Result<(), H
             .filter(|m| m.owner == c.owner && m.executor == c.executor && m.work_epoch == p.epoch)
             .and_then(|m| m.deadline(p.deadline, ctx.logical_time));
         if p.execution.is_none() {
-            continue;
+            // Commit this refusal before a later event can fail and roll it back.
+            return save_state(ctx, &state);
         }
         if kind != "ask" {
             handle_memory_work(ctx, &c, &p, mapping.as_ref(), &kind, &body)?;

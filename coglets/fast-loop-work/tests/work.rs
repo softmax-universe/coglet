@@ -765,19 +765,36 @@ fn malformed_mapping_quarantine_commits_before_valid_file_restoration() {
 }
 
 #[test]
-fn unmapped_original_delivery_is_not_reinterpreted_after_mapping_installation() {
-    let mut s = mapped_sim(400_000_000, 1_000);
-    let original = s.files.remove(CLOCK_PATH).unwrap();
-    let e = mapped_assign(1, 400_000_100, "remember");
-    run(&mut s, 1, 1_000, std::slice::from_ref(&e)).unwrap();
-    assert!(s.actions.is_empty());
-    s.files.insert(CLOCK_PATH.into(), original);
-    run(&mut s, 2, 1_001, &[e]).unwrap();
-    assert!(s.actions.is_empty());
-    assert!(
-        !s.files
-            .contains_key(coglet_fast_loop_work::MEMORY_STATE_PATH)
-    );
-    let state: Value = serde_json::from_slice(&s.files[STATE_PATH]).unwrap();
-    assert_eq!(state["ledger"].as_array().unwrap().len(), 1);
+fn unmapped_batch_refusal_survives_capacity_pressure_and_restoration() {
+    for (origin, local) in [(400_000_000, 1_000), (1_000, 400_000_000)] {
+        let mut s = mapped_sim(origin, local);
+        run(&mut s, 1, local, &[]).unwrap();
+        let mut state: Value = serde_json::from_slice(&s.files[STATE_PATH]).unwrap();
+        state["ledger"] = json!((1..128).map(|n| format!("{n:032x}")).collect::<Vec<_>>());
+        s.files
+            .insert(STATE_PATH.into(), serde_json::to_vec(&state).unwrap());
+        let original = s.files.remove(CLOCK_PATH).unwrap();
+        let event = mapped_assign(128, origin + 100, "remember");
+        let snapshot = s.clone();
+        let result = run(
+            &mut s,
+            2,
+            local + 1,
+            &[event.clone(), mapped_assign(129, origin + 100, "ask")],
+        );
+        if result.is_err() {
+            s = snapshot;
+        }
+        assert_eq!(result, Ok(()));
+        s.files.insert(CLOCK_PATH.into(), original);
+        run(&mut s, 3, local + 2, &[event]).unwrap();
+        assert!(s.actions.is_empty());
+        assert!(s.llms.is_empty());
+        assert!(
+            !s.files
+                .contains_key(coglet_fast_loop_work::MEMORY_STATE_PATH)
+        );
+        let state: Value = serde_json::from_slice(&s.files[STATE_PATH]).unwrap();
+        assert_eq!(state["ledger"].as_array().unwrap().len(), 128);
+    }
 }
