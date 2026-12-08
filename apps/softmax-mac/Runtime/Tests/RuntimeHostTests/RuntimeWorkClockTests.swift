@@ -6,7 +6,7 @@ import SoftmaxAppSurface
 
 final class RuntimeWorkClockTests: XCTestCase {
     func testOriginalWorkPinChannelBindsCurrentNativeSampleAndPreservesMCPStatus() throws {
-        for mode in ["valid", "wrong", "stale", "refused"] {
+        for mode in ["valid", "wrong", "stale", "refused", "offThenAttached", "duplicateAttached", "duplicateOff"] {
             let pair = try RuntimeControlPair()
             let control = RuntimeMCPControl(descriptor: try pair.retainParent())
             let child = pair.child
@@ -38,7 +38,10 @@ final class RuntimeWorkClockTests: XCTestCase {
                       readFrame() == Array("W\(actionID)\(pin)".utf8),
                       let now = try? runtimeContinuousMicros() else { XCTFail("missing Work query"); return }
                 var bytes = Data([65, 88]) // Preserve both queued attachment statuses.
-                if mode == "refused" { bytes.append(82) }
+                if mode == "offThenAttached" { bytes = Data([88, 65, 82]) }
+                else if mode == "duplicateAttached" { bytes = Data([65, 65, 82]) }
+                else if mode == "duplicateOff" { bytes = Data([88, 88, 82]) }
+                else if mode == "refused" { bytes.append(82) }
                 else {
                     bytes.append(87)
                     bytes.append(Data(actionID.utf8))
@@ -69,8 +72,36 @@ final class RuntimeWorkClockTests: XCTestCase {
             } else {
                 XCTAssertThrowsError(try control.sampleWorkOrigin(actionID: actionID, actionSHA256: pin))
                 XCTAssertEqual(reaped.wait(timeout: .now() + 1), .success)
+                XCTAssertEqual(try control.poll(attempt), .off)
+                XCTAssertThrowsError(try control.attach(request), "malformed status must retire channel, not leak into a new attempt")
             }
             XCTAssertEqual(finished.wait(timeout: .now() + 2), .success)
+        }
+    }
+
+    func testDuplicateStatusAfterPollRetiresWorkQueryAndDirectPoll() throws {
+        for useWorkQuery in [false, true] {
+            let pair = try RuntimeControlPair()
+            let control = RuntimeMCPControl(descriptor: try pair.retainParent())
+            let reaped = DispatchSemaphore(value: 0)
+            control.setFailureHandler { reaped.signal() }
+            let request = RuntimeMCPRequest(surface: "unused", owner: "unused", operations: [],
+                catalogPin: "unused", deadlineNS: 1, socket: "/unused", token: [])
+            let attempt = try control.attach(request)
+            let attached = Data([65])
+            XCTAssertEqual(attached.withUnsafeBytes { Darwin.write(pair.child, $0.baseAddress!, $0.count) }, 1)
+            XCTAssertEqual(try control.poll(attempt), .attached)
+            let duplicate = Data(useWorkQuery ? [65, 82] : [65])
+            XCTAssertEqual(duplicate.withUnsafeBytes { Darwin.write(pair.child, $0.baseAddress!, $0.count) }, duplicate.count)
+            if useWorkQuery {
+                XCTAssertThrowsError(try control.sampleWorkOrigin(actionID: String(repeating: "1", count: 32),
+                    actionSHA256: String(repeating: "2", count: 64)))
+            } else {
+                XCTAssertThrowsError(try control.poll(attempt))
+            }
+            XCTAssertEqual(reaped.wait(timeout: .now() + 1), .success)
+            XCTAssertEqual(try control.poll(attempt), .off)
+            XCTAssertThrowsError(try control.attach(request))
         }
     }
 

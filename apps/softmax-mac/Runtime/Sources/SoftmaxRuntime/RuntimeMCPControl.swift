@@ -79,6 +79,9 @@ public final class RuntimeMCPControl: @unchecked Sendable {
     private var fd: Int32
     private var active: UUID?
     private var deferredStatuses: [UInt8] = []
+    // Track statuses when received, not when a deferred status is delivered.
+    private var seenAttached = false
+    private var seenOff = false
     private var onChannelFailure: (@Sendable () -> Void)?
 
     init(descriptor: Int32) { fd = descriptor }
@@ -172,6 +175,7 @@ public final class RuntimeMCPControl: @unchecked Sendable {
                     var marker = try readExact(1)[0]
                     while marker == 65 || marker == 88 {
                         guard active != nil, deferredStatuses.count < 2 else { throw HostFailure("Unexpected MCP status during Work query") }
+                        try receiveStatusLocked(marker)
                         deferredStatuses.append(marker)
                         marker = try readExact(1)[0]
                     }
@@ -207,6 +211,7 @@ public final class RuntimeMCPControl: @unchecked Sendable {
         do {
             return try lock.withLock {
                 guard active == nil, fd >= 0 else { throw HostFailure("MCP runtime control unavailable") }
+                resetStatusesLocked()
                 let attempt = UUID()
                 active = attempt
                 do {
@@ -226,19 +231,47 @@ public final class RuntimeMCPControl: @unchecked Sendable {
     }
 
     public func poll(_ attempt: UUID) throws -> Status {
-        try lock.withLock {
-            guard fd >= 0, active == attempt else { return .off }
-            var byte: UInt8 = 0
-            if deferredStatuses.isEmpty {
-                let count = try runtimeControlRead(fd, into: &byte, count: 1)
-                if count == 0 { return .pending }
-            } else { byte = deferredStatuses.removeFirst() }
-            switch byte {
-            case 65: return .attached
-            case 88: active = nil; return .off
-            default: throw HostFailure("Invalid MCP runtime acknowledgement")
+        do {
+            return try lock.withLock {
+                guard fd >= 0, active == attempt else { return .off }
+                do {
+                    var byte: UInt8 = 0
+                    if deferredStatuses.isEmpty {
+                        let count = try runtimeControlRead(fd, into: &byte, count: 1)
+                        if count == 0 { return .pending }
+                        try receiveStatusLocked(byte)
+                    } else { byte = deferredStatuses.removeFirst() }
+                    switch byte {
+                    case 65: return .attached
+                    case 88: active = nil; resetStatusesLocked(); return .off
+                    default: throw HostFailure("Invalid MCP runtime acknowledgement")
+                    }
+                } catch {
+                    closeLocked()
+                    throw ChannelFailure(reap: onChannelFailure)
+                }
             }
+        } catch let error as ChannelFailure {
+            error.reap?()
+            throw HostFailure("MCP runtime control lost")
         }
+    }
+
+    private func receiveStatusLocked(_ byte: UInt8) throws {
+        guard active != nil, !seenOff else { throw HostFailure("Unexpected MCP runtime status") }
+        switch byte {
+        case 65:
+            guard !seenAttached else { throw HostFailure("Duplicate MCP runtime attachment") }
+            seenAttached = true
+        case 88: seenOff = true
+        default: throw HostFailure("Invalid MCP runtime acknowledgement")
+        }
+    }
+
+    private func resetStatusesLocked() {
+        deferredStatuses.removeAll()
+        seenAttached = false
+        seenOff = false
     }
 
     public func revoke(_ attempt: UUID) {
@@ -261,8 +294,8 @@ public final class RuntimeMCPControl: @unchecked Sendable {
                 while clock_gettime_nsec_np(CLOCK_UPTIME_RAW) < until {
                     var byte: UInt8 = 0
                     if try runtimeControlRead(fd, into: &byte, count: 1) == 1 {
-                        if byte == 68 { self.active = nil; self.deferredStatuses.removeAll(); return nil }
-                        guard byte == 65 || byte == 88 else { break }
+                        if byte == 68 { self.active = nil; self.resetStatusesLocked(); return nil }
+                        try receiveStatusLocked(byte)
                     }
                     var descriptor = pollfd(fd: fd, events: Int16(POLLIN), revents: 0)
                     _ = Darwin.poll(&descriptor, 1, 10)
@@ -283,7 +316,7 @@ public final class RuntimeMCPControl: @unchecked Sendable {
     private func closeLocked() {
         if fd >= 0 { _ = Darwin.shutdown(fd, SHUT_RDWR); Darwin.close(fd); fd = -1 }
         active = nil
-        deferredStatuses.removeAll()
+        resetStatusesLocked()
     }
 
     deinit { close() }
