@@ -1,0 +1,48 @@
+name: Home production runtime
+on:
+  workflow_dispatch:
+  pull_request:
+    paths: ['.github/workflows/home-runtime.yml', 'crates/coglet-runtime/tests/home_peering_daemon.rs']
+permissions:
+  contents: read
+concurrency:
+  group: home-production-${{ github.event.pull_request.number || github.sha }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+jobs:
+  macos-home-production:
+    runs-on: blacksmith-12vcpu-macos-27
+    timeout-minutes: 35
+    env:
+      MACOSX_DEPLOYMENT_TARGET: '14.0'
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: Swatinem/rust-cache@v2
+        with:
+          key: home-production
+      - name: Build and retain production-only native bytes before test graph
+        run: |
+          test "$(uname -m)" = arm64
+          cargo build --release --locked -p coglet-runtime --features native-engine --bin cogletd --bin coglet-runtime-git-validator
+          mkdir "$RUNNER_TEMP/home-production"
+          cp target/release/cogletd target/release/coglet-runtime-git-validator "$RUNNER_TEMP/home-production/"
+          cd "$RUNNER_TEMP/home-production"
+          test "$(./cogletd --features)" = 'engine=wamr device=true validator=coglet-runtime-git-validator'
+          shasum -a 256 cogletd coglet-runtime-git-validator > SHA256SUMS
+          git -C "$GITHUB_WORKSPACE" rev-parse HEAD > SOURCE_SHA
+          rustc -Vv > TOOLCHAIN
+      - name: Exercise retained exact production bytes through real bilateral sessions
+        env:
+          COGLET_HOME_PRODUCTION_DAEMON: ${{ runner.temp }}/home-production/cogletd
+          COGLET_HOME_PRODUCTION_VALIDATOR: ${{ runner.temp }}/home-production/coglet-runtime-git-validator
+        run: |
+          cargo test --locked -p coglet-runtime --test home_peering_daemon
+          cd "$RUNNER_TEMP/home-production"
+          shasum -a 256 -c SHA256SUMS
+      - uses: actions/upload-artifact@v4
+        with:
+          name: home-production-macos-arm64
+          path: ${{ runner.temp }}/home-production
+          if-no-files-found: error
+          retention-days: 7

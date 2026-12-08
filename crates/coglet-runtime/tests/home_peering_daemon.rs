@@ -29,6 +29,10 @@ async fn same_identity_device_and_bilateral_home_then_revocation() {
         .unwrap();
 }
 async fn qualify() {
+    let daemon = std::env::var("COGLET_HOME_PRODUCTION_DAEMON")
+        .unwrap_or_else(|_| env!("CARGO_BIN_EXE_cogletd").into());
+    let validator = std::env::var("COGLET_HOME_PRODUCTION_VALIDATOR")
+        .unwrap_or_else(|_| env!("CARGO_BIN_EXE_coglet-runtime-git-validator").into());
     let temp = tempfile::tempdir().unwrap();
     let root = temp.path();
     let hub_root = root.join("hub");
@@ -122,12 +126,12 @@ async fn qualify() {
     let config = root.join("config.json");
     let addr = hub.addr().ip_addrs().next().copied().unwrap();
     let value = json!({"hub":hub.id().to_string(),"device":device.to_string(),"identity_path":identity,"authority_path":authority_path,
-        "validator_path":env!("CARGO_BIN_EXE_coglet-runtime-git-validator"),"wal_root":wal,"quarantine":quarantine,
+        "validator_path":validator,"wal_root":wal,"quarantine":quarantine,
         "catalog":[],"grants":{},"kill_switch":kill,"invite":invite,"hub_addr":addr,"targets":{},
         "home_peering":{"pin":pin,"remote_addr":addr}});
     std::fs::write(&config, serde_json::to_vec(&value).unwrap()).unwrap();
     let log = root.join("daemon.log");
-    let refused = Command::new(env!("CARGO_BIN_EXE_cogletd"))
+    let refused = Command::new(&daemon)
         .arg("--router-service")
         .arg(&config)
         .output()
@@ -135,7 +139,7 @@ async fn qualify() {
     assert!(!refused.status.success());
     assert!(String::from_utf8_lossy(&refused.stderr).contains("Home peering pin unavailable"));
     assert!(
-        Command::new(env!("CARGO_BIN_EXE_cogletd"))
+        Command::new(&daemon)
             .arg("--pin-home-peer")
             .arg(&config)
             .status()
@@ -143,7 +147,7 @@ async fn qualify() {
             .success()
     );
     let mut child = Child(
-        Command::new(env!("CARGO_BIN_EXE_cogletd"))
+        Command::new(&daemon)
             .arg("--router-service")
             .arg(&config)
             .env("TOKIO_WORKER_THREADS", "2")
