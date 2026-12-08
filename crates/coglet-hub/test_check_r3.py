@@ -19,6 +19,106 @@ assert spec is not None and spec.loader is not None
 check=importlib.util.module_from_spec(spec)
 spec.loader.exec_module(check)
 
+def synthetic_m3_extras(root):
+    """Shape-only parser controls: deliberately NOT native qualification proof."""
+    def put(name, v):
+        p = root / name; p.parent.mkdir(parents=True, exist_ok=True)
+        p.write_bytes(v if isinstance(v, bytes) else json.dumps(v).encode())
+    scope = dict(coglet="coglet:synthetic", repo="repo:synthetic", base="a"*64, candidate="b"*64,
+                 policy_revision="c"*32, wasm_sha256="d"*64, manifest_sha256="e"*64, r3_evidence_sha256="f"*64)
+    report: dict = {k: scope[k] for k in ("base", "candidate", "policy_revision")}
+    report.update(kind="journal_replay", suite="native-replay-v1", status="passed", checked_at_ms=1, evidence_ref="optimizer-native:"+"1"*64)
+    ev = dict(scope=scope, report=report, private_state_review=dict(scope=scope, decision="PreserveSurvivingStateWithoutUndo", evidence_ref="review:synthetic"),
+              scorecard=dict(failures=[], episodes=[dict(steps=1, compute=[1], prediction={"Passed": {}}, statements={}, failures=[])]))
+    raw = check.wire.encode(ev)
+    audit = [json.dumps(dict(synthetic=True))]
+    corpus = dict(records=[dict(status="committed", engine=check.APPROVED_ENGINE, record_hash="a"*64, input_hash="b"*64, output_hash="b"*64, calls=[])])
+    snap = dict(audit=[[1]], policy_current=[[1]], policy_revisions=[[1]], promotion_proposals=[], promotion_receipts=[], promotion_signing_reservations=[])
+    proposal: dict = {k: scope[k] for k in ("coglet", "base", "candidate", "policy_revision")}
+    proposal.update(op="propose", correlation_id="synthetic", expected_generation=1, gates=[report])
+    for mode in check.M3_POLICY_MODES | {10, 11}:
+        record = {**ev, "private_state_review": None} if mode == 17 else ev
+        put(f"controls/mode-{mode}/evaluation.cbor", check.wire.encode(record))
+        put(f"controls/mode-{mode}/evaluated.json", dict(evaluation=record, observation=dict(control_mode=mode, corpus=corpus), audit=audit, limitation="synthetic parser only"))
+    for mode in (10, 11):
+        prefix = f"audit/mode-{mode}"
+        for stage in ("abort", "ignore"): put(f"{prefix}/{stage}.json", snap)
+        put(f"{prefix}/proposal.json", proposal)
+        put(f"{prefix}/factory.json", dict(statement=dict(scope=scope, ticket=dict(evidence_ref="factory:synthetic"), proposal_sha256="2"*64, epoch=1, status="done", required=[{}], human_approval=False), signature="01"))
+        put(f"{prefix}/receipts.json", dict(snapshot=snap, proposal=proposal, accepted=dict(ok=True), rejected=dict(expected_generation=2),
+            admission_audit=dict(phase="admitted", correlation_id="synthetic", evidence_refs=[report["evidence_ref"], "factory:synthetic"])))
+        if mode == 10:
+            put(f"{prefix}/evaluation.cbor", raw)
+            put(f"{prefix}/applied.json", dict(evaluation=ev, observation=dict(applied=dict(commit=scope["candidate"]), signed=dict(revision=scope["candidate"]), receipt=dict(result=dict(state="applied")), reproduction=dict(native_evaluation=report["evidence_ref"]), patch="01")))
+        else: put(f"{prefix}/cas.json", dict(before=snap, after={**snap, "audit": [[1], [2]]}, winner=dict(revision="3"*32)))
+    for mode in range(12, 20):
+        v = dict(original_native_report=report, reply=dict(ok=False, error=dict(code="permission_denied")), proposal=proposal, audit=dict(phase="rejected", before_commit=scope["base"], after_commit=scope["base"]))
+        if mode in (12, 13, 14):
+            changed = json.loads(json.dumps(proposal))
+            if mode == 12: changed["policy_revision"] = "d"*32
+            if mode == 13: changed["gates"][0]["evidence_ref"] = "forged:native-report"
+            if mode == 14: changed["gates"][0]["checked_at_ms"] = 1001
+            v["proposal"] = changed
+        if mode == 16: v = dict(original_native_report=report, reply=v["reply"], allocator_watermark="18446744073709551615")
+        if mode == 18: v = dict(report=report, receiver_refusal='Err("synthetic")')
+        if mode == 19: v = dict(version="0.1", coglet=scope["coglet"], revision=scope["policy_revision"], status="DRAFT", control_role="factory", human_approval=False, gates=[{}], probation=dict(window_ms=1000))
+        put(f"policy/mode-{mode}.json", v)
+    for mode in range(20, 25):
+        prefix = f"rollback-{mode}"
+        for side in ("A", "B"): put(f"{prefix}/native-{side}.json", dict(evaluation=ev, raw=raw.hex(), patch="01" if side == "A" else None, corpus=corpus))
+        water = dict(zip(("attempted", "committed", "failed", "budget_exceeded"), map(str, (4,1,3,0) if mode == 22 else (1,1,0,0) if mode == 21 else (0,0,0,0))))
+        reducer = dict(decision="Stable" if mode == 21 else "Rollback", started_at="0", last_now="1000" if mode in (21,24) else "100", expires_at="1000",
+            step_failures="3" if mode == 22 else "0", consecutive_failures="2" if mode == 23 else "1" if mode == 24 else "0", budget_violations="0", last_sample=dict(healthy=mode in (21,22)), limits=dict(health_interval_ms=10, health_timeout_ms=100, max_step_failures=3, max_consecutive_failures=2, max_budget_violations=1, window_ms=1000))
+        state = dict(reducer=reducer, water=water)
+        retained = [["audit", audit], ["promotion_probation_history", [json.dumps(dict(operation="synthetic", decision="stable" if mode == 21 else "rollback_required", snapshot=json.dumps(state), health="{}"))]]]
+        journals = [dict(status="committed" if i == 0 else "aborted", engine=check.APPROVED_ENGINE, record_hash="a"*64, input_hash="b"*64, output_hash="b"*64, calls=[]) for i in range(4 if mode == 22 else 1)]
+        o = dict(decision="RollbackRequired(synthetic)") if mode == 20 else dict(snapshot=state, journals=journals if mode == 22 else None) if mode in (22,23) else state if mode == 24 else dict(commit=scope["candidate"])
+        stage = {20:"timeout",21:"stable",22:"counter-equality",23:"counter-equality",24:"unhealthy-at-completion"}[mode]
+        put(f"{prefix}/{stage}.json", dict(observation=o, retained=retained, limitation="synthetic parser only"))
+        if mode == 21: put(f"{prefix}/healthy-and-stale.json", dict(observation=dict(healthy_applied=o, stale_generation_refused=True, journals=journals), retained=retained, limitation="synthetic parser only"))
+
+
+def assert_extra_corruptions(test, root, verify):
+    """Run against both direct inventory and resealed synthetic publications."""
+    cases: list = [(n, None, bad) for n in sorted(check.M3_EXTRA_FILES)
+             for bad in ((b"{}", b'{"synthetic":true}') if n.endswith(".json") else (b"garbage", b"\xa0", b"\xf6"))]
+    cases += [
+        ("controls/mode-2/evaluated.json", "observation.control_mode", 3),
+        ("controls/mode-2/evaluated.json", "evaluation.report.evidence_ref", "optimizer-native:"+"9"*64),
+        ("controls/mode-2/evaluated.json", "evaluation.scorecard.episodes", []),
+        ("policy/mode-12.json", "original_native_report.evidence_ref", "wrong"),
+        ("policy/mode-16.json", "allocator_watermark", "0"),
+        ("policy/mode-19.json", "control_role", "application"),
+        ("audit/mode-10/receipts.json", "admission_audit.evidence_refs", []),
+        ("audit/mode-10/applied.json", "observation.reproduction.native_evaluation", "wrong"),
+        ("audit/mode-11/cas.json", "after.audit", []),
+        ("rollback-22/counter-equality.json", "observation.snapshot.water.failed", "2"),
+        ("rollback-22/counter-equality.json", "observation.journals", []),
+        ("rollback-23/counter-equality.json", "observation.snapshot.reducer.decision", "Stable"),
+        ("rollback-24/unhealthy-at-completion.json", "observation.reducer.last_sample.healthy", True)]
+    for name, field, bad in cases:
+        with test.subTest(artifact=name, field=field, bad=bad):
+            p = root / name; original = p.read_bytes()
+            if field:
+                doc = json.loads(original); target = doc; *keys, key = field.split(".")
+                for k in keys: target = target[k]
+                target[key] = bad; bad = json.dumps(doc).encode()
+            p.write_bytes(bad)
+            try:
+                with test.assertRaises((AssertionError, KeyError, ValueError, TypeError)): verify()
+            finally: p.write_bytes(original)
+    p = root / "controls/mode-2/evaluation.cbor"; original = p.read_bytes()
+    for field, bad in (("scorecard", {}), ("report", {}), ("scope", {}), ("private_state_review", None)):
+        with test.subTest(coherent_cbor_corruption=field):
+            docpath = p.with_name("evaluated.json"); old = docpath.read_bytes()
+            doc = json.loads(old); doc["evaluation"][field] = bad
+            p.write_bytes(check.wire.encode(doc["evaluation"])); docpath.write_text(json.dumps(doc))
+            try:
+                with test.assertRaises((AssertionError, KeyError, ValueError, TypeError)): verify()
+            finally: p.write_bytes(original); docpath.write_bytes(old)
+    verify()
+
+
 class PairTests(unittest.TestCase):
     def pair(self, root):
         for arch in ("x86_64","aarch64"):
@@ -184,6 +284,12 @@ class WorkflowDiagnosticTests(unittest.TestCase):
             with self.assertRaises(AssertionError):check.verify_runtime_pair(p,"a"*40,"123","1")
 
 class OperatorInventoryTests(unittest.TestCase):
+    def test_extras_reject_placeholders_and_corrupted_custody(self):
+        with tempfile.TemporaryDirectory() as d:
+            root = Path(d); synthetic_m3_extras(root)
+            check.validate_m3_extras(root)
+            assert_extra_corruptions(self, root, lambda: check.validate_m3_extras(root))
+
     def test_m3_inventory_requires_three_executed_gates_and_exact_raw_bytes(self):
         with tempfile.TemporaryDirectory() as d:
             root = Path(d)
@@ -212,10 +318,7 @@ class OperatorInventoryTests(unittest.TestCase):
                               "evaluation": {"report": {"status": "passed"}, "scorecard": {"synthetic": True}},
                               "observation": {"key_invocations": 0 if mode in (2, 3) else 1}}
                     (p / f"{name}.json").write_text(json.dumps(record))
-            for name in check.M3_EXTRA_FILES:
-                file = root / name
-                file.parent.mkdir(parents=True, exist_ok=True)
-                file.write_text(json.dumps({"synthetic": True}))
+            synthetic_m3_extras(root)
             check.m3_files(root)
             # Every seam and real rollback selector must execute exactly once.
             for control in check.M3_SEAM_TESTS | check.M3_ROLLBACK_TESTS | check.M3_REMAINING_TESTS:

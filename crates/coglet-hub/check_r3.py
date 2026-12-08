@@ -8,6 +8,7 @@ The live producer authenticates a protected completed GitHub run. Consumers
 execute its one admitted archive unchanged on two native architectures.
 """
 import hashlib
+import importlib.util
 import json
 import os
 from pathlib import Path
@@ -122,14 +123,174 @@ def m3_files(root):
             elif name == "final":
                 assert record["observation"]["key_invocations"] == (0 if mode in (2, 3) else 1)
             expected.add(path)
-    for name in M3_EXTRA_FILES:
-        data = (root / name).read_bytes()
-        assert data, name
-        if name.endswith(".json"):
-            assert isinstance(json.loads(data), dict), name
+    validate_m3_extras(root)
     expected |= M3_EXTRA_FILES
     assert inventory(root) == expected
     return expected
+
+
+# Reuse the dependency-free conventions codec: rejects duplicate keys, trailing
+# bytes and non-profile CBOR rather than accepting an arbitrary nonempty blob.
+_wire_spec = importlib.util.spec_from_file_location("r3_wire", ROOT / "conformance/wire.py")
+assert _wire_spec is not None and _wire_spec.loader is not None
+wire = importlib.util.module_from_spec(_wire_spec)
+_wire_spec.loader.exec_module(wire)
+
+
+def validate_m3_extras(root):
+    """Artifact custody/shape checks, not a substitute for native execution."""
+    def load(name):
+        return json.loads((root / name).read_text())
+    def fields(v, names):
+        assert isinstance(v, dict) and all(k in v for k in names.split()), names
+    def journals(records):
+        assert isinstance(records, list)
+        for j in records:
+            fields(j, "status engine record_hash input_hash output_hash calls")
+            assert j["engine"] == APPROVED_ENGINE and j["status"] in ("committed", "aborted")
+            assert isinstance(j["calls"], list)
+            assert all(re.fullmatch(r"[a-f0-9]{64}", j[k]) for k in ("record_hash", "input_hash", "output_hash"))
+    def evaluation(v, raw, missing_review=False):
+        assert wire.decode(raw) == v, "raw/evaluated mismatch"
+        fields(v, "scope report scorecard private_state_review")
+        s, r = v["scope"], v["report"]
+        fields(s, "coglet repo base candidate policy_revision wasm_sha256 manifest_sha256 r3_evidence_sha256")
+        fields(r, "base candidate policy_revision kind suite status checked_at_ms evidence_ref")
+        assert all(r[k] == s[k] for k in ("base", "candidate", "policy_revision"))
+        assert all(re.fullmatch(r"[a-f0-9]{64}", s[k]) for k in ("base", "candidate", "wasm_sha256", "manifest_sha256", "r3_evidence_sha256"))
+        assert r["status"] == "passed" and r["kind"] == "journal_replay" and r["suite"] == "native-replay-v1"
+        assert type(r["checked_at_ms"]) is int and r["checked_at_ms"] >= 0
+        assert re.fullmatch(r"optimizer-native:[a-f0-9]{64}", r["evidence_ref"])
+        if missing_review:
+            assert v["private_state_review"] is None  # Mode 17 deliberately omits review.
+        else:
+            assert v["private_state_review"]["scope"] == s
+            assert v["private_state_review"]["decision"] == "PreserveSurvivingStateWithoutUndo"
+            assert v["private_state_review"]["evidence_ref"]
+        assert v["scorecard"]["failures"] == [] and v["scorecard"]["episodes"]
+        for ep in v["scorecard"]["episodes"]:
+            fields(ep, "steps compute prediction statements failures")
+            assert ep["steps"] > 0 and ep["compute"] and ep["failures"] == []
+        return r
+    reports = {}
+    for mode in M3_POLICY_MODES | {10, 11}:
+        prefix = f"controls/mode-{mode}"
+        doc = load(f"{prefix}/evaluated.json")
+        fields(doc, "evaluation observation audit limitation")
+        reports[mode] = evaluation(doc["evaluation"], (root / prefix / "evaluation.cbor").read_bytes(), mode == 17)
+        assert doc["observation"]["control_mode"] == mode
+        assert doc["observation"]["corpus"]["records"]
+        journals(doc["observation"]["corpus"]["records"])
+        assert doc["audit"] and all(isinstance(json.loads(a), dict) for a in doc["audit"])
+    def snapshot(v):
+        for k in ("audit", "policy_current", "policy_revisions", "promotion_proposals", "promotion_receipts", "promotion_signing_reservations"):
+            assert isinstance(v[k], list)
+        assert v["audit"] and v["policy_current"] and v["policy_revisions"]
+    for mode in (10, 11):
+        prefix = f"audit/mode-{mode}"
+        abort, ignore = load(f"{prefix}/abort.json"), load(f"{prefix}/ignore.json")
+        snapshot(abort); snapshot(ignore)
+        assert abort == ignore and abort["promotion_proposals"] == abort["promotion_receipts"] == []
+        p, f, receipts = (load(f"{prefix}/{n}.json") for n in ("proposal", "factory", "receipts"))
+        fields(p, "op coglet base candidate policy_revision correlation_id expected_generation gates")
+        assert p["op"] == "propose" and reports[mode] in p["gates"]
+        fields(f["statement"], "scope ticket proposal_sha256 epoch status required human_approval")
+        assert f["statement"]["status"] == "done" and bytes.fromhex(f["signature"])
+        assert f["statement"]["scope"] == load(f"controls/mode-{mode}/evaluated.json")["evaluation"]["scope"]
+        snapshot(receipts["snapshot"])
+        assert receipts["proposal"] == p and receipts["accepted"]["ok"] is True
+        assert receipts["rejected"]["expected_generation"] == p["expected_generation"] + 1
+        a = receipts["admission_audit"]
+        assert a["phase"] == "admitted" and a["correlation_id"] == p["correlation_id"]
+        assert {reports[mode]["evidence_ref"], f["statement"]["ticket"]["evidence_ref"]} <= set(a["evidence_refs"])
+        if mode == 10:
+            doc = load(f"{prefix}/applied.json")
+            assert evaluation(doc["evaluation"], (root / prefix / "evaluation.cbor").read_bytes()) == reports[mode]
+            o = doc["observation"]
+            fields(o, "applied receipt signed reproduction patch")
+            assert o["reproduction"]["native_evaluation"] == reports[mode]["evidence_ref"]
+            assert o["applied"]["commit"] == o["signed"]["revision"] == p["candidate"]
+            assert o["receipt"]["result"]["state"] == "applied" and bytes.fromhex(o["patch"])
+        else:
+            c = load(f"{prefix}/cas.json")
+            snapshot(c["before"]); snapshot(c["after"])
+            assert c["before"] == receipts["snapshot"] and c["winner"]["revision"] != p["policy_revision"]
+            assert len(c["after"]["audit"]) == len(c["before"]["audit"]) + 1
+    for mode in range(12, 20):
+        p = load(f"policy/mode-{mode}.json")
+        if mode == 19:
+            fields(p, "version coglet revision status control_role human_approval gates probation")
+            assert p["control_role"] == "factory" and p["human_approval"] is False
+            assert p["gates"] and p["probation"]["window_ms"] > 0
+            assert p["revision"] == reports[mode]["policy_revision"]
+        elif mode == 18:
+            assert p["report"] == reports[mode] and p["receiver_refusal"].startswith("Err(")
+        else:
+            assert p["original_native_report"] == reports[mode] and p["reply"]["ok"] is False
+            assert p["reply"]["error"]["code"]
+            if mode == 16:
+                assert p["allocator_watermark"] == "18446744073709551615"
+            else:
+                a = p["audit"]
+                assert a["phase"] == "rejected" and a["before_commit"] == a["after_commit"]
+                assert p["proposal"]["op"] == "propose" and p["proposal"]["gates"]
+                assert a["before_commit"] == reports[mode]["base"]
+                gate = p["proposal"]["gates"][0]
+                if mode == 12: assert p["proposal"]["policy_revision"] != reports[mode]["policy_revision"]
+                if mode == 13: assert gate["evidence_ref"] != reports[mode]["evidence_ref"]
+                if mode == 14: assert gate["checked_at_ms"] > reports[mode]["checked_at_ms"]
+                if mode in (15, 17): assert gate == reports[mode]
+    def probation(v, mode):
+        r, w = v["reducer"], v["water"]
+        fields(r, "decision started_at last_now expires_at step_failures consecutive_failures budget_violations last_sample limits")
+        fields(r["limits"], "health_interval_ms health_timeout_ms max_step_failures max_consecutive_failures max_budget_violations window_ms")
+        assert (r["limits"]["max_step_failures"], r["limits"]["max_consecutive_failures"], r["limits"]["max_budget_violations"]) == (3, 2, 1)
+        assert all(isinstance(r[k], str) and r[k].isdigit() for k in ("started_at", "last_now", "expires_at", "step_failures", "consecutive_failures", "budget_violations"))
+        expected = {21: (1, 1, 0, 0), 22: (4, 1, 3, 0), 23: (0, 0, 0, 0), 24: (0, 0, 0, 0)}
+        assert r["decision"] == ("Stable" if mode == 21 else "Rollback")
+        assert tuple(w[k] for k in ("attempted", "committed", "failed", "budget_exceeded")) == tuple(map(str, expected[mode]))
+        assert (r["step_failures"], r["consecutive_failures"], r["budget_violations"]) == ("3" if mode == 22 else "0", "2" if mode == 23 else "1" if mode == 24 else "0", "0")
+        assert (int(r["last_now"]) >= int(r["expires_at"])) == (mode in (21, 24))
+        assert r["last_sample"]["healthy"] is (mode in (21, 22))
+    for mode in range(20, 25):
+        for side in ("A", "B"):
+            v = load(f"rollback-{mode}/native-{side}.json")
+            evaluation(v["evaluation"], bytes.fromhex(v["raw"]))
+            assert (v["patch"] is None if side == "B" else bool(bytes.fromhex(v["patch"]))) and v["corpus"]["records"]
+            journals(v["corpus"]["records"])
+        stage = {20: "timeout", 21: "stable", 22: "counter-equality", 23: "counter-equality", 24: "unhealthy-at-completion"}[mode]
+        v = load(f"rollback-{mode}/{stage}.json")
+        retained = dict(v["retained"])
+        assert retained["audit"] and retained["promotion_probation_history"]
+        for row in retained["promotion_probation_history"]:
+            h = json.loads(row)
+            fields(h, "operation decision snapshot health")
+            assert isinstance(json.loads(h["snapshot"]), dict) and isinstance(json.loads(h["health"]), dict)
+        for a in retained["audit"]: assert isinstance(json.loads(a), dict)
+        if mode == 20:
+            assert v["observation"]["decision"].startswith("RollbackRequired(")
+            h = json.loads(retained["promotion_probation_history"][-1])
+            r = json.loads(h["snapshot"])["reducer"]
+            assert r["decision"] == "Rollback" and int(r["started_at"]) + 100 <= int(r["last_now"]) < int(r["expires_at"])
+        else:
+            o = v["observation"]
+            h = json.loads(retained["promotion_probation_history"][-1])
+            saved = json.loads(h["snapshot"])
+            assert h["decision"] == ("stable" if mode == 21 else "rollback_required")
+            if mode in (22, 23, 24): assert saved == (o["snapshot"] if mode in (22, 23) else o)
+            if mode in (22, 23): probation(o["snapshot"], mode)
+            elif mode == 24: probation(o, mode)
+            else:
+                probation(saved, mode)
+                healthy = load("rollback-21/healthy-and-stale.json")
+                fields(healthy, "observation retained limitation")
+                assert healthy["retained"] == v["retained"]
+                o = healthy["observation"]
+                assert o["stale_generation_refused"] is True and o["healthy_applied"] == v["observation"]
+            if mode == 23: assert o["journals"] is None
+            if mode in (21, 22):
+                journals(o["journals"])
+                assert [j["status"] for j in o["journals"]] == ["committed"] + (["aborted"] * 3 if mode == 22 else [])
 
 
 def inventory(root):

@@ -178,7 +178,20 @@ pub async fn run(
                     }
                 }
             }
-            Ok(SupervisionDecision::Stable) => break,
+            Ok(SupervisionDecision::Stable) => {
+                if mode == 24 {
+                    retain(
+                        root,
+                        mode,
+                        "missed-unhealthy-window",
+                        &json!({"check_micros":timings}),
+                    );
+                    panic!(
+                        "unhealthy-at-completion injection window missed; no retry or fallthrough"
+                    );
+                }
+                break;
+            }
             other => {
                 retain(
                     root,

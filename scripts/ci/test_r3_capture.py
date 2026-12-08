@@ -15,6 +15,10 @@ assert spec is not None and spec.loader is not None
 capture = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(capture)
 check = capture.check
+_fixture_spec = importlib.util.spec_from_file_location("r3_parser_fixtures", capture.ROOT / "crates/coglet-hub/test_check_r3.py")
+assert _fixture_spec is not None and _fixture_spec.loader is not None
+fixtures = importlib.util.module_from_spec(_fixture_spec)
+_fixture_spec.loader.exec_module(fixtures)
 ID = ("a" * 40, "123", "1")
 ENV = {"GITHUB_SHA": ID[0], "GITHUB_RUN_ID": ID[1], "GITHUB_RUN_ATTEMPT": ID[2],
        "GH_TOKEN": "secret-parser-control", "GITHUB_TOKEN": "other-secret", "CARGO_BUILD_JOBS": "2"}
@@ -53,10 +57,7 @@ def fake_publication(p, index):
                       "evaluation": {"report": {"status": "passed"}, "scorecard": {"synthetic": True}},
                       "observation": {"key_invocations": 0 if mode in (2, 3) else 1}}
             (target / f"{name}.json").write_text(json.dumps(record))
-    for name in check.M3_EXTRA_FILES:
-        file = root / name
-        file.parent.mkdir(parents=True, exist_ok=True)
-        file.write_text(json.dumps({"synthetic": True}))
+    fixtures.synthetic_m3_extras(root)  # Shared synthetic shapes, never native proof.
     seal(p, "x86_64")
 
 
@@ -97,6 +98,14 @@ def fake_runtime(p, publication, arch):
 
 
 class CaptureTests(unittest.TestCase):
+    def test_publication_extras_reject_corruption_even_after_resealing(self):
+        with tempfile.TemporaryDirectory() as d:
+            p = Path(d) / "publication"; fake_publication(p, 1)
+            def verify():
+                seal(p, "x86_64")  # Corruption must fail semantics, not just hashes.
+                check.publication_files(p)
+            fixtures.assert_extra_corruptions(self, p / "m3-installed", verify)
+
     def test_six_m3_gates_and_missing_execution_or_custody_refuse(self):
         gates = set(check.M3_TESTS.values()) | check.M3_ROLLBACK_TESTS | check.M3_REMAINING_TESTS
         self.assertEqual(gates, {
