@@ -112,6 +112,7 @@ impl RuntimeService {
         join: impl FnOnce(&mut ServiceState) -> Result<()>,
     ) -> Result<Option<String>> {
         session.wire_profile().validate("event", event)?;
+        Self::check_work_event(&self.state, event)?;
         let kind = event["kind"].as_str().ok_or("missing event kind")?;
         if session.withholds(kind) {
             return Err("permission_denied: extension unavailable at negotiated 0.1".into());

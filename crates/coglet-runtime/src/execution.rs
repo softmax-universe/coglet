@@ -35,6 +35,10 @@ use serde_json::{Value, json};
 use std::collections::{BTreeMap, VecDeque};
 use std::path::Path;
 
+#[path = "work_retirement.rs"]
+mod work_retirement;
+pub use work_retirement::{WorkRetirementBinding, WorkRetirementReceipt};
+
 /// Files, inbox wakes, pending LLM requests, pending actions and next source
 /// seq, after boundary staging.
 type StagedBoundaryInputs = (
@@ -264,6 +268,8 @@ enum UnavailablePrivateBinding {}
 
 #[derive(Clone, Serialize, Deserialize)]
 struct ServiceState {
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    work_retirements: BTreeMap<String, WorkRetirementBinding>,
     #[serde(default)]
     browser_custody: crate::browser_work::BrowserCustody,
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -498,6 +504,15 @@ impl RuntimeService {
     ) -> Result<ServiceState> {
         let mut state: ServiceState =
             serde_json::from_value(saved.clone()).map_err(|e| e.to_string())?;
+        if state.work_retirements.len() > 256 {
+            return Err("Work retirement custody full".into());
+        }
+        for (request, binding) in &state.work_retirements {
+            binding.validate(&state, catalog)?;
+            if binding.request_id()? != request {
+                return Err("original Work barrier key mismatch".into());
+            }
+        }
         if state.browser_custody.contained && !cfg!(feature = "private-ownership-foundation") {
             return Err("browser private containment unavailable in this build".into());
         }
@@ -619,6 +634,11 @@ impl RuntimeService {
         if let Some(managed) = &state.managed {
             managed.policy_validate(&state, store.records())?;
         }
+        Self::check_work_inputs(
+            &state,
+            &state.router.events().cloned().collect::<Vec<_>>(),
+            &json!({"boundary":[]}),
+        )?;
         Ok(state)
     }
 
@@ -697,6 +717,29 @@ impl RuntimeService {
             policy,
             gate,
             Some(store),
+            false,
+        )
+    }
+
+    #[cfg(feature = "device")]
+    pub(crate) fn from_work_retirement_store(
+        path: &Path,
+        store: DurableStore,
+        setup: &Value,
+        queue_capacity: usize,
+        catalog: crate::TrustedExtensionCatalog,
+        policy: Option<GatewayOriginPin>,
+    ) -> Result<Self> {
+        Self::open_configured_store(
+            path,
+            setup,
+            queue_capacity,
+            catalog,
+            None,
+            policy,
+            &|| Ok(0),
+            Some(store),
+            true,
         )
     }
 
@@ -765,6 +808,7 @@ impl RuntimeService {
             gateway_origin,
             gate,
             None,
+            false,
         )
     }
     /// Existing-only read-only recovery for completed historical inspection.
@@ -783,6 +827,7 @@ impl RuntimeService {
             None,
             &|| Ok(0),
             Some(store),
+            false,
         )
     }
     #[allow(clippy::too_many_arguments)] // Retains the existing constructor policy and a pre-opened read-only WAL.
@@ -795,6 +840,7 @@ impl RuntimeService {
         gateway_origin: Option<GatewayOriginPin>,
         gate: &dyn Fn() -> Result<u64>,
         existing: Option<DurableStore>,
+        preserve_original: bool,
     ) -> Result<Self> {
         let catalog = std::sync::Arc::new(catalog);
         if crate::ContractProfile::from_setup(setup)? != catalog.contract_profile() {
@@ -900,6 +946,7 @@ impl RuntimeService {
             Self::restore(&store, &configured, saved, &catalog, &configured_reads)?
         } else {
             let mut state = ServiceState {
+                work_retirements: BTreeMap::new(),
                 browser_custody: Default::default(),
                 gateway_origin: None,
                 #[cfg(feature = "device")]
@@ -1089,6 +1136,14 @@ impl RuntimeService {
         };
         let upgrading = legacy_version(&service.state.runtime.manifest["version"])
             && service.state.runtime.unresolved_attempt.is_none();
+        if preserve_original {
+            if fresh || normalized || upgrading {
+                return Err(
+                    "original Work WAL requires ordinary recovery; retirement refused".into(),
+                );
+            }
+            return Ok(service);
+        }
         if !fresh && let Some((identity, operation_id, scope)) = install {
             // This is lookup-only for an existing managed service. Identity,
             // caller scope and cross-method ID conflicts must refuse BEFORE
@@ -1146,6 +1201,7 @@ impl RuntimeService {
     /// The authenticated surface/router must have authorized external events
     /// before calling this internal coordinator seam.
     pub fn enqueue(&mut self, event: Value) -> Result<u64> {
+        Self::check_work_event(&self.state, &event)?;
         if event["kind"].as_str().is_some_and(|kind| {
             kind.starts_with("runtime.")
                 || kind == "action.outcome"
@@ -1271,6 +1327,7 @@ impl RuntimeService {
             );
             inputs["boundary"] = json!(changes);
         }
+        Self::check_work_inputs(&self.state, &events, &inputs)?;
         inputs["coglet"] = next.runtime.manifest["id"].clone();
         inputs["step"] = json!(next.runtime.step);
         inputs["previous"] = next.runtime.previous.clone();

@@ -144,6 +144,10 @@ fn validate_patch_identity(identity: &Value, live_commit: &Value) -> Result<()> 
 }
 
 impl ManagedState {
+    pub(super) fn work_install_binding(&self) -> Value {
+        json!({"identity":self.identity,"install_receipt":self.install_receipt,"install_scope":self.install_scope})
+    }
+
     pub(super) fn validate_original_binding(&self, latest: &Self) -> Result<()> {
         if self.identity != latest.identity
             || self.install_receipt != latest.install_receipt

@@ -2,9 +2,12 @@
 //! inferred from a remote proof. Boot admission precedes daemon readiness.
 #[path = "device_adapters.rs"]
 mod device_adapters;
+#[path = "work_retirement_device.rs"]
+mod work_retirement_device;
 use crate::output_lease::OutputGate;
 use crate::policy_local::ProducerProfile;
 use crate::{ContractProfile, DurableStore, Result, RuntimeService, digest, validate};
+pub use work_retirement_device::WorkRetirementAdmission;
 #[cfg(all(unix, feature = "browser-provider-native"))]
 #[path = "browser_provider_device.rs"]
 mod browser_provider_device;
@@ -401,6 +404,7 @@ pub struct AdapterConfig {
 }
 
 struct Inner {
+    offline_recovery: bool,
     config: DeviceConfig,
     authority: Authority,
     store: AcceptedRefStore,
@@ -477,6 +481,17 @@ impl DeviceHandler {
         Self::new_with_adapters(config, authority, validator, clock, Vec::new())
     }
 
+    /// Trusted-local recovery admission with identical pins, but no background
+    /// receiver/patch recovery. The caller must not serve or start this handler.
+    pub fn new_for_work_recovery(
+        config: DeviceConfig,
+        authority: Authority,
+        validator: impl AsRef<Path>,
+        clock: Arc<dyn Fn() -> Option<u64> + Send + Sync>,
+    ) -> Result<Self> {
+        Self::new_with_adapters_inner(config, authority, validator, clock, Vec::new(), None, true)
+    }
+
     /// Finite trusted-local composition. Validate the entire set and its
     /// installed policy before recovery tasks or listeners can expose work.
     pub fn new_with_adapters(
@@ -486,7 +501,7 @@ impl DeviceHandler {
         clock: Arc<dyn Fn() -> Option<u64> + Send + Sync>,
         adapters: Vec<AdapterConfig>,
     ) -> Result<Self> {
-        Self::new_with_adapters_inner(config, authority, validator, clock, adapters, None)
+        Self::new_with_adapters_inner(config, authority, validator, clock, adapters, None, false)
     }
 
     /// Explicit finite browser composition, not activation/enrollment. The exact
@@ -510,9 +525,18 @@ impl DeviceHandler {
         {
             return Err("invalid_argument: exact browser consumer adapter required".into());
         }
-        Self::new_with_adapters_inner(config, authority, validator, clock, adapters, Some(binding))
+        Self::new_with_adapters_inner(
+            config,
+            authority,
+            validator,
+            clock,
+            adapters,
+            Some(binding),
+            false,
+        )
     }
 
+    #[allow(clippy::too_many_arguments)] // one constructor validates normal and offline pins identically
     fn new_with_adapters_inner(
         config: DeviceConfig,
         authority: Authority,
@@ -520,6 +544,7 @@ impl DeviceHandler {
         clock: Arc<dyn Fn() -> Option<u64> + Send + Sync>,
         adapters: Vec<AdapterConfig>,
         browser_clock_binding: Option<crate::browser_work::BrowserBinding>,
+        offline_recovery: bool,
     ) -> Result<Self> {
         let adapters = validate_adapters(&config, adapters)?;
         if let Some(binding) = &browser_clock_binding
@@ -574,6 +599,7 @@ impl DeviceHandler {
         );
         let handler = Self {
             inner: Arc::new(Inner {
+                offline_recovery,
                 #[cfg(feature = "private-ownership-foundation")]
                 private_fences: private_transfer::new_fences(&config.targets),
                 #[cfg(feature = "private-ownership-foundation")]
@@ -630,8 +656,10 @@ impl DeviceHandler {
                 }
             }
         }
-        handler.resume_manage_patches()?;
-        handler.resume_receiver()?;
+        if !offline_recovery {
+            handler.resume_manage_patches()?;
+            handler.resume_receiver()?;
+        }
         Ok(handler)
     }
 

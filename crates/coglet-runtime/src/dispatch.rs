@@ -227,6 +227,23 @@ impl RuntimeService {
             return Err("runtime requires WAL recovery".into());
         }
         for id in self.state.dispatch_order.clone() {
+            let action = self
+                .state
+                .dispatches
+                .get(&id)
+                .map(|d| &d.intent)
+                .or_else(|| self.state.runtime.pending_actions.get(&id))
+                .or_else(|| {
+                    self.state
+                        .staged_boundary
+                        .as_ref()
+                        .and_then(|s| s.runtime.pending_actions.get(&id))
+                });
+            // A retired publication is audit-only, not a head-of-line failure
+            // or synthetic rejection wake that blocks unrelated Work.
+            if action.is_some_and(|a| Self::work_publication_retired(&self.state, a)) {
+                continue;
+            }
             #[cfg(feature = "device")]
             if Self::receiver_action_id_reserved(&self.state, &id) {
                 continue;
@@ -315,6 +332,7 @@ impl RuntimeService {
         now: u64,
         method: &str,
     ) -> Result<()> {
+        Self::check_work_event(next, &event)?;
         if next.runtime.unresolved_attempt.is_some() {
             return Err("terminal receipt deferred until attempt reconciliation".into());
         }
@@ -413,7 +431,16 @@ impl RuntimeService {
             .dispatches
             .get(id)
             .map(|d| &d.intent)
-            .or_else(|| self.state.runtime.pending_actions.get(id));
+            .or_else(|| self.state.runtime.pending_actions.get(id))
+            .or_else(|| {
+                self.state
+                    .staged_boundary
+                    .as_ref()
+                    .and_then(|s| s.runtime.pending_actions.get(id))
+            });
+        if original.is_some_and(|a| Self::work_publication_retired(&self.state, a)) {
+            return Err("permission_denied: original Work publication retired".into());
+        }
         if original.is_some_and(|action| {
             action["capability"] == "speech.work_result"
                 && self

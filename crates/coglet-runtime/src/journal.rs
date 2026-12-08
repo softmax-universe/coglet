@@ -118,6 +118,20 @@ impl DurableStore {
         Self::open_mode(path, false, true, create, false)
     }
 
+    /// Existing, complete, writable original custody. Unlike normal startup,
+    /// administrative Work retirement never truncates even an incomplete tail.
+    #[cfg(feature = "device")]
+    pub(crate) fn open_work_retirement(path: &Path) -> Result<Self> {
+        let mut store = Self::open_pending(path, false)?;
+        if store.state.is_none()
+            || store.pending_repair != Some(store.file.metadata().map_err(|e| e.to_string())?.len())
+        {
+            return Err("incomplete original Work WAL".into());
+        }
+        store.pending_repair = None;
+        Ok(store)
+    }
+
     /// Compatibility for the ordinary unmanaged/unpinned constructor, whose
     /// callers may reserve an empty file with create_new under their own
     /// application custody. Never used for managed install or expected pins.
