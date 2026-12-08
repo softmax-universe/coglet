@@ -23,7 +23,8 @@ const LEASE_US: u64 = 30_000_000;
 #[derive(Clone, Copy)]
 enum Stage {
     Admitted,
-    Assigned,
+    AwaitingApproval,
+    Approved,
     Received,
     Complete,
     Returned,
@@ -320,16 +321,29 @@ impl BrowserInstalledRouter {
             session.check_current().map_err(|_| Error::Unavailable)?;
         }
         // These methods acquire their own runtime locks. Never call under es/os.
-        self.boundary = "browser_receive";
-        let _ = self
-            .browser
-            .poll_receive()
-            .map_err(|_| Error::Unavailable)?;
-        self.boundary = "browser_control";
-        let _ = self
-            .browser
-            .poll_control()
-            .map_err(|_| Error::Unavailable)?;
+        // Drain a finite batch before a guest wake; one frame per phase can
+        // accumulate health/accept/outcome backlog. Preserve all transport
+        // deadlines and yield without running a guest when the batch is full.
+        for index in 0..8 {
+            self.boundary = "browser_receive";
+            let received = self
+                .browser
+                .poll_receive()
+                .map_err(|_| Error::Unavailable)?;
+            self.boundary = "browser_control";
+            let _ = self
+                .browser
+                .poll_control()
+                .map_err(|_| Error::Unavailable)?;
+            // Pending may mean an original action cursor suppresses control;
+            // keep its guarded effect phase reachable so that cursor can resume.
+            if received.is_pending() {
+                break;
+            }
+            if index == 7 {
+                return Ok(false);
+            }
+        }
         self.boundary = "heartbeat";
         self.heartbeat()?;
         match self.phase {
@@ -376,12 +390,20 @@ impl BrowserInstalledRouter {
                 Ok(progressed)
             }
             Phase::Receiver => {
+                let service = self.executor.service();
+                let runtime = service.lock().map_err(|_| Error::Unavailable)?;
                 let next = self.requests.iter().find_map(|(id, stage)| match stage {
-                    Stage::Admitted | Stage::Assigned | Stage::Complete => {
+                    Stage::Admitted | Stage::Approved | Stage::Complete => {
                         Some((id.clone(), *stage))
                     }
-                    Stage::Received | Stage::Returned => None,
+                    // Retained receiver custody permits reconciliation only;
+                    // it never substitutes for consent to a new admission.
+                    Stage::AwaitingApproval if runtime.browser_assignment_receipt(id).is_ok() => {
+                        Some((id.clone(), *stage))
+                    }
+                    Stage::AwaitingApproval | Stage::Received | Stage::Returned => None,
                 });
+                drop(runtime);
                 let mut progressed = false;
                 if let Some((id, stage)) = next {
                     self.boundary = "receiver_transition";
@@ -399,7 +421,7 @@ impl BrowserInstalledRouter {
     pub fn awaiting_execution_approval(&self) -> Vec<String> {
         self.requests
             .iter()
-            .filter(|(_, stage)| matches!(stage, Stage::Assigned))
+            .filter(|(_, stage)| matches!(stage, Stage::AwaitingApproval))
             .map(|(id, _)| id.clone())
             .collect()
     }
@@ -412,7 +434,7 @@ impl BrowserInstalledRouter {
     pub fn provision_private_execution(&mut self, request: &str) -> Result<()> {
         if self.retired
             || Instant::now() >= self.until
-            || !matches!(self.requests.get(request), Some(Stage::Assigned))
+            || !matches!(self.requests.get(request), Some(Stage::AwaitingApproval))
         {
             return Err(Error::Denied);
         }
@@ -467,7 +489,9 @@ impl BrowserInstalledRouter {
                 &assignment,
                 time,
             )
-            .map_err(|_| Error::Denied)
+            .map_err(|_| Error::Denied)?;
+        self.requests.insert(request.to_owned(), Stage::Approved);
+        Ok(())
     }
 
     fn poll_effect(&mut self) -> Result<bool> {
@@ -828,9 +852,10 @@ impl BrowserInstalledRouter {
                         Ok((clock, ready))
                     },
                 )?;
-                self.requests.insert(request.to_owned(), Stage::Assigned);
+                self.requests
+                    .insert(request.to_owned(), Stage::AwaitingApproval);
             }
-            Stage::Assigned => {
+            Stage::Approved | Stage::AwaitingApproval => {
                 // Runtime receipt reconciliation precedes any new event delivery.
                 // The Store receiver owns the event, sequence and acknowledgement.
                 self.store.work_browser_deliver_assignment_current(
