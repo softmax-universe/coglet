@@ -1,11 +1,11 @@
 {
-  "producer_sha": "3119a673bf310f63d232308672fa85bfbbb395be",
+  "producer_sha": "1a568f5dc771d1c394c529f615badfcbf78b505d",
   "engine": "wamr",
   "state_hash_definition": "git-sha256-tree-id (ADR-0035)",
   "producer_command": "tools/visualizer/regenerate_state_hash_fixtures.py (real coglet build/run/replay)",
-  "full_trace_sha256": "d8d50e7acd2e81c97fb0683d269f49de4b749cd3a498b1a608ca6a5e77fc8d28",
-  "records_only_sha256": "eb1d900292143648caf5ddce3c10e8d0e107d01c7c469468349334669f2048ac",
-  "final_hash": "41e7aeb284f5678e1692db8ecf41141d4425f093fd9837f8c60d7e1f3c5c7648",
+  "full_trace_sha256": "b1c1b4d8db1b30297a3f685baee82345ee4ecbfe502678995d9822e572413597",
+  "records_only_sha256": "13fa911ba0992adf4f57b5af3281be09e4b25f1f72f6666ee94cf02ba0f8461d",
+  "final_hash": "7dc86384a99c60ba84429a060f27157045bead0d58eed7cbe39ceffeefe31ed0",
   "omitted_from_tree": [
     "initial_files",
     "blobs",

@@ -174,7 +174,7 @@ export function buildStateFromRealTrace(
       events: Array.from(new Set(slice.flatMap((r) => (r.events ?? []).map((e) => e.kind)))),
       reads: [],
       actions: [],
-      grantedCoglets: Object.fromEntries(cogletIds.map((cid) => [cid, ['runtime.debug_step']])),
+      grantedCoglets: Object.fromEntries(cogletIds.map((cid) => [cid, ['runtime.manage_step']])),
       status: 'mounted',
     };
   }

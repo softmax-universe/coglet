@@ -8,7 +8,7 @@
   "steps": [
     {
       "send": {
-        "method": "debug.pause",
+        "method": "manage.pause",
         "target": "coglet:8a88e3dd7409f195fd52db2d3cba5d72ca6709bf1d94121bf3748801b40f6f5c",
         "correlation_id": "0000000000000000000000000000000c",
         "timeout_ms": 2000,
@@ -27,7 +27,7 @@
     },
     {
       "send": {
-        "method": "debug.step",
+        "method": "manage.step",
         "target": "coglet:8a88e3dd7409f195fd52db2d3cba5d72ca6709bf1d94121bf3748801b40f6f5c",
         "correlation_id": "0000000000000000000000000000000d",
         "timeout_ms": 2000,

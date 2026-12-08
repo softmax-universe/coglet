@@ -389,7 +389,7 @@ def generate():
                 quiescent_read(104) + [send(raw), method_refusal(103)], baseline)
     for suffix, original in (('push', 'git-push-activate'), ('fetch', 'fetch-scoped-allowed'), ('refs', None)):
         if original:
-            historical = json.loads((SOURCE / f'conformance/hub/{original}.json').read_text())
+            historical = json.loads((SOURCE / f'archive/hub0/conformance/{original}.json').read_text())
             raw = next(s['send'] for s in historical['steps']
                        if s.get('send', {}).get('method') == 'hub.git.' + suffix).copy()
         else:

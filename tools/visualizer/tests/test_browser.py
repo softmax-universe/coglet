@@ -198,7 +198,7 @@ def test_native_cli_wamr_trace_events_state_hash_and_history():
     records = trace["records"]
     assert len(records) == 2
     assert records[0]["output_hash"] != records[1]["output_hash"]
-    assert any(event["kind"] == "runtime.debug_step" for event in records[0]["events"])
+    assert any(event["kind"] == "runtime.manage_step" for event in records[0]["events"])
     snapshot = load().RecordStream(NATIVE_TRACE, source_format="trace").snapshot()
     assert snapshot["records"][-1]["output_hash"] == records[1]["output_hash"]
     assert all(not path.startswith("/code") for record in snapshot["records"] for path in record["output_files"])
@@ -214,7 +214,7 @@ def test_native_cli_wamr_trace_events_state_hash_and_history():
             page.goto(server.url)
             expect(page.get_by_test_id("connection")).to_contain_text("runtime readiness unknown")
             expect(page.get_by_test_id("coglets")).to_contain_text(records[0]["coglet"])
-            expect(page.get_by_test_id("events")).to_contain_text("runtime.debug_step")
+            expect(page.get_by_test_id("events")).to_contain_text("runtime.manage_step")
             expect(page.get_by_test_id("hash")).to_have_text(records[1]["output_hash"])
             expect(page.get_by_role("button", name="Step 0", exact=True)).to_be_visible()
             page.get_by_role("button", name="Step 0", exact=True).click()

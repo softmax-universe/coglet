@@ -38,8 +38,8 @@ pub const CASES: &[&str] = &[
     "action-expired",
     "cross-owner-receipt",
     "unknown-receipt",
-    "debug-inbox-protected",
-    "debug-traversal",
+    "manage-inbox-protected",
+    "manage-traversal",
     "read-grant-is-not-write",
     "write-stale-snapshot",
     "read-actor-isolation",
@@ -175,7 +175,7 @@ fn observation_method(case: &str) -> Option<&'static str> {
 }
 
 fn write_paths(case: &str) -> Vec<&'static str> {
-    if matches!(case, "debug-inbox-protected" | "debug-traversal") {
+    if matches!(case, "manage-inbox-protected" | "manage-traversal") {
         vec!["/data/notes/"]
     } else {
         vec!["/data/"]
@@ -578,7 +578,7 @@ impl Fixture {
             self.hold_guest().await?;
         }
         if case == "queue-backpressure" {
-            // The held debug.step already occupies one of the 256 pending slots.
+            // The held manage.step already occupies one of the 256 pending slots.
             self.fill_pending(255).await?;
             // Hold readiness until the last reply can still meet its frozen
             // 2s deadline while the ACTUAL bounded guest completes within the

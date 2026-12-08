@@ -15,7 +15,7 @@
         "params": {
           "offer": {
             "versions": [
-              "0.1"
+              "2.0"
             ]
           },
           "invite": null
@@ -26,7 +26,7 @@
       "match": {
         "correlation_id": "0000000000000000000000000000003b",
         "type": "reply",
-        "result.selection.version": "0.1"
+        "result.selection.version": "2.0"
       },
       "within_ms": 2000
     }
