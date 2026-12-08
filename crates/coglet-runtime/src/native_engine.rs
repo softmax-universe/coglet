@@ -10,6 +10,7 @@ use std::time::{Duration, Instant};
 
 const PRE_ENTRY_DEADLINE: &str = "native engine deadline expired before guest entry";
 const APP_GUEST_TRAP: &str = "app guest trapped (recorded in WAL)";
+type NativeWake = Box<dyn FnOnce() -> Result<()> + Send>;
 
 #[derive(Default, PartialEq, Eq)]
 pub(super) enum AppGuestFault {
@@ -509,8 +510,7 @@ impl crate::RuntimeService {
         // Establish the worker BEFORE moving the engine out of coordinator
         // custody. Thread exhaustion must not drop a prepared native engine or
         // strand a detached reservation. The idle worker has no runtime locks.
-        type Wake = Box<dyn FnOnce() -> Result<()> + Send>;
-        let (send, receive) = std::sync::mpsc::sync_channel::<Wake>(1);
+        let (send, receive) = std::sync::mpsc::sync_channel::<NativeWake>(1);
         let worker = std::thread::Builder::new()
             .name("browser-native-wake".into())
             .spawn(move || match receive.recv() {
@@ -530,7 +530,7 @@ impl crate::RuntimeService {
         service: &std::sync::Arc<std::sync::Mutex<Self>>,
         session: &crate::SurfaceSession,
         now: u64,
-    ) -> Result<Option<Box<dyn FnOnce() -> Result<()> + Send>>> {
+    ) -> Result<Option<NativeWake>> {
         let Some((run, config, mut engine, source_pins, authority_until)) = ({
             let mut locked = service.lock().map_err(|_| "runtime service poisoned")?;
             locked.check_app_guest_fault()?;
