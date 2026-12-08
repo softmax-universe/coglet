@@ -192,6 +192,15 @@ final class RuntimeWorkClockTests: XCTestCase {
         let value = try XCTUnwrap(JSONSerialization.jsonObject(with: data) as? [String: Any])
         let adapter = try XCTUnwrap(value["work_adapter"] as? [String: Any])
         let peering = try XCTUnwrap(value["peering"] as? [String: Any])
+        XCTAssertNil(peering["work_clock"], "historical launch must not advertise a source")
+        let relayData = try config.buildServeConfigJSON(work: work, cogletID: work.executor,
+            routerSocket: URL(fileURLWithPath: "/unused/r"),
+            runtimeClock: RuntimeWorkClockMapping(runtimeUS: 9_011_000, continuousUS: 9_020_000), workClockRelay: true)
+        let relayValue = try XCTUnwrap(JSONSerialization.jsonObject(with: relayData) as? [String: Any])
+        let relayPeering = try XCTUnwrap(relayValue["peering"] as? [String: Any])
+        let relayClock = try XCTUnwrap(relayPeering["work_clock"] as? [String: Any])
+        XCTAssertEqual((relayClock["fd"] as? NSNumber)?.intValue, 4)
+        XCTAssertEqual(relayClock["coglet"] as? String, work.executor)
         let drive = try XCTUnwrap(peering["drive"] as? [String: Any])
         XCTAssertEqual((adapter["runtime_epoch_at_start_us"] as? NSNumber)?.uint64Value, 9_011_000)
         XCTAssertEqual((drive["initial_logical_us"] as? NSNumber)?.uint64Value, 9_011_000)

@@ -107,9 +107,12 @@ struct WorkRouterConfig {
     }
 
     func buildServeConfigJSON(work: FaceWorkProvisioning, cogletID: String, routerSocket: URL,
-                             runtimeClock: RuntimeWorkClockMapping) throws -> Data {
+                             runtimeClock: RuntimeWorkClockMapping, workClockRelay: Bool = false) throws -> Data {
         guard runtimeClock.runtimeUS > 0 else { throw HostFailure("Runtime clock mapping is not active") }
         var peeringConfig = peering
+        // Never accept a persisted fd/source claim; only this launch installs it.
+        peeringConfig.removeValue(forKey: "work_clock")
+        if workClockRelay { peeringConfig["work_clock"] = ["fd": 4, "coglet": cogletID] }
         if var drive = peeringConfig["drive"] as? [String: Any] {
             // Fresh single-lifetime drive epoch; never reuse a prior epoch.
             drive["epoch"] = UUID().uuidString.replacingOccurrences(of: "-", with: "").lowercased()
