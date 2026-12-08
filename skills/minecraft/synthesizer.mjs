@@ -4,6 +4,7 @@ import { randomUUID } from 'node:crypto';
 import { sandboxSkill } from './skill-sandbox.mjs';
 import { verifyInSimulator } from './simulation.mjs';
 import { skills, reloadSynthesizedSkills, defaultSynthesizedDir } from './library.mjs';
+import { ALL_OPERATIONS } from './adapter.mjs';
 export { validateSkillSource } from './skill-sandbox.mjs';
 
 export const generationContract = `Return only ESM exporting default { id, description, requiredOps, phrases, step(obs, mem) { ... } }.
@@ -63,7 +64,10 @@ export async function synthesizeSkill({ request, advertisedOps = [], provider, s
       stage = 'reload';
       // The request's objective qualifies this candidate only. Existing skills
       // must retain their own goals, not pass the newest request's objective.
-      await reloadSynthesizedSkills({ synthesizedDir, advertisedOps: ops, maxTicks });
+      // Retain unrelated saved definitions when their body capability is
+      // temporarily absent. Only the candidate is granted the live op set;
+      // recall/classification and dispatch still gate every loaded definition.
+      await reloadSynthesizedSkills({ synthesizedDir, advertisedOps: ALL_OPERATIONS, maxTicks });
       return { kind: 'synthesized', skillId: skill.id, path: target, attempts: attempt, verification: proof };
     } catch (error) {
       failures.push({ attempt, stage, reason: String(error.message).slice(0, 500) });
