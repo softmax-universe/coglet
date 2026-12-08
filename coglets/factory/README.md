@@ -23,6 +23,36 @@ production operator-approval adapter or external dispatcher is certified here.
   update, semantic event append and outbox enqueue in one host step. Its payload
   reports bounded first-page peer/relation counts, not exhaustive scan totals.
 
+## Bounded trusted-local tickets
+
+`src/tickets.rs` adds a private work record, not the DRAFT ticket wire protocol.
+The embedding supplies an authenticated immutable inbox event `factory.ticket`;
+there is no new router method, grant, provider API or raw network guest import.
+The protected `factory-ticket-authority` policy object contains a JSON array of
+allowed source identities. The event source must equal the envelope owner;
+an unlisted source cannot create, mutate, or read tickets. Model decisions and
+the generic transaction probe cannot mutate ticket custody or its source policy.
+
+Required invariants:
+- Admission, phase changes and original `(source, seq)` receipts commit with the
+  enclosing DB/journal step before the host starts the corresponding effect.
+- Submit retries preserve the original owner, target/base, goal and deadline.
+  Conflicting event-ID reuse, skipped/repeated phases and terminal rewrites refuse.
+- Only `queued -> building -> gate_running -> done/failed` is supported. Expiry
+  fails closed on further work; no paid work, budget renewal, amendments,
+  cancellation, subscriptions or migration authority is implied.
+- A done record pins candidate/proposal/report bytes. It is descriptive custody,
+  not native evaluation, human consent, a signature, or permission to deploy.
+  The protected issuer and original live Optimizer authority must independently
+  validate exact committed completion and native evidence before any patch.
+
+Suggested mechanism: store bounded typed records in the existing objects table,
+read the exact owner/ticket row after COMMIT, and pass it to the protected local
+issuer. The source policy is embedding configuration, never a caller credential.
+Tests use explicit fixture migration/ingress/approval provisioning; neither that
+provisioning nor the incomplete ticketed probation/restore join is production
+qualification.
+
 ## Actual runtime tests
 
 From repository root, with the pinned toolchain and CMake installed:

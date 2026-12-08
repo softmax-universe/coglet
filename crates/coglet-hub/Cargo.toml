@@ -49,6 +49,11 @@ reqwest = { version = "0.13", default-features = false, features = ["blocking", 
 tokio = { version = "1", features = ["net", "io-util", "io-std", "macros", "rt-multi-thread", "time", "sync", "signal"] }
 
 [dev-dependencies]
+anyhow = "1"
+wasm-encoder = { version = "0.245", features = ["wasmparser"] }
+coglet-db = { path = "../coglet-db" }
+coglet-engine-wamr = { path = "../coglet-engine-wamr" }
+coglet-guest-rust = { path = "../../sdk/guest-rust", features = ["database"] }
 tokio = { version = "1", features = ["test-util"] }
 # Exercise workspace-unified numeric serialization in focused adapter tests too.
 serde_json = { version = "1", features = ["arbitrary_precision"] }

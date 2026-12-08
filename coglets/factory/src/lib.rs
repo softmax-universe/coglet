@@ -4,6 +4,7 @@ pub mod catalog;
 pub mod executive;
 pub mod goals;
 pub mod research;
+pub mod tickets;
 pub use coglet_guest_rust::database::DbHost;
 use coglet_guest_rust::database::{Client, DbError};
 use coglet_types::{DatabaseDbPage, DatabaseDbStatement, Value};
@@ -104,6 +105,10 @@ pub fn transact_repository<H: DbHost>(
         .get_object(id)
         .map_err(host_error)?
         .ok_or(coglet_guest_rust::HostError::InvalidArgument)?;
+    // Qualification probes must not mutate protected ticket custody or source policy.
+    if object.object_type.starts_with("factory_ticket") || id == "factory-ticket-authority" {
+        return Err(coglet_guest_rust::HostError::InvalidArgument);
+    }
     let peers = repo
         .query_objects(
             payload_text(p, "query_type")?,

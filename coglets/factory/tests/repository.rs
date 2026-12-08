@@ -91,6 +91,80 @@ fn object(id: &str) -> Object {
     }
 }
 const ID: &str = "00000000000000000000000001";
+
+#[test]
+fn local_ticket_deadline_terminal_and_owner_fences() {
+    use coglet_factory::tickets::{Command, Completion, Envelope, Request, apply};
+    let mut host = SqliteHost::new();
+    let mut repo = Repository::new(&mut host);
+    let policy = Object {
+        id: "factory-ticket-authority".into(),
+        object_type: "policy".into(),
+        status: "inactive".into(),
+        data_json: "[]".into(),
+        version: 1,
+        created_at: 1,
+        updated_at: 1,
+    };
+    repo.create_object(&policy).unwrap();
+    let probe = [
+        ("id".into(), Value::Text(policy.id.clone())),
+        ("at".into(), Value::Integer(10.into())),
+    ]
+    .into();
+    assert!(coglet_factory::transact_repository(&mut repo, &probe).is_err());
+    assert_eq!(
+        repo.get_object(&policy.id).unwrap().unwrap().status,
+        "inactive"
+    );
+    let mut e = Envelope {
+        owner: "optimizer".into(),
+        ticket: "f1".repeat(16),
+        command: Command::Submit {
+            request: Request {
+                target: format!("coglet:{}", "a".repeat(64)),
+                base: "b".repeat(64),
+                goal: "bounded change".into(),
+                expires_at: 100,
+            },
+        },
+    };
+    let submitted = apply(&mut repo, &e, 10).unwrap();
+    assert_eq!(apply(&mut repo, &e, 11).unwrap(), submitted);
+    if let Command::Submit { request } = &mut e.command {
+        request.goal = "conflicting reuse".into();
+    }
+    assert!(apply(&mut repo, &e, 12).is_err());
+    e.command = Command::Result {};
+    e.owner = "foreign".into();
+    assert!(apply(&mut repo, &e, 12).is_err());
+    e.owner = "optimizer".into();
+    e.command = Command::Done {
+        completion: Completion {
+            candidate: "c".repeat(64),
+            proposal_sha256: "d".repeat(64),
+            reports_sha256: "e".repeat(64),
+        },
+    };
+    assert!(apply(&mut repo, &e, 12).is_err(), "cannot skip build/trial");
+    e.command = Command::Building {};
+    assert_eq!(apply(&mut repo, &e, 12).unwrap().state, "building");
+    assert!(apply(&mut repo, &e, 13).is_err(), "stale phase");
+    e.command = Command::Trial {};
+    assert_eq!(apply(&mut repo, &e, 100).unwrap().state, "failed");
+    e.command = Command::Result {};
+    let expired = apply(&mut repo, &e, 101).unwrap();
+    assert_eq!(expired.failure.as_deref(), Some("deadline_exceeded"));
+    assert!(expired.completion.is_none());
+    e.command = Command::Trial {};
+    assert!(
+        apply(&mut repo, &e, 102).is_err(),
+        "terminal work cannot restart"
+    );
+    e.command = Command::Result {};
+    assert!(apply(&mut repo, &e, 99).is_err(), "regressing clock");
+}
+
 #[test]
 fn factory_schema_has_all_tables_indexes_and_foreign_keys() {
     let host = SqliteHost::new();

@@ -633,8 +633,12 @@ dependencies = [
 name = "coglet-hub"
 version = "0.1.0"
 dependencies = [
+ "anyhow",
+ "coglet-db",
  "coglet-engine",
+ "coglet-engine-wamr",
  "coglet-gate",
+ "coglet-guest-rust",
  "coglet-llm",
  "coglet-memory",
  "coglet-mock",
@@ -656,6 +660,7 @@ dependencies = [
  "tempfile",
  "thiserror 2.0.21",
  "tokio",
+ "wasm-encoder 0.245.1",
  "wasmparser 0.245.1",
  "wat",
 ]

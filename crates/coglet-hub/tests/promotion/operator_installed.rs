@@ -32,6 +32,8 @@ use std::{
 pub mod approval_controls;
 #[path = "audit_controls.rs"]
 mod audit_controls;
+#[path = "factory_loop.rs"]
+mod factory_loop;
 #[path = "../support/operator_native.rs"]
 mod native;
 #[path = "policy_controls.rs"]
@@ -292,18 +294,23 @@ async fn prepare_control(
         .unwrap();
     }
     let base = basis.tree().to_owned();
+    let mut factory_run = (control_mode == 26)
+        .then(|| factory_loop::TicketRun::submit(target, &base, previous.is_some()));
     let audit_mode = matches!(control_mode, 10 | 11);
-    let ticket =
-        (world.is_some() || audit_mode).then(|| coglet_hub::kernel::promotion::TicketLink {
-            ticket_id: "f1".repeat(16),
+    let ticket = (world.is_some() || audit_mode || factory_run.is_some()).then(|| {
+        coglet_hub::kernel::promotion::TicketLink {
+            ticket_id: factory_run
+                .as_ref()
+                .map_or_else(|| "f1".repeat(16), |f| f.id.clone()),
             revision: 1,
             evidence_ref: "factory:native-completion".into(),
-        });
+        }
+    });
     let reader = Scope {
         actor: actor.clone(),
         ticket: ticket.as_ref().map(|t| t.ticket_id.clone()),
     };
-    if world.is_some() || audit_mode {
+    if world.is_some() || audit_mode || factory_run.is_some() {
         for (path, peer) in [
             (root.join("kernel.db"), session.peer()),
             (fixture.join("device.db"), handler.config().hub),
@@ -521,15 +528,22 @@ async fn prepare_control(
     })
     .unwrap();
     let (peer, _remote) = tokio::net::UnixStream::pair().unwrap();
-    let authority = if world_suite.is_some() || audit_mode {
+    let authority = if world_suite.is_some() || audit_mode || factory_run.is_some() {
+        if let Some(f) = &mut factory_run {
+            f.trial();
+        }
         let pending = if let Some(suite) = world_suite {
             operator.evaluate_world_pending_factory(&mut store, &peer, qualified, suite)
         } else {
             operator.evaluate_pending_factory(&mut store, &peer, qualified, suite)
         }
         .unwrap();
-        let proposal = json!({"version":"0.1","op":"propose","correlation_id":"c0".repeat(16),"coglet":target,"candidate":scope.candidate,"base":base,
+        let mut proposal = json!({"version":"0.1","op":"propose","correlation_id":"c0".repeat(16),"coglet":target,"candidate":scope.candidate,"base":base,
             "expected_generation":live,"policy_revision":revision,"gates":pending.reports().collect::<Vec<_>>()});
+        if let Some(f) = &mut factory_run {
+            proposal["approval_ref"] = json!("human:installed-native");
+            f.finish(&proposal);
+        }
         let certificate = coglet_hub::build::operator::sign_factory_result(
             &SigningKey::from_bytes(&[67; 32]),
             coglet_hub::build::operator::FactoryResult {
@@ -547,7 +561,7 @@ async fn prepare_control(
                 {"kind":"journal_replay","suite":"native-replay-v1","max_age_ms":10000}])
                 })
                 .unwrap(),
-                human_approval: false,
+                human_approval: factory_run.is_some(),
             },
         )
         .unwrap();
@@ -754,7 +768,7 @@ async fn activate_control(
     k.bind_policy_registry(target, "application", "repo:fixture")
         .await
         .unwrap();
-    let mut policy = json!({"version":"0.1","status":"FROZEN","coglet":target,"revision":revision,"control_role":"application","human_approval":world.is_none() && joined == 0 && approval_control.mode < 10,
+    let mut policy = json!({"version":"0.1","status":"FROZEN","coglet":target,"revision":revision,"control_role":"application","human_approval":world.is_none() && joined == 0 && (approval_control.mode < 10 || approval_control.mode == 26),
         "gates":[{"kind":"journal_replay","suite":"native-replay-v1","max_age_ms":100}],
         "probation":{"window_ms":1000,"health_interval_ms":10,"health_timeout_ms":100,"max_consecutive_failures":2,"max_step_failures":3,"max_budget_violations":1}});
     if joined != 0 || clock_source.is_some() {
@@ -806,7 +820,11 @@ async fn activate_control(
         candidate
     };
     let spare = spare_candidate.map(|candidate| authority.qualify_installed(candidate).unwrap());
-    if world.is_none() && joined == 0 && approval_control.mode != 1 && approval_control.mode < 10 {
+    if world.is_none()
+        && joined == 0
+        && approval_control.mode != 1
+        && (approval_control.mode < 10 || approval_control.mode == 26)
+    {
         proposal["approval_ref"] = json!("human:installed-native");
         let expiry = clock_source
             .as_ref()
@@ -898,6 +916,18 @@ async fn activate_control(
         return None;
     }
     assert_eq!(authority.report().status, "passed");
+    if approval_control.mode == 26 && response["ok"] != true {
+        let dir = evidence_directory("factory-propose-refusal");
+        std::fs::copy(root.join("kernel.db"), dir.join("kernel.db")).unwrap();
+        std::fs::write(
+            dir.join("failure.json"),
+            serde_json::to_vec(
+                &json!({"response":response,"report":authority.report(),"proposal":proposal}),
+            )
+            .unwrap(),
+        )
+        .unwrap();
+    }
     assert_eq!(response["ok"], true, "{response}");
     if matches!(approval_control.mode, 10 | 11)
         && audit_controls::after_propose(
@@ -1027,6 +1057,11 @@ async fn activate_control(
         .await
         .unwrap()
     } else {
+        if approval_control.mode == 26 && first.is_err() {
+            let dir = evidence_directory("factory-dispatch-refusal");
+            std::fs::copy(root.join("kernel.db"), dir.join("kernel.db")).unwrap();
+            std::fs::write(dir.join("failure.json"), serde_json::to_vec(&json!({"error":format!("{first:?}"),"report":authority.report(),"proposal":proposal})).unwrap()).unwrap();
+        }
         first.unwrap()
     };
     let deadline = tokio::time::Instant::now() + std::time::Duration::from_secs(20);
