@@ -632,7 +632,7 @@ final class SoftmaxUITests: XCTestCase {
     private func revealAutomationPolicy(in settings: XCUIElement, attachmentName: String) {
         settings.buttons["settings.tab.connectedapps"].click()
         let scroll = settings.scrollViews.firstMatch
-        let title = settings.staticTexts["settings.detail.title"]
+        let title = settings.staticTexts.matching(identifier: "settings.detail.title").firstMatch
         let freshRoute = XCTNSPredicateExpectation(predicate: NSPredicate { _, _ in
             title.exists && scroll.frame.contains(title.frame) && title.isHittable
         }, object: title)
