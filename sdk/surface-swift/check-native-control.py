@@ -48,6 +48,7 @@ def main():
     env = dict(os.environ, COGLET_BROWSER_WORK_WASM=str(browser), COGLET_FACE_WASM=str(face),
                COGLET_SIGNED_TEST_VALIDATOR=str(target / "debug/coglet-runtime-git-validator"),
                COGLET_SWIFT_CONTROL_DYLIB=str(library))
+
     run(["cargo", "test", "--locked", "-p", "coglet-runtime", "--features",
          "native-engine,browser-provider-native", "--lib", "original_control_", "--",
          "--ignored", "--nocapture", "--test-threads=1"], env=env)

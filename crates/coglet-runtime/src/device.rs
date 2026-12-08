@@ -547,6 +547,56 @@ impl DeviceHandler {
         offline_recovery: bool,
     ) -> Result<Self> {
         let adapters = validate_adapters(&config, adapters)?;
+        Self::new_with_validated_adapters(
+            config,
+            authority,
+            validator,
+            clock,
+            adapters,
+            browser_clock_binding,
+            offline_recovery,
+        )
+    }
+
+    // In-process peer fixtures never bind adapter sockets. Keep their per-target
+    // native grants without qualifying filesystem path/listener admission.
+    #[cfg(test)]
+    pub(crate) fn embedded_browser_peer_fixture(
+        config: DeviceConfig,
+        authority: Authority,
+        validator: impl AsRef<Path>,
+        clock: Arc<dyn Fn() -> Option<u64> + Send + Sync>,
+        adapters: Vec<AdapterConfig>,
+    ) -> Result<Self> {
+        let mut bindings = BTreeMap::new();
+        for a in adapters {
+            let binding = crate::SurfaceBinding::from_config(
+                &std::fs::read(&a.binding).map_err(|_| "fixture binding")?,
+            )?;
+            if !config.targets.contains_key(&a.coglet)
+                || a.grants.as_ref().is_none_or(|g| g["coglet"] != a.coglet)
+                || binding
+                    != crate::SurfaceBinding::new(binding.surface().into(), vec![a.coglet.clone()])?
+                || bindings.insert(a.coglet.clone(), (a, binding)).is_some()
+            {
+                return Err("invalid embedded fixture binding/grant".into());
+            }
+        }
+        Self::new_with_validated_adapters(
+            config, authority, validator, clock, bindings, None, false,
+        )
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    fn new_with_validated_adapters(
+        config: DeviceConfig,
+        authority: Authority,
+        validator: impl AsRef<Path>,
+        clock: Arc<dyn Fn() -> Option<u64> + Send + Sync>,
+        adapters: BTreeMap<String, (AdapterConfig, crate::SurfaceBinding)>,
+        browser_clock_binding: Option<crate::browser_work::BrowserBinding>,
+        offline_recovery: bool,
+    ) -> Result<Self> {
         if let Some(binding) = &browser_clock_binding
             && adapters
                 .get(&binding.browser_executor)

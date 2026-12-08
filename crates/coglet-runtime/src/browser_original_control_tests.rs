@@ -32,6 +32,21 @@ control_case!(
 );
 control_case!(original_control_native_admission_once, "control-admit", 179);
 control_case!(original_control_event_gap_refused, "control-event-gap", 180);
+control_case!(
+    original_control_swift_completed_terminal,
+    "control-terminal",
+    181
+);
+control_case!(
+    original_control_swift_abandoned_terminal_refused,
+    "control-terminal-denied",
+    182
+);
+control_case!(
+    original_control_swift_partial_terminal_refused,
+    "control-terminal-partial",
+    183
+);
 
 fn request(handle: &NativeBrowserControlHandle, value: Value) -> std::result::Result<Value, ()> {
     let raw = serde_json::to_vec(&value).unwrap();
@@ -58,11 +73,15 @@ pub(super) fn run_control(
     mode: &str,
     handler: DeviceHandler,
     owner: &str,
-    connection: NativeBrowserProviderConnection,
+    mut connection: NativeBrowserProviderConnection,
     peer: crate::execution::browser_provider_native::fixture::Peer,
     origin: Arc<Mutex<RuntimeService>>,
     speech: SurfaceSession,
+    completion: &dyn Fn(&NativeBrowserOriginalControlPeer, &str),
 ) {
+    if mode == "control-terminal-partial" {
+        connection.test_limit_write(1);
+    }
     let source = speech.surface().to_owned();
     let provider = InstalledBrowserProvider::attach(handler, owner.into(), connection).unwrap();
     let mut control = NativeBrowserOriginalControlPeer::new(provider, speech).unwrap();
@@ -71,7 +90,7 @@ pub(super) fn run_control(
         control.handoff().is_err(),
         "one control borrower, no successor capability"
     );
-    if mode == "control-swift" {
+    if mode == "control-swift" || mode.starts_with("control-terminal") {
         type Runner = unsafe extern "C" fn(
             *mut std::ffi::c_void,
             unsafe extern "C" fn(
@@ -114,6 +133,24 @@ pub(super) fn run_control(
             0,
             "production Swift SDK crossed real Rust recipient and WAL admission"
         );
+        let stage_symbol =
+            unsafe { libc::dlsym(image, c"coglet_swift_original_control_stage".as_ptr()) };
+        assert!(!stage_symbol.is_null());
+        let stage: unsafe extern "C" fn(i32) -> i32 = unsafe { std::mem::transmute(stage_symbol) };
+        if mode.starts_with("control-terminal") {
+            let call = origin
+                .lock()
+                .unwrap()
+                .state
+                .browser_custody
+                .native_provider_calls
+                .keys()
+                .next()
+                .unwrap()
+                .clone();
+            completion(&control, &call);
+        }
+        assert_eq!(unsafe { stage(i32::from(mode == "control-terminal")) }, 0);
         // Leave the Swift runtime image loaded (native runtime process lifetime).
         let s = origin.lock().unwrap();
         assert_eq!(
@@ -229,8 +266,14 @@ pub(super) fn run_control(
     );
     peer.start.send(false).unwrap();
     let bytes = peer.done.join().unwrap();
-    assert!(
-        bytes.is_empty(),
-        "no provider result, queued flush or reconnect on teardown"
-    );
+    if mode == "control-terminal" {
+        let text = super::decode_client_frames(&bytes);
+        assert_eq!(text.matches(SUMMARY).count(), 1);
+        assert!(!text.contains("CANARY") && !text.contains("https://"));
+    } else {
+        assert!(
+            bytes.is_empty(),
+            "no provider result, queued flush or reconnect on teardown"
+        );
+    }
 }

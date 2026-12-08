@@ -499,7 +499,10 @@ pub(super) async fn drive_compiled_request(
                 router.poll_provider(&mut publication, &mut cx).is_err(),
                 "original reservation cannot replay"
             );
-            drop(publication);
+            assert!(
+                publication.into_terminal_receipt().is_err(),
+                "abandoned original publication is retired, NOT completed terminal custody"
+            );
             host.close();
             assert!(
                 provider_peer.done.join().unwrap().is_empty(),

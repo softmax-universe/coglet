@@ -16,6 +16,8 @@ private final class Backend: SurfaceNativeBackend {
     func stop(owner: String?) {}
 }
 
+nonisolated(unsafe) private var retained: NativeBrowserSpeechIngressOwner?
+
 @_cdecl("coglet_swift_original_control_fixture")
 public func fixture(_ context: UnsafeMutableRawPointer, _ request: NativeBrowserRustControlPeer.Request,
                     _ fence: NativeBrowserRustControlPeer.Control, _ release: NativeBrowserRustControlPeer.Control,
@@ -42,14 +44,28 @@ public func fixture(_ context: UnsafeMutableRawPointer, _ request: NativeBrowser
         try peer.consume(s.drain(), session: s)
         try ingress.admitOriginalCall(turn: turn)
         guard !(try ingress.reconcileTerminal()), s.drain().isEmpty else { return 3 }
-        // Native closure is synchronous and idempotent; no successor can settle.
-        ingress.invalidate()
-        do { _ = try ingress.reconcileTerminal(); return 4 } catch {}
-        do { try ingress.admitOriginalCall(turn: turn); return 5 } catch {}
-        try s.close()
+        retained = ingress // Original SDK/session/channel remain alive for host progress.
         return 0
     } catch {
         // No raw provider, request or native error is printed.
         return 1
     }
+}
+
+@_cdecl("coglet_swift_original_control_stage")
+public func stage(_ action: Int32) -> Int32 {
+    guard let ingress = retained else { return 1 }
+    defer { retained = nil }
+    do {
+        if action == 1 {
+            guard try ingress.reconcileTerminal() else { return 2 }
+            guard !(try ingress.reconcileTerminal()) else { return 3 }
+        } else {
+            guard !(try ingress.reconcileTerminal()) else { return 2 }
+            ingress.invalidate()
+        }
+        do { try ingress.admitOriginalCall(turn: String(repeating: "2", count: 32)); return 4 } catch {}
+        ingress.invalidate()
+        return 0
+    } catch { ingress.invalidate(); return 5 }
 }

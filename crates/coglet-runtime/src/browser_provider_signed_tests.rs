@@ -169,7 +169,17 @@ async fn run(mode: &str, seed: u8) {
             )
             .unwrap();
     }
-    let handler = if mode == "common-epoch" {
+    let handler = if mode.starts_with("control-") {
+        // This selected peer is embedded, not a filesystem socket listener.
+        // Its actual SurfaceSession is consumed by the native capability below.
+        DeviceHandler::embedded_browser_peer_fixture(
+            env.config.clone(),
+            Authority::open(&authority_path).unwrap(),
+            validator_path(),
+            clock_fn(&env.clock, &env.reads, &env.trap),
+            adapters,
+        )
+    } else if mode == "common-epoch" {
         DeviceHandler::new_with_browser_work_adapters(
             env.config.clone(),
             Authority::open(&authority_path).unwrap(),
@@ -373,7 +383,7 @@ async fn run(mode: &str, seed: u8) {
         "speech.barge_in":{"entry":"speech.control","direction":"event","input":"https://coglet.dev/spec/messages/speech.schema.json#/$defs/speech-barge-in"},
         "speech.work_result":{"entry":"speech.work","direction":"action","input":"https://coglet.dev/spec/messages/speech.schema.json#/$defs/work-result"},
         "speech.speak_chunk":{"entry":"speech.control","direction":"action","input":"https://coglet.dev/spec/messages/speech.schema.json#/$defs/speak-chunk"}}}).to_string();
-    let speech = if mode == "control-swift" {
+    let speech = if mode == "control-swift" || mode.starts_with("control-terminal") {
         SurfaceSession::with_service(
             SurfaceBinding::new(speech_source.clone(), vec![owner.clone()]).unwrap(),
             origin.clone(),
@@ -435,7 +445,32 @@ async fn run(mode: &str, seed: u8) {
         s.supervised_now().unwrap();
     }
     if mode.starts_with("control-") {
-        original_control::run_control(mode, handler, &owner, connection, peer, origin, speech);
+        original_control::run_control(
+            mode,
+            handler.clone(),
+            &owner,
+            connection,
+            peer,
+            origin.clone(),
+            speech,
+            &|control, call| {
+                installed_host::complete_control(
+                    mode,
+                    control,
+                    call,
+                    &origin,
+                    &consumer,
+                    &origin_router,
+                    &router,
+                    &browser,
+                    &registration,
+                    &face_code,
+                    &face_manifest,
+                    &browser_code,
+                    &browser_manifest,
+                )
+            },
+        );
         return;
     }
     let mut heartbeat = SpeechHeartbeat::new(origin.clone(), speech);

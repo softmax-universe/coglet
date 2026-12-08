@@ -126,7 +126,12 @@ into the actual signed Rust/TLS test process. It exercises real SDK negotiation,
 consumption of previously drained `speech.start`, original post-WAL admission,
 nonterminal refusal and synchronous invalidation; separate native controls reject
 missing/gapped/foreign barriers, duplicate admission and forged provider fields.
-The earlier closure-only tests remain local recipient fixtures, not Rust WAL.
+Compiled completion cases exercise native receipt retention and exactly-once Swift
+settlement, plus denial before write and partial-write revocation. Those component
+cases explicitly supply local assignment/browser/report ingress and a test Store
+callback, not installed WorkRouter qualification; the actual installed Store gate
+is covered separately by `browser_installed_owner`. The earlier closure-only tests
+remain local recipient fixtures, not Rust WAL.
 
 Missing integration remains explicit: helper-process startup supervision,
 process-loss/durable lifecycle joining, enrolled S4a actuation and full L4

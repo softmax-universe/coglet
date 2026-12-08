@@ -4,6 +4,9 @@ use super::*;
 use crate::browser_work::BrowserRegistration;
 use crate::execution::browser_provider_native::fixture::Peer;
 use crate::{DeviceHandler, InstalledBrowserProvider, NativeBrowserProviderConnection};
+#[path = "browser_original_control_completion.rs"]
+mod control_completion;
+pub(super) use control_completion::complete_control;
 
 macro_rules! host_case {
     ($name:ident, $mode:literal, $seed:literal) => {

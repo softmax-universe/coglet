@@ -413,7 +413,7 @@ impl InstalledBrowserPublication<'_> {
     /// Consume only completed original final-writer custody, never reservation
     /// or send-only acknowledgement. This token is local and non-constructible.
     pub fn into_terminal_receipt(self) -> Result<crate::NativeBrowserTerminalReceipt> {
-        if !self.finished() {
+        if self.attempt.abandoned || self.attempt.written != self.attempt.frames.len() {
             return Err("unavailable: original publication incomplete".into());
         }
         Ok(crate::NativeBrowserTerminalReceipt {
