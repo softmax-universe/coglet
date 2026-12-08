@@ -31,6 +31,9 @@ use std::{
     time::{Duration, Instant, SystemTime, UNIX_EPOCH},
 };
 
+#[path = "browser_administrator.rs"]
+mod administrator;
+
 type Result<T> = std::result::Result<T, String>;
 const CONFIG_LIMIT: u64 = 1_048_576;
 const BOOTSTRAP_LIMIT: usize = 16_384;
@@ -303,7 +306,7 @@ fn peer_uid(stream: &UnixStream) -> Result<u32> {
 }
 fn checked_socket(fd: RawFd) -> Result<UnixStream> {
     // Duplicate for inspection without taking ownership of a possibly invalid FD.
-    let copy = unsafe { libc::fcntl(fd, libc::F_DUPFD_CLOEXEC, 7) };
+    let copy = unsafe { libc::fcntl(fd, libc::F_DUPFD_CLOEXEC, 8) };
     if copy < 0 {
         return Err(denied());
     }
@@ -348,10 +351,25 @@ fn checked_channels(control: RawFd, surface: RawFd) -> Result<(UnixStream, UnixS
     Ok((a, b))
 }
 
+fn checked_administrator_channels(
+    control: RawFd,
+    surface: RawFd,
+    administrator: RawFd,
+) -> Result<(UnixStream, UnixStream, UnixStream)> {
+    let (a, b) = checked_channels(control, surface)?;
+    // Reuse the alias checks pairwise; no original endpoint may serve two roles.
+    let (_, admin) = checked_channels(control, administrator)?;
+    let _ = checked_channels(surface, administrator)?;
+    Ok((a, b, admin))
+}
+
 /// Own the hub's actual root lock and kernel.db, recover the signed installed
 /// pair and create the ORIGINAL provider connection. The installed lifetime is
 /// <=30 seconds; the executable/parent must additionally bound blocking startup.
-/// The caller must supply the two original spawn-time fd5/fd6 endpoints.
+/// The trusted caller supplies three original spawn-time anonymous socketpair
+/// endpoints: fd5 peer control, fd6 authenticated SDK bridge, fd7 administrator.
+/// fd7 is exclusively trusted-parent consent; NEVER expose it to guests/native
+/// messaging/provider data. No channel can be replaced or reconnected.
 pub fn run(config_path: &Path) -> Result<()> {
     let file = protected_file(config_path)?;
     let mut bytes = Vec::new();
@@ -363,12 +381,13 @@ pub fn run(config_path: &Path) -> Result<()> {
     }
     let c = Config::parse(&bytes)?;
     let until = Instant::now() + Duration::from_millis(c.lifetime_ms);
-    let (control, surface) = checked_channels(5, 6)?;
+    let (control, surface, administrator) = checked_administrator_channels(5, 6, 7)?;
     // The inspected duplicates are now the sole child owners; never leak the
     // inherited originals into validators/engines or retain a second endpoint.
     unsafe {
         libc::close(5);
         libc::close(6);
+        libc::close(7);
     }
     let bootstrap = read_bootstrap(0, until)?;
     let lock = StateLock::acquire(&c.hub_root).map_err(|_| denied())?;
@@ -484,6 +503,7 @@ pub fn run(config_path: &Path) -> Result<()> {
             tokio::time::timeout_at(tokio::time::Instant::from_std(until), prepare)
                 .await
                 .map_err(|_| denied())??;
+        let mut administrator = administrator::Channel::new(administrator, until)?;
         let child = supervisor.handoff_child().map_err(|_| denied())?;
         let worker = std::thread::Builder::new()
             .name("browser-original-control".into())
@@ -497,6 +517,10 @@ pub fn run(config_path: &Path) -> Result<()> {
             }
             if Instant::now() >= until {
                 break StopReason::Expired;
+            }
+            if administrator.poll(&mut supervisor).is_err() {
+                result = Err(denied());
+                break StopReason::Disconnect;
             }
             if supervisor.poll().is_err() {
                 result = Err(denied());

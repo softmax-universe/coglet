@@ -3,7 +3,7 @@ fn main() {
     let args: Vec<_> = std::env::args_os().skip(1).collect();
     if args.len() == 1 && args[0] == "--features" {
         println!(
-            "{{\"browser_installed_host\":true,\"native_engine\":\"wamr\",\"browser_provider_native\":true,\"control_fd\":5,\"surface_fd\":6,\"max_lifetime_ms\":30000}}"
+            "{{\"browser_installed_host\":true,\"native_engine\":\"wamr\",\"browser_provider_native\":true,\"control_fd\":5,\"surface_fd\":6,\"administrator_fd\":7,\"max_lifetime_ms\":30000}}"
         );
         return;
     }
