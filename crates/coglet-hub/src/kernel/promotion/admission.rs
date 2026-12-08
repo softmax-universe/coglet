@@ -56,6 +56,21 @@ pub trait PromotionAuthority: GateAuthority + Send + Sync {
         proposal_request_id: &str,
         approval_ref: &str,
     ) -> Result<()>;
+    /// Full original proposal binding. Legacy authorities retain their existing
+    /// correlation-ID check; production Operator additionally authenticates bytes.
+    fn approval_proposal(
+        &self,
+        caller: &PromotionCaller,
+        binding: &GateBinding,
+        proposal: &Value,
+    ) -> Result<()> {
+        self.approval(
+            caller,
+            binding,
+            text(proposal, "correlation_id")?,
+            text(proposal, "approval_ref").map_err(|_| Error::Denied)?,
+        )
+    }
     /// Receiver-created NEW-effect witness. Check currentness outside all Store/Kernel locks.
     fn installed_manifest(
         &self,
@@ -291,12 +306,7 @@ pub(super) fn check_artifacts(
     }
     effective.verify_reports(&v["gates"], &binding, authority.now_ms()?, authority)?;
     if effective.0.human_approval || v.get("approval_ref").is_some() {
-        authority.approval(
-            caller,
-            &binding,
-            text(v, "correlation_id")?,
-            text(v, "approval_ref").map_err(|_| Error::Denied)?,
-        )?;
+        authority.approval_proposal(caller, &binding, v)?;
     }
     Ok((binding, built))
 }

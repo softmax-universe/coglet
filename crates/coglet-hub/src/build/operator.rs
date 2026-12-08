@@ -23,6 +23,9 @@ use std::{
     },
 };
 
+mod approval;
+use approval::ApprovalState;
+pub use approval::{ApprovalDecision, ApprovalPin, sign_approval};
 mod factory;
 pub use factory::PendingFactoryEvaluation;
 mod restore;
@@ -375,6 +378,7 @@ impl NativeReplaySuite {
 pub struct Operator {
     pin: OperatorPin,
     factory: VerifyingKey,
+    approval_issuer: Option<VerifyingKey>,
     epoch: Arc<AuthorityEpoch>,
     clock: Arc<ObservationClock>,
 }
@@ -431,9 +435,19 @@ impl Operator {
         Ok(Self {
             pin,
             factory,
+            approval_issuer: None,
             epoch,
             clock,
         })
+    }
+    /// Protected embedding configuration, distinct from Factory authentication.
+    /// Configure before evaluation; no request or report may choose the issuer.
+    pub fn with_approval_issuer(mut self, pin: ApprovalPin) -> Result<Self> {
+        if self.approval_issuer.is_some() || pin.issuer == self.factory {
+            return Err(Error::Denied);
+        }
+        self.approval_issuer = Some(pin.issuer);
+        Ok(self)
     }
     /// One durable attempt per exact candidate/executable. A crash or
     /// failed native run remains terminal/pending; there is no retry-to-green.
@@ -657,6 +671,7 @@ impl Operator {
         self.evaluation_clock(&pin, observed)?;
         tx.commit()?;
         Ok(OperatorAuthority {
+            approval: Arc::new(ApprovalState::new(self.approval_issuer, pin.expires_at_ms)),
             manifest_admission: None,
             pin,
             build,
@@ -678,6 +693,7 @@ fn initialize(db: &rusqlite::Connection) -> Result<()> {
 /// Only evaluate constructs this service; it is neither Clone nor Deserialize.
 /// Repeated verification reads immutable native evidence, never consumes/rearms it.
 pub struct OperatorAuthority {
+    approval: Arc<ApprovalState>,
     manifest_admission: Option<Arc<coglet_runtime::InstalledManifestAdmission>>,
     pin: OperatorPin,
     build: QualifiedBuild,
@@ -722,7 +738,7 @@ impl OperatorAuthority {
         let now = self.clock.now()?;
         if self.epoch.current()? != self.pin.epoch
             || now < self.report.checked_at_ms
-            || now >= self.pin.expires_at_ms
+            || now >= self.approval.deadline()
         {
             return Err(Error::Denied);
         }
@@ -779,7 +795,7 @@ impl OperatorAuthority {
             evidence_ref: self.report.evidence_ref.clone(),
             epoch: self.epoch.clone(),
             expected_epoch: self.pin.epoch,
-            expires_at_ms: self.pin.expires_at_ms,
+            approval: self.approval.clone(),
             clock: self.clock.clone(),
         });
         Ok(candidate)
@@ -794,7 +810,7 @@ pub(super) struct InstalledQualification {
     pub(super) evidence_ref: String,
     epoch: Arc<AuthorityEpoch>,
     expected_epoch: u64,
-    expires_at_ms: u64,
+    approval: Arc<ApprovalState>,
     clock: Arc<ObservationClock>,
 }
 impl InstalledQualification {
@@ -839,6 +855,14 @@ impl InstalledQualification {
             [reserved.operation_id()], |r| r.get(0),
         )?;
         let intent = coglet_proto::wire::decode(&bytes).map_err(|_| Error::Invalid)?;
+        if let Some(decision) = self.approval.decision()
+            && hash(
+                &coglet_proto::wire::encode(&intent["proposal_request"])
+                    .map_err(|_| Error::Denied)?,
+            ) != decision.proposal_sha256
+        {
+            return Err(Error::Denied);
+        }
         let scope = &self.scope;
         if intent["binding"]
             != serde_json::json!({"coglet":scope.coglet,"repo":scope.repo,
@@ -860,7 +884,7 @@ impl InstalledQualification {
         if self.base != base
             || self.candidate != revision
             || self.expected_epoch != self.epoch.current()?
-            || self.clock.now()? >= self.expires_at_ms
+            || self.clock.now()? >= self.approval.deadline()
         {
             return Err(Error::Denied);
         }
@@ -911,8 +935,36 @@ impl PromotionAuthority for OperatorAuthority {
             signature_ref: format!("r3:{}", self.build.scope.r3_evidence_sha256),
         })
     }
-    fn approval(&self, _: &PromotionCaller, _: &GateBinding, _: &str, _: &str) -> Result<()> {
-        Err(Error::Denied)
+    fn approval(
+        &self,
+        caller: &PromotionCaller,
+        binding: &GateBinding,
+        request_id: &str,
+        approval_ref: &str,
+    ) -> Result<()> {
+        self.binding(binding, false)?;
+        let decision = self.approval.decision().ok_or(Error::Denied)?;
+        if caller != &decision.caller
+            || request_id != decision.proposal_request_id
+            || approval_ref != decision.approval_ref
+        {
+            return Err(Error::Denied);
+        }
+        Ok(())
+    }
+    fn approval_proposal(
+        &self,
+        caller: &PromotionCaller,
+        binding: &GateBinding,
+        proposal: &Value,
+    ) -> Result<()> {
+        self.approval(
+            caller,
+            binding,
+            proposal["correlation_id"].as_str().ok_or(Error::Denied)?,
+            proposal["approval_ref"].as_str().ok_or(Error::Denied)?,
+        )?;
+        self.check_proposal(proposal)
     }
     fn compatibility(&self, binding: &GateBinding, built: &BuiltCandidate) -> Result<()> {
         self.binding(binding, false)?;
