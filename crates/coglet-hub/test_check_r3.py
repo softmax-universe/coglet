@@ -71,7 +71,7 @@ def synthetic_m3_extras(root):
             v["proposal"] = changed
         if mode == 16: v = dict(original_native_report=report, reply=v["reply"], allocator_watermark="18446744073709551615")
         if mode == 18: v = dict(report=report, receiver_refusal='Err("synthetic")')
-        if mode == 19: v = dict(version="0.1", coglet=scope["coglet"], revision=scope["policy_revision"], status="DRAFT", control_role="factory", human_approval=False, gates=[{}], probation=dict(window_ms=1000))
+        if mode == 19: v = dict(version="0.1", coglet=scope["coglet"], revision=scope["policy_revision"], status="FROZEN", control_role="factory", human_approval=False, gates=[{}], probation=dict(window_ms=1000))
         put(f"policy/mode-{mode}.json", v)
     for mode in range(20, 25):
         prefix = f"rollback-{mode}"

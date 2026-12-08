@@ -1,6 +1,6 @@
 # ADR-0005: Draft policy, promotion and generic tickets
 
-- Status: Proposed
+- Status: Accepted for policy/promotion under ADR-0019; tickets remain Proposed
 - Date: 2026-11-23
 - Authors: Coglet contributors
 - Related PR: this PR; supersedes reference PR #19
@@ -14,7 +14,7 @@ not at spec-v0. PR #19 predates the frozen interfaces and shared reference valid
 
 ## Decision
 
-Add DRAFT 0.1 per-coglet policy, promotion and ticket contracts, importing frozen
+Policy/promotion 0.1 is FROZEN under ADR-0019; tickets remain DRAFT, importing frozen
 common definitions without changing them. Operator-installed policy is revision
 pinned; replay gates are mandatory; hub control roles require human approval.
 Only the kernel may promote, after independently authenticating candidate build,

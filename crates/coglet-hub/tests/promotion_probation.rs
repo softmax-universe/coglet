@@ -4,7 +4,7 @@ use serde_json::json;
 
 fn policy() -> Policy {
     Policy::parse(
-        &json!({"version":"0.1","status":"DRAFT",
+        &json!({"version":"0.1","status":"FROZEN",
         "coglet":format!("coglet:{}", "b".repeat(64)),"revision":"1".repeat(32),
         "control_role":"application","human_approval":false,
         "gates":[{"kind":"journal_replay","suite":"r1","max_age_ms":100}],

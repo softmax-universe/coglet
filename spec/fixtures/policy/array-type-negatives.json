@@ -2,7 +2,7 @@
   {
     "name": "gates[0].kind=[1]", "type": "policy", "valid": false,
     "value": {
-      "version": "0.1", "status": "DRAFT",
+      "version": "0.1", "status": "FROZEN",
       "coglet": "coglet:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
       "revision": "11111111111111111111111111111111", "control_role": "application",
       "human_approval": false,

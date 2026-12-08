@@ -1,15 +1,15 @@
-# Kernel promotion interface — DRAFT 0.1
+# Kernel promotion interface — FROZEN 0.1
 
 > **Names on this page.** The prose says *adapter* and *router* ([ADR-0020](../docs/adr/0020-vocabulary.md)). Identifiers, file names and wire names still say `surface` and `hub` until the rename lands; they mean the same things. The runtime's own dispatcher is called the *event router*.
 
-**Status: DRAFT; policy/promotion freezes at M3, not v0.**
+**Status: FROZEN under ADR-0019; trusted-local integration, not a wire extension.**
 [ADR-0005](../docs/adr/0005-policy-promotion-tickets.md), [PR #40](https://github.com/softmax-universe/coglet/pull/40).
 Imports: [common](conventions.md), [policy](policy.md).
 `messages/promotion.schema.json` and `messages/promotion.cddl` define closed
 message records and shared control definitions. Concatenate `common.cddl` after
 `promotion.cddl`; select `promotion` for the message union or `promotion-<name>`
 for a specific definition. Deterministic CBOR is normative, JSON is a debug view.
-This defines draft operation payloads only. The names `promotion.propose`,
+This freezes logical operation payloads only. The names `promotion.propose`,
 `promotion.promote`, `promotion.rollback`, `promotion.status` are reserved here
 as logical operations, **not legal methods/frames of frozen router 0.1**. No second
 ALPN or implicit extension is authorized. A later integration ADR must assign
@@ -72,7 +72,11 @@ one signed `refs/heads/hub` update for the runtime's next boundary. This reply i
 **not** activation. During `activating`, another mutation conflicts except an
 authorized rollback, which cancels/fences the pending activation first.
 
-The runtime verifies the signature and applies code only between steps. The
+Under ADR-0031, the trusted-local embedding dispatches signed `manage.patch`,
+not the retired Git publication path above. The runtime verifies the signature
+and applies code only between steps. ADR-0019 adapter qualification and recovery
+obligations remain normative, including generation-bound applied/health evidence,
+original receipt reconciliation, sole-Store pre-signer revalidation and output fencing. The
 acknowledgment binds proposal, candidate and new generation; the kernel then
 records live candidate and starts probation. A lost reply is recovered with
 status/same-id retry, never assumed success. Late or duplicate acknowledgments

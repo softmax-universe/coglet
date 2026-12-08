@@ -754,7 +754,7 @@ async fn activate_control(
     k.bind_policy_registry(target, "application", "repo:fixture")
         .await
         .unwrap();
-    let mut policy = json!({"version":"0.1","status":"DRAFT","coglet":target,"revision":revision,"control_role":"application","human_approval":world.is_none() && joined == 0 && approval_control.mode < 10,
+    let mut policy = json!({"version":"0.1","status":"FROZEN","coglet":target,"revision":revision,"control_role":"application","human_approval":world.is_none() && joined == 0 && approval_control.mode < 10,
         "gates":[{"kind":"journal_replay","suite":"native-replay-v1","max_age_ms":100}],
         "probation":{"window_ms":1000,"health_interval_ms":10,"health_timeout_ms":100,"max_consecutive_failures":2,"max_step_failures":3,"max_budget_violations":1}});
     if joined != 0 || clock_source.is_some() {

@@ -1,8 +1,8 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "$id": "https://coglet.dev/spec/policy.schema.json",
-  "title": "Per-coglet policy \u2014 DRAFT 0.1 (M3 freeze)",
-  "$comment": "DRAFT; not frozen at v0. Semantic checks are specified in the companion Markdown.",
+  "title": "Per-coglet policy \u2014 FROZEN 0.1 (M3)",
+  "$comment": "FROZEN under ADR-0019; separate from spec-v0. Semantic checks are specified in the companion Markdown.",
   "$defs": {
     "gate": {
       "type": "object",
@@ -116,7 +116,7 @@
       "const": "0.1"
     },
     "status": {
-      "const": "DRAFT"
+      "const": "FROZEN"
     },
     "coglet": {
       "$ref": "https://coglet.dev/spec/messages/common.schema.json#/$defs/coglet-id"

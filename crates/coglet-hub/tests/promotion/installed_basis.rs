@@ -119,7 +119,7 @@ pub async fn exercise(
         .await
         .unwrap();
     let revision = "a1".repeat(16);
-    let policy = json!({"version":"0.1","status":"DRAFT","coglet":target,"revision":revision,
+    let policy = json!({"version":"0.1","status":"FROZEN","coglet":target,"revision":revision,
         "control_role":"application","human_approval":false,
         "gates":[{"kind":"journal_replay","suite":"fixture","max_age_ms":100}],
         "probation":{"window_ms":1000,"health_interval_ms":10,"health_timeout_ms":100,
