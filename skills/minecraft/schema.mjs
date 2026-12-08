@@ -1,6 +1,7 @@
 // Zero-dependency validator for the pinned CraftMax schemas and registered arguments.
 // Deliberately reject unsupported schema keywords rather than sending unchecked acts.
 import { readFileSync } from 'node:fs';
+import { isDeepStrictEqual } from 'node:util';
 import { validateIntent } from './intent.mjs';
 const ROOT = new URL('./contracts/craftmax/', import.meta.url);
 const cache = new Map();
@@ -10,7 +11,7 @@ export function contract(file) {
   return cache.get(file);
 }
 const annotations = new Set(['$schema', '$id', '$defs', '$comment', 'title', 'description', 'default', 'examples', 'deprecated', 'readOnly', 'writeOnly']);
-const keywords = new Set(['$ref', 'type', 'const', 'enum', 'properties', 'required', 'additionalProperties', 'items', 'minimum', 'maximum', 'minLength', 'maxLength', 'pattern', 'minItems', 'maxItems', 'minProperties', 'maxProperties', 'oneOf', 'anyOf', 'allOf', 'not']);
+const keywords = new Set(['$ref', 'type', 'const', 'enum', 'properties', 'required', 'additionalProperties', 'items', 'uniqueItems', 'minimum', 'maximum', 'minLength', 'maxLength', 'pattern', 'minItems', 'maxItems', 'minProperties', 'maxProperties', 'oneOf', 'anyOf', 'allOf', 'not']);
 const equal = (a, b) => JSON.stringify(a) === JSON.stringify(b);
 export function validate(value, schema, { file = '', root = schema } = {}) {
   function reference(ref, doc, name) {
@@ -62,6 +63,7 @@ export function validate(value, schema, { file = '', root = schema } = {}) {
     }
     if (Array.isArray(v)) {
       if ((s.minItems !== undefined && v.length < s.minItems) || (s.maxItems !== undefined && v.length > s.maxItems)) throw new Error(`${path}: invalid array length`);
+      if (s.uniqueItems && v.some((x, i) => v.slice(0, i).some(y => isDeepStrictEqual(x, y)))) throw new Error(`${path}: duplicate array item`);
       if (s.items !== undefined) v.forEach((x, i) => check(x, s.items, doc, name, `${path}[${i}]`));
     } else if (types.object) {
       if ((s.minProperties !== undefined && Object.keys(v).length < s.minProperties) || (s.maxProperties !== undefined && Object.keys(v).length > s.maxProperties)) throw new Error(`${path}: invalid property count`);

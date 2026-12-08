@@ -55,6 +55,20 @@
                 "off"
               ],
               "description": "Owner-controlled away work. Omission by a legacy producer means off; reference adapter always emits it."
+            },
+            "delegates": {
+              "description": "Currently effective host-gated delegates. Omission means no delegation authority. Grants appear only after durable persistence.",
+              "type": "array",
+              "maxItems": 32,
+              "uniqueItems": true,
+              "items": {
+                "$ref": "../defs.json#/$defs/player_id"
+              }
+            },
+            "delegation_epoch": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 128
             }
           },
           "required": [
