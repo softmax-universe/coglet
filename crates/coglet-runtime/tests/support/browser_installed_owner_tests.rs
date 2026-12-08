@@ -31,6 +31,7 @@ owner_cases! {
     installed_router_next_speech_start_fences_before_ordinary_cancel => ("owner-open-speech-start", 175),
     installed_router_swift_typed_browser_and_original_provider => ("owner-provider-swift", 175),
     installed_router_surface02_constructs => ("owner-surface02", 175),
+    installed_router_resumes_original_wouldblock_cursor => ("owner-cursor", 175),
 }
 
 fn witness(env: &Env, target: &str) -> Witness {
@@ -76,6 +77,7 @@ pub(super) async fn run_owner(
     binding: &BrowserBinding,
     mut browser: coglet_runtime::socket::BrowserWorkAdapterSession,
     mut peer: std::os::unix::net::UnixStream,
+    pressure: std::os::unix::net::UnixStream,
 ) {
     // OpenSSL/key generation and the loopback TLS handshake block. Prepare the
     // provider fixture before negotiating either browser or speech health;
@@ -180,6 +182,8 @@ pub(super) async fn run_owner(
             "deadline": now()+1_000_000,"correlation_id":"0".repeat(32)
         }), now()).expect("actual negotiated SDK operation authority, no dispatch");
     }
+    let open_only =
+        matches!(mode, "owner-approved" | "owner-cursor") || mode.starts_with("owner-open-");
     let store_path = env.root.join("authority.sqlite");
     let origin_witness = witness(env, owner);
     let executor_witness = witness(env, &binding.browser_executor);
@@ -219,18 +223,10 @@ pub(super) async fn run_owner(
             !router.poll().unwrap(),
             "idle compiled guests manufacture no work/result"
         );
-        if matches!(
-            mode,
-            "owner-unapproved"
-                | "owner-approved"
-                | "owner-complete"
-                | "owner-provider"
-                | "owner-provider-denied"
-                | "owner-provider-swift"
-                | "owner-open-origin-stop"
-                | "owner-open-executor-stop"
-                | "owner-open-speech-start"
-        ) {
+        if open_only
+            || mode.starts_with("owner-provider")
+            || matches!(mode, "owner-unapproved" | "owner-complete")
+        {
             denial::drive_compiled_request(
                 env,
                 handler,
@@ -239,17 +235,13 @@ pub(super) async fn run_owner(
                 &mut peer,
                 mode,
                 provider_fixture,
+                pressure,
             )
             .await;
         }
-        if matches!(
-            mode,
-            "owner-stop"
-                | "owner-executor-stop"
-                | "owner-open-origin-stop"
-                | "owner-open-executor-stop"
-        ) {
-            env.coglet = if matches!(mode, "owner-stop" | "owner-open-origin-stop") {
+        let stop_origin = matches!(mode, "owner-stop" | "owner-open-origin-stop");
+        if stop_origin || matches!(mode, "owner-executor-stop" | "owner-open-executor-stop") {
+            env.coglet = if stop_origin {
                 owner.into()
             } else {
                 binding.browser_executor.clone()
@@ -296,14 +288,7 @@ pub(super) async fn run_owner(
             .unwrap()
             .deserialized()
             .unwrap();
-        if matches!(
-            mode,
-            "owner-approved"
-                | "owner-open-origin-stop"
-                | "owner-open-executor-stop"
-                | "owner-open-speech-start"
-        ) && message["type"] == "act"
-        {
+        if open_only && message["type"] == "act" {
             assert_eq!(
                 message["body"]["action"]["coglet"],
                 binding.browser_executor
@@ -325,13 +310,7 @@ pub(super) async fn run_owner(
         }
         cursor += len;
     }
-    if matches!(
-        mode,
-        "owner-approved"
-            | "owner-open-origin-stop"
-            | "owner-open-executor-stop"
-            | "owner-open-speech-start"
-    ) {
+    if open_only {
         assert_eq!(
             effects,
             vec!["browser.open"],

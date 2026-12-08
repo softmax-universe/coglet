@@ -203,10 +203,14 @@ async fn run(mode: &str, seed: u8) {
         } else {
             std::os::unix::net::UnixStream::pair().unwrap()
         };
+    let pressure = stream.try_clone().unwrap();
     // Explicit trusted-native transport fixture ONLY; no signing/enrollment proof.
     let browser = handler
         .attach_browser_work_stream(&owner, &pin, stream, Duration::from_secs(60))
         .await
         .unwrap();
-    installed_owner::run_owner(mode, &mut env, &handler, &owner, &pin, browser, peer).await;
+    installed_owner::run_owner(
+        mode, &mut env, &handler, &owner, &pin, browser, peer, pressure,
+    )
+    .await;
 }

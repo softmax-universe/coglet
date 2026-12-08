@@ -63,6 +63,7 @@ pub(super) async fn drive_compiled_request(
         coglet_runtime::NativeBrowserProviderConnection,
         provider_peer::Peer,
     )>,
+    mut pressure: std::os::unix::net::UnixStream,
 ) {
     let approve_fixture_execution = mode != "owner-unapproved";
     let with_provider_fixture = mode.starts_with("owner-provider");
@@ -160,6 +161,8 @@ pub(super) async fn drive_compiled_request(
     let mut approved_polls = 0;
     let mut browser_peer = browser_peer::Peer::default();
     let mut report_received = false;
+    let mut blocked = None;
+    let mut resumed = false;
     // The real wake releases coordinator custody but this poll still waits for
     // its bounded execution; repeated polling is not a substitute for source
     // leases. Maintain both actual fixture peers, never extend production leases.
@@ -187,6 +190,54 @@ pub(super) async fn drive_compiled_request(
                 "approved owner unexpectedly retired at {}: {error:?}",
                 router.last_boundary()
             );
+        }
+        if mode == "owner-cursor"
+            && router.last_boundary() == "browser_prepare"
+            && blocked.is_none()
+        {
+            // Fill the SAME original socket, without changing the guarded writer.
+            peer.set_nonblocking(true).unwrap();
+            let mut discard = [0; 4096];
+            loop {
+                match peer.read(&mut discard) {
+                    Ok(0) => panic!("original peer EOF"),
+                    Ok(_) => (),
+                    Err(e) if e.kind() == std::io::ErrorKind::WouldBlock => break,
+                    Err(e) if e.kind() == std::io::ErrorKind::Interrupted => (),
+                    Err(e) => panic!("drain original peer: {e}"),
+                }
+            }
+            peer.set_nonblocking(false).unwrap();
+            let mut count = 0;
+            loop {
+                match pressure.write(&[0x55]) {
+                    Ok(0) => panic!("original writer closed"),
+                    Ok(n) => count += n,
+                    Err(e) if e.kind() == std::io::ErrorKind::WouldBlock => break,
+                    Err(e) if e.kind() == std::io::ErrorKind::Interrupted => (),
+                    Err(e) => panic!("fill original socket: {e}"),
+                }
+            }
+            assert!(count > 0);
+            blocked = Some(count);
+        } else if mode == "owner-cursor" && router.last_boundary() == "browser_poll" {
+            if let Some(count) = blocked.take() {
+                assert!(
+                    !poll_result.unwrap(),
+                    "full socket retains original WouldBlock attempt"
+                );
+                // Queue real public health while the original cursor is inflight.
+                tokio::time::sleep(Duration::from_millis(1100)).await;
+                speech_health(&mut speech, &runtime);
+                router.poll().unwrap();
+                let mut sentinel = vec![0; count];
+                peer.read_exact(&mut sentinel).unwrap();
+                assert!(
+                    sentinel.iter().all(|b| *b == 0x55),
+                    "no control interleaving"
+                );
+                resumed = true;
+            }
         }
         if !router.awaiting_execution_approval().is_empty() {
             waiting_polls += 1;
@@ -243,6 +294,9 @@ pub(super) async fn drive_compiled_request(
             }
         }
         tokio::time::sleep(Duration::from_millis(10)).await;
+    }
+    if mode == "owner-cursor" {
+        assert!(resumed, "original WouldBlock path exercised");
     }
     if approve_fixture_execution {
         if complete_fixture_browser {
