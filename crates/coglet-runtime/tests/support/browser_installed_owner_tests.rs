@@ -4,6 +4,8 @@
 use super::*;
 #[path = "browser_installed_owner_denial.rs"]
 mod denial;
+#[path = "browser_installed_provider_peer.rs"]
+mod provider_peer;
 use coglet_hub::{Store, memory_boundary::Witness};
 use std::io::{Read, Write};
 
@@ -75,6 +77,12 @@ pub(super) async fn run_owner(
     mut browser: coglet_runtime::socket::BrowserWorkAdapterSession,
     mut peer: std::os::unix::net::UnixStream,
 ) {
+    // OpenSSL/key generation and the loopback TLS handshake block. Prepare the
+    // provider fixture before negotiating either browser or speech health;
+    // otherwise setup alone can consume their unchanged 3s receive leases.
+    let provider_fixture = mode
+        .starts_with("owner-provider")
+        .then(|| provider_peer::pair_with_ingress_wait("openai", Duration::from_secs(60)));
     let runtime = handler.share_service(&binding.browser_executor).unwrap();
     let now = || {
         runtime
@@ -209,7 +217,16 @@ pub(super) async fn run_owner(
                 | "owner-open-executor-stop"
                 | "owner-open-speech-start"
         ) {
-            denial::drive_compiled_request(env, handler, owner, &mut router, &mut peer, mode).await;
+            denial::drive_compiled_request(
+                env,
+                handler,
+                owner,
+                &mut router,
+                &mut peer,
+                mode,
+                provider_fixture,
+            )
+            .await;
         }
         if matches!(
             mode,
@@ -231,6 +248,18 @@ pub(super) async fn run_owner(
                 "stopped actual origin retires owner"
             );
             assert!(router.poll().is_err(), "retirement is sticky");
+        }
+        if mode != "owner-provider-swift" {
+            // Drain queued fixture health before closing: Linux resets a UDS
+            // closed with unread peer bytes. Half-close input, then exercise
+            // the owner's ordinary EOF retirement without discarding output.
+            peer.shutdown(std::net::Shutdown::Write).unwrap();
+            for _ in 0..128 {
+                if router.poll().is_err() {
+                    break;
+                }
+            }
+            assert!(router.poll().is_err(), "original channel retired on EOF");
         }
         drop(router);
     }

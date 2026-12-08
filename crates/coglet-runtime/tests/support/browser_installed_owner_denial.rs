@@ -5,8 +5,6 @@ use super::*;
 use coglet_runtime::{RuntimeService, SurfaceBinding, SurfaceSession};
 #[path = "browser_installed_owner_peer.rs"]
 mod browser_peer;
-#[path = "browser_installed_provider_peer.rs"]
-mod provider_peer;
 
 fn send_speech(
     session: &mut SurfaceSession,
@@ -53,6 +51,7 @@ fn speech_health(session: &mut SurfaceSession, runtime: &Arc<Mutex<RuntimeServic
         json!({"state":"ready","clock":clock,"pending":0,"correlation_id":"e".repeat(32)}),
     );
 }
+#[allow(clippy::too_many_arguments)]
 pub(super) async fn drive_compiled_request(
     env: &Env,
     handler: &DeviceHandler,
@@ -60,6 +59,10 @@ pub(super) async fn drive_compiled_request(
     router: &mut coglet_hub::browser_installed_router::BrowserInstalledRouter,
     peer: &mut std::os::unix::net::UnixStream,
     mode: &str,
+    provider_connection: Option<(
+        coglet_runtime::NativeBrowserProviderConnection,
+        provider_peer::Peer,
+    )>,
 ) {
     let approve_fixture_execution = mode != "owner-unapproved";
     let with_provider_fixture = mode.starts_with("owner-provider");
@@ -125,20 +128,7 @@ pub(super) async fn drive_compiled_request(
     speech_health(&mut speech, &runtime);
     let logical = now();
     let mut provider_fixture = if with_provider_fixture {
-        let (connection, peer) = if external_browser {
-            // Fixture TLS/key setup is blocking; do not starve the actual
-            // independently healthy browser SDK while the peer is prepared.
-            maintain_browser(
-                router,
-                tokio::task::spawn_blocking(|| {
-                    provider_peer::pair_with_ingress_wait("openai", Duration::from_secs(60))
-                }),
-            )
-            .await
-            .unwrap()
-        } else {
-            provider_peer::pair_with_ingress_wait("openai", Duration::from_secs(60))
-        };
+        let (connection, peer) = provider_connection.unwrap();
         let mut host = coglet_runtime::InstalledBrowserProvider::attach(
             handler.clone(),
             owner.into(),
@@ -169,7 +159,7 @@ pub(super) async fn drive_compiled_request(
             json!({"source":source,"kind":"speech.work_intent","seq":1,"logical_time":logical,"correlation_id":"d".repeat(32),"payload":{"turn":"2".repeat(32),"call":"3".repeat(32),"epoch":1,"name":"face.do","arguments":{"app":"browser","request":"open https://example.com/"}}}),
         );
     }
-    let mut denied = false;
+    let mut waiting_polls = 0;
     let mut approved_request = None;
     let mut approved_polls = 0;
     let mut browser_peer = browser_peer::Peer::default();
@@ -197,14 +187,21 @@ pub(super) async fn drive_compiled_request(
             );
         }
         if let Err(error) = poll_result {
-            assert!(
-                !approve_fixture_execution,
+            panic!(
                 "approved owner unexpectedly retired at {}: {error:?}",
                 router.last_boundary()
             );
-            eprintln!("unapproved owner retired: {error:?}");
-            denied = true;
-            break;
+        }
+        if !router.awaiting_execution_approval().is_empty() {
+            waiting_polls += 1;
+            if waiting_polls <= 12 {
+                // Multiple full phase cycles must keep servicing live peers
+                // without burning delivery custody before the decision.
+                continue;
+            }
+            if !approve_fixture_execution {
+                break;
+            }
         }
         if approve_fixture_execution {
             if approved_request.is_some() {
@@ -233,6 +230,7 @@ pub(super) async fn drive_compiled_request(
                 // consent, provider authorization or automatic enrollment.
                 assert!(router.provision_private_execution(&"0".repeat(32)).is_err());
                 router.provision_private_execution(&request).unwrap();
+                assert!(router.awaiting_execution_approval().is_empty());
                 if let Some((host, work, _)) = &mut provider_fixture {
                     assert_eq!(
                         host.bind_committed_request(&work.call).unwrap().as_deref(),
@@ -299,12 +297,23 @@ pub(super) async fn drive_compiled_request(
         );
     } else {
         assert!(
-            denied,
-            "private execution absence must retire, not act or invent success"
+            waiting_polls > 12 && router.awaiting_execution_approval().len() == 1,
+            "private execution absence stays pending, never acts or invents success"
         );
     }
     let db = rusqlite::Connection::open(env.root.join("authority.sqlite")).unwrap();
     let requests: i64 = db.query_row("SELECT COUNT(*) FROM work_adapter_actions WHERE coglet=?1 AND capability='intent.request' AND accepted=1", [owner], |r| r.get(0)).unwrap();
+    if !approve_fixture_execution {
+        let deliveries: i64 = db
+            .query_row("SELECT COUNT(*) FROM work_browser_deliveries", [], |r| {
+                r.get(0)
+            })
+            .unwrap();
+        assert_eq!(
+            deliveries, 0,
+            "waiting must not burn a delivery source sequence"
+        );
+    }
     assert_eq!(
         requests, 1,
         "actual compiled Face request reached ordinary Store admission"
