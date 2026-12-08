@@ -662,6 +662,15 @@ async fn activate_control(
     } else {
         candidate
     };
+    let spare = if approval_control.mode == 5 {
+        Some(
+            authority
+                .qualify_installed(retained_builder.compile(&request).unwrap())
+                .unwrap(),
+        )
+    } else {
+        None
+    };
     if world.is_none() && joined == 0 && approval_control.mode != 1 {
         proposal["approval_ref"] = json!("human:installed-native");
         let expiry = if world.is_some() || joined != 0 {
@@ -771,7 +780,10 @@ async fn activate_control(
     let snapshot = store
         .installed_promotion_snapshot(&sign.operation_id)
         .unwrap();
+    let key_calls = candidate.signing_invocations();
     let signer = Arc::new(InstalledBoundary {
+        key_calls,
+        spare: Mutex::new(spare),
         candidate: Mutex::new(Some(candidate)),
         store: Mutex::new(Store::open(root.join("kernel.db")).unwrap()),
         authority: Authority::open(root.join("kernel.db")).unwrap(),
@@ -845,6 +857,11 @@ async fn activate_control(
     assert_eq!(result["type"], "reply", "{result}");
     assert_eq!(result["result"]["state"], "applied", "{result}");
     assert_eq!(signer.calls.load(Ordering::SeqCst), 1);
+    assert_eq!(
+        signer.key_calls.count(),
+        2,
+        "R3 issuer and router actual key calls"
+    );
     let artifact = store
         .build_artifact(uid, &sign.operation_id)
         .unwrap()
@@ -974,6 +991,11 @@ async fn activate_control(
     assert_eq!(retried, result);
     assert_eq!(signer.calls.load(Ordering::SeqCst), 1);
     assert_eq!(
+        signer.key_calls.count(),
+        2,
+        "R3 issuer and router actual key calls"
+    );
+    assert_eq!(
         store
             .build_artifact(uid, &sign.operation_id)
             .unwrap()
@@ -1100,6 +1122,8 @@ fn retain_world(
 }
 
 struct InstalledBoundary {
+    key_calls: coglet_hub::build::SigningInvocations,
+    spare: Mutex<Option<Candidate>>,
     candidate: Mutex<Option<Candidate>>,
     store: Mutex<Store>,
     authority: Authority,

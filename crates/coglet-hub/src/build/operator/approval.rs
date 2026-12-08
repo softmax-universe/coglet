@@ -34,6 +34,7 @@ pub(super) struct ApprovalState {
     challenge: String,
     issuer: Option<VerifyingKey>,
     decision: OnceLock<ApprovalDecision>,
+    committed: AtomicBool,
     deadline: AtomicU64,
 }
 impl ApprovalState {
@@ -42,14 +43,63 @@ impl ApprovalState {
             challenge: hex::encode(iroh::SecretKey::generate().to_bytes()),
             issuer,
             decision: OnceLock::new(),
+            committed: AtomicBool::new(false),
             deadline: AtomicU64::new(deadline),
         }
     }
     pub(super) fn deadline(&self) -> u64 {
+        // A published but not yet durably audited decision is NEVER live.
+        // SQL COMMIT failure may release the writer before returning its error;
+        // shared readers must still deny throughout that failure window.
+        if self.decision.get().is_some() && !self.committed.load(Ordering::SeqCst) {
+            return 0;
+        }
         self.deadline.load(Ordering::SeqCst)
     }
     pub(super) fn decision(&self) -> Option<&ApprovalDecision> {
         self.decision.get()
+    }
+}
+#[cfg(test)]
+mod tests {
+    use super::*;
+    #[test]
+    fn uncommitted_consent_never_exposes_live_deadline() {
+        let state = ApprovalState::new(None, 1000);
+        let decision = ApprovalDecision {
+            challenge: "original-live".into(),
+            scope: BuildScope {
+                coglet: "target".into(),
+                repo: "repo".into(),
+                candidate: "candidate".into(),
+                base: Some("base".into()),
+                policy_revision: "policy".into(),
+                wasm_sha256: "wasm".into(),
+                manifest_sha256: "manifest".into(),
+                r3_evidence_sha256: "evidence".into(),
+            },
+            caller: PromotionCaller {
+                actor: "human".into(),
+                ticket: None,
+            },
+            evaluation_sha256: "evaluation".into(),
+            proposal_sha256: "proposal".into(),
+            proposal_request_id: "request".into(),
+            approval_ref: "approval".into(),
+            epoch: 1,
+            expires_at_ms: 200,
+        };
+        state.deadline.fetch_min(200, Ordering::SeqCst);
+        state.decision.set(decision).unwrap();
+        assert_eq!(state.deadline(), 0, "audit/COMMIT pending or failed: deny");
+        state.committed.store(true, Ordering::SeqCst);
+        assert_eq!(
+            state.deadline(),
+            200,
+            "only the committed decision becomes live"
+        );
+        state.deadline.store(0, Ordering::SeqCst);
+        assert_eq!(state.deadline(), 0, "failure burn cannot be refreshed");
     }
 }
 impl OperatorAuthority {
@@ -136,12 +186,13 @@ impl OperatorAuthority {
             .set(decision)
             .map_err(|_| Error::Denied)?;
         let committed = (|| {
-            self.current()?;
             crate::audit(
                 &tx,
                 serde_json::json!({"method":"local.optimizer.approval.attach","approval_ref":self.approval.decision().ok_or(Error::Denied)?.approval_ref}),
             )?;
             tx.commit()?;
+            self.approval.committed.store(true, Ordering::SeqCst);
+            self.current()?;
             Ok(())
         })();
         if committed.is_err() {

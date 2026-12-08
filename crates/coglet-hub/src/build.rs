@@ -30,8 +30,10 @@ mod process;
 mod r3;
 #[cfg(test)]
 mod retained_tests;
+mod sign_observation;
 mod source;
 pub use r3::{R3Config, R3Profile};
+pub use sign_observation::SigningInvocations;
 const MAX_INPUT: usize = 64 * 1024;
 const MAX_WASM: usize = 64 * 1024;
 const MAX_SOURCE_FILES: usize = 256;
@@ -159,6 +161,7 @@ pub struct Builder {
 }
 /// Key-free compiled output; fields are private to prevent caller substitution.
 pub struct Candidate {
+    signing_invocations: SigningInvocations,
     target: Target,
     profile: Profile,
     request: BuildRequest,
@@ -173,6 +176,10 @@ pub struct Candidate {
     installed_r3: Option<operator::InstalledQualification>,
 }
 impl Candidate {
+    /// Diagnostics only; does not confer or refresh signing authority.
+    pub fn signing_invocations(&self) -> SigningInvocations {
+        self.signing_invocations.clone()
+    }
     pub fn wasm(&self) -> &[u8] {
         &self.wasm
     }
@@ -313,6 +320,7 @@ impl Builder {
         let provenance = json!({"version":"2.0","source_tree":request.source_tree,"recipe_sha256":hash(&recipe()),"policy_sha256":hash(policy),"transform_sha256":transform,"original_sha256":hash(&original),"rewritten_sha256":hash(&wasm)});
         checked_current("hub-build-record", &provenance)?;
         Ok(Candidate {
+            signing_invocations: SigningInvocations::default(),
             target: self.target.clone(),
             profile: self.profile.clone(),
             request: request.clone(),
@@ -910,6 +918,7 @@ impl Candidate {
                         self.installed_r3.as_ref().ok_or(Error::Denied)?.check_reservation(tx, reserved)?;
                     }
                 }
+                self.signing_invocations.record();
                 Ok(())
             };
             let admission = self.r3.as_ref().map(|r3| r3.admit(&self, request, provision, key, &revision, clock().ok_or(Error::Denied)?, before_sign)).transpose()?;

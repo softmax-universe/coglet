@@ -105,10 +105,29 @@ impl Control {
         }
         if self.mode == 5 {
             self.clock.store(900, Ordering::SeqCst);
+            // BOTH qualifications were issued before the consent attached.
+            // Exercise their signing entry directly, not only dispatch's gate.
+            for candidate in [&signer.candidate, &signer.spare] {
+                let candidate = candidate.lock().unwrap().take().unwrap();
+                let calls = candidate.signing_invocations();
+                assert!(
+                    candidate
+                        .sign_reserved_installed_and_retain(
+                            &mut signer.store.lock().unwrap(),
+                            &signer.sign,
+                            &signer.delegation,
+                            &signer.key,
+                            &signer.authority,
+                            || Some(super::super::NOW),
+                        )
+                        .is_err()
+                );
+                assert_eq!(calls.count(), 0, "expired preissued qualification");
+            }
         }
         let result = k
             .dispatch_promotion(
-                &reader.target.clone().unwrap(),
+                basis.target(),
                 &sign.operation_id,
                 session.clone(),
                 authority.clone(),
@@ -127,6 +146,11 @@ impl Control {
             "mode {}",
             self.mode
         );
+        assert_eq!(
+            signer.key_calls.count(),
+            0,
+            "no R3 issuer or router key invocation"
+        );
         unchanged(root, handler, reader, basis).await;
         assert!(
             Store::open(root.join("kernel.db"))
@@ -136,7 +160,7 @@ impl Control {
                 .is_none()
         );
         eprintln!(
-            "approval control mode={} callback_entries={} retained_artifacts=0",
+            "approval control mode={} callback_entries={} key_invocations=0 retained_artifacts=0",
             self.mode, expected
         );
         true
@@ -155,7 +179,7 @@ async fn unchanged(
     basis: &coglet_runtime::InstalledPatchBasis,
 ) {
     let current = handler
-        .installed_patch_basis(reader.target.as_deref().unwrap(), reader)
+        .installed_patch_basis(basis.target(), reader)
         .await
         .unwrap();
     assert_eq!(current.applied(), basis.applied());

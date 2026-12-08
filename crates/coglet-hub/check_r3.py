@@ -209,12 +209,12 @@ def run_inventory(target, log, expected, *, exact=False, ignored=False):
         args.append("--ignored")
     filtered = 0
     if exact:
-        assert len(expected) == 1
+        assert expected
         listed = subprocess.check_output([bins[0], "--list"], cwd=ROOT, text=True)
         names = re.findall(r"^([\w:]+): test$", listed, re.M)
         assert len(names) == len(set(names)) and expected <= set(names), listed
         filtered = len(names) - len(expected)
-        args += ["--exact", next(iter(expected))]
+        args += ["--exact", *sorted(expected)]
     result = subprocess.run(args, cwd=ROOT, capture_output=True, text=True)
     log.write_text(result.stdout + result.stderr)
     print(result.stdout + result.stderr, flush=True)
