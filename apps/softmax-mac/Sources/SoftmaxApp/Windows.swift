@@ -260,6 +260,7 @@ struct SettingsView: View {
                     if let message = model.attentionMessage { Text(message).modifier(SoftmaxErrorText()).textSelection(.enabled) }
                 }.padding(SoftmaxDesignTokens.spacing[4]).frame(maxWidth: .infinity, alignment: .leading)
             }
+            .id(model.selectedTab)
         }.frame(minWidth: 760, minHeight: 540).modifier(SoftmaxTheme())
             .onAppear { capture(.viewAppear) }
             .onDisappear { capture(.viewDisappear) }
