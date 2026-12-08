@@ -1,0 +1,15 @@
+   Compiling coglet-hub v0.1.0 (/tmp/hermes-work/b9b2b4c9-8522-4ae7-98eb-c9d7f8c0e07a/work/crates/coglet-hub)
+   Compiling coglet-mock v0.1.0 (/tmp/hermes-work/b9b2b4c9-8522-4ae7-98eb-c9d7f8c0e07a/work/crates/coglet-mock)
+    Finished `test` profile [optimized] target(s) in 51.28s
+     Running unittests src/lib.rs (target/debug/build/coglet-hub/305069caa90e462e/out/coglet_hub-305069caa90e462e)
+
+running 6 tests
+test build::operator::clock::tests::original_clock_epoch_revocation_latches_original_callback ... ok
+test build::operator::clock::tests::original_clock_readonly_callback_inside_writer_and_clean_retirement ... ok
+test build::operator::clock::tests::original_clock_interrupted_owner_and_callback_retirement_remain_pending ... ok
+test build::operator::clock::tests::original_clock_audit_and_commit_failures_never_retire_or_reanchor ... ok
+test build::operator::clock::tests::original_clock_wrong_store_and_epoch_refuse_without_sampling ... ok
+test build::operator::clock::tests::original_clock_boot_regression_and_sampler_error_are_sticky_across_reopen ... ok
+
+test result: ok. 6 passed; 0 failed; 0 ignored; 0 measured; 176 filtered out; finished in 0.37s
+

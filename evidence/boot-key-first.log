@@ -1,0 +1,12 @@
+   Compiling coglet-hub v0.1.0 (/tmp/hermes-work/b9b2b4c9-8522-4ae7-98eb-c9d7f8c0e07a/work/crates/coglet-hub)
+   Compiling coglet-mock v0.1.0 (/tmp/hermes-work/b9b2b4c9-8522-4ae7-98eb-c9d7f8c0e07a/work/crates/coglet-mock)
+    Finished `test` profile [optimized] target(s) in 59.06s
+     Running tests/operator_saga.rs (target/debug/build/coglet-hub/6c2346c78aa2e921/out/operator_saga-6c2346c78aa2e921)
+
+running 1 test
+approval control mode=8 callback_entries=0 key_invocations=0 retained_artifacts=0
+approval control mode=9 callback_entries=1 key_invocations=0 retained_artifacts=0
+test installed_original_clock_boot_change_denies_at_actual_key ... ok
+
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 17 filtered out; finished in 4.19s
+
