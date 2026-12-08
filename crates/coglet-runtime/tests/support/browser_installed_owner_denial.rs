@@ -471,12 +471,29 @@ pub(super) async fn drive_compiled_request(
                 ));
             }
             let mut cx = std::task::Context::from_waker(std::task::Waker::noop());
-            assert!(router.poll_provider(&mut publication, &mut cx).is_err());
+            let result = router.poll_provider(&mut publication, &mut cx);
+            assert!(
+                matches!(result, Err(_) | Ok(std::task::Poll::Ready(Err(_)))),
+                "Store fence must refuse the actual physical poll: {result:?}"
+            );
             if mode.starts_with("owner-provider-expiry-") {
                 assert!(
                     env.trap.lock().unwrap().is_none(),
                     "actual physical clock boundary reached"
                 );
+                let high: String = db
+                    .query_row(
+                        "SELECT high FROM scoped_memory_clock WHERE id=1",
+                        [],
+                        |row| row.get(0),
+                    )
+                    .unwrap();
+                assert_eq!(
+                    high,
+                    (T0 + 100).to_string(),
+                    "physical denial commits Unix high-water"
+                );
+                env.clock.store(T0, Ordering::SeqCst);
             }
             assert!(
                 router.poll_provider(&mut publication, &mut cx).is_err(),

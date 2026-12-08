@@ -505,6 +505,7 @@ impl BrowserInstalledRouter {
     /// Store pair. No result payload, replacement connection or caller clock is
     /// accepted. Runtime owners are locked before the sole Store writer; every
     /// physical progress poll re-enters both current authorization windows.
+    #[cfg(feature = "browser-provider-native")]
     pub fn poll_provider(
         &mut self,
         publication: &mut coglet_runtime::InstalledBrowserPublication<'_>,

@@ -17,6 +17,8 @@ scoped-memory-fixture = []
 # ADR-0038 default-OFF router/runtime foundation. Joined local saga tests do not
 # qualify the complete authenticated manage paths or authorize enablement.
 private-ownership-foundation = ["coglet-runtime/private-ownership-foundation"]
+# Explicit installed original-provider composition; never selected by defaults.
+browser-provider-native = ["private-ownership-foundation", "coglet-runtime/browser-provider-native"]
 
 [dependencies]
 coglet-proto = { path = "../coglet-proto" }
