@@ -3,25 +3,50 @@
 use super::*;
 use coglet_runtime::{NativeBrowserControlHandle, RuntimeService};
 
-fn request(handle: &NativeBrowserControlHandle, value: Value) -> Value {
-    let bytes = serde_json::to_vec(&value).unwrap();
-    let mut output = vec![0; 16_384];
-    let mut written = 0;
-    // SAFETY: original live native handoff, serialized borrower, disjoint buffers.
-    let status = unsafe {
-        (handle.request)(
-            handle.context,
-            bytes.as_ptr(),
-            bytes.len(),
-            output.as_mut_ptr(),
-            output.len(),
-            &mut written,
-        )
-    };
-    assert_eq!(status, 0, "native control {value}");
-    serde_json::from_slice(&output[..written]).unwrap()
+pub(super) trait OriginalControl {
+    fn exchange(&self, bytes: &[u8]) -> Vec<u8>;
 }
-fn frames(handle: &NativeBrowserControlHandle, messages: Vec<Value>) {
+impl OriginalControl for NativeBrowserControlHandle {
+    fn exchange(&self, bytes: &[u8]) -> Vec<u8> {
+        let mut output = vec![0; 16_384];
+        let mut written = 0;
+        // SAFETY: original live native handoff, serialized borrower, disjoint buffers.
+        let status = unsafe {
+            (self.request)(
+                self.context,
+                bytes.as_ptr(),
+                bytes.len(),
+                output.as_mut_ptr(),
+                output.len(),
+                &mut written,
+            )
+        };
+        assert_eq!(status, 0, "native original control");
+        output.truncate(written);
+        output
+    }
+}
+impl OriginalControl for Mutex<std::os::unix::net::UnixStream> {
+    fn exchange(&self, bytes: &[u8]) -> Vec<u8> {
+        let mut stream = self.lock().unwrap();
+        stream
+            .write_all(&((bytes.len() + 1) as u32).to_be_bytes())
+            .unwrap();
+        stream.write_all(b"R").unwrap();
+        stream.write_all(bytes).unwrap();
+        let mut header = [0; 4];
+        stream.read_exact(&mut header).unwrap();
+        let length = u32::from_be_bytes(header) as usize;
+        assert!((1..=16_384).contains(&length));
+        let mut reply = vec![0; length];
+        stream.read_exact(&mut reply).unwrap();
+        reply
+    }
+}
+fn request(handle: &impl OriginalControl, value: Value) -> Value {
+    serde_json::from_slice(&handle.exchange(&serde_json::to_vec(&value).unwrap())).unwrap()
+}
+fn frames(handle: &impl OriginalControl, messages: Vec<Value>) {
     let frames: Vec<_> = messages
         .into_iter()
         .map(|m| hex::encode(coglet_runtime::cbor(&m).unwrap()))
@@ -48,7 +73,7 @@ pub(super) async fn run(
     origin: &Arc<Mutex<RuntimeService>>,
     browser: &mut std::os::unix::net::UnixStream,
     supervisor: &mut BrowserInstalledSupervisor,
-    handle: &NativeBrowserControlHandle,
+    handle: &impl OriginalControl,
     provider_peer: provider_peer::Peer,
     deny_disclosure: bool,
 ) {
