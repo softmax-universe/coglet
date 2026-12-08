@@ -363,13 +363,21 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
     if args.len() < 3
         || !matches!(
             args[1].as_str(),
-            "identity" | "coglet-identity" | "serve" | "pin-work" | "retire-work"
+            "identity"
+                | "coglet-identity"
+                | "serve"
+                | "pin-work"
+                | "retire-work"
+                | "authorize-work-retirement"
         )
         || (matches!(args[1].as_str(), "identity" | "coglet-identity") && args.len() != 3)
-        || (matches!(args[1].as_str(), "serve" | "pin-work" | "retire-work") && args.len() != 4)
+        || (matches!(
+            args[1].as_str(),
+            "serve" | "pin-work" | "retire-work" | "authorize-work-retirement"
+        ) && args.len() != 4)
     {
         return Err(
-            "usage: coglet-hub identity STATE_DIR | coglet-hub coglet-identity KEY_PATH | coglet-hub pin-work STATE_DIR PIN.json | coglet-hub serve STATE_DIR CONFIG.json | coglet-hub retire-work STATE_DIR RECOVERY.json".into(),
+            "usage: coglet-hub identity STATE_DIR | coglet-hub coglet-identity KEY_PATH | coglet-hub pin-work STATE_DIR PIN.json | coglet-hub serve STATE_DIR CONFIG.json | coglet-hub retire-work STATE_DIR RECOVERY.json | coglet-hub authorize-work-retirement STATE_DIR POLICY.json".into(),
         );
     }
     if args[1] == "coglet-identity" {
@@ -384,6 +392,30 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
     }
     use std::os::unix::fs::MetadataExt;
     let service_uid = fs::symlink_metadata(root)?.uid();
+    if matches!(
+        args[1].as_str(),
+        "retire-work" | "authorize-work-retirement"
+    ) && unsafe { libc::geteuid() } != service_uid
+    {
+        return Err("Work administration requires the state owner UID".into());
+    }
+    if args[1] == "authorize-work-retirement" {
+        let policy: coglet_hub::work_router::WorkRetirementPolicy =
+            read_private_json(Path::new(&args[3]), service_uid)?;
+        if policy.native_hub != key.public().to_string() {
+            return Err("foreign administrative hub".into());
+        }
+        Store::open(root.join("kernel.db"))?.work_router_set_retirement_policy(
+            service_uid,
+            &policy,
+            SystemTime::now()
+                .duration_since(UNIX_EPOCH)
+                .ok()
+                .map(|t| t.as_secs()),
+        )?;
+        println!("{}", json!({"administrative_policy":policy}));
+        return Ok(());
+    }
     if args[1] == "retire-work" {
         let recovery = read_private_json(Path::new(&args[3]), service_uid)?;
         println!(

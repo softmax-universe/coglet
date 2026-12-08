@@ -37,7 +37,9 @@ fn witness(e: &Env, method: &str) -> Witness {
     }
 }
 fn assigned(e: &Env, store: &mut Store) -> (Value, WorkLink) {
-    let w = witness(e, "hub.inbox");
+    assigned_with(e, store, witness(e, "hub.inbox"), &e.authority_path)
+}
+fn assigned_with(e: &Env, store: &mut Store, w: Witness, store_path: &Path) -> (Value, WorkLink) {
     let local = format!("hub:{}", e.config.hub);
     let remote = format!("hub:{}", key(187, 1).public());
     let origin = format!("coglet:{}", key(187, 3).public());
@@ -107,7 +109,7 @@ fn assigned(e: &Env, store: &mut Store) -> (Value, WorkLink) {
         .unwrap();
     store.work_router_pin_link(&link).unwrap();
     let request = json!({"request":"1".repeat(32),"owner":origin,"executor":e.coglet,"turn":"2".repeat(32),"call":"3".repeat(32),"epoch":16,"deadline":378159776747_u64,"kind":"remember","text":"synthetic retirement control"});
-    let db = rusqlite::Connection::open(&e.authority_path).unwrap();
+    let db = rusqlite::Connection::open(store_path).unwrap();
     db.execute("INSERT INTO work_router_items(role,request,link,digest,body,state,attempted,witness_digest,deadline,local_deadline) VALUES('executor',?1,?2,?3,?4,'assigned',1,?5,'378159776747','378159776747')",params![request["request"].as_str().unwrap(),hash(&json!(["executor",link.household,link.local_router,link.remote_router,link.origin,link.owner,link.executor])),hash(&request),serde_json::to_string(&request).unwrap(),hash(&serde_json::to_value(WitnessPin::of(&w)).unwrap())]).unwrap();
     (request, link)
 }
@@ -422,5 +424,390 @@ async fn work_retirement_store_signed_install_authority_crash_retry_and_immutabl
     assert_eq!(std::fs::read(&wal)?, barrier);
     drop(worker);
     assert!(coglet_runtime::VerifiedWorkBarrier::acquire(&endpoint, &binding).is_err());
+    Ok(())
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn work_retirement_inbox_only_separate_native_mapping_preappend_and_restart() -> Result<()> {
+    use coglet_hub::work_router::WorkRetirementPolicy;
+    use std::os::unix::fs::PermissionsExt;
+    let mut e = Env::new(
+        189,
+        Options {
+            manage: true,
+            native_schedule: false,
+            ..Options::default()
+        },
+    )
+    .await?;
+    e.retire_handler().await;
+    let raw = include_str!("../../../../spec/catalogs/intent.catalog.v2.json");
+    e.config.targets.insert(
+        e.coglet.clone(),
+        serde_json::from_value(json!({
+            "grant_generation":GRANT_GEN,"delegation_generation":DELEGATION_GEN,
+            "manage":{"read_paths":["/data/","@step/"],"write_paths":["/data/notes/"]},
+            "trusted_extension_catalog":{"json":raw,"sha256":coglet_runtime::digest(raw.as_bytes())}
+        }))?,
+    );
+    e.reopen_handler(false).await;
+    let bundle = e.bundle(1, None, &[]);
+    assert_eq!(e.push(&bundle).await["result"]["state"], "applied");
+    assert_eq!(
+        e.install(&bundle.initial, &e.delegation()).await["result"]["state"],
+        "applied"
+    );
+    let wal = e.retire_handler().await;
+    // Native installation and Work consumer have DIFFERENT devices and Authority
+    // files, exactly the shape that the previous same-device positive missed.
+    let kernel = e.root.join("kernel.db");
+    let a = Authority::open(&kernel)?;
+    let device = key(189, 7).public();
+    let mut w = witness(&e, "hub.inbox");
+    w.device = device;
+    a.open_window(Duration::from_secs(30))?;
+    let mut admin = witness(&e, "manage.write");
+    admin.device = device;
+    admin.grant.method = "manage.write".into();
+    let invite = a.issue_invite(
+        e.config.hub,
+        Duration::from_secs(30),
+        vec![w.grant.clone(), admin.grant.clone()],
+    )?;
+    a.enroll(e.config.hub, Some(&invite))?;
+    for g in [&w.grant, &admin.grant] {
+        a.provision_scope(e.config.hub, &w.scope, g)?;
+    }
+    let d = Env::delegation_for(
+        &e.coglet_key,
+        &e.coglet,
+        e.config.hub.to_string(),
+        device.to_string(),
+        DELEGATION_GEN,
+        DELEGATION_EXPIRES,
+        &["hub.inbox"],
+    );
+    a.accept_delegation(e.config.hub, device, &e.coglet, &d, || Some(T0))?;
+    // Exact isolated regression from the recovery diagnosis: both SQL scopes
+    // exist, but replacing a delegation to enable admin invalidates the original.
+    let check = |path: &Path, grant: &Grant, generation| {
+        let mut db = rusqlite::Connection::open(path).unwrap();
+        let tx = db
+            .transaction_with_behavior(rusqlite::TransactionBehavior::Immediate)
+            .unwrap();
+        Authority::authorize_runtime_in(
+            &tx,
+            e.config.hub,
+            device,
+            &e.coglet,
+            &w.scope,
+            grant,
+            generation,
+            unix_now(),
+        )
+    };
+    assert!(check(&kernel, &w.grant, DELEGATION_GEN).is_ok());
+    assert!(check(&kernel, &admin.grant, DELEGATION_GEN).is_err());
+    let snapshot = e.root.join("delegation-diagnostic.sqlite");
+    rusqlite::Connection::open(&kernel)?.execute("VACUUM INTO ?1", [snapshot.to_str().unwrap()])?;
+    let diagnostic = Authority::open(&snapshot)?;
+    let successor = Env::delegation_for(
+        &e.coglet_key,
+        &e.coglet,
+        e.config.hub.to_string(),
+        device.to_string(),
+        DELEGATION_GEN + 1,
+        DELEGATION_EXPIRES,
+        &["hub.inbox", "manage.write"],
+    );
+    assert!(
+        diagnostic
+            .accept_delegation(e.config.hub, device, &e.coglet, &successor, unix_now)
+            .is_err()
+    );
+    diagnostic.replace_delegation(e.config.hub, device, &e.coglet, &successor, unix_now)?;
+    assert!(check(&snapshot, &admin.grant, DELEGATION_GEN + 1).is_ok());
+    assert!(check(&snapshot, &w.grant, DELEGATION_GEN).is_err());
+    let mut store = Store::open(&kernel)?;
+    let (request, link) = assigned_with(&e, &mut store, w, &kernel);
+    let rid = request["request"].as_str().unwrap();
+    let original: String = rusqlite::Connection::open(&kernel)?.query_row(
+        "SELECT body FROM work_router_items WHERE request=?1",
+        [rid],
+        |r| r.get(0),
+    )?;
+    let h = DeviceHandler::new_for_work_recovery(
+        e.config.clone(),
+        Authority::open(&e.authority_path)?,
+        validator_path(),
+        Arc::new(unix_now),
+    )?;
+    let admission = h.admit_original_work_retirement(&e.coglet).await?;
+    let before = std::fs::read(&wal)?;
+    // Isolated authority regression: grants+scopes do not extend an inbox-only
+    // signed delegation. Do not replace it to obtain administrative authority.
+    assert!(
+        store
+            .work_router_retire_unknown(rid, &admin, "control", &h, &admission, unix_now)
+            .is_err()
+    );
+    assert_eq!(std::fs::read(&wal)?, before);
+    let binding = store.work_router_retirement_binding(rid, &admission)?;
+    let uid = unsafe { libc::geteuid() };
+    let policy = WorkRetirementPolicy {
+        uid,
+        actor: "a".repeat(64),
+        generation: 1,
+        expires: unix_now().unwrap() + 3600,
+        enabled: true,
+        native_hub: e.config.hub.to_string(),
+        native_device: e.config.device.to_string(),
+        binding: binding.clone(),
+    };
+    assert_ne!(link.witness.device, policy.native_device);
+    assert!(
+        store
+            .work_router_retire_unknown_local(
+                rid, uid, &policy, "control", &h, &admission, unix_now
+            )
+            .is_err()
+    );
+    assert!(
+        store
+            .work_router_set_retirement_policy(uid.wrapping_add(1), &policy, unix_now())
+            .is_err()
+    );
+    // Even a separately authorized but wrong native mapping MUST refuse before
+    // append. Persist the wrong mapping deliberately through the supported API.
+    let mut wrong = policy.clone();
+    wrong.native_device = device.to_string();
+    store.work_router_set_retirement_policy(uid, &wrong, unix_now())?;
+    assert!(
+        store
+            .work_router_retire_unknown_local(rid, uid, &wrong, "control", &h, &admission, unix_now)
+            .is_err()
+    );
+    assert_eq!(std::fs::read(&wal)?, before);
+    let mut policy = policy;
+    policy.generation = 2;
+    store.work_router_set_retirement_policy(uid, &policy, unix_now())?;
+    let mut changed = policy.clone();
+    changed.binding.local_deadline += 1;
+    assert!(
+        store
+            .work_router_retire_unknown_local(
+                rid, uid, &changed, "control", &h, &admission, unix_now
+            )
+            .is_err()
+    );
+    assert!(
+        store
+            .work_router_retire_unknown_local(
+                rid,
+                uid.wrapping_add(1),
+                &policy,
+                "control",
+                &h,
+                &admission,
+                unix_now
+            )
+            .is_err()
+    );
+    assert!(
+        store
+            .work_router_retire_unknown_local(
+                rid,
+                uid,
+                &policy,
+                "control",
+                &h,
+                &admission,
+                || Some(policy.expires)
+            )
+            .is_err()
+    );
+    assert_eq!(std::fs::read(&wal)?, before);
+    let result = store
+        .work_router_retire_unknown_local(rid, uid, &policy, "control", &h, &admission, unix_now)?;
+    assert_eq!(result["execution_evidence"], "unknown");
+    assert_eq!(result["remote_settlement"], "not_established");
+    let barrier = std::fs::read(&wal)?;
+    assert_ne!(barrier, before);
+    assert_eq!(
+        store.work_router_retire_unknown_local(
+            rid, uid, &policy, "control", &h, &admission, unix_now
+        )?,
+        result
+    );
+    assert_eq!(std::fs::read(&wal)?, barrier);
+    drop(admission);
+    drop(h);
+    // Real local CLI path: optional explicit binary, as in the legacy fixture.
+    if let Some(binary) = std::env::var_os("COGLET_WORK_RECOVERY_BIN") {
+        let router = e.root.join("router.json");
+        let recovery = e.root.join("local-recovery.json");
+        for (path, bytes) in [
+            (
+                e.root.join("hub.key"),
+                hex::encode(e.hub_key.to_bytes()).into_bytes(),
+            ),
+            (
+                router.clone(),
+                serde_json::to_vec(
+                    &json!({"hub":e.config.hub.to_string(),"device":e.config.device.to_string(),
+                    "wal_root":e.config.wal_root,"quarantine":e.config.quarantine,"catalog":e.config.catalog,"grants":e.config.grants,
+                    "authority_path":e.authority_path,"validator_path":validator_path(),"identity_path":e.root.join("unused.key"),
+                    "hub_addr":"127.0.0.1:1","targets":{e.coglet.clone():{
+                        "grant_generation":GRANT_GEN,"delegation_generation":DELEGATION_GEN,
+                        "manage":{"read_paths":["/data/","@step/"],"write_paths":["/data/notes/"]},
+                        "trusted_extension_catalog":{"json":raw,"sha256":coglet_runtime::digest(raw.as_bytes())}
+                    }}}),
+                )?,
+            ),
+            (
+                recovery.clone(),
+                serde_json::to_vec(
+                    &json!({"router_config":router,"request":rid,"local_admin":policy,"reason":"control"}),
+                )?,
+            ),
+        ] {
+            std::fs::write(&path, bytes)?;
+            std::fs::set_permissions(path, std::fs::Permissions::from_mode(0o600))?;
+        }
+        let inspection = e.root.join("inspection.json");
+        let approval = e.root.join("approval.json");
+        for (path, value) in [
+            (
+                &inspection,
+                json!({"router_config":router,"request":rid,"target":e.coglet,"inspect":true,"reason":"inspection"}),
+            ),
+            (&approval, serde_json::to_value(&policy)?),
+        ] {
+            std::fs::write(path, serde_json::to_vec(&value)?)?;
+            std::fs::set_permissions(path, std::fs::Permissions::from_mode(0o600))?;
+        }
+        let inspected = std::process::Command::new(&binary)
+            .arg("retire-work")
+            .arg(&e.root)
+            .arg(&inspection)
+            .output()?;
+        assert!(
+            inspected.status.success(),
+            "inspection CLI: {}",
+            String::from_utf8_lossy(&inspected.stderr)
+        );
+        assert_eq!(
+            serde_json::from_slice::<Value>(&inspected.stdout)?,
+            json!({
+            "binding":binding,"native_hub":policy.native_hub,"native_device":policy.native_device})
+        );
+        let approved = std::process::Command::new(&binary)
+            .arg("authorize-work-retirement")
+            .arg(&e.root)
+            .arg(&approval)
+            .output()?;
+        assert!(
+            approved.status.success(),
+            "approval CLI: {}",
+            String::from_utf8_lossy(&approved.stderr)
+        );
+        assert_eq!(
+            serde_json::from_slice::<Value>(&approved.stdout)?,
+            json!({"administrative_policy":policy})
+        );
+        assert_eq!(
+            std::fs::read(&wal)?,
+            barrier,
+            "inspect/provision must not append native WAL"
+        );
+        let out = std::process::Command::new(binary)
+            .arg("retire-work")
+            .arg(&e.root)
+            .arg(&recovery)
+            .output()?;
+        assert!(
+            out.status.success(),
+            "local CLI refused: {}",
+            String::from_utf8_lossy(&out.stderr)
+        );
+        assert_eq!(serde_json::from_slice::<Value>(&out.stdout)?, result);
+        eprintln!("executed local-admin inbox-only/different-device retire-work subprocess");
+    }
+    e.reopen_handler(true).await;
+    let dir = e.root.join("local-verify");
+    std::fs::create_dir(&dir)?;
+    std::fs::set_permissions(&dir, std::fs::Permissions::from_mode(0o700))?;
+    let socket = std::fs::canonicalize(dir)?.join("barrier.sock");
+    let worker = e
+        .handler
+        .as_ref()
+        .unwrap()
+        .start_work_barrier_endpoint(coglet_runtime::WorkBarrierProfile {
+            socket: socket.clone(),
+            uid,
+            target: e.coglet.clone(),
+        })
+        .await?;
+    let endpoint = coglet_runtime::WorkBarrierEndpoint {
+        socket: socket.clone(),
+        uid,
+    };
+    assert!(
+        coglet_runtime::VerifiedWorkBarrier::acquire_mapped(
+            &endpoint,
+            &binding,
+            Some((&policy.native_hub, &device.to_string()))
+        )
+        .is_err()
+    );
+    let open = |epoch: &str| {
+        let settings = serde_json::from_value(json!({"links":[{"household":link.household,"local_router":link.local_router,
+            "remote_router":link.remote_router,"attending":link.remote_router}],
+            "drive":{"epoch":epoch,"initial_logical_us":100,"peers":{link.remote_router.clone():{"receiver_clock_offset":0}},
+            "work_barrier":{"socket":socket,"uid":uid}}})).unwrap();
+        coglet_hub::peering_service::Service::open(&e.root, e.config.hub, settings)
+    };
+    open(&"5".repeat(32))?;
+    assert!(open(&"5".repeat(32)).is_err());
+    let mut disabled = policy.clone();
+    disabled.generation += 1;
+    disabled.enabled = false;
+    store.work_router_set_retirement_policy(uid, &disabled, unix_now())?;
+    assert!(
+        open(&"6".repeat(32)).is_err(),
+        "current admin policy revocation must fence startup"
+    );
+    assert!(
+        store
+            .work_router_set_retirement_policy(uid, &policy, unix_now())
+            .is_err(),
+        "generation rollback refused"
+    );
+    let mut renewed = policy.clone();
+    renewed.generation += 2;
+    renewed.expires += 10;
+    store.work_router_set_retirement_policy(uid, &renewed, unix_now())?;
+    open(&"7".repeat(32))?;
+    a.revoke_delegation(e.config.hub, &e.coglet)?;
+    assert!(
+        open(&"8".repeat(32)).is_err(),
+        "original consumer revoke independently fences startup"
+    );
+    assert_eq!(std::fs::read(&wal)?, barrier);
+    let db = rusqlite::Connection::open(&kernel)?;
+    let retained: (String,String,i64,String,String) = db.query_row(
+        "SELECT body,state,attempted,deadline,local_deadline FROM work_router_items WHERE request=?1", [rid],
+        |r|Ok((r.get(0)?,r.get(1)?,r.get(2)?,r.get(3)?,r.get(4)?)))?;
+    assert_eq!(
+        retained,
+        (
+            original,
+            "assigned".into(),
+            1,
+            "378159776747".into(),
+            "378159776747".into()
+        )
+    );
+    drop(worker);
     Ok(())
 }

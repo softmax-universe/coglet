@@ -129,6 +129,8 @@ controls must remain. Source/unit success alone does not qualify a live recovery
 The initial operator entry is `coglet-hub retire-work STATE_DIR RECOVERY.json`.
 The private recovery object contains only `router_config` (canonical router JSON),
 `request`, `operator` (complete current `WitnessPin` for `manage.write`) and `reason`.
+Alternatively it selects `local_admin` as defined in Amendment A below; the two
+administrative authority paths are mutually exclusive.
 It takes the ordinary hub StateLock and authenticated offline DeviceHandler;
 there is no network/guest RPC or arbitrary Store editing facility. The initial
 profile refuses plural adapters and any durable memory attempt/delivery or
@@ -167,3 +169,64 @@ acceptance, but it does not fulfill the retired request. No automatic resend or
 compensating effect is permitted. Exact original evidence and the administrative
 reason remain available for audit. Until the complete implementation is reviewed,
 green, merged and deployed, this ADR authorizes no production state mutation.
+
+## Amendment A: separate local administration and exact native mapping
+
+Required invariant: the original consumer's signed delegation is immutable input,
+not an operator credential. An inbox-only Work consumer may be a synthetic device
+and need not equal the installed native custodian. Adding `manage.write` to that
+delegation would invalidate the original pin; granting an SQL scope cannot extend
+its signed method set. Original `check_link_witness`, peering disclosure, tuple,
+epoch, deadline and native unentered-runtime restrictions are unchanged.
+
+The additional trusted-local policy path is not a remote method, guest grant,
+delegation, completion or settlement. The state-owner UID explicitly provisions a
+`WorkRetirementPolicy` through `authorize-work-retirement STATE_DIR POLICY.json`.
+The CLI checks kernel euid equals the protected state owner and reads a bounded,
+owner-only, non-symlink policy file under the ordinary StateLock. The policy pins
+UID, explicit 64-hex administrative actor, monotonically increasing generation,
+Unix expiry, enabled bit, authenticated native hub/device and the entire exact
+WorkRetirementBinding (including native install/history identity). It is stored
+and audited in the sole Store transaction, separately from consumer authority.
+The trusted-host library follows the existing local provisioning boundary; no
+untrusted caller can invoke it through guest/peer RPC. Hostile same-UID code is
+outside the existing local trust boundary.
+
+Suggested mechanism:
+
+1. With canonical services stopped, use `retire-work` with
+   `{"router_config":"...","request":"...","target":"coglet:...",
+   "inspect":true,"reason":"inspection"}`. This authenticates original managed
+   history and returns binding plus native hub/device without appending a barrier.
+   Inspection data is not proof or authorization.
+2. Independently check that mapping and provision an explicit policy. Do not infer
+   a native device from the Work Witness or infer operation IDs from request IDs.
+3. Invoke `retire-work` with `router_config`, `request`, `local_admin` (the complete
+   enabled policy) and `reason`. It does not provision its own policy. The old
+   `operator` path remains available with its original same-device constraints.
+4. Under the sole Immediate writer, compare current policy and original authority
+   and compare the exact binding and authenticated admission custodian BEFORE
+   any WAL append. A wrong mapping must leave native WAL bytes unchanged. Recheck
+   current authority around the native barrier and retain its custody through
+   immutable disposition/audit commit, exactly as before.
+5. Startup requires current enabled/unexpired policy with the same UID, actor,
+   mapping and no lower generation than the retained approval, plus current
+   original consumer authority. The live verifier now checks the explicitly
+   pinned custodian as well as the exact original barrier. It retains native
+   custody through epoch commit. A disabled higher-generation policy revokes;
+   a later enabled same-mapping successor may renew administration only, never
+   original execution. Changed mapping/actor refuses existing retirement.
+
+Required tests: `work_retirement_inbox_only_separate_native_mapping_preappend_and_restart`
+uses distinct Work/native devices and separate Authority files, with an inbox-only
+signed Work delegation even though both SQL grants/scopes exist. It proves the
+old admin method cannot authorize, missing/foreign/expired policy and wrong
+pre-append mapping leave native WAL unchanged, local retirement remains unknown,
+exact retry is append-free, real Service::open uses a fresh epoch and rejects reuse,
+wrong live custodian, policy revoke/rollback, and independently original-consumer
+revoke. The opt-in `COGLET_WORK_RECOVERY_BIN` branch exercises the actual CLI.
+The existing signed-install crash/retry and native barrier tests remain required.
+These are synthetic installed/Store composition tests, not canonical-host recovery
+or a claim about a historical remote outcome. Deployment of both binaries and a
+health check may precede the separately owned original recovery/restart; do not
+start the hub or perform a soak as part of that bounded deployment handoff.

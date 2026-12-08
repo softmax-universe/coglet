@@ -61,6 +61,7 @@ pub use memory_executor::{
     CompletedMemoryDelivery, CompletedMemoryInbox, MemoryAttempt, MemoryExecution, MemoryFinish,
     completed_memory_inbox,
 };
+pub use retirement::WorkRetirementPolicy;
 
 pub const CAP_REQUEST: &str = "intent.request";
 pub const CAP_CANCEL: &str = "intent.cancel";
