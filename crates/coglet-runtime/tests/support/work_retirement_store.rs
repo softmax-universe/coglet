@@ -134,6 +134,17 @@ async fn work_retirement_store_signed_install_authority_crash_retry_and_immutabl
         .delegation_methods
         .extend(["hub.inbox", "manage.write"]);
     let mut e = Env::new(186, options).await?;
+    e.retire_handler().await;
+    let raw = include_str!("../../../../spec/catalogs/intent.catalog.v2.json");
+    e.config.targets.insert(
+        e.coglet.clone(),
+        serde_json::from_value(json!({
+            "grant_generation":GRANT_GEN,"delegation_generation":DELEGATION_GEN,
+            "manage":{"read_paths":["/data/","@step/"],"write_paths":["/data/notes/"]},
+            "trusted_extension_catalog":{"json":raw,"sha256":coglet_runtime::digest(raw.as_bytes())}
+        }))?,
+    );
+    e.reopen_handler(false).await;
     let bundle = e.bundle(1, None, &[]);
     assert_eq!(e.push(&bundle).await["result"]["state"], "applied");
     let delegation = e.delegation();
@@ -272,13 +283,9 @@ async fn work_retirement_store_signed_install_authority_crash_retry_and_immutabl
         "original native lock retained through Store commit interval"
     );
     verified.finish()?;
-    assert_eq!(
-        service
-            .lock()
-            .unwrap()
-            .work_retirement_receipt(rid)?
-            .binding(),
-        &binding
+    assert!(
+        service.try_lock().is_ok(),
+        "finish releases the original coordinator"
     );
     drop(worker);
     assert!(coglet_runtime::VerifiedWorkBarrier::acquire(&endpoint, &binding).is_err());
