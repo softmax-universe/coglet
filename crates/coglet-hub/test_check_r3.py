@@ -363,6 +363,7 @@ class OperatorInventoryTests(unittest.TestCase):
                 mock.patch.object(check.platform, "machine", return_value="x86_64"), \
                 mock.patch.object(check.subprocess, "run") as run, \
                 mock.patch.object(check, "run_inventory"), \
+                mock.patch.object(check, "factory_installed_files"), \
                 mock.patch.object(check, "seal") as seal:
             run.side_effect = [subprocess.CompletedProcess([], 0), subprocess.CompletedProcess([], 1, "failed join", "")]
             with self.assertRaises(subprocess.CalledProcessError): check.publication()
@@ -390,7 +391,8 @@ class OperatorInventoryTests(unittest.TestCase):
             with self.assertRaisesRegex(RuntimeError, "installed proof failed"):
                 check.publication()
             self.assertEqual(run.call_args_list[-1], mock.call(
-                "operator_saga", Path(d)/"out/operator-installed.log", check.INSTALLED_TESTS, exact=True))
+                "operator_saga", Path(d)/"out/operator-installed.log", check.INSTALLED_TESTS, exact=True,
+                env={**os.environ, "COGLET_M3_EVIDENCE_DIR": str(Path(d)/"out/factory-installed")}))
             seal.assert_not_called()
 
     def test_exact_inventory_refuses_missing_test(self):
@@ -417,6 +419,36 @@ class OperatorInventoryTests(unittest.TestCase):
                     mock.patch.object(check.subprocess, "check_output", return_value=listed):
                 check.run_inventory("operator_saga",p/"operator-installed.log",check.INSTALLED_TESTS,exact=True)
                 self.assertEqual(run.call_args.args[0], [str(exe), "--test-threads=1", "--exact", *names])
+    def test_installed_inventory_receives_explicit_retained_evidence_directory(self):
+        with tempfile.TemporaryDirectory() as d:
+            p = Path(d); exe = p / "fixture"; exe.write_bytes(b"synthetic runner control")
+            build = subprocess.CompletedProcess([], 0, json.dumps({"reason": "compiler-artifact", "target": {"name": "operator_saga"}, "executable": str(exe)}) + "\n", "")
+            names = sorted(check.INSTALLED_TESTS)
+            report = "".join(f"test {name} ... ok\n" for name in names)
+            report += f"test result: ok. {len(names)} passed; 0 failed; 0 ignored; 0 measured; 0 filtered out\n"
+            result = subprocess.CompletedProcess([], 0, report, "")
+            evidence = p / "factory-installed"
+            with mock.patch.object(check.subprocess, "run", side_effect=[build, result]) as run, \
+                    mock.patch.object(check.subprocess, "check_output", return_value="".join(f"{name}: test\n" for name in names)):
+                check.run_inventory("operator_saga", p / "operator-installed.log", check.INSTALLED_TESTS, exact=True,
+                                    env={**os.environ, "COGLET_M3_EVIDENCE_DIR": str(evidence)})
+                self.assertEqual(run.call_args.kwargs["env"]["COGLET_M3_EVIDENCE_DIR"], str(evidence))
+
+    def test_factory_installed_inventory_refuses_missing_empty_or_extra_evidence(self):
+        with tempfile.TemporaryDirectory() as d:
+            p = Path(d)
+            for name in check.FACTORY_INSTALLED_FILES:
+                f = p / name; f.parent.mkdir(parents=True, exist_ok=True); f.write_bytes(b"synthetic inventory only")
+            self.assertEqual(check.factory_installed_files(p), check.FACTORY_INSTALLED_FILES)
+            for name in check.FACTORY_INSTALLED_FILES:
+                f = p / name; raw = f.read_bytes(); f.unlink()
+                with self.assertRaises(AssertionError): check.factory_installed_files(p)
+                f.write_bytes(b"")
+                with self.assertRaises(AssertionError): check.factory_installed_files(p)
+                f.write_bytes(raw)
+            (p / "unexpected").write_bytes(b"extra")
+            with self.assertRaises(AssertionError): check.factory_installed_files(p)
+
     def test_filtered_counts_remain_exact(self):
         names=sorted(check.INSTALLED_TESTS)
         report="".join(f"test {name} ... ok\n" for name in names)

@@ -86,13 +86,27 @@ PUBLICATION_FILES = {"publication.json", "publication.patch", "step.wasm", "runt
 APPROVED_ENGINE = json.loads((Path(__file__).parent / "tests/build/qualified-ci.json").read_text())["runtime_engine"]
 
 
+FACTORY_INSTALLED_FILES = {
+    "audit/mode-26/factory.json", "audit/mode-26/proposal.json",
+    "controls/mode-26/evaluation.cbor", "controls/mode-26/evaluated.json",
+    *{f"rollback-26/{name}.json" for name in ("stable", "threshold", "final", "native-A", "native-B")},
+}
+
+
+def factory_installed_files(root):
+    assert inventory(root) == FACTORY_INSTALLED_FILES
+    for name in FACTORY_INSTALLED_FILES:
+        assert (root / name).stat().st_size > 0, name
+    return FACTORY_INSTALLED_FILES
+
+
 def publication_files(root):
     artifact = json.loads((root / "publication.json").read_text())
     pins = set(artifact["reproduction"]["evidence"]["blobs"].values())
     assert pins and all(re.fullmatch(r"[a-f0-9]{64}", pin) for pin in pins)
     for pin in pins:
         assert digest(root / "evidence" / pin) == pin
-    return PUBLICATION_FILES | {f"evidence/{pin}" for pin in pins} | {"build", "build.build.jsonl", "operator_saga", "operator_saga.build.jsonl", "operator-installed.log"} | {f"m3-installed/{name}" for name in m3_files(root / "m3-installed")}
+    return PUBLICATION_FILES | {f"evidence/{pin}" for pin in pins} | {"build", "build.build.jsonl", "operator_saga", "operator_saga.build.jsonl", "operator-installed.log"} | {f"m3-installed/{name}" for name in m3_files(root / "m3-installed")} | {f"factory-installed/{name}" for name in factory_installed_files(root / "factory-installed")}
 
 
 def m3_files(root):
@@ -401,7 +415,7 @@ def verify_runtime_pair(root, head, run_id, attempt):
     return left
 
 
-def run_inventory(target, log, expected, *, exact=False, ignored=False):
+def run_inventory(target, log, expected, *, exact=False, ignored=False, env=None):
     built = subprocess.run(["cargo", "test", "--locked", "-p", "coglet-hub", "--features", "r3-qualification", "--test", target, "--no-run", "--message-format=json"], cwd=ROOT, capture_output=True, text=True)
     print(built.stderr, flush=True)
     built.check_returncode()
@@ -423,7 +437,7 @@ def run_inventory(target, log, expected, *, exact=False, ignored=False):
         assert len(names) == len(set(names)) and expected <= set(names), listed
         filtered = len(names) - len(expected)
         args += ["--exact", *sorted(expected)]
-    result = subprocess.run(args, cwd=ROOT, capture_output=True, text=True)
+    result = subprocess.run(args, cwd=ROOT, capture_output=True, text=True, env=env)
     log.write_text(result.stdout + result.stderr)
     print(result.stdout + result.stderr, flush=True)
     result.check_returncode()
@@ -436,7 +450,12 @@ def publication():
     out.mkdir(parents=True, exist_ok=False)
     subprocess.run(["cargo", "build", "--locked", "-p", "coglet-transform", "--bins"], cwd=ROOT, check=True)
     run_inventory("build", out / "build.log", BUILD_TESTS)
-    run_inventory("operator_saga", out / "operator-installed.log", INSTALLED_TESTS, exact=True)
+    # These native acceptance cases require retained evidence, just like the
+    # subsequent installed-world gates. Keep their directory separate so neither
+    # inventory can overwrite or silently admit the other's proof bytes.
+    run_inventory("operator_saga", out / "operator-installed.log", INSTALLED_TESTS, exact=True,
+                  env={**os.environ, "COGLET_M3_EVIDENCE_DIR": str(out / "factory-installed")})
+    factory_installed_files(out / "factory-installed")
     world = subprocess.run(["bash", "scripts/check_m3_installed.sh"], cwd=ROOT, capture_output=True, text=True,
                            env={**os.environ, "COGLET_M3_EVIDENCE_DIR": str(out / "m3-installed")})
     (out / "m3-world.log").write_text(world.stdout + world.stderr)
