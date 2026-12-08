@@ -208,8 +208,7 @@ pub struct DatabaseObservation {
 /// clears it. No automatic replay or invented zero-usage failure is safe.
 struct DurableAttempt<'a, E> {
     engine: &'a mut E,
-    store: &'a mut DurableStore,
-    before: &'a ServiceState,
+    service: &'a mut RuntimeService,
     work_origin: Option<WorkOrigin>,
     entered: Option<Value>,
 }
@@ -221,7 +220,11 @@ impl<E: Engine> Engine for DurableAttempt<'_, E> {
         self.engine.admit(inputs, host)
     }
     fn execute(&mut self, inputs: &Value, host: &mut StepHost) -> Result<EngineReport> {
-        let mut intent = self.before.clone();
+        self.service.check_work_execution_inputs(
+            inputs["events"].as_array().ok_or("missing events")?,
+            inputs,
+        )?;
+        let mut intent = self.service.state.clone();
         if let Some(managed) = &mut intent.managed {
             managed.policy_begin()?;
         }
@@ -233,13 +236,17 @@ impl<E: Engine> Engine for DurableAttempt<'_, E> {
                 .as_ref()
                 .map_or(0, |s| s.changes.len()),
         );
-        self.store.commit(
+        self.service.store.commit(
             &serde_json::to_value(intent).map_err(|e| e.to_string())?,
             None,
         )?;
         self.entered = Some(inputs.clone());
+        // The WAL fence may have blocked past expiry. Retain uncertainty,
+        // but never treat the earlier preparation as continuing permission.
+        self.service.check_work_execution_live()?;
         let mut report = self.engine.execute(inputs, host)?;
-        log_capacity_gate(self.store, host, &mut report);
+        host.check_work_execution(self.service)?;
+        log_capacity_gate(&self.service.store, host, &mut report);
         Ok(report)
     }
     fn database_observation(&mut self, committed: bool) -> Result<Option<DatabaseObservation>> {
@@ -1365,6 +1372,7 @@ impl RuntimeService {
             inputs["boundary"] = json!(changes);
         }
         Self::check_work_inputs(&self.state, &events, &inputs)?;
+        self.check_work_execution_inputs(&events, &inputs)?;
         inputs["coglet"] = next.runtime.manifest["id"].clone();
         inputs["step"] = json!(next.runtime.step);
         inputs["previous"] = next.runtime.previous.clone();
@@ -1421,8 +1429,7 @@ impl RuntimeService {
         };
         let mut attempt = DurableAttempt {
             engine,
-            store: &mut self.store,
-            before: &self.state,
+            service: self,
             work_origin: next.work_attempt_origin.clone(),
             entered: None,
         };
@@ -1443,6 +1450,7 @@ impl RuntimeService {
             );
         }
         let result = result?;
+        self.check_work_execution_commit(&result)?;
         Self::consume_attempt(&mut next, &events, &result, &self.state.runtime.files)?;
         let logs = Self::take_step_logs(&mut next.runtime)?;
         self.store.commit_with_logs(
@@ -1463,6 +1471,7 @@ impl RuntimeService {
     /// Atomically retain timer wake and shared source sequence before execution.
     /// A full router defers firing without discarding or reordering admitted input.
     pub fn queue_due_timers(&mut self, now: u64) -> Result<()> {
+        self.check_work_execution_live()?;
         #[cfg(feature = "device")]
         let stepping = self.receiver_step_active();
         #[cfg(not(feature = "device"))]
@@ -1624,6 +1633,7 @@ impl RuntimeService {
     /// Sticky containment refuses all history exports, even on device-less
     /// reopen or after a code cut. Another archive API grants no disclosure.
     pub(crate) fn require_uncontained_browser_export(&self) -> Result<()> {
+        self.check_work_execution_live()?;
         if self.state.browser_custody.contained {
             return Err("permission_denied".into());
         }
@@ -1635,7 +1645,8 @@ impl RuntimeService {
     /// Generic journal access excludes contained browser and private ABI 1.2 histories.
     /// `guest_read_records` separately authorizes ABI 1.2, never browser export.
     pub fn records(&self) -> &[Value] {
-        if self.state.browser_custody.contained
+        if self.check_work_execution_live().is_err()
+            || self.state.browser_custody.contained
             || guest_read::selected(&self.state.runtime.manifest)
             || self
                 .state

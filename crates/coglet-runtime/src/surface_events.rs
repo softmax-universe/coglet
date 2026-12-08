@@ -84,6 +84,7 @@ impl RuntimeService {
         event: &Value,
         now: u64,
     ) -> Result<Option<String>> {
+        self.check_work_execution_event(event)?;
         if event["kind"] == "intent.assign"
             && self
                 .state

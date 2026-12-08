@@ -223,6 +223,7 @@ impl RuntimeService {
         sent: &std::collections::BTreeSet<String>,
         now: u64,
     ) -> Result<Option<(String, Vec<u8>)>> {
+        self.check_work_execution_live()?;
         if !self.store.is_healthy() {
             return Err("runtime requires WAL recovery".into());
         }
@@ -438,6 +439,9 @@ impl RuntimeService {
                     .as_ref()
                     .and_then(|s| s.runtime.pending_actions.get(id))
             });
+        if let Some(action) = original {
+            self.check_work_execution_action(action)?;
+        }
         if original.is_some_and(|a| Self::work_publication_retired(&self.state, a)) {
             return Err("permission_denied: original Work publication retired".into());
         }

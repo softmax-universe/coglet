@@ -392,13 +392,13 @@ fn old_database_preparation(
         let mut engine = MockEngine::new(old["guest_script"].clone());
         let mut attempt = DurableAttempt {
             engine: &mut engine,
-            store: &mut service.store,
-            before: &service.state,
+            service: &mut service,
             work_origin: next.work_attempt_origin.clone(),
             entered: None,
         };
         let mut result = next.runtime.step(&inputs, &mut attempt).unwrap();
-        service.state.runtime.unresolved_attempt = attempt.entered.take();
+        let entered = attempt.entered.take();
+        service.state.runtime.unresolved_attempt = entered;
         service.state.fenced_staged_prefix = Some(0);
         // Assemble the legacy database envelope before it is stored anywhere.
         let record = &mut result["journal"];

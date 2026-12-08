@@ -115,6 +115,8 @@ pub(crate) use browser_grant_tests::session as browser_test_session;
 pub(crate) use browser_grant_tests::session as work_test_session;
 #[cfg(test)]
 pub(crate) use browser_grant_tests::work_session_at as work_test_session_at;
+#[cfg(all(test, feature = "device"))]
+pub(crate) use browser_grant_tests::work_session_attach as work_test_session_attach;
 
 #[cfg(test)]
 type TestPumpHook = Box<dyn FnMut(&SurfaceSession, u64) + Send>;
@@ -623,6 +625,37 @@ impl SurfaceSession {
     }
     pub fn pop(&mut self) -> Option<Vec<u8>> {
         self.pop_queued_frame().map(|frame| frame.bytes)
+    }
+
+    /// Final Work socket exposure retains the actual coordinator through the
+    /// nonblocking send. The callback must invoke the check after output-lock
+    /// acquisition, immediately before each syscall; no queued bytes are a permit.
+    #[cfg(feature = "device")]
+    pub(crate) fn publish_work_action(
+        &self,
+        raw: &[u8],
+        send: &mut dyn FnMut(&dyn Fn() -> Result<()>) -> Result<()>,
+    ) -> Result<bool> {
+        let Some(service) = &self.service else {
+            return Ok(false);
+        };
+        let service = service.lock().map_err(|_| "runtime service poisoned")?;
+        if !service.calibrated_work_publication_required() {
+            return Ok(false);
+        }
+        let frame: Value = crate::profile_codec::decode(self.wire.rule("surface-message"), raw)?
+            .deserialized()
+            .map_err(|e| e.to_string())?;
+        if frame["type"] != "act" {
+            return Ok(false);
+        }
+        let action = &frame["body"]["action"];
+        let id = action["id"].as_str().ok_or("missing Work action ID")?;
+        let encoded = hex::encode(raw);
+        let check = || service.check_calibrated_work_dispatch(self, id, &encoded);
+        check()?;
+        send(&check)?;
+        Ok(true)
     }
 
     pub(crate) fn pop_queued_frame(&mut self) -> Option<QueuedSurfaceFrame> {

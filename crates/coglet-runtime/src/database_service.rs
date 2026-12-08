@@ -493,8 +493,7 @@ impl RuntimeService {
         };
         let mut attempt = DurableAttempt {
             engine: &mut adapter,
-            store: &mut self.store,
-            before: &self.state,
+            service: self,
             work_origin: next.work_attempt_origin.clone(),
             entered: None,
         };
@@ -513,6 +512,7 @@ impl RuntimeService {
             );
         }
         let result = result?;
+        self.check_work_execution_commit(&result)?;
         Self::consume_attempt(&mut next, &events, &result, &self.state.runtime.files)?;
         let logs = Self::take_step_logs(&mut next.runtime)?;
         let state = serde_json::to_value(&next).map_err(|e| e.to_string())?;
@@ -691,8 +691,7 @@ mod tests {
         let mut engine = Observation(logging);
         let mut attempt = DurableAttempt {
             engine: &mut engine,
-            store: &mut service.store,
-            before: &service.state,
+            service: &mut service,
             work_origin: next.work_attempt_origin.clone(),
             entered: None,
         };

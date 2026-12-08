@@ -148,6 +148,9 @@ impl RuntimeService {
         mark(&phase, Phase::SerdeEnter);
         let result = serde_json::to_value(&next).map_err(|e| e.to_string());
         let value = crate::phase_evidence::returned(&phase, Phase::SerdeReturn, result)?;
+        // An authenticated old result is not a new publication lease. Keep the
+        // original unknown-attempt fence when live calibration has retired.
+        self.check_work_execution_commit(&json!({"journal":record}))?;
         self.store.commit_with_logs(&value, Some(record), &delta)?;
         self.state = next;
         Ok(())

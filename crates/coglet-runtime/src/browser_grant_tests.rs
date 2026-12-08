@@ -28,6 +28,12 @@ pub(crate) fn work_session_at(session: &mut SurfaceSession, now: u64) {
     session.runtime_clock = now;
     session.last_received = now;
 }
+pub(crate) fn work_session_attach(
+    session: &mut SurfaceSession,
+    service: std::sync::Arc<std::sync::Mutex<crate::RuntimeService>>,
+) {
+    session.service = Some(service);
+}
 pub(crate) fn session(
     surface: &str,
     owner: &str,

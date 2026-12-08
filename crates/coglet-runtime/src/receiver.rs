@@ -535,6 +535,7 @@ impl RuntimeService {
             }
             "hub.inbox" => {
                 let message = &request["params"]["message"];
+                self.check_work_execution_event(&message["event"])?;
                 if message["sender"] != message["event"]["source"]
                     || message["event"]["kind"].as_str().is_none_or(|k| {
                         k.starts_with("runtime.")
@@ -632,6 +633,9 @@ impl RuntimeService {
         let mut next = self.state.clone();
         let outcome = authorized()
             .and_then(|()| {
+                if request["method"] == "hub.inbox" {
+                    self.check_work_execution_event(&request["params"]["message"]["event"])?;
+                }
                 if request["method"]
                     .as_str()
                     .is_some_and(|m| m.starts_with("debug."))
@@ -641,7 +645,13 @@ impl RuntimeService {
                     Self::receiver_stage(&mut next, &request)
                 }
             })
-            .and_then(|()| authorized());
+            .and_then(|()| authorized())
+            .and_then(|()| {
+                if request["method"] == "hub.inbox" {
+                    self.check_work_execution_event(&request["params"]["message"]["event"])?;
+                }
+                Ok(())
+            });
         let error = outcome.as_ref().err().map(|e| match e.as_str() {
             "permission_denied" => "permission_denied",
             "conflict" => "conflict",

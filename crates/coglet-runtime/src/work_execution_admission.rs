@@ -6,6 +6,9 @@ use super::*;
 use coglet_types::work_clock::CLOCK_PATH;
 use coglet_types::work_clock::ExecutionDeadline;
 
+#[path = "work_execution_guard.rs"]
+mod work_execution_guard;
+
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub(super) struct WorkAdmission {
@@ -170,6 +173,12 @@ impl RuntimeService {
             .ok_or("Work admission missing")?;
         if a.event["payload"] != *evidence.request_body()
             || a.event["correlation_id"] != evidence.correlation()
+            || a.origin != evidence.origin()
+            || a.binding_sha256 != evidence.binding_sha256()
+            || a.origin_instance != evidence.origin_instance()
+            || a.executor_instance != evidence.executor_instance()
+            || a.execution != *evidence.deadline()
+            || a.event["payload"]["executor"] != self.state.runtime.manifest["id"]
             || self.surface_epoch(a.event["source"].as_str().ok_or("Work source missing")?)
                 != a.source_epoch
             || self.state.work_retirements.contains_key(request)

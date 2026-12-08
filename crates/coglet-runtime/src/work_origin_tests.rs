@@ -410,8 +410,7 @@ fn work_origin_unknown_attempt_reconciliation_keeps_original_emitter_not_recover
         let service = &mut *service;
         let mut attempt = DurableAttempt {
             engine: &mut engine,
-            store: &mut service.store,
-            before: &service.state,
+            service,
             work_origin: next.work_attempt_origin.clone(),
             entered: None,
         };

@@ -83,6 +83,8 @@ impl<E: Engine> Engine for SharedAttempt<'_, E> {
                     None,
                 )?;
                 let prior = std::mem::replace(&mut service.state, next);
+                // Re-sample after the real durable fence, not its preparation.
+                service.check_work_execution_live()?;
                 #[cfg(unix)]
                 if self
                     .native_mcp
@@ -116,6 +118,7 @@ impl<E: Engine> Engine for SharedAttempt<'_, E> {
         if let Ok(report) = &mut result
             && let Ok(service) = self.service.lock()
         {
+            host.check_work_execution(&service)?;
             crate::execution::log_capacity_gate(&service.store, host, report);
         }
         mark(self.phase, Phase::EngineReturn);
@@ -142,6 +145,10 @@ impl RuntimeService {
         self.require_deliverable_inner()?;
         Self::check_work_inputs(
             &self.state,
+            inputs["events"].as_array().ok_or("missing events")?,
+            inputs,
+        )?;
+        self.check_work_execution_inputs(
             inputs["events"].as_array().ok_or("missing events")?,
             inputs,
         )?;
@@ -245,6 +252,7 @@ impl RuntimeService {
         // its durable fence even after dropping the in-process reservation.
         match result {
             Ok(result) => {
+                locked.check_work_execution_commit(&result)?;
                 // The original worker's own ordered appends: explicit custody,
                 // validated against the derived output by the recovery commit.
                 let logs = std::mem::take(&mut run.runtime.step_logs);

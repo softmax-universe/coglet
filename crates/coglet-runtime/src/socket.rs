@@ -715,6 +715,22 @@ fn write_dequeued_frame_before(
     frame.extend_from_slice(&(response.len() as u32).to_be_bytes());
     frame.extend_from_slice(response);
     #[cfg(feature = "device")]
+    if session.publish_work_action(response, &mut |check| {
+        if native_grant.is_some() {
+            return Err("permission_denied: Work is not an MCP publication".into());
+        }
+        ensure_outbound_deadline(deadline)?;
+        match publication {
+            Some(publication) => publication.send_incoming_action(stream, &frame, deadline, check),
+            None => crate::native_mcp::send_nonblocking_checked(stream, &frame, || {
+                check()?;
+                ensure_outbound_deadline(deadline)
+            }),
+        }
+    })? {
+        return Ok(());
+    }
+    #[cfg(feature = "device")]
     if session.publish_receiver_action(response, &mut |action_cutoff, check| {
         let deadline = Some(deadline.map_or(action_cutoff, |cutoff| cutoff.min(action_cutoff)));
         ensure_outbound_deadline(deadline)?;
