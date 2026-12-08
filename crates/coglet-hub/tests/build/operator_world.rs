@@ -102,7 +102,7 @@ async fn native_world_operator_exact_build_rejection_and_immutable_custody() {
             "actual independent replay, even when world assertion rejects"
         );
         let policy = coglet_hub::kernel::promotion::Policy::parse(&json!({
-            "version":"0.1","status":"DRAFT","coglet":scope.coglet,"revision":scope.policy_revision,
+            "version":"0.1","status":"FROZEN","coglet":scope.coglet,"revision":scope.policy_revision,
             "control_role":"application","human_approval":false,
             "gates":[{"kind":"journal_replay","suite":"native-world-v1","max_age_ms":100},
                      {"kind":"headless_game","suite":"native-world-v1","max_age_ms":100}],

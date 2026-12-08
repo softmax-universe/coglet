@@ -355,7 +355,7 @@ impl Policy {
         let doc: PolicyDocument =
             serde_json::from_value(value.clone()).map_err(|_| Error::Invalid)?;
         if doc.version != "0.1"
-            || doc.status != "DRAFT"
+            || doc.status != "FROZEN"
             || !super::valid("coglet-id", &Value::String(doc.coglet.clone()))
             || !super::valid("correlation-id", &Value::String(doc.revision.clone()))
             || doc.control_role != enrolled_role

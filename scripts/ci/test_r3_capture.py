@@ -15,6 +15,10 @@ assert spec is not None and spec.loader is not None
 capture = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(capture)
 check = capture.check
+_fixture_spec = importlib.util.spec_from_file_location("r3_parser_fixtures", capture.ROOT / "crates/coglet-hub/test_check_r3.py")
+assert _fixture_spec is not None and _fixture_spec.loader is not None
+fixtures = importlib.util.module_from_spec(_fixture_spec)
+_fixture_spec.loader.exec_module(fixtures)
 ID = ("a" * 40, "123", "1")
 ENV = {"GITHUB_SHA": ID[0], "GITHUB_RUN_ID": ID[1], "GITHUB_RUN_ATTEMPT": ID[2],
        "GH_TOKEN": "secret-parser-control", "GITHUB_TOKEN": "other-secret", "CARGO_BUILD_JOBS": "2"}
@@ -34,7 +38,7 @@ def fake_publication(p, index):
     root = p / "m3-installed"; root.mkdir()
     for name in ("operator_saga", "operator_saga.build.jsonl"):
         (root / name).write_text("synthetic parser control only")
-    for control in check.M3_SEAM_TESTS | check.M3_ROLLBACK_TESTS:
+    for control in check.M3_SEAM_TESTS | check.M3_ROLLBACK_TESTS | check.M3_REMAINING_TESTS:
         (root / f"{control}.log").write_text(report({control}))
     for world, gate in check.M3_TESTS.items():
         target = root / world; target.mkdir()
@@ -53,6 +57,7 @@ def fake_publication(p, index):
                       "evaluation": {"report": {"status": "passed"}, "scorecard": {"synthetic": True}},
                       "observation": {"key_invocations": 0 if mode in (2, 3) else 1}}
             (target / f"{name}.json").write_text(json.dumps(record))
+    fixtures.synthetic_m3_extras(root)  # Shared synthetic shapes, never native proof.
     seal(p, "x86_64")
 
 
@@ -93,6 +98,40 @@ def fake_runtime(p, publication, arch):
 
 
 class CaptureTests(unittest.TestCase):
+    def test_publication_extras_reject_corruption_even_after_resealing(self):
+        with tempfile.TemporaryDirectory() as d:
+            p = Path(d) / "publication"; fake_publication(p, 1)
+            def verify():
+                seal(p, "x86_64")  # Corruption must fail semantics, not just hashes.
+                check.publication_files(p)
+            fixtures.assert_extra_corruptions(self, p / "m3-installed", verify)
+
+    def test_six_m3_gates_and_missing_execution_or_custody_refuse(self):
+        gates = set(check.M3_TESTS.values()) | check.M3_ROLLBACK_TESTS | check.M3_REMAINING_TESTS
+        self.assertEqual(gates, {
+            "gridbot_candidate_promotes_after_native_evaluation",
+            "cartpole_candidate_rejects_failed_evaluation",
+            "rollback_restores_last_known_good_with_new_generation",
+            "audit_and_receipts_survive_restart_atomically",
+            "policy_clock_and_authority_fail_closed",
+            "probation_checks_timeout_before_expiry"})
+        with tempfile.TemporaryDirectory() as d:
+            p = Path(d) / "publication"
+            fake_publication(p, 1)
+            root = p / "m3-installed"
+            check.m3_files(root)
+            for gate in check.M3_REMAINING_TESTS:
+                log = root / f"{gate}.log"
+                original = log.read_text()
+                log.write_text("test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 1 filtered out\n")
+                with self.assertRaises(AssertionError):
+                    check.m3_files(root)
+                log.write_text(original)
+            missing = root / "rollback-22/counter-equality.json"
+            missing.unlink()
+            with self.assertRaises(FileNotFoundError):
+                check.m3_files(root)
+
     def run_capture(self, root, arch="x86_64", fail=None):
         calls = []
         def runner(argv, **kwargs):

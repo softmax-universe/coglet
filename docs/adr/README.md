@@ -11,7 +11,8 @@ and the other ADR status decisions remain separate.
 | 0002 | [Common wire conventions](0002-common-conventions.md) | Proposed |
 | 0003 | [Determinism rules](0003-determinism-rules.md) | Proposed; R4 amended by freeze proposal; transform qualification pending |
 | 0004 | [Hub control and relay protocol](0004-hub-protocol.md) | Proposed |
-| 0005 | Policy | Reserved; outside spec-v0 (M3) |
+| 0005 | [Policy, promotion and tickets](0005-policy-promotion-tickets.md) | Policy/promotion accepted under ADR-0019; tickets proposed |
+| 0019 | [M3 policy freeze](0019-m3-policy-freeze.md) | Qualified trusted-local Linux integration; release requires exact-head review and merged CI |
 | 0006 | [Core Wasm ABI and atomic step journals](0006-coglet-abi.md) | Proposed |
 | 0007 | [Surface transport and portable speech profiles](0007-surface-speech.md) | Proposed |
 | 0008 | [WAMR platform findings](0008-engine-findings-platforms.md) | Proposed; renumbered from duplicate 0002 |

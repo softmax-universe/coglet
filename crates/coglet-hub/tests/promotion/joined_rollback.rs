@@ -2,6 +2,8 @@
 //! native successor -> threshold-equality failure -> Kernel-selected restore.
 //! Trusted-local host scheduler injection, not adapter/world behavior or freeze.
 use super::*;
+#[path = "probation_controls.rs"]
+mod probation_controls;
 use coglet_hub::kernel::promotion::{
     BoundaryIntent, GateBinding, PromotionBoundary, PromotionCaller, RestoreSignOnce,
     RestoreSigningKey,
@@ -44,6 +46,12 @@ pub async fn run(
         target,
     ))
     .unwrap();
+    let mut probe = if matches!(mode, 21 | 22) {
+        Some(probation_controls::NativeProbe::new(&cold, target, &reader).await)
+    } else {
+        None
+    };
+    let stale_attestation = initial_client.attest().await.unwrap();
     let stable = ProbationSupervisor::new(
         &first.operation,
         session.peer(),
@@ -58,6 +66,68 @@ pub async fn run(
             .unwrap(),
         SupervisionDecision::Observing
     ));
+    if let Some(probe) = &mut probe {
+        probe.step(&cold, target, 7, false);
+    }
+    if matches!(mode, 22 | 23) {
+        probation_controls::failures(
+            kernel,
+            &stable,
+            &cold,
+            &session,
+            &actor,
+            target,
+            router_root,
+            &first.operation,
+            mode,
+            &mut probe,
+        )
+        .await;
+        retain(
+            root,
+            mode,
+            "counter-equality",
+            &json!({"snapshot":probation_controls::snapshot(router_root, &first.operation),"journals":probe.as_ref().map(|p| &p.journals)}),
+        );
+        server.abort();
+        let _ = server.await;
+        peer.close().await;
+        drop(session);
+        drop(cold);
+        tokio::task::spawn_blocking(retire_workers).await.unwrap();
+        released(root).await;
+        return;
+    }
+    if mode == 20 {
+        tokio::time::sleep(Duration::from_millis(120)).await;
+        let decision = kernel.check_promotion_probation(&stable).await.unwrap();
+        assert!(matches!(decision, SupervisionDecision::RollbackRequired(_)));
+        let db = rusqlite::Connection::open(router_root.join("kernel.db")).unwrap();
+        let raw: Vec<u8> = db.query_row("SELECT snapshot FROM promotion_probation_history WHERE operation=?1 AND decision='rollback_required'", [&first.operation], |r| r.get(0)).unwrap();
+        let snapshot: Value = serde_json::from_slice(&raw).unwrap();
+        let reducer = &snapshot["reducer"];
+        let number = |name: &str| reducer[name].as_str().unwrap().parse::<u64>().unwrap();
+        assert!(number("last_now") >= number("started_at") + 100);
+        assert!(
+            number("last_now") < number("expires_at"),
+            "timeout before expiry, not late completion"
+        );
+        assert_eq!(reducer["decision"], "Rollback");
+        retain(
+            root,
+            mode,
+            "timeout",
+            &json!({"decision":format!("{decision:?}")}),
+        );
+        server.abort();
+        let _ = server.await;
+        peer.close().await;
+        drop(session);
+        drop(cold);
+        tokio::task::spawn_blocking(retire_workers).await.unwrap();
+        released(root).await;
+        return;
+    }
     let mut cadence = tokio::time::interval(Duration::from_millis(10));
     cadence.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Skip);
     let deadline = tokio::time::Instant::now() + Duration::from_secs(5);
@@ -72,8 +142,62 @@ pub async fn run(
         let decision = kernel.check_promotion_probation(&stable).await;
         timings.push(checking.elapsed().as_micros());
         match decision {
-            Ok(SupervisionDecision::Observing) => {}
-            Ok(SupervisionDecision::Stable) => break,
+            Ok(SupervisionDecision::Observing) => {
+                if mode == 24 {
+                    let snap = probation_controls::snapshot(router_root, &first.operation);
+                    let r = &snap["reducer"];
+                    let remaining = probation_controls::number(r, "expires_at")
+                        .saturating_sub(probation_controls::number(r, "last_now"));
+                    // A real authenticated check took 28-40ms in the retained
+                    // missed-window failure, so a 25ms trigger could be skipped.
+                    // Use half the ORIGINAL health timeout as injection lead;
+                    // leave the other half for stop/observation/Store I/O. This
+                    // changes no deadline, sample, counter or failure outcome.
+                    let lead = r["limits"]["health_timeout_ms"].as_u64().unwrap() / 2;
+                    if remaining <= lead {
+                        probation_controls::stop(&session, &actor, target).await;
+                        tokio::time::sleep(Duration::from_millis(remaining)).await;
+                        let decision = kernel.check_promotion_probation(&stable).await.unwrap();
+                        assert!(
+                            matches!(decision, SupervisionDecision::RollbackRequired(_)),
+                            "{decision:?}"
+                        );
+                        let snap = probation_controls::snapshot(router_root, &first.operation);
+                        let r = &snap["reducer"];
+                        assert!(
+                            probation_controls::number(r, "last_now")
+                                >= probation_controls::number(r, "expires_at")
+                        );
+                        assert_eq!(r["consecutive_failures"], "1");
+                        assert_eq!(r["step_failures"], "0");
+                        assert_eq!(r["budget_violations"], "0");
+                        assert_eq!(r["last_sample"]["healthy"], false);
+                        retain(root, mode, "unhealthy-at-completion", &snap);
+                        server.abort();
+                        let _ = server.await;
+                        peer.close().await;
+                        drop(session);
+                        drop(cold);
+                        tokio::task::spawn_blocking(retire_workers).await.unwrap();
+                        released(root).await;
+                        return;
+                    }
+                }
+            }
+            Ok(SupervisionDecision::Stable) => {
+                if mode == 24 {
+                    retain(
+                        root,
+                        mode,
+                        "missed-unhealthy-window",
+                        &json!({"check_micros":timings}),
+                    );
+                    panic!(
+                        "unhealthy-at-completion injection window missed; no retry or fallthrough"
+                    );
+                }
+                break;
+            }
             other => {
                 retain(
                     root,
@@ -103,6 +227,48 @@ pub async fn run(
         hash(&hex::decode(&lkg["bin/step.wasm"]).unwrap()),
         first.applied["executable_sha256"]
     );
+    if mode == 21 {
+        let raw: Vec<u8> = db.query_row("SELECT snapshot FROM promotion_probation_history WHERE operation=?1 AND decision='stable'", [&first.operation], |r| r.get(0)).unwrap();
+        let snapshot: Value = serde_json::from_slice(&raw).unwrap();
+        let reducer = &snapshot["reducer"];
+        let now: u64 = reducer["last_now"].as_str().unwrap().parse().unwrap();
+        let expiry: u64 = reducer["expires_at"].as_str().unwrap().parse().unwrap();
+        assert!(now >= expiry);
+        assert_eq!(reducer["last_sample"]["at"], reducer["last_now"]);
+        assert_eq!(reducer["last_sample"]["healthy"], true);
+        for counter in ["attempted", "committed", "failed", "budget_exceeded"] {
+            assert_eq!(
+                snapshot["water"][counter],
+                if matches!(counter, "attempted" | "committed") {
+                    "1"
+                } else {
+                    "0"
+                }
+            );
+        }
+        let mut stale = first.applied.clone();
+        stale["generation"] = json!(stale["generation"].as_u64().unwrap() - 1);
+        assert!(
+            client(root, uid, &actor, target, &stale, router)
+                .attest()
+                .await
+                .is_err()
+        );
+        retain(
+            root,
+            mode,
+            "healthy-and-stale",
+            &json!({"healthy_applied":first.applied,"stale_generation_refused":true,"journals":probe.as_ref().map(|p| &p.journals)}),
+        );
+        server.abort();
+        let _ = server.await;
+        peer.close().await;
+        drop(session);
+        drop(cold);
+        tokio::task::spawn_blocking(retire_workers).await.unwrap();
+        released(root).await;
+        return;
+    }
     // Prepared BEFORE A's cold lifecycle: consume that same original B owner
     // only after A's native healthy probation establishes the Kernel LKG.
     let mut second = operator_installed::activate_joined(
@@ -117,6 +283,20 @@ pub async fn run(
         mode,
     )
     .await;
+    // Observe through A's REAL original attestation after B's applied generation.
+    // The receiver must reject stale health, not merely a fabricated attest input.
+    assert!(
+        HealthClient::new(&stale_attestation)
+            .observe()
+            .await
+            .is_err()
+    );
+    let fresh = client(root, uid, &actor, target, &second.applied, router)
+        .attest()
+        .await
+        .unwrap();
+    let current = HealthClient::new(&fresh).observe().await.unwrap();
+    assert_eq!(current.result().counters().attempted, 0);
     assert_ne!(
         second.applied["executable_sha256"],
         first.applied["executable_sha256"]

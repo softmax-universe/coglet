@@ -1,7 +1,7 @@
 ; Draft 0.1; not frozen v0. Import messages/common.cddl unchanged.
 ; Timing relations and gate-kind uniqueness are semantic, not shape checks.
 policy = {
-  version: "0.1", status: "DRAFT", coglet: coglet-id, revision: correlation-id,
+  version: "0.1", status: "FROZEN", coglet: coglet-id, revision: correlation-id,
   policy-role, gates: policy-gates, probation: policy-probation
 }
 policy-role = (control_role: "application", human_approval: bool //

@@ -1,8 +1,8 @@
-# Per-coglet policy — DRAFT 0.1
+# Per-coglet policy — FROZEN 0.1
 
 > **Names on this page.** The prose says *adapter* and *router* ([ADR-0020](../docs/adr/0020-vocabulary.md)). Identifiers, file names and wire names still say `surface` and `hub` until the rename lands; they mean the same things. The runtime's own dispatcher is called the *event router*.
 
-**Status: DRAFT. Freezes at M3, not v0.** Decision:
+**Status: FROZEN under ADR-0019; separate from spec-v0.** Decision:
 [ADR-0005](../docs/adr/0005-policy-promotion-tickets.md) ([PR #40](https://github.com/softmax-universe/coglet/pull/40)).
 MUST/SHOULD are normative. [Common conventions](conventions.md) govern encoding,
 identities, errors and version compatibility. `policy.schema.json` and `policy.cddl`
@@ -23,7 +23,7 @@ Fields (all required, closed records):
 | Field | Meaning |
 |---|---|
 | `version` | `0.1`, independently selected draft contract version |
-| `status` | literal `DRAFT` |
+| `status` | literal `FROZEN`; old `DRAFT` documents are rejected |
 | `coglet` | shared coglet identity; exact registry match |
 | `revision` | common opaque correlation-id grammar; new immutable id per installation |
 | `control_role` | `application`, `fast_loop` or `factory` |

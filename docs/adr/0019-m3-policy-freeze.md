@@ -18,18 +18,27 @@ authority. An accepted-ref store alone is not runtime activation.
 
 ## Acceptance scope
 
-Accepted here as the M3 **design and component foundation**, not as evidence that
-M3 is implemented or that policy-v0 is qualified. PR #95 delivers policy parsing,
-gate-binding verification, durable policy installation, the pure probation reducer
-and reusable sim evaluation. The native evidence authority (card A), durable
-proposal/receipt/outbox integration (card B), and clock/probation/rollback runtime
-integration (card C) remain separate implementation work under the M3 integration
-owner. The native sim result is unsigned testbed evidence, not a production gate.
+PR #95 accepted the design/component foundation only. PR #549 qualifies the six
+named joined native gates on protected Linux CI and freezes policy/promotion 0.1;
+ADR-0005 is accepted for that portion only. Tickets remain DRAFT. Old DRAFT policy
+is rejected, never upgraded. Generator classifications remain `draft-validated`.
 
-Acceptance of this ADR fixes the design below. It does not freeze schemas, accept
-the policy/promotion portion of ADR-0005, publish policy-v0, qualify activation,
-or satisfy the six end-to-end tests below. Those gates remain mandatory before
-the later freeze. Policy documents/schemas/fixtures remain DRAFT in this PR.
+This is trusted-local in-process `InstalledPatchBasis` integration through the
+ADR-0031 signed `manage.patch` path, superseding Git publication references below.
+The Optimizer owns tickets and apply/restore; the Router retains realtime routing.
+No wire method, grant, socket basis transport or second registry is authorized.
+Native sandbox evaluation and independent replay are joined to actual admission,
+activation, probation, retained-LKG restore and durable receipts. M2 fixture build
+provenance is not production build-signing qualification; physical output, remote
+embedding and scheduling reliability under arbitrary host contention are excluded.
+
+The first protected Linux run [48068487743](https://github.com/softmax-universe/coglet/actions/runs/48068487743)
+executed all six gates with nonzero exact inventories and retained raw artifacts.
+The earlier local 153ms gap against the original 100ms health timeout remains a
+failed, correctly fenced probation; the CI result neither erases it nor proves
+its latency cause. No timeout extension, authority replacement, rearm or retry of
+that failed probation was used. Final-head review and merged CI remain release
+conditions; publish `policy-v0` only after those conditions hold.
 
 ## Decision
 
@@ -184,11 +193,10 @@ These are additional acceptance requirements, not fields added to frozen hub 0.1
   rollback audit when a write failed. This fence/stop producer is itself required
   adapter qualification, not a best-effort callback.
 
-Before the qualified freeze, update promotion's acknowledgment/recovery text to reference
-these trusted-local obligations (network integration still needs a separate ADR),
-policy status and both policy schemas/fixtures, ADR0005 and the ADR index. **The
-freeze tag remains blocked until real activation, health and emergency-fence
-producers and the named integration proofs qualify; an accepted store is not enough.**
+Promotion acknowledgment/recovery references these trusted-local obligations;
+network integration still needs a separate ADR. Policy schemas/fixtures, ADR0005
+and the ADR index share this freeze. Tag publication still requires final-head
+review and green merged CI; an accepted store alone is never qualification.
 
 ## Alternatives
 
@@ -240,8 +248,7 @@ qualification gap explicitly; do not publish policy-v0 or close M3 as delivered.
 
 ## Approval
 
-Accepted as a design/component foundation through PR #95, subject to its
-independent exact-head review and green queue landing. No freeze tag or deployment
-is authorized by this acceptance. The later integration owner must record qualified
-native evidence, promotion, rollback and audit proofs and the accepting freeze
-merge before tag publication.
+Design foundation accepted through PR #95; qualified trusted-local freeze through
+PR #549, conditional on independent exact-final-head APPROVE and green merge-queue
+landing. This authorizes no automatic deployment. Tag publication follows verified
+merged CI and main ancestry, never draft-PR acceptance.

@@ -163,7 +163,7 @@ async fn concurrent_policy_replacement_has_one_cas_winner_and_no_revision_reuse(
 }
 
 fn document(target: &str, revision: &str) -> Value {
-    json!({"version":"0.1","status":"DRAFT","coglet":target,"revision":revision,
+    json!({"version":"0.1","status":"FROZEN","coglet":target,"revision":revision,
         "control_role":"application","human_approval":false,
         "gates":[{"kind":"journal_replay","suite":"replay-v1","max_age_ms":100}],
         "probation":{"window_ms":1000,"health_interval_ms":10,"health_timeout_ms":100,

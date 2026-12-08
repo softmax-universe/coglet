@@ -3,7 +3,7 @@ use coglet_hub::kernel::promotion::Policy;
 use serde_json::{Value, json};
 
 fn policy() -> Value {
-    json!({"version":"0.1", "status":"DRAFT", "coglet":format!("coglet:{}", "b".repeat(64)),
+    json!({"version":"0.1", "status":"FROZEN", "coglet":format!("coglet:{}", "b".repeat(64)),
         "revision":"11111111111111111111111111111111", "control_role":"application", "human_approval":false,
         "gates":[{"kind":"journal_replay","suite":"replay-v1","max_age_ms":100}],
         "probation":{"window_ms":1000,"health_interval_ms":10,"health_timeout_ms":100,
@@ -47,6 +47,7 @@ fn policy_rejects_closed_shape_timing_and_lexical_violations() {
         assert!(Policy::parse(&value, "application").is_err(), "zero {path}");
     }
     for (pointer, bad) in [
+        ("/status", json!("DRAFT")),
         ("/kernel_authority", json!(true)),
         ("/probation/future", json!(1)),
         ("/gates/0/extra", json!(1)),

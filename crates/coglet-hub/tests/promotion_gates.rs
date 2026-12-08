@@ -17,7 +17,7 @@ impl GateAuthority for FixtureAuthority {
 fn gate_reports_require_exact_bindings_authentication_and_exclusive_freshness() {
     let revision = "1".repeat(32);
     let policy = Policy::parse(
-        &json!({"version":"0.1","status":"DRAFT",
+        &json!({"version":"0.1","status":"FROZEN",
         "coglet":format!("coglet:{}", "b".repeat(64)), "revision":revision,
         "control_role":"application","human_approval":false,
         "gates":[{"kind":"journal_replay","suite":"replay-v1","max_age_ms":100}],

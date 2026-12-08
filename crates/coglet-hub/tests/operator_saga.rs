@@ -277,6 +277,33 @@ async fn installed_original_clock_boot_change_denies_at_actual_key() {
     }
 }
 
+#[cfg(all(target_os = "linux", feature = "r3-qualification"))]
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+#[ignore = "explicit native tools; joined audit/receipt/CAS qualification"]
+async fn audit_and_receipts_survive_restart_atomically() {
+    for mode in 10..=11 {
+        exercise_lifecycle(None, false, true, None, false, 0, mode).await;
+    }
+}
+
+#[cfg(all(target_os = "linux", feature = "r3-qualification"))]
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+#[ignore = "explicit native tools; joined policy/clock/authority controls"]
+async fn policy_clock_and_authority_fail_closed() {
+    for mode in [2, 3, 4, 6, 8, 9, 12, 13, 14, 15, 16, 17, 18, 19] {
+        exercise_lifecycle(None, false, true, None, false, 0, mode).await;
+    }
+}
+
+#[cfg(all(target_os = "linux", feature = "r3-qualification"))]
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+#[ignore = "explicit native tools; timeout, native counters and current completion"]
+async fn probation_checks_timeout_before_expiry() {
+    for mode in [20, 21, 22, 23, 24, 1] {
+        exercise_lifecycle(None, false, true, None, true, mode, 0).await;
+    }
+}
+
 async fn exercise_lifecycle(
     crash: Option<&'static str>,
     daemon: bool,
@@ -372,7 +399,7 @@ async fn exercise_lifecycle(
             serde_json::from_value({
                 let mut profile =
                     emergency_native::profile(&root.path().join("producer"), uid, &actor, &target);
-                if world.is_some() {
+                if world.is_some() || matches!(approval_control, 10 | 11) {
                     let mut ticketed = profile["principals"][0].clone();
                     ticketed["principal"] = json!("m3-ticket");
                     ticketed["ticket"] = json!("f1".repeat(16));

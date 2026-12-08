@@ -190,7 +190,7 @@ fn refused(result: coglet_hub::Result<Vec<u8>>) {
         assert_eq!(v["ok"], false, "{v}");
     }
 }
-async fn unchanged(
+pub(super) async fn unchanged(
     root: &Path,
     handler: &DeviceHandler,
     reader: &Scope,
@@ -229,8 +229,8 @@ pub async fn exercise(
         None,
         0,
         None,
-        mode <= 7,
-        mode >= 8,
+        matches!(mode, 5 | 7),
+        mode,
     )
     .await;
     prepared.approval_control.mode = mode;
