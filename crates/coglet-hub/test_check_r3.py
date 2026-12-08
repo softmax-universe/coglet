@@ -34,6 +34,10 @@ def synthetic_m3_extras(root):
     audit = [json.dumps(dict(synthetic=True))]
     corpus = dict(records=[dict(status="committed", engine=check.APPROVED_ENGINE, record_hash="a"*64, input_hash="b"*64, output_hash="b"*64, calls=[])])
     snap = dict(audit=[[1]], policy_current=[[1]], policy_revisions=[[1]], promotion_proposals=[], promotion_receipts=[], promotion_signing_reservations=[])
+    signed = dict(base=scope["base"], revision=scope["candidate"], generation=2,
+                  files=[dict(path="bin/step.wasm", bytes="0061736d")], signature="01"*64)
+    patch = check.wire.encode(signed).hex()
+    text = lambda v: {"text": v.encode().hex()}
     proposal: dict = {k: scope[k] for k in ("coglet", "base", "candidate", "policy_revision")}
     proposal.update(op="propose", correlation_id="synthetic", expected_generation=1, gates=[report])
     for mode in check.M3_POLICY_MODES | {10, 11}:
@@ -44,13 +48,19 @@ def synthetic_m3_extras(root):
         prefix = f"audit/mode-{mode}"
         for stage in ("abort", "ignore"): put(f"{prefix}/{stage}.json", snap)
         put(f"{prefix}/proposal.json", proposal)
-        put(f"{prefix}/factory.json", dict(statement=dict(scope=scope, ticket=dict(evidence_ref="factory:synthetic"), proposal_sha256="2"*64, epoch=1, status="done", required=[{}], human_approval=False), signature="01"))
-        put(f"{prefix}/receipts.json", dict(snapshot=snap, proposal=proposal, accepted=dict(ok=True), rejected=dict(expected_generation=2),
+        put(f"{prefix}/factory.json", dict(statement=dict(scope=scope, ticket=dict(evidence_ref="factory:synthetic"), proposal_sha256="2"*64, epoch=1, status="done", required=[{}], human_approval=False), signature="01"*64))
+        admitted = {**snap, "promotion_proposals": [[text("synthetic"), text("proposed")]]}
+        put(f"{prefix}/receipts.json", dict(snapshot=admitted, proposal=proposal, accepted=dict(ok=True), rejected=dict(expected_generation=2),
             admission_audit=dict(phase="admitted", correlation_id="synthetic", evidence_refs=[report["evidence_ref"], "factory:synthetic"])))
         if mode == 10:
             put(f"{prefix}/evaluation.cbor", raw)
-            put(f"{prefix}/applied.json", dict(evaluation=ev, observation=dict(applied=dict(commit=scope["candidate"]), signed=dict(revision=scope["candidate"]), receipt=dict(result=dict(state="applied")), reproduction=dict(native_evaluation=report["evidence_ref"]), patch="01")))
-        else: put(f"{prefix}/cas.json", dict(before=snap, after={**snap, "audit": [[1], [2]]}, winner=dict(revision="3"*32)))
+            put(f"{prefix}/applied.json", dict(evaluation=ev, observation=dict(applied=dict(commit=scope["candidate"]), signed=signed, receipt=dict(result=dict(state="applied")), reproduction=dict(native_evaluation=report["evidence_ref"]), patch=patch)))
+        else:
+            winner = dict(coglet=scope["coglet"], revision="3"*32); raw_winner = check.wire.encode(winner)
+            after = {**admitted, "audit": [[1], [2]], "policy_current": [[text(scope["coglet"]), text(winner["revision"])]],
+                     "policy_revisions": snap["policy_revisions"] + [[text(scope["coglet"]), text(winner["revision"]), {"blob_sha256": hashlib.sha256(raw_winner).hexdigest(), "bytes": len(raw_winner)}, text(scope["policy_revision"])]],
+                     "promotion_proposals": [[text("synthetic"), text("invalidated")]]}
+            put(f"{prefix}/cas.json", dict(before=admitted, after=after, winner=winner))
     for mode in range(12, 20):
         v = dict(original_native_report=report, reply=dict(ok=False, error=dict(code="permission_denied")), proposal=proposal, audit=dict(phase="rejected", before_commit=scope["base"], after_commit=scope["base"]))
         if mode in (12, 13, 14):
@@ -91,7 +101,12 @@ def assert_extra_corruptions(test, root, verify):
         ("policy/mode-19.json", "control_role", "application"),
         ("audit/mode-10/receipts.json", "admission_audit.evidence_refs", []),
         ("audit/mode-10/applied.json", "observation.reproduction.native_evaluation", "wrong"),
+        ("audit/mode-10/applied.json", "observation.patch", "00"),
+        ("audit/mode-10/factory.json", "signature", "00"),
         ("audit/mode-11/cas.json", "after.audit", []),
+        ("audit/mode-11/cas.json", "after.policy_current", [[1]]),
+        ("audit/mode-11/cas.json", "after.policy_revisions", [[1]]),
+        ("audit/mode-11/cas.json", "after.promotion_proposals", [[{"text": "73796e746865746963"}, {"text": "70726f706f736564"}]]),
         ("rollback-22/counter-equality.json", "observation.snapshot.water.failed", "2"),
         ("rollback-22/counter-equality.json", "observation.journals", []),
         ("rollback-23/counter-equality.json", "observation.snapshot.reducer.decision", "Stable"),

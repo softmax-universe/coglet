@@ -195,7 +195,7 @@ def validate_m3_extras(root):
         fields(p, "op coglet base candidate policy_revision correlation_id expected_generation gates")
         assert p["op"] == "propose" and reports[mode] in p["gates"]
         fields(f["statement"], "scope ticket proposal_sha256 epoch status required human_approval")
-        assert f["statement"]["status"] == "done" and bytes.fromhex(f["signature"])
+        assert f["statement"]["status"] == "done" and len(bytes.fromhex(f["signature"])) == 64
         assert f["statement"]["scope"] == load(f"controls/mode-{mode}/evaluated.json")["evaluation"]["scope"]
         snapshot(receipts["snapshot"])
         assert receipts["proposal"] == p and receipts["accepted"]["ok"] is True
@@ -210,12 +210,32 @@ def validate_m3_extras(root):
             fields(o, "applied receipt signed reproduction patch")
             assert o["reproduction"]["native_evaluation"] == reports[mode]["evidence_ref"]
             assert o["applied"]["commit"] == o["signed"]["revision"] == p["candidate"]
-            assert o["receipt"]["result"]["state"] == "applied" and bytes.fromhex(o["patch"])
+            assert o["receipt"]["result"]["state"] == "applied"
+            patch = wire.decode(bytes.fromhex(o["patch"]))
+            fields(patch, "base revision generation files signature")
+            assert set(patch) == {"base", "revision", "generation", "files", "signature"}
+            assert patch == o["signed"]
+            assert patch["base"] == p["base"] and patch["revision"] == p["candidate"]
+            assert type(patch["generation"]) is int and patch["generation"] > 0 and len(bytes.fromhex(patch["signature"])) == 64
+            assert isinstance(patch["files"], list) and patch["files"]
+            assert all(set(x) == {"path", "bytes"} and x["path"] and bytes.fromhex(x["bytes"]) for x in patch["files"])
         else:
             c = load(f"{prefix}/cas.json")
             snapshot(c["before"]); snapshot(c["after"])
             assert c["before"] == receipts["snapshot"] and c["winner"]["revision"] != p["policy_revision"]
             assert len(c["after"]["audit"]) == len(c["before"]["audit"]) + 1
+            def text(value):
+                return {"text": value.encode().hex()}
+            before, after, winner = c["before"], c["after"], c["winner"]
+            assert winner["coglet"] == p["coglet"]
+            assert after["policy_current"] == [[text(p["coglet"]), text(winner["revision"])]]
+            raw = wire.encode(winner)
+            added = [text(p["coglet"]), text(winner["revision"]),
+                     {"blob_sha256": hashlib.sha256(raw).hexdigest(), "bytes": len(raw)}, text(p["policy_revision"])]
+            assert len(after["policy_revisions"]) == len(before["policy_revisions"]) + 1
+            assert added in after["policy_revisions"] and all(row in after["policy_revisions"] for row in before["policy_revisions"])
+            assert before["promotion_proposals"] and all(row[-1] == text("proposed") for row in before["promotion_proposals"])
+            assert after["promotion_proposals"] == [row[:-1] + [text("invalidated")] for row in before["promotion_proposals"]]
     for mode in range(12, 20):
         p = load(f"policy/mode-{mode}.json")
         if mode == 19:

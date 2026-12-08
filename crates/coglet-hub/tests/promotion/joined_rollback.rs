@@ -148,7 +148,13 @@ pub async fn run(
                     let r = &snap["reducer"];
                     let remaining = probation_controls::number(r, "expires_at")
                         .saturating_sub(probation_controls::number(r, "last_now"));
-                    if remaining <= 25 {
+                    // A real authenticated check took 28-40ms in the retained
+                    // missed-window failure, so a 25ms trigger could be skipped.
+                    // Use half the ORIGINAL health timeout as injection lead;
+                    // leave the other half for stop/observation/Store I/O. This
+                    // changes no deadline, sample, counter or failure outcome.
+                    let lead = r["limits"]["health_timeout_ms"].as_u64().unwrap() / 2;
+                    if remaining <= lead {
                         probation_controls::stop(&session, &actor, target).await;
                         tokio::time::sleep(Duration::from_millis(remaining)).await;
                         let decision = kernel.check_promotion_probation(&stable).await.unwrap();
