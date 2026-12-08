@@ -20,6 +20,7 @@ pub mod peering;
 pub mod peering_service;
 pub mod presence;
 pub mod realtime;
+pub mod runtime_entry;
 #[cfg(all(test, unix, feature = "scoped-memory-fixture"))]
 mod scoped_memory;
 pub mod session_inbox;

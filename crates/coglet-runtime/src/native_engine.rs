@@ -201,7 +201,6 @@ impl Engine for NativeEngine {
 }
 
 impl NativeEngine {
-    #[cfg(unix)]
     fn execute_at_entry(
         &mut self,
         _inputs: &Value,
@@ -531,8 +530,11 @@ impl crate::RuntimeService {
         session: &crate::SurfaceSession,
         now: u64,
     ) -> Result<Option<NativeWake>> {
-        let Some((run, config, mut engine, source_pins, authority_until)) = ({
+        let authority = crate::entry_authority::EntryAuthority::capture(service)?;
+        let Some((run, config, mut engine, source_pins, authority_until)) = authority.with(|recheck| {
             let mut locked = service.lock().map_err(|_| "runtime service poisoned")?;
+            authority.check_target(&locked)?;
+            recheck()?;
             locked.check_app_guest_fault()?;
             // Read publication can advance the durable boundary after the
             // socket's arrival sample and before its post-receive pump.
@@ -551,7 +553,7 @@ impl crate::RuntimeService {
                 || locked.state.runtime.unresolved_attempt.is_some()
                 || locked.surface_epoch(session.surface()) != session.grant_epoch()
             {
-                None
+                Ok(None)
             } else {
                 let manifest = &locked.state.runtime.manifest;
                 let authority = match locked.native_execution_grants(now)? {
@@ -619,21 +621,21 @@ impl crate::RuntimeService {
                         .chain(session.native_mcp_approval())
                         .cloned()
                         .collect();
-                    let run = locked.prepare_detached_batch(&context, authority_until.is_none())?;
+                    let run = locked.prepare_detached_batch_current(&context, authority_until.is_none(), recheck)?;
                     #[cfg(unix)]
                     let run = run.map(|mut run| {
                         run.native_mcp = native_mcp;
                         run
                     });
-                    run.map(|run| {
+                    Ok(run.map(|run| {
                         let (config, engine) = locked.native.take().unwrap();
                         (run, config, engine, source_pins, authority_until)
-                    })
+                    }))
                 } else {
-                    None
+                    Ok(None)
                 }
             }
-        }) else {
+        })? else {
             return Ok(None);
         };
         let binding = session.native_entry_binding();
@@ -653,10 +655,12 @@ impl crate::RuntimeService {
                 }
             }
             #[cfg(unix)]
-            let execute_at_entry =
-                (!run.native_mcp.is_empty()).then_some(NativeEngine::execute_at_entry as _);
+            let execute_at_entry = (authority.is_bound() || !run.native_mcp.is_empty())
+                .then_some(NativeEngine::execute_at_entry as _);
             #[cfg(not(unix))]
-            let execute_at_entry = None;
+            let execute_at_entry = authority
+                .is_bound()
+                .then_some(NativeEngine::execute_at_entry as _);
             let result = Self::execute_detached_with_entry(
                 &service,
                 run,
