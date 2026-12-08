@@ -172,6 +172,20 @@ async fn run(mode: &str, seed: u8) {
         .verify_browser_clock_origin(&owner, &pin)
         .await
         .unwrap();
+    // Provision speech authority before starting either source's receive lease.
+    handler
+        .provision_private_owner(
+            &owner,
+            &speech_source,
+            if mode == "owner-open-speech-start" {
+                vec!["speech.start".into(), "speech.work_intent".into()]
+            } else {
+                vec!["speech.work_intent".into()]
+            },
+            Default::default(),
+        )
+        .await
+        .unwrap();
     let (stream, peer) =
         if mode == "owner-provider-swift" {
             let path = std::env::var_os("COGLET_INSTALLED_SWIFT_SOCKET").expect("Swift socket");

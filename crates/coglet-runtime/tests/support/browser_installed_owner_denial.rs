@@ -71,21 +71,6 @@ pub(super) async fn drive_compiled_request(
     let runtime = handler.share_service(owner).unwrap();
     // The exact source is signed in Face's installed config (fixture seed 175).
     let source = format!("surface:{}", key(175, 4).public());
-    let provision = handler.provision_private_owner(
-        owner,
-        &source,
-        if mode == "owner-open-speech-start" {
-            vec!["speech.start".into(), "speech.work_intent".into()]
-        } else {
-            vec!["speech.work_intent".into()]
-        },
-        Default::default(),
-    );
-    if external_browser {
-        maintain_browser(router, provision).await.unwrap();
-    } else {
-        provision.await.unwrap();
-    }
     let mut speech = SurfaceSession::with_service(
         SurfaceBinding::new(source.clone(), vec![owner.into()]).unwrap(),
         runtime.clone(),
@@ -435,19 +420,6 @@ fn original_open_waiting(peer: &std::os::unix::net::UnixStream) -> bool {
         remaining = &remaining[4 + len..];
     }
     false
-}
-
-async fn maintain_browser<F: std::future::Future>(
-    router: &mut coglet_hub::browser_installed_router::BrowserInstalledRouter,
-    future: F,
-) -> F::Output {
-    tokio::pin!(future);
-    loop {
-        tokio::select! {
-            output = &mut future => return output,
-            _ = tokio::time::sleep(Duration::from_millis(10)) => { router.poll().expect("original browser health during fixture setup"); }
-        }
-    }
 }
 
 fn decode_provider_frames(mut wire: &[u8]) -> String {

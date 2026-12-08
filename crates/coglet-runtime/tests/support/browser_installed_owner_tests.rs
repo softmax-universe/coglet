@@ -183,17 +183,31 @@ pub(super) async fn run_owner(
     let store_path = env.root.join("authority.sqlite");
     let origin_witness = witness(env, owner);
     let executor_witness = witness(env, &binding.browser_executor);
-    let result = coglet_hub::browser_installed_owner::open(
+    let household = "1".repeat(32);
+    let opening = coglet_hub::browser_installed_owner::open(
         Store::open(&store_path).unwrap(),
         handler,
-        &"1".repeat(32),
+        &household,
         binding,
         browser,
         origin_witness,
         executor_witness,
         Duration::from_secs(30),
-    )
-    .await;
+    );
+    tokio::pin!(opening);
+    let result = loop {
+        tokio::select! {
+            result = &mut opening => break result,
+            _ = tokio::time::sleep(Duration::from_millis(100)), if mode != "owner-provider-swift" => {
+                // This same raw fixture peer must send real health during async
+                // signed authentication, just as the independent Swift SDK does.
+                let health = coglet_runtime::cbor(&json!({"type":"health","body":{
+                    "state":"ready","clock":now(),"pending":0,"correlation_id":"f".repeat(32)}})).unwrap();
+                peer.write_all(&(health.len() as u32).to_be_bytes()).unwrap();
+                peer.write_all(&health).unwrap();
+            }
+        }
+    };
     if mode == "owner-no-keep" {
         assert!(
             result.is_err(),
