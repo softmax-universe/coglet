@@ -5,6 +5,9 @@ use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 use std::collections::{BTreeMap, BTreeSet, VecDeque};
 
+#[cfg(feature = "device")]
+type WorkExposure<'a> = dyn FnMut(&dyn Fn() -> Result<()>) -> Result<()> + 'a;
+
 #[path = "surface_authority.rs"]
 mod authority;
 #[path = "surface_reads.rs"]
@@ -634,7 +637,7 @@ impl SurfaceSession {
     pub(crate) fn publish_work_action(
         &self,
         raw: &[u8],
-        send: &mut dyn FnMut(&dyn Fn() -> Result<()>) -> Result<()>,
+        send: &mut WorkExposure<'_>,
     ) -> Result<bool> {
         let Some(service) = &self.service else {
             return Ok(false);
@@ -670,7 +673,7 @@ impl SurfaceSession {
     pub(crate) fn publish_work_copy(
         &self,
         raw: &[u8],
-        copy: &mut dyn FnMut(&dyn Fn() -> Result<()>) -> Result<()>,
+        copy: &mut WorkExposure<'_>,
     ) -> Result<bool> {
         self.publish_work_action(raw, &mut |check| match &self.gate {
             Some(gate) => gate.publish(|| copy(check))?,
