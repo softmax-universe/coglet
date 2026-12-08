@@ -432,7 +432,7 @@ async fn run(mode: &str, seed: u8) {
             ],
         )
     };
-    let origin_router = session_with_grants(
+    let mut origin_router = session_with_grants(
         origin.clone(),
         &source,
         &owner,
@@ -440,7 +440,7 @@ async fn run(mode: &str, seed: u8) {
         &["intent.report", "intent.request", "intent.cancel"],
         &["intent.report", "intent.request", "intent.cancel"],
     );
-    let router = session_with_grants(
+    let mut router = session_with_grants(
         consumer.clone(),
         &source,
         &executor,
@@ -448,7 +448,7 @@ async fn run(mode: &str, seed: u8) {
         &["intent.assign", "intent.complete"],
         &["intent.assign", "intent.complete"],
     );
-    let browser = session_with_grants(
+    let mut browser = session_with_grants(
         consumer.clone(),
         &adapter_source,
         &executor,
@@ -472,16 +472,16 @@ async fn run(mode: &str, seed: u8) {
             peer,
             origin.clone(),
             speech,
-            &|control, call| {
+            &mut |control, call| {
                 installed_host::complete_control(
                     mode,
                     control,
                     call,
                     &origin,
                     &consumer,
-                    &origin_router,
-                    &router,
-                    &browser,
+                    &mut origin_router,
+                    &mut router,
+                    &mut browser,
                     &registration,
                     &face_code,
                     &face_manifest,

@@ -9,9 +9,9 @@ pub(crate) fn complete_control(
     call: &str,
     origin: &Arc<Mutex<RuntimeService>>,
     consumer: &Arc<Mutex<RuntimeService>>,
-    origin_router: &SurfaceSession,
-    router: &SurfaceSession,
-    browser: &SurfaceSession,
+    origin_router: &mut SurfaceSession,
+    router: &mut SurfaceSession,
+    browser: &mut SurfaceSession,
     registration: &BrowserRegistration,
     face_code: &[u8],
     face_manifest: &Value,
@@ -32,6 +32,9 @@ pub(crate) fn complete_control(
         );
         assert_eq!(request["args"]["call"], call);
         let now = s.supervised_clock_mapping().unwrap().0;
+        drop(s);
+        health(origin_router, now);
+        let mut s = origin.lock().unwrap();
         s.prepare_dispatch(origin_router, request["id"].as_str().unwrap(), now)
             .unwrap();
         request
@@ -59,6 +62,10 @@ pub(crate) fn complete_control(
             "browser.open",
         );
         let now = s.supervised_clock_mapping().unwrap().0;
+        drop(s);
+        health(router, now);
+        health(browser, now);
+        let mut s = consumer.lock().unwrap();
         local_dispatch(&mut s, registration, router, browser, id, &opened, now);
         receipt_outcome(
             &mut s,
@@ -74,6 +81,10 @@ pub(crate) fn complete_control(
             "browser.keep",
         );
         let now = s.supervised_clock_mapping().unwrap().0;
+        drop(s);
+        health(router, now);
+        health(browser, now);
+        let mut s = consumer.lock().unwrap();
         local_dispatch(&mut s, registration, router, browser, id, &kept, now);
         receipt_outcome(&mut s, browser, &kept, 2, json!({}), now + 1);
         let now = s.supervised_clock_mapping().unwrap().0;
@@ -82,12 +93,17 @@ pub(crate) fn complete_control(
             "intent.complete",
         );
         let now = s.supervised_clock_mapping().unwrap().0;
+        drop(s);
+        health(router, now);
+        health(browser, now);
+        let mut s = consumer.lock().unwrap();
         local_dispatch(&mut s, registration, router, browser, id, &complete, now);
         complete["args"].clone()
     };
     {
+        let now = origin.lock().unwrap().supervised_clock_mapping().unwrap().0;
+        health(origin_router, now);
         let mut s = origin.lock().unwrap();
-        let now = s.supervised_clock_mapping().unwrap().0;
         let event = json!({"source":origin_router.surface(),"kind":"intent.report","seq":1,"logical_time":207,"correlation_id":request_action["correlation_id"],"payload":report});
         s.admit_browser_report(origin_router, &event, now).unwrap();
         let now = s.supervised_clock_mapping().unwrap().0;
@@ -119,6 +135,9 @@ pub(crate) fn complete_control(
             if mode != "control-terminal" {
                 if mode.ends_with("partial") {
                     assert!(matches!(poll(&mut publication, &mut cx)?, Poll::Pending));
+                    assert!(publication.test_ciphertext_written() > 0);
+                } else {
+                    assert_eq!(publication.test_ciphertext_written(), 0);
                 }
                 origin
                     .lock()
@@ -146,4 +165,14 @@ pub(crate) fn complete_control(
             Ok(((), Some(publication.into_terminal_receipt()?)))
         })
         .unwrap();
+}
+
+fn health(session: &mut SurfaceSession, now: u64) {
+    send(
+        session,
+        "health",
+        json!({"state":"ready","clock":now,"pending":0,"correlation_id":"f".repeat(32)}),
+        now,
+    );
+    while session.pop().is_some() {}
 }

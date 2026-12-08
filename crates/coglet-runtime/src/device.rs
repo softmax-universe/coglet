@@ -582,9 +582,18 @@ impl DeviceHandler {
                 return Err("invalid embedded fixture binding/grant".into());
             }
         }
-        Self::new_with_validated_adapters(
+        let handler = Self::new_with_validated_adapters(
             config, authority, validator, clock, bindings, None, false,
-        )
+        )?;
+        // Reserve the fixture-owned adapters before signed install can launch a
+        // socket pump. The embedded SurfaceSessions below are their sole owners.
+        handler
+            .inner
+            .adapter_started
+            .lock()
+            .map_err(|_| "fixture lock")?
+            .extend(handler.inner.adapters.keys().cloned());
+        Ok(handler)
     }
 
     #[allow(clippy::too_many_arguments)]

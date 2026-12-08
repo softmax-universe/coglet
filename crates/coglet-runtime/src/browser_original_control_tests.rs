@@ -77,7 +77,7 @@ pub(super) fn run_control(
     peer: crate::execution::browser_provider_native::fixture::Peer,
     origin: Arc<Mutex<RuntimeService>>,
     speech: SurfaceSession,
-    completion: &dyn Fn(&NativeBrowserOriginalControlPeer, &str),
+    completion: &mut dyn FnMut(&NativeBrowserOriginalControlPeer, &str),
 ) {
     if mode == "control-terminal-partial" {
         connection.test_limit_write(1);

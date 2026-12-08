@@ -410,6 +410,10 @@ pub struct InstalledBrowserPublication<'a> {
     writer: NativeBrowserProviderWriter<'a>,
 }
 impl InstalledBrowserPublication<'_> {
+    #[cfg(test)]
+    pub(crate) fn test_ciphertext_written(&self) -> usize {
+        self.writer.test_ciphertext_written()
+    }
     /// Consume only completed original final-writer custody, never reservation
     /// or send-only acknowledgement. This token is local and non-constructible.
     pub fn into_terminal_receipt(self) -> Result<crate::NativeBrowserTerminalReceipt> {
