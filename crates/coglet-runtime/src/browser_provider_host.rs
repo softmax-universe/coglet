@@ -232,6 +232,15 @@ impl InstalledBrowserProvider {
         Ok(&c.proof.as_ref().ok_or("unavailable")?.identity.destination)
     }
 
+    /// Metadata-only readiness for the original call. Does not reserve a result,
+    /// disclose its payload, acknowledge delivery or grant provider permission.
+    pub fn terminal_pending(&self, call: &str) -> Result<bool> {
+        let c = Call::current(self.calls.get(call))?;
+        let service = Self::service(&self.handler, &self.owner)?;
+        let service = service.lock().map_err(|_| "unavailable")?;
+        Ok(c.terminal_action(&service)?.is_some())
+    }
+
     /// Reserve ONLY the actual compiled Face's original pending terminal. The
     /// result/report checks and independent disclosure remain in RuntimeService;
     /// this owner accepts no result payload and does not create a success.

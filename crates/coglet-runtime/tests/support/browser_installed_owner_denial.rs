@@ -328,10 +328,22 @@ pub(super) async fn drive_compiled_request(
                 "kind":"speech.start", "seq":2, "logical_time":now(), "correlation_id":"a".repeat(32),
                 "payload":{"utterance":"4".repeat(32),"position_ms":0}}),
             );
-            // The finite owner needs to reach the actual compiled cancel action,
-            // not a fixed count standing in for its admission.
-            for _ in 0..6 {
+            // Wait for actual durable ordinary cancellation, not a number of
+            // polls that assumes native execution is synchronous.
+            let db = rusqlite::Connection::open(env.root.join("authority.sqlite")).unwrap();
+            let deadline = std::time::Instant::now() + Duration::from_secs(5);
+            loop {
+                speech_health(&mut speech, &runtime);
                 router.poll().unwrap();
+                let cancelled: i64 = db.query_row("SELECT COUNT(*) FROM work_adapter_actions WHERE capability='intent.cancel' AND accepted=1", [], |r| r.get(0)).unwrap();
+                if cancelled == 1 {
+                    break;
+                }
+                assert!(
+                    std::time::Instant::now() < deadline,
+                    "ordinary cancel after publication fence"
+                );
+                tokio::time::sleep(Duration::from_millis(1)).await;
             }
         }
         let executor = handler
@@ -382,14 +394,31 @@ pub(super) async fn drive_compiled_request(
         "completion requires both retained authentic browser outcomes"
     );
     if let Some((mut host, work, provider_peer)) = provider_fixture {
+        let deadline = std::time::Instant::now() + Duration::from_secs(5);
+        while !host.terminal_pending(&work.call).unwrap() {
+            speech_health(&mut speech, &runtime);
+            router.poll().unwrap();
+            assert!(
+                std::time::Instant::now() < deadline,
+                "compiled original provider terminal"
+            );
+            tokio::time::sleep(Duration::from_millis(1)).await;
+        }
         speech_health(&mut speech, &runtime);
         // Distinct explicit TEST-only disclosure decision, made only after the
         // ordinary compiled report; execution consent alone still denies export.
         assert!(host.prepare_terminal(&work.call, &speech).is_err());
         if mode == "owner-provider-denied" {
             host.refuse_denied_terminal(&work.call, &speech).unwrap();
-            for _ in 0..6 {
+            let deadline = std::time::Instant::now() + Duration::from_secs(5);
+            while !host.terminal_pending(&work.call).unwrap() {
+                speech_health(&mut speech, &runtime);
                 router.poll().unwrap();
+                assert!(
+                    std::time::Instant::now() < deadline,
+                    "compiled disclosure-denied terminal"
+                );
+                tokio::time::sleep(Duration::from_millis(1)).await;
             }
             speech_health(&mut speech, &runtime);
         } else {
