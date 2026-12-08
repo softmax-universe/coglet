@@ -53,7 +53,8 @@ BUILD_TESTS = {
 }
 RUNTIME_TESTS = {"published_r3_runtime_journal_fs_trap_payload_chain"}
 INSTALLED_TESTS = {"installed_r3_uses_authenticated_operator_and_exact_native_evaluation",
-                   "installed_operator_approval_revocation_and_preissued_deadline_controls"}
+                   "installed_operator_approval_revocation_and_preissued_deadline_controls",
+                   "installed_original_clock_boot_change_denies_at_actual_key"}
 M3_TESTS = {"gridbot": "gridbot_candidate_promotes_after_native_evaluation",
             "cartpole": "cartpole_candidate_rejects_failed_evaluation"}
 M3_ROLLBACK_TESTS = {"rollback_restores_last_known_good_with_new_generation"}

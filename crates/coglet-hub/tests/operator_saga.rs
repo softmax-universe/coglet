@@ -269,6 +269,14 @@ async fn rollback_restores_last_known_good_with_new_generation() {
     }
 }
 
+#[cfg(all(target_os = "linux", feature = "r3-qualification"))]
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn installed_original_clock_boot_change_denies_at_actual_key() {
+    for mode in 8..=9 {
+        exercise_lifecycle(None, false, true, None, false, 0, mode).await;
+    }
+}
+
 async fn exercise_lifecycle(
     crash: Option<&'static str>,
     daemon: bool,

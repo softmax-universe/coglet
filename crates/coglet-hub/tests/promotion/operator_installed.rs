@@ -3,7 +3,7 @@
 //! Dev-only provisioning evidence; not hosted qualification or daemon restart.
 use coglet_hub::{
     Kernel, Store,
-    build::operator::{AuthorityEpoch, Operator, OperatorPin},
+    build::operator::{AuthorityEpoch, Operator, OperatorPin, OriginalClockSource},
     build::{BuildRequest, Builder, Candidate, Delegation, Profile, R3Profile, SignRequest},
     kernel::{
         promotion::{
@@ -39,6 +39,7 @@ mod world_native;
 // or proof that probation has established LKG. Used by lifecycle seam controls.
 #[allow(dead_code)]
 pub struct HeldOperator {
+    clock_source: Option<Arc<OriginalClockSource>>,
     pub operator: Operator,
     pub restore: coglet_hub::build::operator::RetainedRestoreAuthority,
     pub peer: tokio::net::UnixStream,
@@ -138,6 +139,7 @@ pub async fn exercise_lost_ack(
 // No receiver owner or forward admission is retained across cold retirement.
 #[allow(dead_code)]
 pub struct PreparedInstalled {
+    clock_source: Option<Arc<OriginalClockSource>>,
     operator: Operator,
     authority: coglet_hub::build::operator::OperatorAuthority,
     restore: Option<coglet_hub::build::operator::RetainedRestoreAuthority>,
@@ -185,6 +187,8 @@ pub async fn prepare_joined(
         None,
         mode,
         Some(previous),
+        false,
+        false,
     )
     .await
 }
@@ -223,6 +227,7 @@ async fn exercise_control(
 ) -> Option<HeldOperator> {
     let prepared = prepare_control(
         k, root, fixture, uid, handler, executor, session, lost_ack, world, joined, previous,
+        false, false,
     )
     .await;
     activate_control(
@@ -243,6 +248,8 @@ async fn prepare_control(
     world: Option<&str>,
     joined: u8,
     previous: Option<&HeldOperator>,
+    synthetic_clock: bool,
+    boot_control: bool,
 ) -> PreparedInstalled {
     let recipe = &executor.recipes[0];
     let target = &recipe.target.coglet;
@@ -411,35 +418,89 @@ async fn prepare_control(
     });
     let mut store = Store::open(root.join("kernel.db")).unwrap();
     let epoch = Arc::new(AuthorityEpoch::open(&mut store, "optimizer").unwrap());
-    let start = std::time::Instant::now();
-    let world_clock = world.is_some() || joined != 0;
     let approval_control = approval_controls::Control::new(epoch.clone());
+    let clock_source = if synthetic_clock {
+        None
+    } else {
+        Some(
+            previous
+                .and_then(|p| p.clock_source.clone())
+                .unwrap_or_else(|| {
+                    let source = if boot_control {
+                        #[cfg(not(feature = "r3-qualification"))]
+                        {
+                            Err(coglet_hub::Error::Denied)
+                        }
+                        #[cfg(feature = "r3-qualification")]
+                        {
+                            let changed = approval_control.boot_changed.clone();
+                            OriginalClockSource::qualification_sample(
+                                &mut store,
+                                epoch.clone(),
+                                Arc::new(move || {
+                                    let (boot, micros) = coglet_runtime::supervisor_clock_sample()
+                                        .map_err(|_| coglet_hub::Error::Denied)?;
+                                    Ok((
+                                        if changed.load(Ordering::SeqCst) {
+                                            "changed-supervisor-boot".into()
+                                        } else {
+                                            boot
+                                        },
+                                        micros / 1000,
+                                    ))
+                                }),
+                            )
+                        }
+                    } else {
+                        OriginalClockSource::open(&mut store, epoch.clone())
+                    };
+                    Arc::new(source.unwrap())
+                }),
+        )
+    };
+    let deadline = clock_source
+        .as_ref()
+        .map_or(1000, |s| s.now_ms().unwrap() + 60_000);
     // Compile while the exact candidate source is still present; preparation
     // restores the base source before the cold receiver is activated.
     let spare_candidate =
         (world.is_none() && joined == 0).then(|| builder.compile(request).unwrap());
     let approval_clock = approval_control.clock.clone();
-    let operator = Operator::new(
-        OperatorPin {
-            uid,
-            actor: actor.clone(),
+    let pin = OperatorPin {
+        uid,
+        actor: actor.clone(),
+        scope: scope.clone(),
+        state_preservation: Some(coglet_hub::build::operator::PrivateStateReview {
             scope: scope.clone(),
-            state_preservation: Some(coglet_hub::build::operator::PrivateStateReview {
-                scope: scope.clone(), evidence_ref: "review:fixture-stateless".into(),
-                decision: coglet_hub::build::operator::PrivateStateDecision::PreserveSurvivingStateWithoutUndo,
-            }),
-            replay: world_suite.as_ref().map_or_else(|| suite.pin().unwrap(), |s| s.pin().unwrap()),
-            ticket: ticket.clone(),
-            epoch: 1,
-            expires_at_ms: if world_clock { 60_100 } else { 1000 },
-        },
-        SigningKey::from_bytes(&[67; 32]).verifying_key(),
-        epoch,
-        Arc::new(move || Ok(100 + if world_clock { u64::try_from(start.elapsed().as_millis()).map_err(|_| coglet_hub::Error::Denied)? } else { approval_clock.load(Ordering::SeqCst) - 100 })),
-    )
-    .unwrap().with_approval_issuer(coglet_hub::build::operator::ApprovalPin {
+            evidence_ref: "review:fixture-stateless".into(),
+            decision:
+                coglet_hub::build::operator::PrivateStateDecision::PreserveSurvivingStateWithoutUndo,
+        }),
+        replay: world_suite
+            .as_ref()
+            .map_or_else(|| suite.pin().unwrap(), |s| s.pin().unwrap()),
+        ticket: ticket.clone(),
+        epoch: 1,
+        expires_at_ms: deadline,
+    };
+    let factory = SigningKey::from_bytes(&[67; 32]).verifying_key();
+    let operator = if let Some(source) = &clock_source {
+        Operator::with_supervisor_clock(pin, factory, epoch, source)
+    } else {
+        // Explicit synthetic approval-expiry controls only; production joins
+        // retain the original boot-aware source across cold receivers.
+        Operator::new(
+            pin,
+            factory,
+            epoch,
+            Arc::new(move || Ok(approval_clock.load(Ordering::SeqCst))),
+        )
+    }
+    .unwrap()
+    .with_approval_issuer(coglet_hub::build::operator::ApprovalPin {
         issuer: SigningKey::from_bytes(&[68; 32]).verifying_key(),
-    }).unwrap();
+    })
+    .unwrap();
     let (peer, _remote) = tokio::net::UnixStream::pair().unwrap();
     let authority = if let Some(suite) = world_suite {
         let pending = operator
@@ -519,7 +580,7 @@ async fn prepare_control(
             state_preservation: Some(coglet_hub::build::operator::PrivateStateReview {
                 scope: reverse_scope, evidence_ref: "review:reverse-fixture-stateless".into(),
                 decision: coglet_hub::build::operator::PrivateStateDecision::PreserveSurvivingStateWithoutUndo,
-            }), epoch: 1, expires_at_ms: if world_clock { 60_100 } else { 1000 },
+            }), epoch: 1, expires_at_ms: deadline,
         }, rebuilt).unwrap();
         (Some(restore), files)
     };
@@ -535,6 +596,7 @@ async fn prepare_control(
         );
     }
     PreparedInstalled {
+        clock_source,
         operator,
         authority,
         candidate,
@@ -574,6 +636,7 @@ async fn activate_control(
     prepared: PreparedInstalled,
 ) -> Option<HeldOperator> {
     let PreparedInstalled {
+        clock_source,
         operator,
         mut authority,
         candidate,
@@ -639,7 +702,7 @@ async fn activate_control(
     let mut policy = json!({"version":"0.1","status":"DRAFT","coglet":target,"revision":revision,"control_role":"application","human_approval":world.is_none() && joined == 0,
         "gates":[{"kind":"journal_replay","suite":"native-replay-v1","max_age_ms":100}],
         "probation":{"window_ms":1000,"health_interval_ms":10,"health_timeout_ms":100,"max_consecutive_failures":2,"max_step_failures":3,"max_budget_violations":1}});
-    if joined != 0 {
+    if joined != 0 || clock_source.is_some() {
         // Pin the native proof's gate freshness before proposal; never amend it
         // during cold recovery. Health's original 100ms timeout stays unchanged.
         policy["gates"][0]["max_age_ms"] = json!(10000);
@@ -672,11 +735,9 @@ async fn activate_control(
     let spare = spare_candidate.map(|candidate| authority.qualify_installed(candidate).unwrap());
     if world.is_none() && joined == 0 && approval_control.mode != 1 {
         proposal["approval_ref"] = json!("human:installed-native");
-        let expiry = if world.is_some() || joined != 0 {
-            60_000
-        } else {
-            900
-        };
+        let expiry = clock_source
+            .as_ref()
+            .map_or(900, |s| s.now_ms().unwrap() + 30_000);
         let decision = authority.approval_challenge(&proposal, expiry).unwrap();
         let certificate = coglet_hub::build::operator::sign_approval(
             &SigningKey::from_bytes(&[68; 32]),
@@ -1018,6 +1079,7 @@ async fn activate_control(
         return None;
     }
     Some(HeldOperator {
+        clock_source,
         operator,
         restore: restore.unwrap(),
         peer,
@@ -1177,6 +1239,12 @@ impl PromotionBoundary for InstalledBoundary {
                         let error = db.execute_batch("BEGIN IMMEDIATE").unwrap_err();
                         assert!(matches!(error, rusqlite::Error::SqliteFailure(ref e, _) if e.code == rusqlite::ErrorCode::DatabaseBusy), "actual-key check must own the sole Store writer: {error}");
                         self.approval_control.clock.store(900, Ordering::SeqCst);
+                    }
+                    if self.approval_control.mode == 9 && ticks.fetch_add(1, Ordering::SeqCst) == 6 {
+                        let db = rusqlite::Connection::open(self.root.join("kernel.db")).unwrap();
+                        db.busy_timeout(std::time::Duration::ZERO).unwrap();
+                        assert!(db.execute_batch("BEGIN IMMEDIATE").is_err(), "actual-key sole writer");
+                        self.approval_control.boot_changed.store(true, Ordering::SeqCst);
                     }
                     Some(super::NOW)
                 },

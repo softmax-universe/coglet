@@ -8,6 +8,7 @@ use std::sync::atomic::AtomicU64;
 
 #[derive(Clone)]
 pub(super) struct Control {
+    pub boot_changed: Arc<std::sync::atomic::AtomicBool>,
     pub mode: u8,
     pub clock: Arc<AtomicU64>,
     epoch: Arc<AuthorityEpoch>,
@@ -15,6 +16,7 @@ pub(super) struct Control {
 impl Control {
     pub fn new(epoch: Arc<AuthorityEpoch>) -> Self {
         Self {
+            boot_changed: Arc::new(std::sync::atomic::AtomicBool::new(false)),
             mode: 0,
             clock: Arc::new(AtomicU64::new(100)),
             epoch,
@@ -97,11 +99,14 @@ impl Control {
         session: &coglet_proto::transport::Session,
         signer: Arc<InstalledBoundary>,
     ) -> bool {
-        if !(4..=7).contains(&self.mode) {
+        if !(4..=9).contains(&self.mode) {
             return false;
         }
         if self.mode == 4 {
             self.revoke(k).await;
+        }
+        if self.mode == 8 {
+            self.boot_changed.store(true, Ordering::SeqCst);
         }
         if self.mode == 5 {
             self.clock.store(900, Ordering::SeqCst);
@@ -146,7 +151,13 @@ impl Control {
                 "actual-key barrier reached"
             );
         }
-        let expected = usize::from(self.mode >= 6);
+        if self.mode == 9 {
+            assert!(
+                self.boot_changed.load(Ordering::SeqCst),
+                "actual-key boot barrier reached"
+            );
+        }
+        let expected = usize::from(matches!(self.mode, 6 | 7 | 9));
         assert_eq!(
             signer.calls.load(Ordering::SeqCst),
             expected,
@@ -207,7 +218,19 @@ pub async fn exercise(
     mode: u8,
 ) {
     let mut prepared = prepare_control(
-        k, root, fixture, uid, handler, executor, session, false, None, 0, None,
+        k,
+        root,
+        fixture,
+        uid,
+        handler,
+        executor,
+        session,
+        false,
+        None,
+        0,
+        None,
+        mode <= 7,
+        mode >= 8,
     )
     .await;
     prepared.approval_control.mode = mode;

@@ -200,13 +200,19 @@ pub async fn run(
     .unwrap();
     let shared = cold.share_service(target).unwrap();
     // Compile/prepare before the one probation begin, never inside its health window.
-    assert!(matches!(
-        kernel
-            .begin_promotion_probation(&failed, second.authority.clone())
-            .await
-            .unwrap(),
-        SupervisionDecision::Observing
-    ));
+    let began = kernel
+        .begin_promotion_probation(&failed, second.authority.clone())
+        .await
+        .unwrap();
+    if !matches!(began, SupervisionDecision::Observing) {
+        retain(
+            root,
+            mode,
+            "successor-begin-refusal",
+            &json!({"decision":format!("{began:?}")}),
+        );
+        panic!("original successor probation begin refused: {began:?}");
+    }
     let journal = {
         let mut service = shared.lock().unwrap();
         let now = service.supervised_now().unwrap();

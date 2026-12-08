@@ -112,6 +112,22 @@ fn sample_and_commit(
     db: &mut Connection,
     sample: impl FnOnce() -> Result<(String, u64)>,
 ) -> Result<SupervisorTime> {
+    sample_with_custody(db, sample, false)
+}
+
+#[cfg(feature = "optimizer-operator")]
+pub(crate) fn acquire_source(
+    db: &mut Connection,
+    sample: impl FnOnce() -> Result<(String, u64)>,
+) -> Result<SupervisorTime> {
+    sample_with_custody(db, sample, true)
+}
+
+fn sample_with_custody(
+    db: &mut Connection,
+    sample: impl FnOnce() -> Result<(String, u64)>,
+    retain_pending: bool,
+) -> Result<SupervisorTime> {
     begin_check(db)?;
     let tx = db.transaction_with_behavior(TransactionBehavior::Immediate)?;
     let retained: Option<(String,String,String,bool)> = tx.query_row(
@@ -179,8 +195,8 @@ fn sample_and_commit(
         "continuous_ms":ms,"previous_ms":high,"initial":retained.is_none()}),
     )?;
     tx.execute(
-        "UPDATE promotion_clock_check SET pending=0 WHERE singleton=1",
-        [],
+        "UPDATE promotion_clock_check SET pending=?1 WHERE singleton=1",
+        [retain_pending],
     )?;
     tx.commit()?;
     Ok(SupervisorTime {
