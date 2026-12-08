@@ -13,6 +13,13 @@ by the compatibility alias table in `spec/hub-protocol.md`. This sweep does not
 remove or extend that window. Core alias-window tests remain separate from the
 canonical conformance cases.
 
+Audit note (2026-12-08): the newer `conformance/hub2/` compatibility
+cases deliberately send legacy aliases at the trusted-clock cutoff and removed
+Git methods to prove refusal. The private-observation suite also exercises a
+legacy read alias under owner authority. These are negative/compatibility
+controls, not management clients or restored Git support; retain them through
+the dated alias window. Historical archives and signed evidence remain immutable.
+
 The retired Git transfer/export cases now live byte-for-byte under
 `archive/hub0/conformance/`, outside suite discovery. They are historical inputs,
 not current wire methods, executable current-suite cases, or compatibility aliases.
