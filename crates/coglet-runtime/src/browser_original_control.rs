@@ -217,6 +217,12 @@ pub struct NativeBrowserOriginalControlPeer {
     handed_off: bool,
 }
 impl NativeBrowserOriginalControlPeer {
+    /// Synchronous host lifecycle fence, before actuator/SDK teardown. No flush,
+    /// reconnection or terminal settlement. Repeated fences are harmless.
+    pub fn fence(&self) {
+        self.state.lock().unwrap_or_else(|p| p.into_inner()).fence();
+    }
+
     pub fn new(provider: InstalledBrowserProvider, speech: SurfaceSession) -> Result<Self> {
         let state = State {
             provider,

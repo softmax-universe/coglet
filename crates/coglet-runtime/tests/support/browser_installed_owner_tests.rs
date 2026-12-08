@@ -6,6 +6,8 @@ use super::*;
 mod denial;
 #[path = "browser_installed_provider_peer.rs"]
 mod provider_peer;
+#[path = "browser_installed_supervisor.rs"]
+mod supervisor;
 use coglet_hub::{Store, memory_boundary::Witness};
 use std::io::{Read, Write};
 
@@ -36,6 +38,7 @@ owner_cases! {
     installed_router_swift_typed_browser_and_original_provider => ("owner-provider-swift", 175),
     installed_router_surface02_constructs => ("owner-surface02", 175),
     installed_router_resumes_original_wouldblock_cursor => ("owner-cursor", 175),
+    installed_supervisor_original_peer_startup_and_fence => ("owner-supervisor", 175),
 }
 
 fn witness(env: &Env, target: &str) -> Witness {
@@ -86,8 +89,7 @@ pub(super) async fn run_owner(
     // OpenSSL/key generation and the loopback TLS handshake block. Prepare the
     // provider fixture before negotiating either browser or speech health;
     // otherwise setup alone can consume their unchanged 3s receive leases.
-    let provider_fixture = mode
-        .starts_with("owner-provider")
+    let provider_fixture = (mode.starts_with("owner-provider") || mode == "owner-supervisor")
         .then(|| provider_peer::pair_with_ingress_wait("openai", Duration::from_secs(60)));
     let runtime = handler.share_service(&binding.browser_executor).unwrap();
     let now = || {
@@ -191,6 +193,20 @@ pub(super) async fn run_owner(
     let origin_witness = witness(env, owner);
     let executor_witness = witness(env, &binding.browser_executor);
     let household = "1".repeat(32);
+    if mode == "owner-supervisor" {
+        supervisor::run(
+            env,
+            handler,
+            owner,
+            binding,
+            browser,
+            &mut peer,
+            provider_fixture.unwrap(),
+        )
+        .await;
+        drop(pressure);
+        return;
+    }
     let opening = coglet_hub::browser_installed_owner::open(
         Store::open(&store_path).unwrap(),
         handler,

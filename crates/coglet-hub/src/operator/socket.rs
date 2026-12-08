@@ -80,6 +80,8 @@ struct LockedState {
     _file: fs::File,
     root: PathBuf,
     bound: AtomicBool,
+    #[cfg(feature = "browser-provider-native")]
+    browser_bound: AtomicBool,
 }
 impl StateLock {
     pub fn acquire(root: &Path) -> io::Result<Self> {
@@ -112,7 +114,38 @@ impl StateLock {
             _file: file,
             root: root.to_path_buf(),
             bound: AtomicBool::new(false),
+            #[cfg(feature = "browser-provider-native")]
+            browser_bound: AtomicBool::new(false),
         })))
+    }
+
+    #[cfg(feature = "browser-provider-native")]
+    pub(crate) fn claim_browser(&self, database: &Path) -> io::Result<BrowserLease> {
+        // Reuse the hub's actual process lock, plus a same-process one-owner bit.
+        // A cloned StateLock is not permission to recover a still-live owner.
+        let database = database.canonicalize()?;
+        if database.parent() != Some(self.0.root.canonicalize()?.as_path()) {
+            return Err(denied());
+        }
+        let meta = fs::symlink_metadata(&database)?;
+        if !meta.is_file() || meta.nlink() != 1 {
+            return Err(denied());
+        }
+        self.0
+            .browser_bound
+            .compare_exchange(false, true, Ordering::AcqRel, Ordering::Acquire)
+            .map_err(|_| {
+                io::Error::new(io::ErrorKind::AlreadyExists, "browser owner already live")
+            })?;
+        Ok(BrowserLease(self.clone()))
+    }
+}
+#[cfg(feature = "browser-provider-native")]
+pub(crate) struct BrowserLease(StateLock);
+#[cfg(feature = "browser-provider-native")]
+impl Drop for BrowserLease {
+    fn drop(&mut self) {
+        self.0.0.browser_bound.store(false, Ordering::Release);
     }
 }
 struct BindLease(StateLock);
