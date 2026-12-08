@@ -52,7 +52,7 @@ pub use browser::BrowserRequestPin;
 pub(crate) use browser::validate_peering_intent;
 pub use catalog::WorkCatalogBinding;
 mod memory_executor;
-mod retirement;
+pub(crate) mod retirement;
 pub use adapter::{
     ActOutcome, ActionRecord, AdapterEpoch, AdapterNow, MAX_ACTION_AHEAD_US, MAX_ACTIONS,
     MAX_ENVELOPE_BYTES, MAX_EPOCHS, MAX_SEQ_RESERVE, MAX_SURFACES,

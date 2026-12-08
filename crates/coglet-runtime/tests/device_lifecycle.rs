@@ -24,6 +24,9 @@ mod browser_registration;
 #[cfg(feature = "browser-installed-router-tests")]
 #[path = "support/browser_installed_setup.rs"]
 mod installed_browser;
+#[cfg(target_os = "linux")]
+#[path = "support/work_retirement_store.rs"]
+mod work_retirement_store;
 // Keep the finite composition positives in the existing required native Linux
 // lifecycle CI invocation. The standalone target also executes on macOS (the outer
 // Linux gate here is NOT credited as Apple execution).

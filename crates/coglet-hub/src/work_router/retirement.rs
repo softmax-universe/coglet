@@ -49,7 +49,7 @@ fn authorize(
         || pin.target != link.executor
         || link.witness.target != link.executor
         || pin == link.witness
-        || link.local_router != pin.hub
+        || link.local_router != format!("hub:{}", pin.hub)
     {
         return Err(Error::Denied);
     }
@@ -67,11 +67,10 @@ fn authorize(
     )
 }
 
-fn retained_binding(
+fn retained_original(
     tx: &Transaction<'_>,
     request: &str,
-    admission: &WorkRetirementAdmission,
-) -> Result<(WorkRetirementBinding, WorkLink)> {
+) -> Result<(Value, String, u64, WorkLink)> {
     let item = load_item(tx, WorkRole::Executor, request)?.ok_or(Error::Denied)?;
     let link = load_link(tx, &item.link)?;
     if item.state != "assigned"
@@ -110,15 +109,53 @@ fn retained_binding(
     if messages {
         return Err(Error::Denied);
     }
-    let binding = admission
-        .bind_original_work(
-            body,
-            serde_json::to_value(&link)?,
-            item.witness_digest,
-            item.local_deadline,
-        )
-        .map_err(|_| Error::Denied)?;
-    Ok((binding, link))
+    Ok((body, item.witness_digest, item.local_deadline, link))
+}
+
+/// Startup accepts at most one retired assignment in this initial recovery
+/// profile. Every exemption is joined to the actual authenticated live WAL;
+/// the relation alone never weakens the ordinary pending-work predicate.
+pub(crate) fn startup(
+    tx: &Transaction<'_>,
+    endpoint: Option<&coglet_runtime::WorkBarrierEndpoint>,
+    unix_s: Option<u64>,
+) -> Result<Option<(String, coglet_runtime::VerifiedWorkBarrier)>> {
+    let mut stmt = tx.prepare(
+        "SELECT request,binding,operator FROM work_router_retirements ORDER BY request LIMIT 2",
+    )?;
+    let rows = stmt
+        .query_map([], |r| {
+            Ok((
+                r.get::<_, String>(0)?,
+                r.get::<_, String>(1)?,
+                r.get::<_, String>(2)?,
+            ))
+        })?
+        .collect::<std::result::Result<Vec<_>, _>>()?;
+    if rows.is_empty() {
+        return Ok(None);
+    }
+    if rows.len() != 1 {
+        return Err(Error::Denied);
+    }
+    let (request, raw, op) = &rows[0];
+    let binding: WorkRetirementBinding = serde_json::from_str(raw)?;
+    let operator: WitnessPin = serde_json::from_str(op)?;
+    let (body, witness, deadline, link) = retained_original(tx, request)?;
+    if binding.request != body
+        || binding.request_digest != digest(&body)?
+        || binding.link != serde_json::to_value(&link)?
+        || binding.link_digest != digest(&serde_json::to_value(&link)?)?
+        || binding.witness_digest != witness
+        || binding.local_deadline != deadline
+    {
+        return Err(Error::Denied);
+    }
+    authorize(tx, &link, &operator.witness()?, unix_s)?;
+    let guard =
+        coglet_runtime::VerifiedWorkBarrier::acquire(endpoint.ok_or(Error::Denied)?, &binding)
+            .map_err(|_| Error::Denied)?;
+    Ok(Some((request.clone(), guard)))
 }
 
 impl Store {
@@ -143,7 +180,15 @@ impl Store {
         let tx = self
             .db
             .transaction_with_behavior(TransactionBehavior::Immediate)?;
-        let (binding, link) = retained_binding(&tx, request, admission)?;
+        let (body, witness_digest, local_deadline, link) = retained_original(&tx, request)?;
+        let binding = admission
+            .bind_original_work(
+                body,
+                serde_json::to_value(&link)?,
+                witness_digest,
+                local_deadline,
+            )
+            .map_err(|_| Error::Denied)?;
         authorize(&tx, &link, operator, unix_s())?;
         let op = serde_json::to_string(&WitnessPin::of(operator))?;
         let serialized = serde_json::to_string(&binding)?;

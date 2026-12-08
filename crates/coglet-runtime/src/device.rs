@@ -2,11 +2,18 @@
 //! inferred from a remote proof. Boot admission precedes daemon readiness.
 #[path = "device_adapters.rs"]
 mod device_adapters;
+#[cfg(unix)]
+#[path = "work_barrier_endpoint.rs"]
+mod work_barrier_endpoint;
 #[path = "work_retirement_device.rs"]
 mod work_retirement_device;
 use crate::output_lease::OutputGate;
 use crate::policy_local::ProducerProfile;
 use crate::{ContractProfile, DurableStore, Result, RuntimeService, digest, validate};
+#[cfg(unix)]
+pub use work_barrier_endpoint::{
+    VerifiedWorkBarrier, WorkBarrierEndpoint, WorkBarrierProfile, WorkBarrierWorker,
+};
 pub use work_retirement_device::WorkRetirementAdmission;
 #[cfg(all(unix, feature = "browser-provider-native"))]
 #[path = "browser_provider_device.rs"]

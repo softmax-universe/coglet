@@ -20,6 +20,8 @@ pub struct Settings {
     #[serde(default)]
     pub runtime_continuous_at_sample_us: Option<u64>,
     pub peers: BTreeMap<String, Peer>,
+    #[serde(default)]
+    pub work_barrier: Option<coglet_runtime::WorkBarrierEndpoint>,
 }
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -72,10 +74,20 @@ impl Driver {
             CREATE TRIGGER IF NOT EXISTS work_service_epochs_i BEFORE INSERT ON work_service_epochs WHEN EXISTS(SELECT 1 FROM work_service_epochs WHERE epoch=NEW.epoch) BEGIN SELECT RAISE(ABORT,'epoch reuse'); END;
             CREATE TRIGGER IF NOT EXISTS work_service_epochs_u BEFORE UPDATE ON work_service_epochs BEGIN SELECT RAISE(ABORT,'epoch custody'); END;
             CREATE TRIGGER IF NOT EXISTS work_service_epochs_d BEFORE DELETE ON work_service_epochs BEGIN SELECT RAISE(ABORT,'epoch custody'); END;")?;
+        let retired = crate::work_router::retirement::startup(
+            &tx,
+            settings.work_barrier.as_ref(),
+            SystemTime::now()
+                .duration_since(UNIX_EPOCH)
+                .ok()
+                .map(|t| t.as_secs()),
+        )?;
+        let exempt = retired.as_ref().map(|(request, _)| request.as_str());
         let existing: bool = tx.query_row(
             "SELECT EXISTS(
                 SELECT 1 FROM work_router_items i
                 WHERE NOT (
+                    (i.role='executor' AND i.request IS ?1) OR
                     (i.role='origin' AND i.state IN ('reported','returned'))
                     OR (i.role='executor' AND i.state IN ('terminal','returned') AND EXISTS(
                         SELECT 1 FROM work_router_msgs m
@@ -90,7 +102,7 @@ impl Driver {
             )
             OR EXISTS(SELECT 1 FROM work_router_staged)
             OR EXISTS(SELECT 1 FROM peering_inbox)",
-            [],
+            [exempt],
             |r| r.get(0),
         )?;
         let used: bool = tx.query_row(
@@ -115,6 +127,9 @@ impl Driver {
             json!({"method":"work_service.epoch","epoch":settings.epoch,"outcome":"reserved"}),
         )?;
         tx.commit()?;
+        if let Some((_, guard)) = retired {
+            guard.finish().map_err(|_| Error::Denied)?;
+        }
         let started = Instant::now();
         let initial = settings.initial_logical_us;
         let clock: Arc<dyn Fn() -> Option<u64> + Send + Sync> = Arc::new(move || {

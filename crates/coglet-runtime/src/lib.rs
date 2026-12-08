@@ -19,7 +19,10 @@ pub use device::{
     MAX_CODE_BYTES, ManageLimits, TargetPin, TrustedExtensionCatalogPin, WorkRetirementAdmission,
 };
 #[cfg(all(feature = "device", unix))]
-pub use device::{GatewayReadiness, ReadinessEndpoint, ReadinessProfile, ServingGuard};
+pub use device::{
+    GatewayReadiness, ReadinessEndpoint, ReadinessProfile, ServingGuard, VerifiedWorkBarrier,
+    WorkBarrierEndpoint, WorkBarrierProfile, WorkBarrierWorker,
+};
 #[cfg(feature = "private-ownership-foundation")]
 pub use device::{PrivateExportPermit, PrivateState, PrivateStatus};
 #[cfg(feature = "device")]

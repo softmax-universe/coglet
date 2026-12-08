@@ -1,4 +1,5 @@
 //! Operator-only startup configuration is not a wire RPC or a guest input.
+mod work_recovery_cli;
 use coglet_hub::{
     Kernel, Registration, Store,
     memory_boundary::Witness,
@@ -362,13 +363,13 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
     if args.len() < 3
         || !matches!(
             args[1].as_str(),
-            "identity" | "coglet-identity" | "serve" | "pin-work"
+            "identity" | "coglet-identity" | "serve" | "pin-work" | "retire-work"
         )
         || (matches!(args[1].as_str(), "identity" | "coglet-identity") && args.len() != 3)
-        || (matches!(args[1].as_str(), "serve" | "pin-work") && args.len() != 4)
+        || (matches!(args[1].as_str(), "serve" | "pin-work" | "retire-work") && args.len() != 4)
     {
         return Err(
-            "usage: coglet-hub identity STATE_DIR | coglet-hub coglet-identity KEY_PATH | coglet-hub pin-work STATE_DIR PIN.json | coglet-hub serve STATE_DIR CONFIG.json".into(),
+            "usage: coglet-hub identity STATE_DIR | coglet-hub coglet-identity KEY_PATH | coglet-hub pin-work STATE_DIR PIN.json | coglet-hub serve STATE_DIR CONFIG.json | coglet-hub retire-work STATE_DIR RECOVERY.json".into(),
         );
     }
     if args[1] == "coglet-identity" {
@@ -383,6 +384,14 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
     }
     use std::os::unix::fs::MetadataExt;
     let service_uid = fs::symlink_metadata(root)?.uid();
+    if args[1] == "retire-work" {
+        let recovery = read_private_json(Path::new(&args[3]), service_uid)?;
+        println!(
+            "{}",
+            work_recovery_cli::run(root, &key, service_uid, recovery).await?
+        );
+        return Ok(());
+    }
     if args[1] == "pin-work" {
         let pin: PinWorkConfig = read_private_json(Path::new(&args[3]), service_uid)?;
         println!("{}", pin_work(root, &key, service_uid, pin)?);
