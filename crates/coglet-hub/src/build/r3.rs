@@ -286,6 +286,7 @@ impl Built {
     pub(super) fn issuer(&self) -> [u8; 32] {
         self.profile.allowlist.issuer
     }
+    #[allow(clippy::too_many_arguments)]
     pub(super) fn admit(
         &self,
         candidate: &Candidate,

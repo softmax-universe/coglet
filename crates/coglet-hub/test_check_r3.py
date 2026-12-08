@@ -283,10 +283,14 @@ class OperatorInventoryTests(unittest.TestCase):
                 self.assertIn("r3-qualification", run.call_args.args[0])
 
     def test_filtered_counts_remain_exact(self):
-        name=next(iter(check.INSTALLED_TESTS))
-        report=f"test {name} ... ok\ntest result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 4 filtered out\n"
+        names=sorted(check.INSTALLED_TESTS)
+        report="".join(f"test {name} ... ok\n" for name in names)
+        report+=f"test result: ok. {len(names)} passed; 0 failed; 0 ignored; 0 measured; 4 filtered out\n"
         check.validate_report(report, check.INSTALLED_TESTS, 4)
         with self.assertRaises(AssertionError):
             check.validate_report(report, check.INSTALLED_TESTS)
+        for name in names:
+            with self.assertRaises(AssertionError):
+                check.validate_report(report.replace(f"test {name} ... ok\n", ""), check.INSTALLED_TESTS, 4)
 
 if __name__=="__main__":unittest.main()

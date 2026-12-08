@@ -28,6 +28,8 @@ use std::{
         atomic::{AtomicUsize, Ordering},
     },
 };
+#[path = "approval_controls.rs"]
+pub mod approval_controls;
 #[path = "../support/operator_native.rs"]
 mod native;
 #[path = "../support/world_native.rs"]
@@ -156,6 +158,7 @@ pub struct PreparedInstalled {
     request: BuildRequest,
     corpus: serde_json::Value,
     successor: bool,
+    approval_control: approval_controls::Control,
 }
 #[allow(dead_code, clippy::too_many_arguments)]
 pub async fn prepare_joined(
@@ -409,6 +412,8 @@ async fn prepare_control(
     let epoch = Arc::new(AuthorityEpoch::open(&mut store, "optimizer").unwrap());
     let start = std::time::Instant::now();
     let world_clock = world.is_some() || joined != 0;
+    let approval_control = approval_controls::Control::new(epoch.clone());
+    let approval_clock = approval_control.clock.clone();
     let operator = Operator::new(
         OperatorPin {
             uid,
@@ -425,7 +430,7 @@ async fn prepare_control(
         },
         SigningKey::from_bytes(&[67; 32]).verifying_key(),
         epoch,
-        Arc::new(move || Ok(100 + if world_clock { u64::try_from(start.elapsed().as_millis()).map_err(|_| coglet_hub::Error::Denied)? } else { 0 })),
+        Arc::new(move || Ok(100 + if world_clock { u64::try_from(start.elapsed().as_millis()).map_err(|_| coglet_hub::Error::Denied)? } else { approval_clock.load(Ordering::SeqCst) - 100 })),
     )
     .unwrap().with_approval_issuer(coglet_hub::build::operator::ApprovalPin {
         issuer: SigningKey::from_bytes(&[68; 32]).verifying_key(),
@@ -545,6 +550,7 @@ async fn prepare_control(
         request: request.clone(),
         corpus: episode.archive,
         successor: previous.is_some(),
+        approval_control,
     }
 }
 #[allow(clippy::too_many_arguments)]
@@ -582,6 +588,7 @@ async fn activate_control(
         request,
         corpus,
         successor,
+        approval_control,
     } = prepared;
     let recipe = &executor.recipes[0];
     let target = &recipe.target.coglet;
@@ -655,7 +662,7 @@ async fn activate_control(
     } else {
         candidate
     };
-    if world.is_none() && joined == 0 {
+    if world.is_none() && joined == 0 && approval_control.mode != 1 {
         proposal["approval_ref"] = json!("human:installed-native");
         let expiry = if world.is_some() || joined != 0 {
             60_000
@@ -671,6 +678,14 @@ async fn activate_control(
         authority
             .attach_approval(&mut store, &proposal, &certificate)
             .unwrap();
+    }
+    if approval_control
+        .before_propose(
+            k, root, handler, &reader, &basis, &authority, &caller, &proposal,
+        )
+        .await
+    {
+        return None;
     }
     let response = wire::decode(
         &k.promotion_request(
@@ -722,6 +737,14 @@ async fn activate_control(
         "proposal is not receiver activation"
     );
     let promote = json!({"version":"0.1","op":"promote","correlation_id":promote_id,"coglet":target,"proposal_id":response["result"]["proposal_id"],"expected_generation":live});
+    if approval_control
+        .before_promote(
+            k, root, handler, &reader, &basis, &operator, &peer, &authority, &caller, &promote,
+        )
+        .await
+    {
+        return None;
+    }
     let response = wire::decode(
         &k.promotion_request_installed(
             caller,
@@ -756,7 +779,24 @@ async fn activate_control(
         delegation: recipe.delegation.clone(),
         key: executor.key.clone(),
         calls: AtomicUsize::new(0),
+        approval_control: approval_control.clone(),
     });
+    if approval_control
+        .before_dispatch(
+            k,
+            root,
+            handler,
+            &reader,
+            &basis,
+            &authority,
+            &sign,
+            session,
+            signer.clone(),
+        )
+        .await
+    {
+        return None;
+    }
     // Dispatch owns the one-shot signing claim and sends the retained bytes to
     // the actual DeviceHandler. Queued is not an activation observation.
     let first = k
@@ -1067,6 +1107,7 @@ struct InstalledBoundary {
     delegation: Delegation,
     key: iroh::SecretKey,
     calls: AtomicUsize,
+    approval_control: approval_controls::Control,
 }
 impl PromotionBoundary for InstalledBoundary {
     fn prepare(
@@ -1083,6 +1124,10 @@ impl PromotionBoundary for InstalledBoundary {
             .map_err(|_| coglet_hub::Error::Unavailable)?;
         let retained = store.installed_promotion_snapshot(&self.sign.operation_id)?;
 
+        if self.approval_control.mode == 6 {
+            self.approval_control.clock.store(900, Ordering::SeqCst);
+        }
+        let ticks = AtomicUsize::new(0);
         let artifact = self
             .candidate
             .lock()
@@ -1095,7 +1140,13 @@ impl PromotionBoundary for InstalledBoundary {
                 &self.delegation,
                 &self.key,
                 &self.authority,
-                || Some(super::NOW),
+                || {
+                    if self.approval_control.mode == 7 && ticks.fetch_add(1, Ordering::SeqCst) == 6
+                    {
+                        self.approval_control.clock.store(900, Ordering::SeqCst);
+                    }
+                    Some(super::NOW)
+                },
             )?;
         Ok(BoundaryIntent {
             sha256: super::hash(&artifact.patch),

@@ -62,6 +62,18 @@ async fn native_operator_human_approval_authenticates_original_live_bindings() {
     assert!(authority.approval_proposal(&caller, &b, &changed).is_err());
     let mut changed = proposal.clone(); changed["gates"][0]["checked_at_ms"] = json!(101);
     assert!(authority.approval_proposal(&caller, &b, &changed).is_err());
+    // Failed audited publication must burn the original live object, even
+    // though the OnceLock has already published consent to preissued readers.
+    let mut other_proposal = proposal.clone();
+    other_proposal["gates"] = json!(other_authority.reports().collect::<Vec<_>>());
+    let other_decision = other_authority.approval_challenge(&other_proposal, 200).unwrap();
+    let db = rusqlite::Connection::open(root.path().join("other.db")).unwrap();
+    db.execute_batch("CREATE TRIGGER fail_approval_audit BEFORE INSERT ON audit WHEN json_extract(NEW.record,'$.method')='local.optimizer.approval.attach' BEGIN SELECT RAISE(ABORT,'audit fault'); END;").unwrap();
+    assert!(other_authority.attach_approval(&mut other, &other_proposal, &sign_approval(&human, other_decision).unwrap()).is_err());
+    assert!(other_authority.approval_proposal(&caller, &b, &other_proposal).is_err());
+    assert!(other_authority.now_ms().is_err());
+    db.execute_batch("DROP TRIGGER fail_approval_audit").unwrap();
+    assert!(other_authority.approval_challenge(&other_proposal, 200).is_err());
     // Original clock, equality expiry, no reconstruction/refresh.
     clock.store(200, Ordering::SeqCst);
     assert!(authority.approval_proposal(&caller, &b, &proposal).is_err());
