@@ -60,11 +60,21 @@ test('mc.state still rejects unknown owner fields and requires online', () => {
   assert.throws(() => check(value), /\$\.data\.owner: missing online/);
 });
 
-test('uniqueItems compares JSON values deeply without depending on object key order', () => {
+test('uniqueItems and const/enum share JSON Schema structural and numeric equality', () => {
   const schema = { type: 'array', uniqueItems: true };
-  for (const items of [[1, 1], [[1], [1]], [{ a: 1, b: 2 }, { b: 2, a: 1 }]]) {
+  const nullProto = Object.assign(Object.create(null), { a: 0, b: 2 });
+  for (const items of [
+    [1, 1],
+    JSON.parse('[0, -0]'),
+    [[1], [1]],
+    [{ a: 1, b: 2 }, { b: 2, a: 1 }],
+    JSON.parse('[{"slot":0},{"slot":-0}]'),
+    [nullProto, { b: 2, a: -0 }],
+  ]) {
     assert.throws(() => validate(items, schema), /duplicate array item/);
   }
   assert.doesNotThrow(() => validate([1, '1', { a: 1 }, { a: 2 }], schema));
   assert.doesNotThrow(() => validate([1, 1], { type: 'array', uniqueItems: false }));
+  assert.doesNotThrow(() => validate({ b: -0, a: 1 }, { type: 'object', const: { a: 1, b: 0 } }));
+  assert.doesNotThrow(() => validate({ b: 2, a: 1 }, { type: 'object', enum: [{ a: 1, b: 2 }] }));
 });
