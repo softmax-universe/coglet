@@ -88,16 +88,56 @@ capture replacement and external toolbar Stop. Owner abandonment fences and
 disconnects too. All calls remain serialized on one
 non-audio control owner, with finite channel waits and no held effect permit.
 
-**Missing integration:** this SDK does not implement the authenticated Rust
-control peer or add opcodes to RuntimeMCPControl. The installed host must supply
-actual source-position recipient acknowledgements, post-WAL metadata and native
-terminal/fence operations on its inherited original channel. The Rust TLS owner
-remains the sole final writer; Foundation send is ineligible. The new tests use
-the real SDK and a clearly scoped in-process recipient that decodes SDK frames
-and commits its own metadata file before replying. That fixture is not Rust WAL,
-provider authentication, enrolled browser execution or installed qualification.
-RuntimeHost's default refusal must remain closed until that join is qualified.
-No frozen Surface/provider wire shapes, grants or activation defaults change.
+### Opt-in Rust original-control peer
+
+Required invariant: the control peer owns the actual original authenticated TLS
+provider and exact runtime speech session. `NativeBrowserOriginalControlPeer`
+(Rust, `browser-provider-native`) consumes those owners before the first source
+event. Its one-shot `handoff()` transfers a version-1 native function table and
+context to `NativeBrowserRustControlPeer` (Swift). The trusted embedding host
+keeps the originating runtime image and Rust host owner alive. These pointers
+are in-process capabilities, never serialized or passed to a helper process;
+there is no listener, dynamic-symbol fallback, identity-string constructor or
+Foundation writer adoption. This is an optional embedding, not an added frozen
+Surface C ABI or RuntimeMCPControl opcode.
+
+Suggested mechanism: perform SDK negotiation with `peer.consume(s.drain(),
+session: s)`, deliver the returned runtime control replies to that same Session,
+and use `peer.makeChannel(session:)` for `NativeBrowserSpeechIngressOwner`.
+Previously drained frames must also go through `consume` on this same serialized
+non-audio owner. Rust enforces contiguous source consumption (including frames
+before the barrier), exact epoch/next-position agreement and one-shot admission;
+backpressure/uncertainty burns the peer instead of acknowledging a send. Original
+provider call selection and arguments stay inside the TLS receiver. Closed,
+bounded JSON only carries native control metadata and hex Surface frames, never
+provider call IDs, browser arguments, result bytes or a caller terminal flag.
+
+The Rust host uses `drive` for finite original provider/binding/publication
+progress, never across an await or a callback into Swift. Only a completed
+`InstalledBrowserPublication::into_terminal_receipt()` can return a consumable
+terminal to `drive`; reserved/partial/unknown publication cannot mint that token.
+Store and DeviceHandler checks remain mandatory at every actual writer poll.
+The C fence shuts down the original provider and disconnects the runtime speech
+session synchronously before returning; either host drop or Swift release also
+fences. No reconnect, TLS flush or autonomous queued write is introduced.
+
+`python3 sdk/surface-swift/check-native-control.py` builds a Swift fixture loaded
+into the actual signed Rust/TLS test process. It exercises real SDK negotiation,
+consumption of previously drained `speech.start`, original post-WAL admission,
+nonterminal refusal and synchronous invalidation; separate native controls reject
+missing/gapped/foreign barriers, duplicate admission and forged provider fields.
+Compiled completion cases exercise native receipt retention and exactly-once Swift
+settlement, plus denial before write and partial-write revocation. Those component
+cases explicitly supply local assignment/browser/report ingress and a test Store
+callback, not installed WorkRouter qualification; the actual installed Store gate
+is covered separately by `browser_installed_owner`. The earlier closure-only tests
+remain local recipient fixtures, not Rust WAL.
+
+Missing integration remains explicit: helper-process startup supervision,
+process-loss/durable lifecycle joining, enrolled S4a actuation and full L4
+qualification are separate work. Local test TLS is not live-provider acceptance.
+RuntimeHost's default refusal stays closed. No grants, enrollment, credentials,
+activation defaults or frozen Surface/provider wire shapes change.
 
 ### AF_UNIX
 

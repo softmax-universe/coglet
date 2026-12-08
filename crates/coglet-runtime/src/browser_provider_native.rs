@@ -373,6 +373,12 @@ impl NativeBrowserProviderConnection {
         self.bound.insert(call.into());
         Ok(observed)
     }
+    pub(super) fn single_pending_call(&self) -> crate::Result<String> {
+        if self.inner.is_none() || self.calls.len() != 1 {
+            return Err("permission_denied: original call ambiguous or absent".into());
+        }
+        Ok(self.calls.keys().next().ok_or("permission_denied")?.clone())
+    }
     /// Borrow the sole egress owner only with a runtime-minted exact-request
     /// proof from this connection's ORIGINAL admitted call, never a raw call ID.
     pub fn bind_original_call(

@@ -7,6 +7,8 @@ use crate::execution::browser_provider_native::fixture::pair_with_ingress_wait;
 use std::task::{Context, Poll, Waker};
 #[path = "browser_provider_host_tests.rs"]
 mod installed_host;
+#[path = "browser_original_control_tests.rs"]
+mod original_control;
 
 const FACE_OPS: &[&str] = &[
     "intent.request",
@@ -167,7 +169,17 @@ async fn run(mode: &str, seed: u8) {
             )
             .unwrap();
     }
-    let handler = if mode == "common-epoch" {
+    let handler = if mode.starts_with("control-") {
+        // This selected peer is embedded, not a filesystem socket listener.
+        // Its actual SurfaceSession is consumed by the native capability below.
+        DeviceHandler::embedded_browser_peer_fixture(
+            env.config.clone(),
+            Authority::open(&authority_path).unwrap(),
+            validator_path(),
+            clock_fn(&env.clock, &env.reads, &env.trap),
+            adapters,
+        )
+    } else if mode == "common-epoch" {
         DeviceHandler::new_with_browser_work_adapters(
             env.config.clone(),
             Authority::open(&authority_path).unwrap(),
@@ -231,6 +243,25 @@ async fn run(mode: &str, seed: u8) {
         .unwrap();
     let origin = handler.share_service(&owner).unwrap();
     let consumer = handler.share_service(&executor).unwrap();
+    if mode.starts_with("control-terminal") {
+        // Completion crosses runtimes: establish the actual shared epoch before
+        // either SurfaceSession can independently anchor the consumer.
+        env.coglet = owner.clone();
+        let req = env.request("hub.start", json!({}));
+        assert_eq!(env.call(req).await["result"]["state"], "applied");
+        origin.lock().unwrap().supervised_now().unwrap();
+        handler
+            .select_browser_clock_origin(&owner, &pin)
+            .await
+            .unwrap();
+        env.coglet = executor.clone();
+        let req = env.request("hub.start", json!({}));
+        assert_eq!(env.call(req).await["result"]["state"], "applied");
+        handler
+            .verify_browser_clock_origin(&owner, &pin)
+            .await
+            .unwrap();
+    }
     if mode == "common-epoch" {
         assert!(
             consumer.lock().unwrap().state.clock_anchor.is_none(),
@@ -371,29 +402,37 @@ async fn run(mode: &str, seed: u8) {
         "speech.barge_in":{"entry":"speech.control","direction":"event","input":"https://coglet.dev/spec/messages/speech.schema.json#/$defs/speech-barge-in"},
         "speech.work_result":{"entry":"speech.work","direction":"action","input":"https://coglet.dev/spec/messages/speech.schema.json#/$defs/work-result"},
         "speech.speak_chunk":{"entry":"speech.control","direction":"action","input":"https://coglet.dev/spec/messages/speech.schema.json#/$defs/speak-chunk"}}}).to_string();
-    let speech = session_with_grants(
-        origin.clone(),
-        &speech_source,
-        &owner,
-        &speech_ir,
-        &[
-            "speech.work_intent",
-            "speech.start",
-            "speech.end",
-            "speech.barge_in",
-            "speech.work_result",
-            "speech.speak_chunk",
-        ],
-        &[
-            "speech.work_intent",
-            "speech.start",
-            "speech.end",
-            "speech.barge_in",
-            "speech.work_result",
-            "speech.speak_chunk",
-        ],
-    );
-    let origin_router = session_with_grants(
+    let speech = if mode == "control-swift" || mode.starts_with("control-terminal") {
+        SurfaceSession::with_service(
+            SurfaceBinding::new(speech_source.clone(), vec![owner.clone()]).unwrap(),
+            origin.clone(),
+        )
+        .unwrap()
+    } else {
+        session_with_grants(
+            origin.clone(),
+            &speech_source,
+            &owner,
+            &speech_ir,
+            &[
+                "speech.work_intent",
+                "speech.start",
+                "speech.end",
+                "speech.barge_in",
+                "speech.work_result",
+                "speech.speak_chunk",
+            ],
+            &[
+                "speech.work_intent",
+                "speech.start",
+                "speech.end",
+                "speech.barge_in",
+                "speech.work_result",
+                "speech.speak_chunk",
+            ],
+        )
+    };
+    let mut origin_router = session_with_grants(
         origin.clone(),
         &source,
         &owner,
@@ -401,7 +440,7 @@ async fn run(mode: &str, seed: u8) {
         &["intent.report", "intent.request", "intent.cancel"],
         &["intent.report", "intent.request", "intent.cancel"],
     );
-    let router = session_with_grants(
+    let mut router = session_with_grants(
         consumer.clone(),
         &source,
         &executor,
@@ -409,7 +448,7 @@ async fn run(mode: &str, seed: u8) {
         &["intent.assign", "intent.complete"],
         &["intent.assign", "intent.complete"],
     );
-    let browser = session_with_grants(
+    let mut browser = session_with_grants(
         consumer.clone(),
         &adapter_source,
         &executor,
@@ -423,6 +462,35 @@ async fn run(mode: &str, seed: u8) {
         let mut s = origin.lock().unwrap();
         s.managed_start().unwrap();
         s.supervised_now().unwrap();
+    }
+    if mode.starts_with("control-") {
+        original_control::run_control(
+            mode,
+            handler.clone(),
+            &owner,
+            connection,
+            peer,
+            origin.clone(),
+            speech,
+            &mut |control, call| {
+                installed_host::complete_control(
+                    mode,
+                    control,
+                    call,
+                    &origin,
+                    &consumer,
+                    &mut origin_router,
+                    &mut router,
+                    &mut browser,
+                    &registration,
+                    &face_code,
+                    &face_manifest,
+                    &browser_code,
+                    &browser_manifest,
+                )
+            },
+        );
+        return;
     }
     let mut heartbeat = SpeechHeartbeat::new(origin.clone(), speech);
     let speech = heartbeat.session.clone();
