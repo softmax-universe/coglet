@@ -31,6 +31,30 @@ pub(crate) struct ClockAnchor {
     boot_micros: u64,
     runtime_micros: u64,
 }
+/// Read-only observation of an actual retained runtime epoch, not clock
+/// configuration or execution permission. No public constructor/deserializer:
+/// supervisors must separately authenticate any transported projection.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct RuntimeClockObservation {
+    coglet: String,
+    anchor: String,
+    logical_us: u64,
+    continuous_us: u64,
+}
+impl RuntimeClockObservation {
+    pub fn coglet(&self) -> &str {
+        &self.coglet
+    }
+    pub fn anchor(&self) -> &str {
+        &self.anchor
+    }
+    pub fn logical_us(&self) -> u64 {
+        self.logical_us
+    }
+    pub fn continuous_us(&self) -> u64 {
+        self.continuous_us
+    }
+}
 impl ClockAnchor {
     fn at(&self, boot: &str, micros: u64) -> Result<u64> {
         if boot != self.boot {
@@ -256,6 +280,28 @@ impl RuntimeService {
             return Err("supervised clock is behind durable runtime".into());
         }
         Ok((logical, micros))
+    }
+
+    /// Samples the existing anchor exactly once, including immutable identity
+    /// and actual coglet. Never initializes/rebases an anchor or writes WAL.
+    pub fn supervised_clock_observation(&self) -> Result<RuntimeClockObservation> {
+        let (logical, micros) = self.supervised_clock_mapping()?;
+        // &self custody keeps the sampled anchor unchanged while projecting
+        // identity. Do not add hashing/allocation to the existing hot clock API.
+        let anchor = self
+            .state
+            .clock_anchor
+            .as_ref()
+            .ok_or("runtime clock mapping missing")?;
+        Ok(RuntimeClockObservation {
+            coglet: self.state.runtime.manifest["id"]
+                .as_str()
+                .ok_or("missing runtime identity")?
+                .into(),
+            anchor: crate::digest(&serde_json::to_vec(anchor).map_err(|e| e.to_string())?),
+            logical_us: logical,
+            continuous_us: micros,
+        })
     }
 
     /// One kernel sample mapped through the already durable native epoch.
@@ -490,6 +536,59 @@ mod tests {
         let (again, next) = sample().unwrap();
         assert_eq!(boot, again);
         assert!(next > first);
+    }
+    #[test]
+    fn original_runtime_observation_preserves_anchor_wal_and_refuses_wrong_boot() {
+        let (dir, setup) = fixture("work-observation");
+        let path = dir.join("wal");
+        let mut service = RuntimeService::open(&path, &setup, 128).unwrap();
+        assert!(service.supervised_clock_observation().is_err());
+        let (boot, continuous) = sample().unwrap();
+        service.supervised_at(boot.clone(), continuous).unwrap();
+        let first = service.supervised_clock_observation().unwrap();
+        assert_eq!(first.coglet(), setup["manifest"]["id"].as_str().unwrap());
+        assert_eq!(first.anchor().len(), 64);
+        assert!(first.continuous_us() >= continuous);
+        let before = std::fs::read(&path).unwrap();
+        drop(service);
+        let mut recovered = RuntimeService::open(&path, &setup, 128).unwrap();
+        let again = recovered.supervised_clock_observation().unwrap();
+        assert_eq!(again.anchor(), first.anchor());
+        assert_eq!(again.coglet(), first.coglet());
+        assert!(again.logical_us() >= first.logical_us());
+        assert_eq!(std::fs::read(&path).unwrap(), before);
+        recovered.test_clock_sample = Some(std::sync::Arc::new(move || {
+            Ok((format!("wrong-{boot}"), continuous))
+        }));
+        assert!(recovered.supervised_clock_observation().is_err());
+        assert_eq!(std::fs::read(&path).unwrap(), before);
+        drop(recovered);
+        std::fs::remove_dir_all(dir).unwrap();
+    }
+    #[test]
+    fn original_runtime_observation_refuses_rollback_and_distinguishes_retained_anchors() {
+        let (dir, setup) = fixture("work-observation-rollback");
+        let path = dir.join("wal");
+        let mut service = RuntimeService::open(&path, &setup, 128).unwrap();
+        service.supervised_at("boot-a".into(), 100).unwrap();
+        service.test_clock_sample = Some(std::sync::Arc::new(|| Ok(("boot-a".into(), 200))));
+        let first = service.supervised_clock_observation().unwrap();
+        service.test_clock_sample = Some(std::sync::Arc::new(|| Ok(("boot-a".into(), 99))));
+        let before = std::fs::read(&path).unwrap();
+        assert!(service.supervised_clock_observation().is_err());
+        assert_eq!(std::fs::read(&path).unwrap(), before);
+        // A separate disposable runtime gets a different actual anchor, even
+        // when its manifest/coglet identity and logical time match.
+        let mut other = RuntimeService::open(&dir.join("other"), &setup, 128).unwrap();
+        other.supervised_at("boot-a".into(), 101).unwrap();
+        other.test_clock_sample = Some(std::sync::Arc::new(|| Ok(("boot-a".into(), 201))));
+        let second = other.supervised_clock_observation().unwrap();
+        assert_eq!(second.coglet(), first.coglet());
+        assert_eq!(second.logical_us(), first.logical_us());
+        assert_ne!(second.anchor(), first.anchor());
+        drop(other);
+        drop(service);
+        std::fs::remove_dir_all(dir).unwrap();
     }
     #[test]
     fn clock_accounts_for_downtime_and_refuses_reboot_rollback_overflow() {
