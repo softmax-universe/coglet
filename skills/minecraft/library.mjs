@@ -73,7 +73,7 @@ export function loadPhraseIndex() {
 }
 export const defaultSynthesizedDir = join(homedir(), '.local/share/coglet/skills/minecraft');
 let reloadQueue = Promise.resolve();
-// Stage the entire directory, revalidate and replay every candidate, then swap
+// Stage the entire directory, revalidate (optionally replay), then swap
 // one immutable snapshot. A corrupt file cannot partially change recall/dispatch.
 export function reloadSynthesizedSkills({ synthesizedDir = defaultSynthesizedDir, advertisedOps = [], simulator, maxTicks = 200 } = {}) {
   const reload = async () => {
@@ -95,7 +95,7 @@ export function reloadSynthesizedSkills({ synthesizedDir = defaultSynthesizedDir
       } finally { await handle.close(); }
       const skill = sandboxSkill(source, advertisedOps);
       if (file.name !== `${skill.id}.mjs` || Object.hasOwn(staged, skill.id)) throw new Error('duplicate, builtin, or mismatched skill ID');
-      await verifyInSimulator({ skill, advertisedOps, simulator, maxTicks });
+      if (simulator !== undefined) await verifyInSimulator({ skill, advertisedOps, simulator, maxTicks });
       staged[skill.id] = skill;
     }
     skills = Object.freeze(staged);

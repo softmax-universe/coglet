@@ -171,6 +171,41 @@ test('request-specific objectives do not requalify unrelated previously synthesi
   assert.ok(skills['first-mark']); assert.ok(skills['second-mark']);
 });
 
+test('custom-world qualification survives publication and static-only reload; replay is explicit', async t => {
+  await reset(t); const dir = await temp(t);
+  t.after(() => reset(t));
+  const candidate = `export default {
+    id:'collect-marker-log', description:'Collect an oak log', requiredOps:['mc.collect'], phrases:['collect marker log'],
+    step(obs,mem) {
+      if (obs.act) {
+        if (obs.act.status === 'done' && obs.act.evidence.completed === 1) return {done:true};
+        return {failed:'log not collected'};
+      }
+      return {act:{kind:'collect',block:'minecraft:oak_log',count:1,tag:'collect-log'}};
+    }
+  };`;
+  let simulations = 0;
+  const customWorld = async () => {
+    simulations++;
+    return {io:new FixtureAide(), config:structuredClone(config), verify:({io}) => io.items['minecraft:oak_log'] === 3};
+  };
+  const result = await synthesizeSkill({request:'collect marker log', advertisedOps:ops, provider:fixtureProvider([candidate]), simulator:customWorld, synthesizedDir:dir});
+  assert.equal(result.kind, 'synthesized', JSON.stringify(result));
+  assert.equal(result.attempts, 1); assert.equal(simulations, 1);
+  assert.deepEqual(await readdir(dir), ['collect-marker-log.mjs']);
+  assert.equal(skillRequest('collect marker log', auth)?.skill, 'collect-marker-log');
+  await reloadSynthesizedSkills({synthesizedDir:dir, advertisedOps:ops});
+  assert.equal(simulations, 1); assert.ok(skills['collect-marker-log']);
+  await reloadSynthesizedSkills({synthesizedDir:dir, advertisedOps:ops, simulator:customWorld});
+  assert.equal(simulations, 2);
+  const previous = skills;
+  await assert.rejects(reloadSynthesizedSkills({synthesizedDir:dir, advertisedOps:ops, simulator:async () => ({...(await customWorld()), verify:() => false})}), /objective/);
+  assert.equal(skills, previous);
+  await writeFile(join(dir,'collect-marker-log.mjs'), candidate.replace("if (obs.act) {", "process.exit(); if (obs.act) {"));
+  await assert.rejects(reloadSynthesizedSkills({synthesizedDir:dir, advertisedOps:ops}));
+  assert.equal(skills, previous);
+});
+
 test('sandbox strict equality compares objects by identity, without coercion', () => {
   const candidate = sandboxSkill(source('equality', `
     if (obs.act !== null && obs.act === obs.act && obs.near[0] !== undefined &&

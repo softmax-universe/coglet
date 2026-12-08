@@ -344,8 +344,12 @@ Only passing sources are published as owner-private `<id>.mjs` files (default
 `~/.local/share/coglet/skills/minecraft/`) using atomic create-only publication.
 Existing IDs and builtin replacement are refused. `reloadSynthesizedSkills()`
 accepts the same directory, ops, simulator and tick options; it reads bounded
-regular files without following symlinks, statically checks and replays the
-entire directory, then atomically swaps one immutable library snapshot. A bad
+regular files without following symlinks and always statically checks the
+entire directory, then atomically swaps one immutable library snapshot. Replay
+is opt-in: only an explicitly supplied `simulator` requalifies every file
+against that world/objective. Synthesis qualifies its candidate before publication;
+its reload does not replay unrelated skills against the newest request's goal
+or a different default world. A bad
 file preserves the old library. Removing a file removes it on the next reload.
 Disk is host-owned; source is still treated as untrusted on every reload.
 
