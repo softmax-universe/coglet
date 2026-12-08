@@ -11,7 +11,16 @@
 //! tests prove start fails closed (no mock fallback); with it they prove
 //! start -> running -> stop. A separate native test explicitly invokes the installed
 //! guest through the handler's shared RuntimeService (not an adapter socket).
-#![cfg(target_os = "linux")]
+// The browser qualification uses this same signed-install harness on the mini;
+// do not copy it into a second platform fixture. Ordinary Linux coverage stays on.
+#![cfg(any(
+    target_os = "linux",
+    all(
+        target_os = "macos",
+        feature = "native-engine",
+        feature = "private-ownership-foundation"
+    )
+))]
 
 #[path = "support/browser_joined.rs"]
 mod browser_joined;
@@ -224,6 +233,8 @@ struct Options {
     /// Provision extra identities (other ticket, no ticket, other actor, narrow
     /// ticket) for hub.receipt cross-identity tests.
     extra_scopes: bool,
+    /// Exact extra targets admitted in the original enrollment, never expanded later.
+    additional_grants: Vec<Grant>,
 }
 impl Default for Options {
     fn default() -> Self {
@@ -241,6 +252,7 @@ impl Default for Options {
             pin_delegation_generation: DELEGATION_GEN,
             native_schedule: NATIVE,
             extra_scopes: false,
+            additional_grants: vec![],
         }
     }
 }
@@ -340,6 +352,7 @@ impl Env {
                     expires: T0 + 100_000,
                     generation: GRANT_GEN,
                 })
+                .chain(options.additional_grants.clone())
                 .collect();
             let invite =
                 authority.issue_invite(hub.id(), Duration::from_secs(30), grants.clone())?;
