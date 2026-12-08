@@ -52,11 +52,14 @@ type StagedBoundaryInputs = (
 
 #[path = "clock.rs"]
 mod clock;
+#[cfg(all(test, feature = "native-engine"))]
+#[path = "work_guest_wasi_tests.rs"]
+mod work_guest_wasi_tests;
 #[cfg(feature = "device")]
 pub(crate) use clock::BrowserClockEpoch;
 #[cfg(unix)]
 pub(crate) use clock::continuous_micros;
-pub use clock::supervisor_clock_sample;
+pub use clock::{RuntimeClockObservation, supervisor_clock_sample};
 
 #[cfg(test)]
 #[path = "log_stream_tests.rs"]

@@ -1,6 +1,8 @@
 //! Synthetic host tests exercise the real guest/SDK ABI. No test provider ships
 //! in production; these do not claim daemon installation or live authorization.
-use coglet_fast_loop_work::{CATALOG_SHA256, CONFIG_PATH, Config, STATE_PATH, wake};
+use coglet_fast_loop_work::{
+    CATALOG_SHA256, CLOCK_PATH, CONFIG_PATH, ClockMapping, Config, STATE_PATH, wake,
+};
 use coglet_guest_rust::{Context, Event, Host, HostError, Operation};
 use serde_json::{Value, json};
 use std::collections::BTreeMap;
@@ -11,7 +13,7 @@ const GATEWAY: &str = "hub:ddddddddddddddddddddddddddddddddddddddddddddddddddddd
 const STRANGER: &str = "hub:eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee";
 const CORR: &str = "0123456789abcdef0123456789abcdef";
 const LOOP: &str = "/data/fast-loop-ask.json";
-#[derive(Default)]
+#[derive(Clone, Default)]
 struct Sim {
     files: BTreeMap<String, Vec<u8>>,
     llms: Vec<Value>,
@@ -61,7 +63,28 @@ fn sim() -> Sim {
     let mut s = Sim::default();
     s.files
         .insert(CONFIG_PATH.into(), serde_json::to_vec(&config()).unwrap());
+    s.files.insert(
+        CLOCK_PATH.into(),
+        serde_json::to_vec(&mapping(1, 1)).unwrap(),
+    );
     s
+}
+fn mapping(origin: u64, executor: u64) -> ClockMapping {
+    ClockMapping {
+        origin_router: GATEWAY.into(),
+        executor_router: STRANGER.into(),
+        origin: OWNER.into(),
+        owner: OWNER.into(),
+        executor: EXEC.into(),
+        origin_anchor: "1".repeat(64),
+        executor_anchor: "2".repeat(64),
+        peer_epoch: "3".repeat(32),
+        work_epoch: 1,
+        origin_sample: origin,
+        executor_before: executor,
+        executor_after: executor,
+        valid_until: executor.checked_add(30_000_000).unwrap(),
+    }
 }
 fn assign(n: u64) -> Event {
     serde_json::from_value(json!({"kind":"intent.assign","source":ROUTER,"seq":n,"logical_time":1,"correlation_id":CORR,
@@ -83,6 +106,46 @@ fn inbox(s: &mut Sim, sender: &str, id: &str, status: &str, output: Value) -> Ev
     bytes.extend(serde_json::to_vec(&row).unwrap());
     bytes.push(b'\n');
     serde_json::from_value(json!({"kind":"runtime.inbox","source":EXEC,"seq":index+1,"logical_time":2,"correlation_id":CORR,"payload":{"index":index,"id":format!("{:032x}",index+10)}})).unwrap()
+}
+#[test]
+fn quarantine_commits_before_fallible_batch_and_cannot_revive_after_restore() {
+    for changed in [false, true] {
+        let mut s = sim();
+        let id = accepted(&mut s);
+        let mut state: Value = serde_json::from_slice(&s.files[STATE_PATH]).unwrap();
+        state["ledger"] = json!((1..=128).map(|n| format!("{n:032x}")).collect::<Vec<_>>());
+        s.files
+            .insert(STATE_PATH.into(), serde_json::to_vec(&state).unwrap());
+        let original = s.files.remove(CLOCK_PATH).unwrap();
+        if changed {
+            let mut map: Value = serde_json::from_slice(&original).unwrap();
+            map["peer_epoch"] = json!("4".repeat(32));
+            s.files
+                .insert(CLOCK_PATH.into(), serde_json::to_vec(&map).unwrap());
+        }
+        // Model the real runtime's rollback of all guest state and imports on
+        // wake failure. A direct, immediately-mutating Host masks this bug.
+        let snapshot = s.clone();
+        let result = run(&mut s, 2, 2, &[assign(129)]);
+        if result.is_err() {
+            s = snapshot;
+        }
+        assert_eq!(result, Ok(()));
+        let quarantined: Value = serde_json::from_slice(&s.files[STATE_PATH]).unwrap();
+        assert!(quarantined["pending"].is_null());
+        assert_eq!(quarantined["ledger"].as_array().unwrap().len(), 128);
+        s.files.insert(CLOCK_PATH.into(), original);
+        let reply = inbox(
+            &mut s,
+            GATEWAY,
+            &id,
+            "succeeded",
+            json!({"text":"late restored"}),
+        );
+        run(&mut s, 3, 3, &[reply]).unwrap();
+        assert!(s.actions.is_empty());
+        assert_eq!(s.llms.len(), 1);
+    }
 }
 fn accepted(s: &mut Sim) -> String {
     run(s, 1, 1, &[assign(1)]).unwrap();
@@ -414,4 +477,306 @@ fn remember_and_recall_persist_across_steps_and_query_seed() {
     assert!(summary2.contains("brain:mug"), "{summary2}");
     assert!(!summary2.contains("brain:foreign"), "{summary2}");
     assert!(s.llms.is_empty());
+}
+
+use coglet_fast_loop_work::MEMORY_STATE_PATH as MEMORY;
+fn put(s: &mut Sim, path: &str, value: &impl serde::Serialize) {
+    s.files
+        .insert(path.into(), serde_json::to_vec(value).unwrap());
+}
+fn answer(s: &mut Sim, id: &str, text: &str) -> Event {
+    inbox(s, GATEWAY, id, "succeeded", json!({"text":text}))
+}
+fn mapped_sim(origin: u64, executor: u64) -> Sim {
+    let mut s = sim();
+    put(&mut s, CLOCK_PATH, &mapping(origin, executor));
+    s
+}
+fn mapped_assign(n: u64, origin_deadline: u64, kind: &str) -> Event {
+    let mut e = assign(n);
+    e.payload.insert(
+        "deadline".into(),
+        coglet_types::Value::Integer(origin_deadline.into()),
+    );
+    e.payload
+        .insert("kind".into(), coglet_types::Value::Text(kind.into()));
+    e
+}
+fn assert_tuple(a: &Value, e: &Event) {
+    let e = serde_json::to_value(e).unwrap();
+    for field in [
+        "request", "owner", "executor", "turn", "call", "epoch", "deadline",
+    ] {
+        assert_eq!(a["args"][field], e["payload"][field], "{field}");
+    }
+    assert_eq!(a["correlation_id"], e["correlation_id"]);
+}
+#[test]
+fn unequal_clocks_in_both_signs_keep_origin_tuple_and_local_action_timer() {
+    for (origin, executor) in [
+        (378_159_776_647, 105_118_250_710),
+        (105_118_250_710, 378_159_776_647),
+    ] {
+        let e = mapped_assign(128, origin + 100, "ask");
+        let mut s = mapped_sim(origin, executor);
+        run(&mut s, 1, executor, std::slice::from_ref(&e)).unwrap();
+        assert_eq!(s.llms.len(), 1);
+        assert_eq!(s.timers[0]["at"], executor + 100);
+        let id = s.llms[0]["id"].as_str().unwrap().to_owned();
+        let reply = answer(&mut s, &id, "real test answer");
+        let mut state: Value = serde_json::from_slice(&s.files[STATE_PATH]).unwrap();
+        state["ledger"] = json!((1..=128).map(|n| format!("{n:032x}")).collect::<Vec<_>>());
+        put(&mut s, STATE_PATH, &state);
+        let snapshot = s.clone();
+        let extra = mapped_assign(129, origin + 100, "ask");
+        let result = run(&mut s, 2, executor + 1, &[reply.clone(), extra]);
+        if result.is_err() {
+            s = snapshot;
+        }
+        assert_eq!(result, Ok(()));
+        run(&mut s, 3, executor + 2, &[reply]).unwrap();
+        assert_eq!(s.llms.len(), 1);
+        assert_eq!(s.actions.len(), 1);
+        assert_tuple(&s.actions[0], &e);
+        assert_eq!(s.actions[0]["deadline"], executor + 100);
+        assert_eq!(s.actions[0]["args"]["status"], "succeeded");
+    }
+}
+#[test]
+fn unequal_clocks_memory_effect_and_recall_keep_original_deadline() {
+    for (origin, executor) in [(400_000_000, 1_000), (1_000, 400_000_000)] {
+        let mut s = mapped_sim(origin, executor);
+        let e = mapped_assign(1, origin + 100, "remember");
+        run(&mut s, 1, executor, std::slice::from_ref(&e)).unwrap();
+        assert!(s.files.contains_key(MEMORY));
+        assert_tuple(&s.actions[0], &e);
+        assert_eq!(s.actions[0]["deadline"], executor + 100);
+        let rec = mapped_assign(2, origin + 100, "recall");
+        run(&mut s, 2, executor + 1, std::slice::from_ref(&rec)).unwrap();
+        assert_tuple(&s.actions[1], &rec);
+        assert_eq!(s.actions[1]["args"]["status"], "succeeded");
+    }
+}
+#[test]
+fn missing_mapping_and_expired_or_overlong_projection_have_no_effects() {
+    for case in 0..7 {
+        let mut s = mapped_sim(400_000_000, 1_000);
+        let mut e = mapped_assign(1, 400_000_100, "remember");
+        let mut now = 1_000;
+        match case {
+            0 => {
+                s.files.remove(CLOCK_PATH);
+            }
+            1 => now = 1_100,
+            2 => now = 999,
+            3 => e = mapped_assign(1, 430_000_001, "remember"),
+            4 => e = mapped_assign(1, 399_999_999, "remember"),
+            5 => now = 30_001_000,
+            _ => {
+                e.payload
+                    .insert("epoch".into(), coglet_types::Value::Integer(2.into()));
+            }
+        }
+        run(&mut s, 1, now, &[e]).unwrap();
+        assert!(s.actions.is_empty(), "case {case}");
+        assert!(s.llms.is_empty());
+        assert!(s.timers.is_empty());
+        assert!(!s.files.contains_key(MEMORY));
+    }
+}
+#[test]
+fn mapping_change_removal_and_legacy_pending_cannot_rebind_late_reply_after_restart() {
+    for case in 0..5 {
+        let mut s = mapped_sim(400_000_000, 1_000);
+        run(&mut s, 1, 1_000, &[mapped_assign(1, 400_000_100, "ask")]).unwrap();
+        let id = s.llms[0]["id"].as_str().unwrap().to_owned();
+        let mut m = mapping(400_000_000, 1_000);
+        match case {
+            0 => m.peer_epoch = "4".repeat(32),
+            1 => m.origin_anchor = "5".repeat(64),
+            2 => m.executor_anchor = "6".repeat(64),
+            3 => {
+                s.files.remove(CLOCK_PATH);
+            }
+            _ => {
+                let mut state: Value = serde_json::from_slice(&s.files[STATE_PATH]).unwrap();
+                state["pending"]
+                    .as_object_mut()
+                    .unwrap()
+                    .remove("execution");
+                put(&mut s, STATE_PATH, &state);
+            }
+        }
+        if case < 3 {
+            put(&mut s, CLOCK_PATH, &m);
+        }
+        // Context/guest engine are newly constructed each run; only files survive.
+        let reply = answer(&mut s, &id, "must not escape");
+        run(&mut s, 2, 1_001, &[reply]).unwrap();
+        put(&mut s, CLOCK_PATH, &mapping(400_000_000, 1_000));
+        run(&mut s, 3, 1_002, &[mapped_assign(1, 400_000_100, "ask")]).unwrap();
+        assert!(s.actions.is_empty(), "case {case}");
+        assert_eq!(s.llms.len(), 1);
+        let state: Value = serde_json::from_slice(&s.files[STATE_PATH]).unwrap();
+        assert!(state["pending"].is_null());
+        assert_eq!(state["ledger"].as_array().unwrap().len(), 1);
+    }
+}
+#[test]
+fn unequal_clocks_exact_expiry_and_late_reply_never_export() {
+    for (origin, executor) in [(400_000_000, 1_000), (1_000, 400_000_000)] {
+        for late in [100, 101] {
+            let mut s = mapped_sim(origin, executor);
+            let event = mapped_assign(1, origin + 100, "ask");
+            run(&mut s, 1, executor, &[event]).unwrap();
+            let id = s.llms[0]["id"].as_str().unwrap().to_owned();
+            let reply = answer(&mut s, &id, "late answer");
+            run(&mut s, 2, executor + late, &[reply]).unwrap();
+            assert!(s.actions.is_empty());
+            assert_eq!(s.llms.len(), 1);
+        }
+    }
+}
+#[test]
+fn mapping_uncertainty_shortens_expiry_and_rollback_refuses() {
+    let mut s = mapped_sim(400_000_000, 1_000);
+    let mut m = mapping(400_000_000, 1_000);
+    m.executor_after = 1_020;
+    m.valid_until = 1_080;
+    put(&mut s, CLOCK_PATH, &m);
+    run(&mut s, 1, 1_020, &[mapped_assign(1, 400_000_100, "ask")]).unwrap();
+    assert_eq!(s.timers[0]["at"], 1_080);
+    run(&mut s, 2, 1_019, &[]).unwrap();
+    let id = s.llms[0]["id"].as_str().unwrap().to_owned();
+    let reply = answer(&mut s, &id, "in bounds");
+    run(&mut s, 3, 1_079, &[reply]).unwrap();
+    assert!(s.actions.is_empty());
+    let state: Value = serde_json::from_slice(&s.files[STATE_PATH]).unwrap();
+    assert!(state["pending"].is_null());
+    assert_eq!(state["last_time"], 1_079);
+}
+#[test]
+fn wrong_mapping_principals_and_checked_overflow_fail_closed() {
+    for case in 0..7 {
+        let mut s = mapped_sim(400_000_000, 1_000);
+        let mut m = mapping(400_000_000, 1_000);
+        let mut e = mapped_assign(1, 400_000_100, "remember");
+        let mut now = 1_000;
+        match case {
+            0 => m.owner = format!("coglet:{}", "f".repeat(64)),
+            1 => m.executor = format!("coglet:{}", "f".repeat(64)),
+            2 => m.origin_anchor = "*".into(),
+            3 => m.executor_before = 1_002,
+            4 => m.valid_until = 30_001_001,
+            5 => {
+                m.executor_before = u64::MAX - 10;
+                m.executor_after = u64::MAX - 10;
+                m.valid_until = u64::MAX;
+                now = u64::MAX - 10;
+            }
+            _ => e = mapped_assign(1, u64::MAX, "remember"),
+        }
+        put(&mut s, CLOCK_PATH, &m);
+        run(&mut s, 1, now, &[e]).unwrap();
+        assert!(s.actions.is_empty(), "case {case}");
+        assert!(!s.files.contains_key(MEMORY));
+    }
+}
+#[test]
+fn malformed_mapping_quarantine_commits_before_valid_file_restoration() {
+    for bad in [b"not-json".to_vec(), vec![b' '; 4097], b"{}".to_vec()] {
+        let mut s = mapped_sim(400_000_000, 1_000);
+        run(&mut s, 1, 1_000, &[mapped_assign(1, 400_000_100, "ask")]).unwrap();
+        let id = s.llms[0]["id"].as_str().unwrap().to_owned();
+        let original = s.files.insert(CLOCK_PATH.into(), bad).unwrap();
+        run(&mut s, 2, 1_001, &[]).unwrap();
+        let state: Value = serde_json::from_slice(&s.files[STATE_PATH]).unwrap();
+        assert!(state["pending"].is_null(), "quarantine must commit");
+        s.files.insert(CLOCK_PATH.into(), original);
+        let reply = answer(&mut s, &id, "never revive");
+        run(
+            &mut s,
+            3,
+            1_002,
+            &[reply, mapped_assign(1, 400_000_100, "ask")],
+        )
+        .unwrap();
+        assert!(s.actions.is_empty());
+        assert_eq!(s.llms.len(), 1);
+    }
+}
+
+#[test]
+fn whole_batch_expiry_and_quarantine_preserve_admission_and_replay_fences() {
+    for (origin, local) in [(400_000_000, 1_000), (1_000, 400_000_000)] {
+        for case in 0..5 {
+            let mut s = mapped_sim(origin, local);
+            if case != 0 {
+                run(&mut s, 1, local, &[mapped_assign(1, origin + 10, "ask")]).unwrap();
+            }
+            let original = s.files[CLOCK_PATH].clone();
+            match case {
+                0 | 1 => {
+                    s.files.remove(CLOCK_PATH);
+                }
+                2 => {
+                    let mut map = mapping(origin, local);
+                    map.peer_epoch = "4".repeat(32);
+                    put(&mut s, CLOCK_PATH, &map);
+                }
+                3 => {
+                    run(&mut s, 2, local + 1, &[]).unwrap();
+                }
+                _ => {}
+            }
+            let now = if case == 4 { local + 10 } else { local };
+            let batch = [
+                mapped_assign(2, origin + 100, "remember"),
+                mapped_assign(3, origin + 100, "ask"),
+            ];
+            run(&mut s, 3, now, &batch).unwrap();
+            let state: Value = serde_json::from_slice(&s.files[STATE_PATH]).unwrap();
+            let ledger = state["ledger"].as_array().unwrap();
+            for n in [2, 3] {
+                assert!(ledger.contains(&json!(format!("{n:032x}"))), "case {case}");
+            }
+            let llms = usize::from(case != 0) + usize::from(case == 4);
+            assert_eq!(s.actions.len(), usize::from(case == 4));
+            assert_eq!(s.llms.len(), llms);
+            s.files.insert(CLOCK_PATH.into(), original);
+            run(&mut s, 4, local + 11, &batch).unwrap();
+            assert_eq!(s.actions.len(), usize::from(case == 4));
+            assert_eq!(s.llms.len(), llms);
+        }
+    }
+}
+#[test]
+fn unmapped_batch_refusal_survives_capacity_pressure_and_restoration() {
+    for (origin, local) in [(400_000_000, 1_000), (1_000, 400_000_000)] {
+        let mut s = mapped_sim(origin, local);
+        run(&mut s, 1, local, &[]).unwrap();
+        let mut state: Value = serde_json::from_slice(&s.files[STATE_PATH]).unwrap();
+        state["ledger"] = json!((1..128).map(|n| format!("{n:032x}")).collect::<Vec<_>>());
+        put(&mut s, STATE_PATH, &state);
+        let original = s.files.remove(CLOCK_PATH).unwrap();
+        let event = mapped_assign(128, origin + 100, "remember");
+        let snapshot = s.clone();
+        let result = run(
+            &mut s,
+            2,
+            local + 1,
+            &[event.clone(), mapped_assign(129, origin + 100, "ask")],
+        );
+        if result.is_err() {
+            s = snapshot;
+        }
+        assert_eq!(result, Ok(()));
+        s.files.insert(CLOCK_PATH.into(), original);
+        run(&mut s, 3, local + 2, &[event]).unwrap();
+        assert!(s.actions.is_empty());
+        assert!(s.llms.is_empty());
+        assert!(!s.files.contains_key(MEMORY));
+        let state: Value = serde_json::from_slice(&s.files[STATE_PATH]).unwrap();
+        assert_eq!(state["ledger"].as_array().unwrap().len(), 128);
+    }
 }

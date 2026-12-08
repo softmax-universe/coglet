@@ -9,6 +9,8 @@ use coglet_memory::index::{
     MAX_TEXT_BYTES as MAX_MEM_TEXT_BYTES, Origin, Provenance,
 };
 use coglet_types::Value as Cbor;
+use coglet_types::work_clock::ExecutionDeadline;
+pub use coglet_types::work_clock::{CLOCK_PATH, ClockMapping};
 use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value, json};
 use std::{cell::RefCell, collections::BTreeMap};
@@ -61,6 +63,10 @@ struct Binding {
     epoch: u64,
     deadline: u64,
     correlation: String,
+    // Old pending bindings have no executor-domain evidence. Retain their
+    // replay fence but never resume them by interpreting an origin timestamp.
+    #[serde(default)]
+    execution: Option<ExecutionDeadline>,
 }
 #[derive(Default, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -70,6 +76,8 @@ struct State {
     // needed to reset this lifetime replay fence. Never reset on config changes.
     ledger: Vec<String>,
     pending: Option<Binding>,
+    #[serde(default)]
+    last_time: Option<u64>,
 }
 #[derive(Default)]
 struct Ask {
@@ -156,7 +164,7 @@ fn text<'a>(e: &'a Event, key: &str) -> Option<&'a str> {
 fn number(e: &Event, key: &str) -> Option<u64> {
     u64::try_from(e.payload.get(key)?.as_integer()?).ok()
 }
-fn assignment(e: &Event, c: &Config, now: u64) -> Option<(Binding, String, String)> {
+fn assignment(e: &Event, c: &Config) -> Option<(Binding, String, String)> {
     if e.kind != "intent.assign"
         || e.source != c.router_source
         || e.payload.len() != 9
@@ -180,8 +188,7 @@ fn assignment(e: &Event, c: &Config, now: u64) -> Option<(Binding, String, Strin
         || !hex(turn, 32)
         || !hex(call, 32)
         || epoch == 0
-        || deadline <= now
-        || deadline.saturating_sub(now) > 30_000_000
+        || deadline == 0
         || body.is_empty()
         || body.len() > 4096
     {
@@ -197,6 +204,7 @@ fn assignment(e: &Event, c: &Config, now: u64) -> Option<(Binding, String, Strin
             epoch,
             deadline,
             correlation: e.correlation_id.clone(),
+            execution: None,
         },
         kind.into(),
         body.into(),
@@ -205,6 +213,7 @@ fn assignment(e: &Event, c: &Config, now: u64) -> Option<(Binding, String, Strin
 fn complete<H: Host>(
     ctx: &mut Context<'_, H>,
     p: &Binding,
+    mapping: Option<&ClockMapping>,
     result: Result<String, &str>,
 ) -> Result<(), HostError> {
     let mut args = BTreeMap::from([
@@ -237,7 +246,10 @@ fn complete<H: Host>(
     args.insert("summary".into(), Cbor::Text(summary));
     // An elapsed binding never exports a late answer. The WorkRouter owns its
     // terminal deadline/unknown receipt; do not manufacture a fresh deadline.
-    if ctx.logical_time >= p.deadline {
+    let Some(execution) = &p.execution else {
+        return Ok(());
+    };
+    if !execution.current(mapping, p.deadline, ctx.logical_time) {
         return Ok(());
     }
     let id = ctx.next_id()?;
@@ -246,7 +258,7 @@ fn complete<H: Host>(
         coglet: p.executor.clone(),
         capability: "intent.complete".into(),
         args,
-        deadline: p.deadline,
+        deadline: execution.local_deadline,
         correlation_id: p.correlation.clone(),
     })
 }
@@ -295,16 +307,17 @@ fn handle_memory_work<H: Host>(
     ctx: &mut Context<'_, H>,
     c: &Config,
     p: &Binding,
+    mapping: Option<&ClockMapping>,
     kind: &str,
     body: &str,
 ) -> Result<(), HostError> {
     if kind == "remember" {
         if body.len() > MAX_MEM_TEXT_BYTES {
-            return complete(ctx, p, Err("invalid_argument"));
+            return complete(ctx, p, mapping, Err("invalid_argument"));
         }
         let (mut index, _) = match load_memory_snapshot(ctx) {
             Ok(loaded) => loaded,
-            Err(_) => return complete(ctx, p, Err("unavailable")),
+            Err(_) => return complete(ctx, p, mapping, Err("unavailable")),
         };
         let record = IndexedRecord {
             id: format!("rem:{}", p.request),
@@ -323,29 +336,30 @@ fn handle_memory_work<H: Host>(
                 IndexError::Limit(_) => "resource_exhausted",
                 _ => "invalid_argument",
             };
-            return complete(ctx, p, Err(code));
+            return complete(ctx, p, mapping, Err(code));
         }
         let Ok(encoded) = index.encode() else {
-            return complete(ctx, p, Err("resource_exhausted"));
+            return complete(ctx, p, mapping, Err("resource_exhausted"));
         };
         ctx.write_file(MEMORY_STATE_PATH, &encoded)?;
         return complete(
             ctx,
             p,
+            mapping,
             Ok(format!("Remembered: {}", clip_summary(body, 200))),
         );
     }
     let (index, records) = match load_memory_snapshot(ctx) {
         Ok(loaded) => loaded,
-        Err(_) => return complete(ctx, p, Err("unavailable")),
+        Err(_) => return complete(ctx, p, mapping, Err("unavailable")),
     };
     let candidates = match index.query(body, 5) {
         Ok(cands) => cands,
         Err(IndexError::Malformed) => Vec::new(),
-        Err(_) => return complete(ctx, p, Err("invalid_argument")),
+        Err(_) => return complete(ctx, p, mapping, Err("invalid_argument")),
     };
     if candidates.is_empty() {
-        return complete(ctx, p, Ok("No matching memory found.".into()));
+        return complete(ctx, p, mapping, Ok("No matching memory found.".into()));
     }
     let by_id: BTreeMap<&str, &str> = records
         .iter()
@@ -363,7 +377,7 @@ fn handle_memory_work<H: Host>(
     } else {
         clip_summary(&lines.join("\n"), 3500)
     };
-    complete(ctx, p, Ok(summary))
+    complete(ctx, p, mapping, Ok(summary))
 }
 fn clear_loop<H: Host>(ctx: &mut Context<'_, H>, fl: &FastLoop<Ask>) -> Result<(), HostError> {
     let mut state = fl.load(ctx)?;
@@ -416,13 +430,36 @@ pub fn wake<H: Host>(ctx: &mut Context<'_, H>, events: &[Event]) -> Result<(), H
     }
     state.config = Some(c.clone());
     let fl = engine(&c);
-    if state
-        .pending
-        .as_ref()
-        .is_some_and(|p| ctx.logical_time >= p.deadline)
+    let rollback = state
+        .last_time
+        .is_some_and(|previous| ctx.logical_time < previous);
+    state.last_time = Some(state.last_time.unwrap_or(0).max(ctx.logical_time));
+    let mut mapping = match ctx.read_file(CLOCK_PATH)? {
+        Some(raw) if raw.len() <= 4096 => serde_json::from_slice::<ClockMapping>(&raw)
+            .ok()
+            .filter(ClockMapping::valid),
+        Some(_) | None => None,
+    };
+    let quarantine = rollback
+        || state.pending.as_ref().is_some_and(|p| {
+            p.execution
+                .as_ref()
+                .is_none_or(|e| mapping.as_ref() != Some(&e.mapping))
+        });
+    if quarantine {
+        mapping = None;
+    }
+    let mut dirty = quarantine;
+    if quarantine
+        || state.pending.as_ref().is_some_and(|p| {
+            p.execution.as_ref().is_none_or(|execution| {
+                !execution.current(mapping.as_ref(), p.deadline, ctx.logical_time)
+            })
+        })
     {
         state.pending = None;
         clear_loop(ctx, &fl)?;
+        dirty = true;
     }
     // Only runtime inbox wakes reach the genuine SDK reply consumer. Untrusted
     // callers cannot inject the private observation kind as a routed event.
@@ -431,31 +468,47 @@ pub fn wake<H: Host>(ctx: &mut Context<'_, H>, events: &[Event]) -> Result<(), H
         .filter(|e| e.kind == "runtime.inbox")
         .cloned()
         .collect();
+    dirty |= !inbox.is_empty();
     fl.wake(ctx, &inbox)?;
     let terminal = fl.controller.result.borrow_mut().take();
     if let Some(result) = terminal {
         if let Some(p) = state.pending.take() {
-            complete(ctx, &p, result)?;
+            complete(ctx, &p, mapping.as_ref(), result)?;
         }
         clear_loop(ctx, &fl)?;
     }
     for event in events {
-        let Some((p, kind, body)) = assignment(event, &c, ctx.logical_time) else {
+        let Some((mut p, kind, body)) = assignment(event, &c) else {
             continue;
         };
         if state.ledger.contains(&p.request) {
             continue;
         }
         if state.ledger.len() == 128 {
+            // A capacity refusal must not roll back a quarantine or an earlier
+            // admitted/refused ID. Full ledgers permanently refuse all new IDs.
+            if dirty {
+                continue;
+            }
             return Err(HostError::ResourceExhausted);
         }
         state.ledger.push(p.request.clone());
+        dirty = true;
+        // Never reinterpret an original delivery when a mapping is installed
+        // or restored later. Mapping refusals consume the same replay fence.
+        p.execution = mapping
+            .as_ref()
+            .filter(|m| m.owner == c.owner && m.executor == c.executor && m.work_epoch == p.epoch)
+            .and_then(|m| m.deadline(p.deadline, ctx.logical_time));
+        if p.execution.is_none() {
+            continue;
+        }
         if kind != "ask" {
-            handle_memory_work(ctx, &c, &p, &kind, &body)?;
+            handle_memory_work(ctx, &c, &p, mapping.as_ref(), &kind, &body)?;
             continue;
         }
         if state.pending.is_some() {
-            complete(ctx, &p, Err("resource_exhausted"))?;
+            complete(ctx, &p, mapping.as_ref(), Err("resource_exhausted"))?;
             continue;
         }
         let mut observation = event.clone();
@@ -463,13 +516,16 @@ pub fn wake<H: Host>(ctx: &mut Context<'_, H>, events: &[Event]) -> Result<(), H
         observation.payload = BTreeMap::from([("text".into(), Cbor::Text(body))]);
         fl.wake(ctx, &[observation])?;
         if fl.controller.attempt.borrow_mut().take() != Some(true) {
-            complete(ctx, &p, Err("unavailable"))?;
+            complete(ctx, &p, mapping.as_ref(), Err("unavailable"))?;
         } else {
-            ctx.timer(&p.request, p.deadline)?;
+            ctx.timer(&p.request, p.execution.as_ref().unwrap().local_deadline)?;
             state.pending = Some(p);
         }
     }
-    let raw = serde_json::to_vec(&state).map_err(|_| HostError::InvalidArgument)?;
+    save_state(ctx, &state)
+}
+fn save_state<H: Host>(ctx: &mut Context<'_, H>, state: &State) -> Result<(), HostError> {
+    let raw = serde_json::to_vec(state).map_err(|_| HostError::InvalidArgument)?;
     if raw.len() > 32768 {
         return Err(HostError::ResourceExhausted);
     }
