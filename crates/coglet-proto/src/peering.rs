@@ -9,6 +9,8 @@ mod atomic;
 pub use atomic::AtomicRouteFence;
 mod binding;
 pub use binding::PeeringBinding;
+mod clock;
+pub use clock::{PeerClockObservation, PeerClockSample};
 
 use crate::transport::TransportError;
 use crate::wire::{encode, profile, read_frame, write_frame};
@@ -20,7 +22,7 @@ use std::{
     pin::Pin,
     sync::{
         Arc, Mutex,
-        atomic::{AtomicBool, Ordering},
+        atomic::{AtomicBool, AtomicU8, Ordering},
     },
     time::Duration,
 };
@@ -153,6 +155,8 @@ pub fn validate_peering(rule: &str, value: &Value) -> Result<(), String> {
             validate_common("correlation-id", &obj["correlation_id"])?;
             Ok(())
         }
+        "peer-clock" => clock::validate_clock(false, value),
+        "peer-clock-sample" => clock::validate_clock(true, value),
         "peer-failure" => {
             let obj = closed_object(value, &["method", "correlation_id", "error"], &[])?;
             require_const(obj, "method", "peer.failure")?;
@@ -166,6 +170,8 @@ pub fn validate_peering(rule: &str, value: &Value) -> Result<(), String> {
             Some("peer.route") => validate_peering("peer-route", value),
             Some("peer.accepted") => validate_peering("peer-accepted", value),
             Some("peer.failure") => validate_peering("peer-failure", value),
+            Some("peer.clock") => clock::validate_clock(false, value),
+            Some("peer.clock_sample") => clock::validate_clock(true, value),
             _ => Err("unknown peering method".into()),
         },
         other => Err(format!("unknown peering rule `{other}`")),
@@ -210,6 +216,23 @@ pub struct PeeringContext {
 
 /// Handler implemented by a router serving `coglet/peering/0`.
 pub trait PeeringHandler: Send + Sync + 'static {
+    /// Explicit opt-in to peering 0.2. Existing handlers keep 0.1 and never
+    /// expose clock metadata. Enrollment authorization remains handle_enroll.
+    fn supports_clock(&self) -> bool {
+        false
+    }
+
+    /// Native owner must sample its ACTUAL retained runtime source. A caller's
+    /// timestamp/configuration is not evidence. The exact live connection is
+    /// supplied for joining the owner's current peer/Authority checks.
+    fn handle_clock<'a>(
+        &'a self,
+        _binding: PeeringBinding,
+        _coglet: &'a str,
+    ) -> Pin<Box<dyn Future<Output = Result<PeerClockSample, TransportError>> + Send + 'a>> {
+        Box::pin(async { Err(err("runtime clock unavailable")) })
+    }
+
     fn handle_enroll<'a>(
         &'a self,
         ctx: PeeringContext,
@@ -278,10 +301,11 @@ type EnrollHistory = Arc<Mutex<HashMap<String, (Vec<u8>, Value)>>>;
 pub struct PeeringSession {
     connection: Connection,
     local: EndpointId,
-    inbound_enrolled: Arc<AtomicBool>,
-    outbound_enrolled: Arc<AtomicBool>,
+    inbound_enrolled: Arc<AtomicU8>,
+    outbound_enrolled: Arc<AtomicU8>,
     revoked: Arc<AtomicBool>,
     enroll_history: EnrollHistory,
+    enroll_serial: Arc<tokio::sync::Mutex<()>>,
 }
 
 impl PeeringSession {
@@ -293,10 +317,11 @@ impl PeeringSession {
         Ok(Self {
             connection,
             local,
-            inbound_enrolled: Arc::new(AtomicBool::new(false)),
-            outbound_enrolled: Arc::new(AtomicBool::new(false)),
+            inbound_enrolled: Arc::new(AtomicU8::new(0)),
+            outbound_enrolled: Arc::new(AtomicU8::new(0)),
             revoked: Arc::new(AtomicBool::new(false)),
             enroll_history: Arc::new(Mutex::new(HashMap::new())),
+            enroll_serial: Arc::new(tokio::sync::Mutex::new(())),
         })
     }
 
@@ -311,15 +336,15 @@ impl PeeringSession {
     pub fn is_mutually_enrolled(&self) -> bool {
         !self.revoked.load(Ordering::Acquire)
             && self.connection.close_reason().is_none()
-            && self.inbound_enrolled.load(Ordering::Acquire)
-            && self.outbound_enrolled.load(Ordering::Acquire)
+            && self.inbound_enrolled.load(Ordering::Acquire) != 0
+            && self.outbound_enrolled.load(Ordering::Acquire) != 0
     }
 
     /// Immediately fence this session and close its QUIC connection.
     pub fn revoke(&self) {
         self.revoked.store(true, Ordering::Release);
-        self.inbound_enrolled.store(false, Ordering::Release);
-        self.outbound_enrolled.store(false, Ordering::Release);
+        self.inbound_enrolled.store(0, Ordering::Release);
+        self.outbound_enrolled.store(0, Ordering::Release);
         self.connection.close(1u32.into(), b"peering revoked");
     }
 
@@ -345,10 +370,8 @@ impl PeeringSession {
                 if reply["correlation_id"] != request["correlation_id"] {
                     return Err(err("peer.enrolled correlation mismatch"));
                 }
-                if reply["selection"]["version"] != PEERING_VERSION {
-                    return Err(err("unsupported peering version selected"));
-                }
-                self.outbound_enrolled.store(true, Ordering::Release);
+                let version = clock::selected_version(&request, &reply)?;
+                clock::pin_version(&self.outbound_enrolled, version)?;
                 Ok(reply)
             }
             Some("peer.failure") => {
@@ -526,6 +549,7 @@ impl PeeringSession {
                         self.handle_enroll_frame(request, received_at, &handler)
                             .await?
                     }
+                    "peer.clock" => self.respond_clock(&request, &handler).await?,
                     "peer.route" => {
                         if !self.is_mutually_enrolled() {
                             peer_failure(&corr, "unauthenticated", false)
@@ -571,6 +595,10 @@ impl PeeringSession {
         received_at: Instant,
         handler: &Arc<dyn PeeringHandler>,
     ) -> Result<Value, TransportError> {
+        // Serialize the authorization/history join without blocking the reactor
+        // or holding a std mutex over an await. Concurrent identical or conflicting
+        // correlations cannot both miss the retained reply before authorization.
+        let _serial = self.enroll_serial.lock().await;
         let corr = request["correlation_id"].as_str().unwrap().to_owned();
         let canonical = encode(&request).map_err(err)?;
         // Identical correlation_id retries return exact saved reply without
@@ -599,7 +627,11 @@ impl PeeringSession {
         let supports_01 = request["offer"]["versions"]
             .as_array()
             .is_some_and(|versions| versions.iter().any(|v| v == PEERING_VERSION));
-        if !supports_01 {
+        let supports_02 = handler.supports_clock()
+            && request["offer"]["versions"]
+                .as_array()
+                .is_some_and(|v| v.iter().any(|v| v == "0.2"));
+        if !supports_01 && !supports_02 {
             return Ok(peer_failure(&corr, "unsupported_version", false));
         }
         let ctx = PeeringContext {
@@ -608,7 +640,7 @@ impl PeeringSession {
             mutual_enrolled: self.is_mutually_enrolled(),
             received_at,
         };
-        let reply = handler.handle_enroll(ctx, request).await;
+        let mut reply = handler.handle_enroll(ctx, request).await;
         match reply["method"].as_str() {
             Some("peer.enrolled") => {
                 validate_peering("peer-enrolled", &reply).map_err(err)?;
@@ -617,7 +649,10 @@ impl PeeringSession {
                 {
                     return Err(err("handler returned invalid peer.enrolled"));
                 }
-                self.inbound_enrolled.store(true, Ordering::Release);
+                if supports_02 {
+                    reply["selection"]["version"] = json!("0.2");
+                }
+                clock::pin_version(&self.inbound_enrolled, if supports_02 { 2 } else { 1 })?;
             }
             Some("peer.failure") => {
                 validate_peering("peer-failure", &reply).map_err(err)?;
