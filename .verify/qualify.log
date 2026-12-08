@@ -1,0 +1,86 @@
+    Updating crates.io index
+ Downloading crates ...
+  Downloaded zerocopy-derive v0.8.66
+  Downloaded zerocopy v0.8.66
+   Compiling proc-macro2 v1.0.107
+   Compiling quote v1.0.47
+   Compiling unicode-ident v1.0.27
+   Compiling version_check v0.9.5
+   Compiling serde_core v1.0.229
+   Compiling generic-array v0.14.7
+   Compiling zerocopy v0.8.66
+   Compiling typenum v1.20.1
+   Compiling cfg-if v1.0.5
+   Compiling serde v1.0.229
+   Compiling zmij v1.0.23
+   Compiling syn v2.0.119
+   Compiling syn v3.0.10
+   Compiling ciborium-io v0.2.2
+   Compiling serde_json v1.0.154
+   Compiling regex-syntax v0.8.12
+   Compiling serde_derive v1.0.229
+   Compiling crypto-common v0.1.7
+   Compiling block-buffer v0.10.4
+   Compiling memchr v2.8.3
+   Compiling zerocopy-derive v0.8.66
+   Compiling itoa v1.0.19
+   Compiling regex-automata v0.4.19
+   Compiling digest v0.10.7
+   Compiling sha2 v0.10.9
+   Compiling regex v1.13.2
+   Compiling coglet-guest-macros v0.1.0 (/Users/daveey/Library/Caches/hermes-worker/work/863e3d4e-9724-48f8-aaf7-afe8d26e6582/work/sdk/guest-rust/macros)
+   Compiling half v2.7.1
+   Compiling ciborium-ll v0.2.2
+   Compiling ciborium v0.2.2
+   Compiling coglet-types v0.1.0 (/Users/daveey/Library/Caches/hermes-worker/work/863e3d4e-9724-48f8-aaf7-afe8d26e6582/work/crates/coglet-types)
+   Compiling coglet-guest-rust v0.1.0 (/Users/daveey/Library/Caches/hermes-worker/work/863e3d4e-9724-48f8-aaf7-afe8d26e6582/work/sdk/guest-rust)
+   Compiling coglet-browser-work v0.1.0 (/Users/daveey/Library/Caches/hermes-worker/work/863e3d4e-9724-48f8-aaf7-afe8d26e6582/work/coglets/browser-work)
+    Finished `release` profile [optimized] target(s) in 41.54s
+R3 /Users/daveey/Library/Caches/hermes-worker/work/863e3d4e-9724-48f8-aaf7-afe8d26e6582/work/target/browser-work-qualified/coglet_browser_work.wasm: canonicalized 18 operators
+compiled guest SHA-256: 8cea645974c801dacf6f2b8c677bcb796ddaeeee8d64bbf9a6122023656d138e
+   Compiling zerocopy v0.8.64
+   Compiling zerocopy-derive v0.8.64
+   Compiling half v2.7.1
+   Compiling ciborium-ll v0.2.2
+   Compiling ciborium v0.2.2
+   Compiling coglet-types v0.1.0 (/Users/daveey/Library/Caches/hermes-worker/work/863e3d4e-9724-48f8-aaf7-afe8d26e6582/work/crates/coglet-types)
+   Compiling coglet-guest-rust v0.1.0 (/Users/daveey/Library/Caches/hermes-worker/work/863e3d4e-9724-48f8-aaf7-afe8d26e6582/work/sdk/guest-rust)
+   Compiling coglet-face v0.1.0 (/Users/daveey/Library/Caches/hermes-worker/work/863e3d4e-9724-48f8-aaf7-afe8d26e6582/work/coglets/face)
+    Finished `release` profile [optimized] target(s) in 29.92s
+R3 /Users/daveey/Library/Caches/hermes-worker/work/863e3d4e-9724-48f8-aaf7-afe8d26e6582/work/target/face-work-qualified/coglet_face.wasm: canonicalized 14 operators
+compiled guest SHA-256: d044673411b987b8aa4854c2627417ec376dcc3a3f139c6811416e4124c37047
+/Users/daveey/Library/Caches/hermes-worker/work/863e3d4e-9724-48f8-aaf7-afe8d26e6582/work/target/browser-work-qualified/coglet_browser_work.wasm /Users/daveey/Library/Caches/hermes-worker/work/863e3d4e-9724-48f8-aaf7-afe8d26e6582/work/target/face-work-qualified/coglet_face.wasm
+   Compiling tokio v1.54.1
+   Compiling futures-util v0.3.34
+   Compiling futures-channel v0.3.34
+   Compiling errno v0.3.15
+   Compiling rustix v1.1.6
+   Compiling simd-adler32 v0.3.10
+   Compiling miniz_oxide v0.9.1
+   Compiling tempfile v3.27.0
+   Compiling crc32fast v1.5.5
+   Compiling nix v0.31.4
+   Compiling flate2 v1.1.11
+   Compiling coglet-fs v0.1.0 (/Users/daveey/Library/Caches/hermes-worker/work/863e3d4e-9724-48f8-aaf7-afe8d26e6582/work/crates/coglet-fs)
+   Compiling coglet-runtime v0.1.0 (/Users/daveey/Library/Caches/hermes-worker/work/863e3d4e-9724-48f8-aaf7-afe8d26e6582/work/crates/coglet-runtime)
+   Compiling tokio-util v0.7.20
+   Compiling tokio-rustls v0.26.6
+   Compiling hyper v1.12.0
+   Compiling hyper-util v0.1.21
+   Compiling n0-future v0.3.2
+   Compiling tower v0.5.3
+   Compiling tower-http v0.6.11
+   Compiling hyper-rustls v0.27.10
+   Compiling reqwest v0.13.5
+   Compiling tokio-stream v0.1.19
+   Compiling n0-watcher v1.0.1
+   Compiling noq v1.5.0
+   Compiling tokio-websockets v0.13.3
+   Compiling n0-dns-resolver v0.1.1
+   Compiling netwatch v0.20.2
+   Compiling iroh-dns v1.5.0
+   Compiling backon v1.6.0
+   Compiling iroh-relay v1.5.0
+   Compiling iroh v1.5.0
+   Compiling coglet-proto v0.1.0 (/Users/daveey/Library/Caches/hermes-worker/work/863e3d4e-9724-48f8-aaf7-afe8d26e6582/work/crates/coglet-proto)
+    Finished `dev` profile [optimized] target(s) in 54.17s

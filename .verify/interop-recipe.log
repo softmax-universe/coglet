@@ -1,0 +1,104 @@
+bb_swift_lock: waiting for the Swift build lock (0s); held by pid 45366 since 06:48:54: /bin/bash /Users/bbci/actions-runner-babybear-ci/_work/babybear/babybear/lib/swift/scripts/test.sh --filter \.ScreenCaptureCapabilityTests(?:/|$) --filter \.FactoryBoardTests(?:/|$) --filter \.FactoryNavigationTests(?:/|$) --filter \.InboxDigestRenderTests(?:/|$) --filter \.InboxHintsRenderTests(?:/
+Building for debugging...
+[Computing dependencies]
+[Pre-planning 1 / 153]
+[Planning deferred tasks]
+[1 / 11]
+Build complete! (2.11 sec)
+   Compiling serde_core v1.0.229
+   Compiling generic-array v0.14.7
+   Compiling zerocopy v0.8.66
+   Compiling cfg-if v1.0.5
+   Compiling typenum v1.20.1
+   Compiling serde v1.0.229
+   Compiling zmij v1.0.23
+   Compiling regex-syntax v0.8.12
+   Compiling ciborium-io v0.2.2
+   Compiling crypto-common v0.1.7
+   Compiling block-buffer v0.10.4
+   Compiling serde_json v1.0.154
+   Compiling regex-automata v0.4.19
+   Compiling memchr v2.8.3
+   Compiling itoa v1.0.19
+   Compiling half v2.7.1
+   Compiling ciborium-ll v0.2.2
+   Compiling ciborium v0.2.2
+   Compiling regex v1.13.2
+   Compiling digest v0.10.7
+   Compiling coglet-types v0.1.0 (/Users/daveey/Library/Caches/hermes-worker/work/863e3d4e-9724-48f8-aaf7-afe8d26e6582/work/crates/coglet-types)
+   Compiling sha2 v0.10.9
+   Compiling coglet-guest-rust v0.1.0 (/Users/daveey/Library/Caches/hermes-worker/work/863e3d4e-9724-48f8-aaf7-afe8d26e6582/work/sdk/guest-rust)
+   Compiling coglet-browser-work v0.1.0 (/Users/daveey/Library/Caches/hermes-worker/work/863e3d4e-9724-48f8-aaf7-afe8d26e6582/work/coglets/browser-work)
+    Finished `release` profile [optimized] target(s) in 25.67s
+R3 /Users/daveey/Library/Caches/hermes-worker/work/863e3d4e-9724-48f8-aaf7-afe8d26e6582/work/target/browser-work-qualified/coglet_browser_work.wasm: canonicalized 18 operators
+compiled guest SHA-256: 054c4815e1b9dc575badd83440aa25beaa7ceae3f9b4d6446da8ad8365ff469b
+   Compiling zerocopy v0.8.64
+   Compiling half v2.7.1
+   Compiling ciborium-ll v0.2.2
+   Compiling ciborium v0.2.2
+   Compiling coglet-types v0.1.0 (/Users/daveey/Library/Caches/hermes-worker/work/863e3d4e-9724-48f8-aaf7-afe8d26e6582/work/crates/coglet-types)
+   Compiling coglet-guest-rust v0.1.0 (/Users/daveey/Library/Caches/hermes-worker/work/863e3d4e-9724-48f8-aaf7-afe8d26e6582/work/sdk/guest-rust)
+   Compiling coglet-face v0.1.0 (/Users/daveey/Library/Caches/hermes-worker/work/863e3d4e-9724-48f8-aaf7-afe8d26e6582/work/coglets/face)
+    Finished `release` profile [optimized] target(s) in 26.91s
+R3 /Users/daveey/Library/Caches/hermes-worker/work/863e3d4e-9724-48f8-aaf7-afe8d26e6582/work/target/face-work-qualified/coglet_face.wasm: canonicalized 14 operators
+compiled guest SHA-256: f9ee8c237ee6e179542e025684cd44b1daaf64e0e60d876e3f651b868208a59b
+    Finished `dev` profile [optimized] target(s) in 0.13s
+   Compiling coglet-runtime v0.1.0 (/Users/daveey/Library/Caches/hermes-worker/work/863e3d4e-9724-48f8-aaf7-afe8d26e6582/work/crates/coglet-runtime)
+    Finished `test` profile [optimized] target(s) in 56.58s
+     Running unittests src/lib.rs (target/debug/build/coglet-runtime/62bbbc36543929f9/out/coglet_runtime-62bbbc36543929f9)
+
+running 7 tests
+test execution::browser_provider_signed_fixture::tests::original_control::original_control_event_gap_refused ... 
+thread 'execution::browser_provider_signed_fixture::tests::original_control::original_control_event_gap_refused' (198212108) panicked at crates/coglet-runtime/src/browser_provider_signed_tests.rs:190:6:
+called `Result::unwrap()` on an `Err` value: "path must be shorter than SUN_LEN"
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+FAILED
+test execution::browser_provider_signed_fixture::tests::original_control::original_control_foreign_position_refused ... 
+thread 'execution::browser_provider_signed_fixture::tests::original_control::original_control_foreign_position_refused' (198212960) panicked at crates/coglet-runtime/src/browser_provider_signed_tests.rs:190:6:
+called `Result::unwrap()` on an `Err` value: "path must be shorter than SUN_LEN"
+FAILED
+test execution::browser_provider_signed_fixture::tests::original_control::original_control_forged_provider_input_refused ... 
+thread 'execution::browser_provider_signed_fixture::tests::original_control::original_control_forged_provider_input_refused' (198213616) panicked at crates/coglet-runtime/src/browser_provider_signed_tests.rs:190:6:
+called `Result::unwrap()` on an `Err` value: "path must be shorter than SUN_LEN"
+FAILED
+test execution::browser_provider_signed_fixture::tests::original_control::original_control_missing_barrier_refused ... 
+thread 'execution::browser_provider_signed_fixture::tests::original_control::original_control_missing_barrier_refused' (198213840) panicked at crates/coglet-runtime/src/browser_provider_signed_tests.rs:190:6:
+called `Result::unwrap()` on an `Err` value: "path must be shorter than SUN_LEN"
+FAILED
+test execution::browser_provider_signed_fixture::tests::original_control::original_control_native_admission_once ... 
+thread 'execution::browser_provider_signed_fixture::tests::original_control::original_control_native_admission_once' (198214265) panicked at crates/coglet-runtime/src/browser_provider_signed_tests.rs:190:6:
+called `Result::unwrap()` on an `Err` value: "path must be shorter than SUN_LEN"
+FAILED
+test execution::browser_provider_signed_fixture::tests::original_control::original_control_recipient_gap_refused ... 
+thread 'execution::browser_provider_signed_fixture::tests::original_control::original_control_recipient_gap_refused' (198214571) panicked at crates/coglet-runtime/src/browser_provider_signed_tests.rs:190:6:
+called `Result::unwrap()` on an `Err` value: "path must be shorter than SUN_LEN"
+FAILED
+test execution::browser_provider_signed_fixture::tests::original_control::original_control_swift_sdk_signed_tls ... 
+thread 'execution::browser_provider_signed_fixture::tests::original_control::original_control_swift_sdk_signed_tls' (198215266) panicked at crates/coglet-runtime/src/browser_provider_signed_tests.rs:190:6:
+called `Result::unwrap()` on an `Err` value: "path must be shorter than SUN_LEN"
+FAILED
+
+failures:
+
+failures:
+    execution::browser_provider_signed_fixture::tests::original_control::original_control_event_gap_refused
+    execution::browser_provider_signed_fixture::tests::original_control::original_control_foreign_position_refused
+    execution::browser_provider_signed_fixture::tests::original_control::original_control_forged_provider_input_refused
+    execution::browser_provider_signed_fixture::tests::original_control::original_control_missing_barrier_refused
+    execution::browser_provider_signed_fixture::tests::original_control::original_control_native_admission_once
+    execution::browser_provider_signed_fixture::tests::original_control::original_control_recipient_gap_refused
+    execution::browser_provider_signed_fixture::tests::original_control::original_control_swift_sdk_signed_tls
+
+test result: FAILED. 0 passed; 7 failed; 0 ignored; 0 measured; 601 filtered out; finished in 7.50s
+
+error: test failed, to rerun pass `-p coglet-runtime --lib`
+Traceback (most recent call last):
+  File "/Users/daveey/Library/Caches/hermes-worker/work/863e3d4e-9724-48f8-aaf7-afe8d26e6582/work/sdk/surface-swift/check-native-control.py", line 57, in <module>
+    main()
+  File "/Users/daveey/Library/Caches/hermes-worker/work/863e3d4e-9724-48f8-aaf7-afe8d26e6582/work/sdk/surface-swift/check-native-control.py", line 51, in main
+    run(["cargo", "test", "--locked", "-p", "coglet-runtime", "--features",
+  File "/Users/daveey/Library/Caches/hermes-worker/work/863e3d4e-9724-48f8-aaf7-afe8d26e6582/work/sdk/surface-swift/check-native-control.py", line 17, in run
+    subprocess.run([str(a) for a in args], cwd=ROOT, check=True, **kwargs)
+  File "/Users/daveey/.local/share/uv/python/cpython-3.12.12-macos-aarch64-none/lib/python3.12/subprocess.py", line 571, in run
+    raise CalledProcessError(retcode, process.args,
+subprocess.CalledProcessError: Command '['cargo', 'test', '--locked', '-p', 'coglet-runtime', '--features', 'native-engine,browser-provider-native', '--lib', 'original_control_', '--', '--ignored', '--nocapture', '--test-threads=1']' returned non-zero exit status 101.

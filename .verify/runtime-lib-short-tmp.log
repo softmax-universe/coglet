@@ -1,0 +1,965 @@
+    Finished `test` profile [optimized] target(s) in 0.42s
+     Running unittests src/lib.rs (target/debug/build/coglet-runtime/62bbbc36543929f9/out/coglet_runtime-62bbbc36543929f9)
+
+running 611 tests
+test browser_work::tests::browser_proof_private_transport_is_fail_closed ... ok
+test cbor_tests::borrowed_cbor_refuses_non_profile_numbers ... ok
+test browser_work::tests::browser_proof_grants_cannot_be_supplied_by_a_binding ... ok
+test device::gateway_readiness::tests::readiness_diagnostic_reasons_do_not_expand_wire_disclosure ... ok
+test admission::profile_tests::installed_profile_manifest_multicomponent_preserves_authority ... ok
+test cbor_tests::borrowed_cbor_generated_nested_values ... ok
+test device::gateway_readiness::tests::reply_binding_rejects_wrong_challenge_target_instance_and_unknown_members ... ok
+test device::gateway_readiness::tests::readiness_lock_wait_does_not_renew_exhausted_budget_or_hide_poison ... ok
+test device::manage_control_tests::manage_fixtures_have_disjoint_endpoint_identity_pairs ... ok
+test device::installed_patch_basis::tests::installed_basis_dropped_waiter_retains_blocking_capacity ... ok
+test device::device_adapters::tests::eight_local_bindings_admit_without_listeners_and_ninth_refuses ... FAILED
+test cbor_tests::borrowed_cbor_depth_boundary ... ok
+test database::tests::db_deployment_pins_refuse_before_instantiation ... ok
+test device::managed_catalog_tests::catalog_set_tests::managed_catalog_set_closed_shape_bounds_and_exact_pins ... ok
+test cbor_tests::borrowed_cbor_text_and_encoded_key_order ... ok
+test device::managed_catalog_tests::catalog_set_tests::managed_catalog_set_legacy_length_driven_struct_decoder ... ok
+test device::managed_catalog_tests::catalog_set_tests::managed_catalog_set_preserves_all_compose_collision_rules ... ok
+test device::managed_catalog_tests::catalog_set_tests::managed_catalog_set_preserves_legacy_ordinal_map_fields ... ok
+test device::managed_catalog_tests::catalog_set_tests::managed_catalog_set_preserves_legacy_positional_targets ... ok
+test device::managed_catalog_tests::catalog_set_tests::managed_catalog_set_raw_json_rejects_duplicate_keys_and_sequence_records ... ok
+test device::gateway_readiness::tests::readiness_lock_wait_observes_real_contention_then_reads_current_value ... ok
+test device::managed_catalog_tests::managed_catalog_explicit_flat_composition_retains_individual_browser_and_intent_pins ... ok
+test device::managed_catalog_tests::managed_catalog_no_config_does_not_authorize_extension_actions ... ok
+test cbor_tests::borrowed_cbor_integer_boundaries_and_negatives ... ok
+test device::managed_catalog_tests::managed_catalog_wrong_pin_and_closed_record_refuse_before_wal ... ok
+test device::managed_catalog_tests::target_pin_composition::target_pin_composition_closed_config_and_individual_identity ... ok
+test device::managed_catalog_tests::managed_catalog_handler_wrong_pin_refuses_before_directories_or_service ... ok
+test device::private_publication::revalidation_custody_tests::dropped_monitor_worker_panic_is_sticky_after_recovery ... ok
+test device::private_publication::revalidation_custody_tests::dropped_monitor_worker_refusal_is_sticky_after_recovery ... ok
+test device::managed_catalog_tests::catalog_set_tests::managed_catalog_set_installed_service_resolves_both_namespaces_after_reopen ... ok
+test database::tests::mock_db_imports_share_runtime_call_order_and_rollback ... ok
+test device::private_publication::revalidation_custody_tests::saturated_revalidation_permits_fail_closed_at_freshness_deadline ... ok
+test database::tests::real_wasm_db_imports_share_runtime_call_order_and_rollback ... ok
+test device::managed_catalog_tests::managed_catalog_valid_install_recovery_parity_and_default_denial ... ok
+test device::private_publication::revalidation_custody_tests::stalled_revalidation_worker_times_out_without_releasing_its_bounds ... ok
+test device::manage_control_tests::production_manage_alias_original_delegation_canonical_receipt_and_wal_reopen ... ok
+test device::manage_control_tests::production_manage_read_grants_do_not_disclose_guest_read_paths ... ok
+test device::manage_control_tests::production_manage_control_current_hash_scope_and_wal_reopen ... ok
+test device::managed_catalog_tests::target_pin_composition::target_pin_composition_public_owner_session_and_original_wal ... ok
+test device::gateway_readiness::tests::readiness_sample_distinguishes_map_contention_absence_and_poison ... ok
+test device::private_publication_tests::blocked_private_read_write_releases_fences_and_resets_before_unbind ... ok
+test device::private_publication_tests::authorized_read_publishes_through_the_fence_and_releases_registration ... ok
+test device::private_publication_tests::derived_file_read_owner_positive_and_held_revision_negative ... ok
+test device::manage_control_tests::production_installed_patch_cas_private_files_and_interrupted_sql_mirror ... ok
+test device::private_publication_tests::blocked_write_delegation_revoked_by_independent_authority ... ok
+test device::private_publication_tests::blocked_write_grant_and_delegation_expiry ... ok
+test device::private_publication_tests::blocked_write_ticket_ended_by_independent_authority ... ok
+test device::private_publication_tests::blocked_write_grant_revoked_by_independent_connection ... ok
+test device::private_publication_tests::blocked_write_authorized_survives_revalidation ... ok
+test device::private_publication_tests::blocked_write_peer_revoked_by_independent_authority ... ok
+test device::private_publication_tests::blocked_write_trusted_clock_loss ... ok
+test device::private_publication_tests::held_reply_with_old_revision_is_refused_after_revoke_and_rebind ... ok
+test device::private_publication_tests::identical_read_invocations_cannot_exchange_revision_captures ... ok
+test device::private_publication_tests::metadata::private_read_error_held_across_revoke_is_uniform_non_disclosing ... ok
+test device::private_publication_tests::metadata::private_receipt_prepare_drains_before_ack ... ok
+test device::private_publication_tests::metadata::private_metadata_held_revoke_rebind_resets_without_bytes ... ok
+test device::private_publication_tests::fin_await_delegation_revoked_by_independent_authority ... ok
+test device::private_publication_tests::fin_await_grant_and_delegation_expiry ... ok
+test device::private_publication_tests::metadata::private_status_prepare_drains_before_ack ... ok
+test device::private_publication_tests::fin_await_authorized_survives_revalidation ... ok
+test device::private_publication_tests::fin_await_grant_revoked_by_independent_connection ... ok
+test device::private_publication_tests::prepare_resets_held_derived_file_stream_before_ack ... ok
+test device::private_publication_tests::prepare_resets_held_private_stream_before_ack ... ok
+test device::private_publication_tests::metadata::retained::retained_public_push_receipt_has_explicit_publication_custody ... ok
+test device::private_publication_tests::publication_authority_serializes_through_the_actual_poll_callback ... ok
+test device::private_publication_tests::tail::private_tail_blocked_poll_unbind_drains_and_resets ... ok
+test device::private_publication_tests::tail::private_tail_idle_independent_authority_revoke_has_no_write_poll ... ok
+test device::private_publication_tests::fin_await_peer_revoked_by_independent_authority ... ok
+test device::private_publication_tests::fin_await_ticket_ended_by_independent_authority ... ok
+test device::private_publication_tests::fin_await_trusted_clock_loss ... ok
+test device::private_publication_tests::tail::private_tail_prepare_resets_blocked_stream_before_ack ... ok
+test device::private_publication_tests::tail::terminal::private_tail_real_receiver_detached_worker_retains_reset_and_drain_custody ... ok
+test device::private_publication_tests::tail::private_tail_idle_no_credit_unbind_resets_before_return ... ok
+test device::private_publication_tests::tail::terminal::private_tail_real_receiver_fin_authorized_error_completes ... ok
+test device::private_publication_tests::tail::terminal::private_tail_real_receiver_fin_error_custody_and_unbind ... ok
+test device::private_publication_tests::tail::terminal::private_tail_real_receiver_fin_authorized_cursor_completes ... ok
+test device::private_publication_tests::terminal_step_held_reply_does_not_survive_revoke_rebind ... ok
+test device::private_publication_tests::tail::terminal::private_tail_real_receiver_fin_cursor_custody_and_unbind ... ok
+test device::private_publication_tests::terminal_step_publication_and_owner_status_receipt_scope_controls ... ok
+test device::private_publication_tests::metadata::private_metadata_publication_requires_exact_current_method_intersection ... ok
+test device::private_publication_tests::tail::private_tail_owner_bytes_cursor_and_uniform_foreign_denials ... ok
+test device::private_publication_tests::tail::terminal::private_tail_real_receiver_held_error_unbind_drains_without_bytes ... ok
+test device::private_transfer_tests::binding_lives_in_the_existing_wal_frame_not_a_second_store ... ok
+test device::private_publication_tests::tail::terminal::private_tail_real_receiver_held_cursor_unbind_drains_without_bytes ... ok
+test device::private_transfer_tests::export_is_denied_until_explicitly_provisioned_and_exact_afterwards ... ok
+test device::private_transfer_tests::actor_rebind_cannot_resurrect_a_pre_revocation_private_permit ... ok
+test device::private_publication_tests::terminal_step_fin_revoked_step_grant_resets_without_write_poll ... ok
+test device::private_transfer_tests::artifacts_not_bound_to_local_pins_and_state_are_refused_without_effects ... ok
+test device::producer_ops::recorder_tests::one_pending_recorder_is_coalesced_and_its_slot_reclaimed ... ok
+test device::producer_ops::recorder_tests::panicking_recorder_releases_the_slot ... ok
+test device::producer_ops::recorder_tests::spawn_failure_marks_uncertain_and_releases_the_slot ... ok
+test device::private_transfer_tests::prepare_waits_for_in_flight_publication_and_fence_survives_cancellation ... ok
+test device::private_transfer_tests::private_permit_is_instance_bound_and_fence_contention_is_nondisclosing ... ok
+test device::receiver_action_authority::tests::incoming_action_authorized_publication_wait_positive_control ... ok
+test device::private_read_tests::private_read_receiver_authenticated_owner_slice ... ok
+test device::private_transfer_tests::local_intent_pin_binds_both_participants_and_survives_restart ... ok
+test device::private_transfer_tests::media_initial_owner_public_api_exact_retry_restart_and_actor_fence ... ok
+test device::receiver_action_authority::tests::incoming_action_delegation_expiry_during_publication_wait ... ok
+test device::tests::target_pin_refuses_removed_publication_configuration ... ok
+test device::tests::wire_maps_detailed_internal_errors_to_their_code ... ok
+test device::receiver_action_authority::tests::incoming_action_router_grant_expiry_during_publication_wait ... ok
+test device::receiver_action_authority::tests::incoming_action_kill_latched_during_publication_wait ... ok
+test device::private_transfer_tests::people_messaging_initial_owner_public_api_retry_restart_and_actor_fence ... ok
+test device::private_publication_tests::terminal_step_fin_unrelated_read_revoke_does_not_cancel_owner_result ... ok
+test device::receiver_action_authority::tests::incoming_action_router_scope_expiry_during_publication_wait ... ok
+test device::retired_custody_tests::retired_queued_original_blocks_handler_before_recovery_tasks ... ok
+test device::wal_handler_admission_tests::wal_admission_install_first_frame_has_complete_original_binding ... ok
+test device::private_read_tests::private_action_error_unclassified_custody_refuses_owner_and_foreign ... ok
+test device::wal_handler_admission_tests::wal_admission_handler_origin_mismatch_preserves_torn_tail ... ok
+test device::wal_handler_admission_tests::wal_admission_handler_established_tails_recover_into_sole_shared_service ... ok
+test device::wal_handler_admission_tests::wal_admission_handler_matching_origin_and_catalog_recover_torn_tails ... ok
+test device::wal_handler_admission_tests::wal_admission_foreign_install_binding_refuses_before_repair_and_cache ... ok
+test direct_profile_tests::direct_current_validation_matches_strict_wire_acceptance ... ok
+test execution::boundary_stage_tests::empty_boundary_matches_full_clone_path_and_leaves_runtime_untouched ... ok
+test execution::boundary_stage_tests::invalid_boundary_still_fails_and_is_not_bypassed_by_fast_path ... ok
+test execution::boundary_stage_tests::non_empty_boundary_still_applies_and_matches_full_clone_path ... ok
+test direct_profile_tests::streamed_cbor_hash_matches_independent_profile_encoder ... ok
+test execution::browser_provider_signed_fixture::tests::installed_host::installed_native_provider_delayed_compiled_terminal ... ignored, requires qualified Face/browser Wasm and COGLET_SIGNED_TEST_VALIDATOR
+test execution::browser_provider_signed_fixture::tests::installed_host::installed_native_provider_disclosure_absent_then_fixed_failure ... ignored, requires qualified Face/browser Wasm and COGLET_SIGNED_TEST_VALIDATOR
+test execution::browser_provider_signed_fixture::tests::installed_host::installed_native_provider_partial_then_revoke ... ignored, requires qualified Face/browser Wasm and COGLET_SIGNED_TEST_VALIDATOR
+test execution::browser_provider_signed_fixture::tests::original_control::original_control_event_gap_refused ... ignored, requires qualified Wasm, production validator; Swift case also needs COGLET_SWIFT_CONTROL_DYLIB
+test execution::browser_provider_signed_fixture::tests::original_control::original_control_foreign_position_refused ... ignored, requires qualified Wasm, production validator; Swift case also needs COGLET_SWIFT_CONTROL_DYLIB
+test execution::browser_provider_signed_fixture::tests::original_control::original_control_forged_provider_input_refused ... ignored, requires qualified Wasm, production validator; Swift case also needs COGLET_SWIFT_CONTROL_DYLIB
+test execution::browser_provider_signed_fixture::tests::original_control::original_control_missing_barrier_refused ... ignored, requires qualified Wasm, production validator; Swift case also needs COGLET_SWIFT_CONTROL_DYLIB
+test execution::browser_provider_signed_fixture::tests::original_control::original_control_native_admission_once ... ignored, requires qualified Wasm, production validator; Swift case also needs COGLET_SWIFT_CONTROL_DYLIB
+test execution::browser_provider_signed_fixture::tests::original_control::original_control_recipient_gap_refused ... ignored, requires qualified Wasm, production validator; Swift case also needs COGLET_SWIFT_CONTROL_DYLIB
+test execution::browser_provider_signed_fixture::tests::original_control::original_control_swift_abandoned_terminal_refused ... ignored, requires qualified Wasm, production validator; Swift case also needs COGLET_SWIFT_CONTROL_DYLIB
+test execution::browser_provider_signed_fixture::tests::original_control::original_control_swift_completed_terminal ... ignored, requires qualified Wasm, production validator; Swift case also needs COGLET_SWIFT_CONTROL_DYLIB
+test execution::browser_provider_signed_fixture::tests::original_control::original_control_swift_partial_terminal_refused ... ignored, requires qualified Wasm, production validator; Swift case also needs COGLET_SWIFT_CONTROL_DYLIB
+test execution::browser_provider_signed_fixture::tests::original_control::original_control_swift_sdk_signed_tls ... ignored, requires qualified Wasm, production validator; Swift case also needs COGLET_SWIFT_CONTROL_DYLIB
+test execution::browser_provider_signed_fixture::tests::signed_browser_shared_epoch_authorized_start ... ignored, requires qualified Face/browser Wasm and COGLET_SIGNED_TEST_VALIDATOR
+test execution::browser_provider_signed_fixture::tests::signed_device_original_tls_final_writer_success ... ignored, requires qualified Face/browser Wasm and COGLET_SIGNED_TEST_VALIDATOR
+test execution::browser_provider_signed_fixture::tests::signed_device_original_tls_pending_then_barge ... ignored, requires qualified Face/browser Wasm and COGLET_SIGNED_TEST_VALIDATOR
+test execution::browser_provider_signed_fixture::tests::signed_device_original_tls_pending_then_binding_replacement ... ignored, requires qualified Face/browser Wasm and COGLET_SIGNED_TEST_VALIDATOR
+test execution::browser_provider_signed_fixture::tests::signed_device_original_tls_pending_then_browser_disconnect ... ignored, requires qualified Face/browser Wasm and COGLET_SIGNED_TEST_VALIDATOR
+test execution::browser_provider_signed_fixture::tests::signed_device_original_tls_pending_then_capture_reset ... ignored, requires qualified Face/browser Wasm and COGLET_SIGNED_TEST_VALIDATOR
+test execution::browser_provider_signed_fixture::tests::signed_device_original_tls_pending_then_delegation_revoke ... ignored, requires qualified Face/browser Wasm and COGLET_SIGNED_TEST_VALIDATOR
+test execution::browser_provider_signed_fixture::tests::signed_device_original_tls_pending_then_disclosure_revoke ... ignored, requires qualified Face/browser Wasm and COGLET_SIGNED_TEST_VALIDATOR
+test execution::browser_provider_signed_fixture::tests::signed_device_original_tls_pending_then_execution_revoke ... ignored, requires qualified Face/browser Wasm and COGLET_SIGNED_TEST_VALIDATOR
+test execution::browser_provider_signed_fixture::tests::signed_device_original_tls_pending_then_executor_stop ... ignored, requires qualified Face/browser Wasm and COGLET_SIGNED_TEST_VALIDATOR
+test execution::browser_provider_signed_fixture::tests::signed_device_original_tls_pending_then_expiry ... ignored, requires qualified Face/browser Wasm and COGLET_SIGNED_TEST_VALIDATOR
+test execution::browser_provider_signed_fixture::tests::signed_device_original_tls_pending_then_kill ... ignored, requires qualified Face/browser Wasm and COGLET_SIGNED_TEST_VALIDATOR
+test execution::browser_provider_signed_fixture::tests::signed_device_original_tls_pending_then_owner_stop ... ignored, requires qualified Face/browser Wasm and COGLET_SIGNED_TEST_VALIDATOR
+test execution::browser_provider_signed_fixture::tests::signed_device_original_tls_pending_then_speech_disconnect ... ignored, requires qualified Face/browser Wasm and COGLET_SIGNED_TEST_VALIDATOR
+test execution::browser_runtime::tests::browser_assignment_historical_custody_without_tombstone_is_not_an_ack ... ok
+test execution::browser_runtime::tests::browser_assignment_before_commit_failure_leaves_no_receiver_admission ... ok
+test device::wal_handler_admission_tests::work_retirement_admission_tests::work_retirement_admission_retains_canonical_lock_and_exact_install_across_store_failure ... ok
+test device::wal_handler_admission_tests::work_retirement_admission_tests::work_retirement_admission_refuses_foreign_install_same_code_target_without_writes ... ok
+test device::wal_handler_admission_tests::work_retirement_admission_tests::work_retirement_admission_authenticates_retained_code_not_only_identity ... ok
+test execution::browser_runtime::tests::browser_assignment_without_receiver_subscription_is_not_acknowledged ... ok
+test device::private_transfer_tests::two_runtime_transfer_fences_activates_new_owner_and_blocks_replay ... ok
+test execution::browser_runtime::tests::browser_assignment_receiver_queue_and_custody_are_one_commit ... ok
+test execution::browser_runtime::tests::browser_custody_binding_replacement_and_epoch_removal_cannot_retarget ... ok
+test execution::browser_runtime::tests::browser_custody_corrupt_frame_header_refuses_before_write ... ok
+test execution::browser_runtime::tests::browser_custody_framed_socket_decodes_one_original_action ... ok
+test execution::browser_runtime::tests::browser_custody_pending_poll_rechecks_fence_before_transport ... ok
+test execution::browser_runtime::tests::browser_custody_fenced_work_has_audit_but_no_current_publication_authority ... ok
+test execution::browser_runtime::tests::browser_custody_real_socket_partial_write_fences_before_next_poll ... ok
+test execution::browser_runtime::tests::browser_custody_poll_attempt_is_monotone_fenced_and_cannot_survive_reopen ... ok
+test execution::browser_runtime::tests::browser_custody_stop_fences_before_late_receipt_and_preserves_audit ... ok
+test execution::browser_runtime::tests::browser_custody_real_receipts_join_original_operations_and_redact_projection ... ok
+test execution::browser_runtime::tests::browser_custody_sticky_export_refusal_covers_consumed_history_and_reopen ... ok
+test execution::browser_runtime::tests::browser_report_before_commit_failure_keeps_queue_highwater_and_ack_atomic ... ok
+test execution::browser_runtime::tests::browser_result_disclosure_refusal_is_before_reservation_only_and_burns_success ... ok
+test execution::browser_runtime::tests::browser_origin_restart_retires_unprepared_and_prepared_requests_before_first_report ... ok
+test execution::browser_runtime::tests::browser_result_failed_admission_cannot_export_arbitrary_error_details ... ok
+test execution::browser_runtime::tests::browser_result_failed_admission_without_unknown_details_preserves_code ... ok
+test execution::browser_runtime::tests::browser_result_failed_admission_releases_only_exact_sanitized_error ... ok
+test device::private_transfer_tests::restart_retains_fence_and_binding_without_startup_fallback ... ok
+test execution::browser_runtime::tests::browser_native_permit_identity_and_final_sample_grants ... ok
+test execution::browser_runtime::tests::browser_original_deadlines_rechecked_after_physical_gate_wait ... ok
+test execution::browser_runtime::tests::browser_native_permit_keeps_exact_origin_fence_through_gate ... ok
+test device::wal_handler_admission_tests::wal_admission_original_managed_binding_cannot_be_replaced_by_later_frame ... ok
+test execution::browser_runtime::tests::held_face::compiled_face_first_request_held_detached_barge_in ... ignored, requires COGLET_FACE_WASM qualified compiled Face artifact
+test execution::browser_runtime::tests::held_face::compiled_face_first_request_held_detached_higher_epoch ... ignored, requires COGLET_FACE_WASM qualified compiled Face artifact
+test execution::browser_runtime::tests::held_face::compiled_face_first_request_held_detached_restart_before_reconciliation ... ignored, requires COGLET_FACE_WASM qualified compiled Face artifact
+test execution::browser_runtime::tests::held_face::compiled_face_first_request_held_detached_speech_start ... ignored, requires COGLET_FACE_WASM qualified compiled Face artifact
+test execution::browser_runtime::tests::held_face::compiled_face_first_request_held_detached_work_done ... ignored, requires COGLET_FACE_WASM qualified compiled Face artifact
+test execution::browser_runtime::tests::browser_result_queued_success_expires_at_original_deadline_and_each_poll ... ok
+test execution::browser_runtime::tests::browser_stop_fences_before_unresolved_observation_backpressure ... ok
+test execution::browser_runtime::tests::installed_router_attachment::browser_router_attachment_has_no_generic_private_pump_or_report_injection ... ok
+test execution::browser_runtime::tests::installed_router_attachment::browser_router_attachment_negotiates_actual_service_and_burns_new_source_epoch ... ok
+test execution::browser_runtime::tests::installed_router_attachment::browser_router_attachment_uses_exact_installed_binding_and_owner ... ok
+test execution::browser_runtime::tests::private_authority::browser_private_execution_absent_is_denied_despite_containment_and_grants ... ok
+test device::wal_handler_admission_tests::work_retirement_admission_tests::work_retirement_admission_refuses_incomplete_corrupt_symlink_or_owned_wal_without_repair ... ok
+test device::wal_handler_admission_tests::wal_admission_handler_refusal_does_not_repair_or_cache_unbound_bytes ... ok
+test execution::browser_runtime::tests::private_authority::browser_private_execution_browser_stop_before_assignment_is_durable_denial ... ok
+test execution::browser_runtime::tests::browser_speech_fences_before_unresolved_observation_backpressure ... ok
+test execution::browser_runtime::tests::browser_result_queued_report_at_deadline_allows_only_fixed_unknown_timeout ... ok
+test execution::browser_runtime::tests::private_authority::browser_private_execution_provision_commit_failure_mints_no_authority ... ok
+test execution::browser_runtime::tests::private_authority::browser_private_execution_revoke_between_pending_and_real_socket_write ... ok
+test execution::browser_runtime::tests::browser_result_failed_admission_refuses_error_injection ... ok
+test execution::browser_runtime::tests::browser_result_success_requires_exact_minimal_value_and_success_report_digest ... ok
+test device::wal_handler_admission_tests::wal_admission_cold_install_retry_checks_identity_and_scope_before_repair ... ok
+test execution::browser_runtime::tests::private_authority::browser_private_execution_revoked_consent_cannot_be_resurrected ... ok
+test execution::browser_runtime::tests::private_authority::browser_private_execution_consent_before_assignment_dies_on_stop_or_disconnect ... ok
+test execution::browser_runtime::tests::provider_disclosure::browser_provider_absent_disclosure_cannot_reserve_or_write_private_result ... ok
+test execution::browser_runtime::tests::private_authority::browser_private_execution_out_of_scope_or_revoked_snapshot_is_audit_only ... ok
+test execution::browser_runtime::tests::provider_disclosure::browser_provider_denial_releases_only_fixed_public_failure_once ... ok
+test execution::browser_runtime::tests::provider_disclosure::browser_provider_actual_frames_fixed_original_call_and_one_attempt ... ok
+test execution::browser_runtime::tests::provider_disclosure::native::browser_native_poll_identity_cannot_be_retargeted_after_binding ... ok
+test execution::browser_runtime::tests::provider_disclosure::browser_provider_pending_partial_revoke_fences_actual_next_write ... ok
+test execution::browser_runtime::tests::store_window_tests::browser_store_guard_precedes_physical_write ... ok
+test execution::browser_runtime::tests::provider_disclosure::native::browser_native_tls_drop_partial_burns_socket_without_flush ... ok
+test execution::clock::tests::browser_epoch::browser_epoch_fresh_join_uses_each_native_sample_and_survives_wal_reopen ... ok
+test execution::clock::tests::clock_accounts_for_downtime_and_refuses_reboot_rollback_overflow ... ok
+test execution::browser_runtime::tests::private_authority::browser_private_execution_exact_original_tuple_and_origin_only ... ok
+test execution::clock::tests::ios_anchored_wal_refuses_another_process_before_guest_admission ... ok
+test execution::clock::tests::ios_process_epoch_is_stable_and_entropy_failure_refuses ... ok
+test execution::clock::tests::native_boot_sample_is_stable_and_monotonic ... ok
+test execution::browser_runtime::tests::provider_disclosure::browser_provider_expiry_and_native_speech_lifecycle_fence_before_writer ... ok
+test execution::browser_runtime::tests::provider_disclosure::native::browser_provider_executor_uses_own_durable_clock_not_origin_epoch ... ok
+test execution::clock::tests::read_only_supervisor_mapping_preserves_exact_recovered_epoch ... ok
+test execution::clock::tests::same_boot_wal_recovery_preserves_epoch_and_elapsed_time ... ok
+test execution::clock::tests::prepared_dispatch_recovery_refuses_new_boot_and_missing_anchor ... ok
+test execution::clock::tests::same_process_wal_reopen_preserves_epoch_and_elapsed_time ... ok
+test execution::database_service::tests::committed_duplicate_requires_exact_artifacts_across_wal_reopen ... ok
+test execution::database_service::tests::committed_private_provenance_survives_without_restoring_prepared_authority ... ok
+test execution::database_service::tests::committed_publication_preserves_surface_epochs_and_heard_pending ... ok
+test execution::browser_runtime::tests::provider_disclosure::browser_provider_destination_retarget_is_not_authorized ... ok
+test execution::browser_runtime::tests::provider_disclosure::native::browser_native_tls_original_call_fixed_frames_and_partial_ciphertext ... ok
+test execution::clock::tests::browser_epoch::browser_epoch_incompatible_or_nonpristine_target_is_never_rebased ... ok
+test execution::database_service::tests::crash_publish_takes_ordered_logs_from_exact_artifacts_not_ambient_staging ... ok
+test execution::database_service::tests::exact_fenced_staged_count_preserves_identical_post_fence_append ... ok
+test execution::detached::tests::runtime_clone_shares_immutable_history_and_append_is_isolated ... ok
+test execution::database_service::tests::legacy_committed_frame_without_artifact_receipt_refuses_duplicate ... ok
+test execution::database_service::tests::prepared_log_stream_must_byte_match_derived_output_or_nothing_publishes ... ok
+test execution::detached::tests::phase_detached_ownership_spans_engine_reconciliation_and_wal ... ok
+test execution::database_service::tests::recovery_abort_preserves_identical_post_fence_boundary ... ok
+test execution::database_service::tests::missing_or_invalid_fenced_staged_receipt_refuses_publication ... ok
+test execution::browser_runtime::tests::provider_disclosure::native::browser_native_tls_actual_tcp_pending_revoke_no_later_ciphertext ... ok
+test execution::browser_runtime::tests::provider_disclosure::native::browser_native_syscall_requires_current_device_gate_and_fresh_runtime_clock ... ok
+test execution::device_start_tests::prearmed_stop_conflict_precedes_native_execution_reservation ... ok
+test execution::dispatch::tests::tool_result_pending_or_terminal_dispatch_fences_new_ids_but_rejection_does_not ... ok
+test execution::dispatch::retention_restart::tests::retention_restart_does_not_waive_bounds_or_guess_clock ... ok
+test execution::detached::tests::live_detached_replays_only_new_observed_transition ... ok
+test execution::dispatch::tests::native_provider_item_requires_unambiguous_historical_session_and_current_epoch ... ok
+test execution::gateway_origin_tests::gateway_origin_empty_segment_disabled_and_historical_schema_controls ... ok
+test execution::dispatch::retention_restart::tests::retention_restart_refuses_unresolved_attempt_without_changing_history ... ok
+test execution::browser_runtime::tests::browser_result_failure_exceptions_preserve_current_authority_fences ... ok
+test execution::gateway_origin_tests::gateway_origin_first_attempt_seal_and_segment_refuse_before_wal_effect ... ok
+test execution::dispatch::retention_restart::tests::explicit_retention_restart_preserves_old_history_and_accepts_real_late_receipt ... ok
+test execution::dispatch::retention_restart::tests::retention_restart_preserves_staged_receipts_exactly_across_wal_reopen ... ok
+test execution::gateway_origin_tests::gateway_origin_install_gate_cannot_leave_unmanaged_policy_frame ... ok
+test execution::dispatch::retention_restart::tests::retention_restart_requires_existing_epoch_and_preserves_browser_boundary ... ok
+test execution::gateway_origin_tests::gateway_origin_code_manifest_tree_target_mismatch_before_initial_frame ... ok
+test execution::gateway_origin_tests::gateway_origin_attempt_trace_adoption_and_recovery ... ok
+test execution::gateway_origin_tests::gateway_origin_new_code_refuses_without_wal_effect_and_retains_failed_receipt ... ok
+test execution::gateway_origin_tests::gateway_origin_legacy_and_staged_refusal_before_upgrade ... ok
+test execution::gateway_origin_tests::gateway_origin_wrong_schedule_before_engine_effect ... ok
+test execution::gateway_origin_tests::gateway_origin_real_native_pending_record_discovery_and_reopen ... ok
+test execution::gateway_origin_tests::gateway_origin_surface02_is_explicit_and_profile_bound ... ok
+test execution::gateway_origin_tests::gateway_origin_step_reopen_and_durable_no_downgrade ... ok
+test execution::gateway_origin_tests::gateway_origin_surface02_native_pending_record_discovery_and_reopen ... ok
+test execution::guest_read_tests::camera_return::guest_camera_return_changed_camera_is_not_original ... ok
+test execution::guest_read_tests::camera_return::guest_camera_return_changed_question_is_not_original ... ok
+test execution::gateway_origin_tests::gateway_origin_same_trace_seal_and_real_predecessor_reopen_controls ... ok
+test execution::guest_read_tests::camera_return::guest_camera_return_expired_original_is_sanitized_not_resampled ... ok
+test execution::guest_read_tests::camera_return::guest_camera_return_exact_original_once_no_second_observation_or_export ... ok
+test execution::guest_read_tests::camera_return::guest_camera_return_expiry_during_terminal_commit_suppresses_native_only ... ok
+test execution::guest_read_tests::camera_return::guest_camera_return_adds_no_durable_state_files_logs_events_or_history ... ok
+test execution::guest_read_tests::camera_return::guest_camera_return_forged_origin_and_duplicate_registration_refused ... ok
+test execution::guest_read_tests::camera_return::guest_camera_return_foreign_reply_correlation_cannot_consume_original ... ok
+test execution::guest_read_tests::camera_return::guest_camera_return_cancel_and_drop_are_irreversible ... ok
+test execution::dispatch::retention_restart::tests::retention_restart_refuses_browser_origin_and_work_without_writes ... ok
+test device::manage_tail_tests::production_tail_wait_credit_cursor_chunks_paths_and_revocation ... ok
+test execution::guest_read_tests::camera_return::guest_camera_return_successor_session_cannot_inherit_original ... ok
+test execution::guest_read_tests::camera_return::guest_camera_return_unregistered_reveals_nothing ... ok
+test execution::guest_read_tests::camera_return::guest_camera_return_closed_original_args_registration_guard ... ok
+test execution::guest_read_tests::camera_return::guest_camera_return_product_fresh_denial_and_owner_aba ... ok
+test execution::guest_read_tests::guest_read_c_abi_post_copy_cut_preserves_next_unpublished_frame ... ok
+test execution::guest_read_tests::camera_return::guest_camera_return_runtime_revoke_and_epoch_aba ... ok
+test execution::guest_read_tests::guest_read_native_limits_are_fixed_for_authenticated_replay ... ok
+test execution::guest_read_tests::camera_return::guest_camera_return_final_fence_after_guest_durability_and_inside_product_boundary ... ok
+test execution::guest_read_tests::guest_read_c_abi_copy_holds_coordinator_and_refuses_prior_eligibility_after_cut ... ok
+test execution::guest_read_tests::guest_read_manage_step_fails_without_reserving_a_wake ... ok
+test execution::guest_read_tests::camera_return::guest_camera_return_restart_discards_registration_and_never_replays_or_resamples ... ok
+test execution::guest_read_tests::guest_read_crash_after_prepare_recovers_only_uncertain_terminal ... ok
+test execution::guest_read_tests::guest_read_replay_refuses_extra_materialized_wake_before_engine_entry ... ok
+test execution::guest_read_tests::guest_read_original_source_fields_are_checked_individually ... ok
+test execution::guest_read_tests::guest_read_private_archive_crosses_segment_and_replays_without_wal ... ok
+test execution::guest_read_tests::camera_return::guest_camera_return_mismatched_response_owner_epoch_and_adapter_error_have_no_value ... ok
+test execution::guest_read_tests::guest_read_exact_inbox_bytes_drive_followup_and_independent_replay ... ok
+test execution::guest_read_tests::guest_read_segment_replay_refuses_detached_reservation_before_wamr ... ok
+test execution::guest_read_tests::guest_read_recovery_rejects_retained_frame_deadline_substitution ... ok
+test execution::guest_read_tests::guest_read_public_records_and_seal_require_private_authorization ... ok
+test execution::guest_read_tests::guest_read_final_send_refuses_epoch_cut_after_dequeue ... ok
+test execution::guest_read_tests::guest_read_expiry_and_revoke_during_release_encoding_sanitize_candidate ... ok
+test execution::guest_read_tests::native_guest_read_rejects_forged_generic_inbox_and_db_mix ... ok
+test execution::guest_read_tests::guest_read_transport_tombstone_exhaustion_terminalizes_without_resampling ... ok
+test execution::guest_read_tests::native_guest_read_abort_does_not_reserve_or_dispatch ... ok
+test execution::guest_read_tests::guest_read_signed_code_revision_retains_exposure_and_denies_old_reply ... ok
+test execution::guest_read_tests::native_guest_read_refuses_surface_outside_original_source_set ... ok
+test execution::guest_read_tests::guest_read_signed_auxiliary_code_cut_denies_old_reply ... ok
+test execution::guest_read_tests::guest_read_signed_same_code_generation_denies_old_reply ... ok
+test execution::guest_read_tests::native_guest_read_commits_binding_once_and_replays_without_surface ... ok
+test execution::guest_read_tests::native_guest_read_restart_terminalizes_uncertain_attempt_without_resampling ... ok
+test execution::guest_read_tests::native_guest_read_pending_and_ids_survive_segment_cut_and_reopen ... ok
+test execution::guest_read_tests::originating_return::guest_read_return_expired_original_is_sanitized_not_resampled ... ok
+test execution::guest_read_tests::originating_return::guest_read_return_exact_original_once_no_second_observation_or_export ... ok
+test execution::guest_read_tests::native_guest_read_catalog_failure_and_epoch_cut_discard_private_reply ... ok
+test execution::guest_read_tests::originating_return::guest_read_return_forged_origin_and_duplicate_registration_refused ... ok
+test execution::guest_read_tests::originating_return::guest_read_return_foreign_reply_correlation_cannot_consume_original ... ok
+test execution::guest_read_tests::originating_return::guest_read_return_crash_during_prepared_release_has_no_recovered_consumer ... ok
+test execution::guest_read_tests::originating_return::guest_read_return_adds_no_durable_state_files_logs_events_or_history ... ok
+test execution::guest_read_tests::originating_return::guest_read_return_cancel_and_drop_are_irreversible ... ok
+test execution::hash_upgrade_tests::hash_upgrade_database_keeps_exact_historical_record_bytes ... ok
+test execution::guest_read_tests::originating_return::guest_read_return_unregistered_reveals_nothing ... ok
+test execution::hash_upgrade_tests::hash_upgrade_public_paths_reject_historical_versions ... ok
+test execution::hash_upgrade_tests::hash_upgrade_empty_predecessor_has_internal_cut_without_abi_boundary ... ok
+test execution::hash_upgrade_tests::disk_store_upgrades_cbor_named_trees ... ok
+test execution::hash_upgrade_tests::hash_upgrade_defers_unknown_attempt_then_reconciles_without_guest_reentry ... ok
+test execution::guest_read_tests::originating_return::guest_read_return_product_fresh_denial_and_owner_aba ... ok
+test execution::hash_upgrade_tests::hash_upgrade_preserves_staged_mutations_queue_and_retained_blobs ... ok
+test execution::guest_read_tests::originating_return::guest_read_return_final_fence_after_guest_durability_and_inside_product_boundary ... ok
+test execution::guest_read_tests::originating_return::guest_read_return_runtime_revoke_and_epoch_aba ... ok
+test execution::hash_upgrade_tests::hash_upgrade_rejects_changed_root_and_unmappable_final_tree_without_append ... ok
+test execution::hash_upgrade_tests::hash_upgrade_requires_explicit_cut_discriminator_on_every_reopen ... ok
+test execution::hash_upgrade_tests::integration_restore_maps_legacy_root_and_restores_cow_records ... ok
+test execution::hash_upgrade_tests::integration_detached_legacy_recovery_routes_through_hash_upgrade ... ok
+test execution::guest_read_tests::originating_return::guest_read_return_mismatched_response_owner_epoch_and_adapter_error_have_no_value ... ok
+test execution::guest_read_tests::originating_return::guest_read_return_restart_discards_registration_and_never_replays_or_resamples ... ok
+test execution::hash_upgrade_tests::surface02_historical_database_record_keeps_exact_bytes ... ok
+test execution::hash_upgrade_tests::surface02_historical_unresolved_attempt_reconciles_through_resumed_boundary ... ok
+test execution::hash_upgrade_tests::policy_provenance_survives_resolved_hash_upgrade_and_reopen ... ok
+test execution::hash_upgrade_tests::surface02_historical_wal_resumes_with_exact_bytes_and_public_negatives ... ok
+test execution::hash_upgrade_tests::policy_provenance_survives_hash_upgrade_with_pending_attempt_and_reopen ... ok
+{"event":"surface.read_expired","expiry_tick":1000130,"issued_deadline":1000130,"queued_inbound_frames_ahead":null,"read_id":"6137f085cd95b846b3febbd4ccb50be1"}
+{test execution::browser_runtime::tests::provider_disclosure::native::browser_native_ingress_exact_request_mapping_rejects_substitution ... "okevent"
+:"surface.read_expired","expiry_tick":1000130,"issued_deadline":test execution::hash_upgrade_tests::policy_provenance_survives_historical_code_revision_then_hash_upgrade_and_reopen ... ok1000130
+,"queued_inbound_frames_ahead"test execution::heard_deadline_tests::publication_sample_does_not_invalidate_same_entry_transport_pump ... :oknull,
+"test execution::hash_upgrade_tests::hash_upgrade_recovers_old_database_prepared_abort_before_single_cut ... read_idok
+":"6137f085cd95b846b3febbd4ccb50be1"}
+{test execution::heard_deadline_tests::queued_read_reply_control_without_delay ... "ok
+eventtest execution::guest_read_tests::camera_return::guest_camera_return_utf8_bounds_match_original_pending_args ... "ok:"
+surface.read_expired"test execution::hash_upgrade_tests::hash_upgrade_recovers_old_database_prepared_commit_before_single_cut ... ,"ok
+expiry_tick":1200130,"issued_deadline":1000130,"queued_inbound_frames_ahead":nulltest execution::heard_deadline_tests::slow_durable_store_gives_heard_read_one_second_from_publication ... ok
+,"read_id":"6137f085cd95b846b3febbd4ccb50be1"}
+{"event":"test execution::heard_deadline_tests::timely_event_receipt_not_previous_message_anchors_inactivity_during_commit ... surface.read_expiredok
+"test execution::heard_deadline_tests::expired_read_completes_negatively_to_supervisor ... ,"okexpiry_tick
+":1600130,"issued_deadline":1600130,"queued_inbound_frames_ahead":null,"test execution::log_stream_forgery_tests::empty_log_file_creation_commits_reopens_and_later_appends_from_zero ... read_idok":
+"6137f085cd95b846b3febbd4ccb50be1"}
+{"event":"surface.read_expired","expiry_tick"test execution::heard_deadline_tests::slow_store_does_not_renew_expired_grants_or_inactivity ... :ok1500130
+,"issued_deadline":1500130,"queued_inbound_frames_ahead":null,"read_id":test execution::log_stream_tests::unexplained_logs_growth_is_refused_before_any_wal_write ... "ok
+29784684652dfea7a48392ae68b99423"test execution::log_stream_forgery_tests::legacy_prefix_is_lenient_only_before_activation_and_never_backfilled ... }ok
+
+{"event":"surface.read_expired","expiry_tick":1000130,"issued_deadline":1000130,"queued_inbound_frames_ahead":null,"read_id":test execution::heard_deadline_tests::queued_replies_behind_slow_store_remain_fifo_and_do_not_extend_issued_deadlines ... "6137f085cd95b846b3febbd4ccb50be1ok
+"}test execution::log_stream_tests::capacity_refusal_is_a_recorded_abort_before_commit_and_never_drops_history ... ok
+
+{"event":"surface.read_expired","expiry_tick":1000131,test execution::managed::code_update::tests::fence_tests::installed_code_cut_waits_for_detached_reservation_before_unresolved_fence ... ok"
+test execution::log_stream_forgery_tests::same_length_forged_log_bytes_are_refused_live_and_on_reopen ... ok
+issued_deadline":1000130,"queued_inbound_frames_ahead":null,"read_id":"6137f085cd95b846b3febbd4ccb50be1"}
+{"test execution::managed::code_update::tests::fence_tests::installed_code_empty_stage_preserves_source_reservations_across_reopen ... ok
+event":"surface.read_expired","expiry_tick":1600131,"issued_deadline":1600130,"queued_inbound_frames_ahead":null,"read_idtest execution::heard_deadline_tests::negative_heard_reply_is_fail_closed_not_a_successful_empty_observation ... ok
+"test execution::log_stream_forgery_tests::modern_frames_without_the_delta_or_marker_are_refused_even_with_no_entries ... ok
+:"test execution::heard_deadline_tests::expire_reads_does_not_disconnect_before_native_completion ... 6137f085cd95b846b3febbd4ccb50be1ok"}
+
+test execution::managed::code_update::tests::fence_tests::installed_code_pending_fences_next_step_across_reopen ... ok{
+"eventtest execution::heard_deadline_tests::reply_at_or_after_published_deadline_completes_negatively_and_keeps_reasoning_fenced ... ok":"surface.read_expired",
+"expiry_tick":1000130,"issued_deadline":1000130,"queued_inbound_frames_ahead":null,"read_id"test execution::managed::code_update::tests::installed_code_cut_refuses_private_overlay_stale_generation_and_expired_gate ... ok
+:"6137f085cd95b846b3febbd4ccb50be1test execution::managed::code_update::tests::fence_tests::installed_code_replaces_real_native_engine_and_terminalizes_unqualified_module ... ok
+test execution::managed::code_update::tests::fence_tests::installed_code_receipt_pressure_is_no_effect_and_preserves_stop_slot ... "}
+ok
+test execution::managed::policy_state::tests::policy_admission_is_closed_and_retains_absent_ticket ... ok
+test execution::managed::policy_state::tests::policy_counter_exhaustion_refuses_before_entry ... ok
+test execution::managed::policy_state::tests::policy_counters_reserve_before_entry_and_keep_unknown_uncertain ... ok
+test execution::managed::code_update::tests::signed_patch_refuses_detached_candidate_and_tampering_on_reconstruction ... ok
+test execution::managed::code_update::tests::installed_code_multiple_stopped_cuts_keep_empty_segments_and_root_pin ... ok
+test execution::heard_deadline_tests::expired_heard_completion_is_fenced_by_revoke_kill_and_disconnect ... ok
+test execution::managed::code_update::tests::installed_push_preserves_private_data ... ok
+test execution::managed::code_update::tests::fence_tests::signed_patch_replaces_native_engine_preserves_wasi_private_state_and_reopens ... ok
+test execution::managed::code_update::tests::signed_patch_cas_private_data_and_wal_recovery ... ok
+test execution::managed::restart_tests::restart_code_validation_compares_recovered_bytes_to_verified_archive ... ok
+test execution::managed::policy_state::tests::policy_missing_legacy_provenance_is_not_backfilled ... ok
+test execution::managed::policy_state::tests::integration_policy_detached_and_full_recovery_apply_result_once ... ok
+test execution::native_authority::tests::complementary_sources_require_complete_coverage_and_unambiguous_operations ... ok
+test execution::managed::restart_tests::restart_context_missing_or_not_bound_to_original_receipt_is_refused ... ok
+test execution::managed::policy_state::tests::policy_signed_patch_preserves_original_provenance_on_reopen ... ok
+test execution::managed::policy_state::tests::policy_install_attestation_health_sequence_and_reopen_are_atomic ... ok
+test execution::managed::tests::start_is_refused_once_only_the_reserved_stop_slot_is_left ... ok
+test execution::native_engine::browser_guest_wasi_tests::compiled_browser_guest_reads_large_inbox_and_seeks_later_receipt ... ignored, requires COGLET_BROWSER_WORK_WASM built from this checkout; SDK execution only
+test execution::managed::restart_tests::restart_unresolved_attempt_and_pending_stop_prevent_resume ... ok
+test execution::native_authority::tests::prepared_authority_keeps_original_subset_and_contributors ... ok
+test execution::managed::policy_state::tests::policy_wal_coordinator_keeps_unknown_and_reconciles_once ... ok
+test execution::managed::restart_tests::restart_missing_context_faults_until_fresh_authorized_start ... ok
+test execution::native_authority::tests::live_leases_reject_expiry_rollback_wrong_owner_epoch_and_restart ... ok
+test execution::managed::restart_tests::restart_context_and_fault_commit_with_receipts_and_survive_reopen ... ok
+test execution::native_authority::tests::prepared_authority_refuses_loss_ambiguity_and_disconnected_original ... ok
+test execution::managed::tests::failed_stop_is_fenced_recorded_and_replayed_as_the_original_receipt ... ok
+test execution::managed::tests::last_operation_ledger_slot_is_reserved_for_a_recorded_stop ... ok
+test execution::native_engine::expiry::complementary::other_source_event_is_backpressured_without_sequence_copy_during_native_guest ... ok
+test execution::native_engine::expiry::complementary::disconnect_and_drop_revoke_cached_complementary_sources_immediately ... ok
+test execution::native_engine::expiry::native_dispatch_rechecks_clock_after_guest_outlives_grant ... ok
+test execution::native_engine::expiry::native_dispatch_rechecks_clock_for_each_new_action ... ok
+test execution::native_engine::tests::decoded_code_pin_does_not_bypass_reused_admission_budget_checks ... ok
+test execution::native_engine::tests::decoded_code_pin_preserves_snapshot_hex_validation ... ok
+test execution::native_engine::tests::decoded_code_pin_rejects_missing_code_after_cached_projection ... ok
+test execution::native_engine::tests::decoded_code_pin_rejects_same_length_foreign_bytes_after_cached_projection ... ok
+test execution::native_engine::tests::guest_exit_is_guest_return_abort_including_zero_status ... ok
+test execution::playback::tests::barge_pair_matches_exact_cutoff_and_replay_never_rolls_back_progress ... ok
+test execution::playback::tests::duplicate_duck_stop_and_restart_fences ... ok
+test execution::playback::tests::read_snapshot_highwater_survives_progress_and_restart ... ok
+test execution::playback::tests::recovery_rejects_orphan_stream_and_malformed_barge ... ok
+test execution::playback::tests::stream_chunk_and_provider_bindings_cannot_be_reassigned ... ok
+test execution::private_admission_tests::delivery_boundary_drops_unclassified_speech_and_keeps_nonspeech ... ok
+test execution::native_engine::expiry::complementary::stale_health_and_scheduler_cannot_evict_successor_execution_source ... ok
+test execution::private_admission_tests::heard_barrier_stores_provenance_and_refuses_unclassified_or_stale_reads ... ok
+test execution::private_admission_tests::admission_requires_explicit_current_owner_kind_binding_not_adapter_epoch ... ok
+test execution::private_admission_tests::heard_read_materializes_only_for_current_owner_provenance ... ok
+test execution::private_admission_tests::prepare_preserves_attempted_prefix_and_history_while_purging_the_rest ... ok
+test execution::native_engine::expiry::complementary::two_negotiated_half_resource_grants_never_enter_native_guest ... ok
+test execution::native_engine::tests::decoded_code_pin_accepts_exact_bytes_with_cold_and_reused_snapshots ... ok
+test execution::private_admission_tests::prepare_preserves_heard_boundary_already_entered_by_real_attempt ... ok
+test execution::native_engine::expiry::complementary::other_source_accept_and_outcome_are_backpressured_during_native_guest ... ok
+test execution::native_engine::expiry::native_mcp_revocation_while_waiting_for_wamr_keeps_the_batch ... ok
+test execution::native_engine::expiry::native_mcp_pre_entry_deadline_preserves_live_session_and_batch ... ok
+test execution::native_engine::expiry::native_unreachable_is_durable_before_app_pump_fails ... ok
+test execution::private_admission_tests::prepare_retires_unentered_heard_boundary_not_historical_bytes ... ok
+test execution::private_admission_tests::private_tail_initial_public_stream_never_upgrades_to_private_owner_authority ... ok
+test execution::private_admission_tests::private_derived_files_owner_only_exact_committed_output_and_restart ... ok
+test execution::private_admission_tests::prepare_purges_both_participants_and_newer_grant_epochs_cannot_reopen ... ok
+test execution::private_admission_tests::private_status_classification_rejects_unknown_stale_and_failed_custody ... ok
+test execution::private_admission_tests::private_tail_classifies_ordered_wal_appends_owner_only_and_reopen ... ok
+test execution::private_admission_tests::recovered_provenance_must_match_source_owner_kind_and_binding ... ok
+test execution::private_admission_tests::private_derived_files_unclassified_boundary_is_sticky_after_consumption ... ok
+test execution::private_admission_tests::private_tail_rejects_old_append_provenance_even_when_latest_step_is_classified ... ok
+test execution::private_store_tests::people_messaging::people_messaging_catalog_pins_closed_schemas_and_composes ... ok
+test execution::private_admission_tests::receiver_read_classifies_private_artifacts_from_retained_provenance_only ... ok
+test execution::private_admission_tests::private_step_code_cut_numeric_collision_refuses_retained_exports ... ok
+test execution::private_admission_tests::restart_retains_owner_and_fence_and_never_redelivers_classified_leases ... ok
+test execution::private_store_tests::people_messaging::people_messaging_unknown_reserved_kinds_cannot_fall_back_public ... ok
+{"event":"surface.read_expired","expiry_tick":1000130,"issued_deadline":1000130,"queued_inbound_frames_ahead":null,"read_id":"04b1cdb97ee42c5d7a0567bec53bd8e5"}
+{"event":"surface.read_expired","expiry_tick":1000130,"issued_deadline":1000130,"queued_inbound_frames_ahead":null,"read_id":"055fa388470e5d3c12a777e23c15f563"}
+{"event"test execution::private_admission_tests::staged_heard_final_delivery_rechecks_classification_and_preserves_entered_prefix ... :ok
+"surface.read_expired","expiry_tick":1000130,"issued_deadline":1000130,"queued_inbound_frames_ahead":null,"read_id":"0c1d9c9af9d3424c1fc344440bd0ebb9"}
+{"event":"surface.read_expired","expiry_tick":1000130,"issued_deadline":1000130,"queued_inbound_frames_ahead":null,"read_id":"10f68efa45e875c69e22fdf69a87ed1b"}
+{"event":"surface.read_expired","expiry_tick":1000130,test execution::private_store_tests::media::media_private_hub_inbox_cannot_supply_surface_provenance ... "issued_deadlineok"
+:1000130test execution::private_store_tests::private_store_ingress_never_uses_generic_enqueue ... ,ok
+"test execution::native_engine::expiry::complementary::prepared_native_entry_refresh_preserves_original_inactivity_bound_and_purge ... queued_inbound_frames_aheadok
+":null,"read_id":"1339a710ac644a53e7be3395f88114a0"}
+{"event":"surface.read_expired","expiry_tick":1000130,"issued_deadline":1000130,"queued_inbound_frames_ahead":null,"read_id":test execution::receiver::tests::cancellation_original_request_id_is_durable_and_cannot_cancel_a_different_intent ... "ok145499889ab50086b8d401112a18649a
+"}
+{"event"test execution::receiver::tests::detached_logs::detached_worker_logs_publish_in_original_order_with_the_step_and_survive_reopen ... :"surface.read_expired","ok
+expiry_tick":1000130,"issued_deadline":1000130,"queued_inbound_frames_ahead":null,"read_id":"15380e16a4e03d93ee9aa749f69438bd"}
+{"event":test execution::receiver::tests::ended_ticket_cleanup_cancels_queued_ticketed_inbox_without_materializing ... "oksurface.read_expired"
+,"expiry_tick":1000130,"issued_deadline":1000130,"queued_inbound_frames_aheadtest execution::receiver::tests::ended_ticket_cleanup_cancels_queued_ticketed_writes_without_applying ... "ok
+:null,"read_id":"182935efbac878a2ff287a35cfcd940f"}
+{"event":"surface.read_expired","expiry_tick":1000130,"issued_deadline":1000130,"queued_inbound_frames_ahead":null,"read_idtest execution::private_store_tests::media::media_private_receiver_rejects_wrong_source_target_schema_and_adapter_authority ... ":ok"
+18b8d8f6838d23f8a451077a55b0041f"}
+{"event":test execution::receiver::tests::inbox_id_from_another_append_path_cannot_hide_different_content ... ok
+test execution::receiver::tests::inbox_backpressure_commits_no_partial_append_or_wake ... ok
+"surface.read_expired","expiry_tick":1000130,"issued_deadline":1000130,"queued_inbound_frames_ahead":null,"read_id":"19218852ff907aee4f2318d4f72ffb60"}
+{"event":"surface.read_expired","expiry_tick":1000130,"issued_deadline":1000130,"queued_inbound_frames_ahead":null,"read_id":"1c179fdca4ca696380162ef8cfff29bd"}
+{"event":"surface.read_expired","expiry_ticktest execution::receiver::tests::incoming::browser::incoming_action_browser_fence_rechecked_at_prepare_and_publication ... "ok:1000130,"issued_deadline":1000130,"queued_inbound_frames_ahead":null,"read_id":"1f70e932afc85d4f03b4e49fa4d65b59"}
+{"event":"surface.read_expired","expiry_tick":1000130,"issued_deadline":1000130,"queued_inbound_frames_ahead":null,"read_id":"2078161f72c5cf4b556313d428c9814d"}
+{"event":"surface.read_expired","expiry_tick":1000130,"issued_deadline":1000130,"queued_inbound_frames_ahead":null,"read_id":"227a9b40ffbf6b81ca86484b8d752df0"}
+{"event":"surface.read_expired","expiry_tick":1000130,"issued_deadline":1000130,"queued_inbound_frames_ahead":null,"read_id":"24c38d9ba14879cb7c56375ff4270aa0"}
+{"event":"surface.read_expired","expiry_tick":1000130,"issued_deadline":1000130,"queued_inbound_frames_ahead":null,"read_id":"2533e5ef554eec4131f15c8d1a522b67"}
+{"event":"surface.read_expired","expiry_tick":1000130,"issued_deadline":1000130,"queued_inbound_frames_ahead":null,"read_id":"29784684652dfea7a48392ae68b99423"}
+{"event":"surface.read_expired","expiry_tick":1000130,"issued_deadline":1000130,"queued_inbound_frames_ahead":null,"read_id":"2aa92c9fa9e33906b367a1302231dcf3"}
+{"event":"surface.read_expired","expiry_tick":1000130,"issued_deadline":1000130,"
+queued_inbound_frames_ahead":null,"read_id":"2b25411f0540d36a62ea49a037b9f133test execution::receiver::tests::inbox_queue_receipt_and_wake_commit_together_and_dedup_across_restart ... "ok
+}test execution::private_store_tests::people_messaging::people_messaging_pinned_receiver_requires_provision_and_retains_wal_provenance ... 
+{ok"event
+test execution::receiver::tests::incoming::incoming_action_empty_extension_preserves_original_receiver_shape ... ok
+":"surface.read_expired","expiry_tick":1000130,"issued_deadline":1000130,"queued_inbound_frames_ahead":null,"read_id":"2db8f785594106fb4fefb0edf32cda56"}
+{"event":"surface.read_expired","expiry_tick"test execution::receiver::tests::incoming::incoming_action_lifetime_bound_is_pre_admission ... :ok1000130
+,"issued_deadline":test execution::private_store_tests::media::media_private_original_wal_reopen_refuses_foreign_or_reseeded_provenance ... 1000130ok
+test execution::receiver::tests::incoming::incoming_action_recovery_enforces_pending_count_and_bytes ... ,"queued_inbound_frames_aheadok":
+null,test execution::receiver::tests::legacy::actual_predecessor_applied_write_wal_reopens_and_commits_canonical_boundary ... "ok
+read_id":"2dc296cc203349cf28e13b6ddf61db2b"}
+{"event":"surface.read_expired","expiry_tick":1000130,"issued_deadline":1000130,"test execution::private_store_tests::refusal::private_store_lease_delivery_and_recovered_metadata_require_exact_current_binding ... ok
+queued_inbound_frames_ahead":test execution::receiver::tests::manage_hash_uses_current_abi_tree_and_refuses_frozen_cbor_identity ... ok
+null,"read_id":"30f45e83d99cefab42c3b7ab6f5e211b"}
+{test execution::receiver::tests::manage_pending_boundary_and_operation_collision_keep_durable_custody ... "event"ok:
+"surface.read_expired","expiry_tick":1000130,"issued_deadline":1000130,test execution::native_engine::expiry::complementary::socket_retry_samples_fresh_clock_and_never_resends_after_frame_deadline ... "okqueued_inbound_frames_ahead":null,"read_id":"3229f08c0ceeea31ac30597288badb03"
+test execution::receiver::tests::legacy::predecessor_unknown_step_retains_original_attempt_and_audit_hashes ... ok
+}
+{"event":"surface.read_expired","expiry_tick":1000130,"issued_deadline":1000130,"queued_inbound_frames_ahead":null,"read_id":"324d2e00063585671aee4ccbdb30951a"}
+{"event":"surface.read_expired",test execution::receiver::tests::manage_write_cas_is_rechecked_at_application_and_failure_is_atomic ... ok
+"test execution::receiver::tests::incoming::collisions::incoming_action_guest_collision_is_a_durable_rejection_not_unknown_attempt ... expiry_tickok"
+:1000130,"test execution::receiver::tests::manage_write_queued_then_committed_snapshot_survives_reopen ... okissued_deadline"
+:1000130,"queued_inbound_frames_ahead":nulltest execution::receiver::tests::receiver_inbox_preserves_selected_profile_across_stage_and_reopen ... ok
+test execution::receiver::tests::receiver_append_preserves_selected_app_inbox_history ... ok
+,"read_id":"33870a6f6c68563df93ac01df780a7e3"}
+{"event":"test execution::receiver::tests::receipt_ownership_cancel_and_revocation_do_not_change_files ... surface.read_expiredok"
+,"test execution::receiver::tests::paging::committed_record_pages_reuse_exact_bytes_but_not_snapshot_metadata_after_restart ... okexpiry_tick"
+:test execution::receiver::tests::recovery::detached_live_gate_refuses_before_fence_and_custody_is_released_only_by_caller ... 1000130ok,
+"issued_deadline":1000130,"queued_inbound_frames_ahead":null,"read_id":test execution::receiver::tests::recovery::detached_preguest_boundary_change_refuses_without_guest_and_preserves_publication ... "ok35b747ca71e190fe95f91c6d4ea568e8"
+}test execution::receiver::tests::legacy::predecessor_receiver_ledgers_reopen_without_rebinding_or_guest_reentry ... 
+ok{
+"eventtest execution::receiver::tests::recovery::integration_live_and_full_recovery_audit_use_pre_step_snapshot ... "ok:
+"test execution::receiver::tests::recovery::detached_receiver_code_pending_blocks_prepare_and_live_entry_across_reopen ... surface.read_expiredok"
+,"test execution::receiver::tests::recovery::staged_inbox_seal_queues_only_new_suffix_and_retains_order_fences ... expiry_tickok"
+:1000130,"issued_deadline":1000130,"queued_inbound_frames_ahead":null,"read_id":"361596ff2e2775b8ffb634db8037ecc3"}
+{"event":"surface.read_expired","expiry_tick":1000130,"test execution::receiver::tests::recovery::unread_inbox_export_preserves_wake_custody_across_reopen ... issued_deadlineok
+":1000130,"queued_inbound_frames_ahead":null,"read_id":"383ce394000d63be9899b3519714e04c"}
+{"event":test execution::receiver::tests::recovery::unresolved_step_cannot_cancel_and_reconciliation_finishes_original_receipt ... ok
+"surface.read_expired","expiry_tick":1000130,"issued_deadline":1000130,"queued_inbound_frames_ahead":null,"read_idtest execution::receiver::tests::recovery::manage_step_audit_keeps_tree_identity_on_completion_and_recovery ... "ok
+:"3a4e3a1896d72b7cbeb20d53df81bead"}
+test execution::receiver::tests::recovery::prepared_step_revocation_and_cancel_retire_source_reservations_atomically ... {"eventok
+":test execution::speech_temporal::tests::capture_position_regression_is_not_an_end ... "surface.read_expired","expiry_tick":1000130ok
+,"issued_deadline":1000130,"queued_inbound_frames_ahead":null,"read_id":"3baa787e7e4a99a5b08d85ef3752c961test execution::speech_temporal::tests::identity_bounds_do_not_evict_tombstones ... "}
+ok
+{"eventtest execution::speech_temporal::tests::provider_calls_are_deduplicated_not_reexecuted_or_revised ... ok":"surface.read_expired",
+"expiry_ticktest execution::speech_temporal::tests::revisions_and_end_fence_stale_text_without_reopening ... ":1000130,"ok
+test execution::private_store_tests::refusal::private_store_unknown_file_origin_stays_tainted_and_unexportable ... ok
+test execution::private_store_tests::refusal::private_store_unleased_legacy_events_are_never_deliverable ... issued_deadline":1000130,"queued_inbound_frames_ahead"ok
+:null,"read_id":"3cf3302846ca81d8610c95b5d536502d"}
+{"event":"surface.read_expired","expiry_tick":1000130,"issued_deadline":1000130,"queued_inbound_frames_ahead":null,"read_id":"test execution::wal_admission_tests::wal_admission_completed_inspection_is_read_only_and_existing_only ... 3d89ddafe484d081ed6b5009f4218835"}
+{"event":"surface.read_expired","expiry_tick":1000130,"issued_deadline":1000130,"queued_inbound_frames_ahead":nullok
+,"read_id":"416ef33723b35207724fe302ce8f45c5"}
+{"event"test execution::wal_admission_tests::wal_admission_migration_first_frame_retains_original_setup_recovery ... :"surface.read_expired","expiry_tick":1000130ok,"issued_deadline":1000130,"queued_inbound_frames_ahead
+":null,"read_id":"4678c2dc0faab83f43299d221f60e828"}
+{"event":"surface.read_expired","expiry_tick":1000130,"issued_deadline":1000130,"queued_inbound_frames_ahead":null,"read_id":"4c40f8ee84925575f54ea20752bad57a"}
+{"event":"surface.read_expired","expiry_tick":1000130,"issued_deadline":1000130,"queued_inbound_frames_ahead":null,"read_id":"4c78ca21d4691de062d09491e1302a48"}
+{"event":"surface.read_expired","expiry_tick":1000130,"issued_deadline"test execution::wal_admission_tests::wal_admission_pending_original_flock_survives_owned_service_handoff ... :1000130,"queued_inbound_frames_ahead":null,"read_id":"55a06967aa5b7db1c1226fbd578d5eeb"}
+{"event":"surface.read_expired","expiry_tick":1000130,"issued_deadline":ok
+1000130,"queued_inbound_frames_ahead":null,"read_id":"574a197e65c4aefe0bac1d18d60aeac2"}
+{"event":"surface.read_expired","expiry_tick":1000130,"issued_deadline":1000130,"queued_inbound_frames_ahead":null,"read_id":"5d9f1916e3235e1fb0e321441393da31"}
+{"event":"surface.read_expired","expiry_tick":1000130,"issued_deadline":1000130,"queued_inbound_frames_ahead":test execution::recovery::live_replay_differential_tests::live_and_full_both_refuse_tampered_observations ... ok
+null,"read_id"test execution::wal_admission_tests::wal_admission_matching_established_header_and_body_tails_recover ... :"6137f085cd95b846b3febbd4ccb50be1"ok
+}
+{"event":"surface.read_expired","expiry_tick":1000130,"issued_deadline":1000130,"queued_inbound_frames_ahead":null,test execution::wal_admission_tests::wal_admission_empty_torn_first_corrupt_and_unknown_frame_unchanged ... ok
+"read_id":"63f95f3b4547ec670f1960c1a12d2040"}
+{"event":"surface.read_expired","expiry_tick":1000130,"issued_deadline":1000130,"queued_inbound_frames_ahead":null,"read_idtest execution::wal_admission_tests::wal_admission_reserved_unpinned_compatibility_cannot_bootstrap_expected_pins ... ":"649c6ab95f5f32657030eec9c8c9d7ca"}
+{ok
+"event":"surface.read_expired","expiry_tick":1000130,"issued_deadline":1000130,"queued_inbound_frames_ahead":null,"read_id":"test execution::wal_admission_tests::wal_admission_unpinned_first_frame_cannot_be_rebound_by_later_frame ... ok655602c2005981e37327942560b6778c
+"}
+{"event":"surface.read_expired","expiry_tick":1000130,"issued_deadline":1000130,"queued_inbound_frames_ahead":null,"read_id":"664fc9156f3439228557140956cd4a16"}
+{"event":"surface.read_expired","expiry_tick":1000130,"issued_deadline":1000130,"queued_inbound_frames_ahead":null,test execution::work_retirement::tests::entry_tests::original_work_barrier_checks_combined_staged_inputs_once_and_unrelated_work_runs ... ok
+"read_id":"676cffdc79e259251136f67972294a57"}
+{"event":"surface.read_expired","expiry_tick":1000130,"issued_deadline":1000130,"queued_inbound_frames_ahead":null,"read_id":"692aa4581d482be48ab60547ccb101e1"}
+{"event":"surface.read_expired","expiry_tick":1000130,"issued_deadline":1000130,"queued_inbound_frames_ahead":null,"read_id":"6da313320c518b6c2d622f7face2d4b2"}
+{"event":"surface.read_expired","expiry_tick":1000130,"issued_deadline":1000130,"queued_inbound_frames_ahead":null,"read_id":"6f8f019f66f90fcd3a9ad571a673859b"}
+{"event":"surface.read_expired"test execution::work_retirement::tests::entry_tests::original_work_barrier_skips_retired_publications_without_blocking_unrelated_dispatch ... ok
+,"test execution::work_retirement::tests::original_work_barrier_fences_queued_and_boundary_inbox_inputs ... ok
+expiry_tick"test ffi::timing::tests::output_kind_matches_real_encoded_frames_without_private_payloads ... :ok1000130
+,"issued_deadline":1000130,"queued_inbound_frames_ahead":test ffi::timing::tests::timing_ring_is_bounded_and_retains_first_failure ... ok
+null,"read_id":"718e55bf6cf6886f30d6109524773144"}
+{"event":"surface.read_expired","expiry_tick":1000130,"issued_deadline":1000130,"queued_inbound_frames_ahead":null,"test filesystem::tests::chunked_hex_validation_matches_scalar_at_every_boundary_and_byte ... ok
+read_id":"732013d283811c76defc93732f355dad"test filesystem::tests::incremental_fs_projection_matches_full_export_on_changed_code_and_data ... }
+ok{"event":"surface.read_expired","expiry_tick":1000130,"issued_deadline":1000130,"
+queued_inbound_frames_ahead":null,"read_id"test execution::work_retirement::tests::original_work_barrier_is_durable_exact_idempotent_and_keeps_original_state ... ok:
+"75166ef00e4d4d0c6cc73d03e38092f4"}
+{"event":"surface.read_expired","expiry_tick"test filesystem::tests::snapshot_hash_cache_preserves_wire_equality_and_invalidates_mutations ... :ok1000130,
+"issued_deadlinetest filesystem::tests::strict_hex_matches_reference_and_rejects_every_non_lowercase_byte ... ":ok1000130
+,test execution::work_retirement::tests::entry_tests::original_work_barrier_refuses_queued_or_prospective_inbox_before_engine_entry ... "queued_inbound_frames_ahead":null,"read_id":"75f1d8bcb238ba8c60d84434873cbd73"}
+{"event":"oksurface.read_expired","expiry_tick":1000130,"issued_deadline":1000130,"queued_inbound_frames_ahead":null,"read_id"
+:"76f926399b29bd8a97125dfdedf1dcc1"}
+{"event":"surface.read_expired"test guest_read::tests::guest_read_authority_free_step_requires_sanitized_inbox_wake ... ok
+,"expiry_tick":1000130,"issued_deadline"test guest_read::tests::guest_read_generated_routing_preserves_pinned_semantics ... ok
+:1000130,"queued_inbound_frames_aheadtest execution::wal_admission_tests::wal_admission_unbound_foreign_and_mismatched_pins_never_repair ... ok
+test heard::tests::heard_truncation_hello_world_1200_of_3000 ... ok
+test heard::tests::owner_reads_append_exact_prefix_and_freeze_entire_stopped_item ... ok
+":null,"read_idtest log_stream::tests::canonical_sorted_unicode_split_entries_round_trip ... ":"ok
+78253943a6415b4104318fa06c83dfcd"}
+test mcp_connector::native::tests::actual_security_code_object_cannot_match_helper_identifier ... ok{"event
+":test mcp_connector::native::tests::real_cf_empty_or_absent_entitlements_accept_hardened_runtime ... "surface.read_expiredok"
+,test mcp_connector::native::tests::actual_socket_ownership_rejects_queued_or_wrong_process_then_accepts_owned_peer ... "FAILEDexpiry_tick
+test mcp_connector::native::tests::real_cf_unknown_types_missing_runtime_and_any_entitlement_fail_closed ... "ok:
+1000130test journal::tests::dropping_the_store_releases_the_lock_while_a_shared_descriptor_lives ... ,ok
+"issued_deadlinetest journal::phase_tests::phase_wal_success_and_real_write_failure_preserve_order_and_state ... "ok
+:1000130test mcp_connector::tests::app_native::app_native_connector_rejects_bad_custody_and_wrong_signer ... FAILED,
+"test mcp_connector::tests::app_native::app_native_expiry_during_validation_prevents_token ... queued_inbound_frames_aheadFAILED"
+:test mcp_connector::tests::app_native::app_native_cached_approval_fences_real_guest_entry ... nullFAILED,"read_id"
+:test mcp_connector::tests::app_native::app_native_exclusive_attachment_preserves_incumbent_generation ... FAILED"
+790b894550a60e5c8851cd9f3125d213"}test execution::work_retirement::tests::original_work_barrier_refuses_foreign_binding_and_nonempty_runtime_without_writes ... 
+ok{
+"test mcp_connector::tests::app_native::app_native_outbound_refuses_binding_or_operation_mismatch_before_service ... eventFAILED"
+:"surface.read_expiredtest mcp_connector::tests::app_native::app_native_outbound_rejects_peer_grant_of_unselected_operation ... "FAILED,
+"expiry_ticktest mcp_connector::tests::app_native::app_native_outbound_requires_provisioned_service_catalog ... FAILED"
+:1000130,"issued_deadline":1000130,"queued_inbound_frames_ahead":null,"read_id":"7c725b5b8a55f23525a715799a8a9c58"}
+{"event":"surface.read_expired","expiry_tick":1000130,"issued_deadline":1000130,"queued_inbound_frames_ahead":null,"read_id":"7d0e4581f8d62cd817d65529d76ed2fe"}
+{"event":"surface.read_expired","expiry_tick":1000130,"issued_deadline":1000130,"queued_inbound_frames_ahead":null,"read_id":"7d154107c0464dbfab7a9413c292630d"}
+{"test mcp_connector::tests::app_native::app_native_outbound_revoke_cancel_and_join_prevents_later_frames ... eventFAILED
+test mcp_connector::tests::app_native::app_native_revocation_during_validation_prevents_token ... FAILED
+":"surface.read_expired","expiry_tick":1000130,"issued_deadline":1000130,"queued_inbound_frames_ahead":null,"read_id":"7d7691888be18a3f724e846677add601"test mcp_connector::tests::app_native::app_native_outbound_refuses_managed_coordinator ... }
+FAILED{
+"test mcp_connector::tests::app_native::app_native_queued_effects_recheck_original_grant_and_preserve_retry_bytes ... eventFAILED":"surface.read_expired","expiry_tick":1000130,"issued_deadline":1000130,"queued_inbound_frames_ahead":null,"read_id":"83ef743c53672b7de7c0e4cd2f9db516"}
+{"event"
+:test mcp_connector::tests::app_native::app_native_receipts_recheck_after_waiting_for_service ... "surface.read_expired","expiry_tick"FAILED:1000130,"issued_deadline":1000130
+,"queued_inbound_frames_ahead"test mcp_connector::tests::app_native::app_native_run_cannot_renew_cutoff_or_reply_to_buffered_hello ... :null,"read_id":"842fcbdee72b2bd8813437f2d83e59ec"}
+{"event":"FAILEDsurface.read_expired"
+,"expiry_tick":1000130,"issued_deadline"test mcp_connector::tests::closed_and_revoked_gate_never_publish ... FAILED
+:1000130,"queued_inbound_frames_ahead":null,"read_id"test mcp_connector::tests::app_native::app_native_running_session_expiry_refuses_health_after_service_wait ... FAILED
+test mcp_connector::tests::app_native::app_native_selected_read_uses_durable_service_with_managed_gate_closed ... FAILED
+:"853c6a22808405eb299cee2534480b12"}
+{"event"test mcp_connector::tests::invalid_policy_timeout_and_path_fail_before_validator ... :"FAILED
+surface.read_expired","expiry_tick"test mcp_connector::tests::app_native::app_native_setup_cannot_renew_cutoff ... :FAILED1000130,"issued_deadline":1000130,"queued_inbound_frames_ahead
+":null,"read_id":"858edb563c3ab367bdb6e0bf1062debd"}test mcp_connector::tests::native_rejection_precedes_bearer ... 
+FAILED{
+"test mcp_connector::tests::native_validator_rejects_actual_test_binary_before_bearer ... eventFAILED"
+:"test mcp_connector::tests::public_connector_rejects_foreign_custody_before_connecting ... FAILED
+test mcp_connector::tests::revoke_during_validation_never_publishes ... surface.read_expiredFAILED","expiry_tick":1000130
+,"issued_deadline"test mcp_connector::tests::successful_validation_then_exact_token_and_blocking_stream ... FAILED
+test mcp_connector::tests::symlinks_and_wrong_owner_are_refused ... FAILED
+test mcp_connector::tests::validation_overrun_never_publishes ... FAILED
+:1000130test native_mcp::tests::app_native_authority_has_private_bounded_deadline ... ,"queued_inbound_frames_ahead":null,"read_id":"870b6b68805780fab2d432daa1819594ok"}
+{
+"eventtest native_mcp::tests::app_native_authority_nonreading_peer_cannot_hold_publication ... ok
+":"surface.read_expired","expiry_tick":1000130,"issued_deadline":1000130,"queued_inbound_frames_ahead":null,"read_id":"89e8a32172d089a7fba2db477ac52c82"test execution::recovery::live_replay_differential_tests::live_matches_full_with_events_queued_after_the_fence ... }
+ok{"event":
+"surface.read_expired",test output_lease::tests::concurrent_publishers_never_expose_after_revoke_returns ... ok
+"expiry_tick":1000130,test output_lease::tests::gate_boots_closed_and_refuses_publication ... ok
+"issued_deadline":1000130,"queued_inbound_frames_ahead":null,"read_id":"89fd717e1f51650f2fcd165fb6797eebtest output_lease::tests::nonreading_peer_cannot_hold_revoke_or_expose_after_return ... ok
+"test output_lease::tests::publication_preserves_an_already_nonblocking_stream ... ok
+}
+{"event":"surface.read_expired","expiry_tick":1000130,"issued_deadlinetest output_lease::tests::revoke_is_sticky_and_blocks_later_publication ... ok
+":1000130,"queued_inbound_frames_ahead":null,"read_id":"8a1d996daa5d10db449c7e32ea8a135e"}
+{"event":"surface.read_expired","expiry_tick":1000130,"issued_deadline":1000130,"queued_inbound_frames_ahead":null,"read_id":"8c46403516bbdf0618d323b448b92589"}
+{"event":"surface.read_expired","expiry_tick":1000130,"issued_deadline":1000130,"queued_inbound_frames_ahead":null,"read_id":"8c4d1784311dfec93f06dc7cf063b1e1"}
+{"event":"surface.read_expired","expiry_tick":1000130,"issued_deadline":1000130,"queued_inbound_frames_ahead":null,"read_id":"8cff58d299fd07da03f355554e15c46e"}
+{"event":"test native_mcp::tests::app_native_authority_revoke_refuses_blocked_publication ... surface.read_expiredok",
+"expiry_tick"test phase_evidence::tests::phase_failure_output_is_bounded_and_preserves_original_error ... ok:
+1000130,test output_lease::tests::browser_channel_expiry_is_rechecked_after_publication_guard_wait ... "ok
+issued_deadline":test phase_evidence::tests::phase_ring_retains_latest_64_in_order ... ok1000130
+test phase_evidence::tests::phase_ring_services_are_isolated_and_contention_is_reported ... ok
+,"test output_lease::tests::outbound_deadline_is_rechecked_after_publication_lock_wait ... queued_inbound_frames_aheadok"
+test policy_local::reply_tests::patch_reply_semantics_check_install_and_code_custody_without_relabeling ... :ok
+nulltest policy_local::reply_tests::patch_reply_closed_schema_preserves_legacy_and_rejects_malformed_admissions ... ,ok"read_id":
+"test policy_local::reply_tests::production_failure_replies_match_the_schema ... ok
+test policy_local::reply_tests::raw_reply_lines_follow_the_frame_rules ... ok
+test policy_local::reply_tests::schema_is_closed_everywhere ... ok
+8d4718f8c6d381a4528ab41a73375148test policy_local::tests::binding_mismatch_is_refused_before_effect_or_disclosure ... "ok
+}test policy_local::tests::profile_validation_rejects_ambiguity ... ok
+test output_lease::tests::revoke_waits_for_started_write_and_nothing_follows ... ok
+test native_mcp::tests::app_native_authority_checks_expiry_after_publication_wait ... ok
+test policy_local::reply_tests::shared_reply_vectors_hold_for_schema_and_semantics ... ok
+
+test policy_local::tests::repeated_nonce_on_one_connection_is_rejected ... ok
+{"event":"surface.read_expired","expiry_tick":1000130,"issued_deadline":1000130,"queued_inbound_frames_ahead":null,"read_idtest policy_local::tests::shared_frame_vectors ... ok
+":"8e4268c70c897ff9445b222b98dc05d0"test policy_local::tests::socket::connection_workers_clear_inherited_nonblocking ... ok
+}
+{test policy_local::tests::shared_reserved_endpoint_vectors ... ok
+"event":"surface.read_expired"test policy_local::tests::socket::listener_pair_binds_both_or_neither ... FAILED
+,test policy_local::tests::socket::owned_retirement_drains_both_lanes_before_releasing_ops ... FAILED
+"expiry_tick"test policy_local::tests::socket::real_socket_refuses_unconfigured_peer_uid_without_reply ... :FAILED
+1000130,"issued_deadline":1000130,test policy_local::tests::socket::real_socket_authenticates_peer_uid_and_closes_frames ... FAILED
+"queued_inbound_frames_ahead":null,"read_id":"8f780c03e3ff4b3ede3c91a7b68f7173"}
+test policy_local::tests::socket::reserved_lane_admits_revoke_while_ordinary_pool_is_saturated ... FAILED
+{test policy_local::tests::socket::reserved_lane_is_revoke_only_bounded_and_reclaims_slots ... FAILED
+"test policy_local::tests::socket::stale_socket_is_replaced_but_live_listener_is_not ... FAILED
+test profile_codec::historical::tests::original_build_record_is_closed_canonical_and_version_disjoint ... ok
+test profile_codec::historical::tests::retained_requests_require_private_scope_and_keep_original_bytes ... ok
+test profile_codec::historical::tests::retained_abi_database_rules_differ_only_at_explicit_versions ... ok
+test profile_codec::historical::tests::retained_schema_digest_and_no_wire_roots ... event":ok"
+surface.read_expiredtest profile_codec::tests::selected_codec_preserves_integer_boundaries_and_closed_validation ... ok
+test retired_method::tests::archive_method_identity_is_closed_and_never_projects_current_methods ... ok
+test socket::browser_work::tests::browser_channel_expired_lease_refuses_even_buffered_health ... ok
+test profile_codec::tests::selected_family_and_original_build_reader_are_disjoint ... ok",
+"test socket::browser_work::tests::browser_channel_fragmented_actual_hello_and_receiver_identity ... expiry_tickok
+"test socket::browser_work::tests::browser_channel_original_writer_refuses_payload_swap_and_second_poll ... ok
+test socket::browser_work::tests::browser_channel_partial_cursor_no_control_interleave_and_gate_revoke ... ok
+:1000130,"issued_deadline":1000130,"queued_inbound_frames_ahead"test socket::outbound_tests::outbound_cancel_interrupts_partial_frame_and_disconnects ... ok:
+null,"read_id":"905642c2b182459fc1efdae8ac8e7fca"}
+{"event":"surface.read_expiredtest socket::outbound_tests::outbound_drop_before_run_closes_socket_without_creating_session ... ok","expiry_tick":1000130,"issued_deadline":1000130,"queued_inbound_frames_ahead":null,"read_id":"934c0775328ecdb38e4de10b34e27db0"}
+{"event":"surface.read_expired","expiry_tick":1000130,"issued_deadline":1000130,"queued_inbound_frames_ahead":null,"read_id":"949874291874b306b15e288d283511d8"}
+{"event":"surface.read_expired","expiry_tick":1000130,"issued_deadline":1000130,"queued_inbound_frames_ahead":null,"read_id":"958d6d213e97a641630a0b8177353caf"}
+{"event":"surface.read_expired",
+"test socket::outbound_tests::outbound_closed_or_revoked_gate_exposes_no_hello_bytes ... expiry_tickok
+":1000130,"issued_deadline":1000130,"queued_inbound_frames_ahead":null,"read_id":"98327008916d0b8a745a71f04f208658"}
+{"event":"surface.read_expired","expiry_tick":1000130,"issued_deadline":1000130,"queued_inbound_frames_ahead":null,"read_id":"989699780f679d008ec46ac4b303148a"}
+{"event":"surface.read_expired","expiry_tick":1000130,"issued_deadline":1000130,"queued_inbound_frames_ahead":null,"read_id":"98b34510f0ca26dc352a3ae6b5577234"}
+{"event":"surface.read_expired","expiry_tick":1000130,"issued_deadline":1000130,"queued_inbound_frames_ahead":null,"read_id":"9a4d6c9b7299932bc67163c69e53c6da"}
+{test socket::outbound_tests::outbound_dropping_stop_cancels_idle_session ... "okevent":"surface.read_expired","expiry_tick":1000130,"issued_deadline":1000130,"queued_inbound_frames_ahead"
+:test socket::outbound_tests::outbound_expired_flush_retains_queued_response_without_publication ... ok
+null,"read_id":"9a51642edff2e4bce28e9463a5f98319"}
+{"event":"surface.read_expired","expiry_tick":1000130,"issued_deadline":1000130,"queued_inbound_frames_ahead":null,"read_id":"9b73038ea279061f363a4ba33b1b920e"}
+{"event":"surface.read_expired","expiry_tick":1000130,"issued_deadline":1000130,"queued_inbound_frames_aheadtest socket::outbound_tests::outbound_delayed_pump_with_queued_hello_cannot_publish_after_expiry ... "ok:
+null,"read_id":"a1a2d41eb87d57508d2f5bf31766dcd1"}
+{"event":"surface.read_expired","expiry_tick":1000130,"issued_deadline":1000130,"queued_inbound_frames_ahead"test socket::outbound_tests::outbound_expired_grant_does_not_publish_supervisor_read ... ok
+:null,"read_id":"aa7bfaec076a06f50f11118e8f243de6"}
+test socket::outbound_tests::outbound_continuous_valid_health_cannot_extend_total_lifetime ... ok
+{"eventtest socket::outbound_tests::outbound_deadline_does_not_wait_for_stderr_lock ... ":ok
+"surface.read_expired","expiry_tick":1000130,"issued_deadline":1000130,"queued_inbound_frames_ahead":null,"read_id":"aaaa52e6dc8fbdd495f45279847bb66c"}
+{"event":"surface.read_expired","expiry_tick":1000130,"issued_deadline":1000130,"queued_inbound_frames_ahead":null,"test socket::outbound_tests::outbound_lifetime_expires_without_peer_eof_and_disconnects ... read_idok
+":"ad54797609ac66e6e444ec8f9cb53d76"}test socket::outbound_tests::outbound_hello_read_grant_reply_is_durable_then_eof_disconnects ... 
+ok
+{"event":"surface.read_expired","expiry_tick":test output_lease::incoming_action_tests::incoming_action_local_grant_expiry_fences_a_prepared_publication_wait ... ok
+1000130,"issued_deadline":1000130,"test socket::outbound_tests::outbound_malformed_or_truncated_frame_disconnects ... queued_inbound_frames_aheadok":
+null,"read_id":"ad5efd4d0f2259941f25cfe9b7cd9404"}
+{"event":"surface.read_expired","expiry_tick":1000130,"issued_deadline":1000130,"queued_inbound_frames_ahead":null,"read_id":"adeb393c7b163cf3a366c4f2af2a7557"}
+{"event":"surface.read_expired","expiry_tick":1000130,"issued_deadline":1000130,"queued_inbound_frames_ahead":null,"read_id":"aec1d87f6953cdb4723070fa7df339d2"}
+{"event":"surface.read_expired","expiry_tick":1000130,"issued_deadline":1000130,"queued_inbound_frames_ahead":null,"read_id":"afc919492484f6d56e03f25d68033d60"}
+{"event":"surface.read_expired","expiry_tick":1000130,"issued_deadline":1000130,"queued_inbound_frames_ahead":null,"read_id":"b04d0725cc99dfa16f54c7bcf57df22e"}
+{"event":"surface.read_expired","expiry_tick":1000130test socket::outbound_tests::outbound_pending_read_expiry_does_not_wait_for_stderr ... ,ok"issued_deadline":1000130,
+"queued_inbound_frames_ahead":test socket::outbound_tests::outbound_expiry_after_slow_service_clock_cannot_publish_hello ... nullok,
+test socket::outbound_tests::outbound_revoking_live_gate_prevents_subsequent_read_publication ... "okread_id"
+:"b07b0c613b36ce15d75f196179660faa"}
+{"event"test socket::outbound_tests::outbound_wrong_uid_refuses_before_service_or_protocol_access ... :"oksurface.read_expired
+"test socket::outbound_tests::outbound_zero_lifetime_refuses_and_closes_socket ... ok
+,"expiry_tick":1000130test socket::phase_tests::phase_output_gate_closed_marks_refusal_and_disconnect ... ,ok
+"issued_deadline":1000130,test socket::outbound_tests::outbound_pending_read_expiry_or_grant_revocation_discards_late_reply ... "okqueued_inbound_frames_ahead
+":test socket::phase_tests::phase_output_gate_open_marks_physical_write ... oknull
+,"test socket::phase_tests::phase_output_gate_revoked_marks_refusal_and_disconnect ... read_idok"
+:test surface::authority::execution_subscription_tests::action_outcome_subscription_is_not_a_capability_grant ... "okb1d4857a9b1c23622125f3e79453c1da
+"test socket::phase_tests::phase_output_gate_ungated_marks_physical_write ... ok
+}test surface::authority::execution_subscription_tests::execution_source_never_borrows_another_sources_resource_half_grant ... 
+ok
+test surface::authority::execution_subscription_tests::local_face_manifest_is_admitted_without_cloud_work_authority ... ok
+{"test socket::outbound_tests::outbound_mcp02_product_pin_accounts_read_and_closed_result ... event":ok
+test surface::browser_grant_tests::browser_proof_each_independent_grant_and_current_epoch_is_mandatory ... ok
+test trusted_catalog::composition_tests::different_namespace_composite_keeps_historical_pin_ordering ... ok
+test trusted_catalog::composition_tests::same_namespace_rejects_every_global_collision_even_if_identical ... ok
+"test trusted_catalog::composition_tests::same_namespace_units_preserve_local_rules_and_canonical_pin ... surface.read_expiredok
+","expiry_tick":1000130,"issued_deadline":1000130,"queued_inbound_frames_ahead":null,"read_id":"b2d836f0dfe5d10d5a833cac0b2fe886"}
+{"event":"surface.read_expired","expiry_tick":test socket::phase_tests::phase_socket_failure_retains_read_and_teardown_order_without_masking ... ok1000130
+,"issued_deadline":1000130,"queued_inbound_frames_ahead":null,"read_id":"b5a0828ddcfcda69492752149668e52c"}
+{"event":"surface.read_expired","expiry_tick":1000130,"issued_deadline":1000130,"queued_inbound_frames_ahead":null,"read_id":"b6b768906b94400a70a746361ab04b85"}
+{"event":"surface.read_expired","expiry_tick":1000130,"issued_deadline":1000130,"queued_inbound_frames_ahead":null,"read_id":"b8b41692c1ed4cd0101b71c82777ea0b"}
+{"event":"surface.read_expired","expiry_tick":1000130,"issued_deadline":1000130,"queued_inbound_frames_ahead":null,"read_id":"ba01803bffffc22ceeab032faefd2b21"}
+{"event":"surface.read_expired","expiry_tick":1000130,"issued_deadline":1000130,"queued_inbound_frames_ahead":null,"read_id":"bb2cfc9c1828a7db8287183904b285a6"}
+{"event":"surface.read_expired","expiry_tick":1000130,"issued_deadline":1000130,"queued_inbound_frames_ahead":null,"read_id":"bb4d69bdcf1a69c126a930cb11a4bb96"}
+{"event":"surface.read_expired","expiry_tick":1000130,"issued_deadline":1000130,"queued_inbound_frames_ahead":null,"read_id":"bcc2b153a5c5d0b1bfdbfd2641da3ce2"}
+{"event":"surface.read_expired","expiry_tick":1000130,"issued_deadline":1000130,"queued_inbound_frames_ahead":null,"read_id":"bfc125fddc1d4944da855eae214a7e7c"}
+{"event":"surface.read_expired","expiry_tick":1000130,"issued_deadline":1000130,"queued_inbound_frames_ahead"test execution::recovery::live_replay_differential_tests::live_matches_full_with_highwaters_beyond_journal_prefix ... ok
+:null,"read_id":"c039f84ca49354bb94bc6d841b269dae"}
+{"event":"surface.read_expired","expiry_tick":1000130,"issued_deadline":1000130,"queued_inbound_frames_ahead":null,"read_id":"c8b58058c69138f507c36f9e10e7d7ec"}
+{"event":"surface.read_expired","expiry_tick":1000130,"issued_deadline":1000130,"queued_inbound_frames_ahead":null,"read_id":"c93e7b360a5790696d619d7fe2820d79"}
+{"event":"surface.read_expired","expiry_tick":1000130,"issued_deadline":1000130,"queued_inbound_frames_ahead":null,"read_id":"cdc11bed750740b0c80121569d11ee19"}
+{"event":"surface.read_expired","expiry_tick":1000130,"issued_deadline":1000130,"queued_inbound_frames_ahead":null,"read_id":"ce72246f73e51eaa735c69b28b6a6b00"}
+{"event":"surface.read_expired","expiry_tick":1000130,"issued_deadline":1000130,"queued_inbound_frames_ahead":null,"read_id":"d5dc47a88e49e2afaba877472b109c7e"}
+{"event":"surface.read_expired","expiry_tick":1000130,"issued_deadline":1000130,"queued_inbound_frames_ahead":null,"read_id":"d6eac9d8abfff94b90880f8e1e062e29"}
+{"event":"surface.read_expired","expiry_tick":1000130,"issued_deadline":1000130,"queued_inbound_frames_ahead":null,"read_id":"d80a86d41691ff635509349589a79358"}
+{"event":"surface.read_expired","expiry_tick":1000130,"issued_deadline":1000130,"queued_inbound_frames_ahead":null,"read_id":"d9f9a01fec3d097bc3a8df92f6b76223"}
+{"event":"surface.read_expired","expiry_tick":1000130,"issued_deadline":1000130,"queued_inbound_frames_ahead":null,"read_id":"db831bb1495679aa8c94364aaf8a1bb2"}
+{"event":"surface.read_expired","expiry_tick":1000130,"issued_deadline":1000130,"queued_inbound_frames_ahead":null,"read_id":"dbb71ecbe43cb742d2de237688c86db8"}
+{"event":"surface.read_expired","expiry_tick":1000130,"issued_deadline":1000130,"queued_inbound_frames_ahead":null,"read_id":"e2db9a1efb8b69002583bf02aa3beb40"}
+{"event":"surface.read_expired","expiry_tick":1000130,"issued_deadline":1000130,"queued_inbound_frames_ahead":null,"read_id":"e5021d63e34471594224047ba80307e8"}
+{"event":"surface.read_expired","expiry_tick":1000130,"issued_deadline":1000130,"queued_inbound_frames_ahead":null,"read_id":"e507b7c499b53b1a400eb36ecb3eb6f4"}
+{"event":"surface.read_expired","expiry_tick":1000130,"issued_deadline":1000130,"queued_inbound_frames_ahead":null,"read_id":"e715e0ad9264727766baf48e64a35e09"}
+{"event":"surface.read_expired","expiry_tick":1000130,"issued_deadline":1000130,"queued_inbound_frames_ahead":null,"read_id":"e7e048fdd5438cd7ad8ff004428451fc"}
+{"event":"surface.read_expired","expiry_tick":1000130,"issued_deadline":1000130,"queued_inbound_frames_ahead":null,"read_id":"eda07aa478523c5d90293222d1731ffd"}
+{"event":"surface.read_expired","expiry_tick":1000130,"issued_deadline":1000130,"queued_inbound_frames_ahead":null,"read_id":"ef35272507f508aec48ece4111212e4f"}
+{"event":"surface.read_expired","expiry_tick":1000130,"issued_deadline":1000130,"queued_inbound_frames_ahead":null,"read_id":"f1703b501dc6eaa0f28930d384f16051"}
+{"event":"surface.read_expired","expiry_tick":1000130,"issued_deadline":1000130,"queued_inbound_frames_ahead":null,"read_id":"f170e835c3f211d581e25b7f0aba1c8c"}
+{"event":"surface.read_expired","expiry_tick":1000130,"issued_deadline":1000130,"queued_inbound_frames_ahead":null,"read_id":"f4f9ee5a56fbec38ae16f3655dfbc0e6"}
+{"event":"surface.read_expired","expiry_tick":1000130,"issued_deadline":1000130,"queued_inbound_frames_ahead":null,"read_id":"f6db72e7239187593ec204c8d1951035"}
+{"event":"surface.read_expired","expiry_tick":1000130,"issued_deadline":1000130,"queued_inbound_frames_ahead":null,"read_id":"f8b5c915d03abcb67fa3832e6e57f6c3"}
+{"event":"surface.read_expired","expiry_tick":1000130,"issued_deadline":1000130,"queued_inbound_frames_ahead":null,"read_id":"fc2bede5e6edf3faa992d57c981d08af"}
+{"event":"surface.read_expired","expiry_tick":1000130,"issued_deadline":1000130,"queued_inbound_frames_ahead":null,"read_id":"ff212eec155da072f3e54703f4ee83e0"}
+test execution::heard_deadline_tests::unconsumed_heard_expiries_backpressure_without_silent_drop ... ok
+test execution::private_store_tests::private_store_exact_owner_admission_and_cumulative_derived_exports ... ok
+test execution::recovery::live_replay_differential_tests::live_matches_full_for_prefix_and_final_step_kinds ... ok
+test execution::private_store_tests::database::private_store_native_database_admission_readback_and_wal_provenance ... ok
+test execution::receiver::tests::retention::secret_store_values_absent_from_retained_artifacts ... ok
+test socket::outbound_tests::outbound_fragmented_frame_retains_three_second_whole_frame_deadline ... ok
+
+failures:
+
+---- device::device_adapters::tests::eight_local_bindings_admit_without_listeners_and_ninth_refuses stdout ----
+
+thread 'device::device_adapters::tests::eight_local_bindings_admit_without_listeners_and_ninth_refuses' (199037185) panicked at crates/coglet-runtime/src/device_adapters.rs:152:18:
+called `Result::unwrap()` on an `Err` value: "path must be shorter than SUN_LEN"
+
+---- mcp_connector::native::tests::actual_socket_ownership_rejects_queued_or_wrong_process_then_accepts_owned_peer stdout ----
+
+thread 'mcp_connector::native::tests::actual_socket_ownership_rejects_queued_or_wrong_process_then_accepts_owned_peer' (199042385) panicked at crates/coglet-runtime/src/mcp_connector_native_tests.rs:9:46:
+called `Result::unwrap()` on an `Err` value: Error { kind: InvalidInput, message: "path must be shorter than SUN_LEN" }
+
+---- mcp_connector::tests::app_native::app_native_connector_rejects_bad_custody_and_wrong_signer stdout ----
+
+thread 'mcp_connector::tests::app_native::app_native_connector_rejects_bad_custody_and_wrong_signer' (199042395) panicked at crates/coglet-runtime/src/mcp_connector_tests.rs:17:50:
+called `Result::unwrap()` on an `Err` value: Error { kind: InvalidInput, message: "path must be shorter than SUN_LEN" }
+
+---- mcp_connector::tests::app_native::app_native_expiry_during_validation_prevents_token stdout ----
+
+thread 'mcp_connector::tests::app_native::app_native_expiry_during_validation_prevents_token' (199042398) panicked at crates/coglet-runtime/src/mcp_connector_tests.rs:17:50:
+called `Result::unwrap()` on an `Err` value: Error { kind: InvalidInput, message: "path must be shorter than SUN_LEN" }
+
+---- mcp_connector::tests::app_native::app_native_cached_approval_fences_real_guest_entry stdout ----
+
+thread 'mcp_connector::tests::app_native::app_native_cached_approval_fences_real_guest_entry' (199042390) panicked at crates/coglet-runtime/src/mcp_connector_tests.rs:17:50:
+called `Result::unwrap()` on an `Err` value: Error { kind: InvalidInput, message: "path must be shorter than SUN_LEN" }
+
+---- mcp_connector::tests::app_native::app_native_exclusive_attachment_preserves_incumbent_generation stdout ----
+
+thread 'mcp_connector::tests::app_native::app_native_exclusive_attachment_preserves_incumbent_generation' (199042396) panicked at crates/coglet-runtime/src/mcp_connector_tests.rs:17:50:
+called `Result::unwrap()` on an `Err` value: Error { kind: InvalidInput, message: "path must be shorter than SUN_LEN" }
+
+---- mcp_connector::tests::app_native::app_native_outbound_refuses_binding_or_operation_mismatch_before_service stdout ----
+
+thread 'mcp_connector::tests::app_native::app_native_outbound_refuses_binding_or_operation_mismatch_before_service' (199042400) panicked at crates/coglet-runtime/src/mcp_connector_tests.rs:17:50:
+called `Result::unwrap()` on an `Err` value: Error { kind: InvalidInput, message: "path must be shorter than SUN_LEN" }
+
+---- mcp_connector::tests::app_native::app_native_outbound_rejects_peer_grant_of_unselected_operation stdout ----
+
+thread 'mcp_connector::tests::app_native::app_native_outbound_rejects_peer_grant_of_unselected_operation' (199042404) panicked at crates/coglet-runtime/src/mcp_connector_tests.rs:17:50:
+called `Result::unwrap()` on an `Err` value: Error { kind: InvalidInput, message: "path must be shorter than SUN_LEN" }
+
+---- mcp_connector::tests::app_native::app_native_outbound_requires_provisioned_service_catalog stdout ----
+
+thread 'mcp_connector::tests::app_native::app_native_outbound_requires_provisioned_service_catalog' (199042405) panicked at crates/coglet-runtime/src/mcp_connector_tests.rs:17:50:
+called `Result::unwrap()` on an `Err` value: Error { kind: InvalidInput, message: "path must be shorter than SUN_LEN" }
+
+---- mcp_connector::tests::app_native::app_native_outbound_revoke_cancel_and_join_prevents_later_frames stdout ----
+
+thread 'mcp_connector::tests::app_native::app_native_outbound_revoke_cancel_and_join_prevents_later_frames' (199042406) panicked at crates/coglet-runtime/src/mcp_connector_tests.rs:17:50:
+called `Result::unwrap()` on an `Err` value: Error { kind: InvalidInput, message: "path must be shorter than SUN_LEN" }
+
+---- mcp_connector::tests::app_native::app_native_revocation_during_validation_prevents_token stdout ----
+
+thread 'mcp_connector::tests::app_native::app_native_revocation_during_validation_prevents_token' (199042421) panicked at crates/coglet-runtime/src/mcp_connector_tests.rs:17:50:
+called `Result::unwrap()` on an `Err` value: Error { kind: InvalidInput, message: "path must be shorter than SUN_LEN" }
+
+---- mcp_connector::tests::app_native::app_native_outbound_refuses_managed_coordinator stdout ----
+
+thread 'mcp_connector::tests::app_native::app_native_outbound_refuses_managed_coordinator' (199042402) panicked at crates/coglet-runtime/src/mcp_connector_tests.rs:17:50:
+called `Result::unwrap()` on an `Err` value: Error { kind: InvalidInput, message: "path must be shorter than SUN_LEN" }
+
+---- mcp_connector::tests::app_native::app_native_queued_effects_recheck_original_grant_and_preserve_retry_bytes stdout ----
+
+thread 'mcp_connector::tests::app_native::app_native_queued_effects_recheck_original_grant_and_preserve_retry_bytes' (199042411) panicked at crates/coglet-runtime/src/mcp_connector_tests.rs:17:50:
+called `Result::unwrap()` on an `Err` value: Error { kind: InvalidInput, message: "path must be shorter than SUN_LEN" }
+
+---- mcp_connector::tests::app_native::app_native_receipts_recheck_after_waiting_for_service stdout ----
+
+thread 'mcp_connector::tests::app_native::app_native_receipts_recheck_after_waiting_for_service' (199042420) panicked at crates/coglet-runtime/src/mcp_connector_tests.rs:17:50:
+called `Result::unwrap()` on an `Err` value: Error { kind: InvalidInput, message: "path must be shorter than SUN_LEN" }
+
+---- mcp_connector::tests::app_native::app_native_run_cannot_renew_cutoff_or_reply_to_buffered_hello stdout ----
+
+thread 'mcp_connector::tests::app_native::app_native_run_cannot_renew_cutoff_or_reply_to_buffered_hello' (199042422) panicked at crates/coglet-runtime/src/mcp_connector_tests.rs:17:50:
+called `Result::unwrap()` on an `Err` value: Error { kind: InvalidInput, message: "path must be shorter than SUN_LEN" }
+
+---- mcp_connector::tests::closed_and_revoked_gate_never_publish stdout ----
+
+thread 'mcp_connector::tests::closed_and_revoked_gate_never_publish' (199042426) panicked at crates/coglet-runtime/src/mcp_connector_tests.rs:17:50:
+called `Result::unwrap()` on an `Err` value: Error { kind: InvalidInput, message: "path must be shorter than SUN_LEN" }
+
+---- mcp_connector::tests::app_native::app_native_running_session_expiry_refuses_health_after_service_wait stdout ----
+
+thread 'mcp_connector::tests::app_native::app_native_running_session_expiry_refuses_health_after_service_wait' (199042423) panicked at crates/coglet-runtime/src/mcp_connector_tests.rs:17:50:
+called `Result::unwrap()` on an `Err` value: Error { kind: InvalidInput, message: "path must be shorter than SUN_LEN" }
+
+---- mcp_connector::tests::app_native::app_native_selected_read_uses_durable_service_with_managed_gate_closed stdout ----
+
+thread 'mcp_connector::tests::app_native::app_native_selected_read_uses_durable_service_with_managed_gate_closed' (199042424) panicked at crates/coglet-runtime/src/mcp_connector_tests.rs:17:50:
+called `Result::unwrap()` on an `Err` value: Error { kind: InvalidInput, message: "path must be shorter than SUN_LEN" }
+
+---- mcp_connector::tests::invalid_policy_timeout_and_path_fail_before_validator stdout ----
+
+thread 'mcp_connector::tests::invalid_policy_timeout_and_path_fail_before_validator' (199042427) panicked at crates/coglet-runtime/src/mcp_connector_tests.rs:17:50:
+called `Result::unwrap()` on an `Err` value: Error { kind: InvalidInput, message: "path must be shorter than SUN_LEN" }
+
+---- mcp_connector::tests::app_native::app_native_setup_cannot_renew_cutoff stdout ----
+
+thread 'mcp_connector::tests::app_native::app_native_setup_cannot_renew_cutoff' (199042425) panicked at crates/coglet-runtime/src/mcp_connector_tests.rs:17:50:
+called `Result::unwrap()` on an `Err` value: Error { kind: InvalidInput, message: "path must be shorter than SUN_LEN" }
+
+---- mcp_connector::tests::native_rejection_precedes_bearer stdout ----
+
+thread 'mcp_connector::tests::native_rejection_precedes_bearer' (199042429) panicked at crates/coglet-runtime/src/mcp_connector_tests.rs:17:50:
+called `Result::unwrap()` on an `Err` value: Error { kind: InvalidInput, message: "path must be shorter than SUN_LEN" }
+
+---- mcp_connector::tests::native_validator_rejects_actual_test_binary_before_bearer stdout ----
+
+thread 'mcp_connector::tests::native_validator_rejects_actual_test_binary_before_bearer' (199042430) panicked at crates/coglet-runtime/src/mcp_connector_tests.rs:17:50:
+called `Result::unwrap()` on an `Err` value: Error { kind: InvalidInput, message: "path must be shorter than SUN_LEN" }
+
+---- mcp_connector::tests::public_connector_rejects_foreign_custody_before_connecting stdout ----
+
+thread 'mcp_connector::tests::public_connector_rejects_foreign_custody_before_connecting' (199042431) panicked at crates/coglet-runtime/src/mcp_connector_tests.rs:17:50:
+called `Result::unwrap()` on an `Err` value: Error { kind: InvalidInput, message: "path must be shorter than SUN_LEN" }
+
+---- mcp_connector::tests::revoke_during_validation_never_publishes stdout ----
+
+thread 'mcp_connector::tests::revoke_during_validation_never_publishes' (199042433) panicked at crates/coglet-runtime/src/mcp_connector_tests.rs:17:50:
+called `Result::unwrap()` on an `Err` value: Error { kind: InvalidInput, message: "path must be shorter than SUN_LEN" }
+
+---- mcp_connector::tests::successful_validation_then_exact_token_and_blocking_stream stdout ----
+
+thread 'mcp_connector::tests::successful_validation_then_exact_token_and_blocking_stream' (199042434) panicked at crates/coglet-runtime/src/mcp_connector_tests.rs:17:50:
+called `Result::unwrap()` on an `Err` value: Error { kind: InvalidInput, message: "path must be shorter than SUN_LEN" }
+
+---- mcp_connector::tests::symlinks_and_wrong_owner_are_refused stdout ----
+
+thread 'mcp_connector::tests::symlinks_and_wrong_owner_are_refused' (199042435) panicked at crates/coglet-runtime/src/mcp_connector_tests.rs:17:50:
+called `Result::unwrap()` on an `Err` value: Error { kind: InvalidInput, message: "path must be shorter than SUN_LEN" }
+
+---- mcp_connector::tests::validation_overrun_never_publishes stdout ----
+
+thread 'mcp_connector::tests::validation_overrun_never_publishes' (199042437) panicked at crates/coglet-runtime/src/mcp_connector_tests.rs:17:50:
+called `Result::unwrap()` on an `Err` value: Error { kind: InvalidInput, message: "path must be shorter than SUN_LEN" }
+
+---- policy_local::tests::socket::listener_pair_binds_both_or_neither stdout ----
+
+thread 'policy_local::tests::socket::listener_pair_binds_both_or_neither' (199042505) panicked at crates/coglet-runtime/src/policy_local.rs:1532:70:
+called `Result::unwrap()` on an `Err` value: Error { kind: InvalidInput, message: "path must be shorter than SUN_LEN" }
+
+---- policy_local::tests::socket::owned_retirement_drains_both_lanes_before_releasing_ops stdout ----
+
+thread 'policy_local::tests::socket::owned_retirement_drains_both_lanes_before_releasing_ops' (199042507) panicked at crates/coglet-runtime/src/policy_local.rs:1251:22:
+called `Result::unwrap()` on an `Err` value: "producer socket path exceeds the Unix socket bound"
+
+---- policy_local::tests::socket::real_socket_refuses_unconfigured_peer_uid_without_reply stdout ----
+
+thread 'policy_local::tests::socket::real_socket_refuses_unconfigured_peer_uid_without_reply' (199042509) panicked at crates/coglet-runtime/src/policy_local.rs:1192:18:
+called `Result::unwrap()` on an `Err` value: "producer socket path exceeds the Unix socket bound"
+
+---- policy_local::tests::socket::real_socket_authenticates_peer_uid_and_closes_frames stdout ----
+
+thread 'policy_local::tests::socket::real_socket_authenticates_peer_uid_and_closes_frames' (199042508) panicked at crates/coglet-runtime/src/policy_local.rs:1192:18:
+called `Result::unwrap()` on an `Err` value: "producer socket path exceeds the Unix socket bound"
+
+---- policy_local::tests::socket::reserved_lane_admits_revoke_while_ordinary_pool_is_saturated stdout ----
+
+thread 'policy_local::tests::socket::reserved_lane_admits_revoke_while_ordinary_pool_is_saturated' (199042510) panicked at crates/coglet-runtime/src/policy_local.rs:1192:18:
+called `Result::unwrap()` on an `Err` value: "producer socket path exceeds the Unix socket bound"
+
+---- policy_local::tests::socket::reserved_lane_is_revoke_only_bounded_and_reclaims_slots stdout ----
+
+thread 'policy_local::tests::socket::reserved_lane_is_revoke_only_bounded_and_reclaims_slots' (199042515) panicked at crates/coglet-runtime/src/policy_local.rs:1192:18:
+called `Result::unwrap()` on an `Err` value: "producer socket path exceeds the Unix socket bound"
+
+---- policy_local::tests::socket::stale_socket_is_replaced_but_live_listener_is_not stdout ----
+
+thread 'policy_local::tests::socket::stale_socket_is_replaced_but_live_listener_is_not' (199042516) panicked at crates/coglet-runtime/src/policy_local.rs:1629:78:
+called `Result::unwrap()` on an `Err` value: "producer socket path exceeds the Unix socket bound"
+
+
+failures:
+    device::device_adapters::tests::eight_local_bindings_admit_without_listeners_and_ninth_refuses
+    mcp_connector::native::tests::actual_socket_ownership_rejects_queued_or_wrong_process_then_accepts_owned_peer
+    mcp_connector::tests::app_native::app_native_cached_approval_fences_real_guest_entry
+    mcp_connector::tests::app_native::app_native_connector_rejects_bad_custody_and_wrong_signer
+    mcp_connector::tests::app_native::app_native_exclusive_attachment_preserves_incumbent_generation
+    mcp_connector::tests::app_native::app_native_expiry_during_validation_prevents_token
+    mcp_connector::tests::app_native::app_native_outbound_refuses_binding_or_operation_mismatch_before_service
+    mcp_connector::tests::app_native::app_native_outbound_refuses_managed_coordinator
+    mcp_connector::tests::app_native::app_native_outbound_rejects_peer_grant_of_unselected_operation
+    mcp_connector::tests::app_native::app_native_outbound_requires_provisioned_service_catalog
+    mcp_connector::tests::app_native::app_native_outbound_revoke_cancel_and_join_prevents_later_frames
+    mcp_connector::tests::app_native::app_native_queued_effects_recheck_original_grant_and_preserve_retry_bytes
+    mcp_connector::tests::app_native::app_native_receipts_recheck_after_waiting_for_service
+    mcp_connector::tests::app_native::app_native_revocation_during_validation_prevents_token
+    mcp_connector::tests::app_native::app_native_run_cannot_renew_cutoff_or_reply_to_buffered_hello
+    mcp_connector::tests::app_native::app_native_running_session_expiry_refuses_health_after_service_wait
+    mcp_connector::tests::app_native::app_native_selected_read_uses_durable_service_with_managed_gate_closed
+    mcp_connector::tests::app_native::app_native_setup_cannot_renew_cutoff
+    mcp_connector::tests::closed_and_revoked_gate_never_publish
+    mcp_connector::tests::invalid_policy_timeout_and_path_fail_before_validator
+    mcp_connector::tests::native_rejection_precedes_bearer
+    mcp_connector::tests::native_validator_rejects_actual_test_binary_before_bearer
+    mcp_connector::tests::public_connector_rejects_foreign_custody_before_connecting
+    mcp_connector::tests::revoke_during_validation_never_publishes
+    mcp_connector::tests::successful_validation_then_exact_token_and_blocking_stream
+    mcp_connector::tests::symlinks_and_wrong_owner_are_refused
+    mcp_connector::tests::validation_overrun_never_publishes
+    policy_local::tests::socket::listener_pair_binds_both_or_neither
+    policy_local::tests::socket::owned_retirement_drains_both_lanes_before_releasing_ops
+    policy_local::tests::socket::real_socket_authenticates_peer_uid_and_closes_frames
+    policy_local::tests::socket::real_socket_refuses_unconfigured_peer_uid_without_reply
+    policy_local::tests::socket::reserved_lane_admits_revoke_while_ordinary_pool_is_saturated
+    policy_local::tests::socket::reserved_lane_is_revoke_only_bounded_and_reclaims_slots
+    policy_local::tests::socket::stale_socket_is_replaced_but_live_listener_is_not
+
+test result: FAILED. 544 passed; 34 failed; 33 ignored; 0 measured; 0 filtered out; finished in 32.75s
+
+error: test failed, to rerun pass `-p coglet-runtime --lib`

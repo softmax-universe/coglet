@@ -1,0 +1,21 @@
+   Compiling coglet-runtime v0.1.0 (/Users/daveey/Library/Caches/hermes-worker/work/8778f2ac-74bf-46e5-8f55-416b2e5f20bb/work/crates/coglet-runtime)
+   Compiling coglet-hub v0.1.0 (/Users/daveey/Library/Caches/hermes-worker/work/8778f2ac-74bf-46e5-8f55-416b2e5f20bb/work/crates/coglet-hub)
+   Compiling coglet-trace v0.1.0 (/Users/daveey/Library/Caches/hermes-worker/work/8778f2ac-74bf-46e5-8f55-416b2e5f20bb/work/crates/coglet-trace)
+   Compiling coglet-mock v0.1.0 (/Users/daveey/Library/Caches/hermes-worker/work/8778f2ac-74bf-46e5-8f55-416b2e5f20bb/work/crates/coglet-mock)
+    Finished `test` profile [optimized] target(s) in 1m 02s
+     Running unittests src/lib.rs (target/debug/build/coglet-runtime/62bbbc36543929f9/out/coglet_runtime-62bbbc36543929f9)
+
+running 10 tests
+test execution::browser_provider_signed_fixture::tests::original_control::original_control_event_gap_refused ... ok
+test execution::browser_provider_signed_fixture::tests::original_control::original_control_foreign_position_refused ... ok
+test execution::browser_provider_signed_fixture::tests::original_control::original_control_forged_provider_input_refused ... ok
+test execution::browser_provider_signed_fixture::tests::original_control::original_control_missing_barrier_refused ... ok
+test execution::browser_provider_signed_fixture::tests::original_control::original_control_native_admission_once ... ok
+test execution::browser_provider_signed_fixture::tests::original_control::original_control_recipient_gap_refused ... ok
+test execution::browser_provider_signed_fixture::tests::original_control::original_control_swift_abandoned_terminal_refused ... ok
+test execution::browser_provider_signed_fixture::tests::original_control::original_control_swift_completed_terminal ... ok
+test execution::browser_provider_signed_fixture::tests::original_control::original_control_swift_partial_terminal_refused ... ok
+test execution::browser_provider_signed_fixture::tests::original_control::original_control_swift_sdk_signed_tls ... ok
+
+test result: ok. 10 passed; 0 failed; 0 ignored; 0 measured; 601 filtered out; finished in 49.16s
+

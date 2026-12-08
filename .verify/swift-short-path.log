@@ -1,0 +1,265 @@
+Test Suite 'All tests' started at 2026-12-08 06:50:37.834.
+Test Suite 'CogletSurfaceTests.xctest' started at 2026-12-08 06:50:37.835.
+Test Suite 'ContractProfileTests' started at 2026-12-08 06:50:37.835.
+Test Case '-[CogletSurfaceTests.ContractProfileTests testCatalogProfilePairAndLegacyLedgerFence]' started.
+Test Case '-[CogletSurfaceTests.ContractProfileTests testCatalogProfilePairAndLegacyLedgerFence]' passed (0.009 seconds).
+Test Case '-[CogletSurfaceTests.ContractProfileTests testDowngradeKeepsBuiltinAndProvisionedIdentity]' started.
+Test Case '-[CogletSurfaceTests.ContractProfileTests testDowngradeKeepsBuiltinAndProvisionedIdentity]' passed (0.002 seconds).
+Test Case '-[CogletSurfaceTests.ContractProfileTests testEventGrantExpiryDuringDurableSequenceCommitCannotPublish]' started.
+Test Case '-[CogletSurfaceTests.ContractProfileTests testEventGrantExpiryDuringDurableSequenceCommitCannotPublish]' passed (0.002 seconds).
+Test Case '-[CogletSurfaceTests.ContractProfileTests testExtensionOperationsRequireOneOwnerEvenWithoutResources]' started.
+Test Case '-[CogletSurfaceTests.ContractProfileTests testExtensionOperationsRequireOneOwnerEvenWithoutResources]' passed (0.001 seconds).
+Test Case '-[CogletSurfaceTests.ContractProfileTests testLocalProfileStrictDefaultsAndWire]' started.
+Test Case '-[CogletSurfaceTests.ContractProfileTests testLocalProfileStrictDefaultsAndWire]' passed (0.001 seconds).
+Test Case '-[CogletSurfaceTests.ContractProfileTests testOperationChannelsCoexistWithSpeechAndShareDurableSequence]' started.
+Test Case '-[CogletSurfaceTests.ContractProfileTests testOperationChannelsCoexistWithSpeechAndShareDurableSequence]' passed (0.005 seconds).
+Test Case '-[CogletSurfaceTests.ContractProfileTests testSelectedCatalogAdvertisementDispatchAndDurableRetry]' started.
+Test Case '-[CogletSurfaceTests.ContractProfileTests testSelectedCatalogAdvertisementDispatchAndDurableRetry]' passed (0.006 seconds).
+Test Suite 'ContractProfileTests' passed at 2026-12-08 06:50:37.863.
+	 Executed 7 tests, with 0 failures (0 unexpected) in 0.026 (0.027) seconds
+Test Suite 'KillPersistenceReviewTests' started at 2026-12-08 06:50:37.863.
+Test Case '-[CogletSurfaceTests.KillPersistenceReviewTests testDisconnectDoesNotClearUncertainRestart]' started.
+Test Case '-[CogletSurfaceTests.KillPersistenceReviewTests testDisconnectDoesNotClearUncertainRestart]' passed (0.000 seconds).
+Test Case '-[CogletSurfaceTests.KillPersistenceReviewTests testFailedKillPersistenceCannotRestoreAuthorityOnRestart]' started.
+Test Case '-[CogletSurfaceTests.KillPersistenceReviewTests testFailedKillPersistenceCannotRestoreAuthorityOnRestart]' passed (0.002 seconds).
+Test Case '-[CogletSurfaceTests.KillPersistenceReviewTests testFailedTerminalSavesRemainStoppedOnRestart]' started.
+Test Case '-[CogletSurfaceTests.KillPersistenceReviewTests testFailedTerminalSavesRemainStoppedOnRestart]' passed (0.000 seconds).
+Test Case '-[CogletSurfaceTests.KillPersistenceReviewTests testLegacySnapshotWithoutRunningMarkerFailsClosed]' started.
+Test Case '-[CogletSurfaceTests.KillPersistenceReviewTests testLegacySnapshotWithoutRunningMarkerFailsClosed]' passed (0.000 seconds).
+Test Case '-[CogletSurfaceTests.KillPersistenceReviewTests testOrderlyCloseAllowsRestartAndRetiresOldSession]' started.
+Test Case '-[CogletSurfaceTests.KillPersistenceReviewTests testOrderlyCloseAllowsRestartAndRetiresOldSession]' passed (0.000 seconds).
+Test Case '-[CogletSurfaceTests.KillPersistenceReviewTests testOrderlyClosePreservesKillLatch]' started.
+Test Case '-[CogletSurfaceTests.KillPersistenceReviewTests testOrderlyClosePreservesKillLatch]' passed (0.000 seconds).
+Test Case '-[CogletSurfaceTests.KillPersistenceReviewTests testResetRequiresNewSessionAndRetiresOldSession]' started.
+Test Case '-[CogletSurfaceTests.KillPersistenceReviewTests testResetRequiresNewSessionAndRetiresOldSession]' passed (0.000 seconds).
+Test Case '-[CogletSurfaceTests.KillPersistenceReviewTests testStartupMarkerMustCommitBeforeSessionCanEscape]' started.
+Test Case '-[CogletSurfaceTests.KillPersistenceReviewTests testStartupMarkerMustCommitBeforeSessionCanEscape]' passed (0.000 seconds).
+Test Suite 'KillPersistenceReviewTests' passed at 2026-12-08 06:50:37.867.
+	 Executed 8 tests, with 0 failures (0 unexpected) in 0.004 (0.004) seconds
+Test Suite 'NativeBrowserSpeechOwnerTests' started at 2026-12-08 06:50:37.867.
+Test Case '-[CogletSurfaceTests.NativeBrowserSpeechOwnerTests testCallbackCannotMoveSourcePositionAfterBarrierEvenIfItDrains]' started.
+Test Case '-[CogletSurfaceTests.NativeBrowserSpeechOwnerTests testCallbackCannotMoveSourcePositionAfterBarrierEvenIfItDrains]' passed (0.004 seconds).
+Test Case '-[CogletSurfaceTests.NativeBrowserSpeechOwnerTests testConsumesEarlierFrameBeforeReservationAndSettlesOnlyKnownTerminal]' started.
+Test Case '-[CogletSurfaceTests.NativeBrowserSpeechOwnerTests testConsumesEarlierFrameBeforeReservationAndSettlesOnlyKnownTerminal]' passed (0.003 seconds).
+Test Case '-[CogletSurfaceTests.NativeBrowserSpeechOwnerTests testEmptyQueueAndSuccessfulSendAreNotRecipientAcknowledgement]' started.
+Test Case '-[CogletSurfaceTests.NativeBrowserSpeechOwnerTests testEmptyQueueAndSuccessfulSendAreNotRecipientAcknowledgement]' passed (0.002 seconds).
+Test Case '-[CogletSurfaceTests.NativeBrowserSpeechOwnerTests testExplicitInvalidationAndUnexpectedSDKDisconnectFenceOnceNoReplay]' started.
+Test Case '-[CogletSurfaceTests.NativeBrowserSpeechOwnerTests testExplicitInvalidationAndUnexpectedSDKDisconnectFenceOnceNoReplay]' passed (0.004 seconds).
+Test Case '-[CogletSurfaceTests.NativeBrowserSpeechOwnerTests testForeignIncarnationCannotAdmit]' started.
+Test Case '-[CogletSurfaceTests.NativeBrowserSpeechOwnerTests testForeignIncarnationCannotAdmit]' passed (0.002 seconds).
+Test Case '-[CogletSurfaceTests.NativeBrowserSpeechOwnerTests testInnerSDKSaveFailureFencesBeforeDisconnectStop]' started.
+Test Case '-[CogletSurfaceTests.NativeBrowserSpeechOwnerTests testInnerSDKSaveFailureFencesBeforeDisconnectStop]' passed (0.002 seconds).
+Test Case '-[CogletSurfaceTests.NativeBrowserSpeechOwnerTests testLifecycleReplacementAtBarrierCannotReachNativeAdmission]' started.
+Test Case '-[CogletSurfaceTests.NativeBrowserSpeechOwnerTests testLifecycleReplacementAtBarrierCannotReachNativeAdmission]' passed (0.002 seconds).
+Test Case '-[CogletSurfaceTests.NativeBrowserSpeechOwnerTests testPostWALMismatchFencesBeforeSDKStop]' started.
+Test Case '-[CogletSurfaceTests.NativeBrowserSpeechOwnerTests testPostWALMismatchFencesBeforeSDKStop]' passed (0.003 seconds).
+Test Case '-[CogletSurfaceTests.NativeBrowserSpeechOwnerTests testSDKLifecycleAutomaticallyFencesOriginalBeforeBackendAndNoReplay]' started.
+Test Case '-[CogletSurfaceTests.NativeBrowserSpeechOwnerTests testSDKLifecycleAutomaticallyFencesOriginalBeforeBackendAndNoReplay]' passed (0.014 seconds).
+Test Suite 'NativeBrowserSpeechOwnerTests' passed at 2026-12-08 06:50:37.906.
+	 Executed 9 tests, with 0 failures (0 unexpected) in 0.038 (0.039) seconds
+Test Suite 'NativeSpeechIngressTests' started at 2026-12-08 06:50:37.906.
+Test Case '-[CogletSurfaceTests.NativeSpeechIngressTests testAckHoldsBarrierUntilSharedPendingAndRetainedBudgetsAreCharged]' started.
+Test Case '-[CogletSurfaceTests.NativeSpeechIngressTests testAckHoldsBarrierUntilSharedPendingAndRetainedBudgetsAreCharged]' passed (0.069 seconds).
+Test Case '-[CogletSurfaceTests.NativeSpeechIngressTests testAcknowledgementRechecksCurrentGrantAndObservationAfterClockCallback]' started.
+Test Case '-[CogletSurfaceTests.NativeSpeechIngressTests testAcknowledgementRechecksCurrentGrantAndObservationAfterClockCallback]' passed (0.004 seconds).
+Test Case '-[CogletSurfaceTests.NativeSpeechIngressTests testAnyInterveningFrameRetiresRatherThanOvertakesNativeIngress]' started.
+Test Case '-[CogletSurfaceTests.NativeSpeechIngressTests testAnyInterveningFrameRetiresRatherThanOvertakesNativeIngress]' passed (0.004 seconds).
+Test Case '-[CogletSurfaceTests.NativeSpeechIngressTests testCloseInsideSaveCannotClaimDurableSuccess]' started.
+Test Case '-[CogletSurfaceTests.NativeSpeechIngressTests testCloseInsideSaveCannotClaimDurableSuccess]' passed (0.004 seconds).
+Test Case '-[CogletSurfaceTests.NativeSpeechIngressTests testDisconnectStopCannotResetAndOverwriteSuccessorLedger]' started.
+Test Case '-[CogletSurfaceTests.NativeSpeechIngressTests testDisconnectStopCannotResetAndOverwriteSuccessorLedger]' passed (0.008 seconds).
+Test Case '-[CogletSurfaceTests.NativeSpeechIngressTests testEmissionRejectsBarrierBeforeSaveAndRejectsDisconnectedContinuation]' started.
+Test Case '-[CogletSurfaceTests.NativeSpeechIngressTests testEmissionRejectsBarrierBeforeSaveAndRejectsDisconnectedContinuation]' passed (0.004 seconds).
+Test Case '-[CogletSurfaceTests.NativeSpeechIngressTests testExpiredGrantRollbackAndSequenceExhaustionFailClosed]' started.
+Test Case '-[CogletSurfaceTests.NativeSpeechIngressTests testExpiredGrantRollbackAndSequenceExhaustionFailClosed]' passed (0.007 seconds).
+Test Case '-[CogletSurfaceTests.NativeSpeechIngressTests testKillInsideSaveCannotPublishTheFencedObservation]' started.
+Test Case '-[CogletSurfaceTests.NativeSpeechIngressTests testKillInsideSaveCannotPublishTheFencedObservation]' passed (0.002 seconds).
+Test Case '-[CogletSurfaceTests.NativeSpeechIngressTests testLifecycleReplacementAndUnknownAdmissionCannotResumeReservation]' started.
+Test Case '-[CogletSurfaceTests.NativeSpeechIngressTests testLifecycleReplacementAndUnknownAdmissionCannotResumeReservation]' passed (0.024 seconds).
+Test Case '-[CogletSurfaceTests.NativeSpeechIngressTests testLifecycleSaveCannotReturnANativeReservationBeforeItsSnapshotCommits]' started.
+Test Case '-[CogletSurfaceTests.NativeSpeechIngressTests testLifecycleSaveCannotReturnANativeReservationBeforeItsSnapshotCommits]' passed (0.002 seconds).
+Test Case '-[CogletSurfaceTests.NativeSpeechIngressTests testMismatchedSourcePositionOrDuplicateAckIsFatal]' started.
+Test Case '-[CogletSurfaceTests.NativeSpeechIngressTests testMismatchedSourcePositionOrDuplicateAckIsFatal]' passed (0.025 seconds).
+Test Case '-[CogletSurfaceTests.NativeSpeechIngressTests testNativeIngressCannotCompleteInsideAnOrdinaryObservationCallback]' started.
+Test Case '-[CogletSurfaceTests.NativeSpeechIngressTests testNativeIngressCannotCompleteInsideAnOrdinaryObservationCallback]' passed (0.005 seconds).
+Test Case '-[CogletSurfaceTests.NativeSpeechIngressTests testOtherOwnerEpochFenceCannotStrandNativePendingSlots]' started.
+Test Case '-[CogletSurfaceTests.NativeSpeechIngressTests testOtherOwnerEpochFenceCannotStrandNativePendingSlots]' passed (0.003 seconds).
+Test Case '-[CogletSurfaceTests.NativeSpeechIngressTests testQueuedFramesAndSecondReservationCannotOverwriteBarrier]' started.
+Test Case '-[CogletSurfaceTests.NativeSpeechIngressTests testQueuedFramesAndSecondReservationCannotOverwriteBarrier]' passed (0.002 seconds).
+Test Case '-[CogletSurfaceTests.NativeSpeechIngressTests testRealProcessLossBurnsReservationAndReopenCannotResume]' started.
+Test Case '-[CogletSurfaceTests.NativeSpeechIngressTests testRealProcessLossBurnsReservationAndReopenCannotResume]' passed (0.279 seconds).
+Test Case '-[CogletSurfaceTests.NativeSpeechIngressTests testReservationCannotOvertakeAnEventInsideItsPersistenceCallback]' started.
+Test Case '-[CogletSurfaceTests.NativeSpeechIngressTests testReservationCannotOvertakeAnEventInsideItsPersistenceCallback]' passed (0.002 seconds).
+Test Case '-[CogletSurfaceTests.NativeSpeechIngressTests testReservationRechecksQueueAndCustodyAfterInjectedCallbacks]' started.
+Test Case '-[CogletSurfaceTests.NativeSpeechIngressTests testReservationRechecksQueueAndCustodyAfterInjectedCallbacks]' passed (0.006 seconds).
+Test Case '-[CogletSurfaceTests.NativeSpeechIngressTests testReservationTimeFollowsAnEarlierFramePublishedAndDrainedByCorrelationCallback]' started.
+Test Case '-[CogletSurfaceTests.NativeSpeechIngressTests testReservationTimeFollowsAnEarlierFramePublishedAndDrainedByCorrelationCallback]' passed (0.002 seconds).
+Test Case '-[CogletSurfaceTests.NativeSpeechIngressTests testReservationUsesSameDurableAllocatorAndAckEmitsNoDuplicateIngress]' started.
+Test Case '-[CogletSurfaceTests.NativeSpeechIngressTests testReservationUsesSameDurableAllocatorAndAckEmitsNoDuplicateIngress]' passed (0.003 seconds).
+Test Case '-[CogletSurfaceTests.NativeSpeechIngressTests testSaveFailureAndReentrantDisconnectNeverReturnReservationOrReuseSequence]' started.
+Test Case '-[CogletSurfaceTests.NativeSpeechIngressTests testSaveFailureAndReentrantDisconnectNeverReturnReservationOrReuseSequence]' passed (0.005 seconds).
+Test Case '-[CogletSurfaceTests.NativeSpeechIngressTests testSettlementRejectsObservationReplacementDuringClockCallback]' started.
+Test Case '-[CogletSurfaceTests.NativeSpeechIngressTests testSettlementRejectsObservationReplacementDuringClockCallback]' passed (0.003 seconds).
+Test Case '-[CogletSurfaceTests.NativeSpeechIngressTests testStopCallbackCannotReserveOrAcknowledgeDuringLifecycleFencing]' started.
+Test Case '-[CogletSurfaceTests.NativeSpeechIngressTests testStopCallbackCannotReserveOrAcknowledgeDuringLifecycleFencing]' passed (0.006 seconds).
+Test Case '-[CogletSurfaceTests.NativeSpeechIngressTests testStoreCallbackCannotPublishAndRollBackSourceSequence]' started.
+Test Case '-[CogletSurfaceTests.NativeSpeechIngressTests testStoreCallbackCannotPublishAndRollBackSourceSequence]' passed (0.002 seconds).
+Test Suite 'NativeSpeechIngressTests' passed at 2026-12-08 06:50:38.380.
+	 Executed 23 tests, with 0 failures (0 unexpected) in 0.472 (0.474) seconds
+Test Suite 'SessionTests' started at 2026-12-08 06:50:38.380.
+Test Case '-[CogletSurfaceTests.SessionTests testAdmissionDurableBeforeEffectAndHistoricalRetry]' started.
+Test Case '-[CogletSurfaceTests.SessionTests testAdmissionDurableBeforeEffectAndHistoricalRetry]' passed (0.004 seconds).
+Test Case '-[CogletSurfaceTests.SessionTests testCrashRecoveryNeverReexecutesPendingAndPersistsSequence]' started.
+Test Case '-[CogletSurfaceTests.SessionTests testCrashRecoveryNeverReexecutesPendingAndPersistsSequence]' passed (0.005 seconds).
+Test Case '-[CogletSurfaceTests.SessionTests testDeadlineEqualityStaleEpochMissingOwnerAndTypedArguments]' started.
+Test Case '-[CogletSurfaceTests.SessionTests testDeadlineEqualityStaleEpochMissingOwnerAndTypedArguments]' passed (0.004 seconds).
+Test Case '-[CogletSurfaceTests.SessionTests testDisconnectedKillIsDurableWithoutClockProgress]' started.
+Test Case '-[CogletSurfaceTests.SessionTests testDisconnectedKillIsDurableWithoutClockProgress]' passed (0.001 seconds).
+Test Case '-[CogletSurfaceTests.SessionTests testFileLedgerPrivateReopenAndLossIsFatal]' started.
+Test Case '-[CogletSurfaceTests.SessionTests testFileLedgerPrivateReopenAndLossIsFatal]' passed (0.002 seconds).
+Test Case '-[CogletSurfaceTests.SessionTests testGrantReplacementAndKillPreserveQueuedHandshake]' started.
+Test Case '-[CogletSurfaceTests.SessionTests testGrantReplacementAndKillPreserveQueuedHandshake]' passed (0.002 seconds).
+Test Case '-[CogletSurfaceTests.SessionTests testHeardResponseMustMatchRetainedQueryItem]' started.
+Test Case '-[CogletSurfaceTests.SessionTests testHeardResponseMustMatchRetainedQueryItem]' passed (0.001 seconds).
+Test Case '-[CogletSurfaceTests.SessionTests testInvalidGrantSnapshotDoesNotRevokePreviousAuthority]' started.
+Test Case '-[CogletSurfaceTests.SessionTests testInvalidGrantSnapshotDoesNotRevokePreviousAuthority]' passed (0.002 seconds).
+Test Case '-[CogletSurfaceTests.SessionTests testLatchedKillStopsBeforeNotificationAndSurvivesReconnect]' started.
+Test Case '-[CogletSurfaceTests.SessionTests testLatchedKillStopsBeforeNotificationAndSurvivesReconnect]' passed (0.002 seconds).
+Test Case '-[CogletSurfaceTests.SessionTests testNativeCancellationIsTerminalAndHistoricalRetryPreservesStatus]' started.
+Test Case '-[CogletSurfaceTests.SessionTests testNativeCancellationIsTerminalAndHistoricalRetryPreservesStatus]' passed (0.003 seconds).
+Test Case '-[CogletSurfaceTests.SessionTests testNativeDeadlineStopsAndOneTerminal]' started.
+Test Case '-[CogletSurfaceTests.SessionTests testNativeDeadlineStopsAndOneTerminal]' passed (0.002 seconds).
+Test Case '-[CogletSurfaceTests.SessionTests testNativeObservationsShareSequenceNormalizeAndFenceSessionAndEpoch]' started.
+Test Case '-[CogletSurfaceTests.SessionTests testNativeObservationsShareSequenceNormalizeAndFenceSessionAndEpoch]' passed (0.004 seconds).
+Test Case '-[CogletSurfaceTests.SessionTests testPendingDuplicateAndCapturedEpochFence]' started.
+Test Case '-[CogletSurfaceTests.SessionTests testPendingDuplicateAndCapturedEpochFence]' passed (0.003 seconds).
+Test Case '-[CogletSurfaceTests.SessionTests testProtocolLifecycleAndClockHealthFailClosed]' started.
+Test Case '-[CogletSurfaceTests.SessionTests testProtocolLifecycleAndClockHealthFailClosed]' passed (0.002 seconds).
+Test Case '-[CogletSurfaceTests.SessionTests testSpeechSessionReusesSpeechControlLeasesWithoutDuplicateExclusives]' started.
+Test Case '-[CogletSurfaceTests.SessionTests testSpeechSessionReusesSpeechControlLeasesWithoutDuplicateExclusives]' passed (0.004 seconds).
+Test Case '-[CogletSurfaceTests.SessionTests testStorageFailureHasNoEffectAndDisconnectIsTerminal]' started.
+Test Case '-[CogletSurfaceTests.SessionTests testStorageFailureHasNoEffectAndDisconnectIsTerminal]' passed (0.002 seconds).
+Test Suite 'SessionTests' passed at 2026-12-08 06:50:38.426.
+	 Executed 16 tests, with 0 failures (0 unexpected) in 0.044 (0.045) seconds
+Test Suite 'SocketProfileTests' started at 2026-12-08 06:50:38.426.
+Test Case '-[CogletSurfaceTests.SocketProfileTests testCoalescedChangingSelectionFailsClosedWithoutDeliveringQueuedFrames]' started.
+Test Case '-[CogletSurfaceTests.SocketProfileTests testCoalescedChangingSelectionFailsClosedWithoutDeliveringQueuedFrames]' passed (0.001 seconds).
+Test Case '-[CogletSurfaceTests.SocketProfileTests testFrozenDefaultRefuses02SelectionAndCloses]' started.
+Test Case '-[CogletSurfaceTests.SocketProfileTests testFrozenDefaultRefuses02SelectionAndCloses]' passed (0.000 seconds).
+Test Case '-[CogletSurfaceTests.SocketProfileTests testLocal02RejectsIncomingAppNamesBeforeNegotiationAndCloses]' started.
+Test Case '-[CogletSurfaceTests.SocketProfileTests testLocal02RejectsIncomingAppNamesBeforeNegotiationAndCloses]' passed (0.000 seconds).
+Test Case '-[CogletSurfaceTests.SocketProfileTests testLocal02RejectsOutgoingAppNamesBeforeNegotiation]' started.
+Test Case '-[CogletSurfaceTests.SocketProfileTests testLocal02RejectsOutgoingAppNamesBeforeNegotiation]' passed (0.000 seconds).
+Test Case '-[CogletSurfaceTests.SocketProfileTests testNegotiated01RejectsAppNamesDespiteLocal02Ceiling]' started.
+Test Case '-[CogletSurfaceTests.SocketProfileTests testNegotiated01RejectsAppNamesDespiteLocal02Ceiling]' passed (0.001 seconds).
+Test Case '-[CogletSurfaceTests.SocketProfileTests testSelected02AcceptsCoalescedReplyAndAppActionAndWritesAppGrants]' started.
+Test Case '-[CogletSurfaceTests.SocketProfileTests testSelected02AcceptsCoalescedReplyAndAppActionAndWritesAppGrants]' passed (0.001 seconds).
+Test Suite 'SocketProfileTests' passed at 2026-12-08 06:50:38.429.
+	 Executed 6 tests, with 0 failures (0 unexpected) in 0.003 (0.004) seconds
+Test Suite 'SourceIncarnationTests' started at 2026-12-08 06:50:38.429.
+Test Case '-[CogletSurfaceTests.SourceIncarnationTests testCleanReopenReservationIsMonotonicAndInterleavedWithEvents]' started.
+Test Case '-[CogletSurfaceTests.SourceIncarnationTests testCleanReopenReservationIsMonotonicAndInterleavedWithEvents]' passed (0.003 seconds).
+Test Case '-[CogletSurfaceTests.SourceIncarnationTests testCloseFromSaveCallbackReturnsNoIncarnation]' started.
+Test Case '-[CogletSurfaceTests.SourceIncarnationTests testCloseFromSaveCallbackReturnsNoIncarnation]' passed (0.001 seconds).
+Test Case '-[CogletSurfaceTests.SourceIncarnationTests testDisconnectFromSaveCallbackReturnsNoIncarnationAndKeepsConsumedGap]' started.
+Test Case '-[CogletSurfaceTests.SourceIncarnationTests testDisconnectFromSaveCallbackReturnsNoIncarnationAndKeepsConsumedGap]' passed (0.000 seconds).
+Test Case '-[CogletSurfaceTests.SourceIncarnationTests testExhaustionRefusesTerminallyWithoutWrapping]' started.
+Test Case '-[CogletSurfaceTests.SourceIncarnationTests testExhaustionRefusesTerminallyWithoutWrapping]' passed (0.001 seconds).
+Test Case '-[CogletSurfaceTests.SourceIncarnationTests testKilledOrRetiredSessionRefusesWithoutWriting]' started.
+Test Case '-[CogletSurfaceTests.SourceIncarnationTests testKilledOrRetiredSessionRefusesWithoutWriting]' passed (0.000 seconds).
+Test Case '-[CogletSurfaceTests.SourceIncarnationTests testKillFromSaveCallbackReturnsNoIncarnation]' started.
+Test Case '-[CogletSurfaceTests.SourceIncarnationTests testKillFromSaveCallbackReturnsNoIncarnation]' passed (0.000 seconds).
+Test Case '-[CogletSurfaceTests.SourceIncarnationTests testRollbackAfterReservationSaveConsumesGapButReturnsNoIdentity]' started.
+Test Case '-[CogletSurfaceTests.SourceIncarnationTests testRollbackAfterReservationSaveConsumesGapButReturnsNoIdentity]' passed (0.000 seconds).
+Test Case '-[CogletSurfaceTests.SourceIncarnationTests testSaveFailureIsTerminalAndNoValueReturned]' started.
+Test Case '-[CogletSurfaceTests.SourceIncarnationTests testSaveFailureIsTerminalAndNoValueReturned]' passed (0.000 seconds).
+Test Suite 'SourceIncarnationTests' passed at 2026-12-08 06:50:38.436.
+	 Executed 8 tests, with 0 failures (0 unexpected) in 0.006 (0.007) seconds
+Test Suite 'SpeechObservationTests' started at 2026-12-08 06:50:38.436.
+Test Case '-[CogletSurfaceTests.SpeechObservationTests testNativeAlignmentOnlyAppendsSpans]' started.
+Test Case '-[CogletSurfaceTests.SpeechObservationTests testNativeAlignmentOnlyAppendsSpans]' passed (0.000 seconds).
+Test Case '-[CogletSurfaceTests.SpeechObservationTests testNativeItemAlignmentOwnerBound]' started.
+Test Case '-[CogletSurfaceTests.SpeechObservationTests testNativeItemAlignmentOwnerBound]' passed (0.000 seconds).
+Test Case '-[CogletSurfaceTests.SpeechObservationTests testStoppedItemAlignmentFrozen]' started.
+Test Case '-[CogletSurfaceTests.SpeechObservationTests testStoppedItemAlignmentFrozen]' passed (0.000 seconds).
+Test Case '-[CogletSurfaceTests.SpeechObservationTests testTranscriptRevisionsFinalAndUTF8ByteCap]' started.
+Test Case '-[CogletSurfaceTests.SpeechObservationTests testTranscriptRevisionsFinalAndUTF8ByteCap]' passed (0.000 seconds).
+Test Suite 'SpeechObservationTests' passed at 2026-12-08 06:50:38.437.
+	 Executed 4 tests, with 0 failures (0 unexpected) in 0.001 (0.001) seconds
+Test Suite 'SpeechWorkTests' started at 2026-12-08 06:50:38.437.
+Test Case '-[CogletSurfaceTests.SpeechWorkTests testAdmittedCompletionEmitsWorkDoneBeforeOutcomeAndRetryDoesNotRepeatWorkDone]' started.
+Test Case '-[CogletSurfaceTests.SpeechWorkTests testAdmittedCompletionEmitsWorkDoneBeforeOutcomeAndRetryDoesNotRepeatWorkDone]' passed (0.005 seconds).
+Test Case '-[CogletSurfaceTests.SpeechWorkTests testBatchReservesBeforeDispatchAndRejectsFifthWithoutPartialPublication]' started.
+Test Case '-[CogletSurfaceTests.SpeechWorkTests testBatchReservesBeforeDispatchAndRejectsFifthWithoutPartialPublication]' passed (0.004 seconds).
+Test Case '-[CogletSurfaceTests.SpeechWorkTests testFencingCancelsInOrderRejectsLateCallbacksAndPersistsEpochAcrossRestart]' started.
+Test Case '-[CogletSurfaceTests.SpeechWorkTests testFencingCancelsInOrderRejectsLateCallbacksAndPersistsEpochAcrossRestart]' passed (0.005 seconds).
+Test Case '-[CogletSurfaceTests.SpeechWorkTests testNativeAssociationAndSettlementEmitNothingAndNeverBeginProvider]' started.
+Test Case '-[CogletSurfaceTests.SpeechWorkTests testNativeAssociationAndSettlementEmitNothingAndNeverBeginProvider]' passed (0.002 seconds).
+Test Case '-[CogletSurfaceTests.SpeechWorkTests testNativeAssociationRefusesDuplicatesCrossModeAndInvalidMetadata]' started.
+Test Case '-[CogletSurfaceTests.SpeechWorkTests testNativeAssociationRefusesDuplicatesCrossModeAndInvalidMetadata]' passed (0.002 seconds).
+Test Case '-[CogletSurfaceTests.SpeechWorkTests testNativeAssociationRetains128TotalBoundIncludingTerminalCalls]' started.
+Test Case '-[CogletSurfaceTests.SpeechWorkTests testNativeAssociationRetains128TotalBoundIncludingTerminalCalls]' passed (0.053 seconds).
+Test Case '-[CogletSurfaceTests.SpeechWorkTests testNativeAssociationSharesFourPendingBoundAndSettlementReleasesSlot]' started.
+Test Case '-[CogletSurfaceTests.SpeechWorkTests testNativeAssociationSharesFourPendingBoundAndSettlementReleasesSlot]' passed (0.003 seconds).
+Test Case '-[CogletSurfaceTests.SpeechWorkTests testNativeCallRejectsOrdinaryWorkResultBeforeProviderDispatch]' started.
+Test Case '-[CogletSurfaceTests.SpeechWorkTests testNativeCallRejectsOrdinaryWorkResultBeforeProviderDispatch]' passed (0.003 seconds).
+Test Case '-[CogletSurfaceTests.SpeechWorkTests testNativeFencesRejectLateCallbacksWithoutPublishingNativeCancellation]' started.
+Test Case '-[CogletSurfaceTests.SpeechWorkTests testNativeFencesRejectLateCallbacksWithoutPublishingNativeCancellation]' passed (0.002 seconds).
+Test Suite 'SpeechWorkTests' passed at 2026-12-08 06:50:38.517.
+	 Executed 9 tests, with 0 failures (0 unexpected) in 0.079 (0.080) seconds
+Test Suite 'TransportTests' started at 2026-12-08 06:50:38.517.
+Test Case '-[CogletSurfaceTests.TransportTests testABISizeQueryAndShortRetryDoNotDequeue]' started.
+Test Case '-[CogletSurfaceTests.TransportTests testABISizeQueryAndShortRetryDoNotDequeue]' passed (0.000 seconds).
+Test Case '-[CogletSurfaceTests.TransportTests testEmbeddedBufferContractAndCopiedWouldBlock]' started.
+Test Case '-[CogletSurfaceTests.TransportTests testEmbeddedBufferContractAndCopiedWouldBlock]' passed (0.001 seconds).
+Test Case '-[CogletSurfaceTests.TransportTests testEmbeddedProfileFollowsActualSelectionNotLocalCeiling]' started.
+Test Case '-[CogletSurfaceTests.TransportTests testEmbeddedProfileFollowsActualSelectionNotLocalCeiling]' passed (0.002 seconds).
+Test Case '-[CogletSurfaceTests.TransportTests testEmbeddedQueryRefusalPreservesStableDiagnosticAndClosesWithoutRetry]' started.
+Test Case '-[CogletSurfaceTests.TransportTests testEmbeddedQueryRefusalPreservesStableDiagnosticAndClosesWithoutRetry]' passed (0.000 seconds).
+Test Case '-[CogletSurfaceTests.TransportTests testFragmentationCoalescingAndEOF]' started.
+Test Case '-[CogletSurfaceTests.TransportTests testFragmentationCoalescingAndEOF]' passed (0.000 seconds).
+Test Case '-[CogletSurfaceTests.TransportTests testPrivateListenerOwnershipAndNoUnlinkOfExistingDirectory]' started.
+Test Case '-[CogletSurfaceTests.TransportTests testPrivateListenerOwnershipAndNoUnlinkOfExistingDirectory]' passed (0.001 seconds).
+Test Case '-[CogletSurfaceTests.TransportTests testRealSocketPeerCredentialsDirectionQueueAndClose]' started.
+Test Case '-[CogletSurfaceTests.TransportTests testRealSocketPeerCredentialsDirectionQueueAndClose]' passed (0.009 seconds).
+Test Case '-[CogletSurfaceTests.TransportTests testSchemaDirectionAndProfile]' started.
+Test Case '-[CogletSurfaceTests.TransportTests testSchemaDirectionAndProfile]' passed (0.001 seconds).
+Test Case '-[CogletSurfaceTests.TransportTests testWrongUIDIsNotHelloAuthentication]' started.
+Test Case '-[CogletSurfaceTests.TransportTests testWrongUIDIsNotHelloAuthentication]' passed (0.000 seconds).
+Test Suite 'TransportTests' passed at 2026-12-08 06:50:38.533.
+	 Executed 9 tests, with 0 failures (0 unexpected) in 0.015 (0.016) seconds
+Test Suite 'TrustedCatalogTests' started at 2026-12-08 06:50:38.533.
+Test Case '-[CogletSurfaceTests.TrustedCatalogTests testAllClosedIRNodesAndIntegerExtremes]' started.
+Test Case '-[CogletSurfaceTests.TrustedCatalogTests testAllClosedIRNodesAndIntegerExtremes]' passed (0.002 seconds).
+Test Case '-[CogletSurfaceTests.TrustedCatalogTests testBindingsNamespacesResourcesAndSchemaOverridesFailClosed]' started.
+Test Case '-[CogletSurfaceTests.TrustedCatalogTests testBindingsNamespacesResourcesAndSchemaOverridesFailClosed]' passed (0.005 seconds).
+Test Case '-[CogletSurfaceTests.TrustedCatalogTests testByteLimitInclusiveBoundary]' started.
+Test Case '-[CogletSurfaceTests.TrustedCatalogTests testByteLimitInclusiveBoundary]' passed (0.312 seconds).
+Test Case '-[CogletSurfaceTests.TrustedCatalogTests testExactByteRuleAndSchemaReferences]' started.
+Test Case '-[CogletSurfaceTests.TrustedCatalogTests testExactByteRuleAndSchemaReferences]' passed (0.001 seconds).
+Test Case '-[CogletSurfaceTests.TrustedCatalogTests testExplicitProfileAndNarrowNames]' started.
+Test Case '-[CogletSurfaceTests.TrustedCatalogTests testExplicitProfileAndNarrowNames]' passed (0.002 seconds).
+Test Case '-[CogletSurfaceTests.TrustedCatalogTests testIntentFixedWidthASCIITailIntersection]' started.
+Test Case '-[CogletSurfaceTests.TrustedCatalogTests testIntentFixedWidthASCIITailIntersection]' passed (0.001 seconds).
+Test Case '-[CogletSurfaceTests.TrustedCatalogTests testMalformedUnknownOpenAndUnboundedIRRejectedAtLoad]' started.
+Test Case '-[CogletSurfaceTests.TrustedCatalogTests testMalformedUnknownOpenAndUnboundedIRRejectedAtLoad]' passed (0.004 seconds).
+Test Case '-[CogletSurfaceTests.TrustedCatalogTests testPinnedImmutableCatalogAndSelectedSchemas]' started.
+Test Case '-[CogletSurfaceTests.TrustedCatalogTests testPinnedImmutableCatalogAndSelectedSchemas]' passed (0.001 seconds).
+Test Case '-[CogletSurfaceTests.TrustedCatalogTests testPortableRegexScalarBoundsAndDialectRejection]' started.
+Test Case '-[CogletSurfaceTests.TrustedCatalogTests testPortableRegexScalarBoundsAndDialectRejection]' passed (0.002 seconds).
+Test Case '-[CogletSurfaceTests.TrustedCatalogTests testReferenceDepth64Accepted65Rejected]' started.
+Test Case '-[CogletSurfaceTests.TrustedCatalogTests testReferenceDepth64Accepted65Rejected]' passed (0.004 seconds).
+Test Case '-[CogletSurfaceTests.TrustedCatalogTests testSelectedReadSiblingValidationAndBindings]' started.
+Test Case '-[CogletSurfaceTests.TrustedCatalogTests testSelectedReadSiblingValidationAndBindings]' passed (0.002 seconds).
+Test Case '-[CogletSurfaceTests.TrustedCatalogTests testSHA256KnownVectors]' started.
+Test Case '-[CogletSurfaceTests.TrustedCatalogTests testSHA256KnownVectors]' passed (0.000 seconds).
+Test Case '-[CogletSurfaceTests.TrustedCatalogTests testStrictJSONAndArtifactClosure]' started.
+Test Case '-[CogletSurfaceTests.TrustedCatalogTests testStrictJSONAndArtifactClosure]' passed (0.004 seconds).
+Test Case '-[CogletSurfaceTests.TrustedCatalogTests testWrongMissingMalformedAndExactBytePins]' started.
+Test Case '-[CogletSurfaceTests.TrustedCatalogTests testWrongMissingMalformedAndExactBytePins]' passed (0.001 seconds).
+Test Suite 'TrustedCatalogTests' passed at 2026-12-08 06:50:38.875.
+	 Executed 14 tests, with 0 failures (0 unexpected) in 0.340 (0.342) seconds
+Test Suite 'CogletSurfaceTests.xctest' passed at 2026-12-08 06:50:38.875.
+	 Executed 113 tests, with 0 failures (0 unexpected) in 1.026 (1.039) seconds
+Test Suite 'All tests' passed at 2026-12-08 06:50:38.875.
+	 Executed 113 tests, with 0 failures (0 unexpected) in 1.026 (1.040) seconds

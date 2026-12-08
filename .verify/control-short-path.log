@@ -1,0 +1,52 @@
+   Compiling coglet-runtime v0.1.0 (/Users/daveey/Library/Caches/hermes-worker/work/863e3d4e-9724-48f8-aaf7-afe8d26e6582/work/crates/coglet-runtime)
+   Compiling coglet-hub v0.1.0 (/Users/daveey/Library/Caches/hermes-worker/work/863e3d4e-9724-48f8-aaf7-afe8d26e6582/work/crates/coglet-hub)
+   Compiling coglet-trace v0.1.0 (/Users/daveey/Library/Caches/hermes-worker/work/863e3d4e-9724-48f8-aaf7-afe8d26e6582/work/crates/coglet-trace)
+   Compiling coglet-mock v0.1.0 (/Users/daveey/Library/Caches/hermes-worker/work/863e3d4e-9724-48f8-aaf7-afe8d26e6582/work/crates/coglet-mock)
+    Finished `test` profile [optimized] target(s) in 1m 29s
+     Running unittests src/lib.rs (target/debug/build/coglet-runtime/62bbbc36543929f9/out/coglet_runtime-62bbbc36543929f9)
+
+running 7 tests
+test execution::browser_provider_signed_fixture::tests::original_control::original_control_event_gap_refused ... 
+thread 'execution::browser_provider_signed_fixture::tests::original_control::original_control_event_gap_refused' (198413885) panicked at crates/coglet-runtime/src/browser_provider_signed_tests.rs:190:6:
+called `Result::unwrap()` on an `Err` value: "path must be shorter than SUN_LEN"
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+FAILED
+test execution::browser_provider_signed_fixture::tests::original_control::original_control_foreign_position_refused ... 
+thread 'execution::browser_provider_signed_fixture::tests::original_control::original_control_foreign_position_refused' (198414287) panicked at crates/coglet-runtime/src/browser_provider_signed_tests.rs:190:6:
+called `Result::unwrap()` on an `Err` value: "path must be shorter than SUN_LEN"
+FAILED
+test execution::browser_provider_signed_fixture::tests::original_control::original_control_forged_provider_input_refused ... 
+thread 'execution::browser_provider_signed_fixture::tests::original_control::original_control_forged_provider_input_refused' (198414644) panicked at crates/coglet-runtime/src/browser_provider_signed_tests.rs:190:6:
+called `Result::unwrap()` on an `Err` value: "path must be shorter than SUN_LEN"
+FAILED
+test execution::browser_provider_signed_fixture::tests::original_control::original_control_missing_barrier_refused ... 
+thread 'execution::browser_provider_signed_fixture::tests::original_control::original_control_missing_barrier_refused' (198415102) panicked at crates/coglet-runtime/src/browser_provider_signed_tests.rs:190:6:
+called `Result::unwrap()` on an `Err` value: "path must be shorter than SUN_LEN"
+FAILED
+test execution::browser_provider_signed_fixture::tests::original_control::original_control_native_admission_once ... 
+thread 'execution::browser_provider_signed_fixture::tests::original_control::original_control_native_admission_once' (198415486) panicked at crates/coglet-runtime/src/browser_provider_signed_tests.rs:190:6:
+called `Result::unwrap()` on an `Err` value: "path must be shorter than SUN_LEN"
+FAILED
+test execution::browser_provider_signed_fixture::tests::original_control::original_control_recipient_gap_refused ... 
+thread 'execution::browser_provider_signed_fixture::tests::original_control::original_control_recipient_gap_refused' (198416035) panicked at crates/coglet-runtime/src/browser_provider_signed_tests.rs:190:6:
+called `Result::unwrap()` on an `Err` value: "path must be shorter than SUN_LEN"
+FAILED
+test execution::browser_provider_signed_fixture::tests::original_control::original_control_swift_sdk_signed_tls ... 
+thread 'execution::browser_provider_signed_fixture::tests::original_control::original_control_swift_sdk_signed_tls' (198416481) panicked at crates/coglet-runtime/src/browser_provider_signed_tests.rs:190:6:
+called `Result::unwrap()` on an `Err` value: "path must be shorter than SUN_LEN"
+FAILED
+
+failures:
+
+failures:
+    execution::browser_provider_signed_fixture::tests::original_control::original_control_event_gap_refused
+    execution::browser_provider_signed_fixture::tests::original_control::original_control_foreign_position_refused
+    execution::browser_provider_signed_fixture::tests::original_control::original_control_forged_provider_input_refused
+    execution::browser_provider_signed_fixture::tests::original_control::original_control_missing_barrier_refused
+    execution::browser_provider_signed_fixture::tests::original_control::original_control_native_admission_once
+    execution::browser_provider_signed_fixture::tests::original_control::original_control_recipient_gap_refused
+    execution::browser_provider_signed_fixture::tests::original_control::original_control_swift_sdk_signed_tls
+
+test result: FAILED. 0 passed; 7 failed; 0 ignored; 0 measured; 601 filtered out; finished in 7.51s
+
+error: test failed, to rerun pass `-p coglet-runtime --lib`

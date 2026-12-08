@@ -1,0 +1,5 @@
+bb_swift_lock: waiting for the Swift build lock (0s); held by pid 21520 since 06:58:37: /bin/bash lib/swift/scripts/test.sh --no-parallel
+bb_swift_lock: waiting for the Swift build lock (61s); held by pid 21520 since 06:58:37: /bin/bash lib/swift/scripts/test.sh --no-parallel
+bb_swift_lock: waiting for the Swift build lock (122s); held by pid 21520 since 06:58:37: /bin/bash lib/swift/scripts/test.sh --no-parallel
+bb_swift_lock: waiting for the Swift build lock (184s); held by pid 21520 since 06:58:37: /bin/bash lib/swift/scripts/test.sh --no-parallel
+bb_swift_lock: waiting for the Swift build lock (244s); held by pid 21520 since 06:58:37: /bin/bash lib/swift/scripts/test.sh --no-parallel

@@ -1,0 +1,61 @@
+   Compiling coglet-runtime v0.1.0 (/Users/daveey/Library/Caches/hermes-worker/work/863e3d4e-9724-48f8-aaf7-afe8d26e6582/work/crates/coglet-runtime)
+   Compiling coglet-hub v0.1.0 (/Users/daveey/Library/Caches/hermes-worker/work/863e3d4e-9724-48f8-aaf7-afe8d26e6582/work/crates/coglet-hub)
+   Compiling coglet-trace v0.1.0 (/Users/daveey/Library/Caches/hermes-worker/work/863e3d4e-9724-48f8-aaf7-afe8d26e6582/work/crates/coglet-trace)
+   Compiling coglet-mock v0.1.0 (/Users/daveey/Library/Caches/hermes-worker/work/863e3d4e-9724-48f8-aaf7-afe8d26e6582/work/crates/coglet-mock)
+    Finished `test` profile [optimized] target(s) in 1m 07s
+     Running unittests src/lib.rs (target/debug/build/coglet-runtime/62bbbc36543929f9/out/coglet_runtime-62bbbc36543929f9)
+
+running 10 tests
+test execution::browser_provider_signed_fixture::tests::original_control::original_control_event_gap_refused ... cogletd adapter listener: path must be shorter than SUN_LEN
+cogletd adapter listener: path must be shorter than SUN_LEN
+ok
+test execution::browser_provider_signed_fixture::tests::original_control::original_control_foreign_position_refused ... cogletd adapter listener: path must be shorter than SUN_LEN
+cogletd adapter listener: path must be shorter than SUN_LEN
+ok
+test execution::browser_provider_signed_fixture::tests::original_control::original_control_forged_provider_input_refused ... cogletd adapter listener: path must be shorter than SUN_LEN
+cogletd adapter listener: path must be shorter than SUN_LEN
+ok
+test execution::browser_provider_signed_fixture::tests::original_control::original_control_missing_barrier_refused ... cogletd adapter listener: path must be shorter than SUN_LEN
+cogletd adapter listener: path must be shorter than SUN_LEN
+ok
+test execution::browser_provider_signed_fixture::tests::original_control::original_control_native_admission_once ... cogletd adapter listener: path must be shorter than SUN_LEN
+cogletd adapter listener: path must be shorter than SUN_LEN
+ok
+test execution::browser_provider_signed_fixture::tests::original_control::original_control_recipient_gap_refused ... cogletd adapter listener: path must be shorter than SUN_LEN
+cogletd adapter listener: path must be shorter than SUN_LEN
+ok
+test execution::browser_provider_signed_fixture::tests::original_control::original_control_swift_abandoned_terminal_refused ... cogletd adapter listener: path must be shorter than SUN_LEN
+cogletd adapter listener: path must be shorter than SUN_LEN
+
+thread 'execution::browser_provider_signed_fixture::tests::original_control::original_control_swift_abandoned_terminal_refused' (198658296) panicked at crates/coglet-runtime/src/browser_original_control_completion.rs:53:14:
+called `Result::unwrap()` on an `Err` value: "permission_denied"
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+
+thread '<unnamed>' (198658445) panicked at crates/coglet-runtime/src/browser_provider_native_fixture.rs:149:49:
+called `Result::unwrap()` on an `Err` value: Disconnected
+FAILED
+test execution::browser_provider_signed_fixture::tests::original_control::original_control_swift_completed_terminal ... cogletd adapter listener: path must be shorter than SUN_LEN
+cogletd adapter listener: path must be shorter than SUN_LEN
+ok
+test execution::browser_provider_signed_fixture::tests::original_control::original_control_swift_partial_terminal_refused ... cogletd adapter listener: path must be shorter than SUN_LEN
+cogletd adapter listener: path must be shorter than SUN_LEN
+
+thread 'execution::browser_provider_signed_fixture::tests::original_control::original_control_swift_partial_terminal_refused' (198659377) panicked at crates/coglet-runtime/src/browser_original_control_completion.rs:148:10:
+called `Result::unwrap()` on an `Err` value: "inactive surface link"
+
+thread '<unnamed>' (198659522) panicked at crates/coglet-runtime/src/browser_provider_native_fixture.rs:149:49:
+called `Result::unwrap()` on an `Err` value: Disconnected
+FAILED
+test execution::browser_provider_signed_fixture::tests::original_control::original_control_swift_sdk_signed_tls ... cogletd adapter listener: path must be shorter than SUN_LEN
+cogletd adapter listener: path must be shorter than SUN_LEN
+ok
+
+failures:
+
+failures:
+    execution::browser_provider_signed_fixture::tests::original_control::original_control_swift_abandoned_terminal_refused
+    execution::browser_provider_signed_fixture::tests::original_control::original_control_swift_partial_terminal_refused
+
+test result: FAILED. 8 passed; 2 failed; 0 ignored; 0 measured; 601 filtered out; finished in 48.30s
+
+error: test failed, to rerun pass `-p coglet-runtime --lib`

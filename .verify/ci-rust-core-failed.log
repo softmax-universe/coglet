@@ -1,0 +1,779 @@
+﻿2026-12-08T15:36:35.4954934Z Current runner version: '2.338.2'
+2026-12-08T15:36:35.4958057Z Runner name: 'blacksmith-8vcpu-ubuntu-2404-ary66bsxqrkfv5ii'
+2026-12-08T15:36:35.4959277Z Runner group name: 'blacksmith scale sets - blacksmith-8vcpu-ubuntu-2404'
+2026-12-08T15:36:35.4959971Z Machine name: 'ip-172-31-73-130'
+2026-12-08T15:36:35.4961375Z ##[group]GITHUB_TOKEN Permissions
+2026-12-08T15:36:35.4962620Z Actions: read
+2026-12-08T15:36:35.4962933Z Contents: read
+2026-12-08T15:36:35.4963224Z Metadata: read
+2026-12-08T15:36:35.4963518Z ##[endgroup]
+2026-12-08T15:36:35.4964944Z Secret source: Actions
+2026-12-08T15:36:35.4965438Z Cache mode: write
+2026-12-08T15:36:35.4965919Z Prepare workflow directory
+2026-12-08T15:36:35.5148548Z Prepare all required actions
+2026-12-08T15:36:35.5185424Z Getting action download info
+2026-12-08T15:36:35.6471210Z Download action repository 'actions/checkout@v4' (SHA:11d5960a326750d5838078e36cf38b85af677262)
+2026-12-08T15:36:35.6839611Z Download action repository 'Swatinem/rust-cache@v2' (SHA:d1527c8f67ef9af357290475d4af4b0fab8f12e0)
+2026-12-08T15:36:35.8708866Z Setting BLACKSMITH_ACTIONS_RESULTS_URL to https://results-receiver.actions.githubusercontent.com/
+2026-12-08T15:36:35.8752682Z Complete job name: rust-core
+2026-12-08T15:36:35.9194474Z A job started hook has been configured by the self-hosted runner administrator
+2026-12-08T15:36:35.9260839Z ##[group]Run '/setup.sh'
+2026-12-08T15:36:35.9269307Z shell: /usr/bin/bash --noprofile --norc -e -o pipefail {0}
+2026-12-08T15:36:35.9269712Z env:
+2026-12-08T15:36:35.9269939Z   BLACKSMITH_RUNNER_MESSAGE_WAIT_MS: 690
+2026-12-08T15:36:35.9270308Z   BLACKSMITH_RUNNER_ACQUIRE_JOB_MS: 563
+2026-12-08T15:36:35.9270591Z   BLACKSMITH_CHECK_RUN_ID: 147580844433
+2026-12-08T15:36:35.9270877Z   BLACKSMITH_JOB_DISPLAY_NAME: rust-core
+2026-12-08T15:36:35.9271165Z   GITHUB_ACTIONS_CACHE_MODE: write
+2026-12-08T15:36:35.9271422Z ##[endgroup]
+2026-12-08T15:36:35.9509847Z Logging daemon started (blacksmithd for logs)
+2026-12-08T15:36:35.9607499Z Results daemon started (blacksmithd for results)
+2026-12-08T15:36:35.9818650Z Background adoption and SSH setup started (PID: 4106)
+2026-12-08T15:36:35.9819161Z 
+2026-12-08T15:36:35.9819326Z ----------------------------------------
+2026-12-08T15:36:35.9820094Z View this job: https://app.blacksmith.sh/softmax-universe/runs/48095388348/jobs/147580844433
+2026-12-08T15:36:35.9820677Z SSH Access (using your GitHub SSH key):
+2026-12-08T15:36:35.9821106Z   ssh -p 64000 runner@blacksmith-8vcpu-ubuntu-2404-ary66bsxqrkfv5ii.vm.blacksmith.sh
+2026-12-08T15:36:35.9821424Z 
+2026-12-08T15:36:35.9821536Z No GitHub SSH key? Add one at:
+2026-12-08T15:36:35.9822049Z https://docs.github.com/en/authentication/connecting-to-github-with-ssh/adding-a-new-ssh-key-to-your-github-account
+2026-12-08T15:36:35.9822465Z 
+2026-12-08T15:36:35.9822573Z ----------------------------------------
+2026-12-08T15:36:35.9822753Z 
+2026-12-08T15:36:35.9822914Z VM ID: blacksmith-8vcpu-ubuntu-2404-ary66bsxqrkfv5ii
+2026-12-08T15:36:35.9823416Z Host: production-152.236.49.226-x8664
+2026-12-08T15:36:35.9823862Z Host Agent PID: 185512
+2026-12-08T15:36:35.9824241Z Host Agent Git SHA: 97c396033
+2026-12-08T15:36:35.9824669Z Host CPU Manufacturer: AuthenticAMD
+2026-12-08T15:36:35.9825121Z Blacksmith Host Generation: gen 2
+2026-12-08T15:36:35.9825567Z Petname: production-liked-killdeer-db5e034f
+2026-12-08T15:36:35.9826031Z Region: us-east
+2026-12-08T15:36:35.9826410Z Rootfs Version: ubuntu24-full-x64-081926
+2026-12-08T15:36:35.9829724Z OS Version: Ubuntu 24.04.4 LTS
+2026-12-08T15:36:35.9829995Z 
+2026-12-08T15:36:35.9830166Z Enabling Blacksmith transparent cache
+2026-12-08T15:36:36.0063510Z ##[group]Run actions/checkout@v4
+2026-12-08T15:36:36.0063830Z with:
+2026-12-08T15:36:36.0064078Z   ref: c50d6d9fdbd4b9af8d229e7761942a5a94a567e7
+2026-12-08T15:36:36.0064400Z   repository: softmax-universe/coglet
+2026-12-08T15:36:36.0066280Z   token: ***
+2026-12-08T15:36:36.0066498Z   ssh-strict: true
+2026-12-08T15:36:36.0066719Z   ssh-user: git
+2026-12-08T15:36:36.0066955Z   persist-credentials: true
+2026-12-08T15:36:36.0067370Z   clean: true
+2026-12-08T15:36:36.0067601Z   sparse-checkout-cone-mode: true
+2026-12-08T15:36:36.0067870Z   fetch-depth: 1
+2026-12-08T15:36:36.0068089Z   fetch-tags: false
+2026-12-08T15:36:36.0068318Z   show-progress: true
+2026-12-08T15:36:36.0068650Z   lfs: false
+2026-12-08T15:36:36.0068863Z   submodules: false
+2026-12-08T15:36:36.0069102Z   set-safe-directory: true
+2026-12-08T15:36:36.0069362Z   allow-unsafe-pr-checkout: false
+2026-12-08T15:36:36.0069622Z env:
+2026-12-08T15:36:36.0069843Z   BLACKSMITH_RUNNER_MESSAGE_WAIT_MS: 690
+2026-12-08T15:36:36.0070164Z   BLACKSMITH_RUNNER_ACQUIRE_JOB_MS: 563
+2026-12-08T15:36:36.0070524Z   GITHUB_REPO_NAME: softmax-universe/coglet
+2026-12-08T15:36:36.0070808Z ##[endgroup]
+2026-12-08T15:36:36.1297763Z Syncing repository: softmax-universe/coglet
+2026-12-08T15:36:36.1298747Z ##[group]Getting Git version info
+2026-12-08T15:36:36.1299085Z Working directory is '/home/runner/_work/coglet/coglet'
+2026-12-08T15:36:36.1299570Z [command]/usr/local/bin/git version
+2026-12-08T15:36:36.1374329Z git version 2.55.0
+2026-12-08T15:36:36.1384019Z ##[endgroup]
+2026-12-08T15:36:36.1391069Z Temporarily overriding HOME='/home/runner/_work/_temp/491963f1-b380-42a7-a774-7525fcde4191' before making global git config changes
+2026-12-08T15:36:36.1391732Z Adding repository directory to the temporary git global config as a safe directory
+2026-12-08T15:36:36.1394592Z [command]/usr/local/bin/git config --global --add safe.directory /home/runner/_work/coglet/coglet
+2026-12-08T15:36:36.1424515Z Deleting the contents of '/home/runner/_work/coglet/coglet'
+2026-12-08T15:36:36.1426377Z ##[group]Initializing the repository
+2026-12-08T15:36:36.1428875Z [command]/usr/local/bin/git init /home/runner/_work/coglet/coglet
+2026-12-08T15:36:36.1469203Z hint: Using 'master' as the name for the initial branch. This default branch name
+2026-12-08T15:36:36.1469779Z hint: will change to "main" in Git 3.0. To configure the initial branch name
+2026-12-08T15:36:36.1470430Z hint: to use in all of your new repositories, which will suppress this warning,
+2026-12-08T15:36:36.1470809Z hint: call:
+2026-12-08T15:36:36.1471019Z hint:
+2026-12-08T15:36:36.1471295Z hint: 	git config --global init.defaultBranch <name>
+2026-12-08T15:36:36.1471604Z hint:
+2026-12-08T15:36:36.1471897Z hint: Names commonly chosen instead of 'master' are 'main', 'trunk' and
+2026-12-08T15:36:36.1472591Z hint: 'development'. The just-created branch can be renamed via this command:
+2026-12-08T15:36:36.1472954Z hint:
+2026-12-08T15:36:36.1473167Z hint: 	git branch -m <name>
+2026-12-08T15:36:36.1473405Z hint:
+2026-12-08T15:36:36.1473721Z hint: Disable this message with "git config set advice.defaultBranchName false"
+2026-12-08T15:36:36.1474194Z Initialized empty Git repository in /home/runner/_work/coglet/coglet/.git/
+2026-12-08T15:36:36.1475136Z [command]/usr/local/bin/git remote add origin https://github.com/softmax-universe/coglet
+2026-12-08T15:36:36.1504725Z ##[endgroup]
+2026-12-08T15:36:36.1505112Z ##[group]Disabling automatic garbage collection
+2026-12-08T15:36:36.1507702Z [command]/usr/local/bin/git config --local gc.auto 0
+2026-12-08T15:36:36.1535569Z ##[endgroup]
+2026-12-08T15:36:36.1536154Z ##[group]Setting up auth
+2026-12-08T15:36:36.1539410Z [command]/usr/local/bin/git config --local --name-only --get-regexp core\.sshCommand
+2026-12-08T15:36:36.1562818Z [command]/usr/local/bin/git submodule foreach --recursive sh -c "git config --local --name-only --get-regexp 'core\.sshCommand' && git config --local --unset-all 'core.sshCommand' || :"
+2026-12-08T15:36:36.1717672Z [command]/usr/local/bin/git config --local --name-only --get-regexp http\.https\:\/\/github\.com\/\.extraheader
+2026-12-08T15:36:36.1745138Z [command]/usr/local/bin/git submodule foreach --recursive sh -c "git config --local --name-only --get-regexp 'http\.https\:\/\/github\.com\/\.extraheader' && git config --local --unset-all 'http.https://github.com/.extraheader' || :"
+2026-12-08T15:36:36.1852775Z [command]/usr/local/bin/git config --local --name-only --get-regexp ^includeIf\.gitdir:
+2026-12-08T15:36:36.1880442Z [command]/usr/local/bin/git submodule foreach --recursive git config --local --show-origin --name-only --get-regexp remote.origin.url
+2026-12-08T15:36:36.1985529Z [command]/usr/local/bin/git config --local http.https://github.com/.extraheader AUTHORIZATION: basic ***
+2026-12-08T15:36:36.2017724Z ##[endgroup]
+2026-12-08T15:36:36.2018384Z ##[group]Fetching the repository
+2026-12-08T15:36:36.2023332Z [command]/usr/local/bin/git -c protocol.version=2 fetch --no-tags --prune --no-recurse-submodules --depth=1 origin c50d6d9fdbd4b9af8d229e7761942a5a94a567e7
+2026-12-08T15:36:38.1122397Z From https://github.com/softmax-universe/coglet
+2026-12-08T15:36:38.1123796Z  * branch            c50d6d9fdbd4b9af8d229e7761942a5a94a567e7 -> FETCH_HEAD
+2026-12-08T15:36:38.1150895Z ##[endgroup]
+2026-12-08T15:36:38.1151855Z ##[group]Determining the checkout info
+2026-12-08T15:36:38.1152915Z ##[endgroup]
+2026-12-08T15:36:38.1156032Z [command]/usr/local/bin/git sparse-checkout disable
+2026-12-08T15:36:38.1187955Z [command]/usr/local/bin/git config --local --unset-all extensions.worktreeConfig
+2026-12-08T15:36:38.1216481Z ##[group]Checking out the ref
+2026-12-08T15:36:38.1219096Z [command]/usr/local/bin/git checkout --progress --force c50d6d9fdbd4b9af8d229e7761942a5a94a567e7
+2026-12-08T15:36:38.4437007Z Note: switching to 'c50d6d9fdbd4b9af8d229e7761942a5a94a567e7'.
+2026-12-08T15:36:38.4437304Z 
+2026-12-08T15:36:38.4437459Z You are in 'detached HEAD' state. You can look around, make experimental
+2026-12-08T15:36:38.4437872Z changes and commit them, and you can discard any commits you make in this
+2026-12-08T15:36:38.4438166Z state without impacting any branches by switching back to a branch.
+2026-12-08T15:36:38.4438348Z 
+2026-12-08T15:36:38.4438490Z If you want to create a new branch to retain commits you create, you may
+2026-12-08T15:36:38.4438881Z do so (now or later) by using -c with the switch command. Example:
+2026-12-08T15:36:38.4439043Z 
+2026-12-08T15:36:38.4439128Z   git switch -c <new-branch-name>
+2026-12-08T15:36:38.4439267Z 
+2026-12-08T15:36:38.4439355Z Or undo this operation with:
+2026-12-08T15:36:38.4439497Z 
+2026-12-08T15:36:38.4439621Z   git switch -
+2026-12-08T15:36:38.4439714Z 
+2026-12-08T15:36:38.4439926Z Turn off this advice by setting config variable advice.detachedHead to false
+2026-12-08T15:36:38.4440106Z 
+2026-12-08T15:36:38.4440280Z HEAD is now at c50d6d9 Clarify component fixture does not qualify Store delegation authority
+2026-12-08T15:36:38.4457196Z ##[endgroup]
+2026-12-08T15:36:38.4501775Z [command]/usr/local/bin/git log -1 --format=%H
+2026-12-08T15:36:38.4527465Z c50d6d9fdbd4b9af8d229e7761942a5a94a567e7
+2026-12-08T15:36:38.4702160Z Prepare all required actions
+2026-12-08T15:36:38.4758669Z ##[group]Run ./.github/actions/dependency-restore
+2026-12-08T15:36:38.4758909Z with:
+2026-12-08T15:36:38.4759056Z   job: rust
+2026-12-08T15:36:38.4759190Z   mode: normal
+2026-12-08T15:36:38.4759327Z   release: auto
+2026-12-08T15:36:38.4759590Z env:
+2026-12-08T15:36:38.4759752Z   BLACKSMITH_RUNNER_MESSAGE_WAIT_MS: 690
+2026-12-08T15:36:38.4759960Z   BLACKSMITH_RUNNER_ACQUIRE_JOB_MS: 563
+2026-12-08T15:36:38.4760217Z   GITHUB_REPO_NAME: softmax-universe/coglet
+2026-12-08T15:36:38.4760465Z ##[endgroup]
+2026-12-08T15:36:38.4840633Z ##[start-action display=Dependency transport regressions;id=__self.__run]
+2026-12-08T15:36:38.4864327Z ##[group]Run python3 -m unittest discover -s scripts/ci -v
+2026-12-08T15:36:38.4864694Z [36;1mpython3 -m unittest discover -s scripts/ci -v[0m
+2026-12-08T15:36:38.4875028Z shell: /usr/bin/bash --noprofile --norc -e -o pipefail {0}
+2026-12-08T15:36:38.4875257Z env:
+2026-12-08T15:36:38.4875540Z   BLACKSMITH_RUNNER_MESSAGE_WAIT_MS: 690
+2026-12-08T15:36:38.4875730Z   BLACKSMITH_RUNNER_ACQUIRE_JOB_MS: 563
+2026-12-08T15:36:38.4875925Z   GITHUB_REPO_NAME: softmax-universe/coglet
+2026-12-08T15:36:38.4876111Z ##[endgroup]
+2026-12-08T15:36:38.5997658Z test_has_target_filter_detects_target_flags (test_cargo_test_parallel.ParallelRunnerTests.test_has_target_filter_detects_target_flags) ... ok
+2026-12-08T15:36:38.6190741Z test_list_tests_excludes_ignored_tests (test_cargo_test_parallel.ParallelRunnerTests.test_list_tests_excludes_ignored_tests) ... ok
+2026-12-08T15:36:38.6191632Z test_parse_terse_list_extracts_tests_and_rejects_unexpected_lines (test_cargo_test_parallel.ParallelRunnerTests.test_parse_terse_list_extracts_tests_and_rejects_unexpected_lines) ... ok
+2026-12-08T15:36:38.6192308Z test_partition_round_robin_covers_every_test_once (test_cargo_test_parallel.ParallelRunnerTests.test_partition_round_robin_covers_every_test_once) ... ok
+2026-12-08T15:36:38.6394654Z test_run_task_fails_closed_when_passed_count_mismatches_expected (test_cargo_test_parallel.ParallelRunnerTests.test_run_task_fails_closed_when_passed_count_mismatches_expected) ... ok
+2026-12-08T15:36:38.6494032Z test_run_task_uses_final_summary_when_nested_test_output_appears (test_cargo_test_parallel.ParallelRunnerTests.test_run_task_uses_final_summary_when_nested_test_output_appears) ... ok
+2026-12-08T15:36:38.6867453Z test_authority_name_spoof_at_wrong_path_fails (test_check_structure.StructureTests.test_authority_name_spoof_at_wrong_path_fails) ... ok
+2026-12-08T15:36:40.2647471Z test_current_repository_passes (test_check_structure.StructureTests.test_current_repository_passes) ... ok
+2026-12-08T15:36:40.3131391Z test_dev_harness_is_not_a_production_dependency_escape (test_check_structure.StructureTests.test_dev_harness_is_not_a_production_dependency_escape) ... ok
+2026-12-08T15:36:40.4960823Z test_each_promised_boundary_rejects_direct_dependencies (test_check_structure.StructureTests.test_each_promised_boundary_rejects_direct_dependencies) ... ok
+2026-12-08T15:36:40.5201614Z test_future_slices_and_standalone_coglets_pass (test_check_structure.StructureTests.test_future_slices_and_standalone_coglets_pass) ... ok
+2026-12-08T15:36:40.5438143Z test_illegal_target_dev_dependency_alias_fails (test_check_structure.StructureTests.test_illegal_target_dev_dependency_alias_fails) ... ok
+2026-12-08T15:36:40.5658325Z test_optimizer_cannot_seal_gate_messages (test_check_structure.StructureTests.test_optimizer_cannot_seal_gate_messages) ... ok
+2026-12-08T15:36:40.5900934Z test_orphan_source_is_not_ignored (test_check_structure.StructureTests.test_orphan_source_is_not_ignored) ... ok
+2026-12-08T15:36:40.6440251Z test_production_cycle_fails_but_dev_cycle_is_permitted (test_check_structure.StructureTests.test_production_cycle_fails_but_dev_cycle_is_permitted) ... ok
+2026-12-08T15:36:40.6963774Z test_types_and_brane_are_leaf_contracts (test_check_structure.StructureTests.test_types_and_brane_are_leaf_contracts) ... ok
+2026-12-08T15:36:40.7197741Z test_types_tests_may_seal (test_check_structure.StructureTests.test_types_tests_may_seal) ... ok
+2026-12-08T15:36:40.8663545Z test_unauthorized_token_alias_and_seal_fail (test_check_structure.StructureTests.test_unauthorized_token_alias_and_seal_fail) ... ok
+2026-12-08T15:36:40.8921936Z test_workspace_inheritance_and_indirect_dependency_fail (test_check_structure.StructureTests.test_workspace_inheritance_and_indirect_dependency_fail) ... ok
+2026-12-08T15:36:40.8922735Z test_ci_classifier_and_own_workflow_edits_fail_closed (test_ci_paths.PathClassificationTests.test_ci_classifier_and_own_workflow_edits_fail_closed) ... ok
+2026-12-08T15:36:40.8923305Z test_coglet_mac_workflows_cancel_stale_prs_and_preserve_main (test_ci_paths.PathClassificationTests.test_coglet_mac_workflows_cancel_stale_prs_and_preserve_main) ... ok
+2026-12-08T15:36:40.8924055Z test_crates_change_runs_rust_apple_python_conformance_and_skips_go_swift (test_ci_paths.PathClassificationTests.test_crates_change_runs_rust_apple_python_conformance_and_skips_go_swift) ... ok
+2026-12-08T15:36:40.8924619Z test_docs_only_skips_all_code_suites (test_ci_paths.PathClassificationTests.test_docs_only_skips_all_code_suites) ... ok
+2026-12-08T15:36:40.8925073Z test_go_sdk_change_runs_go_and_conformance_only (test_ci_paths.PathClassificationTests.test_go_sdk_change_runs_go_and_conformance_only) ... ok
+2026-12-08T15:36:40.8925645Z test_repopt_and_gitattributes_skip_code_suites_unless_mixed_with_code (test_ci_paths.PathClassificationTests.test_repopt_and_gitattributes_skip_code_suites_unless_mixed_with_code) ... ok
+2026-12-08T15:36:40.8926316Z test_reusable_workflows_isolate_concurrency_groups_by_callee_caller_and_mode (test_ci_paths.PathClassificationTests.test_reusable_workflows_isolate_concurrency_groups_by_callee_caller_and_mode) ... ok
+2026-12-08T15:36:40.9228709Z test_should_run_respects_events_and_git_diff (test_ci_paths.PathClassificationTests.test_should_run_respects_events_and_git_diff) ... ok
+2026-12-08T15:36:40.9641240Z test_skills_skip_all_unrelated_suites_unless_mixed_with_code (test_ci_paths.PathClassificationTests.test_skills_skip_all_unrelated_suites_unless_mixed_with_code) ... ok
+2026-12-08T15:36:40.9642118Z test_softmax_mac_ci_files_skip_unrelated_linux_suites (test_ci_paths.PathClassificationTests.test_softmax_mac_ci_files_skip_unrelated_linux_suites) ... ok
+2026-12-08T15:36:40.9642655Z test_softmax_mac_skips_non_mac_suites_but_keeps_conformance (test_ci_paths.PathClassificationTests.test_softmax_mac_skips_non_mac_suites_but_keeps_conformance) ... ok
+2026-12-08T15:36:40.9643395Z test_spec_or_conformance_markdown_fails_closed (test_ci_paths.PathClassificationTests.test_spec_or_conformance_markdown_fails_closed) ... ok
+2026-12-08T15:36:40.9644317Z test_surface_readiness_classifier_covers_every_pr_trigger_path (test_ci_paths.PathClassificationTests.test_surface_readiness_classifier_covers_every_pr_trigger_path) ... ok
+2026-12-08T15:36:40.9645037Z test_swift_sdk_change_runs_swift_codegen_and_conformance_only (test_ci_paths.PathClassificationTests.test_swift_sdk_change_runs_swift_codegen_and_conformance_only) ... ok
+2026-12-08T15:36:40.9645959Z test_unknown_root_file_and_empty_diff_fail_closed (test_ci_paths.PathClassificationTests.test_unknown_root_file_and_empty_diff_fail_closed) ... ok
+2026-12-08T15:36:42.0009214Z test_commit_fallback_accepts_push_only_when_suite_steps_actually_executed (test_ci_tree_hash.SuiteReuseVerificationTests.test_commit_fallback_accepts_push_only_when_suite_steps_actually_executed) ... [ci-reuse:conformance] skipping commit-matched run 6006: run 6006 conformance missing successful step 'Generated types are current'
+2026-12-08T15:36:43.9883177Z ok
+2026-12-08T15:36:44.0154229Z test_conformance_gate_shell_enforces_bundle_mode_and_merge_group_invariants (test_ci_tree_hash.SuiteReuseVerificationTests.test_conformance_gate_shell_enforces_bundle_mode_and_merge_group_invariants) ... ok
+2026-12-08T15:36:45.0518862Z test_rejects_forks_reusable_caller_workflows_skipped_legs_and_cross_suite_spoofs (test_ci_tree_hash.SuiteReuseVerificationTests.test_rejects_forks_reusable_caller_workflows_skipped_legs_and_cross_suite_spoofs) ... [ci-reuse:rust] skipping artifact from run 5001: run 5001 repo mismatch base='softmax-universe/coglet' head='fork/coglet'
+2026-12-08T15:36:46.0456478Z [ci-reuse:rust] skipping artifact from run 5001: run 5001 workflow path='.github/workflows/dependency-mirror.yml' != '.github/workflows/rust.yml'
+2026-12-08T15:36:47.0482561Z [ci-reuse:rust] skipping artifact from run 5001: run 5001 job 'memory' status=completed conclusion=skipped
+2026-12-08T15:36:48.0493683Z [ci-reuse:rust] skipping artifact from run 5001: run 5001 job 'rust-e2e' status=completed conclusion=skipped
+2026-12-08T15:36:49.0523415Z [ci-reuse:rust] rejecting artifact 8001: attestation suite 'conformance' != 'rust'
+2026-12-08T15:36:50.0759759Z [ci-reuse:conformance] skipping artifact from run 5001: run 5001 workflow path='.github/workflows/stability.yml' != '.github/workflows/conformance.yml'
+2026-12-08T15:36:51.0661910Z [ci-reuse:conformance] skipping artifact from run 5001: run 5001 workflow path='.github/workflows/dependency-mirror.yml' != '.github/workflows/conformance.yml'
+2026-12-08T15:36:52.0687976Z [ci-reuse:conformance] skipping artifact from run 5001: run 5001 conformance missing successful step 'Generated types are current'
+2026-12-08T15:36:53.0706094Z [ci-reuse:conformance] skipping artifact from run 5001: run 5001 job 'swift-codegen' status=completed conclusion=failure
+2026-12-08T15:36:54.0731053Z [ci-reuse:conformance] rejecting artifact 8001: attestation suite 'rust' != 'conformance'
+2026-12-08T15:36:55.0751325Z ok
+2026-12-08T15:36:55.1129072Z test_rust_inline_attestation_writer_matches_ci_tree_hash_schema (test_ci_tree_hash.SuiteReuseVerificationTests.test_rust_inline_attestation_writer_matches_ci_tree_hash_schema) ... ok
+2026-12-08T15:36:56.1665775Z test_valid_rust_and_conformance_attestations_reuse (test_ci_tree_hash.SuiteReuseVerificationTests.test_valid_rust_and_conformance_attestations_reuse) ... ok
+2026-12-08T15:36:56.2263181Z test_domain_separation_and_skip_safe_invariance (test_ci_tree_hash.SuiteTreeHashDeterminismTests.test_domain_separation_and_skip_safe_invariance) ... ok
+2026-12-08T15:36:56.2670437Z test_real_checkout_computes_distinct_hashes (test_ci_tree_hash.SuiteTreeHashDeterminismTests.test_real_checkout_computes_distinct_hashes) ... ok
+2026-12-08T15:36:56.2702900Z test_keys_follow_dependency_inputs_not_unrelated_source (test_dependency_bundle.BundleTests.test_keys_follow_dependency_inputs_not_unrelated_source) ... ok
+2026-12-08T15:36:56.2734117Z test_rejects_traversal_links_and_unknown_roots_before_install (test_dependency_bundle.BundleTests.test_rejects_traversal_links_and_unknown_roots_before_install) ... ok
+2026-12-08T15:36:56.2736290Z Bundle missing unavailable: mirror unavailable; upstream fallback
+2026-12-08T15:36:56.2736801Z Bundle slow unavailable: Command 'gh' timed out after 180 seconds; upstream fallback
+2026-12-08T15:36:56.2737530Z Bundle missing unavailable: mirror unavailable; upstream fallback
+2026-12-08T15:36:56.2737952Z test_restore_miss_falls_back_normally_but_fails_proof (test_dependency_bundle.BundleTests.test_restore_miss_falls_back_normally_but_fails_proof) ... ok
+2026-12-08T15:36:56.2750482Z test_roundtrip_and_corruption_is_atomic (test_dependency_bundle.BundleTests.test_roundtrip_and_corruption_is_atomic) ... ok
+2026-12-08T15:36:56.2754518Z test_toolchain_miss_installs_declared_components_and_wasi_target (test_dependency_bundle.BundleTests.test_toolchain_miss_installs_declared_components_and_wasi_target) ... ok
+2026-12-08T15:36:56.3365590Z test_archive_only_draft_does_not_receive_mismatched_manifest (test_dependency_releases.ReleaseTests.test_archive_only_draft_does_not_receive_mismatched_manifest) ... ok
+2026-12-08T15:36:56.3886135Z test_at_cap_or_unexpected_v2_assets_fail_before_upload (test_dependency_releases.ReleaseTests.test_at_cap_or_unexpected_v2_assets_fail_before_upload) ... ok
+2026-12-08T15:36:57.1873827Z test_at_cap_v1_new_identities_are_bounded_to_two_assets (test_dependency_releases.ReleaseTests.test_at_cap_v1_new_identities_are_bounded_to_two_assets) ... ok
+2026-12-08T15:36:57.4108035Z test_interrupted_draft_resumes_only_same_bytes (test_dependency_releases.ReleaseTests.test_interrupted_draft_resumes_only_same_bytes) ... ok
+2026-12-08T15:36:57.4186887Z test_invalid_names_and_missing_pair_never_publish (test_dependency_releases.ReleaseTests.test_invalid_names_and_missing_pair_never_publish) ... ok
+2026-12-08T15:36:57.4205573Z Restored rust-cargo-aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa: sha256=4037c4d6546a4ec7643402525c29ae34d76fa9d5fbd784552a1db4097e48a501 source=bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb
+2026-12-08T15:36:57.4206223Z Bundle location: dependency-mirror-v2-rust-cargo-aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa
+2026-12-08T15:36:57.4209244Z Bundle rust-cargo-aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa unavailable: Command '['gh', 'release', 'download', 'dependency-mirror-v2-rust-cargo-aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa', '--repo', 'owner/repo', '--pattern', 'rust-cargo-aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa.json', '--dir', '/tmp/dependency-download-tidtejr5']' returned non-zero exit status 1.; upstream fallback
+2026-12-08T15:36:57.4216006Z Restored rust-cargo-aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa: sha256=4037c4d6546a4ec7643402525c29ae34d76fa9d5fbd784552a1db4097e48a501 source=bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb
+2026-12-08T15:36:57.4216477Z Bundle location: dependency-mirror-v1
+2026-12-08T15:36:57.4222804Z Restored rust-cargo-aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa: sha256=4037c4d6546a4ec7643402525c29ae34d76fa9d5fbd784552a1db4097e48a501 source=bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb
+2026-12-08T15:36:57.4223316Z Bundle location: dependency-candidate-head
+2026-12-08T15:36:57.4226202Z Bundle rust-cargo-aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa unavailable: Command '['gh', 'release', 'download', 'dependency-mirror-v2-rust-cargo-aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa', '--repo', 'owner/repo', '--pattern', 'rust-cargo-aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa.tar.gz', '--dir', '/tmp/dependency-download-0sde1dmt']' returned non-zero exit status 1.; upstream fallback
+2026-12-08T15:36:57.4232556Z Restored rust-cargo-aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa: sha256=4037c4d6546a4ec7643402525c29ae34d76fa9d5fbd784552a1db4097e48a501 source=bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb
+2026-12-08T15:36:57.4233331Z Bundle location: dependency-mirror-v1
+2026-12-08T15:36:57.4234828Z Bundle rust-cargo-aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa unavailable: Command 'gh' timed out after 180 seconds; upstream fallback
+2026-12-08T15:36:57.4235620Z Bundle rust-cargo-aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa unavailable: Command 'gh' timed out after 180 seconds; upstream fallback
+2026-12-08T15:36:57.4236684Z Bundle rust-cargo-aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa unavailable: Command 'gh' timed out after 180 seconds; upstream fallback
+2026-12-08T15:36:57.4237537Z Bundle rust-cargo-aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa unavailable: Command 'gh' timed out after 180 seconds; upstream fallback
+2026-12-08T15:36:57.4238482Z test_restore_new_legacy_explicit_and_complete_pair_fallback (test_dependency_releases.ReleaseTests.test_restore_new_legacy_explicit_and_complete_pair_fallback) ... ok
+2026-12-08T15:36:57.6260278Z test_blocked_source_metadata_never_publishes_manifest (test_private_foundation.FoundationInventoryTests.test_blocked_source_metadata_never_publishes_manifest) ... ok
+2026-12-08T15:36:57.6261745Z + git rev-parse HEAD
+2026-12-08T15:36:57.6298286Z + git status --porcelain --untracked-files=no
+2026-12-08T15:36:57.8945091Z test_expired_deadline_refuses_manifest_after_metadata (test_private_foundation.FoundationInventoryTests.test_expired_deadline_refuses_manifest_after_metadata) ... ok
+2026-12-08T15:36:57.8958405Z test_failed_repeat_removes_old_manifest_and_deadline_is_finite (test_private_foundation.FoundationInventoryTests.test_failed_repeat_removes_old_manifest_and_deadline_is_finite) ... ok
+2026-12-08T15:36:57.9121812Z test_failed_subprocess_retains_both_streams_and_refuses (test_private_foundation.FoundationInventoryTests.test_failed_subprocess_retains_both_streams_and_refuses) ... ok
+2026-12-08T15:36:58.3051081Z test_full_unread_stderr_cannot_block_cli_failure_or_timeout (test_private_foundation.FoundationInventoryTests.test_full_unread_stderr_cannot_block_cli_failure_or_timeout) ... ok
+2026-12-08T15:36:58.3051805Z test_inventory_requires_nonzero_unique_named_cases (test_private_foundation.FoundationInventoryTests.test_inventory_requires_nonzero_unique_named_cases) ... ok
+2026-12-08T15:36:58.3212615Z test_killed_child_retains_partial_streams_and_refuses (test_private_foundation.FoundationInventoryTests.test_killed_child_retains_partial_streams_and_refuses) ... ok
+2026-12-08T15:36:58.4218120Z test_live_files_survive_checker_sigkill_and_sigterm (test_private_foundation.FoundationInventoryTests.test_live_files_survive_checker_sigkill_and_sigterm) ... ok
+2026-12-08T15:36:58.4218746Z test_only_complete_zero_skip_execution_is_accepted (test_private_foundation.FoundationInventoryTests.test_only_complete_zero_skip_execution_is_accepted) ... ok
+2026-12-08T15:37:00.5244913Z test_partial_bytes_survive_timeout_and_descendants_are_killed (test_private_foundation.FoundationInventoryTests.test_partial_bytes_survive_timeout_and_descendants_are_killed) ... ok
+2026-12-08T15:37:00.6396862Z test_stalled_console_cannot_block_retention_or_failure (test_private_foundation.FoundationInventoryTests.test_stalled_console_cannot_block_retention_or_failure) ... ok
+2026-12-08T15:37:00.6717223Z test_subprocess_telemetry_cannot_corrupt_or_supply_outcomes (test_private_foundation.FoundationInventoryTests.test_subprocess_telemetry_cannot_corrupt_or_supply_outcomes) ... ok
+2026-12-08T15:37:00.7040125Z test_success_retains_unmodified_split_writes (test_private_foundation.FoundationInventoryTests.test_success_retains_unmodified_split_writes) ... ok
+2026-12-08T15:37:00.7041174Z test_empty_list_keeps_all_required_tests_and_no_only_tests (test_python_quarantine.PythonQuarantineTests.test_empty_list_keeps_all_required_tests_and_no_only_tests) ... ok
+2026-12-08T15:37:00.7042812Z test_only_mode_executes_held_test (test_python_quarantine.PythonQuarantineTests.test_only_mode_executes_held_test) ... ok
+2026-12-08T15:37:00.7044972Z test_required_skips_exact_id_not_neighbor_or_later_direct_run (test_python_quarantine.PythonQuarantineTests.test_required_skips_exact_id_not_neighbor_or_later_direct_run) ... ok
+2026-12-08T15:37:00.7045871Z test_unmatched_is_fatal_in_both_modes (test_python_quarantine.PythonQuarantineTests.test_unmatched_is_fatal_in_both_modes) ... ok
+2026-12-08T15:37:00.7310876Z test_check_fails_when_the_file_is_missing (test_quarantine.QuarantineTests.test_check_fails_when_the_file_is_missing) ... ok
+2026-12-08T15:37:00.8307511Z test_cli_check_fails_only_when_asked_and_expired (test_quarantine.QuarantineTests.test_cli_check_fails_only_when_asked_and_expired) ... ok
+2026-12-08T15:37:00.8309449Z test_expiry_after_fourteen_days (test_quarantine.QuarantineTests.test_expiry_after_fourteen_days) ... ok
+2026-12-08T15:37:00.8310068Z test_missing_file_means_nothing_quarantined (test_quarantine.QuarantineTests.test_missing_file_means_nothing_quarantined) ... ok
+2026-12-08T15:37:00.8320785Z test_rejects_entries_that_cannot_be_owned_or_matched (test_quarantine.QuarantineTests.test_rejects_entries_that_cannot_be_owned_or_matched) ... ok
+2026-12-08T15:37:00.8321572Z test_repository_file_is_valid (test_quarantine.QuarantineTests.test_repository_file_is_valid) ... ok
+2026-12-08T15:37:00.8323395Z test_skip_and_only_arguments_are_exact (test_quarantine.QuarantineTests.test_skip_and_only_arguments_are_exact) ... ok
+2026-12-08T15:37:00.8327503Z test_unmatched_rust_ids_are_reported (test_quarantine.QuarantineTests.test_unmatched_rust_ids_are_reported) ... ok
+2026-12-08T15:37:00.9983699Z x86_64: 20 complete R3 recurrence samples; NOT root-cause proof, NOT Stage2PASS
+2026-12-08T15:37:01.2365777Z native x86_64/aarch64: identical admitted output, initial FS and raw per-step state hashes; 2 commits + 1 rolled-back trap, replay exact
+2026-12-08T15:37:01.2366864Z native x86_64/aarch64: identical admitted output, initial FS and raw per-step state hashes; 2 commits + 1 rolled-back trap, replay exact
+2026-12-08T15:37:01.2367579Z native x86_64/aarch64: identical admitted output, initial FS and raw per-step state hashes; 2 commits + 1 rolled-back trap, replay exact
+2026-12-08T15:37:01.2368286Z native x86_64/aarch64: identical admitted output, initial FS and raw per-step state hashes; 2 commits + 1 rolled-back trap, replay exact
+2026-12-08T15:37:01.2368982Z native x86_64/aarch64: identical admitted output, initial FS and raw per-step state hashes; 2 commits + 1 rolled-back trap, replay exact
+2026-12-08T15:37:01.2369692Z native x86_64/aarch64: identical admitted output, initial FS and raw per-step state hashes; 2 commits + 1 rolled-back trap, replay exact
+2026-12-08T15:37:01.2370395Z native x86_64/aarch64: identical admitted output, initial FS and raw per-step state hashes; 2 commits + 1 rolled-back trap, replay exact
+2026-12-08T15:37:01.2371211Z native x86_64/aarch64: identical admitted output, initial FS and raw per-step state hashes; 2 commits + 1 rolled-back trap, replay exact
+2026-12-08T15:37:01.2371938Z native x86_64/aarch64: identical admitted output, initial FS and raw per-step state hashes; 2 commits + 1 rolled-back trap, replay exact
+2026-12-08T15:37:01.2372656Z native x86_64/aarch64: identical admitted output, initial FS and raw per-step state hashes; 2 commits + 1 rolled-back trap, replay exact
+2026-12-08T15:37:01.2373373Z native x86_64/aarch64: identical admitted output, initial FS and raw per-step state hashes; 2 commits + 1 rolled-back trap, replay exact
+2026-12-08T15:37:01.2374087Z native x86_64/aarch64: identical admitted output, initial FS and raw per-step state hashes; 2 commits + 1 rolled-back trap, replay exact
+2026-12-08T15:37:01.2374828Z native x86_64/aarch64: identical admitted output, initial FS and raw per-step state hashes; 2 commits + 1 rolled-back trap, replay exact
+2026-12-08T15:37:01.2375542Z native x86_64/aarch64: identical admitted output, initial FS and raw per-step state hashes; 2 commits + 1 rolled-back trap, replay exact
+2026-12-08T15:37:01.2376251Z native x86_64/aarch64: identical admitted output, initial FS and raw per-step state hashes; 2 commits + 1 rolled-back trap, replay exact
+2026-12-08T15:37:01.2377160Z native x86_64/aarch64: identical admitted output, initial FS and raw per-step state hashes; 2 commits + 1 rolled-back trap, replay exact
+2026-12-08T15:37:01.2377884Z native x86_64/aarch64: identical admitted output, initial FS and raw per-step state hashes; 2 commits + 1 rolled-back trap, replay exact
+2026-12-08T15:37:01.2378598Z native x86_64/aarch64: identical admitted output, initial FS and raw per-step state hashes; 2 commits + 1 rolled-back trap, replay exact
+2026-12-08T15:37:01.2379299Z native x86_64/aarch64: identical admitted output, initial FS and raw per-step state hashes; 2 commits + 1 rolled-back trap, replay exact
+2026-12-08T15:37:01.2380003Z native x86_64/aarch64: identical admitted output, initial FS and raw per-step state hashes; 2 commits + 1 rolled-back trap, replay exact
+2026-12-08T15:37:01.2380584Z aarch64: 20 complete R3 recurrence samples; NOT root-cause proof, NOT Stage2PASS
+2026-12-08T15:37:01.2568651Z test_arm_executes_twenty_then_original_aggregate_twenty (test_r3_capture.CaptureTests.test_arm_executes_twenty_then_original_aggregate_twenty) ... ok
+2026-12-08T15:37:01.4295740Z x86_64: 20 complete R3 recurrence samples; NOT root-cause proof, NOT Stage2PASS
+2026-12-08T15:37:01.6206777Z x86_64: 20 complete R3 recurrence samples; NOT root-cause proof, NOT Stage2PASS
+2026-12-08T15:37:01.8492141Z test_arm_refuses_missing_x86_bytes_and_aggregate_failure_no_success (test_r3_capture.CaptureTests.test_arm_refuses_missing_x86_bytes_and_aggregate_failure_no_success) ... ok
+2026-12-08T15:37:02.0110060Z x86_64: 20 complete R3 recurrence samples; NOT root-cause proof, NOT Stage2PASS
+2026-12-08T15:37:02.2752911Z x86_64: 20 complete R3 recurrence samples; NOT root-cause proof, NOT Stage2PASS
+2026-12-08T15:37:02.5485384Z x86_64: 20 complete R3 recurrence samples; NOT root-cause proof, NOT Stage2PASS
+2026-12-08T15:37:02.7308099Z x86_64: 20 complete R3 recurrence samples; NOT root-cause proof, NOT Stage2PASS
+2026-12-08T15:37:02.9098656Z x86_64: 20 complete R3 recurrence samples; NOT root-cause proof, NOT Stage2PASS
+2026-12-08T15:37:03.0921344Z x86_64: 20 complete R3 recurrence samples; NOT root-cause proof, NOT Stage2PASS
+2026-12-08T15:37:03.3566631Z x86_64: 20 complete R3 recurrence samples; NOT root-cause proof, NOT Stage2PASS
+2026-12-08T15:37:03.6273270Z x86_64: 20 complete R3 recurrence samples; NOT root-cause proof, NOT Stage2PASS
+2026-12-08T15:37:03.8982237Z x86_64: 20 complete R3 recurrence samples; NOT root-cause proof, NOT Stage2PASS
+2026-12-08T15:37:04.1779036Z x86_64: 20 complete R3 recurrence samples; NOT root-cause proof, NOT Stage2PASS
+2026-12-08T15:37:04.4621465Z x86_64: 20 complete R3 recurrence samples; NOT root-cause proof, NOT Stage2PASS
+2026-12-08T15:37:04.7434377Z x86_64: 20 complete R3 recurrence samples; NOT root-cause proof, NOT Stage2PASS
+2026-12-08T15:37:05.0251916Z x86_64: 20 complete R3 recurrence samples; NOT root-cause proof, NOT Stage2PASS
+2026-12-08T15:37:05.1318535Z test_diagnostics_optional_but_not_authority_or_arbitrary_siblings (test_r3_capture.CaptureTests.test_diagnostics_optional_but_not_authority_or_arbitrary_siblings) ... ok
+2026-12-08T15:37:05.2993904Z x86_64: 20 complete R3 recurrence samples; NOT root-cause proof, NOT Stage2PASS
+2026-12-08T15:37:05.3146192Z test_exact_twenty_separate_complete_invocations_and_tokens (test_r3_capture.CaptureTests.test_exact_twenty_separate_complete_invocations_and_tokens) ... ok
+2026-12-08T15:37:05.3253475Z test_failure_stops_once_retains_prior_and_no_complete (test_r3_capture.CaptureTests.test_failure_stops_once_retains_prior_and_no_complete) ... ok
+2026-12-08T15:37:05.4922995Z x86_64: 20 complete R3 recurrence samples; NOT root-cause proof, NOT Stage2PASS
+2026-12-08T15:37:05.6868282Z x86_64: 20 complete R3 recurrence samples; NOT root-cause proof, NOT Stage2PASS
+2026-12-08T15:37:05.8873825Z x86_64: 20 complete R3 recurrence samples; NOT root-cause proof, NOT Stage2PASS
+2026-12-08T15:37:06.0878467Z x86_64: 20 complete R3 recurrence samples; NOT root-cause proof, NOT Stage2PASS
+2026-12-08T15:37:06.2882566Z x86_64: 20 complete R3 recurrence samples; NOT root-cause proof, NOT Stage2PASS
+2026-12-08T15:37:06.5097753Z x86_64: 20 complete R3 recurrence samples; NOT root-cause proof, NOT Stage2PASS
+2026-12-08T15:37:06.7056473Z x86_64: 20 complete R3 recurrence samples; NOT root-cause proof, NOT Stage2PASS
+2026-12-08T15:37:06.9033843Z x86_64: 20 complete R3 recurrence samples; NOT root-cause proof, NOT Stage2PASS
+2026-12-08T15:37:07.0986498Z x86_64: 20 complete R3 recurrence samples; NOT root-cause proof, NOT Stage2PASS
+2026-12-08T15:37:07.2905848Z x86_64: 20 complete R3 recurrence samples; NOT root-cause proof, NOT Stage2PASS
+2026-12-08T15:37:07.4859675Z x86_64: 20 complete R3 recurrence samples; NOT root-cause proof, NOT Stage2PASS
+2026-12-08T15:37:07.6852861Z x86_64: 20 complete R3 recurrence samples; NOT root-cause proof, NOT Stage2PASS
+2026-12-08T15:37:07.8733697Z x86_64: 20 complete R3 recurrence samples; NOT root-cause proof, NOT Stage2PASS
+2026-12-08T15:37:07.8901353Z test_missing_sample_symlink_and_runtime_or_publication_identity_refused (test_r3_capture.CaptureTests.test_missing_sample_symlink_and_runtime_or_publication_identity_refused) ... ok
+2026-12-08T15:37:07.8921984Z test_refuses_existing_or_internal_root (test_r3_capture.CaptureTests.test_refuses_existing_or_internal_root) ... ok
+2026-12-08T15:37:07.8941895Z test_refuses_identity_missing_mismatch_or_wrong_arch_before_children (test_r3_capture.CaptureTests.test_refuses_identity_missing_mismatch_or_wrong_arch_before_children) ... ok
+2026-12-08T15:37:08.0736185Z x86_64: 20 complete R3 recurrence samples; NOT root-cause proof, NOT Stage2PASS
+2026-12-08T15:37:08.3711779Z x86_64: 20 complete R3 recurrence samples; NOT root-cause proof, NOT Stage2PASS
+2026-12-08T15:37:08.6627718Z x86_64: 20 complete R3 recurrence samples; NOT root-cause proof, NOT Stage2PASS
+2026-12-08T15:37:08.8562299Z x86_64: 20 complete R3 recurrence samples; NOT root-cause proof, NOT Stage2PASS
+2026-12-08T15:37:09.1307865Z x86_64: 20 complete R3 recurrence samples; NOT root-cause proof, NOT Stage2PASS
+2026-12-08T15:37:09.4088221Z x86_64: 20 complete R3 recurrence samples; NOT root-cause proof, NOT Stage2PASS
+2026-12-08T15:37:09.6763696Z x86_64: 20 complete R3 recurrence samples; NOT root-cause proof, NOT Stage2PASS
+2026-12-08T15:37:09.9415228Z x86_64: 20 complete R3 recurrence samples; NOT root-cause proof, NOT Stage2PASS
+2026-12-08T15:37:10.0452869Z test_refuses_tampered_missing_extra_duplicate_and_skipped_samples (test_r3_capture.CaptureTests.test_refuses_tampered_missing_extra_duplicate_and_skipped_samples) ... ok
+2026-12-08T15:37:10.0614846Z test_runtime_failure_and_os_error_do_not_retry_or_complete (test_r3_capture.CaptureTests.test_runtime_failure_and_os_error_do_not_retry_or_complete) ... ok
+2026-12-08T15:37:10.2202793Z x86_64: 20 complete R3 recurrence samples; NOT root-cause proof, NOT Stage2PASS
+2026-12-08T15:37:10.4562951Z native x86_64/aarch64: identical admitted output, initial FS and raw per-step state hashes; 2 commits + 1 rolled-back trap, replay exact
+2026-12-08T15:37:10.4563419Z native x86_64/aarch64: identical admitted output, initial FS and raw per-step state hashes; 2 commits + 1 rolled-back trap, replay exact
+2026-12-08T15:37:10.4563856Z native x86_64/aarch64: identical admitted output, initial FS and raw per-step state hashes; 2 commits + 1 rolled-back trap, replay exact
+2026-12-08T15:37:10.4564253Z native x86_64/aarch64: identical admitted output, initial FS and raw per-step state hashes; 2 commits + 1 rolled-back trap, replay exact
+2026-12-08T15:37:10.4564655Z native x86_64/aarch64: identical admitted output, initial FS and raw per-step state hashes; 2 commits + 1 rolled-back trap, replay exact
+2026-12-08T15:37:10.4565061Z native x86_64/aarch64: identical admitted output, initial FS and raw per-step state hashes; 2 commits + 1 rolled-back trap, replay exact
+2026-12-08T15:37:10.4565457Z native x86_64/aarch64: identical admitted output, initial FS and raw per-step state hashes; 2 commits + 1 rolled-back trap, replay exact
+2026-12-08T15:37:10.4565862Z native x86_64/aarch64: identical admitted output, initial FS and raw per-step state hashes; 2 commits + 1 rolled-back trap, replay exact
+2026-12-08T15:37:10.4566263Z native x86_64/aarch64: identical admitted output, initial FS and raw per-step state hashes; 2 commits + 1 rolled-back trap, replay exact
+2026-12-08T15:37:10.4566662Z native x86_64/aarch64: identical admitted output, initial FS and raw per-step state hashes; 2 commits + 1 rolled-back trap, replay exact
+2026-12-08T15:37:10.4567060Z native x86_64/aarch64: identical admitted output, initial FS and raw per-step state hashes; 2 commits + 1 rolled-back trap, replay exact
+2026-12-08T15:37:10.4567458Z native x86_64/aarch64: identical admitted output, initial FS and raw per-step state hashes; 2 commits + 1 rolled-back trap, replay exact
+2026-12-08T15:37:10.4568223Z native x86_64/aarch64: identical admitted output, initial FS and raw per-step state hashes; 2 commits + 1 rolled-back trap, replay exact
+2026-12-08T15:37:10.4568621Z native x86_64/aarch64: identical admitted output, initial FS and raw per-step state hashes; 2 commits + 1 rolled-back trap, replay exact
+2026-12-08T15:37:10.4569141Z native x86_64/aarch64: identical admitted output, initial FS and raw per-step state hashes; 2 commits + 1 rolled-back trap, replay exact
+2026-12-08T15:37:10.4569539Z native x86_64/aarch64: identical admitted output, initial FS and raw per-step state hashes; 2 commits + 1 rolled-back trap, replay exact
+2026-12-08T15:37:10.4570003Z native x86_64/aarch64: identical admitted output, initial FS and raw per-step state hashes; 2 commits + 1 rolled-back trap, replay exact
+2026-12-08T15:37:10.4570402Z native x86_64/aarch64: identical admitted output, initial FS and raw per-step state hashes; 2 commits + 1 rolled-back trap, replay exact
+2026-12-08T15:37:10.4570807Z native x86_64/aarch64: identical admitted output, initial FS and raw per-step state hashes; 2 commits + 1 rolled-back trap, replay exact
+2026-12-08T15:37:10.4571207Z native x86_64/aarch64: identical admitted output, initial FS and raw per-step state hashes; 2 commits + 1 rolled-back trap, replay exact
+2026-12-08T15:37:10.4571542Z aarch64: 20 complete R3 recurrence samples; NOT root-cause proof, NOT Stage2PASS
+2026-12-08T15:37:10.4853226Z test_success_diagnostics_both_arches_stay_outside_twenty_pairs (test_r3_capture.CaptureTests.test_success_diagnostics_both_arches_stay_outside_twenty_pairs) ... ok
+2026-12-08T15:37:10.4853754Z test_opt_in_permissions_and_all_existing_modes_preserved (test_r3_capture.WorkflowTests.test_opt_in_permissions_and_all_existing_modes_preserved) ... ok
+2026-12-08T15:37:10.5013388Z test_current_pair_passes_stale_and_mixed_attempts_still_refused (test_rust_artifacts.PayloadAttemptBinding.test_current_pair_passes_stale_and_mixed_attempts_still_refused) ... ok
+2026-12-08T15:37:10.5032315Z test_attempt_names_avoid_collisions_and_isolate_reusable_modes (test_rust_artifacts.WorkflowCustody.test_attempt_names_avoid_collisions_and_isolate_reusable_modes) ... ok
+2026-12-08T15:37:10.5034217Z test_every_upload_and_download_is_current_attempt_only (test_rust_artifacts.WorkflowCustody.test_every_upload_and_download_is_current_attempt_only) ... ok
+2026-12-08T15:37:10.5036475Z test_exact_source_and_independent_runner_dag (test_rust_parallel.ParallelQualification.test_exact_source_and_independent_runner_dag) ... ok
+2026-12-08T15:37:10.5038636Z test_factory_entrypoint_once_and_core_coverage_retained (test_rust_parallel.ParallelQualification.test_factory_entrypoint_once_and_core_coverage_retained) ... ok
+2026-12-08T15:37:10.5047625Z test_memory_locks_are_fetched_on_the_capture_runner (test_rust_parallel.ParallelQualification.test_memory_locks_are_fetched_on_the_capture_runner) ... ok
+2026-12-08T15:37:10.5999478Z test_required_aggregate_executes_and_rejects_every_non_success (test_rust_parallel.ParallelQualification.test_required_aggregate_executes_and_rejects_every_non_success) ... ok
+2026-12-08T15:37:10.6003550Z Bundle rust-cargo-fixture unavailable: fixture unavailable; upstream fallback
+2026-12-08T15:37:10.6003897Z Bundle rust-cargo-fixture unavailable: fixture unavailable; upstream fallback
+2026-12-08T15:37:10.6004888Z test_shared_rust_bundle_restoration_is_fail_closed (test_rust_parallel.ParallelQualification.test_shared_rust_bundle_restoration_is_fail_closed) ... ok
+2026-12-08T15:37:10.6007510Z test_shared_union_closure_and_single_capture_preserve_bundle_modes (test_rust_parallel.ParallelQualification.test_shared_union_closure_and_single_capture_preserve_bundle_modes) ... ok
+2026-12-08T15:37:10.7087456Z test_bad_objects_and_shallow_history_fail_closed (test_rust_source.HostedMemoryGeneration.test_bad_objects_and_shallow_history_fail_closed) ... ok
+2026-12-08T15:37:10.8539979Z test_boundary_push_and_merge_group_require_hosted_memory (test_rust_source.HostedMemoryGeneration.test_boundary_push_and_merge_group_require_hosted_memory) ... ok
+2026-12-08T15:37:11.1811942Z test_every_deleted_or_nonregular_modern_input_fails_closed (test_rust_source.HostedMemoryGeneration.test_every_deleted_or_nonregular_modern_input_fails_closed) ... ok
+2026-12-08T15:37:11.3203267Z test_intermediate_memory_head_stays_exact_and_runs_only_memory (test_rust_source.HostedMemoryGeneration.test_intermediate_memory_head_stays_exact_and_runs_only_memory) ... ok
+2026-12-08T15:37:11.3808623Z test_workflow_gates_only_three_hosted_commands_and_preserves_memory (test_rust_source.HostedMemoryGeneration.test_workflow_gates_only_three_hosted_commands_and_preserves_memory) ... ok
+2026-12-08T15:37:11.4429744Z test_workflow_reporting_fails_closed_and_labels_old_sources (test_rust_source.HostedMemoryGeneration.test_workflow_reporting_fails_closed_and_labels_old_sources) ... ok
+2026-12-08T15:37:11.7824440Z test_every_deleted_input_refuses_not_skips (test_rust_source.MemoryGeneration.test_every_deleted_input_refuses_not_skips) ... ok
+2026-12-08T15:37:11.8318168Z test_missing_boundary_refuses (test_rust_source.MemoryGeneration.test_missing_boundary_refuses) ... ok
+2026-12-08T15:37:11.9349842Z test_new_head_push_and_merge_group_require_gate (test_rust_source.MemoryGeneration.test_new_head_push_and_merge_group_require_gate) ... ok
+2026-12-08T15:37:12.0429094Z test_old_selected_head_not_qualified_even_when_merge_has_checker (test_rust_source.MemoryGeneration.test_old_selected_head_not_qualified_even_when_merge_has_checker) ... ok
+2026-12-08T15:37:12.1236060Z test_symlink_input_and_shallow_history_refuse (test_rust_source.MemoryGeneration.test_symlink_input_and_shallow_history_refuse) ... ok
+2026-12-08T15:37:12.1708196Z test_workflow_execution_and_upload_have_same_generation_gate (test_rust_source.MemoryGeneration.test_workflow_execution_and_upload_have_same_generation_gate) ... ok
+2026-12-08T15:37:12.3886109Z test_every_missing_input_refuses_instead_of_skipping (test_rust_source.PrivateFoundationGeneration.test_every_missing_input_refuses_instead_of_skipping) ... ok
+2026-12-08T15:37:12.5096166Z test_old_exact_head_is_not_relabelled_from_a_new_merge_tree (test_rust_source.PrivateFoundationGeneration.test_old_exact_head_is_not_relabelled_from_a_new_merge_tree) ... ok
+2026-12-08T15:37:12.5917906Z test_symlinks_shallow_history_and_unknown_boundary_refuse (test_rust_source.PrivateFoundationGeneration.test_symlinks_shallow_history_and_unknown_boundary_refuse) ... ok
+2026-12-08T15:37:12.6456366Z test_workflow_execution_upload_and_reporting_fail_closed (test_rust_source.PrivateFoundationGeneration.test_workflow_execution_upload_and_reporting_fail_closed) ... ok
+2026-12-08T15:37:12.6991219Z test_bad_selected_or_boundary_objects_fail_closed (test_rust_source.ProfileGeneration.test_bad_selected_or_boundary_objects_fail_closed) ... ok
+2026-12-08T15:37:12.8131067Z test_every_modern_missing_input_refuses_instead_of_skipping (test_rust_source.ProfileGeneration.test_every_modern_missing_input_refuses_instead_of_skipping) ... ok
+2026-12-08T15:37:12.8940314Z test_legacy_merge_integration_retains_actual_merge_identity_and_profile (test_rust_source.ProfileGeneration.test_legacy_merge_integration_retains_actual_merge_identity_and_profile) ... ok
+2026-12-08T15:37:13.0055203Z test_modern_exact_and_push_merge_group_require_profile (test_rust_source.ProfileGeneration.test_modern_exact_and_push_merge_group_require_profile) ... ok
+2026-12-08T15:37:13.0850892Z test_nonregular_modern_inputs_refuse (test_rust_source.ProfileGeneration.test_nonregular_modern_inputs_refuse) ... ok
+2026-12-08T15:37:13.1820062Z test_pre_feature_exact_head_stays_exact_and_is_not_profile_qualified (test_rust_source.ProfileGeneration.test_pre_feature_exact_head_stays_exact_and_is_not_profile_qualified) ... ok
+2026-12-08T15:37:13.2500922Z test_shallow_history_cannot_classify_feature_as_absent (test_rust_source.ProfileGeneration.test_shallow_history_cannot_classify_feature_as_absent) ... ok
+2026-12-08T15:37:13.3223771Z test_default_boundary_is_pr206_closure (test_rust_source.R3Generation.test_default_boundary_is_pr206_closure) ... ok
+2026-12-08T15:37:13.5604840Z test_every_modern_deletion_refuses (test_rust_source.R3Generation.test_every_modern_deletion_refuses) ... ok
+2026-12-08T15:37:14.0042863Z test_every_modern_nonregular_input_refuses (test_rust_source.R3Generation.test_every_modern_nonregular_input_refuses) ... ok
+2026-12-08T15:37:14.1319991Z test_legacy_merge_integration_classifies_actual_merge (test_rust_source.R3Generation.test_legacy_merge_integration_classifies_actual_merge) ... ok
+2026-12-08T15:37:14.3099626Z test_modern_exact_push_and_merge_group_true (test_rust_source.R3Generation.test_modern_exact_push_and_merge_group_true) ... ok
+2026-12-08T15:37:14.4144990Z test_old_exact_source_false_even_with_all_files_present (test_rust_source.R3Generation.test_old_exact_source_false_even_with_all_files_present) ... ok
+2026-12-08T15:37:14.5226475Z test_profile_only_generation_precedes_r3 (test_rust_source.R3Generation.test_profile_only_generation_precedes_r3) ... ok
+2026-12-08T15:37:14.6275530Z test_shallow_history_with_available_boundary_hits_shallow_guard (test_rust_source.R3Generation.test_shallow_history_with_available_boundary_hits_shallow_guard) ... ok
+2026-12-08T15:37:14.7081876Z test_unknown_or_malformed_objects_fail_closed (test_rust_source.R3Generation.test_unknown_or_malformed_objects_fail_closed) ... ok
+2026-12-08T15:37:14.7973451Z test_bad_objects_and_shallow_history_fail_closed (test_rust_source.RetainedRestoreGeneration.test_bad_objects_and_shallow_history_fail_closed) ... ok
+2026-12-08T15:37:14.9592571Z test_boundary_descendant_exact_head_push_and_merge_group_require_proof (test_rust_source.RetainedRestoreGeneration.test_boundary_descendant_exact_head_push_and_merge_group_require_proof) ... ok
+2026-12-08T15:37:15.0169984Z test_boundary_is_final_pr444_native_proof (test_rust_source.RetainedRestoreGeneration.test_boundary_is_final_pr444_native_proof) ... ok
+2026-12-08T15:37:15.3975233Z test_every_modern_deleted_or_nonregular_input_fails_not_skips (test_rust_source.RetainedRestoreGeneration.test_every_modern_deleted_or_nonregular_input_fails_not_skips) ... ok
+2026-12-08T15:37:15.5192038Z test_old_exact_source_stays_unqualified_even_with_files_and_new_merge (test_rust_source.RetainedRestoreGeneration.test_old_exact_source_stays_unqualified_even_with_files_and_new_merge) ... ok
+2026-12-08T15:37:15.5905132Z test_workflow_gate_and_report_fail_closed_preserve_four_test_assertion (test_rust_source.RetainedRestoreGeneration.test_workflow_gate_and_report_fail_closed_preserve_four_test_assertion) ... ok
+2026-12-08T15:37:15.6652423Z test_current_transform_bearing_head_stays_exact (test_rust_source.SourceSelection.test_current_transform_bearing_head_stays_exact) ... ok
+2026-12-08T15:37:15.7219549Z test_legacy_head_without_transform_uses_bound_merge_integration_only (test_rust_source.SourceSelection.test_legacy_head_without_transform_uses_bound_merge_integration_only) ... ok
+2026-12-08T15:37:15.7934414Z test_modern_deletion_does_not_opt_into_legacy_fallback (test_rust_source.SourceSelection.test_modern_deletion_does_not_opt_into_legacy_fallback) ... ok
+2026-12-08T15:37:15.8576999Z test_push_and_merge_group_use_exact_event_sha (test_rust_source.SourceSelection.test_push_and_merge_group_use_exact_event_sha) ... ok
+2026-12-08T15:37:15.9183401Z test_selected_source_must_contain_contract (test_rust_source.SourceSelection.test_selected_source_must_contain_contract) ... ok
+2026-12-08T15:37:15.9883935Z test_unavailable_objects_and_malformed_sha_fail_closed (test_rust_source.SourceSelection.test_unavailable_objects_and_malformed_sha_fail_closed) ... ok
+2026-12-08T15:37:16.0430151Z test_unknown_contract_is_not_a_negative_ancestry_result (test_rust_source.SourceSelection.test_unknown_contract_is_not_a_negative_ancestry_result) ... ok
+2026-12-08T15:37:16.1022521Z test_wrong_merge_parent_is_refused (test_rust_source.SourceSelection.test_wrong_merge_parent_is_refused) ... ok
+2026-12-08T15:37:16.1026045Z test_all_producers_and_aggregate_share_selection_and_native_is_required (test_rust_source.WorkflowBinding.test_all_producers_and_aggregate_share_selection_and_native_is_required) ... ok
+2026-12-08T15:37:16.1027115Z test_profile_flag_binds_only_profile_step_and_failure_artifact (test_rust_source.WorkflowBinding.test_profile_flag_binds_only_profile_step_and_failure_artifact) ... ok
+2026-12-08T15:37:16.1029119Z test_r3_flag_gates_only_actual_r3_steps_and_every_job_reports (test_rust_source.WorkflowBinding.test_r3_flag_gates_only_actual_r3_steps_and_every_job_reports) ... ok
+2026-12-08T15:37:16.1143736Z test_r3_reporting_shell_fails_closed_on_missing_or_invalid_output (test_rust_source.WorkflowBinding.test_r3_reporting_shell_fails_closed_on_missing_or_invalid_output) ... ok
+2026-12-08T15:37:16.1144675Z test_app_swift_and_boundary_inputs_build (test_softmax_mac_paths.MacPathsTests.test_app_swift_and_boundary_inputs_build) ... ok
+2026-12-08T15:37:16.1145566Z test_common_wire_dependencies_select_mac_without_broad_mock_prefix (test_softmax_mac_paths.MacPathsTests.test_common_wire_dependencies_select_mac_without_broad_mock_prefix) ... ok
+2026-12-08T15:37:16.1146473Z test_empty_docs_and_prefix_lookalikes_skip (test_softmax_mac_paths.MacPathsTests.test_empty_docs_and_prefix_lookalikes_skip) ... ok
+2026-12-08T15:37:16.1372042Z test_gate_shell_fails_closed_and_accepts_only_legitimate_skip (test_softmax_mac_paths.MacPathsTests.test_gate_shell_fails_closed_and_accepts_only_legitimate_skip) ... ok
+2026-12-08T15:37:16.1372546Z test_mixed_changes_and_unusual_names (test_softmax_mac_paths.MacPathsTests.test_mixed_changes_and_unusual_names) ... ok
+2026-12-08T15:37:16.1661483Z test_real_git_rename_out_of_app_and_deleted_boundary_still_build (test_softmax_mac_paths.MacPathsTests.test_real_git_rename_out_of_app_and_deleted_boundary_still_build) ... ok
+2026-12-08T15:37:16.1662381Z test_rust_implementation_only_skips_native_build (test_softmax_mac_paths.MacPathsTests.test_rust_implementation_only_skips_native_build) ... ok
+2026-12-08T15:37:16.2004087Z test_ui_app_selector_skips_only_non_ffi_runtime_workspace_inputs (test_softmax_mac_paths.MacPathsTests.test_ui_app_selector_skips_only_non_ffi_runtime_workspace_inputs) ... ok
+2026-12-08T15:37:16.2005259Z test_workflow_runs_on_main_and_merge_group_without_path_filter (test_softmax_mac_paths.MacPathsTests.test_workflow_runs_on_main_and_merge_group_without_path_filter) ... ok
+2026-12-08T15:37:16.2006838Z test_workflows_use_blacksmith_12vcpu_macos_27_and_ui_app_gates (test_softmax_mac_paths.MacPathsTests.test_workflows_use_blacksmith_12vcpu_macos_27_and_ui_app_gates) ... ok
+2026-12-08T15:37:16.2007522Z test_xcframework_selector_matches_only_ffi_boundary_inputs (test_softmax_mac_paths.MacPathsTests.test_xcframework_selector_matches_only_ffi_boundary_inputs) ... ok
+2026-12-08T15:37:18.2219187Z test_commit_fallback_accepts_push_but_never_pull_request_head_sha (test_softmax_mac_tree_hash.ReuseVerificationTests.test_commit_fallback_accepts_push_but_never_pull_request_head_sha) ... ok
+2026-12-08T15:37:18.2725426Z test_missing_token_or_network_failure_fails_closed_via_cli (test_softmax_mac_tree_hash.ReuseVerificationTests.test_missing_token_or_network_failure_fails_closed_via_cli) ... ok
+2026-12-08T15:37:20.3054295Z test_rejects_expired_self_run_missing_steps_oversized_and_scheme_downgrade (test_softmax_mac_tree_hash.ReuseVerificationTests.test_rejects_expired_self_run_missing_steps_oversized_and_scheme_downgrade) ... [softmax-mac-reuse] skipping artifact from run 1001: run 1001 macos missing successful step 'Build and test app (unit bundles)'
+2026-12-08T15:37:21.3045397Z [softmax-mac-reuse] skipping artifact from run 1001: run 1001 macos missing successful step 'Record verified Softmax Mac input tree'
+2026-12-08T15:37:21.7950184Z ok
+2026-12-08T15:37:22.8228698Z test_rejects_fork_pr_skipped_macos_cancelled_run_and_forged_payload (test_softmax_mac_tree_hash.ReuseVerificationTests.test_rejects_fork_pr_skipped_macos_cancelled_run_and_forged_payload) ... [softmax-mac-reuse] skipping artifact from run 1001: run 1001 repo mismatch base='softmax-universe/coglet' head='attacker/coglet'
+2026-12-08T15:37:23.8246225Z [softmax-mac-reuse] skipping artifact from run 1001: run 1001 status=completed conclusion=cancelled
+2026-12-08T15:37:24.8283206Z [softmax-mac-reuse] skipping artifact from run 1001: run 1001 macos job status=completed conclusion=skipped
+2026-12-08T15:37:25.8317667Z [softmax-mac-reuse] skipping artifact from run 1001: run 1001 workflow path='.github/workflows/other.yml'
+2026-12-08T15:37:26.8328311Z [softmax-mac-reuse] rejecting artifact 9001: attestation tree_hash mismatch
+2026-12-08T15:37:27.8476457Z [softmax-mac-reuse] rejecting artifact 9001: attestation run_id '7777' != 1001
+2026-12-08T15:37:28.3489948Z ok
+2026-12-08T15:37:28.3753434Z test_ui_app_requirement_prevents_runtime_only_bypass_while_allowing_runtime_only_reuse (test_softmax_mac_tree_hash.ReuseVerificationTests.test_ui_app_requirement_prevents_runtime_only_bypass_while_allowing_runtime_only_reuse) ... [softmax-mac-reuse] skipping artifact from run 1001: run 1001 macos missing successful step 'Build and test app (unit bundles)'
+2026-12-08T15:37:28.3867283Z [softmax-mac-reuse] skipping artifact from run 1001: run 1001 macos-snapshots job status=completed conclusion=skipped
+2026-12-08T15:37:29.8914043Z [softmax-mac-reuse] skipping artifact from run 1001: run 1001 macos missing successful step 'RuntimeHostTests + HelperCrashRecoveryTests (cogletd helper socket, speech echo, guest trap, SIGKILL)'
+2026-12-08T15:37:30.8936240Z [softmax-mac-reuse] skipping artifact from run 1001: run 1001 macos-snapshots job status=completed conclusion=failure
+2026-12-08T15:37:31.8960414Z [softmax-mac-reuse] skipping artifact from run 1001: run 1001 macos-snapshots missing successful step 'Build and test app (UI smoke)'
+2026-12-08T15:37:32.8854520Z ok
+2026-12-08T15:37:33.9146571Z test_valid_pr_attestation_reuses_and_strips_auth_on_blob_redirect (test_softmax_mac_tree_hash.ReuseVerificationTests.test_valid_pr_attestation_reuses_and_strips_auth_on_blob_redirect) ... ok
+2026-12-08T15:37:33.9400860Z test_xcframework_requirement_enforced (test_softmax_mac_tree_hash.ReuseVerificationTests.test_xcframework_requirement_enforced) ... [softmax-mac-reuse] skipping artifact from run 1001: run 1001 macos skipped required xcframework step
+2026-12-08T15:37:34.9459151Z ok
+2026-12-08T15:37:34.9704089Z test_empty_mac_tree_fails_closed (test_softmax_mac_tree_hash.TreeHashDeterminismTests.test_empty_mac_tree_fails_closed) ... ok
+2026-12-08T15:37:34.9828806Z test_every_softmax_mac_path_is_a_tree_input (test_softmax_mac_tree_hash.TreeHashDeterminismTests.test_every_softmax_mac_path_is_a_tree_input) ... ok
+2026-12-08T15:37:35.0051940Z test_real_checkout_computes_nonempty_hash (test_softmax_mac_tree_hash.TreeHashDeterminismTests.test_real_checkout_computes_nonempty_hash) ... ok
+2026-12-08T15:37:35.0542283Z test_unrelated_commits_preserve_hash_while_mac_edits_and_modes_change_it (test_softmax_mac_tree_hash.TreeHashDeterminismTests.test_unrelated_commits_preserve_hash_while_mac_edits_and_modes_change_it) ... ok
+2026-12-08T15:37:35.0542701Z 
+2026-12-08T15:37:35.0542795Z ----------------------------------------------------------------------
+2026-12-08T15:37:35.0542985Z Ran 170 tests in 56.455s
+2026-12-08T15:37:35.0543066Z 
+2026-12-08T15:37:35.0543110Z OK
+2026-12-08T15:37:35.0719408Z ##[end-action id=__self.__run;outcome=success;conclusion=success;duration_ms=56587]
+2026-12-08T15:37:35.0725183Z ##[start-action display=Restore durable dependencies before registry access;id=__self.__run_2]
+2026-12-08T15:37:35.0740743Z ##[group]Run required=()
+2026-12-08T15:37:35.0740919Z [36;1mrequired=()[0m
+2026-12-08T15:37:35.0741047Z [36;1mif [[ "$BUNDLE_MODE" == proof ]]; then[0m
+2026-12-08T15:37:35.0741208Z [36;1m  required=(--required)[0m
+2026-12-08T15:37:35.0741418Z [36;1m  # Hosted runners are fresh. Explicitly discard their preinstalled/cache[0m
+2026-12-08T15:37:35.0741679Z [36;1m  # copy of the exact pinned toolchain so restore is the only proof source.[0m
+2026-12-08T15:37:35.0742030Z [36;1m  channel=$(python3 -c 'import tomllib; print(tomllib.load(open("rust-toolchain.toml", "rb"))["toolchain"]["channel"])')[0m
+2026-12-08T15:37:35.0742414Z [36;1m  rm -rf "$HOME/.cargo/registry" "$HOME/.cargo/git" "$HOME/.rustup/toolchains/$channel-x86_64-unknown-linux-gnu"[0m
+2026-12-08T15:37:35.0742659Z [36;1mfi[0m
+2026-12-08T15:37:35.0742892Z [36;1mpython3 scripts/ci/dependency_bundle.py restore --job "$BUNDLE_JOB" --release "$BUNDLE_RELEASE" "${required[@]}"[0m
+2026-12-08T15:37:35.0752918Z shell: /usr/bin/bash --noprofile --norc -e -o pipefail {0}
+2026-12-08T15:37:35.0753110Z env:
+2026-12-08T15:37:35.0753224Z   BLACKSMITH_RUNNER_MESSAGE_WAIT_MS: 690
+2026-12-08T15:37:35.0753373Z   BLACKSMITH_RUNNER_ACQUIRE_JOB_MS: 563
+2026-12-08T15:37:35.0753528Z   GITHUB_REPO_NAME: softmax-universe/coglet
+2026-12-08T15:37:35.0754896Z   GH_TOKEN: ***
+2026-12-08T15:37:35.0755018Z   BUNDLE_JOB: rust
+2026-12-08T15:37:35.0755134Z   BUNDLE_MODE: normal
+2026-12-08T15:37:35.0755279Z   BUNDLE_RELEASE: auto
+2026-12-08T15:37:35.0755393Z ##[endgroup]
+2026-12-08T15:37:35.4214508Z release not found
+2026-12-08T15:37:35.4529771Z Bundle rust-cargo-d2a58e5ed330016579c4a39e0bfa2b80d2dfce033972a2104d2dc94c5b984b44 unavailable: Command '['gh', 'release', 'download', 'dependency-mirror-v2-rust-cargo-d2a58e5ed330016579c4a39e0bfa2b80d2dfce033972a2104d2dc94c5b984b44', '--repo', 'softmax-universe/coglet', '--pattern', 'rust-cargo-d2a58e5ed330016579c4a39e0bfa2b80d2dfce033972a2104d2dc94c5b984b44.json', '--dir', '/tmp/dependency-download-ghbwnjrp']' returned non-zero exit status 1.; upstream fallback
+2026-12-08T15:37:36.3079876Z no assets match the file pattern
+2026-12-08T15:37:36.3185173Z Bundle rust-cargo-d2a58e5ed330016579c4a39e0bfa2b80d2dfce033972a2104d2dc94c5b984b44 unavailable: Command '['gh', 'release', 'download', 'dependency-mirror-v1', '--repo', 'softmax-universe/coglet', '--pattern', 'rust-cargo-d2a58e5ed330016579c4a39e0bfa2b80d2dfce033972a2104d2dc94c5b984b44.json', '--dir', '/tmp/dependency-download-zun1yzuu']' returned non-zero exit status 1.; upstream fallback
+2026-12-08T15:37:36.5775487Z release not found
+2026-12-08T15:37:36.5976148Z Bundle rust-rustup-11722de45402293f44e0f16974be03cf9f0c83e702a6bf1ff6c2b4ad46be067b unavailable: Command '['gh', 'release', 'download', 'dependency-mirror-v2-rust-rustup-11722de45402293f44e0f16974be03cf9f0c83e702a6bf1ff6c2b4ad46be067b', '--repo', 'softmax-universe/coglet', '--pattern', 'rust-rustup-11722de45402293f44e0f16974be03cf9f0c83e702a6bf1ff6c2b4ad46be067b.json', '--dir', '/tmp/dependency-download-sq4eg577']' returned non-zero exit status 1.; upstream fallback
+2026-12-08T15:37:37.5529923Z no assets match the file pattern
+2026-12-08T15:37:37.5631202Z Bundle rust-rustup-11722de45402293f44e0f16974be03cf9f0c83e702a6bf1ff6c2b4ad46be067b unavailable: Command '['gh', 'release', 'download', 'dependency-mirror-v1', '--repo', 'softmax-universe/coglet', '--pattern', 'rust-rustup-11722de45402293f44e0f16974be03cf9f0c83e702a6bf1ff6c2b4ad46be067b.json', '--dir', '/tmp/dependency-download-6_l0_dha']' returned non-zero exit status 1.; upstream fallback
+2026-12-08T15:37:37.5748748Z info: syncing channel updates for 1.100.0-x86_64-unknown-linux-gnu
+2026-12-08T15:37:37.6192565Z info: latest update on 2026-11-12 for version 1.100.0 (0ef1bc386 2026-11-09)
+2026-12-08T15:37:37.6193014Z info: downloading 6 components
+2026-12-08T15:37:44.5359317Z 
+2026-12-08T15:37:44.5400601Z   1.100.0-x86_64-unknown-linux-gnu installed - rustc 1.100.0 (0ef1bc386 2026-11-09)
+2026-12-08T15:37:44.5400818Z 
+2026-12-08T15:37:44.8378002Z release not found
+2026-12-08T15:37:44.8426765Z Bundle rust-python-a81137e3cd8d9c1f916eb49781f278421440ff263fb31354ab53c4bfe132cccf unavailable: Command '['gh', 'release', 'download', 'dependency-mirror-v2-rust-python-a81137e3cd8d9c1f916eb49781f278421440ff263fb31354ab53c4bfe132cccf', '--repo', 'softmax-universe/coglet', '--pattern', 'rust-python-a81137e3cd8d9c1f916eb49781f278421440ff263fb31354ab53c4bfe132cccf.json', '--dir', '/tmp/dependency-download-npvsr84n']' returned non-zero exit status 1.; upstream fallback
+2026-12-08T15:37:45.7303063Z no assets match the file pattern
+2026-12-08T15:37:45.7580853Z Bundle rust-python-a81137e3cd8d9c1f916eb49781f278421440ff263fb31354ab53c4bfe132cccf unavailable: Command '['gh', 'release', 'download', 'dependency-mirror-v1', '--repo', 'softmax-universe/coglet', '--pattern', 'rust-python-a81137e3cd8d9c1f916eb49781f278421440ff263fb31354ab53c4bfe132cccf.json', '--dir', '/tmp/dependency-download-v9wkm8fl']' returned non-zero exit status 1.; upstream fallback
+2026-12-08T15:37:45.7640853Z ##[end-action id=__self.__run_2;outcome=success;conclusion=success;duration_ms=10691]
+2026-12-08T15:37:45.7642800Z ##[start-action display=Deny registry access on proof runners;id=__self.__run_3]
+2026-12-08T15:37:45.7655133Z ##[end-action id=__self.__run_3;outcome=skipped;conclusion=skipped;duration_ms=0]
+2026-12-08T15:37:45.7676159Z ##[group]Run rustup show active-toolchain
+2026-12-08T15:37:45.7676341Z [36;1mrustup show active-toolchain[0m
+2026-12-08T15:37:45.7676501Z [36;1mrustup target add wasm32-unknown-unknown[0m
+2026-12-08T15:37:45.7685819Z shell: /usr/bin/bash -e {0}
+2026-12-08T15:37:45.7685945Z env:
+2026-12-08T15:37:45.7686056Z   BLACKSMITH_RUNNER_MESSAGE_WAIT_MS: 690
+2026-12-08T15:37:45.7686201Z   BLACKSMITH_RUNNER_ACQUIRE_JOB_MS: 563
+2026-12-08T15:37:45.7686346Z   GITHUB_REPO_NAME: softmax-universe/coglet
+2026-12-08T15:37:45.7686512Z   RUSTUP_TOOLCHAIN: 1.100.0-x86_64-unknown-linux-gnu
+2026-12-08T15:37:45.7686697Z   PIP_FIND_LINKS: /home/runner/.cache/coglet-wheels
+2026-12-08T15:37:45.7686861Z   UV_FIND_LINKS: /home/runner/.cache/coglet-wheels
+2026-12-08T15:37:45.7687010Z ##[endgroup]
+2026-12-08T15:37:45.7734040Z 1.100.0-x86_64-unknown-linux-gnu (overridden by environment variable RUSTUP_TOOLCHAIN)
+2026-12-08T15:37:45.7962892Z info: downloading component rust-std
+2026-12-08T15:37:46.9754100Z ##[group]Run if ! command -v mold >/dev/null 2>&1; then
+2026-12-08T15:37:46.9754345Z [36;1mif ! command -v mold >/dev/null 2>&1; then[0m
+2026-12-08T15:37:46.9754558Z [36;1m  sudo apt-get update -qq && sudo apt-get install -y -qq mold || true[0m
+2026-12-08T15:37:46.9754752Z [36;1mfi[0m
+2026-12-08T15:37:46.9754871Z [36;1mif command -v mold >/dev/null 2>&1; then[0m
+2026-12-08T15:37:46.9755123Z [36;1m  echo "CARGO_TARGET_X86_64_UNKNOWN_LINUX_GNU_RUSTFLAGS=-C link-arg=-fuse-ld=mold" >>"$GITHUB_ENV"[0m
+2026-12-08T15:37:46.9755355Z [36;1mfi[0m
+2026-12-08T15:37:46.9763900Z shell: /usr/bin/bash -e {0}
+2026-12-08T15:37:46.9764025Z env:
+2026-12-08T15:37:46.9764136Z   BLACKSMITH_RUNNER_MESSAGE_WAIT_MS: 690
+2026-12-08T15:37:46.9764283Z   BLACKSMITH_RUNNER_ACQUIRE_JOB_MS: 563
+2026-12-08T15:37:46.9764434Z   GITHUB_REPO_NAME: softmax-universe/coglet
+2026-12-08T15:37:46.9764601Z   RUSTUP_TOOLCHAIN: 1.100.0-x86_64-unknown-linux-gnu
+2026-12-08T15:37:46.9764796Z   PIP_FIND_LINKS: /home/runner/.cache/coglet-wheels
+2026-12-08T15:37:46.9764965Z   UV_FIND_LINKS: /home/runner/.cache/coglet-wheels
+2026-12-08T15:37:46.9765114Z ##[endgroup]
+2026-12-08T15:39:03.4274376Z Selecting previously unselected package mold.
+2026-12-08T15:39:03.4338472Z (Reading database ... 
+2026-12-08T15:39:03.4338796Z (Reading database ... 5%
+2026-12-08T15:39:03.4339022Z (Reading database ... 10%
+2026-12-08T15:39:03.4339208Z (Reading database ... 15%
+2026-12-08T15:39:03.4339345Z (Reading database ... 20%
+2026-12-08T15:39:03.4339477Z (Reading database ... 25%
+2026-12-08T15:39:03.4339608Z (Reading database ... 30%
+2026-12-08T15:39:03.4339730Z (Reading database ... 35%
+2026-12-08T15:39:03.4339914Z (Reading database ... 40%
+2026-12-08T15:39:03.4340141Z (Reading database ... 45%
+2026-12-08T15:39:03.4340264Z (Reading database ... 50%
+2026-12-08T15:39:03.4389741Z (Reading database ... 55%
+2026-12-08T15:39:03.4514055Z (Reading database ... 60%
+2026-12-08T15:39:03.4595759Z (Reading database ... 65%
+2026-12-08T15:39:03.4710477Z (Reading database ... 70%
+2026-12-08T15:39:03.4788957Z (Reading database ... 75%
+2026-12-08T15:39:03.4985848Z (Reading database ... 80%
+2026-12-08T15:39:03.5067116Z (Reading database ... 85%
+2026-12-08T15:39:03.5119138Z (Reading database ... 90%
+2026-12-08T15:39:03.5361746Z (Reading database ... 95%
+2026-12-08T15:39:03.5361959Z (Reading database ... 100%
+2026-12-08T15:39:03.5362162Z (Reading database ... 207973 files and directories currently installed.)
+2026-12-08T15:39:03.5399054Z Preparing to unpack .../mold_2.30.0+dfsg-1build1_amd64.deb ...
+2026-12-08T15:39:03.5422926Z Unpacking mold (2.30.0+dfsg-1build1) ...
+2026-12-08T15:39:03.6032533Z Setting up mold (2.30.0+dfsg-1build1) ...
+2026-12-08T15:39:03.6042446Z Processing triggers for man-db (2.12.0-4build2) ...
+2026-12-08T15:39:03.6052864Z Not building database; man-db/auto-update is not 'true'.
+2026-12-08T15:39:03.8723668Z 
+2026-12-08T15:39:03.8724176Z No services need to be restarted.
+2026-12-08T15:39:03.8724348Z 
+2026-12-08T15:39:03.8724407Z No containers need to be restarted.
+2026-12-08T15:39:03.8724509Z 
+2026-12-08T15:39:03.8724581Z No user sessions are running outdated binaries.
+2026-12-08T15:39:03.8724696Z 
+2026-12-08T15:39:03.8724832Z No VM guests are running outdated hypervisor (qemu) binaries on this host.
+2026-12-08T15:39:03.9018226Z ##[group]Run Swatinem/rust-cache@v2
+2026-12-08T15:39:03.9018382Z with:
+2026-12-08T15:39:03.9018489Z   key: rust-core
+2026-12-08T15:39:03.9018600Z   prefix-key: v0-rust
+2026-12-08T15:39:03.9018719Z   add-job-id-key: true
+2026-12-08T15:39:03.9018846Z   add-rust-environment-hash-key: true
+2026-12-08T15:39:03.9018989Z   cache-targets: true
+2026-12-08T15:39:03.9019115Z   cache-all-crates: false
+2026-12-08T15:39:03.9019258Z   cache-workspace-crates: false
+2026-12-08T15:39:03.9019391Z   save-if: true
+2026-12-08T15:39:03.9019506Z   cache-provider: github
+2026-12-08T15:39:03.9019623Z   cache-bin: true
+2026-12-08T15:39:03.9019731Z   lookup-only: false
+2026-12-08T15:39:03.9019846Z   cmd-format: {0}
+2026-12-08T15:39:03.9020005Z env:
+2026-12-08T15:39:03.9020120Z   BLACKSMITH_RUNNER_MESSAGE_WAIT_MS: 690
+2026-12-08T15:39:03.9020274Z   BLACKSMITH_RUNNER_ACQUIRE_JOB_MS: 563
+2026-12-08T15:39:03.9020428Z   GITHUB_REPO_NAME: softmax-universe/coglet
+2026-12-08T15:39:03.9020637Z   RUSTUP_TOOLCHAIN: 1.100.0-x86_64-unknown-linux-gnu
+2026-12-08T15:39:03.9020823Z   PIP_FIND_LINKS: /home/runner/.cache/coglet-wheels
+2026-12-08T15:39:03.9020999Z   UV_FIND_LINKS: /home/runner/.cache/coglet-wheels
+2026-12-08T15:39:03.9021243Z   CARGO_TARGET_X86_64_UNKNOWN_LINUX_GNU_RUSTFLAGS: -C link-arg=-fuse-ld=mold
+2026-12-08T15:39:03.9021443Z ##[endgroup]
+2026-12-08T15:39:04.2029826Z ##[group]Cache Configuration
+2026-12-08T15:39:04.2030128Z Cache Provider:
+2026-12-08T15:39:04.2030242Z     github
+2026-12-08T15:39:04.2030350Z Workspaces:
+2026-12-08T15:39:04.2030466Z     /home/runner/_work/coglet/coglet
+2026-12-08T15:39:04.2030615Z Cache Paths:
+2026-12-08T15:39:04.2030735Z     /home/runner/.cargo/bin
+2026-12-08T15:39:04.2030872Z     /home/runner/.cargo/.crates.toml
+2026-12-08T15:39:04.2031018Z     /home/runner/.cargo/.crates2.json
+2026-12-08T15:39:04.2031167Z     /home/runner/.cargo/registry
+2026-12-08T15:39:04.2031306Z     /home/runner/.cargo/git
+2026-12-08T15:39:04.2031443Z     /home/runner/_work/coglet/coglet/target
+2026-12-08T15:39:04.2031629Z Restore Key:
+2026-12-08T15:39:04.2031771Z     v0-rust-rust-core-rust-core-Linux-x64-f9c78ccd
+2026-12-08T15:39:04.2031938Z Cache Key:
+2026-12-08T15:39:04.2032089Z     v0-rust-rust-core-rust-core-Linux-x64-f9c78ccd-7e5b24ae
+2026-12-08T15:39:04.2032274Z .. Prefix:
+2026-12-08T15:39:04.2032461Z   - v0-rust-rust-core-rust-core-Linux-x64
+2026-12-08T15:39:04.2032623Z .. Environment considered:
+2026-12-08T15:39:04.2032752Z   - Rust Versions:
+2026-12-08T15:39:04.2032938Z     - 1.100.0 x86_64-unknown-linux-gnu 0ef1bc386059596dada8fb65b50425aab2ea637a
+2026-12-08T15:39:04.2033201Z     - 1.97.1 x86_64-unknown-linux-gnu 8bab26f4f68e0e26f0bb7960be334d5b520ea452
+2026-12-08T15:39:04.2033399Z   - CARGO_INCREMENTAL
+2026-12-08T15:39:04.2033544Z   - CARGO_TARGET_X86_64_UNKNOWN_LINUX_GNU_RUSTFLAGS
+2026-12-08T15:39:04.2033704Z   - RUSTUP_TOOLCHAIN
+2026-12-08T15:39:04.2033824Z .. Lockfiles considered:
+2026-12-08T15:39:04.2033976Z   - /home/runner/_work/coglet/coglet/.cargo/config.toml
+2026-12-08T15:39:04.2034788Z   - /home/runner/_work/coglet/coglet/Cargo.lock
+2026-12-08T15:39:04.2034988Z   - /home/runner/_work/coglet/coglet/coglets/face/.cargo/config.toml
+2026-12-08T15:39:04.2035218Z   - /home/runner/_work/coglet/coglet/coglets/factory/host/Cargo.toml
+2026-12-08T15:39:04.2035460Z   - /home/runner/_work/coglet/coglet/coglets/fast-loop-work/.cargo/config.toml
+2026-12-08T15:39:04.2035703Z   - /home/runner/_work/coglet/coglet/coglets/fast-loop/Cargo.toml
+2026-12-08T15:39:04.2035925Z   - /home/runner/_work/coglet/coglet/crates/coglet-brane/Cargo.toml
+2026-12-08T15:39:04.2036143Z   - /home/runner/_work/coglet/coglet/crates/coglet-cli/Cargo.toml
+2026-12-08T15:39:04.2036360Z   - /home/runner/_work/coglet/coglet/crates/coglet-db/Cargo.toml
+2026-12-08T15:39:04.2036587Z   - /home/runner/_work/coglet/coglet/crates/coglet-engine-wamr/Cargo.toml
+2026-12-08T15:39:04.2036842Z   - /home/runner/_work/coglet/coglet/crates/coglet-engine-wasmtime/Cargo.toml
+2026-12-08T15:39:04.2037290Z   - /home/runner/_work/coglet/coglet/crates/coglet-engine/Cargo.toml
+2026-12-08T15:39:04.2037516Z   - /home/runner/_work/coglet/coglet/crates/coglet-fs/Cargo.toml
+2026-12-08T15:39:04.2037732Z   - /home/runner/_work/coglet/coglet/crates/coglet-gate/Cargo.toml
+2026-12-08T15:39:04.2037946Z   - /home/runner/_work/coglet/coglet/crates/coglet-hub/Cargo.toml
+2026-12-08T15:39:04.2038158Z   - /home/runner/_work/coglet/coglet/crates/coglet-llm/Cargo.toml
+2026-12-08T15:39:04.2038373Z   - /home/runner/_work/coglet/coglet/crates/coglet-mock/Cargo.toml
+2026-12-08T15:39:04.2038597Z   - /home/runner/_work/coglet/coglet/crates/coglet-optimizer/Cargo.toml
+2026-12-08T15:39:04.2038914Z   - /home/runner/_work/coglet/coglet/crates/coglet-proto/Cargo.toml
+2026-12-08T15:39:04.2039139Z   - /home/runner/_work/coglet/coglet/crates/coglet-runtime/Cargo.toml
+2026-12-08T15:39:04.2039358Z   - /home/runner/_work/coglet/coglet/crates/coglet-trace/Cargo.toml
+2026-12-08T15:39:04.2039585Z   - /home/runner/_work/coglet/coglet/crates/coglet-transform/Cargo.toml
+2026-12-08T15:39:04.2039812Z   - /home/runner/_work/coglet/coglet/crates/coglet-types/Cargo.toml
+2026-12-08T15:39:04.2040099Z   - /home/runner/_work/coglet/coglet/rust-toolchain.toml
+2026-12-08T15:39:04.2040301Z   - /home/runner/_work/coglet/coglet/sdk/fast-loop/Cargo.toml
+2026-12-08T15:39:04.2040508Z   - /home/runner/_work/coglet/coglet/sdk/guest-rust/Cargo.toml
+2026-12-08T15:39:04.2040721Z   - /home/runner/_work/coglet/coglet/sdk/guest-rust/macros/Cargo.toml
+2026-12-08T15:39:04.2040935Z   - /home/runner/_work/coglet/coglet/sdk/memory/Cargo.toml
+2026-12-08T15:39:04.2041138Z   - /home/runner/_work/coglet/coglet/sdk/surface-rust/Cargo.toml
+2026-12-08T15:39:04.2041378Z   - /home/runner/_work/coglet/coglet/spikes/cross-engine-hash/rust-toolchain.toml
+2026-12-08T15:39:04.2041715Z ##[endgroup]
+2026-12-08T15:39:04.2041786Z 
+2026-12-08T15:39:04.2041836Z ... Restoring cache ...
+2026-12-08T15:39:04.3553543Z Cache hit for: v0-rust-rust-core-rust-core-Linux-x64-f9c78ccd-7e5b24ae
+2026-12-08T15:39:05.2865828Z Received 822474312 of 822474312 (100.0%), 859.1 MBs/sec
+2026-12-08T15:39:05.2866791Z Cache Size: ~784 MB (822474312 B)
+2026-12-08T15:39:05.2898294Z [command]/usr/bin/tar -xf /home/runner/_work/_temp/cdfee5ab-4980-47ce-8a8b-1a8ce79294fc/cache.tzst -P -C /home/runner/_work/coglet/coglet --use-compress-program unzstd
+2026-12-08T15:39:07.3141868Z Cache restored successfully
+2026-12-08T15:39:07.3557753Z Restored from cache key "v0-rust-rust-core-rust-core-Linux-x64-f9c78ccd-7e5b24ae" full match: true.
+2026-12-08T15:39:07.3723882Z ##[group]Run cargo fmt --all -- --check
+2026-12-08T15:39:07.3724111Z [36;1mcargo fmt --all -- --check[0m
+2026-12-08T15:39:07.3733269Z shell: /usr/bin/bash -e {0}
+2026-12-08T15:39:07.3733408Z env:
+2026-12-08T15:39:07.3733537Z   BLACKSMITH_RUNNER_MESSAGE_WAIT_MS: 690
+2026-12-08T15:39:07.3733701Z   BLACKSMITH_RUNNER_ACQUIRE_JOB_MS: 563
+2026-12-08T15:39:07.3733884Z   GITHUB_REPO_NAME: softmax-universe/coglet
+2026-12-08T15:39:07.3734071Z   RUSTUP_TOOLCHAIN: 1.100.0-x86_64-unknown-linux-gnu
+2026-12-08T15:39:07.3734289Z   PIP_FIND_LINKS: /home/runner/.cache/coglet-wheels
+2026-12-08T15:39:07.3734639Z   UV_FIND_LINKS: /home/runner/.cache/coglet-wheels
+2026-12-08T15:39:07.3734868Z   CARGO_TARGET_X86_64_UNKNOWN_LINUX_GNU_RUSTFLAGS: -C link-arg=-fuse-ld=mold
+2026-12-08T15:39:07.3735087Z   CACHE_ON_FAILURE: false
+2026-12-08T15:39:07.3735218Z   CARGO_INCREMENTAL: 0
+2026-12-08T15:39:07.3735344Z ##[endgroup]
+2026-12-08T15:39:10.2227414Z ##[group]Run cargo clippy --workspace --all-targets --locked -- -D warnings
+2026-12-08T15:39:10.2227833Z [36;1mcargo clippy --workspace --all-targets --locked -- -D warnings[0m
+2026-12-08T15:39:10.2236715Z shell: /usr/bin/bash -e {0}
+2026-12-08T15:39:10.2236852Z env:
+2026-12-08T15:39:10.2236972Z   BLACKSMITH_RUNNER_MESSAGE_WAIT_MS: 690
+2026-12-08T15:39:10.2237130Z   BLACKSMITH_RUNNER_ACQUIRE_JOB_MS: 563
+2026-12-08T15:39:10.2237295Z   GITHUB_REPO_NAME: softmax-universe/coglet
+2026-12-08T15:39:10.2237472Z   RUSTUP_TOOLCHAIN: 1.100.0-x86_64-unknown-linux-gnu
+2026-12-08T15:39:10.2237659Z   PIP_FIND_LINKS: /home/runner/.cache/coglet-wheels
+2026-12-08T15:39:10.2237840Z   UV_FIND_LINKS: /home/runner/.cache/coglet-wheels
+2026-12-08T15:39:10.2253744Z   CARGO_TARGET_X86_64_UNKNOWN_LINUX_GNU_RUSTFLAGS: -C link-arg=-fuse-ld=mold
+2026-12-08T15:39:10.2253996Z   CACHE_ON_FAILURE: false
+2026-12-08T15:39:10.2254125Z   CARGO_INCREMENTAL: 0
+2026-12-08T15:39:10.2254252Z ##[endgroup]
+2026-12-08T15:39:10.2786527Z     Updating crates.io index
+2026-12-08T15:39:11.0117773Z     Checking coglet-types v0.1.0 (/home/runner/_work/coglet/coglet/crates/coglet-types)
+2026-12-08T15:39:11.0118263Z     Checking ring v0.17.14
+2026-12-08T15:39:11.0118482Z     Checking coglet-fs v0.1.0 (/home/runner/_work/coglet/coglet/crates/coglet-fs)
+2026-12-08T15:39:11.0218605Z     Checking coglet-engine v0.1.0 (/home/runner/_work/coglet/coglet/crates/coglet-engine)
+2026-12-08T15:39:11.0246187Z    Compiling coglet-runtime v0.1.0 (/home/runner/_work/coglet/coglet/crates/coglet-runtime)
+2026-12-08T15:39:11.0246857Z    Compiling coglet-guest-macros v0.1.0 (/home/runner/_work/coglet/coglet/sdk/guest-rust/macros)
+2026-12-08T15:39:11.0247401Z     Checking coglet-memory v0.1.0 (/home/runner/_work/coglet/coglet/sdk/memory)
+2026-12-08T15:39:11.0294252Z    Compiling coglet-engine-wamr v0.1.0 (/home/runner/_work/coglet/coglet/crates/coglet-engine-wamr)
+2026-12-08T15:39:11.0329626Z     Checking coglet-brane v0.1.0 (/home/runner/_work/coglet/coglet/crates/coglet-brane)
+2026-12-08T15:39:11.1120577Z     Checking coglet-engine-wasmtime v0.1.0 (/home/runner/_work/coglet/coglet/crates/coglet-engine-wasmtime)
+2026-12-08T15:39:11.8119911Z     Checking rustls-webpki v0.103.17
+2026-12-08T15:39:12.1196458Z     Checking rustls v0.23.46
+2026-12-08T15:39:13.5794815Z     Checking coglet-transform v0.1.0 (/home/runner/_work/coglet/coglet/crates/coglet-transform)
+2026-12-08T15:39:13.7813315Z     Checking tokio-rustls v0.26.6
+2026-12-08T15:39:13.7813697Z     Checking rustls-platform-verifier v0.7.1
+2026-12-08T15:39:13.7813968Z     Checking noq-proto v1.5.0
+2026-12-08T15:39:13.8839930Z     Checking hyper-rustls v0.27.10
+2026-12-08T15:39:13.8840313Z     Checking tokio-websockets v0.13.3
+2026-12-08T15:39:13.9415337Z     Checking reqwest v0.13.5
+2026-12-08T15:39:14.4447702Z     Checking n0-dns-resolver v0.1.1
+2026-12-08T15:39:14.9434995Z     Checking iroh-dns v1.5.0
+2026-12-08T15:39:16.0047422Z     Checking noq v1.5.0
+2026-12-08T15:39:16.3696229Z     Checking iroh-relay v1.5.0
+2026-12-08T15:39:16.8678804Z     Checking iroh v1.5.0
+2026-12-08T15:39:19.0410024Z     Checking coglet-db v0.1.0 (/home/runner/_work/coglet/coglet/crates/coglet-db)
+2026-12-08T15:39:19.0410850Z     Checking coglet-surface-rust v0.1.0 (/home/runner/_work/coglet/coglet/sdk/surface-rust)
+2026-12-08T15:39:19.0411756Z     Checking coglet-guest-rust v0.1.0 (/home/runner/_work/coglet/coglet/sdk/guest-rust)
+2026-12-08T15:39:19.1059769Z     Checking coglet-fast-loop v0.1.0 (/home/runner/_work/coglet/coglet/sdk/fast-loop)
+2026-12-08T15:39:19.1060235Z     Checking coglet-echo v0.1.0 (/home/runner/_work/coglet/coglet/coglets/echo)
+2026-12-08T15:39:19.1060525Z     Checking coglet-counter v0.1.0 (/home/runner/_work/coglet/coglet/coglets/counter)
+2026-12-08T15:39:19.3476924Z     Checking coglet-fast-loop-reference v0.1.0 (/home/runner/_work/coglet/coglet/coglets/fast-loop)
+2026-12-08T15:39:19.4244244Z     Checking coglet-factory-host v0.1.0 (/home/runner/_work/coglet/coglet/coglets/factory/host)
+2026-12-08T15:39:20.0675692Z     Checking coglet-proto v0.1.0 (/home/runner/_work/coglet/coglet/crates/coglet-proto)
+2026-12-08T15:39:20.9865293Z     Checking coglet-llm v0.1.0 (/home/runner/_work/coglet/coglet/crates/coglet-llm)
+2026-12-08T15:39:21.3604574Z     Checking coglet-optimizer v0.1.0 (/home/runner/_work/coglet/coglet/crates/coglet-optimizer)
+2026-12-08T15:39:24.1592092Z     Checking coglet-hub v0.1.0 (/home/runner/_work/coglet/coglet/crates/coglet-hub)
+2026-12-08T15:39:24.1593043Z     Checking coglet-trace v0.1.0 (/home/runner/_work/coglet/coglet/crates/coglet-trace)
+2026-12-08T15:39:24.1594033Z     Checking coglet-gate v0.1.0 (/home/runner/_work/coglet/coglet/crates/coglet-gate)
+2026-12-08T15:39:24.2462415Z     Checking coglet-cli v0.1.0 (/home/runner/_work/coglet/coglet/crates/coglet-cli)
+2026-12-08T15:39:28.2806807Z     Checking coglet-mock v0.1.0 (/home/runner/_work/coglet/coglet/crates/coglet-mock)
+2026-12-08T15:39:34.9844955Z error: associated function `embedded_browser_peer_fixture` is never used
+2026-12-08T15:39:34.9845366Z    --> crates/coglet-runtime/src/device.rs:564:19
+2026-12-08T15:39:34.9846284Z     |
+2026-12-08T15:39:34.9846423Z 472 | impl DeviceHandler {
+2026-12-08T15:39:34.9846611Z     | ------------------ associated function in this implementation
+2026-12-08T15:39:34.9846807Z ...
+2026-12-08T15:39:34.9846946Z 564 |     pub(crate) fn embedded_browser_peer_fixture(
+2026-12-08T15:39:34.9847130Z     |                   ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+2026-12-08T15:39:34.9847279Z     |
+2026-12-08T15:39:34.9847406Z     = note: `-D dead-code` implied by `-D warnings`
+2026-12-08T15:39:34.9847650Z     = help: to override `-D warnings` add `#[expect(dead_code)]` or `#[allow(dead_code)]`
+2026-12-08T15:39:34.9847838Z 
+2026-12-08T15:39:35.4580318Z error: could not compile `coglet-runtime` (lib test) due to 1 previous error
+2026-12-08T15:39:35.4580628Z warning: build failed, waiting for other jobs to finish...
+2026-12-08T15:39:35.7334514Z ##[error]Process completed with exit code 101.
+2026-12-08T15:39:35.7422011Z Post job cleanup.
+2026-12-08T15:39:35.7875309Z [command]/usr/local/bin/git version
+2026-12-08T15:39:35.7929213Z git version 2.55.0
+2026-12-08T15:39:35.7947717Z Temporarily overriding HOME='/home/runner/_work/_temp/5c06a982-2970-473f-9bef-037f4fa4c3e7' before making global git config changes
+2026-12-08T15:39:35.7948096Z Adding repository directory to the temporary git global config as a safe directory
+2026-12-08T15:39:35.7951099Z [command]/usr/local/bin/git config --global --add safe.directory /home/runner/_work/coglet/coglet
+2026-12-08T15:39:35.7982803Z [command]/usr/local/bin/git config --local --name-only --get-regexp core\.sshCommand
+2026-12-08T15:39:35.8009464Z [command]/usr/local/bin/git submodule foreach --recursive sh -c "git config --local --name-only --get-regexp 'core\.sshCommand' && git config --local --unset-all 'core.sshCommand' || :"
+2026-12-08T15:39:35.8150216Z [command]/usr/local/bin/git config --local --name-only --get-regexp http\.https\:\/\/github\.com\/\.extraheader
+2026-12-08T15:39:35.8175133Z http.https://github.com/.extraheader
+2026-12-08T15:39:35.8182431Z [command]/usr/local/bin/git config --local --unset-all http.https://github.com/.extraheader
+2026-12-08T15:39:35.8211175Z [command]/usr/local/bin/git submodule foreach --recursive sh -c "git config --local --name-only --get-regexp 'http\.https\:\/\/github\.com\/\.extraheader' && git config --local --unset-all 'http.https://github.com/.extraheader' || :"
+2026-12-08T15:39:35.8340438Z [command]/usr/local/bin/git config --local --name-only --get-regexp ^includeIf\.gitdir:
+2026-12-08T15:39:35.8369245Z [command]/usr/local/bin/git submodule foreach --recursive git config --local --show-origin --name-only --get-regexp remote.origin.url
+2026-12-08T15:39:35.8556101Z A job completed hook has been configured by the self-hosted runner administrator
+2026-12-08T15:39:35.8572296Z ##[group]Run '/job_completed.sh'
+2026-12-08T15:39:35.8579449Z shell: /usr/bin/bash --noprofile --norc -e -o pipefail {0}
+2026-12-08T15:39:35.8579669Z env:
+2026-12-08T15:39:35.8579794Z   BLACKSMITH_RUNNER_MESSAGE_WAIT_MS: 690
+2026-12-08T15:39:35.8579969Z   BLACKSMITH_RUNNER_ACQUIRE_JOB_MS: 563
+2026-12-08T15:39:35.8580122Z   BLACKSMITH_CHECK_RUN_ID: 147580844433
+2026-12-08T15:39:35.8580280Z   BLACKSMITH_JOB_DISPLAY_NAME: rust-core
+2026-12-08T15:39:35.8580434Z   GITHUB_ACTIONS_CACHE_MODE: write
+2026-12-08T15:39:35.8580577Z ##[endgroup]
+2026-12-08T15:39:35.8674588Z Docker container cache not activated, skipping hash computation.
+2026-12-08T15:39:35.9112211Z No active SSH sessions detected. Proceeding with shutdown immediately.
+2026-12-08T15:39:35.9607671Z Cleaning up orphan processes
+2026-12-08T15:39:36.0085821Z ##[warning]Node.js 20 is deprecated. The following actions target Node.js 20 but are being forced to run on Node.js 24: actions/checkout@v4. For more information see: https://github.blog/changelog/2025-09-19-deprecation-of-node-20-on-github-actions-runners/

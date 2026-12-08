@@ -1,0 +1,15 @@
+test_empty_map_struct_avoids_unused_and_mutability_warnings (test_swift.SwiftEmitterTests.test_empty_map_struct_avoids_unused_and_mutability_warnings) ... ok
+test_expanded_ir_compiles_and_enforces_constraints (test_swift.SwiftEmitterTests.test_expanded_ir_compiles_and_enforces_constraints) ... ok
+test_field_identifier_collisions_fail_closed (test_swift.SwiftEmitterTests.test_field_identifier_collisions_fail_closed) ... ok
+test_field_shadowing_all_generated_types_fails_closed (test_swift.SwiftEmitterTests.test_field_shadowing_all_generated_types_fails_closed) ... ok
+test_keywords_wire_mapping_and_inline_types_compile_and_run (test_swift.SwiftEmitterTests.test_keywords_wire_mapping_and_inline_types_compile_and_run) ... ok
+test_multi_file_split_by_namespace_and_shard (test_swift.SwiftEmitterTests.test_multi_file_split_by_namespace_and_shard) ... ok
+test_no_normalizing_equatable_on_generated_types (test_swift.SwiftEmitterTests.test_no_normalizing_equatable_on_generated_types) ... ok
+test_nonproductive_and_struct_only_recursion_fail_closed (test_swift.SwiftEmitterTests.test_nonproductive_and_struct_only_recursion_fail_closed) ... ok
+test_type_identifier_collisions_fail_closed (test_swift.SwiftEmitterTests.test_type_identifier_collisions_fail_closed) ... ok
+test_unknown_ir_fails_closed (test_swift.SwiftEmitterTests.test_unknown_ir_fails_closed) ... ok
+
+----------------------------------------------------------------------
+Ran 10 tests in 2.026s
+
+OK

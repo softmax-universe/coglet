@@ -1,0 +1,84 @@
+   Compiling coglet-runtime v0.1.0 (/Users/daveey/Library/Caches/hermes-worker/work/863e3d4e-9724-48f8-aaf7-afe8d26e6582/work/crates/coglet-runtime)
+    Finished `test` profile [optimized] target(s) in 1m 08s
+     Running unittests src/lib.rs (target/debug/build/coglet-runtime/62bbbc36543929f9/out/coglet_runtime-62bbbc36543929f9)
+
+running 10 tests
+test execution::browser_provider_signed_fixture::tests::original_control::original_control_event_gap_refused ... 
+thread 'execution::browser_provider_signed_fixture::tests::original_control::original_control_event_gap_refused' (198594429) panicked at crates/coglet-runtime/src/browser_provider_signed_tests.rs:217:5:
+assertion `left == right` failed: {"correlation_id":"00000000000000000000000000000001","result":{"error":{"code":"permission_denied","message":"missing operation grant","retryable":false},"operation_id":"00000000000000000000000000000001","state":"failed","step":null},"type":"reply"}
+  left: String("failed")
+ right: "applied"
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+FAILED
+test execution::browser_provider_signed_fixture::tests::original_control::original_control_foreign_position_refused ... 
+thread 'execution::browser_provider_signed_fixture::tests::original_control::original_control_foreign_position_refused' (198595032) panicked at crates/coglet-runtime/src/browser_provider_signed_tests.rs:217:5:
+assertion `left == right` failed: {"correlation_id":"00000000000000000000000000000001","result":{"error":{"code":"permission_denied","message":"missing operation grant","retryable":false},"operation_id":"00000000000000000000000000000001","state":"failed","step":null},"type":"reply"}
+  left: String("failed")
+ right: "applied"
+FAILED
+test execution::browser_provider_signed_fixture::tests::original_control::original_control_forged_provider_input_refused ... 
+thread 'execution::browser_provider_signed_fixture::tests::original_control::original_control_forged_provider_input_refused' (198595982) panicked at crates/coglet-runtime/src/browser_provider_signed_tests.rs:217:5:
+assertion `left == right` failed: {"correlation_id":"00000000000000000000000000000001","result":{"error":{"code":"permission_denied","message":"missing operation grant","retryable":false},"operation_id":"00000000000000000000000000000001","state":"failed","step":null},"type":"reply"}
+  left: String("failed")
+ right: "applied"
+FAILED
+test execution::browser_provider_signed_fixture::tests::original_control::original_control_missing_barrier_refused ... 
+thread 'execution::browser_provider_signed_fixture::tests::original_control::original_control_missing_barrier_refused' (198597034) panicked at crates/coglet-runtime/src/browser_provider_signed_tests.rs:217:5:
+assertion `left == right` failed: {"correlation_id":"00000000000000000000000000000001","result":{"error":{"code":"permission_denied","message":"missing operation grant","retryable":false},"operation_id":"00000000000000000000000000000001","state":"failed","step":null},"type":"reply"}
+  left: String("failed")
+ right: "applied"
+FAILED
+test execution::browser_provider_signed_fixture::tests::original_control::original_control_native_admission_once ... 
+thread 'execution::browser_provider_signed_fixture::tests::original_control::original_control_native_admission_once' (198597939) panicked at crates/coglet-runtime/src/browser_provider_signed_tests.rs:217:5:
+assertion `left == right` failed: {"correlation_id":"00000000000000000000000000000001","result":{"error":{"code":"permission_denied","message":"missing operation grant","retryable":false},"operation_id":"00000000000000000000000000000001","state":"failed","step":null},"type":"reply"}
+  left: String("failed")
+ right: "applied"
+FAILED
+test execution::browser_provider_signed_fixture::tests::original_control::original_control_recipient_gap_refused ... 
+thread 'execution::browser_provider_signed_fixture::tests::original_control::original_control_recipient_gap_refused' (198598968) panicked at crates/coglet-runtime/src/browser_provider_signed_tests.rs:217:5:
+assertion `left == right` failed: {"correlation_id":"00000000000000000000000000000001","result":{"error":{"code":"permission_denied","message":"missing operation grant","retryable":false},"operation_id":"00000000000000000000000000000001","state":"failed","step":null},"type":"reply"}
+  left: String("failed")
+ right: "applied"
+FAILED
+test execution::browser_provider_signed_fixture::tests::original_control::original_control_swift_abandoned_terminal_refused ... 
+thread 'execution::browser_provider_signed_fixture::tests::original_control::original_control_swift_abandoned_terminal_refused' (198599688) panicked at crates/coglet-runtime/src/browser_provider_signed_tests.rs:217:5:
+assertion `left == right` failed: {"correlation_id":"00000000000000000000000000000001","result":{"error":{"code":"permission_denied","message":"missing operation grant","retryable":false},"operation_id":"00000000000000000000000000000001","state":"failed","step":null},"type":"reply"}
+  left: String("failed")
+ right: "applied"
+FAILED
+test execution::browser_provider_signed_fixture::tests::original_control::original_control_swift_completed_terminal ... 
+thread 'execution::browser_provider_signed_fixture::tests::original_control::original_control_swift_completed_terminal' (198600829) panicked at crates/coglet-runtime/src/browser_provider_signed_tests.rs:217:5:
+assertion `left == right` failed: {"correlation_id":"00000000000000000000000000000001","result":{"error":{"code":"permission_denied","message":"missing operation grant","retryable":false},"operation_id":"00000000000000000000000000000001","state":"failed","step":null},"type":"reply"}
+  left: String("failed")
+ right: "applied"
+FAILED
+test execution::browser_provider_signed_fixture::tests::original_control::original_control_swift_partial_terminal_refused ... 
+thread 'execution::browser_provider_signed_fixture::tests::original_control::original_control_swift_partial_terminal_refused' (198601545) panicked at crates/coglet-runtime/src/browser_provider_signed_tests.rs:217:5:
+assertion `left == right` failed: {"correlation_id":"00000000000000000000000000000001","result":{"error":{"code":"permission_denied","message":"missing operation grant","retryable":false},"operation_id":"00000000000000000000000000000001","state":"failed","step":null},"type":"reply"}
+  left: String("failed")
+ right: "applied"
+FAILED
+test execution::browser_provider_signed_fixture::tests::original_control::original_control_swift_sdk_signed_tls ... 
+thread 'execution::browser_provider_signed_fixture::tests::original_control::original_control_swift_sdk_signed_tls' (198602425) panicked at crates/coglet-runtime/src/browser_provider_signed_tests.rs:217:5:
+assertion `left == right` failed: {"correlation_id":"00000000000000000000000000000001","result":{"error":{"code":"permission_denied","message":"missing operation grant","retryable":false},"operation_id":"00000000000000000000000000000001","state":"failed","step":null},"type":"reply"}
+  left: String("failed")
+ right: "applied"
+FAILED
+
+failures:
+
+failures:
+    execution::browser_provider_signed_fixture::tests::original_control::original_control_event_gap_refused
+    execution::browser_provider_signed_fixture::tests::original_control::original_control_foreign_position_refused
+    execution::browser_provider_signed_fixture::tests::original_control::original_control_forged_provider_input_refused
+    execution::browser_provider_signed_fixture::tests::original_control::original_control_missing_barrier_refused
+    execution::browser_provider_signed_fixture::tests::original_control::original_control_native_admission_once
+    execution::browser_provider_signed_fixture::tests::original_control::original_control_recipient_gap_refused
+    execution::browser_provider_signed_fixture::tests::original_control::original_control_swift_abandoned_terminal_refused
+    execution::browser_provider_signed_fixture::tests::original_control::original_control_swift_completed_terminal
+    execution::browser_provider_signed_fixture::tests::original_control::original_control_swift_partial_terminal_refused
+    execution::browser_provider_signed_fixture::tests::original_control::original_control_swift_sdk_signed_tls
+
+test result: FAILED. 0 passed; 10 failed; 0 ignored; 0 measured; 601 filtered out; finished in 23.78s
+
+error: test failed, to rerun pass `-p coglet-runtime --lib`

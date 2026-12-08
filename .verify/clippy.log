@@ -1,0 +1,76 @@
+    Blocking waiting for file lock on build directory
+    Checking errno v0.3.15
+    Checking futures-util v0.3.34
+    Checking futures-channel v0.3.34
+    Checking simd-adler32 v0.3.10
+    Checking signal-hook-registry v1.4.8
+    Checking coglet-types v0.1.0 (/Users/daveey/Library/Caches/hermes-worker/work/863e3d4e-9724-48f8-aaf7-afe8d26e6582/work/crates/coglet-types)
+    Checking crc32fast v1.5.5
+    Checking tokio v1.54.1
+    Checking miniz_oxide v0.9.1
+    Checking zlib-rs v0.6.8
+    Checking rusqlite v0.38.0
+    Checking flate2 v1.1.11
+    Checking rustix v1.1.6
+    Checking coglet-engine v0.1.0 (/Users/daveey/Library/Caches/hermes-worker/work/863e3d4e-9724-48f8-aaf7-afe8d26e6582/work/crates/coglet-engine)
+    Checking leb128fmt v0.1.0
+    Checking bumpalo v3.20.4
+   Compiling coglet-engine-wamr v0.1.0 (/Users/daveey/Library/Caches/hermes-worker/work/863e3d4e-9724-48f8-aaf7-afe8d26e6582/work/crates/coglet-engine-wamr)
+    Checking tempfile v3.27.0
+    Checking coglet-fs v0.1.0 (/Users/daveey/Library/Caches/hermes-worker/work/863e3d4e-9724-48f8-aaf7-afe8d26e6582/work/crates/coglet-fs)
+    Checking nix v0.31.4
+    Checking tokio-util v0.7.20
+    Checking hyper v1.12.0
+    Checking tokio-rustls v0.26.6
+    Checking hyper-util v0.1.21
+    Checking tower v0.5.3
+    Checking n0-future v0.3.2
+    Checking tokio-stream v0.1.19
+    Checking tower-http v0.6.11
+    Checking noq v1.5.0
+    Checking n0-watcher v1.0.1
+    Checking tokio-websockets v0.13.3
+    Checking hyper-rustls v0.27.10
+    Checking reqwest v0.13.5
+    Checking netwatch v0.20.2
+    Checking backon v1.6.0
+   Compiling coglet-runtime v0.1.0 (/Users/daveey/Library/Caches/hermes-worker/work/863e3d4e-9724-48f8-aaf7-afe8d26e6582/work/crates/coglet-runtime)
+    Checking n0-dns-resolver v0.1.1
+    Checking iroh-dns v1.5.0
+    Checking zopfli v0.8.4
+    Checking wasm-encoder v0.263.0
+    Checking iroh-relay v1.5.0
+    Checking typed-path v0.12.4
+    Checking iroh v1.5.0
+    Checking unicode-width v0.2.3
+    Checking wast v263.0.0
+    Checking zip v7.4.0
+    Checking coglet-db v0.1.0 (/Users/daveey/Library/Caches/hermes-worker/work/863e3d4e-9724-48f8-aaf7-afe8d26e6582/work/crates/coglet-db)
+    Checking wasm-encoder v0.245.1
+    Checking wat v1.263.0
+    Checking coglet-surface-rust v0.1.0 (/Users/daveey/Library/Caches/hermes-worker/work/863e3d4e-9724-48f8-aaf7-afe8d26e6582/work/sdk/surface-rust)
+   Compiling coglet-guest-macros v0.1.0 (/Users/daveey/Library/Caches/hermes-worker/work/863e3d4e-9724-48f8-aaf7-afe8d26e6582/work/sdk/guest-rust/macros)
+    Checking coglet-guest-rust v0.1.0 (/Users/daveey/Library/Caches/hermes-worker/work/863e3d4e-9724-48f8-aaf7-afe8d26e6582/work/sdk/guest-rust)
+    Checking anyhow v1.0.105
+    Checking coglet-factory-host v0.1.0 (/Users/daveey/Library/Caches/hermes-worker/work/863e3d4e-9724-48f8-aaf7-afe8d26e6582/work/coglets/factory/host)
+    Checking coglet-proto v0.1.0 (/Users/daveey/Library/Caches/hermes-worker/work/863e3d4e-9724-48f8-aaf7-afe8d26e6582/work/crates/coglet-proto)
+    Checking coglet-transform v0.1.0 (/Users/daveey/Library/Caches/hermes-worker/work/863e3d4e-9724-48f8-aaf7-afe8d26e6582/work/crates/coglet-transform)
+    Checking coglet-llm v0.1.0 (/Users/daveey/Library/Caches/hermes-worker/work/863e3d4e-9724-48f8-aaf7-afe8d26e6582/work/crates/coglet-llm)
+    Checking coglet-hub v0.1.0 (/Users/daveey/Library/Caches/hermes-worker/work/863e3d4e-9724-48f8-aaf7-afe8d26e6582/work/crates/coglet-hub)
+    Checking coglet-trace v0.1.0 (/Users/daveey/Library/Caches/hermes-worker/work/863e3d4e-9724-48f8-aaf7-afe8d26e6582/work/crates/coglet-trace)
+error: unneeded `return` statement
+  --> crates/coglet-hub/src/build/r3.rs:26:13
+   |
+26 |             return Err(Error::Denied);
+   |             ^^^^^^^^^^^^^^^^^^^^^^^^^
+   |
+   = help: for further information visit https://rust-lang.github.io/rust-clippy/rust-1.100.0/index.html#needless_return
+   = note: `-D clippy::needless-return` implied by `-D warnings`
+   = help: to override `-D warnings` add `#[allow(clippy::needless_return)]`
+help: remove `return`
+   |
+26 -             return Err(Error::Denied);
+26 +             Err(Error::Denied)
+   |
+
+error: could not compile `coglet-hub` (lib) due to 1 previous error
