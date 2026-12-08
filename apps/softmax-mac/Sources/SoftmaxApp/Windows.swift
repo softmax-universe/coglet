@@ -119,6 +119,7 @@ struct SettingsView: View {
             ScrollView {
                 VStack(alignment: .leading, spacing: SoftmaxDesignTokens.spacing[4]) {
                     Text(model.selectedTab.rawValue).softmaxFont(SoftmaxDesignTokens.fontTitle, weight: .semibold)
+                        .accessibilityIdentifier("settings.detail.title")
                     DesignGroup(label: "\(model.selectedTab.rawValue) settings") {
                         switch model.selectedTab {
                         case .general:
@@ -260,6 +261,10 @@ struct SettingsView: View {
                     if let message = model.attentionMessage { Text(message).modifier(SoftmaxErrorText()).textSelection(.enabled) }
                 }.padding(SoftmaxDesignTokens.spacing[4]).frame(maxWidth: .infinity, alignment: .leading)
             }
+            // Each route owns its native scroll/document and accessibility subtree.
+            // Reusing the owner across differently sized pages can leave rendered
+            // controls inside the viewport but outside its native hit region.
+            .id(model.selectedTab)
         }.frame(minWidth: 760, minHeight: 540).modifier(SoftmaxTheme())
             .onAppear { capture(.viewAppear) }
             .onDisappear { capture(.viewDisappear) }

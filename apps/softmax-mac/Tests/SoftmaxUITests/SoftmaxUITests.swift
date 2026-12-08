@@ -632,6 +632,12 @@ final class SoftmaxUITests: XCTestCase {
     private func revealAutomationPolicy(in settings: XCUIElement, attachmentName: String) {
         settings.buttons["settings.tab.connectedapps"].click()
         let scroll = settings.scrollViews.firstMatch
+        let title = settings.staticTexts.matching(identifier: "settings.detail.title").firstMatch
+        let freshRoute = XCTNSPredicateExpectation(predicate: NSPredicate { _, _ in
+            title.exists && scroll.frame.contains(title.frame) && title.isHittable
+        }, object: title)
+        XCTAssertEqual(XCTWaiter.wait(for: [freshRoute], timeout: 5), .completed,
+            "A new settings route must start at its own natively hittable title, not inherit another document's scroll state")
         for id in ["supervised_drive", "finder_window_counts"] {
             let toggle = settings.checkBoxes["settings.connectedapps.macos." + id]
             XCTAssertTrue(toggle.waitForExistence(timeout: 5))
