@@ -2,7 +2,7 @@
 //! simulated here; actual Swift ownership is separately exercised on Darwin.
 //! This is NOT executor guest/effect/provider admission qualification.
 use super::*;
-use coglet_runtime::{NativeEngine, RuntimeClockSource, RuntimeService, TrustedExtensionCatalog};
+use coglet_runtime::{NativeEngine, RuntimeService, TrustedExtensionCatalog};
 
 struct NativeSource {
     _dir: tempfile::TempDir,
@@ -119,8 +119,8 @@ impl NativeSource {
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
-async fn installed_service_real_native_emission_calibrates_both_clock_signs_and_refuses_reopen() {
-    for (origin, executor, mode) in [
+async fn installed_service_real_native_emission_observes_both_clock_signs_and_refuses_reopen() {
+    for (origin, executor_epoch, mode) in [
         (378_159_776_647, 105_118_250_710, "valid"),
         (105_118_250_710, 378_159_776_647, "valid"),
         (378_159_776_647, 105_118_250_710, "reopen"),
@@ -143,8 +143,7 @@ async fn installed_service_real_native_emission_calibrates_both_clock_signs_and_
             original.reopen();
         }
         let before_wal = std::fs::read(&original.path).unwrap();
-        let executor = NativeSource::new(&f.link.executor, executor, None);
-        let clock = RuntimeClockSource::bind(executor.runtime.clone()).unwrap();
+        let executor = NativeSource::new(&f.link.executor, executor_epoch, None);
         let a = super::peer_tests::endpoint(f.local_key.clone()).await;
         let b = super::peer_tests::endpoint(f.peer_key.clone()).await;
         let (socket, mut app) = UnixStream::pair().unwrap();
@@ -231,28 +230,40 @@ async fn installed_service_real_native_emission_calibrates_both_clock_signs_and_
             assert!(Instant::now() < until);
             tokio::time::sleep(Duration::from_millis(5)).await;
         }
-        let calibrated = clock
-            .calibrate_work_request(&session, &"f".repeat(32), &f.action["action"])
+        let before = executor
+            .runtime
+            .lock()
+            .unwrap()
+            .supervised_clock_observation()
+            .unwrap();
+        let observed = session
+            .sample_work_clock(&"f".repeat(32), &f.link.origin, &"5".repeat(32), &pin)
             .await;
+        let after = executor
+            .runtime
+            .lock()
+            .unwrap()
+            .supervised_clock_observation()
+            .unwrap();
         if mode != "valid" {
-            assert!(calibrated.is_err(), "{mode}");
+            assert!(observed.is_err(), "{mode}");
         } else {
-            let proof = calibrated.unwrap();
-            assert_eq!(proof.request_body(), &original_action["args"]);
-            assert_eq!(
-                proof.correlation(),
-                original_action["correlation_id"].as_str().unwrap()
-            );
-            assert_eq!(proof.origin(), f.link.origin);
+            let proof = observed.unwrap();
+            assert_eq!(proof.request(), original_action["args"]["request"]);
+            assert_eq!(proof.sample().coglet, f.link.origin);
             assert_eq!(proof.binding_sha256(), pin);
-            let before = executor.runtime.lock().unwrap();
-            let now = proof.check_current(&before).unwrap();
-            let local = proof.deadline().local_deadline;
-            assert!(now.logical_us() < local);
-            assert!(local - now.logical_us() <= 5_000_000);
-            assert_ne!(proof.request_body()["deadline"].as_u64().unwrap(), local);
+            assert!(proof.is_current_for(&session));
+            assert!(after.logical_us() >= before.logical_us());
+            assert!(after.continuous_us() >= before.continuous_us());
+            assert!(proof.sample().continuous_us >= before.continuous_us());
+            assert!(proof.sample().continuous_us <= after.continuous_us());
+            assert!(proof.sample().logical_us < deadline);
+            assert_eq!(
+                proof.sample().logical_us > after.logical_us(),
+                origin > executor_epoch
+            );
             session.revoke();
-            assert!(proof.check_current(&before).is_err());
+            assert!(!proof.is_current_for(&session));
         }
         assert_eq!(std::fs::read(&original.path).unwrap(), before_wal);
         relay.join().unwrap();

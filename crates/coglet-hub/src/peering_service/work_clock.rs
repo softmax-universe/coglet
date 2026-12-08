@@ -43,8 +43,15 @@ impl Source {
         if settings.fd != 4 || settings.coglet.is_empty() {
             return Err(Error::Invalid);
         }
-        // Duplicate only the trusted startup endpoint, never arbitrary wire/config fds.
-        // Closing the copy fences this source without owning the launcher descriptor.
+        // The launcher deliberately dup2s its endpoint onto fd4 (clearing
+        // CLOEXEC). Fence BOTH the inherited endpoint and our retained copy so
+        // later provider/validator children cannot acquire relay custody.
+        let flags = unsafe { libc::fcntl(settings.fd, libc::F_GETFD) };
+        if flags < 0
+            || unsafe { libc::fcntl(settings.fd, libc::F_SETFD, flags | libc::FD_CLOEXEC) } < 0
+        {
+            return Err(Error::Unavailable);
+        }
         let fd = unsafe { libc::fcntl(settings.fd, libc::F_DUPFD_CLOEXEC, 5) };
         if fd < 0 {
             return Err(Error::Unavailable);

@@ -295,6 +295,69 @@ fn original_work_store_join_refuses_cancel_policy_kill_and_revoked_authority() {
     }
 }
 #[test]
+fn original_work_startup_relay_descriptors_do_not_survive_exec() {
+    use std::{os::fd::AsRawFd, process::Command};
+    const STAGE: &str = "COGLET_WORK_RELAY_FD_TEST";
+    let name = "peering_service::work_clock::tests::original_work_startup_relay_descriptors_do_not_survive_exec";
+    match std::env::var(STAGE).ok().as_deref() {
+        Some("exec") => {
+            for fd in [
+                4,
+                std::env::var("COGLET_WORK_RELAY_COPY")
+                    .unwrap()
+                    .parse()
+                    .unwrap(),
+            ] {
+                assert_eq!(unsafe { libc::fcntl(fd, libc::F_GETFD) }, -1);
+                assert_eq!(
+                    std::io::Error::last_os_error().raw_os_error(),
+                    Some(libc::EBADF)
+                );
+            }
+            println!("relay-exec-descriptors-closed");
+        }
+        Some("owner") => {
+            let (socket, _peer) = UnixStream::pair().unwrap();
+            // Only this isolated subprocess may replace fd4; never the test runner.
+            let staged = unsafe { libc::fcntl(socket.as_raw_fd(), libc::F_DUPFD_CLOEXEC, 10) };
+            assert!(staged >= 10);
+            assert_eq!(unsafe { libc::dup2(staged, 4) }, 4);
+            assert_eq!(unsafe { libc::close(staged) }, 0);
+            assert_eq!(
+                unsafe { libc::fcntl(4, libc::F_GETFD) } & libc::FD_CLOEXEC,
+                0
+            );
+            let source = Source::open(Settings {
+                fd: 4,
+                coglet: "coglet:test".into(),
+            })
+            .unwrap();
+            let copy = source.socket.lock().unwrap().as_ref().unwrap().as_raw_fd();
+            assert_ne!(copy, 4);
+            let output = Command::new(std::env::current_exe().unwrap())
+                .args(["--exact", name, "--nocapture"])
+                .env(STAGE, "exec")
+                .env("COGLET_WORK_RELAY_COPY", copy.to_string())
+                .output()
+                .unwrap();
+            assert!(output.status.success(), "{output:?}");
+            assert!(
+                String::from_utf8_lossy(&output.stdout).contains("relay-exec-descriptors-closed")
+            );
+            println!("relay-owner-exec-verified");
+        }
+        _ => {
+            let output = Command::new(std::env::current_exe().unwrap())
+                .args(["--exact", name, "--nocapture"])
+                .env(STAGE, "owner")
+                .output()
+                .unwrap();
+            assert!(output.status.success(), "{output:?}");
+            assert!(String::from_utf8_lossy(&output.stdout).contains("relay-owner-exec-verified"));
+        }
+    }
+}
+#[test]
 fn original_work_relay_pin_echo_refusal_and_poison_are_not_cached_evidence() {
     for mode in ["valid", "refused", "wrong", "closed"] {
         let (a, mut b) = UnixStream::pair().unwrap();

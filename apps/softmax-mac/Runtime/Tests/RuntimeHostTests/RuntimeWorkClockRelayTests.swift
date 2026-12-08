@@ -4,6 +4,25 @@ import XCTest
 @testable import SoftmaxRuntime
 
 final class RuntimeWorkClockRelayTests: XCTestCase {
+    func testSpawnedHubInheritsDistinctRelayWithoutRuntimeControlReader() throws {
+        let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: root) }
+        let channel = try RuntimeControlPair()
+        let exited = DispatchSemaphore(value: 0)
+        let child = try RuntimeHelperProcess.spawn(executable: URL(fileURLWithPath: "/bin/sh"),
+            arguments: ["-c", "printf R >&4"], root: root, log: root.appendingPathComponent("probe.log"),
+            lockFD: nil, relayControl: channel, onExit: { _ in exited.signal() })
+        defer { child.terminate(grace: 0) }
+        XCTAssertNil(child.mcpControl)
+        var ready = pollfd(fd: channel.parent, events: Int16(POLLIN), revents: 0)
+        XCTAssertEqual(Darwin.poll(&ready, 1, 2_000), 1)
+        var byte: UInt8 = 0
+        XCTAssertEqual(Darwin.read(channel.parent, &byte, 1), 1)
+        XCTAssertEqual(byte, 82)
+        XCTAssertEqual(exited.wait(timeout: .now() + 2), .success)
+    }
+
     func testRelayUsesExistingRuntimeControlOwnerAndReturnsExactBindingOrRefusal() throws {
         for refused in [false, true] {
             let runtime = try RuntimeControlPair()
