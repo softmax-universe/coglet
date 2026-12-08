@@ -282,6 +282,32 @@ async fn work_retirement_store_signed_install_authority_crash_retry_and_immutabl
     assert_eq!(store.audit()?, audit);
     assert_eq!(std::fs::read(&wal)?, barrier);
     assert_eq!(rows(&e), original);
+    // A second otherwise-valid request must not create an unrestartable set.
+    // Use an isolated Store snapshot, retaining actual original native custody.
+    let second_dir = tempfile::tempdir()?;
+    let second_path = second_dir.path().join("kernel.db");
+    db.execute("VACUUM INTO ?1", [second_path.to_str().unwrap()])?;
+    let second_db = rusqlite::Connection::open(&second_path)?;
+    let mut second = request.clone();
+    second["request"] = json!("4".repeat(32));
+    let second_id = second["request"].as_str().unwrap();
+    second_db.execute("INSERT INTO work_router_items(role,request,link,digest,body,state,attempted,witness_digest,deadline,local_deadline) SELECT role,?1,link,?2,?3,state,attempted,witness_digest,deadline,local_deadline FROM work_router_items WHERE request=?4",params![second_id,hash(&second),serde_json::to_string(&second)?,rid])?;
+    let mut second_store = Store::open(&second_path)?;
+    let second_before = std::fs::read(&second_path)?;
+    let second_audit = second_store.audit()?;
+    assert!(
+        second_store
+            .work_router_retire_unknown(second_id, &operator, "control", &h, &admission, unix_now)
+            .is_err()
+    );
+    assert_eq!(std::fs::read(&wal)?, barrier);
+    assert_eq!(second_store.audit()?, second_audit);
+    assert_eq!(std::fs::read(&second_path)?, second_before);
+    assert_eq!(
+        second_db.query_row("SELECT count(*) FROM work_router_retirements", [], |r| r
+            .get::<_, i64>(0))?,
+        1
+    );
     assert!(
         store
             .work_router_retire_unknown(rid, &operator, "changed reason", &h, &admission, || Some(

@@ -205,6 +205,18 @@ impl Store {
         {
             return Err(Error::Conflict(0));
         }
+        // Startup can authenticate only one retirement in this initial profile.
+        // Refuse a second distinct disposition BEFORE installing its WAL barrier;
+        // exact retries retain the already-consumed request and remain legal.
+        if old.is_none()
+            && tx.query_row(
+                "SELECT EXISTS(SELECT 1 FROM work_router_retirements)",
+                [],
+                |r| r.get::<_, bool>(0),
+            )?
+        {
+            return Err(Error::Denied);
+        }
         handler.with_original_work_retirement(admission, &binding, true, |proof| {
             // Preserve the Store error type, while the native callback retains
             // WAL custody until after SQL commit (including fsync failures).
