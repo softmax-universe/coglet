@@ -1,4 +1,5 @@
 import AppKit
+import ApplicationServices
 import CryptoKit
 import XCTest
 
@@ -680,6 +681,19 @@ final class SoftmaxUITests: XCTestCase {
         }, object: element)
         let result = XCTWaiter.wait(for: [reachable], timeout: 5)
         if result != .completed {
+            let center = CGPoint(x: element.frame.midX, y: element.frame.midY)
+            var hit: AXUIElement?
+            let error = AXUIElementCopyElementAtPosition(AXUIElementCreateSystemWide(), Float(center.x), Float(center.y), &hit)
+            print("Native AX hit at \(center): error=\(error.rawValue)")
+            if let hit {
+                var pid: pid_t = 0
+                AXUIElementGetPid(hit, &pid)
+                for attribute in [kAXRoleAttribute, kAXIdentifierAttribute, kAXTitleAttribute, kAXDescriptionAttribute] {
+                    var value: CFTypeRef?
+                    let status = AXUIElementCopyAttributeValue(hit, attribute as CFString, &value)
+                    print("Native AX hit pid=\(pid) \(attribute)=\(String(describing: value)) status=\(status.rawValue)")
+                }
+            }
             let nativeApps = NSRunningApplication.runningApplications(withBundleIdentifier: "com.softmax.app")
                 .map { "pid=\($0.processIdentifier) active=\($0.isActive) policy=\($0.activationPolicy.rawValue)" }
             print("Scrolling activation: state=\(app.state.rawValue) native=\(nativeApps) frontmost=\(NSWorkspace.shared.frontmostApplication?.bundleIdentifier ?? "none")")
