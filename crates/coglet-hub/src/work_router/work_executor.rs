@@ -118,6 +118,8 @@ fn current(
         || event["kind"] != "intent.assign"
         || event["source"] != router.surface()
         || event["correlation_id"] != evidence.correlation()
+        || request_correlation::retained(tx, WorkRole::Executor, evidence.request())?.as_deref()
+            != Some(evidence.correlation())
         || link.origin != evidence.origin()
         || link.origin != mapping.origin
         || link.owner != mapping.owner

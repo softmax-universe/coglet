@@ -119,7 +119,7 @@ fn retained_admission_and_projection_never_reconstruct_live_native_permission() 
     assert!(service.check_work_execution_live().is_err());
     assert!(
         service
-            .check_work_execution_inputs(&[a.event.clone()], &json!({"boundary":[]}))
+            .check_work_execution_inputs(std::slice::from_ref(&a.event), &json!({"boundary":[]}))
             .is_err()
     );
     assert!(
@@ -441,7 +441,7 @@ async fn live_peer_evidence_guards_entry_commit_reply_timer_expiry_and_revocatio
                 .unwrap();
             let retained = runtime.state.work_admissions.clone();
             runtime
-                .check_work_execution_inputs(&[event.clone()], &json!({"boundary":[]}))
+                .check_work_execution_inputs(std::slice::from_ref(&event), &json!({"boundary":[]}))
                 .unwrap();
             runtime
                 .check_work_execution_event(&json!({"kind":"llm.reply"}))
@@ -632,7 +632,10 @@ async fn live_peer_evidence_guards_entry_commit_reply_timer_expiry_and_revocatio
             }
             assert!(
                 runtime
-                    .check_work_execution_inputs(&[event.clone()], &json!({"boundary":[]}))
+                    .check_work_execution_inputs(
+                        std::slice::from_ref(&event),
+                        &json!({"boundary":[]})
+                    )
                     .is_err()
             );
             assert!(runtime.check_work_execution_commit(&result).is_err());

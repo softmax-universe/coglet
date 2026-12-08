@@ -87,14 +87,14 @@ fn router(runtime: &Arc<Mutex<RuntimeService>>, target: &str) -> SurfaceSession 
     session
 }
 
-struct Receiver {
+pub(super) struct Receiver {
     _dir: tempfile::TempDir,
-    store: Store,
+    pub(super) store: Store,
     authority: Authority,
-    witness: Witness,
+    pub(super) witness: Witness,
     link: WorkLink,
 }
-fn receiver(origin: &WorkLink, evidence: &WorkExecutionEvidence) -> Receiver {
+pub(super) fn receiver_route(origin: &WorkLink, route: &Value) -> Receiver {
     let dir = tempfile::tempdir().unwrap();
     let path = dir.path().join("kernel.db");
     let mut store = Store::open(&path).unwrap();
@@ -183,10 +183,6 @@ fn receiver(origin: &WorkLink, evidence: &WorkExecutionEvidence) -> Receiver {
             .peering_set_layer_grant(layer, "intent.request", true)
             .unwrap();
     }
-    let route = json!({"method":"peer.route","correlation_id":"d".repeat(32),"household":link.household,
-        "sender":link.remote_router,"receiver":link.local_router,"origin":link.origin,"target":link.executor,
-        "actor":link.recv_actor,"capability":"intent.request","deadline":evidence.request_body()["deadline"],
-        "payload":evidence.request_body()});
     let input = RouteAdmissionInput {
         mutual_enrollment: true,
         transport_peer_hub: link.remote_router.clone(),
@@ -196,12 +192,12 @@ fn receiver(origin: &WorkLink, evidence: &WorkExecutionEvidence) -> Receiver {
         limits: PeeringLimits::default(),
     };
     assert_eq!(
-        store.peering_admit_route(&input, &route).unwrap()["method"],
+        store.peering_admit_route(&input, route).unwrap()["method"],
         "peer.accepted"
     );
     assert_eq!(
         store.work_router_ingest_inbox(true).unwrap(),
-        Ingested::Request(evidence.request().into())
+        Ingested::Request(route["payload"]["request"].as_str().unwrap().into())
     );
     Receiver {
         _dir: dir,
@@ -212,7 +208,18 @@ fn receiver(origin: &WorkLink, evidence: &WorkExecutionEvidence) -> Receiver {
     }
 }
 
+fn receiver(origin: &WorkLink, evidence: &WorkExecutionEvidence) -> Receiver {
+    receiver_route(
+        origin,
+        &json!({"method":"peer.route","correlation_id":evidence.correlation(),"household":origin.household,
+        "sender":origin.local_router,"receiver":origin.remote_router,"origin":origin.origin,"target":origin.executor,
+        "actor":origin.send_actor,"capability":"intent.request","deadline":evidence.request_body()["deadline"],
+        "payload":evidence.request_body()}),
+    )
+}
+
 pub(super) fn qualify(
+    mut r: Receiver,
     runtime: &Arc<Mutex<RuntimeService>>,
     wal: &std::path::Path,
     origin: &WorkLink,
@@ -220,8 +227,23 @@ pub(super) fn qualify(
     other_peer: &PeeringSession,
     evidence: WorkExecutionEvidence,
 ) {
-    let mut r = receiver(origin, &evidence);
+    let retained = r
+        .store
+        .work_executor_original(&r.witness, evidence.request())
+        .unwrap();
+    assert_eq!(retained["args"], *evidence.request_body());
+    assert_eq!(retained["coglet"], evidence.origin());
+    assert_eq!(retained["correlation_id"], evidence.correlation());
+    assert_eq!(
+        RuntimeService::work_request_binding_pin(&retained).unwrap(),
+        evidence.binding_sha256()
+    );
     let session = router(runtime, &origin.executor);
+    let wrong_route = json!({"method":"peer.route","correlation_id":"0".repeat(32),"household":origin.household,
+        "sender":origin.local_router,"receiver":origin.remote_router,"origin":origin.origin,"target":origin.executor,
+        "actor":origin.send_actor,"capability":"intent.request","deadline":evidence.request_body()["deadline"],
+        "payload":evidence.request_body()});
+    let mut changed = receiver_route(origin, &wrong_route);
     let time = runtime
         .lock()
         .unwrap()
@@ -255,6 +277,25 @@ pub(super) fn qualify(
         Some("claimed")
     );
     let executor = WorkExecutor::new(runtime.clone(), session, peer.clone()).unwrap();
+    assert!(
+        executor
+            .admit(
+                &mut changed.store,
+                &changed.witness,
+                &event,
+                evidence.clone()
+            )
+            .is_err()
+    );
+    assert_eq!(
+        changed
+            .store
+            .work_router_state(WorkRole::Executor, evidence.request())
+            .unwrap()
+            .as_deref(),
+        Some("claimed")
+    );
+    assert_eq!(std::fs::read(wal).unwrap(), before_wal);
     for key in [
         "request", "owner", "executor", "turn", "call", "epoch", "deadline", "text",
     ] {
@@ -332,6 +373,11 @@ pub(super) fn qualify(
             .unwrap()
             .as_deref(),
         Some("assigned")
+    );
+    assert!(
+        r.store
+            .work_executor_original(&r.witness, evidence.request())
+            .is_err()
     );
     // Never readopt even the exact event/evidence. A new seq cannot repair unknown.
     assert!(

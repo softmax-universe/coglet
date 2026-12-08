@@ -139,6 +139,26 @@ async fn installed_service_real_native_emission_calibrates_both_clock_signs_and_
                 5_000_000
             },
         );
+        let request = f.action["action"]["args"]["request"]
+            .as_str()
+            .unwrap()
+            .to_owned();
+        let routed: String = f
+            .store
+            .db
+            .query_row(
+                "SELECT request_json FROM peering_outbound WHERE correlation_id=?1",
+                [f.action["action"]["correlation_id"].as_str().unwrap()],
+                |r| r.get(0),
+            )
+            .unwrap();
+        let routed: Value = serde_json::from_str(&routed).unwrap();
+        assert_eq!(
+            routed["correlation_id"],
+            f.action["action"]["correlation_id"]
+        );
+        assert_ne!(routed["correlation_id"], request);
+        assert_eq!(routed["payload"], f.action["action"]["args"]);
         let mut original_action = f.action["action"].clone();
         original_action["deadline"] = original_action["args"]["deadline"].clone();
         let mut original = NativeSource::new(&f.link.origin, origin, Some(&original_action));
@@ -236,8 +256,19 @@ async fn installed_service_real_native_emission_calibrates_both_clock_signs_and_
             assert!(Instant::now() < until);
             tokio::time::sleep(Duration::from_millis(5)).await;
         }
+        // Original metadata is obtained from the actual routed/dequeued Store
+        // bytes, not injected out-of-band from the original guest fixture.
+        let mut receiver = executor_join::receiver_route(&f.link, &routed);
+        let candidate = receiver
+            .store
+            .work_executor_original(&receiver.witness, &request)
+            .unwrap();
+        assert_eq!(
+            candidate["correlation_id"],
+            original_action["correlation_id"]
+        );
         let calibrated = clock
-            .calibrate_work_request(&session, &"f".repeat(32), &f.action["action"])
+            .calibrate_work_request(&session, &"f".repeat(32), &candidate)
             .await;
         if mode != "valid" {
             assert!(calibrated.is_err(), "{mode}");
@@ -250,13 +281,14 @@ async fn installed_service_real_native_emission_calibrates_both_clock_signs_and_
             );
             assert_eq!(proof.origin(), f.link.origin);
             assert_eq!(proof.binding_sha256(), pin);
-            let before = executor.runtime.lock().unwrap();
-            let now = proof.check_current(&before).unwrap();
-            let local = proof.deadline().local_deadline;
-            assert!(now.logical_us() < local);
-            assert!(local - now.logical_us() <= 5_000_000);
-            assert_ne!(proof.request_body()["deadline"].as_u64().unwrap(), local);
-            drop(before);
+            {
+                let before = executor.runtime.lock().unwrap();
+                let now = proof.check_current(&before).unwrap();
+                let local = proof.deadline().local_deadline;
+                assert!(now.logical_us() < local);
+                assert!(local - now.logical_us() <= 5_000_000);
+                assert_ne!(proof.request_body()["deadline"].as_u64().unwrap(), local);
+            }
             // Another mutually enrolled connection to the SAME endpoint cannot
             // borrow the first connection's opaque native observation.
             let listener = a.clone();
@@ -283,6 +315,7 @@ async fn installed_service_real_native_emission_calibrates_both_clock_signs_and_
             assert!(proof.is_current_for(&session));
             assert!(!proof.is_current_for(&other));
             executor_join::qualify(
+                receiver,
                 &executor.runtime,
                 &executor.path,
                 &f.link,
