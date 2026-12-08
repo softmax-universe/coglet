@@ -331,13 +331,12 @@ impl BrowserInstalledRouter {
                 .poll_receive()
                 .map_err(|_| Error::Unavailable)?;
             self.boundary = "browser_control";
-            let control = self
+            let _ = self
                 .browser
                 .poll_control()
                 .map_err(|_| Error::Unavailable)?;
-            if control.is_pending() {
-                return Ok(false);
-            }
+            // Pending may mean an original action cursor suppresses control;
+            // keep its guarded effect phase reachable so that cursor can resume.
             if received.is_pending() {
                 break;
             }
