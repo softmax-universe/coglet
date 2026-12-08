@@ -123,6 +123,29 @@ async fn work_retirement_admission_retains_canonical_lock_and_exact_install_acro
         .admit_original_work_retirement(b.request["executor"].as_str().unwrap())
         .await
         .unwrap();
+    let composed = admission
+        .bind_original_work(
+            b.request.clone(),
+            b.link.clone(),
+            b.witness_digest.clone(),
+            b.local_deadline,
+        )
+        .unwrap();
+    assert_eq!(composed, b);
+    // Merely composing binding data writes nothing and confers no receipt.
+    assert_eq!(std::fs::read(&p).unwrap(), before);
+    let mut foreign = b.request.clone();
+    foreign["executor"] = json!(format!("coglet:{}", "f".repeat(64)));
+    assert!(
+        admission
+            .bind_original_work(
+                foreign,
+                b.link.clone(),
+                b.witness_digest.clone(),
+                b.local_deadline,
+            )
+            .is_err()
+    );
     assert!(
         h.with_original_work_retirement(&admission, &b, false, |_| Ok(()))
             .is_err()

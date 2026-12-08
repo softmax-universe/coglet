@@ -45,6 +45,8 @@ struct FileConfig {
     /// ADR-0033 producer interface); absent = no socket.
     #[serde(default)]
     readiness: Option<coglet_runtime::ReadinessProfile>,
+    #[serde(default)]
+    work_barrier: Option<coglet_runtime::WorkBarrierProfile>,
 }
 
 pub fn run(path: &str) -> Result<(), String> {
@@ -115,6 +117,10 @@ async fn run_async(path: &Path) -> Result<(), String> {
         .map(|profile| handler.bind_readiness_endpoint(profile))
         .transpose()?;
     handler.recover_running().await?;
+    let _work_barrier = match config.work_barrier {
+        Some(p) => Some(handler.start_work_barrier_endpoint(p).await?),
+        None => None,
+    };
     // Accept on the emergency revoke endpoint BEFORE contacting the hub: custody
     // must not depend on router connectivity.
     producers.start()?;

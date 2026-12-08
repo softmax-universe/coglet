@@ -97,7 +97,7 @@ fn wait_for_lock<T>(
 
 /// Local connect either establishes immediately or fails closed. In particular,
 /// never wait behind a saturated legitimate listener's accept backlog.
-fn connect_now(path: &Path) -> std::io::Result<UnixStream> {
+pub(super) fn connect_now(path: &Path) -> std::io::Result<UnixStream> {
     use std::os::unix::ffi::OsStrExt;
     // SAFETY: sockaddr_un accepts zero initialization; accessed fields are set below.
     let mut address: libc::sockaddr_un = unsafe { std::mem::zeroed() };
@@ -145,7 +145,7 @@ fn connect_now(path: &Path) -> std::io::Result<UnixStream> {
 
 /// Stable lock inode serializes bind/stale reclamation through endpoint Drop.
 /// Never unlink it. The owner-only parent is a trusted provisioning boundary.
-fn ownership_lock(path: &Path, uid: u32) -> Result<File> {
+pub(super) fn ownership_lock(path: &Path, uid: u32) -> Result<File> {
     let mut name = path.as_os_str().to_owned();
     name.push(".lock");
     let file = OpenOptions::new()
