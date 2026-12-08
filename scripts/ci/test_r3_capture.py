@@ -58,6 +58,10 @@ def fake_publication(p, index):
                       "observation": {"key_invocations": 0 if mode in (2, 3) else 1}}
             (target / f"{name}.json").write_text(json.dumps(record))
     fixtures.synthetic_m3_extras(root)  # Shared synthetic shapes, never native proof.
+    for name in check.FACTORY_INSTALLED_FILES:
+        target = p / "factory-installed" / name
+        target.parent.mkdir(parents=True, exist_ok=True)
+        target.write_bytes(b"synthetic parser control only")
     seal(p, "x86_64")
 
 
