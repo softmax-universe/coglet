@@ -132,6 +132,11 @@ impl RuntimeService {
             return Err("missing detached execution custody".into());
         }
         self.require_deliverable_inner()?;
+        Self::check_work_inputs(
+            &self.state,
+            inputs["events"].as_array().ok_or("missing events")?,
+            inputs,
+        )?;
         if inputs["coglet"] != self.state.runtime.manifest["id"]
             || inputs["step"] != self.state.runtime.step
             || inputs["previous"] != self.state.runtime.previous

@@ -40,6 +40,7 @@ and the other ADR status decisions remain separate.
 | 0049 | [Softmax Mac companion adapters and helper-process isolation](0049-softmax-mac-companion-adapters.md) | Proposed; design and capability contracts, staged vertical-slice implementation separate |
 | 0051 | [Authorized Face work handoff and honest asynchronous reports](0051-face-authorized-work-handoff.md) | Proposed; ADR only, no installed executor or grants |
 | 0052 | [Opt-in WorkRouter intent catalog registration](0052-extensible-work-intent-catalogs.md) | Proposed; exact per-link configuration, no implicit grants |
+| 0053 | [Original Work administrative retirement](0053-work-retired-unknown.md) | Proposed; no production recovery until complete reviewed implementation |
 
 0002 belongs to common conventions; the platform findings retain their evidence
 unchanged under 0008. After `spec-v0`, changes to frozen contracts require an ADR,

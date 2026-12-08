@@ -315,6 +315,7 @@ impl RuntimeService {
         now: u64,
         method: &str,
     ) -> Result<()> {
+        Self::check_work_event(next, &event)?;
         if next.runtime.unresolved_attempt.is_some() {
             return Err("terminal receipt deferred until attempt reconciliation".into());
         }
@@ -413,7 +414,21 @@ impl RuntimeService {
             .dispatches
             .get(id)
             .map(|d| &d.intent)
-            .or_else(|| self.state.runtime.pending_actions.get(id));
+            .or_else(|| self.state.runtime.pending_actions.get(id))
+            .or_else(|| {
+                self.state
+                    .staged_boundary
+                    .as_ref()
+                    .and_then(|s| s.runtime.pending_actions.get(id))
+            });
+        if original.is_some_and(|a| {
+            a["capability"] == "intent.complete"
+                && a["args"]["request"]
+                    .as_str()
+                    .is_some_and(|r| self.state.work_retirements.contains_key(r))
+        }) {
+            return Err("permission_denied: original Work completion retired".into());
+        }
         if original.is_some_and(|action| {
             action["capability"] == "speech.work_result"
                 && self

@@ -35,6 +35,10 @@ use serde_json::{Value, json};
 use std::collections::{BTreeMap, VecDeque};
 use std::path::Path;
 
+#[path = "work_retirement.rs"]
+mod work_retirement;
+pub use work_retirement::{WorkRetirementBinding, WorkRetirementReceipt};
+
 /// Files, inbox wakes, pending LLM requests, pending actions and next source
 /// seq, after boundary staging.
 type StagedBoundaryInputs = (
@@ -264,6 +268,8 @@ enum UnavailablePrivateBinding {}
 
 #[derive(Clone, Serialize, Deserialize)]
 struct ServiceState {
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    work_retirements: BTreeMap<String, WorkRetirementBinding>,
     #[serde(default)]
     browser_custody: crate::browser_work::BrowserCustody,
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -498,6 +504,15 @@ impl RuntimeService {
     ) -> Result<ServiceState> {
         let mut state: ServiceState =
             serde_json::from_value(saved.clone()).map_err(|e| e.to_string())?;
+        if state.work_retirements.len() > 256 {
+            return Err("Work retirement custody full".into());
+        }
+        for (request, binding) in &state.work_retirements {
+            binding.validate(&state, catalog)?;
+            if binding.request_id()? != request {
+                return Err("original Work barrier key mismatch".into());
+            }
+        }
         if state.browser_custody.contained && !cfg!(feature = "private-ownership-foundation") {
             return Err("browser private containment unavailable in this build".into());
         }
@@ -619,6 +634,11 @@ impl RuntimeService {
         if let Some(managed) = &state.managed {
             managed.policy_validate(&state, store.records())?;
         }
+        Self::check_work_inputs(
+            &state,
+            &state.router.events().cloned().collect::<Vec<_>>(),
+            &json!({"boundary":[]}),
+        )?;
         Ok(state)
     }
 
@@ -900,6 +920,7 @@ impl RuntimeService {
             Self::restore(&store, &configured, saved, &catalog, &configured_reads)?
         } else {
             let mut state = ServiceState {
+                work_retirements: BTreeMap::new(),
                 browser_custody: Default::default(),
                 gateway_origin: None,
                 #[cfg(feature = "device")]
@@ -1146,6 +1167,7 @@ impl RuntimeService {
     /// The authenticated surface/router must have authorized external events
     /// before calling this internal coordinator seam.
     pub fn enqueue(&mut self, event: Value) -> Result<u64> {
+        Self::check_work_event(&self.state, &event)?;
         if event["kind"].as_str().is_some_and(|kind| {
             kind.starts_with("runtime.")
                 || kind == "action.outcome"
@@ -1255,6 +1277,7 @@ impl RuntimeService {
         if events.is_empty() {
             return Ok(None);
         }
+        Self::check_work_inputs(&self.state, &events, context)?;
         let mut next = self.state.clone();
         let mut inputs = context.clone();
         #[cfg(feature = "private-ownership-foundation")]

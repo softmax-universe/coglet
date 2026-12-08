@@ -76,6 +76,7 @@ pub use execution::guest_read_return::{
 pub use execution::native_engine::{NativeEngine, NativeSchedule};
 pub use execution::supervisor_clock_sample;
 pub use execution::{Engine, EngineReport, GatewayOriginPin, MockEngine, Runtime, RuntimeService};
+pub use execution::{WorkRetirementBinding, WorkRetirementReceipt};
 pub use filesystem::{Snapshot, digest, valid_path};
 pub use host::{EffectLedger, StepHost};
 pub use journal::DurableStore;

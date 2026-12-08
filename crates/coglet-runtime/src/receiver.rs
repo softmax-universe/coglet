@@ -84,6 +84,16 @@ fn zero_action_offset(offset: &usize) -> bool {
 }
 
 impl ReceiverState {
+    pub(super) fn is_pristine_for_work_retirement(&self) -> bool {
+        self.active_step.is_none()
+            && self.retired_wakes.is_empty()
+            && self.ledger_len() == 0
+            && self.pending.is_empty()
+            && self.messages.is_empty()
+            && self.audit.is_empty()
+            && self.action_events.is_empty()
+            && self.action_events_ack == 0
+    }
     fn ledger_len(&self) -> usize {
         self.operations.len()
             + self.cancellations.len()
@@ -757,7 +767,10 @@ impl RuntimeService {
         Ok((next, receipt))
     }
 
-    fn receiver_stage(next: &mut ServiceState, request: &Value) -> Result<()> {
+    pub(super) fn receiver_stage(next: &mut ServiceState, request: &Value) -> Result<()> {
+        if request["method"] == "hub.inbox" {
+            Self::check_work_event(next, &request["params"]["message"]["event"])?;
+        }
         if request["method"] == "manage.pause" {
             next.managed.as_mut().ok_or("permission_denied")?.paused = true;
             return Ok(());
