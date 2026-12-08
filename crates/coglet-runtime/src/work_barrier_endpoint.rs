@@ -202,10 +202,17 @@ impl DeviceHandler {
         let authenticated = self
             .authenticate_code_history(&profile.target, &history)
             .await?;
-        service
-            .lock()
-            .map_err(|_| "unavailable")?
-            .managed_verify_code(&authenticated)?;
+        {
+            let locked = service.lock().map_err(|_| "unavailable")?;
+            locked.managed_verify_code(&authenticated)?;
+            if locked
+                .managed_identity()
+                .ok_or("missing managed identity")?["config"]["grants"]
+                != *self.effective_grants(&profile.target)?
+            {
+                return Err("foreign effective grants".into());
+            }
+        }
         let uid = unsafe { libc::geteuid() };
         parent(&profile.socket, uid)?;
         let ownership = gateway_readiness::ownership_lock(&profile.socket, uid)?;
@@ -278,10 +285,20 @@ fn serve(b: &Bound, s: &mut UnixStream) -> Result<()> {
     {
         return Err("invalid query".into());
     }
-    let service = b
-        .handler
-        .share_service(&b.profile.target)
-        .ok_or("original coordinator unavailable")?;
+    let service = loop {
+        match b.handler.inner.services.try_lock() {
+            Ok(registry) => {
+                break registry
+                    .get(&b.profile.target)
+                    .cloned()
+                    .ok_or("original coordinator unavailable")?;
+            }
+            Err(std::sync::TryLockError::WouldBlock) if Instant::now() < until => {
+                std::thread::sleep(Duration::from_millis(1));
+            }
+            Err(_) => return Err("original coordinator registry unavailable".into()),
+        }
+    };
     // Retaining this Arc continuously retains the original exclusive WAL owner.
     // The registry cannot make a different coordinator own that same WAL.
     let locked = loop {
@@ -300,6 +317,13 @@ fn serve(b: &Bound, s: &mut UnixStream) -> Result<()> {
             .managed_identity()
             .ok_or("missing managed identity")?,
     )?;
+    if locked
+        .managed_identity()
+        .ok_or("missing managed identity")?["config"]["grants"]
+        != *b.handler.effective_grants(&b.profile.target)?
+    {
+        return Err("foreign effective grants".into());
+    }
     let receipt = locked.work_retirement_receipt(
         q.binding.request["request"]
             .as_str()

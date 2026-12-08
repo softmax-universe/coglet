@@ -102,7 +102,10 @@ fn retained_original(
     // Initial profile has no dispatched reports or transport ambiguities. They
     // cannot be silently consumed by administrative retirement.
     let messages: bool = tx.query_row(
-        "SELECT EXISTS(SELECT 1 FROM work_router_msgs WHERE role='executor' AND request=?1)",
+        "SELECT EXISTS(SELECT 1 FROM work_router_msgs WHERE role='executor' AND request=?1)
+         OR EXISTS(SELECT 1 FROM work_memory_attempts_v1 WHERE request=?1)
+         OR EXISTS(SELECT 1 FROM work_memory_deliveries_v1 WHERE request=?1)
+         OR EXISTS(SELECT 1 FROM work_adapter_actions WHERE request=?1 AND capability='intent.complete' AND accepted=1)",
         [request],
         |r| r.get(0),
     )?;
@@ -164,7 +167,7 @@ impl Store {
     /// additional to the retained consumer. `admission` owns the authenticated
     /// canonical native WAL. Caller must sample CURRENT Unix time, never infer a
     /// new execution clock. The native barrier commits before immutable SQL.
-    /// Startup still refuses until its separate positive-proof join is installed.
+    /// Startup separately requires the authenticated live original-WAL verifier.
     pub fn work_router_retire_unknown(
         &mut self,
         request: &str,

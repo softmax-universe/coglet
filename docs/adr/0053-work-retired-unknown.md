@@ -124,6 +124,42 @@ startup; actual stopped-daemon recovery followed by configured Work negotiation
 and stable canonical services. Existing ordinary startup and epoch-reuse negative
 controls must remain. Source/unit success alone does not qualify a live recovery.
 
+## Trusted-local operator and live verifier profile
+
+The initial operator entry is `coglet-hub retire-work STATE_DIR RECOVERY.json`.
+The private recovery object contains only `router_config` (canonical router JSON),
+`request`, `operator` (complete current `WitnessPin` for `manage.write`) and `reason`.
+It takes the ordinary hub StateLock and authenticated offline DeviceHandler;
+there is no network/guest RPC or arbitrary Store editing facility. The initial
+profile refuses plural adapters and any durable memory attempt/delivery or
+accepted `intent.complete` evidence. Current original consumer and additional
+operator authority are checked under the same Store writer, twice around the
+native barrier. Original execution deadlines are never resampled.
+
+For startup, the runtime router config may opt into
+`work_barrier: {"socket":"/canonical/private/barrier.sock","uid":N,"target":"coglet:..."}`.
+The hub peering `drive` config pins
+`work_barrier: {"socket":"/canonical/private/barrier.sock","uid":N}`.
+The canonical socket parent must be owned mode 0700 and the socket mode 0600.
+Kernel peer credentials and this trusted-local UID provisioning authenticate
+both ends; mutually hostile processes sharing that UID are outside this boundary.
+The verifier checks authenticated managed-code history and exact effective grants,
+then verifies the complete immutable binding in the actual live original WAL.
+A fresh challenge and bounded five-second session retain the native coordinator
+through the Store epoch commit and finish handshake. Lost custody refuses startup;
+a committed epoch remains consumed. The first profile supports one retirement.
+Runtime recovery exposes the verifier before dialing the hub. Supervisors must
+start runtime and hub in that order within their ordinary connection budget;
+a fully sequential hub-first start is not a supported recovery sequence.
+
+Retired tombstones still count toward total retained-row bounds, not live-work
+capacity. Ordinary idle expiry selection excludes them before taking a writer.
+No configuration entry disables Work, peering fences or normal epoch rotation.
+After reviewed merge, stop canonical writers, preserve original evidence and
+configuration, deploy both barrier-aware binaries, use the supported operator,
+then qualify the real configured Work listener and stable services. A successful
+administrative JSON response alone is never live acceptance.
+
 ## Consequences
 
 Recovery can restore local service without lying about execution or remote

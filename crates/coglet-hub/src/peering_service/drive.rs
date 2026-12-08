@@ -302,7 +302,7 @@ pub(super) async fn run(
                     let now=clock().ok_or(Error::DeadlineExceeded)?;
                     // Do not take a SQLite writer lock on every idle tick.
                     // Decimal TEXT ordering stays lossless through uint64::MAX.
-                    let earliest:Option<String>=s.db.query_row("SELECT local_deadline FROM work_router_items WHERE terminal IS NULL ORDER BY length(local_deadline),local_deadline LIMIT 1",[],|r|r.get(0)).optional()?;
+                    let earliest:Option<String>=s.db.query_row("SELECT local_deadline FROM work_router_items i WHERE terminal IS NULL AND NOT EXISTS(SELECT 1 FROM work_router_retirements r WHERE r.role=i.role AND r.request=i.request) ORDER BY length(local_deadline),local_deadline LIMIT 1",[],|r|r.get(0)).optional()?;
                     if let Some(deadline)=earliest {
                         let deadline=deadline.parse::<u64>().map_err(|_|Error::Invalid)?;
                         if now >= deadline { s.work_router_expire(Some(now))?; }

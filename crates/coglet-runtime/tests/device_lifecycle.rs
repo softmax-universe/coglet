@@ -234,6 +234,7 @@ fn correlation(n: u64) -> String {
 /// Scenario knobs. Defaults are the happy path.
 #[derive(Clone)]
 struct Options {
+    canonical_hub_store: bool,
     manage: bool,
     delegation_methods: Vec<&'static str>,
     pin_grant_generation: u64,
@@ -248,6 +249,7 @@ struct Options {
 impl Default for Options {
     fn default() -> Self {
         Self {
+            canonical_hub_store: false,
             manage: false,
             delegation_methods: vec![
                 "manage.patch",
@@ -277,6 +279,7 @@ impl Options {
 }
 
 struct Env {
+    authority_path: PathBuf,
     _dir: tempfile::TempDir,
     root: PathBuf,
     clock: Clock,
@@ -334,7 +337,11 @@ impl Env {
             .await?;
 
         // Operator provisioning of the device's own durable Authority.
-        let authority_path = root.join("authority.sqlite");
+        let authority_path = root.join(if options.canonical_hub_store {
+            "kernel.db"
+        } else {
+            "authority.sqlite"
+        });
         {
             let authority = Authority::open(&authority_path)?;
             authority.open_window(Duration::from_secs(30))?;
@@ -464,6 +471,7 @@ impl Env {
             None => attach(&hub, &endpoint, &handler, Some(&coglet)).await?,
         };
         Ok(Self {
+            authority_path,
             _dir: dir,
             root,
             clock,
@@ -725,7 +733,7 @@ impl Env {
     async fn reopen_handler(&mut self, recover_running: bool) {
         let handler = DeviceHandler::new(
             self.config.clone(),
-            Authority::open(self.root.join("authority.sqlite")).unwrap(),
+            Authority::open(&self.authority_path).unwrap(),
             validator_path(),
             clock_fn(&self.clock, &self.reads, &self.trap),
         )

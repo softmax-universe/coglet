@@ -472,7 +472,7 @@ fn guard_item(tx: &Transaction<'_>, role: WorkRole, request: &str) -> Result<(It
 }
 fn counts(tx: &Transaction<'_>, role: WorkRole) -> Result<(i64, i64)> {
     Ok(tx.query_row(
-        "SELECT COUNT(*), COALESCE(SUM(state NOT IN ('terminal','reported','returned')),0) FROM work_router_items WHERE role=?1",
+        "SELECT COUNT(*), COALESCE(SUM(state NOT IN ('terminal','reported','returned') AND NOT EXISTS(SELECT 1 FROM work_router_retirements r WHERE r.role=i.role AND r.request=i.request)),0) FROM work_router_items i WHERE role=?1",
         [role.as_str()],
         |r| Ok((r.get(0)?, r.get(1)?)),
     )?)
@@ -734,7 +734,7 @@ impl Store {
         for role in [WorkRole::Origin, WorkRole::Executor] {
             let ids: Vec<String> = {
                 let mut q = tx.prepare(
-                    "SELECT request FROM work_router_items WHERE role=?1 AND terminal IS NULL ORDER BY request",
+                    "SELECT request FROM work_router_items i WHERE role=?1 AND terminal IS NULL AND NOT EXISTS(SELECT 1 FROM work_router_retirements r WHERE r.role=i.role AND r.request=i.request) ORDER BY request",
                 )?;
                 q.query_map([role.as_str()], |r| r.get(0))?
                     .collect::<std::result::Result<_, _>>()?
