@@ -74,7 +74,7 @@ def semantic_valid(group, rule, value):
             paths = ticket['capabilities']['edit_paths']
             return len(paths) == len(set(paths))
         if rule == 'result' and value['state'] == 'done':
-            return reports_valid(value['gates'], value['candidate']['commit'])
+            return reports_valid(value['gates'], value['candidate']['revision'])
     return True
 
 

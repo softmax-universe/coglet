@@ -23,7 +23,7 @@ the table below.*
 | Face | `feature.request` | `FeatureRequest` | router | their runtime's router |
 | router | `feature.request` | `FeatureRequest` | optimizer | their runtime's router |
 | router, optimizer | `feature.update` | `FeatureUpdate` | Face | their runtime's router |
-| optimizer | `ticket.submit`, `.answer`, `.amend`, `.cancel`, `.replay` | ticket requests | factory | the routers of their hubs |
+| optimizer | `ticket.submit`, `.update`, `.answer`, `.amend`, `.cancel`, `.result` | ticket requests | factory | the routers of their hubs |
 | factory | `ticket.receipt`, `.update`, `.result` | ticket reports | optimizer | the routers of their hubs |
 | optimizer | `patch` | a `Candidate` | any coglet | the manage port, through the router |
 | optimizer | `tail_log`, `read_state` | | its hub's router | the manage port |
@@ -114,7 +114,7 @@ FeatureUpdate
 ```
 
 > **Settled (2026-12-01):** The **optimizer** owns filing tickets with the
-> factory (`ticket.submit` / `.answer` / `.amend` / `.cancel` / `.replay`) and
+> factory (`ticket.submit` / `.update` / `.answer` / `.amend` / `.cancel` / `.result`) and
 > applying or rolling back the resulting patches through the target coglet's
 > manage port. The **router** handles real-time fast-loop routing, presence, and
 > forwarding `feature.request`s and `feature.update`s.
@@ -140,7 +140,8 @@ FactoryCoglet
   provides  ticket.answer       TicketAnswer    bound
   provides  ticket.amend        TicketAmend     bound
   provides  ticket.cancel       TicketCancel    bound
-  provides  ticket.replay       TicketReplay    bound
+  provides  ticket.update       TicketSubscribe bound
+  provides  ticket.result       TicketRead      bound
   on        worker.progress     WorkerProgress
   on        worker.question     WorkerQuestion
   on        worker.done         WorkerDone
@@ -151,7 +152,10 @@ FactoryCoglet
 
 ### `Ticket`
 
-From `spec/tickets.md`. Contains no provider, model or board fields.
+From [the draft ticket contract](../../spec/tickets.md). The shapes below are a
+readable projection, not a new transport or grant. Contains no provider, model,
+worker-profile, gateway or board fields. The current private trusted-local
+`factory.ticket` reducer is not this six-operation draft API.
 
 ```idl
 Ticket
@@ -164,8 +168,8 @@ Ticket
 
 TicketTarget
   coglet  CogletId  The coglet to change.
-  repo    str
-  base    str       The full commit the change starts from.
+  repo    str       Immutable enrolled build-source registry identifier.
+  base    TreeHash  The installed /code tree, not a source Git commit.
 
 TicketGoal
   description  str                     The request in plain words.
@@ -187,8 +191,8 @@ TicketGates
   human_approval  bool
 
 TicketBudget
-  time_ms           u64
-  spend_microunits  u64               Millionths of `currency`. A hard ceiling.
+  time_ms           positive u64
+  spend_microunits  positive u64      Millionths of `currency`. A hard ceiling.
   currency          str /^[A-Z]{3}$/
 
 TicketState = "queued" | "planning" | "building" | "gate_running" | "needs_input" | "cancelling" | "done" | "failed" | "abandoned"
@@ -196,7 +200,11 @@ TicketState = "queued" | "planning" | "building" | "gate_running" | "needs_input
 
 ### Ticket requests
 
-From whoever files the ticket to the factory.
+From the optimizer to the factory. Every request also carries `version:"0.1"`,
+`correlation_id` and `op` (`submit`, `update`, `answer`, `amend`, `cancel`, or
+`result`). Routing/recipient identity is outside these closed payloads. Mutation
+`expected_revision` is positive; `after_seq` may be zero. All records reject
+unknown fields. See the CDDL/JSON Schema and fixtures for exact constraints.
 
 ```idl
 TicketSubmit
@@ -218,9 +226,14 @@ TicketCancel
   expected_revision  u64
   reason             str
 
-TicketReplay
+TicketSubscribe
+  # op:"update". Subscribe/reconnect; replay every durable seq after after_seq.
   ticket_id  Id
   after_seq  u64  Zero replays from the start.
+
+TicketRead
+  # op:"result". Read latest durable result; unavailable until one exists.
+  ticket_id  Id
 ```
 
 ### Ticket reports
@@ -229,13 +242,24 @@ The `Candidate` in a finished ticket is what gets applied: its built policy tree
 becomes the `revision` of the [`Patch`](coglets-and-runtime.md#manage-port) sent
 on the target coglet's manage port. It is a filesystem tree hash, not a Git commit.
 
-Factory to the submitter.
+Factory to the submitter. Every report includes `version:"0.1"` and
+`correlation_id`; recipient routing is outside these closed payloads. Revisions
+and report sequence numbers are positive uint64. Receipts carry exactly one of
+receipt (ok) or error (not ok); result fields are conditional on state.
+
+The adapter intersects edit/manage ceilings with current grants and rechecks
+context-reference access on every disclosure; a reference never grants access
+to `/data` or a private store. Effective gates are the union with target policy,
+and human approval is OR. Cumulative caps start at original admission, include
+needs-input pauses and in-flight spend reservations, and never reset on amendment,
+restart or retry. Amend cannot change target/base or expand authority without
+separate authorization. Cancel fences the revision and reports `cancelling` until
+remote quiescence is confirmed. Progress/errors contain no raw private observations.
 
 ```idl
 TicketReceipt
   # The answer to submit, answer, amend or cancel. It carries the same `correlation_id` as the
   # request it answers.
-  to       CogletId
   op       "submit" | "answer" | "amend" | "cancel"
   ok       bool
   receipt  Receipt?
@@ -249,10 +273,9 @@ Receipt
 
 TicketUpdate
   # One step of progress.
-  to         CogletId
   ticket_id  Id
   revision   u64
-  seq        u64          Strictly rising per ticket. A gap means: call `ticket.replay`.
+  seq        u64          Strictly rising; reconnect via `ticket.update` + after_seq.
   state      TicketState
   summary    str          One or two plain sentences Face can say aloud.
   question   Question?    Present only when state is `needs_input`.
@@ -263,15 +286,14 @@ Question
 
 TicketResult
   # The terminal report, or a question snapshot.
-  to         CogletId
   ticket_id  Id
   revision   u64
   seq        u64
   state      "done" | "failed" | "abandoned" | "needs_input"
   summary    str
   candidate  Candidate?                      Present only when done.
-  gates      ProfileMap?                     The gate report from `spec/promotion.md`. Present
-                                             only when done.
+  gates      [GateReport]?                   Nonempty shared promotion report array, narrowed
+                                             to /code tree hashes. Present only when done.
   question   Question?
   error      Error?                          Present when failed or abandoned.
 
@@ -280,6 +302,17 @@ Candidate
   revision       TreeHash  The signed, built policy tree. Never a branch name or Git commit.
   signature_ref  str
 ```
+
+`TreeHash` is exactly 64 lowercase hex characters under ADR-0031/ABI hashing,
+restricted to `/code`. Gate reports bind `candidate.revision` and the original
+non-null `target.base`. The former draft `candidate.commit` and 40-character bases
+are not aliases. Source commits, source trees, built policy trees and full ABI
+state hashes are different identities; the trusted build service establishes
+their mapping. The frozen promotion record is unchanged: the ADR-0031 trusted-local
+embedding binds built-tree reports to signed patches, never relabels a tree hash
+as a legacy Git candidate. Factory completion is not approval or deployment. The
+optimizer still needs current independent authority, all policy gates, any required
+human attestation and native probation/rollback.
 
 ### Factory adapter: `worker.control`
 
@@ -317,7 +350,7 @@ WorkerDone
   job        Id
   status     "done" | "failed" | "cancelled"
   candidate  Candidate?
-  gates      ProfileMap?
+  gates      [GateReport]?
   error      Error?
 ```
 
@@ -335,7 +368,7 @@ port, files ordinary tickets, and sends `FeatureUpdate` notices when shipped.
 OptimizerCoglet
   subscribes  (nothing)
   needs       llm.complete, feature.update, ticket.submit, ticket.answer, ticket.amend,
-              ticket.cancel, ticket.replay, memory.write, memory.query
+              ticket.cancel, ticket.update, ticket.result, memory.write, memory.query
   owns        (nothing)
 
   provides  feature.request     FeatureRequest  addressed
@@ -352,7 +385,8 @@ OptimizerCoglet
   calls     ticket.answer       TicketAnswer    bound
   calls     ticket.amend        TicketAmend     bound
   calls     ticket.cancel       TicketCancel    bound
-  calls     ticket.replay       TicketReplay    bound
+  calls     ticket.update       TicketSubscribe bound
+  calls     ticket.result       TicketRead      bound
   calls     memory.write        MemoryWrite     bound
   calls     memory.query        MemoryQuery     bound
 ```
