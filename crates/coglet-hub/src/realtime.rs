@@ -11,6 +11,8 @@ use coglet_llm::{
     realtime_token::{RealtimeProvider, RealtimeTokenConfig, RealtimeTokenMinter},
 };
 use serde::Deserialize;
+pub mod broker;
+use broker::{BrokerSecretStore, BrokerSettings, HostSecretStore};
 #[cfg(test)]
 mod secret_access_tests;
 use serde_json::Value;
@@ -63,7 +65,7 @@ pub struct LlmRealtimeMinter<S: SecretStore + Send + 'static> {
     routes: BTreeMap<&'static str, Mutex<RealtimeTokenMinter<S>>>,
 }
 impl<S: SecretStore + Send + 'static> LlmRealtimeMinter<S> {
-    /// `make_store` builds one host secret store per route (Aws in production).
+    /// `make_store` builds one host secret store per route.
     pub fn new(
         routes: Vec<RealtimeTokenConfig>,
         mut make_store: impl FnMut() -> Result<S, String>,
@@ -158,7 +160,11 @@ impl<S: SecretStore + Send + 'static> RealtimeMinter for LlmRealtimeMinter<S> {
 #[serde(deny_unknown_fields)]
 pub struct RealtimeSettings {
     /// Logical secret name -> opaque AWS Secrets Manager ID.
+    #[serde(default)]
     pub secrets: BTreeMap<String, String>,
+    /// Optional request-time broker backend, mutually exclusive with AWS.
+    #[serde(default)]
+    pub broker: Option<BrokerSettings>,
     #[serde(default = "default_aws_timeout")]
     pub aws_timeout_secs: u64,
     /// Absolute path of the `aws` CLI (default: `aws` on PATH).
@@ -188,17 +194,27 @@ fn default_mint_timeout() -> u64 {
     10
 }
 impl RealtimeSettings {
-    /// Build the production AWS-backed minter. reqwest's blocking client panics
+    /// Build the production host-backed minter. reqwest's blocking client panics
     /// when built inside an async context, so construct it on a plain thread.
-    pub fn build(self) -> Result<LlmRealtimeMinter<AwsSecretStore>, String> {
+    pub fn build(self) -> Result<LlmRealtimeMinter<HostSecretStore>, String> {
         std::thread::spawn(move || self.build_on_thread())
             .join()
             .map_err(|_| "realtime setup failed".to_owned())?
     }
-    fn build_on_thread(self) -> Result<LlmRealtimeMinter<AwsSecretStore>, String> {
+    fn build_on_thread(self) -> Result<LlmRealtimeMinter<HostSecretStore>, String> {
+        if self.broker.is_some() && (!self.secrets.is_empty() || self.aws_executable.is_some()) {
+            return Err("ambiguous realtime secret policy".into());
+        }
         let mut configs = Vec::new();
         for r in self.routes {
-            if !self.secrets.contains_key(&r.secret_name) {
+            let known = match &self.broker {
+                Some(broker) => broker
+                    .secrets
+                    .get(&r.secret_name)
+                    .is_some_and(|p| p.route() == r.route),
+                None => self.secrets.contains_key(&r.secret_name),
+            };
+            if !known {
                 return Err("realtime route names an unknown secret".into());
             }
             configs.push(RealtimeTokenConfig {
@@ -217,6 +233,11 @@ impl RealtimeSettings {
             self.aws_executable,
         );
         LlmRealtimeMinter::new(configs, || {
+            if let Some(settings) = &self.broker {
+                return BrokerSecretStore::new(settings.clone())
+                    .map(HostSecretStore::Broker)
+                    .map_err(|_| "invalid broker secret policy".to_owned());
+            }
             let result = match &exe {
                 Some(path) => AwsSecretStore::with_executable(
                     secrets.clone(),
@@ -226,7 +247,9 @@ impl RealtimeSettings {
                 ),
                 None => AwsSecretStore::new(secrets.clone(), timeout),
             };
-            result.map_err(|_| "invalid AWS secret policy".to_owned())
+            result
+                .map(HostSecretStore::Aws)
+                .map_err(|_| "invalid AWS secret policy".to_owned())
         })
     }
 }

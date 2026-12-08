@@ -26,6 +26,8 @@ use std::{
 const KEY: &str = "sk-host-secret-canary-7f3a";
 const METHOD: &str = "hub.realtime_token";
 
+#[path = "support/realtime_broker.rs"]
+mod broker_regressions;
 #[path = "support/realtime_publication.rs"]
 mod publication_regressions;
 #[path = "support/realtime_secret_access.rs"]
