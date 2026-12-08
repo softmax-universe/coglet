@@ -1,0 +1,20 @@
+    Blocking waiting for file lock on build directory
+    Finished `test` profile [optimized] target(s) in 26.71s
+     Running tests/operator_saga.rs (target/debug/build/coglet-hub/6c2346c78aa2e921/out/operator_saga-6c2346c78aa2e921)
+
+running 1 test
+
+thread 'rollback_restores_last_known_good_with_new_generation' (3347733) panicked at crates/coglet-hub/tests/promotion/joined_rollback.rs:203:5:
+assertion failed: matches!(kernel.begin_promotion_probation(&failed,
+    second.authority.clone()).await.unwrap(), SupervisionDecision::Observing)
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+test rollback_restores_last_known_good_with_new_generation ... FAILED
+
+failures:
+
+failures:
+    rollback_restores_last_known_good_with_new_generation
+
+test result: FAILED. 0 passed; 1 failed; 0 ignored; 0 measured; 17 filtered out; finished in 11.40s
+
+error: test failed, to rerun pass `-p coglet-hub --test operator_saga`

@@ -1,0 +1,16 @@
+    Finished `test` profile [optimized] target(s) in 0.16s
+     Running tests/operator_saga.rs (target/debug/build/coglet-hub/6c2346c78aa2e921/out/operator_saga-6c2346c78aa2e921)
+
+running 3 tests
+test installed_operator_approval_revocation_and_preissued_deadline_controls ... approval control mode=4 callback_entries=0 key_invocations=0 retained_artifacts=0
+approval control mode=5 callback_entries=0 key_invocations=0 retained_artifacts=0
+approval control mode=6 callback_entries=1 key_invocations=0 retained_artifacts=0
+approval control mode=7 callback_entries=1 key_invocations=0 retained_artifacts=0
+ok
+test installed_original_clock_boot_change_denies_at_actual_key ... approval control mode=8 callback_entries=0 key_invocations=0 retained_artifacts=0
+approval control mode=9 callback_entries=1 key_invocations=0 retained_artifacts=0
+ok
+test installed_r3_uses_authenticated_operator_and_exact_native_evaluation ... ok
+
+test result: ok. 3 passed; 0 failed; 0 ignored; 0 measured; 15 filtered out; finished in 21.80s
+

@@ -1,0 +1,132 @@
+..................................[ci-reuse:conformance] skipping commit-matched run 6006: run 6006 conformance missing successful step 'Generated types are current'
+..[ci-reuse:rust] skipping artifact from run 5001: run 5001 repo mismatch base='softmax-universe/coglet' head='fork/coglet'
+[ci-reuse:rust] skipping artifact from run 5001: run 5001 workflow path='.github/workflows/dependency-mirror.yml' != '.github/workflows/rust.yml'
+[ci-reuse:rust] skipping artifact from run 5001: run 5001 job 'memory' status=completed conclusion=skipped
+[ci-reuse:rust] skipping artifact from run 5001: run 5001 job 'rust-e2e' status=completed conclusion=skipped
+[ci-reuse:rust] rejecting artifact 8001: attestation suite 'conformance' != 'rust'
+[ci-reuse:conformance] skipping artifact from run 5001: run 5001 workflow path='.github/workflows/stability.yml' != '.github/workflows/conformance.yml'
+[ci-reuse:conformance] skipping artifact from run 5001: run 5001 workflow path='.github/workflows/dependency-mirror.yml' != '.github/workflows/conformance.yml'
+[ci-reuse:conformance] skipping artifact from run 5001: run 5001 conformance missing successful step 'Generated types are current'
+[ci-reuse:conformance] skipping artifact from run 5001: run 5001 job 'swift-codegen' status=completed conclusion=failure
+[ci-reuse:conformance] rejecting artifact 8001: attestation suite 'rust' != 'conformance'
+.......Bundle missing unavailable: mirror unavailable; upstream fallback
+Bundle slow unavailable: Command 'gh' timed out after 180 seconds; upstream fallback
+Bundle missing unavailable: mirror unavailable; upstream fallback
+........Restored rust-cargo-aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa: sha256=c9a987b73537eea69c619b46d053ad7b93fa333166b0c60a2cbaa9e302958f09 source=bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb
+Bundle location: dependency-mirror-v2-rust-cargo-aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa
+Bundle rust-cargo-aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa unavailable: Command '['gh', 'release', 'download', 'dependency-mirror-v2-rust-cargo-aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa', '--repo', 'owner/repo', '--pattern', 'rust-cargo-aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa.json', '--dir', '/tmp/hermes-work/6e28cdab-1874-4f6e-84b2-0b67ca7e118f/tmp/dependency-download-xjhjcwb8']' returned non-zero exit status 1.; upstream fallback
+Restored rust-cargo-aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa: sha256=c9a987b73537eea69c619b46d053ad7b93fa333166b0c60a2cbaa9e302958f09 source=bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb
+Bundle location: dependency-mirror-v1
+Restored rust-cargo-aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa: sha256=c9a987b73537eea69c619b46d053ad7b93fa333166b0c60a2cbaa9e302958f09 source=bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb
+Bundle location: dependency-candidate-head
+Bundle rust-cargo-aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa unavailable: Command '['gh', 'release', 'download', 'dependency-mirror-v2-rust-cargo-aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa', '--repo', 'owner/repo', '--pattern', 'rust-cargo-aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa.tar.gz', '--dir', '/tmp/hermes-work/6e28cdab-1874-4f6e-84b2-0b67ca7e118f/tmp/dependency-download-c1rd5kdw']' returned non-zero exit status 1.; upstream fallback
+Restored rust-cargo-aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa: sha256=c9a987b73537eea69c619b46d053ad7b93fa333166b0c60a2cbaa9e302958f09 source=bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb
+Bundle location: dependency-mirror-v1
+Bundle rust-cargo-aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa unavailable: Command 'gh' timed out after 180 seconds; upstream fallback
+Bundle rust-cargo-aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa unavailable: Command 'gh' timed out after 180 seconds; upstream fallback
+Bundle rust-cargo-aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa unavailable: Command 'gh' timed out after 180 seconds; upstream fallback
+Bundle rust-cargo-aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa unavailable: Command 'gh' timed out after 180 seconds; upstream fallback
+..+ git rev-parse HEAD
++ git status --porcelain --untracked-files=no
+........................x86_64: 20 complete R3 recurrence samples; NOT root-cause proof, NOT Stage2PASS
+native x86_64/aarch64: identical admitted output, initial FS and raw per-step state hashes; 2 commits + 1 rolled-back trap, replay exact
+native x86_64/aarch64: identical admitted output, initial FS and raw per-step state hashes; 2 commits + 1 rolled-back trap, replay exact
+native x86_64/aarch64: identical admitted output, initial FS and raw per-step state hashes; 2 commits + 1 rolled-back trap, replay exact
+native x86_64/aarch64: identical admitted output, initial FS and raw per-step state hashes; 2 commits + 1 rolled-back trap, replay exact
+native x86_64/aarch64: identical admitted output, initial FS and raw per-step state hashes; 2 commits + 1 rolled-back trap, replay exact
+native x86_64/aarch64: identical admitted output, initial FS and raw per-step state hashes; 2 commits + 1 rolled-back trap, replay exact
+native x86_64/aarch64: identical admitted output, initial FS and raw per-step state hashes; 2 commits + 1 rolled-back trap, replay exact
+native x86_64/aarch64: identical admitted output, initial FS and raw per-step state hashes; 2 commits + 1 rolled-back trap, replay exact
+native x86_64/aarch64: identical admitted output, initial FS and raw per-step state hashes; 2 commits + 1 rolled-back trap, replay exact
+native x86_64/aarch64: identical admitted output, initial FS and raw per-step state hashes; 2 commits + 1 rolled-back trap, replay exact
+native x86_64/aarch64: identical admitted output, initial FS and raw per-step state hashes; 2 commits + 1 rolled-back trap, replay exact
+native x86_64/aarch64: identical admitted output, initial FS and raw per-step state hashes; 2 commits + 1 rolled-back trap, replay exact
+native x86_64/aarch64: identical admitted output, initial FS and raw per-step state hashes; 2 commits + 1 rolled-back trap, replay exact
+native x86_64/aarch64: identical admitted output, initial FS and raw per-step state hashes; 2 commits + 1 rolled-back trap, replay exact
+native x86_64/aarch64: identical admitted output, initial FS and raw per-step state hashes; 2 commits + 1 rolled-back trap, replay exact
+native x86_64/aarch64: identical admitted output, initial FS and raw per-step state hashes; 2 commits + 1 rolled-back trap, replay exact
+native x86_64/aarch64: identical admitted output, initial FS and raw per-step state hashes; 2 commits + 1 rolled-back trap, replay exact
+native x86_64/aarch64: identical admitted output, initial FS and raw per-step state hashes; 2 commits + 1 rolled-back trap, replay exact
+native x86_64/aarch64: identical admitted output, initial FS and raw per-step state hashes; 2 commits + 1 rolled-back trap, replay exact
+native x86_64/aarch64: identical admitted output, initial FS and raw per-step state hashes; 2 commits + 1 rolled-back trap, replay exact
+aarch64: 20 complete R3 recurrence samples; NOT root-cause proof, NOT Stage2PASS
+.x86_64: 20 complete R3 recurrence samples; NOT root-cause proof, NOT Stage2PASS
+x86_64: 20 complete R3 recurrence samples; NOT root-cause proof, NOT Stage2PASS
+.x86_64: 20 complete R3 recurrence samples; NOT root-cause proof, NOT Stage2PASS
+x86_64: 20 complete R3 recurrence samples; NOT root-cause proof, NOT Stage2PASS
+x86_64: 20 complete R3 recurrence samples; NOT root-cause proof, NOT Stage2PASS
+x86_64: 20 complete R3 recurrence samples; NOT root-cause proof, NOT Stage2PASS
+x86_64: 20 complete R3 recurrence samples; NOT root-cause proof, NOT Stage2PASS
+x86_64: 20 complete R3 recurrence samples; NOT root-cause proof, NOT Stage2PASS
+x86_64: 20 complete R3 recurrence samples; NOT root-cause proof, NOT Stage2PASS
+x86_64: 20 complete R3 recurrence samples; NOT root-cause proof, NOT Stage2PASS
+x86_64: 20 complete R3 recurrence samples; NOT root-cause proof, NOT Stage2PASS
+x86_64: 20 complete R3 recurrence samples; NOT root-cause proof, NOT Stage2PASS
+x86_64: 20 complete R3 recurrence samples; NOT root-cause proof, NOT Stage2PASS
+x86_64: 20 complete R3 recurrence samples; NOT root-cause proof, NOT Stage2PASS
+x86_64: 20 complete R3 recurrence samples; NOT root-cause proof, NOT Stage2PASS
+.x86_64: 20 complete R3 recurrence samples; NOT root-cause proof, NOT Stage2PASS
+..x86_64: 20 complete R3 recurrence samples; NOT root-cause proof, NOT Stage2PASS
+x86_64: 20 complete R3 recurrence samples; NOT root-cause proof, NOT Stage2PASS
+x86_64: 20 complete R3 recurrence samples; NOT root-cause proof, NOT Stage2PASS
+x86_64: 20 complete R3 recurrence samples; NOT root-cause proof, NOT Stage2PASS
+x86_64: 20 complete R3 recurrence samples; NOT root-cause proof, NOT Stage2PASS
+x86_64: 20 complete R3 recurrence samples; NOT root-cause proof, NOT Stage2PASS
+x86_64: 20 complete R3 recurrence samples; NOT root-cause proof, NOT Stage2PASS
+x86_64: 20 complete R3 recurrence samples; NOT root-cause proof, NOT Stage2PASS
+x86_64: 20 complete R3 recurrence samples; NOT root-cause proof, NOT Stage2PASS
+x86_64: 20 complete R3 recurrence samples; NOT root-cause proof, NOT Stage2PASS
+x86_64: 20 complete R3 recurrence samples; NOT root-cause proof, NOT Stage2PASS
+x86_64: 20 complete R3 recurrence samples; NOT root-cause proof, NOT Stage2PASS
+x86_64: 20 complete R3 recurrence samples; NOT root-cause proof, NOT Stage2PASS
+...x86_64: 20 complete R3 recurrence samples; NOT root-cause proof, NOT Stage2PASS
+x86_64: 20 complete R3 recurrence samples; NOT root-cause proof, NOT Stage2PASS
+x86_64: 20 complete R3 recurrence samples; NOT root-cause proof, NOT Stage2PASS
+x86_64: 20 complete R3 recurrence samples; NOT root-cause proof, NOT Stage2PASS
+x86_64: 20 complete R3 recurrence samples; NOT root-cause proof, NOT Stage2PASS
+x86_64: 20 complete R3 recurrence samples; NOT root-cause proof, NOT Stage2PASS
+x86_64: 20 complete R3 recurrence samples; NOT root-cause proof, NOT Stage2PASS
+x86_64: 20 complete R3 recurrence samples; NOT root-cause proof, NOT Stage2PASS
+..x86_64: 20 complete R3 recurrence samples; NOT root-cause proof, NOT Stage2PASS
+native x86_64/aarch64: identical admitted output, initial FS and raw per-step state hashes; 2 commits + 1 rolled-back trap, replay exact
+native x86_64/aarch64: identical admitted output, initial FS and raw per-step state hashes; 2 commits + 1 rolled-back trap, replay exact
+native x86_64/aarch64: identical admitted output, initial FS and raw per-step state hashes; 2 commits + 1 rolled-back trap, replay exact
+native x86_64/aarch64: identical admitted output, initial FS and raw per-step state hashes; 2 commits + 1 rolled-back trap, replay exact
+native x86_64/aarch64: identical admitted output, initial FS and raw per-step state hashes; 2 commits + 1 rolled-back trap, replay exact
+native x86_64/aarch64: identical admitted output, initial FS and raw per-step state hashes; 2 commits + 1 rolled-back trap, replay exact
+native x86_64/aarch64: identical admitted output, initial FS and raw per-step state hashes; 2 commits + 1 rolled-back trap, replay exact
+native x86_64/aarch64: identical admitted output, initial FS and raw per-step state hashes; 2 commits + 1 rolled-back trap, replay exact
+native x86_64/aarch64: identical admitted output, initial FS and raw per-step state hashes; 2 commits + 1 rolled-back trap, replay exact
+native x86_64/aarch64: identical admitted output, initial FS and raw per-step state hashes; 2 commits + 1 rolled-back trap, replay exact
+native x86_64/aarch64: identical admitted output, initial FS and raw per-step state hashes; 2 commits + 1 rolled-back trap, replay exact
+native x86_64/aarch64: identical admitted output, initial FS and raw per-step state hashes; 2 commits + 1 rolled-back trap, replay exact
+native x86_64/aarch64: identical admitted output, initial FS and raw per-step state hashes; 2 commits + 1 rolled-back trap, replay exact
+native x86_64/aarch64: identical admitted output, initial FS and raw per-step state hashes; 2 commits + 1 rolled-back trap, replay exact
+native x86_64/aarch64: identical admitted output, initial FS and raw per-step state hashes; 2 commits + 1 rolled-back trap, replay exact
+native x86_64/aarch64: identical admitted output, initial FS and raw per-step state hashes; 2 commits + 1 rolled-back trap, replay exact
+native x86_64/aarch64: identical admitted output, initial FS and raw per-step state hashes; 2 commits + 1 rolled-back trap, replay exact
+native x86_64/aarch64: identical admitted output, initial FS and raw per-step state hashes; 2 commits + 1 rolled-back trap, replay exact
+native x86_64/aarch64: identical admitted output, initial FS and raw per-step state hashes; 2 commits + 1 rolled-back trap, replay exact
+native x86_64/aarch64: identical admitted output, initial FS and raw per-step state hashes; 2 commits + 1 rolled-back trap, replay exact
+aarch64: 20 complete R3 recurrence samples; NOT root-cause proof, NOT Stage2PASS
+.........Bundle rust-cargo-fixture unavailable: fixture unavailable; upstream fallback
+Bundle rust-cargo-fixture unavailable: fixture unavailable; upstream fallback
+.................................................................[softmax-mac-reuse] skipping artifact from run 1001: run 1001 macos missing successful step 'Build and test app (unit bundles)'
+[softmax-mac-reuse] skipping artifact from run 1001: run 1001 macos missing successful step 'Record verified Softmax Mac input tree'
+.[softmax-mac-reuse] skipping artifact from run 1001: run 1001 repo mismatch base='softmax-universe/coglet' head='attacker/coglet'
+[softmax-mac-reuse] skipping artifact from run 1001: run 1001 status=completed conclusion=cancelled
+[softmax-mac-reuse] skipping artifact from run 1001: run 1001 macos job status=completed conclusion=skipped
+[softmax-mac-reuse] skipping artifact from run 1001: run 1001 workflow path='.github/workflows/other.yml'
+[softmax-mac-reuse] rejecting artifact 9001: attestation tree_hash mismatch
+[softmax-mac-reuse] rejecting artifact 9001: attestation run_id '7777' != 1001
+.[softmax-mac-reuse] skipping artifact from run 1001: run 1001 macos missing successful step 'Build and test app (unit bundles)'
+[softmax-mac-reuse] skipping artifact from run 1001: run 1001 macos-snapshots job status=completed conclusion=skipped
+[softmax-mac-reuse] skipping artifact from run 1001: run 1001 macos missing successful step 'RuntimeHostTests + HelperCrashRecoveryTests (cogletd helper socket, speech echo, guest trap, SIGKILL)'
+[softmax-mac-reuse] skipping artifact from run 1001: run 1001 macos-snapshots job status=completed conclusion=failure
+[softmax-mac-reuse] skipping artifact from run 1001: run 1001 macos-snapshots missing successful step 'Build and test app (UI smoke)'
+..[softmax-mac-reuse] skipping artifact from run 1001: run 1001 macos skipped required xcframework step
+.....
+----------------------------------------------------------------------
+Ran 170 tests in 92.939s
+
+OK

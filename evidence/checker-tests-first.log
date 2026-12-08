@@ -1,0 +1,44 @@
+test_existing_diagnostic_is_never_overwritten (__main__.DiagnosticWrapperTests.test_existing_diagnostic_is_never_overwritten) ... ok
+test_secondary_write_failure_reraises_original_and_reports_on_stderr (__main__.DiagnosticWrapperTests.test_secondary_write_failure_reraises_original_and_reports_on_stderr) ... ok
+test_subprocess_failure_is_diagnosed_and_reraised_unsealed (__main__.DiagnosticWrapperTests.test_subprocess_failure_is_diagnosed_and_reraised_unsealed) ... ok
+test_success_path_seals_once (__main__.DiagnosticWrapperTests.test_success_path_seals_once) ... ok
+test_validation_assertion_is_diagnosed_and_reraised_unsealed (__main__.DiagnosticWrapperTests.test_validation_assertion_is_diagnosed_and_reraised_unsealed) ... ok
+test_exact_inventory_refuses_missing_test (__main__.OperatorInventoryTests.test_exact_inventory_refuses_missing_test) ... 
+ok
+test_filtered_counts_remain_exact (__main__.OperatorInventoryTests.test_filtered_counts_remain_exact) ... ok
+test_m3_inventory_requires_three_executed_gates_and_exact_raw_bytes (__main__.OperatorInventoryTests.test_m3_inventory_requires_three_executed_gates_and_exact_raw_bytes) ... ok
+test_multiple_exact_selectors_are_all_executed_and_counted (__main__.OperatorInventoryTests.test_multiple_exact_selectors_are_all_executed_and_counted) ... 
+test installed_operator_approval_revocation_and_preissued_deadline_controls ... ok
+test installed_original_clock_boot_change_denies_at_actual_key ... ok
+test installed_r3_uses_authenticated_operator_and_exact_native_evaluation ... ok
+test result: ok. 3 passed; 0 failed; 0 ignored; 0 measured; 1 filtered out
+
+ok
+test_publication_refuses_failed_native_join_before_sealing (__main__.OperatorInventoryTests.test_publication_refuses_failed_native_join_before_sealing) ... failed join
+ok
+test_publication_requires_installed_proof_before_sealing (__main__.OperatorInventoryTests.test_publication_requires_installed_proof_before_sealing) ... ok
+test_qualification_enables_default_off_native_authority (__main__.OperatorInventoryTests.test_qualification_enables_default_off_native_authority) ... ok
+test_accepts_complete_identical_executed_inventory (__main__.PairTests.test_accepts_complete_identical_executed_inventory) ... native x86_64/aarch64: identical admitted output, initial FS and raw per-step state hashes; 2 commits + 1 rolled-back trap, replay exact
+ok
+test_publication_requires_every_indexed_evidence_blob (__main__.PairTests.test_publication_requires_every_indexed_evidence_blob) ... ok
+test_rejects_changed_retained_bytes (__main__.PairTests.test_rejects_changed_retained_bytes) ... ok
+test_rejects_divergent_raw_calls_and_unqualified_engine (__main__.PairTests.test_rejects_divergent_raw_calls_and_unqualified_engine) ... ok
+test_rejects_mismatched_raw_state_hash (__main__.PairTests.test_rejects_mismatched_raw_state_hash) ... ok
+test_rejects_missing_leg (__main__.PairTests.test_rejects_missing_leg) ... ok
+test_rejects_wrong_run_head_arch_mode_and_missing_records (__main__.PairTests.test_rejects_wrong_run_head_arch_mode_and_missing_records) ... ok
+test_rejects_zero_skipped_filtered_or_renamed_test (__main__.PairTests.test_rejects_zero_skipped_filtered_or_renamed_test) ... ok
+test_diagnostic_uploads_are_separate_always_and_correct (__main__.WorkflowDiagnosticTests.test_diagnostic_uploads_are_separate_always_and_correct) ... ok
+test_existing_success_uploads_unchanged_and_required (__main__.WorkflowDiagnosticTests.test_existing_success_uploads_unchanged_and_required) ... ok
+test_failed_publication_inventory_retains_exact_log_and_refuses (__main__.WorkflowDiagnosticTests.test_failed_publication_inventory_retains_exact_log_and_refuses) ... 
+synthetic failed test
+r3-ci archive-failure artifact_id=2 run_id=7 run_attempt=2 request_attempt=1
+
+ok
+test_missing_diagnostics_are_not_success_proof (__main__.WorkflowDiagnosticTests.test_missing_diagnostics_are_not_success_proof) ... ok
+test_names_are_excluded_by_existing_aggregator_wildcard (__main__.WorkflowDiagnosticTests.test_names_are_excluded_by_existing_aggregator_wildcard) ... ok
+test_publication_failure_log_upload_is_always_and_not_qualification (__main__.WorkflowDiagnosticTests.test_publication_failure_log_upload_is_always_and_not_qualification) ... ok
+
+----------------------------------------------------------------------
+Ran 26 tests in 0.162s
+
+OK

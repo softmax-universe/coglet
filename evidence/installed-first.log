@@ -1,0 +1,7 @@
+    Finished `test` profile [optimized] target(s) in 0.16s
+     Running tests/operator_saga.rs (target/debug/build/coglet-hub/6c2346c78aa2e921/out/operator_saga-6c2346c78aa2e921)
+
+running 0 tests
+
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 18 filtered out; finished in 0.00s
+

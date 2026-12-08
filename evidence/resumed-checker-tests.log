@@ -1,0 +1,86 @@
+x86_64: 20 complete R3 recurrence samples; NOT root-cause proof, NOT Stage2PASS
+native x86_64/aarch64: identical admitted output, initial FS and raw per-step state hashes; 2 commits + 1 rolled-back trap, replay exact
+native x86_64/aarch64: identical admitted output, initial FS and raw per-step state hashes; 2 commits + 1 rolled-back trap, replay exact
+native x86_64/aarch64: identical admitted output, initial FS and raw per-step state hashes; 2 commits + 1 rolled-back trap, replay exact
+native x86_64/aarch64: identical admitted output, initial FS and raw per-step state hashes; 2 commits + 1 rolled-back trap, replay exact
+native x86_64/aarch64: identical admitted output, initial FS and raw per-step state hashes; 2 commits + 1 rolled-back trap, replay exact
+native x86_64/aarch64: identical admitted output, initial FS and raw per-step state hashes; 2 commits + 1 rolled-back trap, replay exact
+native x86_64/aarch64: identical admitted output, initial FS and raw per-step state hashes; 2 commits + 1 rolled-back trap, replay exact
+native x86_64/aarch64: identical admitted output, initial FS and raw per-step state hashes; 2 commits + 1 rolled-back trap, replay exact
+native x86_64/aarch64: identical admitted output, initial FS and raw per-step state hashes; 2 commits + 1 rolled-back trap, replay exact
+native x86_64/aarch64: identical admitted output, initial FS and raw per-step state hashes; 2 commits + 1 rolled-back trap, replay exact
+native x86_64/aarch64: identical admitted output, initial FS and raw per-step state hashes; 2 commits + 1 rolled-back trap, replay exact
+native x86_64/aarch64: identical admitted output, initial FS and raw per-step state hashes; 2 commits + 1 rolled-back trap, replay exact
+native x86_64/aarch64: identical admitted output, initial FS and raw per-step state hashes; 2 commits + 1 rolled-back trap, replay exact
+native x86_64/aarch64: identical admitted output, initial FS and raw per-step state hashes; 2 commits + 1 rolled-back trap, replay exact
+native x86_64/aarch64: identical admitted output, initial FS and raw per-step state hashes; 2 commits + 1 rolled-back trap, replay exact
+native x86_64/aarch64: identical admitted output, initial FS and raw per-step state hashes; 2 commits + 1 rolled-back trap, replay exact
+native x86_64/aarch64: identical admitted output, initial FS and raw per-step state hashes; 2 commits + 1 rolled-back trap, replay exact
+native x86_64/aarch64: identical admitted output, initial FS and raw per-step state hashes; 2 commits + 1 rolled-back trap, replay exact
+native x86_64/aarch64: identical admitted output, initial FS and raw per-step state hashes; 2 commits + 1 rolled-back trap, replay exact
+native x86_64/aarch64: identical admitted output, initial FS and raw per-step state hashes; 2 commits + 1 rolled-back trap, replay exact
+aarch64: 20 complete R3 recurrence samples; NOT root-cause proof, NOT Stage2PASS
+.x86_64: 20 complete R3 recurrence samples; NOT root-cause proof, NOT Stage2PASS
+x86_64: 20 complete R3 recurrence samples; NOT root-cause proof, NOT Stage2PASS
+.x86_64: 20 complete R3 recurrence samples; NOT root-cause proof, NOT Stage2PASS
+x86_64: 20 complete R3 recurrence samples; NOT root-cause proof, NOT Stage2PASS
+x86_64: 20 complete R3 recurrence samples; NOT root-cause proof, NOT Stage2PASS
+x86_64: 20 complete R3 recurrence samples; NOT root-cause proof, NOT Stage2PASS
+x86_64: 20 complete R3 recurrence samples; NOT root-cause proof, NOT Stage2PASS
+x86_64: 20 complete R3 recurrence samples; NOT root-cause proof, NOT Stage2PASS
+x86_64: 20 complete R3 recurrence samples; NOT root-cause proof, NOT Stage2PASS
+x86_64: 20 complete R3 recurrence samples; NOT root-cause proof, NOT Stage2PASS
+x86_64: 20 complete R3 recurrence samples; NOT root-cause proof, NOT Stage2PASS
+x86_64: 20 complete R3 recurrence samples; NOT root-cause proof, NOT Stage2PASS
+x86_64: 20 complete R3 recurrence samples; NOT root-cause proof, NOT Stage2PASS
+x86_64: 20 complete R3 recurrence samples; NOT root-cause proof, NOT Stage2PASS
+x86_64: 20 complete R3 recurrence samples; NOT root-cause proof, NOT Stage2PASS
+.x86_64: 20 complete R3 recurrence samples; NOT root-cause proof, NOT Stage2PASS
+..x86_64: 20 complete R3 recurrence samples; NOT root-cause proof, NOT Stage2PASS
+x86_64: 20 complete R3 recurrence samples; NOT root-cause proof, NOT Stage2PASS
+x86_64: 20 complete R3 recurrence samples; NOT root-cause proof, NOT Stage2PASS
+x86_64: 20 complete R3 recurrence samples; NOT root-cause proof, NOT Stage2PASS
+x86_64: 20 complete R3 recurrence samples; NOT root-cause proof, NOT Stage2PASS
+x86_64: 20 complete R3 recurrence samples; NOT root-cause proof, NOT Stage2PASS
+x86_64: 20 complete R3 recurrence samples; NOT root-cause proof, NOT Stage2PASS
+x86_64: 20 complete R3 recurrence samples; NOT root-cause proof, NOT Stage2PASS
+x86_64: 20 complete R3 recurrence samples; NOT root-cause proof, NOT Stage2PASS
+x86_64: 20 complete R3 recurrence samples; NOT root-cause proof, NOT Stage2PASS
+x86_64: 20 complete R3 recurrence samples; NOT root-cause proof, NOT Stage2PASS
+x86_64: 20 complete R3 recurrence samples; NOT root-cause proof, NOT Stage2PASS
+x86_64: 20 complete R3 recurrence samples; NOT root-cause proof, NOT Stage2PASS
+...x86_64: 20 complete R3 recurrence samples; NOT root-cause proof, NOT Stage2PASS
+x86_64: 20 complete R3 recurrence samples; NOT root-cause proof, NOT Stage2PASS
+x86_64: 20 complete R3 recurrence samples; NOT root-cause proof, NOT Stage2PASS
+x86_64: 20 complete R3 recurrence samples; NOT root-cause proof, NOT Stage2PASS
+x86_64: 20 complete R3 recurrence samples; NOT root-cause proof, NOT Stage2PASS
+x86_64: 20 complete R3 recurrence samples; NOT root-cause proof, NOT Stage2PASS
+x86_64: 20 complete R3 recurrence samples; NOT root-cause proof, NOT Stage2PASS
+x86_64: 20 complete R3 recurrence samples; NOT root-cause proof, NOT Stage2PASS
+..x86_64: 20 complete R3 recurrence samples; NOT root-cause proof, NOT Stage2PASS
+native x86_64/aarch64: identical admitted output, initial FS and raw per-step state hashes; 2 commits + 1 rolled-back trap, replay exact
+native x86_64/aarch64: identical admitted output, initial FS and raw per-step state hashes; 2 commits + 1 rolled-back trap, replay exact
+native x86_64/aarch64: identical admitted output, initial FS and raw per-step state hashes; 2 commits + 1 rolled-back trap, replay exact
+native x86_64/aarch64: identical admitted output, initial FS and raw per-step state hashes; 2 commits + 1 rolled-back trap, replay exact
+native x86_64/aarch64: identical admitted output, initial FS and raw per-step state hashes; 2 commits + 1 rolled-back trap, replay exact
+native x86_64/aarch64: identical admitted output, initial FS and raw per-step state hashes; 2 commits + 1 rolled-back trap, replay exact
+native x86_64/aarch64: identical admitted output, initial FS and raw per-step state hashes; 2 commits + 1 rolled-back trap, replay exact
+native x86_64/aarch64: identical admitted output, initial FS and raw per-step state hashes; 2 commits + 1 rolled-back trap, replay exact
+native x86_64/aarch64: identical admitted output, initial FS and raw per-step state hashes; 2 commits + 1 rolled-back trap, replay exact
+native x86_64/aarch64: identical admitted output, initial FS and raw per-step state hashes; 2 commits + 1 rolled-back trap, replay exact
+native x86_64/aarch64: identical admitted output, initial FS and raw per-step state hashes; 2 commits + 1 rolled-back trap, replay exact
+native x86_64/aarch64: identical admitted output, initial FS and raw per-step state hashes; 2 commits + 1 rolled-back trap, replay exact
+native x86_64/aarch64: identical admitted output, initial FS and raw per-step state hashes; 2 commits + 1 rolled-back trap, replay exact
+native x86_64/aarch64: identical admitted output, initial FS and raw per-step state hashes; 2 commits + 1 rolled-back trap, replay exact
+native x86_64/aarch64: identical admitted output, initial FS and raw per-step state hashes; 2 commits + 1 rolled-back trap, replay exact
+native x86_64/aarch64: identical admitted output, initial FS and raw per-step state hashes; 2 commits + 1 rolled-back trap, replay exact
+native x86_64/aarch64: identical admitted output, initial FS and raw per-step state hashes; 2 commits + 1 rolled-back trap, replay exact
+native x86_64/aarch64: identical admitted output, initial FS and raw per-step state hashes; 2 commits + 1 rolled-back trap, replay exact
+native x86_64/aarch64: identical admitted output, initial FS and raw per-step state hashes; 2 commits + 1 rolled-back trap, replay exact
+native x86_64/aarch64: identical admitted output, initial FS and raw per-step state hashes; 2 commits + 1 rolled-back trap, replay exact
+aarch64: 20 complete R3 recurrence samples; NOT root-cause proof, NOT Stage2PASS
+..
+----------------------------------------------------------------------
+Ran 12 tests in 20.254s
+
+OK

@@ -1,0 +1,35 @@
+PR: https://github.com/softmax-universe/coglet/pull/543
+Exact source HEAD: 08cbe150d0fce3b07d76ff719ccf0a9c6d7c84b9
+Base: 617273dda567143ac8597bd119c1e3cf4c767950
+Recovered evidence remote commit: 8f434125d41ada60e4bdeb4bbabc73c46706447c
+That checkpoint's sole parent is exact PR HEAD. git diff HEAD checkpoint -- crates scripts Cargo.lock Cargo.toml was empty. Prior workspace vanished across worker runs; evidence recovered using git restore --source=origin/wip/t_6a4dd74bbb254222 --worktree -- evidence original-clock-run-evidence.tar.gz. Evidence files are untracked in PR; no ledger/source commit added.
+
+Original failed executions preserved verbatim:
+ joined-first.log + joined-first/ records
+ joined-diagnostic.log + joined-diagnostic/ records
+ clippy.log (all-target unrelated preexisting duplicate_mod)
+ installed-first.log (zero-selected test; NOT counted)
+ resumed-checker-discovery-mistyped.log (zero-selected; NOT counted)
+
+Final-source successful prior-run execution:
+ joined-read-handle.log: exact rollback_restores_last_known_good_with_new_generation --ignored 1 pass, 17 filtered, all4 modes records
+ installed-controls.log: 3 pass including positive/approval/boot actual-key controls
+ hub-lib-final.log: 183 pass
+ feature-off-tests.log: 21 pass
+ check_r3 checker test controls: checker-tests-first.log 26 pass
+ focused clippy, feature-off locked build, structure and fmt logs retained
+
+Resumed same-HEAD commands retained in resumed-* logs:
+ cargo test --locked -p coglet-hub --features r3-qualification --lib original_clock -- --nocapture
+ cargo check --locked -p coglet-hub --features optimizer-operator --test operator_saga
+ cargo clippy --locked -p coglet-hub --features r3-qualification --lib --test operator_saga -- -D warnings
+ cargo build --locked -p coglet-hub
+ cargo test --locked -p coglet-hub --features r3-qualification --lib
+ python3 -m unittest discover -s scripts/ci -p 'test_r3*.py'
+ python3 -m unittest discover -s scripts/ci
+ cargo fmt --check
+ python3 scripts/check_structure.py
+
+Required invariant and suggested mechanism explicitly separated in pr-body.md. Review independent-review.txt, readback reviews.json. Required app15368 contexts in required-checks.json. Normal queue gh pr merge 543 --merge; no admin/bypass/delete. Actual merge-group SHA883cda5690ebeae94b6bf99e0dbf0e0dacccd635 observed in merge-group-runs-initial.json. Completion must separately capture final checks, MERGED and fresh origin/main ancestry.
+
+Limits: no named D2b policy-clock/audit/probation qualification, six-gate CI freeze, ADR0019 qualified status, tag, or policy-v0 publication. Joined proof is trusted-local native host scheduling with synthetic tool CI metadata, not new adapter/world behavioral qualification. Original failed native attempts are not made green by retries; full joined pass follows real source reader-handle optimization with unchanged original per-attempt clock/expiry/deadline/health threshold. Missing diagnostics do not retrospectively identify the uninstrumented first failure.

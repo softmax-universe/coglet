@@ -1,0 +1,14 @@
+Independent review by subagent sa-0-51d41bc5
+Exact HEAD: 08cbe150d0fce3b07d76ff719ccf0a9c6d7c84b9
+Verdict: APPROVE
+
+No blocking correctness findings in diff against origin/main or related signing/clock paths.
+Ownership/uncertainty: operator/clock.rs59-88,124-159 binds Store/epoch/generation and shares serialized boot/high-water/sticky-failure state across callback owners. Live observations read-only; durable pending prevents crash/reopen reconstructing healthy authority.
+Retirement/failure: clock.rs93-115 requires exclusive ownership. Wrong Store, observation/audit/commit failure leaves committed pending; Drop no cleanup write.
+Derived authority/expiry: operator.rs688-698,804-815 and operator/restore.rs54-89 retain original clock/epoch and nonextending expiry; preissued installed qualifications share approval narrowing.
+Signing/locks: operator.rs835-860 receiver revalidation outside writer; build.rs891-967 checks under sole IMMEDIATE writer including immediately before actual key. No writer acquisition or receiver I/O in new callback; no lock-order cycle found.
+Probation: durable_probation.rs161-189,681-706 remains independent.
+Verification by reviewer: HEAD reconfirmed, diff check pass, structure zero findings. Inspected retained joined and installed controls logs; joined source loops all4 modes. No new tests/builds run by reviewer. No files modified.
+Nonblocking suggestions: acquisition-time audit/commit failures, wrong-Store retirement, concurrent callbacks from independently constructed Operators sharing source. Existing tests cover related failure paths, not exact combinations.
+
+This is an independent agent exact-head review, NOT a formal GitHub review from another authenticated account. Posted as COMMENT with that distinction; no fabricated formal approval.

@@ -1,0 +1,19 @@
+   Compiling coglet-hub v0.1.0 (/tmp/hermes-work/b9b2b4c9-8522-4ae7-98eb-c9d7f8c0e07a/work/crates/coglet-hub)
+    Finished `test` profile [optimized] target(s) in 25.85s
+     Running tests/operator_saga.rs (target/debug/build/coglet-hub/6c2346c78aa2e921/out/operator_saga-6c2346c78aa2e921)
+
+running 1 test
+
+thread 'rollback_restores_last_known_good_with_new_generation' (3414170) panicked at crates/coglet-hub/tests/promotion/joined_rollback.rs:214:9:
+original successor probation begin refused: RollbackRequired(Revocation { daemon_instance: "f6da7065e3ebb61d10c53bcfce14ad17737aca2044ed9efa454cb7cbc9b915f7", lease: Revoked, in_flight_drained: true, durable: Recorded })
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+test rollback_restores_last_known_good_with_new_generation ... FAILED
+
+failures:
+
+failures:
+    rollback_restores_last_known_good_with_new_generation
+
+test result: FAILED. 0 passed; 1 failed; 0 ignored; 0 measured; 17 filtered out; finished in 10.84s
+
+error: test failed, to rerun pass `-p coglet-hub --test operator_saga`

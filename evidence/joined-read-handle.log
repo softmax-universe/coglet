@@ -1,0 +1,10 @@
+   Compiling coglet-hub v0.1.0 (/tmp/hermes-work/b9b2b4c9-8522-4ae7-98eb-c9d7f8c0e07a/work/crates/coglet-hub)
+   Compiling coglet-mock v0.1.0 (/tmp/hermes-work/b9b2b4c9-8522-4ae7-98eb-c9d7f8c0e07a/work/crates/coglet-mock)
+    Finished `test` profile [optimized] target(s) in 50.75s
+     Running tests/operator_saga.rs (target/debug/build/coglet-hub/6c2346c78aa2e921/out/operator_saga-6c2346c78aa2e921)
+
+running 1 test
+test rollback_restores_last_known_good_with_new_generation ... ok
+
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 17 filtered out; finished in 15.80s
+

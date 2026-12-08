@@ -1,0 +1,26 @@
+Proof	skipping	0	https://dashboardbackend.blacksmith.sh/track/run-proof?expires=1799306275&installation_model_id=10207&pr_number=543&ref=codesmith_check&repository=softmax-universe%2Fcoglet&return_to=https%3A%2F%2Fgithub.com%2Fsoftmax-universe%2Fcoglet%2Fpull%2F543&utm_campaign=softmax-universe%2Fcoglet&utm_source=codesmith-check&variant=check&signature=3461f625464c2096899242ecc26be6cf89de75fa1ebefb399a550a9bf2685a64	
+macos	skipping	0	https://github.com/softmax-universe/coglet/actions/runs/48009420241/job/147283712467	
+macos-snapshots	skipping	0	https://github.com/softmax-universe/coglet/actions/runs/48009420241/job/147283714318	
+memory	pass	8m25s	https://github.com/softmax-universe/coglet/actions/runs/48009420031/job/147283705810	
+GitGuardian Security Checks	pass	1s	https://dashboard.gitguardian.com	
+changes	pass	23s	https://github.com/softmax-universe/coglet/actions/runs/48009420074/job/147283445107	
+docs	pass	13s	https://github.com/softmax-universe/coglet/actions/runs/48009420042/job/147283444851	
+go	pass	8s	https://github.com/softmax-universe/coglet/actions/runs/48009419874/job/147283442373	
+conformance	pass	10m6s	https://github.com/softmax-universe/coglet/actions/runs/48009420074/job/147283670257	
+factory	pass	11m24s	https://github.com/softmax-universe/coglet/actions/runs/48009420031/job/147283705822	
+apple-check	pass	2m26s	https://github.com/softmax-universe/coglet/actions/runs/48009420027/job/147283445932	
+changes	pass	27s	https://github.com/softmax-universe/coglet/actions/runs/48009420241/job/147283446558	
+python	pass	2m47s	https://github.com/softmax-universe/coglet/actions/runs/48009419803/job/147283443099	
+r3-aggregate	pass	1m25s	https://github.com/softmax-universe/coglet/actions/runs/48009420031/job/147291164883	
+require-job-timeouts	pass	3s	https://github.com/softmax-universe/coglet/actions/runs/48009420033/job/147283445481	
+rust	pass	4s	https://github.com/softmax-universe/coglet/actions/runs/48009420031/job/147291898571	
+rust-core	pass	10m43s	https://github.com/softmax-universe/coglet/actions/runs/48009420031/job/147283705841	
+rust-e2e	pass	10m32s	https://github.com/softmax-universe/coglet/actions/runs/48009420031/job/147283705788	
+rust-runtime	pass	11m53s	https://github.com/softmax-universe/coglet/actions/runs/48009420031/job/147283705852	
+softmax-mac-gate	pass	3s	https://github.com/softmax-universe/coglet/actions/runs/48009420241/job/147283712136	
+source	pass	27s	https://github.com/softmax-universe/coglet/actions/runs/48009420031/job/147283443738	
+swift-codegen	pass	2s	https://github.com/softmax-universe/coglet/actions/runs/48009420074/job/147283670196	
+transform-native (ubuntu-24.04, x86_64)	pass	2m20s	https://github.com/softmax-universe/coglet/actions/runs/48009420031/job/147283705848	
+transform-native (ubuntu-24.04-arm, aarch64)	pass	3m48s	https://github.com/softmax-universe/coglet/actions/runs/48009420031/job/147283705870	
+transform-publication	pass	8m43s	https://github.com/softmax-universe/coglet/actions/runs/48009420031/job/147283705837	
+transform-runtime-arm	pass	6m54s	https://github.com/softmax-universe/coglet/actions/runs/48009420031/job/147287855787	
