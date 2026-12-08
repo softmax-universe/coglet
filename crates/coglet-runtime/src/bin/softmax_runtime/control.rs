@@ -106,6 +106,7 @@ enum Command {
     Attach(Attach),
     Disable,
     Clock,
+    WorkPin(String, String),
     ParentClosed,
 }
 
@@ -156,6 +157,17 @@ impl Inbox {
         let command = match frame {
             [b'D'] => Command::Disable,
             [b'C'] => Command::Clock,
+            [b'W', body @ ..]
+                if body.len() == 96
+                    && body
+                        .iter()
+                        .all(|b| b.is_ascii_digit() || (b'a'..=b'f').contains(b)) =>
+            {
+                Command::WorkPin(
+                    String::from_utf8(body[..32].to_vec()).unwrap(),
+                    String::from_utf8(body[32..].to_vec()).unwrap(),
+                )
+            }
             [b'A', body @ ..] => Command::Attach(
                 serde_json::from_slice(body).map_err(|_| "invalid app attach command")?,
             ),
@@ -380,6 +392,7 @@ pub(super) fn serve(
             }
         },
         || sample_clock(&clock_service),
+        |id, pin| sample_work(&service, id, pin),
     )
 }
 
@@ -392,14 +405,41 @@ fn sample_clock(service: &Mutex<RuntimeService>) -> Result<Option<(u64, u64)>, S
     }
 }
 
+fn sample_work(
+    service: &Mutex<RuntimeService>,
+    id: &str,
+    pin: &str,
+) -> Result<Option<Vec<u8>>, String> {
+    let runtime = match service.try_lock() {
+        Ok(service) => service,
+        Err(std::sync::TryLockError::WouldBlock) => return Ok(None),
+        Err(_) => return Err("runtime Work custody poisoned".into()),
+    };
+    let sample = match runtime.supervised_work_request_pin(id, pin) {
+        Ok(sample) => sample,
+        // A query refusal is metadata-only; never replay or terminalize work.
+        Err(_) => return Ok(Some(vec![b'R'])),
+    };
+    let mut reply = vec![b'W'];
+    reply.extend_from_slice(id.as_bytes());
+    reply.extend_from_slice(pin.as_bytes());
+    reply.extend(hex::decode(sample.anchor()).map_err(|_| "invalid native anchor")?);
+    reply.extend(hex::decode(sample.instance()).map_err(|_| "invalid native instance")?);
+    reply.extend_from_slice(&sample.logical_us().to_be_bytes());
+    reply.extend_from_slice(&sample.continuous_us().to_be_bytes());
+    Ok(Some(reply))
+}
+
 fn supervise(
     stream: &mut UnixStream,
     mut attach: impl FnMut((Attach, &UnixStream)) -> Result<Driver, String>,
     mut clock: impl FnMut() -> Result<Option<(u64, u64)>, String>,
+    mut work: impl FnMut(&str, &str) -> Result<Option<Vec<u8>>, String>,
 ) -> Result<(), String> {
     let mut inbox = Inbox::default();
     let mut driver: Option<Driver> = None;
     let mut clock_requested: Option<Instant> = None;
+    let mut work_requested: Option<(Instant, String, String)> = None;
     while !STOPPING.load(Ordering::Relaxed) {
         // Check parent EOF/control before replying readiness, including when a
         // setup worker just finished or an expiry/disable is simultaneously due.
@@ -407,19 +447,26 @@ fn supervise(
             Some(Command::ParentClosed) => break,
             Some(Command::Disable) => {
                 clock_requested = None;
+                work_requested = None;
                 drop(driver.take());
                 reply(stream, DISABLED)?;
             }
             Some(Command::Clock) => {
                 // Startup only; never interleave a multi-byte reply with MCP
                 // status/revocation. This command grants no surface operation.
-                if driver.is_some() || clock_requested.is_some() {
+                if driver.is_some() || clock_requested.is_some() || work_requested.is_some() {
                     return Err("overlapping runtime clock or MCP request".into());
                 }
                 clock_requested = Some(Instant::now());
             }
+            Some(Command::WorkPin(id, pin)) => {
+                if clock_requested.is_some() || work_requested.is_some() {
+                    return Err("overlapping runtime Work query".into());
+                }
+                work_requested = Some((Instant::now(), id, pin));
+            }
             Some(Command::Attach(request)) => {
-                if driver.is_some() || clock_requested.is_some() {
+                if driver.is_some() || clock_requested.is_some() || work_requested.is_some() {
                     // No implicit replacement or retry of a consumed approval.
                     return Err("app sent overlapping MCP attachments".into());
                 }
@@ -448,6 +495,17 @@ fn supervise(
                     .write_all(&response)
                     .map_err(|_| "runtime clock reply failed")?;
                 clock_requested = None;
+            }
+        }
+        if let Some((requested, id, pin)) = &work_requested {
+            if requested.elapsed() >= CONTROL_TIMEOUT {
+                return Err("runtime Work custody wait expired".into());
+            }
+            if let Some(response) = work(id, pin)? {
+                stream
+                    .write_all(&response)
+                    .map_err(|_| "runtime Work reply failed")?;
+                work_requested = None;
             }
         }
         if let Some(running) = &mut driver {
@@ -488,6 +546,10 @@ mod tests {
     use std::process::{Command, Stdio};
 
     const DRIVER_PROBE: &str = "SOFTMAX_TEST_STUCK_CONTROL_DRIVER";
+    #[cfg(feature = "native-engine")]
+    mod work_clock {
+        include!("work_clock_tests.rs");
+    }
 
     #[test]
     fn startup_clock_waits_for_service_custody_without_losing_parent_supervision() {
@@ -522,6 +584,7 @@ mod tests {
                     }
                     sample
                 },
+                |_, _| panic!("unexpected Work query"),
             )
         });
         app.write_all(&[0, 0, 0, 1, b'C']).unwrap();
@@ -561,6 +624,7 @@ mod tests {
                         }
                         Ok(None)
                     },
+                    |_, _| panic!("unexpected Work query"),
                 );
                 done.send(result).unwrap();
             });
@@ -594,7 +658,12 @@ mod tests {
             if overlap {
                 app.write_all(&[0, 0, 0, 1, b'C']).unwrap();
             }
-            let result = supervise(&mut runtime, |_| panic!("unexpected attach"), || Ok(None));
+            let result = supervise(
+                &mut runtime,
+                |_| panic!("unexpected attach"),
+                || Ok(None),
+                |_, _| panic!("unexpected Work query"),
+            );
             assert_eq!(
                 result.unwrap_err(),
                 if overlap {
@@ -622,6 +691,7 @@ mod tests {
                 &mut runtime,
                 |_| panic!("clock must not attach a consumer"),
                 || Ok(Some((9_001_000, 50_000_000))),
+                |_, _| panic!("unexpected Work query"),
             )
         });
         app.write_all(&[0, 0, 0, 1, b'C']).unwrap();
@@ -652,7 +722,8 @@ mod tests {
                 supervise(
                     &mut runtime,
                     |_| panic!("unexpected attach"),
-                    || Err("mapping unavailable".into())
+                    || Err("mapping unavailable".into()),
+                    |_, _| panic!("unexpected Work query"),
                 )
                 .is_err()
             );
@@ -755,6 +826,7 @@ mod tests {
                 })
             },
             || Err("unexpected clock request".into()),
+            |_, _| panic!("unexpected Work query"),
         );
         peer.join().unwrap();
     }

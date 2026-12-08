@@ -113,6 +113,25 @@ impl RuntimeClockSource {
             })
         })
     }
+    /// Resolve a digest-pinned original action without accepting caller-supplied
+    /// tuple fields. Used by the inherited native supervisor control channel.
+    /// The digest is over canonical ABI action CBOR, not JSON serialization.
+    pub fn observe_work_request_pin(
+        &self,
+        id: &str,
+        action_sha256: &str,
+    ) -> Result<RuntimeWorkObservation> {
+        self.with_observation(|runtime, sample| {
+            let action = runtime.original_work_action_pin(id, action_sha256)?;
+            runtime.original_work_action(&action, sample)?;
+            Ok(RuntimeWorkObservation {
+                action,
+                sample: sample.clone(),
+                source: self.clone(),
+            })
+        })
+    }
+
     fn with_observation<T>(
         &self,
         consume: impl FnOnce(&RuntimeService, &RuntimeClockObservation) -> Result<T>,

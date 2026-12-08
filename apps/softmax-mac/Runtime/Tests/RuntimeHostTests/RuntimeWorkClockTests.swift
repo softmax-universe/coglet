@@ -5,6 +5,75 @@ import XCTest
 import SoftmaxAppSurface
 
 final class RuntimeWorkClockTests: XCTestCase {
+    func testOriginalWorkPinChannelBindsCurrentNativeSampleAndPreservesMCPStatus() throws {
+        for mode in ["valid", "wrong", "stale", "refused"] {
+            let pair = try RuntimeControlPair()
+            let control = RuntimeMCPControl(descriptor: try pair.retainParent())
+            let child = pair.child
+            let actionID = String(repeating: "1", count: 32)
+            let pin = String(repeating: "2", count: 64)
+            let finished = DispatchSemaphore(value: 0)
+            let reaped = DispatchSemaphore(value: 0)
+            control.setFailureHandler { reaped.signal() }
+            let request = RuntimeMCPRequest(surface: "unused", owner: "unused", operations: [],
+                catalogPin: "unused", deadlineNS: 1, socket: "/unused", token: [])
+            let attempt = try control.attach(request)
+            DispatchQueue.global().async {
+                defer { finished.signal() }
+                func readExact(_ size: Int) -> [UInt8]? {
+                    var bytes = [UInt8](repeating: 0, count: size)
+                    var count = 0
+                    while count < size {
+                        let n = bytes.withUnsafeMutableBytes { Darwin.read(child, $0.baseAddress!.advanced(by: count), size - count) }
+                        guard n > 0 else { return nil }; count += n
+                    }
+                    return bytes
+                }
+                func readFrame() -> [UInt8]? {
+                    guard let header = readExact(4) else { return nil }
+                    let length = header.reduce(0) { ($0 << 8) | Int($1) }
+                    guard length > 0, length <= 2048 else { return nil }; return readExact(length)
+                }
+                guard readFrame()?.first == 65,
+                      readFrame() == Array("W\(actionID)\(pin)".utf8),
+                      let now = try? runtimeContinuousMicros() else { XCTFail("missing Work query"); return }
+                var bytes = Data([65, 88]) // Preserve both queued attachment statuses.
+                if mode == "refused" { bytes.append(82) }
+                else {
+                    bytes.append(87)
+                    bytes.append(Data(actionID.utf8))
+                    bytes.append(Data((mode == "wrong" ? String(repeating: "3", count: 64) : pin).utf8))
+                    bytes.append(Data(repeating: 0xaa, count: 32)); bytes.append(Data(repeating: 0xbb, count: 32))
+                    var logical = UInt64(9_001_000).bigEndian
+                    var continuous = (mode == "stale" ? UInt64(1) : now).bigEndian
+                    bytes.append(withUnsafeBytes(of: &logical) { Data($0) })
+                    bytes.append(withUnsafeBytes(of: &continuous) { Data($0) })
+                }
+                bytes.withUnsafeBytes { raw in
+                    let first = min(5, raw.count)
+                    XCTAssertEqual(Darwin.write(child, raw.baseAddress!, first), first)
+                    usleep(1_000)
+                    XCTAssertEqual(Darwin.write(child, raw.baseAddress!.advanced(by: first), raw.count - first), raw.count - first)
+                }
+            }
+            if mode == "valid" {
+                let sample = try XCTUnwrap(control.sampleWorkOrigin(actionID: actionID, actionSHA256: pin))
+                XCTAssertEqual(sample.actionID, actionID); XCTAssertEqual(sample.actionSHA256, pin)
+                XCTAssertEqual(sample.anchor, String(repeating: "aa", count: 32))
+                XCTAssertEqual(sample.instance, String(repeating: "bb", count: 32))
+                XCTAssertEqual(sample.clock.runtimeUS, 9_001_000)
+                XCTAssertEqual(try control.poll(attempt), .attached); XCTAssertEqual(try control.poll(attempt), .off)
+            } else if mode == "refused" {
+                XCTAssertNil(try control.sampleWorkOrigin(actionID: actionID, actionSHA256: pin))
+                XCTAssertEqual(try control.poll(attempt), .attached); XCTAssertEqual(try control.poll(attempt), .off)
+            } else {
+                XCTAssertThrowsError(try control.sampleWorkOrigin(actionID: actionID, actionSHA256: pin))
+                XCTAssertEqual(reaped.wait(timeout: .now() + 1), .success)
+            }
+            XCTAssertEqual(finished.wait(timeout: .now() + 2), .success)
+        }
+    }
+
     func testRecoveredRuntimeMappingIncludesDowntimeAndRefusesRollbackOrOverflow() throws {
         let first = RuntimeWorkClockMapping(runtimeUS: 1_000, continuousUS: 10_000)
         let recovered = RuntimeWorkClockMapping(runtimeUS: 9_001_000, continuousUS: 9_010_000)

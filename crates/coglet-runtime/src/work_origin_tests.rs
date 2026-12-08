@@ -93,6 +93,24 @@ fn work_origin_exact_committed_action_and_expiry_without_mutating_history() {
         assert_eq!(result["journal"]["actions"], json!([f.action]));
         let before = std::fs::read(f.dir.path().join("wal")).unwrap();
         let proof = source.observe_work_request(&f.action).unwrap();
+        let pin = digest(&cbor(&f.action).unwrap());
+        assert_eq!(
+            source
+                .observe_work_request_pin(&"1".repeat(32), &pin)
+                .unwrap()
+                .action(),
+            &f.action
+        );
+        assert!(
+            source
+                .observe_work_request_pin(&"1".repeat(32), &"f".repeat(64))
+                .is_err()
+        );
+        assert!(
+            source
+                .observe_work_request_pin(&"1".repeat(31), &pin)
+                .is_err()
+        );
         assert_eq!(proof.action(), &f.action);
         assert_eq!(proof.sample().logical_us(), origin);
         for field in [
@@ -374,6 +392,41 @@ fn work_origin_fresh_binding_cannot_resurrect_observed_expiry() {
     assert!(proof.observe_current().is_err());
     f.clock.store(1_000_200, Ordering::SeqCst);
     assert!(RuntimeClockSource::bind(f.service.clone()).is_err());
+}
+
+#[test]
+fn work_origin_expired_ledger_capacity_is_reclaimed_without_backfill() {
+    let f = Fixture::new(105_118_250_710, 1_000_000);
+    {
+        let mut service = f.service.lock().unwrap();
+        let mut origin = service.work_origin().unwrap().unwrap();
+        // Synthetic capacity pressure, not 4096 independently executed steps.
+        origin.logical_us -= coglet_types::work_clock::MAX_LIFETIME_US;
+        service.state.work_origins = (2..4098)
+            .map(|i| (format!("{i:032x}"), origin.clone()))
+            .collect();
+    }
+    let result = f.emit();
+    assert_eq!(result["journal"]["status"], "committed");
+    assert_eq!(f.service.lock().unwrap().state.work_origins.len(), 1);
+    let pin = digest(&cbor(&f.action).unwrap());
+    assert!(
+        f.service
+            .lock()
+            .unwrap()
+            .supervised_work_request_pin(&"1".repeat(32), &pin)
+            .is_ok()
+    );
+    drop(f.service);
+    let mut reopened =
+        RuntimeService::open_with_catalog(&f.dir.path().join("wal"), &f.setup, 128, f.catalog)
+            .unwrap();
+    reopened.test_clock_sample = Some(Arc::new(|| Ok(("original-work-boot".into(), 200))));
+    assert!(
+        reopened
+            .supervised_work_request_pin(&"1".repeat(32), &pin)
+            .is_err()
+    );
 }
 
 #[test]

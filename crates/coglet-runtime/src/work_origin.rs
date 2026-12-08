@@ -71,6 +71,17 @@ impl RuntimeService {
         let Some(origin) = next.work_attempt_origin.take() else {
             return Ok(());
         };
+        // Keep only custody which could still be live for this actual emitter.
+        // Historical journal/dispatch receipts remain untouched. Removed origins
+        // are never backfilled from a later query or a reopened instance.
+        next.work_origins.retain(|_, old| {
+            old.instance == origin.instance
+                && old.anchor == origin.anchor
+                && origin
+                    .logical_us
+                    .checked_sub(old.logical_us)
+                    .is_none_or(|age| age < coglet_types::work_clock::MAX_LIFETIME_US)
+        });
         for action in record["actions"].as_array().ok_or("missing actions")? {
             if action["capability"] != "intent.request" {
                 continue;
@@ -99,6 +110,44 @@ impl RuntimeService {
         Ok(())
     }
 
+    /// Read-only original-emission sample for a trusted native supervisor. The
+    /// caller must already own this service; this never reopens or rebases it.
+    pub fn supervised_work_request_pin(
+        &self,
+        id: &str,
+        action_sha256: &str,
+    ) -> Result<RuntimeClockObservation> {
+        if !self.store.is_healthy() {
+            return Err("original Work WAL requires recovery".into());
+        }
+        let action = self.original_work_action_pin(id, action_sha256)?;
+        let sample = self.watched_clock_observation()?;
+        self.original_work_action(&action, &sample)?;
+        Ok(sample)
+    }
+
+    pub(crate) fn original_work_action_pin(&self, id: &str, pin: &str) -> Result<Value> {
+        let hex = |s: &str, n: usize| {
+            s.len() == n
+                && s.bytes()
+                    .all(|b| b.is_ascii_digit() || (b'a'..=b'f').contains(&b))
+        };
+        if !hex(id, 32) || !hex(pin, 64) {
+            return Err("invalid original Work action pin".into());
+        }
+        let mut actions = self
+            .store
+            .records()
+            .iter()
+            .flat_map(|r| r["actions"].as_array().into_iter().flatten())
+            .filter(|a| a["id"] == id);
+        let action = actions.next().ok_or("original Work action missing")?;
+        if actions.next().is_some() || digest(&cbor(action)?) != pin {
+            return Err("original Work action pin mismatch".into());
+        }
+        Ok(action.clone())
+    }
+
     /// Resolve only an exact action actually emitted by this native instance.
     /// A journal or retained anchor alone cannot recreate live origin custody.
     /// Used under the original source's runtime lock and monotonic watch.
@@ -107,6 +156,9 @@ impl RuntimeService {
         action: &Value,
         now: &RuntimeClockObservation,
     ) -> Result<()> {
+        if !self.store.is_healthy() {
+            return Err("original Work WAL requires recovery".into());
+        }
         if action["capability"] != "intent.request" || action["coglet"] != now.coglet() {
             return Err("original Work action binding mismatch".into());
         }
