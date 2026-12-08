@@ -275,6 +275,13 @@ impl BrowserInstalledSupervisor {
             closed: false,
         })
     }
+    /// Exactly one child-local control owner; no function pointer crosses IPC.
+    pub fn handoff_child(&mut self) -> Result<coglet_runtime::NativeBrowserChildControl> {
+        if self.closed {
+            return Err(Error::Unavailable);
+        }
+        self.peer.handoff_child().map_err(|_| Error::Denied)
+    }
     pub fn handoff(&mut self) -> Result<NativeBrowserControlHandle> {
         if self.closed {
             return Err(Error::Unavailable);

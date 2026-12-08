@@ -1,17 +1,16 @@
 import Foundation
 
-/// ABI-1 function table handed off by NativeBrowserOriginalControlPeer::handoff.
-/// These are native capability pointers, NOT addresses obtained over a wire or
-/// from a provider payload. The trusted host keeps the originating runtime image
-/// loaded and transfers context exactly once. No symbol fallback or RPC adoption.
+/// Native peer for the original Rust recipient. The in-process initializer uses
+/// capability pointers that MUST NOT cross a wire. The child initializer accepts
+/// only a trusted supervisor's inherited-channel exchange; it must return the
+/// recipient's consumed acknowledgement and synchronously fence/reap on failure.
 public final class NativeBrowserRustControlPeer {
     public typealias Request = @convention(c) (UnsafeMutableRawPointer?, UnsafePointer<UInt8>?, Int,
         UnsafeMutablePointer<UInt8>?, Int, UnsafeMutablePointer<Int>?) -> Int32
     public typealias Control = @convention(c) (UnsafeMutableRawPointer?) -> Void
-    private let context: UnsafeMutableRawPointer
-    private let requestBody: Request
-    private let fenceBody: Control
-    private let releaseBody: Control
+    private let requestBody: ([UInt8]) throws -> [UInt8]
+    private let fenceBody: () -> Void
+    private let releaseBody: () -> Void
     private var closed = false
     private var claimed = false
     private var busy = false
@@ -21,7 +20,25 @@ public final class NativeBrowserRustControlPeer {
     public init(version: UInt32, context: UnsafeMutableRawPointer,
                 request: @escaping Request, fence: @escaping Control, release: @escaping Control) throws {
         guard version == 1 else { throw SurfaceFailure.unauthenticated }
-        self.context = context; requestBody = request; fenceBody = fence; releaseBody = release
+        requestBody = { bytes in
+            var output = [UInt8](repeating: 0, count: 16_384), written = 0
+            let status = bytes.withUnsafeBufferPointer { input in
+                output.withUnsafeMutableBufferPointer { out in
+                    request(context, input.baseAddress, input.count, out.baseAddress, out.count, &written)
+                }
+            }
+            guard status == 0, written > 0, written <= output.count else { throw SurfaceFailure.closed }
+            return Array(output.prefix(written))
+        }
+        fenceBody = { fence(context) }; releaseBody = { release(context) }
+    }
+
+    /// Only the trusted native supervisor supplies this exchange from its
+    /// original inherited child endpoint. No provider payload, address, pointer
+    /// or socket-send completion can construct a recipient acknowledgement.
+    /// The fence must finish shutdown acknowledgement OR reap before returning.
+    public init(childRequest: @escaping ([UInt8]) throws -> [UInt8], fence: @escaping () -> Void) {
+        requestBody = childRequest; fenceBody = fence; releaseBody = {}
     }
 
     /// All previously drained SDK frames MUST use this same FIFO owner. An empty
@@ -56,7 +73,7 @@ public final class NativeBrowserRustControlPeer {
     public func fence() {
         guard !closed else { return }
         closed = true
-        fenceBody(context)
+        fenceBody()
     }
     private func call<T: Encodable>(_ value: T) throws -> Data {
         do {
@@ -64,14 +81,9 @@ public final class NativeBrowserRustControlPeer {
             busy = true; defer { busy = false }
             let bytes = [UInt8](try JSONEncoder().encode(value))
             guard !bytes.isEmpty, bytes.count <= 1_048_576 else { throw SurfaceFailure.invalidFrame }
-            var output = [UInt8](repeating: 0, count: 16_384), written = 0
-            let status = bytes.withUnsafeBufferPointer { input in
-                output.withUnsafeMutableBufferPointer { out in
-                    requestBody(context, input.baseAddress, input.count, out.baseAddress, out.count, &written)
-                }
-            }
-            guard status == 0, written > 0, written <= output.count else { throw SurfaceFailure.closed }
-            return Data(output.prefix(written))
+            let output = try requestBody(bytes)
+            guard !output.isEmpty, output.count <= 16_384 else { throw SurfaceFailure.closed }
+            return Data(output)
         } catch { fence(); throw error }
     }
     private func replies(_ data: Data, session: SurfaceSession) throws {
@@ -103,7 +115,7 @@ public final class NativeBrowserRustControlPeer {
         }
         return try stride(from: 0, to: bytes.count, by: 2).map { try nibble(bytes[$0]) * 16 + nibble(bytes[$0 + 1]) }
     }
-    deinit { fence(); releaseBody(context) }
+    deinit { fence(); releaseBody() }
 }
 private struct Operation: Encodable { let op: String }
 private struct Frames: Encodable { let op: String; let frames: [String] }

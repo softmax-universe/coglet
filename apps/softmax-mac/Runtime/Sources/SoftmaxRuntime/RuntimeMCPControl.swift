@@ -17,8 +17,8 @@ final class RuntimeControlPair {
               fcntl(pair[1], F_SETFD, FD_CLOEXEC) == 0 else {
             throw HostFailure("Cannot protect app control socket")
         }
-        let parent = fcntl(pair[0], F_DUPFD_CLOEXEC, 5)
-        let child = fcntl(pair[1], F_DUPFD_CLOEXEC, 5)
+        let parent = fcntl(pair[0], F_DUPFD_CLOEXEC, 6)
+        let child = fcntl(pair[1], F_DUPFD_CLOEXEC, 6)
         var yes: Int32 = 1
         guard parent >= 0, child >= 0,
               fcntl(parent, F_SETFL, O_NONBLOCK) == 0,
@@ -34,7 +34,7 @@ final class RuntimeControlPair {
     deinit { Darwin.close(parent); Darwin.close(child) }
 
     func retainParent() throws -> Int32 {
-        let owned = fcntl(parent, F_DUPFD_CLOEXEC, 5)
+        let owned = fcntl(parent, F_DUPFD_CLOEXEC, 6)
         guard owned >= 0 else { throw HostFailure("Cannot retain app control socket") }
         return owned
     }
