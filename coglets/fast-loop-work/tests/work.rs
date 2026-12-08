@@ -517,14 +517,25 @@ fn unequal_clocks_in_both_signs_keep_origin_tuple_and_local_action_timer() {
         (378_159_776_647, 105_118_250_710),
         (105_118_250_710, 378_159_776_647),
     ] {
-        let e = mapped_assign(1, origin + 100, "ask");
+        let e = mapped_assign(128, origin + 100, "ask");
         let mut s = mapped_sim(origin, executor);
         run(&mut s, 1, executor, std::slice::from_ref(&e)).unwrap();
         assert_eq!(s.llms.len(), 1);
         assert_eq!(s.timers[0]["at"], executor + 100);
         let id = s.llms[0]["id"].as_str().unwrap().to_owned();
         let reply = answer(&mut s, &id, "real test answer");
-        run(&mut s, 2, executor + 1, &[reply]).unwrap();
+        let mut state: Value = serde_json::from_slice(&s.files[STATE_PATH]).unwrap();
+        state["ledger"] = json!((1..=128).map(|n| format!("{n:032x}")).collect::<Vec<_>>());
+        put(&mut s, STATE_PATH, &state);
+        let snapshot = s.clone();
+        let extra = mapped_assign(129, origin + 100, "ask");
+        let result = run(&mut s, 2, executor + 1, &[reply.clone(), extra]);
+        if result.is_err() {
+            s = snapshot;
+        }
+        assert_eq!(result, Ok(()));
+        run(&mut s, 3, executor + 2, &[reply]).unwrap();
+        assert_eq!(s.llms.len(), 1);
         assert_eq!(s.actions.len(), 1);
         assert_tuple(&s.actions[0], &e);
         assert_eq!(s.actions[0]["deadline"], executor + 100);
@@ -616,13 +627,8 @@ fn unequal_clocks_exact_expiry_and_late_reply_never_export() {
     for (origin, executor) in [(400_000_000, 1_000), (1_000, 400_000_000)] {
         for late in [100, 101] {
             let mut s = mapped_sim(origin, executor);
-            run(
-                &mut s,
-                1,
-                executor,
-                &[mapped_assign(1, origin + 100, "ask")],
-            )
-            .unwrap();
+            let event = mapped_assign(1, origin + 100, "ask");
+            run(&mut s, 1, executor, &[event]).unwrap();
             let id = s.llms[0]["id"].as_str().unwrap().to_owned();
             let reply = answer(&mut s, &id, "late answer");
             run(&mut s, 2, executor + late, &[reply]).unwrap();
@@ -685,10 +691,7 @@ fn malformed_mapping_quarantine_commits_before_valid_file_restoration() {
         let original = s.files.insert(CLOCK_PATH.into(), bad).unwrap();
         run(&mut s, 2, 1_001, &[]).unwrap();
         let state: Value = serde_json::from_slice(&s.files[STATE_PATH]).unwrap();
-        assert!(
-            state["pending"].is_null(),
-            "quarantine must commit successfully"
-        );
+        assert!(state["pending"].is_null(), "quarantine must commit");
         s.files.insert(CLOCK_PATH.into(), original);
         let reply = answer(&mut s, &id, "never revive");
         run(

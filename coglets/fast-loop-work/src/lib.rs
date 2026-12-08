@@ -468,6 +468,7 @@ pub fn wake<H: Host>(ctx: &mut Context<'_, H>, events: &[Event]) -> Result<(), H
         .filter(|e| e.kind == "runtime.inbox")
         .cloned()
         .collect();
+    dirty |= !inbox.is_empty();
     fl.wake(ctx, &inbox)?;
     let terminal = fl.controller.result.borrow_mut().take();
     if let Some(result) = terminal {

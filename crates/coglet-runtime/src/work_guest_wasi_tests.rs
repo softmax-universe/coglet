@@ -32,11 +32,7 @@ fn execute(code: &[u8], files: Files, events: Value, step: u64, now: u64) -> Ste
         "step {step}, now {now}, events {events}: {:?}",
         result.failure
     );
-    assert!(
-        result.usage["compute"]
-            .as_u64()
-            .is_some_and(|used| used > 0)
-    );
+    assert!(result.usage["compute"].as_u64().unwrap() > 0);
     host
 }
 fn put(files: &mut Files, path: &str, value: &impl serde::Serialize) {
@@ -116,7 +112,7 @@ fn compiled_work_guest_unequal_epochs_memory_reopen_and_expiry() {
         assert!(late.actions.is_empty());
         assert_eq!(late.files.files()[MEMORY], second.files.files()[MEMORY]);
         assert_eq!(ledger_len(late.files.files()), 3);
-        let request = assignment(1, origin + 100, "ask");
+        let request = assignment(128, origin + 100, "ask");
         let ask = run(fresh(), json!([request]), 1, executor);
         assert_eq!(ask.llm_requests.len(), 1);
         assert_eq!(ask.timers[0]["at"], executor + 100);
@@ -187,12 +183,13 @@ fn compiled_work_guest_unequal_epochs_memory_reopen_and_expiry() {
             continued.insert("/data/inbox.jsonl".into(), hex::encode(bytes));
             let wake = json!({"kind":"runtime.inbox","source":EXEC,"seq":1,"logical_time":2,"correlation_id":CORR,
                 "payload":{"index":0,"id":"4".repeat(32)}});
-            let completed = run(
-                continued,
-                json!([wake]),
-                4,
-                executor + if case == 1 { 100 } else { 3 },
-            );
+            let mut events = vec![wake];
+            if case == 0 {
+                pressure(&mut continued, 128);
+                events.push(assignment(129, origin + 100, "ask"));
+            }
+            let now = executor + if case == 1 { 100 } else { 3 };
+            let completed = run(continued, json!(events), 4, now);
             assert_eq!(completed.actions.len(), usize::from(case == 0));
             if case == 0 {
                 for field in [

@@ -75,8 +75,8 @@ pub use execution::guest_read_return::{
 #[cfg(feature = "native-engine")]
 pub use execution::native_engine::{NativeEngine, NativeSchedule};
 pub use execution::{Engine, EngineReport, GatewayOriginPin, MockEngine, Runtime, RuntimeService};
-pub use execution::{WorkRetirementBinding, WorkRetirementReceipt};
 pub use execution::{RuntimeClockObservation, supervisor_clock_sample};
+pub use execution::{WorkRetirementBinding, WorkRetirementReceipt};
 mod clock_watch;
 pub use clock_watch::RuntimeClockSource;
 pub use filesystem::{Snapshot, digest, valid_path};
