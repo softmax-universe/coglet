@@ -173,6 +173,84 @@
       ],
       "additionalProperties": false
     },
+    "peer-clock": {
+      "type": "object",
+      "properties": {
+        "method": {
+          "const": "peer.clock"
+        },
+        "correlation_id": {
+          "$ref": "common.schema.json#/$defs/correlation-id"
+        },
+        "sender": {
+          "$ref": "common.schema.json#/$defs/hub-id"
+        },
+        "receiver": {
+          "$ref": "common.schema.json#/$defs/hub-id"
+        },
+        "coglet": {
+          "$ref": "common.schema.json#/$defs/coglet-id"
+        }
+      },
+      "required": [
+        "method",
+        "correlation_id",
+        "sender",
+        "receiver",
+        "coglet"
+      ],
+      "additionalProperties": false
+    },
+    "peer-clock-sample": {
+      "type": "object",
+      "properties": {
+        "method": {
+          "const": "peer.clock_sample"
+        },
+        "correlation_id": {
+          "$ref": "common.schema.json#/$defs/correlation-id"
+        },
+        "sender": {
+          "$ref": "common.schema.json#/$defs/hub-id"
+        },
+        "receiver": {
+          "$ref": "common.schema.json#/$defs/hub-id"
+        },
+        "coglet": {
+          "$ref": "common.schema.json#/$defs/coglet-id"
+        },
+        "anchor": {
+          "type": "string",
+          "minLength": 64,
+          "maxLength": 64,
+          "pattern": "^[0-9a-f]{64}(?![\\s\\S])"
+        },
+        "instance": {
+          "type": "string",
+          "minLength": 64,
+          "maxLength": 64,
+          "pattern": "^[0-9a-f]{64}(?![\\s\\S])"
+        },
+        "logical_us": {
+          "$ref": "common.schema.json#/$defs/uint64"
+        },
+        "continuous_us": {
+          "$ref": "common.schema.json#/$defs/uint64"
+        }
+      },
+      "required": [
+        "method",
+        "correlation_id",
+        "sender",
+        "receiver",
+        "coglet",
+        "anchor",
+        "instance",
+        "logical_us",
+        "continuous_us"
+      ],
+      "additionalProperties": false
+    },
     "peering": {
       "oneOf": [
         {
@@ -189,6 +267,12 @@
         },
         {
           "$ref": "#/$defs/peer-failure"
+        },
+        {
+          "$ref": "#/$defs/peer-clock"
+        },
+        {
+          "$ref": "#/$defs/peer-clock-sample"
         }
       ]
     }

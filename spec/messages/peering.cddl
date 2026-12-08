@@ -1,5 +1,5 @@
 ; Draft ADR-0046; common rules concatenated unchanged. Not a hub frame.
-peering = peer-enroll / peer-enrolled / peer-route / peer-accepted / peer-failure
+peering = peer-enroll / peer-enrolled / peer-route / peer-accepted / peer-failure / peer-clock / peer-clock-sample
 peer-enroll = {
   method: "peer.enroll", correlation_id: correlation-id,
   household: correlation-id, sender: hub-id, receiver: hub-id,
@@ -8,6 +8,18 @@ peer-enroll = {
 peer-enrolled = {
   method: "peer.enrolled", correlation_id: correlation-id,
   selection: version-selection
+}
+; Read-only 0.2 only; never legal until BOTH directions selected 0.2.
+peer-clock = {
+  method: "peer.clock", correlation_id: correlation-id,
+  sender: hub-id, receiver: hub-id, coglet: coglet-id
+}
+peer-clock-sample = {
+  method: "peer.clock_sample", correlation_id: correlation-id,
+  sender: hub-id, receiver: hub-id, coglet: coglet-id,
+  anchor: tstr .regexp "^[0-9a-f]{64}$",
+  instance: tstr .regexp "^[0-9a-f]{64}$",
+  logical_us: uint64, continuous_us: uint64
 }
 peer-private = {source: source-id, owner: coglet-id, epoch: uint64}
 peer-route = {
