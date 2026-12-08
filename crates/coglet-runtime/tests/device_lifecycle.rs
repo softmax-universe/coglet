@@ -2566,6 +2566,7 @@ async fn installed_push_crash_reconciles_exactly_once() {
     original_push_daemon_crash(true).await;
 }
 
+#[cfg(target_os = "linux")]
 async fn original_push_daemon_crash(installed_target: bool) {
     timed!(async {
         use std::io::Write;
