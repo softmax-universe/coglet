@@ -361,17 +361,18 @@ impl Store {
 /// Ordinary Face cancel already authenticated its exact tuple and stamped a
 /// durable origin fence. Join the corresponding local executor in the SAME
 /// action transaction; runtime publication must have been fenced before cancel.
+/// True proves this transaction cancelled a reservation before executor entry.
 pub(super) fn cancel_executor_in(
     tx: &Transaction<'_>,
     origin: &WorkLink,
     request: &str,
     cancel: &Value,
-) -> Result<()> {
+) -> Result<bool> {
     let Some((_, e)) = pair(tx, origin)? else {
-        return Ok(());
+        return Ok(false);
     };
     let Some(item) = load_item(tx, WorkRole::Executor, request)? else {
-        return Ok(());
+        return Ok(false);
     };
     if item.link != e.id()? || tuple(&skeleton(&item)?)? != *cancel {
         return Err(Error::Denied);
@@ -383,7 +384,8 @@ pub(super) fn cancel_executor_in(
     {
         return Err(Error::Unavailable);
     }
-    if item.state == "claimed" && item.terminal.is_none() {
+    let not_entered = item.state == "claimed" && !item.attempted && item.terminal.is_none();
+    if not_entered {
         set_terminal(
             tx,
             WorkRole::Executor,
@@ -392,5 +394,86 @@ pub(super) fn cancel_executor_in(
             false,
         )?;
     }
-    Ok(())
+    Ok(not_entered)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    #[test]
+    fn local_cancel_distinguishes_unentered_reservations_from_unknown_effects() {
+        // Store-only trusted SQL fixture, not registration or execution authority.
+        let mut db = Connection::open_in_memory().unwrap();
+        super::super::initialize(&db).unwrap();
+        db.execute_batch("CREATE TABLE audit(id INTEGER PRIMARY KEY,record TEXT NOT NULL)")
+            .unwrap();
+        let owner = format!("coglet:{}", "a".repeat(64));
+        let executor = format!("coglet:{}", "b".repeat(64));
+        let mut o: WorkLink = serde_json::from_value(json!({"role":"Origin","household":"1".repeat(32),
+            "local_router":"hub:fixture","remote_router":"hub:fixture","origin":owner,"owner":owner,
+            "executor":executor,"send_actor":"fixture","send_ticket":null,"recv_actor":"fixture",
+            "recv_ticket":null,"private":null,"clock_offset":0,
+            "witness":{"hub":"fixture","device":"device","target":owner,"actor":"fixture","ticket":null,
+            "method":"hub.inbox","generation":1,"expires":1000,"delegation_generation":1}})).unwrap();
+        let mut e = o.clone();
+        e.role = WorkRole::Executor;
+        e.witness.target = executor.clone();
+        let binding = json!({"role":"browser-work/v1","browser_executor":executor,"wasm_sha256":"c".repeat(64),
+            "browser_adapter":format!("surface:{}","d".repeat(64)),"intent_catalog_sha256":coglet_types_current::browser_work::INTENT_PIN,
+            "browser_catalog_sha256":coglet_types_current::browser_work::BROWSER_PIN,"generation":1});
+        let tx = db.transaction().unwrap();
+        for link in [&o, &e] {
+            insert_link(&tx, link).unwrap();
+            tx.execute(
+                "INSERT INTO work_browser_bindings VALUES(?1,'1',?2,'{}')",
+                params![link.id().unwrap(), binding.to_string()],
+            )
+            .unwrap();
+            tx.execute(
+                "INSERT INTO work_browser_heads VALUES(?1,'1',1)",
+                [link.id().unwrap()],
+            )
+            .unwrap();
+        }
+        tx.execute(
+            "INSERT INTO work_browser_local_pairs VALUES(?1,?2)",
+            params![o.id().unwrap(), e.id().unwrap()],
+        )
+        .unwrap();
+        for (state, attempted, expected) in [
+            ("claimed", 0, true),
+            ("claimed", 1, false),
+            ("assigned", 1, false),
+        ] {
+            let request = format!(
+                "{:032x}",
+                attempted + if state == "assigned" { 2 } else { 0 }
+            );
+            let body = json!({"request":request,"owner":owner,"executor":executor,"turn":"2".repeat(32),
+                "call":"3".repeat(32),"epoch":1,"deadline":100,"kind":"do","app":"browser","text":"open https://example.com/"});
+            tx.execute("INSERT INTO work_router_items(role,request,link,digest,body,state,witness_digest,deadline,local_deadline,attempted)
+                VALUES('executor',?1,?2,?3,?4,?5,'fixture','100','100',?6)",
+                params![request,e.id().unwrap(),digest(&body).unwrap(),body.to_string(),state,attempted]).unwrap();
+            let cancel = tuple(&body).unwrap();
+            assert_eq!(
+                cancel_executor_in(&tx, &o, &request, &cancel).unwrap(),
+                expected
+            );
+            let item = load_item(&tx, WorkRole::Executor, &request)
+                .unwrap()
+                .unwrap();
+            assert!(item.cancel);
+            assert_eq!(item.terminal.is_some(), expected);
+            if expected {
+                assert_eq!(item.terminal.unwrap()["status"], "cancelled");
+                assert!(
+                    !cancel_executor_in(&tx, &o, &request, &cancel).unwrap(),
+                    "terminal retry is not new proof"
+                );
+            }
+        }
+        o.owner = executor;
+        assert!(cancel_executor_in(&tx, &o, "missing", &json!({})).is_err());
+        tx.commit().unwrap();
+    }
 }

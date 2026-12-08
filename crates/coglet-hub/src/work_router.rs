@@ -1729,7 +1729,7 @@ fn cancel_tx(
     if tuple(&req)? != *cancel {
         return Err(Error::Denied);
     }
-    browser_local::cancel_executor_in(tx, &link, &id, cancel)?;
+    let local_not_entered = browser_local::cancel_executor_in(tx, &link, &id, cancel)?;
     if !item.live() {
         if (browser::contains(tx, WorkRole::Origin, &id)? || catalog::contains(tx, &item.link)?)
             && !item.cancel
@@ -1751,7 +1751,7 @@ fn cancel_tx(
         "UPDATE work_router_items SET cancel=1 WHERE role='origin' AND request=?1",
         [&id],
     )?;
-    let state = if item.attempted {
+    let state = if item.attempted && !local_not_entered {
         audit(
             tx,
             json!({"method":"work_router.cancel","request":id,"outcome":"fence_retained_effect_unknown"}),
