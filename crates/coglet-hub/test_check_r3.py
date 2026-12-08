@@ -197,7 +197,8 @@ class PairTests(unittest.TestCase):
             (p/"publication.json").write_text(json.dumps({"reproduction":{"evidence":{"blobs":{"raw-ci":pin}}}}))
             with self.assertRaises(FileNotFoundError):check.publication_files(p)
             (p/"evidence"/pin).write_bytes(blob)
-            with mock.patch.object(check, "m3_files", return_value=set()):
+            with mock.patch.object(check, "m3_files", return_value=set()), \
+                    mock.patch.object(check, "factory_installed_files", return_value=set()):
                 self.assertIn(f"evidence/{pin}",check.publication_files(p))
             (p/"evidence"/pin).write_bytes(b"changed")
             with self.assertRaises(AssertionError):check.publication_files(p)
@@ -437,6 +438,12 @@ class OperatorInventoryTests(unittest.TestCase):
     def test_factory_installed_inventory_refuses_missing_empty_or_extra_evidence(self):
         with tempfile.TemporaryDirectory() as d:
             p = Path(d)
+            # Five selected tests retain all nine existing negative-control
+            # evaluations as well as mode 26 and its real rollback evidence.
+            self.assertEqual(len(check.FACTORY_INSTALLED_FILES), 27)
+            for mode in range(1, 10):
+                self.assertIn(f"controls/mode-{mode}/evaluation.cbor", check.FACTORY_INSTALLED_FILES)
+                self.assertIn(f"controls/mode-{mode}/evaluated.json", check.FACTORY_INSTALLED_FILES)
             for name in check.FACTORY_INSTALLED_FILES:
                 f = p / name; f.parent.mkdir(parents=True, exist_ok=True); f.write_bytes(b"synthetic inventory only")
             self.assertEqual(check.factory_installed_files(p), check.FACTORY_INSTALLED_FILES)

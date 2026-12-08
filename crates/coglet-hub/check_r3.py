@@ -89,6 +89,8 @@ APPROVED_ENGINE = json.loads((Path(__file__).parent / "tests/build/qualified-ci.
 FACTORY_INSTALLED_FILES = {
     "audit/mode-26/factory.json", "audit/mode-26/proposal.json",
     "controls/mode-26/evaluation.cbor", "controls/mode-26/evaluated.json",
+    *{f"controls/mode-{mode}/{name}" for mode in range(1, 10)
+      for name in ("evaluation.cbor", "evaluated.json")},
     *{f"rollback-26/{name}.json" for name in ("stable", "threshold", "final", "native-A", "native-B")},
 }
 
