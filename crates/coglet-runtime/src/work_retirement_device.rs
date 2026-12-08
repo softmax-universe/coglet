@@ -11,6 +11,11 @@ pub struct WorkRetirementAdmission {
 }
 
 impl WorkRetirementAdmission {
+    /// Authenticated canonical custodian, available before any WAL append.
+    pub fn custodian(&self) -> (&str, &str) {
+        (&self.router, &self.device)
+    }
+
     /// Compose Store-derived original Work custody with authenticated native
     /// install custody. This is binding DATA, not proof or authorization. The
     /// Store must recheck its original row and current authority under its writer.

@@ -7,7 +7,14 @@ use serde_json::Value;
 pub(super) struct Recovery {
     router_config: PathBuf,
     request: String,
-    operator: WitnessPin,
+    #[serde(default)]
+    operator: Option<WitnessPin>,
+    #[serde(default)]
+    local_admin: Option<coglet_hub::work_router::WorkRetirementPolicy>,
+    #[serde(default)]
+    target: Option<String>,
+    #[serde(default)]
+    inspect: bool,
     reason: String,
 }
 // Same closed router configuration; execution-only fields are parsed, never
@@ -82,7 +89,35 @@ pub(super) async fn run(
                 .map(|t| t.as_secs())
         }),
     )?;
-    let pin = r.operator;
+    let mut store = Store::open(root.join("kernel.db"))?;
+    let target = match (&r.operator, &r.local_admin, &r.target, r.inspect) {
+        (Some(p), None, None, false) => p.target.clone(),
+        (None, Some(p), None, false) => p.binding.request["executor"]
+            .as_str()
+            .ok_or("missing executor")?
+            .to_owned(),
+        (None, None, Some(t), true) => t.clone(),
+        _ => return Err("select exactly one Witness, local admin, or inspection target".into()),
+    };
+    let admission = handler.admit_original_work_retirement(&target).await?;
+    if r.inspect {
+        return Ok(
+            json!({"binding": store.work_router_retirement_binding(&r.request, &admission)?,
+            "native_hub":admission.custodian().0,"native_device":admission.custodian().1}),
+        );
+    }
+    let now = || {
+        SystemTime::now()
+            .duration_since(UNIX_EPOCH)
+            .ok()
+            .map(|t| t.as_secs())
+    };
+    if let Some(policy) = r.local_admin {
+        return Ok(store.work_router_retire_unknown_local(
+            &r.request, uid, &policy, &r.reason, &handler, &admission, now,
+        )?);
+    }
+    let pin = r.operator.ok_or("missing operator")?;
     let operator = Witness {
         hub: pin.hub.parse()?,
         device: pin.device.parse()?,
@@ -99,8 +134,6 @@ pub(super) async fn run(
         },
         delegation_generation: pin.delegation_generation,
     };
-    let admission = handler.admit_original_work_retirement(&pin.target).await?;
-    let mut store = Store::open(root.join("kernel.db"))?;
     Ok(store.work_router_retire_unknown(
         &r.request,
         &operator,

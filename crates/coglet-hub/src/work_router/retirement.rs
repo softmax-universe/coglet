@@ -1,6 +1,10 @@
 //! ADR-0053 trusted-local custody. Never execution completion or remote settlement.
 use super::*;
 use coglet_runtime::{DeviceHandler, WorkRetirementAdmission, WorkRetirementBinding};
+#[path = "retirement_admin.rs"]
+mod admin;
+use admin::AdministrativeAuthority;
+pub use admin::WorkRetirementPolicy;
 
 #[cfg(test)]
 #[path = "retirement_tests.rs"]
@@ -8,7 +12,8 @@ mod tests;
 
 pub(super) fn initialize(db: &Connection) -> Result<()> {
     db.execute_batch(
-        "CREATE TABLE IF NOT EXISTS work_router_retirements(
+        "CREATE TABLE IF NOT EXISTS work_retirement_policy(request TEXT PRIMARY KEY, policy TEXT NOT NULL);
+         CREATE TABLE IF NOT EXISTS work_router_retirements(
             role TEXT NOT NULL CHECK(role='executor'), request TEXT NOT NULL,
             binding TEXT NOT NULL, operator TEXT NOT NULL, reason TEXT NOT NULL,
             PRIMARY KEY(role,request));
@@ -34,7 +39,7 @@ pub(super) fn contains(db: &Connection, role: WorkRole, request: &str) -> Result
     )?)
 }
 
-fn authorize(
+pub(super) fn authorize(
     tx: &Transaction<'_>,
     link: &WorkLink,
     operator: &Witness,
@@ -67,7 +72,7 @@ fn authorize(
     )
 }
 
-fn retained_original(
+pub(super) fn retained_original(
     tx: &Transaction<'_>,
     request: &str,
 ) -> Result<(Value, String, u64, WorkLink)> {
@@ -143,7 +148,7 @@ pub(crate) fn startup(
     }
     let (request, raw, op) = &rows[0];
     let binding: WorkRetirementBinding = serde_json::from_str(raw)?;
-    let operator: WitnessPin = serde_json::from_str(op)?;
+    let operator: AdministrativeAuthority = serde_json::from_str(op)?;
     let (body, witness, deadline, link) = retained_original(tx, request)?;
     if binding.request != body
         || binding.request_digest != digest(&body)?
@@ -154,10 +159,13 @@ pub(crate) fn startup(
     {
         return Err(Error::Denied);
     }
-    authorize(tx, &link, &operator.witness()?, unix_s)?;
-    let guard =
-        coglet_runtime::VerifiedWorkBarrier::acquire(endpoint.ok_or(Error::Denied)?, &binding)
-            .map_err(|_| Error::Denied)?;
+    operator.authorize(tx, &link, &binding, unix_s)?;
+    let guard = coglet_runtime::VerifiedWorkBarrier::acquire_mapped(
+        endpoint.ok_or(Error::Denied)?,
+        &binding,
+        Some(operator.custodian(&link)),
+    )
+    .map_err(|_| Error::Denied)?;
     Ok(Some((request.clone(), guard)))
 }
 
@@ -172,6 +180,24 @@ impl Store {
         &mut self,
         request: &str,
         operator: &Witness,
+        reason: &str,
+        handler: &DeviceHandler,
+        admission: &WorkRetirementAdmission,
+        unix_s: impl FnMut() -> Option<u64>,
+    ) -> Result<Value> {
+        self.retire_unknown_authorized(
+            request,
+            AdministrativeAuthority::Witness(WitnessPin::of(operator)),
+            reason,
+            handler,
+            admission,
+            unix_s,
+        )
+    }
+    fn retire_unknown_authorized(
+        &mut self,
+        request: &str,
+        operator: AdministrativeAuthority,
         reason: &str,
         handler: &DeviceHandler,
         admission: &WorkRetirementAdmission,
@@ -192,8 +218,13 @@ impl Store {
                 local_deadline,
             )
             .map_err(|_| Error::Denied)?;
-        authorize(&tx, &link, operator, unix_s())?;
-        let op = serde_json::to_string(&WitnessPin::of(operator))?;
+        operator.authorize(&tx, &link, &binding, unix_s())?;
+        // Exact mapping is checked against authenticated native metadata BEFORE
+        // install=true can append a barrier. Post-append comparison is too late.
+        if admission.custodian() != operator.custodian(&link) {
+            return Err(Error::Denied);
+        }
+        let op = serde_json::to_string(&operator)?;
         let serialized = serde_json::to_string(&binding)?;
         let old: Option<(String, String, String)> = tx.query_row(
             "SELECT binding,operator,reason FROM work_router_retirements WHERE role='executor' AND request=?1",
@@ -222,9 +253,9 @@ impl Store {
             // WAL custody until after SQL commit (including fsync failures).
             Ok((|| -> Result<Value> {
                 if proof.binding() != &binding
-                    || proof.custodian() != Some((link.witness.hub.as_str(), link.witness.device.as_str()))
+                    || proof.custodian() != Some(operator.custodian(&link))
                 { return Err(Error::Denied); }
-                authorize(&tx, &link, operator, unix_s())?;
+                operator.authorize(&tx, &link, &binding, unix_s())?;
                 if old.is_none() {
                     let n = tx.execute(
                         "INSERT INTO work_router_retirements(role,request,binding,operator,reason) VALUES('executor',?1,?2,?3,?4)",
@@ -233,7 +264,7 @@ impl Store {
                     if n != 1 { return Err(Error::Unavailable); }
                     audit(&tx, json!({"method":"work_router.retire_unknown","request":request,
                         "binding_digest":digest(&serde_json::to_value(&binding)?)?,
-                        "operator":WitnessPin::of(operator),"reason":reason,
+                        "operator":operator,"reason":reason,
                         "administrative_disposition":"retired_unknown",
                         "execution_evidence":"unknown","remote_settlement":"not_established"}))?;
                 }

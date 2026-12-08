@@ -32,6 +32,8 @@ struct Query {
     version: u64,
     challenge: String,
     binding: crate::WorkRetirementBinding,
+    #[serde(default)]
+    custodian: Option<(String, String)>,
 }
 const LIMIT: usize = 1 << 20;
 const BUDGET: Duration = Duration::from_secs(5);
@@ -113,6 +115,14 @@ impl VerifiedWorkBarrier {
         endpoint: &WorkBarrierEndpoint,
         binding: &crate::WorkRetirementBinding,
     ) -> Result<Self> {
+        Self::acquire_mapped(endpoint, binding, None)
+    }
+    /// Verify an independently pinned native custodian as well as exact WAL data.
+    pub fn acquire_mapped(
+        endpoint: &WorkBarrierEndpoint,
+        binding: &crate::WorkRetirementBinding,
+        custodian: Option<(&str, &str)>,
+    ) -> Result<Self> {
         parent(&endpoint.socket, endpoint.uid)?;
         let m = std::fs::symlink_metadata(&endpoint.socket).map_err(io)?;
         if !m.file_type().is_socket() || m.uid() != endpoint.uid || m.mode() & 0o777 != 0o600 {
@@ -130,6 +140,7 @@ impl VerifiedWorkBarrier {
                 version: 1,
                 challenge: challenge.clone(),
                 binding: binding.clone(),
+                custodian: custodian.map(|(h, d)| (h.to_owned(), d.to_owned())),
             })
             .map_err(io)?,
             until,
@@ -312,6 +323,10 @@ fn serve(b: &Bound, s: &mut UnixStream) -> Result<()> {
         || q.challenge.len() != 64
         || !q.challenge.bytes().all(|c| c.is_ascii_hexdigit())
         || q.binding.request["executor"] != b.profile.target
+        || q.custodian.as_ref().is_some_and(|(h, d)| {
+            h != &b.handler.inner.config.hub.to_string()
+                || d != &b.handler.inner.config.device.to_string()
+        })
     {
         return Err("invalid query".into());
     }
