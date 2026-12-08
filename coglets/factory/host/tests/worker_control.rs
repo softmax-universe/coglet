@@ -1,0 +1,422 @@
+//! Source-derived Aurora contract fixture, not hosted-worker qualification.
+//! Pinned public endpoints/shapes: daveey-hermes-control-plane@46e64b4864f237af6e78acc3f45102986b72ff08
+//! routes/_cards_{schemas,mutations,queries}.py and _leases_lifecycle.py.
+use coglet_factory_host::{AdapterError, AuroraWorker, WorkerJob, WorkerStatus};
+use serde_json::{Value, json};
+use std::{
+    io::{Read, Write},
+    net::{TcpListener, TcpStream},
+    sync::{
+        Arc, Mutex,
+        atomic::{AtomicBool, Ordering},
+    },
+    thread,
+    time::Duration,
+};
+const RUN: &str = "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa";
+fn job() -> WorkerJob {
+    WorkerJob::from_admitted(json!({"ticket":"11".repeat(16),"revision":1,"target":format!("coglet:{}", "22".repeat(32)),"base":"33".repeat(32),
+        "source":{"repo":"public:synthetic","revision":"44".repeat(32)},"goal":"fix a synthetic source bug","acceptance":["named regression passes"],"edit_paths":["src","manifest.json"],"admitted_unix_ms":100,"deadline_unix_ms":100_000,"spend_microunits":1_000_000,"currency":"USD"})).unwrap()
+}
+#[derive(Default)]
+struct State {
+    card: Option<Value>,
+    runs: Vec<Value>,
+    requests: Vec<(String, String, Value)>,
+    drop_create: bool,
+    code: Option<u16>,
+    complete: bool,
+}
+struct Server {
+    base: String,
+    state: Arc<Mutex<State>>,
+    stop: Arc<AtomicBool>,
+    join: Option<thread::JoinHandle<()>>,
+}
+impl Server {
+    fn new() -> Self {
+        let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+        listener.set_nonblocking(true).unwrap();
+        let base = format!("http://{}", listener.local_addr().unwrap());
+        let state = Arc::new(Mutex::new(State {
+            complete: true,
+            ..State::default()
+        }));
+        let stop = Arc::new(AtomicBool::new(false));
+        let (s, t) = (state.clone(), stop.clone());
+        let join = thread::spawn(move || {
+            while !t.load(Ordering::SeqCst) {
+                let (mut socket, _) = match listener.accept() {
+                    Ok(v) => v,
+                    Err(e) if e.kind() == std::io::ErrorKind::WouldBlock => {
+                        thread::sleep(Duration::from_millis(1));
+                        continue;
+                    }
+                    Err(e) => panic!("{e}"),
+                };
+                socket.set_nonblocking(false).unwrap();
+                socket
+                    .set_read_timeout(Some(Duration::from_secs(2)))
+                    .unwrap();
+                let (method, path, body) = request(&mut socket);
+                let mut state = s.lock().unwrap();
+                state
+                    .requests
+                    .push((method.clone(), path.clone(), body.clone()));
+                if let Some(code) = state.code {
+                    reply(&mut socket, code, &json!({"detail":"synthetic refusal"}));
+                    continue;
+                }
+                if method == "POST" && path == "/v1/cards" {
+                    assert!(
+                        state.card.is_none(),
+                        "adapter must reconcile, not POST again"
+                    );
+                    let mut card = body;
+                    card["completion_outcome"] = Value::Null;
+                    state.card = Some(card.clone());
+                    if std::mem::take(&mut state.drop_create) {
+                        continue;
+                    }
+                    reply(&mut socket, 201, &json!({"created":true,"card":card}));
+                } else if method == "GET" && path.starts_with("/v1/cards/t_") {
+                    match &state.card {
+                        Some(c) if path == format!("/v1/cards/{}", c["id"].as_str().unwrap()) => {
+                            reply(
+                                &mut socket,
+                                200,
+                                &json!({"card":c,"runs":state.runs,"runs_complete":state.complete,"comments":[],"events":[],"dependencies":[]}),
+                            )
+                        }
+                        _ => reply(&mut socket, 404, &json!({"detail":"Card not found"})),
+                    }
+                } else {
+                    panic!("unexpected worker-transport operation {method} {path}");
+                }
+            }
+        });
+        Self {
+            base,
+            state,
+            stop,
+            join: Some(join),
+        }
+    }
+    fn worker(&self) -> AuroraWorker {
+        AuroraWorker::authenticated(
+            &self.base,
+            "synthetic-bearer",
+            "fixture",
+            "fixture-source-worker",
+        )
+        .unwrap()
+    }
+    fn finish(&self, job: &WorkerJob) {
+        let mut s = self.state.lock().unwrap();
+        s.card.as_mut().unwrap()["status"] = json!("done");
+        s.card.as_mut().unwrap()["completion_outcome"] = json!("passed");
+        s.runs = vec![
+            json!({"id":RUN,"status":"done","outcome":"completed","ended_at":"2026-12-08T00:00:00+00:00",
+            "completion":{"summary":"synthetic source candidate","metadata":{"factory_candidate":{
+                "request_sha256":job.digest(),"ticket":job.value()["ticket"],"revision":1,"target":job.value()["target"],"base":job.value()["base"],"run_id":RUN,
+                "files":{"/code/src/lib.rs":"666978","/code/src/old.rs":null}}}}}),
+        ];
+    }
+}
+impl Drop for Server {
+    fn drop(&mut self) {
+        self.stop.store(true, Ordering::SeqCst);
+        self.join.take().unwrap().join().unwrap();
+    }
+}
+fn request(socket: &mut TcpStream) -> (String, String, Value) {
+    let mut bytes = Vec::new();
+    let mut b = [0u8; 1];
+    while !bytes.ends_with(b"\r\n\r\n") {
+        socket.read_exact(&mut b).unwrap();
+        bytes.push(b[0]);
+        assert!(bytes.len() < 16_384);
+    }
+    let header = String::from_utf8(bytes).unwrap();
+    assert!(
+        header
+            .to_lowercase()
+            .contains("authorization: bearer synthetic-bearer")
+    );
+    let mut first = header.lines().next().unwrap().split_whitespace();
+    let method = first.next().unwrap().into();
+    let path = first.next().unwrap().into();
+    let length = header
+        .lines()
+        .find_map(|l| {
+            l.to_lowercase()
+                .strip_prefix("content-length:")
+                .map(|n| n.trim().parse::<usize>().unwrap())
+        })
+        .unwrap_or(0);
+    assert!(length < 131_072);
+    let mut raw = vec![0; length];
+    socket.read_exact(&mut raw).unwrap();
+    (
+        method,
+        path,
+        if raw.is_empty() {
+            Value::Null
+        } else {
+            serde_json::from_slice(&raw).unwrap()
+        },
+    )
+}
+fn reply(socket: &mut TcpStream, code: u16, body: &Value) {
+    let raw = serde_json::to_vec(body).unwrap();
+    write!(socket,"HTTP/1.1 {code} Fixture\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n",raw.len()).unwrap();
+    socket.write_all(&raw).unwrap();
+}
+#[test]
+fn aurora_worker_create_reopen_poll_returns_only_scoped_source_candidate() {
+    let s = Server::new();
+    let j = job();
+    s.worker().submit(&j, || 100).unwrap();
+    assert_eq!(s.worker().poll(&j, || 200).unwrap(), WorkerStatus::Pending);
+    s.finish(&j);
+    let WorkerStatus::Candidate(c) = s.worker().poll(&j, || 300).unwrap() else {
+        panic!("no candidate")
+    };
+    assert_eq!(c.run_id, RUN);
+    assert_eq!(c.files["/code/src/lib.rs"], Some(b"fix".to_vec()));
+    assert_eq!(c.files["/code/src/old.rs"], None);
+    s.worker().submit(&j, || 400).unwrap();
+    let state = s.state.lock().unwrap();
+    let creates: Vec<_> = state.requests.iter().filter(|r| r.0 == "POST").collect();
+    assert_eq!(creates.len(), 1);
+    let p = &creates[0].2;
+    assert_eq!(p["max_runs"], 1);
+    assert_eq!(p["max_retries"], 0);
+    assert_eq!(p["max_runtime_seconds"], 99);
+    for key in ["model_override", "provider_override", "model_tier"] {
+        assert!(p[key].is_null());
+    }
+    assert_eq!(p["max_budget_usd"], 1.0);
+    assert_eq!(p["workspace_kind"], "scratch");
+}
+#[test]
+fn aurora_worker_lost_create_reply_recovers_original_without_second_post() {
+    let s = Server::new();
+    let j = job();
+    s.state.lock().unwrap().drop_create = true;
+    assert_eq!(s.worker().submit(&j, || 100), Err(AdapterError::Uncertain));
+    s.finish(&j);
+    s.worker().submit(&j, || 200).unwrap();
+    assert!(matches!(
+        s.worker().poll(&j, || 200).unwrap(),
+        WorkerStatus::Candidate(_)
+    ));
+    assert_eq!(
+        s.state
+            .lock()
+            .unwrap()
+            .requests
+            .iter()
+            .filter(|r| r.0 == "POST")
+            .count(),
+        1
+    );
+}
+#[test]
+fn aurora_worker_refuses_changed_binding_and_never_uses_sibling_success() {
+    let s = Server::new();
+    let j = job();
+    s.worker().submit(&j, || 100).unwrap();
+    s.finish(&j);
+    let original = s.state.lock().unwrap().card.clone().unwrap();
+    for key in [
+        "body",
+        "idempotency_key",
+        "assignee",
+        "lane",
+        "model_override",
+        "max_runs",
+        "max_retries",
+        "max_budget_usd",
+        "max_runtime_seconds",
+    ] {
+        s.state.lock().unwrap().card.as_mut().unwrap()[key] = json!("foreign");
+        assert!(s.worker().poll(&j, || 200).is_err(), "{key}");
+        s.state.lock().unwrap().card = Some(original.clone());
+    }
+    s.state.lock().unwrap().complete = false;
+    assert_eq!(s.worker().poll(&j, || 200), Err(AdapterError::Uncertain));
+    s.state.lock().unwrap().complete = true;
+    let run = s.state.lock().unwrap().runs[0].clone();
+    s.state.lock().unwrap().runs.push(run);
+    assert!(s.worker().poll(&j, || 200).is_err());
+}
+#[test]
+fn aurora_worker_attempt_result_mutations_are_not_candidates() {
+    let s = Server::new();
+    let j = job();
+    s.worker().submit(&j, || 100).unwrap();
+    s.finish(&j);
+    let run = s.state.lock().unwrap().runs[0].clone();
+    for key in [
+        "ticket",
+        "revision",
+        "target",
+        "base",
+        "request_sha256",
+        "run_id",
+        "files",
+        "extra",
+    ] {
+        s.state.lock().unwrap().runs[0]["completion"]["metadata"]["factory_candidate"][key] =
+            json!("foreign");
+        assert!(s.worker().poll(&j, || 200).is_err(), "{key}");
+        s.state.lock().unwrap().runs[0] = run.clone();
+    }
+    s.state.lock().unwrap().runs[0]["status"] = json!("failed");
+    assert_eq!(s.worker().poll(&j, || 200).unwrap(), WorkerStatus::Failed);
+    s.state.lock().unwrap().runs[0] = run.clone();
+    s.state.lock().unwrap().card.as_mut().unwrap()["completion_outcome"] = json!("failed");
+    assert_eq!(s.worker().poll(&j, || 200).unwrap(), WorkerStatus::Failed);
+}
+#[test]
+fn aurora_worker_patch_path_and_size_limits_are_checked_before_return() {
+    let s = Server::new();
+    let j = job();
+    s.worker().submit(&j, || 100).unwrap();
+    s.finish(&j);
+    let original = s.state.lock().unwrap().runs[0].clone();
+    for key in [
+        "/data/private",
+        "/code/src2/foreign",
+        "/code/src/../escape",
+        "/code//src/a",
+        "/code/src/a/",
+        "/code/src/./a",
+        "/code/src/a\\b",
+        "/code/src/é",
+    ] {
+        s.state.lock().unwrap().runs[0]["completion"]["metadata"]["factory_candidate"]["files"] =
+            json!({key:"00"});
+        assert!(s.worker().poll(&j, || 200).is_err(), "{key}");
+    }
+    for patch in [
+        json!({"/code/src/a":"AA"}),
+        json!({"/code/src/a":"0"}),
+        json!({"/code/src/a":"g0"}),
+        json!({"/code/src/a":42}),
+        json!({"/code/src/a":"00","/code/src/a/b":"00"}),
+        json!({}),
+    ] {
+        s.state.lock().unwrap().runs[0]["completion"]["metadata"]["factory_candidate"]["files"] =
+            patch;
+        assert!(s.worker().poll(&j, || 200).is_err());
+    }
+    // One-file positive boundary and two individually bounded files over aggregate.
+    s.state.lock().unwrap().runs[0]["completion"]["metadata"]["factory_candidate"]["files"] =
+        json!({"/code/src/a":"00".repeat(65_536)});
+    assert!(matches!(
+        s.worker().poll(&j, || 200).unwrap(),
+        WorkerStatus::Candidate(_)
+    ));
+    s.state.lock().unwrap().runs[0]["completion"]["metadata"]["factory_candidate"]["files"] =
+        json!({"/code/src/a":"00".repeat(32_768),"/code/src/b":"00".repeat(32_769)});
+    assert!(s.worker().poll(&j, || 200).is_err());
+    let many: serde_json::Map<String, Value> = (0..33)
+        .map(|i| (format!("/code/src/{i}"), Value::Null))
+        .collect();
+    s.state.lock().unwrap().runs[0]["completion"]["metadata"]["factory_candidate"]["files"] =
+        Value::Object(many);
+    assert!(s.worker().poll(&j, || 200).is_err());
+    s.state.lock().unwrap().runs[0] = original;
+    assert!(matches!(
+        s.worker().poll(&j, || 200).unwrap(),
+        WorkerStatus::Candidate(_)
+    ));
+}
+#[test]
+fn aurora_worker_expiry_including_reply_latency_never_renews_or_certifies_stop() {
+    let s = Server::new();
+    let j = job();
+    assert!(s.worker().submit(&j, || 100_000).is_err());
+    assert!(s.state.lock().unwrap().requests.is_empty());
+    s.worker().submit(&j, || 100).unwrap();
+    s.finish(&j);
+    assert_eq!(
+        s.worker().poll(&j, || 100_000).unwrap(),
+        WorkerStatus::Expired
+    );
+    let n = std::cell::Cell::new(0);
+    let clock = || {
+        n.set(n.get() + 1);
+        if n.get() == 1 { 200 } else { 100_000 }
+    };
+    assert_eq!(s.worker().poll(&j, clock).unwrap(), WorkerStatus::Expired);
+    assert_eq!(
+        s.state
+            .lock()
+            .unwrap()
+            .requests
+            .iter()
+            .filter(|r| r.0 == "POST")
+            .count(),
+        1
+    );
+}
+#[test]
+fn aurora_worker_auth_refusal_is_uncertainty_not_worker_failure_or_absence() {
+    let s = Server::new();
+    let j = job();
+    for status in [301, 401, 403, 409, 429, 500] {
+        s.state.lock().unwrap().code = Some(status);
+        assert_eq!(s.worker().submit(&j, || 100), Err(AdapterError::Uncertain));
+    }
+    assert!(
+        s.state
+            .lock()
+            .unwrap()
+            .requests
+            .iter()
+            .all(|r| r.0 == "GET")
+    );
+}
+#[test]
+fn aurora_worker_closed_request_and_configuration_boundaries() {
+    let j = job();
+    let mut v = j.value().clone();
+    v["currency"] = json!("EUR");
+    assert!(WorkerJob::from_admitted(v).is_err());
+    let mut v = j.value().clone();
+    v["admitted_unix_ms"] = json!(100_000);
+    assert!(WorkerJob::from_admitted(v).is_err());
+    for key in ["model", "provider", "board", "context", "manage_write"] {
+        let mut v = j.value().clone();
+        v[key] = json!("forbidden");
+        assert!(WorkerJob::from_admitted(v).is_err(), "{key}");
+    }
+    for key in ["revision", "deadline_unix_ms", "spend_microunits"] {
+        for bad in [json!(0), json!(true), json!(1.1), json!(-1)] {
+            let mut v = j.value().clone();
+            v[key] = bad;
+            assert!(WorkerJob::from_admitted(v).is_err());
+        }
+    }
+    for p in ["/data", "../src", "src/../a", "src/", "src//a", "C:/x"] {
+        let mut v = j.value().clone();
+        v["edit_paths"] = json!([p]);
+        assert!(WorkerJob::from_admitted(v).is_err());
+    }
+    for url in [
+        "http://example.org",
+        "https://user:pw@example.org",
+        "https://example.org/?token=x",
+        "https://example.org/#x",
+        "https://example.org/v1",
+    ] {
+        assert!(AuroraWorker::authenticated(url, "x", "fixture", "worker").is_err());
+    }
+    assert!(AuroraWorker::authenticated("https://example.org", "", "fixture", "worker").is_err());
+    assert!(
+        AuroraWorker::authenticated("https://example.org", "x", "../fixture", "worker").is_err()
+    );
+}
