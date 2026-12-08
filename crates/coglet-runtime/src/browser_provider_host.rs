@@ -410,7 +410,7 @@ pub struct InstalledBrowserPublication<'a> {
     writer: NativeBrowserProviderWriter<'a>,
 }
 impl InstalledBrowserPublication<'_> {
-    #[cfg(test)]
+    #[cfg(all(test, feature = "native-engine"))]
     pub(crate) fn test_ciphertext_written(&self) -> usize {
         self.writer.test_ciphertext_written()
     }

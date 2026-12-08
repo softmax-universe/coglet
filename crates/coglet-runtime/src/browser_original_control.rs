@@ -233,7 +233,7 @@ impl NativeBrowserOriginalControlPeer {
             handed_off: false,
         })
     }
-    #[cfg(test)]
+    #[cfg(all(test, feature = "native-engine"))]
     pub(crate) fn test_health(&self) -> Result<()> {
         let mut s = self.state.lock().map_err(|_| "unavailable")?;
         s.current()?;

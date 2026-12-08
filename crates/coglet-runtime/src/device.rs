@@ -560,7 +560,12 @@ impl DeviceHandler {
 
     // In-process peer fixtures never bind adapter sockets. Keep their per-target
     // native grants without qualifying filesystem path/listener admission.
-    #[cfg(test)]
+    #[cfg(all(
+        test,
+        unix,
+        feature = "native-engine",
+        feature = "browser-provider-native"
+    ))]
     pub(crate) fn embedded_browser_peer_fixture(
         config: DeviceConfig,
         authority: Authority,
