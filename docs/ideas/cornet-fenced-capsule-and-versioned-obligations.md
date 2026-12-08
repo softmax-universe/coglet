@@ -1,8 +1,12 @@
 ---
-status: idea
+status: passed
+critic_verdict: pass
+requires_human_choice: false
+subsystems: [rust_runtime, spec_docs]
 priority: high
 source: eshear/development-of-exceptions (23ef4156)
 created: 2026-12-08
+routed_at: "2026-12-08T05:55:26+00:00"
 ---
 
 # Cornet-Fenced Capsule Executor & Versioned Obligations for Coglet's Distributed Runtime
@@ -83,3 +87,17 @@ Enforce a `512 B` inline stdout/payload budget for multi-step host capsule yield
 - [ ] Checkpoint serialize/restore tests verify live lease fields are stripped on serialize and unverified leases fail closed into `quarantined` on restore.
 - [ ] Episode completion tests verify a frame cannot complete while any obligation is `pending` or any owned grant is `inflight`, `held`, or `quarantined`.
 - [ ] `SegmentSliceHandle` enforces `<= 512 B` inline step yields and keeps prompt descriptor size `O(1)` across `1 KB` to `256 KB` intermediate payloads.
+
+## Decision & Outcome
+
+Cold Critic at Coglet `227167e86fd3d4ab6f85b05d766aa36d6ac81693`: **pass for now**, not a refutation of versioned obligations or evidence that all failure modes are solved. Do not dispatch the proposed cross-runtime rewrite.
+
+- The premise that Coglet has only flat checkpoints/advisory locks is incomplete. `crates/coglet-hub/src/work_router.rs` (`Store::work_router_poll_dispatch`) already couples the current authority check and one transport poll to the Store writer transaction. Its assignment path explicitly treats assignment as possibly entered and does not reassign it. `crates/coglet-proto/src/peering.rs` (`PeeringSession::route_fenced`) requires an unknown remote effect after a permitted poll to remain unknown. `crates/coglet-hub/tests/work_router_live.rs::live_authority_revoked_while_reply_blocked_resets_stream_unknown_and_never_resends` specifies no resend after revocation. These are existing boundaries to investigate and extend, not proof of universal exactly-once execution.
+- A SQLite/filesystem savepoint cannot undo an external browser click, remote provider request or subprocess effect that already escaped. Rejecting a stale result must not relabel that effect as unexecuted or authorize replay. The reference's reported 540 schedules are source claims, not independently reproduced Coglet evidence, and do not establish external-effect rollback.
+- The proposal combines a persistent coordination schema, runtime dispatch changes, provider custody, distributed completion and payload storage without a narrow failing Coglet fixture or a migration from existing request IDs/authority/WorkRouter states. Broad hooks into the current browser and Work custody work add collision and qualification cost before a demonstrated benefit.
+
+Required invariant: preserve original request identity, effect uncertainty and existing authority/grant checks across restart; never infer external resource release or undo from a local rollback. No production process exclusion, drain or new fence is requested by this decision.
+
+Suggested mechanism for reconsideration: first supply one bounded, offline, failing black-box case against the existing WorkRouter or provider path, identify its exact writer/effect boundary and the existing guard that cannot enforce the invariant, then propose one compatible patch with positive and stale/crash/refusal fixtures. Preserve unknown/nonretryable outcomes unless an external authority proves a safe transition. A new coordination substrate is only one possible mechanism, not a prerequisite.
+
+Calibration: `repopt base-rates --subsystems rust_runtime --slices 1` observed 35 repo samples, zero subsystem-matched samples, p50 18.3m and p90 795.9m. All recorded dollar values were zero; cost is unknown, not free. These are one-slice fallback observations, not an estimate of this multi-component rewrite and not grounds to fit it under the 90m auto-approval cap.

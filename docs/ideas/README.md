@@ -47,6 +47,8 @@ created: 2026-12-02
 | [Agent dev control over a live world, and a queryable AI log](agent-dev-control-and-ai-log.md) | `idea` | low | [#383](https://github.com/softmax-universe/coglet/issues/383) | [danielsig/ArcDirector](https://github.com/danielsig/ArcDirector) (`mcp/`, `control/`) |
 | [Pre-allocation MCP catalog budgets and digest-verified MCP Skills `manage.patch` ingestion](mcpfs-catalog-budget-and-skill-ingest.md) | `ready` | high | [#513](https://github.com/softmax-universe/coglet/issues/513) | [`openai/mcpfs`](https://github.com/openai/mcpfs) (`catalog_budget.rs`, `help.rs`, `mcp.rs`, `tree.rs`) |
 | [Minecraft Cogent skill synthesis, capability-gap ticketing & hot-reload](minecraft-skill-synthesis-factory-loop.md) | `ready` | high | — | `skills/minecraft`, `softmax-universe/craftmax` |
+| [Cornet-Fenced Capsule Executor & Versioned Obligations for Coglet's Distributed Runtime](cornet-fenced-capsule-and-versioned-obligations.md) | `passed` | high | — | `eshear/development-of-exceptions` (`23ef4156`) |
+| [Git-Tracked Cell Mail for Durable Cross-Repo Handoffs in Coglet](git-tracked-cell-mail-handoffs.md) | `passed` | medium | — | `eshear/development-of-exceptions` (`9865ecb`) |
 
 Every ArcDirector idea we considered (including the Minecraft-specific ones and
 what we skipped) is listed in the

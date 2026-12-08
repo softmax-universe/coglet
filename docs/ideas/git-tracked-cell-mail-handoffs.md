@@ -1,8 +1,12 @@
 ---
-status: idea
+status: passed
+critic_verdict: pass
+requires_human_choice: false
+subsystems: [spec_docs]
 priority: medium
 source: eshear/development-of-exceptions (9865ecb)
 created: 2026-12-08
+routed_at: "2026-12-08T05:55:27+00:00"
 ---
 
 # Git-Tracked Cell Mail for Durable Cross-Repo Handoffs in Coglet
@@ -88,3 +92,17 @@ Each file `mail/{inbox,outbox}/msg-<UTC>-<short_hex>.json` is deterministic (`so
 - [ ] Envelope validation enforces canonical endpoint names, required `kind` (`handoff`, `request`, `offer`, `reply`, `suggestion`, `query`), and `thread_id` continuity on `reply`.
 - [ ] Documented shipping contract specifies how a hub/sweeper router moves envelopes from `source/mail/outbox/` to `target/mail/inbox/` idempotently by envelope `id` without duplicate delivery.
 - [ ] At least one end-to-end cross-repo handoff (`coglet` <-> `babybear` or `hermes`) is exercised via `enqueue` -> delivery -> `mark-read --disposition accepted`.
+
+## Decision & Outcome
+
+Cold Critic at Coglet `227167e86fd3d4ab6f85b05d766aa36d6ac81693`: **pass for now**, preserving the offline-handoff use case for reconsideration. Do not create a second dispatch/control plane or mutate sibling repositories.
+
+- This repository already defines proposal intake, issue pairing, approval, task handoffs and dead-end preservation in `OPTIMIZE.md` sections 2-4; `.repopt/repo-loop.yaml` names the standing manager, GitHub issue intake and Aurora approval surface. Those durable issue/card/PR records are not equivalent to ephemeral chat. The candidate supplies no named handoff that these existing surfaces lost or could not represent.
+- The proposed sender-local CLI does not by itself implement the shipping daemon, offline delivery, recipient authorization, acknowledgments or replay/conflict semantics. The acceptance criterion requires real cross-repo delivery, so a small enqueue helper cannot honestly count as the full feature. Canonical endpoint names and a new per-message Git delivery pipeline would require coordination with recipients not established here.
+- Git-tracked message bodies create a new retention/disclosure surface. This proposal does not specify secret/payload admission or which actor may authorize writes to each destination. Outbox-only isolation is valuable, but does not authorize an agent or a shipper to push into another repository.
+
+Required invariant: work remains within the owning repository; a cross-repo handoff must retain source revision, destination, decision and completion provenance without granting cross-tree write authority. This invariant does not require Git mail, a daemon or a live shared database.
+
+Suggested mechanism for reconsideration: link one concrete failed/offline handoff and the existing issue/card mechanism's limitation; then define a recipient-owned, idempotent read-only import or another minimal transport, explicit destination authorization, acknowledgment and payload/redaction rules. Prove duplicate delivery and untrusted-envelope refusal using isolated fixture repositories before proposing live delivery. If existing durable issue/PR/card links suffice, use those instead.
+
+Calibration: current `repopt base-rates` has 35 repo samples but no matched examples for this transport. The one-slice fallback is p50 18.3m/p90 795.9m with only zero recorded dollar values (unknown cost). Do not treat a CLI-only slice as an estimate for end-to-end cross-repo delivery or discount the fallback to obtain automatic approval.
