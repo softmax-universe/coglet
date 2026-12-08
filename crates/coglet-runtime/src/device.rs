@@ -612,7 +612,22 @@ impl DeviceHandler {
             .adapter_started
             .lock()
             .map_err(|_| "fixture lock")?
-            .extend(handler.inner.adapters.keys().cloned());
+            .extend(
+                handler
+                    .inner
+                    .adapters
+                    .keys()
+                    .filter(|target| {
+                        // The selected installed browser path already suppresses its
+                        // hidden pump and must still burn its real stream claim once.
+                        handler
+                            .inner
+                            .browser_clock_binding
+                            .as_ref()
+                            .is_none_or(|binding| binding.browser_executor != **target)
+                    })
+                    .cloned(),
+            );
         Ok(handler)
     }
 

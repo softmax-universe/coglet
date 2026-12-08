@@ -16,7 +16,7 @@ use coglet_runtime::{
 use rusqlite::{OptionalExtension, TransactionBehavior, params};
 use serde_json::json;
 use std::path::PathBuf;
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 /// Fixed local lifecycle reasons. No provider/browser payload is retained here.
 #[derive(Clone, Copy)]
@@ -191,6 +191,12 @@ impl BrowserInstalledSupervisor {
         lifetime: Duration,
     ) -> Result<Self> {
         if !binding.valid()
+            || !coglet_types_current::browser_work::principal(&origin.target, "coglet:")
+            || !coglet_types_current::browser_work::principal(&executor.target, "coglet:")
+            || household.len() != 32
+            || !household
+                .bytes()
+                .all(|b| b.is_ascii_digit() || (b'a'..=b'f').contains(&b))
             || origin.target == executor.target
             || executor.target != binding.browser_executor
             || origin.hub != executor.hub
@@ -200,6 +206,9 @@ impl BrowserInstalledSupervisor {
         {
             return Err(Error::Denied);
         }
+        let until = Instant::now()
+            .checked_add(lifetime)
+            .ok_or(Error::DeadlineExceeded)?;
         let path = PathBuf::from(store.db.path().ok_or(Error::Denied)?);
         // Commit startup/recovery before any new attachments or control handoff.
         // Cancellation of this future drops the peer/browser/lease; the retained
@@ -216,13 +225,19 @@ impl BrowserInstalledSupervisor {
                 .map_err(|_| Error::Denied)?;
         let peer =
             NativeBrowserOriginalControlPeer::new(provider, speech).map_err(|_| Error::Denied)?;
+        let remaining = until
+            .checked_duration_since(Instant::now())
+            .ok_or(Error::DeadlineExceeded)?;
         let router = crate::browser_installed_owner::open(
-            store, handler, household, binding, browser, origin, executor, lifetime,
+            store, handler, household, binding, browser, origin, executor, remaining,
         )
         .await?;
         // On failure, reverse local drop order fences router/peer BEFORE releasing
         // state ownership. The uncommitted running transition cannot escape.
         state.running()?;
+        if Instant::now() >= until {
+            return Err(Error::DeadlineExceeded);
+        }
         Ok(Self {
             peer,
             router,
