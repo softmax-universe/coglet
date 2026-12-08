@@ -139,6 +139,13 @@ impl Control {
             "mode {}: {result:?}",
             self.mode
         );
+        if self.mode == 7 {
+            assert_eq!(
+                self.clock.load(Ordering::SeqCst),
+                900,
+                "actual-key barrier reached"
+            );
+        }
         let expected = usize::from(self.mode >= 6);
         assert_eq!(
             signer.calls.load(Ordering::SeqCst),

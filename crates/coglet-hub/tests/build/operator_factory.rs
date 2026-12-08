@@ -44,7 +44,11 @@ async fn native_operator_pending_factory_preserves_exact_reports_clocks_and_burn
             let clock = clock.clone();
             Arc::new(move || Ok(clock.load(Ordering::SeqCst)))
         })
-        .unwrap().with_approval_issuer(coglet_hub::build::operator::ApprovalPin { issuer: human.verifying_key() }).unwrap();
+        .unwrap()
+        .with_approval_issuer(coglet_hub::build::operator::ApprovalPin {
+            issuer: human.verifying_key(),
+        })
+        .unwrap();
         let (peer, _remote) = tokio::net::UnixStream::pair().unwrap();
         let pending = operator
             .evaluate_pending_factory(&mut store, &peer, build(), suite(&episode))
@@ -73,7 +77,10 @@ async fn native_operator_pending_factory_preserves_exact_reports_clocks_and_burn
             proposal_sha256: hash(&coglet_proto::wire::encode(&proposal).unwrap()),
             epoch: 1,
             status: "done".into(),
-            required: serde_json::from_value(json!([{ "kind":"journal_replay", "suite":"native-replay-v1", "max_age_ms":100 }])).unwrap(),
+            required: serde_json::from_value(
+                json!([{ "kind":"journal_replay", "suite":"native-replay-v1", "max_age_ms":100 }]),
+            )
+            .unwrap(),
             human_approval: true,
         };
         match case {
@@ -124,16 +131,31 @@ async fn native_operator_pending_factory_preserves_exact_reports_clocks_and_burn
             };
             let b = binding(&scope);
             let built = authority.built_candidate(&b).unwrap();
-            let rules = authority.ticket(&caller, &b, &link, &proposal, &built).unwrap();
+            let rules = authority
+                .ticket(&caller, &b, &link, &proposal, &built)
+                .unwrap();
             assert!(rules.human_approval);
             assert_eq!(rules.required.len(), 1);
             // Factory completion narrows policy but can never fabricate consent.
             assert!(authority.approval_proposal(&caller, &b, &proposal).is_err());
             let challenge = authority.approval_challenge(&proposal, 900).unwrap();
-            assert!(authority.attach_approval(&mut store, &proposal,
-                &coglet_hub::build::operator::sign_approval(&signer, challenge.clone()).unwrap()).is_err());
-            authority.attach_approval(&mut store, &proposal,
-                &coglet_hub::build::operator::sign_approval(&human, challenge).unwrap()).unwrap();
+            assert!(
+                authority
+                    .attach_approval(
+                        &mut store,
+                        &proposal,
+                        &coglet_hub::build::operator::sign_approval(&signer, challenge.clone())
+                            .unwrap()
+                    )
+                    .is_err()
+            );
+            authority
+                .attach_approval(
+                    &mut store,
+                    &proposal,
+                    &coglet_hub::build::operator::sign_approval(&human, challenge).unwrap(),
+                )
+                .unwrap();
             authority.approval_proposal(&caller, &b, &proposal).unwrap();
             for field in [
                 "correlation_id",
