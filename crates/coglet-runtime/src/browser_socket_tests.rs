@@ -88,6 +88,29 @@ fn browser_channel_fragmented_actual_hello_and_receiver_identity() {
     assert!(channel.closed);
 }
 #[test]
+fn browser_channel_expired_lease_refuses_even_buffered_health() {
+    for buffered in [false, true] {
+        let (mut channel, mut peer) = pair();
+        peer.write_all(&hello()).unwrap();
+        assert!(channel.poll_receive().unwrap().is_ready());
+        let received = channel.session.test_last_received();
+        if buffered {
+            let body = crate::cbor(&json!({"type":"health","body":{
+                "state":"ready","clock":200,"pending":0,"correlation_id":"b".repeat(32)
+            }}))
+            .unwrap();
+            peer.write_all(&(body.len() as u32).to_be_bytes()).unwrap();
+            peer.write_all(&body).unwrap();
+        }
+        // Model a blocked owner, without scheduler-dependent sleeps. Buffered
+        // input is not permission to revive a session after its lease expired.
+        channel.clock = Instant::now() - Duration::from_millis(3250);
+        assert!(channel.poll_receive().is_err());
+        assert!(channel.closed);
+        assert_eq!(channel.session.test_last_received(), received);
+    }
+}
+#[test]
 fn browser_channel_original_writer_refuses_payload_swap_and_second_poll() {
     for swap in [true, false] {
         let (mut channel, mut peer) = pair();

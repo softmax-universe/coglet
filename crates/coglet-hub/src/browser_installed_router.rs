@@ -321,16 +321,30 @@ impl BrowserInstalledRouter {
             session.check_current().map_err(|_| Error::Unavailable)?;
         }
         // These methods acquire their own runtime locks. Never call under es/os.
-        self.boundary = "browser_receive";
-        let _ = self
-            .browser
-            .poll_receive()
-            .map_err(|_| Error::Unavailable)?;
-        self.boundary = "browser_control";
-        let _ = self
-            .browser
-            .poll_control()
-            .map_err(|_| Error::Unavailable)?;
+        // Drain a finite batch before a guest wake; one frame per phase can
+        // accumulate health/accept/outcome backlog. Preserve all transport
+        // deadlines and yield without running a guest when the batch is full.
+        for index in 0..8 {
+            self.boundary = "browser_receive";
+            let received = self
+                .browser
+                .poll_receive()
+                .map_err(|_| Error::Unavailable)?;
+            self.boundary = "browser_control";
+            let control = self
+                .browser
+                .poll_control()
+                .map_err(|_| Error::Unavailable)?;
+            if control.is_pending() {
+                return Ok(false);
+            }
+            if received.is_pending() {
+                break;
+            }
+            if index == 7 {
+                return Ok(false);
+            }
+        }
         self.boundary = "heartbeat";
         self.heartbeat()?;
         match self.phase {

@@ -159,6 +159,17 @@ pub(super) async fn drive_compiled_request(
             json!({"source":source,"kind":"speech.work_intent","seq":1,"logical_time":logical,"correlation_id":"d".repeat(32),"payload":{"turn":"2".repeat(32),"call":"3".repeat(32),"epoch":1,"name":"face.do","arguments":{"app":"browser","request":"open https://example.com/"}}}),
         );
     }
+    if !external_browser {
+        let health = coglet_runtime::cbor(&json!({"type":"health","body":{"state":"ready","clock":now(),"pending":0,"correlation_id":"f".repeat(32)}})).unwrap();
+        for _ in 0..8 {
+            peer.write_all(&(health.len() as u32).to_be_bytes())
+                .unwrap();
+            peer.write_all(&health).unwrap();
+        }
+        // A full receive batch yields before the first compiled wake.
+        assert!(!router.poll().unwrap());
+        assert_eq!(router.last_boundary(), "browser_control");
+    }
     let mut waiting_polls = 0;
     let mut approved_request = None;
     let mut approved_polls = 0;
