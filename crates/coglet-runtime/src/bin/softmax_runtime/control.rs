@@ -102,11 +102,24 @@ struct Attach {
     token: [u8; 32],
 }
 
+#[derive(Clone, Copy)]
+enum WorkPinKind {
+    Action,
+    Binding,
+}
+impl WorkPinKind {
+    fn marker(self) -> u8 {
+        match self {
+            Self::Action => b'W',
+            Self::Binding => b'T',
+        }
+    }
+}
 enum Command {
     Attach(Attach),
     Disable,
     Clock,
-    WorkPin(String, String),
+    WorkPin(String, String, WorkPinKind),
     ParentClosed,
 }
 
@@ -157,7 +170,7 @@ impl Inbox {
         let command = match frame {
             [b'D'] => Command::Disable,
             [b'C'] => Command::Clock,
-            [b'W', body @ ..]
+            [marker @ (b'W' | b'T'), body @ ..]
                 if body.len() == 96
                     && body
                         .iter()
@@ -166,6 +179,11 @@ impl Inbox {
                 Command::WorkPin(
                     String::from_utf8(body[..32].to_vec()).unwrap(),
                     String::from_utf8(body[32..].to_vec()).unwrap(),
+                    if *marker == b'T' {
+                        WorkPinKind::Binding
+                    } else {
+                        WorkPinKind::Action
+                    },
                 )
             }
             [b'A', body @ ..] => Command::Attach(
@@ -392,7 +410,7 @@ pub(super) fn serve(
             }
         },
         || sample_clock(&clock_service),
-        |id, pin| sample_work(&service, id, pin),
+        |id, pin, kind| sample_work(&service, id, pin, kind),
     )
 }
 
@@ -409,18 +427,23 @@ fn sample_work(
     service: &Mutex<RuntimeService>,
     id: &str,
     pin: &str,
+    kind: WorkPinKind,
 ) -> Result<Option<Vec<u8>>, String> {
     let runtime = match service.try_lock() {
         Ok(service) => service,
         Err(std::sync::TryLockError::WouldBlock) => return Ok(None),
         Err(_) => return Err("runtime Work custody poisoned".into()),
     };
-    let sample = match runtime.supervised_work_request_pin(id, pin) {
+    let observed = match kind {
+        WorkPinKind::Action => runtime.supervised_work_request_pin(id, pin),
+        WorkPinKind::Binding => runtime.supervised_work_request_binding(id, pin),
+    };
+    let sample = match observed {
         Ok(sample) => sample,
         // A query refusal is metadata-only; never replay or terminalize work.
         Err(_) => return Ok(Some(vec![b'R'])),
     };
-    let mut reply = vec![b'W'];
+    let mut reply = vec![kind.marker()];
     reply.extend_from_slice(id.as_bytes());
     reply.extend_from_slice(pin.as_bytes());
     reply.extend(hex::decode(sample.anchor()).map_err(|_| "invalid native anchor")?);
@@ -434,12 +457,12 @@ fn supervise(
     stream: &mut UnixStream,
     mut attach: impl FnMut((Attach, &UnixStream)) -> Result<Driver, String>,
     mut clock: impl FnMut() -> Result<Option<(u64, u64)>, String>,
-    mut work: impl FnMut(&str, &str) -> Result<Option<Vec<u8>>, String>,
+    mut work: impl FnMut(&str, &str, WorkPinKind) -> Result<Option<Vec<u8>>, String>,
 ) -> Result<(), String> {
     let mut inbox = Inbox::default();
     let mut driver: Option<Driver> = None;
     let mut clock_requested: Option<Instant> = None;
-    let mut work_requested: Option<(Instant, String, String)> = None;
+    let mut work_requested: Option<(Instant, String, String, WorkPinKind)> = None;
     while !STOPPING.load(Ordering::Relaxed) {
         // Check parent EOF/control before replying readiness, including when a
         // setup worker just finished or an expiry/disable is simultaneously due.
@@ -459,11 +482,11 @@ fn supervise(
                 }
                 clock_requested = Some(Instant::now());
             }
-            Some(Command::WorkPin(id, pin)) => {
+            Some(Command::WorkPin(id, pin, kind)) => {
                 if clock_requested.is_some() || work_requested.is_some() {
                     return Err("overlapping runtime Work query".into());
                 }
-                work_requested = Some((Instant::now(), id, pin));
+                work_requested = Some((Instant::now(), id, pin, kind));
             }
             Some(Command::Attach(request)) => {
                 if driver.is_some() || clock_requested.is_some() || work_requested.is_some() {
@@ -497,11 +520,11 @@ fn supervise(
                 clock_requested = None;
             }
         }
-        if let Some((requested, id, pin)) = &work_requested {
+        if let Some((requested, id, pin, kind)) = &work_requested {
             if requested.elapsed() >= CONTROL_TIMEOUT {
                 return Err("runtime Work custody wait expired".into());
             }
-            if let Some(response) = work(id, pin)? {
+            if let Some(response) = work(id, pin, *kind)? {
                 stream
                     .write_all(&response)
                     .map_err(|_| "runtime Work reply failed")?;
@@ -584,7 +607,7 @@ mod tests {
                     }
                     sample
                 },
-                |_, _| panic!("unexpected Work query"),
+                |_, _, _| panic!("unexpected Work query"),
             )
         });
         app.write_all(&[0, 0, 0, 1, b'C']).unwrap();
@@ -624,7 +647,7 @@ mod tests {
                         }
                         Ok(None)
                     },
-                    |_, _| panic!("unexpected Work query"),
+                    |_, _, _| panic!("unexpected Work query"),
                 );
                 done.send(result).unwrap();
             });
@@ -662,7 +685,7 @@ mod tests {
                 &mut runtime,
                 |_| panic!("unexpected attach"),
                 || Ok(None),
-                |_, _| panic!("unexpected Work query"),
+                |_, _, _| panic!("unexpected Work query"),
             );
             assert_eq!(
                 result.unwrap_err(),
@@ -691,7 +714,7 @@ mod tests {
                 &mut runtime,
                 |_| panic!("clock must not attach a consumer"),
                 || Ok(Some((9_001_000, 50_000_000))),
-                |_, _| panic!("unexpected Work query"),
+                |_, _, _| panic!("unexpected Work query"),
             )
         });
         app.write_all(&[0, 0, 0, 1, b'C']).unwrap();
@@ -723,7 +746,7 @@ mod tests {
                     &mut runtime,
                     |_| panic!("unexpected attach"),
                     || Err("mapping unavailable".into()),
-                    |_, _| panic!("unexpected Work query"),
+                    |_, _, _| panic!("unexpected Work query"),
                 )
                 .is_err()
             );
@@ -826,7 +849,7 @@ mod tests {
                 })
             },
             || Err("unexpected clock request".into()),
-            |_, _| panic!("unexpected Work query"),
+            |_, _, _| panic!("unexpected Work query"),
         );
         peer.join().unwrap();
     }

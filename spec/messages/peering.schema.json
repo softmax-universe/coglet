@@ -251,6 +251,106 @@
       ],
       "additionalProperties": false
     },
+    "peer-work-clock": {
+      "type": "object",
+      "properties": {
+        "method": {
+          "const": "peer.work_clock"
+        },
+        "correlation_id": {
+          "$ref": "common.schema.json#/$defs/correlation-id"
+        },
+        "sender": {
+          "$ref": "common.schema.json#/$defs/hub-id"
+        },
+        "receiver": {
+          "$ref": "common.schema.json#/$defs/hub-id"
+        },
+        "coglet": {
+          "$ref": "common.schema.json#/$defs/coglet-id"
+        },
+        "request": {
+          "$ref": "common.schema.json#/$defs/correlation-id"
+        },
+        "binding_sha256": {
+          "type": "string",
+          "minLength": 64,
+          "maxLength": 64,
+          "pattern": "^[0-9a-f]{64}(?![\\s\\S])"
+        }
+      },
+      "required": [
+        "method",
+        "correlation_id",
+        "sender",
+        "receiver",
+        "coglet",
+        "request",
+        "binding_sha256"
+      ],
+      "additionalProperties": false
+    },
+    "peer-work-clock-sample": {
+      "type": "object",
+      "properties": {
+        "method": {
+          "const": "peer.work_clock_sample"
+        },
+        "correlation_id": {
+          "$ref": "common.schema.json#/$defs/correlation-id"
+        },
+        "sender": {
+          "$ref": "common.schema.json#/$defs/hub-id"
+        },
+        "receiver": {
+          "$ref": "common.schema.json#/$defs/hub-id"
+        },
+        "coglet": {
+          "$ref": "common.schema.json#/$defs/coglet-id"
+        },
+        "anchor": {
+          "type": "string",
+          "minLength": 64,
+          "maxLength": 64,
+          "pattern": "^[0-9a-f]{64}(?![\\s\\S])"
+        },
+        "instance": {
+          "type": "string",
+          "minLength": 64,
+          "maxLength": 64,
+          "pattern": "^[0-9a-f]{64}(?![\\s\\S])"
+        },
+        "logical_us": {
+          "$ref": "common.schema.json#/$defs/uint64"
+        },
+        "continuous_us": {
+          "$ref": "common.schema.json#/$defs/uint64"
+        },
+        "request": {
+          "$ref": "common.schema.json#/$defs/correlation-id"
+        },
+        "binding_sha256": {
+          "type": "string",
+          "minLength": 64,
+          "maxLength": 64,
+          "pattern": "^[0-9a-f]{64}(?![\\s\\S])"
+        }
+      },
+      "required": [
+        "method",
+        "correlation_id",
+        "sender",
+        "receiver",
+        "coglet",
+        "anchor",
+        "instance",
+        "logical_us",
+        "continuous_us",
+        "request",
+        "binding_sha256"
+      ],
+      "additionalProperties": false
+    },
     "peering": {
       "oneOf": [
         {
@@ -273,6 +373,12 @@
         },
         {
           "$ref": "#/$defs/peer-clock-sample"
+        },
+        {
+          "$ref": "#/$defs/peer-work-clock"
+        },
+        {
+          "$ref": "#/$defs/peer-work-clock-sample"
         }
       ]
     }

@@ -41,7 +41,15 @@ def outputs():
                           instance={'type': 'string', 'minLength': 64, 'maxLength': 64, 'pattern': r'^[0-9a-f]{64}(?![\s\S])'},
                           logical_us=ref('uint64'), continuous_us=ref('uint64'))
         record('peer-clock-sample' if reply else 'peer-clock', fields)
-    defs['peering'] = {'oneOf': [local(n) for n in ('peer-enroll', 'peer-enrolled', 'peer-route', 'peer-accepted', 'peer-failure', 'peer-clock', 'peer-clock-sample')]}
+    for reply in (False, True):
+        base = 'peer-clock-sample' if reply else 'peer-clock'
+        fields = copy.deepcopy(defs[base]['properties'])
+        fields['method'] = {'const': 'peer.work_clock_sample' if reply else 'peer.work_clock'}
+        fields.update(request=ref('correlation-id'), binding_sha256={
+            'type': 'string', 'minLength': 64, 'maxLength': 64,
+            'pattern': r'^[0-9a-f]{64}(?![\s\S])'})
+        record('peer-work-clock-sample' if reply else 'peer-work-clock', fields)
+    defs['peering'] = {'oneOf': [local(n) for n in ('peer-enroll', 'peer-enrolled', 'peer-route', 'peer-accepted', 'peer-failure', 'peer-clock', 'peer-clock-sample', 'peer-work-clock', 'peer-work-clock-sample')]}
     schema = {'$schema': 'https://json-schema.org/draft/2020-12/schema',
               '$id': 'https://coglet.dev/spec/messages/peering.schema.json',
               '$ref': '#/$defs/peering', '$defs': defs}
@@ -65,6 +73,10 @@ def outputs():
                                        sender=hub('a'), receiver=hub('b'), anchor='a'*64,
                                        instance='b'*64, logical_us=378159776747,
                                        continuous_us=105118250710)
+    values['peer-work-clock'] = dict(values['peer-clock'], method='peer.work_clock',
+                                    request='6'*32, binding_sha256='d'*64)
+    values['peer-work-clock-sample'] = dict(values['peer-clock-sample'],
+        method='peer.work_clock_sample', request='6'*32, binding_sha256='d'*64)
     cases = []
     def add(name, rule, value, valid):
         case = dict(name=name, type=rule, value=value, valid=valid)

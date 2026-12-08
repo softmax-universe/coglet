@@ -1,5 +1,5 @@
 ; Draft ADR-0046; common rules concatenated unchanged. Not a hub frame.
-peering = peer-enroll / peer-enrolled / peer-route / peer-accepted / peer-failure / peer-clock / peer-clock-sample
+peering = peer-enroll / peer-enrolled / peer-route / peer-accepted / peer-failure / peer-clock / peer-clock-sample / peer-work-clock / peer-work-clock-sample
 peer-enroll = {
   method: "peer.enroll", correlation_id: correlation-id,
   household: correlation-id, sender: hub-id, receiver: hub-id,
@@ -17,6 +17,20 @@ peer-clock = {
 peer-clock-sample = {
   method: "peer.clock_sample", correlation_id: correlation-id,
   sender: hub-id, receiver: hub-id, coglet: coglet-id,
+  anchor: tstr .regexp "^[0-9a-f]{64}$",
+  instance: tstr .regexp "^[0-9a-f]{64}$",
+  logical_us: uint64, continuous_us: uint64
+}
+; Exact original-emission binding; only mutually selected 0.3.
+peer-work-clock = {
+  method: "peer.work_clock", correlation_id: correlation-id,
+  sender: hub-id, receiver: hub-id, coglet: coglet-id,
+  request: correlation-id, binding_sha256: tstr .regexp "^[0-9a-f]{64}$"
+}
+peer-work-clock-sample = {
+  method: "peer.work_clock_sample", correlation_id: correlation-id,
+  sender: hub-id, receiver: hub-id, coglet: coglet-id,
+  request: correlation-id, binding_sha256: tstr .regexp "^[0-9a-f]{64}$",
   anchor: tstr .regexp "^[0-9a-f]{64}$",
   instance: tstr .regexp "^[0-9a-f]{64}$",
   logical_us: uint64, continuous_us: uint64
