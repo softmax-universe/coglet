@@ -68,6 +68,14 @@ impl<E: Engine> Engine for SharedAttempt<'_, E> {
                     managed.policy_begin()?;
                 }
                 next.runtime.unresolved_attempt = Some(inputs.clone());
+                next.work_attempt_origin = if inputs["grants"]
+                    .as_array()
+                    .is_some_and(|g| g.iter().any(|g| g == "intent.request"))
+                {
+                    service.work_origin()?
+                } else {
+                    None
+                };
                 next.fenced_staged_prefix =
                     Some(next.staged_boundary.as_ref().map_or(0, |s| s.changes.len()));
                 service.store.commit(

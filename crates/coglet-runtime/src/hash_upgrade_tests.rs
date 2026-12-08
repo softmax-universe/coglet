@@ -394,6 +394,7 @@ fn old_database_preparation(
             engine: &mut engine,
             store: &mut service.store,
             before: &service.state,
+            work_origin: next.work_attempt_origin.clone(),
             entered: None,
         };
         let mut result = next.runtime.step(&inputs, &mut attempt).unwrap();

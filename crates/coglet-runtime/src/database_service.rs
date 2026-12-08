@@ -495,6 +495,7 @@ impl RuntimeService {
             engine: &mut adapter,
             store: &mut self.store,
             before: &self.state,
+            work_origin: next.work_attempt_origin.clone(),
             entered: None,
         };
         let result = next.runtime.step(&inputs, &mut attempt);
@@ -692,6 +693,7 @@ mod tests {
             engine: &mut engine,
             store: &mut service.store,
             before: &service.state,
+            work_origin: next.work_attempt_origin.clone(),
             entered: None,
         };
         let result = next.runtime.step(&inputs, &mut attempt).unwrap();

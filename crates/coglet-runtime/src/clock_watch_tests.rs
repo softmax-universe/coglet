@@ -45,6 +45,8 @@ fn source_watch_fences_rollback_above_durable_time_across_clones() {
     assert!(same.observe().unwrap_err().contains("rolled back"));
     clock.store(400, Ordering::SeqCst);
     assert!(source.observe().unwrap_err().contains("invalidated"));
+    assert!(other.observe().unwrap_err().contains("invalidated"));
+    assert!(RuntimeClockSource::bind(service.clone()).is_err());
     assert_eq!(std::fs::read(&path).unwrap(), before);
     drop(source);
     drop(same);

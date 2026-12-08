@@ -64,12 +64,24 @@ public struct RuntimeMCPRequest: Encodable, Sendable {
 /// Owned by the runtime child, independently of the executor actor. A failed
 /// revoke shuts down the inherited channel and reaps that runtime before
 /// Settings can close the MCP helper lifeline.
+struct RuntimeWorkOriginSample {
+    let actionID: String
+    let actionSHA256: String
+    let anchor: String
+    let instance: String
+    let clock: RuntimeWorkClockMapping
+}
+
 public final class RuntimeMCPControl: @unchecked Sendable {
     public enum Status: Equatable { case pending, attached, off }
 
     private let lock = NSLock()
     private var fd: Int32
     private var active: UUID?
+    private var deferredStatuses: [UInt8] = []
+    // Track statuses when received, not when a deferred status is delivered.
+    private var seenAttached = false
+    private var seenOff = false
     private var onChannelFailure: (@Sendable () -> Void)?
 
     init(descriptor: Int32) { fd = descriptor }
@@ -129,11 +141,77 @@ public final class RuntimeMCPControl: @unchecked Sendable {
         }
     }
 
+    /// Request-bound native metadata, not execution/provider permission. Unlike
+    /// startup `C`, this coexists with MCP; status bytes remain owned by poll().
+    func sampleWorkOrigin(actionID: String, actionSHA256: String) throws -> RuntimeWorkOriginSample? {
+        func isHex(_ value: String, _ count: Int) -> Bool {
+            value.utf8.count == count && value.utf8.allSatisfy { (48...57).contains($0) || (97...102).contains($0) }
+        }
+        guard isHex(actionID, 32), isHex(actionSHA256, 64) else { throw HostFailure("Invalid original Work pin") }
+        do {
+            return try lock.withLock {
+                guard fd >= 0 else { throw HostFailure("Runtime Work control unavailable") }
+                do {
+                    let start = try runtimeContinuousMicros()
+                    let frame = try runtimeControlFrame(Data("W\(actionID)\(actionSHA256)".utf8), maximum: 2048)
+                    guard try runtimeControlWrite(fd, frame, from: 0) == frame.count else { throw HostFailure("Runtime Work request stalled") }
+                    func readExact(_ size: Int) throws -> [UInt8] {
+                        var bytes = [UInt8](repeating: 0, count: size)
+                        var count = 0
+                        while count < size {
+                            let now = try runtimeContinuousMicros()
+                            guard now >= start, now - start < 1_000_000 else { throw HostFailure("Runtime Work reply expired") }
+                            let received = try bytes.withUnsafeMutableBytes {
+                                try runtimeControlRead(fd, into: $0.baseAddress!.advanced(by: count), count: size - count)
+                            }
+                            count += received
+                            if count < size {
+                                var descriptor = pollfd(fd: fd, events: Int16(POLLIN), revents: 0)
+                                _ = Darwin.poll(&descriptor, 1, 10)
+                            }
+                        }
+                        return bytes
+                    }
+                    var marker = try readExact(1)[0]
+                    while marker == 65 || marker == 88 {
+                        guard active != nil, deferredStatuses.count < 2 else { throw HostFailure("Unexpected MCP status during Work query") }
+                        try receiveStatusLocked(marker)
+                        deferredStatuses.append(marker)
+                        marker = try readExact(1)[0]
+                    }
+                    if marker == 82 { return nil } // Missing/retired/expired original, never rebind.
+                    guard marker == 87 else { throw HostFailure("Invalid runtime Work reply") }
+                    let body = try readExact(176)
+                    guard Data(body[0..<32]) == Data(actionID.utf8), Data(body[32..<96]) == Data(actionSHA256.utf8) else {
+                        throw HostFailure("Runtime Work reply pin mismatch")
+                    }
+                    func uint64(_ range: Range<Int>) -> UInt64 { body[range].reduce(0) { ($0 << 8) | UInt64($1) } }
+                    let mapping = RuntimeWorkClockMapping(runtimeUS: uint64(160..<168), continuousUS: uint64(168..<176))
+                    let end = try runtimeContinuousMicros()
+                    guard end >= start, end - start < 1_000_000, mapping.continuousUS >= start, mapping.continuousUS <= end else {
+                        throw HostFailure("Runtime Work reply is not a current same-host sample")
+                    }
+                    _ = try mapping.runtime(at: end)
+                    func hex(_ range: Range<Int>) -> String { body[range].map { String(format: "%02x", $0) }.joined() }
+                    return RuntimeWorkOriginSample(actionID: actionID, actionSHA256: actionSHA256,
+                        anchor: hex(96..<128), instance: hex(128..<160), clock: mapping)
+                } catch {
+                    closeLocked()
+                    throw ChannelFailure(reap: onChannelFailure)
+                }
+            }
+        } catch let error as ChannelFailure {
+            error.reap?()
+            throw HostFailure("Runtime Work control lost")
+        }
+    }
+
     public func attach(_ request: RuntimeMCPRequest) throws -> UUID {
         let lengthPrefixed = try runtimeControlFrame(Data([65]) + JSONEncoder().encode(request), maximum: 2048)
         do {
             return try lock.withLock {
                 guard active == nil, fd >= 0 else { throw HostFailure("MCP runtime control unavailable") }
+                resetStatusesLocked()
                 let attempt = UUID()
                 active = attempt
                 do {
@@ -153,17 +231,47 @@ public final class RuntimeMCPControl: @unchecked Sendable {
     }
 
     public func poll(_ attempt: UUID) throws -> Status {
-        try lock.withLock {
-            guard fd >= 0, active == attempt else { return .off }
-            var byte: UInt8 = 0
-            let count = try runtimeControlRead(fd, into: &byte, count: 1)
-            if count == 0 { return .pending }
-            switch byte {
-            case 65: return .attached
-            case 88: active = nil; return .off
-            default: throw HostFailure("Invalid MCP runtime acknowledgement")
+        do {
+            return try lock.withLock {
+                guard fd >= 0, active == attempt else { return .off }
+                do {
+                    var byte: UInt8 = 0
+                    if deferredStatuses.isEmpty {
+                        let count = try runtimeControlRead(fd, into: &byte, count: 1)
+                        if count == 0 { return .pending }
+                        try receiveStatusLocked(byte)
+                    } else { byte = deferredStatuses.removeFirst() }
+                    switch byte {
+                    case 65: return .attached
+                    case 88: active = nil; resetStatusesLocked(); return .off
+                    default: throw HostFailure("Invalid MCP runtime acknowledgement")
+                    }
+                } catch {
+                    closeLocked()
+                    throw ChannelFailure(reap: onChannelFailure)
+                }
             }
+        } catch let error as ChannelFailure {
+            error.reap?()
+            throw HostFailure("MCP runtime control lost")
         }
+    }
+
+    private func receiveStatusLocked(_ byte: UInt8) throws {
+        guard active != nil, !seenOff else { throw HostFailure("Unexpected MCP runtime status") }
+        switch byte {
+        case 65:
+            guard !seenAttached else { throw HostFailure("Duplicate MCP runtime attachment") }
+            seenAttached = true
+        case 88: seenOff = true
+        default: throw HostFailure("Invalid MCP runtime acknowledgement")
+        }
+    }
+
+    private func resetStatusesLocked() {
+        deferredStatuses.removeAll()
+        seenAttached = false
+        seenOff = false
     }
 
     public func revoke(_ attempt: UUID) {
@@ -186,8 +294,8 @@ public final class RuntimeMCPControl: @unchecked Sendable {
                 while clock_gettime_nsec_np(CLOCK_UPTIME_RAW) < until {
                     var byte: UInt8 = 0
                     if try runtimeControlRead(fd, into: &byte, count: 1) == 1 {
-                        if byte == 68 { self.active = nil; return nil }
-                        guard byte == 65 || byte == 88 else { break }
+                        if byte == 68 { self.active = nil; self.resetStatusesLocked(); return nil }
+                        try receiveStatusLocked(byte)
                     }
                     var descriptor = pollfd(fd: fd, events: Int16(POLLIN), revents: 0)
                     _ = Darwin.poll(&descriptor, 1, 10)
@@ -208,6 +316,7 @@ public final class RuntimeMCPControl: @unchecked Sendable {
     private func closeLocked() {
         if fd >= 0 { _ = Darwin.shutdown(fd, SHUT_RDWR); Darwin.close(fd); fd = -1 }
         active = nil
+        resetStatusesLocked()
     }
 
     deinit { close() }

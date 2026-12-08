@@ -38,6 +38,9 @@ use std::path::Path;
 #[path = "work_retirement.rs"]
 mod work_retirement;
 pub use work_retirement::{WorkRetirementBinding, WorkRetirementReceipt};
+#[path = "work_origin.rs"]
+mod work_origin;
+use work_origin::WorkOrigin;
 
 /// Files, inbox wakes, pending LLM requests, pending actions and next source
 /// seq, after boundary staging.
@@ -204,6 +207,7 @@ struct DurableAttempt<'a, E> {
     engine: &'a mut E,
     store: &'a mut DurableStore,
     before: &'a ServiceState,
+    work_origin: Option<WorkOrigin>,
     entered: Option<Value>,
 }
 impl<E: Engine> Engine for DurableAttempt<'_, E> {
@@ -219,6 +223,7 @@ impl<E: Engine> Engine for DurableAttempt<'_, E> {
             managed.policy_begin()?;
         }
         intent.runtime.unresolved_attempt = Some(inputs.clone());
+        intent.work_attempt_origin = self.work_origin.clone();
         intent.fenced_staged_prefix = Some(
             intent
                 .staged_boundary
@@ -271,6 +276,10 @@ enum UnavailablePrivateBinding {}
 
 #[derive(Clone, Serialize, Deserialize)]
 struct ServiceState {
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    work_origins: BTreeMap<String, WorkOrigin>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    work_attempt_origin: Option<WorkOrigin>,
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
     work_retirements: BTreeMap<String, WorkRetirementBinding>,
     #[serde(default)]
@@ -384,6 +393,8 @@ pub struct RuntimeService {
     gateway_origin: Option<GatewayOriginPin>,
     /// New identity for each exclusively owned producer open, never restored.
     policy_instance: Option<String>,
+    /// Shared by all native observation bindings, never restored from a WAL.
+    pub(crate) clock_watch: std::sync::Mutex<crate::clock_watch::WatchState>,
     #[cfg(feature = "native-engine")]
     detached_execution: bool,
     /// Live connection authority only; deliberately absent from ServiceState/WAL.
@@ -507,6 +518,7 @@ impl RuntimeService {
     ) -> Result<ServiceState> {
         let mut state: ServiceState =
             serde_json::from_value(saved.clone()).map_err(|e| e.to_string())?;
+        Self::validate_work_origins(&state, store.records())?;
         if state.work_retirements.len() > 256 {
             return Err("Work retirement custody full".into());
         }
@@ -949,6 +961,8 @@ impl RuntimeService {
             Self::restore(&store, &configured, saved, &catalog, &configured_reads)?
         } else {
             let mut state = ServiceState {
+                work_origins: BTreeMap::new(),
+                work_attempt_origin: None,
                 work_retirements: BTreeMap::new(),
                 browser_custody: Default::default(),
                 gateway_origin: None,
@@ -1103,6 +1117,7 @@ impl RuntimeService {
             gateway_origin,
             #[cfg(unix)]
             surface_attachments: BTreeMap::new(),
+            clock_watch: Default::default(),
             policy_instance: {
                 use std::io::Read;
                 let mut bytes = [0u8; 32];
@@ -1316,6 +1331,14 @@ impl RuntimeService {
         }
         let mut next = self.state.clone();
         let mut inputs = context.clone();
+        next.work_attempt_origin = if context["grants"]
+            .as_array()
+            .is_some_and(|g| g.iter().any(|g| g == "intent.request"))
+        {
+            self.work_origin()?
+        } else {
+            None
+        };
         #[cfg(feature = "private-ownership-foundation")]
         self.private_step_note(&mut next, &events, context);
         if let Some(staged) = next.staged_boundary.take() {
@@ -1345,6 +1368,7 @@ impl RuntimeService {
         result: &Value,
         _before: &Snapshot,
     ) -> Result<()> {
+        Self::retain_work_origins(next, &result["journal"])?;
         // Candidate predates the durable begin frame. Publish both boundaries
         // atomically with the actual outcome, not with successful engine entry.
         if let Some(managed) = &mut next.managed {
@@ -1388,6 +1412,7 @@ impl RuntimeService {
             engine,
             store: &mut self.store,
             before: &self.state,
+            work_origin: next.work_attempt_origin.clone(),
             entered: None,
         };
         let result = next.runtime.step(&inputs, &mut attempt);
