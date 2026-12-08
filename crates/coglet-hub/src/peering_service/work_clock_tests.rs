@@ -1,0 +1,336 @@
+use super::*;
+#[path = "work_clock_peer_tests.rs"]
+mod peer_tests;
+use crate::{
+    memory_boundary::Witness,
+    peering::{AuthorityLayer, OriginBinding, PeerRoutePin},
+    work_router::{AdapterEpoch, AdapterNow, WorkClock},
+};
+use coglet_proto::signing;
+use iroh::SecretKey;
+
+struct Fixture {
+    _dir: tempfile::TempDir,
+    store: Store,
+    authority: Authority,
+    link: WorkLink,
+    action: Value,
+    local: EndpointId,
+    peer: EndpointId,
+    local_key: SecretKey,
+    peer_key: SecretKey,
+    pin: String,
+}
+impl Fixture {
+    fn new() -> Self {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("kernel.db");
+        let mut store = Store::open(&path).unwrap();
+        let authority = Authority::open(&path).unwrap();
+        let (local_key, peer_key) = (SecretKey::generate(), SecretKey::generate());
+        let (local, peer, device, key) = (
+            local_key.public(),
+            peer_key.public(),
+            SecretKey::generate().public(),
+            SecretKey::generate(),
+        );
+        let coglet = format!("coglet:{}", key.public());
+        let scope = Scope {
+            actor: format!("hub:{local}"),
+            ticket: None,
+        };
+        let grant = Grant {
+            method: "hub.inbox".into(),
+            target: Some(coglet.clone()),
+            generation: 5,
+            expires: u64::MAX,
+        };
+        authority.open_window(Duration::from_secs(60)).unwrap();
+        let invite = authority
+            .issue_invite(local, Duration::from_secs(60), vec![grant.clone()])
+            .unwrap();
+        authority.enroll(local, Some(&invite)).unwrap();
+        authority.provision_scope(local, &scope, &grant).unwrap();
+        let statement = json!({"purpose":"delegation","coglet":coglet,"hub":local.to_string(),"device":device.to_string(),"generation":4,"expires":u64::MAX,"methods":["hub.inbox"]});
+        let sig = key.sign(&signing::preimage("delegation", &statement).unwrap());
+        authority.accept_delegation(local,device,&coglet,&json!({"statement":statement,"signer":key.public().to_string(),"signature":hex::encode(sig.to_bytes())}),||Some(10)).unwrap();
+        let w = Witness {
+            hub: local,
+            device,
+            target: coglet.clone(),
+            scope,
+            grant,
+            delegation_generation: 4,
+        };
+        let link = WorkLink {
+            role: WorkRole::Origin,
+            household: "7".repeat(32),
+            local_router: format!("hub:{local}"),
+            remote_router: format!("hub:{peer}"),
+            origin: coglet.clone(),
+            owner: format!("coglet:{}", "0b".repeat(32)),
+            executor: format!("coglet:{}", "0c".repeat(32)),
+            send_actor: "a1".repeat(32),
+            send_ticket: None,
+            recv_actor: "b2".repeat(32),
+            recv_ticket: None,
+            private: None,
+            clock_offset: 0,
+            witness: WitnessPin::of(&w),
+        };
+        store.work_router_pin_link(&link).unwrap();
+        store
+            .peering_pin_link(&PeerLinkPin {
+                household: link.household.clone(),
+                local_router: link.local_router.clone(),
+                remote_router: link.remote_router.clone(),
+                attending: link.local_router.clone(),
+            })
+            .unwrap();
+        store
+            .peering_pin_route(&PeerRoutePin {
+                household: link.household.clone(),
+                sender: link.remote_router.clone(),
+                receiver: link.local_router.clone(),
+                origin: link.executor.clone(),
+                target: coglet.clone(),
+                capability: "intent.report".into(),
+            })
+            .unwrap();
+        store
+            .peering_pin_origin_binding(&OriginBinding {
+                sender: link.remote_router.clone(),
+                origin: link.executor.clone(),
+                actor: link.recv_actor.clone(),
+                ticket: None,
+            })
+            .unwrap();
+        for layer in AuthorityLayer::ALL {
+            store
+                .peering_set_layer_grant(layer, "intent.report", true)
+                .unwrap();
+        }
+        store
+            .peering_pin_route(&PeerRoutePin {
+                household: link.household.clone(),
+                sender: link.local_router.clone(),
+                receiver: link.remote_router.clone(),
+                origin: coglet.clone(),
+                target: link.executor.clone(),
+                capability: "intent.request".into(),
+            })
+            .unwrap();
+        store
+            .peering_set_layer_grant(AuthorityLayer::SendingPolicy, "intent.request", true)
+            .unwrap();
+        let surface = format!("surface:{}", "ab".repeat(32));
+        store
+            .work_adapter_pin_epoch(&AdapterEpoch {
+                surface: surface.clone(),
+                role: WorkRole::Origin,
+                coglet: coglet.clone(),
+                grant_epoch: 1,
+                expires_us: 10_000_000,
+                witness: WitnessPin::of(&w),
+            })
+            .unwrap();
+        let request = json!({"request":"5".repeat(32),"owner":link.owner,"executor":link.executor,"turn":"1".repeat(32),"call":"5".repeat(32),"epoch":1,"deadline":5_000_000,"kind":"ask","text":"synthetic relay test"});
+        let action = json!({"grant_epoch":1,"action":{"coglet":coglet,"id":"5".repeat(32),"capability":"intent.request","args":request,"deadline":1_000_000,"correlation_id":"8".repeat(32)}});
+        let now = SystemTime::now()
+            .duration_since(UNIX_EPOCH)
+            .unwrap()
+            .as_secs();
+        let out = store
+            .work_adapter_act(
+                &surface,
+                &w,
+                &action,
+                &AdapterNow {
+                    adapter_us: Some(1000),
+                    work: WorkClock {
+                        unix_s: Some(now),
+                        logical_us: Some(100),
+                    },
+                },
+            )
+            .unwrap();
+        assert!(out.accepted);
+        let outbound = json!({"method":"peer.route","correlation_id":"5".repeat(32),"household":link.household,
+            "sender":link.local_router,"receiver":link.remote_router,"origin":coglet,"target":link.executor,
+            "actor":link.send_actor,"capability":"intent.request","deadline":request["deadline"],"payload":request});
+        store
+            .peering_prepare_outbound_route(true, outbound, Some(0))
+            .unwrap();
+        let pin =
+            coglet_runtime::RuntimeService::work_request_binding_pin(&action["action"]).unwrap();
+        Self {
+            _dir: dir,
+            store,
+            authority,
+            link,
+            action,
+            local,
+            peer,
+            local_key,
+            peer_key,
+            pin,
+        }
+    }
+    fn check(&mut self) -> crate::Result<Value> {
+        current(
+            &mut self.store,
+            self.local,
+            self.peer,
+            &self.link.origin,
+            &"5".repeat(32),
+            &self.pin,
+        )
+    }
+}
+#[test]
+fn original_work_store_join_is_exact_current_and_preserves_translated_outer_clock() {
+    let mut f = Fixture::new();
+    assert_eq!(f.check().unwrap()["body"], f.action["action"]["args"]);
+    // Delivery may have already completed its peering acknowledgement.
+    f.store
+        .db
+        .execute("UPDATE work_router_items SET state='accepted'", [])
+        .unwrap();
+    assert!(f.check().is_ok());
+    let original = f.pin.clone();
+    for field in ["deadline", "kind", "text", "call"] {
+        let mut changed = f.action["action"].clone();
+        changed["args"][field] = json!("changed");
+        f.pin = coglet_runtime::RuntimeService::work_request_binding_pin(&changed).unwrap();
+        assert!(f.check().is_err(), "{field}");
+    }
+    let mut changed = f.action["action"].clone();
+    changed["correlation_id"] = json!("9".repeat(32));
+    f.pin = coglet_runtime::RuntimeService::work_request_binding_pin(&changed).unwrap();
+    assert!(f.check().is_err());
+    changed = f.action["action"].clone();
+    changed["deadline"] = json!(999_999);
+    assert_eq!(
+        coglet_runtime::RuntimeService::work_request_binding_pin(&changed).unwrap(),
+        original
+    );
+    f.pin = original;
+    let peer = f.peer;
+    f.peer = SecretKey::generate().public();
+    assert!(f.check().is_err());
+    f.peer = peer;
+    assert!(f.check().is_ok());
+    f.store.work_router_revoke_link(&f.link).unwrap();
+    assert!(f.check().is_err());
+}
+#[test]
+fn original_work_store_join_refuses_cancel_policy_kill_and_revoked_authority() {
+    for mode in [
+        "cancel",
+        "kill",
+        "policy",
+        "authority",
+        "missing",
+        "outbound_policy",
+        "private",
+    ] {
+        let mut f = Fixture::new();
+        assert!(f.check().is_ok());
+        match mode {
+            "cancel" => {
+                f.store
+                    .db
+                    .execute("UPDATE work_router_items SET cancel=1", [])
+                    .unwrap();
+            }
+            "kill" => {
+                f.store.peering_latch_local_kill().unwrap();
+            }
+            "policy" => {
+                f.store
+                    .peering_set_layer_grant(AuthorityLayer::AdapterGrants, "intent.report", false)
+                    .unwrap();
+            }
+            "outbound_policy" => {
+                f.store
+                    .peering_set_layer_grant(AuthorityLayer::SendingPolicy, "intent.request", false)
+                    .unwrap();
+            }
+            "private" => {
+                f.store
+                    .peering_set_private_classification(
+                        &PeerRoutePin {
+                            household: f.link.household.clone(),
+                            sender: f.link.local_router.clone(),
+                            receiver: f.link.remote_router.clone(),
+                            origin: f.link.origin.clone(),
+                            target: f.link.executor.clone(),
+                            capability: "intent.request".into(),
+                        },
+                        &crate::peering::PrivateClassification::MixedOrUnclassifiable,
+                    )
+                    .unwrap();
+            }
+            "authority" => {
+                f.authority
+                    .revoke_delegation(f.local, &f.link.origin)
+                    .unwrap();
+            }
+            _ => {
+                f.store
+                    .db
+                    .execute("UPDATE work_router_items SET state='returned'", [])
+                    .unwrap();
+            }
+        }
+        assert!(f.check().is_err(), "{mode}");
+    }
+}
+#[test]
+fn original_work_relay_pin_echo_refusal_and_poison_are_not_cached_evidence() {
+    for mode in ["valid", "refused", "wrong", "closed"] {
+        let (a, mut b) = UnixStream::pair().unwrap();
+        let source = Source {
+            coglet: "coglet:test".into(),
+            socket: Mutex::new(Some(a)),
+        };
+        let request = "1".repeat(32);
+        let pin = "2".repeat(64);
+        let expected = [request.as_bytes(), pin.as_bytes()].concat();
+        let handler = std::thread::spawn(move || {
+            let mut frame = [0; 101];
+            b.read_exact(&mut frame).unwrap();
+            assert_eq!(&frame[..5], &[0, 0, 0, 97, 84]);
+            assert_eq!(&frame[5..], expected);
+            if mode == "closed" {
+                return;
+            }
+            if mode == "refused" {
+                b.write_all(&[82]).unwrap();
+                return;
+            }
+            let mut bytes = vec![84];
+            bytes.extend_from_slice(&expected);
+            bytes.extend([0xaa; 32]);
+            bytes.extend([0xbb; 32]);
+            bytes.extend(123u64.to_be_bytes());
+            bytes.extend(456u64.to_be_bytes());
+            if mode == "wrong" {
+                bytes[1] = b'9';
+            }
+            b.write_all(&bytes).unwrap();
+        });
+        let sample = source.sample(&request, &pin);
+        if mode == "valid" {
+            let s = sample.unwrap();
+            assert_eq!((s.logical_us, s.continuous_us), (123, 456));
+            assert_eq!(s.anchor, "aa".repeat(32));
+        } else {
+            assert!(sample.is_err());
+        }
+        handler.join().unwrap();
+        if mode == "wrong" || mode == "closed" {
+            assert!(source.socket.lock().unwrap().is_none());
+        }
+    }
+}

@@ -99,6 +99,7 @@ final class RuntimeHelperProcess: @unchecked Sendable {
     static func spawn(executable: URL, arguments: [String], root: URL, log: URL, lockFD: Int32?,
                       stdoutPipeWriteFD: Int32? = nil, closeFDs: [Int32] = [],
                       stdinFD: Int32? = nil, control: RuntimeControlPair? = nil,
+                      relayControl: RuntimeControlPair? = nil,
                       terminationSignal: Int32 = SIGTERM,
                       onExit: @escaping @Sendable (pid_t) -> Void) throws -> RuntimeHelperProcess {
         var stagedFDs: [Int32] = []
@@ -145,8 +146,9 @@ final class RuntimeHelperProcess: @unchecked Sendable {
         if let lockSource {
             guard posix_spawn_file_actions_adddup2(&actions, lockSource, 3) == 0 else { throw HostFailure("helper lock setup failed") }
         }
-        if let control {
-            guard posix_spawn_file_actions_adddup2(&actions, control.child, 4) == 0 else { throw HostFailure("app control setup failed") }
+        guard control == nil || relayControl == nil else { throw HostFailure("Conflicting helper control channels") }
+        if let channel = control ?? relayControl {
+            guard posix_spawn_file_actions_adddup2(&actions, channel.child, 4) == 0 else { throw HostFailure("app control setup failed") }
         }
         let controlEndpoint = try control.map { RuntimeMCPControl(descriptor: try $0.retainParent()) }
         // A close request names the parent's fd. If a remap has already
@@ -154,7 +156,7 @@ final class RuntimeHelperProcess: @unchecked Sendable {
         // work-hub pipe's read end occupied a stdio slot).
         var childDestinations: Set<Int32> = [0, 1, 2]
         if lockSource != nil { childDestinations.insert(3) }
-        if control != nil { childDestinations.insert(4) }
+        if control != nil || relayControl != nil { childDestinations.insert(4) }
         for fd in closeFDs where !childDestinations.contains(fd) {
             guard posix_spawn_file_actions_addclose(&actions, fd) == 0 else { throw HostFailure("helper descriptor close setup failed") }
         }
@@ -492,12 +494,18 @@ private actor RuntimeExecutor {
         }
     }
 
+    private var workClockRelay: RuntimeWorkClockRelay?
+
     private func launchWorkHub(config: WorkRouterConfig, work: FaceWorkProvisioning, cogletID: String, routerSocket: URL) throws {
         let serveConfigURL = root.appendingPathComponent("helper/work_hub_config.json")
         guard let control = helper?.mcpControl else { throw HostFailure("Runtime clock control unavailable") }
+        let channel = try RuntimeControlPair()
+        let relay = RuntimeWorkClockRelay(descriptor: try channel.retainParent(), control: control)
+        relay.start()
+        workClockRelay = relay
         let mapping = try control.sampleWorkClock()
         let serveData = try config.buildServeConfigJSON(work: work, cogletID: cogletID, routerSocket: routerSocket,
-                                                      runtimeClock: mapping)
+                                                      runtimeClock: mapping, workClockRelay: true)
         try writePrivate(serveData, serveConfigURL)
         var fds: [Int32] = [0, 0]
         guard pipe(&fds) == 0 else { throw HostFailure("Cannot open work router readiness pipe") }
@@ -514,6 +522,7 @@ private actor RuntimeExecutor {
                     lockFD: nil,
                     stdoutPipeWriteFD: writeFD,
                     closeFDs: [readFD],
+                    relayControl: channel,
                     terminationSignal: SIGINT,
                     onExit: onHelperExit
                 )
@@ -958,6 +967,7 @@ private actor RuntimeExecutor {
             workHub.terminate()
         }
         workHub = nil
+        workClockRelay?.close(); workClockRelay = nil
         if let helper {
             helper.mcpControl?.revokeActive()
             helper.terminate()
