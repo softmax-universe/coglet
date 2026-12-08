@@ -427,7 +427,9 @@ async fn prepare_control(
         epoch,
         Arc::new(move || Ok(100 + if world_clock { u64::try_from(start.elapsed().as_millis()).map_err(|_| coglet_hub::Error::Denied)? } else { 0 })),
     )
-    .unwrap();
+    .unwrap().with_approval_issuer(coglet_hub::build::operator::ApprovalPin {
+        issuer: SigningKey::from_bytes(&[68; 32]).verifying_key(),
+    }).unwrap();
     let (peer, _remote) = tokio::net::UnixStream::pair().unwrap();
     let authority = if let Some(suite) = world_suite {
         let pending = operator
@@ -573,7 +575,7 @@ async fn activate_control(
         ticket,
         files,
         candidate_files,
-        store,
+        mut store,
         source,
         manifest,
         builder: retained_builder,
@@ -620,7 +622,7 @@ async fn activate_control(
     k.bind_policy_registry(target, "application", "repo:fixture")
         .await
         .unwrap();
-    let mut policy = json!({"version":"0.1","status":"DRAFT","coglet":target,"revision":revision,"control_role":"application","human_approval":false,
+    let mut policy = json!({"version":"0.1","status":"DRAFT","coglet":target,"revision":revision,"control_role":"application","human_approval":world.is_none() && joined == 0,
         "gates":[{"kind":"journal_replay","suite":"native-replay-v1","max_age_ms":100}],
         "probation":{"window_ms":1000,"health_interval_ms":10,"health_timeout_ms":100,"max_consecutive_failures":2,"max_step_failures":3,"max_budget_violations":1}});
     if joined != 0 {
@@ -644,8 +646,32 @@ async fn activate_control(
         actor,
         ticket: ticket.clone(),
     };
-    let proposal = json!({"version":"0.1","op":"propose","correlation_id":propose_id,"coglet":target,"candidate":scope.candidate,"base":base,
+    let mut proposal = json!({"version":"0.1","op":"propose","correlation_id":propose_id,"coglet":target,"candidate":scope.candidate,"base":base,
         "expected_generation":live,"policy_revision":revision,"gates":authority.reports().collect::<Vec<_>>()});
+    // Existing qualifications must observe later consent narrowing; do not issue
+    // a fresh qualification after attachment to conceal stale deadline copies.
+    let candidate = if world != Some("cartpole") {
+        authority.qualify_installed(candidate).unwrap()
+    } else {
+        candidate
+    };
+    if world.is_none() && joined == 0 {
+        proposal["approval_ref"] = json!("human:installed-native");
+        let expiry = if world.is_some() || joined != 0 {
+            60_000
+        } else {
+            900
+        };
+        let decision = authority.approval_challenge(&proposal, expiry).unwrap();
+        let certificate = coglet_hub::build::operator::sign_approval(
+            &SigningKey::from_bytes(&[68; 32]),
+            decision,
+        )
+        .unwrap();
+        authority
+            .attach_approval(&mut store, &proposal, &certificate)
+            .unwrap();
+    }
     let response = wire::decode(
         &k.promotion_request(
             caller.clone(),
@@ -685,7 +711,6 @@ async fn activate_control(
         return None;
     }
     assert_eq!(authority.report().status, "passed");
-    let candidate = authority.qualify_installed(candidate).unwrap();
     assert_eq!(response["ok"], true, "{response}");
     assert_eq!(
         handler

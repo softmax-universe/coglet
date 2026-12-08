@@ -104,7 +104,20 @@ impl OperatorAuthority {
     }
     /// Attach once to the ORIGINAL authority and all previously issued installed
     /// qualifications. Never refresh its clock, epoch, manifest, ticket or expiry.
-    pub fn attach_approval(&self, proposal: &Value, certificate: &[u8]) -> Result<()> {
+    pub fn attach_approval(
+        &self,
+        store: &mut Store,
+        proposal: &Value,
+        certificate: &[u8],
+    ) -> Result<()> {
+        if !self.epoch.same_store(store) {
+            return Err(Error::Denied);
+        }
+        // Serialize narrowing with the existing actual-key Store writer, never
+        // hold it across human/receiver I/O. Revocation uses this same writer.
+        let tx = store
+            .db
+            .transaction_with_behavior(TransactionBehavior::Immediate)?;
         self.current()?;
         let decision: ApprovalDecision = authenticate(
             certificate,
@@ -123,6 +136,11 @@ impl OperatorAuthority {
             .set(decision)
             .map_err(|_| Error::Denied)?;
         self.current()?;
+        crate::audit(
+            &tx,
+            serde_json::json!({"method":"local.optimizer.approval.attach","approval_ref":self.approval.decision().ok_or(Error::Denied)?.approval_ref}),
+        )?;
+        tx.commit()?;
         Ok(())
     }
     pub(super) fn check_proposal(&self, proposal: &Value) -> Result<()> {
