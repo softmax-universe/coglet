@@ -1,6 +1,13 @@
 ; Draft 0.1 payloads; import promotion.cddl and common.cddl once each.
 ; Closed records. Uniqueness, authority and temporal checks are in tickets.md.
 tickets = ticket-request / ticket-response / ticket-update / ticket-result
+; ADR-0031: ticket bases/candidates are /code tree hashes, not Git commits.
+; Reuse the shared lexical rule, narrowed to the 64-character tree profile.
+ticket-tree = promotion-commit .size 64
+ticket-gate-report = promotion-gate-report .and ticket-tree-fields
+ticket-tree-fields = {
+  candidate: ticket-tree, base: ticket-tree, * tstr => any
+}
 ticket-positive-uint64 = 1..18446744073709551615
 ticket-text = tstr .size (1..18446744073709551615)
 ticket-edit-path = tstr .regexp "^(?:[A-Za-z0-9_-][A-Za-z0-9_.-]*|\\.[A-Za-z0-9_-][A-Za-z0-9_.-]*|\\.\\.[A-Za-z0-9_.-]+)(?:/(?:[A-Za-z0-9_-][A-Za-z0-9_.-]*|\\.[A-Za-z0-9_-][A-Za-z0-9_.-]*|\\.\\.[A-Za-z0-9_.-]+))*$"
@@ -12,7 +19,7 @@ ticket-progress-state = "queued" / "planning" / "building" / "gate_running" /
 ticket-state = ticket-progress-state / "needs_input"
 ticket-op = "submit" / "update" / "answer" / "amend" / "cancel" / "result"
 ticket-ticket = {
-  target: {coglet: coglet-id, repo: ticket-text, base: promotion-commit},
+  target: {coglet: coglet-id, repo: ticket-text, base: ticket-tree},
   goal: {description: ticket-text, acceptance: [+ tstr .size (1..18446744073709551615)]},
   context: [* ticket-context],
   capabilities: {edit_paths: [* ticket-edit-path], manage_read: bool, manage_write: bool},
@@ -52,6 +59,6 @@ ticket-needs-input = {ticket-progress, state: "needs_input", question: ticket-qu
 ticket-update = {ticket-progress, state: ticket-progress-state} / ticket-needs-input
 ticket-result = {
   ticket-progress, state: "done",
-  candidate: {commit: promotion-commit, signature_ref: ticket-text},
-  gates: [+ promotion-gate-report]
+  candidate: {revision: ticket-tree, signature_ref: ticket-text},
+  gates: [+ ticket-gate-report]
 } / ticket-needs-input / {ticket-progress, state: "failed" / "abandoned", "error": error}

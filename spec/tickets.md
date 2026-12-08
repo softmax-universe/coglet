@@ -35,7 +35,7 @@ The submit request has `version:"0.1"`, `correlation_id`, `op:"submit"` and
 
 | Field | Shape / meaning |
 |---|---|
-| `target` | `{coglet, repo, base}`: enrolled coglet, registry repo id and full immutable base commit |
+| `target` | `{coglet, repo, base}`: enrolled coglet, registry repository id and immutable installed `/code` base tree hash |
 | `goal` | `{description, acceptance}`: nonempty plain text and nonempty array of nonempty testable criteria |
 | `context` | array of `{kind, ref}`; kind=`world_snapshot`, `transcript`, `trace` or `document`; immutable access-controlled references only |
 | `capabilities` | `{edit_paths, manage_read, manage_write}`: unique arrays of repo-relative paths and booleans; read/write independent grants |
@@ -111,8 +111,9 @@ answer, amend and cancel; possession of the id alone is not access.
 
 A result has version/correlation/ticket/revision/seq, `state`, `summary`, and:
 `candidate` and `gates` iff done; `question` iff needs_input; common `error` iff
-failed/abandoned. Done candidate is `{commit, signature_ref}`: signed built commit
-containing Wasm, never a branch name. Gates use the shared report shape and must
+failed/abandoned. Done candidate is `{revision, signature_ref}`: signed built
+`/code` tree containing `bin/step.wasm`, never a branch name or Git commit.
+Gates use the shared report shape, narrowed to tree identities, and must
 bind candidate and original base; all effective required checks must pass. The
 kernel independently revalidates policy/evidence. Needs-input leaves no candidate;
 failed/abandoned results cannot be passed to propose. Progress and result seqs
@@ -153,3 +154,31 @@ It does not execute a scheduler. The future factory/mock shared
 black-box suite must test durable submit retry, progress reconnect, question
 revision races, amendment fencing, cancellation quiescence, result-vs-cancel,
 budget exhaustion including in-flight spend and revoked manage grants.
+
+## Filesystem identity and architecture reconciliation
+
+Under [ADR-0031](../docs/adr/0031-manage-port-and-filesystem-patches.md), `target.base`,
+`candidate.revision` and gate report `candidate`/`base` are the ABI's SHA-256 tree
+hashes restricted to `/code`. They are exactly 64 lowercase hex characters.
+`repo` selects an immutable enrolled build-source registry, not a Git repository
+inside the coglet. Source Git commits, source-tree hashes, built policy-tree hashes
+and full ABI state hashes remain distinct identities even when all have 64 hex
+characters. The trusted build service must establish their provenance; string
+shape or equality alone is not that proof. Ticket changes apply to an installed
+target, so base is non-null; initial installation is a separate operator flow.
+
+The draft's former `candidate.commit` and 40-character Git bases are rejected,
+not accepted as aliases. CDDL and JSON Schema reuse the shared promotion lexical
+and report definitions with a narrower tree constraint; this does not change the
+frozen promotion schema. The trusted-local ADR-0031 embedding binds the exact built
+policy tree and original base to gate reports and signed `manage.patch`. It must
+not send a tree hash to a legacy Git-promotion implementation by relabelling it.
+
+The [cognitive architecture](../docs/cogent-design/cognitive-architecture.md)
+uses these same six logical requests. `ticket.update` is the subscription/replay
+request (`after_seq`); there is no seventh `ticket.replay` operation. `ticket.result`
+reads the latest durable result. Payloads include `version`, `correlation_id` and
+the operation discriminator; recipient routing is outside these closed payloads.
+Gate reports are a nonempty array, not an unrestricted map. These names and
+shapes do not grant network framing or method authority. The private trusted-local
+`factory.ticket` reducer is not an implementation of this draft interface.
