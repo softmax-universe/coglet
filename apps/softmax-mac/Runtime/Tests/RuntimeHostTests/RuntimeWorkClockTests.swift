@@ -6,7 +6,8 @@ import SoftmaxAppSurface
 
 final class RuntimeWorkClockTests: XCTestCase {
     func testOriginalWorkPinChannelBindsCurrentNativeSampleAndPreservesMCPStatus() throws {
-        for mode in ["valid", "wrong", "stale", "refused", "offThenAttached", "duplicateAttached", "duplicateOff"] {
+        for command: UInt8 in [87, 84] {
+        for mode in ["valid", "wrong", "wrongMarker", "stale", "refused", "offThenAttached", "duplicateAttached", "duplicateOff"] {
             let pair = try RuntimeControlPair()
             let control = RuntimeMCPControl(descriptor: try pair.retainParent())
             let child = pair.child
@@ -35,7 +36,7 @@ final class RuntimeWorkClockTests: XCTestCase {
                     guard length > 0, length <= 2048 else { return nil }; return readExact(length)
                 }
                 guard readFrame()?.first == 65,
-                      readFrame() == Array("W\(actionID)\(pin)".utf8),
+                      readFrame() == [command] + Array("\(actionID)\(pin)".utf8),
                       let now = try? runtimeContinuousMicros() else { XCTFail("missing Work query"); return }
                 var bytes = Data([65, 88]) // Preserve both queued attachment statuses.
                 if mode == "offThenAttached" { bytes = Data([88, 65, 82]) }
@@ -43,7 +44,7 @@ final class RuntimeWorkClockTests: XCTestCase {
                 else if mode == "duplicateOff" { bytes = Data([88, 88, 82]) }
                 else if mode == "refused" { bytes.append(82) }
                 else {
-                    bytes.append(87)
+                    bytes.append(mode == "wrongMarker" ? (command == 87 ? 84 : 87) : command)
                     bytes.append(Data(actionID.utf8))
                     bytes.append(Data((mode == "wrong" ? String(repeating: "3", count: 64) : pin).utf8))
                     bytes.append(Data(repeating: 0xaa, count: 32)); bytes.append(Data(repeating: 0xbb, count: 32))
@@ -59,23 +60,31 @@ final class RuntimeWorkClockTests: XCTestCase {
                     XCTAssertEqual(Darwin.write(child, raw.baseAddress!.advanced(by: first), raw.count - first), raw.count - first)
                 }
             }
+            func readSample() throws -> RuntimeWorkOriginSample? {
+                if command == 87 { return try control.sampleWorkOrigin(actionID: actionID, actionSHA256: pin) }
+                return try control.sampleWorkBinding(requestID: actionID, bindingSHA256: pin).map {
+                    RuntimeWorkOriginSample(actionID: $0.requestID, actionSHA256: $0.bindingSHA256,
+                        anchor: $0.anchor, instance: $0.instance, clock: $0.clock)
+                }
+            }
             if mode == "valid" {
-                let sample = try XCTUnwrap(control.sampleWorkOrigin(actionID: actionID, actionSHA256: pin))
+                let sample = try XCTUnwrap(readSample())
                 XCTAssertEqual(sample.actionID, actionID); XCTAssertEqual(sample.actionSHA256, pin)
                 XCTAssertEqual(sample.anchor, String(repeating: "aa", count: 32))
                 XCTAssertEqual(sample.instance, String(repeating: "bb", count: 32))
                 XCTAssertEqual(sample.clock.runtimeUS, 9_001_000)
                 XCTAssertEqual(try control.poll(attempt), .attached); XCTAssertEqual(try control.poll(attempt), .off)
             } else if mode == "refused" {
-                XCTAssertNil(try control.sampleWorkOrigin(actionID: actionID, actionSHA256: pin))
+                XCTAssertNil(try readSample())
                 XCTAssertEqual(try control.poll(attempt), .attached); XCTAssertEqual(try control.poll(attempt), .off)
             } else {
-                XCTAssertThrowsError(try control.sampleWorkOrigin(actionID: actionID, actionSHA256: pin))
+                XCTAssertThrowsError(try readSample())
                 XCTAssertEqual(reaped.wait(timeout: .now() + 1), .success)
                 XCTAssertEqual(try control.poll(attempt), .off)
                 XCTAssertThrowsError(try control.attach(request), "malformed status must retire channel, not leak into a new attempt")
             }
             XCTAssertEqual(finished.wait(timeout: .now() + 2), .success)
+        }
         }
     }
 

@@ -57,6 +57,7 @@ pub(super) fn selected_version(request: &Value, reply: &Value) -> Result<u8, Tra
     match version {
         "0.1" => Ok(1),
         "0.2" => Ok(2),
+        "0.3" => Ok(3),
         _ => Err(err("unsupported peering version selected")),
     }
 }
@@ -126,8 +127,8 @@ fn validate_reply(request: &Value, reply: &Value) -> Result<(), TransportError> 
 impl PeeringSession {
     pub fn clock_negotiated(&self) -> bool {
         self.is_mutually_enrolled()
-            && self.inbound_enrolled.load(Ordering::Acquire) == 2
-            && self.outbound_enrolled.load(Ordering::Acquire) == 2
+            && self.inbound_enrolled.load(Ordering::Acquire) >= 2
+            && self.outbound_enrolled.load(Ordering::Acquire) >= 2
     }
 
     /// Obtain one read-only observation. The caller must bracket this whole

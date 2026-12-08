@@ -11,6 +11,8 @@ mod binding;
 pub use binding::PeeringBinding;
 mod clock;
 pub use clock::{PeerClockObservation, PeerClockSample};
+mod work_clock;
+pub use work_clock::PeerWorkClockObservation;
 
 use crate::transport::TransportError;
 use crate::wire::{encode, profile, read_frame, write_frame};
@@ -157,6 +159,8 @@ pub fn validate_peering(rule: &str, value: &Value) -> Result<(), String> {
         }
         "peer-clock" => clock::validate_clock(false, value),
         "peer-clock-sample" => clock::validate_clock(true, value),
+        "peer-work-clock" => work_clock::validate(false, value),
+        "peer-work-clock-sample" => work_clock::validate(true, value),
         "peer-failure" => {
             let obj = closed_object(value, &["method", "correlation_id", "error"], &[])?;
             require_const(obj, "method", "peer.failure")?;
@@ -172,6 +176,8 @@ pub fn validate_peering(rule: &str, value: &Value) -> Result<(), String> {
             Some("peer.failure") => validate_peering("peer-failure", value),
             Some("peer.clock") => clock::validate_clock(false, value),
             Some("peer.clock_sample") => clock::validate_clock(true, value),
+            Some("peer.work_clock") => work_clock::validate(false, value),
+            Some("peer.work_clock_sample") => work_clock::validate(true, value),
             _ => Err("unknown peering method".into()),
         },
         other => Err(format!("unknown peering rule `{other}`")),
@@ -216,6 +222,25 @@ pub struct PeeringContext {
 
 /// Handler implemented by a router serving `coglet/peering/0`.
 pub trait PeeringHandler: Send + Sync + 'static {
+    /// Opt-in 0.3 exact original-emission observations. A generic current-clock
+    /// callback must never be promoted into request provenance.
+    fn supports_work_clock(&self) -> bool {
+        false
+    }
+
+    /// Resolve the complete immutable binding against ONE committed request
+    /// actually emitted by the original live native runtime. The native owner
+    /// must also authorize this peer and current exact route before disclosure.
+    fn handle_work_clock<'a>(
+        &'a self,
+        _binding: PeeringBinding,
+        _coglet: &'a str,
+        _request: &'a str,
+        _binding_sha256: &'a str,
+    ) -> Pin<Box<dyn Future<Output = Result<PeerClockSample, TransportError>> + Send + 'a>> {
+        Box::pin(async { Err(err("original Work clock unavailable")) })
+    }
+
     /// Explicit opt-in to peering 0.2. Existing handlers keep 0.1 and never
     /// expose clock metadata. Enrollment authorization remains handle_enroll.
     fn supports_clock(&self) -> bool {
@@ -550,6 +575,7 @@ impl PeeringSession {
                             .await?
                     }
                     "peer.clock" => self.respond_clock(&request, &handler).await?,
+                    "peer.work_clock" => self.respond_work_clock(&request, &handler).await?,
                     "peer.route" => {
                         if !self.is_mutually_enrolled() {
                             peer_failure(&corr, "unauthenticated", false)
@@ -631,7 +657,11 @@ impl PeeringSession {
             && request["offer"]["versions"]
                 .as_array()
                 .is_some_and(|v| v.iter().any(|v| v == "0.2"));
-        if !supports_01 && !supports_02 {
+        let supports_03 = handler.supports_work_clock()
+            && request["offer"]["versions"]
+                .as_array()
+                .is_some_and(|v| v.iter().any(|v| v == "0.3"));
+        if !supports_01 && !supports_02 && !supports_03 {
             return Ok(peer_failure(&corr, "unsupported_version", false));
         }
         let ctx = PeeringContext {
@@ -649,10 +679,21 @@ impl PeeringSession {
                 {
                     return Err(err("handler returned invalid peer.enrolled"));
                 }
-                if supports_02 {
+                if supports_03 {
+                    reply["selection"]["version"] = json!("0.3");
+                } else if supports_02 {
                     reply["selection"]["version"] = json!("0.2");
                 }
-                clock::pin_version(&self.inbound_enrolled, if supports_02 { 2 } else { 1 })?;
+                clock::pin_version(
+                    &self.inbound_enrolled,
+                    if supports_03 {
+                        3
+                    } else if supports_02 {
+                        2
+                    } else {
+                        1
+                    },
+                )?;
             }
             Some("peer.failure") => {
                 validate_peering("peer-failure", &reply).map_err(err)?;

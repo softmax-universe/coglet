@@ -13,6 +13,24 @@ pub(super) struct WorkOrigin {
 }
 
 impl RuntimeService {
+    /// Pin the immutable Work binding, not a transport's translated outer
+    /// deadline. This is deterministic data, never evidence of an emission.
+    /// The native lookup below must still resolve ONE actual original action.
+    pub fn work_request_binding_pin(action: &Value) -> Result<String> {
+        if action["capability"] != "intent.request"
+            || !action["coglet"].is_string()
+            || !action["args"].is_object()
+            || !action["correlation_id"].is_string()
+        {
+            return Err("invalid original Work binding".into());
+        }
+        Ok(digest(&cbor(&json!({
+            "origin": action["coglet"],
+            "request": action["args"],
+            "correlation": action["correlation_id"],
+        }))?))
+    }
+
     pub(super) fn validate_work_origins(state: &ServiceState, records: &[Value]) -> Result<()> {
         let hex = |s: &str, n: usize| {
             s.len() == n
@@ -124,6 +142,44 @@ impl RuntimeService {
         let sample = self.watched_clock_observation()?;
         self.original_work_action(&action, &sample)?;
         Ok(sample)
+    }
+
+    /// Resolve the original request from its full immutable binding. Surface
+    /// adapters translate an action's OUTER deadline; they cannot know its ABI
+    /// action digest by hashing that translated envelope. This lookup never
+    /// adopts their timestamp, and refuses duplicate original request IDs even
+    /// when the duplicate happens to have identical binding bytes.
+    pub fn supervised_work_request_binding(
+        &self,
+        request: &str,
+        binding_sha256: &str,
+    ) -> Result<RuntimeClockObservation> {
+        let action = self.original_work_binding(request, binding_sha256)?;
+        let sample = self.watched_clock_observation()?;
+        self.original_work_action(&action, &sample)?;
+        Ok(sample)
+    }
+
+    pub(crate) fn original_work_binding(&self, request: &str, pin: &str) -> Result<Value> {
+        let hex = |s: &str, n: usize| {
+            s.len() == n
+                && s.bytes()
+                    .all(|b| b.is_ascii_digit() || (b'a'..=b'f').contains(&b))
+        };
+        if !hex(request, 32) || !hex(pin, 64) {
+            return Err("invalid original Work binding pin".into());
+        }
+        let mut actions = self
+            .store
+            .records()
+            .iter()
+            .flat_map(|r| r["actions"].as_array().into_iter().flatten())
+            .filter(|a| a["capability"] == "intent.request" && a["args"]["request"] == request);
+        let action = actions.next().ok_or("original Work request missing")?;
+        if actions.next().is_some() || Self::work_request_binding_pin(action)? != pin {
+            return Err("original Work binding pin mismatch or ambiguous request".into());
+        }
+        Ok(action.clone())
     }
 
     pub(crate) fn original_work_action_pin(&self, id: &str, pin: &str) -> Result<Value> {

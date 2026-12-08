@@ -1,4 +1,7 @@
 //! Native origin custody. Remote Work assignment/provider integration is separate.
+#[cfg(feature = "device")]
+#[path = "work_origin_peer_tests.rs"]
+mod peer_tests;
 use super::*;
 use crate::RuntimeClockSource;
 use std::sync::{
@@ -177,6 +180,70 @@ fn work_origin_reopen_preserves_record_but_never_rebinds_original_instance() {
         json!([f.action])
     );
     assert_eq!(std::fs::read(f.dir.path().join("wal")).unwrap(), before);
+}
+
+#[test]
+fn work_origin_surface_binding_resolves_original_outer_deadline_and_refuses_changed_tuple() {
+    for origin in [378_159_776_647, 105_118_250_710] {
+        let f = Fixture::new(origin, 1_000_000);
+        let source = RuntimeClockSource::bind(f.service.clone()).unwrap();
+        let mut delivered = f.action.clone();
+        delivered["deadline"] = json!(91_000_000);
+        let pin = RuntimeService::work_request_binding_pin(&delivered).unwrap();
+        let request = f.action["args"]["request"].as_str().unwrap();
+        assert!(source.observe_work_request_binding(request, &pin).is_err());
+        f.emit();
+        let original = std::fs::read(f.dir.path().join("wal")).unwrap();
+        let evidence = source.observe_work_request_binding(request, &pin).unwrap();
+        assert_eq!(evidence.action(), &f.action);
+        assert_ne!(evidence.action()["deadline"], delivered["deadline"]);
+        assert_eq!(
+            f.service
+                .lock()
+                .unwrap()
+                .supervised_work_request_binding(request, &pin)
+                .unwrap(),
+            *evidence.sample()
+        );
+        for field in [
+            "request", "owner", "executor", "turn", "call", "epoch", "deadline", "kind", "text",
+        ] {
+            let mut changed = delivered.clone();
+            changed["args"][field] = match field {
+                "epoch" => json!(17),
+                "deadline" => json!(origin + 900_000),
+                _ => json!("changed"),
+            };
+            let wrong = RuntimeService::work_request_binding_pin(&changed).unwrap();
+            assert!(
+                source
+                    .observe_work_request_binding(request, &wrong)
+                    .is_err(),
+                "{field}"
+            );
+        }
+        for field in ["coglet", "correlation_id"] {
+            let mut changed = delivered.clone();
+            changed[field] = json!("changed");
+            let wrong = RuntimeService::work_request_binding_pin(&changed).unwrap();
+            assert!(
+                source
+                    .observe_work_request_binding(request, &wrong)
+                    .is_err(),
+                "{field}"
+            );
+        }
+        for (id, pin) in [
+            ("2".repeat(31), pin.clone()),
+            (request.into(), "A".repeat(64)),
+            (request.into(), "f".repeat(64)),
+        ] {
+            assert!(source.observe_work_request_binding(&id, &pin).is_err());
+        }
+        f.clock.store(1_000_100, Ordering::SeqCst);
+        assert!(source.observe_work_request_binding(request, &pin).is_err());
+        assert_eq!(std::fs::read(f.dir.path().join("wal")).unwrap(), original);
+    }
 }
 
 #[test]

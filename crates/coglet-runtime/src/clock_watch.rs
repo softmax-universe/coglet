@@ -1,7 +1,12 @@
 //! Live custody of one actual runtime clock, never a configured timestamp pair.
+#[cfg(feature = "device")]
+#[path = "work_execution_clock.rs"]
+mod work_execution_clock;
 use crate::{Result, RuntimeClockObservation, RuntimeService};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex, TryLockError};
+#[cfg(feature = "device")]
+pub use work_execution_clock::WorkExecutionEvidence;
 
 /// Process-local supervisor clock source. Binding never initializes an epoch or
 /// opens a WAL. Every binding to one live service shares its observation floor
@@ -123,6 +128,24 @@ impl RuntimeClockSource {
     ) -> Result<RuntimeWorkObservation> {
         self.with_observation(|runtime, sample| {
             let action = runtime.original_work_action_pin(id, action_sha256)?;
+            runtime.original_work_action(&action, sample)?;
+            Ok(RuntimeWorkObservation {
+                action,
+                sample: sample.clone(),
+                source: self.clone(),
+            })
+        })
+    }
+
+    /// Join a surface-delivered binding to the unique original native emission,
+    /// without mistaking its translated action deadline for the WAL deadline.
+    pub fn observe_work_request_binding(
+        &self,
+        request: &str,
+        binding_sha256: &str,
+    ) -> Result<RuntimeWorkObservation> {
+        self.with_observation(|runtime, sample| {
+            let action = runtime.original_work_binding(request, binding_sha256)?;
             runtime.original_work_action(&action, sample)?;
             Ok(RuntimeWorkObservation {
                 action,
