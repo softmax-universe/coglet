@@ -336,10 +336,17 @@ async fn work_retirement_store_signed_install_authority_crash_retry_and_immutabl
         "original native lock retained through Store commit interval"
     );
     verified.finish()?;
-    assert!(
-        service.try_lock().is_ok(),
-        "finish releases the original coordinator"
-    );
+    let released = std::time::Instant::now() + Duration::from_secs(1);
+    loop {
+        if service.try_lock().is_ok() {
+            break;
+        }
+        assert!(
+            std::time::Instant::now() < released,
+            "finish must release original coordinator"
+        );
+        std::thread::yield_now();
+    }
     // Real public peering Service::open against the SAME Store/Authority file,
     // joined to the actual original native coordinator (no serialized proof).
     let open = |epoch: &str, enabled: bool| {

@@ -271,6 +271,36 @@ impl DeviceHandler {
         })
     }
 }
+fn lock_before<T>(m: &Mutex<T>, until: Instant) -> Result<std::sync::MutexGuard<'_, T>> {
+    loop {
+        if Instant::now() >= until {
+            return Err("Work barrier lock timeout".into());
+        }
+        match m.try_lock() {
+            Ok(g) => return Ok(g),
+            Err(std::sync::TryLockError::WouldBlock) => {
+                std::thread::sleep(Duration::from_millis(1))
+            }
+            Err(_) => return Err("Work barrier lock poisoned".into()),
+        }
+    }
+}
+#[cfg(test)]
+#[test]
+fn work_barrier_registry_and_coordinator_contention_are_bounded() {
+    let m = Mutex::new(());
+    let held = m.lock().unwrap();
+    let started = Instant::now();
+    assert!(lock_before(&m, started + Duration::from_millis(20)).is_err());
+    assert!(started.elapsed() < Duration::from_secs(1));
+    drop(held);
+    assert!(lock_before(&m, Instant::now() + Duration::from_secs(1)).is_ok());
+    let (mut a, mut b) = UnixStream::pair().unwrap();
+    b.write_all(&((LIMIT as u32) + 1).to_be_bytes()).unwrap();
+    assert!(frame(&mut a, Instant::now() + Duration::from_secs(1)).is_err());
+    drop(b);
+    assert!(frame(&mut a, Instant::now() + Duration::from_secs(1)).is_err());
+}
 fn serve(b: &Bound, s: &mut UnixStream) -> Result<()> {
     let until = Instant::now() + BUDGET;
     let bytes = frame(s, until)?;
@@ -285,31 +315,13 @@ fn serve(b: &Bound, s: &mut UnixStream) -> Result<()> {
     {
         return Err("invalid query".into());
     }
-    let service = loop {
-        match b.handler.inner.services.try_lock() {
-            Ok(registry) => {
-                break registry
-                    .get(&b.profile.target)
-                    .cloned()
-                    .ok_or("original coordinator unavailable")?;
-            }
-            Err(std::sync::TryLockError::WouldBlock) if Instant::now() < until => {
-                std::thread::sleep(Duration::from_millis(1));
-            }
-            Err(_) => return Err("original coordinator registry unavailable".into()),
-        }
-    };
+    let service = lock_before(&b.handler.inner.services, until)?
+        .get(&b.profile.target)
+        .cloned()
+        .ok_or("original coordinator unavailable")?;
     // Retaining this Arc continuously retains the original exclusive WAL owner.
     // The registry cannot make a different coordinator own that same WAL.
-    let locked = loop {
-        match service.try_lock() {
-            Ok(g) => break g,
-            Err(std::sync::TryLockError::WouldBlock) if Instant::now() < until => {
-                std::thread::sleep(Duration::from_millis(1))
-            }
-            Err(_) => return Err("original coordinator unavailable".into()),
-        }
-    };
+    let locked = lock_before(&service, until)?;
     b.handler.check_gateway_policy(&b.profile.target, &locked)?;
     b.handler.verify_install_identity(
         &b.profile.target,
