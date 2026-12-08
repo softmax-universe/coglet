@@ -58,6 +58,36 @@ pub async fn run(
             .unwrap(),
         SupervisionDecision::Observing
     ));
+    if mode == 20 {
+        tokio::time::sleep(Duration::from_millis(120)).await;
+        let decision = kernel.check_promotion_probation(&stable).await.unwrap();
+        assert!(matches!(decision, SupervisionDecision::RollbackRequired(_)));
+        let db = rusqlite::Connection::open(router_root.join("kernel.db")).unwrap();
+        let raw: Vec<u8> = db.query_row("SELECT snapshot FROM promotion_probation_history WHERE operation=?1 AND decision='rollback_required'", [&first.operation], |r| r.get(0)).unwrap();
+        let snapshot: Value = serde_json::from_slice(&raw).unwrap();
+        let reducer = &snapshot["reducer"];
+        let number = |name: &str| reducer[name].as_str().unwrap().parse::<u64>().unwrap();
+        assert!(number("last_now") >= number("started_at") + 100);
+        assert!(
+            number("last_now") < number("expires_at"),
+            "timeout before expiry, not late completion"
+        );
+        assert_eq!(reducer["decision"], "Rollback");
+        retain(
+            root,
+            mode,
+            "timeout",
+            &json!({"decision":format!("{decision:?}")}),
+        );
+        server.abort();
+        let _ = server.await;
+        peer.close().await;
+        drop(session);
+        drop(cold);
+        tokio::task::spawn_blocking(retire_workers).await.unwrap();
+        released(root).await;
+        return;
+    }
     let mut cadence = tokio::time::interval(Duration::from_millis(10));
     cadence.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Skip);
     let deadline = tokio::time::Instant::now() + Duration::from_secs(5);
@@ -103,6 +133,41 @@ pub async fn run(
         hash(&hex::decode(&lkg["bin/step.wasm"]).unwrap()),
         first.applied["executable_sha256"]
     );
+    if mode == 21 {
+        let raw: Vec<u8> = db.query_row("SELECT snapshot FROM promotion_probation_history WHERE operation=?1 AND decision='stable'", [&first.operation], |r| r.get(0)).unwrap();
+        let snapshot: Value = serde_json::from_slice(&raw).unwrap();
+        let reducer = &snapshot["reducer"];
+        let now: u64 = reducer["last_now"].as_str().unwrap().parse().unwrap();
+        let expiry: u64 = reducer["expires_at"].as_str().unwrap().parse().unwrap();
+        assert!(now >= expiry);
+        assert_eq!(reducer["last_sample"]["at"], reducer["last_now"]);
+        assert_eq!(reducer["last_sample"]["healthy"], true);
+        for counter in ["attempted", "committed", "failed", "budget_exceeded"] {
+            assert_eq!(snapshot["water"][counter], "0");
+        }
+        let mut stale = first.applied.clone();
+        stale["generation"] = json!(stale["generation"].as_u64().unwrap() - 1);
+        assert!(
+            client(root, uid, &actor, target, &stale, router)
+                .attest()
+                .await
+                .is_err()
+        );
+        retain(
+            root,
+            mode,
+            "healthy-and-stale",
+            &json!({"healthy_applied":first.applied,"stale_generation_refused":true}),
+        );
+        server.abort();
+        let _ = server.await;
+        peer.close().await;
+        drop(session);
+        drop(cold);
+        tokio::task::spawn_blocking(retire_workers).await.unwrap();
+        released(root).await;
+        return;
+    }
     // Prepared BEFORE A's cold lifecycle: consume that same original B owner
     // only after A's native healthy probation establishes the Kernel LKG.
     let mut second = operator_installed::activate_joined(

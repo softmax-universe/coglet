@@ -30,8 +30,12 @@ use std::{
 };
 #[path = "approval_controls.rs"]
 pub mod approval_controls;
+#[path = "audit_controls.rs"]
+mod audit_controls;
 #[path = "../support/operator_native.rs"]
 mod native;
+#[path = "policy_controls.rs"]
+mod policy_controls;
 #[path = "../support/world_native.rs"]
 mod world_native;
 
@@ -188,7 +192,7 @@ pub async fn prepare_joined(
         mode,
         Some(previous),
         false,
-        false,
+        0,
     )
     .await
 }
@@ -227,7 +231,7 @@ async fn exercise_control(
 ) -> Option<HeldOperator> {
     let prepared = prepare_control(
         k, root, fixture, uid, handler, executor, session, lost_ack, world, joined, previous,
-        false, false,
+        false, 0,
     )
     .await;
     activate_control(
@@ -249,7 +253,7 @@ async fn prepare_control(
     joined: u8,
     previous: Option<&HeldOperator>,
     synthetic_clock: bool,
-    boot_control: bool,
+    control_mode: u8,
 ) -> PreparedInstalled {
     let recipe = &executor.recipes[0];
     let target = &recipe.target.coglet;
@@ -288,16 +292,18 @@ async fn prepare_control(
         .unwrap();
     }
     let base = basis.tree().to_owned();
-    let ticket = world.map(|_| coglet_hub::kernel::promotion::TicketLink {
-        ticket_id: "f1".repeat(16),
-        revision: 1,
-        evidence_ref: "factory:native-completion".into(),
-    });
+    let audit_mode = matches!(control_mode, 10 | 11);
+    let ticket =
+        (world.is_some() || audit_mode).then(|| coglet_hub::kernel::promotion::TicketLink {
+            ticket_id: "f1".repeat(16),
+            revision: 1,
+            evidence_ref: "factory:native-completion".into(),
+        });
     let reader = Scope {
         actor: actor.clone(),
         ticket: ticket.as_ref().map(|t| t.ticket_id.clone()),
     };
-    if world.is_some() {
+    if world.is_some() || audit_mode {
         for (path, peer) in [
             (root.join("kernel.db"), session.peer()),
             (fixture.join("device.db"), handler.config().hub),
@@ -346,6 +352,9 @@ async fn prepare_control(
     )
     .unwrap();
     manifest["budgets"]["compute_mode"] = json!("wamr-2.4.3-fast-cumulative-v1");
+    if control_mode == 18 {
+        manifest["required_capabilities"] = json!(["expression.set_expression"]);
+    }
     let manifest = serde_json::to_vec(&manifest).unwrap();
     std::fs::write(recipe.target.source_root.join("manifest.json"), &manifest).unwrap();
     let original = wat::parse_str(source).unwrap();
@@ -426,7 +435,7 @@ async fn prepare_control(
             previous
                 .and_then(|p| p.clock_source.clone())
                 .unwrap_or_else(|| {
-                    let source = if boot_control {
+                    let source = if matches!(control_mode, 8 | 9) {
                         #[cfg(not(feature = "r3-qualification"))]
                         {
                             Err(coglet_hub::Error::Denied)
@@ -470,7 +479,7 @@ async fn prepare_control(
         uid,
         actor: actor.clone(),
         scope: scope.clone(),
-        state_preservation: Some(coglet_hub::build::operator::PrivateStateReview {
+        state_preservation: (control_mode != 17).then(|| coglet_hub::build::operator::PrivateStateReview {
             scope: scope.clone(),
             evidence_ref: "review:fixture-stateless".into(),
             decision:
@@ -502,10 +511,13 @@ async fn prepare_control(
     })
     .unwrap();
     let (peer, _remote) = tokio::net::UnixStream::pair().unwrap();
-    let authority = if let Some(suite) = world_suite {
-        let pending = operator
-            .evaluate_world_pending_factory(&mut store, &peer, qualified, suite)
-            .unwrap();
+    let authority = if world_suite.is_some() || audit_mode {
+        let pending = if let Some(suite) = world_suite {
+            operator.evaluate_world_pending_factory(&mut store, &peer, qualified, suite)
+        } else {
+            operator.evaluate_pending_factory(&mut store, &peer, qualified, suite)
+        }
+        .unwrap();
         let proposal = json!({"version":"0.1","op":"propose","correlation_id":"c0".repeat(16),"coglet":target,"candidate":scope.candidate,"base":base,
             "expected_generation":live,"policy_revision":revision,"gates":pending.reports().collect::<Vec<_>>()});
         let certificate = coglet_hub::build::operator::sign_factory_result(
@@ -516,15 +528,24 @@ async fn prepare_control(
                 proposal_sha256: super::hash(&wire::encode(&proposal).unwrap()),
                 epoch: 1,
                 status: "done".into(),
-                required: serde_json::from_value(json!([
+                required: serde_json::from_value(if world.is_some() {
+                    json!([
                 {"kind":"journal_replay","suite":"native-world-v1","max_age_ms":10000},
-                {"kind":"headless_game","suite":"native-world-v1","max_age_ms":10000}]))
+                {"kind":"headless_game","suite":"native-world-v1","max_age_ms":10000}])
+                } else {
+                    json!([
+                {"kind":"journal_replay","suite":"native-replay-v1","max_age_ms":10000}])
+                })
                 .unwrap(),
                 human_approval: false,
             },
         )
         .unwrap();
-        let dir = evidence_directory(world.unwrap());
+        let dir = evidence_directory(
+            &world
+                .map(str::to_owned)
+                .unwrap_or_else(|| format!("audit/mode-{control_mode}")),
+        );
         std::fs::write(dir.join("factory.json"), &certificate).unwrap();
         std::fs::write(
             dir.join("proposal.json"),
@@ -539,6 +560,16 @@ async fn prepare_control(
             .evaluate(&mut store, &peer, qualified, suite, None)
             .unwrap()
     };
+    if control_mode != 0 && std::env::var_os("COGLET_M3_EVIDENCE_DIR").is_some() {
+        retain_world(
+            &format!("controls/mode-{control_mode}"),
+            root,
+            &store,
+            &authority,
+            "evaluated",
+            &json!({"control_mode":control_mode,"corpus":episode.archive}),
+        );
+    }
     std::fs::write(
         recipe.target.source_root.join("guest.wat"),
         &original_source,
@@ -668,6 +699,20 @@ async fn activate_control(
     let revision = scope.policy_revision.clone();
     // Original Operator chooses its exact unchanged base on the actually live
     // receiver. Attach the first forward witness only now; never replace one.
+    if approval_control.mode == 18 {
+        let result = handler
+            .admit_installed_patch(
+                operator.installed_basis(&peer, handler).await.unwrap(),
+                candidate_files,
+            )
+            .await;
+        assert!(result.is_err(), "ungranted evaluated manifest must refuse");
+        policy_controls::retain(
+            18,
+            &json!({"receiver_refusal":format!("{result:?}"),"report":authority.report()}),
+        );
+        return None;
+    }
     let admission = Arc::new(
         handler
             .admit_installed_patch(
@@ -699,7 +744,7 @@ async fn activate_control(
     k.bind_policy_registry(target, "application", "repo:fixture")
         .await
         .unwrap();
-    let mut policy = json!({"version":"0.1","status":"DRAFT","coglet":target,"revision":revision,"control_role":"application","human_approval":world.is_none() && joined == 0,
+    let mut policy = json!({"version":"0.1","status":"DRAFT","coglet":target,"revision":revision,"control_role":"application","human_approval":world.is_none() && joined == 0 && approval_control.mode < 10,
         "gates":[{"kind":"journal_replay","suite":"native-replay-v1","max_age_ms":100}],
         "probation":{"window_ms":1000,"health_interval_ms":10,"health_timeout_ms":100,"max_consecutive_failures":2,"max_step_failures":3,"max_budget_violations":1}});
     if joined != 0 || clock_source.is_some() {
@@ -711,6 +756,16 @@ async fn activate_control(
         policy["gates"] = json!([
             {"kind":"journal_replay","suite":"native-world-v1","max_age_ms":10000},
             {"kind":"headless_game","suite":"native-world-v1","max_age_ms":10000}]);
+    }
+    if approval_control.mode == 19 {
+        policy["control_role"] = json!("factory");
+        assert!(
+            k.install_policy(wire::encode(&policy).unwrap(), None)
+                .await
+                .is_err()
+        );
+        policy_controls::retain(19, &policy);
+        return None;
     }
     if !successor {
         k.install_policy(wire::encode(&policy).unwrap(), None)
@@ -727,13 +782,21 @@ async fn activate_control(
         "expected_generation":live,"policy_revision":revision,"gates":authority.reports().collect::<Vec<_>>()});
     // Existing qualifications must observe later consent narrowing; do not issue
     // a fresh qualification after attachment to conceal stale deadline copies.
+    if approval_control.mode == 17 {
+        assert!(authority.qualify_installed(candidate).is_err());
+        policy_controls::refuse_proposal(
+            k, root, handler, &reader, &basis, &authority, &caller, &proposal, 17,
+        )
+        .await;
+        return None;
+    }
     let candidate = if world != Some("cartpole") {
         authority.qualify_installed(candidate).unwrap()
     } else {
         candidate
     };
     let spare = spare_candidate.map(|candidate| authority.qualify_installed(candidate).unwrap());
-    if world.is_none() && joined == 0 && approval_control.mode != 1 {
+    if world.is_none() && joined == 0 && approval_control.mode != 1 && approval_control.mode < 10 {
         proposal["approval_ref"] = json!("human:installed-native");
         let expiry = clock_source
             .as_ref()
@@ -755,6 +818,36 @@ async fn activate_control(
         .await
     {
         return None;
+    }
+    if (12..=15).contains(&approval_control.mode) {
+        policy_controls::before_propose(
+            k,
+            root,
+            handler,
+            &reader,
+            &basis,
+            &authority,
+            &caller,
+            &proposal,
+            clock_source.as_ref().unwrap(),
+            approval_control.mode,
+        )
+        .await;
+        return None;
+    }
+    if matches!(approval_control.mode, 10 | 11) {
+        audit_controls::before_propose(
+            k,
+            root,
+            handler,
+            &reader,
+            &basis,
+            &authority,
+            &caller,
+            &proposal,
+            approval_control.mode,
+        )
+        .await;
     }
     let response = wire::decode(
         &k.promotion_request(
@@ -796,6 +889,25 @@ async fn activate_control(
     }
     assert_eq!(authority.report().status, "passed");
     assert_eq!(response["ok"], true, "{response}");
+    if matches!(approval_control.mode, 10 | 11)
+        && audit_controls::after_propose(
+            k,
+            root,
+            hub,
+            handler,
+            &reader,
+            &basis,
+            &authority,
+            &caller,
+            &proposal,
+            &response,
+            &policy,
+            approval_control.mode,
+        )
+        .await
+    {
+        return None;
+    }
     assert_eq!(
         handler
             .installed_patch_basis(target, &reader)
@@ -806,6 +918,13 @@ async fn activate_control(
         "proposal is not receiver activation"
     );
     let promote = json!({"version":"0.1","op":"promote","correlation_id":promote_id,"coglet":target,"proposal_id":response["result"]["proposal_id"],"expected_generation":live});
+    if approval_control.mode == 16 {
+        policy_controls::overflow(
+            k, root, handler, &reader, &basis, &operator, &peer, &authority, &caller, &promote,
+        )
+        .await;
+        return None;
+    }
     if approval_control
         .before_promote(
             k, root, handler, &reader, &basis, &operator, &peer, &authority, &caller, &promote,
@@ -988,7 +1107,7 @@ async fn activate_control(
     let applied = AppliedClient::new(AppliedBinding {
         socket: fixture.join("producer"),
         producer_uid: uid,
-        principal: if world.is_some() {
+        principal: if ticket.is_some() {
             "m3-ticket"
         } else {
             "m3-consumer"
@@ -1036,6 +1155,16 @@ async fn activate_control(
             &json!({"applied":applied.result(),"receipt":receipt,"signed":artifact.signed,"reproduction":artifact.reproduction}),
         );
     }
+    if approval_control.mode == 10 {
+        retain_world(
+            "audit/mode-10",
+            root,
+            &store,
+            &authority,
+            "applied",
+            &json!({"applied":applied.result(),"receipt":receipt,"signed":artifact.signed,"reproduction":artifact.reproduction,"patch":hex::encode(&artifact.patch)}),
+        );
+    }
     // A freshly opened coordinator reconciles the same operation without a
     // second signing callback, and exact publication bytes remain unchanged.
     let recovered = Kernel::open(root, hub, Arc::new(|| Some(super::NOW))).unwrap();
@@ -1075,7 +1204,7 @@ async fn activate_control(
     // evidence. The later operator-r3 profile has different provenance bytes.
     // The separate lost-ack fixture deliberately starts from integer-WAT, not
     // an R3 LKG; it must not fabricate a reverse QualifiedBuild.
-    if lost_ack {
+    if lost_ack || matches!(approval_control.mode, 10 | 11) {
         return None;
     }
     Some(HeldOperator {
@@ -1166,11 +1295,13 @@ fn retain_world(
         .unwrap();
     let record = wire::decode(&raw).unwrap();
     std::fs::write(dir.join("evaluation.cbor"), raw).unwrap();
-    for field in ["request_sha256", "report_sha256", "archive_sha256"] {
-        let digest = record["acquisition"][field].as_str().unwrap();
-        let bytes = store.build_evidence(digest).unwrap().unwrap();
-        assert_eq!(super::hash(&bytes), digest);
-        std::fs::write(dir.join(digest), bytes).unwrap();
+    if record.get("acquisition").is_some() {
+        for field in ["request_sha256", "report_sha256", "archive_sha256"] {
+            let digest = record["acquisition"][field].as_str().unwrap();
+            let bytes = store.build_evidence(digest).unwrap().unwrap();
+            assert_eq!(super::hash(&bytes), digest);
+            std::fs::write(dir.join(digest), bytes).unwrap();
+        }
     }
     let audit: Vec<String> = db
         .prepare("SELECT record FROM audit ORDER BY rowid")
