@@ -77,7 +77,7 @@ impl Fixture {
             remote_router: format!("hub:{peer}"),
             origin: coglet.clone(),
             owner: format!("coglet:{}", "0b".repeat(32)),
-            executor: format!("coglet:{}", "0c".repeat(32)),
+            executor: format!("coglet:{}", SecretKey::from_bytes(&[12; 32]).public()),
             send_actor: "a1".repeat(32),
             send_ticket: None,
             recv_actor: "b2".repeat(32),

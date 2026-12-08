@@ -267,11 +267,21 @@ async fn live_peer_evidence_guards_entry_commit_reply_timer_expiry_and_revocatio
         ("revoke", 900_000_000u64, 10_000u64),
         ("expire", 900_000_000, 10_000),
         ("late-native-return", 900_000_000, 10_000),
+        ("ffi-positive", 900_000_000, 10_000),
+        ("ffi-size-expiry", 900_000_000, 10_000),
+        ("ffi-copy-expiry", 900_000_000, 10_000),
+        ("ffi-gate-refused", 900_000_000, 10_000),
         ("revoke", 10_000, 900_000_000),
         ("expire", 10_000, 900_000_000),
         ("late-native-return", 10_000, 900_000_000),
+        ("ffi-positive", 10_000, 900_000_000),
+        ("ffi-size-expiry", 10_000, 900_000_000),
+        ("ffi-copy-expiry", 10_000, 900_000_000),
+        ("ffi-gate-refused", 10_000, 900_000_000),
     ] {
-        if mode == "late-native-return" && !cfg!(feature = "native-engine") {
+        if (mode == "late-native-return" || mode.starts_with("ffi-"))
+            && !cfg!(feature = "native-engine")
+        {
             continue;
         }
         let dir = tempfile::tempdir().unwrap();
@@ -525,6 +535,79 @@ async fn live_peer_evidence_guards_entry_commit_reply_timer_expiry_and_revocatio
                 let mut observed = vec![0; raw.len() + 4];
                 reader.read_exact(&mut observed).unwrap();
                 assert_eq!(&observed[4..], raw);
+                if mode.starts_with("ffi-") {
+                    // Actual C entry, pointers and untouched canary buffers.
+                    // Queue the same retained action on an independent trusted
+                    // adapter fixture; it still uses the actual coordinator.
+                    let mut copy_router = crate::surface::work_test_session(
+                        &router_id,
+                        executor.as_str().unwrap(),
+                        include_bytes!("../../../spec/catalogs/intent.catalog.v1.json"),
+                        "7deaacd8a9e63758a25a1a4c8ff47ec994ea104b826d734bd4419e9c12bbe346",
+                        &[("intent.assign", "event"), ("intent.complete", "action")],
+                    );
+                    crate::surface::work_test_session_at(&mut copy_router, executor_time);
+                    crate::surface::work_test_session_expiry(
+                        &mut copy_router,
+                        executor.as_str().unwrap(),
+                        executor_time + 30_000_000,
+                    );
+                    crate::surface::work_test_session_attach(&mut copy_router, local.clone());
+                    let gate = crate::OutputGate::new_closed();
+                    gate.enable().unwrap();
+                    copy_router = copy_router.with_output_gate(gate.clone());
+                    copy_router.pump_dispatch(executor_time).unwrap();
+                    assert_eq!(copy_router.front().unwrap(), raw);
+                    if mode == "ffi-gate-refused" {
+                        gate.revoke().unwrap();
+                    }
+                    let expire = clock.clone();
+                    let mut link = crate::ffi::CogletSurfaceLink::for_read_copy_test(
+                        copy_router,
+                        Box::new(move || {
+                            if mode == "ffi-size-expiry" {
+                                expire.store(1_000_100, Ordering::SeqCst);
+                            }
+                        }),
+                    );
+                    let mut n = usize::MAX;
+                    let status = unsafe {
+                        crate::ffi::coglet_surface_recv(&mut link, std::ptr::null_mut(), 0, &mut n)
+                    };
+                    if mode == "ffi-size-expiry" || mode == "ffi-gate-refused" {
+                        assert_eq!(status, -2);
+                        assert_eq!(n, 0);
+                    } else {
+                        assert_eq!(status, 2);
+                        assert_eq!(n, raw.len());
+                        let mut out = vec![0xa5; raw.len()];
+                        if mode == "ffi-copy-expiry" {
+                            // Expire between the successful size query and the
+                            // next actual copy. No byte/count may be exposed.
+                            let expire = clock.clone();
+                            link.before_read_copy_test(Box::new(move || {
+                                expire.store(1_000_100, Ordering::SeqCst);
+                            }));
+                        }
+                        let status = unsafe {
+                            crate::ffi::coglet_surface_recv(
+                                &mut link,
+                                out.as_mut_ptr(),
+                                out.len(),
+                                &mut n,
+                            )
+                        };
+                        if mode == "ffi-copy-expiry" {
+                            assert_eq!(status, -2);
+                            assert_eq!(n, 0);
+                            assert!(out.iter().all(|b| *b == 0xa5));
+                        } else {
+                            assert_eq!(status, 0);
+                            assert_eq!(n, raw.len());
+                            assert_eq!(out, raw);
+                        }
+                    }
+                }
                 if mode == "expire" {
                     let refused = router.publish_work_action(&raw, &mut |check| {
                         // Deadline crosses AFTER queued-frame validation and

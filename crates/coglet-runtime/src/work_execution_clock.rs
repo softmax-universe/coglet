@@ -94,6 +94,12 @@ impl RuntimeClockSource {
     }
 }
 impl WorkExecutionEvidence {
+    /// Exact connection custody, not merely matching endpoint strings or a
+    /// still-live observation from a different connection to the same peer.
+    pub fn is_current_for(&self, session: &PeeringSession) -> bool {
+        self.peer.is_current_for(session)
+    }
+
     pub fn request_body(&self) -> &Value {
         &self.request
     }

@@ -649,6 +649,11 @@ impl SurfaceSession {
         if frame["type"] != "act" {
             return Ok(false);
         }
+        // Native MCP's separate grant/publication custody is not implemented
+        // for Work. Neither C buffers nor sockets may bypass that refusal.
+        if self.is_native_mcp() {
+            return Err("permission_denied: Work native MCP publication unavailable".into());
+        }
         let action = &frame["body"]["action"];
         let id = action["id"].as_str().ok_or("missing Work action ID")?;
         let encoded = hex::encode(raw);
@@ -656,6 +661,21 @@ impl SurfaceSession {
         check()?;
         send(&check)?;
         Ok(true)
+    }
+
+    /// C-buffer exposure uses the same native Work fence as a socket, with the
+    /// optional output gate retained across the final check and bounded copy.
+    /// The socket writer already owns this gate inside its send callback.
+    #[cfg(feature = "device")]
+    pub(crate) fn publish_work_copy(
+        &self,
+        raw: &[u8],
+        copy: &mut dyn FnMut(&dyn Fn() -> Result<()>) -> Result<()>,
+    ) -> Result<bool> {
+        self.publish_work_action(raw, &mut |check| match &self.gate {
+            Some(gate) => gate.publish(|| copy(check))?,
+            None => copy(check),
+        })
     }
 
     pub(crate) fn pop_queued_frame(&mut self) -> Option<QueuedSurfaceFrame> {

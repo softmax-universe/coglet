@@ -3,6 +3,8 @@
 //! This is NOT executor guest/effect/provider admission qualification.
 use super::*;
 use coglet_runtime::{NativeEngine, RuntimeClockSource, RuntimeService, TrustedExtensionCatalog};
+#[path = "../work_router/work_executor/native_tests.rs"]
+mod executor_join;
 
 struct NativeSource {
     _dir: tempfile::TempDir,
@@ -25,6 +27,9 @@ impl NativeSource {
         setup["manifest"]["id"] = json!(coglet);
         setup["manifest"]["required_capabilities"] = json!(["intent.request"]);
         setup["manifest"]["exclusive_outputs"] = json!([]);
+        if action.is_none() {
+            executor_join::configure(&mut setup, coglet);
+        }
         setup["inputs"]["grants"] = json!(["intent.request"]);
         let budgets = json!({"compute_mode":"wamr-2.4.3-fast-cumulative-v1","compute":1_000_000,
             "memory_pages":2,"host_bytes":1_000_000,"wall_time_us":5_000_000,"max_events":16});
@@ -222,7 +227,7 @@ async fn installed_service_real_native_emission_calibrates_both_clock_signs_and_
             .unwrap();
         let server_connection = accepted.await.unwrap();
         let session = PeeringSession::new(client_connection, b.id()).unwrap();
-        let serving = tokio::spawn(service.serve(server_connection));
+        let serving = tokio::spawn(service.clone().serve(server_connection));
         let client = tokio::spawn(session.clone().serve(Arc::new(super::peer_tests::Client)));
         session.enroll(json!({"method":"peer.enroll","correlation_id":"e".repeat(32),"household":f.link.household,
             "sender":f.link.remote_router,"receiver":f.link.local_router,"attending":f.link.local_router,"offer":{"versions":["0.3","0.1"]}})).await.unwrap();
@@ -251,6 +256,44 @@ async fn installed_service_real_native_emission_calibrates_both_clock_signs_and_
             assert!(now.logical_us() < local);
             assert!(local - now.logical_us() <= 5_000_000);
             assert_ne!(proof.request_body()["deadline"].as_u64().unwrap(), local);
+            drop(before);
+            // Another mutually enrolled connection to the SAME endpoint cannot
+            // borrow the first connection's opaque native observation.
+            let listener = a.clone();
+            let accepted =
+                tokio::spawn(async move { listener.accept().await.unwrap().await.unwrap() });
+            let connection = b
+                .connect(
+                    iroh::EndpointAddr::new(a.id()).with_ip_addr(a.bound_sockets()[0]),
+                    coglet_proto::peering::PEERING_ALPN,
+                )
+                .await
+                .unwrap();
+            let other = PeeringSession::new(connection, b.id()).unwrap();
+            let other_serving = tokio::spawn(service.clone().serve(accepted.await.unwrap()));
+            let other_client =
+                tokio::spawn(other.clone().serve(Arc::new(super::peer_tests::Client)));
+            other.enroll(json!({"method":"peer.enroll","correlation_id":"a".repeat(32),"household":f.link.household,
+                "sender":f.link.remote_router,"receiver":f.link.local_router,"attending":f.link.local_router,"offer":{"versions":["0.3","0.1"]}})).await.unwrap();
+            let until = Instant::now() + Duration::from_secs(3);
+            while !other.is_mutually_enrolled() {
+                assert!(Instant::now() < until);
+                tokio::time::sleep(Duration::from_millis(5)).await;
+            }
+            assert!(proof.is_current_for(&session));
+            assert!(!proof.is_current_for(&other));
+            executor_join::qualify(
+                &executor.runtime,
+                &executor.path,
+                &f.link,
+                &session,
+                &other,
+                proof.clone(),
+            );
+            other.revoke();
+            other_serving.abort();
+            other_client.abort();
+            let before = executor.runtime.lock().unwrap();
             session.revoke();
             assert!(proof.check_current(&before).is_err());
         }

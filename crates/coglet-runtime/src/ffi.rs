@@ -250,6 +250,11 @@ impl CogletSurfaceLink {
         self.after_copy = Some(hook);
     }
 
+    #[cfg(all(test, feature = "native-engine"))]
+    pub(crate) fn before_read_copy_test(&mut self, hook: Box<dyn FnOnce()>) {
+        self.before_copy = Some(hook);
+    }
+
     /// Native diagnostic snapshot, with the same exclusive custody as recv.
     /// Contains no private payloads. Production builds retain these timings too.
     pub fn timings(&self) -> (Vec<timing::CallTiming>, Option<timing::CallTiming>) {
@@ -459,34 +464,61 @@ pub unsafe extern "C" fn coglet_surface_recv(
             // coordinator custody across the actual bounded C buffer copy, so
             // a concurrent installed/source cut cannot slip between them.
             #[cfg(all(test, feature = "native-engine"))]
-            let before_copy = link.before_copy.take();
-            let copy = |_| {
+            let mut before_copy = link.before_copy.take();
+            #[allow(unused_mut)] // The unit-test pre-copy hook is one-shot.
+            let mut copy = |check: Option<&dyn Fn() -> crate::Result<()>>| -> crate::Result<i32> {
                 #[cfg(all(test, feature = "native-engine"))]
-                if let Some(hook) = before_copy {
+                if let Some(hook) = before_copy.take() {
                     hook();
+                }
+                // Work publication samples the actual native clock AFTER any
+                // wait/hook and immediately before either size disclosure or
+                // the bounded buffer copy. Queued bytes are not a permit.
+                if let Some(check) = check {
+                    check()?;
                 }
                 unsafe { n.write(bytes.len()) };
                 if cap < bytes.len() {
-                    return 2;
+                    return Ok(2);
                 }
                 unsafe { ptr::copy_nonoverlapping(bytes.as_ptr(), out, bytes.len()) };
-                0
+                Ok(0)
             };
-            #[cfg(feature = "native-engine")]
-            let status =
-                match link
-                    .session
-                    .with_guest_read_publication(bytes, false, |guest_read, _| copy(guest_read))
-                {
-                    Ok(Some(status)) => status,
-                    Ok(None) => return 1,
+            #[cfg(feature = "device")]
+            let work_status = {
+                let mut status = None;
+                match link.session.publish_work_copy(bytes, &mut |check| {
+                    status = Some(copy(Some(check))?);
+                    Ok(())
+                }) {
+                    Ok(true) => status,
+                    Ok(false) => None,
                     Err(_) => {
                         link.session.disconnect();
                         return -2;
                     }
-                };
+                }
+            };
+            #[cfg(not(feature = "device"))]
+            let work_status: Option<i32> = None;
+            #[cfg(feature = "native-engine")]
+            let status = if let Some(status) = work_status {
+                status
+            } else {
+                match link
+                    .session
+                    .with_guest_read_publication(bytes, false, |_, _| copy(None))
+                {
+                    Ok(Some(Ok(status))) => status,
+                    Ok(None) => return 1,
+                    Err(_) | Ok(Some(Err(_))) => {
+                        link.session.disconnect();
+                        return -2;
+                    }
+                }
+            };
             #[cfg(not(feature = "native-engine"))]
-            let status = copy(false);
+            let status = work_status.unwrap_or_else(|| copy(None).unwrap_or(-2));
             if status == 0 {
                 #[cfg(all(test, feature = "native-engine"))]
                 if let Some(hook) = link.after_copy.take() {
