@@ -234,11 +234,15 @@ pub async fn exercise(
     )
     .await;
     prepared.approval_control.mode = mode;
-    assert!(
-        activate_control(
-            k, root, fixture, uid, handler, executor, session, false, None, 0, prepared
-        )
-        .await
-        .is_none()
-    );
+    let held = activate_control(
+        k, root, fixture, uid, handler, executor, session, false, None, 0, prepared,
+    )
+    .await;
+    if mode == 26 {
+        let held = held.expect("Factory completion must reach installed activation");
+        assert_eq!(held.applied["code"]["scope"]["ticket"], "f1".repeat(16));
+        assert_eq!(held.applied["receipt"]["state"], "applied");
+    } else {
+        assert!(held.is_none(), "negative control must refuse activation");
+    }
 }

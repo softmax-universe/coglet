@@ -10,6 +10,47 @@ pub struct TicketFactory {
     pub owner: String,
 }
 impl TicketFactory {
+    pub fn host<T>(
+        &mut self,
+        run: impl FnOnce(&mut RuntimeService, &mut Database, &Catalog, &[String]) -> T,
+    ) -> T {
+        let mut runtime = self.fx.service();
+        let mut db = self.fx.db();
+        let result = run(&mut runtime, &mut db, &self.fx.cat, &self.fx.grants);
+        let (manifest, code) = self.deployment();
+        self.fx.setup["inputs"]["trace_id"] = runtime
+            .database_application_inbox(&db, &manifest, &code)
+            .unwrap()
+            .0;
+        result
+    }
+    pub fn advance_to(&self, now: u64) {
+        assert!(now >= self.fx.now.get());
+        self.fx.now.set(now);
+    }
+    pub fn revoke_source_policy(&self) {
+        self.fx
+            .observer()
+            .execute(
+                "UPDATE objects SET status='revoked' WHERE id='factory-ticket-authority'",
+                [],
+            )
+            .unwrap();
+    }
+    pub fn deployment(&self) -> (Value, BTreeMap<String, String>) {
+        let code: BTreeMap<String, String> =
+            serde_json::from_value(self.fx.setup["initial_files"].clone()).unwrap();
+        (
+            self.fx.manifest.clone(),
+            code.into_iter()
+                .filter(|(p, _)| p.starts_with("/code/"))
+                .collect(),
+        )
+    }
+    pub fn committed<T>(&self, read: impl FnOnce(&RuntimeService, &Database) -> T) -> T {
+        read(&self.fx.service(), &self.fx.db())
+    }
+
     pub fn new() -> Self {
         let fx = Fx::new(coglet_engine_wamr::COMPUTE_MODE);
         let owner = fx.event(0, "unused", "unused")["source"]
@@ -44,7 +85,7 @@ impl TicketFactory {
         let message = json!({"index":self.seq-1,"id":format!("{:032x}",self.seq+0x100),"sender":self.owner,"event":event});
         let after = format!("{}{message}\n", self.inbox);
         let mut service = self.fx.service();
-        service.seal_boundary(&self.fx.setup["inputs"]["trace_id"], 10, &[json!({
+        service.seal_boundary(&self.fx.setup["inputs"]["trace_id"], self.fx.now.get(), &[json!({
             "actor":format!("hub:{}","a".repeat(64)),"audit_id":format!("{:032x}",self.seq+0x200),
             "ticket":null,"method":"hub.inbox","target":C,"path":"/data/inbox.jsonl",
             "before":if self.inbox.is_empty() { Value::Null } else {json!(hex::encode(&self.inbox))},

@@ -23,7 +23,7 @@ pub async fn run(
     cold: DeviceHandler,
     retire_workers: impl FnOnce() + Send + 'static,
     first: operator_installed::HeldOperator,
-    prepared: operator_installed::PreparedInstalled,
+    prepared: Option<operator_installed::PreparedInstalled>,
     executor: &Executor,
     router: &Endpoint,
     device_key: SecretKey,
@@ -59,13 +59,19 @@ pub async fn run(
         emergency.clone(),
     )
     .unwrap();
-    assert!(matches!(
-        kernel
-            .begin_promotion_probation(&stable, first.authority.clone())
-            .await
-            .unwrap(),
-        SupervisionDecision::Observing
-    ));
+    let began = kernel
+        .begin_promotion_probation(&stable, first.authority.clone())
+        .await
+        .unwrap();
+    if !matches!(began, SupervisionDecision::Observing) {
+        retain(
+            root,
+            mode,
+            "initial-begin-refusal",
+            &json!({"decision":format!("{began:?}")}),
+        );
+        panic!("original initial probation begin refused: {began:?}");
+    }
     if let Some(probe) = &mut probe {
         probe.step(&cold, target, 7, false);
     }
@@ -269,8 +275,27 @@ pub async fn run(
         released(root).await;
         return;
     }
-    // Prepared BEFORE A's cold lifecycle: consume that same original B owner
-    // only after A's native healthy probation establishes the Kernel LKG.
+    // Factory mode starts a NEW optimization turn only after A is stable. No B
+    // attempt/authority exists before this point to reconstruct or renew. Keep
+    // A's original live source; B gets one original evaluation and fixed expiry.
+    // Other controls retain their pre-cold prepared B for continuity qualification.
+    let prepared = if mode == 26 {
+        assert!(prepared.is_none());
+        operator_installed::prepare_joined(
+            kernel,
+            router_root,
+            root,
+            uid,
+            &cold,
+            executor,
+            &session,
+            &first,
+            mode,
+        )
+        .await
+    } else {
+        prepared.expect("original pre-cold successor")
+    };
     let mut second = operator_installed::activate_joined(
         kernel,
         router_root,
@@ -283,6 +308,11 @@ pub async fn run(
         mode,
     )
     .await;
+    let ticket = (mode == 26).then(|| "f2".repeat(16));
+    let reader = Scope {
+        actor: actor.clone(),
+        ticket: ticket.clone(),
+    };
     // Observe through A's REAL original attestation after B's applied generation.
     // The receiver must reject stale health, not merely a fabricated attest input.
     assert!(
@@ -315,13 +345,24 @@ pub async fn run(
     released(root).await;
     // A fresh receiver gets its own collision-free stop obligation. Never rearm A.
     config.profile = Some(
-        serde_json::from_value(emergency_native::profile_with_stop(
-            &root.join("producer"),
-            uid,
-            &actor,
-            target,
-            &"ee".repeat(16),
-        ))
+        serde_json::from_value({
+            let mut profile = emergency_native::profile_with_stop(
+                &root.join("producer"),
+                uid,
+                &actor,
+                target,
+                &"ee".repeat(16),
+            );
+            if let Some(ticket) = &ticket {
+                let mut entry = profile["principals"][0].clone();
+                entry["principal"] = json!("m3-ticket");
+                entry["ticket"] = json!(ticket);
+                entry["stop"]["ticket"] = json!(ticket);
+                entry["stop"]["operation_id"] = json!("ec".repeat(16));
+                profile["principals"].as_array_mut().unwrap().push(entry);
+            }
+            profile
+        })
         .unwrap(),
     );
     let cold = DeviceHandler::new(
@@ -347,7 +388,11 @@ pub async fn run(
     enable(root, &actor, target, &current_client).await;
     second.attach_reverse(&cold).await;
     let mut binding = emergency_native::binding(&root.join("producer"), uid, &actor, target);
-    binding.stop_operation_id = "ee".repeat(16);
+    binding.stop_operation_id = if ticket.is_some() { "ec" } else { "ee" }.repeat(16);
+    if ticket.is_some() {
+        binding.principal = "m3-ticket".into();
+        binding.ticket = ticket.clone();
+    }
     let failed = ProbationSupervisor::new(
         &second.operation,
         session.peer(),
@@ -445,7 +490,11 @@ pub async fn run(
     }
     let caller = PromotionCaller {
         actor: actor.clone(),
-        ticket: None,
+        ticket: ticket.map(|ticket_id| coglet_hub::kernel::promotion::TicketLink {
+            ticket_id,
+            revision: 1,
+            evidence_ref: "factory:native-completion".into(),
+        }),
     };
     let authority = Arc::new(second.restore);
     let outcome = kernel
@@ -653,12 +702,19 @@ async fn finish(
     );
     assert!(restored.applied_generation() > original["generation"].as_u64().unwrap() + 1);
     let operation = restored.applied()["code"]["operation_id"].as_str().unwrap();
-    let receipt = session.request(json!({"method":"hub.receipt","target":target,"correlation_id":"e2".repeat(16),"timeout_ms":2000,"context":{"actor":reader.actor},"params":{"operation_id":operation}})).await.unwrap();
+    let mut context = json!({"actor":reader.actor});
+    if let Some(ticket) = &reader.ticket {
+        context["ticket"] = json!(ticket);
+    }
+    let receipt = session.request(json!({"method":"hub.receipt","target":target,"correlation_id":"e2".repeat(16),"timeout_ms":2000,"context":context,"params":{"operation_id":operation}})).await.unwrap();
     assert_eq!(receipt["result"], restored.applied()["receipt"]);
-    assert_eq!(
-        restored.applied()["code"]["scope"],
-        json!({"actor":reader.actor,"method":"manage.patch"})
-    );
+    assert_eq!(restored.applied()["code"]["scope"], {
+        let mut scope = json!({"actor":reader.actor,"method":"manage.patch"});
+        if let Some(ticket) = &reader.ticket {
+            scope["ticket"] = json!(ticket);
+        }
+        scope
+    });
     let reopened = Kernel::open(router_root, router.id(), Arc::new(|| Some(NOW))).unwrap();
     if mode == 4 {
         db.execute_batch("DROP TRIGGER lose_joined_ack;").unwrap();
@@ -769,13 +825,21 @@ fn client(
     applied: &Value,
     router: &Endpoint,
 ) -> AppliedClient {
+    let ticket = applied["code"]["scope"]["ticket"]
+        .as_str()
+        .map(str::to_owned);
     AppliedClient::new(AppliedBinding {
         socket: root.join("producer"),
         producer_uid: uid,
-        principal: "m3-consumer".into(),
+        principal: if ticket.is_some() {
+            "m3-ticket"
+        } else {
+            "m3-consumer"
+        }
+        .into(),
         actor: actor.into(),
         target: target.into(),
-        ticket: None,
+        ticket,
         generation: applied["generation"].as_u64().unwrap(),
         commit: applied["commit"].as_str().unwrap().into(),
         executable_sha256: applied["executable_sha256"].as_str().unwrap().into(),
@@ -786,7 +850,8 @@ fn client(
 async fn enable(root: &Path, actor: &str, target: &str, client: &AppliedClient) {
     let attested = client.attest().await.unwrap();
     let a = attested.result();
-    let reply = emergency_native::raw(&root.join("producer"), actor, target, "enable_output_lease", json!({"generation":a["generation"],"commit":a["commit"],"executable_sha256":a["executable_sha256"],"daemon_instance":attested.daemon_instance()})).await;
+    let ticket = a["code"]["scope"]["ticket"].as_str();
+    let reply = emergency_native::raw_scoped(&root.join("producer"), actor, target, if ticket.is_some() { "m3-ticket" } else { "m3-consumer" }, ticket, "enable_output_lease", json!({"generation":a["generation"],"commit":a["commit"],"executable_sha256":a["executable_sha256"],"daemon_instance":attested.daemon_instance()})).await;
     assert_eq!(reply["ok"], true, "{reply}");
 }
 async fn connect(

@@ -194,7 +194,7 @@ pub async fn prepare_joined(
         mode,
         Some(previous),
         false,
-        0,
+        if mode == 26 { 26 } else { 0 },
     )
     .await
 }
@@ -316,7 +316,9 @@ async fn prepare_control(
             (fixture.join("device.db"), handler.config().hub),
         ] {
             let a = Authority::open(path).unwrap();
-            for method in ["manage.patch", "hub.status", "hub.receipt"] {
+            // Ticketed probation must authorize its OWN original emergency stop;
+            // an unticketed start grant is not authority for that obligation.
+            for method in ["manage.patch", "hub.status", "hub.receipt", "hub.stop"] {
                 a.provision_scope(
                     peer,
                     &reader,
@@ -538,33 +540,42 @@ async fn prepare_control(
             operator.evaluate_pending_factory(&mut store, &peer, qualified, suite)
         }
         .unwrap();
-        let mut proposal = json!({"version":"0.1","op":"propose","correlation_id":"c0".repeat(16),"coglet":target,"candidate":scope.candidate,"base":base,
+        let mut proposal = json!({"version":"0.1","op":"propose","correlation_id":if previous.is_some() { "c3" } else { "c0" }.repeat(16),"coglet":target,"candidate":scope.candidate,"base":base,
             "expected_generation":live,"policy_revision":revision,"gates":pending.reports().collect::<Vec<_>>()});
-        if let Some(f) = &mut factory_run {
+        if factory_run.is_some() {
             proposal["approval_ref"] = json!("human:installed-native");
-            f.finish(&proposal);
         }
-        let certificate = coglet_hub::build::operator::sign_factory_result(
-            &SigningKey::from_bytes(&[67; 32]),
-            coglet_hub::build::operator::FactoryResult {
-                ticket: ticket.clone().unwrap(),
-                scope: scope.clone(),
-                proposal_sha256: super::hash(&wire::encode(&proposal).unwrap()),
-                epoch: 1,
-                status: "done".into(),
-                required: serde_json::from_value(if world.is_some() {
-                    json!([
+        let (authority, certificate) = if let Some(f) = &mut factory_run {
+            f.finish(&proposal, pending)
+        } else {
+            let certificate = coglet_hub::build::operator::sign_factory_result(
+                &SigningKey::from_bytes(&[67; 32]),
+                coglet_hub::build::operator::FactoryResult {
+                    ticket: ticket.clone().unwrap(),
+                    scope: scope.clone(),
+                    proposal_sha256: super::hash(&wire::encode(&proposal).unwrap()),
+                    epoch: 1,
+                    status: "done".into(),
+                    required: serde_json::from_value(if world.is_some() {
+                        json!([
                 {"kind":"journal_replay","suite":"native-world-v1","max_age_ms":10000},
                 {"kind":"headless_game","suite":"native-world-v1","max_age_ms":10000}])
-                } else {
-                    json!([
+                    } else {
+                        json!([
                 {"kind":"journal_replay","suite":"native-replay-v1","max_age_ms":10000}])
-                })
-                .unwrap(),
-                human_approval: factory_run.is_some(),
-            },
-        )
-        .unwrap();
+                    })
+                    .unwrap(),
+                    human_approval: factory_run.is_some(),
+                },
+            )
+            .unwrap();
+            (
+                pending
+                    .with_factory_result(&proposal, &certificate)
+                    .unwrap(),
+                certificate,
+            )
+        };
         let dir = evidence_directory(
             &world
                 .map(str::to_owned)
@@ -576,9 +587,7 @@ async fn prepare_control(
             serde_json::to_vec(&proposal).unwrap(),
         )
         .unwrap();
-        pending
-            .with_factory_result(&proposal, &certificate)
-            .unwrap()
+        authority
     } else {
         operator
             .evaluate(&mut store, &peer, qualified, suite, None)
@@ -768,7 +777,7 @@ async fn activate_control(
     k.bind_policy_registry(target, "application", "repo:fixture")
         .await
         .unwrap();
-    let mut policy = json!({"version":"0.1","status":"FROZEN","coglet":target,"revision":revision,"control_role":"application","human_approval":world.is_none() && joined == 0 && (approval_control.mode < 10 || approval_control.mode == 26),
+    let mut policy = json!({"version":"0.1","status":"FROZEN","coglet":target,"revision":revision,"control_role":"application","human_approval":world.is_none() && (joined == 0 || joined == 26) && (approval_control.mode < 10 || approval_control.mode == 26),
         "gates":[{"kind":"journal_replay","suite":"native-replay-v1","max_age_ms":100}],
         "probation":{"window_ms":1000,"health_interval_ms":10,"health_timeout_ms":100,"max_consecutive_failures":2,"max_step_failures":3,"max_budget_violations":1}});
     if joined != 0 || clock_source.is_some() {
@@ -821,7 +830,7 @@ async fn activate_control(
     };
     let spare = spare_candidate.map(|candidate| authority.qualify_installed(candidate).unwrap());
     if world.is_none()
-        && joined == 0
+        && (joined == 0 || joined == 26)
         && approval_control.mode != 1
         && (approval_control.mode < 10 || approval_control.mode == 26)
     {

@@ -4,6 +4,45 @@ use super::*;
 use rusqlite::OptionalExtension;
 
 impl Database {
+    /// Exact committed guest receipt for an immutable authenticated source/seq.
+    pub fn factory_ticket_event(&self, source: &str, seq: u64) -> Result<String> {
+        self.dispatch_fence()?;
+        if source.is_empty() || source.len() > 1024 {
+            return Err("invalid source".into());
+        }
+        let key = format!(
+            "factory-ticket-event-{:x}",
+            Sha256::digest(serde_json::to_vec(&(source, seq)).map_err(|_| "invalid event")?)
+        );
+        self.connection.query_row("SELECT data_json FROM objects WHERE id=?1 AND type='factory_ticket_receipt' AND length(CAST(data_json AS BLOB))<=32768", [key], |r| r.get(0)).map_err(sqlite_failure)
+    }
+
+    /// Bounded private Factory read under this Database's exclusive owner lease.
+    /// This is descriptive committed state, NOT signing or promotion authority.
+    /// Read policy and exact ticket in one statement; never accept caller SQL.
+    pub fn factory_ticket_snapshot(&self, owner: &str, ticket: &str) -> Result<(String, String)> {
+        if owner.is_empty()
+            || owner.len() > 1024
+            || ticket.len() != 32
+            || !ticket
+                .bytes()
+                .all(|b| b.is_ascii_digit() || (b'a'..=b'f').contains(&b))
+        {
+            return Err("invalid Factory ticket identity".into());
+        }
+        self.dispatch_fence()?;
+        let key = format!(
+            "factory-ticket-{:x}",
+            Sha256::digest(serde_json::to_vec(&(owner, ticket)).map_err(|_| "invalid identity")?)
+        );
+        let snapshot = self.connection.query_row(
+            "SELECT t.data_json,p.data_json FROM objects t JOIN objects p ON p.id='factory-ticket-authority' WHERE t.id=?1 AND t.type='factory_ticket' AND t.status='done' AND length(CAST(t.data_json AS BLOB))<=16384 AND p.type='policy' AND p.status='active' AND length(CAST(p.data_json AS BLOB))<=16384",
+            [key], |r| Ok((r.get(0)?, r.get(1)?)),
+        ).map_err(sqlite_failure)?;
+        self.dispatch_fence()?;
+        Ok(snapshot)
+    }
+
     /// Claim pending or uncertain intents. Identity (intent_id, idempotency_key)
     /// is preserved; attempt and version increment. Limit is 1..=32.
     pub fn claim_pending_outbox(&mut self, limit: u32) -> Result<Vec<OutboxRecord>> {

@@ -49,9 +49,35 @@ Required invariants:
 Suggested mechanism: store bounded typed records in the existing objects table,
 read the exact owner/ticket row after COMMIT, and pass it to the protected local
 issuer. The source policy is embedding configuration, never a caller credential.
-Tests use explicit fixture migration/ingress/approval provisioning; neither that
-provisioning nor the incomplete ticketed probation/restore join is production
-qualification.
+The default-off router `optimizer-operator` feature supplies `LocalFactoryGuest`
+and `FactoryCompletionIssuer`. The local adapter uses the existing immutable
+inbox and real runtime DB/WAL path, recovers mutation identities and source
+sequences from that inbox, and returns the exact committed guest event receipt.
+Result reads are fresh observations; mutation retries retain their original
+identity. Admission is bounded to 1 MiB/1,024 inbox messages and 32 guest steps
+per command; exceeding a bound refuses rather than pruning custody.
+
+The protected issuer is configured before evaluation with exact Factory code,
+manifest, authenticated source, original request and ticket ceilings. It reads
+the reconciled committed ticket itself, checks current source policy and exact
+native reports/proposal, and only then signs and consumes the original pending
+Operator. Factory completion never fabricates human approval or promotes code.
+
+Explicit native tests are
+`optimizer_factory_guest_result_approval_and_installed_patch`,
+`optimizer_factory_ticket_probation_and_automatic_rollback`,
+`committed_factory_issuer_refuses_foreign_unfinished_and_expired_work_before_key_use`
+and `factory_local_transport_reads_current_state_and_reconciles_original_receipt`.
+The rollback composition starts a new ticketed turn after the initial healthy
+native LKG is stable, retains the original boot-aware source across cold receiver
+lifetimes, faults the installed successor through its actual native compute
+budget, and lets Kernel select/sign/apply the retained reverse code tree under
+that same ticket. It neither rearms a consumed gate nor undoes private data.
+
+Tests still use explicit migration/source-policy/approval provisioning. This is
+a bounded trusted-local library composition, not a hosted ticket endpoint,
+autonomous source generator, paid build worker, durable reconstruction of lost
+Operator authority, Mac/remote embedding or physical-output qualification.
 
 ## Actual runtime tests
 

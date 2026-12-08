@@ -904,7 +904,9 @@ fn validate<H: DbHost>(
     {
         return Err(bad());
     }
-    if c.subject.id == "factory-ticket-authority" { return Err(bad()); }
+    if c.subject.id == "factory-ticket-authority" {
+        return Err(bad());
+    }
     // Closed research payloads and immutable attestations cannot acquire generic
     // annotations. Only LEARN may act on an evaluated experiment.
     if matches!(
