@@ -835,6 +835,352 @@
     "valid": false
   },
   {
+    "name": "peer-work-clock",
+    "type": "peer-work-clock",
+    "value": {
+      "method": "peer.work_clock",
+      "correlation_id": "55555555555555555555555555555555",
+      "sender": "hub:bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+      "receiver": "hub:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+      "coglet": "coglet:cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc",
+      "request": "66666666666666666666666666666666",
+      "binding_sha256": "dddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddd"
+    },
+    "valid": true,
+    "cbor_hex": "a766636f676c65747847636f676c65743a63636363636363636363636363636363636363636363636363636363636363636363636363636363636363636363636363636363636363636363636363636363666d6574686f646f706565722e776f726b5f636c6f636b6673656e64657278446875623a6262626262626262626262626262626262626262626262626262626262626262626262626262626262626262626262626262626262626262626262626262626267726571756573747820363636363636363636363636363636363636363636363636363636363636363668726563656976657278446875623a616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616e62696e64696e675f7368613235367840646464646464646464646464646464646464646464646464646464646464646464646464646464646464646464646464646464646464646464646464646464646e636f7272656c6174696f6e5f696478203535353535353535353535353535353535353535353535353535353535353535"
+  },
+  {
+    "name": "peer-work-clock-unknown",
+    "type": "peer-work-clock",
+    "value": {
+      "method": "peer.work_clock",
+      "correlation_id": "55555555555555555555555555555555",
+      "sender": "hub:bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+      "receiver": "hub:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+      "coglet": "coglet:cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc",
+      "request": "66666666666666666666666666666666",
+      "binding_sha256": "dddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddd",
+      "unknown": 0
+    },
+    "valid": false
+  },
+  {
+    "name": "peer-work-clock-missing-method",
+    "type": "peer-work-clock",
+    "value": {
+      "correlation_id": "55555555555555555555555555555555",
+      "sender": "hub:bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+      "receiver": "hub:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+      "coglet": "coglet:cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc",
+      "request": "66666666666666666666666666666666",
+      "binding_sha256": "dddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddd"
+    },
+    "valid": false
+  },
+  {
+    "name": "peer-work-clock-missing-correlation_id",
+    "type": "peer-work-clock",
+    "value": {
+      "method": "peer.work_clock",
+      "sender": "hub:bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+      "receiver": "hub:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+      "coglet": "coglet:cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc",
+      "request": "66666666666666666666666666666666",
+      "binding_sha256": "dddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddd"
+    },
+    "valid": false
+  },
+  {
+    "name": "peer-work-clock-missing-sender",
+    "type": "peer-work-clock",
+    "value": {
+      "method": "peer.work_clock",
+      "correlation_id": "55555555555555555555555555555555",
+      "receiver": "hub:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+      "coglet": "coglet:cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc",
+      "request": "66666666666666666666666666666666",
+      "binding_sha256": "dddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddd"
+    },
+    "valid": false
+  },
+  {
+    "name": "peer-work-clock-missing-receiver",
+    "type": "peer-work-clock",
+    "value": {
+      "method": "peer.work_clock",
+      "correlation_id": "55555555555555555555555555555555",
+      "sender": "hub:bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+      "coglet": "coglet:cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc",
+      "request": "66666666666666666666666666666666",
+      "binding_sha256": "dddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddd"
+    },
+    "valid": false
+  },
+  {
+    "name": "peer-work-clock-missing-coglet",
+    "type": "peer-work-clock",
+    "value": {
+      "method": "peer.work_clock",
+      "correlation_id": "55555555555555555555555555555555",
+      "sender": "hub:bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+      "receiver": "hub:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+      "request": "66666666666666666666666666666666",
+      "binding_sha256": "dddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddd"
+    },
+    "valid": false
+  },
+  {
+    "name": "peer-work-clock-missing-request",
+    "type": "peer-work-clock",
+    "value": {
+      "method": "peer.work_clock",
+      "correlation_id": "55555555555555555555555555555555",
+      "sender": "hub:bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+      "receiver": "hub:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+      "coglet": "coglet:cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc",
+      "binding_sha256": "dddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddd"
+    },
+    "valid": false
+  },
+  {
+    "name": "peer-work-clock-missing-binding_sha256",
+    "type": "peer-work-clock",
+    "value": {
+      "method": "peer.work_clock",
+      "correlation_id": "55555555555555555555555555555555",
+      "sender": "hub:bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+      "receiver": "hub:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+      "coglet": "coglet:cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc",
+      "request": "66666666666666666666666666666666"
+    },
+    "valid": false
+  },
+  {
+    "name": "peer-work-clock-sample",
+    "type": "peer-work-clock-sample",
+    "value": {
+      "method": "peer.work_clock_sample",
+      "correlation_id": "55555555555555555555555555555555",
+      "sender": "hub:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+      "receiver": "hub:bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+      "coglet": "coglet:cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc",
+      "anchor": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+      "instance": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+      "logical_us": 378159776747,
+      "continuous_us": 105118250710,
+      "request": "66666666666666666666666666666666",
+      "binding_sha256": "dddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddd"
+    },
+    "valid": true,
+    "cbor_hex": "ab66616e63686f7278406161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616166636f676c65747847636f676c65743a63636363636363636363636363636363636363636363636363636363636363636363636363636363636363636363636363636363636363636363636363636363666d6574686f6476706565722e776f726b5f636c6f636b5f73616d706c656673656e64657278446875623a6161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616167726571756573747820363636363636363636363636363636363636363636363636363636363636363668696e7374616e636578406262626262626262626262626262626262626262626262626262626262626262626262626262626262626262626262626262626262626262626262626262626268726563656976657278446875623a626262626262626262626262626262626262626262626262626262626262626262626262626262626262626262626262626262626262626262626262626262626a6c6f676963616c5f75731b000000580c1443eb6d636f6e74696e756f75735f75731b00000018798936d66e62696e64696e675f7368613235367840646464646464646464646464646464646464646464646464646464646464646464646464646464646464646464646464646464646464646464646464646464646e636f7272656c6174696f6e5f696478203535353535353535353535353535353535353535353535353535353535353535"
+  },
+  {
+    "name": "peer-work-clock-sample-unknown",
+    "type": "peer-work-clock-sample",
+    "value": {
+      "method": "peer.work_clock_sample",
+      "correlation_id": "55555555555555555555555555555555",
+      "sender": "hub:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+      "receiver": "hub:bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+      "coglet": "coglet:cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc",
+      "anchor": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+      "instance": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+      "logical_us": 378159776747,
+      "continuous_us": 105118250710,
+      "request": "66666666666666666666666666666666",
+      "binding_sha256": "dddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddd",
+      "unknown": 0
+    },
+    "valid": false
+  },
+  {
+    "name": "peer-work-clock-sample-missing-method",
+    "type": "peer-work-clock-sample",
+    "value": {
+      "correlation_id": "55555555555555555555555555555555",
+      "sender": "hub:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+      "receiver": "hub:bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+      "coglet": "coglet:cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc",
+      "anchor": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+      "instance": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+      "logical_us": 378159776747,
+      "continuous_us": 105118250710,
+      "request": "66666666666666666666666666666666",
+      "binding_sha256": "dddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddd"
+    },
+    "valid": false
+  },
+  {
+    "name": "peer-work-clock-sample-missing-correlation_id",
+    "type": "peer-work-clock-sample",
+    "value": {
+      "method": "peer.work_clock_sample",
+      "sender": "hub:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+      "receiver": "hub:bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+      "coglet": "coglet:cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc",
+      "anchor": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+      "instance": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+      "logical_us": 378159776747,
+      "continuous_us": 105118250710,
+      "request": "66666666666666666666666666666666",
+      "binding_sha256": "dddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddd"
+    },
+    "valid": false
+  },
+  {
+    "name": "peer-work-clock-sample-missing-sender",
+    "type": "peer-work-clock-sample",
+    "value": {
+      "method": "peer.work_clock_sample",
+      "correlation_id": "55555555555555555555555555555555",
+      "receiver": "hub:bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+      "coglet": "coglet:cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc",
+      "anchor": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+      "instance": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+      "logical_us": 378159776747,
+      "continuous_us": 105118250710,
+      "request": "66666666666666666666666666666666",
+      "binding_sha256": "dddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddd"
+    },
+    "valid": false
+  },
+  {
+    "name": "peer-work-clock-sample-missing-receiver",
+    "type": "peer-work-clock-sample",
+    "value": {
+      "method": "peer.work_clock_sample",
+      "correlation_id": "55555555555555555555555555555555",
+      "sender": "hub:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+      "coglet": "coglet:cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc",
+      "anchor": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+      "instance": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+      "logical_us": 378159776747,
+      "continuous_us": 105118250710,
+      "request": "66666666666666666666666666666666",
+      "binding_sha256": "dddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddd"
+    },
+    "valid": false
+  },
+  {
+    "name": "peer-work-clock-sample-missing-coglet",
+    "type": "peer-work-clock-sample",
+    "value": {
+      "method": "peer.work_clock_sample",
+      "correlation_id": "55555555555555555555555555555555",
+      "sender": "hub:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+      "receiver": "hub:bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+      "anchor": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+      "instance": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+      "logical_us": 378159776747,
+      "continuous_us": 105118250710,
+      "request": "66666666666666666666666666666666",
+      "binding_sha256": "dddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddd"
+    },
+    "valid": false
+  },
+  {
+    "name": "peer-work-clock-sample-missing-anchor",
+    "type": "peer-work-clock-sample",
+    "value": {
+      "method": "peer.work_clock_sample",
+      "correlation_id": "55555555555555555555555555555555",
+      "sender": "hub:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+      "receiver": "hub:bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+      "coglet": "coglet:cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc",
+      "instance": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+      "logical_us": 378159776747,
+      "continuous_us": 105118250710,
+      "request": "66666666666666666666666666666666",
+      "binding_sha256": "dddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddd"
+    },
+    "valid": false
+  },
+  {
+    "name": "peer-work-clock-sample-missing-instance",
+    "type": "peer-work-clock-sample",
+    "value": {
+      "method": "peer.work_clock_sample",
+      "correlation_id": "55555555555555555555555555555555",
+      "sender": "hub:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+      "receiver": "hub:bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+      "coglet": "coglet:cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc",
+      "anchor": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+      "logical_us": 378159776747,
+      "continuous_us": 105118250710,
+      "request": "66666666666666666666666666666666",
+      "binding_sha256": "dddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddd"
+    },
+    "valid": false
+  },
+  {
+    "name": "peer-work-clock-sample-missing-logical_us",
+    "type": "peer-work-clock-sample",
+    "value": {
+      "method": "peer.work_clock_sample",
+      "correlation_id": "55555555555555555555555555555555",
+      "sender": "hub:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+      "receiver": "hub:bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+      "coglet": "coglet:cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc",
+      "anchor": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+      "instance": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+      "continuous_us": 105118250710,
+      "request": "66666666666666666666666666666666",
+      "binding_sha256": "dddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddd"
+    },
+    "valid": false
+  },
+  {
+    "name": "peer-work-clock-sample-missing-continuous_us",
+    "type": "peer-work-clock-sample",
+    "value": {
+      "method": "peer.work_clock_sample",
+      "correlation_id": "55555555555555555555555555555555",
+      "sender": "hub:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+      "receiver": "hub:bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+      "coglet": "coglet:cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc",
+      "anchor": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+      "instance": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+      "logical_us": 378159776747,
+      "request": "66666666666666666666666666666666",
+      "binding_sha256": "dddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddd"
+    },
+    "valid": false
+  },
+  {
+    "name": "peer-work-clock-sample-missing-request",
+    "type": "peer-work-clock-sample",
+    "value": {
+      "method": "peer.work_clock_sample",
+      "correlation_id": "55555555555555555555555555555555",
+      "sender": "hub:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+      "receiver": "hub:bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+      "coglet": "coglet:cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc",
+      "anchor": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+      "instance": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+      "logical_us": 378159776747,
+      "continuous_us": 105118250710,
+      "binding_sha256": "dddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddd"
+    },
+    "valid": false
+  },
+  {
+    "name": "peer-work-clock-sample-missing-binding_sha256",
+    "type": "peer-work-clock-sample",
+    "value": {
+      "method": "peer.work_clock_sample",
+      "correlation_id": "55555555555555555555555555555555",
+      "sender": "hub:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+      "receiver": "hub:bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+      "coglet": "coglet:cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc",
+      "anchor": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+      "instance": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+      "logical_us": 378159776747,
+      "continuous_us": 105118250710,
+      "request": "66666666666666666666666666666666"
+    },
+    "valid": false
+  },
+  {
     "name": "private-route",
     "type": "peer-route",
     "value": {

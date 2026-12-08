@@ -132,6 +132,24 @@ impl RuntimeClockSource {
         })
     }
 
+    /// Join a surface-delivered binding to the unique original native emission,
+    /// without mistaking its translated action deadline for the WAL deadline.
+    pub fn observe_work_request_binding(
+        &self,
+        request: &str,
+        binding_sha256: &str,
+    ) -> Result<RuntimeWorkObservation> {
+        self.with_observation(|runtime, sample| {
+            let action = runtime.original_work_binding(request, binding_sha256)?;
+            runtime.original_work_action(&action, sample)?;
+            Ok(RuntimeWorkObservation {
+                action,
+                sample: sample.clone(),
+                source: self.clone(),
+            })
+        })
+    }
+
     fn with_observation<T>(
         &self,
         consume: impl FnOnce(&RuntimeService, &RuntimeClockObservation) -> Result<T>,

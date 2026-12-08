@@ -49,6 +49,15 @@ the connection. Original 0.1 route semantics and all current Authority checks
 remain unchanged. Shape acceptance alone does not establish native runtime
 custody, freshness or executor permission.
 
+## Opt-in 0.3 original Work observations
+
+The [request-bound amendment](../docs/adr/0046-router-peering-and-authority-intersection.md#amendment-original-work-observations-peering-03)
+adds `peer.work_clock` and `peer.work_clock_sample` only after BOTH directions
+select 0.3. The native owner resolves the exact immutable binding against one
+committed original emission; a generic 0.2 clock sample cannot substitute for it.
+0.3 permits the unchanged 0.2 read-only exchange, but does not grant execution,
+change route bodies or authorize a production rollout.
+
 ## Executable evidence
 
 `fixtures/peering/cases.json` has deterministic CBOR shape goldens and negatives.

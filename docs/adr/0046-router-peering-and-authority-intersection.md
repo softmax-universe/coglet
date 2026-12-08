@@ -154,6 +154,40 @@ already-assigned uncertain work. Clock-rate/age qualification and installed
 runtime control-channel custody remain obligations of that executor integration.
 No production handler opts in merely because this transport is linked.
 
+## Amendment: original Work observations (peering 0.3)
+
+Required invariant: a current clock sample alone cannot attest an old Work
+request. The original live native runtime must resolve the complete immutable
+origin/request/correlation binding against ONE actual committed emission, check
+its original <=30 second horizon and current unexpired original deadline, and
+refuse legacy, duplicate, missing, changed, retired-instance or rollback custody.
+No history is backfilled and no origin timestamp is rebased.
+
+Suggested mechanism: opt-in 0.3 adds a distinct read-only `peer.work_clock`
+exchange on the existing authenticated connection. Both directions must select
+0.3 before invoking the callback; a 0.1/0.2 peer cannot supply this evidence.
+It carries exact router identities, exchange correlation, original coglet,
+request ID and a SHA-256 binding pin. The pin is over deterministic CBOR of
+`{origin: action.coglet, request: action.args, correlation: action.correlation_id}`.
+It covers every nested field, including kind/text and original deadline, but
+not the outer action deadline which Surface legitimately translates. Native
+lookup resolves and validates the original ABI action independently; a hash
+alone is not permission. Duplicate original request IDs refuse, even when the
+immutable bindings happen to match.
+
+The native responder independently checks this exact peer's current route and
+Authority before and after sampling. The reply echoes request ID and binding
+pin in addition to the unchanged native sample fields and reversed routers.
+The client checks every echo and retains the opaque original connection token.
+Version selection remains immutable. 0.3 may use the unchanged 0.2 clock
+exchange, but a generic sample never becomes original-request evidence.
+
+This observation remains read-only metadata, not executor admission or provider
+permission. The executor must still bracket the entire exchange with its actual
+retained native clock, freeze a conservative local deadline once, and enforce it
+under current native/Store custody at every effect and disclosure edge. Neither
+wire acceptance nor source lookup alone qualifies that integrated path.
+
 ## Approval
 
 Pending independent exact-head review, required CI and merge-queue landing.

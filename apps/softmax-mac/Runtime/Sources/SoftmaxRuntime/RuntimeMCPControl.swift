@@ -72,6 +72,14 @@ struct RuntimeWorkOriginSample {
     let clock: RuntimeWorkClockMapping
 }
 
+struct RuntimeWorkBindingSample {
+    let requestID: String
+    let bindingSHA256: String
+    let anchor: String
+    let instance: String
+    let clock: RuntimeWorkClockMapping
+}
+
 public final class RuntimeMCPControl: @unchecked Sendable {
     public enum Status: Equatable { case pending, attached, off }
 
@@ -144,16 +152,29 @@ public final class RuntimeMCPControl: @unchecked Sendable {
     /// Request-bound native metadata, not execution/provider permission. Unlike
     /// startup `C`, this coexists with MCP; status bytes remain owned by poll().
     func sampleWorkOrigin(actionID: String, actionSHA256: String) throws -> RuntimeWorkOriginSample? {
+        try sampleWorkPin(id: actionID, pin: actionSHA256, command: 87).map {
+            RuntimeWorkOriginSample(actionID: $0.requestID, actionSHA256: $0.bindingSHA256,
+                anchor: $0.anchor, instance: $0.instance, clock: $0.clock)
+        }
+    }
+
+    /// Resolve the full immutable request/correlation pin without hashing a
+    /// Surface-translated outer deadline as though it were the original action.
+    func sampleWorkBinding(requestID: String, bindingSHA256: String) throws -> RuntimeWorkBindingSample? {
+        try sampleWorkPin(id: requestID, pin: bindingSHA256, command: 84)
+    }
+
+    private func sampleWorkPin(id: String, pin: String, command: UInt8) throws -> RuntimeWorkBindingSample? {
         func isHex(_ value: String, _ count: Int) -> Bool {
             value.utf8.count == count && value.utf8.allSatisfy { (48...57).contains($0) || (97...102).contains($0) }
         }
-        guard isHex(actionID, 32), isHex(actionSHA256, 64) else { throw HostFailure("Invalid original Work pin") }
+        guard isHex(id, 32), isHex(pin, 64) else { throw HostFailure("Invalid original Work pin") }
         do {
             return try lock.withLock {
                 guard fd >= 0 else { throw HostFailure("Runtime Work control unavailable") }
                 do {
                     let start = try runtimeContinuousMicros()
-                    let frame = try runtimeControlFrame(Data("W\(actionID)\(actionSHA256)".utf8), maximum: 2048)
+                    let frame = try runtimeControlFrame(Data([command]) + Data("\(id)\(pin)".utf8), maximum: 2048)
                     guard try runtimeControlWrite(fd, frame, from: 0) == frame.count else { throw HostFailure("Runtime Work request stalled") }
                     func readExact(_ size: Int) throws -> [UInt8] {
                         var bytes = [UInt8](repeating: 0, count: size)
@@ -180,9 +201,9 @@ public final class RuntimeMCPControl: @unchecked Sendable {
                         marker = try readExact(1)[0]
                     }
                     if marker == 82 { return nil } // Missing/retired/expired original, never rebind.
-                    guard marker == 87 else { throw HostFailure("Invalid runtime Work reply") }
+                    guard marker == command else { throw HostFailure("Invalid runtime Work reply") }
                     let body = try readExact(176)
-                    guard Data(body[0..<32]) == Data(actionID.utf8), Data(body[32..<96]) == Data(actionSHA256.utf8) else {
+                    guard Data(body[0..<32]) == Data(id.utf8), Data(body[32..<96]) == Data(pin.utf8) else {
                         throw HostFailure("Runtime Work reply pin mismatch")
                     }
                     func uint64(_ range: Range<Int>) -> UInt64 { body[range].reduce(0) { ($0 << 8) | UInt64($1) } }
@@ -193,7 +214,7 @@ public final class RuntimeMCPControl: @unchecked Sendable {
                     }
                     _ = try mapping.runtime(at: end)
                     func hex(_ range: Range<Int>) -> String { body[range].map { String(format: "%02x", $0) }.joined() }
-                    return RuntimeWorkOriginSample(actionID: actionID, actionSHA256: actionSHA256,
+                    return RuntimeWorkBindingSample(requestID: id, bindingSHA256: pin,
                         anchor: hex(96..<128), instance: hex(128..<160), clock: mapping)
                 } catch {
                     closeLocked()
