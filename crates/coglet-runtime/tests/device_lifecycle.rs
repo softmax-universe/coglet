@@ -18,6 +18,9 @@
 
 #[path = "support/browser_joined.rs"]
 mod browser_joined;
+#[cfg(feature = "browser-installed-router-tests")]
+#[path = "support/browser_installed_setup.rs"]
+mod installed_browser;
 #[cfg(target_os = "linux")]
 #[path = "support/browser_registration.rs"]
 mod browser_registration;
