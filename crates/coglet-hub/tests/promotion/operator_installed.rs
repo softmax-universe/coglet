@@ -345,6 +345,16 @@ async fn prepare_control(
     } else {
         source.into()
     };
+    // Qualification-only trap branch: seed7 is independently evaluated; seed13
+    // exercises genuine installed non-budget failure, never substituted bytecode.
+    let source = if joined == 22 {
+        source.replace(
+            "f32.const nan:0x12345",
+            "local.get 4 i64.const 13 i64.eq if unreachable end f32.const nan:0x12345",
+        )
+    } else {
+        source
+    };
     let source = source.as_str();
     std::fs::write(recipe.target.source_root.join("guest.wat"), source).unwrap();
     let mut manifest: serde_json::Value = serde_json::from_slice(

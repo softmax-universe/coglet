@@ -34,7 +34,7 @@ def fake_publication(p, index):
     root = p / "m3-installed"; root.mkdir()
     for name in ("operator_saga", "operator_saga.build.jsonl"):
         (root / name).write_text("synthetic parser control only")
-    for control in check.M3_SEAM_TESTS | check.M3_ROLLBACK_TESTS:
+    for control in check.M3_SEAM_TESTS | check.M3_ROLLBACK_TESTS | check.M3_REMAINING_TESTS:
         (root / f"{control}.log").write_text(report({control}))
     for world, gate in check.M3_TESTS.items():
         target = root / world; target.mkdir()
@@ -53,6 +53,10 @@ def fake_publication(p, index):
                       "evaluation": {"report": {"status": "passed"}, "scorecard": {"synthetic": True}},
                       "observation": {"key_invocations": 0 if mode in (2, 3) else 1}}
             (target / f"{name}.json").write_text(json.dumps(record))
+    for name in check.M3_EXTRA_FILES:
+        file = root / name
+        file.parent.mkdir(parents=True, exist_ok=True)
+        file.write_text(json.dumps({"synthetic": True}))
     seal(p, "x86_64")
 
 
@@ -93,6 +97,32 @@ def fake_runtime(p, publication, arch):
 
 
 class CaptureTests(unittest.TestCase):
+    def test_six_m3_gates_and_missing_execution_or_custody_refuse(self):
+        gates = set(check.M3_TESTS.values()) | check.M3_ROLLBACK_TESTS | check.M3_REMAINING_TESTS
+        self.assertEqual(gates, {
+            "gridbot_candidate_promotes_after_native_evaluation",
+            "cartpole_candidate_rejects_failed_evaluation",
+            "rollback_restores_last_known_good_with_new_generation",
+            "audit_and_receipts_survive_restart_atomically",
+            "policy_clock_and_authority_fail_closed",
+            "probation_checks_timeout_before_expiry"})
+        with tempfile.TemporaryDirectory() as d:
+            p = Path(d) / "publication"
+            fake_publication(p, 1)
+            root = p / "m3-installed"
+            check.m3_files(root)
+            for gate in check.M3_REMAINING_TESTS:
+                log = root / f"{gate}.log"
+                original = log.read_text()
+                log.write_text("test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 1 filtered out\n")
+                with self.assertRaises(AssertionError):
+                    check.m3_files(root)
+                log.write_text(original)
+            missing = root / "rollback-22/counter-equality.json"
+            missing.unlink()
+            with self.assertRaises(FileNotFoundError):
+                check.m3_files(root)
+
     def run_capture(self, root, arch="x86_64", fail=None):
         calls = []
         def runner(argv, **kwargs):

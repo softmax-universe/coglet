@@ -297,9 +297,9 @@ async fn policy_clock_and_authority_fail_closed() {
 
 #[cfg(all(target_os = "linux", feature = "r3-qualification"))]
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
-#[ignore = "native probation timeout/healthy/stale seam; not full ADR gate"]
-async fn installed_probation_timeout_and_current_completion_seam() {
-    for mode in 20..=21 {
+#[ignore = "explicit native tools; timeout, native counters and current completion"]
+async fn probation_checks_timeout_before_expiry() {
+    for mode in [20, 21, 22, 23, 24, 1] {
         exercise_lifecycle(None, false, true, None, true, mode, 0).await;
     }
 }

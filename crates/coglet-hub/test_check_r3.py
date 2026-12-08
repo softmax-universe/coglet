@@ -189,7 +189,7 @@ class OperatorInventoryTests(unittest.TestCase):
             root = Path(d)
             for name in ("operator_saga", "operator_saga.build.jsonl"):
                 (root / name).write_text("synthetic parser control only")
-            for control in check.M3_SEAM_TESTS | check.M3_ROLLBACK_TESTS:
+            for control in check.M3_SEAM_TESTS | check.M3_ROLLBACK_TESTS | check.M3_REMAINING_TESTS:
                 log = root / f"{control}.log"
                 log.write_text(f"test {control} ... ok\ntest result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 9 filtered out\n")
             for world, gate in check.M3_TESTS.items():
@@ -212,9 +212,13 @@ class OperatorInventoryTests(unittest.TestCase):
                               "evaluation": {"report": {"status": "passed"}, "scorecard": {"synthetic": True}},
                               "observation": {"key_invocations": 0 if mode in (2, 3) else 1}}
                     (p / f"{name}.json").write_text(json.dumps(record))
+            for name in check.M3_EXTRA_FILES:
+                file = root / name
+                file.parent.mkdir(parents=True, exist_ok=True)
+                file.write_text(json.dumps({"synthetic": True}))
             check.m3_files(root)
             # Every seam and real rollback selector must execute exactly once.
-            for control in check.M3_SEAM_TESTS | check.M3_ROLLBACK_TESTS:
+            for control in check.M3_SEAM_TESTS | check.M3_ROLLBACK_TESTS | check.M3_REMAINING_TESTS:
                 log = root / f"{control}.log"; original = log.read_text()
                 log.unlink()
                 with self.assertRaises(FileNotFoundError): check.m3_files(root)

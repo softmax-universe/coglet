@@ -58,6 +58,22 @@ INSTALLED_TESTS = {"installed_r3_uses_authenticated_operator_and_exact_native_ev
 M3_TESTS = {"gridbot": "gridbot_candidate_promotes_after_native_evaluation",
             "cartpole": "cartpole_candidate_rejects_failed_evaluation"}
 M3_ROLLBACK_TESTS = {"rollback_restores_last_known_good_with_new_generation"}
+M3_REMAINING_TESTS = {"audit_and_receipts_survive_restart_atomically",
+                      "policy_clock_and_authority_fail_closed",
+                      "probation_checks_timeout_before_expiry"}
+M3_POLICY_MODES = {2, 3, 4, 6, 8, 9, 12, 13, 14, 15, 16, 17, 18, 19}
+M3_EXTRA_FILES = {f"controls/mode-{mode}/{name}" for mode in M3_POLICY_MODES | {10, 11}
+                  for name in ("evaluation.cbor", "evaluated.json")}
+M3_EXTRA_FILES |= {f"policy/mode-{mode}.json" for mode in range(12, 20)}
+for mode in (10, 11):
+    M3_EXTRA_FILES |= {f"audit/mode-{mode}/{name}.json" for name in
+                      ("abort", "ignore", "receipts", "factory", "proposal")}
+M3_EXTRA_FILES |= {"audit/mode-10/applied.json", "audit/mode-10/evaluation.cbor", "audit/mode-11/cas.json"}
+for mode in range(20, 25):
+    M3_EXTRA_FILES |= {f"rollback-{mode}/{name}.json" for name in ("native-A", "native-B")}
+M3_EXTRA_FILES |= {"rollback-20/timeout.json", "rollback-21/stable.json",
+                   "rollback-21/healthy-and-stale.json", "rollback-22/counter-equality.json",
+                   "rollback-23/counter-equality.json", "rollback-24/unhealthy-at-completion.json"}
 # Component seam remains distinct from the genuine native rollback gate.
 M3_SEAM_TESTS = {"original_operator_survives_receiver_retirement"}
 RUNTIME_FILES = {"runtime.json", "records.json", "runtime.log", "r3_runtime", "r3_runtime.build.jsonl", "rustc.txt", "Cargo.lock"}
@@ -76,7 +92,7 @@ def publication_files(root):
 
 def m3_files(root):
     expected = {"operator_saga", "operator_saga.build.jsonl"}
-    for control in M3_SEAM_TESTS | M3_ROLLBACK_TESTS:
+    for control in M3_SEAM_TESTS | M3_ROLLBACK_TESTS | M3_REMAINING_TESTS:
         text = (root / f"{control}.log").read_text()
         counts = re.findall(r"(\d+) filtered out", text)
         assert len(counts) == 1
@@ -106,6 +122,12 @@ def m3_files(root):
             elif name == "final":
                 assert record["observation"]["key_invocations"] == (0 if mode in (2, 3) else 1)
             expected.add(path)
+    for name in M3_EXTRA_FILES:
+        data = (root / name).read_bytes()
+        assert data, name
+        if name.endswith(".json"):
+            assert isinstance(json.loads(data), dict), name
+    expected |= M3_EXTRA_FILES
     assert inventory(root) == expected
     return expected
 
