@@ -120,40 +120,6 @@ mutual iroh enrollment/revocation; blocked-stream epoch fencing; independent-Sto
 receipt/audit rollback; partitioned local-call positive; local-kill isolation on
 both runtimes. Qualification cannot be inferred from this spec PR.
 
-## Amendment: opt-in runtime observations (peering 0.2)
-
-This amendment adds a negotiated read-only metadata boundary; it does not alter
-0.1 route bodies, Work tuples, any hub/Surface protocol or the Wasm ABI. It is
-part of the same reviewed clock-fix PR, not production rollout authorization.
-
-An explicitly clock-capable native handler may select 0.2 only when offered.
-Legacy handlers retain 0.1. Each direction pins its first successful selection
-for the connection; retries cannot upgrade/downgrade it. Both directions MUST
-select 0.2 before `peer.clock` is legal. Enrollment still performs the original
-bilateral household/attending/key authorization and grants no operation.
-
-`peer.clock` carries exact sender/receiver, correlation and requested coglet.
-The receiving native owner authenticates the actual current connection and
-locally authorizes that peer/runtime observation before sampling its retained
-runtime source. `peer.clock_sample` returns the same correlation and coglet,
-reversed router identities, retained-anchor digest, native coordinator-open
-instance and one actual logical/continuous sample. No caller timestamp, offset,
-JSON file or desired epoch may substitute for an actual runtime observation.
-An unknown/unavailable runtime yields a bounded non-disclosing failure. All
-frames retain the existing framing, size, concurrency and reset rules.
-
-The client checks exact identities/correlation/coglet and original live
-connection after the callback. The resulting opaque native observation is a
-snapshot, NOT current remote liveness or Work permission. To use it, the native
-executor must bracket the whole exchange using its actual clock, bind the
-original request/runtime/peer epoch, conservatively project from the earlier
-endpoint, retain at most 30 seconds of local validity, and enforce independent
-current Authority/effect/provider/final-publication guards. An old observation
-cannot be renewed, remapped, restored across restart or used to reinterpret
-already-assigned uncertain work. Clock-rate/age qualification and installed
-runtime control-channel custody remain obligations of that executor integration.
-No production handler opts in merely because this transport is linked.
-
 ## Approval
 
 Pending independent exact-head review, required CI and merge-queue landing.

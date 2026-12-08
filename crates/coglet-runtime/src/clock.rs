@@ -447,10 +447,6 @@ mod tests {
     }
     include!("clock_process_tests.rs");
     include!("clock_watch_tests.rs");
-    #[cfg(feature = "device")]
-    mod peer_tests {
-        include!("clock_peer_tests.rs");
-    }
     #[test]
     fn same_boot_wal_recovery_preserves_epoch_and_elapsed_time() {
         let (dir, setup) = fixture("same-boot");

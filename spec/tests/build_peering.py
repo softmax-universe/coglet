@@ -32,16 +32,7 @@ def outputs():
            optional=('ticket', 'private'))
     record('peer-accepted', dict(method={'const': 'peer.accepted'}, correlation_id=ref('correlation-id')))
     record('peer-failure', dict(method={'const': 'peer.failure'}, correlation_id=ref('correlation-id'), error=ref('error')))
-    for reply in (False, True):
-        fields = dict(method={'const': 'peer.clock_sample' if reply else 'peer.clock'},
-                      correlation_id=ref('correlation-id'), sender=ref('hub-id'),
-                      receiver=ref('hub-id'), coglet=ref('coglet-id'))
-        if reply:
-            fields.update(anchor={'type': 'string', 'pattern': '^[0-9a-f]{64}$'},
-                          instance={'type': 'string', 'pattern': '^[0-9a-f]{64}$'},
-                          logical_us=ref('uint64'), continuous_us=ref('uint64'))
-        record('peer-clock-sample' if reply else 'peer-clock', fields)
-    defs['peering'] = {'oneOf': [local(n) for n in ('peer-enroll', 'peer-enrolled', 'peer-route', 'peer-accepted', 'peer-failure', 'peer-clock', 'peer-clock-sample')]}
+    defs['peering'] = {'oneOf': [local(n) for n in ('peer-enroll', 'peer-enrolled', 'peer-route', 'peer-accepted', 'peer-failure')]}
     schema = {'$schema': 'https://json-schema.org/draft/2020-12/schema',
               '$id': 'https://coglet.dev/spec/messages/peering.schema.json',
               '$ref': '#/$defs/peering', '$defs': defs}
@@ -59,12 +50,6 @@ def outputs():
         'peer-failure': dict(method='peer.failure', correlation_id='3'*32,
                              error=dict(code='permission_denied', message='Unavailable', retryable=False)),
     }
-    values['peer-clock'] = dict(method='peer.clock', correlation_id='5'*32,
-                                sender=hub('b'), receiver=hub('a'), coglet=coglet('c'))
-    values['peer-clock-sample'] = dict(values['peer-clock'], method='peer.clock_sample',
-                                       sender=hub('a'), receiver=hub('b'), anchor='a'*64,
-                                       instance='b'*64, logical_us=378159776747,
-                                       continuous_us=105118250710)
     cases = []
     def add(name, rule, value, valid):
         case = dict(name=name, type=rule, value=value, valid=valid)
@@ -84,11 +69,6 @@ def outputs():
     for field, bad_value in [('sender', hub('a')+'\n'), ('actor', 'not-a-key'),
                              ('deadline', -1), ('private', {}), ('ticket', None)]:
         add('route-invalid-'+field, 'peer-route', dict(private, **{field: bad_value}), False)
-    for field, invalid in [('anchor', 'A'*64), ('instance', 'b'*63),
-                           ('logical_us', -1), ('continuous_us', None),
-                           ('logical_us', True), ('continuous_us', '1')]:
-        add('clock-invalid-'+field+'-'+str(invalid), 'peer-clock-sample',
-            dict(values['peer-clock-sample'], **{field: invalid}), False)
     add('root-route', 'peering', private, True)
     add('root-unknown-method', 'peering', dict(private, method='hub.inbox'), False)
     return {'spec/messages/peering.schema.json': json.dumps(schema, indent=2)+'\n',

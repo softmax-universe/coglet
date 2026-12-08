@@ -39,16 +39,6 @@ fences. Neither reply nor common error details may leak private data. A structur
 failure is possible only when the responder safely identifies the request;
 otherwise reset without disclosure. Reset/FIN/timeout is not cancellation.
 
-## Opt-in 0.2 runtime observations
-
-The [ADR-0046 amendment](../docs/adr/0046-router-peering-and-authority-intersection.md#amendment-opt-in-runtime-observations-peering-02)
-defines `peer.clock` / `peer.clock_sample` as read-only metadata on the same
-connection, only after successful 0.2 selection in BOTH directions. Existing
-0.1 peers never invoke a clock callback. Successful selections are immutable for
-the connection. Original 0.1 route semantics and all current Authority checks
-remain unchanged. Shape acceptance alone does not establish native runtime
-custody, freshness or executor permission.
-
 ## Executable evidence
 
 `fixtures/peering/cases.json` has deterministic CBOR shape goldens and negatives.
