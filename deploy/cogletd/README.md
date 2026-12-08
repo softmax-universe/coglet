@@ -44,8 +44,14 @@ ordering fence, current authority and real runtime negotiation. Running
 can bind the configured Work socket in that same process. Do not remove a
 configured Work dependency merely because the daemon uses `--router-service`.
 
-Suggested mechanism: install [the config-aware waiter](bin/cogletd-wait-work-sock.py)
-root-owned mode 0755 at `/opt/coglet/bin/cogletd-wait-work-sock.py`, preserving the
+Suggested mechanism: after independent review and required CI, merge through the
+normal `main` merge queue before installing [the config-aware waiter](bin/cogletd-wait-work-sock.py).
+Under the deployment owner's serialization, retain rollback bytes, stage the
+reviewed merged file in `/opt/coglet/bin/` (the destination filesystem), set its
+ownership to `root:root` and mode to 0755, verify its digest, then atomically
+rename it over `/opt/coglet/bin/cogletd-wait-work-sock.py`. Never truncate/copy
+over the installed script: a concurrent startup must see complete old or new
+bytes. Preserve the
 existing `coglet-hub.service` pre-start sequence (including `90-part2.conf` where
 installed). It reads `/etc/cogletd/hub.json` as the service UID and waits at most
 15 seconds for `work_adapter.socket` owned by `work_adapter.runtime_uid`. Only
