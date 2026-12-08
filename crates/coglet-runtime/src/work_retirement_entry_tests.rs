@@ -95,7 +95,9 @@ fn original_work_barrier_checks_combined_staged_inputs_once_and_unrelated_work_r
     f.service.managed_start().unwrap();
     let change = inbox_change(&f, &"7".repeat(32));
     let mut projected = f.service.state.runtime.clone();
-    projected.apply_boundary_changes(&[change.clone()]).unwrap();
+    projected
+        .apply_boundary_changes(std::slice::from_ref(&change))
+        .unwrap();
     f.service.state.staged_boundary = Some(StagedBoundary {
         runtime: projected,
         changes: vec![change],
@@ -149,7 +151,9 @@ fn original_work_barrier_refuses_queued_or_prospective_inbox_before_engine_entry
             }
             "staged" => {
                 let mut runtime = f.service.state.runtime.clone();
-                runtime.apply_boundary_changes(&[change.clone()]).unwrap();
+                runtime
+                    .apply_boundary_changes(std::slice::from_ref(&change))
+                    .unwrap();
                 f.service.state.staged_boundary = Some(StagedBoundary {
                     runtime,
                     changes: vec![change],

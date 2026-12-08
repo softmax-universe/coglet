@@ -198,7 +198,7 @@ fn original_work_barrier_fences_queued_and_boundary_inbox_inputs() {
     assert!(
         RuntimeService::check_work_inputs(
             &f.service.state,
-            &[event.clone()],
+            std::slice::from_ref(&event),
             &json!({"boundary":[]})
         )
         .is_err()
