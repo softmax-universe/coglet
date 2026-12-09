@@ -54,6 +54,7 @@ pub use catalog::WorkCatalogBinding;
 mod memory_executor;
 mod request_correlation;
 pub(crate) mod retirement;
+mod work_admission;
 pub use adapter::{
     ActOutcome, ActionRecord, AdapterEpoch, AdapterNow, MAX_ACTION_AHEAD_US, MAX_ACTIONS,
     MAX_ENVELOPE_BYTES, MAX_EPOCHS, MAX_SEQ_RESERVE, MAX_SURFACES,

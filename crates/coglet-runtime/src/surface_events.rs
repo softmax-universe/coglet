@@ -111,6 +111,18 @@ impl RuntimeService {
         now: u64,
         join: impl FnOnce(&mut ServiceState) -> Result<()>,
     ) -> Result<Option<String>> {
+        self.record_surface_event_joined_checked(session, event, now, join, |_| Ok(()))
+    }
+    /// Trusted native admission may resample its independent custody immediately
+    /// before publication; the callback cannot mutate or reenter the coordinator.
+    pub(super) fn record_surface_event_joined_checked(
+        &mut self,
+        session: &SurfaceSession,
+        event: &Value,
+        now: u64,
+        join: impl FnOnce(&mut ServiceState) -> Result<()>,
+        check: impl FnOnce(&Self) -> Result<()>,
+    ) -> Result<Option<String>> {
         session.wire_profile().validate("event", event)?;
         Self::check_work_event(&self.state, event)?;
         let kind = event["kind"].as_str().ok_or("missing event kind")?;
@@ -257,6 +269,7 @@ impl RuntimeService {
             );
         }
         join(&mut next)?;
+        check(self)?;
         self.commit_surface_state(next)?;
         Ok(heard)
     }

@@ -113,6 +113,19 @@ pub(crate) use browser_grant_tests::session as browser_test_session;
 #[cfg(test)]
 type TestPumpHook = Box<dyn FnMut(&SurfaceSession, u64) + Send>;
 
+#[cfg(all(test, feature = "device"))]
+pub(crate) fn work_admission_test_session(source: &str, target: &str) -> SurfaceSession {
+    let mut session = browser_grant_tests::session(
+        source,
+        target,
+        include_bytes!("../../../spec/catalogs/intent.catalog.v1.json"),
+        "7deaacd8a9e63758a25a1a4c8ff47ec994ea104b826d734bd4419e9c12bbe346",
+        &[("intent.assign", "event")],
+    );
+    session.grants.get_mut(target).unwrap()["expires"] = json!(u64::MAX);
+    session
+}
+
 pub struct SurfaceSession {
     #[cfg(feature = "native-engine")]
     execution_live: std::sync::Arc<std::sync::atomic::AtomicBool>,
