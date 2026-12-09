@@ -18,6 +18,8 @@ import re
 ROOT = Path(__file__).resolve().parents[3]
 sys.path.insert(0, str(ROOT / "conformance"))
 from wire import encode  # release-pinned deterministic CBOR profile
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+from compiled_source import snapshot
 
 COGLET = "coglet:" + "a" * 64
 SURFACE = "surface:" + "b" * 64
@@ -145,7 +147,7 @@ def prepare_face_work(path, *, coglet, surface, grants):
 
 
 def install(output, wal, trap=False, realtime_route=None, *, work_config=None, work_grants=(), coglet=None, surface=None,
-            browser_config=None, browser_grants=()):
+            browser_config=None, browser_grants=(), managed_preparation=False):
     if realtime_route not in (None, "openai_realtime", "gemini_live"):
         raise ValueError("unsupported realtime route")
     if trap and realtime_route:
@@ -184,6 +186,9 @@ def install(output, wal, trap=False, realtime_route=None, *, work_config=None, w
         command += ["--features", "trap-injection"]
     command += ["--", "-C", "link-arg=--max-memory=16777216"]
     env = dict(os.environ, CARGO_TARGET_DIR=str(target))
+    source_tree = None
+    if managed_preparation:
+        source_tree = snapshot(ROOT)
     run(command, env=env)
     artifact = "coglet_browser_work.wasm" if browser else ("coglet_speech_echo.wasm" if trap else "coglet_face.wasm")
     raw = (target / "wasm32-wasip1/release" / artifact).read_bytes()
@@ -208,6 +213,10 @@ def install(output, wal, trap=False, realtime_route=None, *, work_config=None, w
         "policy_sha256": digest((ROOT / "docs/adr/0003-determinism-rules.md").read_bytes()),
         "transform_sha256": digest((ROOT / "spikes/cross-engine-hash/host-wasmtime/src/nancanon.rs").read_bytes()),
     }
+    if managed_preparation:
+        if snapshot(ROOT) != source_tree:
+            raise ValueError("source changed during managed compilation")
+        provenance = {k: provenance[k] for k in ("original_sha256", "rewritten_sha256", "recipe_sha256", "policy_sha256", "transform_sha256")} | {"version": "2.0", "source_tree": source_tree}
     budgets = {"compute": 100_000_000, "compute_mode": COMPUTE_MODE, "memory_pages": 256,
                "wall_time_us": 5_000_000, "max_events": 16, "host_bytes": 1_000_000}
     manifest_value = {"version": "1.0", "id": installed_coglet, "subscriptions": ["speech.end"],
@@ -286,10 +295,11 @@ def main():
     parser.add_argument("--surface-id", help="Exact authenticated speech surface (required with --work-config)")
     parser.add_argument("--browser-config", type=Path, help="Explicit independent browser-work consumer config; no execution activation")
     parser.add_argument("--browser-grant", action="append", default=[], choices=sorted(BROWSER_GRANTS))
+    parser.add_argument("--managed-preparation", action="store_true", help="Emit actual version-2 build provenance for signed managed installation; grants nothing")
     args = parser.parse_args()
     install(args.output_dir, args.wal, args.trap_injection, args.realtime_route,
             work_config=args.work_config, work_grants=args.work_grant, coglet=args.coglet_id, surface=args.surface_id,
-            browser_config=args.browser_config, browser_grants=args.browser_grant)
+            browser_config=args.browser_config, browser_grants=args.browser_grant, managed_preparation=args.managed_preparation)
 
 
 if __name__ == "__main__":
