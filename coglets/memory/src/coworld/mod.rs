@@ -1,6 +1,7 @@
 //! Bounded, deterministic data only. Scope/capability/evidence labels grant no authority.
 pub mod cache;
 pub mod guest;
+pub mod safety;
 pub mod skill;
 pub mod world;
 
@@ -45,12 +46,21 @@ pub struct Memory {
     revision: u64,
     world: World,
     skills: Vec<Skill>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    set_aside: Vec<safety::SetAside>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    agent_blocks: Vec<safety::Attribution>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    receipt_id: Option<String>,
 }
 #[derive(Clone, Debug, Serialize, Deserialize)]
 #[serde(tag = "kind", rename_all = "snake_case", deny_unknown_fields)]
 pub enum Write {
     World { diff: WorldDiff },
     Skill { skill: Skill },
+    VerifiedWorld { diff: WorldDiff, receipt_id: String },
+    SetAside { entry: safety::SetAside },
+    AgentBlock { entry: safety::AgentBlock },
 }
 impl Memory {
     pub fn new(coworld: String) -> Result<Self> {
@@ -61,6 +71,9 @@ impl Memory {
             revision: 0,
             world: World::default(),
             skills: Vec::new(),
+            set_aside: Vec::new(),
+            agent_blocks: Vec::new(),
+            receipt_id: None,
         })
     }
     pub fn coworld(&self) -> &str {
@@ -75,6 +88,18 @@ impl Memory {
     pub fn skill(&self, id: &str) -> Option<&Skill> {
         self.skills.iter().find(|s| s.id == id)
     }
+    pub fn set_aside(&self) -> &[safety::SetAside] {
+        &self.set_aside
+    }
+    /// Admitted local host forwards this projection with its pinned memory identity.
+    pub fn safety_snapshot(&self) -> serde_json::Value {
+        serde_json::json!({"coworld":self.coworld,"revision":self.revision,"world":self.world,"set_aside":self.set_aside,"receipt_id":self.receipt_id})
+    }
+    /// Full bounded resnapshot, not an unbounded history. Reset tells overlays to
+    /// discard old positions, including entries evicted by the retention bound.
+    pub fn agent_blocks(&self) -> serde_json::Value {
+        serde_json::json!({"channel":"softmax:agent_blocks","coworld":self.coworld,"revision":self.revision,"reset":true,"entries":self.agent_blocks})
+    }
     /// CAS and validate the complete result before publishing any changes.
     pub fn write(&mut self, coworld: &str, expected_revision: u64, write: Write) -> Result<()> {
         if coworld != self.coworld {
@@ -86,7 +111,52 @@ impl Memory {
         bounded(&write, 64 * 1024)?;
         let mut next = self.clone();
         match write {
-            Write::World { diff } => next.world.apply(diff)?,
+            Write::World { diff } => {
+                next.world.apply(diff)?;
+                next.receipt_id = None;
+            }
+            Write::VerifiedWorld { diff, receipt_id } => {
+                require(
+                    receipt_id.len() == 32
+                        && receipt_id
+                            .bytes()
+                            .all(|b| b.is_ascii_digit() || (b'a'..=b'f').contains(&b)),
+                )?;
+                next.world.apply(diff)?;
+                next.receipt_id = Some(receipt_id);
+            }
+            Write::SetAside { entry } => {
+                entry.validate()?;
+                if let Some(old) = next
+                    .set_aside
+                    .iter_mut()
+                    .find(|s| s.skill_id == entry.skill_id && s.version == entry.version)
+                {
+                    *old = entry;
+                } else {
+                    require(next.set_aside.len() < MAX_SKILLS)?;
+                    next.set_aside.push(entry);
+                }
+            }
+            Write::AgentBlock { entry } => {
+                entry.validate()?;
+                require(
+                    next.receipt_id.as_deref() == Some(&entry.receipt_id)
+                        && next
+                            .world
+                            .voxels
+                            .iter()
+                            .any(|v| v.at == entry.at && v.block == entry.block),
+                )?;
+                next.agent_blocks.retain(|a| a.entry.at != entry.at);
+                if next.agent_blocks.len() == safety::MAX_AGENT_BLOCKS {
+                    next.agent_blocks.remove(0);
+                }
+                next.agent_blocks.push(safety::Attribution {
+                    revision: self.revision.checked_add(1).ok_or(Error::Limit)?,
+                    entry,
+                });
+            }
             Write::Skill { skill } => {
                 skill.validate(&self.coworld)?;
                 if let Some(old) = next.skills.iter_mut().find(|s| s.id == skill.id) {
@@ -97,6 +167,13 @@ impl Memory {
                 next.skills.sort_by(|a, b| a.id.cmp(&b.id));
             }
         }
+        // Any authoritative removal/replacement invalidates stale overlay ownership.
+        next.agent_blocks.retain(|a| {
+            next.world
+                .voxels
+                .iter()
+                .any(|v| v.at == a.entry.at && v.block == a.entry.block)
+        });
         next.revision = next.revision.checked_add(1).ok_or(Error::Limit)?;
         next.validate()?;
         *self = next;
@@ -106,6 +183,16 @@ impl Memory {
         require(self.version == 1 && self.skills.len() <= MAX_SKILLS)?;
         label(&self.coworld)?;
         self.world.validate()?;
+        require(
+            self.set_aside.len() <= MAX_SKILLS
+                && self.agent_blocks.len() <= safety::MAX_AGENT_BLOCKS,
+        )?;
+        for entry in &self.set_aside {
+            entry.validate()?;
+        }
+        for entry in &self.agent_blocks {
+            entry.entry.validate()?;
+        }
         require(self.skills.windows(2).all(|s| s[0].id < s[1].id))?;
         for s in &self.skills {
             s.validate(&self.coworld)?;
@@ -150,7 +237,9 @@ impl Memory {
             .skills
             .iter()
             .filter_map(|s| {
-                if !s.requires.iter().all(|c| capabilities.contains(c)) {
+                if self.set_aside.iter().any(|entry| entry.skill_id == s.id)
+                    || !s.requires.iter().all(|c| capabilities.contains(c))
+                {
                     return None;
                 }
                 let text = skill::terms(&format!("{} {}", s.id, s.description));

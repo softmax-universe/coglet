@@ -31,6 +31,9 @@ impl Host for Sim {
         }))
     }
     fn call(&mut self, op: Operation, b: &[u8]) -> i32 {
+        if op == Operation::Timer {
+            return 0;
+        }
         assert_eq!(op, Operation::Emit, "no model/body host calls");
         if self.deny {
             return 2;

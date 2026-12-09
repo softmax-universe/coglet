@@ -13,6 +13,8 @@ use coglet_types::Value as Cbor;
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 use std::collections::BTreeMap;
+#[path = "safety.rs"]
+pub mod safety;
 type Result<T> = std::result::Result<T, HostError>;
 pub const STATE_PATH: &str = "/data/live-routing.json";
 pub const MAX_SKILLS: usize = 32;
@@ -63,6 +65,8 @@ struct Flight {
     expected: ExpectedResult,
     before: Value,
     identity: String,
+    #[serde(default)]
+    check: Option<safety::Check>,
 }
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -84,6 +88,8 @@ pub struct State {
     world: Value,
     last_attempt: Option<String>,
     forbidden: Vec<String>,
+    #[serde(default)]
+    safety: safety::State,
 }
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
@@ -116,10 +122,12 @@ impl Router {
             return Err(ResourceExhausted);
         }
         let s: State = serde_json::from_slice(&bytes).map_err(|_| InvalidArgument)?;
-        if s.seen.len() > 5
+        if s.seen.len() > 6
             || s.surprises.len() > 64
             || s.requested.len() > 64
             || s.forbidden.len() > 64
+            || s.safety.surprises.len() > 128
+            || s.safety.denied.len() > 128
         {
             return Err(ResourceExhausted);
         }
@@ -130,6 +138,19 @@ impl Router {
             return Err(ResourceExhausted);
         }
         let mut s = self.load(ctx)?;
+        s.safety.configure(ctx.read_file(safety::CONFIG)?)?;
+        if let Some(c) = &s.safety.config
+            && [
+                &self.0.coglet,
+                &self.0.user,
+                &self.0.world,
+                &self.0.slow,
+                &self.0.body,
+            ]
+            .contains(&&c.memory)
+        {
+            return Err(InvalidArgument);
+        }
         let inbox = self.inbox(ctx, &s, events)?;
         for e in events {
             if e.kind == "runtime.inbox" {
@@ -218,11 +239,14 @@ impl Router {
         inbox: bool,
     ) -> Result<()> {
         let authority = match e.kind.as_str() {
+            "memory.snapshot" => match &s.safety.config {
+                Some(c) => &c.memory,
+                None => return Ok(()),
+            },
             "user.request" => &self.0.user,
             "world.observation" | "world.surprise" => &self.0.world,
-            "slow.start" | "slow.step" | "slow.resume" | "slow.release" | "slow.cancel" => {
-                &self.0.slow
-            }
+            "slow.start" | "slow.step" | "slow.resume" | "slow.release" | "slow.cancel"
+            | "slow.set_aside" => &self.0.slow,
             "body.paused" => &self.0.body,
             "action.outcome" if inbox && e.source == self.0.body => &self.0.body,
             "action.outcome" | "runtime.action_rejected" if inbox && e.source == self.0.coglet => {
@@ -344,7 +368,41 @@ impl Router {
         if s.flight.is_some() {
             return Err(Conflict);
         }
-        let identity = hash(&json!({"op":skill.capability,"args":skill.args,"state":s.world}))?;
+        if !s.safety.allowed(&skill.trigger) {
+            if let Some(entry) = s.safety.banned(&skill.trigger).cloned()
+                && entry.rollback_version.is_some()
+            {
+                self.notify(
+                    ctx,
+                    e,
+                    "optimizer.rollback",
+                    json!({"skill":entry,"manage_port":true}),
+                )?;
+            }
+            if step.is_some() {
+                self.not_entered(ctx, e, false)?;
+            }
+            if s.mode == Mode::Pausing {
+                self.preempt(ctx, s, e)?;
+            }
+            return self.slow(ctx, s, e, "skill_set_aside_or_memory_unavailable");
+        }
+        if step.is_some()
+            && let Some(binding) = s
+                .safety
+                .config
+                .as_ref()
+                .and_then(|c| c.skills.get(&skill.trigger))
+            && payload(e)?["version"].as_u64() != Some(binding.version)
+        {
+            self.not_entered(ctx, e, false)?;
+            return self.slow(ctx, s, e, "skill_version_mismatch");
+        }
+        let state = s.safety.snapshot.as_ref().map_or_else(
+            || s.world.clone(),
+            |snapshot| json!({"body":s.world,"memory":snapshot.world}),
+        );
+        let identity = hash(&json!({"op":skill.capability,"args":skill.args,"state":state}))?;
         if s.forbidden.len() >= 64 || s.forbidden.contains(&identity) {
             if s.mode == Mode::Pausing {
                 self.preempt(ctx, s, e)?;
@@ -358,7 +416,7 @@ impl Router {
         args.insert("lease".into(), Cbor::Integer(s.lease.into()));
         args.insert(
             "expected_delta".into(),
-            to_cbor(serde_json::to_value(&skill.expected).map_err(|_| InvalidArgument)?)?,
+            to_cbor(json!({"receipt":skill.expected,"world":s.safety.check(&skill.trigger)}))?,
         );
         let id = self.emit(ctx, e, &skill.capability, args)?;
         s.last_attempt = Some(identity.clone());
@@ -370,6 +428,7 @@ impl Router {
             expected: skill.expected.clone(),
             before: s.world.clone(),
             identity,
+            check: s.safety.check(&skill.trigger),
         });
         if step.is_none() {
             s.mode = Mode::Reflex;
@@ -450,6 +509,27 @@ impl Router {
     }
     fn route<H: Host>(&self, ctx: &mut Context<'_, H>, s: &mut State, e: &Event) -> Result<()> {
         let p = payload(e)?;
+        if e.kind == "memory.snapshot" {
+            let snapshot = serde_json::from_value(p).map_err(|_| InvalidArgument)?;
+            s.safety.install(snapshot)?;
+            return Ok(());
+        }
+        if e.kind == "slow.set_aside" {
+            if s.safety.config.is_none() {
+                return Ok(());
+            }
+            let skill = text(&p, "skill")?;
+            let version = p["version"]
+                .as_u64()
+                .filter(|v| *v > 0)
+                .ok_or(InvalidArgument)?;
+            if skill.is_empty() || skill.len() > 128 || skill.chars().any(char::is_control) {
+                return Err(InvalidArgument);
+            }
+            s.safety.deny_version(skill, version)?;
+            self.notify(ctx,e,"memory.write",json!({"method":"memory.write","coworld":s.safety.config.as_ref().map(|c|&c.coworld),"expected_revision":s.safety.snapshot.as_ref().map(|s|s.revision),"write":{"kind":"set_aside","entry":{"skill_id":skill,"version":version,"reason":"not_serving_goal","set_aside_at":ctx.logical_time,"rollback_version":null}}}))?;
+            return Ok(());
+        }
         if e.kind == "world.observation" && p["state"].is_object() {
             s.world = p["state"].clone();
         }
@@ -669,13 +749,31 @@ impl Router {
                 let success = p["status"] == "succeeded"
                     && !s.forbidden.contains(&f.identity)
                     && p["result"]["state"].is_object()
-                    && f.expected.verify(&f.before, &p["result"]["state"]);
+                    && f.expected.verify(&f.before, &p["result"]["state"])
+                    && f.check.as_ref().is_none_or(|check| {
+                        s.safety.verify(check, &f.id, &p["result"]["evidence"])
+                    });
                 s.last_attempt = None;
                 if success {
                     s.world = p["result"]["state"].clone();
                 } else {
-                    Self::forbid(s, f.identity);
+                    Self::forbid(s, f.identity.clone());
                     self.slow(ctx, s, e, "tactical_recovery")?;
+                    self.notify(ctx, e, "surprise.record", json!({"identity":f.identity,"expected":f.check,"receipt":p,"state_hash":hash(&s.world)?}))?;
+                    if let Some(check) = &f.check {
+                        let key = format!("{}:{}", check.skill, check.version);
+                        if s.safety.surprises.len() >= 128 && !s.safety.surprises.contains_key(&key)
+                        {
+                            return Err(ResourceExhausted);
+                        }
+                        let count = s.safety.surprises.entry(key.clone()).or_default();
+                        *count = count.saturating_add(1);
+                        if *count >= SURPRISE_LIMIT {
+                            s.safety.deny_version(&check.skill, check.version)?;
+                            self.notify(ctx,e,"memory.write",json!({"method":"memory.write","coworld":s.safety.config.as_ref().map(|c|&c.coworld),"expected_revision":s.safety.snapshot.as_ref().map(|s|s.revision),"write":{"kind":"set_aside","entry":{"skill_id":check.skill,"version":check.version,"reason":"repeated_expected_delta_surprise","set_aside_at":ctx.logical_time,"rollback_version":null}}}))?;
+                            self.feature(ctx, s, e, key, Failure::PolicySurprise, &check.skill)?;
+                        }
+                    }
                 }
                 if let Some(step) = f.step {
                     if let Some(cursor) = &mut s.cursor {

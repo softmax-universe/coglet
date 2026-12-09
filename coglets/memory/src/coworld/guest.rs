@@ -36,6 +36,8 @@ pub enum Command {
 #[derive(Serialize, Deserialize)]
 #[serde(tag = "kind", rename_all = "snake_case", deny_unknown_fields)]
 pub enum Query {
+    Safety,
+    AgentBlocks,
     Voxel {
         at: Point,
     },
@@ -114,7 +116,9 @@ pub fn wake<H: Host>(ctx: &mut Context<'_, H>, events: &[Event]) -> Result<(), H
             .ok_or(HostError::InvalidArgument)?;
         let row_bytes = lines.get(position).ok_or(HostError::InvalidArgument)?;
         let row: Value = read(row_bytes, 65536)?;
-        let wire = coglet_types::Value::serialized(&row).map_err(invalid)?;
+        // Decode JSON directly: arbitrary_precision's private Number serializer
+        // is not a CBOR integer when workspace features are unified.
+        let wire: coglet_types::Value = serde_json::from_slice(row_bytes).map_err(invalid)?;
         coglet_types::validate("abi::inbox-message", &wire).map_err(invalid)?;
         let inner: Event = serde_json::from_value(row["event"].clone()).map_err(invalid)?;
         if serde_json::to_vec(&row).map_err(invalid)? != *row_bytes
@@ -154,6 +158,8 @@ pub fn wake<H: Host>(ctx: &mut Context<'_, H>, events: &[Event]) -> Result<(), H
                         return Err(HostError::InvalidArgument);
                     }
                     match query {
+                        Query::Safety => state.memory.safety_snapshot(),
+                        Query::AgentBlocks => state.memory.agent_blocks(),
                         Query::Voxel { at } => json!(state.memory.world().occupancy(at)),
                         Query::World {
                             revision,

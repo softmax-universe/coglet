@@ -131,3 +131,38 @@ Every compiled-guest scenario is replayed twice on each engine; all state-file
 bytes, SHA-256 file-map hashes and effect bytes must match across re-execution and
 engines. This verifies actual guest execution at the shared `Engine` seam, not WAL
 crash recovery or live network authority provisioning.
+
+## FSF-5 local safety projection
+
+Required invariant: world-mutating installed skills declare receipt postconditions
+and a world-memory ExpectedDelta; a surprise never authorizes an identical
+`(op,args,state_hash)` retry. The local state hash excludes lease, revision and
+prediction labels. Configured dispatch refuses missing memory, missing bindings,
+stale skill versions and live set-aside entries. No remote query is performed.
+
+Suggested mechanism: provision `/code/live-safety.json` with `memory` (distinct
+authenticated source), `coworld`, and `skills` keyed by installed trigger. Each
+binding contains `version` and `delta: {world: ExpectedResult, evidence: {placed: 1}}`.
+The legacy reference body bindings remain receipt-only when this configuration
+is absent; they are not a deployment of world-memory verification. Removing or
+changing a pinned safety configuration fails closed.
+
+An admitted local memory host forwards `Memory::safety_snapshot()` as
+`memory.snapshot`. Commit `VerifiedWorld` from an authenticated action receipt,
+then deliver its snapshot before the terminal outcome; verification requires a
+newer revision, the exact receipt ID, the declared world predicate and receipt
+evidence. Missing/stale evidence is a surprise, not permission to advance.
+Three structural surprises locally deny the skill and emit a CAS `memory.write`
+plus `feature.request`. A lost/conflicting write cannot clear that local deny.
+A `slow.set_aside` from the pinned Slow Loop uses the same path.
+
+Registry rollback metadata emits `optimizer.rollback`; only the authorized
+Optimizer host consumes it using `routing::safety::rollback` and its ManagePort.
+The port must select retained, admitted known-good artifacts and use the existing
+`manage.patch` admission/grant boundary, never rebuild or install memory data.
+A changed installed version refuses rollback; repeated delivery after successful
+rollback does not patch twice. Failed rollback leaves dispatch sidelined.
+
+Offline acceptance: `cargo test --locked -p coglet-fast-loop-reference --test fsf_safety_controls`.
+This exercises public wakes, coworld persistence and the manage-port driver; it
+is not a claim of a product adapter or real-world deployment.
