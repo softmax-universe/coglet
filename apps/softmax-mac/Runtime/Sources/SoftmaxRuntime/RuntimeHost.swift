@@ -1383,11 +1383,11 @@ private final class HelperExitRelay: @unchecked Sendable {
             installedBrowserMode = true
             let mailbox = try await executor.prepareInstalledBrowser(configURL: configURL, browserDirectory: browserDirectory,
                 bootstrap: bootstrap, generation: expected)
-            guard !isTerminating, generation == expected else { throw HostFailure("Browser startup superseded") }
+            guard !isTerminating, installedBrowserMode, generation == expected else { throw HostFailure("Browser startup superseded") }
             browserMailbox = mailbox
             try attach(mailbox)
             let installed = try await executor.finishInstalledBrowser(browserDirectory: browserDirectory, generation: expected)
-            guard !isTerminating, generation == expected else { throw HostFailure("Browser startup superseded") }
+            guard !isTerminating, installedBrowserMode, generation == expected else { throw HostFailure("Browser startup superseded") }
             coglets = installed; state = .running; errorMessage = nil; faultHalted = false
             polling = Task { [weak self] in
                 while !Task.isCancelled {
@@ -1399,6 +1399,12 @@ private final class HelperExitRelay: @unchecked Sendable {
             detachAppSurface(); try? await executor.stop()
             if !isTerminating, generation == expected { fail(HostFailure("Installed browser startup refused")) }
         }
+    }
+    /// Native selection Stop must fence even while startup is suspended on the executor.
+    /// Reuse the same custody lock as child creation; a late spawn is refused.
+    public func fenceInstalledBrowser() {
+        guard installedBrowserMode else { return }
+        detachAppSurface(); cancelOutput(); polling?.cancel(); polling = nil
     }
     /// Original installed media/administrator APIs are native-only and pinned to
     /// the exact running generation. Neither polling nor setup makes a decision.

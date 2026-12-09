@@ -87,7 +87,7 @@ import SoftmaxRuntime
     }
 }
 
-private extension SpeechSessionEvent {
+extension SpeechSessionEvent {
     var runtimePayload: CBORValue {
         func n(_ value: Int) -> CBORValue { .unsigned(UInt64(max(0, value))) }
         switch self {
