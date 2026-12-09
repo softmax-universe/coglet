@@ -146,20 +146,20 @@ final class InstalledBrowserSurfaceStreamTests: XCTestCase {
         for reason in ["expiry", "eof", "close"] {
             let f = try InstalledStreamFixture()
             let mailbox = f.mailbox
-            var fenced = false
-            try f.construct(fence: {
-                if !fenced { XCTAssertFalse(mailbox.isControlClosed, "original owner fence must precede mailbox teardown") }
-                fenced = true
-            })
+            let fenced = InstalledWakeCount()
+            try f.construct(fence: { fenced.wake() })
             try f.negotiate()
+            mailbox.setHandlers(.init(wake: {}, fence: { _ in
+                XCTAssertGreaterThan(fenced.value, 0, "original owner fence must precede native mailbox teardown")
+            }))
             switch reason {
             case "expiry": f.clock.set(2_000_000)
             case "eof": _ = shutdown(f.peer, SHUT_RDWR)
             default: f.stream?.close()
             }
             if reason != "close" { XCTAssertThrowsError(try f.stream?.pump()) }
-            XCTAssertTrue(fenced)
-            XCTAssertTrue(mailbox.isControlClosed)
+            XCTAssertGreaterThan(fenced.value, 0)
+            XCTAssertThrowsError(try mailbox.admit(owner: f.owner, operation: "browser.open"))
         }
     }
     func testStopOpenTurnDuringAdmissionSaveCannotDispatchAsSuccessor() throws {
