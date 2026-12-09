@@ -19,7 +19,7 @@ remain unchanged. Local executable servers stay empty/disabled.
 
 The hub gateway restricts the selected Composio account and tools, binds every
 call's calendar_id to the dedicated Coglet Acceptance calendar, and additionally
-requires an empty attendees list, send_updates=false, create_meeting_room=false,
+requires an empty attendees list, send_updates="none", create_meeting_room=false,
 and exclude_organizer=true on CREATE_EVENT. Other calendars and missing pinned
 arguments fail before vendor dispatch. Never use the source deployment as proof
 that the hub or a native account is connected.

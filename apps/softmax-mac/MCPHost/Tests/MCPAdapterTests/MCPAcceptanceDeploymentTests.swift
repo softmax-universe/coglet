@@ -6,6 +6,29 @@ import XCTest
 /// These pins use the production Darwin Foundation canonical bytes, not a
 /// Python JSON digest or the portable Foundation implementation's spelling.
 final class MCPAcceptanceDeploymentTests: MCPHostTestCase {
+    func testNoNotificationWritePlanMustUseLiveSchemaStringNotBoolean() throws {
+        let root = URL(fileURLWithPath: #filePath).deletingLastPathComponent()
+            .deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent()
+        let data = try Data(contentsOf: root.appendingPathComponent("deployments/adr0049-acceptance/mcp-deployment.v1.json"))
+        let deployment = try JSONDecoder().decode(MCPDeploymentAuthority.self, from: data)
+        let pins = try XCTUnwrap(deployment.managedServers.first).pins
+        let policy = try MCPPolicy(pins: pins, scrubber: SecretScrubber())
+        _ = try policy.refresh(server: "googlecalendar", tools: pins.map { MCPDiscoveredTool(name: $0.tool, schemaJSON: $0.schemaJSON) })
+        var args: [String: Any] = ["calendar_id": "acceptance-calendar-test", "attendees": [],
+            "send_updates": "none", "create_meeting_room": false, "exclude_organizer": true,
+            "summary": "Attended acceptance test", "start_datetime": "2026-12-10T12:00:00Z",
+            "event_duration_minutes": 5]
+        func authorize() throws {
+            let json = String(decoding: try JSONSerialization.data(withJSONObject: args), as: UTF8.self)
+            _ = try policy.authorize(operation: "mcp.write_call", server: "googlecalendar",
+                tool: "GOOGLECALENDAR_CREATE_EVENT", account: "acceptance",
+                accounts: [MCPAccount(id: "acceptance", label: "Coglet Acceptance")], argsJSON: json,
+                summary: "Create one test-calendar event without notifications", permittedOperations: ["mcp.write_call"])
+        }
+        XCTAssertNoThrow(try authorize())
+        args["send_updates"] = false
+        XCTAssertThrowsError(try authorize())
+    }
     func testReviewedAcceptanceResourceAdmittedByNativeAuthority() throws {
         let root = URL(fileURLWithPath: #filePath).deletingLastPathComponent()
             .deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent()
