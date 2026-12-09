@@ -728,6 +728,70 @@ fn interruption_survives_restart_until_matching_final_and_discards_waiting_reply
 }
 
 #[test]
+fn partial_revision_fences_stale_finals_across_wakes() {
+    let mut m = setup("ptt");
+    run(
+        &mut m,
+        1,
+        &[
+            focus(1, "castle"),
+            event(
+                SPEECH,
+                "speech.start",
+                1,
+                json!({"utterance":"a".repeat(32)}),
+            ),
+        ],
+    )
+    .unwrap();
+    run(
+        &mut m,
+        2,
+        &[event(
+            SPEECH,
+            "speech.partial",
+            2,
+            json!({"utterance":"a".repeat(32),"revision":3,"text":"still talking"}),
+        )],
+    )
+    .unwrap();
+    run(
+        &mut m,
+        3,
+        &[event(
+            SPEECH,
+            "speech.end",
+            3,
+            json!({"utterance":"a".repeat(32),"revision":2,"text":"stale"}),
+        )],
+    )
+    .unwrap();
+    let a = run(&mut m, 4, &[report(1, "castle", "needs_help", 3, 10)]).unwrap();
+    assert!(a.iter().all(|a| a.capability != "speech.speak_chunk"));
+    run(
+        &mut m,
+        5,
+        &[event(
+            SPEECH,
+            "speech.end",
+            4,
+            json!({"utterance":"a".repeat(32),"revision":4,"text":"done"}),
+        )],
+    )
+    .unwrap();
+    let a = run(
+        &mut m,
+        6,
+        &[feature(2, "bridge", "shipped", "Bridges are ready.")],
+    )
+    .unwrap();
+    assert_eq!(
+        args(last(&a, "speech.speak_chunk"))["text"],
+        "Bridges are ready."
+    );
+}
+
+#[test]
 fn configuration_is_opt_in_pinned_and_bounded() {
     let mut baseline = Memory::default();
     assert!(

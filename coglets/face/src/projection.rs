@@ -246,7 +246,7 @@ pub(crate) fn route<H: Host>(
         }
         if !matches!(
             e.kind.as_str(),
-            "speech.start" | "speech.end" | "speech.barge_in"
+            "speech.start" | "speech.partial" | "speech.end" | "speech.barge_in"
         ) || s.speech_seq.is_some_and(|seq| e.seq <= seq)
         {
             continue;
@@ -271,7 +271,9 @@ pub(crate) fn route<H: Host>(
             if let Ok(rev) = super::revision(&e.payload) {
                 if rev > s.revision {
                     s.revision = rev;
-                    s.muted = false;
+                    if e.kind == "speech.end" {
+                        s.muted = false;
+                    }
                 }
             }
         }
