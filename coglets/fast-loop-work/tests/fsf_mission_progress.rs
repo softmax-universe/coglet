@@ -157,10 +157,9 @@ fn missing_receipts_and_failed_effects_cannot_publish_progress_or_replace_state(
     let mut r = Rig::new();
     r.intent("replace", "a", tasks());
     r.control(control("acquired", "a", 1, 0));
-    let before = r.sim.files.clone();
     let missing = r.send(FAST, "slow.control", control("verified", "a", 1, 1));
-    assert!(missing.is_err());
-    assert_eq!(r.sim.files, before);
+    assert!(cap(&missing.unwrap(), "intent.report"));
+    assert_eq!(r.state().active.unwrap().status, "needs_help");
     r.sim.deny = true;
     let n = r.sim.actions.len();
     let p = json!({"request":"new","reconciliation":"replace","mission":"b","intent":"build","total":10,"unit":"blocks","phase":"placing","evidence":"placed","tasks":tasks()});
@@ -228,6 +227,18 @@ fn router() -> routing::Router {
         action_deadline_us: 1000,
     })
 }
+fn reflex_router(preserves: bool) -> routing::Router {
+    let mut router = router();
+    let mut reflex = router.0.skills[0].clone();
+    reflex.trigger = "dodge".into();
+    reflex.priority = 1;
+    reflex.preserves_cursor = preserves;
+    router.0.skills.push(reflex);
+    router
+}
+fn dodge(r: &mut Rig, router: &routing::Router) -> Vec<Value> {
+    fast(r, router, PLAN, "user.request", json!({"intent":"dodge"}))
+}
 #[test]
 fn real_fast_loop_cancellation_drains_before_replacement_acquisition() {
     let mut r = Rig::new();
@@ -269,16 +280,13 @@ fn real_fast_loop_cancellation_drains_before_replacement_acquisition() {
 }
 #[test]
 fn dispatched_nonentry_survives_pause_resume_but_duplicates_never_reject_inflight() {
-    for late in [false, true] {
+    for (late, evidence) in [false, true].into_iter().flat_map(|late| {
+        [json!({"placed":3}), Value::Null, json!({"placed":11})].map(|e| (late, e))
+    }) {
         let mut r = Rig::new();
-        let mut router = router();
-        let mut reflex = router.0.skills[0].clone();
-        reflex.trigger = "dodge".into();
-        reflex.priority = 1;
-        router.0.skills.push(reflex);
+        let router = reflex_router(true);
         let step = start(&mut r, &router);
-        let trigger = json!({"intent":"dodge"});
-        let pause = fast(&mut r, &router, PLAN, "user.request", trigger);
+        let pause = dodge(&mut r, &router);
         let rejected = fast(&mut r, &router, SLOW, "slow.step", step.clone());
         let rejected = action(&rejected, "slow.control")["args"].clone();
         assert_eq!(
@@ -303,8 +311,7 @@ fn dispatched_nonentry_survives_pause_resume_but_duplicates_never_reject_infligh
         let work = fast(&mut r, &router, SLOW, "slow.step", next.clone());
         for uncertain in [false, true] {
             if uncertain {
-                let trigger = json!({"intent":"dodge"});
-                let pause = fast(&mut r, &router, PLAN, "user.request", trigger);
+                let pause = dodge(&mut r, &router);
                 deliver(&mut r, &pause);
             }
             let duplicate = fast(&mut r, &router, SLOW, "slow.step", next.clone());
@@ -313,11 +320,17 @@ fn dispatched_nonentry_survives_pause_resume_but_duplicates_never_reject_infligh
         r.control(rejected); // Old-lease nonentry cannot consume the resumed attempt.
         assert_eq!(r.state().active.unwrap().tasks[0].state, TaskState::Running);
         let result =
-            json!({"status":"succeeded","result":{"state":{"placed":4},"evidence":{"placed":3}}});
+            json!({"status":"succeeded","result":{"state":{"placed":4},"evidence":evidence}});
         let body = action(&work, "body.place");
         let verified = receipt(&mut r, &router, &body, result);
         deliver(&mut r, &verified);
-        assert_eq!(r.state().active.unwrap().progress.done, 3);
+        let m = r.state().active.unwrap();
+        assert_eq!(m.step, 1);
+        let expected = match evidence["placed"].as_u64() {
+            Some(3) => (3, "working"),
+            _ => (0, "needs_help"),
+        };
+        assert_eq!((m.progress.done, m.status.as_str()), expected);
     }
 }
 #[test]
@@ -350,34 +363,17 @@ fn missing_skill_and_no_repeat_are_terminal_nonentry_not_retry_loops() {
 fn standalone_reflex_refuses_start_and_detached_cancel_without_stranding_mission() {
     for detached in [false, true] {
         let mut r = Rig::new();
-        let mut router = router();
-        let mut reflex = router.0.skills[0].clone();
-        reflex.trigger = "dodge".into();
-        reflex.priority = 1;
-        reflex.preserves_cursor = false;
-        router.0.skills.push(reflex);
+        let router = reflex_router(false);
         if detached {
             start(&mut r, &router);
-            let pause = fast(
-                &mut r,
-                &router,
-                PLAN,
-                "user.request",
-                json!({"intent":"dodge"}),
-            );
+            let pause = dodge(&mut r, &router);
             deliver(&mut r, &pause);
             let work = ack(&mut r, &router, &pause);
             let result = json!({"status":"succeeded","result":{"state":{"placed":1}}});
             let done = receipt(&mut r, &router, &action(&work, "body.place"), result);
             deliver(&mut r, &done);
         }
-        let work = fast(
-            &mut r,
-            &router,
-            PLAN,
-            "user.request",
-            json!({"intent":"dodge"}),
-        );
+        let work = dodge(&mut r, &router);
         if !detached {
             let a = r.intent("replace", "a", tasks());
             let refused = drive(&mut r, &router, &a, "slow.start");
@@ -398,4 +394,21 @@ fn standalone_reflex_refuses_start_and_detached_cancel_without_stranding_mission
         let acquired = drive(&mut r, &router, &start, "slow.start");
         assert!(cap(&deliver(&mut r, &acquired), "slow.step"));
     }
+}
+#[test]
+fn refused_reflex_fence_reports_help_without_losing_mission_identity() {
+    let mut r = Rig::new();
+    let router = reflex_router(true);
+    let step = start(&mut r, &router);
+    fast(&mut r, &router, SLOW, "slow.step", step);
+    let pause = dodge(&mut r, &router);
+    deliver(&mut r, &pause);
+    let failure = json!({"status":"failed","error":{"code":"conflict","message":"refused","retryable":false}});
+    let refused = receipt(&mut r, &router, &action(&pause, "body.pause"), failure);
+    assert!(cap(&deliver(&mut r, &refused), "intent.report"));
+    let m = r.state().active.unwrap();
+    assert_eq!(
+        (m.id.as_str(), m.status.as_str(), m.progress.done),
+        ("a", "needs_help", 0)
+    );
 }

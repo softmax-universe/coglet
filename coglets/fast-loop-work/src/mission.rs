@@ -143,6 +143,10 @@ fn command<H: Host>(ctx: &mut Context<'_, H>, c: &Config, m: &Mission, cap: &str
     let payload = json!({"mission":m.id,"lease":m.lease,"verified_step":m.step});
     emit(ctx, c, &m.correlation, cap, payload)
 }
+fn help<H: Host>(ctx: &mut Context<'_, H>, c: &Config, m: &mut Mission) -> Result<()> {
+    m.status = "needs_help".into();
+    report(ctx, c, m)
+}
 fn dispatch<H: Host>(ctx: &mut Context<'_, H>, c: &Config, s: &mut State) -> Result<()> {
     if s.cancelling.is_some() {
         return Ok(());
@@ -326,8 +330,7 @@ fn control<H: Host>(ctx: &mut Context<'_, H>, c: &Config, s: &mut State, p: &Val
     if kind == "cancellation_failed" && s.cancelling.as_deref() == Some(id) {
         s.cancellation_failed = true;
         if let Some(m) = &mut s.active {
-            m.status = "needs_help".into();
-            report(ctx, c, m)?;
+            help(ctx, c, m)?;
         }
         return Ok(());
     }
@@ -339,8 +342,7 @@ fn control<H: Host>(ctx: &mut Context<'_, H>, c: &Config, s: &mut State, p: &Val
         }
         if let Some(m) = s.active.as_mut().filter(|m| m.id == id) {
             m.lease = None;
-            m.status = "needs_help".into();
-            report(ctx, c, m)?;
+            help(ctx, c, m)?;
         }
         return dispatch(ctx, c, s);
     }
@@ -352,8 +354,7 @@ fn control<H: Host>(ctx: &mut Context<'_, H>, c: &Config, s: &mut State, p: &Val
     }
     if kind == "acquisition_failed" && m.lease.is_none() {
         m.started = false;
-        m.status = "needs_help".into();
-        return report(ctx, c, m);
+        return help(ctx, c, m);
     }
     let lease = p["lease"].as_u64().filter(|v| *v > 0).ok_or_else(bad)?;
     if kind == "not_entered" {
@@ -368,8 +369,7 @@ fn control<H: Host>(ctx: &mut Context<'_, H>, c: &Config, s: &mut State, p: &Val
         if p["retryable"] == true {
             m.paused |= m.lease == Some(lease);
         } else {
-            m.status = "needs_help".into();
-            report(ctx, c, m)?;
+            help(ctx, c, m)?;
         }
         return dispatch(ctx, c, s);
     }
@@ -385,15 +385,20 @@ fn control<H: Host>(ctx: &mut Context<'_, H>, c: &Config, s: &mut State, p: &Val
             let Some(t) = m.tasks.iter_mut().find(|t| t.state == TaskState::Running) else {
                 return Ok(());
             };
-            let n = p["evidence"][&m.evidence].as_u64().ok_or_else(bad)?;
-            let done = m.progress.done.checked_add(n).ok_or_else(bad)?;
-            if done > m.progress.total {
-                return Err(bad());
-            }
             t.state = TaskState::Done;
             m.dispatched_lease = None;
             m.step = step;
-            m.progress.done = done;
+            // Fast already committed this receipt. Missing/unusable counters
+            // require reconciliation, not rollback of only the Slow cursor.
+            if let Some(done) = p["evidence"][&m.evidence]
+                .as_u64()
+                .and_then(|n| m.progress.done.checked_add(n))
+                .filter(|n| *n <= m.progress.total)
+            {
+                m.progress.done = done;
+            } else {
+                m.status = "needs_help".into();
+            }
             report(ctx, c, m)?;
         }
         "pause" if m.lease.is_some_and(|old| lease > old) => {
@@ -409,8 +414,7 @@ fn control<H: Host>(ctx: &mut Context<'_, H>, c: &Config, s: &mut State, p: &Val
         }
         "preempted" => {
             m.paused = true;
-            m.status = "needs_help".into();
-            report(ctx, c, m)?;
+            help(ctx, c, m)?;
         }
         _ => return Ok(()),
     }

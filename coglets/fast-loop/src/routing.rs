@@ -640,6 +640,7 @@ impl Router {
                 // reconciliation, and never emit the queued reflex speculatively.
                 s.pause_id = None; // definitive terminal: a later reflex may retry the fence
                 s.pause_correlation = None;
+                let mission = s.cursor.as_ref().map(|c| c.mission.clone());
                 if s.queued.is_some() {
                     s.cursor = None; // reflex preemption is irreversible
                 } // cancellation retains identity for a fresh fence retry
@@ -653,7 +654,7 @@ impl Router {
                     ctx,
                     e,
                     "slow.control",
-                    json!({"kind":kind,"lease":s.lease,"cursor":s.cursor,"body_unconfirmed":true}),
+                    json!({"kind":kind,"mission":mission,"lease":s.lease,"cursor":s.cursor,"body_unconfirmed":true}),
                 )?;
             }
             "action.outcome" | "runtime.action_rejected" => {

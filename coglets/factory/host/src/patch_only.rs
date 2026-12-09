@@ -1,14 +1,11 @@
-//! Opt-in, trusted-local `ticket.submit` -> tested Candidate -> `ticket.result`.
-//! Not a router wire implementation or the guest's private factory.ticket reducer.
-//! The embedding authenticates source and provisions immutable reviewed source,
-//! build pins and an authorized simulator/recorded-input corpus BEFORE admission.
-//! No worker, live body, manage client, signing key, Store or provider is accepted.
+//! Trusted-local engineering tickets -> unsigned tested Candidates, not router wire.
+//! The embedding authenticates source and pins source/build/corpus before admission.
+//! No live body, manage client, signer, Store, worker or provider authority.
 use coglet_gate::{Attestation, Gate, GateVerdict, prediction::TryPrediction, rehearsal::Episode};
 pub use coglet_hub::build::{BuildRequest, Profile, Target};
 use coglet_hub::build::{Builder, Candidate as Build};
 use serde::Deserialize;
 use std::collections::BTreeMap;
-
 #[derive(Clone, Debug, Deserialize, PartialEq, Eq)]
 #[serde(deny_unknown_fields)]
 struct Submission {
@@ -18,7 +15,6 @@ struct Submission {
     base: String,
     goal: String,
 }
-
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
 struct Query {
@@ -37,8 +33,7 @@ pub enum Failure {
     Build,
     Rehearsal,
 }
-/// An unsigned compiled patch candidate with real offline native gate evidence.
-/// Neither serializable pass claims nor source-worker reports can construct it.
+/// Unsigned compiled patch with native gate evidence, not caller-authored pass claims.
 pub struct Candidate {
     build: Build,
     pub revision: String,
@@ -63,9 +58,8 @@ pub struct TicketResult {
     pub base: String,
     pub outcome: Outcome,
 }
-/// One bounded local session, not durable admission/recovery or an enabled host
-/// endpoint. Retain/reconcile original ticket custody in the embedding before
-/// starting work after restart. Never use a fresh session as retry-to-green.
+/// Bounded local session, not a durable endpoint. The embedding must reconcile
+/// original ticket custody before restart; fresh sessions are not retry-to-green.
 pub struct PatchOnly {
     owner: String,
     target: String,
@@ -82,8 +76,7 @@ fn hex(s: &str, n: usize) -> bool {
             .all(|b| b.is_ascii_digit() || (b'a'..=b'f').contains(&b))
 }
 impl PatchOnly {
-    /// Protected configuration only: callers cannot select source paths, tools,
-    /// grants, profiles, predictions or corpus. Run on a bounded blocking worker.
+    /// Protected build/corpus configuration only; run on a bounded blocking worker.
     pub fn new(
         owner: String,
         base: String,
@@ -93,6 +86,7 @@ impl PatchOnly {
         corpus: Vec<Episode>,
         prediction: TryPrediction,
     ) -> Result<Self, Refusal> {
+        let bytes = serde_json::to_vec(&corpus).map_err(|_| Refusal::Invalid)?;
         if owner.is_empty()
             || owner.len() > 1024
             || !hex(&base, 64)
@@ -103,10 +97,7 @@ impl PatchOnly {
                     .as_array()
                     .is_none_or(|r| r.is_empty() || r.len() > 10_000)
             })
-            || serde_json::to_vec(&corpus)
-                .map_err(|_| Refusal::Invalid)?
-                .len()
-                > 16 * 1024 * 1024
+            || bytes.len() > 16 * 1024 * 1024
         {
             return Err(Refusal::Invalid);
         }
@@ -122,9 +113,7 @@ impl PatchOnly {
             results: BTreeMap::new(),
         })
     }
-    /// `source` must come from authenticated transport metadata, never payload.
-    /// Explicit engineering typing is not semantic classification of prose: even
-    /// malicious goal text has no actuator or self-apply path here.
+    /// `source` is authenticated transport metadata. Goal prose grants no effects.
     pub fn handle(
         &mut self,
         source: &str,
