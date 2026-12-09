@@ -45,24 +45,25 @@ fn check_custody(runtime: &RuntimeService, request: &str, pin: &Value) -> Result
     }
     Ok(())
 }
-pub(super) fn report_receiver<'a>(
+pub(crate) fn report_receiver<'a>(
     tx: &Transaction<'_>,
     request: &str,
     selected: Option<Receiver<'a>>,
     report: bool,
 ) -> Result<Option<std::sync::MutexGuard<'a, RuntimeService>>> {
-    if report
-        && tx.query_row(
-            "SELECT EXISTS(SELECT 1 FROM work_report_fences WHERE request=?1)",
-            [request],
-            |r| r.get::<_, bool>(0),
-        )?
-    {
+    if !report {
+        return Ok(None);
+    }
+    if tx.query_row(
+        "SELECT EXISTS(SELECT 1 FROM work_report_fences WHERE request=?1)",
+        [request],
+        |r| r.get::<_, bool>(0),
+    )? {
         return Err(Error::Denied);
     }
     match (retained(tx, request)?, selected) {
-        (None, None) => Ok(None),
-        (Some(pin), Some((service, peer))) if report => {
+        (None, _) => Ok(None),
+        (Some(pin), Some((service, peer))) => {
             let runtime = service.try_lock().map_err(|_| Error::Unavailable)?;
             runtime
                 .check_calibrated_work_peer(request, peer)

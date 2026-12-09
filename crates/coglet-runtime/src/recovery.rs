@@ -328,6 +328,7 @@ impl RuntimeService {
         self.check_calibrated_work_result(record)?;
         self.store.commit_with_logs(&value, Some(record), &delta)?;
         self.state = next;
+        self.active_work_request = None;
         Ok(())
     }
 

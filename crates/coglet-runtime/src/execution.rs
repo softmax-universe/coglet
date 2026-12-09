@@ -1368,7 +1368,6 @@ impl RuntimeService {
         single_wake: bool,
         recheck: &dyn Fn() -> Result<()>,
     ) -> Result<Option<(Value, Vec<Value>, ServiceState)>> {
-        self.require_work_execution_supported()?;
         self.guard_gateway_trace(&context["trace_id"])?;
         if context["boundary"].as_array().is_some_and(|changes| {
             changes
@@ -1405,6 +1404,7 @@ impl RuntimeService {
         if events.is_empty() {
             return Ok(None);
         }
+        self.require_work_execution_supported()?;
         let mut next = self.state.clone();
         let mut inputs = context.clone();
         next.work_attempt_origin = if context["grants"]

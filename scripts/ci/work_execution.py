@@ -1,5 +1,4 @@
 #!/usr/bin/env python3
-"""Execute compiled Work/Store and post-guest expiry, never a zero-test filter."""
 import os
 from pathlib import Path
 import re
@@ -19,7 +18,6 @@ def main():
             ["cargo", "build", "--locked", "--release", "--target", "wasm32-wasip1"],
             cwd=ROOT / "coglets/fast-loop-work", env={**os.environ, "CARGO_TARGET_DIR": target}, check=True,
         )
-        # The guest directory's .cargo/config.toml supplies its linker memory cap.
         env = {**os.environ, "RUST_TEST_THREADS": "1",
                "COGLET_WORK_JOIN_WASM": str(Path(target) / "wasm32-wasip1/release/coglet_fast_loop_work.wasm")}
         for package, test in TESTS.items():

@@ -1,4 +1,3 @@
-//! Compiled-guest post-execution expiry; real Store positives live in hub.
 use super::*;
 use crate::{RuntimeEntryApply, RuntimeEntryAuthority};
 #[macro_use]

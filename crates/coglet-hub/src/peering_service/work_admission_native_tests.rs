@@ -64,7 +64,6 @@ pub(super) async fn execute(
     let body = evidence.request_body();
     let origin_ahead =
         evidence.deadline().mapping.origin_sample > evidence.deadline().mapping.executor_after;
-    // Extreme configured offsets cannot remap an already receiver-domain report.
     let offset = Some(if origin_ahead { i64::MIN } else { i64::MAX });
     let rt = &executor.runtime;
     let mut session = router(rt, &evidence.deadline().mapping.executor);
@@ -86,6 +85,11 @@ pub(super) async fn execute(
     {
         let mut s = store.lock().unwrap();
         s.db.execute_batch("CREATE TRIGGER suppress_work_custody BEFORE INSERT ON work_execution_custody BEGIN SELECT RAISE(IGNORE); END;").unwrap();
+        let tx = s.db.transaction().unwrap();
+        for report in [false, true] {
+            assert! { crate::work_router::work_admission::report_receiver(&tx, id, Some((rt, peer)), report).unwrap().is_none() };
+        }
+        tx.rollback().unwrap();
         assert! { matches!(s.work_executor_admit(&w, rt, &session, peer, &event, evidence.clone()), Err(Error::Unavailable)) };
         equal! { s.work_router_state(Executor, id).unwrap().as_deref() => Some("claimed"); };
         applied! { s.db.execute_batch("DROP TRIGGER suppress_work_custody"); };
@@ -100,33 +104,29 @@ pub(super) async fn execute(
     {
         let mut s = store.lock().unwrap();
         refused! { s.work_router_assign(id, true, &clock); };
+        let tx = s.db.transaction().unwrap();
+        assert! { crate::work_router::work_admission::report_receiver(&tx, id, Some((rt, peer)), false).unwrap().is_none() };
+        tx.rollback().unwrap();
         refused! { s.work_router_assign_for(&w, id, true, &clock); };
         let mut reopened = Store::open(r._dir.path().join("kernel.db")).unwrap();
         refused! { reopened .work_router_assign_for(&w, id, true, &clock); };
     }
     equal! { wal() => admitted; };
-    // The negotiated router independently grants both assign and complete.
-    let authority = Arc::new(crate::runtime_entry::StoreEntryAuthority::new(
-        store.clone(),
-        Witness {
-            target: w.target.clone(),
-            scope: w.scope.clone(),
-            grant: w.grant.clone(),
-            ..w
-        },
-        Arc::new(|| wall_clock().unix_s),
-    ));
     {
         let mut runtime = rt.lock().unwrap();
-        runtime.bind_entry_authority(authority).unwrap();
-        runtime.enable_native(schedule(&executor.setup)).unwrap();
+        applied! {
+            runtime.bind_entry_authority(Arc::new(crate::runtime_entry::StoreEntryAuthority::new(
+                store.clone(), Witness { target:w.target.clone(), scope:w.scope.clone(), grant:w.grant.clone(), ..w },
+                Arc::new(|| wall_clock().unix_s))));
+            runtime.enable_native(schedule(&executor.setup));
+        };
     }
     let now = rt.lock().unwrap().supervised_now().unwrap();
     session.pump_dispatch(now).unwrap();
     let completion = {
         let runtime = rt.lock().unwrap();
         let record = runtime.records().last().unwrap();
-        assert_eq!(record["status"], "committed", "{record}");
+        equal! { record["status"] => "committed"; };
         assert!(record["usage"]["compute"].as_u64().unwrap() > 0);
         let actions = record["actions"].as_array().unwrap();
         assert_eq!(actions.len(), 1, "{record}");
@@ -137,13 +137,11 @@ pub(super) async fn execute(
         for k in [
             "request", "owner", "executor", "turn", "call", "epoch", "deadline",
         ] {
-            assert_eq!(completion["args"][k], body[k], "{k}");
+            equal! { completion["args"][k] => body[k]; };
         }
         equal! { completion["args"]["status"] => "succeeded"; };
-        let memory = record["output_files"]["/data/memory-state.json"]
-            .as_str()
-            .unwrap();
-        let remembered = String::from_utf8(hex::decode(memory).unwrap()).unwrap();
+        let memory = &record["output_files"]["/data/memory-state.json"];
+        let remembered = String::from_utf8(hex::decode(memory.as_str().unwrap()).unwrap()).unwrap();
         assert!(remembered.contains("synthetic relay test"));
         completion.clone()
     };
@@ -157,6 +155,10 @@ pub(super) async fn execute(
         }))); };
         allow_route(&mut s, &r.link, true, "intent.report");
     }
+    let committed = wal();
+    let now = rt.lock().unwrap().supervised_now().unwrap();
+    session.pump_dispatch(now).unwrap();
+    equal! { wal() => committed; };
     if let Some((origin_store, origin_witness, origin_runtime)) = deliver {
         use crate::work_router::drive::{LiveDriver, LiveLimits};
         let driver = LiveDriver::new(Arc::new(wall_clock), offset, LiveLimits::default())
@@ -166,11 +168,9 @@ pub(super) async fn execute(
         let mut origin = origin_store.lock().unwrap();
         equal! { origin.work_router_ingest_inbox(true).unwrap() => crate::work_router::Ingested::Nothing; };
         equal! { origin .work_router_state(crate::work_router::WorkRole::Origin, id) .unwrap() .as_deref() => Some("terminal"); };
-        let clock = WorkClock {
-            unix_s: wall_clock().unix_s,
-            logical_us: Some(origin_runtime.lock().unwrap().supervised_now().unwrap()),
-        };
-        equal! { origin.work_router_take_report(origin_witness, id, true, &clock).unwrap() => completion["args"]; };
+        equal! { origin.work_router_take_report(origin_witness, id, true, &WorkClock {
+            unix_s: wall_clock().unix_s, logical_us: Some(origin_runtime.lock().unwrap().supervised_now().unwrap())
+        }).unwrap() => completion["args"]; };
         equal! { driver.available() => LiveLimits::default().max_in_flight; };
         return;
     }
@@ -197,7 +197,6 @@ pub(super) async fn execute(
         equal! { plan.route["deadline"] => body["deadline"]; };
         refused! { s.peering_prepare_outbound_route(true, plan.route.clone(), offset); };
         equal! { retained(&s) => before; };
-        // Old twice-offset retained row inside a rolled-back fixture transaction.
         let tx =
             s.db.transaction_with_behavior(rusqlite::TransactionBehavior::Immediate)
                 .unwrap();
@@ -276,6 +275,9 @@ pub(super) async fn execute(
         }
     }
     refused! { guarded(&mut || panic!("cancelled/expired physical write")); };
+    let now = rt.lock().unwrap().supervised_now().unwrap();
+    session.pump_dispatch(now).unwrap();
+    equal! { wal() => committed; };
 }
 fn send(session: &mut SurfaceSession, runtime: &Arc<Mutex<RuntimeService>>, message: Value) {
     let now = runtime

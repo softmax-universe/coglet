@@ -734,6 +734,7 @@ impl crate::RuntimeService {
                 execute_at_entry,
             );
             let mut locked = service.lock().map_err(|_| "runtime service poisoned")?;
+            engine.work_cutoff = None;
             locked.native = Some((config, engine));
             locked.detached_execution = false;
             // A pre-entry deadline or authority refusal leaves the batch available
