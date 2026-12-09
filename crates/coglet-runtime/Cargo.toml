@@ -12,7 +12,7 @@ crate-type = ["rlib", "cdylib", "staticlib"]
 default = ["device"]
 device = ["dep:coglet-proto", "dep:iroh", "dep:coglet-engine", "dep:tokio"]
 # Partial ADR-0038 foundation only. No manage/private-read qualification.
-private-ownership-foundation = ["device"]
+private-ownership-foundation = ["device", "coglet-hub/private-ownership-foundation"]
 # Opt-in original provider connection; never enabled by app/runtime defaults.
 browser-provider-native = ["private-ownership-foundation", "dep:rustls", "dep:rustls-platform-verifier", "dep:sha1", "dep:base64"]
 # Explicit release-only M1 qualification target; does not enable fixture
@@ -59,7 +59,7 @@ coglet-hub = { path = "../coglet-hub" }
 coglet-proto = { path = "../coglet-proto" }
 coglet-mock = { path = "../coglet-mock", features = ["test-controls"] }
 coglet-surface-rust = { path = "../../sdk/surface-rust" }
-iroh = { version = "=1.5.0", default-features = false, features = ["tls-ring"] }
+iroh = { version = "=1.5.0", default-features = false, features = ["tls-ring", "unstable-custom-transports"] }
 tokio = { version = "1", features = ["macros", "rt-multi-thread", "time", "process", "io-util"] }
 tempfile = "3"
 

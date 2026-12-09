@@ -366,6 +366,54 @@ impl ReplyPublication for ReadPublication {
 }
 
 impl DeviceHandler {
+    /// Bind once, before exposing this handler to a Session. This composes the
+    /// original receiver with the embedding's existing sole Store; it does not
+    /// install a separate guest-entry provider or enable native execution.
+    pub fn with_receiver_publication_authority(
+        self,
+        authority: Arc<dyn crate::ReceiverPublicationAuthority>,
+    ) -> Result<Self> {
+        if !self.inner.offline_recovery
+            || Arc::strong_count(&self.inner) != 1
+            || self.inner.producer_started.load(Ordering::SeqCst)
+            || !self
+                .inner
+                .services
+                .lock()
+                .map_err(|_| "unavailable")?
+                .is_empty()
+        {
+            return Err("permission_denied".into());
+        }
+        self.inner
+            .receiver_publication_authority
+            .set(authority)
+            .map_err(|_| "permission_denied")?;
+        Ok(self)
+    }
+
+    /// Install the sole-Store composition BEFORE any recovery worker can take
+    /// ownership. Stock constructors and serialized configuration stay unchanged.
+    pub fn new_with_receiver_publication_authority(
+        config: DeviceConfig,
+        authority: Authority,
+        validator: impl AsRef<Path>,
+        clock: Arc<dyn Fn() -> Option<u64> + Send + Sync>,
+        publication: Arc<dyn crate::ReceiverPublicationAuthority>,
+    ) -> Result<Self> {
+        Self::new_for_work_recovery(config, authority, validator, clock)?
+            .with_receiver_publication_authority(publication)?
+            .start_composed_receiver()
+    }
+
+    pub(super) fn start_composed_receiver(mut self) -> Result<Self> {
+        Arc::get_mut(&mut self.inner)
+            .ok_or("receiver startup already shared")?
+            .offline_recovery = false;
+        self.resume_manage_patches()?;
+        self.resume_receiver()?;
+        Ok(self)
+    }
     #[cfg(test)]
     pub(super) fn test_private_acknowledged(&self, target: &str) -> usize {
         self.inner
@@ -427,7 +475,7 @@ impl DeviceHandler {
             deadline: context.deadline + Duration::from_secs(1),
         });
         self.private_read_enter(&binding, &mut || Ok(()))?;
-        if !private {
+        if !private && self.inner.receiver_publication_authority.get().is_none() {
             // Preserve public tail's existing typed refusal on revocation. Its
             // sampler MUST remain public-only for this entire invocation; it
             // can never upgrade itself to an owner-positive private stream.
@@ -574,51 +622,76 @@ impl DeviceHandler {
             actor: b.actor.clone(),
             ticket: b.ticket.clone(),
         };
-        let apply = |_: &Value, recheck: &dyn Fn() -> Result<u64>| {
-            recheck()?;
-            if !pin.manage.permits(method, &b.request) {
-                return Err(deny());
-            }
-            let locked = service
-                .as_ref()
-                .map(|service| service.lock().map_err(|_| "unavailable"))
-                .transpose()?;
-            let stamps = if let Some(locked) = &locked {
+        let mut apply =
+            |recheck: &dyn Fn() -> Result<u64>,
+             audience: &dyn Fn(&[crate::PublicationSource]) -> Result<()>| {
                 recheck()?;
-                if locked.managed_identity().is_none() {
+                if !pin.manage.permits(method, &b.request) {
                     return Err(deny());
                 }
-                if matches!(b.selector, PrivateSelector::Tail)
-                    && (pin.manage.read_paths.is_empty()
-                        || locked.log_paths().iter().any(|path| {
-                            !pin.manage.read_paths.iter().any(|entry| {
-                                entry == path || (entry.ends_with('/') && path.starts_with(entry))
-                            })
-                        }))
-                {
+                let locked = service
+                    .as_ref()
+                    .map(|service| service.lock().map_err(|_| "unavailable"))
+                    .transpose()?;
+                let stamps = if let Some(locked) = &locked {
+                    recheck()?;
+                    if locked.managed_identity().is_none() {
+                        return Err(deny());
+                    }
+                    if matches!(b.selector, PrivateSelector::Tail)
+                        && (pin.manage.read_paths.is_empty()
+                            || locked.log_paths().iter().any(|path| {
+                                !pin.manage.read_paths.iter().any(|entry| {
+                                    entry == path
+                                        || (entry.ends_with('/') && path.starts_with(entry))
+                                })
+                            }))
+                    {
+                        return Err(deny());
+                    }
+                    b.selector.gate(locked, &b.actor, b.ticket.as_deref())?
+                } else if matches!(
+                    b.selector,
+                    PrivateSelector::Receipt { .. } | PrivateSelector::Status
+                ) {
+                    // A preinstall receipt contains no runtime observations.
+                    // If a private runtime appears later, its classification is
+                    // required on every subsequent poll.
+                    Vec::new()
+                } else {
+                    return Err(deny());
+                };
+                if stamps != b.stamps {
                     return Err(deny());
                 }
-                b.selector.gate(locked, &b.actor, b.ticket.as_deref())?
-            } else if matches!(
-                b.selector,
-                PrivateSelector::Receipt { .. } | PrivateSelector::Status
-            ) {
-                // A preinstall receipt contains no runtime observations.
-                // If a private runtime appears later, its classification is
-                // required on every subsequent poll.
-                Vec::new()
-            } else {
-                return Err(deny());
+                recheck()?;
+                if tokio::time::Instant::now() >= b.deadline {
+                    return Err(deny());
+                }
+                audience(&stamps)?;
+                poll()
             };
-            if stamps != b.stamps {
-                return Err(deny());
-            }
-            recheck()?;
-            if tokio::time::Instant::now() >= b.deadline {
-                return Err(deny());
-            }
-            poll()
-        };
+        if let Some(authority) = self.inner.receiver_publication_authority.get() {
+            let request = crate::ReceiverPublicationRequest {
+                hub: b.peer,
+                device: b.local,
+                target: &b.target,
+                scope: &scope,
+                request: &b.request,
+                method,
+                original_method: match &b.selector {
+                    PrivateSelector::Receipt { method, .. } => Some(method.as_str()),
+                    _ => None,
+                },
+                grant_generation: pin.grant_generation,
+                delegation_generation: pin.delegation_generation,
+            };
+            return authority.with_current(&request, &mut |audience| {
+                // The Store writer is already held: never reenter the separate
+                // Authority connection. WAL/path/stamp checks remain unchanged.
+                apply(&|| self.clock_fn()().ok_or_else(deny), audience)
+            });
+        }
         if let PrivateSelector::Receipt {
             method: original, ..
         } = &b.selector
@@ -632,7 +705,7 @@ impl DeviceHandler {
                 &Self::grant("hub.receipt", &b.target, pin.grant_generation),
                 pin.delegation_generation,
                 self.clock_fn(),
-                apply,
+                |_, recheck| apply(recheck, &|_| Ok(())),
             )
         } else {
             self.inner.authority.runtime_boundary_operation(
@@ -645,7 +718,7 @@ impl DeviceHandler {
                 None,
                 None,
                 self.clock_fn(),
-                apply,
+                |_, recheck| apply(recheck, &|_| Ok(())),
             )
         }
     }
