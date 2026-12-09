@@ -72,6 +72,18 @@ impl StoreEntryAuthority {
     }
 }
 impl RuntimeEntryAuthority for StoreEntryAuthority {
+    fn with_work_current(
+        &self,
+        target: &str,
+        event: &serde_json::Value,
+        deadline: u64,
+        apply: &mut coglet_runtime::RuntimeEntryApply<'_>,
+    ) -> Result<()> {
+        let mut store = self.store.lock().map_err(|_| "authority store poisoned")?;
+        let clock = self.clock.as_ref();
+        store.with_runtime_work_authority(target, &self.witness, event, deadline, clock, apply)
+    }
+
     fn with_current(
         &self,
         target: &str,
@@ -83,5 +95,32 @@ impl RuntimeEntryAuthority for StoreEntryAuthority {
             .with_runtime_entry_authority(target, &self.witness, self.clock.as_ref(), |recheck| {
                 apply(recheck)
             })
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn work_execution_custody_rejects_replace_and_rowid_after_reopen() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("custody.db");
+        let store = Store::open(&path).unwrap();
+        assert_eq! { store.db.execute("INSERT INTO work_execution_custody(request,pin) VALUES('original','{}')", []).unwrap(), 1 };
+        for sql in [
+            "UPDATE work_execution_custody SET pin='changed'",
+            "DELETE FROM work_execution_custody",
+            "INSERT OR REPLACE INTO work_execution_custody(request,pin) VALUES('original','changed')",
+            "REPLACE INTO work_execution_custody(rowid,request,pin) SELECT rowid,'foreign','changed' FROM work_execution_custody",
+            "UPDATE work_execution_custody SET rowid=42",
+        ] {
+            assert!(store.db.execute(sql, []).is_err(), "{sql}");
+        }
+        drop(store);
+        let store = Store::open(path).unwrap();
+        assert_eq! { store.db.prepare("SELECT request,pin FROM work_execution_custody").unwrap()
+        .query_map([], |r| Ok((r.get::<_,String>(0)?, r.get::<_,String>(1)?))).unwrap()
+        .map(|r| r.unwrap()).collect::<Vec<_>>(), [("original".into(), "{}".into())] };
     }
 }

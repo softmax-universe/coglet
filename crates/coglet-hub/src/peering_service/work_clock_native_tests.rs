@@ -1,8 +1,10 @@
-//! Joined native-source/installed-Service proof. The anonymous app relay is
-//! simulated here; actual Swift ownership is separately exercised on Darwin.
-//! This is NOT executor guest/effect/provider admission qualification.
+//! Native origin + encrypted Service calibration. Opt-in compiled Work covers
+//! executor/Store/final-report custody; the app relay remains simulated.
 use super::*;
 use coglet_runtime::{NativeEngine, RuntimeClockSource, RuntimeService, TrustedExtensionCatalog};
+#[macro_use]
+#[path = "../../../coglet-runtime/tests/support/work_execution.rs"]
+mod work_fixture;
 #[path = "work_admission_native_tests.rs"]
 mod admission;
 
@@ -15,6 +17,9 @@ struct NativeSource {
 }
 impl NativeSource {
     fn new(coglet: &str, epoch: u64, action: Option<&Value>) -> Self {
+        Self::with_work_guest(coglet, epoch, action, false)
+    }
+    fn with_work_guest(coglet: &str, epoch: u64, action: Option<&Value>, work: bool) -> Self {
         let cases: Value =
             serde_json::from_str(include_str!("../../../../conformance/abi/cases.json")).unwrap();
         let mut setup = cases
@@ -35,7 +40,13 @@ impl NativeSource {
             "memory_pages":2,"host_bytes":1_000_000,"wall_time_us":5_000_000,"max_events":16});
         setup["manifest"]["budgets"] = budgets.clone();
         setup["inputs"]["budgets"] = budgets.clone();
-        let code = if let Some(action) = action {
+        if work {
+            admission::configure_guest(&mut setup, coglet);
+        }
+        let budgets = setup["manifest"]["budgets"].clone();
+        let code = if work {
+            work_fixture::guest()
+        } else if let Some(action) = action {
             let raw = coglet_runtime::cbor(action).unwrap();
             let data = raw.iter().map(|b| format!("\\{b:02x}")).collect::<String>();
             wat::parse_str(format!(r#"(module
@@ -73,7 +84,8 @@ impl NativeSource {
         let path = dir.path().join("native.wal");
         let mut runtime =
             RuntimeService::open_with_catalog(&path, &setup, 128, catalog.clone()).unwrap();
-        let mut engine = NativeEngine::new(code, &budgets, 16 * 1024 * 1024, 256 * 1024).unwrap();
+        let runtime_bytes = if work { 128 } else { 16 } * 1024 * 1024;
+        let mut engine = NativeEngine::new(code, &budgets, runtime_bytes, 256 * 1024).unwrap();
         // A genuinely executed no-effect first step establishes this isolated
         // fixture's logical epoch, BEFORE the normal native clock anchor. No
         // test-only time hook, WAL rewrite or retained-anchor modification.
@@ -125,19 +137,35 @@ impl NativeSource {
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn installed_service_real_native_work_admission_both_clock_signs_and_refuses_reopen() {
+    qualify_service(false).await;
+}
+#[cfg(feature = "work-execution-qualification")]
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+#[ignore = "requires compiled fast-loop-work at COGLET_WORK_JOIN_WASM"]
+async fn installed_service_real_store_compiled_work_both_clock_signs() {
+    qualify_service(true).await;
+}
+async fn qualify_service(work: bool) {
     for (origin, executor_epoch, mode) in [
         (378_159_776_647, 105_118_250_710, "valid"),
         (105_118_250_710, 378_159_776_647, "valid"),
+        (378_159_776_647, 105_118_250_710, "delivery"),
+        (105_118_250_710, 378_159_776_647, "delivery"),
         (378_159_776_647, 105_118_250_710, "reopen"),
         (105_118_250_710, 378_159_776_647, "expired"),
     ] {
-        let f = Fixture::new_with_lifetime(
+        if mode == "delivery" && !work {
+            continue;
+        }
+        let f = Fixture::with_kind(
             origin,
             if mode == "expired" {
                 1_000_000
             } else {
                 5_000_000
             },
+            true,
+            if work { "remember" } else { "ask" },
         );
         let request = f.action["action"]["args"]["request"].as_str().unwrap();
         let routed: String = f
@@ -171,7 +199,8 @@ async fn installed_service_real_native_work_admission_both_clock_signs_and_refus
             original.reopen();
         }
         let before_wal = std::fs::read(&original.path).unwrap();
-        let executor = NativeSource::new(&f.link.executor, executor_epoch, None);
+        let mut executor =
+            NativeSource::with_work_guest(&f.link.executor, executor_epoch, None, work);
         let executor_wal = std::fs::read(&executor.path).unwrap();
         let executor_source = RuntimeClockSource::bind(executor.runtime.clone()).unwrap();
         let a = super::peer_tests::endpoint(f.local_key.clone()).await;
@@ -224,13 +253,14 @@ async fn installed_service_real_native_work_admission_both_clock_signs_and_refus
             remote_router: f.link.remote_router.clone(),
             attending: f.link.local_router.clone(),
         };
+        let origin_runtime = original.runtime.clone();
         let service = Arc::new(Service {
             local: f.local,
             links: Arc::new(BTreeMap::from([(f.peer, peer_pin)])),
             router: PeeringRouter::new(
                 f.local,
                 Arc::new(Mutex::new(f.store)),
-                Arc::new(|| Some(100)),
+                Arc::new(move || origin_runtime.lock().ok()?.supervised_now().ok()),
                 Arc::new(|| true),
                 PeeringLimits::default(),
             ),
@@ -252,7 +282,7 @@ async fn installed_service_real_native_work_admission_both_clock_signs_and_refus
             .unwrap();
         let server_connection = accepted.await.unwrap();
         let session = PeeringSession::new(client_connection, b.id()).unwrap();
-        let serving = tokio::spawn(service.serve(server_connection));
+        let serving = tokio::spawn(service.clone().serve(server_connection));
         let client = tokio::spawn(session.clone().serve(Arc::new(super::peer_tests::Client)));
         session.enroll(json!({"method":"peer.enroll","correlation_id":"e".repeat(32),"household":f.link.household,
             "sender":f.link.remote_router,"receiver":f.link.local_router,"attending":f.link.local_router,"offer":{"versions":["0.3","0.1"]}})).await.unwrap();
@@ -277,7 +307,7 @@ async fn installed_service_real_native_work_admission_both_clock_signs_and_refus
             .unwrap()
             .supervised_clock_observation()
             .unwrap();
-        if mode != "valid" {
+        if !matches!(mode, "valid" | "delivery") {
             assert!(observed.is_err(), "{mode}");
         } else {
             let proof = observed.unwrap();
@@ -322,7 +352,22 @@ async fn installed_service_real_native_work_admission_both_clock_signs_and_refus
                         .is_err()
                 );
             }
-            admission::qualify(receiver, &executor, &f.link, &session, proof.clone());
+            if work {
+                admission::execute(
+                    receiver,
+                    &executor,
+                    &session,
+                    proof.clone(),
+                    (mode == "delivery").then_some((
+                        service.router.store(),
+                        &f.witness,
+                        &original.runtime,
+                    )),
+                )
+                .await;
+            } else {
+                admission::qualify(receiver, &executor, &f.link, &session, proof.clone());
+            }
             session.revoke();
             assert!(!proof.is_current_for(&session));
             assert!(
@@ -332,8 +377,22 @@ async fn installed_service_real_native_work_admission_both_clock_signs_and_refus
             );
         }
         assert_eq!(std::fs::read(&original.path).unwrap(), before_wal);
-        if mode != "valid" {
+        if !matches!(mode, "valid" | "delivery") {
             assert_eq!(std::fs::read(&executor.path).unwrap(), executor_wal);
+        }
+        if work && mode == "delivery" {
+            let committed = std::fs::read(&executor.path).unwrap();
+            let records = executor.runtime.lock().unwrap().records().to_vec();
+            drop(executor_source);
+            executor.reopen();
+            let mut runtime = executor.runtime.lock().unwrap();
+            assert_eq!(runtime.records(), records);
+            refused! {
+                runtime.check_calibrated_work(request);
+                runtime.calibrated_work_completion(request);
+                runtime.run_next(&executor.setup["inputs"], &mut coglet_runtime::MockEngine::new(json!([])));
+            };
+            assert_eq!(std::fs::read(&executor.path).unwrap(), committed);
         }
         relay.join().unwrap();
         session.revoke();

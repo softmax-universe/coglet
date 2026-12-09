@@ -14,6 +14,8 @@ r3-qualification = ["optimizer-operator"]
 optimizer-operator = ["dep:coglet-gate", "dep:coglet-db"]
 # Synthetic Store + compiled memory runner qualification; no production endpoint.
 scoped-memory-fixture = []
+# Explicit compiled Work fixture; run by rust-runtime with its built guest.
+work-execution-qualification = []
 # ADR-0038 default-OFF router/runtime foundation. Joined local saga tests do not
 # qualify the complete authenticated manage paths or authorize enablement.
 private-ownership-foundation = ["coglet-runtime/private-ownership-foundation"]

@@ -50,6 +50,7 @@ tokio = { version = "1", features = ["io-util", "io-std", "macros", "rt-multi-th
 cc = "1"
 
 [dev-dependencies]
+coglet-transform = { path = "../coglet-transform" }
 coglet-factory-host = { path = "../../coglets/factory/host" }
 coglet-llm = { path = "../coglet-llm", features = ["runtime-authority"] }
 coglet-trace = { path = "../coglet-trace" }

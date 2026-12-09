@@ -56,6 +56,12 @@ this API neither implements nor qualifies Baby Bear's M5.1 policy by itself.
 Managed `manage.step` retains its existing Authority wrapper and does not use
 this opt-in native scheduler binding.
 
+## Calibrated ordinary Work composition
+
+`work_executor_admit` joins authentic `WorkExecutionEvidence`, existing Store and original receiver; never rebase clocks or replace the nested tuple. `StoreEntryAuthority` joins request-specific policy at native entry/reconciliation.
+Reopen retains custody, not live calibration: no retry. `work_executor_complete_calibrated` and `LiveDriver::for_calibrated_receiver` gate current-Store completion and original-peer per-poll export; generic routes deny.
+Only synchronous remember/recall is implemented; ask/provider/inbox/timers and installed startup remain unfinished. `python3 scripts/ci/work_execution.py` tests compiled Work/Store/WAMR with encrypted calibration/reports, not installed/product qualification.
+
 ## Requirement-to-test matrix
 
 Run `cargo test --locked -p coglet-runtime --features native-engine --test

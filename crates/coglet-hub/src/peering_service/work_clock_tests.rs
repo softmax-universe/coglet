@@ -39,6 +39,9 @@ impl Fixture {
         Self::with_route(origin, lifetime, true)
     }
     fn with_route(origin: u64, lifetime: u64, dispatch: bool) -> Self {
+        Self::with_kind(origin, lifetime, dispatch, "ask")
+    }
+    fn with_kind(origin: u64, lifetime: u64, dispatch: bool, kind: &str) -> Self {
         let dir = tempfile::tempdir().unwrap();
         let path = dir.path().join("kernel.db");
         let mut store = Store::open(&path).unwrap();
@@ -150,7 +153,7 @@ impl Fixture {
                 witness: WitnessPin::of(&w),
             })
             .unwrap();
-        let request = json!({"request":"5".repeat(32),"owner":link.owner,"executor":link.executor,"turn":"1".repeat(32),"call":"5".repeat(32),"epoch":1,"deadline":origin + lifetime,"kind":"ask","text":"synthetic relay test"});
+        let request = json!({"request":"5".repeat(32),"owner":link.owner,"executor":link.executor,"turn":"1".repeat(32),"call":"5".repeat(32),"epoch":1,"deadline":origin + lifetime,"kind":kind,"text":"synthetic relay test"});
         let action = json!({"grant_epoch":1,"action":{"coglet":coglet,"id":"5".repeat(32),"capability":"intent.request","args":request,"deadline":1_000_000,"correlation_id":"8".repeat(32)}});
         let now = SystemTime::now()
             .duration_since(UNIX_EPOCH)

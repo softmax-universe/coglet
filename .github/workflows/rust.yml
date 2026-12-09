@@ -535,6 +535,14 @@ jobs:
           COGLET_PARALLEL_PROCESSES: "1"
           RUST_TEST_THREADS: "1"
         run: scripts/ci/cargo-test --locked -p coglet-runtime --features native-engine --test device_lifecycle --test manage_install_iroh --test gateway_origin_daemon
+      - name: Original Work native execution and guarded writer joins
+        run: |
+          if [ -f scripts/ci/work_execution.py ]; then
+            rustup target add wasm32-wasip1
+            python3 scripts/ci/work_execution.py
+          else
+            echo 'Work execution joins NOT EXECUTED: selected source predates qualification'
+          fi
       - name: Native M3 process handoff and healthy stable successor admission
         run: |
           if [ -f crates/coglet-hub/tests/promotion/managed_restart.rs ]; then

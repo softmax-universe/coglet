@@ -20,6 +20,19 @@ pub(super) struct WorkAdmission {
     #[serde(default)]
     pub(super) fenced: bool,
 }
+impl WorkAdmission {
+    fn matches_completion(&self, action: &Value) -> bool {
+        action["capability"] == "intent.complete"
+            && action["coglet"] == self.event["payload"]["executor"]
+            && action["correlation_id"] == self.event["correlation_id"]
+            && action["deadline"] == self.execution.local_deadline
+            && [
+                "request", "owner", "executor", "turn", "call", "epoch", "deadline",
+            ]
+            .iter()
+            .all(|k| action["args"][k] == self.event["payload"][k])
+    }
+}
 #[cfg(feature = "device")]
 pub(super) struct LiveWorkAdmission {
     evidence: crate::WorkExecutionEvidence,
@@ -27,6 +40,39 @@ pub(super) struct LiveWorkAdmission {
     router: crate::surface::NativeEntryBinding,
 }
 impl RuntimeService {
+    /// Slot observation only, not reservation/permission; recheck after durable burn.
+    pub fn check_calibrated_work_slot(&self) -> Result<()> {
+        self.expired_work_queue().map(|_| ())
+    }
+    fn expired_work_queue(&self) -> Result<Vec<(u64, String)>> {
+        #[cfg(feature = "native-engine")]
+        if self.detached_execution {
+            return Err("unavailable: Work native reservation active".into());
+        }
+        if self.state.runtime.unresolved_attempt.is_some() {
+            return Err("unavailable: Work receiver has unresolved custody".into());
+        }
+        let mut expired = Vec::new();
+        for (ordinal, event) in self.state.router.entries() {
+            let id = event["payload"]["request"]
+                .as_str()
+                .ok_or("unavailable: queued non-Work event")?;
+            let admissions = &self.state.work_admissions;
+            let a = admissions
+                .get(id)
+                .ok_or("unavailable: queued non-Work event")?;
+            let now = self.watched_clock_observation()?;
+            if event != &a.event
+                || now.instance() != a.executor_instance
+                || now.anchor() != a.execution.mapping.executor_anchor
+                || now.logical_us() < a.execution.local_deadline
+            {
+                return Err("unavailable: Work receiver has queued custody".into());
+            }
+            expired.push((*ordinal, id.into()));
+        }
+        Ok(expired)
+    }
     /// Only the first calibrated join may create a delivery for this ID.
     /// This is an ingress guard, not the guest-input retirement guard.
     pub(super) fn check_work_assignment_ingress(state: &ServiceState, event: &Value) -> Result<()> {
@@ -133,7 +179,12 @@ impl RuntimeService {
             || cfg["executor"] != self.state.runtime.manifest["id"]
             || self.state.work_retirements.contains_key(&id)
             || self.state.runtime.unresolved_attempt.is_some()
-            || !self.state.runtime.pending_actions.is_empty()
+            || self.state.runtime.pending_actions.values().any(|a| {
+                a["capability"] != "intent.complete"
+                    || a["args"]["request"]
+                        .as_str()
+                        .is_none_or(|id| !self.state.work_admissions.contains_key(id))
+            })
             || !self.state.runtime.pending_llm.is_empty()
         {
             return Err("permission_denied: calibrated Work binding or custody mismatch".into());
@@ -167,6 +218,7 @@ impl RuntimeService {
                 "permission_denied: previously delivered Work cannot acquire calibration".into(),
             );
         }
+        let expired = self.expired_work_queue()?;
         let admission = WorkAdmission {
             event: event.clone(),
             origin: evidence.origin().into(),
@@ -196,6 +248,11 @@ impl RuntimeService {
                 .map_err(|e| e.to_string())?,
         );
         self.record_surface_event_joined_checked(router, event, now, |next| {
+            // Expiration is a no-execution tombstone, not completion/retry.
+            // Preserve every historical event and projection in the original WAL.
+            next.router.retain_ordinals(|o| !expired.iter().any(|(old, _)| *old == o));
+            for (ordinal, _) in &expired { next.private_events.remove(ordinal); }
+            for (_, id) in &expired { next.work_admissions.get_mut(id).ok_or("missing expired Work")?.fenced = true; }
             if !next.router.entries().any(|(_, e)| e == event) { return Err("Work assignment was not queued".into()); }
             let mut staged = next.staged_boundary.take().unwrap_or_else(|| StagedBoundary { changes: Vec::new(), runtime: next.runtime.clone() });
             let change = json!({"actor":next.runtime.manifest["id"],"target":next.runtime.manifest["id"],
@@ -222,6 +279,7 @@ impl RuntimeService {
             },
         );
         self.check_calibrated_work(&id)?;
+        self.active_work_request = Some(id);
         Ok(())
     }
 
@@ -265,11 +323,120 @@ impl RuntimeService {
             .logical_us())
     }
 
-    /// Admission must not enable an incompletely joined executor. Remove this
-    /// refusal only with request-specific native entry/effect/provider/writer joins.
+    /// Require the original calibration Session, not an equal-looking enrolled peer.
+    #[cfg(feature = "device")]
+    pub fn check_calibrated_work_peer(&self, request: &str, peer: &PeeringSession) -> Result<()> {
+        let admissions = &self.live_work_admissions;
+        let live = admissions
+            .get(request)
+            .ok_or("live Work evidence missing")?;
+        if !live.evidence.is_current_for(peer) {
+            return Err("permission_denied: Work peer changed".into());
+        }
+        self.check_calibrated_work(request).map(|_| ())
+    }
+    /// Read-only custody, not effect/export permission without live receiver + Store.
+    #[cfg(feature = "device")]
+    pub fn calibrated_work_custody(&self, request: &str) -> Result<Value> {
+        self.check_calibrated_work(request)?;
+        let admissions = &self.state.work_admissions;
+        let a = admissions.get(request).ok_or("Work admission missing")?;
+        Ok(
+            json!({"event":a.event,"execution":a.execution,"origin_instance":a.origin_instance,
+            "executor_instance":a.executor_instance,"binding_sha256":a.binding_sha256}),
+        )
+    }
+    /// Materialize only the original committed completion at a trusted-local
+    /// Store boundary. Generic surface publication remains closed, also on reopen.
+    #[cfg(feature = "device")]
+    pub fn calibrated_work_completion(&self, request: &str) -> Result<Value> {
+        self.check_calibrated_work(request)?;
+        if self.state.runtime.unresolved_attempt.is_some() {
+            return Err("unavailable: unresolved Work attempt".into());
+        }
+        let a = &self.state.work_admissions[request];
+        let mut actions =
+            self.state.runtime.pending_actions.values().filter(|v| {
+                v["capability"] == "intent.complete" && v["args"]["request"] == request
+            });
+        let result = actions.next().ok_or("Work completion missing")?;
+        if actions.next().is_some() || !a.matches_completion(result) {
+            return Err("permission_denied: original Work completion mismatch".into());
+        }
+        Ok(result.clone())
+    }
+    /// Only the explicitly selected live request, never historical rows, is current.
+    pub(crate) fn current_work_entry(&self) -> Result<Option<(Value, u64)>> {
+        let Some(id) = &self.active_work_request else {
+            return Ok(None);
+        };
+        #[cfg(feature = "device")]
+        self.check_calibrated_work(id)?;
+        #[cfg(not(feature = "device"))]
+        return Err("unavailable: live Work evidence requires device".into());
+        #[cfg(feature = "device")]
+        {
+            let admissions = &self.state.work_admissions;
+            let a = admissions.get(id).ok_or("Work admission missing")?;
+            Ok(Some((a.event.clone(), a.execution.local_deadline)))
+        }
+    }
+    // Generic execution/recovery can never borrow a calibrated native permit.
+    pub(super) fn refuse_unjoined_work(&self) -> Result<()> {
+        if !self.state.work_admissions.is_empty() || self.active_work_request.is_some() {
+            return Err("unavailable: calibrated Work requires joined native execution".into());
+        }
+        Ok(())
+    }
     pub(super) fn require_work_execution_supported(&self) -> Result<()> {
-        if !self.state.work_admissions.is_empty() {
-            return Err("unavailable: calibrated Work execution joins not installed".into());
+        #[cfg(feature = "native-engine")]
+        if self.calibrated_native_prepare
+            && self.current_work_entry()?.is_some()
+            && self.entry_authority.is_some()
+        {
+            return Ok(());
+        }
+        self.refuse_unjoined_work()
+    }
+    pub(super) fn check_calibrated_work_inputs(&self, inputs: &Value) -> Result<()> {
+        let Some((event, deadline)) = self.current_work_entry()? else {
+            return Ok(());
+        };
+        let events = inputs["events"].as_array().ok_or("missing Work events")?;
+        // This bounded slice supports only synchronous memory Work. Ask, timers,
+        // inbox continuations, multi-request batching and provider I/O stay closed.
+        if events.as_slice() != [event.clone()]
+            || !matches!(
+                event["payload"]["kind"].as_str(),
+                Some("remember" | "recall")
+            )
+            || inputs["logical_time"]
+                .as_u64()
+                .is_none_or(|now| now >= deadline)
+            || inputs["grants"].as_array().is_none_or(|gs| {
+                gs.iter()
+                    .any(|g| g != "intent.complete" && g != "intent.assign")
+            })
+        {
+            return Err("permission_denied: unsupported calibrated Work input".into());
+        }
+        Ok(())
+    }
+    pub(super) fn check_calibrated_work_result(&self, record: &Value) -> Result<()> {
+        let Some(id) = &self.active_work_request else {
+            return Ok(());
+        };
+        self.current_work_entry()?;
+        self.check_calibrated_work_inputs(record)?;
+        let admission = &self.state.work_admissions[id];
+        if ["llm_requests", "timers"]
+            .iter()
+            .any(|k| record[k].as_array().is_none_or(|v| !v.is_empty()))
+            || record["actions"]
+                .as_array()
+                .is_none_or(|actions| actions.iter().any(|a| !admission.matches_completion(a)))
+        {
+            return Err("permission_denied: unsupported calibrated Work output".into());
         }
         Ok(())
     }

@@ -83,6 +83,7 @@ impl<E: Engine> Engine for SharedAttempt<'_, E> {
                     next.fenced_staged_prefix =
                         Some(next.staged_boundary.as_ref().map_or(0, |s| s.changes.len()));
                     recheck()?;
+                    self.authority.check_target(&service)?;
                     service.store.commit(
                         &serde_json::to_value(&next).map_err(|e| e.to_string())?,
                         None,
@@ -95,7 +96,10 @@ impl<E: Engine> Engine for SharedAttempt<'_, E> {
                         .any(|approval| approval.check_live().is_err());
                     #[cfg(not(unix))]
                     let native_refused = false;
-                    if native_refused || recheck().is_err() {
+                    if native_refused
+                        || recheck().is_err()
+                        || self.authority.check_target(&service).is_err()
+                    {
                         // The fence write may have blocked past the app cutoff. We
                         // still have exclusive custody and know the guest never ran.
                         // If this write fails, retain the unknown-attempt fence.
@@ -271,7 +275,21 @@ impl RuntimeService {
                 // validated against the derived output by the recovery commit.
                 let logs = std::mem::take(&mut run.runtime.step_logs);
                 let record = &result["journal"];
-                Self::recover_detached_shared(service, record, &logs)
+                if authority.is_work() {
+                    authority.with(|recheck| {
+                        let mut locked = service.lock().map_err(|_| "runtime service poisoned")?;
+                        authority.check_target(&locked)?;
+                        (live)(&mut locked, &run.inputs)?;
+                        recheck()?;
+                        locked.recover_detached_attempt_current(record, &logs, recheck)?;
+                        locked.observe_durable_guest_result(record);
+                        Ok(())
+                    })
+                } else {
+                    // Ordinary non-Work reconciliation retains original audit
+                    // semantics even when a Surface grant expired in the guest.
+                    Self::recover_detached_shared(service, record, &logs)
+                }
             }
             Err(error) => Err(error),
         }

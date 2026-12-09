@@ -210,7 +210,7 @@ struct Job {
 /// current durable Witness, all pins, deadline and disclosure before sending.
 /// Never call recover() while another live driver may own attempted messages.
 fn pending(store: &Store, remote: &str) -> crate::Result<Vec<Job>> {
-    let mut q = store.db.prepare("SELECT i.role,i.request,i.state,i.cancel,i.attempted,i.terminal IS NOT NULL FROM work_router_items i JOIN work_router_links l ON l.link=i.link WHERE l.active=1 AND json_extract(l.body,'$.remote_router')=?1 AND json_extract(l.body,'$.private') IS NULL AND ((i.role='origin' AND (i.state='admitted' OR (i.cancel=1 AND i.attempted=1 AND i.terminal IS NULL))) OR (i.role='executor' AND i.state='terminal')) ORDER BY i.request")?;
+    let mut q = store.db.prepare("SELECT i.role,i.request,i.state,i.cancel,i.attempted,i.terminal IS NOT NULL FROM work_router_items i JOIN work_router_links l ON l.link=i.link WHERE l.active=1 AND json_extract(l.body,'$.remote_router')=?1 AND json_extract(l.body,'$.private') IS NULL AND ((i.role='origin' AND (i.state='admitted' OR (i.cancel=1 AND i.attempted=1))) OR (i.role='executor' AND i.state='terminal' AND NOT EXISTS(SELECT 1 FROM work_report_fences f WHERE f.request=i.request))) ORDER BY i.request")?;
     let rows = q
         .query_map([remote], |r| {
             Ok((
@@ -224,11 +224,9 @@ fn pending(store: &Store, remote: &str) -> crate::Result<Vec<Job>> {
         })?
         .collect::<Result<Vec<_>, _>>()?;
     let mut out = Vec::new();
-    for (role, request, state, cancel, attempted, terminal) in rows {
+    for (role, request, state, cancel, attempted, _terminal) in rows {
         let job = match role.as_str() {
-            "origin" if cancel && attempted && !terminal => {
-                Some((WorkRole::Origin, MsgKind::Cancel))
-            }
+            "origin" if cancel && attempted => Some((WorkRole::Origin, MsgKind::Cancel)),
             "origin" if state == "admitted" && !cancel => {
                 Some((WorkRole::Origin, MsgKind::Request))
             }

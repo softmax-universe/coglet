@@ -240,6 +240,7 @@ impl RuntimeService {
         record: &Value,
         logs: &[crate::LogAppend],
     ) -> Result<()> {
+        self.refuse_unjoined_work()?;
         self.guard_gateway_recovery(record)?;
         let historical = legacy_version(&self.state.runtime.manifest["version"]);
         historical_scope(historical, || self.recover_attempt_inner(record, logs))?;
@@ -273,6 +274,17 @@ impl RuntimeService {
         record: &Value,
         logs: &[crate::LogAppend],
     ) -> Result<()> {
+        self.refuse_unjoined_work()?;
+        self.recover_detached_attempt_current(record, logs, &|| Ok(()))
+    }
+    #[cfg(feature = "native-engine")]
+    pub(super) fn recover_detached_attempt_current(
+        &mut self,
+        record: &Value,
+        logs: &[crate::LogAppend],
+        recheck: &dyn Fn() -> Result<()>,
+    ) -> Result<()> {
+        self.check_calibrated_work_result(record)?;
         self.guard_gateway_recovery(record)?;
         if self.state.contract_profile != crate::ContractProfile::Surface01
             || legacy_version(&self.state.runtime.manifest["version"])
@@ -286,14 +298,23 @@ impl RuntimeService {
         mark(&phase, Phase::ReconcileEnter);
         let result = Self::reconcile_attempt_inner(&self.state, self.store.records(), record, true);
         let next = crate::phase_evidence::returned(&phase, Phase::ReconcileReturn, result)?;
-        self.publish_recovered_attempt(next, record, logs)
+        self.publish_recovered_attempt_current(next, record, logs, recheck)
     }
 
     fn publish_recovered_attempt(
         &mut self,
+        next: ServiceState,
+        record: &Value,
+        logs: &[crate::LogAppend],
+    ) -> Result<()> {
+        self.publish_recovered_attempt_current(next, record, logs, &|| Ok(()))
+    }
+    fn publish_recovered_attempt_current(
+        &mut self,
         mut next: ServiceState,
         record: &Value,
         logs: &[crate::LogAppend],
+        recheck: &dyn Fn() -> Result<()>,
     ) -> Result<()> {
         // Whatever order replay derived is not authoritative: only the
         // caller-supplied original order is, and it is validated by the commit.
@@ -303,8 +324,11 @@ impl RuntimeService {
         mark(&phase, Phase::SerdeEnter);
         let result = serde_json::to_value(&next).map_err(|e| e.to_string());
         let value = crate::phase_evidence::returned(&phase, Phase::SerdeReturn, result)?;
+        recheck()?;
+        self.check_calibrated_work_result(record)?;
         self.store.commit_with_logs(&value, Some(record), &delta)?;
         self.state = next;
+        self.active_work_request = None;
         Ok(())
     }
 
@@ -317,6 +341,16 @@ impl RuntimeService {
         journal: &[Value],
         record: &Value,
     ) -> Result<ServiceState> {
+        if state.runtime.unresolved_attempt.as_ref().is_some_and(|i| {
+            i["events"].as_array().is_some_and(|es| {
+                es.iter()
+                    .any(|e| Self::check_work_assignment_ingress(state, e).is_err())
+            })
+        }) {
+            return Err(
+                "permission_denied: calibrated Work recovery requires current native join".into(),
+            );
+        }
         Self::reconcile_attempt_inner(state, journal, record, false)
     }
 
