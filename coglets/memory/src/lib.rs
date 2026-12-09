@@ -1,6 +1,6 @@
 //! Trusted-local runner component; provenance labels are NOT authorization.
 //! Ordinary runtime transaction custody is required for every file write.
-use coglet_guest_rust::{Context, Event, Host, HostError, coglet};
+use coglet_guest_rust::{Context, Event, Host, HostError};
 use coglet_memory::index::{Index, IndexedRecord, MAX_INDEX_BYTES, Origin};
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
@@ -90,7 +90,8 @@ fn command(payload: &Value) -> Result<Command, HostError> {
     Ok(envelope.command)
 }
 
-#[coglet]
+pub mod coworld;
+#[cfg_attr(not(feature = "coworld"), coglet_guest_rust::coglet)]
 pub fn wake<H: Host>(ctx: &mut Context<'_, H>, events: &[Event]) -> Result<(), HostError> {
     if events.is_empty() || events.len() > MAX_BATCH {
         return Err(HostError::ResourceExhausted);

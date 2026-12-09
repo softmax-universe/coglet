@@ -57,7 +57,8 @@ TARGETS = (
     ("runner", "compiled", COMPILED),
     ("runner", "brain_sync", {"brain_sync_never_pushes"}),
     ("host", "native", {
-        "compiled_memory_guest_journals_local_write_abort_and_independent_replay"}),
+        "compiled_memory_guest_journals_local_write_abort_and_independent_replay",
+        "compiled_coworld_write_query_abort_and_replay"}),
     ("host", "native_review", {
         "compiled_memory_guest_refuses_incomplete_pairs_and_impossible_cursor_with_independent_replay"}),
 )
@@ -129,6 +130,22 @@ def main():
         out / "qualification.log", env)
     require(digest(pristine) == digest(built), "qualification modified the pristine build")
     env["COGLET_MEMORY_WASM"] = str(qualified)
+    run(cargo + ["test", "--locked", "--manifest-path", "coglets/memory/Cargo.toml",
+                 "--all-features"], out / "coworld-unit.log", env)
+    run(cargo + ["clippy", "--locked", "--manifest-path", "coglets/memory/Cargo.toml",
+                 "--all-targets", "--all-features", "--", "-D", "warnings"],
+        out / "coworld-clippy.log", env)
+    run(cargo + ["fmt", "--manifest-path", "coglets/memory/Cargo.toml", "--", "--check"],
+        out / "coworld-fmt.log", env)
+    run(cargo + ["rustc", "--locked", "-j2", "--manifest-path", "coglets/memory/Cargo.toml",
+                 "--features", "coworld", "--target", "wasm32-wasip1", "--release", "--lib",
+                 "--", "-C", "link-arg=--max-memory=16777216"], out / "coworld-build.log", guest_env)
+    coworld = out / "coworld-qualified.wasm"
+    shutil.copyfile(built, coworld)
+    run(cargo + ["run", "--locked", "-j2", "-p", "coglet-runtime", "--features",
+                 "native-engine", "--example", "qualify_apple_guest", "--", str(coworld)],
+        out / "coworld-qualification.log", env)
+    env["COGLET_COWORLD_WASM"] = str(coworld)
     totals = {}
     for workspace, target, expected in TARGETS:
         command = cargo + ["test", "--locked", "-j2", "--manifest-path",

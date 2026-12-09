@@ -134,3 +134,7 @@ These gate tests cover partial metadata states and dangling-symlink refusal only
 they are not process-kill, native recovery, or Linux deployment proof. Full-package
 testing requires all locked dependencies and the native runner build environment.
 
+## Coworld memory embedding
+
+[FSF-2 world/skill component and local cache](../coglets/memory/README.md#opt-in-coworld-world-memory--skill-memory-fsf-2) require a separately admitted coworld target and authorization on each write/query. Never route replies through this private-corpus socket: authority, provenance and candidates-only release differ.
+Hydrate the in-process cache only from committed `memory`, never pending overlays; invalidate before reads on revocation/disconnect. This does not extend `serve`, grant Write authority or enable remote access.
