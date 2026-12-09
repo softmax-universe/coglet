@@ -7,6 +7,8 @@ use std::{path::Path, time::Duration};
 pub mod browser_installed_owner;
 #[cfg(all(unix, feature = "private-ownership-foundation"))]
 pub mod browser_installed_router;
+#[cfg(all(unix, feature = "browser-installed-host"))]
+pub mod browser_process;
 #[cfg(all(unix, feature = "browser-provider-native"))]
 pub mod browser_supervisor;
 pub mod build;
