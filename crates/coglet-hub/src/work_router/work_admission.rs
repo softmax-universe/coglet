@@ -6,7 +6,11 @@ use coglet_runtime::{RuntimeService, SurfaceSession, WorkExecutionEvidence};
 use std::sync::{Arc, Mutex};
 use std::time::{SystemTime, UNIX_EPOCH};
 pub(super) fn initialize(db: &Connection) -> Result<()> {
-    db.execute_batch("CREATE TABLE IF NOT EXISTS work_execution_custody(request TEXT PRIMARY KEY NOT NULL,pin TEXT NOT NULL);
+    db.execute_batch("CREATE TABLE IF NOT EXISTS work_report_fences(request TEXT PRIMARY KEY NOT NULL) WITHOUT ROWID;
+        CREATE TRIGGER IF NOT EXISTS work_report_fences_noinsert BEFORE INSERT ON work_report_fences WHEN EXISTS(SELECT 1 FROM work_report_fences WHERE request=NEW.request) BEGIN SELECT RAISE(ABORT,'Work report fence is permanent'); END;
+        CREATE TRIGGER IF NOT EXISTS work_report_fences_noupdate BEFORE UPDATE ON work_report_fences BEGIN SELECT RAISE(ABORT,'Work report fence is permanent'); END;
+        CREATE TRIGGER IF NOT EXISTS work_report_fences_nodelete BEFORE DELETE ON work_report_fences BEGIN SELECT RAISE(ABORT,'Work report fence is permanent'); END;
+        CREATE TABLE IF NOT EXISTS work_execution_custody(request TEXT PRIMARY KEY NOT NULL,pin TEXT NOT NULL);
         CREATE TRIGGER IF NOT EXISTS work_execution_custody_noinsert BEFORE INSERT ON work_execution_custody WHEN EXISTS(SELECT 1 FROM work_execution_custody WHERE request=NEW.request OR rowid=NEW.rowid) BEGIN SELECT RAISE(ABORT,'Work execution custody is immutable'); END;
         CREATE TRIGGER IF NOT EXISTS work_execution_custody_immutable BEFORE UPDATE ON work_execution_custody BEGIN SELECT RAISE(ABORT,'Work execution custody is immutable'); END;
         CREATE TRIGGER IF NOT EXISTS work_execution_custody_nodelete BEFORE DELETE ON work_execution_custody BEGIN SELECT RAISE(ABORT,'Work execution custody is permanent'); END;")?;
@@ -38,6 +42,15 @@ pub(super) fn report_receiver<'a>(
     selected: Option<Receiver<'a>>,
     report: bool,
 ) -> Result<Option<std::sync::MutexGuard<'a, RuntimeService>>> {
+    if report
+        && tx.query_row(
+            "SELECT EXISTS(SELECT 1 FROM work_report_fences WHERE request=?1)",
+            [request],
+            |r| r.get::<_, bool>(0),
+        )?
+    {
+        return Err(Error::Denied);
+    }
     match (retained(tx, request)?, selected) {
         (None, None) => Ok(None),
         (Some(pin), Some((service, peer))) if report => {

@@ -1461,7 +1461,7 @@ impl Store {
         let out = {
             let mut q = tx.prepare(
                 "SELECT m.request,m.corr,m.kind,m.state FROM work_router_msgs m JOIN work_router_items i ON i.role=m.role AND i.request=m.request
-                 WHERE m.state IN ('prepared','unknown') AND NOT (m.role='executor' AND m.kind='report' AND i.cancel=1 AND json_extract(i.terminal,'$.status')!='cancelled') ORDER BY m.rowid",
+                 WHERE m.state IN ('prepared','unknown') AND NOT (m.role='executor' AND m.kind='report' AND EXISTS(SELECT 1 FROM work_report_fences f WHERE f.request=m.request)) ORDER BY m.rowid",
             )?;
             q.query_map([], |r| {
                 Ok(Pending {
@@ -1824,11 +1824,11 @@ fn admit_request_tx(
 }
 
 fn report_payload(item: &Item) -> Result<Value> {
-    let terminal = item.terminal.clone().ok_or(Error::Denied)?;
-    if item.cancel && terminal["status"] != "cancelled" {
-        return Err(Error::Denied);
+    if item.cancel {
+        cancelled_report(&skeleton(item)?, "cancelled before publication")
+    } else {
+        item.terminal.clone().ok_or(Error::Denied)
     }
-    Ok(terminal)
 }
 fn cancel_tx(
     tx: &Transaction<'_>,
@@ -2127,6 +2127,12 @@ fn apply_inner(tx: &Transaction<'_>, s: &StagedItem) -> Result<Ingested> {
                 return Err(Error::Denied);
             }
             if !item.cancel {
+                if item.terminal.is_some() {
+                    tx.execute(
+                        "INSERT INTO work_report_fences(request) VALUES(?1)",
+                        [&request],
+                    )?;
+                }
                 tx.execute(
                     "UPDATE work_router_items SET cancel=1 WHERE role='executor' AND request=?1",
                     [&request],
