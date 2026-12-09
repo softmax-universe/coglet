@@ -12,7 +12,14 @@ fn event(p: &Pair, seq: u64) -> Value {
 }
 fn router(p: &Pair) -> crate::SurfaceSession {
     let target = p.f.action["args"]["executor"].as_str().unwrap();
-    let session = crate::surface::work_admission_test_session(&source(), target);
+    let now = p
+        .runtime
+        .lock()
+        .unwrap()
+        .watched_clock_observation()
+        .unwrap()
+        .logical_us();
+    let session = crate::surface::work_admission_test_session(&source(), target, now);
     p.runtime
         .lock()
         .unwrap()
@@ -118,6 +125,51 @@ async fn work_admission_atomic_successors_do_not_renew_expired_original_and_rest
             .unwrap();
             assert_eq!(rows.requests.len(), 2);
             assert_eq!(rows.requests[a.request()], projection);
+        }
+        // Live evidence cannot fill a missing or changed independently retained
+        // row. Fault only the disposable in-memory projection, then restore it.
+        {
+            let mut runtime = p.runtime.lock().unwrap();
+            let original = runtime
+                .state
+                .staged_boundary
+                .as_ref()
+                .unwrap()
+                .runtime
+                .files
+                .clone();
+            for missing in [true, false] {
+                let mut files = original.files().clone();
+                if missing {
+                    files.remove(PROJECTION_PATH);
+                } else {
+                    let mut rows: Value =
+                        serde_json::from_slice(&hex::decode(&files[PROJECTION_PATH]).unwrap())
+                            .unwrap();
+                    rows["requests"][b.request()]["mapping"]["origin_sample"] =
+                        json!(b.deadline().mapping.origin_sample + 1);
+                    files.insert(
+                        PROJECTION_PATH.into(),
+                        hex::encode(serde_json::to_vec(&rows).unwrap()),
+                    );
+                }
+                runtime
+                    .state
+                    .staged_boundary
+                    .as_mut()
+                    .unwrap()
+                    .runtime
+                    .files = crate::Snapshot::new(files).unwrap();
+                assert!(runtime.check_calibrated_work(b.request()).is_err());
+            }
+            runtime
+                .state
+                .staged_boundary
+                .as_mut()
+                .unwrap()
+                .runtime
+                .files = original;
+            runtime.check_calibrated_work(b.request()).unwrap();
         }
         // Same WAL reopen preserves queue/projections/admission, not live evidence.
         p.source = RuntimeClockSource::bind(p.f.service.clone()).unwrap();

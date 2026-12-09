@@ -114,7 +114,7 @@ pub(crate) use browser_grant_tests::session as browser_test_session;
 type TestPumpHook = Box<dyn FnMut(&SurfaceSession, u64) + Send>;
 
 #[cfg(all(test, feature = "device"))]
-pub(crate) fn work_admission_test_session(source: &str, target: &str) -> SurfaceSession {
+pub(crate) fn work_admission_test_session(source: &str, target: &str, now: u64) -> SurfaceSession {
     let mut session = browser_grant_tests::session(
         source,
         target,
@@ -123,6 +123,9 @@ pub(crate) fn work_admission_test_session(source: &str, target: &str) -> Surface
         &[("intent.assign", "event")],
     );
     session.grants.get_mut(target).unwrap()["expires"] = json!(u64::MAX);
+    session.last_received = now;
+    session.runtime_clock = now;
+    session.mapping = Some((now, now));
     session
 }
 
