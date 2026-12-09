@@ -686,6 +686,14 @@ final class SoftmaxUITests: XCTestCase {
         }, object: element)
         let result = XCTWaiter.wait(for: [reachable], timeout: 5)
         if result != .completed {
+            let path = FileManager.default.temporaryDirectory.appendingPathComponent("scroll-hit-probe").path
+            try? JSONEncoder().encode([element.frame.midX, element.frame.midY]).write(to: URL(fileURLWithPath: path))
+            let response = XCTNSPredicateExpectation(predicate: NSPredicate { _, _ in
+                FileManager.default.fileExists(atPath: path + ".result")
+            }, object: nil)
+            _ = XCTWaiter.wait(for: [response], timeout: 3)
+            print("App native hit probe: \((try? String(contentsOfFile: path + ".result", encoding: .utf8)) ?? "no response")")
+            try? FileManager.default.removeItem(atPath: path + ".result")
             let nativeApps = NSRunningApplication.runningApplications(withBundleIdentifier: "com.softmax.app")
                 .map { "pid=\($0.processIdentifier) active=\($0.isActive) policy=\($0.activationPolicy.rawValue)" }
             print("Scrolling activation: state=\(app.state.rawValue) native=\(nativeApps) frontmost=\(NSWorkspace.shared.frontmostApplication?.bundleIdentifier ?? "none")")
@@ -701,6 +709,7 @@ final class SoftmaxUITests: XCTestCase {
         for appearance in ["Light", "Dark"] {
             let app = XCUIApplication()
             app.launchArguments = ["--ui-testing", "-appearance", appearance, "-textScale", "1.6"]
+            app.launchEnvironment["SOFTMAX_SCROLL_HIT_PROBE"] = FileManager.default.temporaryDirectory.appendingPathComponent("scroll-hit-probe").path
             app.launch()
             let onboarding = app.windows["Welcome to Softmax"]
             XCTAssertTrue(onboarding.waitForExistence(timeout: 10))

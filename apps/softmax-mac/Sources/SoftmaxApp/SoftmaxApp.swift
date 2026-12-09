@@ -596,6 +596,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
     private let browserSurfaceOwner = BrowserSurfaceOwner()
     #if DEBUG
     private var catalogProbeTask: Task<Void, Never>?
+    private var scrollHitProbeTask: Task<Void, Never>?
     private var catalogSignOutFixture: CatalogSignOutFixture?
     private var wireProof: AppSurfaceWireProof?
     #endif
@@ -606,6 +607,39 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
         model.startBrowserBridgeIfEnabled()
         #if DEBUG
         startCatalogProbe()
+        if model.testing, let path = ProcessInfo.processInfo.environment["SOFTMAX_SCROLL_HIT_PROBE"] {
+            scrollHitProbeTask = Task { @MainActor in
+                let request = URL(fileURLWithPath: path)
+                while !Task.isCancelled {
+                    if let data = try? Data(contentsOf: request),
+                       let values = try? JSONDecoder().decode([Double].self, from: data), values.count == 2 {
+                        try? FileManager.default.removeItem(at: request)
+                        let point = NSPoint(x: values[0], y: (NSScreen.screens.first?.frame.maxY ?? 0) - values[1])
+                        var lines = ["screen point=\(point)"]
+                        func describe(_ object: Any?) -> String {
+                            guard let object else { return "nil" }
+                            if let ax = object as? NSAccessibility {
+                                return "\(type(of: object)) role=\(String(describing: ax.accessibilityRole())) id=\(String(describing: ax.accessibilityIdentifier())) label=\(String(describing: ax.accessibilityLabel())) frame=\(ax.accessibilityFrame())"
+                            }
+                            return String(describing: object)
+                        }
+                        lines.append("app AX hit: \(describe(NSApp.accessibilityHitTest(point)))")
+                        for window in NSApp.windows where window.isVisible {
+                            lines.append("window \(window.title) frame=\(window.frame) key=\(window.isKeyWindow) mouseIgnored=\(window.ignoresMouseEvents)")
+                            guard let view = window.contentView else { continue }
+                            lines.append("content AX hit: \(describe(view.accessibilityHitTest(point)))")
+                            var hit = view.hitTest(view.convert(window.convertPoint(fromScreen: point), from: nil))
+                            while let current = hit {
+                                lines.append("view hit: \(type(of: current)) frame=\(current.frame) bounds=\(current.bounds) hidden=\(current.isHidden)")
+                                hit = current.superview
+                            }
+                        }
+                        try? lines.joined(separator: "\n").write(toFile: path + ".result", atomically: true, encoding: .utf8)
+                    }
+                    try? await Task.sleep(for: .milliseconds(100))
+                }
+            }
+        }
         #endif
         let arguments = ProcessInfo.processInfo.arguments
         if model.testing, let index = arguments.firstIndex(of: "--design-snapshots"), arguments.count > index + 1 {
