@@ -334,21 +334,6 @@ fn work_profile_shape(value: &Value) -> bool {
     value["work_executor"].is_null() || value["profile"].is_null()
 }
 
-#[cfg(test)]
-mod composition_tests {
-    use super::*;
-    #[test]
-    fn installed_work_rejects_unjoined_producer_output_lease() {
-        for profile in [json!({}), json!([]), json!("profile")] {
-            assert!(!work_profile_shape(
-                &json!({"work_executor":{},"profile":profile})
-            ));
-        }
-        assert!(work_profile_shape(&json!({"profile":{}})));
-        assert!(work_profile_shape(&json!({"work_executor":{}})));
-    }
-}
-
 fn home_config_shape(value: &Value) -> bool {
     value.is_object()
         && value
@@ -390,4 +375,19 @@ fn load_key(path: &Path) -> Result<SecretKey, String> {
             .map_err(|_| "invalid identity key")?
     };
     Ok(SecretKey::from_bytes(&bytes))
+}
+
+#[cfg(test)]
+mod composition_tests {
+    use super::*;
+    #[test]
+    fn installed_work_rejects_unjoined_producer_output_lease() {
+        for profile in [json!({}), json!([]), json!("profile")] {
+            assert!(!work_profile_shape(
+                &json!({"work_executor":{},"profile":profile})
+            ));
+        }
+        assert!(work_profile_shape(&json!({"profile":{}})));
+        assert!(work_profile_shape(&json!({"work_executor":{}})));
+    }
 }

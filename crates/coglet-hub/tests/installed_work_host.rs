@@ -212,6 +212,15 @@ async fn signed_installed_work_host_remember_recall_and_restart_refuses_attempte
             drop(providers);
             drop(owner);
         }
+        // Fixture-owned transport mapping from the actual stopped installed
+        // receiver WAL. This outer deadline is not Work execution evidence;
+        // the payload remains the original emission and still needs the real
+        // authenticated Work-clock exchange after ingress.
+        let receiver_anchor = {
+            let wal = coglet_runtime::DurableStore::open_completed(&rig.wal()).unwrap();
+            wal.state().unwrap()["clock_anchor"].clone()
+        };
+        assert!(receiver_anchor.is_object(), "bootstrap must establish a native epoch");
         let mut child = Daemon::spawn(&host_bin, &rig.config_path, &rig.root.join("host.log"));
         listening(&mut child, &rig.root.join("host.stdout")).await;
         let s = rig.connect(&mut child).await;
@@ -223,7 +232,15 @@ async fn signed_installed_work_host_remember_recall_and_restart_refuses_attempte
         let mut routes = Vec::new();
         for index in 0..2 {
             let action = original.emit(index);
-            let routed = peer::route(&link, &action);
+            let mut routed = peer::route(&link, &action);
+            let sample = coglet_runtime::RuntimeClockSource::bind(original.runtime.clone())
+                .unwrap().observe().unwrap();
+            let (boot, continuous) = coglet_runtime::supervisor_clock_sample().unwrap();
+            assert_eq!(receiver_anchor["boot"], boot);
+            let receiver_now = receiver_anchor["runtime_micros"].as_u64().unwrap()
+                .checked_add(continuous.checked_sub(receiver_anchor["boot_micros"].as_u64().unwrap()).unwrap()).unwrap();
+            let offset = i64::try_from(i128::from(receiver_now) - i128::from(sample.logical_us())).unwrap();
+            routed["deadline"] = json!(action["deadline"].as_u64().unwrap().checked_add_signed(offset).unwrap());
             let accepted = connection.session.route(routed.clone()).await.unwrap();
             assert_eq!(accepted["method"], "peer.accepted", "{accepted}");
             assert_eq!(accepted["correlation_id"], routed["correlation_id"]);
