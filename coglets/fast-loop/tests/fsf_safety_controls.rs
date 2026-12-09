@@ -4,7 +4,8 @@ use coglet_fast_loop_reference::{BODY, COGLET, SLOW, USER, WORLD, wake};
 use coglet_guest_rust::{Context, Event, Host, HostError, Operation};
 use serde_json::{Value, json};
 use std::collections::BTreeMap;
-#[allow(dead_code)]
+// Standalone coworld guest has a feature selected by its own manifest.
+#[allow(dead_code, unexpected_cfgs)]
 #[path = "../../memory/src/coworld/mod.rs"]
 mod coworld;
 #[allow(dead_code)]
