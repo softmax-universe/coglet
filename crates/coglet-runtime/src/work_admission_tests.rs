@@ -57,24 +57,15 @@ async fn work_admission_overlapping_distinct_request_cannot_replace_queued_owner
     let session = router(&p);
     let a = p.calibrate("a").await.unwrap();
     let first = event(&p, 1);
-    p.runtime
-        .lock()
-        .unwrap()
-        .admit_calibrated_work(&session, &p.session, &first, a.clone(), &|| Ok(()))
-        .unwrap();
+    assert! { p.runtime.lock().unwrap().admit_calibrated_work(&session, &p.session, &first, a.clone(), &|| Ok(())).is_ok() };
     append_origin(&mut p);
     let b = p.calibrate("b").await.unwrap();
     let second = event(&p, 2);
     let before = snapshot(&p);
     {
         let mut runtime = p.runtime.lock().unwrap();
-        assert!(
-            runtime
-                .admit_calibrated_work(&session, &p.session, &second, b, &|| panic!(
-                    "overlap WAL write"
-                ))
-                .is_err()
-        );
+        assert! { runtime.admit_calibrated_work(&session, &p.session, &second, b,
+        &|| panic!("overlap WAL write")).is_err() };
         assert_eq!(runtime.active_work_request.as_deref(), Some(a.request()));
         assert_eq!(serde_json::to_value(&runtime.state).unwrap(), before);
         #[cfg(feature = "native-engine")]

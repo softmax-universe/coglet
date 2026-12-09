@@ -75,21 +75,13 @@ impl RuntimeEntryAuthority for StoreEntryAuthority {
     fn with_work_current(
         &self,
         target: &str,
-        assignment: &serde_json::Value,
-        local_deadline: u64,
+        event: &serde_json::Value,
+        deadline: u64,
         apply: &mut coglet_runtime::RuntimeEntryApply<'_>,
     ) -> Result<()> {
-        self.store
-            .lock()
-            .map_err(|_| "authority store poisoned")?
-            .with_runtime_work_authority(
-                target,
-                &self.witness,
-                assignment,
-                local_deadline,
-                self.clock.as_ref(),
-                apply,
-            )
+        let mut store = self.store.lock().map_err(|_| "authority store poisoned")?;
+        let clock = self.clock.as_ref();
+        store.with_runtime_work_authority(target, &self.witness, event, deadline, clock, apply)
     }
 
     fn with_current(
@@ -115,13 +107,7 @@ mod tests {
         let dir = tempfile::tempdir().unwrap();
         let path = dir.path().join("custody.db");
         let store = Store::open(&path).unwrap();
-        store
-            .db
-            .execute(
-                "INSERT INTO work_execution_custody(request,pin) VALUES('original','{}')",
-                [],
-            )
-            .unwrap();
+        assert_eq! { store.db.execute("INSERT INTO work_execution_custody(request,pin) VALUES('original','{}')", []).unwrap(), 1 };
         for sql in [
             "UPDATE work_execution_custody SET pin='changed'",
             "DELETE FROM work_execution_custody",
@@ -133,14 +119,8 @@ mod tests {
         }
         drop(store);
         let store = Store::open(path).unwrap();
-        let rows: Vec<(String, String)> = store
-            .db
-            .prepare("SELECT request,pin FROM work_execution_custody")
-            .unwrap()
-            .query_map([], |r| Ok((r.get(0)?, r.get(1)?)))
-            .unwrap()
-            .map(|r| r.unwrap())
-            .collect();
-        assert_eq!(rows, [("original".into(), "{}".into())]);
+        assert_eq! { store.db.prepare("SELECT request,pin FROM work_execution_custody").unwrap()
+        .query_map([], |r| Ok((r.get::<_,String>(0)?, r.get::<_,String>(1)?))).unwrap()
+        .map(|r| r.unwrap()).collect::<Vec<_>>(), [("original".into(), "{}".into())] };
     }
 }

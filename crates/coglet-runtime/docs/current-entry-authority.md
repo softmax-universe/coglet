@@ -58,16 +58,13 @@ this opt-in native scheduler binding.
 
 ## Calibrated ordinary Work composition
 
-Use `work_executor_admit` with authentic `WorkExecutionEvidence`, the existing
-Store and original receiver; never rebase clocks or replace the nested tuple.
-`StoreEntryAuthority` joins current request-specific policy before native entry
-and reconciliation. Reopen retains custody but loses live calibration: no retry.
-Use `work_executor_complete_calibrated` and `LiveDriver::for_calibrated_receiver`
-for current-Store completion and original-peer per-poll export. Generic routes deny.
-Only synchronous remember/recall is implemented; ask/provider/inbox/timers and
-installed startup remain unfinished. `python3 scripts/ci/work_execution.py` runs
-compiled Work/Store/WAMR with encrypted calibration; its report socket is not an
-installed encrypted-report or product qualification. Ordinary CI/review still apply.
+Use `work_executor_admit` with authentic `WorkExecutionEvidence`, the existing Store and original receiver;
+never rebase clocks or replace the nested tuple. `StoreEntryAuthority` joins request-specific policy before
+native entry and reconciliation. Reopen retains custody, not live calibration: no retry. Use
+`work_executor_complete_calibrated` and `LiveDriver::for_calibrated_receiver` for current-Store completion
+and original-peer per-poll export; generic routes deny. Only synchronous remember/recall is implemented:
+ask/provider/inbox/timers and installed startup remain unfinished. `python3 scripts/ci/work_execution.py`
+tests compiled Work/Store/WAMR with encrypted calibration and reports, not installed/product qualification.
 
 ## Requirement-to-test matrix
 

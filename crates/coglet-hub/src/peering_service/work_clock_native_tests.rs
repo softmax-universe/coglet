@@ -84,13 +84,8 @@ impl NativeSource {
         let path = dir.path().join("native.wal");
         let mut runtime =
             RuntimeService::open_with_catalog(&path, &setup, 128, catalog.clone()).unwrap();
-        let mut engine = NativeEngine::new(
-            code,
-            &budgets,
-            if work { 128 } else { 16 } * 1024 * 1024,
-            256 * 1024,
-        )
-        .unwrap();
+        let runtime_bytes = if work { 128 } else { 16 } * 1024 * 1024;
+        let mut engine = NativeEngine::new(code, &budgets, runtime_bytes, 256 * 1024).unwrap();
         // A genuinely executed no-effect first step establishes this isolated
         // fixture's logical epoch, BEFORE the normal native clock anchor. No
         // test-only time hook, WAL rewrite or retained-anchor modification.
@@ -392,16 +387,11 @@ async fn qualify_service(work: bool) {
             executor.reopen();
             let mut runtime = executor.runtime.lock().unwrap();
             assert_eq!(runtime.records(), records);
-            assert!(runtime.check_calibrated_work(request).is_err());
-            assert!(runtime.calibrated_work_completion(request).is_err());
-            assert!(
-                runtime
-                    .run_next(
-                        &executor.setup["inputs"],
-                        &mut coglet_runtime::MockEngine::new(json!([]))
-                    )
-                    .is_err()
-            );
+            refused! {
+                runtime.check_calibrated_work(request);
+                runtime.calibrated_work_completion(request);
+                runtime.run_next(&executor.setup["inputs"], &mut coglet_runtime::MockEngine::new(json!([])));
+            };
             assert_eq!(std::fs::read(&executor.path).unwrap(), committed);
         }
         relay.join().unwrap();

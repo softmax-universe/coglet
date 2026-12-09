@@ -1040,14 +1040,13 @@ async fn work_router_cancel_deadline_and_cancel_report_fences() {
         .work_router_take_report(&env.a.witness, &id6, true, &NOW)
         .unwrap();
     assert_eq!(rep6["error"]["details"], json!({"effect":"unknown"}));
-    // A remote terminal is immutable; cancellation fences both disclosed and pending reports.
+    // A remote terminal is immutable; cancel fences disclosed and pending reports.
+
     for (seed, delivered) in [("37", true), ("38", false)] {
         let request = to_assigned(&env, seed, 1_000_000).await;
         let id = request["request"].as_str().unwrap();
         let report = env.complete(&request, "succeeded");
-        env.b()
-            .work_router_complete(&env.b.witness, &report, &NOW)
-            .unwrap();
+        assert! { env.b().work_router_complete(&env.b.witness, &report, &NOW).is_ok() };
         let role = WorkRole::Executor;
         let kind = MsgKind::Report;
         let begin = || {
@@ -1075,36 +1074,18 @@ async fn work_router_cancel_deadline_and_cancel_report_fences() {
             .as_object_mut()
             .unwrap()
             .retain(|k, _| keys.contains(&k.as_str()));
-        env.a()
-            .work_router_cancel(&env.a.witness, &cancel, &NOW)
-            .unwrap();
+        assert! { env.a().work_router_cancel(&env.a.witness, &cancel, &NOW).is_ok() };
         if delivered {
             assert_eq!(Some(retained()), before);
-            assert!(
-                env.a()
-                    .work_router_cancel_flag(WorkRole::Origin, id)
-                    .unwrap()
-            );
+            assert! { env.a().work_router_cancel_flag(WorkRole::Origin, id).unwrap() };
         }
         env.a_dispatch(id, MsgKind::Cancel).await.unwrap();
         env.b().work_router_ingest_inbox(true).unwrap();
         if let Some(plan) = plan {
-            assert!(
-                env.b()
-                    .work_router_check_dispatch(role, id, &plan, Some(0), &NOW)
-                    .is_err()
-            );
-            env.b()
-                .work_router_record_dispatch(role, &plan, None)
-                .unwrap();
+            assert! { env.b().work_router_check_dispatch(role, id, &plan, Some(0), &NOW).is_err() };
+            assert! { env.b().work_router_record_dispatch(role, &plan, None).is_ok() };
             assert!(begin().is_err());
-            assert!(
-                !env.b()
-                    .work_router_recover()
-                    .unwrap()
-                    .iter()
-                    .any(|p| p.request == id && p.kind == "report")
-            );
+            assert! { !env.b().work_router_recover().unwrap().iter().any(|p| p.request == id && p.kind == "report") };
         } else {
             assert!(env.b().work_router_cancel_flag(role, id).unwrap());
             let disclosed = env
@@ -1117,10 +1098,7 @@ async fn work_router_cancel_deadline_and_cancel_report_fences() {
                 assert_eq!(disclosed[k], request[k]);
             }
             let mut reopened = Store::open(&env.a.path).unwrap();
-            let replay = reopened
-                .work_router_take_report(&env.a.witness, id, true, &NOW)
-                .unwrap();
-            assert_eq!(replay, disclosed);
+            assert_eq! { reopened.work_router_take_report(&env.a.witness, id, true, &NOW).unwrap(), disclosed };
             assert_eq!(Some(retained()), before);
         }
     }

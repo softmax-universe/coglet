@@ -40,12 +40,8 @@ impl Pair {
         ));
         #[cfg(feature = "native-engine")]
         if let Some(code) = code {
-            let raw = hex::decode(
-                setup["initial_files"]["/code/build/provenance.cbor"]
-                    .as_str()
-                    .unwrap(),
-            )
-            .unwrap();
+            let encoded = &setup["initial_files"]["/code/build/provenance.cbor"];
+            let raw = hex::decode(encoded.as_str().unwrap()).unwrap();
             let mut provenance = crate::profile_codec::decode_build_record(&raw).unwrap();
             provenance["rewritten_sha256"] = json!(digest(&code));
             setup["initial_files"]["/code/build/provenance.cbor"] =

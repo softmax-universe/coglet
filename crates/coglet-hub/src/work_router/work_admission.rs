@@ -36,6 +36,15 @@ pub(crate) fn refuse_generic_report(tx: &Transaction<'_>, id: &str) -> Result<()
     Ok(())
 }
 pub(super) type Receiver<'a> = (&'a Arc<Mutex<RuntimeService>>, &'a PeeringSession);
+fn check_custody(runtime: &RuntimeService, request: &str, pin: &Value) -> Result<()> {
+    let retained = runtime
+        .calibrated_work_custody(request)
+        .map_err(|_| Error::Denied)?;
+    if retained != *pin {
+        return Err(Error::Denied);
+    }
+    Ok(())
+}
 pub(super) fn report_receiver<'a>(
     tx: &Transaction<'_>,
     request: &str,
@@ -58,26 +67,13 @@ pub(super) fn report_receiver<'a>(
             runtime
                 .check_calibrated_work_peer(request, peer)
                 .map_err(|_| Error::Denied)?;
-            if runtime
-                .calibrated_work_custody(request)
-                .map_err(|_| Error::Denied)?
-                != pin
-            {
-                return Err(Error::Denied);
-            }
+            check_custody(&runtime, request, &pin)?;
             let (item, link) = guard_item(tx, WorkRole::Executor, request)?;
             if item.cancel || item.state != "terminal" {
                 return Err(Error::Denied);
             }
             check_link_witness(tx, &link, None, now())?;
-            crate::peering::authorize_disclosure_in(
-                tx,
-                &inbound_pin(&link, false),
-                &link.recv_actor,
-                link.recv_ticket.as_deref(),
-                None,
-                true,
-            )?;
+            disclose_request(tx, &link, None, true)?;
             Ok(Some(runtime))
         }
         _ => Err(Error::Unavailable),
@@ -207,14 +203,7 @@ fn execution_window<'tx, 'db>(
         return Err(Error::Denied);
     }
     check_link_witness(tx, &link, Some(consumer), unix)?;
-    crate::peering::authorize_disclosure_in(
-        tx,
-        &inbound_pin(&link, false),
-        &link.recv_actor,
-        link.recv_ticket.as_deref(),
-        None,
-        true,
-    )?;
+    disclose_request(tx, &link, None, true)?;
     check_witness_window(tx, &link.witness, Some(consumer), unix)
 }
 impl Store {
@@ -230,24 +219,12 @@ impl Store {
             .transaction_with_behavior(TransactionBehavior::Immediate)?;
         let runtime = service.try_lock().map_err(|_| Error::Unavailable)?;
         let pin = retained(&tx, request)?.ok_or(Error::Denied)?;
-        if runtime
-            .calibrated_work_custody(request)
-            .map_err(|_| Error::Denied)?
-            != pin
-        {
-            return Err(Error::Denied);
-        }
+        check_custody(&runtime, request, &pin)?;
         let deadline = pin["execution"]["local_deadline"]
             .as_u64()
             .ok_or(Error::Denied)?;
-        let window = execution_window(
-            &tx,
-            consumer,
-            &consumer.target,
-            &pin["event"],
-            deadline,
-            now(),
-        )?;
+        let event = &pin["event"];
+        let window = execution_window(&tx, consumer, &consumer.target, event, deadline, now())?;
         let completion = runtime
             .calibrated_work_completion(request)
             .map_err(|_| Error::Denied)?;

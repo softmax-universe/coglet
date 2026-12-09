@@ -26,3 +26,6 @@ macro_rules! equal {
 macro_rules! refused {
     ($($call:expr;)*) => { $(assert!($call.is_err(), "{}", stringify!($call));)* };
 }
+macro_rules! applied {
+    ($($call:expr;)*) => { $($call.unwrap();)* };
+}

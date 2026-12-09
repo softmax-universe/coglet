@@ -26,11 +26,8 @@ pub(super) fn configure_guest(setup: &mut Value, coglet: &str) {
     })).unwrap()));
 }
 use super::work_fixture::{fixture, schedule};
-type OriginReturn<'a> = (
-    &'a Arc<Mutex<Store>>,
-    &'a Witness,
-    &'a Arc<Mutex<RuntimeService>>,
-);
+type RuntimeRef = Arc<Mutex<RuntimeService>>;
+type OriginReturn<'a> = (&'a Arc<Mutex<Store>>, &'a Witness, &'a RuntimeRef);
 fn wall_clock() -> WorkClock {
     WorkClock {
         unix_s: SystemTime::now()
@@ -47,10 +44,9 @@ fn allow_route(s: &mut Store, l: &WorkLink, returning: bool, capability: &str) {
     } else {
         (&l.remote_router, &l.local_router, &l.origin, &l.executor)
     };
-    s.peering_pin_route(&fixture(json!({"household":l.household,
-        "sender":send,"receiver":recv,"origin":origin,"target":target,
-        "capability":capability})))
-        .unwrap();
+    applied! { s.peering_pin_route(&fixture(json!({"household":l.household,
+    "sender":send,"receiver":recv,"origin":origin,"target":target,
+    "capability":capability}))); };
     for layer in AuthorityLayer::ALL {
         s.peering_set_layer_grant(layer, capability, true).unwrap();
     }
@@ -82,38 +78,20 @@ pub(super) async fn execute(
     for missing in [json!(null), event.clone()] {
         let mut s = store.lock().unwrap();
         let mut called = false;
-        let result = s.with_runtime_work_authority(
-            &w.target,
-            &w,
-            &missing,
-            deadline,
-            &|| Some(100),
-            &mut |_| {
-                called = true;
-                Ok(())
-            },
-        );
-        refused! { result; };
+        refused! { s.with_runtime_work_authority(&w.target, &w, &missing, deadline, &|| Some(100),
+        &mut |_| { called = true; Ok(()) }); };
         assert!(!called);
         assert!(s.db.is_autocommit());
     }
     {
         let mut s = store.lock().unwrap();
         s.db.execute_batch("CREATE TRIGGER suppress_work_custody BEFORE INSERT ON work_execution_custody BEGIN SELECT RAISE(IGNORE); END;").unwrap();
-        assert!(matches!(
-            s.work_executor_admit(&w, rt, &session, peer, &event, evidence.clone()),
-            Err(Error::Unavailable)
-        ));
+        assert! { matches!(s.work_executor_admit(&w, rt, &session, peer, &event, evidence.clone()), Err(Error::Unavailable)) };
         equal! { s.work_router_state(Executor, id).unwrap().as_deref() => Some("claimed"); };
-        s.db.execute_batch("DROP TRIGGER suppress_work_custody")
-            .unwrap();
+        applied! { s.db.execute_batch("DROP TRIGGER suppress_work_custody"); };
     }
     equal! { wal() => before; };
-    {
-        let mut s = store.lock().unwrap();
-        s.work_executor_admit(&w, rt, &session, peer, &event, evidence.clone())
-            .unwrap();
-    }
+    applied! { store.lock().unwrap().work_executor_admit(&w, rt, &session, peer, &event, evidence.clone()); };
     let admitted = wal();
     let clock = WorkClock {
         unix_s: Some(100),
@@ -128,15 +106,14 @@ pub(super) async fn execute(
     }
     equal! { wal() => admitted; };
     // The negotiated router independently grants both assign and complete.
-    let authority_witness = Witness {
-        target: w.target.clone(),
-        scope: w.scope.clone(),
-        grant: w.grant.clone(),
-        ..w
-    };
     let authority = Arc::new(crate::runtime_entry::StoreEntryAuthority::new(
         store.clone(),
-        authority_witness,
+        Witness {
+            target: w.target.clone(),
+            scope: w.scope.clone(),
+            grant: w.grant.clone(),
+            ..w
+        },
         Arc::new(|| wall_clock().unix_s),
     ));
     {
@@ -174,11 +151,10 @@ pub(super) async fn execute(
         let mut s = store.lock().unwrap();
         refused! { s.work_router_complete(&w, &completion["args"], &wall_clock()); };
         equal! { s.work_executor_complete_calibrated(&w, rt, id).unwrap() => "terminal"; };
-        s.peering_pin_origin_binding(&fixture(json!({
+        applied! { s.peering_pin_origin_binding(&fixture(json!({
             "sender":r.link.local_router,"origin":r.link.executor,
             "actor":r.link.send_actor,"ticket":null
-        })))
-        .unwrap();
+        }))); };
         allow_route(&mut s, &r.link, true, "intent.report");
     }
     if let Some((origin_store, origin_witness, origin_runtime)) = deliver {
@@ -186,11 +162,7 @@ pub(super) async fn execute(
         let driver = LiveDriver::new(Arc::new(wall_clock), offset, LiveLimits::default())
             .unwrap()
             .for_calibrated_receiver(rt.clone());
-        let sent = driver
-            .dispatch(&store, peer, Executor, id, Report)
-            .await
-            .unwrap();
-        equal! { sent.as_deref() => Some("accepted"); };
+        equal! { driver.dispatch(&store, peer, Executor, id, Report).await.unwrap().as_deref() => Some("accepted"); };
         let mut origin = origin_store.lock().unwrap();
         equal! { origin.work_router_ingest_inbox(true).unwrap() => crate::work_router::Ingested::Nothing; };
         equal! { origin .work_router_state(crate::work_router::WorkRole::Origin, id) .unwrap() .as_deref() => Some("terminal"); };
@@ -198,27 +170,17 @@ pub(super) async fn execute(
             unix_s: wall_clock().unix_s,
             logical_us: Some(origin_runtime.lock().unwrap().supervised_now().unwrap()),
         };
-        let report = origin
-            .work_router_take_report(origin_witness, id, true, &clock)
-            .unwrap();
-        equal! { report => completion["args"]; };
+        equal! { origin.work_router_take_report(origin_witness, id, true, &clock).unwrap() => completion["args"]; };
         equal! { driver.available() => LiveLimits::default().max_in_flight; };
         return;
     }
     let plan = {
         let mut s = store.lock().unwrap();
         refused! { s.work_router_begin_dispatch(Executor, id, Report, true, offset, true, &wall_clock()); };
+        let receiver = Some((rt, peer));
+        let clock = wall_clock();
         let (plan, _) = s
-            .begin_dispatch_impl(
-                Executor,
-                id,
-                Report,
-                true,
-                offset,
-                true,
-                &wall_clock(),
-                Some((rt, peer)),
-            )
+            .begin_dispatch_impl(Executor, id, Report, true, offset, true, &clock, receiver)
             .unwrap()
             .unwrap();
         refused! { s.work_router_poll_dispatch(Executor, id, &plan, offset, wall_clock, || panic!( "generic report poll" )); };
@@ -243,23 +205,11 @@ pub(super) async fn execute(
         old["deadline"] = json!(old["deadline"].as_u64().unwrap() + 1);
         let old_json = serde_json::to_string(&old).unwrap();
         let old_cbor = coglet_runtime::cbor(&old).unwrap();
-        tx.execute(
-            "UPDATE peering_outbound SET request_json=?1,cbor_bytes=?2 WHERE correlation_id=?3",
-            rusqlite::params![old_json, old_cbor, correlation],
-        )
-        .unwrap();
-        assert!(matches!(
-            crate::peering::prepare_outbound_in(&tx, true, plan.route.clone(), offset, true),
-            Err(Error::Denied)
-        ));
-        let kept: String = tx
-            .query_row(
-                "SELECT request_json FROM peering_outbound WHERE correlation_id=?1",
-                [correlation],
-                |r| r.get(0),
-            )
-            .unwrap();
-        equal! { kept => old_json; };
+        applied! { tx.execute("UPDATE peering_outbound SET request_json=?1,cbor_bytes=?2 WHERE correlation_id=?3",
+        rusqlite::params![old_json, old_cbor, correlation]); };
+        assert! { matches!(crate::peering::prepare_outbound_in(&tx, true, plan.route.clone(), offset, true), Err(Error::Denied)) };
+        equal! { tx.query_row("SELECT request_json FROM peering_outbound WHERE correlation_id=?1",
+        [correlation], |r| r.get::<_, String>(0)).unwrap() => old_json; };
         tx.rollback().unwrap();
         equal! { retained(&s) => before; };
         plan
@@ -269,10 +219,9 @@ pub(super) async fn execute(
     reader.set_nonblocking(true).unwrap();
     let bytes = coglet_runtime::cbor(&plan.route).unwrap();
     let guarded = |write: &mut dyn FnMut() -> std::io::Result<usize>| {
-        store
-            .lock()
-            .unwrap()
-            .work_router_poll_dispatch_calibrated(id, &plan, offset, wall_clock, write, rt, peer)
+        let mut s = store.lock().unwrap();
+        let receiver = Some((rt, peer));
+        s.work_router_poll_dispatch_inner(Executor, id, &plan, offset, wall_clock, write, receiver)
     };
     equal! { guarded(&mut || sender.write(&bytes[..3])).unwrap().unwrap() => 3; };
     let mut got = [0; 3];
@@ -291,13 +240,9 @@ pub(super) async fn execute(
             other => panic!("{other:?}"),
         }
     }
-    let pending = guarded(&mut || sender.write(&bytes[3..]))
-        .unwrap()
-        .unwrap_err();
-    equal! { pending.kind() => std::io::ErrorKind::WouldBlock; };
+    equal! { guarded(&mut || sender.write(&bytes[3..])).unwrap().unwrap_err().kind() => std::io::ErrorKind::WouldBlock; };
     if origin_ahead {
-        // Authenticated Store ingress after terminal retention AND physical
-        // partial write/Pending. The cancellation is not a new result.
+        // Authenticated cancel after terminal + partial/Pending is not a new result.
         use crate::peering::RouteAdmissionInput;
         let mut s = store.lock().unwrap();
         allow_route(&mut s, &r.link, false, "intent.cancel");
@@ -323,8 +268,7 @@ pub(super) async fn execute(
         assert!(s.work_router_cancel_flag(Executor, id).unwrap());
         rt.lock().unwrap().check_calibrated_work(id).unwrap();
     } else {
-        // Opposite sign: actual native time reaches the ORIGINAL cutoff while
-        // backpressured. No synthetic clock or renewal.
+        // Opposite sign: original native cutoff during backpressure, no renewal.
         let until = Instant::now() + Duration::from_secs(6);
         while rt.lock().unwrap().supervised_now().unwrap() < deadline {
             assert!(Instant::now() < until);

@@ -38,11 +38,8 @@ async fn calibrated_native_memory_post_guest_expiry_preserves_original() {
     p.enroll().await;
     p.f.emit();
     drop(router(&p));
-    let session = crate::surface::work_native_test_session(
-        &source(),
-        p.f.action["args"]["executor"].as_str().unwrap(),
-        105_118_250_710,
-    );
+    let executor = p.f.action["args"]["executor"].as_str().unwrap();
+    let session = crate::surface::work_native_test_session(&source(), executor, 105_118_250_710);
     let evidence = p.calibrate("a").await.unwrap();
     let assignment = event(&p, 1);
     let gate = Arc::new(WorkGate {
@@ -54,14 +51,10 @@ async fn calibrated_native_memory_post_guest_expiry_preserves_original() {
     {
         let mut runtime = p.runtime.lock().unwrap();
         runtime.bind_entry_authority(gate.clone()).unwrap();
-        runtime
-            .admit_calibrated_work(&session, &p.session, &assignment, evidence.clone(), &|| {
-                Ok(())
-            })
-            .unwrap();
-        runtime
-            .enable_native(work_fixture::schedule(&p.setup))
-            .unwrap();
+        applied! {
+            runtime.admit_calibrated_work(&session, &p.session, &assignment, evidence.clone(), &|| Ok(()));
+            runtime.enable_native(work_fixture::schedule(&p.setup));
+        };
         refused! { runtime.run_next(&p.setup["inputs"], &mut MockEngine::new(json!({}))); };
     }
     let before = p.runtime.lock().unwrap().state.runtime.files.clone();
@@ -69,8 +62,8 @@ async fn calibrated_native_memory_post_guest_expiry_preserves_original() {
     {
         let runtime = p.runtime.lock().unwrap();
         assert_eq!(gate.calls.load(Ordering::SeqCst), 3, "{result:?}");
-        assert!(result.is_err());
-        assert_eq!(runtime.state.runtime.files, before);
+        refused! { result; };
+        equal! { runtime.state.runtime.files => before; };
         assert!(runtime.state.runtime.unresolved_attempt.is_some());
         equal! { runtime.state.work_admissions[evidence.request()].event => assignment; };
     }

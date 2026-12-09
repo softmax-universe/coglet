@@ -57,9 +57,8 @@ impl RuntimeService {
             let id = event["payload"]["request"]
                 .as_str()
                 .ok_or("unavailable: queued non-Work event")?;
-            let a = self
-                .state
-                .work_admissions
+            let admissions = &self.state.work_admissions;
+            let a = admissions
                 .get(id)
                 .ok_or("unavailable: queued non-Work event")?;
             let now = self.watched_clock_observation()?;
@@ -327,8 +326,8 @@ impl RuntimeService {
     /// Require the original calibration Session, not an equal-looking enrolled peer.
     #[cfg(feature = "device")]
     pub fn check_calibrated_work_peer(&self, request: &str, peer: &PeeringSession) -> Result<()> {
-        let live = self
-            .live_work_admissions
+        let admissions = &self.live_work_admissions;
+        let live = admissions
             .get(request)
             .ok_or("live Work evidence missing")?;
         if !live.evidence.is_current_for(peer) {
@@ -340,11 +339,8 @@ impl RuntimeService {
     #[cfg(feature = "device")]
     pub fn calibrated_work_custody(&self, request: &str) -> Result<Value> {
         self.check_calibrated_work(request)?;
-        let a = self
-            .state
-            .work_admissions
-            .get(request)
-            .ok_or("Work admission missing")?;
+        let admissions = &self.state.work_admissions;
+        let a = admissions.get(request).ok_or("Work admission missing")?;
         Ok(
             json!({"event":a.event,"execution":a.execution,"origin_instance":a.origin_instance,
             "executor_instance":a.executor_instance,"binding_sha256":a.binding_sha256}),
@@ -380,11 +376,8 @@ impl RuntimeService {
         return Err("unavailable: live Work evidence requires device".into());
         #[cfg(feature = "device")]
         {
-            let a = self
-                .state
-                .work_admissions
-                .get(id)
-                .ok_or("Work admission missing")?;
+            let admissions = &self.state.work_admissions;
+            let a = admissions.get(id).ok_or("Work admission missing")?;
             Ok(Some((a.event.clone(), a.execution.local_deadline)))
         }
     }
@@ -436,10 +429,9 @@ impl RuntimeService {
         self.current_work_entry()?;
         self.check_calibrated_work_inputs(record)?;
         let admission = &self.state.work_admissions[id];
-        if record["llm_requests"]
-            .as_array()
-            .is_none_or(|v| !v.is_empty())
-            || record["timers"].as_array().is_none_or(|v| !v.is_empty())
+        if ["llm_requests", "timers"]
+            .iter()
+            .any(|k| record[k].as_array().is_none_or(|v| !v.is_empty()))
             || record["actions"]
                 .as_array()
                 .is_none_or(|actions| actions.iter().any(|a| !admission.matches_completion(a)))

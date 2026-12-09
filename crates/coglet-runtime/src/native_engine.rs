@@ -316,10 +316,7 @@ mod tests {
         let cutoff = Instant::now();
         engine.work_cutoff = Some(cutoff);
         let later = cutoff + Duration::from_secs(4);
-        assert_eq!(
-            engine.limits(&inputs["budgets"], later).unwrap().deadline,
-            cutoff
-        );
+        assert_eq! { engine.limits(&inputs["budgets"], later).unwrap().deadline, cutoff };
         assert!(engine.admit(&inputs, &host).is_err());
         assert!(engine.prepared.is_none());
     }

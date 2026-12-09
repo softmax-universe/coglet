@@ -15,16 +15,13 @@ TESTS = {
 
 def main():
     with tempfile.TemporaryDirectory(prefix="work-execution-") as target:
-        env = os.environ.copy()
-        env["CARGO_TARGET_DIR"] = target
         subprocess.run(
             ["cargo", "build", "--locked", "--release", "--target", "wasm32-wasip1"],
-            cwd=ROOT / "coglets/fast-loop-work", env=env, check=True,
+            cwd=ROOT / "coglets/fast-loop-work", env={**os.environ, "CARGO_TARGET_DIR": target}, check=True,
         )
         # The guest directory's .cargo/config.toml supplies its linker memory cap.
-        env = os.environ.copy()
-        env["COGLET_WORK_JOIN_WASM"] = str(Path(target) / "wasm32-wasip1/release/coglet_fast_loop_work.wasm")
-        env["RUST_TEST_THREADS"] = "1"
+        env = {**os.environ, "RUST_TEST_THREADS": "1",
+               "COGLET_WORK_JOIN_WASM": str(Path(target) / "wasm32-wasip1/release/coglet_fast_loop_work.wasm")}
         for package, test in TESTS.items():
             features = ["--features", "native-engine" if package == "coglet-runtime" else "work-execution-qualification"]
             result = subprocess.run(

@@ -514,6 +514,21 @@ fn build_route(
     }
     route
 }
+fn disclose_request(
+    tx: &Transaction<'_>,
+    link: &WorkLink,
+    private: Option<&Value>,
+    current: bool,
+) -> Result<()> {
+    crate::peering::authorize_disclosure_in(
+        tx,
+        &inbound_pin(link, false),
+        &link.recv_actor,
+        link.recv_ticket.as_deref(),
+        private,
+        current,
+    )
+}
 fn private_claim(link: &WorkLink) -> Option<Value> {
     link.private
         .as_ref()
@@ -975,16 +990,13 @@ impl Store {
         {
             return Err(Error::Denied);
         }
+        let calibrated_report = role == WorkRole::Executor && kind == MsgKind::Report;
         let (payload, link, deadline, corr) = {
             let tx = self
                 .db
                 .transaction_with_behavior(TransactionBehavior::Immediate)?;
-            let _receiver = work_admission::report_receiver(
-                &tx,
-                request,
-                receiver,
-                role == WorkRole::Executor && kind == MsgKind::Report,
-            )?;
+            let _receiver =
+                work_admission::report_receiver(&tx, request, receiver, calibrated_report)?;
             let (item, link) = guard_item(&tx, role, request)?;
             if browser_local::pair(&tx, &link)?.is_some() {
                 return Err(Error::Denied);
@@ -1052,24 +1064,13 @@ impl Store {
             let tx = self
                 .db
                 .transaction_with_behavior(TransactionBehavior::Immediate)?;
-            let _receiver = work_admission::report_receiver(
-                &tx,
-                request,
-                receiver,
-                role == WorkRole::Executor && kind == MsgKind::Report,
-            )?;
+            let _receiver =
+                work_admission::report_receiver(&tx, request, receiver, calibrated_report)?;
             if report && report_payload(&guard_item(&tx, role, request)?.0)? != payload {
                 return Err(Error::Denied);
             }
             if report {
-                crate::peering::authorize_disclosure_in(
-                    &tx,
-                    &inbound_pin(&link, false),
-                    &link.recv_actor,
-                    link.recv_ticket.as_deref(),
-                    private_claim(&link).as_ref(),
-                    authority_current,
-                )?;
+                disclose_request(&tx, &link, private_claim(&link).as_ref(), authority_current)?;
             }
             let prepared =
                 crate::peering::prepare_outbound_in(&tx, peer_ready, route, clock_offset, false)?;
@@ -1080,20 +1081,14 @@ impl Store {
             let tx = self
                 .db
                 .transaction_with_behavior(TransactionBehavior::Immediate)?;
-            let _receiver = work_admission::report_receiver(
-                &tx,
-                request,
-                receiver,
-                role == WorkRole::Executor && report,
-            )?;
+            let _receiver =
+                work_admission::report_receiver(&tx, request, receiver, calibrated_report)?;
             let (item, link2) = guard_item(&tx, role, request)?;
             check_link_witness(&tx, &link2, None, now.unix_s)?;
             if report {
-                crate::peering::authorize_disclosure_in(
+                disclose_request(
                     &tx,
-                    &inbound_pin(&link2, false),
-                    &link2.recv_actor,
-                    link2.recv_ticket.as_deref(),
+                    &link2,
                     private_claim(&link2).as_ref(),
                     authority_current,
                 )?;
@@ -1192,29 +1187,7 @@ impl Store {
 
     /// Each poll holds original receiver/mapping and Store; Pending releases both.
     #[allow(clippy::too_many_arguments)]
-    pub fn work_router_poll_dispatch_calibrated<T>(
-        &mut self,
-        request: &str,
-        plan: &DispatchPlan,
-        clock_offset: Option<i64>,
-        clock: impl Fn() -> WorkClock,
-        poll: impl FnOnce() -> T,
-        service: &std::sync::Arc<std::sync::Mutex<coglet_runtime::RuntimeService>>,
-        peer: &coglet_proto::peering::PeeringSession,
-    ) -> Result<T> {
-        self.work_router_poll_dispatch_inner(
-            WorkRole::Executor,
-            request,
-            plan,
-            clock_offset,
-            clock,
-            poll,
-            Some((service, peer)),
-        )
-    }
-
-    #[allow(clippy::too_many_arguments)]
-    fn work_router_poll_dispatch_inner<T>(
+    pub(crate) fn work_router_poll_dispatch_inner<T>(
         &mut self,
         role: WorkRole,
         request: &str,
@@ -1228,12 +1201,8 @@ impl Store {
             .db
             .transaction_with_behavior(TransactionBehavior::Immediate)?;
         let custody = work_admission::retained(&tx, request)?;
-        let runtime = work_admission::report_receiver(
-            &tx,
-            request,
-            service,
-            role == WorkRole::Executor && plan.kind == MsgKind::Report,
-        )?;
+        let calibrated_report = role == WorkRole::Executor && plan.kind == MsgKind::Report;
+        let runtime = work_admission::report_receiver(&tx, request, service, calibrated_report)?;
         let now = clock();
         let kind = plan.kind;
         let clock_offset = if kind == MsgKind::Report {

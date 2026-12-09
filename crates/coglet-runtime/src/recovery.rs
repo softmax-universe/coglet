@@ -342,12 +342,8 @@ impl RuntimeService {
     ) -> Result<ServiceState> {
         if state.runtime.unresolved_attempt.as_ref().is_some_and(|i| {
             i["events"].as_array().is_some_and(|es| {
-                es.iter().any(|e| {
-                    e["kind"] == "intent.assign"
-                        && e["payload"]["request"]
-                            .as_str()
-                            .is_some_and(|id| state.work_admissions.contains_key(id))
-                })
+                es.iter()
+                    .any(|e| Self::check_work_assignment_ingress(state, e).is_err())
             })
         }) {
             return Err(
