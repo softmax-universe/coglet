@@ -11,6 +11,8 @@ use sha2::{Digest, Sha256};
 #[serde(deny_unknown_fields)]
 struct Member {
     runtime: PathBuf,
+    /// Independently reviewed qualified bytes; compiling is not self-approval.
+    wasm_sha256: String,
     registration: Registration,
 }
 #[derive(Deserialize)]
@@ -65,15 +67,59 @@ fn tree(runtime: &[u8], target: &str) -> Result<BTreeMap<String, String>> {
     let provenance = hex::decode(files.get("build/provenance.cbor").ok_or_else(denied)?)
         .map_err(|_| denied())?;
     let p = coglet_proto::wire::decode(&provenance).map_err(|_| denied())?;
-    if p["version"] != "2.0" {
+    if p["version"] != "2.0"
+        || coglet_runtime::validate("hub-build-record", &p).is_err()
+        || p["rewritten_sha256"]
+            != hex::encode(Sha256::digest(
+                hex::decode(files.get("bin/step.wasm").ok_or_else(denied)?)
+                    .map_err(|_| denied())?,
+            ))
+    {
         return Err(denied());
     }
     coglet_proto::manage_patch::code_tree_hash(&files).map_err(|_| denied())?;
     Ok(files)
 }
-fn request(w: &WitnessFile, method: &str, params: Value) -> Value {
-    // A fresh operation ID, not an identity or an authorization witness.
-    let id = hex::encode(&SecretKey::generate().to_bytes()[..16]);
+fn pair_member(files: &BTreeMap<String, String>, c: &Config, consumer: bool) -> Result<()> {
+    let decode = |name: &str| -> Result<Value> {
+        serde_json::from_slice(
+            &hex::decode(files.get(name).ok_or_else(denied)?).map_err(|_| denied())?,
+        )
+        .map_err(|_| denied())
+    };
+    let manifest = decode("manifest.json")?;
+    coglet_runtime::validate("manifest", &manifest).map_err(|_| denied())?;
+    let binding = serde_json::to_value(&c.binding).map_err(|_| denied())?;
+    if consumer {
+        let config = decode("browser-work/config.json")?;
+        let wasm =
+            hex::decode(files.get("bin/step.wasm").ok_or_else(denied)?).map_err(|_| denied())?;
+        if config["binding"] != binding
+            || config["owner"] != c.origin.target
+            || hex::encode(Sha256::digest(wasm)) != c.binding.wasm_sha256
+        {
+            return Err(denied());
+        }
+    } else {
+        let config = decode("face/work.json")?;
+        if config["browser"] != binding
+            || config["executor"] != c.executor.target
+            || config["catalog_sha256"] != c.binding.intent_catalog_sha256
+            || decode("face/identity.json")?["coglet"] != c.origin.target
+        {
+            return Err(denied());
+        }
+    }
+    Ok(())
+}
+fn request(intent: &[u8], w: &WitnessFile, method: &str, params: Value) -> Value {
+    // Identical immutable provisioning intent retries the ORIGINAL operation.
+    // This is a deduplication ID, never an identity or authorization witness.
+    let mut hash = Sha256::new();
+    hash.update(b"coglet.compiled-pair.provision.v1\0");
+    hash.update(intent);
+    hash.update(serde_json::to_vec(&json!([w.target, method, params])).expect("JSON value"));
+    let id = hex::encode(&hash.finalize()[..16]);
     let mut context = json!({"actor":w.actor});
     if let Some(t) = &w.ticket {
         context["ticket"] = json!(t);
@@ -98,7 +144,11 @@ pub fn run(path: &Path) -> Result<()> {
         return Err(denied());
     }
     let p: Provision = serde_json::from_slice(&bytes).map_err(|_| denied())?;
-    let c = Config::parse(&read(&p.host_config, CONFIG_LIMIT)?)?;
+    let config_bytes = read(&p.host_config, CONFIG_LIMIT)?;
+    let c = Config::parse(&config_bytes)?;
+    let mut intent = Sha256::new();
+    intent.update(&bytes);
+    intent.update(&config_bytes);
     let hub_key = key(&p.hub_key)?;
     let device_key = key(&p.device_key)?;
     if hub_key.public().to_string() != c.device.hub
@@ -122,46 +172,62 @@ pub fn run(path: &Path) -> Result<()> {
         {
             return Err(denied());
         }
-        let files = tree(&read(&member.runtime, 16_777_216)?, &witness.target)?;
+        let runtime = read(&member.runtime, 16_777_216)?;
+        intent.update(&runtime);
+        let files = tree(&runtime, &witness.target)?;
+        pair_member(&files, &c, witness.target == c.executor.target)?;
+        let wasm =
+            hex::decode(files.get("bin/step.wasm").ok_or_else(denied)?).map_err(|_| denied())?;
+        if !coglet_types_current::browser_work::hex(&member.wasm_sha256, 64)
+            || member.wasm_sha256 != hex::encode(Sha256::digest(wasm))
+        {
+            return Err(denied());
+        }
         let (patch, bytes) = crate::build::sign_patch(&hub_key, &witness.target, &files, 1, None)
             .map_err(|_| denied())?;
         patches.push((patch.value()["revision"].clone(), bytes));
     }
+    let intent = intent.finalize();
     tokio::runtime::Builder::new_multi_thread().enable_all().build().map_err(|_| denied())?.block_on(async move {
         let hub = hub_key.public();
         let device = device_key.public();
         let kernel = Kernel::open(&c.hub_root, hub, Arc::new(unix_now)).map_err(|_| denied())?;
-        for m in &p.members { kernel.register(m.registration.clone()).await.map_err(|_| denied())?; }
         let authority = Authority::open(&db).map_err(|_| denied())?;
         let handler = DeviceHandler::new_with_browser_original_adapters(DeviceConfig {
             hub, device, wal_root:c.device.wal_root, quarantine:c.device.quarantine,
             catalog:c.device.catalog, grants:c.device.grants, kill_switch:c.device.kill_switch,
             targets:c.device.targets, adapter:None, profile:None,
         }, authority, &c.validator_path, Arc::new(unix_now), c.device.adapters, c.binding.clone(), c.origin.target.clone()).map_err(|_| denied())?;
+        for m in &p.members { kernel.register(m.registration.clone()).await.map_err(|_| denied())?; }
         // Actual authenticated transport using the EXISTING key pair. Normal
         // hub.enroll resumes an existing enrollment; no invite/window is issued.
         let h = Endpoint::builder(presets::Minimal).secret_key(hub_key).alpns(vec![ALPN.to_vec()]).bind().await.map_err(|_| denied())?;
         let d = Endpoint::builder(presets::Minimal).secret_key(device_key).bind().await.map_err(|_| denied())?;
         let connect = d.connect(h.addr(), ALPN);
         let accept = async { h.accept().await.ok_or_else(denied)?.await.map_err(|_| denied()) };
-        let (dc, hc) = tokio::try_join!(async {connect.await.map_err(|_| denied())}, accept)?;
+        let (dc, hc) = tokio::time::timeout(Duration::from_secs(10), async {
+            tokio::try_join!(async {connect.await.map_err(|_| denied())}, accept)
+        }).await.map_err(|_| denied())??;
         let ds = Session::new(dc, device, Role::Device).map_err(|_| denied())?;
         let hs = Session::new(hc, hub, Role::Hub).map_err(|_| denied())?;
         let server = tokio::spawn(hs.clone().serve(Arc::new(kernel)));
         let enrollment = ds.request(json!({"method":"hub.enroll","target":null,"timeout_ms":5000,
-            "correlation_id":hex::encode(&SecretKey::generate().to_bytes()[..16]),"params":{"offer":{"versions":["2.0"]}}})).await.map_err(|_| denied())?;
+            "correlation_id":hex::encode(&SecretKey::generate().to_bytes()[..16]),"params":{"offer":{"versions":["2.0"]},"invite":null}})).await.map_err(|_| denied())?;
         if enrollment["type"] != "reply" { server.abort(); return Err(denied()); }
         let device_server = tokio::spawn(ds.serve(Arc::new(handler.clone())));
         let outcome = async {
             let mut receipts = Vec::new();
             for ((m,w),(revision,bytes)) in p.members.iter().zip([&c.origin,&c.executor]).zip(&patches) {
-                let staged = hs.patch(request(w,"manage.patch",json!({"size":bytes.len(),"sha256":hex::encode(Sha256::digest(bytes))})),&mut bytes.as_slice()).await.map_err(|_| denied())?;
-                if staged["type"] != "reply" { return Err(denied()); }
-                receipts.push(applied(hs.request(request(w,"hub.install",json!({"initial":revision,"delegation":m.registration.delegation}))).await.map_err(|_| denied())?)?);
+                let staged = hs.patch(request(&intent,w,"manage.patch",json!({"size":bytes.len(),"sha256":hex::encode(Sha256::digest(bytes))})),&mut bytes.as_slice()).await.map_err(|_| denied())?;
+                receipts.push(applied(staged)?);
+                receipts.push(applied(hs.request(request(&intent,w,"hub.install",json!({"initial":revision,"delegation":m.registration.delegation}))).await.map_err(|_| denied())?)?);
             }
-            applied(hs.request(request(&c.origin,"hub.start",json!({}))).await.map_err(|_| denied())?)?;
+            applied(hs.request(request(&intent,&c.origin,"hub.start",json!({}))).await.map_err(|_| denied())?)?;
+            let origin = handler.share_service(&c.origin.target).ok_or_else(denied)?;
+            origin.lock().map_err(|_| denied())?.supervised_now().map_err(|_| denied())?;
             handler.select_browser_clock_origin(&c.origin.target,&c.binding).await.map_err(|_| denied())?;
-            applied(hs.request(request(&c.executor,"hub.start",json!({}))).await.map_err(|_| denied())?)?;
+            applied(hs.request(request(&intent,&c.executor,"hub.start",json!({}))).await.map_err(|_| denied())?)?;
+            handler.verify_browser_clock_origin(&c.origin.target,&c.binding).await.map_err(|_| denied())?;
             let registration = handler.authenticate_browser_registration(&c.binding).await.map_err(|_| denied())?;
             let source = handler.share_service(&c.origin.target).ok_or_else(denied)?;
             let logical = source.lock().map_err(|_| denied())?.supervised_clock_observation().map_err(|_| denied())?.logical_us();
@@ -179,6 +245,33 @@ pub fn run(path: &Path) -> Result<()> {
 mod tests {
     use super::*;
     use std::os::unix::fs::{PermissionsExt, symlink};
+    #[test]
+    fn immutable_retry_ids_and_failed_receipts() {
+        let witness = WitnessFile {
+            target: "coglet:target".into(),
+            actor: "hub:actor".into(),
+            ticket: None,
+            generation: 1,
+            expires: 100,
+            delegation_generation: 1,
+        };
+        let a = request(b"original", &witness, "hub.start", json!({}));
+        assert_eq!(a, request(b"original", &witness, "hub.start", json!({})));
+        assert_ne!(
+            a["correlation_id"],
+            request(b"replacement", &witness, "hub.start", json!({}))["correlation_id"]
+        );
+        assert_ne!(
+            a["correlation_id"],
+            request(b"original", &witness, "hub.install", json!({}))["correlation_id"]
+        );
+        assert!(
+            applied(json!({"type":"reply", "result":{"state":"failed","error":null}})).is_err()
+        );
+        assert!(
+            applied(json!({"type":"reply", "result":{"state":"applied","error":null}})).is_ok()
+        );
+    }
     #[test]
     fn existing_key_custody_never_creates_or_follows_aliases() {
         let d = tempfile::tempdir().unwrap();
@@ -206,7 +299,10 @@ mod tests {
             "/code/bin/step.wasm":"0061736d01000000", "/code/build/provenance.cbor":hex::encode(record)}}});
         assert!(tree(&serde_json::to_vec(&r).unwrap(), &target).is_err());
         r["setup"]["initial_files"]["/code/build/provenance.cbor"] = json!(hex::encode(
-            coglet_proto::wire::encode(&json!({"version":"2.0"})).unwrap()
+            coglet_proto::wire::encode(&json!({"version":"2.0", "source_tree":"ab".repeat(32),
+                "recipe_sha256":"cd".repeat(32), "policy_sha256":"ef".repeat(32),
+                "transform_sha256":"12".repeat(32), "original_sha256":"34".repeat(32),
+                "rewritten_sha256":hex::encode(Sha256::digest(hex::decode("0061736d01000000").unwrap()))})).unwrap()
         ));
         let files = tree(&serde_json::to_vec(&r).unwrap(), &target).unwrap();
         let key = SecretKey::from_bytes(&[9; 32]);
@@ -226,6 +322,8 @@ mod tests {
             p.value()
         );
         assert!(tree(&serde_json::to_vec(&r).unwrap(), "wrong").is_err());
+        r["setup"]["initial_files"]["/code/bin/step.wasm"] = json!("0061736d0100000000");
+        assert!(tree(&serde_json::to_vec(&r).unwrap(), &target).is_err());
     }
 }
 fn protected_database(path: &Path) -> Result<File> {

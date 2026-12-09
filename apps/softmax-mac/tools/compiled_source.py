@@ -42,8 +42,10 @@ def snapshot(repo):
             continue
         relative = name.decode()
         path = Path(repo) / relative
-        if path.is_symlink() or not path.is_file():
-            raise ValueError("managed source snapshot requires regular tracked files")
+        # Materialize in-repository source aliases as regular snapshot bytes.
+        # Never follow an alias outside this build's source custody.
+        if not path.resolve().is_relative_to(Path(repo).resolve()) or not path.is_file():
+            raise ValueError("managed source snapshot requires in-repository regular files")
         files[relative] = path.read_bytes()
     if not files:
         raise ValueError("empty source snapshot")

@@ -26,6 +26,19 @@ class CompiledSourceTests(unittest.TestCase):
             files["a"] = b"changed"
             self.assertNotEqual(source.tree_id(files), expected)
 
+    def test_snapshot_materializes_internal_alias_and_refuses_escape(self):
+        with tempfile.TemporaryDirectory(prefix="source-tree-") as directory:
+            root = Path(directory)
+            subprocess.run(["git", "init", "--quiet", directory], check=True)
+            (root / "source").write_bytes(b"actual")
+            (root / "alias").symlink_to("source")
+            subprocess.run(["git", "add", "."], cwd=root, check=True)
+            self.assertEqual(source.snapshot(root), source.tree_id({"source":b"actual", "alias":b"actual"}))
+            (root / "alias").unlink()
+            (root / "alias").symlink_to(root.parent)
+            with self.assertRaises(ValueError):
+                source.snapshot(root)
+
     def test_snapshot_refuses_tracked_symlink(self):
         with tempfile.TemporaryDirectory(prefix="source-tree-") as directory:
             root = Path(directory)
