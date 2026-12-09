@@ -78,6 +78,10 @@ impl ReceiverPublicationAuthority for StoreReceiverPublicationAuthority {
                         | "manage.step"
                         | "manage.write"
                         | "manage.patch"
+                        | "hub.inbox"
+                        | "manage.pause"
+                        | "hub.cancel"
+                        | "hub.actions"
                 )
             })
         {
@@ -246,6 +250,15 @@ mod tests {
                 "hub.receipt",
                 "hub.status",
                 "manage.tail_log",
+                "hub.install",
+                "hub.start",
+                "hub.stop",
+                "manage.write",
+                "manage.patch",
+                "hub.inbox",
+                "manage.pause",
+                "hub.cancel",
+                "hub.actions",
             ];
             store
                 .db
@@ -483,22 +496,51 @@ mod tests {
 
     #[test]
     fn original_receipt_method_and_lookup_are_both_current() {
-        for revoked in ["manage.step", "hub.receipt"] {
-            let f = Fixture::new(true);
-            let body = f.body("hub.receipt");
-            f.adapter
-                .with_current(&f.request(&body, Some("manage.step")), &mut |check| {
-                    check(std::slice::from_ref(&f.stamp))
-                })
-                .unwrap();
-            f.db()
-                .execute("DELETE FROM proto_scopes WHERE method=?1", [revoked])
-                .unwrap();
+        for original in [
+            "hub.install",
+            "hub.start",
+            "hub.stop",
+            "manage.step",
+            "manage.write",
+            "manage.patch",
+            "hub.inbox",
+            "manage.pause",
+            "hub.cancel",
+            "hub.actions",
+        ] {
+            for revoked in [original, "hub.receipt"] {
+                let f = Fixture::new(true);
+                let body = f.body("hub.receipt");
+                f.adapter
+                    .with_current(&f.request(&body, Some(original)), &mut |check| {
+                        check(std::slice::from_ref(&f.stamp))
+                    })
+                    .unwrap();
+                f.db()
+                    .execute("DELETE FROM proto_scopes WHERE method=?1", [revoked])
+                    .unwrap();
+                assert!(
+                    f.adapter
+                        .with_current(&f.request(&body, Some(original)), &mut |_| panic!(
+                            "revoked receipt admitted"
+                        ))
+                        .is_err()
+                );
+            }
+        }
+        let f = Fixture::new(true);
+        for unsupported in [
+            "manage.read",
+            "hub.receipt",
+            "unknown",
+            coglet_proto::retired_method::RetiredMethod::CodePush.as_str(),
+        ] {
             assert!(
                 f.adapter
-                    .with_current(&f.request(&body, Some("manage.step")), &mut |_| panic!(
-                        "revoked receipt admitted"
-                    ))
+                    .with_current(
+                        &f.request(&f.body("hub.receipt"), Some(unsupported)),
+                        &mut |_| panic!("unsupported receipt admitted")
+                    )
                     .is_err()
             );
         }
