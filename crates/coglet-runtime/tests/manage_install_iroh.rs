@@ -666,16 +666,39 @@ async fn catalog_install_flow(
                 }
                 _ => unreachable!(),
             }
-            let error = match handler(changed, &authority, root.path()) {
+            // Refusal-only admission must not start background recovery. A
+            // normal constructor's driver can retain Inner after h is dropped,
+            // racing the NEXT mutation for the same original WAL. This trusted
+            // local constructor uses identical pins/locks and recover_running,
+            // but has no detached writer; it is never served or started here.
+            let error = match DeviceHandler::new_for_work_recovery(
+                changed,
+                authority.clone(),
+                root.path().join("no-git-validator"),
+                Arc::new(|| Some(10)),
+            ) {
                 Err(e) => e,
-                Ok(h) => h
-                    .recover_running()
-                    .await
-                    .expect_err("changed source must refuse"),
+                Ok(h) => {
+                    let error = tokio::time::timeout(Duration::from_secs(5), h.recover_running())
+                        .await
+                        .expect("bounded mutation recovery")
+                        .expect_err("changed source must refuse");
+                    drop(h);
+                    error
+                }
             };
             assert_eq!(
                 error, "installed target catalog set mismatch",
                 "mutation {mutation}"
+            );
+            // A strict open must acquire custody and see the still-torn tail,
+            // never another mutation's writer. It cannot repair the WAL.
+            assert_eq!(
+                coglet_runtime::DurableStore::open_completed(&wal)
+                    .err()
+                    .expect("torn original WAL"),
+                "incomplete historical WAL",
+                "mutation {mutation} retired before next admission"
             );
             assert_eq!(std::fs::read(&wal).unwrap(), before, "mutation {mutation}");
         }
