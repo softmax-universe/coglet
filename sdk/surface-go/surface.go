@@ -142,6 +142,9 @@ func New(c Config) (*Surface, error) {
 			return nil, err
 		}
 	}
+	// Transport classification must be ready before the supervisor connects:
+	// compiling the shared IR after dial consumes the peer's whole-frame budget.
+	anyWireSchema()
 	if c.Clock == nil {
 		start := time.Now()
 		base := uint64(start.UnixMicro())
