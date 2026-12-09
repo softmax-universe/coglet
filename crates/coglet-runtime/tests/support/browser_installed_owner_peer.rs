@@ -4,7 +4,7 @@
 use super::*;
 use std::io::{Read, Write};
 #[derive(Default)]
-pub(super) struct Peer {
+pub(crate) struct Peer {
     buffer: Vec<u8>,
     pub operations: Vec<String>,
     seq: u64,

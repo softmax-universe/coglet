@@ -10,6 +10,73 @@ pub(super) struct BrowserClockOrigin {
 }
 
 impl DeviceHandler {
+    /// Claim the reserved original speech source once, on the SAME signed managed
+    /// service used by provider admission. The normal constructor intentionally
+    /// cannot claim it. No arbitrary binding, source position or replacement
+    /// service is accepted; no listener for this source has ever been launched.
+    pub async fn attach_browser_original_speech(
+        &self,
+        owner: &str,
+        binding: &BrowserBinding,
+    ) -> Result<crate::SurfaceSession> {
+        if self.inner.browser_original_owner.as_deref() != Some(owner)
+            || self.inner.browser_clock_binding.as_ref() != Some(binding)
+        {
+            return Err("permission_denied: original speech not reserved".into());
+        }
+        self.verify_browser_clock_origin(owner, binding).await?;
+        let pin = self.pin(owner)?;
+        self.inner
+            .authority
+            .authorize_delegation(
+                self.inner.config.hub,
+                self.inner.config.device,
+                owner,
+                "hub.start",
+                self.clock_fn(),
+                pin.delegation_generation,
+            )
+            .map_err(|_| "permission_denied: original speech delegation")?;
+        let service = self.share_service(owner).ok_or("unavailable")?;
+        let history = service
+            .lock()
+            .map_err(|_| "unavailable")?
+            .managed_code_history()?;
+        let setup = self.authenticate_code_history(owner, &history).await?;
+        {
+            let runtime = service.lock().map_err(|_| "unavailable")?;
+            if runtime.managed_identity().is_none()
+                || runtime.managed_status()["state"] != "running"
+            {
+                return Err("unavailable: original speech not running".into());
+            }
+            if runtime.code_pending() || runtime.managed_code_history()? != history {
+                return Err("unavailable: original speech code changing".into());
+            }
+            runtime.managed_verify_code(&setup)?;
+        }
+        let (_, source) = self.inner.adapters.get(owner).ok_or("unavailable")?;
+        let gate = self.inner.gates.get(owner).cloned();
+        if self.inner.config.profile.is_some() && gate.is_none() {
+            return Err("unavailable: original speech output gate missing".into());
+        }
+        self.require_kill_clear()?;
+        if !self
+            .inner
+            .adapter_started
+            .lock()
+            .map_err(|_| "unavailable")?
+            .insert(format!("browser-speech:{owner}"))
+        {
+            return Err("permission_denied: original speech already claimed".into());
+        }
+        let speech = crate::SurfaceSession::with_service(source.clone(), service)?;
+        Ok(if let Some(gate) = gate {
+            speech.with_output_gate(gate)
+        } else {
+            speech
+        })
+    }
     /// Separate in-process intent adapter for this exact signed composition.
     /// Does not replace the browser channel, speech source, or supply any grant.
     pub async fn attach_browser_work_router(

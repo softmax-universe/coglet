@@ -39,6 +39,9 @@ owner_cases! {
     installed_router_surface02_constructs => ("owner-surface02", 175),
     installed_router_resumes_original_wouldblock_cursor => ("owner-cursor", 175),
     installed_supervisor_original_peer_startup_and_fence => ("owner-supervisor", 175),
+    installed_supervisor_compiled_terminal_uses_finite_original_driver => ("owner-supervisor-driver", 175),
+    installed_supervisor_explicit_disclosure_denial_uses_compiled_failure => ("owner-supervisor-driver-denied", 175),
+    installed_supervisor_child_recipient_drives_original_compiled_terminal => ("owner-supervisor-child", 175),
 }
 
 fn witness(env: &Env, target: &str) -> Witness {
@@ -89,8 +92,9 @@ pub(super) async fn run_owner(
     // OpenSSL/key generation and the loopback TLS handshake block. Prepare the
     // provider fixture before negotiating either browser or speech health;
     // otherwise setup alone can consume their unchanged 3s receive leases.
-    let provider_fixture = (mode.starts_with("owner-provider") || mode == "owner-supervisor")
-        .then(|| provider_peer::pair_with_ingress_wait("openai", Duration::from_secs(60)));
+    let provider_fixture = (mode.starts_with("owner-provider")
+        || mode.starts_with("owner-supervisor"))
+    .then(|| provider_peer::pair_with_ingress_wait("openai", Duration::from_secs(60)));
     let runtime = handler.share_service(&binding.browser_executor).unwrap();
     let now = || {
         runtime
@@ -193,7 +197,7 @@ pub(super) async fn run_owner(
     let origin_witness = witness(env, owner);
     let executor_witness = witness(env, &binding.browser_executor);
     let household = "1".repeat(32);
-    if mode == "owner-supervisor" {
+    if mode.starts_with("owner-supervisor") {
         supervisor::run(
             env,
             handler,
@@ -202,6 +206,8 @@ pub(super) async fn run_owner(
             browser,
             &mut peer,
             provider_fixture.unwrap(),
+            (mode != "owner-supervisor").then_some(mode.ends_with("-denied")),
+            mode == "owner-supervisor-child",
         )
         .await;
         drop(pressure);

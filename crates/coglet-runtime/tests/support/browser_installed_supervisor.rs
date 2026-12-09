@@ -3,7 +3,9 @@
 use super::*;
 use coglet_hub::browser_supervisor::{BrowserInstalledSupervisor, StopReason};
 use coglet_hub::operator::socket::StateLock;
-use coglet_runtime::{SurfaceBinding, SurfaceSession};
+
+#[path = "browser_supervisor_driver.rs"]
+mod driver;
 
 #[allow(clippy::too_many_arguments)]
 pub(super) async fn run(
@@ -17,19 +19,23 @@ pub(super) async fn run(
         coglet_runtime::NativeBrowserProviderConnection,
         provider_peer::Peer,
     ),
+    publish_terminal: Option<bool>,
+    child_control: bool,
 ) {
     let lock = StateLock::acquire(&env.root).unwrap();
     let path = env.root.join("authority.sqlite");
     let origin = handler.share_service(owner).unwrap();
-    let speech = SurfaceSession::with_service(
-        SurfaceBinding::new(
-            format!("surface:{}", key(175, 4).public()),
-            vec![owner.into()],
-        )
-        .unwrap(),
-        origin.clone(),
-    )
-    .unwrap();
+    let speech = handler
+        .attach_browser_original_speech(owner, binding)
+        .await
+        .unwrap();
+    assert!(
+        handler
+            .attach_browser_original_speech(owner, binding)
+            .await
+            .is_err(),
+        "reserved original source is once-only"
+    );
     let (connection, provider_peer) = provider;
     let household = "1".repeat(32);
     let opening = BrowserInstalledSupervisor::open(
@@ -59,6 +65,36 @@ pub(super) async fn run(
         }
     };
     assert!(StateLock::acquire(&env.root).is_err());
+    if child_control {
+        let child = supervisor.handoff_child().unwrap();
+        assert!(supervisor.handoff().is_err(), "no mixed C/child handoff");
+        assert!(supervisor.handoff_child().is_err(), "no second child owner");
+        let (parent, socket) = std::os::unix::net::UnixStream::pair().unwrap();
+        parent
+            .set_read_timeout(Some(Duration::from_secs(2)))
+            .unwrap();
+        parent
+            .set_write_timeout(Some(Duration::from_secs(2)))
+            .unwrap();
+        let worker = std::thread::spawn(move || child.serve(socket));
+        let parent = Mutex::new(parent);
+        driver::run(
+            env,
+            handler,
+            owner,
+            &origin,
+            browser_peer,
+            &mut supervisor,
+            &parent,
+            provider_peer,
+            publish_terminal.unwrap(),
+        )
+        .await;
+        // The driver already retired the actual supervisor. The sole control
+        // server must notice retirement even while idle with a live parent fd.
+        assert!(worker.join().unwrap().is_err());
+        return;
+    }
     let handle = supervisor.handoff().unwrap();
     assert!(
         supervisor.handoff().is_err(),
@@ -87,15 +123,43 @@ pub(super) async fn run(
         b"null",
         "startup cannot synthesize a completed call"
     );
+    if let Some(deny_disclosure) = publish_terminal {
+        driver::run(
+            env,
+            handler,
+            owner,
+            &origin,
+            browser_peer,
+            &mut supervisor,
+            &handle,
+            provider_peer,
+            deny_disclosure,
+        )
+        .await;
+        unsafe { (handle.release)(handle.context) };
+        return;
+    }
     assert!(
         !supervisor.poll().unwrap(),
         "idle installed guests do not invent work"
     );
-    assert!(
-        supervisor
-            .drive_original::<()>(|_, _, _| Err("fixture driver loss".into()))
-            .is_err()
+    // Lose real managed currentness before preflight. A capacity-query failure
+    // must fence provider/SDK and retire durably, not return with an open owner.
+    {
+        let mut s = origin.lock().unwrap();
+        let now = s.supervised_clock_mapping().unwrap().0;
+        s.managed_stop(now).unwrap();
+    }
+    assert!(supervisor.poll().is_err());
+    let db = rusqlite::Connection::open(&path).unwrap();
+    assert_eq!(
+        db.query_row("SELECT state FROM browser_supervisor", [], |r| r
+            .get::<_, String>(0))
+            .unwrap(),
+        "retired",
+        "failing poll itself must retire BEFORE explicit lifecycle cleanup or Drop"
     );
+    assert!(supervisor.publish_original_terminal("unused").is_err());
     assert!(supervisor.poll().is_err(), "retirement is irreversible");
     assert_eq!(
         unsafe {

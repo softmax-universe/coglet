@@ -54,6 +54,23 @@ struct State {
     fenced: bool,
 }
 impl State {
+    fn encoded_request(&mut self, input: &[u8]) -> Result<Vec<u8>> {
+        let result = (|| {
+            if input.is_empty() || input.len() > MAX_REQUEST {
+                return Err("invalid_argument".into());
+            }
+            let request = serde_json::from_slice(input).map_err(|_| "invalid_argument")?;
+            let reply = serde_json::to_vec(&self.request(request)?).map_err(|_| "unavailable")?;
+            if reply.len() > MAX_REPLY {
+                return Err("resource_exhausted".into());
+            }
+            Ok(reply)
+        })();
+        if result.is_err() {
+            self.fence();
+        }
+        result
+    }
     fn fence(&mut self) {
         self.fenced = true;
         self.position = None;
@@ -165,6 +182,11 @@ impl State {
                 correlation_id,
                 turn,
             } => {
+                // A published but undrained receipt still owns its admission
+                // slot. Reserve capacity BEFORE touching the original TLS call.
+                if self.terminal.len() + self.provider.pending_calls().len() >= 4 {
+                    return Err("resource_exhausted".into());
+                }
                 let position = self
                     .position
                     .take()
@@ -217,6 +239,13 @@ pub struct NativeBrowserOriginalControlPeer {
     handed_off: bool,
 }
 impl NativeBrowserOriginalControlPeer {
+    /// Backpressure only; the driver rechecks under the same lock as publication.
+    /// The embedding supervisor serializes publishers, while its child may drain.
+    pub fn has_terminal_capacity(&self) -> Result<bool> {
+        let s = self.state.lock().map_err(|_| "unavailable")?;
+        s.current()?;
+        Ok(s.terminal.len() < 4)
+    }
     /// Synchronous host lifecycle fence, before actuator/SDK teardown. No flush,
     /// reconnection or terminal settlement. Repeated fences are harmless.
     pub fn fence(&self) {
@@ -255,6 +284,57 @@ impl NativeBrowserOriginalControlPeer {
         )?)])?;
         Ok(())
     }
+    #[cfg(all(test, feature = "native-engine"))]
+    pub(crate) fn test_terminal_backpressure(&self, admitted: &Value, admission: &Value) {
+        // Explicit queue-state fixture, NOT minted publication receipts. Keep
+        // the real signed source, original TLS call and WAL admission intact.
+        let work = NativeBrowserSpeechWork {
+            owner: admitted["owner"].as_str().unwrap().into(),
+            turn: admitted["turn"].as_str().unwrap().into(),
+            call: admitted["call"].as_str().unwrap().into(),
+            epoch: admitted["work_epoch"].as_u64().unwrap(),
+            source: admitted["source"].as_str().unwrap().into(),
+            source_grant_epoch: admitted["grant_epoch"].as_u64().unwrap(),
+            sequence: admitted["sequence"].as_u64().unwrap(),
+            logical_time: admitted["logical_time"].as_u64().unwrap(),
+            correlation_id: admitted["correlation_id"].as_str().unwrap().into(),
+            name: "face.do",
+        };
+        {
+            let mut s = self.state.lock().unwrap();
+            assert_eq!(s.provider.pending_calls().len(), 1);
+            s.terminal.extend(std::iter::repeat_n(work.clone(), 3));
+            let next = s.next_sequence;
+            // Three undrained + one pending must reject BEFORE taking a
+            // barrier, selecting another TLS call, or admitting another WAL row.
+            assert_eq!(
+                s.request(serde_json::from_value(admission.clone()).unwrap())
+                    .unwrap_err(),
+                "resource_exhausted"
+            );
+            assert_eq!(s.next_sequence, next);
+            assert_eq!(s.terminal.len(), 3);
+            assert_eq!(s.provider.pending_calls().len(), 1);
+            // Also exercise the defensive full-queue publication guard.
+            s.terminal.push_back(work);
+        }
+        assert!(!self.has_terminal_capacity().unwrap());
+        assert_eq!(
+            self.drive::<()>(|_, _| panic!("full queue must not enter final writer"))
+                .unwrap_err(),
+            "resource_exhausted"
+        );
+        {
+            let mut s = self.state.lock().unwrap();
+            assert!(!s.fenced);
+            assert_eq!(s.terminal.len(), 4, "backpressure retains every receipt");
+            for _ in 0..4 {
+                assert_eq!(s.request(Request::Terminal).unwrap(), *admitted);
+            }
+        }
+        assert!(self.has_terminal_capacity().unwrap());
+        self.drive(|_, _| Ok(((), None))).unwrap();
+    }
     /// Original host progress only. A receipt cannot be manufactured from metadata;
     /// it must come from InstalledBrowserPublication::into_terminal_receipt.
     pub fn drive<T>(
@@ -265,6 +345,11 @@ impl NativeBrowserOriginalControlPeer {
         ) -> Result<(T, Option<NativeBrowserTerminalReceipt>)>,
     ) -> Result<T> {
         let mut s = self.state.lock().map_err(|_| "unavailable")?;
+        // Never run an effectful callback without space for its final receipt.
+        // Full is backpressure, not an error that may wipe undrained receipts.
+        if s.terminal.len() >= 4 {
+            return Err("resource_exhausted".into());
+        }
         let result = (|| {
             s.current()?;
             let State {
@@ -287,6 +372,21 @@ impl NativeBrowserOriginalControlPeer {
         }
         result
     }
+    /// Mint the child-local dispatcher capability instead of an in-process C
+    /// table. Only encoded requests/replies may cross the inherited channel;
+    /// this object and its original connection never leave the child. Mutually
+    /// exclusive with the C handoff and permanently fenced on transport loss.
+    pub fn handoff_child(&mut self) -> Result<NativeBrowserChildControl> {
+        if self.handed_off {
+            return Err("permission_denied".into());
+        }
+        self.state.lock().map_err(|_| "unavailable")?.current()?;
+        self.handed_off = true;
+        Ok(NativeBrowserChildControl {
+            state: self.state.clone(),
+        })
+    }
+
     /// Trusted host transfers this single native capability to Swift in-process.
     /// It is NOT a wire address, serializable token, or a helper-process pointer.
     pub fn handoff(&mut self) -> Result<NativeBrowserControlHandle> {
@@ -306,6 +406,33 @@ impl NativeBrowserOriginalControlPeer {
 impl Drop for NativeBrowserOriginalControlPeer {
     fn drop(&mut self) {
         self.state.lock().unwrap_or_else(|p| p.into_inner()).fence();
+    }
+}
+
+/// Child-local original recipient, not a wire constructor or serializable token.
+/// The dispatcher must acknowledge only this result, never its socket write.
+/// An EOF/timeout must drop/fence this BEFORE SDK/actuator teardown; if it cannot
+/// obtain acknowledgement the supervising app must synchronously reap the child.
+pub struct NativeBrowserChildControl {
+    state: Arc<Mutex<State>>,
+}
+impl NativeBrowserChildControl {
+    pub(super) fn is_fenced(&self) -> bool {
+        self.state.lock().map(|s| s.fenced).unwrap_or(true)
+    }
+    pub fn request(&mut self, input: &[u8]) -> Result<Vec<u8>> {
+        self.state
+            .lock()
+            .map_err(|_| "unavailable")?
+            .encoded_request(input)
+    }
+    pub fn fence(&mut self) {
+        self.state.lock().unwrap_or_else(|p| p.into_inner()).fence();
+    }
+}
+impl Drop for NativeBrowserChildControl {
+    fn drop(&mut self) {
+        self.fence();
     }
 }
 
@@ -349,13 +476,7 @@ unsafe extern "C" fn control_request(
             if len == 0 || len > MAX_REQUEST || capacity < MAX_REPLY {
                 return Err("invalid_argument".into());
             }
-            let request = serde_json::from_slice(unsafe { std::slice::from_raw_parts(input, len) })
-                .map_err(|_| "invalid_argument")?;
-            let reply = serde_json::to_vec(&s.request(request)?).map_err(|_| "unavailable")?;
-            if reply.len() > MAX_REPLY {
-                return Err("resource_exhausted".into());
-            }
-            Ok(reply)
+            s.encoded_request(unsafe { std::slice::from_raw_parts(input, len) })
         })();
         if result.is_err() {
             s.fence();

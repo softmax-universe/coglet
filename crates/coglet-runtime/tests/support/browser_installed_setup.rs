@@ -103,15 +103,16 @@ async fn run(mode: &str, seed: u8) {
             )
             .unwrap();
     }
-    let handler = if mode == "owner-supervisor" {
-        // Embedded fixture only: not filesystem listener admission.
-        DeviceHandler::embedded_browser_peer_fixture(
+    let handler = if mode.starts_with("owner-supervisor") {
+        // Production constructor reserves speech before any recovery/listener.
+        DeviceHandler::new_with_browser_original_adapters(
             env.config.clone(),
             Authority::open(&authority_path).unwrap(),
             validator_path(),
             clock_fn(&env.clock, &env.reads, &env.trap),
             adapters,
-            Some(pin.clone()),
+            pin.clone(),
+            owner.clone(),
         )
     } else {
         DeviceHandler::new_with_browser_work_adapters(
@@ -172,7 +173,7 @@ async fn run(mode: &str, seed: u8) {
     env.coglet = owner.clone();
     let request = env.request("hub.start", json!({}));
     assert_eq!(env.call(request).await["result"]["state"], "applied");
-    if mode == "owner-supervisor" {
+    if mode.starts_with("owner-supervisor") {
         // No socket pump initializes the embedded fixture's trusted clock.
         origin.lock().unwrap().supervised_now().unwrap();
     }

@@ -22,11 +22,17 @@ same fence; a failed Drop write remains recoverable from the active marker.
 
 Suggested Mechanism: retain this owner in the existing serialized embedding host,
 call `poll` on bounded blocking execution, give `handoff` once to the original
-Swift native-control adapter, and use `drive_original` for finite original-provider
-operations against this installed router's Store boundary. That callback is NOT
-an automatic final-writer run loop: do not wait/await while holding the peer, or
-drop/recreate a Pending publication cursor to retry it. Existing qualified
-final-writer ownership remains mandatory. This library is not wired into default
+Swift native-control adapter. `poll` also discovers the original admitted calls'
+committed Face requests and drives at most one actual compiled terminal through
+this router's Store boundary. It retains the same opaque publication across
+Pending, with a fixed 100 ms local progress budget; exhaustion destroys unsent
+ciphertext and retires the lifetime, never retries the original publication.
+Only the completed final-writer receipt can enter the SDK terminal queue.
+Undecided disclosure remains pending before reservation. An administrator may
+grant disclosure separately or explicitly call `refuse_denied_terminal`; only
+the compiled fixed public refusal may then use the no-private-disclosure path.
+`drive_original` remains the serialized ingress/administrator seam: never await
+inside its callback or drop/recreate a Pending cursor. This library is not wired into default
 `coglet-hub serve` or RuntimeHost startup and is not browser-work activation.
 
 Lifetime metadata is in the SAME Store file. Existing StateLock excludes another
@@ -48,6 +54,11 @@ qualification). Explicit signed native selector
 `installed_supervisor_original_peer_startup_and_fence` in the runtime's
 `browser_installed_owner` target uses the real signed DeviceHandler/compiled guests
 and TLS peer with an embedded browser fixture; it is not native enrollment or L4.
+`installed_supervisor_compiled_terminal_uses_finite_original_driver` and
+`installed_supervisor_explicit_disclosure_denial_uses_compiled_failure` exercise
+late disclosure decisions, actual compiled open/keep/report, original TLS final
+publication and once-only native terminal metadata through that same supervisor.
+These also use fixture browser/TLS peers, not deployed provider/browser consent.
 
 ## Client-originated intervention sender
 
