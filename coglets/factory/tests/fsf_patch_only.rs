@@ -42,10 +42,7 @@ fn episode(code: &[u8]) -> (Episode, Value) {
         .find(|c| c["name"] == "executable-provenance-control")
         .unwrap()["steps"][0]["send"]["trace"];
     let raw = decode(&archive["blobs"][archive["manifest_hash"].as_str().unwrap()]);
-    let manifest: Value = coglet_types::decode("manifest", &raw)
-        .unwrap()
-        .deserialized()
-        .unwrap();
+    let manifest: Value = coglet_types::decode_typed("manifest", &raw).unwrap();
     let mut setup = archive.clone();
     setup["manifest"] = manifest.clone();
     let raw = decode(&setup["initial_files"]["/code/build/provenance.cbor"]);
@@ -61,22 +58,14 @@ fn episode(code: &[u8]) -> (Episode, Value) {
     let mut engine =
         NativeEngine::new(code.to_vec(), &manifest["budgets"], 8_388_608, 65_536).unwrap();
     for step in 0..3 {
-        let mut inputs = json!({});
-        for k in [
-            "trace_id", "coglet", "engine", "budgets", "grants", "events", "boundary",
-        ] {
-            inputs[k] = archive["records"][0][k].clone();
-        }
+        let mut inputs = archive["records"][0].clone();
         inputs["step"] = json!(step);
         inputs["seed"] = json!(7);
         inputs["logical_time"] = json!(10 + step);
         inputs["events"][0]["logical_time"] = json!(10 + step);
         inputs["events"][0]["seq"] = json!(step);
-        inputs["previous"] = runtime
-            .records()
-            .last()
-            .map(|r| r["record_hash"].clone())
-            .unwrap_or(Value::Null);
+        let previous = runtime.records().last().map(|r| &r["record_hash"]);
+        inputs["previous"] = json!(previous);
         let actual = runtime.step(&inputs, &mut engine).unwrap();
         assert_eq!(actual["journal"]["status"], "committed");
         assert_eq!(
@@ -171,9 +160,7 @@ fn engineering_ticket_returns_native_tested_candidate_without_live_or_self_apply
     assert_eq!(result.ticket, f.submit["ticket"]);
     assert_eq!(result.target, f.submit["target"]);
     assert_eq!(result.base, f.submit["base"]);
-    let Outcome::Ok(candidate) = &result.outcome else {
-        panic!("native build/gate rejected good source")
-    };
+    let candidate = result.outcome.as_ref().expect("native build/gate");
     assert_eq!(candidate.compiled().wasm(), f.wasm);
     assert_eq!(candidate.evidence.candidate_hash(), digest(&f.wasm));
     assert_eq!(candidate.provenance()["rewritten_sha256"], digest(&f.wasm));
@@ -191,9 +178,7 @@ fn engineering_ticket_returns_native_tested_candidate_without_live_or_self_apply
         ("ticket.result", json!({"ticket":f.submit["ticket"]})),
     ] {
         let result = f.service.handle(OWNER, method, &request(&payload)).unwrap();
-        let Outcome::Ok(c) = &result.outcome else {
-            panic!("lost original result")
-        };
+        let c = result.outcome.as_ref().expect("original result");
         assert_eq!(c.evidence.corpus_hash(), corpus);
         assert_eq!(c.signing_invocations(), 0);
     }
