@@ -1,5 +1,8 @@
 import XCTest
 import Foundation
+#if canImport(SoftmaxBrowserKit)
+import SoftmaxBrowserKit
+#endif
 #if canImport(SoftmaxBrowser)
 @testable import SoftmaxBrowser
 #endif
@@ -11,7 +14,57 @@ private final class LeaseTrace: @unchecked Sendable {
     var all: [String] { lock.withLock { values } }
 }
 
+private final class LeaseTransport: BrowserBridgeTransport, @unchecked Sendable {
+    let name: String
+    let trace: LeaseTrace
+    init(_ name: String, _ trace: LeaseTrace) { self.name = name; self.trace = trace }
+    func send(_ data: Data) throws { trace.add(name + ".send") }
+    func close() { trace.add(name + ".close") }
+}
+
+private actor HeldLeaseConsent: BrowserConsentPresenting {
+    let entered: XCTestExpectation
+    private var resume: CheckedContinuation<Void, Never>?
+    private var held = false
+    init(_ entered: XCTestExpectation) { self.entered = entered }
+    func requestConsent(_ request: BrowserConsentRequest) async -> Bool { false }
+    func cancelAll() async {
+        if !held {
+            held = true
+            await withCheckedContinuation { continuation in resume = continuation; entered.fulfill() }
+        }
+    }
+    func release() { resume?.resume(); resume = nil }
+}
+
 final class BrowserAuthenticatedRuntimeLeaseTests: XCTestCase {
+    func testOverlappingReplacementCannotOverwriteOrRetireSuccessorFence() async throws {
+        let trace = LeaseTrace(), entered = expectation(description: "old native cleanup held")
+        let consent = HeldLeaseConsent(entered)
+        let adapter = BrowserBridgeAdapter(policy: { BrowserPolicySnapshot() }, consent: consent)
+        _ = await adapter.attach(LeaseTransport("old", trace), originalOwnerFence: { trace.add("old.fence") })
+        let first = Task { await adapter.attach(LeaseTransport("a", trace), originalOwnerFence: { trace.add("a.fence") }) }
+        await fulfillment(of: [entered], timeout: 2)
+        let second = Task { await adapter.attach(LeaseTransport("b", trace), originalOwnerFence: { trace.add("b.fence") }) }
+        for _ in 0..<10_000 {
+            if await adapter.connectionGeneration == 3 { break }
+            await Task.yield()
+        }
+        let reserved = await adapter.connectionGeneration
+        XCTAssertEqual(reserved, 3)
+        await consent.release()
+        let obsolete = await first.value, current = await second.value
+        XCTAssertEqual(obsolete, 2); XCTAssertEqual(current, 3)
+        XCTAssertTrue(trace.all.contains("a.fence")); XCTAssertTrue(trace.all.contains("a.close"))
+        XCTAssertFalse(trace.all.contains("b.fence")); XCTAssertFalse(trace.all.contains("b.close"))
+        await adapter.transportClosed(generation: obsolete)
+        XCTAssertFalse(trace.all.contains("b.fence"))
+        await adapter.kill(reason: "user_toolbar_stop")
+        XCTAssertEqual(trace.all.filter { $0 == "b.fence" }.count, 1)
+        let all = trace.all
+        XCTAssertLessThan(try XCTUnwrap(all.firstIndex(of: "b.fence")), try XCTUnwrap(all.firstIndex(of: "b.send")))
+    }
+
     func testRevocationFencesOriginalExactlyOnceBeforeCleanup() throws {
         let lease = BrowserAuthenticatedRuntimeLease(), trace = LeaseTrace()
         try lease.attach(fence: { trace.add("fence") }, install: { trace.add("install") })
