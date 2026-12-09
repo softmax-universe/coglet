@@ -151,6 +151,14 @@ pub(super) async fn run(
         s.managed_stop(now).unwrap();
     }
     assert!(supervisor.poll().is_err());
+    let db = rusqlite::Connection::open(&path).unwrap();
+    assert_eq!(
+        db.query_row("SELECT state FROM browser_supervisor", [], |r| r
+            .get::<_, String>(0))
+            .unwrap(),
+        "retired",
+        "failing poll itself must retire BEFORE explicit lifecycle cleanup or Drop"
+    );
     assert!(supervisor.publish_original_terminal("unused").is_err());
     assert!(supervisor.poll().is_err(), "retirement is irreversible");
     assert_eq!(
