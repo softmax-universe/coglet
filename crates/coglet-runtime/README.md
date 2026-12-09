@@ -27,6 +27,8 @@ This crate is **not yet an M1-qualified runtime**. The current library provides:
 - canonical ABI step records and input-driven mock replay (never output injection);
 - an exclusive, fsynced, checksummed WAL with partial-tail recovery;
 - a durable coordinator that persists event admission and step consumption together.
+  Large unchanged service states use [internal WAL state deltas](durable-state-deltas.md)
+  without compacting immutable history or changing native writer custody.
 - persistent pending timers, due-wake queueing and causal one-shot consumption;
 - pending actions and terminal receipt boundary validation, preserving lifetime IDs;
 - deterministic heard-state validation, monotonic alignment and reserved path protection;

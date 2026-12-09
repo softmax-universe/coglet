@@ -14,10 +14,14 @@ const MAX_TRANSACTION: usize = 64 * 1024 * 1024;
 #[cfg(test)]
 #[path = "phase_wal_tests.rs"]
 mod phase_tests;
+#[path = "journal_delta.rs"]
+mod state_delta;
 
 /// Internal WAL, NOT the exported ABI journal. One fsynced frame atomically
 /// holds all runtime host state and an optional ABI record. The ABI stream is
-/// exported separately. An exclusive file lock prevents concurrent writers.
+/// exported separately. Large unchanged state uses checksum-covered deltas (see
+/// `durable-state-deltas.md`); the bootstrap trust basis stays full-state.
+/// An exclusive file lock prevents concurrent writers.
 /// The supervisor must provide a private persistent parent directory.
 ///
 /// Two frame kinds exist. The 0.1 frame (`state`, `journal`, `previous`,
@@ -335,6 +339,21 @@ impl DurableStore {
             if transaction.get("previous") != Some(&previous) || hash != Value::String(expected) {
                 return Err("WAL checksum/chain mismatch".into());
             }
+            // Verify the original physical frame BEFORE reconstructing state.
+            // The hash binds both the delta and its exact predecessor. Never
+            // rewrite committed bytes, ABI records or the initial trust basis.
+            if let Some(delta) = transaction.get(state_delta::KEY) {
+                if !modern || transaction.get("state").is_some() {
+                    return Err("invalid WAL state delta frame".into());
+                }
+                let recovered = state_delta::apply(
+                    state.as_ref().ok_or("WAL delta without a predecessor")?,
+                    delta,
+                )?;
+                let object = transaction.as_object_mut().unwrap();
+                object.remove(state_delta::KEY);
+                object.insert("state".into(), recovered);
+            }
             let record = transaction.get("journal").ok_or("missing WAL journal")?;
             if log_delta.is_some() && record.is_null() && db_record.is_none() {
                 return Err("WAL log stream delta without a journal record".into());
@@ -519,8 +538,9 @@ impl DurableStore {
         let encoded = (|| -> Result<_> {
             // Every frame carries the activation marker; a non-empty delta
             // rides in the same atomic frame, all covered by the checksum.
+            let (state_key, encoded_state) = state_delta::encode(self.state.as_ref(), state)?;
             let mut map = vec![
-                (V::Text("state".into()), profile_value(state, 0)?),
+                (V::Text(state_key.into()), encoded_state),
                 (
                     V::Text("journal".into()),
                     profile_value(record.unwrap_or(&Value::Null), 0)?,
@@ -589,8 +609,9 @@ impl DurableStore {
             return Err("artifacts receipt requires committed record".into());
         }
         self.prepare_logs(state, delta)?;
+        let (state_key, encoded_state) = state_delta::encode(self.state.as_ref(), state)?;
         let mut map = vec![
-            (V::Text("state".into()), profile_value(state, 0)?),
+            (V::Text(state_key.into()), encoded_state),
             (V::Text("journal".into()), V::Null),
             (
                 V::Text("previous".into()),
