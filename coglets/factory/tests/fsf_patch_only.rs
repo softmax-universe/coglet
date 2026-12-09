@@ -5,7 +5,6 @@ use coglet_gate::{prediction::TryPrediction, rehearsal::Episode};
 use coglet_runtime::{NativeEngine, Runtime, cbor, digest};
 use serde_json::{Value, json};
 use std::{collections::BTreeMap, fs};
-
 const OWNER: &str = "optimizer-local";
 const GOOD: &str =
     "local.get 2 i64.eqz if i32.const 0 i32.const #len# call $emit drop end i32.const 0";
@@ -31,13 +30,11 @@ fn source(body: &str) -> String {
 // Record fresh native episodes from authorized schema fixture inputs. These are
 // actual WAMR executions, not self-authored pass reports or mock gate booleans.
 fn episode(code: &[u8]) -> (Episode, Value) {
-    let cases: Value = serde_json::from_str(include_str!(
+    let cases: Vec<Value> = serde_json::from_str(include_str!(
         "../../../conformance/abi/executable-archive.json"
     ))
     .unwrap();
     let archive = &cases
-        .as_array()
-        .unwrap()
         .iter()
         .find(|c| c["name"] == "executable-provenance-control")
         .unwrap()["steps"][0]["send"]["trace"];
@@ -68,10 +65,8 @@ fn episode(code: &[u8]) -> (Episode, Value) {
         inputs["previous"] = json!(previous);
         let actual = runtime.step(&inputs, &mut engine).unwrap();
         assert_eq!(actual["journal"]["status"], "committed");
-        assert_eq!(
-            actual["journal"]["actions"].as_array().unwrap().len(),
-            usize::from(step == 0)
-        );
+        let actions = actual["journal"]["actions"].as_array().unwrap();
+        assert_eq!(actions.len(), usize::from(step == 0));
     }
     (
         Episode {
@@ -103,11 +98,10 @@ fn fixture(body: &str) -> Fixture {
     let manifest_bytes = serde_json::to_vec(&manifest).unwrap();
     fs::write(root.path().join("guest.wat"), &source).unwrap();
     fs::write(root.path().join("manifest.json"), &manifest_bytes).unwrap();
-    let files: BTreeMap<String, String> = [
+    let files = BTreeMap::from([
         ("guest.wat".into(), hex::encode(&source)),
         ("manifest.json".into(), hex::encode(&manifest_bytes)),
-    ]
-    .into();
+    ]);
     let target = manifest["id"].as_str().unwrap().to_owned();
     let base = "b".repeat(64);
     let service = PatchOnly::new(
@@ -141,8 +135,11 @@ fn fixture(body: &str) -> Fixture {
         "goal":"Repair a reusable installed skill; return a tested patch only"}),
     }
 }
-fn refused(s: &mut PatchOnly, source: &str, method: &str, v: &Value, error: Refusal) {
-    assert_eq!(s.handle(source, method, &request(v)).err(), Some(error));
+impl Fixture {
+    fn refused(&mut self, source: &str, method: &str, error: Refusal) {
+        let result = self.service.handle(source, method, &request(&self.submit));
+        assert_eq!(result.err(), Some(error));
+    }
 }
 fn request(v: &Value) -> Vec<u8> {
     serde_json::to_vec(v).unwrap()
@@ -150,7 +147,6 @@ fn request(v: &Value) -> Vec<u8> {
 fn submit<'a>(s: &'a mut PatchOnly, v: &Value) -> &'a TicketResult {
     s.handle(OWNER, "ticket.submit", &request(v)).unwrap()
 }
-
 #[test]
 fn engineering_ticket_returns_native_tested_candidate_without_live_or_self_apply_authority() {
     let mut f = fixture(GOOD);
@@ -167,10 +163,8 @@ fn engineering_ticket_returns_native_tested_candidate_without_live_or_self_apply
     assert_eq!(candidate.revision.len(), 64);
     assert_eq!(candidate.signing_invocations(), 0);
     let corpus = candidate.evidence.corpus_hash().to_owned();
-    assert_eq!(
-        fs::read(f.root.path().join("guest.wat")).unwrap(),
-        original_source
-    );
+    let current_source = fs::read(f.root.path().join("guest.wat")).unwrap();
+    assert_eq!(current_source, original_source);
     // Exact retry/result read does not compile again, even when source disappears.
     fs::remove_file(f.root.path().join("guest.wat")).unwrap();
     for (method, payload) in [
@@ -183,7 +177,6 @@ fn engineering_ticket_returns_native_tested_candidate_without_live_or_self_apply
         assert_eq!(c.signing_invocations(), 0);
     }
 }
-
 #[test]
 fn traps_and_changed_source_never_publish_tested_candidates_or_retry_to_green() {
     let mut f = fixture("unreachable");
@@ -196,20 +189,13 @@ fn traps_and_changed_source_never_publish_tested_candidates_or_retry_to_green() 
     let result = submit(&mut f.service, &f.submit);
     assert!(matches!(result.outcome, Outcome::Err(Failure::Build)));
 }
-
 #[test]
 fn engineering_entry_refuses_world_tools_self_apply_untrusted_sources_and_conflicting_retries() {
     let mut f = fixture(GOOD);
-    refused(
-        &mut f.service,
-        "world-worker",
-        "ticket.submit",
-        &f.submit,
-        Refusal::Unauthorized,
-    );
+    f.refused("world-worker", "ticket.submit", Refusal::Unauthorized);
     for method in "factory.ticket mc.place manage.patch manage.write ticket.done".split_whitespace()
     {
-        refused(&mut f.service, OWNER, method, &f.submit, Refusal::Invalid);
+        f.refused(OWNER, method, Refusal::Invalid);
     }
     for (key, value) in [
         ("purpose", json!("world_job")),
@@ -221,30 +207,14 @@ fn engineering_entry_refuses_world_tools_self_apply_untrusted_sources_and_confli
         ("source_root", json!("/live")),
         ("passed", json!(true)),
     ] {
-        let mut altered = f.submit.clone();
-        altered[key] = value;
-        refused(
-            &mut f.service,
-            OWNER,
-            "ticket.submit",
-            &altered,
-            Refusal::Invalid,
-        );
+        let original = f.submit.clone();
+        f.submit[key] = value;
+        f.refused(OWNER, "ticket.submit", Refusal::Invalid);
+        f.submit = original;
     }
     submit(&mut f.service, &f.submit);
     f.submit["goal"] = json!("Different engineering goal");
-    refused(
-        &mut f.service,
-        OWNER,
-        "ticket.submit",
-        &f.submit,
-        Refusal::Conflict,
-    );
-    refused(
-        &mut f.service,
-        "world-worker",
-        "ticket.result",
-        &json!({"ticket":f.submit["ticket"]}),
-        Refusal::Unauthorized,
-    );
+    f.refused(OWNER, "ticket.submit", Refusal::Conflict);
+    f.submit = json!({"ticket":f.submit["ticket"]});
+    f.refused("world-worker", "ticket.result", Refusal::Unauthorized);
 }

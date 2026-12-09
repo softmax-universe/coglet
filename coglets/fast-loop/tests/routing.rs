@@ -312,8 +312,8 @@ fn repeated_policy_surprises_and_uninstalled_skills_emit_features() {
     }
     let lease = r.start();
     let a = r.submit(lease, 1, "not_installed");
-    cap(&a, "feature.request");
-    assert_eq!(a[1].capability, "slow.route");
+    caps(&a, &["feature.request", "slow.control", "slow.route"]);
+    assert_eq!(arg(&a[1], "kind"), "not_entered");
 }
 #[test]
 fn foreign_duplicate_and_stale_events_cannot_act_or_advance() {
@@ -490,7 +490,9 @@ fn live_deltas_verify_receipts_and_fence_unchanged_state_repetition() {
         );
         assert_eq!(r.state().mode, Mode::Idle);
         r.start();
-        cap(&r.submit(r.state().lease, 1, "advance"), "slow.route");
+        let rejected = r.submit(r.state().lease, 1, "advance");
+        caps(&rejected, &["slow.control", "slow.route"]);
+        assert_eq!(arg(&rejected[0], "kind"), "not_entered");
         // A genuinely changed authoritative local world permits tactical replanning.
         r.observe(99);
         let a = r.work(r.state().lease, 1);

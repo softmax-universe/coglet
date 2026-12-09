@@ -158,10 +158,8 @@ fn missing_receipts_and_failed_effects_cannot_publish_progress_or_replace_state(
     r.intent("replace", "a", tasks());
     r.control(control("acquired", "a", 1, 0));
     let before = r.sim.files.clone();
-    assert!(
-        r.send(FAST, "slow.control", control("verified", "a", 1, 1))
-            .is_err()
-    );
+    let missing = r.send(FAST, "slow.control", control("verified", "a", 1, 1));
+    assert!(missing.is_err());
     assert_eq!(r.sim.files, before);
     r.sim.deny = true;
     let n = r.sim.actions.len();
