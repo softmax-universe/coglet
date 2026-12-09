@@ -113,8 +113,36 @@ pub(crate) use browser_grant_tests::session as browser_test_session;
 #[cfg(test)]
 type TestPumpHook = Box<dyn FnMut(&SurfaceSession, u64) + Send>;
 
+#[cfg(all(test, feature = "device"))]
+pub(crate) fn work_admission_test_session(source: &str, target: &str, now: u64) -> SurfaceSession {
+    let mut session = browser_grant_tests::session(
+        source,
+        target,
+        include_bytes!("../../../spec/catalogs/intent.catalog.v1.json"),
+        "7deaacd8a9e63758a25a1a4c8ff47ec994ea104b826d734bd4419e9c12bbe346",
+        &[("intent.assign", "event")],
+    );
+    session.grants.get_mut(target).unwrap()["expires"] = json!(u64::MAX);
+    session.last_received = now;
+    session.runtime_clock = now;
+    session.mapping = Some((now, now));
+    session
+}
+#[cfg(all(test, feature = "device"))]
+pub(crate) fn work_admission_test_attach(
+    mut session: SurfaceSession,
+    service: std::sync::Arc<std::sync::Mutex<crate::RuntimeService>>,
+) -> SurfaceSession {
+    session.service = Some(service);
+    #[cfg(unix)]
+    {
+        session.attachment = Some(std::sync::Arc::new(()));
+    }
+    session
+}
+
 pub struct SurfaceSession {
-    #[cfg(feature = "native-engine")]
+    #[cfg(any(feature = "device", feature = "native-engine"))]
     execution_live: std::sync::Arc<std::sync::atomic::AtomicBool>,
     #[cfg(test)]
     test_pump_hook: Option<TestPumpHook>,
@@ -169,7 +197,7 @@ pub struct SurfaceSession {
     #[cfg(unix)]
     native_installed_grants: bool,
 }
-#[cfg(feature = "native-engine")]
+#[cfg(any(feature = "device", feature = "native-engine"))]
 impl Drop for SurfaceSession {
     fn drop(&mut self) {
         // Lock-free revocation also covers Rust callers that drop a session
@@ -180,17 +208,18 @@ impl Drop for SurfaceSession {
 }
 /// Entry-only snapshot for a prepared native wake. No queues or writer cursors
 /// are cloned; the original session remains exclusively with the control owner.
-#[cfg(feature = "native-engine")]
+#[cfg(any(feature = "device", feature = "native-engine"))]
 pub(crate) struct NativeEntryBinding {
     pub surface: String,
     pub epoch: u64,
     live: std::sync::Arc<std::sync::atomic::AtomicBool>,
     gate: Option<std::sync::Arc<crate::OutputGate>>,
+    #[cfg(feature = "native-engine")]
     reconciliation: Option<(Vec<String>, u64, u64)>,
     #[cfg(unix)]
     native_mcp: Option<std::sync::Arc<crate::native_mcp::NativeMcpAuthority>>,
 }
-#[cfg(feature = "native-engine")]
+#[cfg(any(feature = "device", feature = "native-engine"))]
 impl NativeEntryBinding {
     pub fn check_transport(&self) -> Result<()> {
         if !self.live.load(std::sync::atomic::Ordering::SeqCst)
@@ -204,6 +233,7 @@ impl NativeEntryBinding {
         }
         Ok(())
     }
+    #[cfg(feature = "native-engine")]
     pub fn check_reconciliation(&self, coglet: &str, now: u64) -> Result<()> {
         self.check_transport()?;
         if self
@@ -219,13 +249,14 @@ impl NativeEntryBinding {
     }
 }
 impl SurfaceSession {
-    #[cfg(feature = "native-engine")]
+    #[cfg(any(feature = "device", feature = "native-engine"))]
     pub(crate) fn native_entry_binding(&self) -> NativeEntryBinding {
         NativeEntryBinding {
             surface: self.surface().into(),
             epoch: self.epoch,
             live: self.execution_live.clone(),
             gate: self.gate.clone(),
+            #[cfg(feature = "native-engine")]
             reconciliation: (!self.closed && self.negotiated)
                 .then(|| {
                     self.last_received.checked_add(3_000_000).map(|until| {
@@ -398,7 +429,7 @@ impl SurfaceSession {
     }
     pub fn new(binding: SurfaceBinding) -> Self {
         Self {
-            #[cfg(feature = "native-engine")]
+            #[cfg(any(feature = "device", feature = "native-engine"))]
             execution_live: std::sync::Arc::new(std::sync::atomic::AtomicBool::new(true)),
             #[cfg(test)]
             test_pump_hook: None,
@@ -640,7 +671,7 @@ impl SurfaceSession {
             authority.revoke();
         }
 
-        #[cfg(feature = "native-engine")]
+        #[cfg(any(feature = "device", feature = "native-engine"))]
         self.execution_live
             .store(false, std::sync::atomic::Ordering::SeqCst);
         crate::phase_evidence::mark(&self.phase, crate::phase_evidence::Phase::DisconnectEnter);

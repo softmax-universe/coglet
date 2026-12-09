@@ -770,6 +770,7 @@ impl RuntimeService {
     pub(super) fn receiver_stage(next: &mut ServiceState, request: &Value) -> Result<()> {
         if request["method"] == "hub.inbox" {
             Self::check_work_event(next, &request["params"]["message"]["event"])?;
+            Self::check_work_assignment_ingress(next, &request["params"]["message"]["event"])?;
         }
         if request["method"] == "manage.pause" {
             next.managed.as_mut().ok_or("permission_denied")?.paused = true;

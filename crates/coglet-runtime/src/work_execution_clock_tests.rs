@@ -3,6 +3,9 @@
 use super::*;
 use crate::WorkExecutionEvidence;
 
+#[path = "work_admission_tests.rs"]
+mod admission_tests;
+
 struct Pair {
     f: Fixture,
     setup: Value,
@@ -20,6 +23,13 @@ impl Pair {
         let f = Fixture::new(origin, 1_000_000);
         let mut setup = f.setup.clone();
         setup["manifest"]["id"] = f.action["args"]["executor"].clone();
+        setup["manifest"]["subscriptions"] = json!(["intent.assign"]);
+        setup["initial_files"]["/code/fast-loop/work.json"] = json!(hex::encode(
+            serde_json::to_vec(&json!({
+            "owner":f.action["args"]["owner"],"executor":f.action["args"]["executor"],
+            "router_source":format!("surface:{}", "d".repeat(64))}))
+            .unwrap()
+        ));
         let mut runtime = RuntimeService::open_with_catalog(
             &f.dir.path().join("executor"),
             &setup,

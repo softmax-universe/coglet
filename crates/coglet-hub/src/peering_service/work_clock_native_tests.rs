@@ -3,6 +3,8 @@
 //! This is NOT executor guest/effect/provider admission qualification.
 use super::*;
 use coglet_runtime::{NativeEngine, RuntimeClockSource, RuntimeService, TrustedExtensionCatalog};
+#[path = "work_admission_native_tests.rs"]
+mod admission;
 
 struct NativeSource {
     _dir: tempfile::TempDir,
@@ -25,6 +27,9 @@ impl NativeSource {
         setup["manifest"]["id"] = json!(coglet);
         setup["manifest"]["required_capabilities"] = json!(["intent.request"]);
         setup["manifest"]["exclusive_outputs"] = json!([]);
+        if action.is_none() {
+            admission::configure(&mut setup, coglet);
+        }
         setup["inputs"]["grants"] = json!(["intent.request"]);
         let budgets = json!({"compute_mode":"wamr-2.4.3-fast-cumulative-v1","compute":1_000_000,
             "memory_pages":2,"host_bytes":1_000_000,"wall_time_us":5_000_000,"max_events":16});
@@ -119,7 +124,7 @@ impl NativeSource {
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
-async fn installed_service_real_native_emission_observes_both_clock_signs_and_refuses_reopen() {
+async fn installed_service_real_native_work_admission_both_clock_signs_and_refuses_reopen() {
     for (origin, executor_epoch, mode) in [
         (378_159_776_647, 105_118_250_710, "valid"),
         (105_118_250_710, 378_159_776_647, "valid"),
@@ -317,6 +322,7 @@ async fn installed_service_real_native_emission_observes_both_clock_signs_and_re
                         .is_err()
                 );
             }
+            admission::qualify(receiver, &executor, &f.link, &session, proof.clone());
             session.revoke();
             assert!(!proof.is_current_for(&session));
             assert!(
@@ -326,7 +332,9 @@ async fn installed_service_real_native_emission_observes_both_clock_signs_and_re
             );
         }
         assert_eq!(std::fs::read(&original.path).unwrap(), before_wal);
-        assert_eq!(std::fs::read(&executor.path).unwrap(), executor_wal);
+        if mode != "valid" {
+            assert_eq!(std::fs::read(&executor.path).unwrap(), executor_wal);
+        }
         relay.join().unwrap();
         session.revoke();
         serving.abort();
