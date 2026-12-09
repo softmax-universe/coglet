@@ -756,7 +756,7 @@ fn daemon_guest_read_activation_requires_opt_in_and_rejects_db_mix() {
         (default, "unqualified"),
         (
             db_profile,
-            "database targets require DatabaseStep execution",
+            "database targets require databasestep execution",
         ),
         (mixed_state, "combined database and guest read profiles"),
         (self::setup(None, true), "unqualified"),
