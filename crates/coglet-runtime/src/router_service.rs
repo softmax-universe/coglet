@@ -97,6 +97,9 @@ async fn run_async(path: &Path, composition: Option<Arc<dyn Composition>>) -> Re
     {
         return Err("router config and adapter bindings must be objects".into());
     }
+    if !work_profile_shape(&value) {
+        return Err("installed Work cannot bypass a producer output lease".into());
+    }
     // Keep the original parser stream: Value would erase duplicate pin fields.
     let config: FileConfig = serde_json::from_slice(&bytes).map_err(|e| e.to_string())?;
     if config.home_peering.is_some()
@@ -325,6 +328,25 @@ async fn enroll(session: &Session, invite: Option<&str>) -> Result<(), String> {
         return Err("enrollment hub binding mismatch".into());
     }
     Ok(())
+}
+
+fn work_profile_shape(value: &Value) -> bool {
+    value["work_executor"].is_null() || value["profile"].is_null()
+}
+
+#[cfg(test)]
+mod composition_tests {
+    use super::*;
+    #[test]
+    fn installed_work_rejects_unjoined_producer_output_lease() {
+        for profile in [json!({}), json!([]), json!("profile")] {
+            assert!(!work_profile_shape(
+                &json!({"work_executor":{},"profile":profile})
+            ));
+        }
+        assert!(work_profile_shape(&json!({"profile":{}})));
+        assert!(work_profile_shape(&json!({"work_executor":{}})));
+    }
 }
 
 fn home_config_shape(value: &Value) -> bool {
