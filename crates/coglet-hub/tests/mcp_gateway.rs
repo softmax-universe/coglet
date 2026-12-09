@@ -264,6 +264,7 @@ fn policy(tools: &[&str]) -> GatewayPolicy {
     p.servers.insert(
         "gmail".into(),
         ServerPolicy {
+            required_arguments: Default::default(),
             toolkit: "gmail".into(),
             vendor_user_id: "hub-user-1".into(),
             reviewed_tools: tools.iter().map(|s| s.to_string()).collect(),
@@ -285,6 +286,7 @@ fn policy(tools: &[&str]) -> GatewayPolicy {
     p.servers.insert(
         "linear".into(),
         ServerPolicy {
+            required_arguments: Default::default(),
             toolkit: "linear".into(),
             vendor_user_id: "hub-user-1".into(),
             reviewed_tools: BTreeSet::from(["LINEAR_LIST_ISSUES".to_string()]),
@@ -294,6 +296,45 @@ fn policy(tools: &[&str]) -> GatewayPolicy {
     );
     p
 }
+#[test]
+fn required_arguments_refuse_before_vendor_dispatch_and_survive_policy_restore() {
+    let fx = fixture(|_| {});
+    let mut p = policy(&["GMAIL_FETCH_EMAILS"]);
+    p.servers
+        .get_mut("gmail")
+        .unwrap()
+        .required_arguments
+        .insert(
+            "GMAIL_FETCH_EMAILS".into(),
+            [("calendar_id".into(), json!("acceptance-only"))].into(),
+        );
+    fx.gw.update_policy(p.clone());
+    let token = token_of(&lease(&fx, NODE_A, "gmail", Some("work")));
+    let sid = init(&fx, &token);
+    for args in [
+        Value::Null,
+        json!({}),
+        json!({"calendar_id":"primary"}),
+        json!({"calendar_id":["acceptance-only"]}),
+    ] {
+        let r = mcp(
+            &fx,
+            &token,
+            Some(&sid),
+            &json!({"jsonrpc":"2.0","id":2,"method":"tools/call","params":{"name":"GMAIL_FETCH_EMAILS","arguments":args}}),
+        );
+        assert_eq!(r.status, if args.is_null() { 400 } else { 403 }, "{r:?}");
+    }
+    assert_eq!(fx.fake.mcp_posts("tools/call"), 0);
+    let body = json!({"jsonrpc":"2.0","id":3,"method":"tools/call","params":{"name":"GMAIL_FETCH_EMAILS","arguments":{"calendar_id":"acceptance-only","extra":true}}});
+    assert_eq!(mcp(&fx, &token, Some(&sid), &body).status, 200);
+    assert_eq!(fx.fake.mcp_posts("tools/call"), 1);
+    fx.gw.update_policy(policy(&["GMAIL_FETCH_EMAILS"]));
+    fx.gw.update_policy(p);
+    assert_ne!(mcp(&fx, &token, Some(&sid), &body).status, 200);
+    assert_eq!(fx.fake.mcp_posts("tools/call"), 1);
+}
+
 fn fixture(tweak: impl FnOnce(&mut GatewayConfig)) -> Fx {
     let fake = spawn_fake();
     let vendor = ComposioVendor::loopback_plaintext_for_tests(

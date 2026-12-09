@@ -51,6 +51,7 @@ fn policy() -> GatewayPolicy {
         servers: BTreeMap::from([(
             "gmail".into(),
             ServerPolicy {
+                required_arguments: Default::default(),
                 toolkit: "gmail".into(),
                 vendor_user_id: "user".into(),
                 reviewed_tools: BTreeSet::from(["GMAIL_FETCH_EMAILS".into()]),

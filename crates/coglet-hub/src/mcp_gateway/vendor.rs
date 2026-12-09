@@ -291,8 +291,12 @@ impl ComposioVendor {
         // Keep the documented older path below; neither is learned from a
         // response or generalized to an arbitrary credential destination.
         if self.base.origin()
-            == reqwest::Url::parse("https://backend.composio.dev").unwrap().origin()
-            && self.base.join(&format!("/tool_router/{session_id}/mcp"))
+            == reqwest::Url::parse("https://backend.composio.dev")
+                .unwrap()
+                .origin()
+            && self
+                .base
+                .join(&format!("/tool_router/{session_id}/mcp"))
                 .is_ok_and(|expected| *url == expected)
         {
             return true;
@@ -353,7 +357,9 @@ mod endpoint_tests {
         assert!(allows(
             "https://app.composio.dev/tool_router/v3/trs_example/mcp"
         ));
-        assert!(allows("https://backend.composio.dev/tool_router/trs_example/mcp"));
+        assert!(allows(
+            "https://backend.composio.dev/tool_router/trs_example/mcp"
+        ));
         for url in [
             "https://backend.composio.dev/tool_router/trs_other/mcp",
             "https://backend.composio.dev/tool_router/trs_example/mcp?key=anything",

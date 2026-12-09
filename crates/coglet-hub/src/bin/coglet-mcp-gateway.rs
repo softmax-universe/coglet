@@ -114,7 +114,9 @@ mod unix {
                 || p.reviewed_tools.iter().any(|t| !identifier(t, 128))
                 || p.required_arguments.len() > p.reviewed_tools.len()
                 || p.required_arguments.iter().any(|(tool, fields)| {
-                    !p.reviewed_tools.contains(tool) || fields.is_empty() || fields.len() > 64
+                    !p.reviewed_tools.contains(tool)
+                        || fields.is_empty()
+                        || fields.len() > 64
                         || fields.keys().any(|field| !identifier(field, 128))
                 })
                 || p.accounts.is_empty()
@@ -140,6 +142,64 @@ mod unix {
             servers: config.servers.clone(),
         })
     }
+    #[cfg(test)]
+    mod tests {
+        use super::*;
+        fn config() -> Config {
+            serde_json::from_value(serde_json::json!({
+                "bind":"127.0.0.1:0", "public_gateway_url":"https://hub.test/mcp/v1/gateway",
+                "composio_api_base_url":"https://backend.composio.dev", "vendor_key_env":"COMPOSIO_API_KEY",
+                "cleanup_directory":"/private", "node_credential_sha256":{"node":"a".repeat(64)},
+                "servers":{"calendar":{"toolkit":"googlecalendar","vendor_user_id":"user",
+                    "reviewed_tools":["GOOGLECALENDAR_FIND_EVENT"],"required_arguments":{"GOOGLECALENDAR_FIND_EVENT":{"calendar_id":"acceptance"}},
+                    "accounts":[{"id":"test","label":"Test","connected_account_id":"ca_test"}],"nodes":["node"]}},
+                "lease_ttl_secs":300
+            })).unwrap()
+        }
+        #[test]
+        fn broker_source_is_explicit_exclusive_and_closed() {
+            let mut c = config();
+            assert_eq!(
+                vendor_key(&c, |n| {
+                    assert_eq!(n, "COMPOSIO_API_KEY");
+                    Some("test-key\n".into())
+                })
+                .unwrap(),
+                "test-key"
+            );
+            assert!(vendor_key(&c, |_| None).is_err());
+            for key in ["", "with space", "with\nnewline", &"x".repeat(4097)] {
+                assert!(vendor_key(&c, |_| Some(key.into())).is_err());
+            }
+            c.vendor_key_file = Some("/nonexistent".into());
+            assert!(vendor_key(&c, |_| panic!("must not read env")).is_err());
+            c.vendor_key_file = None;
+            c.vendor_key_env = Some("OTHER_KEY".into());
+            assert!(vendor_key(&c, |_| panic!("must not read env")).is_err());
+            c.vendor_key_env = None;
+            assert!(vendor_key(&c, |_| panic!("must not read env")).is_err());
+        }
+        #[test]
+        fn pinned_arguments_require_reviewed_tools_and_bounded_fields() {
+            let mut c = config();
+            assert!(policy(&c).is_ok());
+            c.servers
+                .get_mut("calendar")
+                .unwrap()
+                .required_arguments
+                .insert("UNREVIEWED".into(), Default::default());
+            assert!(policy(&c).is_err());
+            let mut c = config();
+            c.servers
+                .get_mut("calendar")
+                .unwrap()
+                .required_arguments
+                .get_mut("GOOGLECALENDAR_FIND_EVENT")
+                .unwrap()
+                .clear();
+            assert!(policy(&c).is_err());
+        }
+    }
     pub fn run() -> Result<(), &'static str> {
         let args: Vec<_> = std::env::args_os().collect();
         if args.len() != 2 {
@@ -152,21 +212,37 @@ mod unix {
             return Err("bind must be loopback behind a trusted TLS terminator");
         }
         let policy = policy(&config)?;
+        let key = vendor_key(&config, |name| std::env::var(name).ok())?;
+        let vendor = ComposioVendor::new(&config.composio_api_base_url, Secret::new(key), 131072)
+            .map_err(|_| "invalid HTTPS vendor configuration")?;
+        let mut options = GatewayConfig::new(config.public_gateway_url.clone());
+        options.lease_ttl_secs = config.lease_ttl_secs;
+        run_gateway(config, policy, vendor, options)
+    }
+    fn vendor_key(
+        config: &Config,
+        env: impl FnOnce(&str) -> Option<String>,
+    ) -> Result<String, &'static str> {
         let key = match (&config.vendor_key_file, &config.vendor_key_env) {
             (Some(path), None) => String::from_utf8(private_file(Path::new(path))?)
                 .map_err(|_| "invalid vendor key")?,
-            (None, Some(name)) if name == "COMPOSIO_API_KEY" =>
-                std::env::var(name).map_err(|_| "broker vendor key unavailable")?,
+            (None, Some(name)) if name == "COMPOSIO_API_KEY" => {
+                env(name).ok_or("broker vendor key unavailable")?
+            }
             _ => return Err("choose exactly one vendor key source"),
         };
         let key = key.strip_suffix('\n').unwrap_or(&key);
         if key.is_empty() || key.len() > 4096 || !key.bytes().all(|b| (0x21..=0x7e).contains(&b)) {
             return Err("invalid vendor key");
         }
-        let vendor = ComposioVendor::new(&config.composio_api_base_url, Secret::new(key), 131072)
-            .map_err(|_| "invalid HTTPS vendor configuration")?;
-        let mut options = GatewayConfig::new(config.public_gateway_url);
-        options.lease_ttl_secs = config.lease_ttl_secs;
+        Ok(key.to_owned())
+    }
+    fn run_gateway(
+        config: Config,
+        policy: GatewayPolicy,
+        vendor: ComposioVendor,
+        options: GatewayConfig,
+    ) -> Result<(), &'static str> {
         let journal = Arc::new(
             SessionJournal::open(
                 Path::new(&config.cleanup_directory),

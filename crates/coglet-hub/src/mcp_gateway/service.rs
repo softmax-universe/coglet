@@ -7,7 +7,7 @@ use super::{
 use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value, json};
 use std::{
-    collections::{BTreeSet, HashMap},
+    collections::{BTreeMap, BTreeSet, HashMap},
     sync::{
         Arc, Mutex, MutexGuard,
         atomic::{AtomicBool, AtomicU32, Ordering},
@@ -445,9 +445,14 @@ fn authorize_body(lease: &Lease, body: &[u8], max: usize) -> Result<Call, Gatewa
                 return Err(GatewayError::Denied);
             }
             if let Some(required) = lease.required_arguments.get(name) {
-                let args = p.get("arguments").and_then(Value::as_object)
+                let args = p
+                    .get("arguments")
+                    .and_then(Value::as_object)
                     .ok_or(GatewayError::Denied)?;
-                if required.iter().any(|(key, value)| args.get(key) != Some(value)) {
+                if required
+                    .iter()
+                    .any(|(key, value)| args.get(key) != Some(value))
+                {
                     return Err(GatewayError::Denied);
                 }
             }
