@@ -3,6 +3,7 @@ import contextlib
 import datetime
 import hashlib
 import io
+import json
 import os
 from pathlib import Path
 import plistlib
@@ -21,6 +22,7 @@ from release_policy import (
     signing_targets, validate_appcast, version_for_tag,
 )
 import release
+from browser_host_features import EXPECTED as BROWSER_FEATURES
 
 def macho(path):
     path.parent.mkdir(parents=True, exist_ok=True)
@@ -187,7 +189,7 @@ class ReleasePolicyTests(unittest.TestCase):
 
     def test_release_requires_both_runtime_and_mcp_universal_helpers(self):
         # Portable policy proof, not an actual universal Mach-O/signature proof.
-        names = ('softmax-hub-link', 'cogletd', 'coglet-hub', 'SoftmaxOverlayWorker', 'SoftmaxBrowserHost', 'SoftmaxMCPHost')
+        names = ('softmax-hub-link', 'cogletd', 'coglet-hub', 'coglet-browser-host', 'SoftmaxOverlayWorker', 'SoftmaxBrowserHost', 'SoftmaxMCPHost')
         self.assertEqual(release.HELPERS, names)
         with tempfile.TemporaryDirectory() as d:
             app = Path(d)/'Softmax.app'
@@ -195,12 +197,16 @@ class ReleasePolicyTests(unittest.TestCase):
             helpers.mkdir(parents=True)
             for name in names:
                 macho(helpers/name)
-            with patch.object(release, 'run', return_value='engine=wamr test') as command:
+            def features(*args, **kwargs):
+                return json.dumps(BROWSER_FEATURES) if args[0] == '/usr/bin/arch' else 'engine=wamr test'
+            with patch.object(release, 'run', side_effect=features) as command:
                 release.verify_helpers(app)
                 architecture_checks = [c.args for c in command.call_args_list if c.args[0] == 'lipo']
                 self.assertEqual(len(architecture_checks), len(names)*2)
                 self.assertEqual({(str(c[1]), c[3]) for c in architecture_checks},
                                  {(str(helpers/name), arch) for name in names for arch in ('arm64', 'x86_64')})
+                self.assertEqual([c.args[1] for c in command.call_args_list if c.args[0] == '/usr/bin/arch'],
+                                 ['-arm64', '-x86_64'])
             for name in names:
                 saved = (helpers/name).read_bytes()
                 (helpers/name).unlink()

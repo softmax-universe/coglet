@@ -78,7 +78,7 @@ class DevSigningTests(unittest.TestCase):
 
     def test_all_runtime_and_mcp_helpers_are_signed_before_outer_app(self):
         # Control flow only; fake binaries/codesign do not prove native signatures.
-        names = ('softmax-hub-link', 'cogletd', 'coglet-hub', 'SoftmaxMCPHost')
+        names = ('softmax-hub-link', 'cogletd', 'coglet-hub', 'coglet-browser-host', 'SoftmaxMCPHost')
         helpers = self.app / 'Contents/Helpers'
         helpers.mkdir()
         for name in names:

@@ -280,8 +280,10 @@ jobs:
         env:
           COGLET_HELPER_HOST_ONLY: '1'
         run: |
+          set -euo pipefail
           bash apps/softmax-mac/scripts/build-runtime-helper.sh "$RUNNER_TEMP/helper/cogletd"
           bash apps/softmax-mac/scripts/build-work-hub-helper.sh "$RUNNER_TEMP/helper/coglet-hub"
+          bash apps/softmax-mac/scripts/build-browser-helper.sh "$RUNNER_TEMP/helper/coglet-browser-host"
       - name: Install real compiled speech and trap guests
         run: |
           set -euo pipefail
@@ -337,6 +339,7 @@ jobs:
           set -euo pipefail
           python3 apps/softmax-mac/Tests/test_dev_signing.py
           python3 apps/softmax-mac/Tests/test_hub_packaging.py
+          python3 apps/softmax-mac/Tests/test_browser_packaging.py
       - name: Install XcodeGen
         if: needs.changes.outputs.ui_app == 'true'
         env:
@@ -407,17 +410,24 @@ jobs:
           app=build/Build/Products/Debug/Softmax.app
           helper="$app/Contents/Helpers/softmax-hub-link"
           runtime_helper="$app/Contents/Helpers/cogletd"
+          browser_helper="$app/Contents/Helpers/coglet-browser-host"
           test -x "$helper"
           test -x "$runtime_helper"
+          test -x "$browser_helper"
+          python3 scripts/browser_host_features.py "$browser_helper"
           lipo "$helper" -verify_arch arm64
           lipo "$runtime_helper" -verify_arch arm64
+          lipo "$browser_helper" -verify_arch arm64
           if [[ "$FULL_UNIVERSAL" == "true" ]]; then
             lipo "$helper" -verify_arch x86_64
             lipo "$runtime_helper" -verify_arch x86_64
+            lipo "$browser_helper" -verify_arch x86_64
+            python3 scripts/browser_host_features.py "$browser_helper" --architecture x86_64
           fi
           bash scripts/sign-dev.sh "$app"
           codesign --verify --strict --verbose=2 "$helper"
           codesign --verify --strict --verbose=2 "$runtime_helper"
+          codesign --verify --strict --verbose=2 "$browser_helper"
           codesign --verify --deep --strict --verbose=2 "$app"
       - name: Stage prebuilt Rust helpers and speech-echo fixture for GUI smoke job
         if: success() && needs.changes.outputs.ui_app == 'true'
@@ -426,6 +436,7 @@ jobs:
           mkdir -p "$RUNNER_TEMP/ui-helpers/speech-echo"
           cp apps/softmax-mac/build/Build/Products/Debug/Softmax.app/Contents/Helpers/cogletd "$RUNNER_TEMP/ui-helpers/softmax-runtime"
           cp apps/softmax-mac/build/Build/Products/Debug/Softmax.app/Contents/Helpers/coglet-hub "$RUNNER_TEMP/ui-helpers/coglet-hub"
+          cp apps/softmax-mac/build/Build/Products/Debug/Softmax.app/Contents/Helpers/coglet-browser-host "$RUNNER_TEMP/ui-helpers/browser-installed-host"
           cp apps/softmax-mac/build/Build/Products/Debug/Softmax.app/Contents/Helpers/softmax-hub-link "$RUNNER_TEMP/ui-helpers/softmax-hub-link"
           cp target/debug/examples/app_surface_peer "$RUNNER_TEMP/ui-helpers/app_surface_peer"
           cp "$RUNNER_TEMP/speech-echo/binding.json" "$RUNNER_TEMP/ui-helpers/speech-echo/binding.json"
@@ -521,6 +532,7 @@ jobs:
           set -euo pipefail
           chmod 755 "$RUNNER_TEMP/ui-helpers/softmax-runtime" \
             "$RUNNER_TEMP/ui-helpers/coglet-hub" \
+            "$RUNNER_TEMP/ui-helpers/browser-installed-host" \
             "$RUNNER_TEMP/ui-helpers/softmax-hub-link" \
             "$RUNNER_TEMP/ui-helpers/app_surface_peer"
           mkdir -p target/debug/examples

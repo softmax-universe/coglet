@@ -20,6 +20,16 @@ final class BrowserSurfaceOwner: @unchecked Sendable {
     private var observationScope: String?
     private var observationTurn: UInt64?
 
+    /// Installed-browser startup captures this lease from BrowserBridgeService,
+    /// never from opt-in state alone. Revoke/EOF fences the original child via
+    /// the mailbox's immutable originalOwnerFence before native cleanup.
+    func attach(mailbox: BrowserSurfaceMailbox, adapter: BrowserBridgeAdapter,
+                authenticated lease: BrowserAuthenticatedRuntimeLease) throws {
+        try lease.attach(fence: { [weak mailbox] in mailbox?.retire() }) {
+            attach(mailbox: mailbox, adapter: adapter)
+        }
+    }
+
     func attach(mailbox: BrowserSurfaceMailbox, adapter: BrowserBridgeAdapter) {
         detach()
         // Route Stop immediately, including while the old incarnation is

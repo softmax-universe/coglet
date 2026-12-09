@@ -13,6 +13,9 @@ PREFIXES = (
     "sdk/surface-swift/",
     "sdk/surface-python/",  # executable behavioral mock in the common app wire proof
     "crates/coglet-runtime/include/",
+    # The app now packages the finite installed browser host from coglet-hub.
+    "crates/coglet-hub/",
+    "crates/coglet-runtime/src/browser_",
     "coglets/speech-echo/",
 )
 FILES = {

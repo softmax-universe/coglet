@@ -101,6 +101,7 @@ OUTER_ENTITLEMENTS = {
 }
 HELPER_IDENTIFIERS = {
     'cogletd': 'cogletd',
+    'coglet-browser-host': 'com.softmax.coglet-browser-host',
     'SoftmaxBrowserHost': 'com.softmax.browser-host',
     'SoftmaxOverlayWorker': 'com.softmax.overlay-worker',
 }
