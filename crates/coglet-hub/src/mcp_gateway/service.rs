@@ -187,6 +187,7 @@ struct Lease {
     server: String,
     account: Option<String>,
     tools: BTreeSet<String>,
+    required_arguments: BTreeMap<String, BTreeMap<String, Value>>,
     expires: u64,
     vendor: VendorSession,
     revoked: AtomicBool,
@@ -442,6 +443,13 @@ fn authorize_body(lease: &Lease, body: &[u8], max: usize) -> Result<Call, Gatewa
                 .ok_or(GatewayError::BadRequest("name"))?;
             if !lease.tools.contains(name) {
                 return Err(GatewayError::Denied);
+            }
+            if let Some(required) = lease.required_arguments.get(name) {
+                let args = p.get("arguments").and_then(Value::as_object)
+                    .ok_or(GatewayError::Denied)?;
+                if required.iter().any(|(key, value)| args.get(key) != Some(value)) {
+                    return Err(GatewayError::Denied);
+                }
             }
             tool = Some(name.to_owned());
         }
@@ -900,6 +908,7 @@ impl Gateway {
             server: request.server.clone(),
             account: binding.as_ref().map(|b| b.id.clone()),
             tools: server.reviewed_tools.clone(),
+            required_arguments: server.required_arguments.clone(),
             expires,
             vendor: vendor.clone(),
             revoked: AtomicBool::new(false),

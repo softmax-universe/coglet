@@ -29,7 +29,9 @@ mod unix {
         bind: SocketAddr,
         public_gateway_url: String,
         composio_api_base_url: String,
-        vendor_key_file: String,
+        vendor_key_file: Option<String>,
+        /// Fixed broker export; mutually exclusive with the private-file source.
+        vendor_key_env: Option<String>,
         cleanup_directory: String,
         /// SHA-256 of 256-bit random node credentials, not human passwords.
         node_credential_sha256: BTreeMap<String, String>,
@@ -110,6 +112,11 @@ mod unix {
                 || p.reviewed_tools.is_empty()
                 || p.reviewed_tools.len() > 4096
                 || p.reviewed_tools.iter().any(|t| !identifier(t, 128))
+                || p.required_arguments.len() > p.reviewed_tools.len()
+                || p.required_arguments.iter().any(|(tool, fields)| {
+                    !p.reviewed_tools.contains(tool) || fields.is_empty() || fields.len() > 64
+                        || fields.keys().any(|field| !identifier(field, 128))
+                })
                 || p.accounts.is_empty()
                 || p.accounts.len() > 16
                 || p.nodes.is_empty()
@@ -145,8 +152,13 @@ mod unix {
             return Err("bind must be loopback behind a trusted TLS terminator");
         }
         let policy = policy(&config)?;
-        let key = private_file(Path::new(&config.vendor_key_file))?;
-        let key = String::from_utf8(key).map_err(|_| "invalid vendor key")?;
+        let key = match (&config.vendor_key_file, &config.vendor_key_env) {
+            (Some(path), None) => String::from_utf8(private_file(Path::new(path))?)
+                .map_err(|_| "invalid vendor key")?,
+            (None, Some(name)) if name == "COMPOSIO_API_KEY" =>
+                std::env::var(name).map_err(|_| "broker vendor key unavailable")?,
+            _ => return Err("choose exactly one vendor key source"),
+        };
         let key = key.strip_suffix('\n').unwrap_or(&key);
         if key.is_empty() || key.len() > 4096 || !key.bytes().all(|b| (0x21..=0x7e).contains(&b)) {
             return Err("invalid vendor key");
