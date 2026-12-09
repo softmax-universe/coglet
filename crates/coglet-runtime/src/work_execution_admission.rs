@@ -10,20 +10,35 @@ use coglet_types::work_clock::{
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub(super) struct WorkAdmission {
-    event: Value,
+    pub(super) event: Value,
     origin: String,
     binding_sha256: String,
     origin_instance: String,
     executor_instance: String,
-    source_epoch: u64,
+    pub(super) source_epoch: u64,
     execution: ExecutionDeadline,
+    #[serde(default)]
+    pub(super) fenced: bool,
 }
 #[cfg(feature = "device")]
 pub(super) struct LiveWorkAdmission {
     evidence: crate::WorkExecutionEvidence,
     peer: PeeringSession,
+    router: crate::surface::NativeEntryBinding,
 }
 impl RuntimeService {
+    /// Only the first calibrated join may create a delivery for this ID.
+    /// This is an ingress guard, not the guest-input retirement guard.
+    pub(super) fn check_work_assignment_ingress(state: &ServiceState, event: &Value) -> Result<()> {
+        if event["kind"] == "intent.assign"
+            && event["payload"]["request"]
+                .as_str()
+                .is_some_and(|id| state.work_admissions.contains_key(id))
+        {
+            return Err("permission_denied: original Work already admitted".into());
+        }
+        Ok(())
+    }
     fn work_projection(state: &ServiceState) -> Result<RequestClocks> {
         let runtime = state
             .staged_boundary
@@ -93,6 +108,8 @@ impl RuntimeService {
         recheck: &dyn Fn() -> Result<()>,
     ) -> Result<()> {
         self.require_deliverable()?;
+        let router_binding = router.native_entry_binding();
+        router_binding.check_transport()?;
         let mapping = evidence.deadline().mapping.clone();
         let now = evidence
             .check_current(self, peer, Some(&mapping))?
@@ -135,7 +152,12 @@ impl RuntimeService {
                 .iter()
                 .any(|r| r["events"].as_array().is_some_and(|es| es.iter().any(seen)))
             || crate::boundary::inbox_with_profile(
-                &self.state.runtime.files,
+                &self
+                    .state
+                    .staged_boundary
+                    .as_ref()
+                    .map_or(&self.state.runtime, |s| &s.runtime)
+                    .files,
                 self.state.contract_profile,
             )?
             .iter()
@@ -153,6 +175,7 @@ impl RuntimeService {
             executor_instance: evidence.executor_instance().into(),
             source_epoch: router.grant_epoch(),
             execution: evidence.deadline().clone(),
+            fenced: false,
         };
         let mut rows = Self::work_projection(&self.state)?;
         if rows.requests.contains_key(&id) {
@@ -185,6 +208,7 @@ impl RuntimeService {
             Self::validate_work_admissions(next)
         }, |service| {
             recheck()?;
+            router_binding.check_transport()?;
             evidence.check_current(service, peer, Some(&evidence.deadline().mapping))?;
             router.authorize(&mapping_executor(&evidence), "intent.assign", "event", service.watched_clock_observation()?.logical_us())?;
             Ok(())
@@ -194,6 +218,7 @@ impl RuntimeService {
             LiveWorkAdmission {
                 evidence,
                 peer: peer.clone(),
+                router: router_binding,
             },
         );
         self.check_calibrated_work(&id)?;
@@ -218,8 +243,12 @@ impl RuntimeService {
             .requests
             .get(request)
             .ok_or("Work projection missing")?;
+        live.router.check_transport()?;
         let e = &live.evidence;
-        if row.body != *e.request_body()
+        if a.fenced
+            || live.router.surface != a.event["source"]
+            || live.router.epoch != a.source_epoch
+            || row.body != *e.request_body()
             || row.correlation != e.correlation()
             || a.execution != *e.deadline()
             || a.origin != e.origin()

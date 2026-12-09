@@ -198,6 +198,178 @@ async fn work_admission_atomic_successors_do_not_renew_expired_original_and_rest
         p.close().await;
     }
 }
+fn inbox_request(p: &Pair, assignment: &Value) -> Value {
+    json!({"method":"hub.inbox","actor":format!("hub:{}", "f".repeat(64)),
+        "target":p.f.action["args"]["executor"],"ticket":null,
+        "correlation_id":"f".repeat(32),"params":{"actor":format!("hub:{}", "f".repeat(64)),"ticket":null,"message":{
+        "id":"e".repeat(32),"sender":assignment["source"],"event":assignment}}})
+}
+#[tokio::test]
+async fn work_admission_refuses_previously_staged_inbox_without_wal_or_projection_change() {
+    let p = Pair::new(378_159_776_647, 105_118_250_710, None).await;
+    p.enroll().await;
+    p.f.emit();
+    let session = router(&p);
+    let evidence = p.calibrate("a").await.unwrap();
+    let assignment = event(&p, 1);
+    {
+        let mut runtime = p.runtime.lock().unwrap();
+        let mut next = runtime.state.clone();
+        RuntimeService::receiver_stage(&mut next, &inbox_request(&p, &assignment)).unwrap();
+        runtime
+            .store
+            .commit(&serde_json::to_value(&next).unwrap(), None)
+            .unwrap();
+        runtime.state = next;
+        assert!(
+            !runtime
+                .state
+                .runtime
+                .files
+                .files()
+                .contains_key("/data/inbox.jsonl")
+        );
+        let state = serde_json::to_value(&runtime.state).unwrap();
+        let wal = std::fs::read(p.f.dir.path().join("executor")).unwrap();
+        assert!(
+            runtime
+                .admit_calibrated_work(&session, &p.session, &assignment, evidence, &|| Ok(()))
+                .unwrap_err()
+                .contains("previously delivered")
+        );
+        assert_eq!(serde_json::to_value(&runtime.state).unwrap(), state);
+        assert_eq!(std::fs::read(p.f.dir.path().join("executor")).unwrap(), wal);
+    }
+    p.close().await;
+}
+#[tokio::test]
+async fn work_admission_refuses_uncalibrated_surface_and_inbox_duplicates_by_request() {
+    let p = Pair::new(105_118_250_710, 378_159_776_647, None).await;
+    p.enroll().await;
+    p.f.emit();
+    let session = router(&p);
+    let evidence = p.calibrate("a").await.unwrap();
+    let assignment = event(&p, 1);
+    {
+        let mut runtime = p.runtime.lock().unwrap();
+        runtime
+            .admit_calibrated_work(&session, &p.session, &assignment, evidence.clone(), &|| {
+                Ok(())
+            })
+            .unwrap();
+        let state = serde_json::to_value(&runtime.state).unwrap();
+        let wal = std::fs::read(p.f.dir.path().join("executor")).unwrap();
+        for mutate in [false, true] {
+            let mut duplicate = assignment.clone();
+            duplicate["seq"] = json!(2);
+            if mutate {
+                duplicate["payload"]["deadline"] = json!(1);
+                duplicate["payload"]["call"] = json!("f".repeat(32));
+                duplicate["correlation_id"] = json!("e".repeat(32));
+            }
+            assert!(
+                runtime
+                    .record_surface_event(
+                        &session,
+                        &duplicate,
+                        duplicate["logical_time"].as_u64().unwrap()
+                    )
+                    .is_err()
+            );
+            let mut next = runtime.state.clone();
+            assert!(
+                RuntimeService::receiver_stage(&mut next, &inbox_request(&p, &duplicate)).is_err()
+            );
+            assert_eq!(serde_json::to_value(next).unwrap(), state);
+            assert_eq!(serde_json::to_value(&runtime.state).unwrap(), state);
+            assert_eq!(std::fs::read(p.f.dir.path().join("executor")).unwrap(), wal);
+        }
+        runtime.check_calibrated_work(evidence.request()).unwrap();
+    }
+    p.close().await;
+}
+#[tokio::test]
+async fn work_admission_original_surface_connection_kill_disconnect_drop_and_purge_fence() {
+    for mode in ["kill", "disconnect", "drop", "purge"] {
+        let p = Pair::new(378_159_776_647, 105_118_250_710, None).await;
+        p.enroll().await;
+        p.f.emit();
+        let mut session = crate::surface::work_admission_test_attach(router(&p), p.runtime.clone());
+        let evidence = p.calibrate("a").await.unwrap();
+        let assignment = event(&p, 1);
+        p.runtime
+            .lock()
+            .unwrap()
+            .admit_calibrated_work(&session, &p.session, &assignment, evidence.clone(), &|| {
+                Ok(())
+            })
+            .unwrap();
+        p.runtime
+            .lock()
+            .unwrap()
+            .check_calibrated_work(evidence.request())
+            .unwrap();
+        match mode {
+            "kill" => assert_eq!(
+                session.send(
+                    &crate::cbor(&json!({"type":"kill",
+                "body":{"reason":"test","correlation_id":"f".repeat(32)}}))
+                    .unwrap(),
+                    assignment["logical_time"].as_u64().unwrap()
+                ),
+                0
+            ),
+            "disconnect" => session.disconnect(),
+            "purge" => p
+                .runtime
+                .lock()
+                .unwrap()
+                .purge_surface_events(&source(), 1)
+                .unwrap(),
+            _ => drop(session),
+        }
+        assert!(
+            p.runtime
+                .lock()
+                .unwrap()
+                .check_calibrated_work(evidence.request())
+                .is_err(),
+            "{mode}"
+        );
+        // A new live connection with the SAME source/epoch cannot revive A.
+        let replacement = router(&p);
+        let mut runtime = p.runtime.lock().unwrap();
+        assert!(
+            runtime.check_calibrated_work(evidence.request()).is_err(),
+            "{mode} reconnect"
+        );
+        assert!(
+            runtime
+                .admit_calibrated_work(
+                    &replacement,
+                    &p.session,
+                    &assignment,
+                    evidence.clone(),
+                    &|| Ok(())
+                )
+                .is_err()
+        );
+        if mode == "kill" || mode == "purge" {
+            assert_eq!(
+                serde_json::to_value(&runtime.state).unwrap()["work_admissions"]
+                    [evidence.request()]["fenced"],
+                true
+            );
+            assert!(
+                !runtime
+                    .live_work_admissions
+                    .contains_key(evidence.request())
+            );
+        }
+        drop(runtime);
+        p.close().await;
+    }
+}
 #[tokio::test]
 async fn work_admission_precommit_current_peer_mapping_expiry_and_authority_faults_are_atomic() {
     let p = Pair::new(378_159_776_647, 105_118_250_710, None).await;

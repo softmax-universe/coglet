@@ -38,9 +38,17 @@ admission with an immutable bounded request record and exactly one
 `runtime.work_clock` append at `/data/runtime/work-clock.json`. It refuses overlap
 with an unresolved attempt, pending LLM request or pending action. The callback
 performs no guest execution. Live request registrations retain only opaque
-calibration evidence and the actual peer, not a RuntimeClockSource/Arc cycle.
+calibration evidence, the actual peer and the original Surface connection's
+lock-free transport binding, not a RuntimeClockSource/Arc cycle. Drop/disconnect
+retire that exact connection even if a new connection reuses its source/epoch.
+Kill/purge also durably fence matching admissions and evict their live evidence;
+original admission, projection and ID reservations remain immutable. Ordinary
+Surface and hub-inbox ingress refuse any already-admitted request ID, including
+mutated bodies. Legacy-delivery detection inspects the currently staged inbox,
+not merely the preceding committed guest snapshot.
 `check_calibrated_work` reads the independently retained exact request row before
-checking current native evidence. It is an observation, not an effect permit.
+checking current native evidence and original connection custody. It is an
+observation, not an effect permit.
 
 ## Explicit remaining boundary
 
@@ -59,10 +67,14 @@ Coordinate the eventual hosted rollout with the Part2 and A2 custody owners.
 
 - `work_admission_atomic_successors_do_not_renew_expired_original_and_restart_refuses`
 - `work_admission_precommit_current_peer_mapping_expiry_and_authority_faults_are_atomic`
+- `work_admission_refuses_previously_staged_inbox_without_wal_or_projection_change`
+- `work_admission_refuses_uncalibrated_surface_and_inbox_duplicates_by_request`
+- `work_admission_original_surface_connection_kill_disconnect_drop_and_purge_fence`
 - `installed_service_real_native_work_admission_both_clock_signs_and_refuses_reopen`
 
-The first two use injected native-clock faults and MockEngine original emission
-with real encrypted peering. The third executes actual WAMR origin emission with
+The runtime checks use injected native-clock faults and MockEngine original
+emission with real encrypted peering. The final hub check executes actual WAMR
+origin emission with
 nonzero measured compute and the production encrypted Service calibration, then
 joins actual Store admission and receiver WAL retention in both unequal-clock
 signs. Its initial receiver route staging uses fixture transport flags, not proof

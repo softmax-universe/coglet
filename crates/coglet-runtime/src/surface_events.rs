@@ -125,6 +125,7 @@ impl RuntimeService {
     ) -> Result<Option<String>> {
         session.wire_profile().validate("event", event)?;
         Self::check_work_event(&self.state, event)?;
+        Self::check_work_assignment_ingress(&self.state, event)?;
         let kind = event["kind"].as_str().ok_or("missing event kind")?;
         if session.withholds(kind) {
             return Err("permission_denied: extension unavailable at negotiated 0.1".into());
@@ -303,7 +304,27 @@ impl RuntimeService {
     pub(crate) fn purge_surface_events(&mut self, surface: &str, epoch: u64) -> Result<()> {
         #[cfg(feature = "native-engine")]
         self.revoke_execution_source(surface, epoch);
+        // Retire live permission before any fallible durable operation. Historical
+        // admission/projection/ID reservations survive the fence and reopen.
+        #[cfg(feature = "device")]
+        self.live_work_admissions.retain(|id, _| {
+            !self
+                .state
+                .work_admissions
+                .get(id)
+                .is_some_and(|a| a.event["source"] == surface && a.source_epoch == epoch)
+        });
         let mut next = self.state.clone();
+        let mut work_fenced = false;
+        for admission in next.work_admissions.values_mut() {
+            if !admission.fenced
+                && admission.event["source"] == surface
+                && admission.source_epoch == epoch
+            {
+                admission.fenced = true;
+                work_fenced = true;
+            }
+        }
         let mut private_grant_fenced = false;
         for grant in next.browser_custody.private_execution.values_mut() {
             if !grant.revoked
@@ -337,7 +358,11 @@ impl RuntimeService {
                 (lease.surface == surface && lease.epoch == epoch).then_some(*id)
             })
             .collect();
-        if !browser_fenced && revoked.is_empty() && old_heard == next.heard_pending.len() {
+        if !work_fenced
+            && !browser_fenced
+            && revoked.is_empty()
+            && old_heard == next.heard_pending.len()
+        {
             return Ok(());
         }
         for id in &revoked {
