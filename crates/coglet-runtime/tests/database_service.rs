@@ -3,8 +3,7 @@
 //! memory. No guest ever runs during recovery.
 #![cfg(feature = "native-engine")]
 use coglet_db::{
-    Catalog, CellType, Column, Database, Grants, Mode, Pins, Recovered, Statement, StepId,
-    TypedStatement,
+    Catalog, CellType, Database, Grants, Mode, Pins, Recovered, Statement, StepId, TypedStatement,
 };
 use coglet_engine::{Engine as SharedEngine, GuestMemory, StepInput};
 use coglet_engine_wamr::Wamr;
@@ -21,6 +20,10 @@ use std::{
         atomic::{AtomicUsize, Ordering},
     },
 };
+
+#[path = "support/database_fixture.rs"]
+#[allow(dead_code)]
+mod database_fixture;
 
 include!("support/database_backup.rs");
 include!("support/database_properties.rs");
@@ -42,35 +45,9 @@ fn field<'a>(v: &'a V, key: &str) -> &'a V {
         .unwrap()
 }
 fn catalog() -> Catalog {
-    let col = |name: &str| Column {
-        name: name.into(),
-        kind: CellType::Text,
-    };
     Catalog::approve_typed(vec![
-        TypedStatement {
-            statement: Statement::new(
-                "put",
-                "INSERT INTO objects(id,value) VALUES (?1,?2)",
-                Mode::Write,
-                2,
-            ),
-            parameters: vec![CellType::Text, CellType::Text],
-            columns: vec![],
-            tables: vec!["objects".into()],
-            order: vec![],
-        },
-        TypedStatement {
-            statement: Statement::new(
-                "scan",
-                "SELECT id,value FROM objects ORDER BY id",
-                Mode::Read,
-                0,
-            ),
-            parameters: vec![],
-            columns: vec![col("id"), col("value")],
-            tables: vec!["objects".into()],
-            order: vec!["id".into()],
-        },
+        database_fixture::put(),
+        database_fixture::scan(),
         TypedStatement {
             statement: Statement::new(
                 "stale",

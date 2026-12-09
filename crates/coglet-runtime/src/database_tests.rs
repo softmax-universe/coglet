@@ -1,47 +1,13 @@
 use super::*;
-use coglet_db::{CellType, Column, Grants, Mode, Statement, TypedStatement};
+#[path = "../tests/support/database_fixture.rs"]
+mod database_fixture;
 use coglet_engine_wamr::Wamr;
 use coglet_mock::engine::{ClosureGuest, MockEngine, NativeModule};
 use serde_json::json;
 use std::time::{Duration, Instant};
 
 fn catalog() -> Catalog {
-    Catalog::approve_typed(vec![
-        TypedStatement {
-            statement: Statement::new(
-                "put",
-                "INSERT INTO objects(id,value) VALUES (?1,?2)",
-                Mode::Write,
-                2,
-            ),
-            parameters: vec![CellType::Text, CellType::Text],
-            columns: vec![],
-            tables: vec!["objects".into()],
-            order: vec![],
-        },
-        TypedStatement {
-            statement: Statement::new(
-                "scan",
-                "SELECT id,value FROM objects ORDER BY id",
-                Mode::Read,
-                0,
-            ),
-            parameters: vec![],
-            columns: vec![
-                Column {
-                    name: "id".into(),
-                    kind: CellType::Text,
-                },
-                Column {
-                    name: "value".into(),
-                    kind: CellType::Text,
-                },
-            ],
-            tables: vec!["objects".into()],
-            order: vec!["id".into()],
-        },
-    ])
-    .unwrap()
+    Catalog::approve_typed(vec![database_fixture::put(), database_fixture::scan()]).unwrap()
 }
 fn request(statement: &str) -> Vec<u8> {
     crate::cbor(&json!({"operation":"statement","statement":statement,"mode":if statement=="put" {"write"} else {"read"},"params":if statement=="put" {json!(["a","value"])} else {json!([])},"max_rows":64,"max_bytes":65536})).unwrap()
@@ -60,20 +26,7 @@ fn limits(mode: &str) -> Limits {
 fn manifest(mode: &str, cat: &Catalog) -> Value {
     json!({"version":"1.1","id":"coglet:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa","subscriptions":[],"required_capabilities":["db.read","db.write"],"exclusive_outputs":[],"budgets":{"compute_mode":mode,"compute":1_000_000,"memory_pages":3,"host_bytes":1_000_000,"wall_time_us":30_000_000,"max_events":1},"database":{"schema_min":1,"schema_max":1,"catalog_hash":cat.digest().unwrap()}})
 }
-fn pins(db: &Database, cat: &Catalog, code: &[u8]) -> Pins {
-    let (schema_version, schema_hash) = db.schema_pin().unwrap();
-    Pins {
-        code_hash: digest(code),
-        schema_version,
-        schema_hash,
-        catalog_hash: cat.digest().unwrap(),
-        grants: Grants {
-            read: true,
-            write: true,
-        },
-        intent_kinds: Default::default(),
-    }
-}
+
 fn ordinary(mode: &str) -> StepHost {
     StepHost::new(
         crate::Snapshot::new(Default::default()).unwrap(),
@@ -131,7 +84,7 @@ fn exercise<E: Engine>(engine: &E, code: &[u8], requests: &[Vec<u8>], mode: &str
     let observer = rusqlite::Connection::open(db.path()).unwrap();
     observer.execute_batch("CREATE TABLE objects(id TEXT PRIMARY KEY NOT NULL,value TEXT NOT NULL); PRAGMA user_version=1;").unwrap();
     let cat = catalog();
-    let p = pins(&db, &cat, code);
+    let p = database_fixture::pins(&db, &cat, digest(code));
     let (mut unit, instance) = admit(
         engine,
         code,
@@ -278,7 +231,7 @@ fn db_deployment_pins_refuse_before_instantiation() {
     let engine = Count(std::cell::Cell::new(0));
     for change in 0..9 {
         let mut manifest = manifest(mode, &cat);
-        let mut pins = pins(&db, &cat, &code);
+        let mut pins = database_fixture::pins(&db, &cat, digest(&code));
         let mut grants = vec!["db.read".into(), "db.write".into()];
         match change {
             0 => manifest["version"] = json!("1.0"),
