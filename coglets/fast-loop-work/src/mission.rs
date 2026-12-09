@@ -510,6 +510,11 @@ fn control<H: Host>(ctx: &mut Context<'_, H>, c: &Config, s: &mut State, p: &Val
         "resume" if m.lease.is_some_and(|old| lease > old) => {
             m.paused = false;
             m.lease = Some(lease);
+            // A timer may have fired (and been ignored) while physically paused.
+            ctx.timer(
+                &watch_id(&m.id)?,
+                ctx.logical_time.checked_add(c.window_us).ok_or_else(bad)?,
+            )?;
         }
         "preempted" => {
             m.paused = true;

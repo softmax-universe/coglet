@@ -483,3 +483,34 @@ fn three_structural_surprises_sidelined_and_persisted_as_valid_command() {
         "body.advance"
     ));
 }
+#[test]
+fn paused_timer_is_rearmed_on_resume_and_still_audits() {
+    let mut r = Rig::slow();
+    r.verified(1, 0);
+    r.send(
+        COGLET,
+        "slow.control",
+        json!({"kind":"pause","lease":2,"cursor":{"mission":"build"}}),
+    )
+    .unwrap();
+    r.now = 100;
+    let id = r.timers[0]["id"].clone();
+    assert!(!has(
+        &r.send(SLOW, "runtime.timer", json!({"id":id})).unwrap(),
+        "goal.audit"
+    ));
+    let n = r.timers.len();
+    r.send(
+        COGLET,
+        "slow.control",
+        json!({"kind":"resume","lease":3,"cursor":{"mission":"build"}}),
+    )
+    .unwrap();
+    assert_eq!(r.timers.len(), n + 1);
+    assert_eq!(r.timers.last().unwrap()["at"], 200);
+    r.now = 200;
+    assert!(has(
+        &r.send(SLOW, "runtime.timer", json!({"id":id})).unwrap(),
+        "goal.audit"
+    ));
+}
