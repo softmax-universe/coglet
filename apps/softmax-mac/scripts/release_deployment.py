@@ -5,7 +5,8 @@ import re
 
 # Reviewed deployment owner selection. Other RCs and all stable releases stay
 # unconfigured. A later acceptance release must explicitly update this mapping.
-DEPLOYMENTS = {'softmax-mac-v0.0.1-rc16': 'adr0049-acceptance'}
+DEPLOYMENTS = {'softmax-mac-v0.0.1-rc16': 'adr0049-acceptance',
+               'softmax-mac-v0.0.1-rc17': 'adr0049-acceptance'}
 
 
 def install_mcp_deployment(app, tag, deployments=None):

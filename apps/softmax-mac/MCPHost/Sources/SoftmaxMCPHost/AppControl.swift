@@ -10,6 +10,29 @@ import Security
 final class MCPAppControl {
     private let peer: [UInt32]
     private let team: String
+    private var pendingSnapshot: [UInt8] = []
+    private var snapshotOffset = 0
+
+    // Only helper -> app bytes are added. App -> helper traffic after the
+    // launch frame remains forbidden by the independent parent watchdog.
+    func publish(_ snapshot: MCPAccountSnapshot?) throws {
+        guard isAlive() else { throw MCPFailure("unavailable") }
+        if pendingSnapshot.isEmpty, let snapshot {
+            pendingSnapshot = try snapshot.frame()
+            snapshotOffset = 0
+        }
+        guard !pendingSnapshot.isEmpty else { return }
+        let count = pendingSnapshot.withUnsafeBytes {
+            send(0, $0.baseAddress!.advanced(by: snapshotOffset), $0.count - snapshotOffset, 0)
+        }
+        if count < 0 {
+            guard errno == EAGAIN || errno == EINTR else { throw MCPFailure("unavailable") }
+            return
+        }
+        guard count > 0 else { throw MCPFailure("unavailable") }
+        snapshotOffset += count
+        if snapshotOffset == pendingSnapshot.count { pendingSnapshot.removeAll(keepingCapacity: true) }
+    }
 
     init() throws {
         var uid: uid_t = 0, gid: gid_t = 0

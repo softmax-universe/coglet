@@ -117,15 +117,23 @@ public final class MCPAdapterBackend: SurfaceNativeBackend, @unchecked Sendable 
         }
         return nil
     }
+    private func accountSnapshotJSON() throws -> Any {
+        let list: [[String: Any]] = servers.values.sorted { $0.id < $1.id }.map { backend in
+            let (status, accounts) = backend.accounts()
+            return ["server": backend.id, "kind": backend.kind, "status": status.rawValue,
+                    "accounts": accounts.map { ["id": $0.id, "label": $0.label] }]
+        }
+        return try policy.scrubber.json(["servers": list])
+    }
+    public func accountSnapshot() throws -> MCPAccountSnapshot {
+        let snapshot = try JSONDecoder().decode(MCPAccountSnapshot.self, from: JSONSerialization.data(withJSONObject: accountSnapshotJSON()))
+        try snapshot.validate()
+        return snapshot
+    }
     public func read(operation: String, args: CBORValue, owner: String, now: UInt64) throws -> CBORValue {
         do {
             if operation == "mcp.accounts" {
-                let list: [[String: Any]] = servers.values.sorted { $0.id < $1.id }.map { backend in
-                    let (status, accounts) = backend.accounts()
-                    return ["server": backend.id, "kind": backend.kind, "status": status.rawValue,
-                            "accounts": accounts.map { ["id": $0.id, "label": $0.label] }]
-                }
-                return try cbor(policy.scrubber.json(["servers": list]))
+                return try cbor(accountSnapshotJSON())
             }
             guard operation == "mcp.catalog", case .unsigned(let limit)? = args["limit"] else { throw MCPFailure("invalid_argument") }
             return try cbor(policy.catalog(server: args["server"]?.string, cursor: args["cursor"]?.string, limit: Int(limit), accounts: accountsByServer()))

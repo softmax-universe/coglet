@@ -1,5 +1,6 @@
 import Darwin
 import Foundation
+import MCPHostCore
 
 /// The parent endpoint never leaves the app. Source descriptors are kept above
 /// the fixed child ABI (stdin/stdout/stderr, supervision lock 3, control 4).
@@ -379,6 +380,16 @@ private final class MCPHelperExit: @unchecked Sendable {
 /// MCP helper startup and parent lifeline share an inherited socket. The
 /// reviewed launch config and the readiness bearer never go through files.
 @MainActor public final class RuntimeMCPHelper {
+    private var accountDecoder = MCPAccountSnapshotDecoder()
+
+    public func pollAccounts() throws -> [MCPAccountSnapshot] {
+        guard isAlive else { throw HostFailure("MCP helper stopped") }
+        var bytes = [UInt8](repeating: 0, count: 4096)
+        let count = try bytes.withUnsafeMutableBytes {
+            try runtimeControlRead(lifeline.fileDescriptor, into: $0.baseAddress!, count: $0.count)
+        }
+        return try accountDecoder.append(Array(bytes.prefix(count)))
+    }
     private let child: RuntimeHelperProcess
     private let lifeline: FileHandle
     private let exit: MCPHelperExit

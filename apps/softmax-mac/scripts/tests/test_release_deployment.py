@@ -22,12 +22,17 @@ class ManagedDeploymentTests(unittest.TestCase):
 
     def test_unconfigured_releases_and_proof_stay_unconfigured(self):
         for tag in ['softmax-mac-v0.0.1-rc1', 'softmax-mac-v0.0.1-rc15',
-                    'softmax-mac-v0.0.1-rc17', 'softmax-mac-v0.0.1', 'softmax-mac-v1.0.0']:
+                    'softmax-mac-v0.0.1-rc18', 'softmax-mac-v0.0.1', 'softmax-mac-v1.0.0']:
             with self.subTest(tag=tag), tempfile.TemporaryDirectory() as d:
                 self.assertIsNone(install_mcp_deployment(Path(d), tag))
                 self.assertFalse((Path(d)/'Contents/Resources/mcp-deployment.v1.json').exists())
 
     def test_no_silent_deployment_in_reused_archive(self):
+        with tempfile.TemporaryDirectory() as d:
+            receipt = install_mcp_deployment(Path(d), 'softmax-mac-v0.0.1-rc17')
+            self.assertIsNotNone(receipt)
+            self.assertEqual(receipt, {'profile': 'adr0049-acceptance',
+                'sha256': hashlib.sha256((SCRIPTS.parent/'deployments/adr0049-acceptance/mcp-deployment.v1.json').read_bytes()).hexdigest()})
         for tag in ['softmax-mac-v0.0.1-rc16', 'softmax-mac-v1.0.0']:
             with self.subTest(tag=tag), tempfile.TemporaryDirectory() as d:
                 resource = Path(d)/'Contents/Resources/mcp-deployment.v1.json'

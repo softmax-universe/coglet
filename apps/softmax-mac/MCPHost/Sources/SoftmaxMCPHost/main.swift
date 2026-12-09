@@ -282,6 +282,7 @@ func run() throws {
     if let appControl { try listener.ready(appControl, pin: pin) }
     var connection: SurfaceSocketTransport?
     var refreshed = ProcessInfo.processInfo.systemUptime
+    var nextSnapshot = refreshed
     while !stopping && ownerLive() {
         _ = RunLoop.main.run(mode: .default, before: Date(timeIntervalSinceNow: 0.01))
         // This helper owns its run loop rather than calling NSApplication.run().
@@ -293,6 +294,13 @@ func run() throws {
         }
         app.updateWindows()
         if stopping || !ownerLive() { break }
+        if let appControl, config.grants.operations.contains("mcp.accounts") {
+            let now = ProcessInfo.processInfo.systemUptime
+            if now >= nextSnapshot {
+                try appControl.publish(backend.accountSnapshot())
+                nextSnapshot = now + 1
+            } else { try appControl.publish(nil) }
+        }
         if connection == nil {
             do {
                 connection = try listener.accept()

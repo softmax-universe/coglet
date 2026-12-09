@@ -27,6 +27,7 @@ final class MCPSettingsOwner: ObservableObject {
     @Published private(set) var managedServerIDs: [String] = []
     @Published var selectedManagedIDs: Set<String> = []
     @Published var allowManagedWrites = false
+    @Published private(set) var accountStatus: [String] = []
     private var deploymentBytes: Data?
 
     private var supportRoot: URL {
@@ -182,6 +183,7 @@ final class MCPSettingsOwner: ObservableObject {
                 throw MCPProvisioningError.unavailable
             case .attached:
                 enabled = true
+                accountStatus = managed == nil ? [] : ["Checking managed account connectivity…"]
                 status = managed == nil ? "Attached — no MCP servers or accounts configured" : "Attached — reviewed managed MCP access (5 minutes); account reachability is reported by mcp.accounts"
                 watch(control, attempt: attempt, child: child, deadline: deadline, epoch: epoch)
                 return
@@ -200,6 +202,17 @@ final class MCPSettingsOwner: ObservableObject {
                     shutdown()
                     status = expired ? "Off — finite MCP approval expired" : "Off — MCP connection ended"
                     return
+                }
+                do {
+                    for snapshot in try child.pollAccounts() {
+                        guard generation == epoch else { return }
+                        accountStatus = snapshot.servers.map { server in
+                            let accounts = server.accounts.map { "\($0.label) [\($0.id)]" }.joined(separator: ", ")
+                            return "\(server.server): \(server.status.rawValue) — \(accounts.isEmpty ? "no accounts" : accounts) (last observed)"
+                        }
+                    }
+                } catch {
+                    shutdown(); status = "Off — MCP account status channel ended"; return
                 }
                 try? await Task.sleep(for: .milliseconds(50))
             }
@@ -220,6 +233,7 @@ final class MCPSettingsOwner: ObservableObject {
         if let sessionDirectory { try? FileManager.default.removeItem(at: sessionDirectory) }
         sessionDirectory = nil
         enabled = false; busy = false
+        accountStatus = []
         status = "Off — local MCP is disabled"
     }
 }
@@ -237,6 +251,10 @@ struct MCPSettings: View {
         VStack(alignment: .leading, spacing: 10) {
             Text("MCP servers").fontWeight(.semibold)
             Text(owner.status).textSelection(.enabled)
+            ForEach(Array(owner.accountStatus.enumerated()), id: \.offset) { index, text in
+                Text(text).textSelection(.enabled)
+                    .accessibilityIdentifier("settings.coglets.mcp.account.\(index)")
+            }
             Text("Default off. Native review and macOS device-owner authentication are required. Managed servers use an administrator-installed signed hub deployment and node Keychain credential, never a project API key. Connect accounts through the hub; unknown or changed tools stay blocked.")
             ForEach(owner.managedServerIDs, id: \.self) { id in
                 Toggle(id, isOn: Binding(get: { owner.selectedManagedIDs.contains(id) }, set: { selected in

@@ -4,7 +4,7 @@ Required invariant: only the explicitly selected acceptance RC carries this
 nonsecret deployment under the signed outer app seal. Stable releases and other
 RCs stay unconfigured. No provider key, node credential, OAuth token, grant, or
 runtime state ships in this directory. `scripts/release_deployment.py` selects
-this profile only for `softmax-mac-v0.0.1-rc16`; extending the selection requires
+this profile only for `softmax-mac-v0.0.1-rc16` and `softmax-mac-v0.0.1-rc17`; extending the selection requires
 a reviewed source change. The normal release script copies the resource before
 inside-out signing, notarization, DMG and signed appcast generation. Its
 verification.json records the exact resource hash.
@@ -41,3 +41,13 @@ this service's deployment scope and must not be replaced/restarted for it.
 
 This resource is not an attended S4b result. Native connected-account readback,
 per-write consent and the parent S1-S5 physical checks remain distinct evidence.
+
+RC17 adds last-observed managed account status to native Coglets Settings. The
+signed helper pushes only scrubbed `mcp.accounts` metadata on its authenticated
+helper-to-app lifeline after the ordinary readiness packet. It cannot receive
+new commands on that channel: post-launch app-to-helper bytes still revoke
+custody. Frames are length-bounded, incrementally decoded, and discarded with
+the helper/approval generation on disable, fault or expiry. Attachment alone
+does not imply connection; Settings starts with checking, then displays the
+backend's connected/unreachable/unconfigured observation. This is not evidence
+of a successful account-specific tool invocation or permission to write.
