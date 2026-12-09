@@ -4,6 +4,130 @@ use crate::phase_evidence::{Phase, mark};
 use std::collections::BTreeSet;
 
 impl RuntimeService {
+    pub(crate) fn recovery_in_progress(&self) -> bool {
+        self.store.commit_in_progress()
+    }
+
+    /// The original worker retains the sole WAL writer while recovery runs.
+    /// Committed observations remain available; other appends are refused until
+    /// the writer and its derived state are installed together. Heartbeats only
+    /// change ephemeral source leases, never this frozen committed basis.
+    #[cfg(feature = "native-engine")]
+    pub(super) fn recover_detached_shared(
+        service: &std::sync::Arc<std::sync::Mutex<Self>>,
+        record: &Value,
+        logs: &[crate::LogAppend],
+    ) -> Result<()> {
+        let commit_gate = service
+            .lock()
+            .map_err(|_| "runtime service poisoned")?
+            .surface_commit_gate
+            .clone();
+        let _commit = commit_gate
+            .lock()
+            .map_err(|_| "surface commit gate poisoned")?;
+        let (basis, mut store) = {
+            let mut locked = service.lock().map_err(|_| "runtime service poisoned")?;
+            locked.guard_gateway_recovery(record)?;
+            if legacy_version(&locked.state.runtime.manifest["version"]) {
+                locked.recover_detached_attempt_with_logs(record, logs)?;
+                locked.observe_durable_guest_result(record);
+                return Ok(());
+            }
+            // A live socket must never need to establish (and fsync) an anchor
+            // while this writer is away. Establish it before the handoff.
+            locked.supervised_now()?;
+            let basis = locked.state.clone();
+            (basis, locked.store.detach_writer()?)
+        };
+        let phase = store.phase_sink();
+        let mut outcome = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+            mark(&phase, Phase::ReconcileEnter);
+            let result = Self::reconcile_attempt_inner(
+                &basis,
+                store.records(),
+                record,
+                basis.contract_profile == crate::ContractProfile::Surface01,
+            );
+            let mut next = crate::phase_evidence::returned(&phase, Phase::ReconcileReturn, result)?;
+            next.runtime.step_logs.clear();
+            let delta = crate::log_stream::Delta::from_appends(logs)?;
+            mark(&phase, Phase::SerdeEnter);
+            let value = crate::phase_evidence::returned(
+                &phase,
+                Phase::SerdeReturn,
+                serde_json::to_value(&next).map_err(|e| e.to_string()),
+            )?;
+            store.commit_with_logs(&value, Some(record), &delta)?;
+            Ok::<_, String>(next)
+        }));
+        let (retired_store, retired_state, result, panic) = loop {
+            let mut locked = service.lock().map_err(|_| "runtime service poisoned")?;
+            if let Ok(Ok(next)) = &mut outcome
+                && !locked.pending_surface_purges.is_empty()
+            {
+                let purges = std::mem::take(&mut locked.pending_surface_purges);
+                drop(locked);
+                let cleanup = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+                    let mut changed = false;
+                    for (surface, epoch) in &purges {
+                        if let Some(purged) = Self::purged_surface_state(next, surface, *epoch)? {
+                            *next = purged;
+                            changed = true;
+                        }
+                    }
+                    if changed {
+                        store.commit(
+                            &serde_json::to_value(&*next).map_err(|e| e.to_string())?,
+                            None,
+                        )?;
+                    }
+                    Ok::<_, String>(())
+                }));
+                match cleanup {
+                    Ok(Ok(())) => continue,
+                    other => {
+                        service
+                            .lock()
+                            .map_err(|_| "runtime service poisoned")?
+                            .pending_surface_purges
+                            .extend(purges);
+                        store.poison();
+                        outcome = match other {
+                            Ok(Err(error)) => Ok(Err(error)),
+                            Err(panic) => Err(panic),
+                            Ok(Ok(())) => unreachable!(),
+                        };
+                        continue;
+                    }
+                }
+            }
+            if outcome.is_err() || !locked.pending_surface_purges.is_empty() {
+                store.poison();
+            }
+            let (outcome, panic) = match outcome {
+                Ok(result) => (result, None),
+                Err(panic) => (Err("detached recovery panicked".into()), Some(panic)),
+            };
+            let old_store = std::mem::replace(&mut locked.store, store);
+            let (old_state, result) = match outcome {
+                Ok(next) => {
+                    let old = std::mem::replace(&mut locked.state, next);
+                    locked.observe_durable_guest_result(record);
+                    (Some(old), Ok(()))
+                }
+                Err(error) => (None, Err(error)),
+            };
+            break (old_store, old_state, result, panic);
+        };
+        // Destruction of large superseded snapshots is not coordinator work.
+        drop((retired_store, retired_state, basis));
+        if let Some(panic) = panic {
+            std::panic::resume_unwind(panic);
+        }
+        result
+    }
+
     pub(super) fn attempted_ordinals(state: &ServiceState) -> Result<BTreeSet<u64>> {
         let Some(inputs) = &state.runtime.unresolved_attempt else {
             return Ok(BTreeSet::new());

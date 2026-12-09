@@ -402,6 +402,8 @@ struct StagedBoundary {
 /// Serial durable coordinator. Admission and consumption commit host metadata
 /// together with files/journal; dispatchers may observe only committed state.
 pub struct RuntimeService {
+    pub(crate) surface_commit_gate: std::sync::Arc<std::sync::Mutex<()>>,
+    pending_surface_purges: std::collections::BTreeSet<(String, u64)>,
     #[cfg(feature = "device")]
     live_work_admissions: BTreeMap<String, LiveWorkAdmission>,
     #[cfg(feature = "native-engine")]
@@ -1146,6 +1148,8 @@ impl RuntimeService {
                 .insert(request.clone());
         }
         let mut service = Self {
+            surface_commit_gate: Default::default(),
+            pending_surface_purges: Default::default(),
             #[cfg(feature = "device")]
             live_work_admissions: BTreeMap::new(),
             #[cfg(feature = "device")]

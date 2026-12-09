@@ -32,7 +32,9 @@ fn phase_wal_success_and_real_write_failure_preserve_order_and_state() {
     let state = store.state.clone();
     // Replacing our private file only AFTER the ordinary handle is dropped:
     // deliberately read-only descriptor yields an actual deterministic EBADF.
-    store.file = LockedFile(OpenOptions::new().read(true).open(&path).unwrap());
+    store.file = Some(LockedFile(
+        OpenOptions::new().read(true).open(&path).unwrap(),
+    ));
     let error = store.commit(&json!({"two":2}), None).unwrap_err();
     assert_eq!(
         error,

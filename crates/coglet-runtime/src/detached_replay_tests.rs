@@ -3,6 +3,9 @@ use super::*;
 #[cfg(unix)]
 #[path = "detached_entry_authority_tests.rs"]
 mod entry_authority;
+#[cfg(unix)]
+#[path = "detached_health_tests.rs"]
+mod health;
 
 #[test]
 fn phase_detached_ownership_spans_engine_reconciliation_and_wal() {
