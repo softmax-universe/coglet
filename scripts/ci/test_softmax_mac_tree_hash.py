@@ -175,16 +175,16 @@ class TreeHashDeterminismTests(unittest.TestCase):
         self.assertTrue(th.is_tree_input("crates/coglet-runtime/examples/qualify_apple_guest.rs"))
         self.assertTrue(th.is_tree_input("codegen/swift.py"))
         self.assertFalse(th.is_tree_input("docs/adr/0031.md"))
-        self.assertFalse(th.is_tree_input("crates/coglet-hub/src/lib.rs"))
+        self.assertTrue(th.is_tree_input("crates/coglet-hub/src/lib.rs"))
         self.assertFalse(th.is_tree_input(".github/workflows/wamr-platforms.yml"))
 
     def test_unrelated_commits_preserve_hash_while_mac_edits_and_modes_change_it(self):
         h0 = th.compute_tree_hash(self.repo, "HEAD")
         self.assertRegex(h0, r"^[0-9a-f]{64}$")
 
-        # Unrelated docs, hub, and other workflow commits must NOT alter the hash.
+        # Unrelated docs and other workflow commits must NOT alter the hash.
         self._write("docs/plan.md", "# plan v2\n")
-        self._write("crates/coglet-hub/src/lib.rs", "pub fn hub() {}\n")
+        self._write("crates/coglet-cli/src/lib.rs", "pub fn cli() {}\n")
         self._write(".github/workflows/swift.yml", "name: swift\n")
         self.git("add", ".")
         self.git("commit", "-m", "unrelated")

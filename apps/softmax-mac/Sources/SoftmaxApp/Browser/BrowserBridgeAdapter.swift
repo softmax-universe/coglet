@@ -123,23 +123,46 @@ public actor BrowserBridgeAdapter {
     public nonisolated func setEventHandler(_ handler: BrowserEventHandler?) -> String? { eventRelay.set(handler) }
 
     public var isConnected: Bool { transport != nil }
+    // Module-local observation for deterministic replacement-custody tests.
+    var connectionGeneration: UInt64 { transportGeneration }
 
     // MARK: Connection lifecycle
 
     /// Attaches the authenticated host connection. A newer authenticated host replaces an older one.
     @discardableResult
-    public func attach(_ newTransport: any BrowserBridgeTransport) async -> UInt64 {
-        if let old = transport {
-            old.close()
-            await kill(reason: "extension_disconnected", notifyExtension: false)
-        }
-        transport = newTransport
+    public func attach(_ newTransport: any BrowserBridgeTransport,
+                       originalOwnerFence: (@Sendable () -> Void)? = nil) async -> UInt64 {
+        // Reserve replacement identity before the first suspension. A second
+        // attach may supersede this one while native cleanup is awaiting.
         transportGeneration &+= 1
-        return transportGeneration
+        let generation = transportGeneration
+        let old = transport; transport = nil
+        fenceOriginalOwner()
+        old?.close()
+        let preceding = attachmentCleanup
+        if old != nil || preceding != nil {
+            let cleanup = Task {
+                await preceding?.value
+                await self.kill(reason: "extension_disconnected", notifyExtension: false)
+            }
+            attachmentCleanup = cleanup
+            await cleanup.value
+        }
+        guard generation == transportGeneration else {
+            originalOwnerFence?(); newTransport.close()
+            return generation
+        }
+        attachmentCleanup = nil
+        self.originalOwnerFence = originalOwnerFence
+        transport = newTransport
+        return generation
     }
+
+    private var attachmentCleanup: Task<Void, Never>?
 
     public func transportClosed(generation: UInt64) async {
         guard generation == transportGeneration, transport != nil else { return }
+        fenceOriginalOwner()
         transport = nil
         await kill(reason: "extension_disconnected", notifyExtension: false)
     }
@@ -172,6 +195,7 @@ public actor BrowserBridgeAdapter {
     /// Kill semantics: cancel every in-flight action, dismiss consent, revoke commit authorization,
     /// tell the extension to stop, emit `browser.stopped`.
     public func kill(reason: String, notifyExtension: Bool = true, emitEvent: Bool = true) async {
+        fenceOriginalOwner()
         killGeneration &+= 1
         if notifyExtension, let transport, let data = try? BrowserEnvelope.encodeKill(reason: reason) { try? transport.send(data) }
         failAll(.cancelled)
@@ -184,6 +208,14 @@ public actor BrowserBridgeAdapter {
         }
         await consent.cancelAll()
         _ = await frameStore.purge(reason: .sessionClosed)
+    }
+
+    // Independent of the replaceable observation relay: native toolbar Stop
+    // fences the original child before sends/cancellation/native cleanup.
+    private var originalOwnerFence: (@Sendable () -> Void)?
+    private func fenceOriginalOwner() {
+        let fence = originalOwnerFence; originalOwnerFence = nil
+        fence?()
     }
 
     public func shutdown() async {

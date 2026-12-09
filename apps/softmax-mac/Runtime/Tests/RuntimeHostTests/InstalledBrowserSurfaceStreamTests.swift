@@ -50,6 +50,7 @@ private final class InstalledStreamFixture {
     let clock = InstalledStreamClock()
     let store: InstalledStreamStore
     let mailbox: BrowserSurfaceMailbox
+    let originalFences = InstalledWakeCount()
     var stream: InstalledBrowserSurfaceStream?
     var decoder = SurfaceFrameDecoder()
     var epoch: UInt64 = 0
@@ -70,19 +71,21 @@ private final class InstalledStreamFixture {
             peer = pair[1]
         } catch { _ = close(pair[0]); _ = close(pair[1]); throw error }
         let clock = self.clock
-        mailbox = BrowserSurfaceMailbox(clock: { clock.now() })
+        let originalFences = self.originalFences
+        mailbox = BrowserSurfaceMailbox(originalOwnerFence: { originalFences.wake() }, clock: { clock.now() })
         let directory = URL(fileURLWithPath: #filePath).deletingLastPathComponent().deletingLastPathComponent()
             .deletingLastPathComponent().deletingLastPathComponent().appendingPathComponent("Resources/Catalogs")
         catalog = try TrustedExtensionCatalog(json: Array(Data(contentsOf: directory.appendingPathComponent("browser.catalog.v1.json"))),
             sha256: BrowserSurfaceProvisioning.catalogPin, contractProfile: .surface02)
     }
     deinit { stream?.close(); transport.close(); _ = close(peer) }
-    func construct(names: Set<String> = InstalledBrowserSurfaceStream.operationNames, deadline: UInt64 = 2_000_000) throws {
+    func construct(names: Set<String> = InstalledBrowserSurfaceStream.operationNames, deadline: UInt64 = 2_000_000,
+                   fence: @escaping () -> Void = {}) throws {
         let clock = self.clock
         stream = try InstalledBrowserSurfaceStream(transport: transport,
             identity: "surface:" + String(repeating: "a", count: 64), catalog: catalog,
             grant: EffectiveSurfaceGrant(coglet: owner, operations: names, resources: [], expires: 2_000_000),
-            store: store, mailbox: mailbox, deadline: deadline, clock: { clock.now() })
+            store: store, mailbox: mailbox, deadline: deadline, clock: { clock.now() }, fence: fence)
     }
     func send(_ type: String, _ body: CBORValue) throws {
         let payload = try SurfaceWire.encode(installedRecord([("type", .text(type)), ("body", body)]),
@@ -118,6 +121,7 @@ private final class InstalledStreamFixture {
         let hello = try XCTUnwrap(read().first)
         XCTAssertEqual(hello["type"], .text("hello"))
         XCTAssertFalse(stream!.isReady)
+        XCTAssertEqual(originalFences.value, 0, "SDK initialization must not reap the bound original child")
         try send("hello_reply", installedRecord([
             ("selection", installedRecord([("version", .text(version))])),
             ("correlation_id", try XCTUnwrap(hello["body"]?["correlation_id"]))]))
@@ -141,6 +145,31 @@ private final class InstalledStreamFixture {
     }
 }
 final class InstalledBrowserSurfaceStreamTests: XCTestCase {
+    func testProductRetireFencesOriginalOwnerBeforeActivation() throws {
+        let f = try InstalledStreamFixture(); f.mailbox.retire()
+        XCTAssertEqual(f.originalFences.value, 1)
+    }
+    func testInnerFailureFencesOriginalOwnerBeforeMailboxAndSDKTeardown() throws {
+        for reason in ["expiry", "eof", "close"] {
+            let f = try InstalledStreamFixture()
+            let mailbox = f.mailbox
+            let fenced = InstalledWakeCount()
+            try f.construct(fence: { fenced.wake() })
+            try f.negotiate()
+            mailbox.setHandlers(.init(wake: {}, fence: { _ in
+                XCTAssertGreaterThan(fenced.value, 0, "original owner fence must precede native mailbox teardown")
+            }))
+            switch reason {
+            case "expiry": f.clock.set(2_000_000)
+            case "eof": _ = shutdown(f.peer, SHUT_RDWR)
+            default: f.stream?.close()
+            }
+            if reason != "close" { XCTAssertThrowsError(try f.stream?.pump()) }
+            XCTAssertGreaterThan(fenced.value, 0)
+            XCTAssertEqual(f.originalFences.value, 1)
+            XCTAssertThrowsError(try mailbox.admit(owner: f.owner, operation: "browser.open"))
+        }
+    }
     func testStopOpenTurnDuringAdmissionSaveCannotDispatchAsSuccessor() throws {
         let f = try InstalledStreamFixture(); try f.construct(); try f.negotiate()
         let original = f.mailbox.taskLifetime, wakes = InstalledWakeCount()

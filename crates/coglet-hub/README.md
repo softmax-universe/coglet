@@ -43,9 +43,18 @@ not retry/reconnect. Input is limited to 1024 bytes and partial input/reply to o
 second. No response contains page/provider payloads. The process fences before joining
 control, never reconnects, and has a 31-second OS-exit backstop for blocking
 startup work in addition to the installed deadline. The app must still reap the
-original child before SDK/actuator teardown. RuntimeHost/app selection, native
-bridge attachment, administrator UI and signed packaging remain unwired here;
-this optional executable is not browser-do activation or deployed qualification.
+original child before SDK/actuator teardown. RuntimeHost now has an explicit
+`startInstalledBrowser` acquisition path: protected exact-pair selection,
+anonymous stdin/fd5/fd6/fd7 spawn, actual paired-clock mailbox handoff, finite typed
+bridge negotiation, original speech SDK/FIFO and native ingress owner. It admits
+both installed manifests only after the child and SDKs have actually started.
+Generation-bound closed media and independent administrator APIs expose no raw
+provider/final-result writer. Stop/expiry/SDK failures synchronously reap before
+native teardown; no source or ledger reset is available. Ordinary `start()` still
+refuses browser work. The app's authenticated BrowserBridgeService selection,
+voice/media creation and cold-event ordering, administrator UI, managed signed
+install/start and signed packaging remain unfinished. This draft integration is
+not browser-do activation or deployed qualification.
 
 ## Explicit installed browser supervisor (default OFF)
 
