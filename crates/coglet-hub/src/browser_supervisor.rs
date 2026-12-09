@@ -335,8 +335,11 @@ impl BrowserInstalledSupervisor {
     /// Metadata-only discovery. Only Store-admitted requests bound to this
     /// original provider are offered. Observation is never a consent decision.
     pub fn administrator_pending(&mut self) -> Result<serde_json::Value> {
-        if self.closed {
-            return Err(Error::Unavailable);
+        // All four slots can be completed but not yet drained by fd5. This is
+        // backpressure, not loss of administrator or original-provider custody.
+        // Do not enter peer.drive (which reserves publication capacity) then.
+        if !self.terminal_capacity()? {
+            return Ok(json!({"execution":[],"disclosure":[]}));
         }
         let execution = &self.execution_decisions;
         let disclosure = &self.disclosure_decisions;
