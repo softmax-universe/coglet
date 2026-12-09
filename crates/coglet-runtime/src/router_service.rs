@@ -1,10 +1,10 @@
 //! Device-side router session. Operator config only; never log private keys.
 mod home;
+use crate::{AdapterConfig, DeviceConfig, DeviceHandler, ProducerProfile, TargetPin};
 use coglet_proto::{
     authority::Authority,
     transport::{ALPN, Role, Session},
 };
-use coglet_runtime::{AdapterConfig, DeviceConfig, DeviceHandler, ProducerProfile, TargetPin};
 use iroh::{Endpoint, EndpointAddr, SecretKey, endpoint::presets};
 use serde::Deserialize;
 use serde_json::{Value, json};
@@ -47,21 +47,40 @@ struct FileConfig {
     /// Trusted-local live gateway-origin readiness seam (separate from the
     /// ADR-0033 producer interface); absent = no socket.
     #[serde(default)]
-    readiness: Option<coglet_runtime::ReadinessProfile>,
+    readiness: Option<crate::ReadinessProfile>,
     #[serde(default)]
-    work_barrier: Option<coglet_runtime::WorkBarrierProfile>,
+    work_barrier: Option<crate::WorkBarrierProfile>,
+    #[serde(default)]
+    work_executor: Option<Value>,
 }
 
+/// Upper-layer owner of Store/peer composition; runtime never depends on Hub.
+pub trait Composition: Send + Sync {
+    fn entry_authorities(
+        &self,
+        settings: &Value,
+    ) -> Result<BTreeMap<String, Arc<dyn crate::RuntimeEntryAuthority>>, String>;
+    fn run(
+        &self,
+        handler: DeviceHandler,
+    ) -> std::pin::Pin<Box<dyn std::future::Future<Output = Result<(), String>> + Send + '_>>;
+}
 pub fn run(path: &str) -> Result<(), String> {
+    run_with_composition(path, None)
+}
+pub fn run_with_composition(
+    path: &str,
+    composition: Option<Arc<dyn Composition>>,
+) -> Result<(), String> {
     tokio::runtime::Builder::new_multi_thread()
         .enable_io()
         .enable_time()
         .build()
         .map_err(|e| e.to_string())?
-        .block_on(run_async(Path::new(path)))
+        .block_on(run_async(Path::new(path), composition))
 }
 
-async fn run_async(path: &Path) -> Result<(), String> {
+async fn run_async(path: &Path, composition: Option<Arc<dyn Composition>>) -> Result<(), String> {
     let started = std::time::Instant::now();
     let bytes = fs::read(path).map_err(|e| e.to_string())?;
     let value: Value = serde_json::from_slice(&bytes).map_err(|e| e.to_string())?;
@@ -78,6 +97,9 @@ async fn run_async(path: &Path) -> Result<(), String> {
     {
         return Err("router config and adapter bindings must be objects".into());
     }
+    if !work_profile_shape(&value) {
+        return Err("installed Work cannot bypass a producer output lease".into());
+    }
     // Keep the original parser stream: Value would erase duplicate pin fields.
     let config: FileConfig = serde_json::from_slice(&bytes).map_err(|e| e.to_string())?;
     if config.home_peering.is_some()
@@ -88,6 +110,13 @@ async fn run_async(path: &Path) -> Result<(), String> {
     {
         return Err("Home peering composition is enrollment-only".into());
     }
+    let providers = match (&config.work_executor, &composition) {
+        (None, None) => BTreeMap::new(),
+        (Some(settings), Some(owner)) if settings.is_object() => {
+            owner.entry_authorities(settings)?
+        }
+        _ => return Err("installed Work requires its explicit composition owner".into()),
+    };
     let home_storage = config
         .home_peering
         .as_ref()
@@ -104,29 +133,46 @@ async fn run_async(path: &Path) -> Result<(), String> {
         settings.verify(&authority, device)?;
     }
     let home_authority = authority.clone();
-    let handler = DeviceHandler::new_with_adapters(
-        DeviceConfig {
-            hub,
-            device,
-            wal_root: config.wal_root,
-            quarantine: config.quarantine,
-            catalog: config.catalog,
-            grants: config.grants,
-            kill_switch: config.kill_switch,
-            targets: config.targets,
-            adapter: config.adapter,
-            profile: config.profile,
-        },
+    let device_config = DeviceConfig {
+        hub,
+        device,
+        wal_root: config.wal_root,
+        quarantine: config.quarantine,
+        catalog: config.catalog,
+        grants: config.grants,
+        kill_switch: config.kill_switch,
+        targets: config.targets,
+        adapter: config.adapter,
+        profile: config.profile,
+    };
+    let clock = Arc::new(|| {
+        SystemTime::now()
+            .duration_since(UNIX_EPOCH)
+            .ok()
+            .map(|d| d.as_secs())
+    });
+    #[cfg(feature = "native-engine")]
+    let handler = DeviceHandler::new_with_entry_authorities(
+        device_config,
         authority,
         &config.validator_path,
-        Arc::new(|| {
-            SystemTime::now()
-                .duration_since(UNIX_EPOCH)
-                .ok()
-                .map(|d| d.as_secs())
-        }),
+        clock,
         config.adapters,
+        providers,
     )?;
+    #[cfg(not(feature = "native-engine"))]
+    let handler = {
+        if !providers.is_empty() {
+            return Err("installed Work requires native-engine".into());
+        }
+        DeviceHandler::new_with_adapters(
+            device_config,
+            authority,
+            &config.validator_path,
+            clock,
+            config.adapters,
+        )?
+    };
     // ADR-0043: validate and bind BOTH producer sockets before recovery can
     // expose an adapter listener; all output gates are already closed.
     let producers = handler.bind_producer_endpoint(tokio::runtime::Handle::current())?;
@@ -208,6 +254,13 @@ async fn run_async(path: &Path) -> Result<(), String> {
             tokio::time::sleep(Duration::from_millis(50)).await;
         }
     };
+    let composed_handler = handler.clone();
+    let composed = async {
+        match &composition {
+            Some(owner) => owner.run(composed_handler).await,
+            None => std::future::pending().await,
+        }
+    };
     let serve = session.serve(Arc::new(handler));
     let peering = async {
         match config.home_peering {
@@ -217,6 +270,7 @@ async fn run_async(path: &Path) -> Result<(), String> {
     };
     let result = tokio::select! {
         result = serve => result.map_err(|e| e.to_string()),
+        result = composed => result.and(Err("installed Work owner ended".into())),
         () = relay => unreachable!(),
         result = peering => result.and(Err("Home peering ended".into())),
     };
@@ -255,7 +309,7 @@ pub fn pin_home(path: &str, revoke: bool) -> Result<(), String> {
 
 async fn enroll(session: &Session, invite: Option<&str>) -> Result<(), String> {
     if let Some(invite) = invite {
-        coglet_runtime::validate("hub-secret", &json!(invite))?;
+        crate::validate("hub-secret", &json!(invite))?;
     }
     let id = hex::encode(&SecretKey::generate().to_bytes()[..16]);
     let reply = session
@@ -274,6 +328,10 @@ async fn enroll(session: &Session, invite: Option<&str>) -> Result<(), String> {
         return Err("enrollment hub binding mismatch".into());
     }
     Ok(())
+}
+
+fn work_profile_shape(value: &Value) -> bool {
+    value["work_executor"].is_null() || value["profile"].is_null()
 }
 
 fn home_config_shape(value: &Value) -> bool {
@@ -317,4 +375,19 @@ fn load_key(path: &Path) -> Result<SecretKey, String> {
             .map_err(|_| "invalid identity key")?
     };
     Ok(SecretKey::from_bytes(&bytes))
+}
+
+#[cfg(test)]
+mod composition_tests {
+    use super::*;
+    #[test]
+    fn installed_work_rejects_unjoined_producer_output_lease() {
+        for profile in [json!({}), json!([]), json!("profile")] {
+            assert!(!work_profile_shape(
+                &json!({"work_executor":{},"profile":profile})
+            ));
+        }
+        assert!(work_profile_shape(&json!({"profile":{}})));
+        assert!(work_profile_shape(&json!({"work_executor":{}})));
+    }
 }

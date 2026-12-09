@@ -40,6 +40,17 @@ pub(super) struct LiveWorkAdmission {
     router: crate::surface::NativeEntryBinding,
 }
 impl RuntimeService {
+    /// Trusted-local source watermark observation, not a reservation or permission.
+    /// Admission rechecks it in the sole receiver WAL; an uncommitted value has
+    /// disclosed nothing and an attempted request is never retried.
+    pub fn next_work_source_sequence(&self, source: &str) -> Result<u64> {
+        self.state
+            .surface_sequences
+            .get(source)
+            .map_or(0, |v| v.0)
+            .checked_add(1)
+            .ok_or_else(|| "Work source sequence exhausted".into())
+    }
     /// Slot observation only, not reservation/permission; recheck after durable burn.
     pub fn check_calibrated_work_slot(&self) -> Result<()> {
         self.expired_work_queue().map(|_| ())

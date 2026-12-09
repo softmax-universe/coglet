@@ -13,6 +13,8 @@ pub use contract_profile::ContractProfile;
 pub use trusted_catalog::TrustedExtensionCatalog;
 #[cfg(feature = "device")]
 mod device;
+#[cfg(all(feature = "device", unix))]
+pub mod router_service;
 #[cfg(all(feature = "device", feature = "native-engine"))]
 pub use device::ReceiverDatabase;
 #[cfg(feature = "device")]

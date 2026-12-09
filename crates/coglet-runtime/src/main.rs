@@ -86,7 +86,7 @@ fn mock_stdio(trace_state: bool) -> Result<(), String> {
     }
 }
 
-mod router_service;
+use coglet_runtime::router_service;
 #[cfg(feature = "native-engine")]
 mod sandbox;
 
