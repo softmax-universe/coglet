@@ -1555,12 +1555,30 @@ impl RuntimeService {
         if now < self.state.runtime.time {
             return Err("runtime clock rollback".into());
         }
+        let retired = self.completed_work_timers()?;
         let mut next = self.state.clone();
+        let removed: BTreeSet<_> = next
+            .router
+            .entries()
+            .filter_map(|(ordinal, event)| {
+                let timer = retired.get(event["payload"]["id"].as_str()?)?;
+                (event["kind"] == "runtime.timer"
+                    && event["source"] == next.runtime.manifest["id"]
+                    && event["correlation_id"] == timer["id"]
+                    && event["payload"] == *timer)
+                    .then_some(*ordinal)
+            })
+            .collect();
+        next.router
+            .retain_ordinals(|ordinal| !removed.contains(&ordinal));
         let mut due: Vec<_> = next
             .runtime
             .pending_timers
             .values()
-            .filter(|timer| timer["at"].as_u64().unwrap() <= now)
+            .filter(|timer| {
+                timer["at"].as_u64().unwrap() <= now
+                    && retired.get(timer["id"].as_str().unwrap()) != Some(*timer)
+            })
             .cloned()
             .collect();
         due.sort_by_key(|timer| {
@@ -1569,7 +1587,7 @@ impl RuntimeService {
                 timer["id"].as_str().unwrap().to_owned(),
             )
         });
-        let mut changed = false;
+        let mut changed = !removed.is_empty();
         for timer in due {
             if next.router.events().any(|event| {
                 event["kind"] == "runtime.timer" && event["payload"]["id"] == timer["id"]
@@ -2367,31 +2385,6 @@ impl Runtime {
                 pending_timers.insert(timer["id"].as_str().unwrap().into(), timer);
             }
             for action in host.actions {
-                // Calibrated Work completion retires only its original scheduled
-                // timeout. The journal and effect-ID ledger retain the evidence.
-                if action["capability"] == "intent.complete"
-                    && let Some(id) = action["args"]["request"].as_str()
-                    && let Some(raw) = self
-                        .files
-                        .files()
-                        .get(coglet_types::work_clock::PROJECTION_PATH)
-                    && let Some(rows) = coglet_types::work_clock::RequestClocks::decode(
-                        &hex::decode(raw).map_err(|e| e.to_string())?,
-                    )
-                    && let Some(row) = rows.requests.get(id)
-                    && row.body["kind"] == "ask"
-                    && [
-                        "request", "owner", "executor", "turn", "call", "epoch", "deadline",
-                    ]
-                    .iter()
-                    .all(|k| row.body[k] == action["args"][k])
-                    && action["correlation_id"] == row.correlation
-                    && pending_timers
-                        .get(id)
-                        .is_some_and(|t| t["at"] == action["deadline"])
-                {
-                    pending_timers.remove(id);
-                }
                 pending_actions.insert(action["id"].as_str().unwrap().into(), action);
             }
         }

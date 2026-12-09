@@ -217,6 +217,33 @@ impl RuntimeService {
         Ok(())
     }
 
+    /// Host scheduling retirement only: ABI timers and effect IDs remain intact.
+    pub(super) fn completed_work_timers(&self) -> Result<BTreeMap<String, Value>> {
+        let mut timers = BTreeMap::new();
+        if self.state.work_admissions.is_empty() {
+            return Ok(timers);
+        }
+        Self::validate_work_admissions(&self.state, Some(self.store.records()))?;
+        for (id, a) in &self.state.work_admissions {
+            if let Some(ask) = &a.ask
+                && let Some(wake) = &ask.wake
+                && self.store.records().iter().any(|r| {
+                    r["status"] == "committed"
+                        && r["events"] == json!([wake])
+                        && r["logical_time"]
+                            .as_u64()
+                            .is_some_and(|t| t < a.execution.local_deadline)
+                        && r["actions"].as_array().is_some_and(|actions| {
+                            actions.len() == 1 && a.matches_completion(&actions[0])
+                        })
+                })
+            {
+                timers.insert(id.clone(), ask.timer.clone());
+            }
+        }
+        Ok(timers)
+    }
+
     /// Trusted-local admission only. The caller must own the exact current Store
     /// request/WorkLink/Witness writer. `recheck` is SQL-free and is invoked under
     /// coordinator custody immediately before the sole receiver WAL commit.

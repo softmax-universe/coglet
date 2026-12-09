@@ -204,12 +204,39 @@ async fn calibrated_native_ask_exact_reply_continuation_and_timer_retirement() {
         let rt = p.runtime.lock().unwrap();
         assert!(rt.active_work_request.is_none());
         assert!(rt.state.runtime.pending_llm.is_empty());
-        assert!(rt.state.runtime.pending_timers.is_empty());
+        assert_eq!(
+            rt.state.runtime.pending_timers[id],
+            json!({"id":id,"at":evidence.deadline().local_deadline})
+        );
         assert_eq!(
             rt.calibrated_work_completion(id).unwrap()["args"]["summary"],
             "loopback answer"
         );
         assert!(rt.state.runtime.ledger["timers"].contains(id));
+    }
+    {
+        let mut rt = p.runtime.lock().unwrap();
+        let deadline = evidence.deadline().local_deadline;
+        rt.queue_due_timers_inner(deadline, &|| Ok(())).unwrap();
+        assert!(rt.state.router.is_empty());
+        // A timeout queued before completion must be removed atomically, too.
+        let source = rt.state.runtime.manifest["id"].clone();
+        let seq = rt.state.runtime.next_source_seq;
+        rt.state.runtime.next_source_seq += 1;
+        rt.state.router.enqueue(json!({"source":source,"kind":"runtime.timer",
+            "seq":seq,"logical_time":deadline,"payload":{"id":id,"at":deadline},"correlation_id":id})).unwrap();
+        let before = serde_json::to_value(&rt.state).unwrap();
+        assert!(
+            rt.queue_due_timers_inner(deadline, &|| Err("revoked".into()))
+                .is_err()
+        );
+        assert_eq!(serde_json::to_value(&rt.state).unwrap(), before);
+        rt.queue_due_timers_inner(deadline, &|| Ok(())).unwrap();
+        assert!(rt.state.router.is_empty());
+        assert_eq!(
+            rt.state.runtime.pending_timers[id],
+            json!({"id":id,"at":deadline})
+        );
     }
     for task in p.tasks.drain(..) {
         task.abort();
@@ -217,7 +244,7 @@ async fn calibrated_native_ask_exact_reply_continuation_and_timer_retirement() {
     }
     p.source = RuntimeClockSource::bind(p.f.service.clone()).unwrap();
     p.runtime = p.f.service.clone();
-    let reopened = RuntimeService::open_with_catalog(
+    let mut reopened = RuntimeService::open_with_catalog(
         &p.f.dir.path().join("executor"),
         &p.setup,
         128,
@@ -225,6 +252,13 @@ async fn calibrated_native_ask_exact_reply_continuation_and_timer_retirement() {
     )
     .unwrap();
     assert!(reopened.check_calibrated_work(id).is_err());
-    assert!(reopened.state.runtime.pending_timers.is_empty());
+    assert_eq!(
+        reopened.state.runtime.pending_timers[id],
+        json!({"id":id,"at":evidence.deadline().local_deadline})
+    );
+    reopened
+        .queue_due_timers_inner(evidence.deadline().local_deadline, &|| Ok(()))
+        .unwrap();
+    assert!(reopened.state.router.is_empty());
     p.close().await;
 }
