@@ -8,6 +8,7 @@ publish.workspace = true
 crate-type = ["cdylib", "rlib"]
 
 [dependencies]
+coglet-types = { path = "../../crates/coglet-types" }
 coglet-fast-loop = { path = "../../sdk/fast-loop" }
 coglet-guest-rust = { path = "../../sdk/guest-rust" }
 serde = { version = "1", features = ["derive"] }
@@ -18,5 +19,4 @@ coglet-engine = { path = "../../crates/coglet-engine" }
 coglet-engine-wamr = { path = "../../crates/coglet-engine-wamr" }
 coglet-engine-wasmtime = { path = "../../crates/coglet-engine-wasmtime" }
 coglet-transform = { path = "../../crates/coglet-transform" }
-coglet-types = { path = "../../crates/coglet-types" }
 sha2 = "0.10"

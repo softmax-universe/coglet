@@ -1,5 +1,17 @@
 # Reference guarded fast loop
 
+## FSF-1 live routing and body custody
+
+Required invariants: exported `wake` routes user/world/surprise events through reviewed installed skills before Slow Loop, without LLM/remote memory. Novel work emits `slow.route`; tactical obstacles remain in Slow Loop. Only missing operations/reusable skills or three same-key policy surprises emit deduplicated `feature.request` toward Optimizer.
+
+Fast Loop is the sole body writer. Mission/lease/next-step checks fence Slow Loop work; only matching authoritative receipt-state evidence verifies installed `ExpectedResult` deltas. Surprise/failure durably bans operation/args/pre-state repetition; changed authoritative observations permit tactical replanning. Capacity fails closed.
+
+Suggested private protocol: `user.request {intent}`, `world.observation {reflex?,state?}`, `world.surprise {reflex?,reason,key}`, `slow.start {mission}`, `slow.step {mission,lease,step,skill}`, `slow.release {mission,lease}`, `slow.resume {mission,lease,verified_step}`. `slow.control` reports custody. `body.pause {lease,action_id}` needs pinned physical drain/fence acknowledgement via `result:{paused:true,lease}` or `body.paused {lease,pause_id}`. Failed fencing drops the preempted cursor but retains body custody until a fresh fence; stale receipts cannot resume it.
+
+Terminals use schema-validated ABI `runtime.inbox`; bounded reads and independent durable offsets avoid lifetime-history limits. Runtime owns atomic rollback. Source pins/`body.*` are reference adapter hooks, not a deployed physical body or planner; no frozen ABI changes. `/data/live-routing.json` is private.
+
+Acceptance: `cargo test --locked -p coglet-fast-loop-reference` exercises public-entry routing and real WAMR/Wasmtime traces twice each, comparing all state/effect bytes. `--nocapture` prints request-handle timing: the 50ms guest budget excludes admission and physical completion.
+
 A runnable ABI 1.0 Rust → `wasm32-wasip1` counter coglet using the additive
 `coglet_fast_loop::policy` SDK. The existing `FastLoop`, `Controller`, `Config`,
 `State` (including its serialized bytes) and `Stats` are unchanged. This is a

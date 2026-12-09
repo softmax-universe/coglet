@@ -1,14 +1,14 @@
 {
   "version": "1.0",
   "id": "coglet:cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc",
-  "subscriptions": ["counter.state"],
-  "required_capabilities": ["counter.add", "llm.complete"],
+  "subscriptions": ["counter.state", "user.request", "world.observation", "world.surprise", "slow.start", "slow.step", "slow.resume", "slow.release", "body.paused", "action.outcome"],
+  "required_capabilities": ["counter.add", "llm.complete", "body.stop", "body.avoid", "body.come", "body.wait", "body.advance", "body.pause", "slow.route", "slow.control", "feature.request"],
   "exclusive_outputs": [],
   "budgets": {
     "compute": 100000000,
     "compute_mode": "wamr-2.4.3-fast-cumulative-v1",
     "memory_pages": 256,
-    "wall_time_us": 5000000,
+    "wall_time_us": 50000,
     "max_events": 64,
     "host_bytes": 4194304
   }

@@ -279,7 +279,7 @@ impl Host for Overlay {
                     _ => return Ok(28),
                 };
                 let pos = base + offset as i128;
-                if !(0..=4 * 1024 * 1024).contains(&pos) {
+                if !(0..=self.files[&d.path].len() as i128).contains(&pos) {
                     return Ok(28);
                 }
                 d.position = pos as usize;
