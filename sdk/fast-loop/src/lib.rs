@@ -18,6 +18,7 @@
 //! manifest `compute` and `wall_time_us` budgets remain the hard bounds on a step.
 //! All loop state lives in one file under `/data`, so replaying the recorded events
 //! and inbox bytes reproduces every effect and every state byte.
+pub mod inbox;
 pub mod policy;
 
 pub use policy::{ExpectedResult, GuardedLoop, PolicyState, SurfaceState};
@@ -592,7 +593,7 @@ fn validate_row(row: &Value, line: &str, index: u64) -> Result<(), HostError> {
 // as a private map. Profile values have no floats, so any non-integer number is refused.
 type Cbor = coglet_types::Value;
 
-fn json_to_cbor(value: &Value) -> Result<Cbor, HostError> {
+pub fn json_to_cbor(value: &Value) -> Result<Cbor, HostError> {
     Ok(match value {
         Value::Null => Cbor::Null,
         Value::Bool(b) => Cbor::Bool(*b),
@@ -619,7 +620,7 @@ fn json_map_to_cbor(map: &Map<String, Value>) -> Result<BTreeMap<String, Cbor>, 
         .collect()
 }
 
-fn cbor_to_json(value: &Cbor) -> Result<Value, HostError> {
+pub fn cbor_to_json(value: &Cbor) -> Result<Value, HostError> {
     Ok(match value {
         Cbor::Null => Value::Null,
         Cbor::Bool(b) => Value::Bool(*b),

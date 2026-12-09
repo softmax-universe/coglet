@@ -2,10 +2,7 @@
 //! format are deliberately independent. Policy bytes are trusted only from the
 //! configured authority in the runtime-owned inbox; controllers receive read-only
 //! policy/surface views and can propose only actions carrying a prediction.
-use crate::{
-    Budget, Exhausted, MAX_INBOX_BYTES, Pending, cbor_map_to_json, json_map_to_cbor, json_to_cbor,
-    validate_row,
-};
+use crate::{Budget, Exhausted, Pending, cbor_map_to_json, json_map_to_cbor, json_to_cbor};
 use coglet_guest_rust::{Action, Context, Event, Host, HostError, LlmRequest};
 use serde::{Deserialize, Serialize, de::DeserializeOwned};
 use serde_json::{Map, Value, json};
@@ -134,6 +131,9 @@ pub struct SurfaceState {
     pub recurrent_carry: Option<Vec<i64>>,
     pub tick: u64,
     pub inbox_cursor: u64,
+    /// None migrates older checkpoints by scanning their immutable prefix once.
+    #[serde(default)]
+    pub inbox_offset: Option<u64>,
     pub policy_version_high_water: u64,
     pub pending: Option<Pending>,
     pub slow_unreachable: bool,
@@ -188,31 +188,18 @@ impl<C: GuardedController> GuardedLoop<C> {
         {
             // Fail closed on corruption; validate the entire announced range before
             // applying any update. Unannounced trailing lines cannot install policy.
-            let bytes = ctx
-                .read_file(INBOX_PATH)?
-                .ok_or(HostError::InvalidArgument)?;
-            if bytes.len() > MAX_INBOX_BYTES {
-                return Err(HostError::ResourceExhausted);
-            }
-            if bytes.last() != Some(&b'\n') || bytes.contains(&b'\r') {
-                return Err(HostError::InvalidArgument);
-            }
-            let text = std::str::from_utf8(&bytes).map_err(|_| HostError::InvalidArgument)?;
-            let mut rows = Vec::new();
-            for (i, line) in text.split_terminator('\n').enumerate() {
-                let index = i as u64;
-                if index < surface.inbox_cursor || index > upto {
+            let start = if surface.inbox_offset.is_some() {
+                surface.inbox_cursor
+            } else {
+                0
+            };
+            let rows =
+                crate::inbox::read_rows(ctx, surface.inbox_offset.unwrap_or(0), start, upto)?;
+            for (row, offset) in rows {
+                surface.inbox_offset = Some(offset);
+                if row["index"].as_u64().unwrap() < surface.inbox_cursor {
                     continue;
                 }
-                let row: Value =
-                    serde_json::from_str(line).map_err(|_| HostError::InvalidArgument)?;
-                validate_row(&row, line, index)?;
-                rows.push(row);
-            }
-            if rows.len() as u64 != upto - surface.inbox_cursor + 1 {
-                return Err(HostError::InvalidArgument);
-            }
-            for row in rows {
                 let event = &row["event"];
                 let payload = &event["payload"];
                 if event["kind"] == POLICY_INSTALL_KIND
@@ -389,7 +376,7 @@ impl<C: GuardedController> GuardedLoop<C> {
         save(ctx, SURFACE_STATE_PATH, &surface)
     }
 }
-fn hash(v: &Value) -> Result<String, HostError> {
+pub fn hash(v: &Value) -> Result<String, HostError> {
     json_to_cbor(v)?;
     Ok(format!(
         "{:x}",

@@ -333,9 +333,9 @@ fn compiled_live_routing_pause_receipts_resume_and_escalation() {
             json!({"mission":"build","lease":1,"step":1,"skill":"advance"}),
         ),
         frame(USER, 1, "user.request", json!({"intent":"wait"})),
-        receipt(0, 1, id(1, 0), json!({})),
+        receipt(0, 1, id(1, 0), json!({"state":{"position":1}})),
         receipt(1, 2, id(2, 1), json!({"paused":true,"lease":2})),
-        receipt(2, 3, id(4, 0), json!({})),
+        receipt(2, 3, id(4, 0), json!({"state":{"wait":true,"position":1}})),
         frame(
             SLOW,
             3,
@@ -348,7 +348,7 @@ fn compiled_live_routing_pause_receipts_resume_and_escalation() {
             "slow.step",
             json!({"mission":"build","lease":3,"step":2,"skill":"advance"}),
         ),
-        receipt(3, 4, id(7, 0), json!({})),
+        receipt(3, 4, id(7, 0), json!({"state":{"position":2}})),
         frame(
             SLOW,
             5,

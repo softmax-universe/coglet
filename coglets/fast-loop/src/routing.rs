@@ -3,6 +3,10 @@
 //! Only this driver emits body actions. A body adapter MUST drain/fence the old
 //! lease before acknowledging `body.pause`; staging a pause is not completion.
 //! Effects and this checkpoint commit atomically in the runtime's step overlay.
+use coglet_fast_loop::{
+    cbor_to_json as to_json,
+    policy::{ExpectedResult, hash},
+};
 use coglet_guest_rust::{Action, Context, Event, Host, HostError};
 use coglet_types::Value as Cbor;
 use serde::{Deserialize, Serialize};
@@ -24,6 +28,7 @@ pub struct Skill {
     pub priority: u8,
     /// Whether a verified reflex preserves the suspended cursor's preconditions.
     pub preserves_cursor: bool,
+    pub expected: ExpectedResult,
 }
 pub struct Config {
     pub coglet: String,
@@ -57,6 +62,9 @@ struct Flight {
     correlation_id: String,
     step: Option<u64>,
     preserves_cursor: bool,
+    expected: ExpectedResult,
+    before: Value,
+    identity: String,
 }
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -77,6 +85,9 @@ pub struct State {
     /// Bounded per-key surprise counters and one-shot feature-request latches.
     surprises: BTreeMap<String, u64>,
     requested: Vec<String>,
+    world: Value,
+    last_attempt: Option<String>,
+    forbidden: Vec<String>,
 }
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
@@ -112,7 +123,11 @@ impl Router {
             return Err(HostError::ResourceExhausted);
         }
         let s: State = serde_json::from_slice(&bytes).map_err(|_| HostError::InvalidArgument)?;
-        if s.seen.len() > 5 || s.surprises.len() > 64 || s.requested.len() > 64 {
+        if s.seen.len() > 5
+            || s.surprises.len() > 64
+            || s.requested.len() > 64
+            || s.forbidden.len() > 64
+        {
             return Err(HostError::ResourceExhausted);
         }
         Ok(s)
@@ -187,52 +202,16 @@ impl Router {
         let Some(upto) = upto.filter(|n| *n >= s.inbox_cursor) else {
             return Ok(BTreeMap::new());
         };
-        let bytes = ctx
-            .read_file_range("/data/inbox.jsonl", s.inbox_offset, 1024 * 1024)?
-            .ok_or(HostError::InvalidArgument)?;
-        let mut offset = s.inbox_offset;
         let mut staged = BTreeMap::new();
-        // Validate the entire announced range before applying any line/effect.
-        for (i, segment) in bytes.split_inclusive(|b| *b == b'\n').enumerate() {
-            let index = s
-                .inbox_cursor
-                .checked_add(i as u64)
-                .ok_or(HostError::ResourceExhausted)?;
-            if index > upto {
-                break;
-            }
-            if segment.last() != Some(&b'\n') {
-                return Err(HostError::ResourceExhausted);
-            }
-            let line = std::str::from_utf8(&segment[..segment.len() - 1])
-                .map_err(|_| HostError::InvalidArgument)?;
-            offset = offset
-                .checked_add(segment.len() as u64)
-                .ok_or(HostError::ResourceExhausted)?;
-            let row: Value = serde_json::from_str(line).map_err(|_| HostError::InvalidArgument)?;
-            if serde_json::to_string(&row).map_err(|_| HostError::InvalidArgument)? != line
-                || row["index"].as_u64() != Some(index)
-                || row["sender"] != row["event"]["source"]
+        for (row, offset) in
+            coglet_fast_loop::inbox::read_rows(ctx, s.inbox_offset, s.inbox_cursor, upto)?
+        {
+            let index = row["index"].as_u64().ok_or(HostError::InvalidArgument)?;
+            let event = &row["event"];
+            if event["kind"] == "runtime.action_rejected"
+                && event["payload"]["correlation_id"] != event["correlation_id"]
             {
                 return Err(HostError::InvalidArgument);
-            }
-            coglet_types::validate("abi::inbox-message", &to_cbor(row.clone())?)
-                .map_err(|_| HostError::InvalidArgument)?;
-            let event = &row["event"];
-            let schema = match event["kind"].as_str() {
-                Some("llm.reply") => Some("abi::llm-reply"),
-                Some("action.outcome") => Some("common::action-outcome"),
-                Some("runtime.action_rejected") => Some("abi::action-rejection"),
-                _ => None,
-            };
-            if let Some(schema) = schema {
-                coglet_types::validate(schema, &to_cbor(event["payload"].clone())?)
-                    .map_err(|_| HostError::InvalidArgument)?;
-                if event["kind"] != "llm.reply"
-                    && event["payload"]["correlation_id"] != event["correlation_id"]
-                {
-                    return Err(HostError::InvalidArgument);
-                }
             }
             for wake in &wakes {
                 if wake
@@ -317,9 +296,29 @@ impl Router {
     ) -> Result<String, HostError> {
         self.emit(ctx, e, cap, map(payload)?)
     }
+    fn control<H: Host>(
+        &self,
+        ctx: &mut Context<'_, H>,
+        s: &State,
+        e: &Event,
+        kind: &str,
+    ) -> Result<(), HostError> {
+        self.notify(
+            ctx,
+            e,
+            "slow.control",
+            json!({"kind":kind,"lease":s.lease,"cursor":s.cursor}),
+        )?;
+        Ok(())
+    }
     fn next_lease(s: &mut State) -> Result<(), HostError> {
         s.lease = s.lease.checked_add(1).ok_or(HostError::ResourceExhausted)?;
         Ok(())
+    }
+    fn forbid(s: &mut State, identity: String) {
+        if s.forbidden.len() < 64 && !s.forbidden.contains(&identity) {
+            s.forbidden.push(identity);
+        }
     }
     fn skill(&self, trigger: &str) -> Option<&Skill> {
         self.0.skills.iter().find(|skill| skill.trigger == trigger)
@@ -335,14 +334,35 @@ impl Router {
         if s.flight.is_some() {
             return Err(HostError::Conflict);
         }
+        let identity = hash(&json!({"op":skill.capability,"args":skill.args,"state":s.world}))?;
+        if s.forbidden.len() >= 64 || s.forbidden.contains(&identity) {
+            if s.mode == Mode::Pausing {
+                s.mode = if s.cursor.is_some() {
+                    Mode::Paused
+                } else {
+                    Mode::Idle
+                };
+            }
+            return self.slow(ctx, s, e, "no_repeat_on_surprise");
+        }
         let mut args = skill.args.clone();
         args.insert("lease".into(), Cbor::Integer(s.lease.into()));
+        args.insert(
+            "expected_delta".into(),
+            to_cbor(
+                serde_json::to_value(&skill.expected).map_err(|_| HostError::InvalidArgument)?,
+            )?,
+        );
         let id = self.emit(ctx, e, &skill.capability, args)?;
+        s.last_attempt = Some(identity.clone());
         s.flight = Some(Flight {
             id,
             correlation_id: e.correlation_id.clone(),
             step,
             preserves_cursor: skill.preserves_cursor,
+            expected: skill.expected.clone(),
+            before: s.world.clone(),
+            identity,
         });
         if step.is_none() {
             s.mode = Mode::Reflex;
@@ -426,6 +446,14 @@ impl Router {
         e: &Event,
     ) -> Result<(), HostError> {
         let p = payload(e)?;
+        if e.kind == "world.observation" && p["state"].is_object() {
+            s.world = p["state"].clone();
+        }
+        if e.kind == "world.surprise"
+            && let Some(identity) = s.last_attempt.clone()
+        {
+            Self::forbid(s, identity);
+        }
         match e.kind.as_str() {
             "user.request" | "world.observation" | "world.surprise"
                 if e.kind != "world.surprise"
@@ -499,12 +527,7 @@ impl Router {
                     uncertain: false,
                 });
                 s.mode = Mode::Slow;
-                self.notify(
-                    ctx,
-                    e,
-                    "slow.control",
-                    json!({"kind":"acquired","lease":s.lease,"cursor":s.cursor}),
-                )?;
+                self.control(ctx, s, e, "acquired")?;
             }
             "slow.step" if s.mode == Mode::Slow && s.flight.is_none() => {
                 let cursor = s.cursor.as_ref().ok_or(HostError::Conflict)?;
@@ -583,7 +606,16 @@ impl Router {
                     return Ok(());
                 }
                 let f = s.flight.take().ok_or(HostError::Conflict)?;
-                let success = p["status"] == "succeeded";
+                let success = p["status"] == "succeeded"
+                    && !s.forbidden.contains(&f.identity)
+                    && p["result"]["state"].is_object()
+                    && f.expected.verify(&f.before, &p["result"]["state"]);
+                if success {
+                    s.world = p["result"]["state"].clone();
+                } else {
+                    Self::forbid(s, f.identity);
+                    self.slow(ctx, s, e, "tactical_recovery")?;
+                }
                 if let Some(step) = f.step {
                     if let Some(cursor) = &mut s.cursor {
                         if success {
@@ -594,21 +626,10 @@ impl Router {
                         }
                     }
                     if success {
-                        self.notify(
-                            ctx,
-                            e,
-                            "slow.control",
-                            json!({"kind":"verified","lease":s.lease,"cursor":s.cursor}),
-                        )?;
+                        self.control(ctx, s, e, "verified")?;
                     }
                     if s.mode == Mode::Slow && !success {
-                        self.slow(ctx, s, e, "tactical_recovery")?;
-                        self.notify(
-                            ctx,
-                            e,
-                            "slow.control",
-                            json!({"kind":"preempted","lease":s.lease,"cursor":s.cursor}),
-                        )?;
+                        self.control(ctx, s, e, "preempted")?;
                         s.mode = Mode::Idle;
                         s.cursor = None;
                         s.priority = 0;
@@ -620,20 +641,10 @@ impl Router {
                         && !s.cursor.as_ref().is_some_and(|c| c.uncertain)
                     {
                         s.mode = Mode::Paused;
-                        self.notify(
-                            ctx,
-                            e,
-                            "slow.control",
-                            json!({"kind":"resume_available","lease":s.lease,"cursor":s.cursor}),
-                        )?;
+                        self.control(ctx, s, e, "resume_available")?;
                     } else {
                         if s.cursor.is_some() {
-                            self.notify(
-                                ctx,
-                                e,
-                                "slow.control",
-                                json!({"kind":"preempted","lease":s.lease,"cursor":s.cursor}),
-                            )?;
+                            self.control(ctx, s, e, "preempted")?;
                         }
                         s.cursor = None;
                         s.mode = Mode::Idle;
@@ -646,12 +657,7 @@ impl Router {
                 if p["lease"].as_u64() != Some(s.lease) || p["mission"] != cursor.mission {
                     return self.slow(ctx, s, e, "stale_cursor");
                 }
-                self.notify(
-                    ctx,
-                    e,
-                    "slow.control",
-                    json!({"kind":"released","lease":s.lease,"cursor":s.cursor}),
-                )?;
+                self.control(ctx, s, e, "released")?;
                 s.cursor = None;
                 s.mode = Mode::Idle;
                 s.priority = 0;
@@ -668,12 +674,7 @@ impl Router {
                 Self::next_lease(s)?;
                 s.mode = Mode::Slow;
                 s.priority = 0;
-                self.notify(
-                    ctx,
-                    e,
-                    "slow.control",
-                    json!({"kind":"resume","lease":s.lease,"cursor":s.cursor}),
-                )?;
+                self.control(ctx, s, e, "resume")?;
             }
             _ => self.slow(ctx, s, e, "body_busy")?,
         }
@@ -691,50 +692,8 @@ fn payload(e: &Event) -> Result<Value, HostError> {
             .collect::<Result<_, HostError>>()?,
     ))
 }
-fn to_json(v: &Cbor) -> Result<Value, HostError> {
-    Ok(match v {
-        Cbor::Null => Value::Null,
-        Cbor::Bool(v) => json!(v),
-        Cbor::Text(v) => json!(v),
-        Cbor::Integer(v) => {
-            let n = i128::from(*v);
-            if let Ok(v) = u64::try_from(n) {
-                json!(v)
-            } else {
-                json!(i64::try_from(n).map_err(|_| HostError::InvalidArgument)?)
-            }
-        }
-        Cbor::Array(v) => Value::Array(v.iter().map(to_json).collect::<Result<_, _>>()?),
-        Cbor::Map(v) => Value::Object(
-            v.iter()
-                .map(|(k, v)| {
-                    Ok((
-                        k.as_text().ok_or(HostError::InvalidArgument)?.into(),
-                        to_json(v)?,
-                    ))
-                })
-                .collect::<Result<_, HostError>>()?,
-        ),
-        _ => return Err(HostError::InvalidArgument),
-    })
-}
 fn to_cbor(v: Value) -> Result<Cbor, HostError> {
-    Ok(match v {
-        Value::Null => Cbor::Null,
-        Value::Bool(v) => Cbor::Bool(v),
-        Value::String(v) => Cbor::Text(v),
-        Value::Number(v) => Cbor::Integer(if let Some(n) = v.as_u64() {
-            n.into()
-        } else {
-            v.as_i64().ok_or(HostError::InvalidArgument)?.into()
-        }),
-        Value::Array(v) => Cbor::Array(v.into_iter().map(to_cbor).collect::<Result<_, _>>()?),
-        Value::Object(v) => Cbor::Map(
-            v.into_iter()
-                .map(|(k, v)| Ok((Cbor::Text(k), to_cbor(v)?)))
-                .collect::<Result<_, HostError>>()?,
-        ),
-    })
+    coglet_fast_loop::json_to_cbor(&v)
 }
 fn map(v: Value) -> Result<BTreeMap<String, Cbor>, HostError> {
     let Value::Object(v) = v else {

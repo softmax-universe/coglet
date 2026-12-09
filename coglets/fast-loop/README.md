@@ -25,6 +25,14 @@ Required invariants:
   unknown interrupted step or a world-changing reflex returns `preempted` for
   reconciliation. A checkpoint-preserving reflex permits explicit `slow.resume`
   of the exact mission/verified step under a fresh lease; it never replays a step.
+- Installed live skills declare an `ExpectedResult` delta, persisted with their
+  pre-action local world snapshot and sent as `expected_delta`. Only matching
+  authoritative receipt `result.state` evidence can verify that delta; an empty
+  success is not progress. `world.observation {state}` refreshes the bounded local
+  snapshot without a remote-memory hop. Surprise/failure bans the canonical
+  `(operation, arguments, pre-action state)` identity across reopen; the bounded
+  ban set fails closed at capacity rather than forgetting. Changed world evidence
+  permits tactical replanning, not blind same-state repetition.
 - Tactical `out_of_reach`, `occupied`, missing materials and unknown failures stay
   in Slow Loop, regardless of retry count. Missing operations/reusable skills and
   three distinct same-key policy surprises emit deduplicated `feature.request`

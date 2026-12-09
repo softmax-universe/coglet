@@ -24,6 +24,20 @@ impl Host for MemoryHost {
     fn read_file(&mut self, p: &str) -> Result<Option<Vec<u8>>, HostError> {
         Ok(self.files.get(p).cloned())
     }
+    fn read_file_range(
+        &mut self,
+        p: &str,
+        offset: u64,
+        limit: usize,
+    ) -> Result<Option<Vec<u8>>, HostError> {
+        Ok(self.files.get(p).map(|b| {
+            b.iter()
+                .skip(offset as usize)
+                .take(limit)
+                .copied()
+                .collect()
+        }))
+    }
     fn write_file(&mut self, p: &str, b: &[u8]) -> Result<(), HostError> {
         self.files.insert(p.into(), b.into());
         Ok(())

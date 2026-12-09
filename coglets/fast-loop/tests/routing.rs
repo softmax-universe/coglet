@@ -8,22 +8,7 @@ use serde_json::{Value, json};
 use std::collections::BTreeMap;
 
 fn profile(v: Value) -> Cbor {
-    match v {
-        Value::Null => Cbor::Null,
-        Value::Bool(v) => Cbor::Bool(v),
-        Value::String(v) => Cbor::Text(v),
-        Value::Number(v) => Cbor::Integer(
-            v.as_u64()
-                .map(Into::into)
-                .unwrap_or_else(|| v.as_i64().unwrap().into()),
-        ),
-        Value::Array(v) => Cbor::Array(v.into_iter().map(profile).collect()),
-        Value::Object(v) => Cbor::Map(
-            v.into_iter()
-                .map(|(k, v)| (Cbor::Text(k), profile(v)))
-                .collect(),
-        ),
-    }
+    coglet_fast_loop::json_to_cbor(&v).unwrap()
 }
 fn event(source: &str, seq: u64, kind: &str, p: Value) -> Event {
     let Cbor::Map(p) = profile(p) else { panic!() };
@@ -142,13 +127,17 @@ impl Rig {
         let seq = self.seq.entry(BODY.into()).or_default();
         *seq += 1;
         let p = if ok {
-            json!({"id":a.id,"correlation_id":a.correlation_id,"status":"succeeded","result":{}})
+            json!({"id":a.id,"correlation_id":a.correlation_id,"status":"succeeded","result":{"state":{"position":*seq,"stop":true,"hazard":true,"come here":true,"wait":true}}})
         } else {
             json!({"id":a.id,"correlation_id":a.correlation_id,"status":"failed","error":{"code":"conflict","message":"occupied","retryable":true}})
         };
         self.receipt(a, BODY, "action.outcome", p)
     }
     fn receipt(&mut self, a: &Action, source: &str, kind: &str, p: Value) -> Vec<Action> {
+        let e = self.queue_receipt(a, source, kind, p);
+        self.batch(&[e]).unwrap()
+    }
+    fn queue_receipt(&mut self, a: &Action, source: &str, kind: &str, p: Value) -> Event {
         let seq = *self.seq.entry(source.into()).or_default();
         let bytes = self
             .host
@@ -167,7 +156,7 @@ impl Rig {
             json!({"index":index,"id":id}),
         );
         e.correlation_id = a.correlation_id.clone();
-        self.batch(&[e]).unwrap()
+        e
     }
     fn ack(&mut self, pause: &Action) -> Action {
         *self.seq.entry(BODY.into()).or_default() += 1;
@@ -520,6 +509,106 @@ fn consumed_inbox_prefix_over_one_mib_does_not_strand_a_new_terminal() {
     assert!(r.host.files["/data/inbox.jsonl"].len() > 1024 * 1024);
     r.outcome(&a[0], true);
     assert_eq!(r.state().mode, Mode::Idle);
+}
+
+#[test]
+fn oversized_unread_batch_and_mixed_legacy_wakes_make_progress() {
+    for mixed in [false, true] {
+        let mut r = Rig::default();
+        let a = r.send(USER, "user.request", json!({"intent":"stop"}))[0].clone();
+        if mixed {
+            r.receipt(
+                &a,
+                coglet_fast_loop_reference::AUTHORITY,
+                "policy.install",
+                json!({"version":1,"policy":{"delta":1},"slow_required":[],"set_aside":[]}),
+            );
+        }
+        for _ in 0..9 {
+            r.queue_receipt(
+                &a,
+                WORLD,
+                "history.record",
+                json!({"padding":"x".repeat(128*1024)}),
+            );
+        }
+        assert!(r.host.files["/data/inbox.jsonl"].len() > 1024 * 1024);
+        *r.seq.entry(BODY.into()).or_default() += 1;
+        let terminal = r.queue_receipt(
+            &a,
+            BODY,
+            "action.outcome",
+            json!({"id":a.id,
+            "correlation_id":a.correlation_id,"status":"succeeded","result":{"state":{"stop":true}}}),
+        );
+        let mut events = vec![terminal];
+        if mixed {
+            events.push(event(WORLD, 20, "counter.state", json!({"count":0})));
+        }
+        r.batch(&events).unwrap();
+        assert_eq!(r.state().mode, Mode::Idle);
+        // Both readers must resume from their own persisted offsets after reopen,
+        // not read the >1MiB consumed prefix on a subsequent mixed wake.
+        let a = r.send(USER, "user.request", json!({"intent":"stop"}))[0].clone();
+        *r.seq.entry(BODY.into()).or_default() += 1;
+        let e = r.queue_receipt(
+            &a,
+            BODY,
+            "action.outcome",
+            json!({"id":a.id,
+            "correlation_id":a.correlation_id,"status":"succeeded","result":{"state":{"stop":true}}}),
+        );
+        r.batch(
+            &[e, event(WORLD, 21, "counter.state", json!({"count":1}))]
+                .into_iter()
+                .filter(|e| mixed || e.kind != "counter.state")
+                .collect::<Vec<_>>(),
+        )
+        .unwrap();
+        assert_eq!(r.state().mode, Mode::Idle);
+    }
+}
+
+#[test]
+fn live_deltas_verify_receipts_and_fence_unchanged_state_repetition() {
+    for result in [json!({}), json!({"state":{"position":0}})] {
+        let mut r = Rig::default();
+        r.send(WORLD, "world.observation", json!({"state":{"position":0}}));
+        let lease = r.start();
+        let a = r.work(lease, 1);
+        assert!(a.args.contains_key("expected_delta"));
+        *r.seq.entry(BODY.into()).or_default() += 1;
+        let out = r.receipt(
+            &a,
+            BODY,
+            "action.outcome",
+            json!({"id":a.id,
+            "correlation_id":a.correlation_id,"status":"succeeded","result":result}),
+        );
+        assert!(
+            out.iter()
+                .all(|a| a.args.get("kind").and_then(Cbor::as_text) != Some("verified"))
+        );
+        assert_eq!(r.state().mode, Mode::Idle);
+        r.start();
+        assert_eq!(
+            r.submit(r.state().lease, 1, "advance")[0].capability,
+            "slow.route"
+        );
+        // A genuinely changed authoritative local world permits tactical replanning.
+        r.send(WORLD, "world.observation", json!({"state":{"position":99}}));
+        let a = r.work(r.state().lease, 1);
+        r.outcome(&a, true);
+        assert_eq!(r.state().cursor.unwrap().verified_step, 1);
+    }
+    let mut r = Rig::default();
+    let a = r.send(USER, "user.request", json!({"intent":"advance"}))[0].clone();
+    r.surprise("policy_surprise", "advance");
+    r.outcome(&a, false);
+    assert_eq!(
+        r.send(USER, "user.request", json!({"intent":"advance"}))[0].capability,
+        "slow.route"
+    );
 }
 
 #[test]

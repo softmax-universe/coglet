@@ -40,6 +40,16 @@ pub fn live_driver() -> routing::Router {
                 priority,
                 preserves_cursor,
                 args: Default::default(),
+                expected: if trigger == "advance" {
+                    ExpectedResult::Changed {
+                        pointer: "/position".into(),
+                    }
+                } else {
+                    ExpectedResult::Equals {
+                        pointer: format!("/{trigger}"),
+                        value: json!(true),
+                    }
+                },
             },
         )
         .collect(),
