@@ -1060,11 +1060,12 @@ private actor RuntimeExecutor {
         try pump()
         return (true, drainFaceActions())
     }
-    func fenceSpeech(providerGeneration: String, generation expected: UInt64) throws {
-        guard generation == expected, let session, let token, providerWork[providerGeneration] != nil else { return }
-        if installedBrowser != nil { cleanup(); return }
+    func fenceSpeech(providerGeneration: String, generation expected: UInt64) throws -> Bool {
+        guard generation == expected, let session, let token, providerWork[providerGeneration] != nil else { return false }
+        if installedBrowser != nil { cleanup(); return true }
         try session.fenceSpeechWork(token); providerWork[providerGeneration] = nil
         try pump()
+        return false
     }
     func stop() throws {
         cleanup()
@@ -1145,6 +1146,7 @@ private final class HelperExitRelay: @unchecked Sendable {
     private let output: RuntimeFaceOutput
     private let executor: RuntimeExecutor
     private let custody = RuntimeHelperCustody()
+    private var installedBrowserMode = false
     private var polling: Task<Void, Never>?
     // Internal manual-pump mode isolates lifecycle tests from background ticks.
     // Production hosts always keep the default.
@@ -1256,6 +1258,7 @@ private final class HelperExitRelay: @unchecked Sendable {
     }
     private func detachAppSurface() {
         custody.fenceBrowser()
+        installedBrowserMode = false
         appMailbox?.retire(); setAppEvents?(nil); appMailbox = nil; appIncarnation = nil
         browserMailbox?.retire(); browserMailbox = nil
         detachExtensionSurfaces()
@@ -1353,6 +1356,7 @@ private final class HelperExitRelay: @unchecked Sendable {
         generation &+= 1; let expected = generation
         do {
             try custody.beginBrowserStart()
+            installedBrowserMode = true
             let mailbox = try await executor.prepareInstalledBrowser(configURL: configURL, browserDirectory: browserDirectory,
                 bootstrap: bootstrap, generation: expected)
             guard !isTerminating, generation == expected else { throw HostFailure("Browser startup superseded") }
@@ -1543,7 +1547,9 @@ private final class HelperExitRelay: @unchecked Sendable {
             browserMailbox?.openTurn()
             return
         }
-        browserMailbox?.openTurn()
+        // An installed stream is bound to ONE original lifetime. Replacing the
+        // mailbox turn would kill it before its first ordinary observation.
+        if !installedBrowserMode { browserMailbox?.openTurn() }
         beforeTranscriptHandoff?()
         do {
             try refreshAppSurface()
@@ -1568,7 +1574,13 @@ private final class HelperExitRelay: @unchecked Sendable {
     }
     public func fenceSpeech(providerGeneration: String, generation expected: UInt64) async {
         guard generation == expected, state == .running, !isTerminating else { return }
-        do { try await executor.fenceSpeech(providerGeneration: providerGeneration, generation: expected) }
+        do {
+            if try await executor.fenceSpeech(providerGeneration: providerGeneration, generation: expected), generation == expected {
+                generation &+= 1; polling?.cancel(); polling = nil
+                detachAppSurface(); cancelOutput(); state = .stopped
+                coglets = coglets.map { .init(id: $0.id, version: $0.version, status: .stopped) }
+            }
+        }
         catch { if generation == expected { try? await executor.stop(); fail(error) } }
     }
     public func poll() async {

@@ -11,18 +11,19 @@ private final class InstalledBrowserStreamClock {
     let source: () -> UInt64
     let deadline: UInt64
     let mailbox: BrowserSurfaceMailbox
+    let fence: () -> Void
     var last: UInt64
     private(set) var fenced = false
     init(source: @escaping () -> UInt64, deadline: UInt64,
-         mailbox: BrowserSurfaceMailbox, initial: UInt64) {
+         mailbox: BrowserSurfaceMailbox, initial: UInt64, fence: @escaping () -> Void) {
         self.source = source; self.deadline = deadline
-        self.mailbox = mailbox; last = initial
+        self.mailbox = mailbox; last = initial; self.fence = fence
     }
     func now() -> UInt64 {
         guard !fenced else { return last }
         let current = source()
         guard current >= last, current < deadline else {
-            fenced = true; mailbox.retire(); return last
+            fenced = true; fence(); mailbox.retire(); return last
         }
         last = current
         return current
@@ -67,6 +68,7 @@ final class InstalledBrowserSurfaceStream {
     private let deadline: UInt64
     private let epoch: UInt64
     private let initialCustody: UUID
+    private let fence: () -> Void
 
     private var connection: BrowserSurfaceConnection?
     private var receivedFrames = 0
@@ -79,8 +81,8 @@ final class InstalledBrowserSurfaceStream {
     init(transport: SurfaceSocketTransport, identity: String,
          catalog: TrustedExtensionCatalog, grant: EffectiveSurfaceGrant,
          store: any SurfaceLedgerStore, mailbox: BrowserSurfaceMailbox,
-         deadline: UInt64, clock: @escaping () -> UInt64) throws {
-        self.transport = transport; self.mailbox = mailbox
+         deadline: UInt64, clock: @escaping () -> UInt64, fence: @escaping () -> Void = {}) throws {
+        self.transport = transport; self.mailbox = mailbox; self.fence = fence
         task = mailbox.taskLifetime
         // Native command checks run independently of pump wakes. Narrow their
         // grant too, so no queued command survives the original stream lifetime.
@@ -101,7 +103,7 @@ final class InstalledBrowserSurfaceStream {
                 throw NativeSurfaceError("permission_denied")
             }
             let checkedClock = InstalledBrowserStreamClock(source: clock, deadline: deadline,
-                mailbox: mailbox, initial: now)
+                mailbox: mailbox, initial: now, fence: fence)
             self.clock = checkedClock
             session = try SurfaceSession(identity: identity, boundCoglets: [grant.coglet],
                 operations: operations, store: store, backend: InstalledBrowserTaskBackend(backend, task: task),
@@ -109,9 +111,12 @@ final class InstalledBrowserSurfaceStream {
                 initialGrants: [streamGrant], clock: { checkedClock.now() })
             epoch = session.grantEpoch; initialCustody = session.egressCustody
         } catch {
-            mailbox.retire(); transport.close(); throw error
+            fence(); mailbox.retire(); transport.close(); throw error
         }
-        do { try validate(); try session.start(); try validate() }
+        do {
+            try session.installNativeTeardownFence(fence)
+            try validate(); try session.start(); try validate()
+        }
         catch { close(); throw error }
     }
 
@@ -122,6 +127,7 @@ final class InstalledBrowserSurfaceStream {
     /// The installed owner must call this on lifecycle changes; never rebind it.
     func close() {
         guard !isClosed else { return }
+        fence()
         isClosed = true
         mailbox.retire()
         session.disconnect()

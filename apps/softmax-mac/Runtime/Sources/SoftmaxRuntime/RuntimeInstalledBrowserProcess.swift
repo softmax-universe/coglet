@@ -217,7 +217,8 @@ final class RuntimeInstalledBrowserProcess {
             stream = try InstalledBrowserSurfaceStream(transport: transport, identity: selection.browserSource,
                 catalog: selection.browserCatalog,
                 grant: .init(coglet: selection.executor, operations: InstalledBrowserSurfaceStream.operationNames,
-                             resources: [], expires: deadline), store: browserStore, mailbox: mailbox, deadline: deadline, clock: clock)
+                             resources: [], expires: deadline), store: browserStore, mailbox: mailbox, deadline: deadline,
+                clock: clock, fence: { [child] in child.terminate(grace: 0) })
             while true {
                 _ = try now()
                 try stream?.pump()
