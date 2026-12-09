@@ -85,7 +85,7 @@ fn report(seq: u64, mission: &str, status: &str, done: u64, total: u64) -> Event
         SLOW,
         "intent.report",
         seq,
-        json!({"mission":mission,"intent":"mc.place","status":status,
+        json!({"mission":mission,"intent":"scene.place","status":status,
         "progress":{"done":done,"total":total,"unit":"blocks","phase":"placing"},"question":"Which stone should I use?"}),
     )
 }
@@ -450,7 +450,7 @@ fn unsafe_prose_is_replaced_not_leaked_and_hud_stays_single_line() {
     let mut r = report(1, "castle", "needs_help", 3, 10);
     r.payload.insert(
         "question".into(),
-        ciborium::Value::Text("Try mc.place or out_of_reach?".into()),
+        ciborium::Value::Text("Try scene.place or out_of_reach?".into()),
     );
     let a = run(
         &mut m,
@@ -471,7 +471,7 @@ fn unsafe_prose_is_replaced_not_leaked_and_hud_stays_single_line() {
         "The new ability is ready."
     );
     let public = serde_json::to_string(&a).unwrap();
-    for token in ["mc.place", "out_of_reach", "ticket.submit"] {
+    for token in ["scene.place", "out_of_reach", "ticket.submit"] {
         assert!(!public.contains(token));
     }
     assert!(
@@ -571,7 +571,7 @@ fn projection_profile_keeps_baseline_and_frozen_work_contract_separate() {
         ROUTER,
         "face.say",
         2,
-        json!({"text":"mc.place housekeeping"}),
+        json!({"text":"scene.place housekeeping"}),
     );
     let w = inbox(&mut m, &[say]);
     assert!(

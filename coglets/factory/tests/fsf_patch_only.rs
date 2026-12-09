@@ -160,7 +160,7 @@ fn traps_and_changed_source_never_publish_tested_candidates_or_retry_to_green() 
 fn engineering_entry_refuses_world_tools_self_apply_untrusted_sources_and_conflicting_retries() {
     let mut f = fixture(false, 1);
     f.refused("world-worker", "ticket.submit", Refusal::Unauthorized);
-    for method in "factory.ticket mc.place manage.patch manage.write ticket.done ticket.result"
+    for method in "factory.ticket scene.place manage.patch manage.write ticket.done ticket.result"
         .split_whitespace()
     {
         f.refused(OWNER, method, Refusal::Invalid);
@@ -170,7 +170,7 @@ fn engineering_entry_refuses_world_tools_self_apply_untrusted_sources_and_confli
         ("target", json!("coglet:".to_owned() + &"a".repeat(64))),
         ("base", json!("a".repeat(64))),
         ("ticket", json!("ABC")),
-        ("tools", json!(["mc.place"])),
+        ("tools", json!(["scene.place"])),
         ("apply", json!(true)),
         ("source_root", json!("/live")),
         ("passed", json!(true)),

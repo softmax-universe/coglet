@@ -31,7 +31,7 @@ fn cells(voxels: Vec<Voxel>) -> WorldDiff {
 }
 fn skill(id: &str) -> Skill {
     serde_json::from_value(json!({"id":id,"scope":{"kind":"general"},"description":"build stone house",
-        "parameters":{"properties":{"height":"integer"},"required":["height"]},"requires":["mc.place"],"evidence":[],
+        "parameters":{"properties":{"height":"integer"},"required":["height"]},"requires":["scene.place"],"evidence":[],
         "managed_code_sha256":null,"data":{"kind":"blueprint","palette":["stone"],"voxels":[{"at":{"x":0,"y":0,"z":0},"palette_index":0}]}})).unwrap()
 }
 fn store(m: &mut Memory, s: Skill) {
@@ -121,7 +121,7 @@ fn capability_gated_top_k_with_verified_pass_fail_metadata() {
     store(&mut m, b.clone());
     assert!(m.retrieve("arena", "house", &[], 2).unwrap().is_empty());
     let hits = m
-        .retrieve("arena", "HOUSE", &["mc.place".into()], 2)
+        .retrieve("arena", "HOUSE", &["scene.place".into()], 2)
         .unwrap();
     assert_eq!(
         hits.iter().map(|s| s.id.as_str()).collect::<Vec<_>>(),
@@ -129,7 +129,7 @@ fn capability_gated_top_k_with_verified_pass_fail_metadata() {
     );
     assert_eq!(hits[0].evidence, b.evidence);
     assert!(
-        m.retrieve("arena", "absent", &["mc.place".into()], 8)
+        m.retrieve("arena", "absent", &["scene.place".into()], 8)
             .unwrap()
             .is_empty()
     );
@@ -304,7 +304,7 @@ fn near_full_query_preserves_write_and_refusal_receipts() {
         );
         run(&mut h, &[e]).unwrap();
     }
-    let query = json!({"method":"memory.query","coworld":"arena","query":{"kind":"skills","intent":"house","capabilities":["mc.place"],"k":2}});
+    let query = json!({"method":"memory.query","coworld":"arena","query":{"kind":"skills","intent":"house","capabilities":["scene.place"],"k":2}});
     let q = command(&mut h, 2, query.clone());
     let write = json!({"method":"memory.write","coworld":"arena","expected_revision":2,"write":{"kind":"skill","skill":skill("new")}});
     let w = command(&mut h, 3, write.clone());
@@ -344,7 +344,7 @@ fn inbox_write_query_persistence_duplicate_abort_and_scope_refusal() {
     let q = command(
         &mut h,
         1,
-        json!({"method":"memory.query","coworld":"arena","query":{"kind":"skills","intent":"house","capabilities":["mc.place"],"k":1}}),
+        json!({"method":"memory.query","coworld":"arena","query":{"kind":"skills","intent":"house","capabilities":["scene.place"],"k":1}}),
     );
     h.fail = true;
     assert!(run(&mut h, std::slice::from_ref(&q)).is_err());

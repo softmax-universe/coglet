@@ -15,7 +15,7 @@ Live trials running an embodied helper over AIDE 2 surfaced five recurring archi
 
 1. **Factory overloaded as a live game worker:** Long in-world jobs (`build a castle`, `clear buildings`) were queued alongside internal engineering/documentation tasks (`Document available actuators in shared memory`), causing background housekeeping to hijack the user's HUD and chat.
 2. **Missing Fast Loop router:** User requests and game events bypassed deterministic routing and hit an LLM turn directly, adding multi-second latency to simple reflexes (`stop`, `follow`, `come`) and causing `busy` collisions on a single physical body.
-3. **No stateful world model:** Raw 16-block ray-traced `mc.state` observations gave the planner no persistent ground-plane, structure, or voxel memory — causing helpers to dig into flat terrain, place floating slabs, or mine their own structures.
+3. **No stateful world model:** Raw bounded ray-traced `scene.state` observations gave the planner no persistent ground-plane, structure, or voxel memory — causing helpers to dig into flat terrain, place floating slabs, or mine their own structures.
 4. **Contradictory active goals & invisible progress:** New user intents created competing active goals instead of reconciling against a single active mission, and multi-step slow-loop work lacked a structured progress contract (`done / total / unit`).
 5. **Fragmented user-facing surfaces:** In-game ActionBar HUD, owner-scoped chat, Command Deck UI, and voice (PTT/full-duplex) each projected different state, leaking internal plumbing into chat or hiding follow-up questions behind strict allowlists.
 
@@ -45,13 +45,13 @@ ADRs retain precedence. Product-specific bodies remain outside this repo.
 Memory Coglets provide one uniform persistence, scoping (`coworld` / `general`), and shared-read contract (`memory.write` / `memory.query`) across Fast Loop, Slow Loop, and Factory — with a strict boundary between **data** and **executable code**:
 
 #### Coworld-Scoped World Model Memory Coglet (`world-memory`)
-- **Stored data:** Incremental 3D voxel occupancy diffs, inferred ground plane, named structures & bounding boxes, agent-placed block attribution log (matching `softmax:agent_blocks` / `placed/<cogent>.json` patterns, bounded per coworld), container/chest inventories, and claim/landmark coordinates.
-- **Data flow:** Fast Loop writes compact world diffs from `mc.state` and action receipts via `memory.write`; Slow Loop queries it via `memory.query` before planning (e.g. computing `target_voxels - current_voxels` or distinguishing freestanding buildings from ground); Factory reads snapshots to seed simulator test arenas.
+- **Stored data:** Incremental 3D voxel occupancy diffs, inferred ground plane, named structures & bounding boxes, agent-placed voxel attribution log (bounded per coworld), container inventories, and claim/landmark coordinates.
+- **Data flow:** Fast Loop writes compact world diffs from `scene.state` and action receipts via `memory.write`; Slow Loop queries it via `memory.query` before planning (e.g. computing `target_voxels - current_voxels` or distinguishing freestanding buildings from ground); Factory reads snapshots to seed simulator test arenas.
 - **Latency guard:** Colocate `world-memory` on the local hub with a small synchronous read-through cache inside Fast Loop so `<50ms` reflexes never stall on async queries.
 
 #### Skill Library Split (Data in Memory Coglet vs. Code via Manage Port)
 - **Skill Memory Coglet (`skill-memory`, pure data):**
-  - **Catalog & retrieval index:** Skill IDs, one-line descriptions, parameter schemas, required capability gates (`requires: ["mc.place", "mc.goto"]`), and Voyager-style verified pass/fail run evidence so Slow Loop retrieves only the top relevant skills per intent.
+  - **Catalog & retrieval index:** Skill IDs, one-line descriptions, parameter schemas, required capability gates (`requires: ["scene.place", "scene.goto"]`), and Voyager-style verified pass/fail run evidence so Slow Loop retrieves only the top relevant skills per intent.
   - **Declarative skills:** Architectural voxel blueprints (houses, bridges, towers, castles), block palettes, and crafting recipe graphs — pure data that can be authored/updated via `memory.write` without rebuilding Wasm.
   - **Live `set_aside` registry:** Stores sidelined skill/policy IDs (`{skill_id, version, reason, set_aside_at, rollback_version?}`) so a misbehaving Factory-compiled skill or policy can be disabled immediately without waiting for a new Factory build.
 - **Managed Coglet Packages (executable code):**
@@ -77,11 +77,11 @@ Memory Coglets provide one uniform persistence, scoping (`coworld` / `general`),
    - A lightweight watchdog evaluates whether recent actions are actually advancing the top reconciled mission by checking authoritative `world-memory` / `IntentReport` progress counters over a rolling window (e.g. `N` steps or `M` seconds).
    - If actions succeed individually yet net goal progress stays flat (or `does_not_serve` repeats 3×), the watchdog triggers a wider audit that can (a) set aside the offending skill/policy, (b) trigger goal re-evaluation/reconciliation, or (c) file a full-budget Factory repair ticket with the episode trace.
 8. **Unified `Face` Multi-Surface Projection (Thin Client, Server-Owned Gateway):**
-   - Following Pomme's thin-client boundary (`pomme-softmax`), the game client holds no brain or cogent chat state; one server-side `Face` projection renders the same `IntentReport` appropriately per surface:
+   - Following a generic thin-client boundary, the simulator client holds no brain or cogent chat state; one server-side `Face` projection renders the same `IntentReport` appropriately per surface:
      - **In-game HUD:** 1-line active intent + `(pct% · done/total)` (never raw tool names or background doc tasks).
      - **In-game chat / Voice (PTT & Full-Duplex):** Concise natural replies and follow-up questions (speech-only barge-in decoupled from active in-world jobs).
      - **Command Deck:** Compact 3-loop status strip (`Fast | Slow | Factory`) + expandable inspector tabs + live chat.
-     - **Optional Spatial Overlay (`softmax:agent_blocks`):** Server emits `world-memory` agent-placed block attribution so thin clients like Pomme can outline agent-built blocks (`F7`).
+     - **Optional Spatial Overlay:** Server exposes bounded `world-memory` agent-placed voxel attribution through the existing memory overlay read hook, so a simulator client can outline agent-built structures. Client-specific channels and input bindings belong in product repos.
 
 ### 2.4 Observable Acceptance Scenarios
 
@@ -99,8 +99,8 @@ Required invariants (future slice acceptance):
 - **FSF-2 world/skill memory:** Write two incremental voxel diffs plus ground,
   structure, inventory and landmark data for coworld A; query the combined state
   and distinguish ground from structures. Query coworld B and observe no A data.
-  With only `mc.goto` available, top-K retrieval excludes skills requiring
-  `mc.place` and retains verification evidence. Round-trip a blueprint, palette
+  With only `scene.goto` available, top-K retrieval excludes skills requiring
+  `scene.place` and retains verification evidence. Round-trip a blueprint, palette
   and recipe as data without changing installed executable code. Local cached
   reads remain synchronous when the remote query path is unavailable.
 - **FSF-3 mission/progress/Factory:** Exercise `extend`, `preempt_pause`, `replace`
