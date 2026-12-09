@@ -3,6 +3,7 @@ import SwiftUI
 import LocalAuthentication
 import SoftmaxCore
 import SoftmaxRuntime
+import SoftmaxAppSurface
 import CogletTypes
 
 /// Finite native selection, not installation or authority. The existing signed
@@ -65,7 +66,7 @@ import CogletTypes
 
     private func start(token: EphemeralRealtimeToken, id: String, epoch expected: UUID) async throws -> any RealtimeNativeMedia {
         guard epoch == expected, selected, !consumed, let shell, let config, let consumer,
-              token.url == nil, token.route == .openaiRealtime || token.route == .geminiLive,
+              RealtimeNativeEndpoint.accepts(token),
               token.expiresAt.timeIntervalSinceNow > 30, !Task.isCancelled else { throw HubError.unavailable }
         consumed = true
         let lease = try shell.browserService.authenticatedRuntimeLease()

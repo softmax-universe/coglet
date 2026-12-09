@@ -1,5 +1,20 @@
 import Foundation
 
+/// Check receipt metadata against the fixed destination constructed by the Rust
+/// original owner. The URL is never forwarded as a destination or adopted socket.
+public enum RealtimeNativeEndpoint {
+    public static func accepts(_ token: EphemeralRealtimeToken) -> Bool {
+        guard let raw = token.url, let url = RealtimeTokenReceipt.endpoint(raw, route: token.route),
+              let parts = URLComponents(url: url, resolvingAgainstBaseURL: false) else { return false }
+        switch token.route {
+        case .openaiRealtime:
+            return parts.queryItems == [URLQueryItem(name: "model", value: token.model)]
+        case .geminiLive: return parts.query == nil
+        default: return false
+        }
+    }
+}
+
 /// Closed media-only seam. The native owner creates its own original TLS
 /// connection; this interface cannot adopt a socket or publish a tool result.
 public enum RealtimeNativeCommand: Sendable, Equatable {

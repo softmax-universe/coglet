@@ -4,7 +4,10 @@ import FaceMac
 
 private struct NativeTestTokens: RealtimeTokenSource {
     func mint(route: VoiceRoute) async throws -> EphemeralRealtimeToken {
-        .init(route: route, token: "test-only", expiresAt: Date().addingTimeInterval(60), model: "test-model")
+        try RealtimeTokenReceipt.decode(["route": route.rawValue, "token": "test-only", "model": "test-model",
+            "expires_at": Int(Date().addingTimeInterval(60).timeIntervalSince1970),
+            "url": route == .openaiRealtime ? "wss://api.openai.com/v1/realtime?model=test-model"
+                : "wss://generativelanguage.googleapis.com/ws/google.ai.generativelanguage.v1alpha.GenerativeService.BidiGenerateContentConstrained"], route: route)
     }
 }
 @MainActor private final class TestNativeMedia: RealtimeNativeMedia {
@@ -15,6 +18,20 @@ private struct NativeTestTokens: RealtimeTokenSource {
 }
 
 final class NativeRealtimeMediaTests: XCTestCase, @unchecked Sendable {
+    func testNativeReceiptMatchesFixedOriginalProviderAndModel() async throws {
+        for route in [VoiceRoute.openaiRealtime, .geminiLive] {
+            let token = try await NativeTestTokens().mint(route: route)
+            XCTAssertNotNil(token.url)
+            XCTAssertTrue(RealtimeNativeEndpoint.accepts(token))
+            for url in [nil, "wss://other.example/v1/realtime", "wss://api.openai.com/v1/realtime?model=wrong",
+                        "wss://api.openai.com/v1/realtime?model=test-model&model=test-model"] as [String?] {
+                let wrong = EphemeralRealtimeToken(route: route, token: token.token, expiresAt: token.expiresAt,
+                    model: token.model, url: url)
+                XCTAssertFalse(RealtimeNativeEndpoint.accepts(wrong))
+            }
+        }
+    }
+
     @MainActor func testStartupPrecedesFirstObservationAndNoFoundationSocketOrResultWriter() async {
         let manager = RealtimeSessionManager(preferred: .openaiRealtime, tokens: NativeTestTokens())
         var sockets = 0, events: [SpeechSessionEvent] = []
@@ -24,7 +41,8 @@ final class NativeRealtimeMediaTests: XCTestCase, @unchecked Sendable {
         session.requiresSessionAdmission = true
         let media = TestNativeMedia(), entered = expectation(description: "factory")
         var release: CheckedContinuation<Void, Never>?
-        session.selectNativeMedia(retire: {}) { _, _ in
+        session.selectNativeMedia(retire: {}) { token, _ in
+            XCTAssertTrue(RealtimeNativeEndpoint.accepts(token))
             entered.fulfill()
             await withCheckedContinuation { release = $0 }
             return media
@@ -75,7 +93,8 @@ final class NativeRealtimeMediaTests: XCTestCase, @unchecked Sendable {
         let session = RealtimeVoiceSession(manager: .init(preferred: .openaiRealtime, tokens: NativeTestTokens()))
         let entered = expectation(description: "old startup"), resumed = expectation(description: "old failure")
         var release: CheckedContinuation<Void, Never>?
-        session.selectNativeMedia(retire: {}) { _, _ in
+        session.selectNativeMedia(retire: {}) { token, _ in
+            XCTAssertTrue(RealtimeNativeEndpoint.accepts(token))
             entered.fulfill(); await withCheckedContinuation { release = $0 }
             resumed.fulfill(); throw URLError(.cancelled)
         }
