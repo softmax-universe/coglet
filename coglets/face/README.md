@@ -134,6 +134,56 @@ untrusted report statuses and no revival after the next turn. These tests use a
 transactional in-memory guest host; they do not exercise provider injection,
 native timing, acoustic behavior, adapter cancellation or an app consumer.
 
+## FSF-4 unified mission projection
+
+The opt-in server-side projector consumes real FSF-3 reports, not frozen ADR-0051
+Work results. It neither admits nor cancels world jobs. Baseline behavior remains
+unchanged without configuration. Projection inbox messages never enter Work routing.
+
+Install [projection-manifest.json](projection-manifest.json) and the identity pins
+from [projection.example.json](projection.example.json) at `/code/face/projection.json`.
+Replace sample identities with installed mission/router/speech sources. Voice is
+`off`, `ptt` or `full_duplex`; capture mode and native stop/duck belong to the adapter.
+Configuration is bounded to 2048 bytes and retained in state; changing/removing it
+requires explicit migration/reset. Manifest declarations never replace grants.
+
+Deliver through authenticated `/data/inbox.jsonl` plus host-owned `runtime.inbox`.
+Direct trusted-host events use identical source pins. Source sequence and inbox
+fences persist. The router must select user focus before forwarding its first report:
+- Router `face.focus`: `{mission, intent, audience: "user", feature_request?}`.
+  Only explicit user focus may project; background/unmatched reports are ignored.
+  Replacement clears old counters; the plain user label replaces internal intent.
+- Slow Loop `intent.report`: `{mission, intent, status, progress: {done,total,unit,phase}, question?}`.
+  Status: `working | done | failed | needs_help`. Receipt counters are copied;
+  `done > total` is ignored, unknown totals show `— · 0/0` without guessed completion.
+- Router `feature.update`: `{to,request,state,summary}` addressed to this Face;
+  state: `received | building | shipped | failed`. Only the focused feature request
+  chats/speaks; background engineering affects Factory status only.
+
+Product-local granted actions (not new normative capabilities) map to thin clients:
+- `face.hud {text}`: replace HUD with `Build a castle (30% · 3/10)`; empty clears it.
+- `face.chat {text}`: append concise status/follow-ups, not progress-only spam.
+- `face.deck {strip,inspectors,chat}`: `Fast: ready | Slow: working | Factory: building`,
+  expandable fast/slow/factory inspector models and chat append (`null`: no append).
+  Fast denotes routing readiness, not measured body custody. Product widgets stay
+  in product repos; deployments must advertise/grant/map these operations.
+- Existing `speech.speak_chunk`: concise chat text, fresh final stream, both modes.
+  Coalesce per wake; one bounded latest reply waits up to 30 seconds for the prior
+  terminal outcome/rejection. No synthesis-based completion or automatic retry.
+
+`/data/face-projection.json` is the atomic latest HUD/Deck snapshot. No raw speech
+transcript persists. Prose is bounded, single-line, and refuses raw tool/path/markup
+leaks with natural fallbacks. Legacy `face.say` and echo cannot bypass projection.
+Required invariant: barge-in/start drops pending speech and retains input mute
+across wakes until the matching revision-fenced final, without cancelling jobs.
+ADR-0051 speech Work retains its separate unchanged epoch-cancellation contract.
+
+Run `cargo test --locked --manifest-path coglets/face/Cargo.toml --test fsf_surface_projection`
+and the full Face suite. The public guest test forwards actual Slow Loop receipts
+through Face inbox, checks 3/10 HUD, chat/voice, inspectors, housekeeping, replay,
+rollback and actual speech reducer admission; the original mission reaches 10/10
+after barge-in. This proves guest integration, not device acoustics/widget deployment.
+
 ## Evidence boundary
 
 The actual Wasm imports restricted WASI file operations. The production runtime
