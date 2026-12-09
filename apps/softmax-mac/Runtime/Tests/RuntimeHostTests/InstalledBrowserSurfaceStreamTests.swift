@@ -50,6 +50,7 @@ private final class InstalledStreamFixture {
     let clock = InstalledStreamClock()
     let store: InstalledStreamStore
     let mailbox: BrowserSurfaceMailbox
+    let originalFences = InstalledWakeCount()
     var stream: InstalledBrowserSurfaceStream?
     var decoder = SurfaceFrameDecoder()
     var epoch: UInt64 = 0
@@ -70,7 +71,8 @@ private final class InstalledStreamFixture {
             peer = pair[1]
         } catch { _ = close(pair[0]); _ = close(pair[1]); throw error }
         let clock = self.clock
-        mailbox = BrowserSurfaceMailbox(clock: { clock.now() })
+        let originalFences = self.originalFences
+        mailbox = BrowserSurfaceMailbox(originalOwnerFence: { originalFences.wake() }, clock: { clock.now() })
         let directory = URL(fileURLWithPath: #filePath).deletingLastPathComponent().deletingLastPathComponent()
             .deletingLastPathComponent().deletingLastPathComponent().appendingPathComponent("Resources/Catalogs")
         catalog = try TrustedExtensionCatalog(json: Array(Data(contentsOf: directory.appendingPathComponent("browser.catalog.v1.json"))),
@@ -119,6 +121,7 @@ private final class InstalledStreamFixture {
         let hello = try XCTUnwrap(read().first)
         XCTAssertEqual(hello["type"], .text("hello"))
         XCTAssertFalse(stream!.isReady)
+        XCTAssertEqual(originalFences.value, 0, "SDK initialization must not reap the bound original child")
         try send("hello_reply", installedRecord([
             ("selection", installedRecord([("version", .text(version))])),
             ("correlation_id", try XCTUnwrap(hello["body"]?["correlation_id"]))]))
@@ -142,6 +145,10 @@ private final class InstalledStreamFixture {
     }
 }
 final class InstalledBrowserSurfaceStreamTests: XCTestCase {
+    func testProductRetireFencesOriginalOwnerBeforeActivation() throws {
+        let f = try InstalledStreamFixture(); f.mailbox.retire()
+        XCTAssertEqual(f.originalFences.value, 1)
+    }
     func testInnerFailureFencesOriginalOwnerBeforeMailboxAndSDKTeardown() throws {
         for reason in ["expiry", "eof", "close"] {
             let f = try InstalledStreamFixture()
@@ -159,6 +166,7 @@ final class InstalledBrowserSurfaceStreamTests: XCTestCase {
             }
             if reason != "close" { XCTAssertThrowsError(try f.stream?.pump()) }
             XCTAssertGreaterThan(fenced.value, 0)
+            XCTAssertEqual(f.originalFences.value, 1)
             XCTAssertThrowsError(try mailbox.admit(owner: f.owner, operation: "browser.open"))
         }
     }

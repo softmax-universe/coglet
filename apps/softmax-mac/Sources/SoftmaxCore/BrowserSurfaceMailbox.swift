@@ -631,7 +631,8 @@ public final class BrowserSurfaceMailbox: @unchecked Sendable {
 
     @discardableResult
     private func fenceLocked(retire shouldRetire: Bool) -> ([Task<Void, Never>], Set<String>, Handlers?) {
-        fenceOriginalOwnerLocked()
+        // SDK initialization stops a never-active backend; product retire still fences pending startup.
+        if everActive || shouldRetire { fenceOriginalOwnerLocked() }
         active = false; grant = nil; events = []; tabs = nil
         if everActive || shouldRetire { retired = true }
         let tasks = cancelAllLocked()
