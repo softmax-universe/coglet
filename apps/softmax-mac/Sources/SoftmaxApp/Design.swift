@@ -92,8 +92,8 @@ struct DesignGroup<Content: View>: View {
                         in: RoundedRectangle(cornerRadius: SoftmaxDesignTokens.radiusGroup))
             .overlay(RoundedRectangle(cornerRadius: SoftmaxDesignTokens.radiusGroup)
                 .strokeBorder(contrast == .increased || forceContrast ? Color.primary : (scheme == .dark ? SoftmaxDesignTokens.Dark.border : SoftmaxDesignTokens.Light.border), lineWidth: contrast == .increased || forceContrast ? 2 : 1))
-            // Diagnostic control: no synthetic accessibility container.
-
+            .accessibilityElement(children: .contain)
+            .accessibilityLabel(label)
     }
 }
 

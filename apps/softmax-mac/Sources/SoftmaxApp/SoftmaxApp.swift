@@ -1289,8 +1289,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
         window.isReleasedWhenClosed = false
         window.contentMinSize = size
         window.delegate = self
-        let host = SoftmaxHostingView(rootView: SoftmaxWindowRoot { view }
-            .accessibilityElement(children: .contain).accessibilityLabel(title))
+        let host = SoftmaxHostingView(rootView: SoftmaxWindowRoot { view })
         host.setAccessibilityLabel(title)
         window.contentView = host
         window.center()

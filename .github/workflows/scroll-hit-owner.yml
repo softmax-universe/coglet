@@ -1,7 +1,7 @@
 name: Scroll hit owner diagnosis (non-required)
 on:
   push:
-    branches: [fix/main-scroll-hit-owner]
+    branches: [fix/main-scroll-window-root]
 permissions:
   contents: read
   actions: read
