@@ -566,7 +566,12 @@ final class SoftmaxUITests: XCTestCase {
             if section == "Connected Apps" {
                 // Only this page needs the enlarged viewport. Audit every other
                 // section at its shipping size, not a different text raster.
-                resizeSettings(settings, height: originalHeight + 180, width: originalWidth + 200)
+                // Browser-work controls add another policy block. Use the
+                // display's full available width to avoid wrapping the bottom
+                // policy offscreen on the small native CI display. The helper
+                // caps both dimensions to the actual usable screen bounds;
+                // containment below still fails rather than exempting contrast.
+                resizeSettings(settings, height: originalHeight + 180, width: NSScreen.main?.visibleFrame.width ?? originalWidth)
                 let viewport = settings.scrollViews.firstMatch.frame
                 XCTAssertTrue(viewport.contains(settings.staticTexts["Connected Apps"].firstMatch.frame))
                 XCTAssertTrue(viewport.contains(settings.groups["Connected Apps settings"].frame),
