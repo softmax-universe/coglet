@@ -281,6 +281,16 @@ impl Router {
         )?;
         Ok(())
     }
+    fn not_entered<H: Host>(
+        &self,
+        ctx: &mut Context<'_, H>,
+        e: &Event,
+        retryable: bool,
+    ) -> Result<()> {
+        let p = payload(e)?;
+        self.notify(ctx, e, "slow.control", json!({"kind":"not_entered","mission":p["mission"],"lease":p["lease"],"step":p["step"],"retryable":retryable}))?;
+        Ok(())
+    }
     fn preempt<H: Host>(&self, ctx: &mut Context<'_, H>, s: &mut State, e: &Event) -> Result<()> {
         if s.cursor.is_some() {
             self.control(ctx, s, e, "preempted")?;
@@ -338,6 +348,9 @@ impl Router {
         if s.forbidden.len() >= 64 || s.forbidden.contains(&identity) {
             if s.mode == Mode::Pausing {
                 self.preempt(ctx, s, e)?;
+            }
+            if step.is_some() {
+                self.not_entered(ctx, e, false)?;
             }
             return self.slow(ctx, s, e, "no_repeat_on_surprise");
         }
@@ -534,13 +547,25 @@ impl Router {
                 s.mode = Mode::Slow;
                 self.control(ctx, s, e, "acquired")?;
             }
-            "slow.step" if s.mode == Mode::Slow && s.flight.is_none() => {
-                let cursor = s.cursor.as_ref().ok_or(Conflict)?;
-                if p["lease"].as_u64() != Some(s.lease)
-                    || p["mission"] != cursor.mission
+            "slow.step" => {
+                let Some(cursor) = s.cursor.as_ref() else {
+                    return self.slow(ctx, s, e, "stale_cursor");
+                };
+                if p["mission"] != cursor.mission
                     || p["step"].as_u64() != cursor.verified_step.checked_add(1)
+                    || cursor.uncertain
                 {
                     return self.slow(ctx, s, e, "stale_cursor");
+                }
+                // A duplicate of a possibly entered attempt is not a rejection.
+                if s.flight
+                    .as_ref()
+                    .is_some_and(|f| f.step == p["step"].as_u64())
+                {
+                    return self.slow(ctx, s, e, "body_busy");
+                }
+                if s.mode != Mode::Slow || p["lease"].as_u64() != Some(s.lease) {
+                    return self.not_entered(ctx, e, true);
                 }
                 let Some(skill) = p["skill"].as_str().and_then(|t| self.skill(t)) else {
                     let key = text(&p, "skill")?;
@@ -549,10 +574,11 @@ impl Router {
                     }
                     let identity = format!("MissingSkill:{key}");
                     self.feature(ctx, s, e, identity, Failure::MissingSkill, key)?;
+                    self.not_entered(ctx, e, false)?;
                     return self.slow(ctx, s, e, "missing_skill");
                 };
                 if skill.priority > 0 {
-                    return self.reflex(ctx, s, e, skill);
+                    return self.not_entered(ctx, e, false);
                 }
                 self.run(ctx, s, e, skill, p["step"].as_u64())?;
             }
@@ -603,7 +629,17 @@ impl Router {
                     s.cursor = None; // reflex preemption is irreversible
                 } // cancellation retains identity for a fresh fence retry
                 self.slow(ctx, s, e, "pause_unconfirmed")?;
-                self.notify(ctx, e, "slow.control", json!({"kind":"preempted","lease":s.lease,"cursor":s.cursor,"body_unconfirmed":true}))?;
+                let kind = if s.queued.is_none() {
+                    "cancellation_failed"
+                } else {
+                    "preempted"
+                };
+                self.notify(
+                    ctx,
+                    e,
+                    "slow.control",
+                    json!({"kind":kind,"lease":s.lease,"cursor":s.cursor,"body_unconfirmed":true}),
+                )?;
             }
             "action.outcome" | "runtime.action_rejected" => {
                 let Some(f) = s.flight.as_ref() else {

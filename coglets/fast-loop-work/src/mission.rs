@@ -82,6 +82,8 @@ pub struct Mission {
     pub paused: bool,
     pub correlation: String,
     pub started: bool,
+    #[serde(default)]
+    pub dispatched_lease: Option<u64>,
 }
 #[derive(Default, Deserialize, Serialize)]
 pub struct State {
@@ -89,6 +91,8 @@ pub struct State {
     /// One tombstone, bounded independently of mission history.
     pub retired: Option<Mission>,
     pub cancelling: Option<String>,
+    #[serde(default)]
+    pub cancellation_failed: bool,
     pub seen: BTreeMap<String, u64>,
     pub requests: Vec<String>,
     pub missions: Vec<String>,
@@ -132,22 +136,12 @@ fn report<H: Host>(ctx: &mut Context<'_, H>, c: &Config, m: &Mission) -> Result<
         question: (m.status == "needs_help")
             .then(|| "Please reconcile the interrupted mission.".into()),
     };
-    emit(
-        ctx,
-        c,
-        &m.correlation,
-        "intent.report",
-        serde_json::to_value(r).map_err(|_| bad())?,
-    )
+    let payload = serde_json::to_value(r).map_err(|_| bad())?;
+    emit(ctx, c, &m.correlation, "intent.report", payload)
 }
 fn command<H: Host>(ctx: &mut Context<'_, H>, c: &Config, m: &Mission, cap: &str) -> Result<()> {
-    emit(
-        ctx,
-        c,
-        &m.correlation,
-        cap,
-        json!({"mission":m.id,"lease":m.lease,"verified_step":m.step}),
-    )
+    let payload = json!({"mission":m.id,"lease":m.lease,"verified_step":m.step});
+    emit(ctx, c, &m.correlation, cap, payload)
 }
 fn dispatch<H: Host>(ctx: &mut Context<'_, H>, c: &Config, s: &mut State) -> Result<()> {
     if s.cancelling.is_some() {
@@ -171,13 +165,9 @@ fn dispatch<H: Host>(ctx: &mut Context<'_, H>, c: &Config, s: &mut State) -> Res
     }
     if let Some(t) = m.tasks.iter_mut().find(|t| t.state == TaskState::Pending) {
         t.state = TaskState::Running;
-        emit(
-            ctx,
-            c,
-            &m.correlation,
-            "slow.step",
-            json!({"mission":m.id,"lease":m.lease,"step":m.step.checked_add(1).ok_or_else(bad)?,"skill":t.skill}),
-        )?;
+        m.dispatched_lease = m.lease;
+        let payload = json!({"mission":m.id,"lease":m.lease,"step":m.step.checked_add(1).ok_or_else(bad)?,"skill":t.skill});
+        emit(ctx, c, &m.correlation, "slow.step", payload)?;
     } else {
         // Exhausting a plan is not evidence that the requested world target exists.
         m.status = if m.progress.done >= m.progress.total {
@@ -241,7 +231,7 @@ fn reconcile<H: Host>(
                 || u.total < m.progress.total
                 || m.tasks.len() + u.tasks.len() > 64
                 || u.tasks.iter().any(|t| m.tasks.iter().any(|o| t.id == o.id))
-                || m.status != "working"
+                || (m.status != "working" && !(m.status == "needs_help" && s.cancellation_failed))
             {
                 return Err(bad());
             }
@@ -283,7 +273,10 @@ fn reconcile<H: Host>(
                     s.cancelling = Some(old.id.clone());
                 }
                 report(ctx, c, &old)?;
-                s.retired = Some(old);
+                // Preserve the physical owner, not an undispatched replacement.
+                if s.cancelling.as_deref() == Some(&old.id) {
+                    s.retired = Some(old);
+                }
             }
             s.active = Some(Mission {
                 id: u.mission,
@@ -302,9 +295,21 @@ fn reconcile<H: Host>(
                 paused: false,
                 correlation: correlation.into(),
                 started: false,
+                dispatched_lease: None,
             });
             report(ctx, c, s.active.as_ref().unwrap())?;
         }
+    }
+    if s.cancellation_failed {
+        let id = s.cancelling.as_deref().ok_or_else(bad)?;
+        let owner = s
+            .active
+            .iter()
+            .chain(s.retired.iter())
+            .find(|m| m.id == id)
+            .ok_or_else(bad)?;
+        command(ctx, c, owner, "slow.cancel")?;
+        s.cancellation_failed = false; // One retry per explicit, deduplicated intent.
     }
     dispatch(ctx, c, s)
 }
@@ -314,8 +319,20 @@ fn control<H: Host>(ctx: &mut Context<'_, H>, c: &Config, s: &mut State, p: &Val
         .as_str()
         .or_else(|| p["mission"].as_str())
         .ok_or_else(bad)?;
+    if kind == "cancellation_failed" && s.cancelling.as_deref() == Some(id) {
+        s.cancellation_failed = true;
+        if let Some(m) = &mut s.active {
+            m.status = "needs_help".into();
+            report(ctx, c, m)?;
+        }
+        return Ok(());
+    }
     if kind == "cancelled" && s.cancelling.as_deref() == Some(id) {
         s.cancelling = None;
+        s.cancellation_failed = false;
+        if let Some(m) = s.active.as_mut().filter(|m| !m.started && !m.paused) {
+            m.status = "working".into();
+        }
         if let Some(m) = s.active.as_mut().filter(|m| m.id == id) {
             m.lease = None;
             m.status = "needs_help".into();
@@ -330,6 +347,23 @@ fn control<H: Host>(ctx: &mut Context<'_, H>, c: &Config, s: &mut State, p: &Val
         return Ok(());
     }
     let lease = p["lease"].as_u64().filter(|v| *v > 0).ok_or_else(bad)?;
+    if kind == "not_entered" {
+        if m.dispatched_lease != Some(lease) || p["step"].as_u64() != m.step.checked_add(1) {
+            return Ok(());
+        }
+        let Some(t) = m.tasks.iter_mut().find(|t| t.state == TaskState::Running) else {
+            return Ok(());
+        };
+        t.state = TaskState::Pending;
+        m.dispatched_lease = None;
+        if p["retryable"] == true {
+            m.paused |= m.lease == Some(lease);
+        } else {
+            m.status = "needs_help".into();
+            report(ctx, c, m)?;
+        }
+        return dispatch(ctx, c, s);
+    }
     match kind {
         "acquired" if m.lease.is_none() => {
             m.lease = Some(lease);
@@ -348,6 +382,7 @@ fn control<H: Host>(ctx: &mut Context<'_, H>, c: &Config, s: &mut State, p: &Val
                 return Err(bad());
             }
             t.state = TaskState::Done;
+            m.dispatched_lease = None;
             m.step = step;
             m.progress.done = done;
             report(ctx, c, m)?;
@@ -408,13 +443,8 @@ pub fn wake<H: Host>(ctx: &mut Context<'_, H>, events: &[Event]) -> Result<()> {
                 .collect::<Result<_>>()?,
         );
         if e.kind == "slow.intent" {
-            reconcile(
-                ctx,
-                &c,
-                &mut s,
-                serde_json::from_value(p).map_err(|_| bad())?,
-                &e.correlation_id,
-            )?;
+            let u = serde_json::from_value(p).map_err(|_| bad())?;
+            reconcile(ctx, &c, &mut s, u, &e.correlation_id)?;
         } else {
             control(ctx, &c, &mut s, &p)?;
         }

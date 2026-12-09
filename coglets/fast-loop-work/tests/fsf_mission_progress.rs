@@ -36,7 +36,7 @@ impl Host for Sim {
         assert_eq!(
             op,
             Operation::Emit,
-            "mission must never call a model or body host"
+            "mission has no model or body host calls"
         );
         if self.deny {
             return 2;
@@ -116,13 +116,8 @@ fn reconciliation_replaces_atomically_and_waits_for_physical_cancellation() {
     assert!(!cap(&a, "slow.start"));
     let s = r.state();
     assert_eq!(s.active.unwrap().id, "b");
-    assert!(
-        s.retired
-            .unwrap()
-            .tasks
-            .iter()
-            .all(|t| t.state == TaskState::Cancelled)
-    );
+    let old = s.retired.unwrap();
+    assert!(old.tasks.iter().all(|t| t.state == TaskState::Cancelled));
     let mut stale = control("verified", "a", 1, 1);
     stale["evidence"] = json!({"placed":10});
     r.control(stale);
@@ -152,10 +147,7 @@ fn receipt_progress_is_exact_once_and_never_counts_dispatch_or_ui_claims() {
         p["receipt_id"] = json!("2".repeat(32));
         assert!(r.send(PLAN, "slow.control", p.clone()).unwrap().is_empty());
         let a = r.control(p.clone());
-        let report = a
-            .iter()
-            .find(|a| a["capability"] == "intent.report")
-            .unwrap();
+        let report = action(&a, "intent.report");
         assert_eq!(
             report["args"]["progress"],
             json!({"done":3,"total":10,"unit":"blocks","phase":"placing"})
@@ -197,6 +189,34 @@ fn fast(r: &mut Rig, router: &routing::Router, source: &str, kind: &str, p: Valu
         .unwrap();
     r.sim.actions[at..].to_vec()
 }
+fn action(a: &[Value], name: &str) -> Value {
+    a.iter().find(|a| a["capability"] == name).unwrap().clone()
+}
+fn receipt(r: &mut Rig, router: &routing::Router, a: &Value, mut p: Value) -> Vec<Value> {
+    p["id"] = a["id"].clone();
+    p["correlation_id"] = json!(CORR);
+    let bytes = r.sim.files.entry("/data/inbox.jsonl".into()).or_default();
+    let index = bytes.iter().filter(|b| **b == b'\n').count();
+    let id = format!("{:032x}", index + 100);
+    let row = json!({"index":index,"id":id,"sender":PLAN,"event":{"source":PLAN,"seq":r.seq+1,"kind":"action.outcome","logical_time":1,"correlation_id":CORR,"payload":p}});
+    bytes.extend(serde_json::to_vec(&row).unwrap());
+    bytes.push(b'\n');
+    let wake = json!({"index":index,"id":id});
+    fast(r, router, FAST, "runtime.inbox", wake)
+}
+fn start(r: &mut Rig, router: &routing::Router) -> Value {
+    let a = action(&r.intent("replace", "a", tasks()), "slow.start");
+    let a = fast(r, router, SLOW, "slow.start", a["args"].clone());
+    action(&r.control(a[0]["args"].clone()), "slow.step")["args"].clone()
+}
+fn drive(r: &mut Rig, router: &routing::Router, a: &[Value], cap: &str) -> Vec<Value> {
+    fast(r, router, SLOW, cap, action(a, cap)["args"].clone())
+}
+fn ack(r: &mut Rig, router: &routing::Router, a: &[Value]) -> Vec<Value> {
+    let p = action(a, "body.pause");
+    let p = json!({"lease":p["args"]["lease"],"pause_id":p["id"]});
+    fast(r, router, PLAN, "body.paused", p)
+}
 fn router() -> routing::Router {
     routing::Router(routing::Config {
         coglet: FAST.into(),
@@ -221,42 +241,117 @@ fn router() -> routing::Router {
 fn real_fast_loop_cancellation_drains_before_replacement_acquisition() {
     let mut r = Rig::new();
     let router = router();
-    let start = r
-        .intent("replace", "a", tasks())
-        .into_iter()
-        .find(|a| a["capability"] == "slow.start")
-        .unwrap();
-    let acquired = fast(&mut r, &router, SLOW, "slow.start", start["args"].clone());
-    let step = r.control(acquired[0]["args"].clone());
-    let step = step
-        .iter()
-        .find(|a| a["capability"] == "slow.step")
-        .unwrap();
-    let work = fast(&mut r, &router, SLOW, "slow.step", step["args"].clone());
+    let step = start(&mut r, &router);
+    let work = fast(&mut r, &router, SLOW, "slow.step", step);
     assert!(cap(&work, "body.place"));
     let a = r.intent("replace", "b", tasks());
-    let cancel = a.iter().find(|a| a["capability"] == "slow.cancel").unwrap();
-    let pause = fast(&mut r, &router, SLOW, "slow.cancel", cancel["args"].clone());
+    let pause = drive(&mut r, &router, &a, "slow.cancel");
     assert!(cap(&pause, "body.pause"));
     assert!(!cap(&pause, "slow.control"));
-    let p = pause
-        .iter()
-        .find(|a| a["capability"] == "body.pause")
-        .unwrap();
-    let cancelled = fast(
-        &mut r,
-        &router,
-        PLAN,
-        "body.paused",
-        json!({"lease":p["args"]["lease"],"pause_id":p["id"]}),
-    );
+    let p = action(&pause, "body.pause");
+    let failure = json!({"status":"failed","error":{"code":"conflict","message":"refused","retryable":false}});
+    let refused = receipt(&mut r, &router, &p, failure);
+    let failed = action(&refused, "slow.control");
+    assert_eq!(failed["args"]["kind"], "cancellation_failed");
+    assert!(!cap(&r.control(failed["args"].clone()), "slow.cancel"));
+    assert_eq!(r.state().active.unwrap().status, "needs_help");
+    assert!(!cap(&r.intent("query", "b", json!([])), "slow.cancel"));
+    let retry = r.intent("extend", "b", json!([]));
+    let retry = action(&retry, "slow.cancel");
+    assert_eq!(retry["args"]["mission"], "a");
+    assert_eq!(r.state().active.unwrap().id, "b");
+    let replacement = r.intent("replace", "c", tasks());
+    assert!(!cap(&replacement, "slow.cancel"));
+    assert!(!cap(&replacement, "slow.start"));
+    assert_eq!(r.state().retired.unwrap().id, "a");
+    assert_eq!(r.state().cancelling.as_deref(), Some("a"));
+    let pause = fast(&mut r, &router, SLOW, "slow.cancel", retry["args"].clone());
+    let cancelled = ack(&mut r, &router, &pause);
     let next = r.control(cancelled[0]["args"].clone());
     assert!(cap(&next, "slow.start"));
-    assert_eq!(
-        router
-            .load(&mut Context::new(&mut r.sim, 100, 1, 42))
-            .unwrap()
-            .mode,
-        routing::Mode::Idle
-    );
+    assert_eq!(action(&next, "slow.start")["args"]["mission"], "c");
+    assert!(r.state().cancelling.is_none());
+    let state = router
+        .load(&mut Context::new(&mut r.sim, 100, 1, 42))
+        .unwrap();
+    assert_eq!(state.mode, routing::Mode::Idle);
+}
+#[test]
+fn dispatched_nonentry_survives_pause_resume_but_duplicates_never_reject_inflight() {
+    for late in [false, true] {
+        let mut r = Rig::new();
+        let mut router = router();
+        let mut reflex = router.0.skills[0].clone();
+        reflex.trigger = "dodge".into();
+        reflex.priority = 1;
+        router.0.skills.push(reflex);
+        let step = start(&mut r, &router);
+        let trigger = json!({"intent":"dodge"});
+        let pause = fast(&mut r, &router, PLAN, "user.request", trigger);
+        let rejected = fast(&mut r, &router, SLOW, "slow.step", step.clone());
+        let rejected = action(&rejected, "slow.control")["args"].clone();
+        assert_eq!(
+            rejected,
+            json!({"kind":"not_entered","mission":"a","lease":step["lease"],"step":1,"retryable":true})
+        );
+        if !late {
+            r.control(rejected.clone());
+        }
+        r.control(action(&pause, "slow.control")["args"].clone());
+        let reflex = ack(&mut r, &router, &pause);
+        let result = json!({"status":"succeeded","result":{"state":{"placed":1}}});
+        let body = action(&reflex, "body.place");
+        let available = receipt(&mut r, &router, &body, result);
+        let resume = r.control(action(&available, "slow.control")["args"].clone());
+        let resumed = drive(&mut r, &router, &resume, "slow.resume");
+        let mut next = r.control(action(&resumed, "slow.control")["args"].clone());
+        if late {
+            next = r.control(rejected.clone());
+        }
+        let next = action(&next, "slow.step")["args"].clone();
+        let work = fast(&mut r, &router, SLOW, "slow.step", next.clone());
+        for uncertain in [false, true] {
+            if uncertain {
+                let trigger = json!({"intent":"dodge"});
+                let pause = fast(&mut r, &router, PLAN, "user.request", trigger);
+                r.control(action(&pause, "slow.control")["args"].clone());
+            }
+            let duplicate = fast(&mut r, &router, SLOW, "slow.step", next.clone());
+            assert!(!cap(&duplicate, "slow.control"));
+        }
+        r.control(rejected); // Old-lease nonentry cannot consume the resumed attempt.
+        assert_eq!(r.state().active.unwrap().tasks[0].state, TaskState::Running);
+        let result =
+            json!({"status":"succeeded","result":{"state":{"placed":4},"evidence":{"placed":3}}});
+        let body = action(&work, "body.place");
+        let verified = receipt(&mut r, &router, &body, result);
+        r.control(action(&verified, "slow.control")["args"].clone());
+        assert_eq!(r.state().active.unwrap().progress.done, 3);
+    }
+}
+#[test]
+fn missing_skill_and_no_repeat_are_terminal_nonentry_not_retry_loops() {
+    for missing in [false, true] {
+        let mut r = Rig::new();
+        let router = router();
+        let mut step = start(&mut r, &router);
+        if missing {
+            step["skill"] = json!("absent");
+        } else {
+            let mut s: Value = serde_json::from_slice(&r.sim.files[routing::STATE_PATH]).unwrap();
+            s["forbidden"] = json!([coglet_fast_loop::policy::hash(
+                &json!({"op":"body.place","args":{},"state":null})
+            )
+            .unwrap()]);
+            r.sim
+                .files
+                .insert(routing::STATE_PATH.into(), serde_json::to_vec(&s).unwrap());
+        }
+        let rejected = fast(&mut r, &router, SLOW, "slow.step", step);
+        let reply = action(&rejected, "slow.control")["args"].clone();
+        assert_eq!(reply["retryable"], false);
+        assert!(!cap(&r.control(reply.clone()), "slow.step"));
+        assert!(!cap(&r.control(reply), "slow.step"));
+        assert_eq!(r.state().active.unwrap().status, "needs_help");
+    }
 }

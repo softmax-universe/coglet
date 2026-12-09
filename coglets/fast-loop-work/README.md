@@ -5,7 +5,8 @@
 Required invariant: one active mission, atomic replacement of unfinished tasks,
 receipt-only progress, and Fast Loop-only body custody. Install protected
 `/code/slow-loop.json` with exact `coglet`, `fast` and `planner` identities and
-independent host grants. The exported wake consumes authenticated `slow.intent`
+independent host grants; install `mission-manifest.json` instead of the default
+ask manifest (same guest, opt-in routing, no LLM/body grants). The exported wake consumes authenticated `slow.intent`
 events from that planner and `slow.control` from Fast Loop. The planner translates
 Fast Loop's `slow.route` into a closed `UserIntent` (see `src/mission.rs`): explicit
 `extend | preempt_pause | replace | query`, unique request/mission IDs, target,
