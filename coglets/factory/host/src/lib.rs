@@ -7,6 +7,8 @@ mod adapter;
 mod contract_fake;
 mod dispatcher;
 mod http;
+#[cfg(feature = "patch-only")]
+pub mod patch_only;
 mod worker_control;
 mod worker_source;
 

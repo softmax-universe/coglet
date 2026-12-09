@@ -87,6 +87,19 @@ a bounded trusted-local library composition, not a hosted ticket endpoint,
 autonomous source generator, paid build worker, durable reconstruction of lost
 Operator authority, Mac/remote embedding or physical-output qualification.
 
+## FSF-3 patch-only engineering service
+
+The host's opt-in `patch-only` feature exposes `PatchOnly::handle`: authenticated
+`ticket.submit` engineering requests return `ticket.result` with a compiled,
+unsigned Candidate only after the existing Builder and native offline Gate pass.
+Protected source/profile/corpus pins cannot be selected by requests; no live body,
+manage client, signer, provider or dispatcher enters this service. Exact retries
+retain terminal results within its bounded session; durable restart custody stays
+with the embedding. This does not change the private guest/executive protocol,
+generate source, qualify installed R3, or run a fresh-world simulator: acceptance
+uses real WAMR recorded-input rehearsal, including isolated motor-action emission.
+Run `cargo test --locked --manifest-path coglets/factory/Cargo.toml --test fsf_patch_only`.
+
 ## Actual runtime tests
 
 From repository root, with the pinned toolchain and CMake installed:

@@ -18,7 +18,12 @@ sha2 = "0.10"
 coglet-llm = { path = "../../crates/coglet-llm" }
 coglet-mock = { path = "../../crates/coglet-mock" }
 coglet-db = { path = "../../crates/coglet-db" }
-coglet-factory-host = { path = "host" }
+coglet-factory-host = { path = "host", features = ["patch-only"] }
+coglet-gate = { path = "../../crates/coglet-gate" }
+coglet-proto = { path = "../../crates/coglet-proto" }
+coglet-runtime = { path = "../../crates/coglet-runtime", features = ["native-engine"] }
+hex = "0.4"
+wat = "=1.263.0"
 rusqlite = { version = "0.38", features = ["bundled"] }
 tempfile = "3"
 
