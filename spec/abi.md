@@ -98,7 +98,7 @@ match router wire methods: hub.inbox for inbox appends and manage.write for mana
 writes. Runtime terminal receipt materialization uses `runtime.receipt` (not a router
 RPC): actor=target coglet, ticket=null, path=/data/inbox.jsonl. It may only append
 terminal action messages. Journal origin is structural: this method is origin
-`runtime`; `runtime.heard` is also runtime-origin as defined below; other boundary
+`runtime`; `runtime.heard` and `runtime.work_clock` are also runtime-origin as defined below; other boundary
 changes are origin `hub` (including router-relayed provider
 replies); guest input-to-output writes and calls
 are origin `coglet`. Exporters MUST preserve or explicitly materialize that origin,
@@ -470,3 +470,21 @@ conformance timelines in conformance/abi use the harness send/expect/journal_has
 interface; their scripted step input contains files, batch and host calls, and
 expected output contains the full journal and hash. Real and mock adapters must
 execute those cases; fixture validation alone is not implementation conformance.
+
+## Request-bound Work clock replay projection (ADR-0046)
+
+The optional reserved `/data/runtime/work-clock.json` is runtime-authored,
+guest-read-only replay data, not live permission. `runtime.work_clock` appends
+one original request row per boundary (actor=target executor, ticket=null,
+audit_id=request ID). Exact before bytes and all prior entries are immutable;
+removal, replacement, renewal and guest/manage/WASI mutation, including path
+aliases, are forbidden. The closed canonical JSON object has only `requests`,
+a map of at most 128 lowercase request IDs to `{body,correlation,mapping}`.
+`body` is the exact nine-field ordinary intent request; `correlation` is its
+original common-action correlation; `mapping` is the separate bounded mapping
+specified by ADR-0046. The decoded file is at most 1 MiB. All entries target this
+executor. This boundary preserves the original deadline; it does not reset clocks,
+renew work, authorize native execution or restore observation tokens on reopen.
+Native admission/provider/final-writer custody is independent and must refuse
+without current trusted runtime/peer/mapping/Authority evidence. Legacy code-clock
+provisioning cannot fill a missing request in request-bound mode.

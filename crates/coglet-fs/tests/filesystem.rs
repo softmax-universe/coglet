@@ -10,6 +10,42 @@ fn seeded() -> Snapshot {
     .unwrap()
 }
 #[test]
+fn work_clock_projection_is_read_only_before_and_after_materialization() {
+    use coglet_fs::WORK_CLOCK;
+    let mut files = seeded()
+        .files()
+        .map(|(p, b)| (p.to_owned(), b.to_vec()))
+        .collect::<BTreeMap<_, _>>();
+    files.insert(WORK_CLOCK.into(), b"runtime projection".to_vec());
+    let projected = Snapshot::from_files(files).unwrap();
+    assert_eq!(projected.read(WORK_CLOCK).unwrap(), b"runtime projection");
+    for snapshot in [seeded(), projected] {
+        let hash = snapshot.tree_hash();
+        for path in [
+            WORK_CLOCK,
+            "/data/runtime",
+            "/data/runtime/work-clock.json/child",
+        ] {
+            deny_mutations(&snapshot, path, true);
+            assert_eq!(
+                snapshot.transaction().manage_write(path, b"bad"),
+                Err(Error::PermissionDenied)
+            );
+        }
+        assert_eq!(snapshot.tree_hash(), hash);
+        let mut tx = snapshot.transaction();
+        tx.write("/data/runtime/work-clock.json-other", b"ordinary")
+            .unwrap();
+    }
+    for alias in ["/data/runtime", "/data/runtime/work-clock.json/child"] {
+        assert!(matches!(
+            Snapshot::from_files(BTreeMap::from([(alias.into(), vec![])])),
+            Err(Error::PermissionDenied)
+        ));
+    }
+}
+
+#[test]
 fn cow_commit_and_abort_isolate_all_mounts() {
     let old = seeded();
     let hash = old.tree_hash();

@@ -103,6 +103,7 @@ pub(crate) fn reserved_collision(path: &str) -> bool {
     [
         "/data/inbox.jsonl",
         crate::heard::PATH,
+        coglet_types::work_clock::PROJECTION_PATH,
         "/logs/events.jsonl",
     ]
     .iter()
@@ -133,7 +134,10 @@ impl Snapshot {
             if reserved_collision(path)
                 && !matches!(
                     path.as_str(),
-                    "/data/inbox.jsonl" | "/data/runtime/heard.cbor" | "/logs/events.jsonl"
+                    "/data/inbox.jsonl"
+                        | "/data/runtime/heard.cbor"
+                        | "/logs/events.jsonl"
+                        | coglet_types::work_clock::PROJECTION_PATH
                 )
             {
                 return Err("file/directory collision with reserved host file".into());
@@ -267,6 +271,31 @@ impl Snapshot {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn work_clock_runtime_snapshot_reserves_exact_path_and_aliases() {
+        use coglet_types::work_clock::PROJECTION_PATH as CLOCK_PATH;
+        for present in [false, true] {
+            let files = if present {
+                BTreeMap::from([(CLOCK_PATH.into(), hex::encode(b"projection"))])
+            } else {
+                BTreeMap::new()
+            };
+            let mut snapshot = Snapshot::new(files).unwrap();
+            let hash = snapshot.tree_hash().unwrap();
+            for path in [
+                CLOCK_PATH,
+                "/data/runtime",
+                "/data/runtime/work-clock.json/child",
+            ] {
+                assert!(snapshot.guest_write(path, b"bad").is_err());
+            }
+            assert_eq!(snapshot.tree_hash().unwrap(), hash);
+        }
+        for alias in ["/data/runtime", "/data/runtime/work-clock.json/child"] {
+            assert!(Snapshot::new(BTreeMap::from([(alias.into(), String::new())])).is_err());
+        }
+    }
 
     #[test]
     fn chunked_hex_validation_matches_scalar_at_every_boundary_and_byte() {

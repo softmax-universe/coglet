@@ -13,6 +13,8 @@ use std::{collections::BTreeMap, sync::Arc};
 
 pub const INBOX: &str = "/data/inbox.jsonl";
 pub const HEARD: &str = "/data/runtime/heard.cbor";
+/// Runtime-authored replay projection, never guest/manage authority.
+pub const WORK_CLOCK: &str = "/data/runtime/work-clock.json";
 pub const EVENTS: &str = "/logs/events.jsonl";
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -78,7 +80,7 @@ pub fn validate_path(path: &str) -> Result<()> {
 fn guest_writable(path: &str, append: bool) -> Result<()> {
     validate_path(path)?;
     if path.starts_with("/code/")
-        || matches!(path, INBOX | HEARD | EVENTS)
+        || matches!(path, INBOX | HEARD | WORK_CLOCK | EVENTS)
         || reserved_alias(path)
         || (path.starts_with("/logs/") && !append)
     {
@@ -89,7 +91,7 @@ fn guest_writable(path: &str, append: bool) -> Result<()> {
 
 // Protect implicit reserved directories even before the first host write.
 fn reserved_alias(path: &str) -> bool {
-    [INBOX, HEARD, EVENTS].iter().any(|reserved| {
+    [INBOX, HEARD, WORK_CLOCK, EVENTS].iter().any(|reserved| {
         path != *reserved
             && (path
                 .strip_prefix(reserved)
@@ -297,7 +299,10 @@ impl Transaction {
     /// Boundary-only trusted debug replacement; never permits reserved paths.
     pub fn manage_write(&mut self, path: &str, bytes: &[u8]) -> Result<()> {
         validate_path(path)?;
-        if !path.starts_with("/data/") || matches!(path, INBOX | HEARD) {
+        if !path.starts_with("/data/")
+            || matches!(path, INBOX | HEARD | WORK_CLOCK)
+            || reserved_alias(path)
+        {
             return Err(Error::PermissionDenied);
         }
         self.view.put(path, bytes)

@@ -1,6 +1,9 @@
 use crate::{Result, Snapshot, validate};
 use serde_json::Value;
 use std::collections::BTreeSet;
+#[cfg(test)]
+#[path = "boundary_work_clock_tests.rs"]
+mod work_clock_tests;
 
 /// Parse exact canonical JSONL, then validate the embedded event as well as its
 /// container. Canonical reserialization also rejects duplicate JSON object keys.
@@ -79,6 +82,35 @@ pub(crate) fn apply_with_profile(
     }
     let method = change["method"].as_str().unwrap();
     match method {
+        "runtime.work_clock" if path == coglet_types::work_clock::PROJECTION_PATH => {
+            use coglet_types::work_clock::RequestClocks;
+            if &change["actor"] != coglet || !change["ticket"].is_null() {
+                return Err("runtime Work clock actor/ticket mismatch".into());
+            }
+            let old = before
+                .as_str()
+                .map(|s| {
+                    RequestClocks::decode(&crate::filesystem::decode_hex(s)?)
+                        .ok_or_else(|| "invalid previous Work projection".to_owned())
+                })
+                .transpose()?
+                .unwrap_or_default();
+            let encoded = change["after"]
+                .as_str()
+                .ok_or("Work projection cannot be removed")?;
+            if encoded.len() > coglet_types::work_clock::MAX_PROJECTION_BYTES * 2 {
+                return Err("Work projection exceeds byte budget".into());
+            }
+            let next = RequestClocks::decode(&crate::filesystem::decode_hex(encoded)?)
+                .ok_or("invalid Work projection")?;
+            if !next.extends(
+                &old,
+                change["audit_id"].as_str().unwrap(),
+                coglet.as_str().unwrap(),
+            ) {
+                return Err("Work projection must append one immutable request".into());
+            }
+        }
         "runtime.heard" if path == crate::heard::PATH => {
             if &change["actor"] != coglet || !change["ticket"].is_null() {
                 return Err("runtime heard actor/ticket mismatch".into());
@@ -111,7 +143,7 @@ pub(crate) fn apply_with_profile(
                 || crate::hash_upgrade::historical()
                 || crate::hash_upgrade::recovering_manage())
                 && path.starts_with("/data/")
-                && !matches!(path, "/data/inbox.jsonl" | "/data/runtime/heard.cbor") =>
+                && !crate::filesystem::reserved_collision(path) =>
         {
             if !change["actor"].as_str().unwrap().starts_with("hub:") {
                 return Err("manage.write requires authenticated hub actor".into());

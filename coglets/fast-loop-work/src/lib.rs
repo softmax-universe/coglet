@@ -10,7 +10,9 @@ use coglet_memory::index::{
 };
 use coglet_types::Value as Cbor;
 use coglet_types::work_clock::ExecutionDeadline;
-pub use coglet_types::work_clock::{CLOCK_PATH, ClockMapping};
+pub use coglet_types::work_clock::{
+    CLOCK_PATH, ClockMapping, PROJECTION_PATH, RequestClock, RequestClocks,
+};
 use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value, json};
 use std::{cell::RefCell, collections::BTreeMap};
@@ -67,6 +69,8 @@ struct Binding {
     // replay fence but never resume them by interpreting an origin timestamp.
     #[serde(default)]
     execution: Option<ExecutionDeadline>,
+    #[serde(default)]
+    projection: Option<RequestClock>,
 }
 #[derive(Default, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -78,6 +82,8 @@ struct State {
     pending: Option<Binding>,
     #[serde(default)]
     last_time: Option<u64>,
+    #[serde(default)]
+    projection_mode: bool,
 }
 #[derive(Default)]
 struct Ask {
@@ -205,6 +211,7 @@ fn assignment(e: &Event, c: &Config) -> Option<(Binding, String, String)> {
             deadline,
             correlation: e.correlation_id.clone(),
             execution: None,
+            projection: None,
         },
         kind.into(),
         body.into(),
@@ -434,22 +441,47 @@ pub fn wake<H: Host>(ctx: &mut Context<'_, H>, events: &[Event]) -> Result<(), H
         .last_time
         .is_some_and(|previous| ctx.logical_time < previous);
     state.last_time = Some(state.last_time.unwrap_or(0).max(ctx.logical_time));
-    let mut mapping = match ctx.read_file(CLOCK_PATH)? {
-        Some(raw) if raw.len() <= 4096 => serde_json::from_slice::<ClockMapping>(&raw)
-            .ok()
-            .filter(ClockMapping::valid),
-        Some(_) | None => None,
+    // Presence selects request-bound mode, even when malformed or empty. Never
+    // fall back to a legacy global calibration for a missing/rejected row.
+    let raw_projection = ctx.read_file(PROJECTION_PATH)?;
+    let switched = !state.projection_mode && raw_projection.is_some();
+    state.projection_mode |= raw_projection.is_some();
+    let projections = state.projection_mode.then(|| {
+        raw_projection
+            .as_deref()
+            .and_then(RequestClocks::decode)
+            .unwrap_or_default()
+    });
+    let mut mapping = if projections.is_some() {
+        None
+    } else {
+        match ctx.read_file(CLOCK_PATH)? {
+            Some(raw) if raw.len() <= 4096 => serde_json::from_slice::<ClockMapping>(&raw)
+                .ok()
+                .filter(ClockMapping::valid),
+            Some(_) | None => None,
+        }
     };
+    if let Some(p) = &state.pending
+        && let Some(bound) = &p.projection
+    {
+        mapping = projections
+            .as_ref()
+            .and_then(|t| t.requests.get(&p.request))
+            .filter(|current| *current == bound)
+            .map(|p| p.mapping.clone());
+    }
     let quarantine = rollback
         || state.pending.as_ref().is_some_and(|p| {
-            p.execution
-                .as_ref()
-                .is_none_or(|e| mapping.as_ref() != Some(&e.mapping))
+            (p.projection.is_none() && projections.is_some())
+                || p.execution
+                    .as_ref()
+                    .is_none_or(|e| mapping.as_ref() != Some(&e.mapping))
         });
     if quarantine {
         mapping = None;
     }
-    let mut dirty = quarantine;
+    let mut dirty = quarantine || switched;
     if quarantine
         || state.pending.as_ref().is_some_and(|p| {
             p.execution.as_ref().is_none_or(|execution| {
@@ -496,7 +528,22 @@ pub fn wake<H: Host>(ctx: &mut Context<'_, H>, events: &[Event]) -> Result<(), H
         dirty = true;
         // Never reinterpret an original delivery when a mapping is installed
         // or restored later. Mapping refusals consume the same replay fence.
-        p.execution = mapping
+        let selected = if quarantine {
+            None
+        } else if let Some(table) = &projections {
+            let body = json!({"request":p.request,"owner":p.owner,"executor":p.executor,
+                "turn":p.turn,"call":p.call,"epoch":p.epoch,"deadline":p.deadline,
+                "kind":kind,"text":body});
+            p.projection = table
+                .requests
+                .get(&p.request)
+                .filter(|entry| entry.body == body && entry.correlation == p.correlation)
+                .cloned();
+            p.projection.as_ref().map(|entry| entry.mapping.clone())
+        } else {
+            mapping.clone()
+        };
+        p.execution = selected
             .as_ref()
             .filter(|m| m.owner == c.owner && m.executor == c.executor && m.work_epoch == p.epoch)
             .and_then(|m| m.deadline(p.deadline, ctx.logical_time));
@@ -504,11 +551,11 @@ pub fn wake<H: Host>(ctx: &mut Context<'_, H>, events: &[Event]) -> Result<(), H
             continue;
         }
         if kind != "ask" {
-            handle_memory_work(ctx, &c, &p, mapping.as_ref(), &kind, &body)?;
+            handle_memory_work(ctx, &c, &p, selected.as_ref(), &kind, &body)?;
             continue;
         }
         if state.pending.is_some() {
-            complete(ctx, &p, mapping.as_ref(), Err("resource_exhausted"))?;
+            complete(ctx, &p, selected.as_ref(), Err("resource_exhausted"))?;
             continue;
         }
         let mut observation = event.clone();
@@ -516,7 +563,7 @@ pub fn wake<H: Host>(ctx: &mut Context<'_, H>, events: &[Event]) -> Result<(), H
         observation.payload = BTreeMap::from([("text".into(), Cbor::Text(body))]);
         fl.wake(ctx, &[observation])?;
         if fl.controller.attempt.borrow_mut().take() != Some(true) {
-            complete(ctx, &p, mapping.as_ref(), Err("unavailable"))?;
+            complete(ctx, &p, selected.as_ref(), Err("unavailable"))?;
         } else {
             ctx.timer(&p.request, p.execution.as_ref().unwrap().local_deadline)?;
             state.pending = Some(p);
