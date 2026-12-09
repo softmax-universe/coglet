@@ -229,7 +229,17 @@ impl Builder {
                 return Err(Error::Denied);
             }
         }
-        let r3 = profile.r3.as_ref().map(R3Config::load).transpose()?;
+        let r3 = profile
+            .r3
+            .as_ref()
+            .or_else(|| {
+                profile
+                    .compiled
+                    .as_ref()
+                    .and_then(|p| p.qualification.as_ref())
+            })
+            .map(R3Config::load)
+            .transpose()?;
         Ok(Self {
             target,
             profile,
@@ -877,11 +887,8 @@ impl Candidate {
         if let Some(artifact) = store.retained_build(request, &intent)? {
             return Ok(artifact);
         }
-        // Compiled preparation proves byte custody, not qualified publication.
-        // Until a qualified compiled policy and exact-output gate are composed,
-        // refuse every fresh publication, including installed/reserved paths.
-        // Historical receipt retrieval above grants no new signing authority.
-        if self.profile.compiled.is_some() {
+        // Preparation alone is never publication permission.
+        if self.profile.compiled.is_some() && self.r3.is_none() {
             return Err(Error::Denied);
         }
         self.delegation(provision, key, clock())?;
@@ -935,7 +942,7 @@ impl Candidate {
             )
             .map_err(patch_error)?;
         self.delegation(provision, key, clock())?;
-        let blobs: Vec<Vec<u8>> = if self.profile.compiled.is_some() {
+        let mut blobs: Vec<Vec<u8>> = if self.profile.compiled.is_some() {
             self.source_files
                 .values()
                 .filter(|b| !b.is_empty())
@@ -959,6 +966,12 @@ impl Candidate {
                 ],
             }
         };
+        if self.profile.compiled.is_some() {
+            if let Some(r3) = &self.r3 {
+                blobs.extend(r3.blobs.values().cloned());
+                blobs.push(serde_json::to_vec(&r3.manifest)?);
+            }
+        }
         store.retain_build(request, &intent, &blobs, |tx| {
             // Query the exact current binding in the SAME Store transaction.
             // Do not acquire Authority's mutex while holding the SQL writer lock.
@@ -1002,6 +1015,13 @@ impl Candidate {
             } else {
                 json!({"source":hex::encode(&self.source),"source_files":hexed(&self.source_files),"manifest":hex::encode(&self.manifest),"recipe":hex::encode(&recipe),"policy":hex::encode(POLICY),"transform":hex::encode(include_bytes!("build.rs")),"original":hex::encode(&self.original),"rewritten":hex::encode(&self.wasm),"delegation":provision,"profile":self.profile,"target":self.target,"request":self.request})
             };
+            if self.profile.compiled.is_some() {
+                if let Some(r3) = &self.r3 {
+                    reproduction["evidence"] = r3.manifest.clone();
+                    reproduction["evidence_manifest_sha256"] = json!(hash(&serde_json::to_vec(&r3.manifest)?));
+                    reproduction["admission"] = admission;
+                }
+            }
             if let Some(staged) = staged {
                 reproduction["staged"] = serde_json::to_value(staged)?;
                 #[cfg(feature = "optimizer-operator")]

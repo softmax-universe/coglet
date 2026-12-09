@@ -18,9 +18,6 @@ import re
 ROOT = Path(__file__).resolve().parents[3]
 sys.path.insert(0, str(ROOT / "conformance"))
 from wire import encode  # release-pinned deterministic CBOR profile
-sys.path.insert(0, str(Path(__file__).resolve().parent))
-from compiled_source import snapshot, capture, captured_snapshot
-import compiled_inputs
 
 COGLET = "coglet:" + "a" * 64
 SURFACE = "surface:" + "b" * 64
@@ -31,8 +28,8 @@ def digest(raw):
     return hashlib.sha256(raw).hexdigest()
 
 
-def run(command, *, cwd=ROOT, **kwargs):
-    subprocess.run(command, cwd=cwd, check=True, **kwargs)
+def run(command, **kwargs):
+    subprocess.run(command, cwd=ROOT, check=True, **kwargs)
 
 
 WORK_GRANTS = frozenset({"intent.request", "intent.cancel", "intent.report"})
@@ -148,7 +145,7 @@ def prepare_face_work(path, *, coglet, surface, grants):
 
 
 def install(output, wal, trap=False, realtime_route=None, *, work_config=None, work_grants=(), coglet=None, surface=None,
-            browser_config=None, browser_grants=(), managed_preparation=False):
+            browser_config=None, browser_grants=()):
     if realtime_route not in (None, "openai_realtime", "gemini_live"):
         raise ValueError("unsupported realtime route")
     if trap and realtime_route:
@@ -167,8 +164,6 @@ def install(output, wal, trap=False, realtime_route=None, *, work_config=None, w
         work = prepare_face_work(work_config, coglet=coglet, surface=surface, grants=work_grants)
     elif not browser and (work_grants or coglet is not None or surface is not None):
         raise ValueError("work grants and identities require --work-config")
-    if managed_preparation and not (work or browser):
-        raise ValueError("managed preparation requires an explicit Face or browser-work mapping")
     installed_coglet, installed_surface = (coglet, surface) if work or browser else (COGLET, SURFACE)
     output = Path(output).resolve()
     wal = Path(wal)
@@ -183,31 +178,19 @@ def install(output, wal, trap=False, realtime_route=None, *, work_config=None, w
     manifest = ROOT / ("coglets/speech-echo/Cargo.toml" if trap else "coglets/face/Cargo.toml")
     if browser:
         manifest = ROOT / "coglets/browser-work/Cargo.toml"
-    source_tree = None
-    build_root = ROOT
-    if managed_preparation:
-        build_root = output / "source"
-        source_tree = capture(ROOT, build_root)
-        manifest = build_root / manifest.relative_to(ROOT)
     command = ["cargo", "rustc", "--manifest-path", str(manifest), "--target", "wasm32-wasip1",
                "--release", "--lib", "--locked"]
     if trap:
         command += ["--features", "trap-injection"]
     command += ["--", "-C", "link-arg=--max-memory=16777216"]
     env = dict(os.environ, CARGO_TARGET_DIR=str(target))
-    run(command, cwd=build_root, env=env)
+    run(command, env=env)
     artifact = "coglet_browser_work.wasm" if browser else ("coglet_speech_echo.wasm" if trap else "coglet_face.wasm")
     raw = (target / "wasm32-wasip1/release" / artifact).read_bytes()
     guest = output / "step.wasm"
     guest.write_bytes(raw)
     qualify_bin = os.environ.get("COGLET_QUALIFY_APPLE_GUEST")
-    transform = None
-    if managed_preparation:
-        executable, transform = compiled_inputs.qualifier(output, target, ROOT, env, run)
-        run([str(executable), str(guest)])
-        if executable.read_bytes() != transform:
-            raise ValueError("managed qualifier changed during execution")
-    elif qualify_bin:
+    if qualify_bin:
         run([qualify_bin, str(guest)])
     else:
         run(["cargo", "run", "--quiet", "--locked", "-p", "coglet-runtime", "--features", "native-engine", "--example", "qualify_apple_guest", "--", str(guest)], env=env)
@@ -225,18 +208,6 @@ def install(output, wal, trap=False, realtime_route=None, *, work_config=None, w
         "policy_sha256": digest((ROOT / "docs/adr/0003-determinism-rules.md").read_bytes()),
         "transform_sha256": digest((ROOT / "spikes/cross-engine-hash/host-wasmtime/src/nancanon.rs").read_bytes()),
     }
-    if managed_preparation:
-        if snapshot(ROOT) != source_tree or captured_snapshot(build_root) != source_tree:
-            raise ValueError("source changed during managed compilation")
-        recipe = compiled_inputs.recipe(command, build_root, manifest)
-        policy = (build_root / "docs/adr/0003-determinism-rules.md").read_bytes()
-        provenance.update(recipe_sha256=digest(recipe), policy_sha256=digest(policy),
-                          transform_sha256=digest(transform))
-        provenance = {k: provenance[k] for k in ("original_sha256", "rewritten_sha256", "recipe_sha256", "policy_sha256", "transform_sha256")} | {"version": "2.0", "source_tree": source_tree}
-        # Retention is not policy qualification. The canonical signer must also
-        # verify qualified gate evidence bound to this exact rewritten digest.
-        compiled_inputs.finish(output / "evidence", {"recipe": recipe, "policy": policy,
-            "transform": transform, "original": raw, "rewritten": wasm})
     budgets = {"compute": 100_000_000, "compute_mode": COMPUTE_MODE, "memory_pages": 256,
                "wall_time_us": 5_000_000, "max_events": 16, "host_bytes": 1_000_000}
     manifest_value = {"version": "1.0", "id": installed_coglet, "subscriptions": ["speech.end"],
@@ -282,29 +253,6 @@ def install(output, wal, trap=False, realtime_route=None, *, work_config=None, w
         path = output / name
         path.write_text(json.dumps(value, indent=2) + "\n", encoding="utf-8")
         path.chmod(0o600)
-    if managed_preparation:
-        # Canonical router Recipe.source_root consumes a plain immutable /code
-        # preparation. No local device key or authority database is required.
-        code = output / "code"
-        code.mkdir(mode=0o700)
-        files = {path.removeprefix("/code/"): bytes.fromhex(raw)
-                 for path, raw in setup["initial_files"].items()}
-        files["manifest.json"] = json.dumps(manifest_value, separators=(",", ":")).encode()
-        for name, raw in files.items():
-            path = code / name
-            path.parent.mkdir(parents=True, exist_ok=True, mode=0o700)
-            with path.open("xb") as file:
-                file.write(raw)
-                file.flush()
-                os.fsync(file.fileno())
-            path.chmod(0o600)
-        for directory in sorted([p for p in code.rglob("*") if p.is_dir()] + [code],
-                                key=lambda p: len(p.parts), reverse=True):
-            fd = os.open(directory, os.O_RDONLY)
-            try:
-                os.fsync(fd)
-            finally:
-                os.close(fd)
     surface = output / "surface"
     surface.mkdir(mode=0o700)
     ledger = surface / "ledger.cbor"
@@ -338,11 +286,10 @@ def main():
     parser.add_argument("--surface-id", help="Exact authenticated speech surface (required with --work-config)")
     parser.add_argument("--browser-config", type=Path, help="Explicit independent browser-work consumer config; no execution activation")
     parser.add_argument("--browser-grant", action="append", default=[], choices=sorted(BROWSER_GRANTS))
-    parser.add_argument("--managed-preparation", action="store_true", help="Emit actual version-2 build provenance for signed managed installation; grants nothing")
     args = parser.parse_args()
     install(args.output_dir, args.wal, args.trap_injection, args.realtime_route,
             work_config=args.work_config, work_grants=args.work_grant, coglet=args.coglet_id, surface=args.surface_id,
-            browser_config=args.browser_config, browser_grants=args.browser_grant, managed_preparation=args.managed_preparation)
+            browser_config=args.browser_config, browser_grants=args.browser_grant)
 
 
 if __name__ == "__main__":

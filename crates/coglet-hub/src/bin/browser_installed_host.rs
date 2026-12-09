@@ -7,7 +7,6 @@ fn main() {
         );
         return;
     }
-
     #[cfg(unix)]
     if args.len() == 2 && args[0] == "--config" {
         // Bounded process custody as well as the library's installed deadline:

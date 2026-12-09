@@ -1,6 +1,6 @@
 //! Byte-custody validation of a previously compiled /code tree.
-//! Review pins and structural admission are not qualified publication evidence;
-//! Candidate::publish refuses fresh compiled signatures. No device key, local
+//! Review pins alone never authorize signatures. Authenticated R3 tools and
+//! their exact-output native gate qualify publication. No device key, local
 //! device session, enrollment, grant or consent is created.
 use super::*;
 
@@ -26,6 +26,8 @@ pub(super) struct Pins {
     pub code_tree: String,
     pub provenance_sha256: String,
     pub inputs: Inputs,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub qualification: Option<R3Config>,
 }
 /// Protected reproduction custody, never publication permission or gate evidence.
 #[derive(Clone, Debug, Serialize, Deserialize)]
@@ -70,6 +72,11 @@ impl Inputs {
     }
 }
 impl Profile {
+    /// Protected CI/tool/key custody; never part of an operator request.
+    pub fn with_compiled_qualification(mut self, config: R3Config) -> Result<Self> {
+        self.compiled.as_mut().ok_or(Error::Denied)?.qualification = Some(config);
+        Ok(self)
+    }
     /// Exact immutable preparation, not a source build or qualification claim.
     /// source_tree is the original source identity carried by provenance 2.0;
     /// code_tree separately pins ALL bytes being installed, including configs.
@@ -87,6 +94,7 @@ impl Profile {
             code_tree,
             provenance_sha256,
             inputs,
+            qualification: None,
         });
         p
     }
@@ -97,7 +105,7 @@ impl Builder {
         request: &BuildRequest,
         pins: &Pins,
     ) -> Result<Candidate> {
-        if self.r3.is_some() || request.source_tree != self.profile.source_sha256 {
+        if request.source_tree != self.profile.source_sha256 {
             return Err(Error::Denied);
         }
         let files = source::read_compiled(&self.target.source_root)?;
@@ -131,6 +139,29 @@ impl Builder {
                 .ok_or(Error::Invalid)?,
         )?;
         let retained_inputs = pins.inputs.load(&provenance, &wasm)?;
+        let mut original = Vec::new();
+        let r3 = if let Some(qualified) = &self.r3 {
+            // load() checked every provenance pin against retained bytes. The
+            // policy/tool must additionally be the authenticated qualified ones.
+            if retained_inputs[2] != coglet_transform::profile_bytes()
+                || !qualified.matches_transform(&retained_inputs[5])
+            {
+                return Err(Error::Denied);
+            }
+            original = retained_inputs[1].clone();
+            if qualified.rewrite_mode(&original, true)? != wasm {
+                return Err(Error::Denied);
+            }
+            Some(qualified.evidence_mode(
+                record,
+                &original,
+                &wasm,
+                retained_inputs[3].clone(),
+                true,
+            )?)
+        } else {
+            None
+        };
         // Unlike integer-WAT, preserve original compiled provenance/configs
         // byte-for-byte. Router recipes must not relabel a Rust build as WAT.
         Ok(Candidate {
@@ -142,10 +173,10 @@ impl Builder {
             source_files: files,
             retained_inputs,
             manifest,
-            original: Vec::new(),
+            original,
             wasm,
             provenance,
-            r3: None,
+            r3,
             #[cfg(feature = "optimizer-operator")]
             installed_r3: None,
         })

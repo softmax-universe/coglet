@@ -7,10 +7,17 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         std::io::stdout().write_all(coglet_transform::transform_source_bytes())?;
         return Ok(());
     }
-    if !args.is_empty() {
-        return Err("usage: coglet-transform [--source] <original.wasm >output.wasm".into());
+    let compiled = args == ["--compiled"];
+    if !args.is_empty() && !compiled {
+        return Err(
+            "usage: coglet-transform [--source | --compiled] <original.wasm >output.wasm".into(),
+        );
     }
-    let pins = coglet_transform::Pins::default();
+    let mut pins = coglet_transform::Pins::default();
+    if compiled {
+        pins.max_bytes = 8 * 1024 * 1024;
+        pins.max_ops = 1_000_000;
+    }
     let mut original = Vec::new();
     std::io::stdin()
         .take(pins.max_bytes as u64 + 1)
