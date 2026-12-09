@@ -444,6 +444,9 @@ impl crate::RuntimeService {
         self.native.is_some() && self.managed_running()
     }
     pub fn enable_native(&mut self, mut config: NativeSchedule) -> Result<()> {
+        if self.state.runtime.manifest["version"] == "1.1" {
+            return Err("database targets require DatabaseStep execution".into());
+        }
         self.guard_gateway_trace(&json!(config.trace_id))?;
         Self::validate_gateway_origin(
             &self.state,

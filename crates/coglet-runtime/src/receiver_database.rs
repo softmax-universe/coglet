@@ -257,17 +257,25 @@ impl DeviceHandler {
             Some(id),
             self.clock_fn(),
             |_, recheck| {
-                let gate = || {
-                    recheck()?;
-                    self.require_kill_clear()
-                };
-                gate()?;
-                self.admit_target_manifest(coglet, setup)?;
                 let mut locked = service.lock().map_err(|_| "unavailable")?;
                 if locked.code_pending() {
                     return Ok(());
                 }
-                locked.managed_verify_code(setup)?;
+                let gate = || {
+                    recheck()?;
+                    self.require_kill_clear()
+                };
+                let preflight = gate().and_then(|()| {
+                    locked.managed_verify_code(setup)?;
+                    self.admit_target_manifest(coglet, setup)
+                });
+                if let Err(error) = preflight {
+                    if locked.has_unresolved_attempt() {
+                        return Err(error);
+                    }
+                    locked.receiver_apply(id, &|| Err(error.clone()))?;
+                    return Ok(());
+                }
                 self.inner.databases[coglet].run(
                     &mut locked,
                     id,
@@ -279,19 +287,12 @@ impl DeviceHandler {
             },
         );
         match outcome {
-            Err(error) => {
+            Err(error) if error == "permission_denied" => {
                 let mut locked = service.lock().map_err(|_| "unavailable")?;
                 if locked.has_unresolved_attempt() {
                     return Err(error);
                 }
-                // Match ordinary receiver preflight semantics for every known
-                // unentered refusal, not only permission_denied. The existing
-                // retirement path also refuses detached/unknown custody.
-                if error == "permission_denied" {
-                    locked.receiver_database_denied(id)
-                } else {
-                    locked.receiver_database_retire(id, true)
-                }
+                locked.receiver_database_denied(id)
             }
             other => other,
         }

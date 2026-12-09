@@ -564,9 +564,11 @@ impl DeviceHandler {
                 let service = handler.open_service(&target, &root)?;
                 let locked = service.lock().map_err(|_| "unavailable")?;
                 Ok(!locked.code_pending()
-                    && locked
+                    && (locked
                         .receiver_pending()
-                        .is_some_and(|r| r["method"] == "manage.step"))
+                        .is_some_and(|r| r["method"] == "manage.step")
+                        || (handler.inner.databases.contains_key(&target)
+                            && locked.receiver_database_pending().is_some())))
             })
             .await
             .map_err(|_| "unavailable")??;

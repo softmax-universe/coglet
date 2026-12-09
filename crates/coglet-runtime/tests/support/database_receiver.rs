@@ -193,6 +193,7 @@ async fn scenario(ticketed: bool, held: bool) {
     }
     let dbroot = env.root.join("database");
     std::fs::create_dir(&dbroot).unwrap();
+    let dbroot = std::fs::canonicalize(dbroot).unwrap();
     let db = Database::open(&dbroot, &env.coglet).unwrap();
     let observer = rusqlite::Connection::open(db.path()).unwrap();
     observer.execute_batch("CREATE TABLE objects(id TEXT PRIMARY KEY NOT NULL,value TEXT NOT NULL); PRAGMA user_version=1;").unwrap();
@@ -225,6 +226,37 @@ async fn scenario(ticketed: bool, held: bool) {
     let delegation = env.delegation();
     let installed = env.install(&bundle.initial, &delegation).await;
     applied(&installed);
+    assert_eq!(
+        env.handler
+            .as_ref()
+            .unwrap()
+            .share_service(&env.coglet)
+            .unwrap()
+            .lock()
+            .unwrap()
+            .enable_native(coglet_runtime::NativeSchedule {
+                trace_id: "5".repeat(32),
+                seed: 1,
+                runtime_bytes: 8_388_608,
+                stack_bytes: 65_536
+            })
+            .unwrap_err(),
+        "database targets require DatabaseStep execution"
+    );
+    let start = env.simple("hub.start").await;
+    assert_eq!(start["error"]["code"], "permission_denied", "{start}");
+    if held {
+        // Keep the same approved executable but change the authenticated code
+        // tree. Recovery must use this revision, not root initial_setup.
+        let patched = env.bundle_code(
+            2,
+            Some(&bundle.tip),
+            &[("note.txt", b"patched")],
+            &code(),
+            &manifest,
+        );
+        applied(&env.push(&patched).await);
+    }
     let paused = env.simple("manage.pause").await;
     assert!(
         matches!(
@@ -346,7 +378,11 @@ async fn run_and_check(
             b"{\"latched\":false}",
         )
         .unwrap();
-        let db = Database::open_existing(&env.root.join("database"), &env.coglet).unwrap();
+        let db = Database::open_existing(
+            &std::fs::canonicalize(env.root.join("database")).unwrap(),
+            &env.coglet,
+        )
+        .unwrap();
         open_receiver(env, db, manifest).await;
         env.handler
             .as_ref()
@@ -425,7 +461,11 @@ async fn run_and_check(
         "real DB completion must retain private custody: {op}"
     );
     drop(store);
-    let db = Database::open_existing(&env.root.join("database"), &env.coglet).unwrap();
+    let db = Database::open_existing(
+        &std::fs::canonicalize(env.root.join("database")).unwrap(),
+        &env.coglet,
+    )
+    .unwrap();
     open_receiver(env, db, manifest).await;
     let again = env.call(receipt).await;
     assert_eq!(again, retained);
@@ -440,8 +480,9 @@ async fn run_and_check(
 #[test]
 fn database_receiver_rejects_mismatched_approved_pins() {
     let root = tempfile::tempdir().unwrap();
+    let canonical = std::fs::canonicalize(root.path()).unwrap();
     let owner = format!("coglet:{}", "a".repeat(64));
-    let db = Database::open(root.path(), &owner).unwrap();
+    let db = Database::open(&canonical, &owner).unwrap();
     let observer = rusqlite::Connection::open(db.path()).unwrap();
     observer.execute_batch("CREATE TABLE objects(id TEXT PRIMARY KEY NOT NULL,value TEXT NOT NULL); PRAGMA user_version=1;").unwrap();
     let cat = catalog();
@@ -460,7 +501,7 @@ fn database_receiver_rejects_mismatched_approved_pins() {
             "owner" => m["id"] = json!(format!("coglet:{}", "b".repeat(64))),
             _ => unreachable!(),
         }
-        let db = Database::open_existing(root.path(), &owner).unwrap();
+        let db = Database::open_existing(&canonical, &owner).unwrap();
         assert!(
             ReceiverDatabase::new(
                 coglet_engine_wamr::Wamr::interpreter().allow_db(),

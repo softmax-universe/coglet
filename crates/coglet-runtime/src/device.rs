@@ -1341,6 +1341,9 @@ impl DeviceHandler {
         proof: &Value,
         gate: Gate<'_>,
     ) -> Result<Value> {
+        if setup["manifest"]["version"] == "1.1" {
+            return Err("permission_denied".into());
+        }
         self.admit_target_manifest(coglet, setup)?;
         self.require_kill_clear()?;
         let service = self.open_service(coglet, setup)?;
@@ -1516,6 +1519,10 @@ impl DeviceHandler {
     }
 
     fn enable_native(&self, coglet: &str, service: &mut RuntimeService) -> Result<()> {
+        #[cfg(feature = "native-engine")]
+        if self.inner.databases.contains_key(coglet) {
+            return Err("database targets require DatabaseStep execution".into());
+        }
         let schedule = self
             .pin(coglet)?
             .native_schedule
