@@ -129,14 +129,14 @@ final class AuthenticatedListener {
     }
 }
 
-func keychainToken(service: String, account: String) throws -> String {
+func keychainToken(service: String, account: String, startup: MCPStartupDiagnostics) throws -> String {
     let query: [String: Any] = [kSecClass as String: kSecClassGenericPassword, kSecAttrService as String: service,
         kSecAttrAccount as String: account, kSecReturnData as String: true, kSecMatchLimit as String: kSecMatchLimitOne,
         kSecUseAuthenticationUI as String: kSecUseAuthenticationUIFail]
     var result: CFTypeRef?
     let status = SecItemCopyMatching(query as CFDictionary, &result)
     if status != errSecSuccess {
-        MCPStartupDiagnostics(stage: .nodeCredential).emit(.keychainRefused, status: status)
+        startup.emit(.keychainRefused, status: status)
     }
     guard status == errSecSuccess,
           let data = result as? Data, let token = String(data: data, encoding: .utf8), !token.isEmpty else { throw MCPFailure("unavailable", "lease authentication unavailable") }
@@ -210,7 +210,7 @@ func run() throws {
         }, load: {
             guard let approved = authorizedDeployment else { throw MCPFailure("permission_denied") }
             startup.enter(.nodeCredential)
-            return try keychainToken(service: approved.keychainService, account: approved.keychainAccount)
+            return try keychainToken(service: approved.keychainService, account: approved.keychainAccount, startup: startup)
         })
         scrubber.register([nodeCredential!])
     } else { nodeCredential = nil }

@@ -33,6 +33,16 @@ final class MCPStartupDiagnosticsTests: XCTestCase {
         }
     }
 
+    func testCredentialRefusalRetainsOriginalStartupOrigin() {
+        var trace = MCPStartupDiagnostics(nowNS: 1_000_000)
+        trace.enter(.deploymentAuthorization)
+        trace.enter(.nodeCredential)
+        // Credential loading receives this trace, not a fresh post-read clock.
+        let credentialTrace = trace
+        XCTAssertEqual(credentialTrace.record(.keychainRefused, status: -25308, nowNS: 6_002_000_000),
+            "mcp-startup stage=node-credential event=keychain-refused elapsed_ms=6001 osstatus=-25308")
+    }
+
     func testClockRollbackSaturatesInsteadOfUnderflowing() {
         let trace = MCPStartupDiagnostics(nowNS: UInt64.max)
         XCTAssertEqual(trace.record(.failed, nowNS: 0), "mcp-startup stage=review event=failed elapsed_ms=0")
