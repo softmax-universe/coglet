@@ -174,7 +174,8 @@ final class RuntimeInstalledBrowserProcess {
             guard !overflow else { throw HostFailure("Original browser lifetime overflow") }
             deadline = end
             let mapping = mapping
-            mailbox = BrowserSurfaceMailbox(clock: { (try? mapping.runtime(at: runtimeContinuousMicros())) ?? UInt64.max })
+            mailbox = BrowserSurfaceMailbox(originalOwnerFence: { [child] in child.terminate(grace: 0) },
+                clock: { (try? mapping.runtime(at: runtimeContinuousMicros())) ?? UInt64.max })
         } catch {
             // No partially acquired process can outlive an initializer failure.
             child.terminate(grace: 0); Darwin.close(output); Darwin.close(surface); throw error
