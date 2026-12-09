@@ -100,6 +100,23 @@ pub(super) fn audit(env: &Env, request: &Value, patch: &PatchFixture, terminal: 
     found
 }
 
+/// Join the old handler's clock owner, including an already-upgraded detached
+/// recovery worker. Preinstall has no coordinator/WAL for retire_handler to join.
+/// Keep the SQL completion fault armed until this returns so that old recovery
+/// cannot consume the queued original before the new handler observes it.
+pub(super) async fn retire_before_patch_recovery(env: &mut Env) {
+    let old_reads = Arc::downgrade(&env.reads);
+    env.retire_handler().await;
+    env.reads = Arc::new(AtomicU64::new(0));
+    tokio::time::timeout(Duration::from_secs(5), async {
+        while old_reads.strong_count() != 0 {
+            tokio::task::yield_now().await;
+        }
+    })
+    .await
+    .expect("old patch recovery releases its clock owner");
+}
+
 /// Call only after retiring the prior handler. A per-handler counter prevents
 /// an old recovery task's final clock sample from satisfying the new attempt.
 pub(super) async fn reopen_after_patch_attempt(env: &mut Env) {

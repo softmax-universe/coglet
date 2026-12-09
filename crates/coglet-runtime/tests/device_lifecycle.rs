@@ -3139,6 +3139,47 @@ async fn wait_applied(env: &mut Env, id: &str) -> Value {
 
 #[cfg(target_os = "linux")]
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn patch_recovery_retirement_waits_for_detached_clock_owner() {
+    timed!(async {
+        let mut env = Env::new(0x73, Options::receipts()).await.unwrap();
+        let old_reads = Arc::downgrade(&env.reads);
+        // Model the exact ownership retained by resume_manage_patches after
+        // upgrading its Weak<Inner> and moving it into a blocking worker.
+        let old_handler = env.handler.as_ref().unwrap().clone();
+        let (release, held) = std::sync::mpsc::channel();
+        let worker = tokio::task::spawn_blocking(move || {
+            held.recv().unwrap();
+            drop(old_handler);
+        });
+        let mut retirement = Box::pin(patch_receipt_custody::retire_before_patch_recovery(
+            &mut env,
+        ));
+        tokio::time::timeout(
+            Duration::from_secs(5),
+            std::future::poll_fn(|cx| {
+                let result = std::future::Future::poll(retirement.as_mut(), cx);
+                assert!(result.is_pending(), "detached owner was not retired");
+                // The fixture reference is gone; only the old clock closure owns
+                // this counter. Retirement must still be pending at that boundary.
+                if old_reads.strong_count() == 1 {
+                    std::task::Poll::Ready(())
+                } else {
+                    std::task::Poll::Pending
+                }
+            }),
+        )
+        .await
+        .unwrap();
+        release.send(()).unwrap();
+        worker.await.unwrap();
+        retirement.await;
+        assert_eq!(old_reads.strong_count(), 0);
+        assert_eq!(env.reads.load(Ordering::SeqCst), 0);
+    });
+}
+
+#[cfg(target_os = "linux")]
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
 async fn hub_receipt_preinstall_rechecks_authority_after_queued_admission() {
     timed!(async {
         // Expired signed delegation, revoked delegation, and a new signed
@@ -3160,7 +3201,7 @@ async fn hub_receipt_preinstall_rechecks_authority_after_queued_admission() {
             // A real failed completion transaction rolls back ALL publication.
             // Retire that owner before changing authority, then exercise the
             // production startup drain against the original admitted request.
-            env.retire_handler().await;
+            custody::retire_before_patch_recovery(&mut env).await;
             let authority = Authority::open(env.root.join("authority.sqlite")).unwrap();
             let renewed = Env::delegation_for(
                 &env.coglet_key,
@@ -3186,9 +3227,8 @@ async fn hub_receipt_preinstall_rechecks_authority_after_queued_admission() {
                     )
                     .unwrap(),
             }
-            // Keep publication faulted until authority is invalid: retiring
-            // an uninstalled handler does not join an already-upgraded weak
-            // background owner. No old pass can apply in this transition.
+            // The old recovery owner is gone and authority is now invalid.
+            // Only the new handler can consume the queued original.
             custody::release_completion(&env);
             custody::reopen_after_patch_attempt(&mut env).await;
             let terminal = custody::wait_terminal_sql(&env, &id).await;
