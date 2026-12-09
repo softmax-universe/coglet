@@ -62,6 +62,21 @@ impl Host for Memory {
     fn read_file(&mut self, p: &str) -> Result<Option<Vec<u8>>, HostError> {
         Ok(self.files.get(p).cloned())
     }
+    fn read_file_range(
+        &mut self,
+        p: &str,
+        offset: u64,
+        limit: usize,
+    ) -> Result<Option<Vec<u8>>, HostError> {
+        Ok(self.files.get(p).map(|bytes| {
+            bytes
+                .iter()
+                .skip(offset as usize)
+                .take(limit)
+                .copied()
+                .collect()
+        }))
+    }
     fn write_file(&mut self, p: &str, bytes: &[u8]) -> Result<(), HostError> {
         self.files.insert(p.into(), bytes.into());
         Ok(())
@@ -93,6 +108,16 @@ impl Rig {
         self.host = overlay;
         Ok(out)
     }
+    fn surprise(&mut self, reason: impl serde::Serialize, key: &str) -> Vec<Action> {
+        self.send(WORLD, "world.surprise", json!({"reason":reason,"key":key}))
+    }
+    fn resume(&mut self, lease: u64) -> Vec<Action> {
+        self.send(
+            SLOW,
+            "slow.resume",
+            json!({"lease":lease,"mission":"build","verified_step":1}),
+        )
+    }
     fn state(&self) -> State {
         serde_json::from_slice(&self.host.files[STATE_PATH]).unwrap()
     }
@@ -100,12 +125,15 @@ impl Rig {
         self.send(SLOW, "slow.start", json!({"mission":"build"}));
         self.state().lease
     }
-    fn work(&mut self, lease: u64, step: u64) -> Action {
-        let a = self.send(
+    fn submit(&mut self, lease: u64, step: u64, skill: &str) -> Vec<Action> {
+        self.send(
             SLOW,
             "slow.step",
-            json!({"lease":lease,"mission":"build","step":step,"skill":"advance"}),
-        );
+            json!({"lease":lease,"mission":"build","step":step,"skill":skill}),
+        )
+    }
+    fn work(&mut self, lease: u64, step: u64) -> Action {
+        let a = self.submit(lease, step, "advance");
         assert_eq!(a.len(), 1);
         assert_eq!(a[0].capability, "body.advance");
         a[0].clone()
@@ -154,27 +182,17 @@ fn arg<'a>(a: &'a Action, key: &str) -> &'a str {
 
 #[test]
 fn installed_reflexes_and_skills_route_without_llm_from_public_entry() {
-    for (source, kind, p, cap) in [
-        (USER, "user.request", json!({"intent":"stop"}), "body.stop"),
-        (
-            USER,
-            "user.request",
-            json!({"intent":"come here"}),
-            "body.come",
-        ),
-        (
-            USER,
-            "user.request",
-            json!({"intent":"advance"}),
-            "body.advance",
-        ),
-        (
-            WORLD,
-            "world.observation",
-            json!({"reflex":"hazard"}),
-            "body.avoid",
-        ),
+    for (trigger, cap, world) in [
+        ("stop", "body.stop", false),
+        ("come here", "body.come", false),
+        ("advance", "body.advance", false),
+        ("hazard", "body.avoid", true),
     ] {
+        let (source, kind, p) = if world {
+            (WORLD, "world.observation", json!({"reflex":trigger}))
+        } else {
+            (USER, "user.request", json!({"intent":trigger}))
+        };
         let mut r = Rig::default();
         let a = r.send(source, kind, p);
         assert_eq!(a.len(), 1);
@@ -211,13 +229,9 @@ fn preempt_waits_for_body_fence_and_never_replays_uncertain_step() {
     assert_eq!(arg(&a[0], "kind"), "pause");
     assert_eq!(r.state().mode, Mode::Pausing);
     assert!(
-        r.send(
-            SLOW,
-            "slow.step",
-            json!({"lease":lease,"mission":"build","step":2,"skill":"advance"})
-        )
-        .iter()
-        .all(|a| a.capability != "body.advance")
+        r.submit(lease, 2, "advance")
+            .iter()
+            .all(|a| a.capability != "body.advance")
     );
     assert!(
         r.send(
@@ -251,30 +265,14 @@ fn verified_cursor_resumes_only_after_safe_reflex_and_fresh_lease() {
     assert_eq!(arg(&done[0], "kind"), "resume_available");
     assert_eq!(r.state().mode, Mode::Paused);
     let paused_lease = r.state().lease;
-    let stale = r.send(
-        SLOW,
-        "slow.resume",
-        json!({"lease":lease,"mission":"build","verified_step":1}),
-    );
+    let stale = r.resume(lease);
     assert_eq!(stale[0].capability, "slow.route");
     assert_eq!(r.state().mode, Mode::Paused);
-    r.send(
-        SLOW,
-        "slow.resume",
-        json!({"lease":paused_lease,"mission":"build","verified_step":1}),
-    );
+    r.resume(paused_lease);
     let resumed = r.state().lease;
     assert!(resumed > paused_lease);
     assert_eq!(r.state().mode, Mode::Slow);
-    assert_eq!(
-        r.send(
-            SLOW,
-            "slow.step",
-            json!({"lease":resumed,"mission":"build","step":1,"skill":"advance"})
-        )[0]
-        .capability,
-        "slow.route"
-    );
+    assert_eq!(r.submit(resumed, 1, "advance")[0].capability, "slow.route");
     let next = r.work(resumed, 2);
     r.outcome(&next, true);
     assert_eq!(r.state().cursor.unwrap().verified_step, 2);
@@ -290,11 +288,7 @@ fn tactical_failures_never_become_factory_tickets_even_when_repeated() {
         assert!(!capability_gap(reason, u64::MAX));
         let mut r = Rig::default();
         for _ in 0..5 {
-            let a = r.send(
-                WORLD,
-                "world.surprise",
-                json!({"reason":reason,"key":"place"}),
-            );
+            let a = r.surprise(reason, "place");
             assert_eq!(a[0].capability, "slow.route");
         }
     }
@@ -311,32 +305,12 @@ fn tactical_failures_never_become_factory_tickets_even_when_repeated() {
 fn only_missing_capabilities_or_repeated_same_policy_surprise_emit_feature() {
     for reason in ["missing_op", "missing_skill"] {
         let mut r = Rig::default();
-        assert_eq!(
-            r.send(
-                WORLD,
-                "world.surprise",
-                json!({"reason":reason,"key":"place"})
-            )[0]
-            .capability,
-            "feature.request"
-        );
-        assert_eq!(
-            r.send(
-                WORLD,
-                "world.surprise",
-                json!({"reason":reason,"key":"place"})
-            )[0]
-            .capability,
-            "slow.route"
-        );
+        assert_eq!(r.surprise(reason, "place")[0].capability, "feature.request");
+        assert_eq!(r.surprise(reason, "place")[0].capability, "slow.route");
     }
     let mut r = Rig::default();
     for key in ["a", "b", "a", "b", "a"] {
-        let a = r.send(
-            WORLD,
-            "world.surprise",
-            json!({"reason":"policy_surprise","key":key}),
-        );
+        let a = r.surprise("policy_surprise", key);
         assert_eq!(
             a[0].capability,
             if key == "a" && r.seq[WORLD] == 5 {
@@ -347,11 +321,7 @@ fn only_missing_capabilities_or_repeated_same_policy_surprise_emit_feature() {
         );
     }
     let lease = r.start();
-    let a = r.send(
-        SLOW,
-        "slow.step",
-        json!({"lease":lease,"mission":"build","step":1,"skill":"not_installed"}),
-    );
+    let a = r.submit(lease, 1, "not_installed");
     assert_eq!(a[0].capability, "feature.request");
     assert_eq!(a[1].capability, "slow.route");
 }
@@ -486,6 +456,11 @@ fn runtime_rejections_release_failed_actions_but_never_fake_a_pause_fence() {
     assert_eq!(arg(&out[1], "kind"), "preempted");
     assert_eq!(r.state().mode, Mode::Pausing);
     assert!(out.iter().all(|a| a.capability != "body.stop"));
+    assert!(
+        r.send(BODY, "body.paused", json!({"lease":r.state().lease}))
+            .is_empty()
+    );
+    assert_eq!(r.state().mode, Mode::Pausing);
     let retry = r.send(USER, "user.request", json!({"intent":"stop"}));
     assert_eq!(retry[1].capability, "body.pause");
     assert_ne!(retry[1].id, pause[1].id);
@@ -528,6 +503,23 @@ fn corrupt_announced_inbox_range_cannot_partially_apply_or_dispatch() {
         .is_err()
     );
     assert_eq!(r.host.files[STATE_PATH], before);
+}
+
+#[test]
+fn consumed_inbox_prefix_over_one_mib_does_not_strand_a_new_terminal() {
+    let mut r = Rig::default();
+    let a = r.send(USER, "user.request", json!({"intent":"stop"}));
+    for _ in 0..9 {
+        r.receipt(
+            &a[0],
+            WORLD,
+            "history.record",
+            json!({"padding":"x".repeat(128*1024)}),
+        );
+    }
+    assert!(r.host.files["/data/inbox.jsonl"].len() > 1024 * 1024);
+    r.outcome(&a[0], true);
+    assert_eq!(r.state().mode, Mode::Idle);
 }
 
 #[test]

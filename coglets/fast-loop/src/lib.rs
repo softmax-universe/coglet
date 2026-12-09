@@ -100,8 +100,12 @@ pub fn driver() -> GuardedLoop<Counter> {
 }
 #[coglet]
 pub fn wake<H: Host>(ctx: &mut Context<'_, H>, events: &[Event]) -> Result<(), HostError> {
-    live_driver().wake(ctx, events)?;
+    let legacy = live_driver().wake(ctx, events)?;
     // The legacy guarded counter is a separate demonstration capability, not
     // the leased live body. It retains its prediction/authority checks unchanged.
-    driver().wake(ctx, events)
+    if legacy {
+        driver().wake(ctx, events)
+    } else {
+        Ok(())
+    }
 }

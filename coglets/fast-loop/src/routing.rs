@@ -62,6 +62,7 @@ struct Flight {
 #[serde(deny_unknown_fields)]
 pub struct State {
     inbox_cursor: u64,
+    inbox_offset: u64,
     pub mode: Mode,
     /// Monotonic fencing token, changed at acquisition, pause and resume.
     pub lease: u64,
@@ -122,12 +123,16 @@ impl Router {
         &self,
         ctx: &mut Context<'_, H>,
         events: &[Event],
-    ) -> Result<(), HostError> {
+    ) -> Result<bool, HostError> {
         if events.len() > 64 || self.0.skills.len() > MAX_SKILLS {
             return Err(HostError::ResourceExhausted);
         }
         let mut s = self.load(ctx)?;
         let inbox = self.inbox(ctx, &s, events)?;
+        let legacy = events.iter().any(|e| e.kind == "counter.state")
+            || inbox
+                .values()
+                .any(|(e, _)| matches!(e.kind.as_str(), "policy.install" | "llm.reply"));
         for e in events {
             if e.kind == "runtime.inbox" {
                 let upto = e
@@ -137,8 +142,9 @@ impl Router {
                     .and_then(|n| u64::try_from(n).ok())
                     .ok_or(HostError::InvalidArgument)?;
                 if upto >= s.inbox_cursor {
-                    for (_, row) in inbox.range(s.inbox_cursor..=upto) {
+                    for (_, (row, offset)) in inbox.range(s.inbox_cursor..=upto) {
                         self.accept(ctx, &mut s, row, true)?;
+                        s.inbox_offset = *offset;
                     }
                 }
                 s.inbox_cursor = s
@@ -152,14 +158,15 @@ impl Router {
         if bytes.len() > MAX_STATE_BYTES {
             return Err(HostError::ResourceExhausted);
         }
-        ctx.write_file(STATE_PATH, &bytes)
+        ctx.write_file(STATE_PATH, &bytes)?;
+        Ok(legacy)
     }
     fn inbox<H: Host>(
         &self,
         ctx: &mut Context<'_, H>,
         s: &State,
         events: &[Event],
-    ) -> Result<BTreeMap<u64, Event>, HostError> {
+    ) -> Result<BTreeMap<u64, (Event, u64)>, HostError> {
         let wakes: Vec<_> = events
             .iter()
             .filter(|e| e.kind == "runtime.inbox")
@@ -181,22 +188,27 @@ impl Router {
             return Ok(BTreeMap::new());
         };
         let bytes = ctx
-            .read_file("/data/inbox.jsonl")?
+            .read_file_range("/data/inbox.jsonl", s.inbox_offset, 1024 * 1024)?
             .ok_or(HostError::InvalidArgument)?;
-        if bytes.len() > 1024 * 1024 {
-            return Err(HostError::ResourceExhausted);
-        }
-        if bytes.last() != Some(&b'\n') || bytes.contains(&b'\r') {
-            return Err(HostError::InvalidArgument);
-        }
-        let text = std::str::from_utf8(&bytes).map_err(|_| HostError::InvalidArgument)?;
+        let mut offset = s.inbox_offset;
         let mut staged = BTreeMap::new();
         // Validate the entire announced range before applying any line/effect.
-        for (i, line) in text.split_terminator('\n').enumerate() {
-            let index = i as u64;
-            if index < s.inbox_cursor || index > upto {
-                continue;
+        for (i, segment) in bytes.split_inclusive(|b| *b == b'\n').enumerate() {
+            let index = s
+                .inbox_cursor
+                .checked_add(i as u64)
+                .ok_or(HostError::ResourceExhausted)?;
+            if index > upto {
+                break;
             }
+            if segment.last() != Some(&b'\n') {
+                return Err(HostError::ResourceExhausted);
+            }
+            let line = std::str::from_utf8(&segment[..segment.len() - 1])
+                .map_err(|_| HostError::InvalidArgument)?;
+            offset = offset
+                .checked_add(segment.len() as u64)
+                .ok_or(HostError::ResourceExhausted)?;
             let row: Value = serde_json::from_str(line).map_err(|_| HostError::InvalidArgument)?;
             if serde_json::to_string(&row).map_err(|_| HostError::InvalidArgument)? != line
                 || row["index"].as_u64() != Some(index)
@@ -239,8 +251,11 @@ impl Router {
                 .map_err(|_| HostError::InvalidArgument)?;
             staged.insert(
                 index,
-                coglet_types::decode_typed("common::event", &bytes)
-                    .map_err(|_| HostError::InvalidArgument)?,
+                (
+                    coglet_types::decode_typed("common::event", &bytes)
+                        .map_err(|_| HostError::InvalidArgument)?,
+                    offset,
+                ),
             );
         }
         if staged.len() as u64 != upto - s.inbox_cursor + 1 {
@@ -522,7 +537,8 @@ impl Router {
                 self.run(ctx, s, e, skill, p["step"].as_u64())?;
             }
             "body.paused" if s.mode == Mode::Pausing => {
-                if p["lease"].as_u64() != Some(s.lease)
+                if s.pause_id.is_none()
+                    || p["lease"].as_u64() != Some(s.lease)
                     || p["pause_id"].as_str() != s.pause_id.as_deref()
                 {
                     return Ok(());
