@@ -35,9 +35,11 @@ transferring one exact adapter source's private observation ownership between tw
 already registered coglets. No wildcard sources, actor delegation or audience
 lists. Transfer does not move a coglet between devices, replace hosting delegation,
 install grants, transfer adapter leases, copy private state or replay history to
-a new owner. Source-wide ownership is deliberately conservative: all `speech.*`
-observations from that source have one owner at this router boundary. This does
-not relax the adapter's finer mic/speaker/session/item ownership checks.
+a new owner. Source-wide ownership is deliberately conservative: all selected private
+observations from that source have one owner. The router foundation remains
+speech-scoped; the signed local-artifact contract also covers the seven exact
+product kinds below for the existing receiver/WAL APIs. This does not relax the
+adapter's finer mic/speaker/session/item ownership checks.
 
 The caller is an already authenticated local administrator, using the same
 trusted-local boundary as registry configuration. This library API is not exposed
@@ -68,13 +70,45 @@ Select local library operations `prepare_private_transfer` and
 administrator actor for audit and is responsible for authenticating it at the
 trusted-local boundary. No software caller obtains that trust from the string.
 The prepare input is an exact source, expected old owner, expected epoch, new
-owner, a nonempty sorted unique list of exact `speech.*` event kinds, and an
+owner, a nonempty sorted unique list of exact supported private event kinds, and an
 operation ID using [the conventions' correlation-ID grammar](../../spec/conventions.md).
 The kinds are a subset of the old effective policy. The old owner loses all
 kinds; omitted kinds become unavailable, not still owned by the old coglet.
 Both coglets must already be registered, but the new registration need not and
 must not already claim the source. The supplied kinds become its effective
 private policy through this explicit administrative operation only.
+
+#### Signed-artifact kind scope (M5.2 amendment)
+
+`Terms.event_kinds` accepts exact `speech.<component>` kinds under the unchanged
+speech grammar, plus this closed product set (not whole namespaces):
+
+- `people.person_upsert`
+- `people.node_owner_binding`
+- `people.person_forget`
+- `messaging.chat_message`
+- `messaging.chat_send`
+- `messaging.chat_receipt`
+- `messaging.chat_cursor`
+
+Singleton, product-only and mixed speech/product sets are valid when nonempty,
+sorted, unique and within the existing 64-kind bound. Wildcards, unknown product
+kinds, other private namespaces and third-component aliases remain invalid.
+Kinds remain verbatim in the signed terms of preparation, every acknowledgment
+and commit; they are not relabeled as speech. The deterministic CBOR shape,
+domain/version, node-key signatures and pinned-participant checks do not change.
+Existing speech artifacts remain byte-compatible; older speech-only validators
+fail closed on product artifacts until upgraded.
+
+Required invariant: kind acceptance grants no ownership or export authority.
+The old binding must contain every transferred kind; the existing receiver/WAL
+saga still requires explicit local intent pins, both runtime acknowledgments,
+monotonic epochs and a fresh actor binding at the new owner. Suggested mechanism:
+use the same signed local configuration artifacts and `DeviceHandler` APIs.
+No new wire method, product privacy database or RPC is selected. This amendment
+does not expand the speech-only router foundation's registration/adoption
+classifier, qualify product ingress/provider/cutover, or alter speech H-private
+qualification and its retained limitations.
 
 Prepare compares owner and epoch inside an IMMEDIATE writer transaction, locks
 both hosting identities/delegation generations and the source, and allocates a
@@ -254,6 +288,17 @@ existing registry/relay/Store and the receiver's current authority/export seams.
 If that needs a wire change, stop for another ADR rather than hiding it in tests.
 
 ## Verification
+
+The M5.2 signed-kind amendment requires
+`private_ownership::tests::m52_product_transfer_contract_probe` (acceptance
+successor to the original seven-kind refusal characterization),
+`product_transfer_catalog_is_closed_on_sign_and_decode`,
+`product_kind_bytes_are_signed_in_every_phase`, and
+`people_messaging_signed_transfer_fences_restarts_and_reverses_without_actor_inheritance`.
+These exercise signed artifacts and the real receiver's local APIs/WAL, not an
+installed product, network-provider effect, or a new H-private qualification.
+Retain the existing speech transfer, read/export and authenticated transport
+regressions unchanged.
 
 Required Rust CI must discover and execute all following tests with zero skips;
 proposed names here are obligations, not existing results:

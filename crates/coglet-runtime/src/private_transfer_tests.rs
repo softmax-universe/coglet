@@ -113,6 +113,155 @@ async fn people_messaging_initial_owner_public_api_retry_restart_and_actor_fence
     }
 }
 
+#[tokio::test]
+async fn people_messaging_signed_transfer_fences_restarts_and_reverses_without_actor_inheritance() {
+    let hub = key(1);
+    let (a, b) = (coglet(10), coglet(11));
+    let mut old = Host::new(&hub, 2, &[(a.clone(), 9)]);
+    let mut new = Host::new(&hub, 3, &[(b.clone(), 4)]);
+    let exact = [
+        "messaging.chat_cursor",
+        "messaging.chat_message",
+        "messaging.chat_receipt",
+        "messaging.chat_send",
+        "people.node_owner_binding",
+        "people.person_forget",
+        "people.person_upsert",
+    ];
+    assert_eq!(exact.len(), 7);
+    old.h()
+        .provision_private_owner(&a, &source(), kinds(&exact), actors(&["alice"]))
+        .await
+        .unwrap();
+    new.h()
+        .provision_private_observer(&b, &source(), 1)
+        .await
+        .unwrap();
+    for kind in &exact {
+        old.permit(&a, kind, "alice").unwrap();
+        denied(new.permit(&b, kind, "alice"));
+    }
+    let prep = sign_prep(
+        &hub,
+        terms(&hub, (&old, &a), (&new, &b), (1, 2), "ab", &exact),
+    );
+    // A valid product artifact still needs independent local intent approval.
+    denied(old.h().prepare_private_transfer(&prep, &old.key).await);
+    old.h().pin_private_transfer(&prep).await.unwrap();
+    new.h().pin_private_transfer(&prep).await.unwrap();
+    let held = old.permit(&a, exact[0], "alice").unwrap();
+    assert!(
+        tokio::time::timeout(
+            Duration::from_millis(300),
+            old.h().prepare_private_transfer(&prep, &old.key)
+        )
+        .await
+        .is_err()
+    );
+    denied(old.h().recheck_private_export(&held));
+    for kind in &exact {
+        denied(old.permit(&a, kind, "alice"));
+        denied(new.permit(&b, kind, "alice"));
+    }
+    drop(held);
+    let ack_old = old
+        .h()
+        .prepare_private_transfer(&prep, &old.key)
+        .await
+        .unwrap();
+    let ack_new = new
+        .h()
+        .prepare_private_transfer(&prep, &new.key)
+        .await
+        .unwrap();
+    assert!(Commit::sign(&prep, std::slice::from_ref(&ack_old), &hub).is_err());
+    old.restart().await;
+    new.restart().await;
+    assert_eq!(old.status(&a).await.unwrap().state, PrivateState::Fenced);
+    assert_eq!(new.status(&b).await.unwrap().state, PrivateState::Fenced);
+    assert_eq!(
+        old.h()
+            .prepare_private_transfer(&prep, &old.key)
+            .await
+            .unwrap()
+            .encode(),
+        ack_old.encode()
+    );
+    let commit = Commit::sign(&prep, &[ack_old, ack_new], &hub).unwrap();
+    for host in [&old, &new] {
+        host.h().commit_private_transfer(&commit).await.unwrap();
+    }
+    assert_eq!(old.status(&a).await.unwrap().state, PrivateState::Revoked);
+    let status = new.status(&b).await.unwrap();
+    assert_eq!((status.epoch, status.state), (2, PrivateState::Owner));
+    assert_eq!(status.kinds, kinds(&exact));
+    assert!(status.actors.is_empty());
+    for kind in &exact {
+        denied(new.permit(&b, kind, "alice"));
+    }
+    denied(new.h().bind_private_actor(&b, &source(), 1, "alice").await);
+    new.h()
+        .bind_private_actor(&b, &source(), 2, "alice")
+        .await
+        .unwrap();
+    old.restart().await;
+    new.restart().await;
+    for kind in &exact {
+        let permit = new.permit(&b, kind, "alice").unwrap();
+        assert_eq!((permit.epoch(), permit.kind()), (2, *kind));
+        new.h().recheck_private_export(&permit).unwrap();
+        denied(old.permit(&a, kind, "alice"));
+        denied(new.permit(&b, kind, "bob"));
+    }
+    denied(new.permit(&b, "speech.end", "alice"));
+    // Reverse only a subset: omitted kinds become unavailable, never left at B.
+    let subset = &exact[..2];
+    let reverse = sign_prep(
+        &hub,
+        terms(&hub, (&new, &b), (&old, &a), (2, 3), "cd", subset),
+    );
+    old.h().pin_private_transfer(&reverse).await.unwrap();
+    new.h().pin_private_transfer(&reverse).await.unwrap();
+    let ack_a = old
+        .h()
+        .prepare_private_transfer(&reverse, &old.key)
+        .await
+        .unwrap();
+    let ack_b = new
+        .h()
+        .prepare_private_transfer(&reverse, &new.key)
+        .await
+        .unwrap();
+    let reversed = Commit::sign(&reverse, &[ack_a, ack_b], &hub).unwrap();
+    for host in [&old, &new] {
+        host.h().commit_private_transfer(&reversed).await.unwrap();
+    }
+    old.restart().await;
+    new.restart().await;
+    // Retained earlier receipts are custody, not authority to undo epoch three.
+    for host in [&old, &new] {
+        host.h().commit_private_transfer(&commit).await.unwrap();
+    }
+    assert_eq!(old.status(&a).await.unwrap().epoch, 3);
+    assert_eq!(new.status(&b).await.unwrap().state, PrivateState::Revoked);
+    assert_eq!(old.status(&a).await.unwrap().kinds, kinds(subset));
+    for kind in &exact {
+        denied(old.permit(&a, kind, "alice"));
+        denied(new.permit(&b, kind, "alice"));
+    }
+    old.h()
+        .bind_private_actor(&a, &source(), 3, "alice")
+        .await
+        .unwrap();
+    for (i, kind) in exact.iter().enumerate() {
+        if i < subset.len() {
+            old.permit(&a, kind, "alice").unwrap();
+        } else {
+            denied(old.permit(&a, kind, "alice"));
+        }
+    }
+}
+
 fn key(n: u8) -> SecretKey {
     SecretKey::from_bytes(&[n; 32])
 }
