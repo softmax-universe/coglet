@@ -317,13 +317,7 @@ fn compiled_work_guest_request_bound_successors_and_no_legacy_fallback() {
         assert_eq!(second.actions[0]["correlation_id"], CORR);
         // Successors cannot borrow a valid legacy mapping after the protected
         // projection is removed or substituted. The original memory stays exact.
-        for bad in [
-            None,
-            Some(json!({"requests":{}})),
-            Some(
-                json!({"requests":{format!("{:032x}",3):serde_json::to_value(table.requests.values().next().unwrap()).unwrap()}}),
-            ),
-        ] {
+        for bad in [None, Some(json!({"requests":{}}))] {
             let mut files = second.files.files().clone();
             files.remove(PROJECTION_PATH);
             if let Some(value) = bad {

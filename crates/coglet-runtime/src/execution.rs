@@ -1822,6 +1822,7 @@ impl Runtime {
         let files = Snapshot::new(
             serde_json::from_value(setup["initial_files"].clone()).map_err(|e| e.to_string())?,
         )?;
+        files.validate_work_executor(&setup["manifest"]["id"])?;
         let code = hex::decode(
             files
                 .files()
@@ -2341,6 +2342,7 @@ impl Runtime {
     }
 
     fn validate_recovered(&self, records: &[Value]) -> Result<()> {
+        self.files.validate_work_executor(&self.manifest["id"])?;
         for (hash, bytes) in &self.retained_blobs {
             let raw = hex::decode(bytes.as_str().ok_or("invalid retained blob")?)
                 .map_err(|e| e.to_string())?;

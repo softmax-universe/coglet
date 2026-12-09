@@ -280,3 +280,71 @@ fn request_clock_projection_closed_canonical_and_bounded() {
     }
     assert!(RequestClocks::decode(&serde_json::to_vec(&p).unwrap()).is_none());
 }
+
+#[test]
+fn request_clock_initial_and_zero_step_archives_validate_shape_bounds_and_owner() {
+    use crate::Runtime;
+    let mut setup = fixture();
+    setup["manifest"]["id"] = mapping()["executor"].clone();
+    setup["inputs"]["coglet"] = mapping()["executor"].clone();
+    setup["initial_files"][CLOCK_PATH] = encoded(&projection(1));
+    let runtime = Runtime::from_fixture(&setup).unwrap();
+    let good = runtime.export_trace(&setup["inputs"]["trace_id"]).unwrap();
+    assert!(good["records"].as_array().unwrap().is_empty());
+    assert_eq!(
+        Runtime::import_trace(&good)
+            .unwrap()
+            .export_trace(&good["trace_id"])
+            .unwrap(),
+        good
+    );
+    let mut foreign = projection(1);
+    foreign["requests"][format!("{:032x}", 1)]["mapping"]["executor"] =
+        json!(format!("coglet:{}", "4".repeat(64)));
+    foreign["requests"][format!("{:032x}", 1)]["body"]["executor"] =
+        json!(format!("coglet:{}", "4".repeat(64)));
+    let mut full = json!({"requests":{}});
+    for id in 1..=129 {
+        full["requests"]
+            .as_object_mut()
+            .unwrap()
+            .extend(projection(id)["requests"].as_object().unwrap().clone());
+    }
+    let raw = serde_json::to_vec(&projection(1)).unwrap();
+    let mut noncanonical = raw;
+    noncanonical.push(b'\n');
+    for (bad, expected) in [
+        (hex::encode(b"projection"), "initial Work"),
+        (
+            encoded(&foreign).as_str().unwrap().to_owned(),
+            "executor mismatch",
+        ),
+        (encoded(&full).as_str().unwrap().to_owned(), "initial Work"),
+        (hex::encode(noncanonical), "initial Work"),
+        (
+            hex::encode(vec![
+                b' ';
+                coglet_types::work_clock::MAX_PROJECTION_BYTES + 1
+            ]),
+            "initial Work",
+        ),
+    ] {
+        let mut bad_setup = setup.clone();
+        bad_setup["initial_files"][CLOCK_PATH] = json!(bad);
+        assert!(
+            Runtime::from_fixture(&bad_setup)
+                .err()
+                .unwrap()
+                .contains(expected)
+        );
+        let mut trace = good.clone();
+        trace["initial_files"][CLOCK_PATH] = json!(bad);
+        // Demand the semantic refusal, never merely a stale tree-hash rejection.
+        assert!(
+            Runtime::import_trace(&trace)
+                .err()
+                .unwrap()
+                .contains(expected)
+        );
+    }
+}

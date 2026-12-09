@@ -155,6 +155,12 @@ impl Snapshot {
             }
         }
         crate::heard::decode(files.get(crate::heard::PATH).map(String::as_str))?;
+        if let Some(encoded) = files.get(coglet_types::work_clock::PROJECTION_PATH)
+            && (encoded.len() > coglet_types::work_clock::MAX_PROJECTION_BYTES * 2
+                || coglet_types::work_clock::RequestClocks::decode(&decode_hex(encoded)?).is_none())
+        {
+            return Err("invalid initial Work projection".into());
+        }
         Ok(Self(
             std::sync::Arc::new(files),
             std::sync::OnceLock::new(),
@@ -206,6 +212,21 @@ impl Snapshot {
         let decoded = coglet_fs::Snapshot::from_files(map).map_err(|e| e.to_string())?;
         let _ = self.3.set(decoded);
         Ok(self.3.get().expect("immutable decoded cache initialized"))
+    }
+
+    pub(crate) fn validate_work_executor(&self, executor: &serde_json::Value) -> Result<()> {
+        if let Some(encoded) = self.files().get(coglet_types::work_clock::PROJECTION_PATH) {
+            let table = coglet_types::work_clock::RequestClocks::decode(&decode_hex(encoded)?)
+                .ok_or("invalid retained Work projection")?;
+            if table
+                .requests
+                .values()
+                .any(|row| executor.as_str() != Some(&row.mapping.executor))
+            {
+                return Err("Work projection executor mismatch".into());
+            }
+        }
+        Ok(())
     }
 
     pub fn files(&self) -> &BTreeMap<String, String> {
@@ -277,7 +298,7 @@ mod tests {
         use coglet_types::work_clock::PROJECTION_PATH as CLOCK_PATH;
         for present in [false, true] {
             let files = if present {
-                BTreeMap::from([(CLOCK_PATH.into(), hex::encode(b"projection"))])
+                BTreeMap::from([(CLOCK_PATH.into(), hex::encode(b"{\"requests\":{}}"))])
             } else {
                 BTreeMap::new()
             };
