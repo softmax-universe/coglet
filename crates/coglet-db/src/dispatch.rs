@@ -37,6 +37,27 @@ impl Database {
     }
 
     /// Bounded private Factory read under this Database's exclusive owner lease.
+    /// Current nonterminal state without minting another immutable inbox read.
+    /// This does not satisfy the done-only completion issuer's snapshot contract.
+    pub fn factory_ticket_current(&self, owner: &str, ticket: &str) -> Result<String> {
+        self.check_factory_ticket_source(owner)?;
+        if ticket.len() != 32
+            || !ticket
+                .bytes()
+                .all(|b| b.is_ascii_digit() || (b'a'..=b'f').contains(&b))
+        {
+            return Err("invalid Factory ticket identity".into());
+        }
+        let key = format!(
+            "factory-ticket-{:x}",
+            Sha256::digest(serde_json::to_vec(&(owner, ticket)).map_err(|_| "invalid identity")?)
+        );
+        let raw=self.connection.query_row("SELECT t.data_json FROM objects t JOIN objects p ON p.id='factory-ticket-authority' WHERE t.id=?1 AND t.type='factory_ticket' AND length(CAST(t.data_json AS BLOB))<=16384 AND p.type='policy' AND p.status='active' AND length(CAST(p.data_json AS BLOB))<=16384",[key],|r|r.get(0)).map_err(sqlite_failure)?;
+        self.check_factory_ticket_source(owner)?;
+        Ok(raw)
+    }
+
+    /// Bounded private Factory read under this Database's exclusive owner lease.
     /// This is descriptive committed state, NOT signing or promotion authority.
     /// Read policy and exact ticket in one statement; never accept caller SQL.
     pub fn factory_ticket_snapshot(&self, owner: &str, ticket: &str) -> Result<(String, String)> {

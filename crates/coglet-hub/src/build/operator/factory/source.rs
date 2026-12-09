@@ -68,8 +68,9 @@ impl FactorySourceDispatcher {
             "epoch":epoch.id,"generation":generation
         }))?);
         store.db.execute_batch("CREATE TABLE IF NOT EXISTS factory_source_fences_v1(
-            owner TEXT NOT NULL,ticket TEXT NOT NULL,PRIMARY KEY(owner,ticket));
-            CREATE TRIGGER IF NOT EXISTS factory_source_fences_no_update BEFORE UPDATE ON factory_source_fences_v1
+            owner TEXT NOT NULL,ticket TEXT NOT NULL,pending INTEGER NOT NULL,PRIMARY KEY(owner,ticket));
+            CREATE TRIGGER IF NOT EXISTS factory_source_fences_no_replace BEFORE INSERT ON factory_source_fences_v1
+            WHEN EXISTS(SELECT 1 FROM factory_source_fences_v1 WHERE owner=NEW.owner AND ticket=NEW.ticket)
             BEGIN SELECT RAISE(ABORT,'retained Factory source fence'); END;
             CREATE TRIGGER IF NOT EXISTS factory_source_fences_no_delete BEFORE DELETE ON factory_source_fences_v1
             BEGIN SELECT RAISE(ABORT,'retained Factory source fence'); END;
@@ -170,7 +171,12 @@ impl FactorySourceDispatcher {
         if building["state"] != "building" {
             return Err(Error::Denied);
         }
-        let latest = guest.command(ticket, &json!({"op":"result"}))?;
+        let latest: Value = serde_json::from_str(
+            &guest
+                .db
+                .factory_ticket_current(&self.pin.deployment.source, ticket)
+                .map_err(|_| Error::Denied)?,
+        )?;
         self.check_record(&latest, &original)?;
         if latest["state"] != "building" {
             return Err(Error::Denied);
@@ -354,30 +360,44 @@ fn observe(
     if epoch.current()? != generation {
         return Err(Error::Denied);
     }
-    let db = rusqlite::Connection::open_with_flags(
+    let mut db = rusqlite::Connection::open_with_flags(
         &epoch.path,
         rusqlite::OpenFlags::SQLITE_OPEN_READ_WRITE,
     )?;
-    let fenced: bool = db.query_row(
-        "SELECT EXISTS(SELECT 1 FROM main.factory_source_fences_v1 WHERE owner=?1 AND ticket=?2)",
-        params![owner, ticket],
-        |r| r.get(0),
-    )?;
-    if fenced {
-        return Err(Error::Denied);
-    }
-    match mapped_now(record) {
-        Ok(now) if now < cut => Ok(now),
-        _ => {
-            // No wall-clock correction, process reopen or new issuer restores an
-            // observed exhausted/uncertain original clock. No Store writer is
-            // held by callers of this observation.
-            db.execute(
-                "INSERT OR IGNORE INTO main.factory_source_fences_v1 VALUES(?1,?2)",
+    // Persist a pending observation BEFORE sampling. A crash or failed later
+    // write leaves it latched; expiry never depends on a successful error write.
+    let tx = db.transaction_with_behavior(TransactionBehavior::Immediate)?;
+    let pending: Option<bool> = tx
+        .query_row(
+            "SELECT pending FROM main.factory_source_fences_v1 WHERE owner=?1 AND ticket=?2",
+            params![owner, ticket],
+            |r| r.get(0),
+        )
+        .optional()?;
+    match pending {
+        Some(true) => return Err(Error::Denied),
+        Some(false) => {
+            tx.execute(
+                "UPDATE main.factory_source_fences_v1 SET pending=1 WHERE owner=?1 AND ticket=?2",
                 params![owner, ticket],
             )?;
-            Err(Error::Denied)
         }
+        None => {
+            tx.execute(
+                "INSERT INTO main.factory_source_fences_v1 VALUES(?1,?2,1)",
+                params![owner, ticket],
+            )?;
+        }
+    }
+    tx.commit()?;
+    match mapped_now(record) {
+        Ok(now) if now < cut => {
+            if db.execute("UPDATE main.factory_source_fences_v1 SET pending=0 WHERE owner=?1 AND ticket=?2 AND pending=1",params![owner,ticket])? != 1 {
+                return Err(Error::Denied);
+            }
+            Ok(now)
+        }
+        _ => Err(Error::Denied),
     }
 }
 fn mapped_now(record: &Value) -> Result<u64> {

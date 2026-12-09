@@ -145,6 +145,14 @@ async fn original_source_admission_guest_dispatch_and_reopen_retain_exact_disclo
             json!({"/code/skill.txt":hex::encode(b"synthetic old rule")})
         );
         // Both Store and guest Runtime/DB handles are reopened; the source path
+        let (manifest, code) = f.factory.deployment();
+        let inbox_before = f.factory.committed(|runtime, db| {
+            runtime
+                .database_application_inbox(db, &manifest, &code)
+                .unwrap()
+                .2
+        });
+        // Recovery keeps the same immutable input inventory.
         // can disappear. Recovery must retain the original signed bytes.
         drop(dispatcher);
         drop(store);
@@ -163,6 +171,16 @@ async fn original_source_admission_guest_dispatch_and_reopen_retain_exact_disclo
         );
         assert_eq!(server.posts(), 1);
         assert_eq!(server.card()["metadata"]["factory_source_grant"], envelope);
+        let inbox_after = f.factory.committed(|runtime, db| {
+            runtime
+                .database_application_inbox(db, &manifest, &code)
+                .unwrap()
+                .2
+        });
+        assert_eq!(
+            inbox_after, inbox_before,
+            "poll/reopen must not grow the immutable inbox"
+        );
         let db = rusqlite::Connection::open(f.root.path().join("kernel.db")).unwrap();
         let raw: String = db
             .query_row("SELECT record FROM factory_source_admissions_v1", [], |r| {
@@ -183,8 +201,8 @@ async fn original_source_admission_guest_dispatch_and_reopen_retain_exact_disclo
             )
             .is_err()
         );
-        let (record, _) = f.factory.committed(|_, db| {
-            db.factory_ticket_snapshot(&f.factory.owner, f.job.value()["ticket"].as_str().unwrap())
+        let record = f.factory.committed(|_, db| {
+            db.factory_ticket_current(&f.factory.owner, f.job.value()["ticket"].as_str().unwrap())
                 .unwrap()
         });
         assert_eq!(
@@ -218,6 +236,8 @@ async fn source_admission_refuses_foreign_peer_request_disclosure_and_revoked_gu
             }
             if case == "expired" {
                 f.factory.advance_to(60_000);
+                f.factory.command(&"f8".repeat(16),json!({"op":"submit","request":{
+                    "target":C,"base":"a".repeat(64),"goal":"advance committed fixture clock","expires_at":120_000}}));
             }
             let dispatcher = f.dispatcher(&mut store, pin);
             if case == "request" {

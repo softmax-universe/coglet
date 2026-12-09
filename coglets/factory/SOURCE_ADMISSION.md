@@ -37,13 +37,16 @@ Suggested mechanism:
    reservation stores the original signed disclosure and clock before any HTTP.
 5. The normal compiled Factory guest consumes immutable inbox commands through the
    existing transactional DB/WAL path. Exact submit/building receipts reconcile
-   interruption; a fresh result read prevents an old receipt from resurrecting a
+   interruption; a bounded policy-checked committed-state read prevents an old receipt from resurrecting a
    terminal ticket. Only then does the existing signed Aurora transport run.
 6. Recovery reopens the same Store/guest and reuses the exact pin and source packet.
    It does not reread an updated/retired source path, reset a deadline, re-sign a
    different disclosure, switch destinations or create another ticket revision.
    Boot/continuous-to-Unix mapping is retained. Observed clock uncertainty or expiry
    permanently fences the ticket, including across wall corrections and reopen.
+   Each observation commits its pending guard before sampling, so failed storage
+   or process loss cannot erase an expiry observation; successful reads alone
+   retire that guard. Polling does not append new immutable inbox entries.
    Epoch/time guards compose immediately around each remote exchange. The owner
    must serialize guest-source-policy changes with this operation; concurrent
    external revocation uses the retained authority epoch.

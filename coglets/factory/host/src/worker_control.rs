@@ -224,27 +224,30 @@ impl AuroraWorker {
         if let Some(body) = body {
             request = request.json(body);
         }
-        let response = request.send().map_err(|_| AdapterError::Uncertain)?;
-        if response.status() == reqwest::StatusCode::NOT_FOUND && is_read {
-            return Ok(None);
-        }
-        if !response.status().is_success() {
-            return Err(AdapterError::Uncertain);
-        }
-        let mut bytes = Vec::new();
-        response
-            .take((MAX_BYTES + 1) as u64)
-            .read_to_end(&mut bytes)
-            .map_err(|_| AdapterError::Uncertain)?;
-        if bytes.len() > MAX_BYTES {
-            return Err(AdapterError::Uncertain);
-        }
+        let result = (|| {
+            let response = request.send().map_err(|_| AdapterError::Uncertain)?;
+            if response.status() == reqwest::StatusCode::NOT_FOUND && is_read {
+                return Ok(None);
+            }
+            if !response.status().is_success() {
+                return Err(AdapterError::Uncertain);
+            }
+            let mut bytes = Vec::new();
+            response
+                .take((MAX_BYTES + 1) as u64)
+                .read_to_end(&mut bytes)
+                .map_err(|_| AdapterError::Uncertain)?;
+            if bytes.len() > MAX_BYTES {
+                return Err(AdapterError::Uncertain);
+            }
+            serde_json::from_slice(&bytes)
+                .map(Some)
+                .map_err(|_| AdapterError::Uncertain)
+        })();
         if let Some(admission) = &self.admission {
             admission()?;
         }
-        serde_json::from_slice(&bytes)
-            .map(Some)
-            .map_err(|_| AdapterError::Uncertain)
+        result
     }
     fn create_payload(&self, job: &WorkerJob) -> Value {
         let duration = job.0["deadline_unix_ms"].as_u64().unwrap()
