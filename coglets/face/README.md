@@ -200,15 +200,19 @@ normative Coglet capabilities. A deployment must advertise/grant and map them:
 `/data/face-projection.json` atomically exposes the latest HUD/Deck snapshot for
 inspection with the guest state and staged effects. Thin clients only render;
 product-specific Minecraft/Command Deck widgets remain in their product repos.
-No chat transcript or raw speech replay queue is retained. Unsafe tool tokens,
+No raw speech transcript is retained. One bounded latest reply may wait up to
+30 seconds for the preceding speech action's terminal outcome; new replies
+coalesce rather than collide with an open speaker stream. Native interruption
+immediately discards this pending reply. Unsafe tool tokens,
 paths/markup and control characters are refused or replaced with natural fallback
 questions; whitespace is collapsed and visible labels/replies are bounded.
 In projection mode, legacy `face.say` and transcript echo cannot bypass this path.
 
 Required invariant: speech interruption never cancels the active mission.
 The native adapter owns stop/duck; `speech.start`/`speech.barge_in` suppress new
-projection speech in the same batch, without changing mission state, issuing a
-body/Slow Loop cancellation or queueing speech to replay later. Existing optional
+projection speech in the same batch and across subsequent wakes until the
+matching utterance final, without changing mission state or issuing a body/Slow
+Loop cancellation. Suppressed or interrupted replies are never replayed. Existing optional
 ADR-0051 speech Work has its own epoch-cancellation contract, unchanged here;
 mission projection does not use that publication mapping for in-world jobs.
 

@@ -346,7 +346,9 @@ fn barge_in_and_next_turn_touch_no_mission_or_job_and_do_not_queue_speech() {
                 "native reflex owns speech stop; guest must not cancel work"
             );
             let after: Value = serde_json::from_slice(&m.files[STATE_PATH]).unwrap();
-            assert_eq!(before["projection"], after["projection"]);
+            for key in ["focus", "report", "feature", "mission_seq"] {
+                assert_eq!(before["projection"][key], after["projection"][key]);
+            }
             let a = run(
                 &mut m,
                 3,
@@ -575,6 +577,153 @@ fn projection_profile_keeps_baseline_and_frozen_work_contract_separate() {
     assert!(
         run(&mut m, 2, &[w]).unwrap().is_empty(),
         "legacy say cannot bypass the projector"
+    );
+}
+
+#[test]
+fn speech_is_coalesced_and_outcome_fenced_at_the_real_adapter_boundary() {
+    let mut m = setup("ptt");
+    let a = run(
+        &mut m,
+        1,
+        &[
+            focus(1, "castle"),
+            report(1, "castle", "working", 3, 10),
+            report(2, "castle", "needs_help", 3, 10),
+        ],
+    )
+    .unwrap();
+    assert_eq!(
+        a.iter()
+            .filter(|a| a.capability == "speech.speak_chunk")
+            .count(),
+        1
+    );
+    let first = last(&a, "speech.speak_chunk");
+    assert_eq!(args(first)["text"], "Which stone should I use?");
+    let mut adapter = coglet_surface_rust::speech::SpeechState::default();
+    adapter
+        .check(&first.capability, &first.coglet, &args(first), None, &[])
+        .unwrap();
+    adapter.admit(&first.capability, &first.coglet, &first.id, &args(first), 1);
+    let a = run(
+        &mut m,
+        2,
+        &[feature(2, "bridge", "shipped", "Bridges are ready.")],
+    )
+    .unwrap();
+    assert!(a.iter().all(|a| a.capability != "speech.speak_chunk"));
+    let mut wrong = event(
+        FAST,
+        "action.outcome",
+        1,
+        json!({"id":first.id,"status":"succeeded"}),
+    );
+    assert!(run(&mut m, 3, &[wrong.clone()]).unwrap().is_empty());
+    adapter.terminal(&first.capability, &args(first), &first.id, true);
+    wrong.source = SPEECH.into();
+    let a = run(&mut m, 4, &[wrong]).unwrap();
+    let next = last(&a, "speech.speak_chunk");
+    assert_eq!(args(next)["text"], "Bridges are ready.");
+    adapter
+        .check(&next.capability, &next.coglet, &args(next), None, &[])
+        .unwrap();
+    assert_ne!(args(first)["stream"], args(next)["stream"]);
+}
+
+#[test]
+fn interruption_survives_restart_until_matching_final_and_discards_waiting_reply() {
+    let mut m = setup("full_duplex");
+    let a = run(
+        &mut m,
+        1,
+        &[focus(1, "castle"), report(1, "castle", "working", 3, 10)],
+    )
+    .unwrap();
+    let first = last(&a, "speech.speak_chunk");
+    run(
+        &mut m,
+        2,
+        &[feature(2, "bridge", "building", "Learning bridges.")],
+    )
+    .unwrap();
+    run(
+        &mut m,
+        3,
+        &[
+            event(
+                SPEECH,
+                "speech.start",
+                1,
+                json!({"utterance":"a".repeat(32)}),
+            ),
+            event(SPEECH, "speech.barge_in", 2, json!({"reflex":"stopped"})),
+        ],
+    )
+    .unwrap();
+    let a = run(
+        &mut m,
+        4,
+        &[
+            event(
+                SPEECH,
+                "action.outcome",
+                3,
+                json!({"id":first.id,"status":"cancelled"}),
+            ),
+            report(2, "castle", "needs_help", 4, 10),
+        ],
+    )
+    .unwrap();
+    assert!(a.iter().all(|a| a.capability != "speech.speak_chunk"));
+    assert_eq!(
+        args(last(&a, "face.hud"))["text"],
+        "Build a castle (40% · 4/10)"
+    );
+    run(
+        &mut m,
+        5,
+        &[event(
+            SPEECH,
+            "speech.end",
+            4,
+            json!({"utterance":"b".repeat(32),"revision":1,"text":"wrong"}),
+        )],
+    )
+    .unwrap();
+    assert!(
+        run(&mut m, 6, &[report(3, "castle", "done", 10, 10)])
+            .unwrap()
+            .iter()
+            .all(|a| a.capability != "speech.speak_chunk")
+    );
+    assert!(
+        run(
+            &mut m,
+            7,
+            &[event(
+                SPEECH,
+                "speech.end",
+                5,
+                json!({"utterance":"a".repeat(32),"revision":1,"text":"thanks"})
+            )]
+        )
+        .unwrap()
+        .is_empty()
+    );
+    assert!(
+        run(&mut m, 8, &[]).unwrap().is_empty(),
+        "no automatic replay of discarded speech"
+    );
+    let a = run(
+        &mut m,
+        9,
+        &[feature(3, "bridge", "shipped", "Bridges are ready.")],
+    )
+    .unwrap();
+    assert_eq!(
+        args(last(&a, "speech.speak_chunk"))["text"],
+        "Bridges are ready."
     );
 }
 

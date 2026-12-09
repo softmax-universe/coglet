@@ -68,6 +68,25 @@ pub(crate) struct Projection {
     focus: Option<Focus>,
     report: Option<IntentReport>,
     feature: Option<FeatureUpdate>,
+    #[serde(default)]
+    speech_seq: Option<u64>,
+    #[serde(default)]
+    utterance: Option<String>,
+    #[serde(default)]
+    revision: u64,
+    #[serde(default)]
+    muted: bool,
+    #[serde(default)]
+    active_speech: Option<String>,
+    #[serde(default)]
+    waiting: Option<SpeechReply>,
+}
+#[derive(Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+struct SpeechReply {
+    text: String,
+    correlation: String,
+    deadline: u64,
 }
 impl Projection {
     pub(crate) fn is_empty(&self) -> bool {
@@ -152,7 +171,6 @@ fn render<H: Host>(
     s: &Projection,
     corr: &str,
     chat: Option<String>,
-    interrupted: bool,
 ) -> Result<(), HostError> {
     let r = s.report.as_ref();
     let status = r.map_or("idle", |r| r.status.as_str());
@@ -178,16 +196,6 @@ fn render<H: Host>(
     emit(ctx, own, "face.deck", deck, corr)?;
     if let Some(text) = chat {
         emit(ctx, own, "face.chat", json!({"text":text}), corr)?;
-        if !interrupted && s.config.as_ref().is_some_and(|c| c.voice != Voice::Off) {
-            let stream = ctx.next_id()?;
-            emit(
-                ctx,
-                own,
-                "speech.speak_chunk",
-                json!({"stream":stream,"chunk":0,"text":text,"final":true}),
-                corr,
-            )?;
-        }
     }
     Ok(())
 }
@@ -223,11 +231,55 @@ pub(crate) fn route<H: Host>(
         return Err(HostError::Conflict);
     }
     s.config = Some(c.clone());
-    // Native adapter performs stop/duck. Only suppress new speech here; there is
-    // deliberately no reference to WorkState, body leases, slow.cancel or jobs.
-    let interrupted = events.iter().any(|e| {
-        e.source == c.speech_source && matches!(e.kind.as_str(), "speech.start" | "speech.barge_in")
-    });
+    // Native stop/duck is independent of mission custody. Retain the input fence
+    // until its matching final, and discard all unheard pending speech on barge.
+    let mut interrupted = false;
+    for e in events.iter().filter(|e| e.source == c.speech_source) {
+        if e.kind == "action.outcome"
+            && s.active_speech.as_deref() == e.payload.get("id").and_then(|v| v.as_text())
+            && matches!(
+                e.payload.get("status").and_then(|v| v.as_text()),
+                Some("succeeded" | "failed" | "cancelled" | "expired")
+            )
+        {
+            s.active_speech = None;
+        }
+        if !matches!(
+            e.kind.as_str(),
+            "speech.start" | "speech.end" | "speech.barge_in"
+        ) || s.speech_seq.is_some_and(|seq| e.seq <= seq)
+        {
+            continue;
+        }
+        s.speech_seq = Some(e.seq);
+        if e.kind == "speech.start" {
+            if let Some(u) = e
+                .payload
+                .get("utterance")
+                .and_then(|v| v.as_text())
+                .filter(|v| super::hex_id(v, 32))
+            {
+                s.utterance = Some(u.into());
+                s.revision = 0;
+                s.muted = true;
+                interrupted = true;
+            }
+        } else if e.kind == "speech.barge_in" {
+            s.muted = true;
+            interrupted = true;
+        } else if s.utterance.as_deref() == e.payload.get("utterance").and_then(|v| v.as_text()) {
+            if let Ok(rev) = super::revision(&e.payload) {
+                if rev > s.revision {
+                    s.revision = rev;
+                    s.muted = false;
+                }
+            }
+        }
+    }
+    if interrupted || s.muted {
+        s.waiting = None;
+    }
+    let mut spoken = None;
     for e in events {
         let router = e.source == c.router_source
             && matches!(e.kind.as_str(), "face.focus" | "feature.update");
@@ -267,6 +319,8 @@ pub(crate) fn route<H: Host>(
                 // Focus changes never re-use a different mission's counters.
                 s.report = None;
                 s.feature = None;
+                s.waiting = None;
+                spoken = None;
             }
             "intent.report" => {
                 let Some(mut r) = payload::<IntentReport>(e) else {
@@ -333,7 +387,40 @@ pub(crate) fn route<H: Host>(
             }
             _ => unreachable!(),
         }
-        render(ctx, own, s, &e.correlation_id, chat, interrupted)?;
+        if let Some(text) = &chat {
+            spoken = Some(SpeechReply {
+                text: text.clone(),
+                correlation: e.correlation_id.clone(),
+                deadline: ctx.logical_time.checked_add(30_000_000).ok_or_else(bad)?,
+            });
+        }
+        render(ctx, own, s, &e.correlation_id, chat)?;
+    }
+    // Coalesce a batch to the latest reply, and never open a second stream until
+    // the previous action's terminal outcome (not mere synthesis/admission).
+    if c.voice != Voice::Off && !s.muted && !interrupted {
+        if spoken.is_some() {
+            s.waiting = spoken;
+        }
+        if s.active_speech.is_none() {
+            if let Some(reply) = s.waiting.take().filter(|r| ctx.logical_time < r.deadline) {
+                let id = ctx.next_id()?;
+                let stream = ctx.next_id()?;
+                let args = serde_json::from_value(
+                    json!({"stream":stream,"chunk":0,"text":reply.text,"final":true}),
+                )
+                .map_err(|_| bad())?;
+                ctx.emit(&coglet_guest_rust::Action {
+                    id: id.clone(),
+                    coglet: own.into(),
+                    capability: "speech.speak_chunk".into(),
+                    args,
+                    deadline: reply.deadline,
+                    correlation_id: reply.correlation,
+                })?;
+                s.active_speech = Some(id);
+            }
+        }
     }
     Ok(())
 }
