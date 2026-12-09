@@ -1,4 +1,7 @@
 import Foundation
+#if canImport(SoftmaxBrowserKit)
+import SoftmaxBrowserKit
+#endif
 
 /// Custody of ONE authenticated native-messaging connection, not a browser grant.
 /// The server creates this only after code-signature, bearer and opt-in checks.
