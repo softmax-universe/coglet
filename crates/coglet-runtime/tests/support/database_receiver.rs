@@ -1,24 +1,15 @@
 //! Real signed install + Session + optional private Surface ingress + DB/WAL.
 use super::*;
-use coglet_db::{Catalog, CellType, Database, Grants, Mode, Pins, Statement, TypedStatement};
+use coglet_db::{Catalog, Database};
+#[path = "database_fixture.rs"]
+#[allow(dead_code)]
+mod database_fixture;
 #[cfg(feature = "private-ownership-foundation")]
 use coglet_runtime::SurfaceBinding;
 use coglet_runtime::{ReceiverDatabase, SurfaceSession};
 
 fn catalog() -> Catalog {
-    Catalog::approve_typed(vec![TypedStatement {
-        statement: Statement::new(
-            "put",
-            "INSERT INTO objects(id,value) VALUES (?1,?2)",
-            Mode::Write,
-            2,
-        ),
-        parameters: vec![CellType::Text, CellType::Text],
-        columns: vec![],
-        tables: vec!["objects".into()],
-        order: vec![],
-    }])
-    .unwrap()
+    Catalog::approve_typed(vec![database_fixture::put()]).unwrap()
 }
 fn code() -> Vec<u8> {
     let request = coglet_runtime::cbor(
@@ -43,24 +34,11 @@ fn code() -> Vec<u8> {
     ))
     .unwrap()
 }
-fn pins(db: &Database, cat: &Catalog, code: &[u8]) -> Pins {
-    let (schema_version, schema_hash) = db.schema_pin().unwrap();
-    Pins {
-        code_hash: coglet_runtime::digest(code),
-        schema_version,
-        schema_hash,
-        catalog_hash: cat.digest().unwrap(),
-        grants: Grants {
-            read: true,
-            write: true,
-        },
-        intent_kinds: Default::default(),
-    }
-}
+
 fn receiver(db: Database, manifest: &Value) -> ReceiverDatabase {
     let cat = catalog();
     let code = code();
-    let pin = pins(&db, &cat, &code);
+    let pin = database_fixture::pins(&db, &cat, coglet_runtime::digest(&code));
     ReceiverDatabase::new(
         coglet_engine_wamr::Wamr::interpreter().allow_db(),
         code,
@@ -206,7 +184,7 @@ async fn scenario(ticketed: bool, held: bool) {
     if held {
         let cat = catalog();
         let wasm = code();
-        let approved = pins(&db, &cat, &wasm);
+        let approved = database_fixture::pins(&db, &cat, coglet_runtime::digest(&wasm));
         let selected = ReceiverDatabase::new(
             LatchEngine(env.config.kill_switch.clone().unwrap()),
             wasm,
@@ -487,15 +465,23 @@ fn database_receiver_rejects_mismatched_approved_pins() {
     observer.execute_batch("CREATE TABLE objects(id TEXT PRIMARY KEY NOT NULL,value TEXT NOT NULL); PRAGMA user_version=1;").unwrap();
     let cat = catalog();
     let code = code();
-    let original = pins(&db, &cat, &code);
+    let original = database_fixture::pins(&db, &cat, coglet_runtime::digest(&code));
     let manifest = manifest(&owner);
     drop(db);
-    for field in ["code", "schema", "catalog", "version", "owner"] {
+    for field in [
+        "code",
+        "schema",
+        "schema_version",
+        "catalog",
+        "version",
+        "owner",
+    ] {
         let mut pin = original.clone();
         let mut m = manifest.clone();
         match field {
             "code" => pin.code_hash = "0".repeat(64),
             "schema" => pin.schema_hash = "0".repeat(64),
+            "schema_version" => pin.schema_version += 1,
             "catalog" => pin.catalog_hash = "0".repeat(64),
             "version" => m["version"] = json!("1.0"),
             "owner" => m["id"] = json!(format!("coglet:{}", "b".repeat(64))),

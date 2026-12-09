@@ -1,45 +1,12 @@
 //! Real Wasm -> existing DatabaseStep/Unit::complete/WalJournal path, synthetic DB only.
 use super::*;
 use crate::database::{DatabaseStep, Deployment};
-use coglet_db::{
-    Catalog, CellType, Column, Database, Grants, Mode, Pins, Statement, TypedStatement,
-};
+use crate::database_fixture;
+use coglet_db::{Catalog, Database};
 use coglet_engine_wamr::Wamr;
 
 fn database_catalog() -> Catalog {
-    Catalog::approve_typed(vec![
-        TypedStatement {
-            statement: Statement::new(
-                "put",
-                "INSERT INTO objects(id,value) VALUES (?1,?2)",
-                Mode::Write,
-                2,
-            ),
-            parameters: vec![CellType::Text, CellType::Text],
-            columns: vec![],
-            tables: vec!["objects".into()],
-            order: vec![],
-        },
-        TypedStatement {
-            statement: Statement::new(
-                "scan",
-                "SELECT id,value FROM objects ORDER BY id",
-                Mode::Read,
-                0,
-            ),
-            parameters: vec![],
-            columns: ["id", "value"]
-                .into_iter()
-                .map(|name| Column {
-                    name: name.into(),
-                    kind: CellType::Text,
-                })
-                .collect(),
-            tables: vec!["objects".into()],
-            order: vec!["id".into()],
-        },
-    ])
-    .unwrap()
+    Catalog::approve_typed(vec![database_fixture::put(), database_fixture::scan()]).unwrap()
 }
 
 fn importer() -> Vec<u8> {
@@ -118,18 +85,7 @@ fn private_store_native_database_admission_readback_and_wal_provenance() {
         input["payload"]["value"] = json!(values[index]);
         assert_eq!(send(&mut session, &input), 0);
         let mut guard = service.lock().unwrap();
-        let (schema_version, schema_hash) = db.schema_pin().unwrap();
-        let pins = Pins {
-            code_hash: digest(&code),
-            schema_version,
-            schema_hash,
-            catalog_hash: cat.digest().unwrap(),
-            grants: Grants {
-                read: true,
-                write: true,
-            },
-            intent_kinds: Default::default(),
-        };
+        let pins = database_fixture::pins(&db, &cat, digest(&code));
         let manifest = s["manifest"].clone();
         let grants = vec!["db.read".to_owned(), "db.write".to_owned()];
         let mut context = s["inputs"].clone();
@@ -205,17 +161,7 @@ fn private_store_native_database_admission_readback_and_wal_provenance() {
                     deployment: Deployment {
                         manifest: &manifest,
                         grants: &grants,
-                        pins: Pins {
-                            code_hash: digest(&code),
-                            schema_version,
-                            schema_hash: db.schema_pin().unwrap().1,
-                            catalog_hash: cat.digest().unwrap(),
-                            grants: Grants {
-                                read: true,
-                                write: true,
-                            },
-                            intent_kinds: Default::default(),
-                        },
+                        pins: database_fixture::pins(&db, &cat, digest(&code)),
                     },
                     db: &mut db,
                     catalog: &cat,
