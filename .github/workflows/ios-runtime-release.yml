@@ -24,6 +24,8 @@ jobs:
         run: |
           python3 -m unittest discover -s release -p test_ios_framework.py -v
           python3 scripts/tests/test_ios_runtime.py
+      - name: Qualify independent embedded guests and panic fences on Apple host
+        run: cargo test --locked -p coglet-runtime --no-default-features --features native-engine,ffi-test-hooks --test embedded_instances
       - name: Install pinned header generator
         run: cargo install cbindgen --version 0.29.2 --locked
       - name: Build interpreter-only device and simulator archives and SDK links

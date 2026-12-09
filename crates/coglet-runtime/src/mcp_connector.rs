@@ -354,6 +354,7 @@ pub fn authenticate_app_control(
 }
 
 #[cfg(target_os = "macos")]
+/// cbindgen:ignore
 mod native {
     use super::*;
     use std::{ffi::c_void, os::fd::AsRawFd};

@@ -1,5 +1,5 @@
 //! Trusted application embedding API. Handles are owned/serialized by the caller.
-//! Unwinding Rust panics fence the entire embedding, not just the current link.
+//! Unwinding Rust panics fence the owning instance (or the legacy global API).
 //! This does not contain aborts, signals, OOM or invalid caller pointers.
 //!
 //! Export stable C names only from ordinary library builds. Unit-test binaries
@@ -23,6 +23,10 @@ mod test_hooks;
 pub mod timing;
 #[cfg(feature = "ffi-test-hooks")]
 pub use test_hooks::*;
+
+#[path = "ffi_instance.rs"]
+mod instance;
+pub use instance::*;
 
 static BINDING: OnceLock<SurfaceBinding> = OnceLock::new();
 static RUNTIME: Mutex<Option<Arc<Mutex<crate::RuntimeService>>>> = Mutex::new(None);
@@ -55,6 +59,10 @@ pub extern "C" fn coglet_runtime_status() -> i32 {
 }
 
 fn guarded(call: impl FnOnce() -> i32) -> i32 {
+    guarded_with(&FENCED, call)
+}
+
+fn guarded_with(fence: &AtomicBool, call: impl FnOnce() -> i32) -> i32 {
     match catch_unwind(AssertUnwindSafe(call)) {
         Ok(status) => status,
         Err(payload) => {
@@ -64,7 +72,7 @@ fn guarded(call: impl FnOnce() -> i32) -> i32 {
             // Do not resume uncertain execution, clear service poison or dispatch
             // already queued output. Close all links, then stop and reopen the WAL.
             // The durable attempt coordinator decides whether recovery can run.
-            FENCED.store(true, Ordering::SeqCst);
+            fence.store(true, Ordering::SeqCst);
             -2
         }
     }
@@ -77,11 +85,26 @@ fn guarded(call: impl FnOnce() -> i32) -> i32 {
 /// `config` references `n` readable immutable bytes for this call.
 pub unsafe extern "C" fn coglet_runtime_start(config: *const u8, n: usize) -> i32 {
     guarded(|| {
-        const MAX_START_CONFIG: usize = 16 * 1024 * 1024;
         if FENCED.load(Ordering::SeqCst) {
             return -2;
         }
-        if config.is_null() || n == 0 || n > MAX_START_CONFIG || BINDING.get().is_none() {
+        if BINDING.get().is_none() {
+            return -1;
+        }
+        unsafe { start_service(config, n, &RUNTIME, &FAILED_AT_START) }
+    })
+}
+
+// Both trusted-host APIs share the exact JSON/catalog parsing and startup path.
+unsafe fn start_service(
+    config: *const u8,
+    n: usize,
+    slot: &Mutex<Option<Arc<Mutex<crate::RuntimeService>>>>,
+    failed_at_start: &AtomicU64,
+) -> i32 {
+    (|| {
+        const MAX_START_CONFIG: usize = 16 * 1024 * 1024;
+        if config.is_null() || n == 0 || n > MAX_START_CONFIG {
             return -1;
         }
         #[derive(serde::Deserialize)]
@@ -139,7 +162,7 @@ pub unsafe extern "C" fn coglet_runtime_start(config: *const u8, n: usize) -> i3
         } else {
             Vec::new()
         };
-        let Ok(mut runtime) = RUNTIME.lock() else {
+        let Ok(mut runtime) = slot.lock() else {
             return -2;
         };
         if runtime.is_some() {
@@ -184,7 +207,7 @@ pub unsafe extern "C" fn coglet_runtime_start(config: *const u8, n: usize) -> i3
         });
         match result {
             Ok(service) => {
-                FAILED_AT_START.store(service.failed_attempts() as u64, Ordering::SeqCst);
+                failed_at_start.store(service.failed_attempts() as u64, Ordering::SeqCst);
                 *runtime = Some(Arc::new(Mutex::new(service)));
                 0
             }
@@ -193,7 +216,7 @@ pub unsafe extern "C" fn coglet_runtime_start(config: *const u8, n: usize) -> i3
                 -2
             }
         }
-    })
+    })()
 }
 
 /// Stop only after all links close. Returns 1 while links hold the runtime.
@@ -217,6 +240,8 @@ pub extern "C" fn coglet_runtime_stop() -> i32 {
 #[repr(C)]
 pub struct CogletSurfaceLink {
     session: SurfaceSession,
+    // None selects the frozen global API; instance links retain their owner.
+    owner: Option<Arc<instance::InstanceState>>,
     clock: Instant,
     generation: u64,
     timings: timing::History,
@@ -235,6 +260,7 @@ impl CogletSurfaceLink {
     ) -> Self {
         Self {
             session,
+            owner: None,
             clock: Instant::now(),
             generation: GENERATION.load(Ordering::SeqCst),
             timings: timing::History::default(),
@@ -286,8 +312,24 @@ impl CogletSurfaceLink {
         result
     }
     fn fenced(&self) -> bool {
-        FENCED.load(Ordering::SeqCst) || self.generation != GENERATION.load(Ordering::SeqCst)
+        if let Some(owner) = &self.owner {
+            owner.fenced.load(Ordering::SeqCst)
+                || self.generation != owner.generation.load(Ordering::SeqCst)
+        } else {
+            FENCED.load(Ordering::SeqCst) || self.generation != GENERATION.load(Ordering::SeqCst)
+        }
     }
+}
+
+// Keep the owner alive across close and attribute an unwind to that owner.
+// Caller guarantees any non-null pointer is live and exclusively held.
+fn guarded_link(link: *mut CogletSurfaceLink, call: impl FnOnce() -> i32) -> i32 {
+    let owner = if link.is_null() {
+        None
+    } else {
+        unsafe { &*link }.owner.clone()
+    };
+    guarded_with(owner.as_ref().map_or(&FENCED, |o| &o.fenced), call)
 }
 
 /// Configure the process's immutable supervisor binding from UTF-8 JSON.
@@ -351,6 +393,7 @@ pub unsafe extern "C" fn coglet_surface_open(
         };
         let link = Box::new(CogletSurfaceLink {
             session,
+            owner: None,
             clock: Instant::now(),
             generation: GENERATION.load(Ordering::SeqCst),
             timings: timing::History::default(),
@@ -377,7 +420,7 @@ pub unsafe extern "C" fn coglet_surface_send(
     cbor: *const u8,
     n: usize,
 ) -> i32 {
-    guarded(|| {
+    guarded_link(link, || {
         if link.is_null() || cbor.is_null() || n == 0 || n > SURFACE_MAX_FRAME {
             return -1;
         }
@@ -414,7 +457,7 @@ pub unsafe extern "C" fn coglet_surface_recv(
     cap: usize,
     n: *mut usize,
 ) -> i32 {
-    guarded(|| {
+    guarded_link(link, || {
         if link.is_null() || n.is_null() || (out.is_null() && cap != 0) {
             return -1;
         }
@@ -505,7 +548,7 @@ pub unsafe extern "C" fn coglet_surface_recv(
 /// Non-null `link` must be a live handle from open, with no concurrent access.
 /// The handle must never be used again, including a second close.
 pub unsafe extern "C" fn coglet_surface_close(link: *mut CogletSurfaceLink) {
-    guarded(|| {
+    guarded_link(link, || {
         if !link.is_null() {
             let mut link = unsafe { Box::from_raw(link) };
             if !link.fenced() {
