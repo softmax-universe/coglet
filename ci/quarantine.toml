@@ -18,9 +18,3 @@
 # card = "t_0123456789abcdef"
 # since = 2026-11-24
 # reason = "ComputeExhausted instead of DeadlineExceeded on a loaded runner (run 45320071426)"
-
-[[rust]]
-id = "managed_catalog_set_production_install_recovery_and_native_step"
-card = "t_4fbf4ed89a064796"
-since = 2026-12-09
-reason = "mutation 3 WAL already owned instead of exact catalog mismatch in required rust-core run 48245367768 job 148102713680 at main 06372d3d; unchanged exact test passed locally on that same tree"
