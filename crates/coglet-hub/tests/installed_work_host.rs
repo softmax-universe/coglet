@@ -1,0 +1,287 @@
+//! Opt-in subprocess acceptance: signed installed Rust Work guest, actual WAMR,
+//! sole Hub Store, encrypted Work ingress, native original clock and reports.
+//! Build the guest from coglets/fast-loop-work (its local max-memory config is
+//! required), then set COGLET_WORK_JOIN_WASM, COGLET_BOOTSTRAP_BIN (cogletd with
+//! native-engine), and COGLET_WORK_HOST_BIN (work-installed-host). No live host.
+#![cfg(all(target_os = "linux", feature = "installed-work-host"))]
+use coglet_mock::hub::MockHub;
+use coglet_proto::{
+    authority::{Authority, Grant, Scope},
+    manage_patch::code_tree_hash,
+    signing,
+    transport::Session,
+    wire,
+};
+use iroh::SecretKey;
+use serde_json::{Value, json};
+use sha2::{Digest, Sha256};
+use std::{
+    collections::BTreeMap,
+    path::{Path, PathBuf},
+    process::{Command, Stdio},
+    sync::Arc,
+    time::{Duration, SystemTime, UNIX_EPOCH},
+};
+#[path = "support/installed_work_bootstrap.rs"]
+mod bootstrap;
+use bootstrap::{Daemon, Rig, correlation, hash, identity, patch_at};
+#[path = "support/installed_work_peer.rs"]
+mod peer;
+const TICKET: &str = "abababababababababababababababab";
+const METHODS: [&str; 9] = [
+    "manage.patch",
+    "hub.install",
+    "hub.start",
+    "hub.status",
+    "hub.receipt",
+    "manage.read",
+    "hub.inbox",
+    "manage.pause",
+    "manage.step",
+];
+const CATALOG: &str = include_str!("../../../spec/catalogs/intent.catalog.v1.json");
+const CATALOG_PIN: &str = "7deaacd8a9e63758a25a1a4c8ff47ec994ea104b826d734bd4419e9c12bbe346";
+const MARKER: &str = "cobalt otter keeps the amber compass";
+fn binary(name: &str) -> PathBuf {
+    let path = PathBuf::from(std::env::var_os(name).unwrap_or_else(|| panic!("requires {name}")));
+    assert!(
+        path.is_absolute() && path.is_file(),
+        "{name} must identify an actual compiled binary"
+    );
+    path
+}
+fn files(rig: &Rig, wasm: &[u8], source: &str, owner: &str) -> BTreeMap<String, String> {
+    let manifest = json!({"version":"1.0","id":rig.coglet,"subscriptions":["intent.assign"],
+        "required_capabilities":["intent.assign","intent.complete"],"exclusive_outputs":[],
+        "budgets":{"compute_mode":coglet_engine_wamr::COMPUTE_MODE,"compute":100_000_000,
+            "memory_pages":1024,"host_bytes":8_000_000,"wall_time_us":5_000_000,"max_events":16}});
+    let provenance = json!({"version":"2.0","source_tree":"aa".repeat(32),"recipe_sha256":"bb".repeat(32),
+        "policy_sha256":"cc".repeat(32),"transform_sha256":"dd".repeat(32),
+        "original_sha256":hash(wasm),"rewritten_sha256":hash(wasm)});
+    let config = json!({"catalog_sha256":CATALOG_PIN,"owner":owner,"executor":rig.coglet,
+        "router_source":source,"llm_sender":format!("hub:{}",rig.hub_key.public()),"route":"subscription"});
+    BTreeMap::from([
+        ("bin/step.wasm".into(), hex::encode(wasm)),
+        (
+            "manifest.json".into(),
+            hex::encode(serde_json::to_vec(&manifest).unwrap()),
+        ),
+        (
+            "build/provenance.cbor".into(),
+            hex::encode(wire::encode(&provenance).unwrap()),
+        ),
+        (
+            "fast-loop/work.json".into(),
+            hex::encode(serde_json::to_vec(&config).unwrap()),
+        ),
+    ])
+}
+async fn listening(child: &mut Daemon, stdout: &Path) {
+    tokio::time::timeout(Duration::from_secs(20), async {
+        loop {
+            child.alive();
+            if std::fs::read_to_string(stdout)
+                .unwrap_or_default()
+                .lines()
+                .any(|line| {
+                    serde_json::from_str::<Value>(line)
+                        .is_ok_and(|v| v["installed_work"] == "listening")
+                })
+            {
+                break;
+            }
+            tokio::time::sleep(Duration::from_millis(10)).await;
+        }
+    })
+    .await
+    .expect("actual installed Work listener readiness");
+}
+fn db_snapshot(path: &Path) -> Vec<(String, String, i64, String, i64)> {
+    let db =
+        rusqlite::Connection::open_with_flags(path, rusqlite::OpenFlags::SQLITE_OPEN_READ_ONLY)
+            .unwrap();
+    let mut q = db.prepare("SELECT i.request,i.state,i.attempted,m.state,m.attempts FROM work_router_items i JOIN work_router_msgs m ON m.role=i.role AND m.request=i.request AND m.kind='report' WHERE i.role='executor' ORDER BY i.request").unwrap();
+    q.query_map([], |r| {
+        Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?, r.get(4)?))
+    })
+    .unwrap()
+    .collect::<Result<_, _>>()
+    .unwrap()
+}
+fn assignment_records(path: &Path, wasm: &[u8]) -> Vec<Value> {
+    let wal = coglet_runtime::DurableStore::open_completed(path).unwrap();
+    wal.records()
+        .iter()
+        .filter(|r| {
+            r["events"]
+                .as_array()
+                .is_some_and(|events| events.iter().any(|e| e["kind"] == "intent.assign"))
+        })
+        .map(|r| {
+            assert_eq!(r["status"], "committed", "{r}");
+            assert_eq!(r["code_hash"], hash(wasm));
+            assert_eq!(r["engine"]["policy"], coglet_engine_wamr::COMPUTE_MODE);
+            assert!(r["usage"]["compute"].as_u64().unwrap() > 0);
+            r.clone()
+        })
+        .collect()
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+#[ignore = "requires COGLET_WORK_JOIN_WASM, COGLET_BOOTSTRAP_BIN and COGLET_WORK_HOST_BIN; real native subprocess acceptance"]
+async fn signed_installed_work_host_remember_recall_and_restart_refuses_attempted_ids() {
+    tokio::time::timeout(Duration::from_secs(150), async {
+        let bootstrap_bin = binary("COGLET_BOOTSTRAP_BIN");
+        let host_bin = binary("COGLET_WORK_HOST_BIN");
+        let raw = std::fs::read(std::env::var_os("COGLET_WORK_JOIN_WASM").expect("compiled Rust Work guest")).unwrap();
+        let wasm = coglet_transform::rewrite(&raw, &coglet_transform::Pins {
+            max_bytes:8*1024*1024, max_ops:5_000_000, ..Default::default()
+        }).expect("qualify compiled Rust Work guest").output;
+        let mut rig = Rig::new(0x50, &correlation(0x99)).await;
+        let source = format!("surface:{}", "cd".repeat(32));
+        rig.config["targets"][&rig.coglet]["trusted_extension_catalogs"] = json!([{ "json":CATALOG,"sha256":CATALOG_PIN }]);
+        rig.config["catalog"] = json!([{"events":["intent.assign"],"reads":[],"actions":["intent.complete"],"exclusive":[]}]);
+        rig.config["grants"]["operations"] = json!(["intent.assign","intent.complete"]);
+        rig.write_config();
+        let router_key = SecretKey::from_bytes(&[0x60;32]);
+        let peer_key = SecretKey::from_bytes(&[0x61;32]);
+        let origin = format!("coglet:{}", SecretKey::from_bytes(&[0x62;32]).public());
+        let link = peer::provision(&rig, &router_key, &peer_key, &origin);
+        let code = files(&rig, &wasm, &source, &link.owner);
+        let tree = code_tree_hash(&code).unwrap();
+        let mut child = Daemon::spawn(&bootstrap_bin, &rig.config_path, &rig.root.join("bootstrap.log"));
+        let s = rig.connect(&mut child).await;
+        let bytes = patch_at(&rig.hub_key, &rig.coglet, &code, &tree, None, 5);
+        let mut forged = wire::decode(&bytes).unwrap();
+        forged["signature"] = json!("00".repeat(64));
+        let refused = rig.patch(&s, &wire::encode(&forged).unwrap()).await;
+        assert_eq!(refused["reply"]["type"], "error", "unsigned bytes must be refused: {refused}");
+        let patch = rig.patch(&s, &bytes).await;
+        assert_eq!(patch["reply"]["result"]["state"], "applied", "{patch}");
+        let delegation = rig.delegation.clone();
+        let install = rig.call(&s, "hub.install", json!({"initial":tree,"delegation":delegation})).await;
+        assert_eq!(install["result"]["state"], "applied", "{install}");
+        let start = rig.call(&s, "hub.start", json!({})).await;
+        assert_eq!(start["result"]["state"], "applied", "{start}");
+        assert_eq!(rig.status(&s).await["live_tree"], tree);
+        // A normal native manage step establishes the actual retained clock
+        // before handoff. The guest sees no Work assignment in this warmup.
+        let paused = rig.call(&s, "manage.pause", json!({})).await;
+        assert_eq!(paused["result"]["state"], "applied", "{paused}");
+        let actor = format!("hub:{}", rig.hub_key.public());
+        let message = json!({"id":correlation(0x900),"sender":actor,"event":{"source":actor,
+            "kind":"test.message","seq":1,"logical_time":1,"payload":{},"correlation_id":correlation(0x901)}});
+        let mut inbox = rig.request("hub.inbox", json!({"message":message,"actor":actor,"ticket":TICKET}));
+        inbox.as_object_mut().unwrap().remove("context");
+        let queued = s.request(inbox).await.unwrap();
+        let operation = queued["result"]["operation_id"].as_str().unwrap();
+        tokio::time::timeout(Duration::from_secs(12), async {
+            loop {
+                let receipt = rig.call(&s, "hub.receipt", json!({"operation_id":operation})).await;
+                if receipt["result"]["state"] != "queued" {
+                    assert_eq!(receipt["result"]["state"], "applied", "{receipt}");
+                    break;
+                }
+                tokio::time::sleep(Duration::from_millis(10)).await;
+            }
+        }).await.expect("ordinary bootstrap inbox admission");
+        let stepped = rig.call(&s, "manage.step", json!({})).await;
+        assert_eq!(stepped["result"]["receipt"]["state"], "applied", "{stepped}");
+        let resumed = rig.call(&s, "hub.start", json!({})).await;
+        assert_eq!(resumed["result"]["state"], "applied", "{resumed}");
+        assert_eq!(rig.status(&s).await["state"], "running");
+        rig.stop(&mut child).await;
+        drop(s);
+        // The executor is recovered from this signed managed WAL; no setup or
+        // event is injected into its Runtime. The Hub Store remains the same DB.
+        identity(&rig.root.join("router.key"), &router_key);
+        let socket = std::net::UdpSocket::bind("127.0.0.1:0").unwrap();
+        let listen = socket.local_addr().unwrap();
+        drop(socket);
+        rig.config["work_executor"] = json!({"root":rig.root,"identity_path":rig.root.join("router.key"),
+            "listen":listen,"target":rig.coglet,"source":source,"peering":{"links":[{
+                "household":link.household,"local_router":link.local_router,
+                "remote_router":link.remote_router,"attending":link.remote_router}]}});
+        rig.write_config();
+        // Diagnose operator pins before launching; release this readback owner
+        // so only the actual child owns the Store during runtime recovery.
+        {
+            use coglet_runtime::router_service::Composition;
+            let owner = coglet_hub::installed_work::Host::default();
+            let providers = owner.entry_authorities(&rig.config["work_executor"]).expect("configured Work entry authority");
+            drop(providers);
+            drop(owner);
+        }
+        let mut child = Daemon::spawn(&host_bin, &rig.config_path, &rig.root.join("host.log"));
+        listening(&mut child, &rig.root.join("host.stdout")).await;
+        let s = rig.connect(&mut child).await;
+        assert_eq!(rig.status(&s).await["live_tree"], tree);
+        let mut original = peer::Original::new(&rig.root, &link);
+        let remote = Arc::new(peer::Peer { original:original.runtime.clone(), link:link.clone(), remote:router_key.public(),
+            reports:Default::default(), samples:Default::default(), actions:original.actions.clone() });
+        let connection = peer::Connection::open(&peer_key, router_key.public(), listen, remote.clone()).await;
+        let mut routes = Vec::new();
+        for index in 0..2 {
+            let action = original.emit(index);
+            let routed = peer::route(&link, &action);
+            let accepted = connection.session.route(routed.clone()).await.unwrap();
+            assert_eq!(accepted["method"], "peer.accepted", "{accepted}");
+            assert_eq!(accepted["correlation_id"], routed["correlation_id"]);
+            let id = action["id"].as_str().unwrap();
+            tokio::time::timeout(Duration::from_secs(12), async {
+                loop {
+                    child.alive();
+                    if remote.reports.lock().unwrap().contains_key(id) && db_snapshot(&rig.root.join("kernel.db")).iter().any(|row| row.0==id && row.3=="accepted") { break; }
+                    tokio::time::sleep(Duration::from_millis(10)).await;
+                }
+            }).await.expect("actual native Work report delivered and durably acknowledged");
+            routes.push(routed);
+        }
+        let samples = remote.samples.lock().unwrap().clone();
+        assert_eq!(samples.len(), 2, "one exact calibration per original ID");
+        assert_ne!(samples[0].0, samples[1].0);
+        assert_eq!((&samples[0].1,&samples[0].2), (&samples[1].1,&samples[1].2), "same original anchor and instance; no renewal");
+        let before_db = db_snapshot(&rig.root.join("kernel.db"));
+        assert_eq!(before_db.len(), 2);
+        assert!(before_db.iter().all(|row| row.2==1 && row.3=="accepted" && row.4==1));
+        rig.stop(&mut child).await;
+        drop(s);
+        connection.close().await;
+        let records = assignment_records(&rig.wal(), &wasm);
+        assert_eq!(records.len(), 2, "one native assignment per original request");
+        for record in &records {
+            let action = &record["actions"][0];
+            assert_eq!(action["capability"], "intent.complete");
+            let id = action["args"]["request"].as_str().unwrap();
+            assert_eq!(action["args"], remote.reports.lock().unwrap()[id]);
+        }
+        let memory = hex::decode(records[1]["output_files"]["/data/memory-state.json"].as_str().unwrap()).unwrap();
+        assert!(String::from_utf8(memory).unwrap().contains(MARKER));
+        let mut child = Daemon::spawn(&host_bin, &rig.config_path, &rig.root.join("restart.log"));
+        listening(&mut child, &rig.root.join("restart.stdout")).await;
+        let s = rig.connect(&mut child).await;
+        let connection = peer::Connection::open(&peer_key, router_key.public(), listen, remote.clone()).await;
+        for routed in &routes {
+            // Transport may acknowledge a retained duplicate, but it must never
+            // grant another execution, calibration or report attempt.
+            let reply = connection.session.route(routed.clone()).await.unwrap();
+            assert!(matches!(reply["method"].as_str(), Some("peer.accepted" | "peer.failure")), "{reply}");
+        }
+        tokio::time::sleep(Duration::from_millis(300)).await;
+        child.alive();
+        assert_eq!(db_snapshot(&rig.root.join("kernel.db")), before_db);
+        assert_eq!(*remote.samples.lock().unwrap(), samples);
+        assert_eq!(remote.reports.lock().unwrap().len(), 2);
+        rig.stop(&mut child).await;
+        drop(s);
+        connection.close().await;
+        assert_eq!(assignment_records(&rig.wal(), &wasm), records, "restart cannot replay attempted IDs");
+        // After child shutdown, reopening the preserved Store cannot turn either
+        // attempted tombstone into a new original/admission candidate.
+        let mut store = coglet_hub::Store::open(rig.root.join("kernel.db")).unwrap();
+        let witness = store.work_router_pinned_witness(coglet_hub::work_router::WorkRole::Executor, &rig.coglet).unwrap();
+        for routed in &routes {
+            assert!(store.work_executor_original(&witness, routed["payload"]["request"].as_str().unwrap()).is_err());
+        }
+    }).await.expect("bounded signed installed Work subprocess acceptance");
+}

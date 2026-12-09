@@ -566,7 +566,7 @@ impl RuntimeService {
         let mut state: ServiceState =
             serde_json::from_value(saved.clone()).map_err(|e| e.to_string())?;
         Self::validate_work_origins(&state, store.records())?;
-        Self::validate_work_admissions(&state)?;
+        Self::validate_work_admissions(&state, Some(store.records()))?;
         if state.work_retirements.len() > 256 {
             return Err("Work retirement custody full".into());
         }
@@ -1641,6 +1641,7 @@ impl RuntimeService {
         logical_time: u64,
         changes: &[Value],
     ) -> Result<Value> {
+        self.refuse_unjoined_work()?;
         self.guard_gateway_trace(trace_id)?;
         if changes
             .iter()
@@ -2366,6 +2367,31 @@ impl Runtime {
                 pending_timers.insert(timer["id"].as_str().unwrap().into(), timer);
             }
             for action in host.actions {
+                // Calibrated Work completion retires only its original scheduled
+                // timeout. The journal and effect-ID ledger retain the evidence.
+                if action["capability"] == "intent.complete"
+                    && let Some(id) = action["args"]["request"].as_str()
+                    && let Some(raw) = self
+                        .files
+                        .files()
+                        .get(coglet_types::work_clock::PROJECTION_PATH)
+                    && let Some(rows) = coglet_types::work_clock::RequestClocks::decode(
+                        &hex::decode(raw).map_err(|e| e.to_string())?,
+                    )
+                    && let Some(row) = rows.requests.get(id)
+                    && row.body["kind"] == "ask"
+                    && [
+                        "request", "owner", "executor", "turn", "call", "epoch", "deadline",
+                    ]
+                    .iter()
+                    .all(|k| row.body[k] == action["args"][k])
+                    && action["correlation_id"] == row.correlation
+                    && pending_timers
+                        .get(id)
+                        .is_some_and(|t| t["at"] == action["deadline"])
+                {
+                    pending_timers.remove(id);
+                }
                 pending_actions.insert(action["id"].as_str().unwrap().into(), action);
             }
         }

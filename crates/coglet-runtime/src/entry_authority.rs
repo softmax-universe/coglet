@@ -17,6 +17,10 @@ pub type RuntimeEntryApply<'a> = dyn FnMut(&dyn Fn() -> Result<()>) -> Result<()
 /// a guest, await, perform RPC, or reenter this provider from either callback.
 /// This seam grants no private audience or product-specific policy by itself.
 pub trait RuntimeEntryAuthority: Send + Sync {
+    /// Explicit host policy; with_work_current must independently reauthorize it.
+    fn work_llm_enabled(&self) -> bool {
+        false
+    }
     fn with_current(&self, target: &str, apply: &mut RuntimeEntryApply<'_>) -> Result<()>;
     /// Original immutable assignment plus a separate executor-local cutoff.
     /// Default denial prevents a generic target grant from lending Work authority.

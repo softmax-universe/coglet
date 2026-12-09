@@ -316,6 +316,7 @@ impl RuntimeService {
         logs: &[crate::LogAppend],
         recheck: &dyn Fn() -> Result<()>,
     ) -> Result<()> {
+        let pending_work = self.retain_work_result(&mut next, record)?;
         // Whatever order replay derived is not authoritative: only the
         // caller-supplied original order is, and it is validated by the commit.
         next.runtime.step_logs.clear();
@@ -328,7 +329,9 @@ impl RuntimeService {
         self.check_calibrated_work_result(record)?;
         self.store.commit_with_logs(&value, Some(record), &delta)?;
         self.state = next;
-        self.active_work_request = None;
+        if !pending_work {
+            self.active_work_request = None;
+        }
         Ok(())
     }
 

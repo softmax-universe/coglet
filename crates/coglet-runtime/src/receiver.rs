@@ -535,6 +535,7 @@ impl RuntimeService {
             }
             "hub.inbox" => {
                 let message = &request["params"]["message"];
+                Self::refuse_work_llm_inbox(&self.state, &message["event"])?;
                 if message["sender"] != message["event"]["source"]
                     || message["event"]["kind"].as_str().is_none_or(|k| {
                         k.starts_with("runtime.")
@@ -769,6 +770,7 @@ impl RuntimeService {
 
     pub(super) fn receiver_stage(next: &mut ServiceState, request: &Value) -> Result<()> {
         if request["method"] == "hub.inbox" {
+            Self::refuse_work_llm_inbox(next, &request["params"]["message"]["event"])?;
             Self::check_work_event(next, &request["params"]["message"]["event"])?;
             Self::check_work_assignment_ingress(next, &request["params"]["message"]["event"])?;
         }
