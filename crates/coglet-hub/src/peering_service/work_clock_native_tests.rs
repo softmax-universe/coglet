@@ -1,6 +1,5 @@
-//! Joined native-source/installed-Service proof. The anonymous app relay is
-//! simulated here; actual Swift ownership is separately exercised on Darwin.
-//! This is NOT executor guest/effect/provider admission qualification.
+//! Native origin + encrypted Service calibration. Opt-in compiled Work covers
+//! executor/Store/final-report custody; the app relay remains simulated.
 use super::*;
 use coglet_runtime::{NativeEngine, RuntimeClockSource, RuntimeService, TrustedExtensionCatalog};
 #[path = "work_admission_native_tests.rs"]
@@ -164,9 +163,14 @@ async fn qualify_service(work: bool) {
     for (origin, executor_epoch, mode) in [
         (378_159_776_647, 105_118_250_710, "valid"),
         (105_118_250_710, 378_159_776_647, "valid"),
+        (378_159_776_647, 105_118_250_710, "delivery"),
+        (105_118_250_710, 378_159_776_647, "delivery"),
         (378_159_776_647, 105_118_250_710, "reopen"),
         (105_118_250_710, 378_159_776_647, "expired"),
     ] {
+        if mode == "delivery" && !work {
+            continue;
+        }
         let f = Fixture::with_kind(
             origin,
             if mode == "expired" {
@@ -209,7 +213,8 @@ async fn qualify_service(work: bool) {
             original.reopen();
         }
         let before_wal = std::fs::read(&original.path).unwrap();
-        let executor = NativeSource::with_work_guest(&f.link.executor, executor_epoch, None, work);
+        let mut executor =
+            NativeSource::with_work_guest(&f.link.executor, executor_epoch, None, work);
         let executor_wal = std::fs::read(&executor.path).unwrap();
         let executor_source = RuntimeClockSource::bind(executor.runtime.clone()).unwrap();
         let a = super::peer_tests::endpoint(f.local_key.clone()).await;
@@ -262,13 +267,14 @@ async fn qualify_service(work: bool) {
             remote_router: f.link.remote_router.clone(),
             attending: f.link.local_router.clone(),
         };
+        let origin_runtime = original.runtime.clone();
         let service = Arc::new(Service {
             local: f.local,
             links: Arc::new(BTreeMap::from([(f.peer, peer_pin)])),
             router: PeeringRouter::new(
                 f.local,
                 Arc::new(Mutex::new(f.store)),
-                Arc::new(|| Some(100)),
+                Arc::new(move || origin_runtime.lock().ok()?.supervised_now().ok()),
                 Arc::new(|| true),
                 PeeringLimits::default(),
             ),
@@ -290,7 +296,7 @@ async fn qualify_service(work: bool) {
             .unwrap();
         let server_connection = accepted.await.unwrap();
         let session = PeeringSession::new(client_connection, b.id()).unwrap();
-        let serving = tokio::spawn(service.serve(server_connection));
+        let serving = tokio::spawn(service.clone().serve(server_connection));
         let client = tokio::spawn(session.clone().serve(Arc::new(super::peer_tests::Client)));
         session.enroll(json!({"method":"peer.enroll","correlation_id":"e".repeat(32),"household":f.link.household,
             "sender":f.link.remote_router,"receiver":f.link.local_router,"attending":f.link.local_router,"offer":{"versions":["0.3","0.1"]}})).await.unwrap();
@@ -315,7 +321,7 @@ async fn qualify_service(work: bool) {
             .unwrap()
             .supervised_clock_observation()
             .unwrap();
-        if mode != "valid" {
+        if !matches!(mode, "valid" | "delivery") {
             assert!(observed.is_err(), "{mode}");
         } else {
             let proof = observed.unwrap();
@@ -361,7 +367,18 @@ async fn qualify_service(work: bool) {
                 );
             }
             if work {
-                admission::execute(receiver, &executor, &session, proof.clone());
+                admission::execute(
+                    receiver,
+                    &executor,
+                    &session,
+                    proof.clone(),
+                    (mode == "delivery").then_some((
+                        service.router.store(),
+                        &f.witness,
+                        &original.runtime,
+                    )),
+                )
+                .await;
             } else {
                 admission::qualify(receiver, &executor, &f.link, &session, proof.clone());
             }
@@ -374,8 +391,27 @@ async fn qualify_service(work: bool) {
             );
         }
         assert_eq!(std::fs::read(&original.path).unwrap(), before_wal);
-        if mode != "valid" {
+        if !matches!(mode, "valid" | "delivery") {
             assert_eq!(std::fs::read(&executor.path).unwrap(), executor_wal);
+        }
+        if work && mode == "delivery" {
+            let committed = std::fs::read(&executor.path).unwrap();
+            let records = executor.runtime.lock().unwrap().records().to_vec();
+            drop(executor_source);
+            executor.reopen();
+            let mut runtime = executor.runtime.lock().unwrap();
+            assert_eq!(runtime.records(), records);
+            assert!(runtime.check_calibrated_work(request).is_err());
+            assert!(runtime.calibrated_work_completion(request).is_err());
+            assert!(
+                runtime
+                    .run_next(
+                        &executor.setup["inputs"],
+                        &mut coglet_runtime::MockEngine::new(json!([]))
+                    )
+                    .is_err()
+            );
+            assert_eq!(std::fs::read(&executor.path).unwrap(), committed);
         }
         relay.join().unwrap();
         session.revoke();

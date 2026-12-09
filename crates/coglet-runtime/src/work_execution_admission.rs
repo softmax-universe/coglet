@@ -20,6 +20,19 @@ pub(super) struct WorkAdmission {
     #[serde(default)]
     pub(super) fenced: bool,
 }
+impl WorkAdmission {
+    fn matches_completion(&self, action: &Value) -> bool {
+        action["capability"] == "intent.complete"
+            && action["coglet"] == self.event["payload"]["executor"]
+            && action["correlation_id"] == self.event["correlation_id"]
+            && action["deadline"] == self.execution.local_deadline
+            && [
+                "request", "owner", "executor", "turn", "call", "epoch", "deadline",
+            ]
+            .iter()
+            .all(|k| action["args"][k] == self.event["payload"][k])
+    }
+}
 #[cfg(feature = "device")]
 pub(super) struct LiveWorkAdmission {
     evidence: crate::WorkExecutionEvidence,
@@ -351,16 +364,7 @@ impl RuntimeService {
                 v["capability"] == "intent.complete" && v["args"]["request"] == request
             });
         let result = actions.next().ok_or("Work completion missing")?;
-        if actions.next().is_some()
-            || result["coglet"] != a.event["payload"]["executor"]
-            || result["correlation_id"] != a.event["correlation_id"]
-            || result["deadline"] != a.execution.local_deadline
-            || [
-                "request", "owner", "executor", "turn", "call", "epoch", "deadline",
-            ]
-            .iter()
-            .any(|k| result["args"][k] != a.event["payload"][k])
-        {
+        if actions.next().is_some() || !a.matches_completion(result) {
             return Err("permission_denied: original Work completion mismatch".into());
         }
         Ok(result.clone())
@@ -426,27 +430,19 @@ impl RuntimeService {
         Ok(())
     }
     pub(super) fn check_calibrated_work_result(&self, record: &Value) -> Result<()> {
-        let Some((event, deadline)) = self.current_work_entry()? else {
+        let Some(id) = &self.active_work_request else {
             return Ok(());
         };
+        self.current_work_entry()?;
         self.check_calibrated_work_inputs(record)?;
+        let admission = &self.state.work_admissions[id];
         if record["llm_requests"]
             .as_array()
             .is_none_or(|v| !v.is_empty())
             || record["timers"].as_array().is_none_or(|v| !v.is_empty())
-            || record["actions"].as_array().is_none_or(|actions| {
-                actions.iter().any(|a| {
-                    a["capability"] != "intent.complete"
-                        || a["coglet"] != event["payload"]["executor"]
-                        || a["deadline"] != deadline
-                        || a["correlation_id"] != event["correlation_id"]
-                        || [
-                            "request", "owner", "executor", "turn", "call", "epoch", "deadline",
-                        ]
-                        .iter()
-                        .any(|k| a["args"][k] != event["payload"][k])
-                })
-            })
+            || record["actions"]
+                .as_array()
+                .is_none_or(|actions| actions.iter().any(|a| !admission.matches_completion(a)))
         {
             return Err("permission_denied: unsupported calibrated Work output".into());
         }

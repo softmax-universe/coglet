@@ -25,11 +25,17 @@ pub(super) fn configure_guest(setup: &mut Value, coglet: &str) {
         "llm_sender":format!("hub:{}", "ab".repeat(32)),"route":"subscription"
     })).unwrap()));
 }
-pub(super) fn execute(
+type OriginReturn<'a> = (
+    &'a Arc<Mutex<Store>>,
+    &'a Witness,
+    &'a Arc<Mutex<RuntimeService>>,
+);
+pub(super) async fn execute(
     r: super::super::correlation_receiver::Receiver,
     executor: &NativeSource,
     peer: &PeeringSession,
     evidence: WorkExecutionEvidence,
+    deliver: Option<OriginReturn<'_>>,
 ) {
     use crate::work_router::{MsgKind::Report, WorkRole::Executor};
     use coglet_runtime::NativeSchedule;
@@ -144,35 +150,36 @@ pub(super) fn execute(
         .unwrap();
     let now = rt.lock().unwrap().supervised_now().unwrap();
     session.pump_dispatch(now).unwrap();
-    let runtime = rt.lock().unwrap();
-    let record = runtime.records().last().unwrap();
-    assert_eq!(record["status"], "committed", "{record}");
-    assert!(record["usage"]["compute"].as_u64().unwrap() > 0);
-    let actions = record["actions"].as_array().unwrap();
-    assert_eq!(actions.len(), 1, "{record}");
-    let completion = &actions[0];
-    assert_eq!(completion["capability"], "intent.complete");
-    assert_eq!(completion["deadline"], evidence.deadline().local_deadline);
-    assert_eq!(completion["correlation_id"], evidence.correlation());
-    for k in [
-        "request", "owner", "executor", "turn", "call", "epoch", "deadline",
-    ] {
-        assert_eq!(completion["args"][k], evidence.request_body()[k], "{k}");
-    }
-    assert_eq!(completion["args"]["status"], "succeeded");
-    let remembered = hex::decode(
-        record["output_files"]["/data/memory-state.json"]
-            .as_str()
-            .unwrap(),
-    )
-    .unwrap();
-    assert!(
-        String::from_utf8(remembered)
-            .unwrap()
-            .contains("synthetic relay test")
-    );
-    let completion = completion.clone();
-    drop(runtime);
+    let completion = {
+        let runtime = rt.lock().unwrap();
+        let record = runtime.records().last().unwrap();
+        assert_eq!(record["status"], "committed", "{record}");
+        assert!(record["usage"]["compute"].as_u64().unwrap() > 0);
+        let actions = record["actions"].as_array().unwrap();
+        assert_eq!(actions.len(), 1, "{record}");
+        let completion = &actions[0];
+        assert_eq!(completion["capability"], "intent.complete");
+        assert_eq!(completion["deadline"], evidence.deadline().local_deadline);
+        assert_eq!(completion["correlation_id"], evidence.correlation());
+        for k in [
+            "request", "owner", "executor", "turn", "call", "epoch", "deadline",
+        ] {
+            assert_eq!(completion["args"][k], evidence.request_body()[k], "{k}");
+        }
+        assert_eq!(completion["args"]["status"], "succeeded");
+        let remembered = hex::decode(
+            record["output_files"]["/data/memory-state.json"]
+                .as_str()
+                .unwrap(),
+        )
+        .unwrap();
+        assert!(
+            String::from_utf8(remembered)
+                .unwrap()
+                .contains("synthetic relay test")
+        );
+        completion.clone()
+    };
     let clock = || WorkClock {
         unix_s: SystemTime::now()
             .duration_since(UNIX_EPOCH)
@@ -215,6 +222,46 @@ pub(super) fn execute(
             s.peering_set_layer_grant(layer, "intent.report", true)
                 .unwrap();
         }
+    }
+    if let Some((origin_store, origin_witness, origin_runtime)) = deliver {
+        use crate::work_router::drive::{LiveDriver, LiveLimits};
+        let driver = LiveDriver::new(Arc::new(clock), offset, LiveLimits::default())
+            .unwrap()
+            .for_calibrated_receiver(rt.clone());
+        assert_eq!(
+            driver
+                .dispatch(&store, peer, Executor, id, Report)
+                .await
+                .unwrap()
+                .as_deref(),
+            Some("accepted")
+        );
+        let mut origin = origin_store.lock().unwrap();
+        assert_eq!(
+            origin.work_router_ingest_inbox(true).unwrap(),
+            crate::work_router::Ingested::Nothing
+        );
+        assert_eq!(
+            origin
+                .work_router_state(crate::work_router::WorkRole::Origin, id)
+                .unwrap()
+                .as_deref(),
+            Some("terminal")
+        );
+        let report = origin
+            .work_router_take_report(
+                origin_witness,
+                id,
+                true,
+                &WorkClock {
+                    unix_s: clock().unix_s,
+                    logical_us: Some(origin_runtime.lock().unwrap().supervised_now().unwrap()),
+                },
+            )
+            .unwrap();
+        assert_eq!(report, completion["args"]);
+        assert_eq!(driver.available(), LiveLimits::default().max_in_flight);
+        return;
     }
     let plan = {
         let mut s = store.lock().unwrap();
@@ -374,7 +421,7 @@ pub(super) fn execute(
         rt.lock().unwrap().check_calibrated_work(id).unwrap();
     } else {
         // Opposite-sign control: actual native time reaches the ORIGINAL cutoff
-        // while the socket is bs. No synthetic clock or renewed deadline.
+        // while the socket is backpressured. No synthetic clock or renewal.
         let until = Instant::now() + Duration::from_secs(6);
         while rt.lock().unwrap().supervised_now().unwrap() < evidence.deadline().local_deadline {
             assert!(Instant::now() < until);
