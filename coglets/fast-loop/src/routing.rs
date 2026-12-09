@@ -3,6 +3,7 @@
 //! Only this driver emits body actions. A body adapter MUST drain/fence the old
 //! lease before acknowledging `body.pause`; staging a pause is not completion.
 //! Effects and this checkpoint commit atomically in the runtime's step overlay.
+use HostError::{Conflict, InvalidArgument, ResourceExhausted};
 use coglet_fast_loop::{
     cbor_to_json as to_json,
     policy::{ExpectedResult, hash},
@@ -12,12 +13,11 @@ use coglet_types::Value as Cbor;
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 use std::collections::BTreeMap;
-
+type Result<T> = std::result::Result<T, HostError>;
 pub const STATE_PATH: &str = "/data/live-routing.json";
 pub const MAX_SKILLS: usize = 32;
 pub const MAX_STATE_BYTES: usize = 32 * 1024;
 pub const SURPRISE_LIMIT: u64 = 3;
-
 /// Installed code/configuration, never populated from a user payload or LLM reply.
 #[derive(Clone)]
 pub struct Skill {
@@ -80,9 +80,7 @@ pub struct State {
     queued: Option<Queued>,
     pause_correlation: Option<String>,
     priority: u8,
-    /// Fixed deployment authorities only; sequence numbers are source-global.
     seen: BTreeMap<String, u64>,
-    /// Bounded per-key surprise counters and one-shot feature-request latches.
     surprises: BTreeMap<String, u64>,
     requested: Vec<String>,
     world: Value,
@@ -100,62 +98,44 @@ pub enum Failure {
     PolicySurprise,
     Other,
 }
-/// Unknown failures are tactical, not evidence that code needs synthesizing.
 pub fn capability_gap(reason: Failure, count: u64) -> bool {
     matches!(reason, Failure::MissingOp | Failure::MissingSkill)
         || reason == Failure::PolicySurprise && count >= SURPRISE_LIMIT
 }
-
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 struct Queued {
     trigger: String,
     correlation_id: String,
 }
-
 pub struct Router(pub Config);
 impl Router {
-    pub fn load<H: Host>(&self, ctx: &mut Context<'_, H>) -> Result<State, HostError> {
+    pub fn load<H: Host>(&self, ctx: &mut Context<'_, H>) -> Result<State> {
         let Some(bytes) = ctx.read_file(STATE_PATH)? else {
             return Ok(State::default());
         };
         if bytes.len() > MAX_STATE_BYTES {
-            return Err(HostError::ResourceExhausted);
+            return Err(ResourceExhausted);
         }
-        let s: State = serde_json::from_slice(&bytes).map_err(|_| HostError::InvalidArgument)?;
+        let s: State = serde_json::from_slice(&bytes).map_err(|_| InvalidArgument)?;
         if s.seen.len() > 5
             || s.surprises.len() > 64
             || s.requested.len() > 64
             || s.forbidden.len() > 64
         {
-            return Err(HostError::ResourceExhausted);
+            return Err(ResourceExhausted);
         }
         Ok(s)
     }
-    /// All live input is authenticated, deduplicated and routed before any planner
-    /// work. No LLM or remote-memory import is made here. At most 64 events/step.
-    pub fn wake<H: Host>(
-        &self,
-        ctx: &mut Context<'_, H>,
-        events: &[Event],
-    ) -> Result<bool, HostError> {
+    pub fn wake<H: Host>(&self, ctx: &mut Context<'_, H>, events: &[Event]) -> Result<()> {
         if events.len() > 64 || self.0.skills.len() > MAX_SKILLS {
-            return Err(HostError::ResourceExhausted);
+            return Err(ResourceExhausted);
         }
         let mut s = self.load(ctx)?;
         let inbox = self.inbox(ctx, &s, events)?;
-        let legacy = events.iter().any(|e| e.kind == "counter.state")
-            || inbox
-                .values()
-                .any(|(e, _)| matches!(e.kind.as_str(), "policy.install" | "llm.reply"));
         for e in events {
             if e.kind == "runtime.inbox" {
-                let upto = e
-                    .payload
-                    .get("index")
-                    .and_then(Cbor::as_integer)
-                    .and_then(|n| u64::try_from(n).ok())
-                    .ok_or(HostError::InvalidArgument)?;
+                let upto = inbox_index(e).ok_or(InvalidArgument)?;
                 if upto >= s.inbox_cursor {
                     for (_, (row, offset)) in inbox.range(s.inbox_cursor..=upto) {
                         self.accept(ctx, &mut s, row, true)?;
@@ -164,24 +144,24 @@ impl Router {
                 }
                 s.inbox_cursor = s
                     .inbox_cursor
-                    .max(upto.checked_add(1).ok_or(HostError::ResourceExhausted)?);
+                    .max(upto.checked_add(1).ok_or(ResourceExhausted)?);
             } else {
                 self.accept(ctx, &mut s, e, false)?;
             }
         }
-        let bytes = serde_json::to_vec(&s).map_err(|_| HostError::InvalidArgument)?;
+        let bytes = serde_json::to_vec(&s).map_err(|_| InvalidArgument)?;
         if bytes.len() > MAX_STATE_BYTES {
-            return Err(HostError::ResourceExhausted);
+            return Err(ResourceExhausted);
         }
         ctx.write_file(STATE_PATH, &bytes)?;
-        Ok(legacy)
+        Ok(())
     }
     fn inbox<H: Host>(
         &self,
         ctx: &mut Context<'_, H>,
         s: &State,
         events: &[Event],
-    ) -> Result<BTreeMap<u64, (Event, u64)>, HostError> {
+    ) -> Result<BTreeMap<u64, (Event, u64)>> {
         let wakes: Vec<_> = events
             .iter()
             .filter(|e| e.kind == "runtime.inbox")
@@ -189,14 +169,9 @@ impl Router {
         let mut upto = None;
         for wake in &wakes {
             if wake.source != self.0.coglet {
-                return Err(HostError::InvalidArgument);
+                return Err(InvalidArgument);
             }
-            let index = wake
-                .payload
-                .get("index")
-                .and_then(Cbor::as_integer)
-                .and_then(|n| u64::try_from(n).ok())
-                .ok_or(HostError::InvalidArgument)?;
+            let index = inbox_index(wake).ok_or(InvalidArgument)?;
             upto = Some(upto.map_or(index, |v: u64| v.max(index)));
         }
         let Some(upto) = upto.filter(|n| *n >= s.inbox_cursor) else {
@@ -206,39 +181,34 @@ impl Router {
         for (row, offset) in
             coglet_fast_loop::inbox::read_rows(ctx, s.inbox_offset, s.inbox_cursor, upto)?
         {
-            let index = row["index"].as_u64().ok_or(HostError::InvalidArgument)?;
+            let index = row["index"].as_u64().ok_or(InvalidArgument)?;
             let event = &row["event"];
             if event["kind"] == "runtime.action_rejected"
                 && event["payload"]["correlation_id"] != event["correlation_id"]
             {
-                return Err(HostError::InvalidArgument);
+                return Err(InvalidArgument);
             }
             for wake in &wakes {
-                if wake
-                    .payload
-                    .get("index")
-                    .and_then(Cbor::as_integer)
-                    .and_then(|n| u64::try_from(n).ok())
-                    == Some(index)
+                if inbox_index(wake) == Some(index)
                     && (wake.payload.get("id").and_then(Cbor::as_text) != row["id"].as_str()
                         || Some(wake.correlation_id.as_str()) != event["correlation_id"].as_str())
                 {
-                    return Err(HostError::InvalidArgument);
+                    return Err(InvalidArgument);
                 }
             }
             let bytes = coglet_types::encode("common::event", &to_cbor(event.clone())?)
-                .map_err(|_| HostError::InvalidArgument)?;
+                .map_err(|_| InvalidArgument)?;
             staged.insert(
                 index,
                 (
                     coglet_types::decode_typed("common::event", &bytes)
-                        .map_err(|_| HostError::InvalidArgument)?,
+                        .map_err(|_| InvalidArgument)?,
                     offset,
                 ),
             );
         }
         if staged.len() as u64 != upto - s.inbox_cursor + 1 {
-            return Err(HostError::InvalidArgument);
+            return Err(InvalidArgument);
         }
         Ok(staged)
     }
@@ -248,7 +218,7 @@ impl Router {
         s: &mut State,
         e: &Event,
         inbox: bool,
-    ) -> Result<(), HostError> {
+    ) -> Result<()> {
         let authority = match e.kind.as_str() {
             "user.request" => &self.0.user,
             "world.observation" | "world.surprise" => &self.0.world,
@@ -272,7 +242,7 @@ impl Router {
         e: &Event,
         cap: &str,
         args: BTreeMap<String, Cbor>,
-    ) -> Result<String, HostError> {
+    ) -> Result<String> {
         let id = ctx.next_id()?;
         ctx.emit(&Action {
             id: id.clone(),
@@ -282,7 +252,7 @@ impl Router {
             deadline: ctx
                 .logical_time
                 .checked_add(self.0.action_deadline_us)
-                .ok_or(HostError::InvalidArgument)?,
+                .ok_or(InvalidArgument)?,
             correlation_id: e.correlation_id.clone(),
         })?;
         Ok(id)
@@ -293,7 +263,7 @@ impl Router {
         e: &Event,
         cap: &str,
         payload: Value,
-    ) -> Result<String, HostError> {
+    ) -> Result<String> {
         self.emit(ctx, e, cap, map(payload)?)
     }
     fn control<H: Host>(
@@ -302,7 +272,7 @@ impl Router {
         s: &State,
         e: &Event,
         kind: &str,
-    ) -> Result<(), HostError> {
+    ) -> Result<()> {
         self.notify(
             ctx,
             e,
@@ -311,8 +281,38 @@ impl Router {
         )?;
         Ok(())
     }
-    fn next_lease(s: &mut State) -> Result<(), HostError> {
-        s.lease = s.lease.checked_add(1).ok_or(HostError::ResourceExhausted)?;
+    fn preempt<H: Host>(&self, ctx: &mut Context<'_, H>, s: &mut State, e: &Event) -> Result<()> {
+        if s.cursor.is_some() {
+            self.control(ctx, s, e, "preempted")?;
+        }
+        s.cursor = None;
+        s.mode = Mode::Idle;
+        s.priority = 0;
+        Ok(())
+    }
+    fn feature<H: Host>(
+        &self,
+        ctx: &mut Context<'_, H>,
+        s: &mut State,
+        e: &Event,
+        identity: String,
+        reason: Failure,
+        key: &str,
+    ) -> Result<bool> {
+        if s.requested.len() >= 64 || s.requested.contains(&identity) {
+            return Ok(false);
+        }
+        self.notify(
+            ctx,
+            e,
+            "feature.request",
+            json!({"reason":reason,"key":key,"event":e}),
+        )?;
+        s.requested.push(identity);
+        Ok(true)
+    }
+    fn next_lease(s: &mut State) -> Result<()> {
+        s.lease = s.lease.checked_add(1).ok_or(ResourceExhausted)?;
         Ok(())
     }
     fn forbid(s: &mut State, identity: String) {
@@ -330,18 +330,14 @@ impl Router {
         e: &Event,
         skill: &Skill,
         step: Option<u64>,
-    ) -> Result<(), HostError> {
+    ) -> Result<()> {
         if s.flight.is_some() {
-            return Err(HostError::Conflict);
+            return Err(Conflict);
         }
         let identity = hash(&json!({"op":skill.capability,"args":skill.args,"state":s.world}))?;
         if s.forbidden.len() >= 64 || s.forbidden.contains(&identity) {
             if s.mode == Mode::Pausing {
-                s.mode = if s.cursor.is_some() {
-                    Mode::Paused
-                } else {
-                    Mode::Idle
-                };
+                self.preempt(ctx, s, e)?;
             }
             return self.slow(ctx, s, e, "no_repeat_on_surprise");
         }
@@ -349,9 +345,7 @@ impl Router {
         args.insert("lease".into(), Cbor::Integer(s.lease.into()));
         args.insert(
             "expected_delta".into(),
-            to_cbor(
-                serde_json::to_value(&skill.expected).map_err(|_| HostError::InvalidArgument)?,
-            )?,
+            to_cbor(serde_json::to_value(&skill.expected).map_err(|_| InvalidArgument)?)?,
         );
         let id = self.emit(ctx, e, &skill.capability, args)?;
         s.last_attempt = Some(identity.clone());
@@ -376,9 +370,7 @@ impl Router {
         s: &State,
         e: &Event,
         reason: &str,
-    ) -> Result<(), HostError> {
-        // Forward the original envelope, not a fresh LLM request. Goal reconciliation
-        // and tactical retry belong to the consumer, never to Factory.
+    ) -> Result<()> {
         self.notify(
             ctx,
             e,
@@ -393,7 +385,7 @@ impl Router {
         s: &mut State,
         e: &Event,
         skill: &Skill,
-    ) -> Result<(), HostError> {
+    ) -> Result<()> {
         if matches!(s.mode, Mode::Idle | Mode::Paused) {
             Self::next_lease(s)?;
             return self.run(ctx, s, e, skill, None);
@@ -439,12 +431,7 @@ impl Router {
         )?);
         Ok(())
     }
-    fn route<H: Host>(
-        &self,
-        ctx: &mut Context<'_, H>,
-        s: &mut State,
-        e: &Event,
-    ) -> Result<(), HostError> {
+    fn route<H: Host>(&self, ctx: &mut Context<'_, H>, s: &mut State, e: &Event) -> Result<()> {
         let p = payload(e)?;
         if e.kind == "world.observation" && p["state"].is_object() {
             s.world = p["state"].clone();
@@ -485,7 +472,7 @@ impl Router {
                     serde_json::from_value(p["reason"].clone()).unwrap_or(Failure::Other);
                 let key = p["key"].as_str().unwrap_or("unknown");
                 if key.len() > 128 {
-                    return Err(HostError::InvalidArgument);
+                    return Err(InvalidArgument);
                 }
                 let count = if reason == Failure::PolicySurprise {
                     if !s.surprises.contains_key(key) && s.surprises.len() >= 64 {
@@ -500,25 +487,16 @@ impl Router {
                 // Keep reason in the dedupe key: a tactical retry must not suppress
                 // a later genuinely missing operation with the same context key.
                 let identity = format!("{reason:?}:{key}");
-                if capability_gap(reason, count)
-                    && !s.requested.contains(&identity)
-                    && s.requested.len() < 64
+                if !capability_gap(reason, count)
+                    || !self.feature(ctx, s, e, identity, reason, key)?
                 {
-                    self.notify(
-                        ctx,
-                        e,
-                        "feature.request",
-                        json!({"reason":reason,"key":key,"event":e}),
-                    )?;
-                    s.requested.push(identity);
-                } else {
                     self.slow(ctx, s, e, "tactical_recovery")?;
                 }
             }
             "slow.start" if s.mode == Mode::Idle => {
                 let mission = text(&p, "mission")?;
                 if mission.is_empty() || mission.len() > 128 {
-                    return Err(HostError::InvalidArgument);
+                    return Err(InvalidArgument);
                 }
                 Self::next_lease(s)?;
                 s.cursor = Some(Cursor {
@@ -530,7 +508,7 @@ impl Router {
                 self.control(ctx, s, e, "acquired")?;
             }
             "slow.step" if s.mode == Mode::Slow && s.flight.is_none() => {
-                let cursor = s.cursor.as_ref().ok_or(HostError::Conflict)?;
+                let cursor = s.cursor.as_ref().ok_or(Conflict)?;
                 if p["lease"].as_u64() != Some(s.lease)
                     || p["mission"] != cursor.mission
                     || p["step"].as_u64() != cursor.verified_step.checked_add(1)
@@ -540,18 +518,10 @@ impl Router {
                 let Some(skill) = p["skill"].as_str().and_then(|t| self.skill(t)) else {
                     let key = text(&p, "skill")?;
                     if key.len() > 128 {
-                        return Err(HostError::InvalidArgument);
+                        return Err(InvalidArgument);
                     }
                     let identity = format!("MissingSkill:{key}");
-                    if !s.requested.contains(&identity) && s.requested.len() < 64 {
-                        self.notify(
-                            ctx,
-                            e,
-                            "feature.request",
-                            json!({"reason":"missing_skill","key":key,"event":e}),
-                        )?;
-                        s.requested.push(identity);
-                    }
+                    self.feature(ctx, s, e, identity, Failure::MissingSkill, key)?;
                     return self.slow(ctx, s, e, "missing_skill");
                 };
                 if skill.priority > 0 {
@@ -570,8 +540,8 @@ impl Router {
                 // receipt, its cursor remains uncertain and cannot be resumed.
                 s.flight = None;
                 s.pause_id = None;
-                let queued = s.queued.take().ok_or(HostError::Conflict)?;
-                let skill = self.skill(&queued.trigger).ok_or(HostError::Conflict)?;
+                let queued = s.queued.take().ok_or(Conflict)?;
+                let skill = self.skill(&queued.trigger).ok_or(Conflict)?;
                 let mut cause = e.clone();
                 cause.correlation_id = queued.correlation_id;
                 self.run(ctx, s, &cause, skill, None)?;
@@ -595,6 +565,7 @@ impl Router {
                 // reconciliation, and never emit the queued reflex speculatively.
                 s.pause_id = None; // definitive terminal: a later reflex may retry the fence
                 s.pause_correlation = None;
+                s.cursor = None; // already reported preempted: reconciliation owns a new mission
                 self.slow(ctx, s, e, "pause_unconfirmed")?;
                 self.notify(ctx, e, "slow.control", json!({"kind":"preempted","lease":s.lease,"cursor":s.cursor,"body_unconfirmed":true}))?;
             }
@@ -605,11 +576,12 @@ impl Router {
                 if p["id"].as_str() != Some(&f.id) || e.correlation_id != f.correlation_id {
                     return Ok(());
                 }
-                let f = s.flight.take().ok_or(HostError::Conflict)?;
+                let f = s.flight.take().ok_or(Conflict)?;
                 let success = p["status"] == "succeeded"
                     && !s.forbidden.contains(&f.identity)
                     && p["result"]["state"].is_object()
                     && f.expected.verify(&f.before, &p["result"]["state"]);
+                s.last_attempt = None;
                 if success {
                     s.world = p["result"]["state"].clone();
                 } else {
@@ -629,10 +601,7 @@ impl Router {
                         self.control(ctx, s, e, "verified")?;
                     }
                     if s.mode == Mode::Slow && !success {
-                        self.control(ctx, s, e, "preempted")?;
-                        s.mode = Mode::Idle;
-                        s.cursor = None;
-                        s.priority = 0;
+                        self.preempt(ctx, s, e)?;
                     }
                 } else if s.mode != Mode::Pausing {
                     if s.cursor.is_some()
@@ -643,17 +612,12 @@ impl Router {
                         s.mode = Mode::Paused;
                         self.control(ctx, s, e, "resume_available")?;
                     } else {
-                        if s.cursor.is_some() {
-                            self.control(ctx, s, e, "preempted")?;
-                        }
-                        s.cursor = None;
-                        s.mode = Mode::Idle;
-                        s.priority = 0;
+                        self.preempt(ctx, s, e)?;
                     }
                 }
             }
             "slow.release" if matches!(s.mode, Mode::Slow | Mode::Paused) && s.flight.is_none() => {
-                let cursor = s.cursor.as_ref().ok_or(HostError::Conflict)?;
+                let cursor = s.cursor.as_ref().ok_or(Conflict)?;
                 if p["lease"].as_u64() != Some(s.lease) || p["mission"] != cursor.mission {
                     return self.slow(ctx, s, e, "stale_cursor");
                 }
@@ -663,7 +627,7 @@ impl Router {
                 s.priority = 0;
             }
             "slow.resume" if s.mode == Mode::Paused => {
-                let cursor = s.cursor.as_ref().ok_or(HostError::Conflict)?;
+                let cursor = s.cursor.as_ref().ok_or(Conflict)?;
                 if cursor.uncertain
                     || p["lease"].as_u64() != Some(s.lease)
                     || p["mission"] != cursor.mission
@@ -681,23 +645,26 @@ impl Router {
         Ok(())
     }
 }
-fn text<'a>(p: &'a Value, key: &str) -> Result<&'a str, HostError> {
-    p[key].as_str().ok_or(HostError::InvalidArgument)
+fn inbox_index(e: &Event) -> Option<u64> {
+    e.payload.get("index")?.as_integer()?.try_into().ok()
 }
-fn payload(e: &Event) -> Result<Value, HostError> {
+fn text<'a>(p: &'a Value, key: &str) -> Result<&'a str> {
+    p[key].as_str().ok_or(InvalidArgument)
+}
+fn payload(e: &Event) -> Result<Value> {
     Ok(Value::Object(
         e.payload
             .iter()
             .map(|(k, v)| Ok((k.clone(), to_json(v)?)))
-            .collect::<Result<_, HostError>>()?,
+            .collect::<Result<_>>()?,
     ))
 }
-fn to_cbor(v: Value) -> Result<Cbor, HostError> {
+fn to_cbor(v: Value) -> Result<Cbor> {
     coglet_fast_loop::json_to_cbor(&v)
 }
-fn map(v: Value) -> Result<BTreeMap<String, Cbor>, HostError> {
+fn map(v: Value) -> Result<BTreeMap<String, Cbor>> {
     let Value::Object(v) = v else {
-        return Err(HostError::InvalidArgument);
+        return Err(InvalidArgument);
     };
     v.into_iter().map(|(k, v)| Ok((k, to_cbor(v)?))).collect()
 }

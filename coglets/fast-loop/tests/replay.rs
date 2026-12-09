@@ -324,45 +324,37 @@ fn compiled_live_routing_pause_receipts_resume_and_escalation() {
             refuse: false,
         }
     };
-    let r = both(&[
-        frame(SLOW, 1, "slow.start", json!({"mission":"build"})),
-        frame(
-            SLOW,
-            2,
-            "slow.step",
-            json!({"mission":"build","lease":1,"step":1,"skill":"advance"}),
-        ),
-        frame(USER, 1, "user.request", json!({"intent":"wait"})),
+    macro_rules! input {
+        ($source:ident, $seq:literal, $kind:literal, $payload:tt) => {
+            frame($source, $seq, $kind, json!($payload))
+        };
+    }
+    let mut frames = vec![
+        input!(SLOW, 1, "slow.start", {"mission":"build"}),
+        input!(SLOW, 2, "slow.step", {"mission":"build","lease":1,"step":1,"skill":"advance"}),
+        input!(USER, 1, "user.request", {"intent":"wait"}),
         receipt(0, 1, id(1, 0), json!({"state":{"position":1}})),
         receipt(1, 2, id(2, 1), json!({"paused":true,"lease":2})),
         receipt(2, 3, id(4, 0), json!({"state":{"wait":true,"position":1}})),
-        frame(
-            SLOW,
-            3,
-            "slow.resume",
-            json!({"mission":"build","lease":2,"verified_step":1}),
-        ),
-        frame(
-            SLOW,
-            4,
-            "slow.step",
-            json!({"mission":"build","lease":3,"step":2,"skill":"advance"}),
-        ),
+        input!(SLOW, 3, "slow.resume", {"mission":"build","lease":2,"verified_step":1}),
+        input!(SLOW, 4, "slow.step", {"mission":"build","lease":3,"step":2,"skill":"advance"}),
         receipt(3, 4, id(7, 0), json!({"state":{"position":2}})),
-        frame(
-            SLOW,
-            5,
-            "slow.release",
-            json!({"mission":"build","lease":3}),
-        ),
-        frame(
-            WORLD,
-            1,
-            "world.surprise",
-            json!({"reason":"out_of_reach","key":"place"}),
-        ),
-        frame(USER, 2, "user.request", json!({"intent":"stop"})),
-    ]);
+        input!(SLOW, 5, "slow.release", {"mission":"build","lease":3}),
+        input!(WORLD, 1, "world.surprise", {"reason":"out_of_reach","key":"place"}),
+        input!(USER, 2, "user.request", {"intent":"stop"}),
+    ];
+    // Individually consumed live history exceeds the entire host-byte budget.
+    frames.extend(
+        (4..38).map(|i| receipt(i, i + 1, id(0, 0), json!({"padding":"x".repeat(128*1024)}))),
+    );
+    frames.push(install(38, 1, json!([]), json!([])));
+    frames.push(observation(0, false));
+    let r = both(&frames);
+    let last = r.last().unwrap();
+    assert!(last.files[INBOX_PATH].len() > 4 * 1024 * 1024);
+    let guarded: SurfaceState = serde_json::from_slice(&last.files[SURFACE_STATE_PATH]).unwrap();
+    assert_eq!(guarded.inbox_cursor, 39);
+    assert_eq!(calls(last, "emit"), 1);
     let state = |i: usize| serde_json::from_slice::<State>(&r[i].files[STATE_PATH]).unwrap();
     assert_eq!(state(2).mode, Mode::Pausing);
     assert_eq!(state(3).cursor.unwrap().verified_step, 1);

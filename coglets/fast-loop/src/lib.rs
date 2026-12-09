@@ -110,12 +110,7 @@ pub fn driver() -> GuardedLoop<Counter> {
 }
 #[coglet]
 pub fn wake<H: Host>(ctx: &mut Context<'_, H>, events: &[Event]) -> Result<(), HostError> {
-    let legacy = live_driver().wake(ctx, events)?;
-    // The legacy guarded counter is a separate demonstration capability, not
-    // the leased live body. It retains its prediction/authority checks unchanged.
-    if legacy {
-        driver().wake(ctx, events)
-    } else {
-        Ok(())
-    }
+    live_driver().wake(ctx, events)?;
+    // Advance both inbox offsets on every wake, not only guarded observations.
+    driver().wake(ctx, events)
 }

@@ -2,71 +2,15 @@
 
 ## FSF-1 live routing and body custody
 
-The exported `wake` routes live inputs through `live_driver()` first. Installed
-bindings are local reviewed `Skill` values, not executable input from a request,
-LLM reply, or remote memory. The counter policy remains a separate demonstration
-capability, not the leased live body. Products replace the reference source pins
-and `body.*` bindings with their own adapter/skills; this slice does not install
-an OS/game adapter, implement Slow Loop planning, or send Factory tickets.
+Required invariants: exported `wake` routes user/world/surprise events through reviewed installed skills before Slow Loop, without LLM/remote memory. Novel work emits `slow.route`; tactical obstacles remain in Slow Loop. Only missing operations/reusable skills or three same-key policy surprises emit deduplicated `feature.request` toward Optimizer.
 
-Required invariants:
-- All user requests, world observations and surprises enter this router before
-  Slow Loop. Known skills/reflexes stage deterministic actions without an LLM;
-  novel/multi-step inputs emit `slow.route` with the original envelope/correlation.
-  The manifest bounds guest handles to 50 ms; it does not bound physical completion.
-- Fast Loop is the sole body writer. Slow Loop submits installed skill IDs through
-  `slow.step`, never raw capabilities. One effect is outstanding at a time.
-- A staged pause is not a physical fence. The adapter must stop/drain older work
-  and reject older lease tokens before confirming the pause. Missing/failed pause
-  confirmation retains custody and reports `preempted`/`body_unconfirmed`; a later
-  same/higher-priority reflex retries a terminally failed pause with a fresh fence, never
-  authorizes overlapping effects. This is not manage-port runtime pausing.
-- Only matching authenticated terminal receipts advance `verified_step`. An
-  unknown interrupted step or a world-changing reflex returns `preempted` for
-  reconciliation. A checkpoint-preserving reflex permits explicit `slow.resume`
-  of the exact mission/verified step under a fresh lease; it never replays a step.
-- Installed live skills declare an `ExpectedResult` delta, persisted with their
-  pre-action local world snapshot and sent as `expected_delta`. Only matching
-  authoritative receipt `result.state` evidence can verify that delta; an empty
-  success is not progress. `world.observation {state}` refreshes the bounded local
-  snapshot without a remote-memory hop. Surprise/failure bans the canonical
-  `(operation, arguments, pre-action state)` identity across reopen; the bounded
-  ban set fails closed at capacity rather than forgetting. Changed world evidence
-  permits tactical replanning, not blind same-state repetition.
-- Tactical `out_of_reach`, `occupied`, missing materials and unknown failures stay
-  in Slow Loop, regardless of retry count. Missing operations/reusable skills and
-  three distinct same-key policy surprises emit deduplicated `feature.request`
-  toward Optimizer. Adapter/planner producers classify genuine gaps explicitly;
-  the router never infers missing code from a generic `not_found`/world obstacle.
+Fast Loop is the sole body writer. Mission/lease/next-step checks fence Slow Loop work; only matching authoritative receipt-state evidence verifies installed `ExpectedResult` deltas. Surprise/failure durably bans operation/args/pre-state repetition; changed authoritative observations permit tactical replanning. Capacity fails closed.
 
-Suggested private application protocol (not a new frozen ABI):
-- Source pins: `USER`, `WORLD`, `SLOW`, `BODY` in `src/lib.rs`.
-- `user.request {intent}`; `world.observation {reflex?, ...}`;
-  `world.surprise {reflex?, reason, key}`. An installed hazard reflex takes
-  precedence over escalation. The source-global sequence deduplicates delivery.
-- `slow.start {mission}` acquires a lease and a zero verified cursor;
-  `slow.step {mission, lease, step, skill}` admits only the next verified step.
-  `slow.release {mission, lease}` releases completed/cancelled work only when no
-  body action is outstanding. `slow.resume` also requires `verified_step`.
-- `slow.control` reports acquired/pause/verified/resume_available/resume/preempted/
-  released. `body.pause {lease, action_id}` requires an authoritative matching
-  outcome with `result: {paused:true, lease}`, or a pinned adapter's
-  `body.paused {lease,pause_id}` after fencing. Queued replacements preserve their
-  own correlation, not the acknowledgement's correlation.
-- Terminals arrive only through ABI `runtime.inbox` plus `/data/inbox.jsonl`.
-  The router validates the entire wake-announced canonical range, embedded
-  schemas, sender/index/wake bindings, correlation and action IDs before effects.
-  Runtime-authored rejections and synthesized outcomes use the target coglet pin.
-- `/data/live-routing.json` persists the lease, cursor, flight, pause, inbox cursor
-  and bounded escalation latches. Runtime transactional rollback owns crash safety;
-  a missing receipt never becomes success or permission to retry a physical act.
+Suggested private protocol: `user.request {intent}`, `world.observation {reflex?,state?}`, `world.surprise {reflex?,reason,key}`, `slow.start {mission}`, `slow.step {mission,lease,step,skill}`, `slow.release {mission,lease}`, `slow.resume {mission,lease,verified_step}`. `slow.control` reports custody. `body.pause {lease,action_id}` needs pinned physical drain/fence acknowledgement via `result:{paused:true,lease}` or `body.paused {lease,pause_id}`. Failed fencing drops the preempted cursor but retains body custody until a fresh fence; stale receipts cannot resume it.
 
-Offline acceptance: `cargo test --locked -p coglet-fast-loop-reference` runs
-`tests/routing.rs` and `compiled_live_routing_pause_receipts_resume_and_escalation`
-on real WAMR and Wasmtime (twice each, comparing all state/effect bytes). Live
-request handle microseconds are printed by the compiled replay with `--nocapture`;
-module admission/instantiation and physical adapter completion are not included.
+Terminals use schema-validated ABI `runtime.inbox`; bounded reads and independent durable offsets avoid lifetime-history limits. Runtime owns atomic rollback. Source pins/`body.*` are reference adapter hooks, not a deployed physical body or planner; no frozen ABI changes. `/data/live-routing.json` is private.
 
+Acceptance: `cargo test --locked -p coglet-fast-loop-reference` exercises public-entry routing and real WAMR/Wasmtime traces twice each, comparing all state/effect bytes. `--nocapture` prints request-handle timing: the 50ms guest budget excludes admission and physical completion.
 
 A runnable ABI 1.0 Rust → `wasm32-wasip1` counter coglet using the additive
 `coglet_fast_loop::policy` SDK. The existing `FastLoop`, `Controller`, `Config`,
