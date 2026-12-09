@@ -264,7 +264,6 @@ impl Host for Overlay {
                 if fd > 5 {
                     self.descriptors.insert(fd, d);
                 }
-                budget.charge_host_bytes(total.into())?;
                 put32(m, word(a, 3)?, total)?;
                 Ok(0)
             }
