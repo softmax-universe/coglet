@@ -19,10 +19,10 @@ impl RuntimeService {
         authorized: &dyn Fn() -> Result<()>,
     ) -> Result<Option<Value>> {
         let result = self.receiver_prepare_database_step_inner(id, schedule, grants, authorized);
-        if let Err(error) = &result {
-            if !self.has_unresolved_attempt() {
-                self.receiver_apply(id, &|| Err(error.clone()))?;
-            }
+        if let Err(error) = &result
+            && !self.has_unresolved_attempt()
+        {
+            self.receiver_apply(id, &|| Err(error.clone()))?;
         }
         result
     }
