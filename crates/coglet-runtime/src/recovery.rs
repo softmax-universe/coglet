@@ -4,6 +4,34 @@ use crate::phase_evidence::{Phase, mark};
 use std::collections::BTreeSet;
 
 impl RuntimeService {
+    /// Local health and the deferred revoke recorder need committed writer
+    /// custody, not merely the coordinator mutex. Wait only for the detached
+    /// WAL handoff, releasing the coordinator so peer health/teardown progress.
+    /// Never call while holding SQL authority or on a surface transport thread;
+    /// other competing appends retain their fail-closed retryable backpressure.
+    #[cfg(feature = "device")]
+    pub(crate) fn lock_committed(
+        service: &std::sync::Mutex<Self>,
+    ) -> Result<std::sync::MutexGuard<'_, Self>> {
+        Self::lock_committed_observed(service, || {})
+    }
+
+    #[cfg(any(feature = "device", all(test, feature = "native-engine")))]
+    pub(super) fn lock_committed_observed(
+        service: &std::sync::Mutex<Self>,
+        mut waiting: impl FnMut(),
+    ) -> Result<std::sync::MutexGuard<'_, Self>> {
+        let mut locked = service.lock().map_err(|_| "runtime service poisoned")?;
+        while locked.recovery_in_progress() {
+            let finished = locked.recovery_finished.clone();
+            waiting();
+            locked = finished
+                .wait(locked)
+                .map_err(|_| "runtime service poisoned")?;
+        }
+        Ok(locked)
+    }
+
     pub(crate) fn recovery_in_progress(&self) -> bool {
         self.store.commit_in_progress()
     }
@@ -110,6 +138,9 @@ impl RuntimeService {
                 Err(panic) => (Err("detached recovery panicked".into()), Some(panic)),
             };
             let old_store = std::mem::replace(&mut locked.store, store);
+            // Notify under the same mutex used by the wait predicate, including
+            // failed/poisoned recovery: waiters must wake and fail closed there.
+            locked.recovery_finished.notify_all();
             let (old_state, result) = match outcome {
                 Ok(next) => {
                     let old = std::mem::replace(&mut locked.state, next);

@@ -173,6 +173,25 @@ fn healthy_peer_during_recovery(sync: bool) {
     observed
         .recv_timeout(WAIT)
         .expect("completion reached WAL barrier");
+    let (waiting, waited) = mpsc::channel();
+    let (written, completed) = mpsc::channel();
+    let administrative = shared.clone();
+    let mut event = setup["inputs"]["events"][0].clone();
+    event["seq"] = json!(1);
+    let admin = std::thread::spawn(move || {
+        let mut locked = RuntimeService::lock_committed_observed(&administrative, || {
+            waiting.send(()).unwrap();
+        })
+        .unwrap();
+        // Derive from the installed result, never the pre-recovery snapshot.
+        assert_eq!(locked.records().len(), 1);
+        assert!(locked.state.runtime.unresolved_attempt.is_none());
+        locked.enqueue(event).unwrap();
+        written.send(()).unwrap();
+    });
+    waited
+        .recv_timeout(WAIT)
+        .expect("admin reached writer wait");
     retiring.disconnect();
     assert!(
         shared
@@ -212,11 +231,15 @@ fn healthy_peer_during_recovery(sync: bool) {
     );
     release.send(()).unwrap();
     worker.join().unwrap().unwrap();
+    completed
+        .recv_timeout(WAIT)
+        .expect("admin resumed after WAL recovery");
+    admin.join().unwrap();
     {
         let locked = shared.lock().unwrap();
         assert!(!locked.recovery_in_progress());
         assert_eq!(locked.records().len(), 1);
-        assert_eq!(locked.queued(), 0);
+        assert_eq!(locked.queued(), 1);
         assert!(locked.state.runtime.unresolved_attempt.is_none());
         assert!(locked.state.heard_pending.is_empty());
         assert!(locked.pending_surface_purges.is_empty());
@@ -233,7 +256,7 @@ fn healthy_peer_during_recovery(sync: bool) {
     drop(retiring);
     let recovered = RuntimeService::open(&path, &setup, 32).unwrap();
     assert_eq!(recovered.records().len(), 1);
-    assert_eq!(recovered.queued(), 0);
+    assert_eq!(recovered.queued(), 1);
     assert!(recovered.state.runtime.unresolved_attempt.is_none());
     assert!(recovered.state.heard_pending.is_empty());
 }

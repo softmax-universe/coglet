@@ -403,6 +403,8 @@ struct StagedBoundary {
 /// together with files/journal; dispatchers may observe only committed state.
 pub struct RuntimeService {
     pub(crate) surface_commit_gate: std::sync::Arc<std::sync::Mutex<()>>,
+    #[cfg(any(feature = "native-engine", feature = "device"))]
+    recovery_finished: std::sync::Arc<std::sync::Condvar>,
     pending_surface_purges: std::collections::BTreeSet<(String, u64)>,
     #[cfg(feature = "device")]
     live_work_admissions: BTreeMap<String, LiveWorkAdmission>,
@@ -1149,6 +1151,8 @@ impl RuntimeService {
         }
         let mut service = Self {
             surface_commit_gate: Default::default(),
+            #[cfg(any(feature = "native-engine", feature = "device"))]
+            recovery_finished: Default::default(),
             pending_surface_purges: Default::default(),
             #[cfg(feature = "device")]
             live_work_admissions: BTreeMap::new(),
