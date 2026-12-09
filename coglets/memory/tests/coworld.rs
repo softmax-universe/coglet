@@ -17,6 +17,18 @@ fn put(m: &mut Memory, diff: WorldDiff) {
     m.write("arena", m.revision(), Write::World { diff })
         .unwrap();
 }
+fn air() -> Voxel {
+    Voxel {
+        block: None,
+        ..voxel(0, 0)
+    }
+}
+fn cells(voxels: Vec<Voxel>) -> WorldDiff {
+    WorldDiff {
+        voxels,
+        ..Default::default()
+    }
+}
 fn skill(id: &str) -> Skill {
     serde_json::from_value(json!({"id":id,"scope":{"kind":"general"},"description":"build stone house",
         "parameters":{"properties":{"height":"integer"},"required":["height"]},"requires":["mc.place"],"evidence":[],
@@ -29,43 +41,19 @@ fn store(m: &mut Memory, s: Skill) {
 #[test]
 fn incremental_diffs_cas_scope_atomic_and_roundtrip() {
     let mut m = Memory::new("arena".into()).unwrap();
-    put(
-        &mut m,
-        WorldDiff {
-            voxels: vec![voxel(0, 0), voxel(1, 0)],
-            ..Default::default()
-        },
-    );
-    put(
-        &mut m,
-        WorldDiff {
-            voxels: vec![Voxel {
-                at: point(0, 0),
-                block: None,
-            }],
-            ..Default::default()
-        },
-    );
+    put(&mut m, cells(vec![voxel(0, 0), voxel(1, 0)]));
+    put(&mut m, cells(vec![air()]));
     assert_eq!(m.world().occupancy(point(0, 0)), Occupancy::Air);
     assert_eq!(m.world().occupancy(point(1, 0)), Occupancy::Occupied);
     assert_eq!(m.world().occupancy(point(2, 0)), Occupancy::Unknown);
     let before = m.encode().unwrap();
     for (scope, rev, error) in [("other", 2, Error::Scope), ("arena", 1, Error::Conflict)] {
-        assert_eq!(
-            m.write(
-                scope,
-                rev,
-                Write::World {
-                    diff: WorldDiff::default()
-                }
-            ),
-            Err(error)
-        );
+        let empty = Write::World {
+            diff: cells(vec![]),
+        };
+        assert_eq!(m.write(scope, rev, empty), Err(error));
     }
-    let duplicate = WorldDiff {
-        voxels: vec![voxel(3, 0), voxel(3, 0)],
-        ..Default::default()
-    };
+    let duplicate = cells(vec![voxel(3, 0), voxel(3, 0)]);
     assert!(
         m.write("arena", 2, Write::World { diff: duplicate })
             .is_err()
@@ -178,15 +166,13 @@ fn declarative_blueprint_palette_recipes_and_code_refusal() {
     store(&mut m, palette);
     let mut recipes = s.clone();
     recipes.id = "craft".into();
+    let item = |s: &str| Item {
+        item: s.into(),
+        count: 1,
+    };
     let recipe = |out: &str, input: &str| Recipe {
-        output: Item {
-            item: out.into(),
-            count: 1,
-        },
-        inputs: vec![Item {
-            item: input.into(),
-            count: 1,
-        }],
+        output: item(out),
+        inputs: vec![item(input)],
     };
     recipes.data = Some(DataSkill::RecipeGraph {
         recipes: vec![recipe("plank", "log"), recipe("chest", "plank")],
@@ -213,12 +199,11 @@ fn local_cache_readthrough_revision_invalidation_and_bounded_misses() {
     for batch in 0..8 {
         put(
             &mut m,
-            WorldDiff {
-                voxels: (batch * 1024..(batch + 1) * 1024)
+            cells(
+                (batch * 1024..(batch + 1) * 1024)
                     .map(|x| voxel(x, 0))
                     .collect(),
-                ..Default::default()
-            },
+            ),
         );
     }
     c.install(&m.encode().unwrap()).unwrap();
@@ -239,16 +224,7 @@ fn local_cache_readthrough_revision_invalidation_and_bounded_misses() {
     }
     assert_eq!(count, 8192);
     let old = m.encode().unwrap();
-    put(
-        &mut m,
-        WorldDiff {
-            voxels: vec![Voxel {
-                at: point(0, 0),
-                block: None,
-            }],
-            ..Default::default()
-        },
-    );
+    put(&mut m, cells(vec![air()]));
     assert_eq!(c.occupancy(point(0, 0), 9), None);
     c.install(&m.encode().unwrap()).unwrap();
     assert_eq!(c.occupancy(point(0, 0), 9), Some(Occupancy::Air));
@@ -293,6 +269,62 @@ fn run(h: &mut Overlay, events: &[Event]) -> Result<(), HostError> {
     guest::wake(&mut Context::new(&mut staged, 0, 0, 0), events)?;
     *h = staged;
     Ok(())
+}
+#[test]
+fn near_full_query_preserves_write_and_refusal_receipts() {
+    let mut h = Overlay::default();
+    h.files
+        .insert(guest::CONFIG.into(), br#"{"coworld":"arena"}"#.to_vec());
+    let mut a = skill("a");
+    let voxels: Vec<_> = (0..800)
+        .map(|x| json!({"at":point(x,0),"palette_index":0}))
+        .collect();
+    a.data = Some(
+        serde_json::from_value(json!({"kind":"blueprint","palette":["stone"],"voxels":voxels}))
+            .unwrap(),
+    );
+    let mut b = a.clone();
+    b.id = "b".into();
+    loop {
+        let reply = json!([{"inbox_id":format!("{:032x}", 2),"revision":2,"value":[a,b]}]);
+        let size = serde_json::to_vec(&reply).unwrap().len();
+        if size <= 59950 {
+            assert!(size >= 59917, "boundary fixture");
+            break;
+        }
+        if let Some(DataSkill::Blueprint { voxels, .. }) = &mut b.data {
+            voxels.pop().unwrap();
+        }
+    }
+    for (n, s) in [a, b].into_iter().enumerate() {
+        let e = command(
+            &mut h,
+            n as u64,
+            json!({"method":"memory.write","coworld":"arena","expected_revision":n,"write":{"kind":"skill","skill":s}}),
+        );
+        run(&mut h, &[e]).unwrap();
+    }
+    let query = json!({"method":"memory.query","coworld":"arena","query":{"kind":"skills","intent":"house","capabilities":["mc.place"],"k":2}});
+    let q = command(&mut h, 2, query.clone());
+    let write = json!({"method":"memory.write","coworld":"arena","expected_revision":2,"write":{"kind":"skill","skill":skill("new")}});
+    let w = command(&mut h, 3, write.clone());
+    let refused = command(&mut h, 4, write);
+    let oversized = command(&mut h, 5, query);
+    run(&mut h, &[q, w, refused, oversized]).unwrap();
+    let state: Value = serde_json::from_slice(&h.files[guest::STATE]).unwrap();
+    let replies = &state["replies"];
+    let size = serde_json::to_vec(&vec![&replies[0]]).unwrap().len();
+    assert!((59917..=59950).contains(&size));
+    assert_eq!(replies[1]["value"], json!({"revision":3}));
+    assert!(replies[1].get("error").is_none());
+    assert_eq!(replies[2]["error"], "command_refused");
+    assert_eq!(replies[3]["error"], "reply_too_large");
+    assert!(serde_json::to_vec(replies).unwrap().len() <= 65536);
+    assert_eq!(state["next_index"], 6);
+    let memory: Memory = serde_json::from_value(state["memory"].clone()).unwrap();
+
+    assert_eq!(memory.revision(), 3);
+    assert_eq!(memory.skill("new"), Some(&skill("new")));
 }
 #[test]
 fn inbox_write_query_persistence_duplicate_abort_and_scope_refusal() {

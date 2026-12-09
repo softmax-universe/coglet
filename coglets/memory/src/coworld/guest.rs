@@ -134,7 +134,7 @@ pub fn wake<H: Host>(ctx: &mut Context<'_, H>, events: &[Event]) -> Result<(), H
         }
         // A bound row receives a terminal reply even when its command refuses.
         // Otherwise stale CAS/invalid queries would poison the immutable inbox.
-        let outcome = (|| -> Result<Value, HostError> {
+        let outcome = (|| -> Result<(Value, bool), HostError> {
             let command: Command =
                 serde_json::from_value(row["event"]["payload"].clone()).map_err(invalid)?;
             let value = match command {
@@ -147,7 +147,7 @@ pub fn wake<H: Host>(ctx: &mut Context<'_, H>, events: &[Event]) -> Result<(), H
                         .memory
                         .write(&coworld, expected_revision, write)
                         .map_err(invalid)?;
-                    json!({"revision":state.memory.revision()})
+                    return Ok((json!({"revision":state.memory.revision()}), false));
                 }
                 Command::Query { coworld, query } => {
                     if coworld != config.coworld {
@@ -178,21 +178,26 @@ pub fn wake<H: Host>(ctx: &mut Context<'_, H>, events: &[Event]) -> Result<(), H
                     }
                 }
             };
-            Ok(value)
+            Ok((value, true))
         })();
         let mut reply = json!({"inbox_id":row["id"], "revision":state.memory.revision()});
         match outcome {
-            Ok(value) => reply["value"] = value,
+            Ok((value, is_query)) => {
+                reply["value"] = value;
+                // Only query payloads consume the variable budget. The 5536-byte
+                // reserve covers all 16 fixed write/refusal receipts; never mask a commit.
+                if is_query
+                    && crate::coworld::bounded(
+                        &reply,
+                        60000usize
+                            .saturating_sub(serde_json::to_vec(&replies).map_err(invalid)?.len()),
+                    )
+                    .is_err()
+                {
+                    reply = json!({"inbox_id":row["id"],"revision":state.memory.revision(),"error":"reply_too_large"});
+                }
+            }
             Err(_) => reply["error"] = json!("command_refused"),
-        }
-        // Reserve space for terminal refusals for the remaining bounded batch.
-        if crate::coworld::bounded(
-            &reply,
-            60000usize.saturating_sub(serde_json::to_vec(&replies).map_err(invalid)?.len()),
-        )
-        .is_err()
-        {
-            reply = json!({"inbox_id":row["id"],"revision":state.memory.revision(),"error":"reply_too_large"});
         }
         replies.push(reply);
         state.next_index += 1;

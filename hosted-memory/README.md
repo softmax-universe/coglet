@@ -136,11 +136,5 @@ testing requires all locked dependencies and the native runner build environment
 
 ## Coworld memory embedding
 
-FSF-2's opt-in world/skill component and synchronous Fast Loop cache live in
-[coglets/memory](../coglets/memory/README.md#opt-in-coworld-world-memory--skill-memory-fsf-2).
-Do not route its replies through this private-corpus socket: its authority,
-provenance and candidates-only release contract are different. A local embedding
-admits the separate coworld target, authorizes each write/query and hydrates the
-in-process cache only from the committed `memory` field, never a pending guest
-overlay. On revocation/disconnect it invalidates the cache before further reads.
-This does not extend `serve`, grant new Write authority or enable remote access.
+[FSF-2 world/skill component and local cache](../coglets/memory/README.md#opt-in-coworld-world-memory--skill-memory-fsf-2) require a separately admitted coworld target and authorization on each write/query. Never route replies through this private-corpus socket: authority, provenance and candidates-only release differ.
+Hydrate the in-process cache only from committed `memory`, never pending overlays; invalidate before reads on revocation/disconnect. This does not extend `serve`, grant Write authority or enable remote access.
