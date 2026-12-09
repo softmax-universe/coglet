@@ -83,7 +83,7 @@ async fn joined_with(fin: bool, big: bool, private: bool) -> Joined {
                 .memory_append_dependencies(
                     &witness,
                     &memory::Purpose::Query,
-                    &[binding.clone()],
+                    std::slice::from_ref(&binding),
                     Some(10),
                 )
                 .unwrap();
@@ -106,6 +106,9 @@ async fn joined_with(fin: bool, big: bool, private: bool) -> Joined {
             .bind_private_actor(&f.coglet, &f.source, 1, &f.owner)
             .await
             .unwrap();
+    } else {
+        let setup = f.handler.original_setup(&f.coglet).unwrap().unwrap();
+        f.handler.open_service(&f.coglet, &setup).unwrap();
     }
     let (store, grant) = retained.into_inner().unwrap();
     Joined { f, store, grant }

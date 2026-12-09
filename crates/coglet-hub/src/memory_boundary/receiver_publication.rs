@@ -170,10 +170,10 @@ impl ReceiverPublicationAuthority for StoreReceiverPublicationAuthority {
             if let Some(w) = &receipt_window {
                 w.check_at(Some(sample)).map_err(|_| denied())?;
             }
-            if let Some(o) = &observation {
-                if o.grants.iter().any(|g| sample >= g.expires_unix_s) {
-                    return Err(denied());
-                }
+            if let Some(o) = &observation
+                && o.grants.iter().any(|g| sample >= g.expires_unix_s)
+            {
+                return Err(denied());
             }
             if sources.len() > 4096 {
                 return Err(denied());

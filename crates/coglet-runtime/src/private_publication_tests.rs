@@ -33,13 +33,12 @@ impl iroh::endpoint::transports::PathSelector for PinnedProxy {
     ) -> iroh::endpoint::transports::PathSelection {
         use iroh::endpoint::transports::{Addr, PathSelection};
         let mut selection = PathSelection::none();
-        if let Some(remote) = *self.0.lock().unwrap() {
-            if let Some(path) = ctx
+        if let Some(remote) = *self.0.lock().unwrap()
+            && let Some(path) = ctx
                 .paths()
                 .find(|p| p.network_path().remote() == Addr::Ip(remote))
-            {
-                selection.set(&path);
-            }
+        {
+            selection.set(&path);
         }
         selection
     }
@@ -167,6 +166,9 @@ struct HeldPublication {
     honor_cancel: bool,
 }
 impl ReplyPublication for HeldPublication {
+    fn acknowledged(&self) {
+        self.inner.acknowledged();
+    }
     fn with_poll(
         &self,
         poll: &mut dyn FnMut() -> std::result::Result<(), PublicationRefused>,
