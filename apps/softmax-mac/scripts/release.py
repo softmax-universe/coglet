@@ -13,6 +13,7 @@ import subprocess
 import sys
 import tempfile
 from xml.parsers.expat import ExpatError
+from release_deployment import install_mcp_deployment
 from release_policy import (
     IDENTITY, JIT, OUTER_ENTITLEMENTS, PUBLIC_KEY, TEAM, configure_bundle, is_macho,
     require_mode, signature_matches, signed_feed_parts, signing_targets, validate_appcast, version_for_tag,
@@ -279,6 +280,7 @@ def main():
         # runtime configuration or grants are activated by packaging the bundle.
         run(sys.executable, ROOT/'tools/install_companion_acceptance.py', '--build-bundle',
             app/'Contents/Resources/CompanionAcceptance')
+        managed_deployment = install_mcp_deployment(app, args.tag)
         private, public = prepare_sparkle_key(args.mode)
         configure_bundle(app,version,build,args.mode,public if args.mode=='adhoc' else None)
         sign_tree(app,identity,args.mode)
@@ -315,6 +317,7 @@ def main():
         prefix=f'https://github.com/softmax-universe/coglet/releases/download/{args.tag}/'
         sign_and_verify_appcast(tools, out, dmg, version, build, prefix, private, public)
         (out/'verification.json').write_text(json.dumps({'tag':args.tag,'version':version,'build':build,
+            'managed_mcp_deployment':managed_deployment,
             'mode':args.mode,'source':os.environ.get('GITHUB_SHA'),'notarized':args.mode=='developer-id',
             'sparkle_signature_verified':True,'sparkle_feed_signature_verified':True,'production_key':bool(os.environ.get('SPARKLE_PRIVATE_KEY'))},indent=2))
         print('VERIFIED:',out,flush=True)
