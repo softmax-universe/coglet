@@ -1019,7 +1019,7 @@ impl Candidate {
                 if let Some(r3) = &self.r3 {
                     reproduction["evidence"] = r3.manifest.clone();
                     reproduction["evidence_manifest_sha256"] = json!(hash(&serde_json::to_vec(&r3.manifest)?));
-                    reproduction["admission"] = admission;
+                    reproduction["admission"] = json!(admission);
                 }
             }
             if let Some(staged) = staged {
