@@ -24,6 +24,26 @@ mod sole_store;
 mod tail;
 
 struct Enrollment;
+#[derive(Debug, Default)]
+struct PinnedProxy(Mutex<Option<std::net::SocketAddr>>);
+impl iroh::endpoint::transports::PathSelector for PinnedProxy {
+    fn select(
+        &self,
+        ctx: &iroh::endpoint::transports::PathSelectionContext<'_>,
+    ) -> iroh::endpoint::transports::PathSelection {
+        use iroh::endpoint::transports::{Addr, PathSelection};
+        let mut selection = PathSelection::none();
+        if let Some(remote) = *self.0.lock().unwrap() {
+            if let Some(path) = ctx
+                .paths()
+                .find(|p| p.network_path().remote() == Addr::Ip(remote))
+            {
+                selection.set(&path);
+            }
+        }
+        selection
+    }
+}
 impl OperationHandler for Enrollment {
     fn handle<'a>(
         &'a self,
@@ -50,6 +70,7 @@ struct Gate {
     /// First reply poll arms `cut`; the forwarder then drops peer-to-device.
     arm_cut: AtomicBool,
     cut: Arc<AtomicBool>,
+    reverse_drops: Arc<AtomicUsize>,
 }
 impl Gate {
     fn release(&self) {
@@ -316,6 +337,7 @@ fn forward(
     hub: std::net::SocketAddr,
     cut: Arc<AtomicBool>,
     stop: Arc<AtomicBool>,
+    drops: Arc<AtomicUsize>,
 ) -> std::net::SocketAddr {
     let socket = std::net::UdpSocket::bind("127.0.0.1:0").unwrap();
     socket
@@ -329,6 +351,9 @@ fn forward(
                 continue;
             };
             if from == hub {
+                if cut.load(Ordering::SeqCst) {
+                    drops.fetch_add(1, Ordering::SeqCst);
+                }
                 if let (Some(device), false) = (device, cut.load(Ordering::SeqCst)) {
                     let _ = socket.send_to(&buffer[..n], device);
                 }
@@ -343,6 +368,8 @@ fn forward(
 
 struct Fixture {
     connection: iroh::endpoint::Connection,
+    device_connection: iroh::endpoint::Connection,
+    proxy: Option<std::net::SocketAddr>,
     _root: tempfile::TempDir,
     hub: Endpoint,
     device: Endpoint,
@@ -465,7 +492,8 @@ async fn fixture_tail_composed(
     let window: u32 = if cut_acks { 1 << 20 } else { 1024 };
     let gate = Arc::new(Gate::default());
     gate.arm_cut.store(cut_acks, Ordering::SeqCst);
-    let endpoint = |secret: SecretKey, alpn: bool| async move {
+    let pinned = Arc::new(PinnedProxy::default());
+    let endpoint = |secret: SecretKey, alpn: bool, pinned: Arc<PinnedProxy>| async move {
         let builder = Endpoint::builder(presets::Minimal)
             .clear_ip_transports()
             .bind_addr("127.0.0.1:0")
@@ -478,26 +506,38 @@ async fn fixture_tail_composed(
                     .build(),
             )
             .secret_key(secret);
+        let builder = if non_speech && cut_acks {
+            builder.path_selector(pinned.clone())
+        } else {
+            builder
+        };
         if alpn {
             builder.alpns(vec![ALPN.to_vec()]).bind().await.unwrap()
         } else {
             builder.bind().await.unwrap()
         }
     };
-    let hub = endpoint(hub_key.clone(), true).await;
-    let device = endpoint(device_key.clone(), false).await;
+    let hub = endpoint(hub_key.clone(), true, pinned.clone()).await;
+    let device = endpoint(device_key.clone(), false, pinned.clone()).await;
     let listener = hub.clone();
     let accepted = tokio::spawn(async move { listener.accept().await.unwrap().await.unwrap() });
     let proxy_stop = Arc::new(AtomicBool::new(false));
     let target = if cut_acks {
         let hub_ip = *hub.addr().ip_addrs().next().expect("hub direct address");
-        let via = forward(hub_ip, gate.cut.clone(), proxy_stop.clone());
+        let via = forward(
+            hub_ip,
+            gate.cut.clone(),
+            proxy_stop.clone(),
+            gate.reverse_drops.clone(),
+        );
+        *pinned.0.lock().unwrap() = Some(via);
         iroh::EndpointAddr::new(hub.id()).with_ip_addr(via)
     } else {
         hub.addr()
     };
     let connection = device.connect(target, ALPN).await.unwrap();
     let hub_connection = accepted.await.unwrap();
+    let device_connection = connection.clone();
     let hub_session = Session::with_clock(
         hub_connection.clone(),
         hub.id(),
@@ -566,7 +606,7 @@ async fn fixture_tail_composed(
     create_private_dir(wal.parent().unwrap()).unwrap();
     let delegation = proof.clone();
     let operation = step_request(&coglet, &owner);
-    let (source, step) = if private {
+    let (source, step) = if private || non_speech {
         let install = |service: &mut RuntimeService| {
             // Seed the actual current filesystem identity. A legacy Git
             // live_commit cannot produce a schema-valid 2.0 hub.status reply.
@@ -601,7 +641,7 @@ async fn fixture_tail_composed(
             "/logs/derived-private":hex::encode(if big_log { "x".repeat(40000) } else { "private-log".into() })},
             "termination":"committed","usage":{"compute":10,"memory_pages":1,"wall_time_us":20,"host_bytes":0}});
         if non_speech {
-            crate::execution::seed_store_history(&wal, &coglet, install, script)
+            crate::execution::seed_store_history(&wal, &coglet, install, script, private)
         } else {
             crate::execution::seed_classified_history(
                 &wal,
@@ -653,14 +693,18 @@ async fn fixture_tail_composed(
     };
     let clock = Arc::new(AtomicU64::new(10));
     let trusted = clock.clone();
-    let handler = DeviceHandler::new(
+    let handler = DeviceHandler::new_for_work_recovery(
         config,
         authority.clone(),
         root.path().join("no-git-validator"),
         Arc::new(move || Some(trusted.load(Ordering::SeqCst)).filter(|t| *t != CLOCK_LOST)),
     )
     .unwrap();
-    let handler = Arc::new(compose(handler, root.path(), &coglet, &source, &owner));
+    let handler = Arc::new(
+        compose(handler, root.path(), &coglet, &source, &owner)
+            .start_composed_receiver()
+            .unwrap(),
+    );
     let serving_hub = tokio::spawn(hub_session.clone().serve(Arc::new(Enrollment)));
     let held = Arc::new(Held {
         inner: handler.clone(),
@@ -675,6 +719,8 @@ async fn fixture_tail_composed(
     );
     Fixture {
         connection: hub_connection,
+        device_connection,
+        proxy: *pinned.0.lock().unwrap(),
         _root: root,
         hub,
         device,

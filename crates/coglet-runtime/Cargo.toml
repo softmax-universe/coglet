@@ -59,7 +59,7 @@ coglet-hub = { path = "../coglet-hub" }
 coglet-proto = { path = "../coglet-proto" }
 coglet-mock = { path = "../coglet-mock", features = ["test-controls"] }
 coglet-surface-rust = { path = "../../sdk/surface-rust" }
-iroh = { version = "=1.5.0", default-features = false, features = ["tls-ring"] }
+iroh = { version = "=1.5.0", default-features = false, features = ["tls-ring", "unstable-custom-transports"] }
 tokio = { version = "1", features = ["macros", "rt-multi-thread", "time", "process", "io-util"] }
 tempfile = "3"
 

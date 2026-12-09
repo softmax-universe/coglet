@@ -373,7 +373,8 @@ impl DeviceHandler {
         self,
         authority: Arc<dyn crate::ReceiverPublicationAuthority>,
     ) -> Result<Self> {
-        if Arc::strong_count(&self.inner) != 1
+        if !self.inner.offline_recovery
+            || Arc::strong_count(&self.inner) != 1
             || self.inner.producer_started.load(Ordering::SeqCst)
             || !self
                 .inner
@@ -388,6 +389,29 @@ impl DeviceHandler {
             .receiver_publication_authority
             .set(authority)
             .map_err(|_| "permission_denied")?;
+        Ok(self)
+    }
+
+    /// Install the sole-Store composition BEFORE any recovery worker can take
+    /// ownership. Stock constructors and serialized configuration stay unchanged.
+    pub fn new_with_receiver_publication_authority(
+        config: DeviceConfig,
+        authority: Authority,
+        validator: impl AsRef<Path>,
+        clock: Arc<dyn Fn() -> Option<u64> + Send + Sync>,
+        publication: Arc<dyn crate::ReceiverPublicationAuthority>,
+    ) -> Result<Self> {
+        Self::new_for_work_recovery(config, authority, validator, clock)?
+            .with_receiver_publication_authority(publication)?
+            .start_composed_receiver()
+    }
+
+    pub(super) fn start_composed_receiver(mut self) -> Result<Self> {
+        Arc::get_mut(&mut self.inner)
+            .ok_or("receiver startup already shared")?
+            .offline_recovery = false;
+        self.resume_manage_patches()?;
+        self.resume_receiver()?;
         Ok(self)
     }
     #[cfg(test)]
@@ -451,7 +475,7 @@ impl DeviceHandler {
             deadline: context.deadline + Duration::from_secs(1),
         });
         self.private_read_enter(&binding, &mut || Ok(()))?;
-        if !private {
+        if !private && self.inner.receiver_publication_authority.get().is_none() {
             // Preserve public tail's existing typed refusal on revocation. Its
             // sampler MUST remain public-only for this entire invocation; it
             // can never upgrade itself to an owner-positive private stream.

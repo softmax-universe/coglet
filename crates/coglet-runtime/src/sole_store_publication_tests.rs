@@ -33,12 +33,15 @@ struct Joined {
     grant: memory::AccessGrant,
 }
 async fn joined(fin: bool, big: bool) -> Joined {
+    joined_with(fin, big, true).await
+}
+async fn joined_with(fin: bool, big: bool, private: bool) -> Joined {
     let retained = std::cell::RefCell::new(None);
     let f = fixture_tail_composed(
         true,
         fin,
         false,
-        true,
+        private,
         big,
         true,
         |handler, root, target, source, actor| {
@@ -98,10 +101,12 @@ async fn joined(fin: bool, big: bool) -> Joined {
         },
     )
     .await;
-    f.handler
-        .bind_private_actor(&f.coglet, &f.source, 1, &f.owner)
-        .await
-        .unwrap();
+    if private {
+        f.handler
+            .bind_private_actor(&f.coglet, &f.source, 1, &f.owner)
+            .await
+            .unwrap();
+    }
     let (store, grant) = retained.into_inner().unwrap();
     Joined { f, store, grant }
 }
@@ -182,6 +187,78 @@ async fn sole_store_held_tail_cursor_cannot_publish_after_audience_revoke() {
     f.gate.release();
     f.wait_idle().await;
     metadata::reset_without_bytes(&mut recv).await;
+    assert_eq!(f.handler.test_private_acknowledged(&f.coglet), 0);
+    j.f.finish().await;
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn sole_store_public_wal_tail_retains_audience_guard() {
+    let j = joined_with(false, false, false).await;
+    let f = &j.f;
+    f.gate.hold_tail_return.store(true, Ordering::SeqCst);
+    let high = f
+        .handler
+        .share_service(&f.coglet)
+        .unwrap()
+        .lock()
+        .unwrap()
+        .log_highwater();
+    let (_send, mut recv) =
+        tail::raw_tail(f, &tail::tail_request(f, 805, &f.owner, high), Some(65536)).await;
+    f.wait_entered(1).await;
+    assert_eq!(f.handler.active_private_publications(&f.coglet), 1);
+    j.revoke();
+    f.gate.release();
+    f.wait_idle().await;
+    metadata::reset_without_bytes(&mut recv).await;
+    j.f.finish().await;
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn sole_store_audience_revoke_during_observed_fin_wait() {
+    let j = joined(true, false).await;
+    let f = &j.f;
+    let proxy = iroh::TransportAddr::Ip(f.proxy.unwrap());
+    let assert_path = || {
+        for c in [&f.connection, &f.device_connection] {
+            let paths = c.paths();
+            let selected: Vec<_> = paths.iter().filter(|p| p.is_selected()).collect();
+            assert_eq!(selected.len(), 1);
+            assert_eq!(selected[0].remote_addr(), &proxy);
+        }
+    };
+    assert_path();
+    f.gate.hold_tail_return.store(true, Ordering::SeqCst);
+    let high = f
+        .handler
+        .share_service(&f.coglet)
+        .unwrap()
+        .lock()
+        .unwrap()
+        .log_highwater();
+    let (_send, mut recv) =
+        tail::raw_tail(f, &tail::tail_request(f, 806, &f.owner, high), Some(65536)).await;
+    f.wait_entered(1).await;
+    let drops = f.gate.reverse_drops.load(Ordering::SeqCst);
+    f.gate.cut.store(true, Ordering::SeqCst);
+    f.gate.release();
+    let terminal = tokio::time::timeout(
+        Duration::from_secs(1),
+        coglet_proto::wire::read_frame(&mut recv),
+    )
+    .await
+    .unwrap()
+    .unwrap();
+    assert_eq!(terminal["result"]["next_offset"], high);
+    assert_eq!(recv.read(&mut [0]).await.unwrap(), None);
+    assert_eq!(f.handler.active_private_publications(&f.coglet), 1);
+    let polls = f.handler.private_publication_polls(&f.coglet);
+    assert!(polls.0 > 0);
+    j.revoke();
+    f.wait_idle().await;
+    assert_path();
+    assert!(f.gate.reverse_drops.load(Ordering::SeqCst) > drops);
+    assert_eq!(f.handler.private_publication_polls(&f.coglet), polls);
     assert_eq!(f.handler.test_private_acknowledged(&f.coglet), 0);
     j.f.finish().await;
 }

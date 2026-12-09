@@ -6,8 +6,8 @@ audience while the existing Store writer spans each physical transport poll.
 A returned `memory_publication` observation or `memory_materialize` result is
 not that fence. Neither API changes its contract.
 
-The trusted embedding can now bind `DeviceHandler::with_receiver_publication_authority`
-exactly once before opening services or sharing the handler. Supply
+The trusted embedding uses `DeviceHandler::new_with_receiver_publication_authority`
+or `new_with_databases_and_publication_authority` to bind BEFORE recovery starts. Supply
 `coglet_hub::memory_boundary::receiver_publication::StoreReceiverPublicationAuthority`
 with the existing `Arc<Mutex<Store>>`, the trusted Authority clock, and immutable
 reviewed mappings from exact `(surface source, event kind, ownership epoch,
@@ -44,8 +44,8 @@ bytes as unadmitted or authorizes a resend. Treat such storage failure as a host
 failure requiring operator recovery, not permission to reconstruct an adapter
 and retry with an older clock.
 
-Suggested mechanism: use the normal `ReceiverDatabase` composition unchanged
-for DB guest work and bind this publication adapter before serving. Do not bind
+Suggested mechanism: use the normal `ReceiverDatabase` guest path with its
+publication-aware constructor. The lower builder only accepts an unshared offline-recovery handler. Do not bind
 `StoreEntryAuthority` as a second DB entry provider, remove the database-service
 refusal, use peering's returned route observation as a transport lease, or
 perform transport I/O inside a memory materialization callback.
@@ -64,6 +64,11 @@ Named regression coverage:
 - `sole_store_held_tail_cursor_cannot_publish_after_audience_revoke`: original
   receiver terminal cursor held before publication; current Store revoke refuses
   all bytes and does not acknowledge completion.
+- `sole_store_public_wal_tail_retains_audience_guard`: even empty WAL stamps
+  retain the current full Store dependency audience until terminal publication.
+- `sole_store_audience_revoke_during_observed_fin_wait`: terminal frame and EOF
+  observed on the pinned proxy path, actual reverse drops and retained stream;
+  Store revocation is detected without another physical poll or successful ACK.
 
 These are generic composition tests, not product payload/native-guest acceptance.
 Baby Bear's separately reviewed native-tail source

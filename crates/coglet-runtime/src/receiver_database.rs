@@ -189,6 +189,36 @@ impl DeviceHandler {
         clock: Arc<dyn Fn() -> Option<u64> + Send + Sync>,
         databases: Vec<ReceiverDatabase>,
     ) -> Result<Self> {
+        Self::new_with_databases_configured(config, authority, validator, clock, databases, Ok)
+    }
+
+    #[cfg(feature = "private-ownership-foundation")]
+    pub fn new_with_databases_and_publication_authority(
+        config: DeviceConfig,
+        authority: Authority,
+        validator: impl AsRef<Path>,
+        clock: Arc<dyn Fn() -> Option<u64> + Send + Sync>,
+        databases: Vec<ReceiverDatabase>,
+        publication: Arc<dyn crate::ReceiverPublicationAuthority>,
+    ) -> Result<Self> {
+        Self::new_with_databases_configured(
+            config,
+            authority,
+            validator,
+            clock,
+            databases,
+            |handler| handler.with_receiver_publication_authority(publication),
+        )
+    }
+
+    fn new_with_databases_configured(
+        config: DeviceConfig,
+        authority: Authority,
+        validator: impl AsRef<Path>,
+        clock: Arc<dyn Fn() -> Option<u64> + Send + Sync>,
+        databases: Vec<ReceiverDatabase>,
+        configure: impl FnOnce(Self) -> Result<Self>,
+    ) -> Result<Self> {
         let mut handler = Self::new_for_work_recovery(config, authority, validator, clock)?;
         let mut selected = BTreeMap::new();
         for database in databases {
@@ -225,6 +255,8 @@ impl DeviceHandler {
         }
         let inner = Arc::get_mut(&mut handler.inner).ok_or("database startup already shared")?;
         inner.databases = selected;
+        let mut handler = configure(handler)?;
+        let inner = Arc::get_mut(&mut handler.inner).ok_or("database startup already shared")?;
         inner.offline_recovery = false;
         handler.resume_manage_patches()?;
         handler.resume_receiver()?;
