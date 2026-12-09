@@ -44,6 +44,30 @@ import. `Unit::complete` publishes through `WalJournal` into the same runtime WA
 No new database, RPC, daemon database-admission profile or migration authority is
 introduced here. The stock daemon's unsupported DB deployment remains refused.
 
+For an explicitly embedded receiver, the authenticated local operator may supply
+`ReceiverDatabase::new(engine, code, manifest, pins, original_db, catalog)` to
+`DeviceHandler::new_with_databases` before serving. This finite, exact-target
+library composition admits signed DB installs and runs queued `manage.step`
+through the same `DatabaseStep` path. A prior real `manage.pause` is required.
+It preserves the original receiver operation, actor, optional ticket and audit;
+`receiver_finish_step` and private completion are part of the same prepared
+DB/WAL decision, not synthesized after commit. There is no remote registration,
+serialized startup option, automatic DB creation, free-running scheduler or new
+owner authority. All stock constructors and generic manifest admission retain
+the ABI 1.1 refusal. Native and private foundation features remain explicit.
+
+The collaborator serializes its bounded synchronous guest with the existing
+Authority writer, receiver drain permit, coordinator and original DB. It checks
+current original-method authority and the kill switch before preparation and
+again at the durable entry fence after engine admission; publication/recovery
+also rechecks. It never holds these locks across network waits. A separately
+bound entry-authority provider or ordinary native scheduler is incompatible and
+refuses, rather than being temporarily disabled. Reopen must supply the original
+DB and the same approved code/schema/catalog pins. Marker-present recovery
+publishes the exact prepared completion without guest execution; held or
+unprepared unknown attempts stay fenced. Historical receipts still require the
+existing current private export and per-poll transport authorization.
+
 `private_step_note` accumulates the lease's admission-time provenance with all
 prior dependencies. That same candidate is retained by ordinary and database
 step completion/recovery. The existing receiver gates step/log/status/receipt

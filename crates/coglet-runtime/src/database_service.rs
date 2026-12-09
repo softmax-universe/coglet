@@ -493,6 +493,15 @@ impl RuntimeService {
         context: &Value,
         step: DatabaseStep<'_, '_, E>,
     ) -> Result<Option<Value>> {
+        self.run_next_database_authorized(context, step, None)
+    }
+
+    pub(crate) fn run_next_database_authorized<E: SharedEngine>(
+        &mut self,
+        context: &Value,
+        step: DatabaseStep<'_, '_, E>,
+        authorized: Option<&dyn Fn() -> Result<()>>,
+    ) -> Result<Option<Value>> {
         if guest_read::selected(&self.state.runtime.manifest) {
             return Err("combined database and guest read profiles are unsupported".into());
         }
@@ -527,7 +536,15 @@ impl RuntimeService {
         if granted != pinned {
             return Err("deployment grants differ from the context grants".into());
         }
-        let Some((inputs, events, mut next)) = self.begin_attempt(context)? else {
+        // A separately bound entry provider cannot be bypassed by this composition.
+        if self.entry_authority.is_some() {
+            return Err("current entry authority required".into());
+        }
+        let check = || authorized.map_or(Ok(()), |check| check());
+        check()?;
+        let Some((inputs, events, mut next)) =
+            self.begin_attempt_batch_current(context, false, &check)?
+        else {
             return Ok(None);
         };
         let mut adapter = DbAttempt {
@@ -551,6 +568,7 @@ impl RuntimeService {
             before: &self.state,
             work_origin: next.work_attempt_origin.clone(),
             entered: None,
+            authorized,
         };
         let result = next.runtime.step(&inputs, &mut attempt);
         let entered = attempt.entered;
@@ -573,6 +591,7 @@ impl RuntimeService {
         let Some(raw) = result["record_raw"].as_str() else {
             // No database call happened: ordinary ABI commit of a 0.1 record.
             drop(adapter);
+            check()?;
             self.store
                 .commit_with_logs(&state, Some(&result["journal"]), &logs)?;
             self.state = next;
@@ -584,6 +603,7 @@ impl RuntimeService {
             // no marker and nothing to prepare. Persist it with the same exact
             // bytes through the WAL. An abort exposes no log entries.
             drop(adapter);
+            check()?;
             self.store.commit_database(&state, &raw)?;
             self.state = next;
             return Ok(Some(result));
@@ -749,6 +769,7 @@ mod tests {
             before: &service.state,
             work_origin: next.work_attempt_origin.clone(),
             entered: None,
+            authorized: None,
         };
         let result = next.runtime.step(&inputs, &mut attempt).unwrap();
         RuntimeService::consume_attempt(&mut next, &events, &result, &service.state.runtime.files)

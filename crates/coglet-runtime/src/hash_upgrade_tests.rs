@@ -396,6 +396,7 @@ fn old_database_preparation(
             before: &service.state,
             work_origin: next.work_attempt_origin.clone(),
             entered: None,
+            authorized: None,
         };
         let mut result = next.runtime.step(&inputs, &mut attempt).unwrap();
         service.state.runtime.unresolved_attempt = attempt.entered.take();

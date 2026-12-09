@@ -16,6 +16,13 @@
 // lifecycle/fault-injection tests remain Linux-only.
 #![cfg_attr(target_os = "macos", allow(dead_code, unused_imports, unused_macros))]
 
+#[cfg(all(
+    feature = "native-engine",
+    not(feature = "browser-installed-router-tests")
+))]
+#[path = "support/database_receiver.rs"]
+mod database_receiver;
+
 #[path = "support/browser_joined.rs"]
 mod browser_joined;
 #[cfg(target_os = "linux")]
