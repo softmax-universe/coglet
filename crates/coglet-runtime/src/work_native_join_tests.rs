@@ -1,6 +1,9 @@
 //! Compiled-guest post-execution expiry; real Store positives live in hub.
 use super::*;
-use crate::{NativeSchedule, RuntimeEntryApply, RuntimeEntryAuthority};
+use crate::{RuntimeEntryApply, RuntimeEntryAuthority};
+#[macro_use]
+#[path = "../tests/support/work_execution.rs"]
+mod work_fixture;
 struct WorkGate {
     event: Value,
     deadline: u64,
@@ -30,18 +33,7 @@ impl RuntimeEntryAuthority for WorkGate {
 #[tokio::test]
 #[ignore = "build fast-loop-work wasm32-wasip1 release and set COGLET_WORK_JOIN_WASM"]
 async fn calibrated_native_memory_post_guest_expiry_preserves_original() {
-    let code = std::fs::read(std::env::var("COGLET_WORK_JOIN_WASM").expect("compiled guest path"))
-        .unwrap();
-    let code = coglet_transform::rewrite(
-        &code,
-        &coglet_transform::Pins {
-            max_bytes: 8 * 1024 * 1024,
-            max_ops: 5_000_000,
-            ..Default::default()
-        },
-    )
-    .expect("qualify compiled scalar guest")
-    .output;
+    let code = work_fixture::guest();
     let p = Pair::with_native_code(378_159_776_647, 105_118_250_710, None, Some(code)).await;
     p.enroll().await;
     p.f.emit();
@@ -68,18 +60,9 @@ async fn calibrated_native_memory_post_guest_expiry_preserves_original() {
             })
             .unwrap();
         runtime
-            .enable_native(NativeSchedule {
-                trace_id: p.setup["inputs"]["trace_id"].as_str().unwrap().into(),
-                seed: 7,
-                runtime_bytes: 128 * 1024 * 1024,
-                stack_bytes: 256 * 1024,
-            })
+            .enable_native(work_fixture::schedule(&p.setup))
             .unwrap();
-        assert!(
-            runtime
-                .run_next(&p.setup["inputs"], &mut MockEngine::new(json!({})))
-                .is_err()
-        );
+        refused! { runtime.run_next(&p.setup["inputs"], &mut MockEngine::new(json!({}))); };
     }
     let before = p.runtime.lock().unwrap().state.runtime.files.clone();
     let result = RuntimeService::run_native(&p.runtime, &session, 105_118_250_710);
@@ -89,10 +72,7 @@ async fn calibrated_native_memory_post_guest_expiry_preserves_original() {
         assert!(result.is_err());
         assert_eq!(runtime.state.runtime.files, before);
         assert!(runtime.state.runtime.unresolved_attempt.is_some());
-        assert_eq!(
-            runtime.state.work_admissions[evidence.request()].event,
-            assignment
-        );
+        equal! { runtime.state.work_admissions[evidence.request()].event => assignment; };
     }
     p.close().await;
 }

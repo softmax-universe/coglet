@@ -25,11 +25,36 @@ pub(super) fn configure_guest(setup: &mut Value, coglet: &str) {
         "llm_sender":format!("hub:{}", "ab".repeat(32)),"route":"subscription"
     })).unwrap()));
 }
+use super::work_fixture::{fixture, schedule};
 type OriginReturn<'a> = (
     &'a Arc<Mutex<Store>>,
     &'a Witness,
     &'a Arc<Mutex<RuntimeService>>,
 );
+fn wall_clock() -> WorkClock {
+    WorkClock {
+        unix_s: SystemTime::now()
+            .duration_since(UNIX_EPOCH)
+            .ok()
+            .map(|v| v.as_secs()),
+        logical_us: None,
+    }
+}
+fn allow_route(s: &mut Store, l: &WorkLink, returning: bool, capability: &str) {
+    use crate::peering::AuthorityLayer;
+    let (send, recv, origin, target) = if returning {
+        (&l.local_router, &l.remote_router, &l.executor, &l.origin)
+    } else {
+        (&l.remote_router, &l.local_router, &l.origin, &l.executor)
+    };
+    s.peering_pin_route(&fixture(json!({"household":l.household,
+        "sender":send,"receiver":recv,"origin":origin,"target":target,
+        "capability":capability})))
+        .unwrap();
+    for layer in AuthorityLayer::ALL {
+        s.peering_set_layer_grant(layer, capability, true).unwrap();
+    }
+}
 pub(super) async fn execute(
     r: super::super::correlation_receiver::Receiver,
     executor: &NativeSource,
@@ -38,41 +63,37 @@ pub(super) async fn execute(
     deliver: Option<OriginReturn<'_>>,
 ) {
     use crate::work_router::{MsgKind::Report, WorkRole::Executor};
-    use coglet_runtime::NativeSchedule;
     let id = evidence.request();
+    let deadline = evidence.deadline().local_deadline;
+    let body = evidence.request_body();
+    let origin_ahead =
+        evidence.deadline().mapping.origin_sample > evidence.deadline().mapping.executor_after;
     // Extreme configured offsets cannot remap an already receiver-domain report.
-    let offset = Some(
-        if evidence.deadline().mapping.origin_sample > evidence.deadline().mapping.executor_after {
-            i64::MIN
-        } else {
-            i64::MAX
-        },
-    );
+    let offset = Some(if origin_ahead { i64::MIN } else { i64::MAX });
     let rt = &executor.runtime;
     let mut session = router(rt, &evidence.deadline().mapping.executor);
     let event = json!({"source":source(),"kind":"intent.assign","seq":1,
         "logical_time":rt.lock().unwrap().supervised_now().unwrap(),
-        "correlation_id":evidence.correlation(),"payload":evidence.request_body()});
-    let witness = r.witness;
+        "correlation_id":evidence.correlation(),"payload":body});
+    let w = r.witness;
     let store = Arc::new(Mutex::new(r.store));
-    let before = std::fs::read(&executor.path).unwrap();
+    let wal = || std::fs::read(&executor.path).unwrap();
+    let before = wal();
     for missing in [json!(null), event.clone()] {
         let mut s = store.lock().unwrap();
         let mut called = false;
-        assert!(
-            s.with_runtime_work_authority(
-                &witness.target,
-                &witness,
-                &missing,
-                evidence.deadline().local_deadline,
-                &|| Some(100),
-                &mut |_| {
-                    called = true;
-                    Ok(())
-                }
-            )
-            .is_err()
+        let result = s.with_runtime_work_authority(
+            &w.target,
+            &w,
+            &missing,
+            deadline,
+            &|| Some(100),
+            &mut |_| {
+                called = true;
+                Ok(())
+            },
         );
+        refused! { result; };
         assert!(!called);
         assert!(s.db.is_autocommit());
     }
@@ -80,74 +101,49 @@ pub(super) async fn execute(
         let mut s = store.lock().unwrap();
         s.db.execute_batch("CREATE TRIGGER suppress_work_custody BEFORE INSERT ON work_execution_custody BEGIN SELECT RAISE(IGNORE); END;").unwrap();
         assert!(matches!(
-            s.work_executor_admit(&witness, rt, &session, peer, &event, evidence.clone()),
+            s.work_executor_admit(&w, rt, &session, peer, &event, evidence.clone()),
             Err(Error::Unavailable)
         ));
-        assert_eq!(
-            s.work_router_state(Executor, id).unwrap().as_deref(),
-            Some("claimed")
-        );
+        equal! { s.work_router_state(Executor, id).unwrap().as_deref() => Some("claimed"); };
         s.db.execute_batch("DROP TRIGGER suppress_work_custody")
             .unwrap();
     }
-    assert_eq!(std::fs::read(&executor.path).unwrap(), before);
-    store
-        .lock()
-        .unwrap()
-        .work_executor_admit(&witness, rt, &session, peer, &event, evidence.clone())
-        .unwrap();
-    let admitted = std::fs::read(&executor.path).unwrap();
+    equal! { wal() => before; };
+    {
+        let mut s = store.lock().unwrap();
+        s.work_executor_admit(&w, rt, &session, peer, &event, evidence.clone())
+            .unwrap();
+    }
+    let admitted = wal();
     let clock = WorkClock {
         unix_s: Some(100),
         logical_us: Some(rt.lock().unwrap().supervised_now().unwrap()),
     };
     {
         let mut s = store.lock().unwrap();
-        assert!(s.work_router_assign(id, true, &clock).is_err());
-        assert!(
-            s.work_router_assign_for(&witness, id, true, &clock)
-                .is_err()
-        );
+        refused! { s.work_router_assign(id, true, &clock); };
+        refused! { s.work_router_assign_for(&w, id, true, &clock); };
         let mut reopened = Store::open(r._dir.path().join("kernel.db")).unwrap();
-        assert!(
-            reopened
-                .work_router_assign_for(&witness, id, true, &clock)
-                .is_err()
-        );
+        refused! { reopened .work_router_assign_for(&w, id, true, &clock); };
     }
-    assert_eq!(std::fs::read(&executor.path).unwrap(), admitted);
+    equal! { wal() => admitted; };
     // The negotiated router independently grants both assign and complete.
-    let w = Witness {
-        hub: witness.hub,
-        device: witness.device,
-        target: witness.target.clone(),
-        scope: witness.scope.clone(),
-        grant: witness.grant.clone(),
-        delegation_generation: witness.delegation_generation,
+    let authority_witness = Witness {
+        target: w.target.clone(),
+        scope: w.scope.clone(),
+        grant: w.grant.clone(),
+        ..w
     };
     let authority = Arc::new(crate::runtime_entry::StoreEntryAuthority::new(
         store.clone(),
-        witness,
-        Arc::new(|| {
-            SystemTime::now()
-                .duration_since(UNIX_EPOCH)
-                .ok()
-                .map(|v| v.as_secs())
-        }),
+        authority_witness,
+        Arc::new(|| wall_clock().unix_s),
     ));
-    rt.lock().unwrap().bind_entry_authority(authority).unwrap();
-    rt.lock()
-        .unwrap()
-        .enable_native(NativeSchedule {
-            trace_id: executor.setup["inputs"]["trace_id"]
-                .as_str()
-                .unwrap()
-                .into(),
-            seed: 7,
-            runtime_bytes: 128 * 1024 * 1024,
-            stack_bytes: 256 * 1024,
-        })
-        .unwrap();
+    {
+        let mut runtime = rt.lock().unwrap();
+        runtime.bind_entry_authority(authority).unwrap();
+        runtime.enable_native(schedule(&executor.setup)).unwrap();
+    }
     let now = rt.lock().unwrap().supervised_now().unwrap();
     session.pump_dispatch(now).unwrap();
     let completion = {
@@ -158,117 +154,60 @@ pub(super) async fn execute(
         let actions = record["actions"].as_array().unwrap();
         assert_eq!(actions.len(), 1, "{record}");
         let completion = &actions[0];
-        assert_eq!(completion["capability"], "intent.complete");
-        assert_eq!(completion["deadline"], evidence.deadline().local_deadline);
-        assert_eq!(completion["correlation_id"], evidence.correlation());
+        equal! { completion["capability"] => "intent.complete"; };
+        equal! { completion["deadline"] => deadline; };
+        equal! { completion["correlation_id"] => evidence.correlation(); };
         for k in [
             "request", "owner", "executor", "turn", "call", "epoch", "deadline",
         ] {
-            assert_eq!(completion["args"][k], evidence.request_body()[k], "{k}");
+            assert_eq!(completion["args"][k], body[k], "{k}");
         }
-        assert_eq!(completion["args"]["status"], "succeeded");
-        let remembered = hex::decode(
-            record["output_files"]["/data/memory-state.json"]
-                .as_str()
-                .unwrap(),
-        )
-        .unwrap();
-        assert!(
-            String::from_utf8(remembered)
-                .unwrap()
-                .contains("synthetic relay test")
-        );
+        equal! { completion["args"]["status"] => "succeeded"; };
+        let memory = record["output_files"]["/data/memory-state.json"]
+            .as_str()
+            .unwrap();
+        let remembered = String::from_utf8(hex::decode(memory).unwrap()).unwrap();
+        assert!(remembered.contains("synthetic relay test"));
         completion.clone()
     };
-    let clock = || WorkClock {
-        unix_s: SystemTime::now()
-            .duration_since(UNIX_EPOCH)
-            .ok()
-            .map(|v| v.as_secs()),
-        logical_us: None,
-    };
     {
         let mut s = store.lock().unwrap();
-        assert!(
-            s.work_router_complete(&w, &completion["args"], &clock())
-                .is_err()
-        );
-        assert_eq!(
-            s.work_executor_complete_calibrated(&w, rt, id).unwrap(),
-            "terminal"
-        );
-    }
-    {
-        use crate::peering::{AuthorityLayer, OriginBinding, PeerRoutePin};
-        let link = &r.link;
-        let mut s = store.lock().unwrap();
-        s.peering_pin_origin_binding(&OriginBinding {
-            sender: link.local_router.clone(),
-            origin: link.executor.clone(),
-            actor: link.send_actor.clone(),
-            ticket: None,
-        })
+        refused! { s.work_router_complete(&w, &completion["args"], &wall_clock()); };
+        equal! { s.work_executor_complete_calibrated(&w, rt, id).unwrap() => "terminal"; };
+        s.peering_pin_origin_binding(&fixture(json!({
+            "sender":r.link.local_router,"origin":r.link.executor,
+            "actor":r.link.send_actor,"ticket":null
+        })))
         .unwrap();
-        s.peering_pin_route(&PeerRoutePin {
-            household: link.household.clone(),
-            sender: link.local_router.clone(),
-            receiver: link.remote_router.clone(),
-            origin: link.executor.clone(),
-            target: link.origin.clone(),
-            capability: "intent.report".into(),
-        })
-        .unwrap();
-        for layer in AuthorityLayer::ALL {
-            s.peering_set_layer_grant(layer, "intent.report", true)
-                .unwrap();
-        }
+        allow_route(&mut s, &r.link, true, "intent.report");
     }
     if let Some((origin_store, origin_witness, origin_runtime)) = deliver {
         use crate::work_router::drive::{LiveDriver, LiveLimits};
-        let driver = LiveDriver::new(Arc::new(clock), offset, LiveLimits::default())
+        let driver = LiveDriver::new(Arc::new(wall_clock), offset, LiveLimits::default())
             .unwrap()
             .for_calibrated_receiver(rt.clone());
-        assert_eq!(
-            driver
-                .dispatch(&store, peer, Executor, id, Report)
-                .await
-                .unwrap()
-                .as_deref(),
-            Some("accepted")
-        );
-        let mut origin = origin_store.lock().unwrap();
-        assert_eq!(
-            origin.work_router_ingest_inbox(true).unwrap(),
-            crate::work_router::Ingested::Nothing
-        );
-        assert_eq!(
-            origin
-                .work_router_state(crate::work_router::WorkRole::Origin, id)
-                .unwrap()
-                .as_deref(),
-            Some("terminal")
-        );
-        let report = origin
-            .work_router_take_report(
-                origin_witness,
-                id,
-                true,
-                &WorkClock {
-                    unix_s: clock().unix_s,
-                    logical_us: Some(origin_runtime.lock().unwrap().supervised_now().unwrap()),
-                },
-            )
+        let sent = driver
+            .dispatch(&store, peer, Executor, id, Report)
+            .await
             .unwrap();
-        assert_eq!(report, completion["args"]);
-        assert_eq!(driver.available(), LiveLimits::default().max_in_flight);
+        equal! { sent.as_deref() => Some("accepted"); };
+        let mut origin = origin_store.lock().unwrap();
+        equal! { origin.work_router_ingest_inbox(true).unwrap() => crate::work_router::Ingested::Nothing; };
+        equal! { origin .work_router_state(crate::work_router::WorkRole::Origin, id) .unwrap() .as_deref() => Some("terminal"); };
+        let clock = WorkClock {
+            unix_s: wall_clock().unix_s,
+            logical_us: Some(origin_runtime.lock().unwrap().supervised_now().unwrap()),
+        };
+        let report = origin
+            .work_router_take_report(origin_witness, id, true, &clock)
+            .unwrap();
+        equal! { report => completion["args"]; };
+        equal! { driver.available() => LiveLimits::default().max_in_flight; };
         return;
     }
     let plan = {
         let mut s = store.lock().unwrap();
-        assert!(
-            s.work_router_begin_dispatch(Executor, id, Report, true, offset, true, &clock())
-                .is_err()
-        );
+        refused! { s.work_router_begin_dispatch(Executor, id, Report, true, offset, true, &wall_clock()); };
         let (plan, _) = s
             .begin_dispatch_impl(
                 Executor,
@@ -277,33 +216,26 @@ pub(super) async fn execute(
                 true,
                 offset,
                 true,
-                &clock(),
+                &wall_clock(),
                 Some((rt, peer)),
             )
             .unwrap()
             .unwrap();
-        assert!(
-            s.work_router_poll_dispatch(Executor, id, &plan, offset, clock, || panic!(
-                "generic report poll"
-            ))
-            .is_err()
-        );
+        refused! { s.work_router_poll_dispatch(Executor, id, &plan, offset, wall_clock, || panic!( "generic report poll" )); };
+        let correlation = plan.route["correlation_id"].as_str().unwrap();
         let retained = |s: &Store| -> (String, Vec<u8>) {
             s.db.query_row(
                 "SELECT request_json,cbor_bytes FROM peering_outbound WHERE correlation_id=?1",
-                [plan.route["correlation_id"].as_str().unwrap()],
+                [correlation],
                 |r| Ok((r.get(0)?, r.get(1)?)),
             )
             .unwrap()
         };
         let before = retained(&s);
-        assert_eq!(plan.route["deadline"], evidence.request_body()["deadline"]);
-        assert!(
-            s.peering_prepare_outbound_route(true, plan.route.clone(), offset)
-                .is_err()
-        );
-        assert_eq!(retained(&s), before);
-        // Model an old twice-offset retained row inside a rolled-back fixture transaction.
+        equal! { plan.route["deadline"] => body["deadline"]; };
+        refused! { s.peering_prepare_outbound_route(true, plan.route.clone(), offset); };
+        equal! { retained(&s) => before; };
+        // Old twice-offset retained row inside a rolled-back fixture transaction.
         let tx =
             s.db.transaction_with_behavior(rusqlite::TransactionBehavior::Immediate)
                 .unwrap();
@@ -313,28 +245,23 @@ pub(super) async fn execute(
         let old_cbor = coglet_runtime::cbor(&old).unwrap();
         tx.execute(
             "UPDATE peering_outbound SET request_json=?1,cbor_bytes=?2 WHERE correlation_id=?3",
-            rusqlite::params![
-                old_json,
-                old_cbor,
-                plan.route["correlation_id"].as_str().unwrap()
-            ],
+            rusqlite::params![old_json, old_cbor, correlation],
         )
         .unwrap();
         assert!(matches!(
             crate::peering::prepare_outbound_in(&tx, true, plan.route.clone(), offset, true),
             Err(Error::Denied)
         ));
-        assert_eq!(
-            tx.query_row(
+        let kept: String = tx
+            .query_row(
                 "SELECT request_json FROM peering_outbound WHERE correlation_id=?1",
-                [plan.route["correlation_id"].as_str().unwrap()],
-                |r| r.get::<_, String>(0)
+                [correlation],
+                |r| r.get(0),
             )
-            .unwrap(),
-            old_json
-        );
+            .unwrap();
+        equal! { kept => old_json; };
         tx.rollback().unwrap();
-        assert_eq!(retained(&s), before);
+        equal! { retained(&s) => before; };
         plan
     };
     let (mut sender, mut reader) = UnixStream::pair().unwrap();
@@ -345,15 +272,12 @@ pub(super) async fn execute(
         store
             .lock()
             .unwrap()
-            .work_router_poll_dispatch_calibrated(id, &plan, offset, clock, write, rt, peer)
+            .work_router_poll_dispatch_calibrated(id, &plan, offset, wall_clock, write, rt, peer)
     };
-    assert_eq!(
-        guarded(&mut || sender.write(&bytes[..3])).unwrap().unwrap(),
-        3
-    );
+    equal! { guarded(&mut || sender.write(&bytes[..3])).unwrap().unwrap() => 3; };
     let mut got = [0; 3];
     reader.read_exact(&mut got).unwrap();
-    assert_eq!(got, bytes[..3]);
+    equal! { got => bytes[..3]; };
     // Genuine socket backpressure, not a fabricated Pending counter.
     let filler = [0; 4096];
     let mut queued = 0;
@@ -367,40 +291,25 @@ pub(super) async fn execute(
             other => panic!("{other:?}"),
         }
     }
-    assert_eq!(
-        guarded(&mut || sender.write(&bytes[3..]))
-            .unwrap()
-            .unwrap_err()
-            .kind(),
-        std::io::ErrorKind::WouldBlock
-    );
-    if evidence.deadline().mapping.origin_sample > evidence.deadline().mapping.executor_after {
-        // Authenticated Store-ingress fixture after terminal retention AND a
-        // physical partial write/Pending. The cancellation is not a new result.
-        use crate::peering::{AuthorityLayer, PeerRoutePin, RouteAdmissionInput};
+    let pending = guarded(&mut || sender.write(&bytes[3..]))
+        .unwrap()
+        .unwrap_err();
+    equal! { pending.kind() => std::io::ErrorKind::WouldBlock; };
+    if origin_ahead {
+        // Authenticated Store ingress after terminal retention AND physical
+        // partial write/Pending. The cancellation is not a new result.
+        use crate::peering::RouteAdmissionInput;
         let mut s = store.lock().unwrap();
-        s.peering_pin_route(&PeerRoutePin {
-            household: r.link.household.clone(),
-            sender: r.link.remote_router.clone(),
-            receiver: r.link.local_router.clone(),
-            origin: r.link.origin.clone(),
-            target: r.link.executor.clone(),
-            capability: "intent.cancel".into(),
-        })
-        .unwrap();
-        for layer in AuthorityLayer::ALL {
-            s.peering_set_layer_grant(layer, "intent.cancel", true)
-                .unwrap();
-        }
+        allow_route(&mut s, &r.link, false, "intent.cancel");
         let tuple = [
             "request", "owner", "executor", "turn", "call", "epoch", "deadline",
         ]
         .into_iter()
-        .map(|k| (k.to_owned(), evidence.request_body()[k].clone()))
+        .map(|k| (k.to_owned(), body[k].clone()))
         .collect::<serde_json::Map<_, _>>();
         let cancel = json!({"method":"peer.route","correlation_id":"9".repeat(32),"household":r.link.household,
             "sender":r.link.remote_router,"receiver":r.link.local_router,"origin":r.link.origin,"target":r.link.executor,
-            "actor":r.link.recv_actor,"capability":"intent.cancel","deadline":evidence.request_body()["deadline"],"payload":tuple});
+            "actor":r.link.recv_actor,"capability":"intent.cancel","deadline":body["deadline"],"payload":tuple});
         let input = RouteAdmissionInput {
             mutual_enrollment: true,
             transport_peer_hub: r.link.remote_router.clone(),
@@ -409,26 +318,20 @@ pub(super) async fn execute(
             receiver_logical_now: Some(1),
             limits: PeeringLimits::default(),
         };
-        assert_eq!(
-            s.peering_admit_route(&input, &cancel).unwrap()["method"],
-            "peer.accepted"
-        );
-        assert_eq!(
-            s.work_router_ingest_inbox(true).unwrap(),
-            crate::work_router::Ingested::Cancel(id.into())
-        );
+        equal! { s.peering_admit_route(&input, &cancel).unwrap()["method"] => "peer.accepted"; };
+        equal! { s.work_router_ingest_inbox(true).unwrap() => crate::work_router::Ingested::Cancel(id.into()); };
         assert!(s.work_router_cancel_flag(Executor, id).unwrap());
         rt.lock().unwrap().check_calibrated_work(id).unwrap();
     } else {
-        // Opposite-sign control: actual native time reaches the ORIGINAL cutoff
-        // while the socket is backpressured. No synthetic clock or renewal.
+        // Opposite sign: actual native time reaches the ORIGINAL cutoff while
+        // backpressured. No synthetic clock or renewal.
         let until = Instant::now() + Duration::from_secs(6);
-        while rt.lock().unwrap().supervised_now().unwrap() < evidence.deadline().local_deadline {
+        while rt.lock().unwrap().supervised_now().unwrap() < deadline {
             assert!(Instant::now() < until);
             std::thread::sleep(Duration::from_millis(1));
         }
     }
-    assert!(guarded(&mut || panic!("cancelled/expired physical write")).is_err());
+    refused! { guarded(&mut || panic!("cancelled/expired physical write")); };
 }
 fn send(session: &mut SurfaceSession, runtime: &Arc<Mutex<RuntimeService>>, message: Value) {
     let now = runtime

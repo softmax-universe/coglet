@@ -2,6 +2,9 @@
 //! executor/Store/final-report custody; the app relay remains simulated.
 use super::*;
 use coglet_runtime::{NativeEngine, RuntimeClockSource, RuntimeService, TrustedExtensionCatalog};
+#[macro_use]
+#[path = "../../../coglet-runtime/tests/support/work_execution.rs"]
+mod work_fixture;
 #[path = "work_admission_native_tests.rs"]
 mod admission;
 
@@ -42,19 +45,7 @@ impl NativeSource {
         }
         let budgets = setup["manifest"]["budgets"].clone();
         let code = if work {
-            coglet_transform::rewrite(
-                &std::fs::read(
-                    std::env::var("COGLET_WORK_JOIN_WASM").expect("compiled Work guest"),
-                )
-                .unwrap(),
-                &coglet_transform::Pins {
-                    max_bytes: 8 * 1024 * 1024,
-                    max_ops: 5_000_000,
-                    ..Default::default()
-                },
-            )
-            .unwrap()
-            .output
+            work_fixture::guest()
         } else if let Some(action) = action {
             let raw = coglet_runtime::cbor(action).unwrap();
             let data = raw.iter().map(|b| format!("\\{b:02x}")).collect::<String>();
