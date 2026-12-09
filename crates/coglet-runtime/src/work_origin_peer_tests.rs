@@ -8,10 +8,14 @@ use coglet_proto::peering::{
 use coglet_proto::transport::TransportError;
 use std::{future::Future, pin::Pin};
 
+#[path = "work_execution_clock_tests.rs"]
+mod calibration_tests;
+
 struct Handler {
     source: RuntimeClockSource,
     peer: iroh::EndpointId,
     work: bool,
+    sample_hook: Option<Arc<dyn Fn() + Send + Sync>>,
 }
 impl PeeringHandler for Handler {
     fn supports_clock(&self) -> bool {
@@ -69,6 +73,9 @@ impl PeeringHandler for Handler {
             let s = proof.sample();
             if s.coglet() != coglet {
                 return Err(TransportError("wrong original runtime".into()));
+            }
+            if let Some(hook) = &self.sample_hook {
+                hook();
             }
             Ok(PeerClockSample {
                 coglet: s.coglet().into(),
@@ -140,11 +147,13 @@ async fn work_origin_request_bound_encrypted_exchange_refuses_unemitted_expired_
             source: local_source.clone(),
             peer: b.id(),
             work,
+            sample_hook: None,
         })));
         let serve_b = tokio::spawn(sb.clone().serve(Arc::new(Handler {
             source: source.clone(),
             peer: a.id(),
             work,
+            sample_hook: None,
         })));
         let pin = RuntimeService::work_request_binding_pin(&f.action).unwrap();
         let request = f.action["args"]["request"].as_str().unwrap();

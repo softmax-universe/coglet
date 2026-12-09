@@ -92,6 +92,8 @@ pub use execution::{WorkRetirementBinding, WorkRetirementReceipt};
 pub const MAX_WORK_RECOVERY_BYTES: usize = 32 * 1024 * 1024;
 mod clock_watch;
 pub use clock_watch::{RuntimeClockSource, RuntimeWorkObservation};
+#[cfg(feature = "device")]
+mod work_execution_clock;
 pub use filesystem::{Snapshot, digest, valid_path};
 pub use host::{EffectLedger, StepHost};
 pub use journal::DurableStore;
@@ -99,6 +101,8 @@ pub use output_lease::{LeaseState, OutputGate};
 pub use presence::{DeliveredCheckIn, ForwardedPresenceRequest, PresenceSnapshot, PresenceTracker};
 pub use router::Router;
 pub use surface::{SURFACE_MAX_FRAME, SurfaceBinding, SurfaceSession};
+#[cfg(feature = "device")]
+pub use work_execution_clock::WorkExecutionEvidence;
 
 use serde_json::Value;
 use sha2::{Digest, Sha256};

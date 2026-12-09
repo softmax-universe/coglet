@@ -2,7 +2,7 @@
 //! simulated here; actual Swift ownership is separately exercised on Darwin.
 //! This is NOT executor guest/effect/provider admission qualification.
 use super::*;
-use coglet_runtime::{NativeEngine, RuntimeService, TrustedExtensionCatalog};
+use coglet_runtime::{NativeEngine, RuntimeClockSource, RuntimeService, TrustedExtensionCatalog};
 
 struct NativeSource {
     _dir: tempfile::TempDir,
@@ -144,6 +144,8 @@ async fn installed_service_real_native_emission_observes_both_clock_signs_and_re
         }
         let before_wal = std::fs::read(&original.path).unwrap();
         let executor = NativeSource::new(&f.link.executor, executor_epoch, None);
+        let executor_wal = std::fs::read(&executor.path).unwrap();
+        let executor_source = RuntimeClockSource::bind(executor.runtime.clone()).unwrap();
         let a = super::peer_tests::endpoint(f.local_key.clone()).await;
         let b = super::peer_tests::endpoint(f.peer_key.clone()).await;
         let (socket, mut app) = UnixStream::pair().unwrap();
@@ -238,8 +240,8 @@ async fn installed_service_real_native_emission_observes_both_clock_signs_and_re
             .unwrap()
             .supervised_clock_observation()
             .unwrap();
-        let observed = session
-            .sample_work_clock(&"f".repeat(32), &f.link.origin, &"5".repeat(32), &pin)
+        let observed = executor_source
+            .calibrate_work_request(&session, &"f".repeat(32), &f.action["action"])
             .await;
         let after = executor
             .runtime
@@ -252,22 +254,56 @@ async fn installed_service_real_native_emission_observes_both_clock_signs_and_re
         } else {
             let proof = observed.unwrap();
             assert_eq!(proof.request(), original_action["args"]["request"]);
-            assert_eq!(proof.sample().coglet, f.link.origin);
+            assert_eq!(proof.origin(), f.link.origin);
+            assert_eq!(proof.request_body(), &original_action["args"]);
+            assert_eq!(proof.correlation(), original_action["correlation_id"]);
             assert_eq!(proof.binding_sha256(), pin);
             assert!(proof.is_current_for(&session));
+            let mapping = &proof.deadline().mapping;
             assert!(after.logical_us() >= before.logical_us());
             assert!(after.continuous_us() >= before.continuous_us());
-            assert!(proof.sample().continuous_us >= before.continuous_us());
-            assert!(proof.sample().continuous_us <= after.continuous_us());
-            assert!(proof.sample().logical_us < deadline);
+            assert!(mapping.executor_before >= before.logical_us());
+            assert!(mapping.executor_after <= after.logical_us());
+            assert!(mapping.origin_sample < deadline);
             assert_eq!(
-                proof.sample().logical_us > after.logical_us(),
+                proof.deadline().local_deadline,
+                mapping.executor_before + deadline - mapping.origin_sample
+            );
+            assert!(proof.deadline().local_deadline > mapping.executor_after);
+            assert!(proof.deadline().local_deadline - mapping.executor_before <= 30_000_000);
+            assert_eq!(
+                mapping.origin_sample > after.logical_us(),
                 origin > executor_epoch
             );
+            {
+                let runtime = executor.runtime.lock().unwrap();
+                proof
+                    .check_current(&runtime, &session, Some(mapping))
+                    .unwrap();
+                assert!(proof.check_current(&runtime, &session, None).is_err());
+                let mut changed = mapping.clone();
+                changed.origin_sample += 1;
+                assert!(
+                    proof
+                        .check_current(&runtime, &session, Some(&changed))
+                        .is_err()
+                );
+                assert!(
+                    proof
+                        .check_current(&original.runtime.lock().unwrap(), &session, Some(mapping))
+                        .is_err()
+                );
+            }
             session.revoke();
             assert!(!proof.is_current_for(&session));
+            assert!(
+                proof
+                    .check_current(&executor.runtime.lock().unwrap(), &session, Some(mapping))
+                    .is_err()
+            );
         }
         assert_eq!(std::fs::read(&original.path).unwrap(), before_wal);
+        assert_eq!(std::fs::read(&executor.path).unwrap(), executor_wal);
         relay.join().unwrap();
         session.revoke();
         serving.abort();
