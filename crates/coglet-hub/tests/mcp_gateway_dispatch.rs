@@ -48,6 +48,7 @@ fn setup() -> (Arc<Gateway>, Arc<Vendor>, LeaseGrant) {
         servers: BTreeMap::from([(
             "gmail".into(),
             ServerPolicy {
+                required_arguments: Default::default(),
                 toolkit: "gmail".into(),
                 vendor_user_id: "user".into(),
                 reviewed_tools: BTreeSet::from(["GOOD".into()]),

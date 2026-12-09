@@ -19,12 +19,13 @@ Hub-side implementation of the `SoftmaxMCPHost` lease contract
 
 The vendor API key lives only in `ComposioVendor`. Bodies are checked in both encoded and decoded
 JSON/SSE form. SSE reads finish at the matching response without waiting for connection EOF.
-The official API origin `https://backend.composio.dev` is distinct from its MCP
-origin `https://app.composio.dev`: the latter is statically pinned, never learned
-from a vendor response. Creation and forwarding both require the exact
-`/tool_router/v3/{session_id}/mcp` URL (no query, fragment, userinfo, alternate port
-or alternate session). Administrator-configured private API origins keep that
-origin with the same closed path. Redirects are disabled. This follows the
+The official API origin `https://backend.composio.dev` accepts the exact live v3.1
+MCP path `/tool_router/{session_id}/mcp`; the documented older
+`https://app.composio.dev/tool_router/v3/{session_id}/mcp` is also statically pinned.
+Neither destination is learned from a vendor response. Creation and forwarding
+require the exact origin, session and path (no query, fragment, userinfo or
+alternate port). Administrator-configured private API origins keep their own
+origin with only the older `/tool_router/v3/{session_id}/mcp` path. Redirects are disabled. This follows the
 [documented session response](https://docs.composio.dev/reference/api-reference/tool-router/postToolRouterSession);
 it is not a live-vendor compatibility qualification.
 
@@ -32,7 +33,12 @@ it is not a live-vendor compatibility qualification.
 
 Build/run `cargo run --locked -p coglet-hub --bin coglet-mcp-gateway -- /absolute/config.json` on the
 hub, not the Mac. Both the configuration and vendor-key file must be current-user-owned regular
-single-link `0600` files. Symlink final components, unsafe permissions and oversized files fail
+single-link `0600` files. Alternatively, omit `vendor_key_file` and set
+`"vendor_key_env": "COMPOSIO_API_KEY"` to consume the fixed broker export in memory;
+exactly one source is required, and other environment names are refused. Launch
+that process under `token-broker exec --scope user/composio-softmax-acceptance`
+with an audit reason; never write the vended key to a file. Symlink final
+components, unsafe permissions and oversized files fail
 before listening. No secrets are accepted in command arguments; no credentials are logged.
 The service is opt-in and is NOT automatically started by `coglet-hub` or Softmax.app.
 
@@ -57,6 +63,14 @@ Closed config shape (values below are placeholders, not provisioned integrations
   "lease_ttl_secs": 300
 }
 ```
+
+Optional per-server `required_arguments` maps a reviewed tool name to exact
+top-level JSON argument values, for example
+`{"GOOGLECALENDAR_CREATE_EVENT":{"calendar_id":"dedicated-test-calendar","attendees":[],"send_updates":false}}`.
+Missing or unequal values refuse before upstream dispatch; the gateway never
+fills defaults or overwrites guest arguments. These restrictions are copied into
+the revocable lease, not accepted from the node. They narrow a reviewed tool's
+target but do not replace native per-operation write consent or schema review.
 
 Use high-entropy node credentials (at least 256 random bits), never a password hash. Provision
 the node credential via its Keychain and the vendor API key through the hub's secret provisioning

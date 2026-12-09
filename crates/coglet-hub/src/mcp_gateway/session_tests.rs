@@ -86,6 +86,7 @@ fn queued_old_session_call_cannot_forward_or_clear_reinitialized_session() {
             servers: BTreeMap::from([(
                 "gmail".into(),
                 ServerPolicy {
+                    required_arguments: Default::default(),
                     toolkit: "gmail".into(),
                     vendor_user_id: "user".into(),
                     reviewed_tools: BTreeSet::from(["GOOD".into()]),

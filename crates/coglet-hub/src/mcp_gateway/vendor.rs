@@ -287,6 +287,20 @@ impl ComposioVendor {
         if !safe_token(session_id) {
             return false;
         }
+        // Live v3.1 creation returns this exact same-origin, unversioned path.
+        // Keep the documented older path below; neither is learned from a
+        // response or generalized to an arbitrary credential destination.
+        if self.base.origin()
+            == reqwest::Url::parse("https://backend.composio.dev")
+                .unwrap()
+                .origin()
+            && self
+                .base
+                .join(&format!("/tool_router/{session_id}/mcp"))
+                .is_ok_and(|expected| *url == expected)
+        {
+            return true;
+        }
         // Composio's documented API and MCP origins are DIFFERENT. Do not
         // learn a credential destination from the creation response, and do not
         // broaden this to a suffix/domain allowlist. Private deployments/tests
@@ -343,7 +357,15 @@ mod endpoint_tests {
         assert!(allows(
             "https://app.composio.dev/tool_router/v3/trs_example/mcp"
         ));
+        assert!(allows(
+            "https://backend.composio.dev/tool_router/trs_example/mcp"
+        ));
         for url in [
+            "https://backend.composio.dev/tool_router/trs_other/mcp",
+            "https://backend.composio.dev/tool_router/trs_example/mcp?key=anything",
+            "https://backend.composio.dev:444/tool_router/trs_example/mcp",
+            "https://backend.composio.dev.attacker.test/tool_router/trs_example/mcp",
+            "https://app.composio.dev/tool_router/trs_example/mcp",
             "https://backend.composio.dev/tool_router/v3/trs_example/mcp",
             "https://app.composio.dev.attacker.test/tool_router/v3/trs_example/mcp",
             "https://attacker.test/tool_router/v3/trs_example/mcp",

@@ -63,6 +63,7 @@ fn gateway_config(
             servers: BTreeMap::from([(
                 "gmail".into(),
                 ServerPolicy {
+                    required_arguments: Default::default(),
                     toolkit: "gmail".into(),
                     vendor_user_id: "user".into(),
                     reviewed_tools: BTreeSet::from(["READ_TOOL".into()]),
@@ -227,6 +228,7 @@ fn deletion_retry_batches_are_bounded_and_failures_do_not_starve_later_sessions(
                 servers: BTreeMap::from([(
                     "gmail".into(),
                     ServerPolicy {
+                        required_arguments: Default::default(),
                         toolkit: "gmail".into(),
                         vendor_user_id: "user".into(),
                         reviewed_tools: BTreeSet::from(["READ_TOOL".into()]),

@@ -114,6 +114,10 @@ pub struct ServerPolicy {
     pub vendor_user_id: String,
     /// Reviewed tool slugs the session and gateway may expose, e.g. `GMAIL_FETCH_EMAILS`.
     pub reviewed_tools: BTreeSet<String>,
+    /// Operator-pinned top-level arguments, e.g. a dedicated test calendar.
+    /// Missing values refuse; they are never silently defaulted or overwritten.
+    #[serde(default)]
+    pub required_arguments: BTreeMap<String, BTreeMap<String, serde_json::Value>>,
     pub accounts: Vec<AccountBinding>,
     /// Nodes allowed to lease this server.
     pub nodes: BTreeSet<String>,
