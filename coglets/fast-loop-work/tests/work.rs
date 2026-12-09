@@ -13,6 +13,8 @@ const GATEWAY: &str = "hub:ddddddddddddddddddddddddddddddddddddddddddddddddddddd
 const STRANGER: &str = "hub:eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee";
 const CORR: &str = "0123456789abcdef0123456789abcdef";
 const LOOP: &str = "/data/fast-loop-ask.json";
+#[path = "support/request_clocks.rs"]
+mod request_clocks;
 #[derive(Clone, Default)]
 struct Sim {
     files: BTreeMap<String, Vec<u8>>,

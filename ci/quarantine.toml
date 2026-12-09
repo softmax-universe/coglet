@@ -18,9 +18,3 @@
 # card = "t_0123456789abcdef"
 # since = 2026-11-24
 # reason = "ComputeExhausted instead of DeadlineExceeded on a loaded runner (run 45320071426)"
-
-[[rust]]
-id = "peering_service::work_clock::tests::peer_tests::installed_service_work_clock_negotiates_only_with_source_and_rechecks_after_relay"
-card = "t_3da46f6ef7934db8"
-since = 2026-12-09
-reason = "Required rust-core run48204654836 job147965744703 timed out at work_clock_peer_tests.rs122 (WouldBlock); exact c34eef37 default-feature local rerun passed1/1. Existing Work-clock owner retains deterministic fix."

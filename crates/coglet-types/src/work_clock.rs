@@ -97,3 +97,82 @@ impl ExecutionDeadline {
             && self.mapping.deadline(origin_deadline, now).as_ref() == Some(self)
     }
 }
+
+/// Request-indexed runtime replay data. This is NOT live execution evidence.
+/// Legacy code-clock provisioning stays separate and cannot fill missing rows.
+pub const PROJECTION_PATH: &str = "/data/runtime/work-clock.json";
+pub const MAX_PROJECTION_BYTES: usize = 1_048_576;
+pub const MAX_REQUESTS: usize = 128;
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct RequestClock {
+    /// Exact immutable nine-field intent.request body, not a local deadline.
+    pub body: serde_json::Value,
+    pub correlation: String,
+    pub mapping: ClockMapping,
+}
+impl RequestClock {
+    pub fn valid(&self, id: &str) -> bool {
+        let b = &self.body;
+        hex(id, 32)
+            && b.as_object().is_some_and(|o| o.len() == 9)
+            && b["request"].as_str() == Some(id)
+            && b["owner"].as_str() == Some(&self.mapping.owner)
+            && b["executor"].as_str() == Some(&self.mapping.executor)
+            && b["epoch"].as_u64() == Some(self.mapping.work_epoch)
+            && ["turn", "call"]
+                .iter()
+                .all(|k| b[k].as_str().is_some_and(|s| hex(s, 32)))
+            && matches!(b["kind"].as_str(), Some("ask" | "remember" | "recall"))
+            && b["text"]
+                .as_str()
+                .is_some_and(|s| !s.is_empty() && s.len() <= 4096)
+            && hex(&self.correlation, 32)
+            && b["deadline"].as_u64().is_some_and(|d| {
+                self.mapping
+                    .deadline(d, self.mapping.executor_after)
+                    .is_some()
+            })
+    }
+}
+/// Never evict/rebind entries. Capacity exhaustion requires an independently
+/// authorized new installation, not erasing already-admitted request meanings.
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct RequestClocks {
+    pub requests: std::collections::BTreeMap<String, RequestClock>,
+}
+impl RequestClocks {
+    pub fn decode(raw: &[u8]) -> Option<Self> {
+        if raw.len() > MAX_PROJECTION_BYTES {
+            return None;
+        }
+        // Canonical Value round-trip rejects duplicate keys and alternate bytes.
+        let value: serde_json::Value = serde_json::from_slice(raw).ok()?;
+        if serde_json::to_vec(&value).ok()?.as_slice() != raw {
+            return None;
+        }
+        let decoded: Self = serde_json::from_value(value).ok()?;
+        (decoded.requests.len() <= MAX_REQUESTS
+            && decoded.requests.iter().all(|(id, p)| p.valid(id)))
+        .then_some(decoded)
+    }
+    /// Append exactly one new binding; no retries can renew/remap an old row.
+    pub fn extends(&self, old: &Self, id: &str, executor: &str) -> bool {
+        self.requests.len() == old.requests.len() + 1
+            && !old.requests.contains_key(id)
+            && self
+                .requests
+                .get(id)
+                .is_some_and(|p| p.mapping.executor == executor)
+            && old
+                .requests
+                .iter()
+                .all(|(id, p)| self.requests.get(id) == Some(p))
+            && self
+                .requests
+                .values()
+                .all(|p| p.mapping.executor == executor)
+    }
+}

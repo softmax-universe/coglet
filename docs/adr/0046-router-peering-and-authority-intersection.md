@@ -191,3 +191,35 @@ wire acceptance nor source lookup alone qualifies that integrated path.
 ## Approval
 
 Pending independent exact-head review, required CI and merge-queue landing.
+
+## Amendment: request-bound Work replay projections
+
+Required invariant: a later request cannot lend an earlier request a new clock
+meaning. Native current-peer/mapping/Authority checks remain mandatory; replay
+files cannot mint live evidence. The optional runtime-authored projection at
+`/data/runtime/work-clock.json` is reserved against guest, manage and WASI writes,
+including ancestor/descendant aliases before its first publication. It stores a
+closed canonical JSON object `{"requests": {request_id: entry}}`, bounded to
+128 entries and 1 MiB decoded bytes. Each entry contains the exact original
+nine-field request `body`, original `correlation`, and separate `ClockMapping`.
+Bodies and mappings are validated together. Entries are never removed/rebound.
+
+`runtime.work_clock` is a runtime-origin replay boundary, not a hub method or
+new guest import. Actor=target executor, ticket=null, audit_id=new original
+request ID; exact before bytes and all prior rows are immutable, and each
+transition appends exactly one row. It grants no execution, provider or export
+permission. A future native admission must derive the row from authenticated
+original evidence and retain actual current connection, separately retained
+mapping and Store/Authority custody at every effect/disclosure boundary.
+
+The Work guest selects the row by original request ID and compares the entire
+body/correlation before deriving its bounded local deadline. It retains the
+selected row while an asynchronous ask is pending. Appending an unrelated row
+cannot renew or invalidate that binding; expiry/removal/change refuses a late
+answer. Once the guest observes this projection mode it never falls back to the
+legacy `/code/fast-loop/work-clock.json`, even after file removal or malformed
+input. Legacy provisioning remains a separate non-authoritative compatibility
+route for runtimes that have never selected the request-bound projection.
+
+This amendment does not enable installed executor admission, provider export or
+rollout, and cannot repair previously assigned uncertain work or original WALs.

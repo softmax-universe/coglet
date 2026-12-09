@@ -239,3 +239,190 @@ fn compiled_work_guest_unequal_epochs_memory_reopen_and_expiry() {
         }
     }
 }
+
+#[test]
+#[ignore = "requires COGLET_FAST_LOOP_WORK_WASM from this checkout; synthetic projections, real WAMR"]
+fn compiled_work_guest_request_bound_successors_and_no_legacy_fallback() {
+    use coglet_types::work_clock::{PROJECTION_PATH, RequestClock, RequestClocks};
+    let code = std::fs::read(
+        std::env::var_os("COGLET_FAST_LOOP_WORK_WASM").expect("explicit compiled guest required"),
+    )
+    .unwrap();
+    for (origin, local) in [
+        (378_159_776_647, 105_118_250_710),
+        (105_118_250_710, 378_159_776_647),
+    ] {
+        let mut files = files(&code, origin, local);
+        let a = assignment(1, origin + 100, "remember");
+        let mapping: ClockMapping =
+            serde_json::from_slice(&hex::decode(&files[CLOCK_PATH]).unwrap()).unwrap();
+        let mut table = RequestClocks::default();
+        table.requests.insert(
+            format!("{:032x}", 1),
+            RequestClock {
+                body: a["payload"].clone(),
+                correlation: CORR.into(),
+                mapping: mapping.clone(),
+            },
+        );
+        put(
+            &mut files,
+            PROJECTION_PATH,
+            &serde_json::to_value(&table).unwrap(),
+        );
+        let first = execute(&code, files, json!([a]), 1, local);
+        assert_eq!(first.actions.len(), 1);
+        assert_eq!(first.actions[0]["deadline"], local + 100);
+        let b = assignment(2, origin + 300, "recall");
+        let mut changed = mapping.clone();
+        changed.origin_sample += 200;
+        changed.executor_before += 200;
+        changed.executor_after += 200;
+        changed.valid_until += 200;
+        changed.peer_epoch = "4".repeat(32);
+        table.requests.insert(
+            format!("{:032x}", 2),
+            RequestClock {
+                body: b["payload"].clone(),
+                correlation: CORR.into(),
+                mapping: changed,
+            },
+        );
+        let mut files = first.files.files().clone();
+        put(
+            &mut files,
+            PROJECTION_PATH,
+            &serde_json::to_value(&table).unwrap(),
+        );
+        let second = execute(
+            &code,
+            files,
+            json!([assignment(1, origin + 100, "remember"), b]),
+            2,
+            local + 200,
+        );
+        assert_eq!(second.actions.len(), 1);
+        assert_eq!(second.actions[0]["deadline"], local + 300);
+        for field in [
+            "request", "owner", "executor", "turn", "call", "epoch", "deadline",
+        ] {
+            assert_eq!(second.actions[0]["args"][field], b["payload"][field]);
+        }
+        assert!(
+            second.actions[0]["args"]["summary"]
+                .as_str()
+                .unwrap()
+                .contains("synthetic cobalt key")
+        );
+        assert_eq!(second.actions[0]["correlation_id"], CORR);
+        // Successors cannot borrow a valid legacy mapping after the protected
+        // projection is removed or substituted. The original memory stays exact.
+        for bad in [None, Some(json!({"requests":{}}))] {
+            let mut files = second.files.files().clone();
+            files.remove(PROJECTION_PATH);
+            if let Some(value) = bad {
+                put(&mut files, PROJECTION_PATH, &value);
+            }
+            let refused = execute(
+                &code,
+                files,
+                json!([assignment(3, origin + 300, "remember")]),
+                3,
+                local + 201,
+            );
+            assert!(refused.actions.is_empty());
+            assert!(refused.llm_requests.is_empty());
+            assert_eq!(refused.files.files()[MEMORY], second.files.files()[MEMORY]);
+        }
+        let mut files = first.files.files().clone();
+        let mut bad = table.clone();
+        bad.requests.get_mut(&format!("{:032x}", 2)).unwrap().body["text"] =
+            json!("changed question");
+        put(
+            &mut files,
+            PROJECTION_PATH,
+            &serde_json::to_value(bad).unwrap(),
+        );
+        let refused = execute(&code, files, json!([b.clone()]), 2, local + 200);
+        assert!(refused.actions.is_empty());
+        // Real SDK asynchronous completion, with request-specific mapping retained
+        // across fresh native guest instantiation and unrelated successor rows.
+        let ask = assignment(3, origin + 500, "ask");
+        let mut m = mapping.clone();
+        m.origin_sample += 400;
+        m.executor_before += 400;
+        m.executor_after += 400;
+        m.valid_until += 400;
+        table.requests.insert(
+            format!("{:032x}", 3),
+            RequestClock {
+                body: ask["payload"].clone(),
+                correlation: CORR.into(),
+                mapping: m,
+            },
+        );
+        let mut files = second.files.files().clone();
+        put(
+            &mut files,
+            PROJECTION_PATH,
+            &serde_json::to_value(&table).unwrap(),
+        );
+        let pending = execute(&code, files, json!([ask]), 3, local + 400);
+        assert_eq!(pending.llm_requests.len(), 1);
+        assert_eq!(pending.timers[0]["at"], local + 500);
+        let request = pending.llm_requests[0]["id"].clone();
+        for case in 0..4 {
+            let mut files = pending.files.files().clone();
+            let mut changed = table.clone();
+            if case == 1 {
+                changed
+                    .requests
+                    .get_mut(&format!("{:032x}", 3))
+                    .unwrap()
+                    .mapping
+                    .peer_epoch = "5".repeat(32);
+            }
+            if case == 2 {
+                changed.requests.remove(&format!("{:032x}", 3));
+            }
+            put(
+                &mut files,
+                PROJECTION_PATH,
+                &serde_json::to_value(&changed).unwrap(),
+            );
+            let row = json!({"id":"4".repeat(32),"index":0,"sender":GATEWAY,
+                "event":{"kind":"llm.reply","source":GATEWAY,"seq":1,"logical_time":2,"correlation_id":CORR,
+                "payload":{"request_id":request,"status":"succeeded","output":{"text":"bound native answer"}}}});
+            let mut raw = serde_json::to_vec(&row).unwrap();
+            raw.push(b'\n');
+            files.insert("/data/inbox.jsonl".into(), hex::encode(raw));
+            let wake = json!({"kind":"runtime.inbox","source":EXEC,"seq":1,"logical_time":2,"correlation_id":CORR,
+                "payload":{"index":0,"id":"4".repeat(32)}});
+            let completed = execute(
+                &code,
+                files,
+                json!([wake]),
+                4,
+                if case == 3 { local + 500 } else { local + 401 },
+            );
+            assert_eq!(completed.actions.len(), usize::from(case == 0));
+            if case == 0 {
+                assert_eq!(
+                    completed.actions[0]["args"]["summary"],
+                    "bound native answer"
+                );
+                assert_eq!(completed.actions[0]["args"]["deadline"], origin + 500);
+                assert_eq!(completed.actions[0]["deadline"], local + 500);
+            }
+        }
+        // Exact local expiry is an independent fence, even with valid binding.
+        let mut files = first.files.files().clone();
+        put(
+            &mut files,
+            PROJECTION_PATH,
+            &serde_json::to_value(&table).unwrap(),
+        );
+        let expired = execute(&code, files, json!([b]), 2, local + 300);
+        assert!(expired.actions.is_empty());
+    }
+}

@@ -103,6 +103,7 @@ pub(crate) fn reserved_collision(path: &str) -> bool {
     [
         "/data/inbox.jsonl",
         crate::heard::PATH,
+        coglet_types::work_clock::PROJECTION_PATH,
         "/logs/events.jsonl",
     ]
     .iter()
@@ -133,7 +134,10 @@ impl Snapshot {
             if reserved_collision(path)
                 && !matches!(
                     path.as_str(),
-                    "/data/inbox.jsonl" | "/data/runtime/heard.cbor" | "/logs/events.jsonl"
+                    "/data/inbox.jsonl"
+                        | "/data/runtime/heard.cbor"
+                        | "/logs/events.jsonl"
+                        | coglet_types::work_clock::PROJECTION_PATH
                 )
             {
                 return Err("file/directory collision with reserved host file".into());
@@ -151,6 +155,12 @@ impl Snapshot {
             }
         }
         crate::heard::decode(files.get(crate::heard::PATH).map(String::as_str))?;
+        if let Some(encoded) = files.get(coglet_types::work_clock::PROJECTION_PATH)
+            && (encoded.len() > coglet_types::work_clock::MAX_PROJECTION_BYTES * 2
+                || coglet_types::work_clock::RequestClocks::decode(&decode_hex(encoded)?).is_none())
+        {
+            return Err("invalid initial Work projection".into());
+        }
         Ok(Self(
             std::sync::Arc::new(files),
             std::sync::OnceLock::new(),
@@ -202,6 +212,21 @@ impl Snapshot {
         let decoded = coglet_fs::Snapshot::from_files(map).map_err(|e| e.to_string())?;
         let _ = self.3.set(decoded);
         Ok(self.3.get().expect("immutable decoded cache initialized"))
+    }
+
+    pub(crate) fn validate_work_executor(&self, executor: &serde_json::Value) -> Result<()> {
+        if let Some(encoded) = self.files().get(coglet_types::work_clock::PROJECTION_PATH) {
+            let table = coglet_types::work_clock::RequestClocks::decode(&decode_hex(encoded)?)
+                .ok_or("invalid retained Work projection")?;
+            if table
+                .requests
+                .values()
+                .any(|row| executor.as_str() != Some(&row.mapping.executor))
+            {
+                return Err("Work projection executor mismatch".into());
+            }
+        }
+        Ok(())
     }
 
     pub fn files(&self) -> &BTreeMap<String, String> {
@@ -267,6 +292,31 @@ impl Snapshot {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn work_clock_runtime_snapshot_reserves_exact_path_and_aliases() {
+        use coglet_types::work_clock::PROJECTION_PATH as CLOCK_PATH;
+        for present in [false, true] {
+            let files = if present {
+                BTreeMap::from([(CLOCK_PATH.into(), hex::encode(b"{\"requests\":{}}"))])
+            } else {
+                BTreeMap::new()
+            };
+            let mut snapshot = Snapshot::new(files).unwrap();
+            let hash = snapshot.tree_hash().unwrap();
+            for path in [
+                CLOCK_PATH,
+                "/data/runtime",
+                "/data/runtime/work-clock.json/child",
+            ] {
+                assert!(snapshot.guest_write(path, b"bad").is_err());
+            }
+            assert_eq!(snapshot.tree_hash().unwrap(), hash);
+        }
+        for alias in ["/data/runtime", "/data/runtime/work-clock.json/child"] {
+            assert!(Snapshot::new(BTreeMap::from([(alias.into(), String::new())])).is_err());
+        }
+    }
 
     #[test]
     fn chunked_hex_validation_matches_scalar_at_every_boundary_and_byte() {

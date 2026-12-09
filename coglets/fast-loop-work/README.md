@@ -37,7 +37,7 @@ and provider export, and refuse stale/revoked authority. A config file or valid
 catalog payload is not that check. No TrustedLocal/admin authority is borrowed.
 There is no memory attachment or implicit private-data export here.
 
-The foundation also requires `/code/fast-loop/work-clock.json` (`CLOCK_PATH`):
+Legacy compatibility provisioning uses `/code/fast-loop/work-clock.json` (`CLOCK_PATH`):
 `ClockMapping` metadata projects the immutable origin tuple deadline into the
 executor's local clock without changing the 30-second ceiling. Missing, expired,
 changed or malformed metadata refuses work and quarantines pending replies.
@@ -45,6 +45,17 @@ This file is not authentication: native admission, actual-runtime/peer custody
 and writer-edge checks must supply and independently enforce the mapping before
 production use. Do not manually align clocks or patch a file to authorize work.
 This foundation alone is not ready for an installed-runtime rollout.
+
+Request-bound mode reads the optional runtime-reserved
+`/data/runtime/work-clock.json` (`PROJECTION_PATH`), a canonical closed
+`{requests: {request_id: {body, correlation, mapping}}}` object bounded to
+128 immutable rows and 1 MiB. Each full original body/correlation is checked
+before deriving a local deadline; unrelated rows cannot lend or renew a mapping.
+Once selected, this mode persists across guest-state reopen and never falls back
+to the legacy code file, even after malformed/absent projections. Pending asks
+retain their exact selected row until terminal/expiry; appending another request
+does not change that meaning. Native admission and current writer checks are
+still required: manually creating this replay data grants no authority.
 
 The manifest declares required operations, not permission to perform them.
 Production provisioning, daemon installation, gateway configuration, authorization
@@ -74,7 +85,9 @@ not a deployed end-to-end Face work feature or a security qualification.
 * Config removal drops pending mappings and SDK requests but retains replay
   fences. Replacement is refused once initialized; it never rebinds old work.
 * Guest state/effects require the runtime's atomic transaction. State stores only
-  binding metadata and bounded SDK counters/cursors, not questions/answer text;
+  binding metadata and bounded SDK counters/cursors; request-bound pending state
+  also retains its exact bounded original request body (including ordinary text),
+  cleared at terminal/expiry. It does not retain the answer;
   terminal SDK plans are cleared in the same transaction. Host inbox/LLM trace
   retention and privacy policy are separate from this guest state.
 
