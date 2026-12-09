@@ -143,11 +143,15 @@ pub(super) async fn run(
         !supervisor.poll().unwrap(),
         "idle installed guests do not invent work"
     );
-    assert!(
-        supervisor
-            .drive_original::<()>(|_, _, _| Err("fixture driver loss".into()))
-            .is_err()
-    );
+    // Lose real managed currentness before preflight. A capacity-query failure
+    // must fence provider/SDK and retire durably, not return with an open owner.
+    {
+        let mut s = origin.lock().unwrap();
+        let now = s.supervised_clock_mapping().unwrap().0;
+        s.managed_stop(now).unwrap();
+    }
+    assert!(supervisor.poll().is_err());
+    assert!(supervisor.publish_original_terminal("unused").is_err());
     assert!(supervisor.poll().is_err(), "retirement is irreversible");
     assert_eq!(
         unsafe {

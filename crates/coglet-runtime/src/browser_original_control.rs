@@ -182,6 +182,11 @@ impl State {
                 correlation_id,
                 turn,
             } => {
+                // A published but undrained receipt still owns its admission
+                // slot. Reserve capacity BEFORE touching the original TLS call.
+                if self.terminal.len() + self.provider.pending_calls().len() >= 4 {
+                    return Err("resource_exhausted".into());
+                }
                 let position = self
                     .position
                     .take()
@@ -234,6 +239,13 @@ pub struct NativeBrowserOriginalControlPeer {
     handed_off: bool,
 }
 impl NativeBrowserOriginalControlPeer {
+    /// Backpressure only; the driver rechecks under the same lock as publication.
+    /// The embedding supervisor serializes publishers, while its child may drain.
+    pub fn has_terminal_capacity(&self) -> Result<bool> {
+        let s = self.state.lock().map_err(|_| "unavailable")?;
+        s.current()?;
+        Ok(s.terminal.len() < 4)
+    }
     /// Synchronous host lifecycle fence, before actuator/SDK teardown. No flush,
     /// reconnection or terminal settlement. Repeated fences are harmless.
     pub fn fence(&self) {
@@ -272,6 +284,57 @@ impl NativeBrowserOriginalControlPeer {
         )?)])?;
         Ok(())
     }
+    #[cfg(all(test, feature = "native-engine"))]
+    pub(crate) fn test_terminal_backpressure(&self, admitted: &Value, admission: &Value) {
+        // Explicit queue-state fixture, NOT minted publication receipts. Keep
+        // the real signed source, original TLS call and WAL admission intact.
+        let work = NativeBrowserSpeechWork {
+            owner: admitted["owner"].as_str().unwrap().into(),
+            turn: admitted["turn"].as_str().unwrap().into(),
+            call: admitted["call"].as_str().unwrap().into(),
+            epoch: admitted["work_epoch"].as_u64().unwrap(),
+            source: admitted["source"].as_str().unwrap().into(),
+            source_grant_epoch: admitted["grant_epoch"].as_u64().unwrap(),
+            sequence: admitted["sequence"].as_u64().unwrap(),
+            logical_time: admitted["logical_time"].as_u64().unwrap(),
+            correlation_id: admitted["correlation_id"].as_str().unwrap().into(),
+            name: "face.do",
+        };
+        {
+            let mut s = self.state.lock().unwrap();
+            assert_eq!(s.provider.pending_calls().len(), 1);
+            s.terminal.extend(std::iter::repeat_n(work.clone(), 3));
+            let next = s.next_sequence;
+            // Three undrained + one pending must reject BEFORE taking a
+            // barrier, selecting another TLS call, or admitting another WAL row.
+            assert_eq!(
+                s.request(serde_json::from_value(admission.clone()).unwrap())
+                    .unwrap_err(),
+                "resource_exhausted"
+            );
+            assert_eq!(s.next_sequence, next);
+            assert_eq!(s.terminal.len(), 3);
+            assert_eq!(s.provider.pending_calls().len(), 1);
+            // Also exercise the defensive full-queue publication guard.
+            s.terminal.push_back(work);
+        }
+        assert!(!self.has_terminal_capacity().unwrap());
+        assert_eq!(
+            self.drive::<()>(|_, _| panic!("full queue must not enter final writer"))
+                .unwrap_err(),
+            "resource_exhausted"
+        );
+        {
+            let mut s = self.state.lock().unwrap();
+            assert!(!s.fenced);
+            assert_eq!(s.terminal.len(), 4, "backpressure retains every receipt");
+            for _ in 0..4 {
+                assert_eq!(s.request(Request::Terminal).unwrap(), *admitted);
+            }
+        }
+        assert!(self.has_terminal_capacity().unwrap());
+        self.drive(|_, _| Ok(((), None))).unwrap();
+    }
     /// Original host progress only. A receipt cannot be manufactured from metadata;
     /// it must come from InstalledBrowserPublication::into_terminal_receipt.
     pub fn drive<T>(
@@ -282,6 +345,11 @@ impl NativeBrowserOriginalControlPeer {
         ) -> Result<(T, Option<NativeBrowserTerminalReceipt>)>,
     ) -> Result<T> {
         let mut s = self.state.lock().map_err(|_| "unavailable")?;
+        // Never run an effectful callback without space for its final receipt.
+        // Full is backpressure, not an error that may wipe undrained receipts.
+        if s.terminal.len() >= 4 {
+            return Err("resource_exhausted".into());
+        }
         let result = (|| {
             s.current()?;
             let State {

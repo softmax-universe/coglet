@@ -289,6 +289,9 @@ impl BrowserInstalledSupervisor {
         self.peer.handoff().map_err(|_| Error::Denied)
     }
     pub fn poll(&mut self) -> Result<bool> {
+        if !self.terminal_capacity()? {
+            return Ok(false);
+        }
         self.drive_original(|provider, speech, router| {
             let progressed = router.poll().map_err(|e| e.to_string())?;
             // At most four original admissions can be live. Binding discovers
@@ -322,6 +325,11 @@ impl BrowserInstalledSupervisor {
         if self.closed {
             return Err(Error::Unavailable);
         }
+        // Only this &mut supervisor publishes; the child can only drain. The
+        // peer repeats this check under its publication lock BEFORE the driver.
+        if !self.terminal_capacity()? {
+            return Err(Error::Full);
+        }
         let result = self
             .peer
             .drive(|provider, speech| drive(provider, speech, &mut self.router))
@@ -341,9 +349,27 @@ impl BrowserInstalledSupervisor {
     /// survives Pending inside this bounded scope. On exhaustion/error Drop
     /// destroys ciphertext before peer retirement; it is never re-prepared.
     pub fn publish_original_terminal(&mut self, call: &str) -> Result<bool> {
+        if !self.terminal_capacity()? {
+            return Ok(false);
+        }
         self.drive_original(|provider, speech, router| {
             publish_terminal(provider, speech, router, call)
         })
+    }
+
+    fn terminal_capacity(&mut self) -> Result<bool> {
+        if self.closed {
+            return Err(Error::Unavailable);
+        }
+        match self.peer.has_terminal_capacity() {
+            Ok(available) => Ok(available),
+            Err(_) => {
+                // Currentness loss is not backpressure. Preserve synchronous
+                // provider fencing and durable retirement on every entry path.
+                self.retire(StopReason::DriverFailure)?;
+                Err(Error::Unavailable)
+            }
+        }
     }
 
     /// Call BEFORE native SDK/actuator teardown, ordinary cancellation or capture

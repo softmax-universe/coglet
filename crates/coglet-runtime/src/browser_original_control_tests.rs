@@ -204,6 +204,7 @@ pub(super) fn run_control(
             assert_eq!(admitted["source"], source);
             assert_eq!(admitted["sequence"], 0);
             assert_eq!(admitted["name"], "face.do");
+            control.test_terminal_backpressure(&admitted, &admission);
             assert!(
                 request(&handle, json!({"op":"terminal"}))
                     .unwrap()

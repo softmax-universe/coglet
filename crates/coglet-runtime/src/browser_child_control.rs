@@ -9,6 +9,19 @@ use std::{
 const MAX: usize = 1_048_577; // one operation byte + original request
 const FRAME_BUDGET: Duration = Duration::from_millis(500);
 
+fn prepare_inherited_stream(stream: &UnixStream) -> Result<()> {
+    // posix_spawn dup2 clears CLOEXEC on the destination (production fd 5).
+    // Restore it before dispatch so later exec children cannot retain custody.
+    let fd = stream.as_raw_fd();
+    let flags = unsafe { libc::fcntl(fd, libc::F_GETFD) };
+    if flags < 0 || unsafe { libc::fcntl(fd, libc::F_SETFD, flags | libc::FD_CLOEXEC) } < 0 {
+        return Err("unavailable: original control descriptor flags".into());
+    }
+    stream
+        .set_nonblocking(true)
+        .map_err(|_| "unavailable".into())
+}
+
 fn wait(stream: &UnixStream, events: i16, until: Option<Instant>) -> Result<()> {
     if until.is_some_and(|t| Instant::now() >= t) {
         return Err("unavailable: original control expired".into());
@@ -92,13 +105,13 @@ impl NativeBrowserChildControl {
     /// synchronous provider/session fence. Any error/EOF drops this owner and
     /// fences unsent ciphertext. No descriptor or pointer is returned to the app.
     pub fn serve(mut self, mut stream: UnixStream) -> Result<()> {
+        prepare_inherited_stream(&stream)?;
         if !stream.local_addr().is_ok_and(|a| a.is_unnamed())
             || !stream.peer_addr().is_ok_and(|a| a.is_unnamed())
             || crate::socket::peer_uid(&stream)? != unsafe { libc::geteuid() }
         {
             return Err("permission_denied: inherited original control required".into());
         }
-        stream.set_nonblocking(true).map_err(|_| "unavailable")?;
         while let Some(frame) = read_frame(&mut stream, || !self.is_fenced())? {
             match frame.as_slice() {
                 [b'R', input @ ..] => write_reply(&mut stream, &self.request(input)?)?,
@@ -117,6 +130,40 @@ impl NativeBrowserChildControl {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn inherited_original_control_is_closed_in_exec_child() {
+        const KEY: &str = "COGLET_TEST_ORIGINAL_CONTROL_FD";
+        if let Ok(value) = std::env::var(KEY) {
+            let fd: i32 = value.parse().unwrap();
+            assert_eq!(unsafe { libc::fcntl(fd, libc::F_GETFD) }, -1);
+            assert_eq!(
+                std::io::Error::last_os_error().raw_os_error(),
+                Some(libc::EBADF)
+            );
+            return;
+        }
+        use std::os::fd::FromRawFd;
+        let (_parent, original) = UnixStream::pair().unwrap();
+        // Model spawn's dup2 destination: a real socket with CLOEXEC cleared.
+        let fd = unsafe { libc::fcntl(original.as_raw_fd(), libc::F_DUPFD, 64) };
+        assert!(fd >= 64);
+        let inherited = unsafe { UnixStream::from_raw_fd(fd) };
+        assert_eq!(
+            unsafe { libc::fcntl(fd, libc::F_GETFD) } & libc::FD_CLOEXEC,
+            0
+        );
+        prepare_inherited_stream(&inherited).unwrap();
+        let output = std::process::Command::new(std::env::current_exe().unwrap())
+            .args(["--exact", "execution::browser_child_control::tests::inherited_original_control_is_closed_in_exec_child", "--nocapture"])
+            .env(KEY, fd.to_string())
+            .output().unwrap();
+        assert!(
+            output.status.success(),
+            "{}",
+            String::from_utf8_lossy(&output.stdout)
+        );
+        assert!(String::from_utf8_lossy(&output.stdout).contains("1 passed"));
+    }
     #[test]
     fn original_control_partial_and_oversized_frames_refuse() {
         let (mut client, mut server) = UnixStream::pair().unwrap();
