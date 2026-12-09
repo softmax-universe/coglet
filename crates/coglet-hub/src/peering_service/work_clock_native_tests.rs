@@ -137,23 +137,42 @@ impl NativeSource {
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn installed_service_real_native_work_admission_both_clock_signs_and_refuses_reopen() {
-    qualify_service(false).await;
+    qualify_service(false, false).await;
 }
 #[cfg(feature = "work-execution-qualification")]
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 #[ignore = "requires compiled fast-loop-work at COGLET_WORK_JOIN_WASM"]
 async fn installed_service_real_store_compiled_work_both_clock_signs() {
-    qualify_service(true).await;
+    qualify_service(true, false).await;
 }
-async fn qualify_service(work: bool) {
-    for (origin, executor_epoch, mode) in [
-        (378_159_776_647, 105_118_250_710, "valid"),
-        (105_118_250_710, 378_159_776_647, "valid"),
-        (378_159_776_647, 105_118_250_710, "delivery"),
-        (105_118_250_710, 378_159_776_647, "delivery"),
-        (378_159_776_647, 105_118_250_710, "reopen"),
-        (105_118_250_710, 378_159_776_647, "expired"),
-    ] {
+#[cfg(feature = "installed-work-host")]
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+#[ignore = "requires compiled fast-loop-work at COGLET_WORK_JOIN_WASM"]
+async fn installed_executor_worker_compiled_work_both_clock_signs() {
+    qualify_service(true, true).await;
+}
+#[cfg(feature = "installed-work-host")]
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn installed_executor_ask_refuses_before_attempt() {
+    qualify_service(false, true).await;
+}
+async fn qualify_service(work: bool, installed: bool) {
+    let cases = if installed {
+        vec![
+            (378_159_776_647, 105_118_250_710, "worker"),
+            (105_118_250_710, 378_159_776_647, "worker"),
+        ]
+    } else {
+        vec![
+            (378_159_776_647, 105_118_250_710, "valid"),
+            (105_118_250_710, 378_159_776_647, "valid"),
+            (378_159_776_647, 105_118_250_710, "delivery"),
+            (105_118_250_710, 378_159_776_647, "delivery"),
+            (378_159_776_647, 105_118_250_710, "reopen"),
+            (105_118_250_710, 378_159_776_647, "expired"),
+        ]
+    };
+    for (origin, executor_epoch, mode) in cases {
         if mode == "delivery" && !work {
             continue;
         }
@@ -266,6 +285,8 @@ async fn qualify_service(work: bool) {
             ),
             operations: Arc::new(tokio::sync::Semaphore::new(32)),
             driver: None,
+            #[cfg(feature = "installed-work-host")]
+            executor: None,
             work_clock: Some(Arc::new(Source {
                 coglet: f.link.origin.clone(),
                 socket: Mutex::new(Some(socket)),
@@ -291,7 +312,61 @@ async fn qualify_service(work: bool) {
             assert!(Instant::now() < until);
             tokio::time::sleep(Duration::from_millis(5)).await;
         }
+        #[cfg(feature = "installed-work-host")]
+        if installed && !work {
+            let before = std::fs::read(&executor.path).unwrap();
+            let store = Arc::new(Mutex::new(receiver.store));
+            let worker = crate::installed_work::Executor::new(
+                executor.runtime.clone(),
+                receiver.witness,
+                admission::source(),
+            )
+            .unwrap();
+            let result = tokio::time::timeout(
+                Duration::from_secs(1),
+                worker.run(store.clone(), session.clone()),
+            )
+            .await
+            .unwrap();
+            assert!(result.is_err());
+            assert_eq!(std::fs::read(&executor.path).unwrap(), before);
+            let s = store.lock().unwrap();
+            assert_eq!(
+                s.work_router_state(crate::work_router::WorkRole::Executor, request)
+                    .unwrap()
+                    .as_deref(),
+                Some("claimed")
+            );
+            assert!(!s.db.query_row("SELECT attempted FROM work_router_items WHERE role='executor' AND request=?1", [request], |r| r.get::<_, bool>(0)).unwrap());
+            assert_eq!(
+                s.db.query_row("SELECT COUNT(*) FROM work_execution_custody", [], |r| r
+                    .get::<_, i64>(0))
+                    .unwrap(),
+                0
+            );
+            session.revoke();
+            serving.abort();
+            client.abort();
+            continue;
+        }
         let relay = std::thread::spawn(relay);
+        #[cfg(feature = "installed-work-host")]
+        if mode == "worker" {
+            admission::installed_worker(
+                receiver,
+                &executor,
+                &session,
+                service.router.store(),
+                &f.witness,
+                &original.runtime,
+            )
+            .await;
+            relay.join().unwrap();
+            session.revoke();
+            serving.abort();
+            client.abort();
+            continue;
+        }
         let before = executor
             .runtime
             .lock()

@@ -2,6 +2,9 @@
 //! inferred from a remote proof. Boot admission precedes daemon readiness.
 #[path = "device_adapters.rs"]
 mod device_adapters;
+#[cfg(all(test, feature = "native-engine"))]
+#[path = "device_entry_authority_tests.rs"]
+mod entry_authority_tests;
 #[cfg(unix)]
 #[path = "work_barrier_endpoint.rs"]
 mod work_barrier_endpoint;
@@ -425,6 +428,7 @@ struct Inner {
     validator: PathBuf,
     clock: Arc<dyn Fn() -> Option<u64> + Send + Sync>,
     services: Mutex<BTreeMap<String, Arc<Mutex<RuntimeService>>>>,
+    entry_authorities: BTreeMap<String, Arc<dyn crate::RuntimeEntryAuthority>>,
     #[cfg(feature = "native-engine")]
     databases: BTreeMap<String, ReceiverDatabase>,
     /// Explicit finite same-host browser selection. Metadata, not a grant.
@@ -532,6 +536,37 @@ impl DeviceHandler {
         )
     }
 
+    /// Trusted startup composition. Providers exist before any recovery task can
+    /// open a receiver; they never provision grants or reopen a second WAL.
+    /// The composition owns these targets' surface pumps; no hidden adapter is started.
+    #[cfg(feature = "native-engine")]
+    pub fn new_with_entry_authorities(
+        config: DeviceConfig,
+        authority: Authority,
+        validator: impl AsRef<Path>,
+        clock: Arc<dyn Fn() -> Option<u64> + Send + Sync>,
+        adapters: Vec<AdapterConfig>,
+        providers: BTreeMap<String, Arc<dyn crate::RuntimeEntryAuthority>>,
+    ) -> Result<Self> {
+        let adapters = validate_adapters(&config, adapters)?;
+        Self::new_with_validated_adapters(
+            config, authority, validator, clock, adapters, None, None, false, providers,
+        )
+    }
+
+    fn bind_installed_entry(&self, coglet: &str, service: &mut RuntimeService) -> Result<()> {
+        if let Some(provider) = self.inner.entry_authorities.get(coglet) {
+            #[cfg(feature = "native-engine")]
+            service.bind_entry_authority(provider.clone())?;
+            #[cfg(not(feature = "native-engine"))]
+            {
+                let _ = (provider, service);
+                return Err("native entry unavailable".into());
+            }
+        }
+        Ok(())
+    }
+
     /// Explicit finite browser composition, not activation/enrollment. The exact
     /// consumer's listener must not establish an independent epoch at install,
     /// before its selected origin can be authenticated. Its actual browser
@@ -623,6 +658,7 @@ impl DeviceHandler {
             browser_clock_binding,
             browser_original_owner,
             offline_recovery,
+            BTreeMap::new(),
         )
     }
 
@@ -666,6 +702,7 @@ impl DeviceHandler {
             browser_clock_binding,
             None,
             false,
+            BTreeMap::new(),
         )?;
         // Reserve the fixture-owned adapters before signed install can launch a
         // socket pump. The embedded SurfaceSessions below are their sole owners.
@@ -703,7 +740,15 @@ impl DeviceHandler {
         browser_clock_binding: Option<crate::browser_work::BrowserBinding>,
         browser_original_owner: Option<String>,
         offline_recovery: bool,
+        entry_authorities: BTreeMap<String, Arc<dyn crate::RuntimeEntryAuthority>>,
     ) -> Result<Self> {
+        if entry_authorities
+            .keys()
+            .any(|id| !config.targets.contains_key(id))
+            || (!cfg!(feature = "native-engine") && !entry_authorities.is_empty())
+        {
+            return Err("invalid installed entry authority selection".into());
+        }
         if let Some(binding) = &browser_clock_binding
             && adapters
                 .get(&binding.browser_executor)
@@ -773,6 +818,7 @@ impl DeviceHandler {
                 validator: validator.as_ref().to_owned(),
                 clock,
                 services: Mutex::new(BTreeMap::new()),
+                entry_authorities,
                 #[cfg(feature = "native-engine")]
                 databases: BTreeMap::new(),
                 browser_clock_origins: Mutex::new(BTreeMap::new()),
@@ -1271,7 +1317,7 @@ impl DeviceHandler {
                 let path = self.wal(coglet);
                 create_private_dir(path.parent().ok_or("invalid WAL path")?)?;
                 let scope = receipt_scope(request);
-                let opened = if path.is_file() {
+                let mut opened = if path.is_file() {
                     // Inspect and preserve the original install context without
                     // publishing/repairing a cold service before retry admission.
                     let store = DurableStore::open_pending(&path, false)?;
@@ -1304,6 +1350,7 @@ impl DeviceHandler {
                         gate,
                     )?
                 };
+                self.bind_installed_entry(coglet, &mut opened)?;
                 let receipt = opened
                     .managed_install_receipt()
                     .ok_or("unavailable")?
@@ -1465,13 +1512,14 @@ impl DeviceHandler {
             self.check_gateway_policy(coglet, &locked)?;
             return Ok(existing.clone());
         }
-        let opened = RuntimeService::open_with_catalog_and_gateway_origin(
+        let mut opened = RuntimeService::open_with_catalog_and_gateway_origin(
             &path,
             setup,
             QUEUE,
             catalog,
             self.gateway_policy(coglet)?,
         )?;
+        self.bind_installed_entry(coglet, &mut opened)?;
         let shared = Arc::new(Mutex::new(opened));
         services.insert(coglet.to_owned(), shared.clone());
         Ok(shared)
@@ -1669,7 +1717,7 @@ impl DeviceHandler {
             .cloned()
             .ok_or("unavailable")?;
         self.check_setup_profile(coglet, &setup)?;
-        let opened = RuntimeService::from_pending_store(
+        let mut opened = RuntimeService::from_pending_store(
             &path,
             store,
             &setup,
@@ -1679,6 +1727,7 @@ impl DeviceHandler {
             None,
             &|| Ok(0),
         )?;
+        self.bind_installed_entry(coglet, &mut opened)?;
         services.insert(coglet.to_owned(), Arc::new(Mutex::new(opened)));
         Ok(Some(setup))
     }
@@ -1706,6 +1755,7 @@ impl DeviceHandler {
                 .as_ref()
                 .is_some_and(|b| b.browser_executor == coglet)
                 || self.inner.browser_original_owner.as_deref() == Some(coglet)
+                || self.inner.entry_authorities.contains_key(coglet)
             {
                 return;
             }

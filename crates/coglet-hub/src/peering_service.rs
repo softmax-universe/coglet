@@ -45,13 +45,26 @@ pub struct Service {
     operations: Arc<tokio::sync::Semaphore>,
     driver: Option<Arc<drive::Driver>>,
     work_clock: Option<Arc<work_clock::Source>>,
+    #[cfg(feature = "installed-work-host")]
+    executor: Option<Arc<crate::installed_work::Executor>>,
 }
 impl Service {
     pub fn open(root: &Path, local: EndpointId, settings: Settings) -> crate::Result<Self> {
+        Self::from_store(
+            Arc::new(Mutex::new(Store::open(root.join("kernel.db"))?)),
+            local,
+            settings,
+        )
+    }
+    pub fn from_store(
+        shared: Arc<Mutex<Store>>,
+        local: EndpointId,
+        settings: Settings,
+    ) -> crate::Result<Self> {
         if settings.links.is_empty() || settings.links.len() > 64 {
             return Err(Error::Invalid);
         }
-        let mut store = Store::open(root.join("kernel.db"))?;
+        let mut store = shared.lock().map_err(|_| Error::Unavailable)?;
         let mut links = BTreeMap::new();
         for link in settings.links {
             let remote: EndpointId = link
@@ -96,9 +109,10 @@ impl Service {
             .as_ref()
             .map(|d| d.clock.clone())
             .unwrap_or_else(|| Arc::new(move || u64::try_from(started.elapsed().as_micros()).ok()));
+        drop(store);
         let router = PeeringRouter::new(
             local,
-            Arc::new(Mutex::new(store)),
+            shared,
             clock,
             Arc::new(|| true),
             PeeringLimits::default(),
@@ -110,7 +124,22 @@ impl Service {
             operations: Arc::new(tokio::sync::Semaphore::new(32)),
             driver,
             work_clock,
+            #[cfg(feature = "installed-work-host")]
+            executor: None,
         })
+    }
+    #[cfg(feature = "installed-work-host")]
+    pub fn with_executor(mut self, executor: Arc<crate::installed_work::Executor>) -> Self {
+        let source = executor.clock.clone();
+        self.router = PeeringRouter::new(
+            self.local,
+            self.router.store().clone(),
+            Arc::new(move || source.observe().ok().map(|s| s.logical_us())),
+            Arc::new(|| true),
+            PeeringLimits::default(),
+        );
+        self.executor = Some(executor);
+        self
     }
     /// Connect to finitely configured exact peers once. Failure consumes this
     /// attempt; there is no inferred runtime epoch or automatic reconnect.
@@ -169,6 +198,16 @@ impl Service {
         let serving = async {
             let _ = tokio::join!(serving, enroll);
         };
+        #[cfg(feature = "installed-work-host")]
+        if let Some(executor) = &self.executor {
+            tokio::select! {
+                _ = serving => {},
+                _ = executor.run(self.router.store().clone(), session.clone()) => {},
+            }
+            session.revoke();
+            connection.close(1u32.into(), b"installed Work ended");
+            return;
+        }
         if let Some(driver) = driver {
             tokio::select! {
                 _ = serving => {},
@@ -193,7 +232,7 @@ fn enrollment(pin: &PeerLinkPin, outbound: bool) -> Value {
 impl Service {
     fn enrollment_offer(&self, pin: &PeerLinkPin) -> Value {
         let mut request = enrollment(pin, true);
-        if self.work_clock.is_some() {
+        if self.supports_work_clock() {
             request["offer"]["versions"] = json!(["0.3", "0.1"]);
         }
         request
@@ -201,6 +240,10 @@ impl Service {
 }
 impl PeeringHandler for Service {
     fn supports_work_clock(&self) -> bool {
+        #[cfg(feature = "installed-work-host")]
+        if self.executor.is_some() {
+            return true;
+        }
         self.work_clock.is_some()
     }
     fn handle_work_clock<'a>(

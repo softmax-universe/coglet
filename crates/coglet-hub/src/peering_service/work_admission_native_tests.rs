@@ -1,7 +1,104 @@
 //! Native WAMR origin + encrypted Service calibration + durable ordinary ingress.
 use super::*;
 use coglet_runtime::{SurfaceBinding, SurfaceSession, WorkExecutionEvidence};
-fn source() -> String {
+#[cfg(feature = "installed-work-host")]
+pub(super) async fn installed_worker(
+    mut r: super::super::correlation_receiver::Receiver,
+    executor: &NativeSource,
+    peer: &PeeringSession,
+    origin_store: &Arc<Mutex<Store>>,
+    origin_witness: &Witness,
+    origin_runtime: &RuntimeRef,
+) {
+    use crate::work_router::WorkRole;
+    let request: String = r
+        .store
+        .db
+        .query_row(
+            "SELECT request FROM work_router_items WHERE role='executor'",
+            [],
+            |r| r.get(0),
+        )
+        .unwrap();
+    allow_route(&mut r.store, &r.link, true, "intent.report");
+    r.store.peering_pin_origin_binding(&fixture(json!({"sender":r.link.local_router,"origin":r.link.executor,"actor":r.link.send_actor,"ticket":null}))).unwrap();
+    let w = r.witness;
+    let provider_witness = Witness {
+        target: w.target.clone(),
+        scope: w.scope.clone(),
+        grant: w.grant.clone(),
+        ..w
+    };
+    let store = Arc::new(Mutex::new(r.store));
+    {
+        let mut runtime = executor.runtime.lock().unwrap();
+        runtime
+            .bind_entry_authority(Arc::new(crate::runtime_entry::StoreEntryAuthority::new(
+                store.clone(),
+                provider_witness,
+                Arc::new(|| wall_clock().unix_s),
+            )))
+            .unwrap();
+        runtime.enable_native(schedule(&executor.setup)).unwrap();
+    }
+    let worker =
+        crate::installed_work::Executor::new(executor.runtime.clone(), w, source()).unwrap();
+    let operation = worker.run(store.clone(), peer.clone());
+    let completed = async {
+        let until = Instant::now() + Duration::from_secs(4);
+        loop {
+            let accepted = store.lock().unwrap().db.query_row("SELECT EXISTS(SELECT 1 FROM work_router_msgs WHERE role='executor' AND request=?1 AND kind='report' AND state='accepted')", [&request], |r| r.get::<_, bool>(0)).unwrap();
+            if accepted {
+                break;
+            }
+            assert!(Instant::now() < until, "installed worker did not report");
+            tokio::time::sleep(Duration::from_millis(5)).await;
+        }
+    };
+    tokio::select! {
+        result = operation => panic!("installed worker ended before report: {result:?}"),
+        () = completed => {},
+    }
+    {
+        let mut origin = origin_store.lock().unwrap();
+        assert_eq!(
+            origin
+                .work_router_state(WorkRole::Origin, &request)
+                .unwrap()
+                .as_deref(),
+            Some("terminal")
+        );
+        let report = origin
+            .work_router_take_report(
+                origin_witness,
+                &request,
+                true,
+                &WorkClock {
+                    unix_s: wall_clock().unix_s,
+                    logical_us: Some(origin_runtime.lock().unwrap().supervised_now().unwrap()),
+                },
+            )
+            .unwrap();
+        assert_eq!(report["status"], "succeeded");
+        let runtime = executor.runtime.lock().unwrap();
+        let record = runtime.records().last().unwrap();
+        assert_eq!(record["status"], "committed");
+        assert!(record["usage"]["compute"].as_u64().unwrap() > 0);
+        assert_eq!(record["actions"][0]["args"], report);
+        assert_eq!(
+            runtime
+                .records()
+                .iter()
+                .filter(|r| r["events"]
+                    .as_array()
+                    .is_some_and(|es| es.iter().any(|e| e["payload"]["request"] == request)))
+                .count(),
+            1
+        );
+    }
+    assert!(worker.run(store.clone(), peer.clone()).await.is_err());
+}
+pub(super) fn source() -> String {
     format!("surface:{}", "cd".repeat(32))
 }
 pub(super) fn configure(setup: &mut Value, coglet: &str) {

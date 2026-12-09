@@ -13,6 +13,8 @@ pub mod browser_process;
 pub mod browser_supervisor;
 pub mod build;
 pub mod gateway_worker;
+#[cfg(all(unix, feature = "installed-work-host"))]
+pub mod installed_work;
 mod intent_contract;
 pub mod kernel;
 pub mod mcp_gateway;
