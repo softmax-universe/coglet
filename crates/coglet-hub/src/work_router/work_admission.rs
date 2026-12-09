@@ -5,6 +5,27 @@ use coglet_proto::peering::PeeringSession;
 use coglet_runtime::{RuntimeService, SurfaceSession, WorkExecutionEvidence};
 use std::sync::{Arc, Mutex};
 use std::time::{SystemTime, UNIX_EPOCH};
+pub(super) fn initialize(db: &Connection) -> Result<()> {
+    db.execute_batch("CREATE TABLE IF NOT EXISTS work_execution_custody(request TEXT PRIMARY KEY NOT NULL,pin TEXT NOT NULL);
+        CREATE TRIGGER IF NOT EXISTS work_execution_custody_immutable BEFORE UPDATE ON work_execution_custody BEGIN SELECT RAISE(ABORT,'Work execution custody is immutable'); END;
+        CREATE TRIGGER IF NOT EXISTS work_execution_custody_nodelete BEFORE DELETE ON work_execution_custody BEGIN SELECT RAISE(ABORT,'Work execution custody is permanent'); END;")?;
+    Ok(())
+}
+pub(super) fn retained(tx: &Transaction<'_>, request: &str) -> Result<Option<Value>> {
+    let raw: Option<String> = tx
+        .query_row(
+            "SELECT pin FROM work_execution_custody WHERE request=?1",
+            [request],
+            |r| r.get(0),
+        )
+        .optional()?;
+    raw.map(|s| serde_json::from_str(&s).map_err(Error::from))
+        .transpose()
+}
+fn custody(event: &Value, e: &WorkExecutionEvidence) -> Value {
+    json!({"event":event,"execution":e.deadline(),"origin_instance":e.origin_instance(),
+        "executor_instance":e.executor_instance(),"binding_sha256":e.binding_sha256()})
+}
 fn now() -> Option<u64> {
     SystemTime::now()
         .duration_since(UNIX_EPOCH)
@@ -71,7 +92,159 @@ fn current(
     )?;
     Ok(link)
 }
+// Execution reuses the retained assignment, not a fresh request or a target-only
+// grant. The runtime separately checks its original encrypted peer/mapping under
+// coordinator custody; this adapter must never capture that service or peer.
+fn execution_window<'tx, 'db>(
+    tx: &'tx Transaction<'db>,
+    consumer: &Witness,
+    target: &str,
+    event: &Value,
+    local_deadline: u64,
+    unix: Option<u64>,
+) -> Result<coglet_proto::authority::RuntimeAuthorizationWindow<'tx, 'db>> {
+    let body = &event["payload"];
+    let request = field(body, "request")?;
+    let (item, link) = guard_item(tx, WorkRole::Executor, request)?;
+    let pin = retained(tx, request)?.ok_or(Error::Denied)?;
+    if pin["event"] != *event || pin["execution"]["local_deadline"] != local_deadline {
+        return Err(Error::Denied);
+    }
+    if consumer.target != target
+        || consumer.grant.target.as_deref() != Some(target)
+        || link.executor != target
+        || link.witness.target != target
+        || link.id()? != item.link
+        || body["owner"] != link.owner
+        || body["executor"] != link.executor
+        // The original adapter is a surface, not the peering router's hub ID.
+        // Runtime EntryAuthority pins the complete retained event and validates
+        // its original SurfaceSession, epoch and configuration under WAL custody.
+        || event["source"].as_str().is_none_or(|s| {
+            s.strip_prefix("surface:").is_none_or(|id| {
+                id.len() != 64 || !id.bytes().all(|b| b.is_ascii_hexdigit() && !b.is_ascii_uppercase())
+            })
+        })
+        || event["kind"] != "intent.assign"
+        || request_correlation::retained(tx, WorkRole::Executor, request)?.as_deref()
+            != Some(field(event, "correlation_id")?)
+        || item.body.as_ref() != Some(body)
+        || item.digest != digest(body)?
+        || item.deadline != num(body, "deadline")?
+        || item.state != "assigned"
+        || !item.attempted
+        || item.local_deadline != local_deadline
+        || local_deadline == 0
+        || item.cancel
+        || item.terminal.is_some()
+        || link.private.is_some()
+        || browser::guard(tx, WorkRole::Executor, request)?
+        || browser_local::pair(tx, &link)?.is_some()
+        || !matches!(body["kind"].as_str(), Some("ask" | "remember" | "recall"))
+    {
+        return Err(Error::Denied);
+    }
+    check_link_witness(tx, &link, Some(consumer), unix)?;
+    crate::peering::authorize_disclosure_in(
+        tx,
+        &inbound_pin(&link, false),
+        &link.recv_actor,
+        link.recv_ticket.as_deref(),
+        None,
+        true,
+    )?;
+    check_witness_window(tx, &link.witness, Some(consumer), unix)
+}
 impl Store {
+    /// Commit the real receiver's original completion under current Store policy.
+    /// No caller-supplied report, guest execution or synthetic terminal is accepted.
+    pub fn work_executor_complete_calibrated(
+        &mut self,
+        consumer: &Witness,
+        service: &Arc<Mutex<RuntimeService>>,
+        request: &str,
+    ) -> Result<String> {
+        let tx = self
+            .db
+            .transaction_with_behavior(TransactionBehavior::Immediate)?;
+        let runtime = service.try_lock().map_err(|_| Error::Unavailable)?;
+        let pin = retained(&tx, request)?.ok_or(Error::Denied)?;
+        if runtime
+            .calibrated_work_custody(request)
+            .map_err(|_| Error::Denied)?
+            != pin
+        {
+            return Err(Error::Denied);
+        }
+        let deadline = pin["execution"]["local_deadline"]
+            .as_u64()
+            .ok_or(Error::Denied)?;
+        let window = execution_window(
+            &tx,
+            consumer,
+            &consumer.target,
+            &pin["event"],
+            deadline,
+            now(),
+        )?;
+        let completion = runtime
+            .calibrated_work_completion(request)
+            .map_err(|_| Error::Denied)?;
+        let logical = runtime
+            .check_calibrated_work(request)
+            .map_err(|_| Error::DeadlineExceeded)?;
+        window.check_at(now()).map_err(|_| Error::Denied)?;
+        let (state, persist) = complete_retained_tx(
+            &tx,
+            consumer,
+            &completion["args"],
+            &WorkClock {
+                unix_s: now(),
+                logical_us: Some(logical),
+            },
+            None,
+        )?;
+        runtime
+            .check_calibrated_work(request)
+            .map_err(|_| Error::DeadlineExceeded)?;
+        window.check_at(now()).map_err(|_| Error::Denied)?;
+        if persist {
+            tx.commit()?;
+        }
+        // A slow commit may cross the cutoff. Preserve the committed evidence,
+        // but never return a fresh publication allowance or retry the effect.
+        runtime
+            .check_calibrated_work(request)
+            .map_err(|_| Error::DeadlineExceeded)?;
+        Ok(state)
+    }
+
+    /// Hold the existing writer through a synchronous runtime effect. No nested
+    /// Store lock, guest, await, or peer/service access; time rechecks are SQL-free.
+    pub(crate) fn with_runtime_work_authority(
+        &mut self,
+        target: &str,
+        consumer: &Witness,
+        event: &Value,
+        local_deadline: u64,
+        clock: &dyn Fn() -> Option<u64>,
+        apply: &mut coglet_runtime::RuntimeEntryApply<'_>,
+    ) -> coglet_runtime::Result<()> {
+        let tx = self
+            .db
+            .transaction_with_behavior(TransactionBehavior::Immediate)
+            .map_err(|_| "authority storage unavailable")?;
+        let window = execution_window(&tx, consumer, target, event, local_deadline, clock())
+            .map_err(|_| "permission_denied")?;
+        // Drop, do not commit after WAL publication: a SQL commit failure cannot
+        // reinterpret a known runtime effect as an admission refusal.
+        apply(&|| {
+            window
+                .check_at(clock())
+                .map_err(|_| "permission_denied".into())
+        })
+    }
+
     /// Once-only ordinary Work admission. Uses the existing Store writer BEFORE
     /// the actual receiver coordinator. No second Store, nested Authority owner,
     /// await, guest call or remote I/O is performed under these locks.
@@ -105,6 +278,13 @@ impl Store {
             if changed != 1 {
                 return Err(Error::Denied);
             }
+            tx.execute(
+                "INSERT INTO work_execution_custody(request,pin) VALUES(?1,?2)",
+                params![
+                    evidence.request(),
+                    serde_json::to_string(&custody(event, &evidence))?
+                ],
+            )?;
             audit(
                 &tx,
                 json!({"method":"work_router.assign","request":evidence.request(),"executor":link.executor,"outcome":"assigned"}),

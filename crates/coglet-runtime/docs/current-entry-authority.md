@@ -56,6 +56,35 @@ this API neither implements nor qualifies Baby Bear's M5.1 policy by itself.
 Managed `manage.step` retains its existing Authority wrapper and does not use
 this opt-in native scheduler binding.
 
+## Calibrated ordinary Work composition
+
+The Work binding is separate from the target-only grant. The existing Store must
+admit the exact original assignment using `work_executor_admit` and authentic
+`WorkExecutionEvidence`; the receiver and Store retain immutable event/mapping
+custody before native execution. Never change the nested origin deadline or
+rebase a runtime epoch. The guest projection supplies the executor-local cutoff.
+`StoreEntryAuthority` rechecks assigned/attempted, the original body/correlation,
+ordinary-only route, current Witness and peering disclosure at each native join.
+The guest runs outside SQL and coordinator locks; returned memory writes require
+the same current binding before reconciliation. Direct/generic execution refuses.
+
+Use `work_executor_complete_calibrated` for the real receiver's committed result,
+then a separate `LiveDriver::for_calibrated_receiver` for report transmission. Its
+actual encrypted transport polls retain Store and receiver custody and verify the
+original calibration session and cutoff on every poll, including after Pending.
+Generic completion adapters and generic report polls cannot borrow this binding.
+A reopened receiver has no live calibration authority: rebinding a target grant
+never resumes, retranslates, or reexecutes a retained uncertain assignment.
+
+This implementation currently admits only synchronous remember/recall inputs.
+Ask/provider, inbox continuations and timers remain denied, not implicitly
+qualified by the memory route. No installed daemon/helper startup configuration
+is changed by these library seams. Run `python3 scripts/ci/work_execution.py` for
+the explicit compiled guest + real Store/native + encrypted clock calibration
+qualification. Its lower report socket probe is not installed product rollout or
+physical media qualification. The ordinary required CI and independent review
+remain separate landing gates.
+
 ## Requirement-to-test matrix
 
 Run `cargo test --locked -p coglet-runtime --features native-engine --test

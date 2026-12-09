@@ -271,6 +271,64 @@ impl RuntimeService {
             .logical_us())
     }
 
+    /// Final transport must be the original authenticated calibration session,
+    /// not another currently enrolled connection to an equal-looking peer.
+    #[cfg(feature = "device")]
+    pub fn check_calibrated_work_peer(&self, request: &str, peer: &PeeringSession) -> Result<()> {
+        let live = self
+            .live_work_admissions
+            .get(request)
+            .ok_or("live Work evidence missing")?;
+        if !live.evidence.is_current_for(peer) {
+            return Err("permission_denied: Work peer changed".into());
+        }
+        self.check_calibrated_work(request).map(|_| ())
+    }
+
+    /// Read-only original custody. Never a transferable execution permit: every
+    /// effect/disclosure still needs the live receiver plus current Store writer.
+    #[cfg(feature = "device")]
+    pub fn calibrated_work_custody(&self, request: &str) -> Result<Value> {
+        self.check_calibrated_work(request)?;
+        let a = self
+            .state
+            .work_admissions
+            .get(request)
+            .ok_or("Work admission missing")?;
+        Ok(
+            json!({"event":a.event,"execution":a.execution,"origin_instance":a.origin_instance,
+            "executor_instance":a.executor_instance,"binding_sha256":a.binding_sha256}),
+        )
+    }
+    /// Materialize only the original committed completion at a trusted-local
+    /// Store boundary. Generic surface publication remains closed, also on reopen.
+    #[cfg(feature = "device")]
+    pub fn calibrated_work_completion(&self, request: &str) -> Result<Value> {
+        self.check_calibrated_work(request)?;
+        if self.state.runtime.unresolved_attempt.is_some() {
+            return Err("unavailable: unresolved Work attempt".into());
+        }
+        let a = &self.state.work_admissions[request];
+        let mut actions =
+            self.state.runtime.pending_actions.values().filter(|v| {
+                v["capability"] == "intent.complete" && v["args"]["request"] == request
+            });
+        let result = actions.next().ok_or("Work completion missing")?;
+        if actions.next().is_some()
+            || result["coglet"] != a.event["payload"]["executor"]
+            || result["correlation_id"] != a.event["correlation_id"]
+            || result["deadline"] != a.execution.local_deadline
+            || [
+                "request", "owner", "executor", "turn", "call", "epoch", "deadline",
+            ]
+            .iter()
+            .any(|k| result["args"][k] != a.event["payload"][k])
+        {
+            return Err("permission_denied: original Work completion mismatch".into());
+        }
+        Ok(result.clone())
+    }
+
     /// Only the explicitly selected live request may authorize native execution.
     /// Never infer current authority from all historical admission rows.
     pub(crate) fn current_work_entry(&self) -> Result<Option<(Value, u64)>> {
@@ -360,7 +418,7 @@ impl RuntimeService {
     }
 
     pub(super) fn check_calibrated_work_result(&self, record: &Value) -> Result<()> {
-        let Some((event, _)) = self.current_work_entry()? else {
+        let Some((event, deadline)) = self.current_work_entry()? else {
             return Ok(());
         };
         self.check_calibrated_work_inputs(record)?;
@@ -371,10 +429,14 @@ impl RuntimeService {
             || record["actions"].as_array().is_none_or(|actions| {
                 actions.iter().any(|a| {
                     a["capability"] != "intent.complete"
+                        || a["coglet"] != event["payload"]["executor"]
+                        || a["deadline"] != deadline
                         || a["correlation_id"] != event["correlation_id"]
-                        || ["request", "owner", "executor", "turn", "call", "epoch"]
-                            .iter()
-                            .any(|k| a["args"][k] != event["payload"][k])
+                        || [
+                            "request", "owner", "executor", "turn", "call", "epoch", "deadline",
+                        ]
+                        .iter()
+                        .any(|k| a["args"][k] != event["payload"][k])
                 })
             })
         {

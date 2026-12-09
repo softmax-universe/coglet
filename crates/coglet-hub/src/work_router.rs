@@ -338,6 +338,7 @@ pub(crate) fn initialize(db: &Connection) -> Result<()> {
     browser_delivery::initialize(db)?;
     browser_local::initialize(db)?;
     retirement::initialize(db)?;
+    work_admission::initialize(db)?;
     Ok(())
 }
 
@@ -1147,9 +1148,71 @@ impl Store {
         clock: impl Fn() -> WorkClock,
         poll: impl FnOnce() -> T,
     ) -> Result<T> {
+        self.work_router_poll_dispatch_inner(role, request, plan, clock_offset, clock, poll, None)
+    }
+
+    /// One physical poll while the ORIGINAL live receiver/mapping and this Store
+    /// writer are held. Pending releases both; the next poll revalidates them.
+    #[allow(clippy::too_many_arguments)]
+    pub fn work_router_poll_dispatch_calibrated<T>(
+        &mut self,
+        request: &str,
+        plan: &DispatchPlan,
+        clock_offset: Option<i64>,
+        clock: impl Fn() -> WorkClock,
+        poll: impl FnOnce() -> T,
+        service: &std::sync::Arc<std::sync::Mutex<coglet_runtime::RuntimeService>>,
+        peer: &coglet_proto::peering::PeeringSession,
+    ) -> Result<T> {
+        self.work_router_poll_dispatch_inner(
+            WorkRole::Executor,
+            request,
+            plan,
+            clock_offset,
+            clock,
+            poll,
+            Some((service, peer)),
+        )
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    fn work_router_poll_dispatch_inner<T>(
+        &mut self,
+        role: WorkRole,
+        request: &str,
+        plan: &DispatchPlan,
+        clock_offset: Option<i64>,
+        clock: impl Fn() -> WorkClock,
+        poll: impl FnOnce() -> T,
+        service: Option<(
+            &std::sync::Arc<std::sync::Mutex<coglet_runtime::RuntimeService>>,
+            &coglet_proto::peering::PeeringSession,
+        )>,
+    ) -> Result<T> {
         let tx = self
             .db
             .transaction_with_behavior(TransactionBehavior::Immediate)?;
+        let custody = work_admission::retained(&tx, request)?;
+        let runtime = match (custody.as_ref(), service) {
+            (Some(pin), Some((service, peer)))
+                if role == WorkRole::Executor && plan.kind == MsgKind::Report =>
+            {
+                let runtime = service.try_lock().map_err(|_| Error::Unavailable)?;
+                runtime
+                    .check_calibrated_work_peer(request, peer)
+                    .map_err(|_| Error::Denied)?;
+                if runtime
+                    .calibrated_work_custody(request)
+                    .map_err(|_| Error::Denied)?
+                    != *pin
+                {
+                    return Err(Error::Denied);
+                }
+                Some(runtime)
+            }
+            (None, None) => None,
+            _ => return Err(Error::Unavailable),
+        };
         let now = clock();
         let kind = plan.kind;
         let (payload, link, deadline) = {
@@ -1228,6 +1291,14 @@ impl Store {
         check_link_witness(&tx, &link, None, fresh.unix_s)?;
         if kind != MsgKind::Report && fresh.logical_us.ok_or(Error::DeadlineExceeded)? >= deadline {
             return Err(Error::DeadlineExceeded);
+        }
+        if let Some(runtime) = &runtime {
+            runtime
+                .check_calibrated_work_peer(request, service.ok_or(Error::Denied)?.1)
+                .map_err(|_| Error::Denied)?;
+            runtime
+                .check_calibrated_work(request)
+                .map_err(|_| Error::DeadlineExceeded)?;
         }
         let result = poll();
         // Read/recheck only: roll back the zero-row writer fence (no audit or
@@ -1798,6 +1869,18 @@ fn complete_browser_tx(
     now: &WorkClock,
     readiness: Option<&coglet_runtime::browser_work::BrowserExecutionReadiness>,
 ) -> Result<(String, bool)> {
+    if work_admission::retained(tx, field(report, "request")?)?.is_some() {
+        return Err(Error::Unavailable);
+    }
+    complete_retained_tx(tx, w, report, now, readiness)
+}
+fn complete_retained_tx(
+    tx: &Transaction<'_>,
+    w: &Witness,
+    report: &Value,
+    now: &WorkClock,
+    readiness: Option<&coglet_runtime::browser_work::BrowserExecutionReadiness>,
+) -> Result<(String, bool)> {
     intent_contract::validate_payload("intent.complete", report)?;
     let id = field(report, "request")?.to_owned();
     let status = field(report, "status")?.to_owned();
@@ -2181,6 +2264,8 @@ pub mod drive {
         refused: AtomicU8,
         polled: AtomicBool,
         store: Arc<Mutex<Store>>,
+        receiver: Option<Arc<Mutex<coglet_runtime::RuntimeService>>>,
+        peer: PeeringSession,
         role: WorkRole,
         request: String,
         plan: DispatchPlan,
@@ -2219,7 +2304,7 @@ pub mod drive {
                     return Err(Error::Denied);
                 }
                 let mut store = self.store.lock().map_err(|_| Error::Unavailable)?;
-                store.work_router_poll_dispatch(
+                store.work_router_poll_dispatch_inner(
                     self.role,
                     &self.request,
                     &self.plan,
@@ -2236,6 +2321,7 @@ pub mod drive {
                         self.polled.store(true, Ordering::Release);
                         Ok(poll())
                     },
+                    self.receiver.as_ref().map(|r| (r, &self.peer)),
                 )?
             })();
             result.map_err(|e| {
@@ -2260,6 +2346,7 @@ pub mod drive {
     /// bytes already queued or transmitted to the remote peer.
     #[derive(Clone)]
     pub struct LiveDriver {
+        receiver: Option<Arc<Mutex<coglet_runtime::RuntimeService>>>,
         clock: Arc<dyn Fn() -> WorkClock + Send + Sync>,
         receiver_clock_offset: Option<i64>,
         limits: LiveLimits,
@@ -2283,11 +2370,23 @@ pub mod drive {
                 return Err(Error::Invalid);
             }
             Ok(Self {
+                receiver: None,
                 clock,
                 receiver_clock_offset,
                 capacity: Arc::new(Semaphore::new(limits.max_in_flight)),
                 limits,
             })
+        }
+
+        /// Select original live receiver custody for calibrated report dispatch.
+        /// This is not authority: each physical poll validates the durable pin,
+        /// actual mapping/epoch, current policy and unchanged original deadlines.
+        pub fn for_calibrated_receiver(
+            mut self,
+            receiver: Arc<Mutex<coglet_runtime::RuntimeService>>,
+        ) -> Self {
+            self.receiver = Some(receiver);
+            self
         }
 
         /// Free driver slots (test/ops visibility).
@@ -2379,6 +2478,8 @@ pub mod drive {
                 refused: AtomicU8::new(REASON_NONE),
                 polled: AtomicBool::new(false),
                 store: store.clone(),
+                receiver: self.receiver.clone(),
+                peer: session.clone(),
                 role,
                 request: request.clone(),
                 plan: plan.clone(),
