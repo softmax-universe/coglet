@@ -139,7 +139,10 @@ impl Executor {
                 .clock
                 .calibrate_work_request(&peer, &correlation[..32], &original)
                 .await
-                .map_err(refused)?;
+                .map_err(|error| {
+                    eprintln!("installed Work calibration refused");
+                    refused(error)
+                })?;
             let mut session = self.session()?;
             let seq = self
                 .runtime
@@ -158,13 +161,20 @@ impl Executor {
                     &peer,
                     &event,
                     evidence,
-                )?;
+                )
+                .map_err(|error| {
+                    eprintln!("installed Work admission refused");
+                    error
+                })?;
             // Once admitted, every failure is possibly entered. Never select it again.
             skipped.insert(id.clone());
             let runtime = self.runtime.clone();
             let now = self.clock.observe().map_err(refused)?.logical_us();
             session = tokio::task::spawn_blocking(move || {
-                session.pump_dispatch(now).map_err(refused)?;
+                session.pump_dispatch(now).map_err(|error| {
+                    eprintln!("installed Work native dispatch refused");
+                    refused(error)
+                })?;
                 Ok::<_, Error>(session)
             })
             .await
@@ -172,7 +182,11 @@ impl Executor {
             store
                 .lock()
                 .map_err(|_| Error::Unavailable)?
-                .work_executor_complete_calibrated(&self.witness, &runtime, &id)?;
+                .work_executor_complete_calibrated(&self.witness, &runtime, &id)
+                .map_err(|error| {
+                    eprintln!("installed Work completion refused");
+                    error
+                })?;
             let source = self.clock.clone();
             let driver = LiveDriver::new(
                 Arc::new(move || WorkClock {
