@@ -31,6 +31,64 @@ Baby Bear consumes a framework, publish a new immutable release containing these
 slices and pin release URL, source SHA and asset SHA256 in the product. An Actions
 artifact is useful build evidence, not a substitute for that product pin.
 
+## Resident multi-guest embedding
+
+Required invariant: voice and avatar remain distinct coglets, each with its own
+manifest, compiled guest, native schedule and exclusively owned WAL. Co-residency
+does not merge identities, grants, private event queues, catalogs or guest state.
+The WAMR backend may serialize execution; this API does not promise parallel steps.
+
+Use the additive opaque `coglet_runtime_instance` API instead of the legacy
+process-global configure/start functions:
+
+1. Call `coglet_runtime_instance_create(binding, n, &instance)` separately for
+   each immutable trusted binding (`surface`, `permitted_coglets`). It creates a
+   stopped instance and clears the output pointer on failure.
+2. Call `coglet_runtime_instance_start(instance, config, n)` with the existing
+   trusted start JSON: absolute `wal`, `setup`, optional `native_schedule` and
+   exact-byte-pinned trusted extension catalog(s). Use a different WAL per guest.
+   A second owner of the same WAL is still refused by the existing lock.
+3. Call `coglet_surface_open_instance(instance, 1, &link)`. Existing
+   `coglet_surface_send`, `recv` and `close` route through that link's retained
+   owner. Negotiate and grant each link independently; an instance handle is
+   trusted host custody, not guest authority or a cross-coglet router.
+4. Serialize calls on an instance and all its links. Distinct instances may be
+   serviced independently, but the host still owns polling and I/O arbitration.
+   Do not assign exclusive physical resources twice merely because two services
+   can coexist. This is not a second microphone/speaker owner.
+5. Close every owned link before `coglet_runtime_instance_stop` or `destroy`.
+   Both return 1 while any link exists (including negotiation-only links).
+   Stop retains the immutable binding for restart; destroy frees it and a 0
+   result invalidates the handle forever. Null destroy is a successful no-op.
+
+Create/start/open return 0 on success, -1 on invalid input (or already started),
+-2 on caught panic/startup failure. Status returns 0 running, 1 stopped, -1 null,
+-2 new guest failure or caught panic. A caught unwind fences only its owner,
+including queued output; close its links, then stop to discard uncertain state
+before restart. Stopping another instance or the legacy slot cannot clear that
+fence. Aborts, signals, OOM and invalid pointers are not contained. Restart never
+replays historical failed batches; durable unresolved-attempt rules still apply.
+The legacy global API remains available unchanged for single-instance consumers.
+
+Named acceptance mapping (`crates/coglet-runtime/tests/embedded_instances.rs`):
+
+- `instance_null_errors_and_output_clearing`: actual exported pointer validation
+  and negotiation-only link lifetime.
+- `instance_service_lifecycle_wrong_binding_and_stop_isolation`: independent
+  bindings/services, wrong-owner hello, duplicate WAL refusal and restart isolation.
+- `instance_panic_fences_are_owner_scoped_and_other_stops_cannot_clear_them`:
+  test-hook-only unwind recovery and cross-owner/legacy fence isolation.
+- `two_native_guests_keep_independent_bindings_wals_schedules_and_restarts`:
+  two distinct resident WAMR programs emit distinct actions and commit independent
+  measured journals while either instance can restart without invalidating its peer.
+
+Run `cargo test --locked -p coglet-runtime --no-default-features --features
+native-engine,ffi-test-hooks --test embedded_instances` for all four. Linux C-pointer
+execution proves co-residency, not iPhone audio, sandbox or suspend qualification.
+The iOS builder SDK-links every new production entry point on both slices and
+refuses both legacy and instance fault-injection symbols. Publish the immutable
+framework through the existing dedicated tag workflow after queue landing.
+
 ## Product integration and side-by-side contract
 
 The Baby Bear implementation belongs in `softmax-universe/babybear`, alongside

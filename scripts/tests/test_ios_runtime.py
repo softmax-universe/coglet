@@ -30,6 +30,13 @@ class IOSRuntimeAdmissionTests(unittest.TestCase):
         self.assertIn('llvm-nm', source)
         self.assertNotIn('xcrun nm', source)
 
+    def test_instance_api_is_sdk_linked_and_test_hook_is_rejected(self):
+        source = (ROOT / 'scripts/build-ios-runtime-xcframework.sh').read_text()
+        for name in ('create', 'start', 'status', 'stop', 'destroy'):
+            self.assertIn('coglet_runtime_instance_' + name + '(', source)
+        self.assertIn('coglet_surface_open_instance(', source)
+        self.assertIn(' _coglet_runtime(_instance)?_test_panic$', source)
+
     def test_inline_c_language_does_not_apply_to_static_archive(self):
         source = (ROOT / 'scripts/build-ios-runtime-xcframework.sh').read_text()
         self.assertIn('-x c - -x none', source)

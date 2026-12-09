@@ -93,3 +93,82 @@ pub unsafe extern "C" fn coglet_surface_close(link: *mut CogletSurfaceLink) {
 pub extern "C" fn coglet_runtime_test_panic() -> i32 {
     super::coglet_runtime_test_panic()
 }
+
+/// Create an opaque independent stopped instance from immutable binding JSON.
+/// Clears non-null out before validation. Returns 0, -1 invalid, -2 panic.
+/// # Safety
+/// config references n immutable bytes; out is null or writable pointer storage.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn coglet_runtime_instance_create(
+    config: *const u8,
+    n: usize,
+    out: *mut *mut CogletRuntimeInstance,
+) -> i32 {
+    unsafe { super::coglet_runtime_instance_create(config, n, out) }
+}
+
+/// Start/recover using the same trusted JSON/catalog schema as runtime_start.
+/// # Safety
+/// instance is null or live and exclusively held with its links; config is readable for n bytes.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn coglet_runtime_instance_start(
+    instance: *mut CogletRuntimeInstance,
+    config: *const u8,
+    n: usize,
+) -> i32 {
+    unsafe { super::coglet_runtime_instance_start(instance, config, n) }
+}
+
+/// Status: 0 running, 1 stopped, -1 null, -2 guest failure or caught panic.
+/// # Safety
+/// instance is null or live with serialized access.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn coglet_runtime_instance_status(
+    instance: *mut CogletRuntimeInstance,
+) -> i32 {
+    unsafe { super::coglet_runtime_instance_status(instance) }
+}
+
+/// Stop this owner only. Returns 1 with any live links, -1 null, 0 stopped.
+/// After panic, close all owned links then stop before restarting.
+/// # Safety
+/// instance is null or live and exclusively held along with its links.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn coglet_runtime_instance_stop(instance: *mut CogletRuntimeInstance) -> i32 {
+    unsafe { super::coglet_runtime_instance_stop(instance) }
+}
+
+/// Stop and free; null is a successful no-op. Returns 1 with live links without
+/// freeing the handle. The handle is consumed only on a 0 return.
+/// # Safety
+/// Non-null instance is live and exclusively held with its links; no reuse after 0.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn coglet_runtime_instance_destroy(
+    instance: *mut CogletRuntimeInstance,
+) -> i32 {
+    unsafe { super::coglet_runtime_instance_destroy(instance) }
+}
+
+/// Open a link bound exclusively to this owner. Use the existing send/recv/close.
+/// Clears non-null out before validation. ABI version is 1.
+/// # Safety
+/// instance is null or live, exclusively held with its links; out is null or writable pointer storage.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn coglet_surface_open_instance(
+    instance: *mut CogletRuntimeInstance,
+    abi_version: u32,
+    out: *mut *mut CogletSurfaceLink,
+) -> i32 {
+    unsafe { super::coglet_surface_open_instance(instance, abi_version, out) }
+}
+
+/// TEST BUILDS ONLY: inject an unwind holding this owner's service locks.
+/// # Safety
+/// instance is null or live and exclusively held with its links.
+#[cfg(feature = "ffi-test-hooks")]
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn coglet_runtime_instance_test_panic(
+    instance: *mut CogletRuntimeInstance,
+) -> i32 {
+    unsafe { super::coglet_runtime_instance_test_panic(instance) }
+}
