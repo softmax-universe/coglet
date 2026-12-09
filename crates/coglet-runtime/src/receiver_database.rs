@@ -279,10 +279,20 @@ impl DeviceHandler {
             },
         );
         match outcome {
-            Err(error) if error == "permission_denied" => service
-                .lock()
-                .map_err(|_| "unavailable")?
-                .receiver_database_denied(id),
+            Err(error) => {
+                let mut locked = service.lock().map_err(|_| "unavailable")?;
+                if locked.has_unresolved_attempt() {
+                    return Err(error);
+                }
+                // Match ordinary receiver preflight semantics for every known
+                // unentered refusal, not only permission_denied. The existing
+                // retirement path also refuses detached/unknown custody.
+                if error == "permission_denied" {
+                    locked.receiver_database_denied(id)
+                } else {
+                    locked.receiver_database_retire(id, true)
+                }
+            }
             other => other,
         }
     }
