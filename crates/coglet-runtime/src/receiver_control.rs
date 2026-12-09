@@ -18,6 +18,21 @@ impl RuntimeService {
         grants: &[String],
         authorized: &dyn Fn() -> Result<()>,
     ) -> Result<Option<Value>> {
+        let result = self.receiver_prepare_database_step_inner(id, schedule, grants, authorized);
+        if result.is_err() {
+            self.receiver_database_retire(id, true)?;
+        }
+        result
+    }
+
+    #[cfg(feature = "native-engine")]
+    fn receiver_prepare_database_step_inner(
+        &mut self,
+        id: &str,
+        schedule: &native_engine::NativeSchedule,
+        grants: &[String],
+        authorized: &dyn Fn() -> Result<()>,
+    ) -> Result<Option<Value>> {
         authorized()?;
         if self.code_pending() {
             return Ok(None);

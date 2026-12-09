@@ -573,3 +573,46 @@ fn database_receiver_preentry_denial_retires_original_and_unblocks_next() {
     assert!(reopened.receiver_pending().is_none());
     assert!(reopened.records().is_empty());
 }
+#[cfg(feature = "native-engine")]
+#[test]
+fn database_receiver_incompatible_entry_authority_refuses_without_stranding_queue() {
+    struct SeparateAuthority;
+    impl crate::RuntimeEntryAuthority for SeparateAuthority {
+        fn with_current(&self, _: &str, _: &mut crate::RuntimeEntryApply<'_>) -> Result<()> {
+            panic!("receiver must not bypass or invoke the separately bound provider");
+        }
+    }
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("state.wal");
+    let setup = setup();
+    let mut original = service(&path, &setup, 8);
+    let step = prepared(&mut original, &setup);
+    let id = step["correlation_id"].as_str().unwrap();
+    original.manage_executing = false;
+    original
+        .bind_entry_authority(std::sync::Arc::new(SeparateAuthority))
+        .unwrap();
+    let pause = request(&setup, "manage.pause", 52, json!({}));
+    original.receiver_admit(&pause).unwrap();
+    let schedule = crate::NativeSchedule {
+        trace_id: "5".repeat(32),
+        seed: 1,
+        runtime_bytes: 8_388_608,
+        stack_bytes: 65_536,
+    };
+    assert!(
+        original
+            .receiver_prepare_database_step(id, &schedule, &[], &|| Ok(()))
+            .is_err()
+    );
+    assert_eq!(original.receiver_admit(&step).unwrap()["state"], "failed");
+    assert_eq!(original.receiver_pending().unwrap(), pause);
+    original
+        .receiver_apply(pause["correlation_id"].as_str().unwrap(), &|| Ok(()))
+        .unwrap();
+    assert!(original.records().is_empty());
+    assert!(
+        original.entry_authority.is_some(),
+        "refusal must not remove provider"
+    );
+}
