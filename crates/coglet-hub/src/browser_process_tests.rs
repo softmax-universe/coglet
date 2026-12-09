@@ -116,6 +116,37 @@ fn inherited_channels_refuse_aliases_files_listeners_named_and_datagrams() {
     assert!(checked_socket(server.as_raw_fd()).is_err());
 }
 #[test]
+fn administrator_is_a_third_original_channel_never_a_control_or_surface_alias() {
+    let (control, _c) = UnixStream::pair().unwrap();
+    let (surface, _s) = UnixStream::pair().unwrap();
+    let (admin, _a) = UnixStream::pair().unwrap();
+    assert!(
+        checked_administrator_channels(control.as_raw_fd(), surface.as_raw_fd(), admin.as_raw_fd())
+            .is_ok()
+    );
+    for alias in [control.try_clone().unwrap(), surface.try_clone().unwrap()] {
+        assert!(
+            checked_administrator_channels(
+                control.as_raw_fd(),
+                surface.as_raw_fd(),
+                alias.as_raw_fd()
+            )
+            .is_err()
+        );
+    }
+    assert!(checked_administrator_channels(control.as_raw_fd(), surface.as_raw_fd(), -1).is_err());
+    let (datagram, _peer) = UnixDatagram::pair().unwrap();
+    assert!(
+        checked_administrator_channels(
+            control.as_raw_fd(),
+            surface.as_raw_fd(),
+            datagram.as_raw_fd()
+        )
+        .is_err()
+    );
+}
+
+#[test]
 fn protected_config_refuses_public_and_symlink_files() {
     let dir = tempfile::tempdir().unwrap();
     let path = dir.path().join("config.json");

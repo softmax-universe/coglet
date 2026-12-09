@@ -126,26 +126,20 @@ pub(super) async fn run(
         browser.write_all(&bytes).unwrap();
         supervisor.poll().unwrap();
         if approved.is_none() {
-            approved = supervisor
-                .drive_original(|provider, speech, router| {
-                    let Some(id) = router.awaiting_execution_approval().into_iter().next() else {
-                        return Ok((None, None));
-                    };
-                    assert_eq!(
-                        provider.bind_committed_request(call)?.as_deref(),
-                        Some(id.as_str())
-                    );
-                    assert!(
-                        provider.prepare_terminal(call, speech)?.is_none(),
-                        "no started publication"
-                    );
-                    // Explicit ephemeral TEST decisions, never deployment consent.
-                    router
-                        .provision_private_execution(&id)
-                        .map_err(|e| e.to_string())?;
-                    Ok((Some(id), None))
-                })
-                .unwrap();
+            let pending = supervisor.administrator_pending().unwrap();
+            if let Some(id) = pending["execution"].as_array().unwrap().first() {
+                let id = id.as_str().unwrap().to_owned();
+                assert!(
+                    pending["disclosure"]
+                        .as_array()
+                        .unwrap()
+                        .contains(&json!(id))
+                );
+                // Explicit TEST administrator decision: not deployment consent.
+                supervisor.administrator_decide(&id, false, true).unwrap();
+                assert!(supervisor.administrator_decide(&id, false, true).is_err());
+                approved = Some(id);
+            }
         }
         peer.respond(browser, now());
         let terminal = request(handle, json!({"op":"terminal"}));
@@ -174,24 +168,14 @@ pub(super) async fn run(
                 );
             } else if awaiting_disclosure == 4 {
                 supervisor
-                    .drive_original(|provider, speech, _| {
-                        if deny_disclosure {
-                            provider.refuse_denied_terminal(call, speech)?;
-                        } else {
-                            let destination = provider.destination(call)?.clone();
-                            let disclosure_time = now();
-                            origin
-                                .lock()
-                                .unwrap()
-                                .provision_browser_provider_disclosure(
-                                    approved.as_deref().unwrap(),
-                                    &destination,
-                                    disclosure_time,
-                                )?;
-                        }
-                        Ok(((), None))
-                    })
+                    .administrator_decide(approved.as_deref().unwrap(), true, !deny_disclosure)
                     .unwrap();
+                assert!(
+                    supervisor
+                        .administrator_decide(approved.as_deref().unwrap(), true, deny_disclosure)
+                        .is_err(),
+                    "independent disclosure decision is immutable"
+                );
             }
         }
         tokio::time::sleep(Duration::from_millis(5)).await;

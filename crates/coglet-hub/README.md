@@ -16,8 +16,9 @@ It revalidates real signed managed recovery; it does not install/start targets,
 forge a hub request, create an epoch, reset source history, or adopt prior calls.
 An incompatible epoch or previously used original speech source fails closed.
 
-The trusted app must create distinct anonymous socketpairs at spawn: fd5 for
-recipient-acknowledged original control and fd6 for the typed Surface bridge.
+The trusted app must create three distinct anonymous socketpairs at spawn: fd5 for
+recipient-acknowledged original control, fd6 for the typed Surface bridge and fd7
+for the trusted native administrator (never provider/guest/native-messaging input).
 fd6 MUST come from the already authenticated, opted-in native browser owner via
 `InstalledBrowserSurfaceStream`; UID and a config binding are not enrollment.
 After the original provider upgrade, stdout emits a `stage: clock` metadata
@@ -31,7 +32,15 @@ Setup advertises only browser `face.do`; arbitrary provider JSON, text injection
 and tool-result sends are not media operations. Final results still require the
 existing Store/current-runtime final writer and its completion receipt.
 Execution and disclosure remain separate explicit administrator decisions;
-neither startup nor media setup grants them. The process fences before joining
+neither startup nor media setup grants them. fd7 accepts one bounded newline JSON
+request at a time: `{"op":"pending"}`, or `{"op":"execution","request":"<32 lowercase hex>","allow":true}`,
+or the independent `disclosure` operation with the same request/boolean fields.
+The process reconstructs the ordinary original request from its Store, never an
+IPC-supplied assignment or destination. Decisions are immutable in this original
+lifetime. An `ok:true` response acknowledges actual supervisor application, not
+effect/publication completion. Missing/uncertain acknowledgement requires reap,
+not retry/reconnect. Input is limited to 1024 bytes and partial input/reply to one
+second. No response contains page/provider payloads. The process fences before joining
 control, never reconnects, and has a 31-second OS-exit backstop for blocking
 startup work in addition to the installed deadline. The app must still reap the
 original child before SDK/actuator teardown. RuntimeHost/app selection, native

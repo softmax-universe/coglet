@@ -15,6 +15,7 @@ use coglet_runtime::{
 };
 use rusqlite::{OptionalExtension, TransactionBehavior, params};
 use serde_json::json;
+use std::collections::{BTreeMap, BTreeSet};
 use std::path::PathBuf;
 use std::task::{Context, Poll, Waker};
 use std::time::{Duration, Instant};
@@ -204,6 +205,10 @@ pub struct BrowserInstalledSupervisor {
     router: BrowserInstalledRouter,
     lifetime: Lifetime,
     closed: bool,
+    // Independent, immutable explicit decisions, valid only in this lifetime.
+    execution_decisions: BTreeMap<String, bool>,
+    disclosure_decisions: BTreeMap<String, bool>,
+    refused_disclosures: BTreeSet<String>,
 }
 impl BrowserInstalledSupervisor {
     #[allow(clippy::too_many_arguments)]
@@ -273,6 +278,9 @@ impl BrowserInstalledSupervisor {
             router,
             lifetime: state,
             closed: false,
+            execution_decisions: BTreeMap::new(),
+            disclosure_decisions: BTreeMap::new(),
+            refused_disclosures: BTreeSet::new(),
         })
     }
     /// Exactly one child-local control owner; no function pointer crosses IPC.
@@ -292,22 +300,139 @@ impl BrowserInstalledSupervisor {
         if !self.terminal_capacity()? {
             return Ok(false);
         }
-        self.drive_original(|provider, speech, router| {
+        let denied = self.disclosure_decisions.clone();
+        let already_refused = self.refused_disclosures.clone();
+        let (progressed, refused) = self.drive_original(|provider, speech, router| {
+            let mut refused = Vec::new();
             let progressed = router.poll().map_err(|e| e.to_string())?;
             // At most four original admissions can be live. Binding discovers
             // ONLY the compiled Face's committed/prepared ordinary request.
             for call in provider.pending_calls() {
-                if provider.bind_committed_request(&call)?.is_some()
-                    && provider.terminal_pending(&call)?
-                    && provider.terminal_disclosure_ready(&call)?
-                {
+                if let Some(request) = provider.bind_committed_request(&call)? {
+                    if !provider.terminal_pending(&call)? {
+                        continue;
+                    }
+                    if denied.get(&request) == Some(&false) && !already_refused.contains(&request) {
+                        // Explicit refusal of the actual compiled terminal only.
+                        // If any other trusted driver granted disclosure, this
+                        // refusal fails and retires instead of publishing it.
+                        provider.refuse_denied_terminal(&call, speech)?;
+                        refused.push(request);
+                        continue;
+                    }
+                    if !provider.terminal_disclosure_ready(&call)? {
+                        continue;
+                    }
                     let (published, receipt) = publish_terminal(provider, speech, router, &call)?;
-                    return Ok((progressed || published, receipt));
+                    return Ok(((progressed || published, refused), receipt));
                 }
             }
-            Ok((progressed, None))
-        })
+            Ok(((progressed, refused), None))
+        })?;
+        self.refused_disclosures.extend(refused);
+        Ok(progressed)
     }
+    /// Metadata-only discovery. Only Store-admitted requests bound to this
+    /// original provider are offered. Observation is never a consent decision.
+    pub fn administrator_pending(&mut self) -> Result<serde_json::Value> {
+        // All four slots can be completed but not yet drained by fd5. This is
+        // backpressure, not loss of administrator or original-provider custody.
+        // Do not enter peer.drive (which reserves publication capacity) then.
+        if !self.terminal_capacity()? {
+            return Ok(json!({"execution":[],"disclosure":[]}));
+        }
+        let execution = &self.execution_decisions;
+        let disclosure = &self.disclosure_decisions;
+        let router = &mut self.router;
+        self.peer
+            .drive(|provider, _| {
+                let mut execute = Vec::new();
+                let mut disclose = Vec::new();
+                let awaiting = router.awaiting_execution_approval();
+                for call in provider.pending_calls() {
+                    let Some(request) = provider.bind_committed_request(&call)? else {
+                        continue;
+                    };
+                    if router.administrator_original(&request).is_err() {
+                        continue;
+                    }
+                    if awaiting.contains(&request) && !execution.contains_key(&request) {
+                        execute.push(request.clone());
+                    }
+                    if !disclosure.contains_key(&request) {
+                        disclose.push(request);
+                    }
+                }
+                Ok((json!({"execution":execute,"disclosure":disclose}), None))
+            })
+            .map_err(|_| Error::Unavailable)
+    }
+
+    /// One immutable decision for one original request. False records refusal,
+    /// never transient approval/revocation. No caller assignment, destination,
+    /// payload, clock or replacement call. Ack is applied decision, NOT effect
+    /// or publication completion. Stop/revoke retires the lifetime separately.
+    pub fn administrator_decide(
+        &mut self,
+        request: &str,
+        disclosure: bool,
+        allow: bool,
+    ) -> Result<()> {
+        if self.closed || !coglet_types_current::browser_work::hex(request, 32) {
+            return Err(Error::Denied);
+        }
+        let decisions = if disclosure {
+            &mut self.disclosure_decisions
+        } else {
+            &mut self.execution_decisions
+        };
+        if decisions.contains_key(request) || decisions.len() >= 128 {
+            return Err(Error::Denied);
+        }
+        let action = self.router.administrator_original(request)?;
+        if !disclosure
+            && !self
+                .router
+                .awaiting_execution_approval()
+                .iter()
+                .any(|id| id == request)
+        {
+            return Err(Error::Denied);
+        }
+        let call = action["args"]["call"]
+            .as_str()
+            .ok_or(Error::Denied)?
+            .to_owned();
+        let router = &mut self.router;
+        let applied = self
+            .peer
+            .drive(|provider, _| {
+                if !provider.pending_calls().contains(&call)
+                    || provider.bind_committed_request(&call)?.as_deref() != Some(request)
+                {
+                    return Ok((Err(Error::Denied), None));
+                }
+                let result = if !allow {
+                    if disclosure {
+                        Ok(())
+                    } else {
+                        router.refuse_private_execution(request)
+                    }
+                } else if disclosure {
+                    let destination = provider.destination(&call)?.clone();
+                    router.provision_original_disclosure(request, &destination)
+                } else {
+                    router.provision_private_execution(request)
+                };
+                // Ordinary administrator refusal is a value, not a peer failure.
+                Ok((result, None))
+            })
+            .map_err(|_| Error::Unavailable)?;
+        applied?;
+        decisions.insert(request.to_owned(), allow);
+        Ok(())
+    }
+
     /// Compose the embedding host's finite original-provider driver with THIS
     /// installed Store owner. It must retain any publication borrow/cursor across
     /// Pending inside its synchronous scope, never queue an unguarded write or
