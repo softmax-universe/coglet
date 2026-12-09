@@ -622,13 +622,24 @@ fn speech_is_coalesced_and_outcome_fenced_at_the_real_adapter_boundary() {
     assert!(run(&mut m, 3, &[wrong.clone()]).unwrap().is_empty());
     adapter.terminal(&first.capability, &args(first), &first.id, true);
     wrong.source = SPEECH.into();
-    let a = run(&mut m, 4, &[wrong]).unwrap();
-    let next = last(&a, "speech.speak_chunk");
-    assert_eq!(args(next)["text"], "Bridges are ready.");
-    adapter
-        .check(&next.capability, &next.coglet, &args(next), None, &[])
-        .unwrap();
-    assert_ne!(args(first)["stream"], args(next)["stream"]);
+    let rejection = event(
+        ID,
+        "runtime.action_rejected",
+        1,
+        json!({"id":first.id,"accepted":false,
+        "correlation_id":CORR,"error":{"code":"unavailable","message":"dispatch failed","retryable":false}}),
+    );
+    for terminal in [wrong, rejection] {
+        let mut branch = m.clone();
+        let w = inbox(&mut branch, &[terminal]);
+        let a = run(&mut branch, 4, &[w]).unwrap();
+        let next = last(&a, "speech.speak_chunk");
+        assert_eq!(args(next)["text"], "Bridges are ready.");
+        adapter
+            .check(&next.capability, &next.coglet, &args(next), None, &[])
+            .unwrap();
+        assert_ne!(args(first)["stream"], args(next)["stream"]);
+    }
 }
 
 #[test]

@@ -191,7 +191,13 @@ fn say_from_router<H: Host>(
             }
             if matches!(
                 row["event"]["kind"].as_str(),
-                Some("face.focus" | "intent.report" | "feature.update")
+                Some(
+                    "face.focus"
+                        | "intent.report"
+                        | "feature.update"
+                        | "action.outcome"
+                        | "runtime.action_rejected"
+                )
             ) {
                 if let Ok(event) = serde_json::from_value::<Event>(row["event"].clone()) {
                     work_events.push(event);

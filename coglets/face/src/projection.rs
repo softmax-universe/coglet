@@ -234,15 +234,21 @@ pub(crate) fn route<H: Host>(
     // Native stop/duck is independent of mission custody. Retain the input fence
     // until its matching final, and discard all unheard pending speech on barge.
     let mut interrupted = false;
-    for e in events.iter().filter(|e| e.source == c.speech_source) {
-        if e.kind == "action.outcome"
-            && s.active_speech.as_deref() == e.payload.get("id").and_then(|v| v.as_text())
+    for e in events {
+        let terminal = (e.kind == "action.outcome"
+            && (e.source == c.speech_source || e.source == own)
             && matches!(
                 e.payload.get("status").and_then(|v| v.as_text()),
                 Some("succeeded" | "failed" | "cancelled" | "expired")
-            )
-        {
+            ))
+            || (e.kind == "runtime.action_rejected"
+                && e.source == own
+                && e.payload.get("accepted") == Some(&ciborium::Value::Bool(false)));
+        if terminal && s.active_speech.as_deref() == e.payload.get("id").and_then(|v| v.as_text()) {
             s.active_speech = None;
+        }
+        if e.source != c.speech_source {
+            continue;
         }
         if !matches!(
             e.kind.as_str(),
