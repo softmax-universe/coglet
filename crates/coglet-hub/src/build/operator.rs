@@ -32,6 +32,8 @@ mod factory;
 pub use factory::{
     FactoryCompletionIssuer, FactoryDeployment, LocalFactoryGuest, PendingFactoryEvaluation,
 };
+#[cfg(feature = "factory-source")]
+pub use factory::{FactorySourceDispatcher, FactorySourcePin};
 mod restore;
 pub use restore::{RetainedRestoreAuthority, RetainedRestorePin};
 mod state_preservation;

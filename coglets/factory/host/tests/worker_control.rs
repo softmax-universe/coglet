@@ -19,6 +19,46 @@ fn job() -> WorkerJob {
     WorkerJob::from_admitted(json!({"ticket":"11".repeat(16),"revision":1,"target":format!("coglet:{}", "22".repeat(32)),"base":"33".repeat(32),
         "source":{"repo":"public:synthetic","revision":"44".repeat(32)},"goal":"fix a synthetic source bug","acceptance":["named regression passes"],"edit_paths":["src","manifest.json"],"admitted_unix_ms":100,"deadline_unix_ms":100_000,"spend_microunits":1_000_000,"currency":"USD"})).unwrap()
 }
+#[test]
+fn aurora_admission_guards_compose_and_fence_each_io_and_reply() {
+    use std::sync::atomic::AtomicUsize;
+    let s = Server::new();
+    let j = job();
+    let deny = s
+        .worker()
+        .with_admission_guard(Arc::new(|| Err(AdapterError::Conflict("revoked".into()))));
+    let composed = deny.with_admission_guard(Arc::new(|| Ok(())));
+    assert!(composed.submit(&j, || 100).is_err());
+    assert_eq!(s.state.lock().unwrap().requests.len(), 0);
+    let calls = Arc::new(AtomicUsize::new(0));
+    let counted = calls.clone();
+    let worker = s.worker().with_admission_guard(Arc::new(move || {
+        if counted.fetch_add(1, Ordering::SeqCst) == 0 {
+            Ok(())
+        } else {
+            Err(AdapterError::Conflict("revoked before create".into()))
+        }
+    }));
+    assert!(worker.submit(&j, || 100).is_err());
+    assert_eq!(s.state.lock().unwrap().requests.len(), 1);
+    assert!(s.state.lock().unwrap().card.is_none());
+    s.worker().submit(&j, || 100).unwrap();
+    s.finish(&j);
+    let calls = Arc::new(AtomicUsize::new(0));
+    let counted = calls.clone();
+    let worker = s.worker().with_admission_guard(Arc::new(move || {
+        if counted.fetch_add(1, Ordering::SeqCst) == 0 {
+            Ok(())
+        } else {
+            Err(AdapterError::Conflict("revoked during reply".into()))
+        }
+    }));
+    assert!(
+        worker.poll(&j, || 200).is_err(),
+        "a genuine candidate cannot escape a failed post-reply fence"
+    );
+    assert_eq!(calls.load(Ordering::SeqCst), 2);
+}
 #[derive(Default)]
 struct State {
     card: Option<Value>,

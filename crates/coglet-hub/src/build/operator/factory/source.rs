@@ -1,0 +1,430 @@
+//! Trusted-local original-ticket admission and source-only worker dispatch.
+//! Protected configuration is authority; request JSON and worker output are not.
+//! No promotion, approval, native command execution or recoverable gate authority.
+use super::*;
+use coglet_factory_host::{AdapterError, AuroraWorker, SignedSourceJob, WorkerJob, WorkerStatus};
+use rusqlite::{OptionalExtension, params};
+use serde_json::json;
+use std::{
+    path::PathBuf,
+    time::{SystemTime, UNIX_EPOCH},
+};
+
+/// Provision out of band after original ticket/disclosure review, never decode
+/// this from a model, remote ticket, worker result or ordinary router request.
+/// This initial profile admits EXACT approved source jobs, not arbitrary goals.
+/// Gates/manage ceilings stay with the protected completion/Operator pins.
+pub struct FactorySourcePin {
+    pub uid: u32,
+    /// Exact provisioned CP origin/lane/source-profile destination identity.
+    pub worker_destination: String,
+    pub job: WorkerJob,
+    pub deployment: FactoryDeployment,
+    pub logical_expires_at: u64,
+    /// A dedicated immutable source snapshot, not a repository selected by input.
+    pub source_root: PathBuf,
+    /// SHA256 of JSON BTreeMap<relative path, lowercase hex bytes>. This separately
+    /// approves every disclosed byte, including read-only source outside edits.
+    pub disclosure_sha256: String,
+}
+
+/// One protected original request. An append-only Store reservation binds the
+/// complete pin, issuer, original clock mapping and signed source before I/O.
+/// A failed/expired/unknown run never releases or renews its finite reservation.
+pub struct FactorySourceDispatcher {
+    pin: FactorySourcePin,
+    key: SigningKey,
+    epoch: Arc<AuthorityEpoch>,
+    generation: u64,
+    binding: String,
+}
+
+impl FactorySourceDispatcher {
+    pub fn provision(
+        store: &mut Store,
+        pin: FactorySourcePin,
+        key: SigningKey,
+        epoch: Arc<AuthorityEpoch>,
+    ) -> Result<Self> {
+        if !epoch.same_store(store)
+            || pin.logical_expires_at == 0
+            || pin.logical_expires_at > i64::MAX as u64
+            || !pin.source_root.is_absolute()
+            || pin.deployment.source.is_empty()
+            || pin.deployment.code.is_empty()
+        {
+            return Err(Error::Denied);
+        }
+        super::super::super::checked("hub-hash", &json!(pin.disclosure_sha256))?;
+        let generation = epoch.current()?;
+        // An owner-controlled issuer/public-key rotation is a different pin, not
+        // permission to forget an earlier consumed ticket or source disclosure.
+        let binding = hash(&serde_json::to_vec(&json!({
+            "uid":pin.uid, "worker_destination":pin.worker_destination,
+            "job":pin.job.value(), "manifest":pin.deployment.manifest,
+            "code":pin.deployment.code, "source":pin.deployment.source,
+            "logical_expires_at":pin.logical_expires_at, "source_root":pin.source_root,
+            "disclosure":pin.disclosure_sha256,"issuer":hex::encode(key.verifying_key().as_bytes()),
+            "epoch":epoch.id,"generation":generation
+        }))?);
+        store.db.execute_batch("CREATE TABLE IF NOT EXISTS factory_source_fences_v1(
+            owner TEXT NOT NULL,ticket TEXT NOT NULL,PRIMARY KEY(owner,ticket));
+            CREATE TRIGGER IF NOT EXISTS factory_source_fences_no_update BEFORE UPDATE ON factory_source_fences_v1
+            BEGIN SELECT RAISE(ABORT,'retained Factory source fence'); END;
+            CREATE TRIGGER IF NOT EXISTS factory_source_fences_no_delete BEFORE DELETE ON factory_source_fences_v1
+            BEGIN SELECT RAISE(ABORT,'retained Factory source fence'); END;
+            CREATE TABLE IF NOT EXISTS factory_source_admissions_v1(
+            owner TEXT NOT NULL,ticket TEXT NOT NULL,binding TEXT NOT NULL,
+            record TEXT NOT NULL,PRIMARY KEY(owner,ticket));
+            CREATE TRIGGER IF NOT EXISTS factory_source_admissions_no_update BEFORE UPDATE ON factory_source_admissions_v1
+            BEGIN SELECT RAISE(ABORT,'retained Factory source admission'); END;
+            CREATE TRIGGER IF NOT EXISTS factory_source_admissions_no_delete BEFORE DELETE ON factory_source_admissions_v1
+            BEGIN SELECT RAISE(ABORT,'retained Factory source admission'); END;
+            CREATE TRIGGER IF NOT EXISTS factory_source_admissions_no_replace BEFORE INSERT ON factory_source_admissions_v1
+            WHEN EXISTS(SELECT 1 FROM factory_source_admissions_v1 WHERE owner=NEW.owner AND ticket=NEW.ticket)
+            BEGIN SELECT RAISE(ABORT,'retained Factory source admission'); END;")?;
+        Ok(Self {
+            pin,
+            key,
+            epoch,
+            generation,
+            binding,
+        })
+    }
+
+    fn authenticate<E: coglet_engine::Engine>(
+        &self,
+        store: &Store,
+        peer: &tokio::net::UnixStream,
+        request: &Value,
+        guest: &LocalFactoryGuest<'_, E>,
+    ) -> Result<()> {
+        if !self.epoch.same_store(store)
+            || self.epoch.current()? != self.generation
+            || peer.peer_cred().map_err(|_| Error::Denied)?.uid() != self.pin.uid
+            || request != self.pin.job.value()
+            || guest.deployment.source != self.pin.deployment.source
+            || guest.deployment.manifest != self.pin.deployment.manifest
+            || guest.deployment.code != self.pin.deployment.code
+        {
+            return Err(Error::Denied);
+        }
+        let now = guest
+            .runtime
+            .verify_database_application(
+                guest.db,
+                &self.pin.deployment.manifest,
+                &self.pin.deployment.code,
+            )
+            .map_err(|_| Error::Denied)?;
+        guest
+            .db
+            .check_factory_ticket_source(&self.pin.deployment.source)
+            .map_err(|_| Error::Denied)?;
+        guest.db.dispatch_fence().map_err(|_| Error::Denied)?;
+        if now >= self.pin.logical_expires_at {
+            return Err(Error::Denied);
+        }
+        Ok(())
+    }
+
+    /// Native authenticated entry. Runs the actual Factory guest before ANY
+    /// remote request; lost replies/reopen reuse the original admission and guest
+    /// receipts. Call on the serialized blocking runtime/DB owner. The supplied
+    /// worker must have the matching installed protected source profile, not a
+    /// generic coding-agent profile. This method never enables that deployment.
+    pub fn run<E: coglet_engine::Engine>(
+        &self,
+        store: &mut Store,
+        peer: &tokio::net::UnixStream,
+        request: &Value,
+        guest: &mut LocalFactoryGuest<'_, E>,
+        worker: &AuroraWorker,
+    ) -> Result<WorkerStatus> {
+        if worker.destination_identity() != self.pin.worker_destination {
+            return Err(Error::Denied);
+        }
+        self.authenticate(store, peer, request, guest)?;
+        let record = self.admission(store)?;
+        self.current(&record)?;
+        let job = SignedSourceJob::verify(
+            self.pin.job.clone(),
+            record["envelope"].clone(),
+            &self.key.verifying_key().to_bytes(),
+        )
+        .map_err(adapter)?;
+        let ticket = self.pin.job.value()["ticket"]
+            .as_str()
+            .ok_or(Error::Invalid)?;
+        let original = json!({"target":request["target"],"base":request["base"],
+            "goal":request["goal"],"expires_at":self.pin.logical_expires_at});
+        let queued = guest.command(ticket, &json!({"op":"submit","request":original}))?;
+        self.check_record(&queued, &original)?;
+        // Stable mutation identity reconciles a crash between admission, guest
+        // commit, remote create and returned candidate. Never manufacture done.
+        if !matches!(queued["state"].as_str(), Some("queued" | "building")) {
+            return Err(Error::Denied);
+        }
+        let building = guest.command(ticket, &json!({"op":"building"}))?;
+        self.check_record(&building, &original)?;
+        if building["state"] != "building" {
+            return Err(Error::Denied);
+        }
+        let latest = guest.command(ticket, &json!({"op":"result"}))?;
+        self.check_record(&latest, &original)?;
+        if latest["state"] != "building" {
+            return Err(Error::Denied);
+        }
+        self.authenticate(store, peer, request, guest)?;
+        // Final pre-I/O and post-reply checks share the retained boot/epoch/cut.
+        // Additional existing worker guards are composed, not discarded.
+        let epoch = self.epoch.clone();
+        let generation = self.generation;
+        let owner = self.pin.deployment.source.clone();
+        let original_ticket = ticket.to_owned();
+        let record_for_guard = record.clone();
+        let cut = request["deadline_unix_ms"].as_u64().ok_or(Error::Invalid)?;
+        let guarded = worker.with_admission_guard(Arc::new(move || {
+            observe(
+                &record_for_guard,
+                &epoch,
+                generation,
+                &owner,
+                &original_ticket,
+                cut,
+            )
+            .map_err(|_| AdapterError::Conflict("source authority unavailable".into()))?;
+            Ok(())
+        }));
+        let clock = || self.current(&record).unwrap_or(u64::MAX);
+        guarded.submit_source(&job, clock).map_err(adapter)?;
+        let status = guarded.poll_source(&job, clock).map_err(adapter)?;
+        self.authenticate(store, peer, request, guest)?;
+        self.current(&record)?;
+        Ok(status)
+    }
+
+    fn check_record(&self, record: &Value, original: &Value) -> Result<()> {
+        if record["owner"] != self.pin.deployment.source
+            || record["request"] != *original
+            || !record["failure"].is_null()
+            || !record["completion"].is_null()
+        {
+            return Err(Error::Denied);
+        }
+        Ok(())
+    }
+    fn current(&self, record: &Value) -> Result<u64> {
+        if self.epoch.current()? != self.generation {
+            return Err(Error::Denied);
+        }
+        let now = observe(
+            record,
+            &self.epoch,
+            self.generation,
+            &self.pin.deployment.source,
+            self.pin.job.value()["ticket"]
+                .as_str()
+                .ok_or(Error::Invalid)?,
+            self.pin.job.value()["deadline_unix_ms"]
+                .as_u64()
+                .ok_or(Error::Invalid)?,
+        )?;
+        let job = self.pin.job.value();
+        if now < job["admitted_unix_ms"].as_u64().ok_or(Error::Invalid)?
+            || now >= job["deadline_unix_ms"].as_u64().ok_or(Error::Invalid)?
+        {
+            return Err(Error::Denied);
+        }
+        Ok(now)
+    }
+    fn admission(&self, store: &mut Store) -> Result<Value> {
+        let ticket = self.pin.job.value()["ticket"]
+            .as_str()
+            .ok_or(Error::Invalid)?;
+        // Read first: a source snapshot may have been retired after admission.
+        // Recovery uses retained bytes, never captures a newer tree or re-signs.
+        if let Some(record) = self.retained(store, ticket)? {
+            return Ok(record);
+        }
+        let (boot, micros) =
+            coglet_runtime::supervisor_clock_sample().map_err(|_| Error::Denied)?;
+        let unix_ms = wall_ms()?;
+        let mut record = json!({"boot":boot,"continuous_ms":micros/1000,"unix_ms":unix_ms});
+        self.current(&record)?;
+        let source = super::super::super::source::read(&self.pin.source_root)?;
+        let source: BTreeMap<String, String> = source
+            .into_iter()
+            .map(|(p, b)| (p, hex::encode(b)))
+            .collect();
+        if hash(&serde_json::to_vec(&source)?) != self.pin.disclosure_sha256 {
+            return Err(Error::Denied);
+        }
+        let files: BTreeMap<String, String> = source
+            .into_iter()
+            .map(|(p, b)| (format!("/code/{p}"), b))
+            .collect();
+        let grant = json!({"version":1,"job":self.pin.job.value(),"source_files":files});
+        let mut bytes = b"hermes-factory-source-v1\0".to_vec();
+        canonical(&grant, &mut bytes)?;
+        self.current(&record)?;
+        let envelope =
+            json!({"grant":grant,"signature":hex::encode(self.key.sign(&bytes).to_bytes())});
+        SignedSourceJob::verify(
+            self.pin.job.clone(),
+            envelope.clone(),
+            &self.key.verifying_key().to_bytes(),
+        )
+        .map_err(adapter)?;
+        record["envelope"] = envelope;
+        record["outstanding_microunits"] = self.pin.job.value()["spend_microunits"].clone();
+        record["settled_microunits"] = json!(0);
+        // No Store writer is held over guest execution, source capture or HTTP.
+        self.current(&record)?;
+        let tx = store
+            .db
+            .transaction_with_behavior(TransactionBehavior::Immediate)?;
+        let saved: Option<(String,String)> = tx.query_row(
+            "SELECT binding,record FROM factory_source_admissions_v1 WHERE owner=?1 AND ticket=?2",
+            params![self.pin.deployment.source,ticket], |r| Ok((r.get(0)?,r.get(1)?))).optional()?;
+        if let Some((binding, saved)) = saved {
+            if binding != self.binding {
+                return Err(Error::Denied);
+            }
+            return Ok(serde_json::from_str(&saved)?);
+        }
+        tx.execute(
+            "INSERT INTO factory_source_admissions_v1 VALUES(?1,?2,?3,?4)",
+            params![
+                self.pin.deployment.source,
+                ticket,
+                self.binding,
+                serde_json::to_string(&record)?
+            ],
+        )?;
+        crate::audit(
+            &tx,
+            json!({"method":"local.factory.source.admit","ticket":ticket,
+            "binding":self.binding,"request_sha256":self.pin.job.digest()}),
+        )?;
+        tx.commit()?;
+        Ok(record)
+    }
+    fn retained(&self, store: &Store, ticket: &str) -> Result<Option<Value>> {
+        let saved: Option<(String,String)> = store.db.query_row(
+            "SELECT binding,record FROM factory_source_admissions_v1 WHERE owner=?1 AND ticket=?2",
+            params![self.pin.deployment.source,ticket], |r| Ok((r.get(0)?,r.get(1)?))).optional()?;
+        saved
+            .map(|(binding, saved)| {
+                if binding != self.binding || saved.len() > 450_000 {
+                    return Err(Error::Denied);
+                }
+                Ok(serde_json::from_str(&saved)?)
+            })
+            .transpose()
+    }
+}
+#[cfg(test)]
+#[path = "source_clock_tests.rs"]
+mod tests;
+
+fn adapter(error: AdapterError) -> Error {
+    match error {
+        AdapterError::Uncertain => Error::Unavailable,
+        _ => Error::Denied,
+    }
+}
+fn wall_ms() -> Result<u64> {
+    u64::try_from(
+        SystemTime::now()
+            .duration_since(UNIX_EPOCH)
+            .map_err(|_| Error::Denied)?
+            .as_millis(),
+    )
+    .map_err(|_| Error::Denied)
+}
+fn observe(
+    record: &Value,
+    epoch: &AuthorityEpoch,
+    generation: u64,
+    owner: &str,
+    ticket: &str,
+    cut: u64,
+) -> Result<u64> {
+    if epoch.current()? != generation {
+        return Err(Error::Denied);
+    }
+    let db = rusqlite::Connection::open_with_flags(
+        &epoch.path,
+        rusqlite::OpenFlags::SQLITE_OPEN_READ_WRITE,
+    )?;
+    let fenced: bool = db.query_row(
+        "SELECT EXISTS(SELECT 1 FROM main.factory_source_fences_v1 WHERE owner=?1 AND ticket=?2)",
+        params![owner, ticket],
+        |r| r.get(0),
+    )?;
+    if fenced {
+        return Err(Error::Denied);
+    }
+    match mapped_now(record) {
+        Ok(now) if now < cut => Ok(now),
+        _ => {
+            // No wall-clock correction, process reopen or new issuer restores an
+            // observed exhausted/uncertain original clock. No Store writer is
+            // held by callers of this observation.
+            db.execute(
+                "INSERT OR IGNORE INTO main.factory_source_fences_v1 VALUES(?1,?2)",
+                params![owner, ticket],
+            )?;
+            Err(Error::Denied)
+        }
+    }
+}
+fn mapped_now(record: &Value) -> Result<u64> {
+    let (boot, micros) = coglet_runtime::supervisor_clock_sample().map_err(|_| Error::Denied)?;
+    if record["boot"] != boot {
+        return Err(Error::Denied);
+    }
+    let before = record["continuous_ms"].as_u64().ok_or(Error::Denied)?;
+    let elapsed = (micros / 1000).checked_sub(before).ok_or(Error::Denied)?;
+    let mapped = record["unix_ms"]
+        .as_u64()
+        .ok_or(Error::Denied)?
+        .checked_add(elapsed)
+        .ok_or(Error::Denied)?;
+    // Neither backwards wall adjustment nor reopen extends the original cut.
+    Ok(mapped.max(wall_ms()?))
+}
+fn canonical(value: &Value, out: &mut Vec<u8>) -> Result<()> {
+    match value {
+        Value::Object(map) => {
+            out.push(b'{');
+            for (i, (k, v)) in map
+                .iter()
+                .collect::<BTreeMap<_, _>>()
+                .into_iter()
+                .enumerate()
+            {
+                if i > 0 {
+                    out.push(b',');
+                }
+                serde_json::to_writer(&mut *out, k)?;
+                out.push(b':');
+                canonical(v, out)?;
+            }
+            out.push(b'}');
+        }
+        Value::Array(array) => {
+            out.push(b'[');
+            for (i, v) in array.iter().enumerate() {
+                if i > 0 {
+                    out.push(b',');
+                }
+                canonical(v, out)?;
+            }
+            out.push(b']');
+        }
+        _ => serde_json::to_writer(out, value)?,
+    }
+    Ok(())
+}

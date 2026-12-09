@@ -5,6 +5,10 @@ mod issuer;
 pub use issuer::{FactoryCompletionIssuer, FactoryDeployment};
 mod dispatch;
 pub use dispatch::LocalFactoryGuest;
+#[cfg(feature = "factory-source")]
+mod source;
+#[cfg(feature = "factory-source")]
+pub use source::{FactorySourceDispatcher, FactorySourcePin};
 
 /// One burned attempt awaiting exact Factory completion, not a ticket label.
 /// No Clone/Deserialize/promotion/installed/signing API; refusal leaves the sole-Store burn.

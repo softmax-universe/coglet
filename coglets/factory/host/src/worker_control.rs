@@ -137,14 +137,20 @@ pub enum WorkerStatus {
 
 /// Explicit native configuration. Credentials and deployment routing never
 /// enter the guest's ticket or returned patch. No model/provider/board pins.
+#[derive(Clone)]
 pub struct AuroraWorker {
     base: String,
     bearer: String,
     lane: String,
     assignee: String,
     client: Client,
+    admission: Option<std::sync::Arc<dyn Fn() -> Result<(), AdapterError> + Send + Sync>>,
 }
 impl AuroraWorker {
+    /// Stable global card namespace/routing; credentials may rotate.
+    pub fn destination_identity(&self) -> String {
+        digest(&serde_json::to_vec(&[&self.base, &self.lane, &self.assignee]).expect("strings"))
+    }
     pub fn authenticated(
         base: &str,
         bearer: &str,
@@ -182,7 +188,24 @@ impl AuroraWorker {
             lane: lane.into(),
             assignee: assignee.into(),
             client: crate::http::http_client()?,
+            admission: None,
         })
+    }
+    /// Embedding-owned final-I/O fence. Additional guards compose, never replace
+    /// a previous authority check. A callback is not itself ticket admission.
+    pub fn with_admission_guard(
+        &self,
+        guard: std::sync::Arc<dyn Fn() -> Result<(), AdapterError> + Send + Sync>,
+    ) -> Self {
+        let mut worker = self.clone();
+        let previous = worker.admission.take();
+        worker.admission = Some(std::sync::Arc::new(move || {
+            if let Some(previous) = &previous {
+                previous()?;
+            }
+            guard()
+        }));
+        worker
     }
     fn call(
         &self,
@@ -190,6 +213,9 @@ impl AuroraWorker {
         suffix: &str,
         body: Option<&Value>,
     ) -> Result<Option<Value>, AdapterError> {
+        if let Some(admission) = &self.admission {
+            admission()?;
+        }
         let is_read = method == Method::GET;
         let mut request = self
             .client
@@ -212,6 +238,9 @@ impl AuroraWorker {
             .map_err(|_| AdapterError::Uncertain)?;
         if bytes.len() > MAX_BYTES {
             return Err(AdapterError::Uncertain);
+        }
+        if let Some(admission) = &self.admission {
+            admission()?;
         }
         serde_json::from_slice(&bytes)
             .map(Some)

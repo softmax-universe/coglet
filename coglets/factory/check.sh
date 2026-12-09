@@ -16,3 +16,6 @@ CARGO_TARGET_DIR=target cargo clippy --workspace --manifest-path coglets/factory
 CARGO_TARGET_DIR=target/factory RUSTFLAGS='-C link-arg=--max-memory=16777216' cargo build --manifest-path coglets/factory/Cargo.toml --locked --target wasm32-wasip1 --release "${jobs_args[@]}"
 uv run --with wasmtime --with cbor2 python3 coglets/factory/tests/test_wasm.py -v
 python3 crates/coglet-runtime/tools/check-database.py
+cargo test --locked "${jobs_args[@]}" -p coglet-hub --features factory-source --test factory_source -- --test-threads=1
+cargo test --locked "${jobs_args[@]}" -p coglet-hub --features factory-source --lib source_clock_fence
+cargo clippy --locked "${jobs_args[@]}" -p coglet-hub --features factory-source --lib -- -D warnings
