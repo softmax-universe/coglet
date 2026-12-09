@@ -410,10 +410,9 @@ impl Router {
         {
             return self.slow(ctx, s, e, "body_busy");
         }
-        if s.mode == Mode::Pausing && s.pause_id.is_some() {
+        if s.mode == Mode::Pausing && (s.pause_id.is_some() || s.queued.is_none()) {
             if s.queued.is_none() {
-                // The existing pause is draining a cancelled mission. Do not
-                // replace its acknowledgement with a reflex completion.
+                // Cancellation custody survives fence refusal, until a real ack.
                 return self.slow(ctx, s, e, "body_busy");
             }
             // Still one pause handshake; replace only with a higher-priority reflex.

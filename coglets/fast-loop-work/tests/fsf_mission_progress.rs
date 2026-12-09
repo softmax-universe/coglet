@@ -253,7 +253,7 @@ fn dodge(r: &mut Rig, router: &routing::Router) -> Vec<Value> {
 #[test]
 fn real_fast_loop_cancellation_drains_before_replacement_acquisition() {
     let mut r = Rig::new();
-    let router = router();
+    let router = reflex_router(true);
     let step = start(&mut r, &router);
     let work = fast(&mut r, &router, SLOW, "slow.step", step);
     assert!(cap(&work, "body.place"));
@@ -266,6 +266,8 @@ fn real_fast_loop_cancellation_drains_before_replacement_acquisition() {
     assert_eq!(failed["args"]["kind"], "cancellation_failed");
     assert!(!cap(&r.control(failed["args"].clone()), "slow.cancel"));
     assert_eq!(r.state().active.unwrap().status, "needs_help");
+    let blocked = dodge(&mut r, &router);
+    assert!(blocked.iter().all(|a| a["capability"] == "slow.route"));
     assert!(!cap(&r.intent("query", "b", json!([])), "slow.cancel"));
     let retry = r.intent("extend", "b", json!([]));
     let retry = action(&retry, "slow.cancel");

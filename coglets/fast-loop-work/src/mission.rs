@@ -380,8 +380,7 @@ fn control<H: Host>(ctx: &mut Context<'_, H>, c: &Config, s: &mut State, p: &Val
             t.state = TaskState::Done;
             m.dispatched_lease = None;
             m.step = step;
-            // Fast already committed this receipt. Missing/unusable counters
-            // require reconciliation, not rollback of only the Slow cursor.
+            // Fast committed: unusable counters require help, never asymmetric cursor rollback.
             if let Some(done) = p["evidence"][&m.evidence]
                 .as_u64()
                 .and_then(|n| m.progress.done.checked_add(n))

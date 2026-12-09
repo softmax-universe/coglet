@@ -27,7 +27,6 @@ fn source(body: &str) -> String {
       (func (export "handle") (param i32 i32 i64 i64 i64) (result i32) {body}))"#
     )
 }
-// Record real WAMR episodes from authorized schema fixture inputs.
 fn episode(code: &[u8]) -> (Episode, Value) {
     let cases: Vec<Value> = serde_json::from_str(include_str!(
         "../../../conformance/abi/executable-archive.json"

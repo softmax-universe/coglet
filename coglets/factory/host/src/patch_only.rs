@@ -1,5 +1,4 @@
-//! Trusted-local, source-authenticated engineering tickets -> unsigned tested Candidates.
-//! Protected source/build/corpus pins; no live body, manage, signer, Store or provider authority.
+//! Authenticated engineering tickets -> unsigned Candidates; protected build/corpus, no live body/manage/signer/provider authority.
 use coglet_gate::{Attestation, Gate, GateVerdict, prediction::TryPrediction, rehearsal::Episode};
 pub use coglet_hub::build::{BuildRequest, Profile, Target};
 use coglet_hub::build::{Builder, Candidate as Build};
