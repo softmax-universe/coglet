@@ -68,3 +68,163 @@ async fn calibrated_native_memory_post_guest_expiry_preserves_original() {
     }
     p.close().await;
 }
+
+struct AskGate;
+impl RuntimeEntryAuthority for AskGate {
+    fn work_llm_enabled(&self) -> bool {
+        true
+    }
+    fn with_current(&self, _: &str, _: &mut RuntimeEntryApply<'_>) -> crate::Result<()> {
+        Err("Work only".into())
+    }
+    fn with_work_current(
+        &self,
+        _: &str,
+        _: &Value,
+        _: u64,
+        apply: &mut RuntimeEntryApply<'_>,
+    ) -> crate::Result<()> {
+        apply(&|| Ok(()))
+    }
+}
+#[tokio::test]
+#[ignore = "requires compiled Work guest at COGLET_WORK_JOIN_WASM"]
+async fn calibrated_native_ask_exact_reply_continuation_and_timer_retirement() {
+    let mut p = Pair::with_native_code(
+        378_159_776_647,
+        105_118_250_710,
+        None,
+        Some(work_fixture::guest()),
+    )
+    .await;
+    p.f.action["args"]["kind"] = json!("ask");
+    p.f.setup["guest_script"]["calls"][0]["argument"] = p.f.action.clone();
+    p.enroll().await;
+    p.f.emit();
+    drop(router(&p));
+    let target = p.f.action["args"]["executor"].as_str().unwrap();
+    let session = crate::surface::work_native_test_session(&source(), target, 105_118_250_710);
+    let evidence = p.calibrate("a").await.unwrap();
+    let assignment = event(&p, 1);
+    {
+        let mut runtime = p.runtime.lock().unwrap();
+        runtime.bind_entry_authority(Arc::new(AskGate)).unwrap();
+        runtime
+            .admit_calibrated_work(&session, &p.session, &assignment, evidence.clone(), &|| {
+                Ok(())
+            })
+            .unwrap();
+        runtime
+            .enable_native(work_fixture::schedule(&p.setup))
+            .unwrap();
+    }
+    RuntimeService::run_native(&p.runtime, &session, 105_118_250_710).unwrap();
+    let id = evidence.request();
+    let llm = p.runtime.lock().unwrap().calibrated_work_llm(id).unwrap();
+    assert_eq!(llm["input"], json!({"prompt":"synthetic cobalt key"}));
+    let reply =
+        json!({"request_id":llm["id"],"status":"succeeded","output":{"text":"loopback answer"}});
+    {
+        let mut rt = p.runtime.lock().unwrap();
+        assert_eq!(rt.active_work_request.as_deref(), Some(id));
+        let before = serde_json::to_value(&rt.state).unwrap();
+        let mut wrong = reply.clone();
+        wrong["request_id"] = json!("f".repeat(32));
+        assert!(
+            rt.stage_calibrated_work_reply(id, &format!("hub:{}", "e".repeat(64)), &wrong, &|| Ok(
+                ()
+            ))
+            .is_err()
+        );
+        assert!(
+            rt.stage_calibrated_work_reply(id, &format!("hub:{}", "f".repeat(64)), &reply, &|| Ok(
+                ()
+            ))
+            .is_err()
+        );
+        assert!(
+            rt.stage_calibrated_work_reply(
+                id,
+                &format!("hub:{}", "e".repeat(64)),
+                &reply,
+                &|| Err("revoked".into())
+            )
+            .is_err()
+        );
+        assert_eq!(serde_json::to_value(&rt.state).unwrap(), before);
+        for text in [String::new(), "x".repeat(4097)] {
+            let mut oversized = reply.clone();
+            oversized["output"]["text"] = json!(text);
+            assert!(
+                rt.stage_calibrated_work_reply(
+                    id,
+                    &format!("hub:{}", "e".repeat(64)),
+                    &oversized,
+                    &|| Ok(())
+                )
+                .is_err()
+            );
+            assert_eq!(serde_json::to_value(&rt.state).unwrap(), before);
+        }
+        assert!(
+            RuntimeService::refuse_work_llm_inbox(
+                &rt.state,
+                &json!({"kind":"llm.reply","payload":reply})
+            )
+            .is_err()
+        );
+        rt.stage_calibrated_work_reply(id, &format!("hub:{}", "e".repeat(64)), &reply, &|| Ok(()))
+            .unwrap();
+        assert!(
+            rt.stage_calibrated_work_reply(id, &format!("hub:{}", "e".repeat(64)), &reply, &|| Ok(
+                ()
+            ))
+            .is_err()
+        );
+        let next = rt.state.staged_boundary.as_ref().unwrap();
+        assert!(next.runtime.pending_llm.is_empty());
+        let rows =
+            crate::boundary::inbox_with_profile(&next.runtime.files, rt.state.contract_profile)
+                .unwrap();
+        assert_eq!(
+            rows.last().unwrap()["sender"],
+            format!("hub:{}", "e".repeat(64))
+        );
+        assert_eq!(rows.last().unwrap()["event"]["payload"], reply);
+        let wake = rt.state.router.events().next().unwrap().clone();
+        let mut inputs = json!({"events":[wake],"logical_time":105_118_250_710u64,"grants":["intent.complete","llm.complete"]});
+        rt.check_calibrated_work_inputs(&inputs).unwrap();
+        inputs["events"][0]["payload"]["index"] = json!(99);
+        assert!(rt.check_calibrated_work_inputs(&inputs).is_err());
+        inputs["events"] = json!([assignment]);
+        assert!(rt.check_calibrated_work_inputs(&inputs).is_err());
+    }
+    RuntimeService::run_native(&p.runtime, &session, 105_118_250_710).unwrap();
+    {
+        let rt = p.runtime.lock().unwrap();
+        assert!(rt.active_work_request.is_none());
+        assert!(rt.state.runtime.pending_llm.is_empty());
+        assert!(rt.state.runtime.pending_timers.is_empty());
+        assert_eq!(
+            rt.calibrated_work_completion(id).unwrap()["args"]["summary"],
+            "loopback answer"
+        );
+        assert!(rt.state.runtime.ledger["timers"].contains(id));
+    }
+    for task in p.tasks.drain(..) {
+        task.abort();
+        let _ = task.await;
+    }
+    p.source = RuntimeClockSource::bind(p.f.service.clone()).unwrap();
+    p.runtime = p.f.service.clone();
+    let reopened = RuntimeService::open_with_catalog(
+        &p.f.dir.path().join("executor"),
+        &p.setup,
+        128,
+        p.f.catalog.clone(),
+    )
+    .unwrap();
+    assert!(reopened.check_calibrated_work(id).is_err());
+    assert!(reopened.state.runtime.pending_timers.is_empty());
+    p.close().await;
+}

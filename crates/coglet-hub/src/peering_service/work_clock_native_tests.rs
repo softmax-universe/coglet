@@ -156,8 +156,33 @@ async fn installed_executor_worker_compiled_work_both_clock_signs() {
 async fn installed_executor_ask_refuses_before_attempt() {
     qualify_service(false, true).await;
 }
+#[cfg(feature = "work-execution-qualification")]
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+#[ignore = "requires compiled Work guest at COGLET_WORK_JOIN_WASM"]
+async fn calibrated_ask_loopback_all_provider_phases_and_uncertain_no_resend() {
+    qualify_service_kind(true, false, true).await;
+}
 async fn qualify_service(work: bool, installed: bool) {
-    let cases = if installed {
+    qualify_service_kind(work, installed, false).await;
+}
+async fn qualify_service_kind(work: bool, installed: bool, ask: bool) {
+    let cases = if ask {
+        vec![
+            (378_159_776_647, 105_118_250_710, "ask-ok"),
+            (105_118_250_710, 378_159_776_647, "ask-ok"),
+            (378_159_776_647, 105_118_250_710, "Connect"),
+            (378_159_776_647, 105_118_250_710, "Connected"),
+            (378_159_776_647, 105_118_250_710, "Write"),
+            (378_159_776_647, 105_118_250_710, "Read"),
+            (378_159_776_647, 105_118_250_710, "Retain"),
+            (378_159_776_647, 105_118_250_710, "uncertain"),
+            (378_159_776_647, 105_118_250_710, "expired-Connect"),
+            (378_159_776_647, 105_118_250_710, "expired-Connected"),
+            (378_159_776_647, 105_118_250_710, "expired-Write"),
+            (378_159_776_647, 105_118_250_710, "expired-Read"),
+            (378_159_776_647, 105_118_250_710, "expired-Retain"),
+        ]
+    } else if installed {
         vec![
             (378_159_776_647, 105_118_250_710, "worker"),
             (105_118_250_710, 378_159_776_647, "worker"),
@@ -184,7 +209,7 @@ async fn qualify_service(work: bool, installed: bool) {
                 5_000_000
             },
             true,
-            if work { "remember" } else { "ask" },
+            if work && !ask { "remember" } else { "ask" },
         );
         let request = f.action["action"]["args"]["request"].as_str().unwrap();
         let routed: String = f
@@ -382,7 +407,9 @@ async fn qualify_service(work: bool, installed: bool) {
             .unwrap()
             .supervised_clock_observation()
             .unwrap();
-        if !matches!(mode, "valid" | "delivery") {
+        if ask {
+            admission::execute_ask(receiver, &executor, &session, observed.unwrap(), mode).await;
+        } else if !matches!(mode, "valid" | "delivery") {
             assert!(observed.is_err(), "{mode}");
         } else {
             let proof = observed.unwrap();
@@ -452,7 +479,7 @@ async fn qualify_service(work: bool, installed: bool) {
             );
         }
         assert_eq!(std::fs::read(&original.path).unwrap(), before_wal);
-        if !matches!(mode, "valid" | "delivery") {
+        if !ask && !matches!(mode, "valid" | "delivery") {
             assert_eq!(std::fs::read(&executor.path).unwrap(), executor_wal);
         }
         if work && mode == "delivery" {

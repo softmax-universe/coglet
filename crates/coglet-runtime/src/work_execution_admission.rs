@@ -19,6 +19,21 @@ pub(super) struct WorkAdmission {
     execution: ExecutionDeadline,
     #[serde(default)]
     pub(super) fenced: bool,
+    #[serde(default)]
+    ask: Option<WorkAsk>,
+    #[serde(default)]
+    config: Option<String>,
+    #[serde(default)]
+    code: Option<String>,
+    #[serde(default)]
+    manifest: Option<Value>,
+}
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+struct WorkAsk {
+    request: Value,
+    timer: Value,
+    wake: Option<Value>,
 }
 impl WorkAdmission {
     fn matches_completion(&self, action: &Value) -> bool {
@@ -107,13 +122,64 @@ impl RuntimeService {
                 .ok_or_else(|| "invalid retained Work projection".into()),
         }
     }
-    pub(super) fn validate_work_admissions(state: &ServiceState) -> Result<()> {
+    pub(super) fn validate_work_admissions(
+        state: &ServiceState,
+        records: Option<&[Value]>,
+    ) -> Result<()> {
         if state.work_admissions.len() > MAX_REQUESTS {
             return Err("invalid Work admission capacity".into());
         }
         let projections = Self::work_projection(state)?;
         for (id, a) in &state.work_admissions {
             let body = &a.event["payload"];
+            if let Some(ask) = &a.ask {
+                let config: Value = serde_json::from_slice(
+                    &hex::decode(a.config.as_ref().ok_or("Work configuration missing")?)
+                        .map_err(|e| e.to_string())?,
+                )
+                .map_err(|e| e.to_string())?;
+                validate("llm-request", &ask.request)?;
+                if body["kind"] != "ask"
+                    || ask.timer != json!({"id":id,"at":a.execution.local_deadline})
+                    || ask.request["model"] != config["route"]
+                    || ask.request["input"] != json!({"prompt":body["text"]})
+                    || ask.request["correlation_id"] != a.event["correlation_id"]
+                    || records.is_some_and(|records| {
+                        !records.iter().any(|r| {
+                            r["events"] == json!([a.event])
+                                && r["llm_requests"] == json!([ask.request])
+                                && r["timers"] == json!([ask.timer])
+                        })
+                    })
+                {
+                    return Err("invalid retained Work ask binding".into());
+                }
+                if let Some(wake) = &ask.wake {
+                    let runtime = state
+                        .staged_boundary
+                        .as_ref()
+                        .map_or(&state.runtime, |s| &s.runtime);
+                    let rows = crate::boundary::inbox_with_profile(
+                        &runtime.files,
+                        state.contract_profile,
+                    )?;
+                    let row = wake["payload"]["index"]
+                        .as_u64()
+                        .and_then(|i| rows.get(i as usize))
+                        .ok_or("Work reply row missing")?;
+                    if wake["kind"] != "runtime.inbox"
+                        || wake["source"] != state.runtime.manifest["id"]
+                        || wake["correlation_id"] != a.event["correlation_id"]
+                        || wake["payload"]["id"] != row["id"]
+                        || row["sender"] != config["llm_sender"]
+                        || row["event"]["kind"] != "llm.reply"
+                        || row["event"]["correlation_id"] != ask.request["correlation_id"]
+                        || row["event"]["payload"]["request_id"] != ask.request["id"]
+                    {
+                        return Err("invalid retained Work reply binding".into());
+                    }
+                }
+            }
             let action = json!({"capability":"intent.request","coglet":a.origin,
                 "args":body,"correlation_id":a.event["correlation_id"]});
             let row = RequestClock {
@@ -239,6 +305,16 @@ impl RuntimeService {
             source_epoch: router.grant_epoch(),
             execution: evidence.deadline().clone(),
             fenced: false,
+            ask: None,
+            config: Some(cfg_hex.clone()),
+            code: self
+                .state
+                .runtime
+                .files
+                .files()
+                .get("/code/bin/step.wasm")
+                .map(|code| digest(code.as_bytes())),
+            manifest: Some(self.state.runtime.manifest.clone()),
         };
         let mut rows = Self::work_projection(&self.state)?;
         if rows.requests.contains_key(&id) {
@@ -273,7 +349,9 @@ impl RuntimeService {
             staged.changes.push(change);
             next.staged_boundary = Some(staged);
             next.work_admissions.insert(id.clone(), admission);
-            Self::validate_work_admissions(next)
+            // Existing asks were authenticated from durable records on open; this
+            // trusted live join creates only a new, not-yet-executed admission.
+            Self::validate_work_admissions(next, None)
         }, |service| {
             recheck()?;
             router_binding.check_transport()?;
@@ -314,7 +392,27 @@ impl RuntimeService {
             .ok_or("Work projection missing")?;
         live.router.check_transport()?;
         let e = &live.evidence;
-        if a.fenced
+        if a.config.as_ref().is_some_and(|cfg| {
+            self.state
+                .runtime
+                .files
+                .files()
+                .get("/code/fast-loop/work.json")
+                != Some(cfg)
+        }) || a.code.as_ref().is_some_and(|code| {
+            self.state
+                .runtime
+                .files
+                .files()
+                .get("/code/bin/step.wasm")
+                .map(|current| digest(current.as_bytes()))
+                .as_ref()
+                != Some(code)
+        }) || a
+            .manifest
+            .as_ref()
+            .is_some_and(|m| *m != self.state.runtime.manifest)
+            || a.fenced
             || live.router.surface != a.event["source"]
             || live.router.epoch != a.source_epoch
             || row.body != *e.request_body()
@@ -376,6 +474,118 @@ impl RuntimeService {
         }
         Ok(result.clone())
     }
+    #[cfg(feature = "device")]
+    pub fn calibrated_work_configuration(&self, request: &str) -> Result<Value> {
+        self.check_calibrated_work(request)?;
+        let raw = self.state.work_admissions[request]
+            .config
+            .as_ref()
+            .ok_or("Work configuration missing")?;
+        serde_json::from_slice(&hex::decode(raw).map_err(|e| e.to_string())?)
+            .map_err(|e| e.to_string())
+    }
+    /// Exact committed pending request; requires the original live receiver evidence.
+    #[cfg(feature = "device")]
+    pub fn calibrated_work_llm(&self, request: &str) -> Result<Value> {
+        self.check_calibrated_work(request)?;
+        let ask = self.state.work_admissions[request]
+            .ask
+            .as_ref()
+            .ok_or("Work ask missing")?;
+        if self.active_work_request.as_deref() != Some(request)
+            || ask.wake.is_some()
+            || self.state.runtime.unresolved_attempt.is_some()
+            || self
+                .state
+                .runtime
+                .pending_llm
+                .get(ask.request["id"].as_str().ok_or("LLM id")?)
+                != Some(&ask.request)
+        {
+            return Err("permission_denied: Work ask not pending".into());
+        }
+        Ok(ask.request.clone())
+    }
+    /// Trusted-local reply boundary under the sole current Store writer. The SQL
+    /// receipt must already be committed. No SQL commit follows this WAL write.
+    #[cfg(feature = "device")]
+    pub fn stage_calibrated_work_reply(
+        &mut self,
+        request: &str,
+        sender: &str,
+        reply: &Value,
+        recheck: &dyn Fn() -> Result<()>,
+    ) -> Result<()> {
+        self.require_deliverable()?;
+        let original = self.calibrated_work_llm(request)?;
+        let a = &self.state.work_admissions[request];
+        let cfg: Value = serde_json::from_slice(
+            &hex::decode(a.config.as_ref().ok_or("Work config missing")?)
+                .map_err(|e| e.to_string())?,
+        )
+        .map_err(|e| e.to_string())?;
+        validate("llm-reply", reply)?;
+        if reply["request_id"] != original["id"]
+            || cfg["llm_sender"] != sender
+            || (reply["status"] == "succeeded"
+                && reply["output"]["text"]
+                    .as_str()
+                    .is_none_or(|text| text.is_empty() || text.len() > 4096))
+        {
+            return Err("permission_denied: Work reply binding mismatch".into());
+        }
+        let now = self.check_calibrated_work(request)?;
+        let mut next = self.state.clone();
+        let event = json!({"source":sender,"kind":"llm.reply","seq":crate::boundary::inbox_with_profile(&next.staged_boundary.as_ref().map_or(&next.runtime,|s| &s.runtime).files,next.contract_profile)?.len(),"logical_time":now,
+            "correlation_id":original["correlation_id"],"payload":reply});
+        // hub.inbox is the canonical provider boundary, with router provenance.
+        Self::stage_inbox(&mut next, event, now, "hub.inbox", sender, &original["id"])?;
+        let wake = next
+            .router
+            .events()
+            .last()
+            .ok_or("missing Work reply wake")?
+            .clone();
+        next.work_admissions
+            .get_mut(request)
+            .unwrap()
+            .ask
+            .as_mut()
+            .unwrap()
+            .wake = Some(wake);
+        let encoded = serde_json::to_value(&next).map_err(|e| e.to_string())?;
+        recheck()?;
+        self.check_calibrated_work(request)?;
+        self.store.commit(&encoded, None)?;
+        self.state = next;
+        Ok(())
+    }
+    pub(super) fn retain_work_result(
+        &self,
+        next: &mut ServiceState,
+        record: &Value,
+    ) -> Result<bool> {
+        let Some(id) = &self.active_work_request else {
+            return Ok(false);
+        };
+        self.check_calibrated_work_result(record)?;
+        let requests = record["llm_requests"]
+            .as_array()
+            .ok_or("missing LLM output")?;
+        if let Some(request) = requests.first() {
+            next.work_admissions
+                .get_mut(id)
+                .ok_or("Work admission missing")?
+                .ask = Some(WorkAsk {
+                request: request.clone(),
+                timer: record["timers"][0].clone(),
+                wake: None,
+            });
+            Ok(true)
+        } else {
+            Ok(false)
+        }
+    }
     /// Only the explicitly selected live request, never historical rows, is current.
     pub(crate) fn current_work_entry(&self) -> Result<Option<(Value, u64)>> {
         let Some(id) = &self.active_work_request else {
@@ -391,6 +601,18 @@ impl RuntimeService {
             let a = admissions.get(id).ok_or("Work admission missing")?;
             Ok(Some((a.event.clone(), a.execution.local_deadline)))
         }
+    }
+    pub(super) fn refuse_work_llm_inbox(state: &ServiceState, event: &Value) -> Result<()> {
+        if event["kind"] == "llm.reply"
+            && state.work_admissions.values().any(|a| {
+                a.ask
+                    .as_ref()
+                    .is_some_and(|ask| ask.request["id"] == event["payload"]["request_id"])
+            })
+        {
+            return Err("permission_denied: Work LLM requires joined reply writer".into());
+        }
+        Ok(())
     }
     // Generic execution/recovery can never borrow a calibrated native permit.
     pub(super) fn refuse_unjoined_work(&self) -> Result<()> {
@@ -414,19 +636,27 @@ impl RuntimeService {
             return Ok(());
         };
         let events = inputs["events"].as_array().ok_or("missing Work events")?;
-        // This bounded slice supports only synchronous memory Work. Ask, timers,
-        // inbox continuations, multi-request batching and provider I/O stay closed.
-        if events.as_slice() != [event.clone()]
+        let id = self
+            .active_work_request
+            .as_ref()
+            .ok_or("missing active Work")?;
+        let a = &self.state.work_admissions[id];
+        let expected = a.ask.as_ref().map_or(Some(&event), |ask| ask.wake.as_ref());
+        if events.len() != 1
+            || expected != events.first()
             || !matches!(
                 event["payload"]["kind"].as_str(),
-                Some("remember" | "recall")
+                Some("ask" | "remember" | "recall")
             )
             || inputs["logical_time"]
                 .as_u64()
                 .is_none_or(|now| now >= deadline)
             || inputs["grants"].as_array().is_none_or(|gs| {
-                gs.iter()
-                    .any(|g| g != "intent.complete" && g != "intent.assign")
+                gs.iter().any(|g| {
+                    g != "intent.complete"
+                        && g != "intent.assign"
+                        && !(g == "llm.complete" && event["payload"]["kind"] == "ask")
+                })
             })
         {
             return Err("permission_denied: unsupported calibrated Work input".into());
@@ -440,12 +670,38 @@ impl RuntimeService {
         self.current_work_entry()?;
         self.check_calibrated_work_inputs(record)?;
         let admission = &self.state.work_admissions[id];
-        if ["llm_requests", "timers"]
-            .iter()
-            .any(|k| record[k].as_array().is_none_or(|v| !v.is_empty()))
-            || record["actions"]
-                .as_array()
-                .is_none_or(|actions| actions.iter().any(|a| !admission.matches_completion(a)))
+        let requests = record["llm_requests"]
+            .as_array()
+            .ok_or("missing LLM output")?;
+        let timers = record["timers"].as_array().ok_or("missing timers")?;
+        let actions = record["actions"].as_array().ok_or("missing actions")?;
+        let pending = admission.event["payload"]["kind"] == "ask"
+            && admission.ask.is_none()
+            && requests.len() == 1
+            && timers.len() == 1
+            && actions.is_empty();
+        if pending {
+            let cfg: Value = serde_json::from_slice(
+                &hex::decode(admission.config.as_ref().ok_or("Work config missing")?)
+                    .map_err(|e| e.to_string())?,
+            )
+            .map_err(|e| e.to_string())?;
+            let request = &requests[0];
+            if request["capability"] != "llm.complete"
+                || request["model"] != cfg["route"]
+                || request["correlation_id"] != admission.event["correlation_id"]
+                || request["input"] != json!({"prompt":admission.event["payload"]["text"]})
+                || timers[0] != json!({"id":id,"at":admission.execution.local_deadline})
+            {
+                return Err("permission_denied: Work ask output binding mismatch".into());
+            }
+        } else if !requests.is_empty()
+            || !timers.is_empty()
+            || actions.len() != 1
+            || !admission.matches_completion(&actions[0])
+            || (admission.ask.is_none()
+                && admission.event["payload"]["kind"] == "ask"
+                && actions[0]["args"]["status"] == "succeeded")
         {
             return Err("permission_denied: unsupported calibrated Work output".into());
         }

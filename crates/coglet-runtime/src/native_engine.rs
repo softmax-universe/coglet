@@ -649,7 +649,7 @@ impl crate::RuntimeService {
                         let wall = context["budgets"]["wall_time_us"].as_u64().ok_or("wall time")?;
                         context["budgets"]["wall_time_us"] = json!(wall.min(remaining));
                         context["grants"] = json!(grants.iter().filter(|g|
-                            matches!(g.as_str(), "intent.assign" | "intent.complete")).collect::<Vec<_>>());
+                            matches!(g.as_str(), "intent.assign" | "intent.complete" | "llm.complete")).collect::<Vec<_>>());
                         context["budgets"]["max_events"] = json!(1);
                         Some(started.checked_add(Duration::from_micros(remaining)).ok_or("Work native cutoff overflow")?)
                     } else { None };
