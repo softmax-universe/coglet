@@ -1,6 +1,7 @@
-//! Admission of a previously compiled, independently reviewed /code tree.
-//! This runs on the canonical router using its ordinary Recipe and saga; no
-//! device key, local device session, enrollment, grant or consent is created.
+//! Byte-custody validation of a previously compiled /code tree.
+//! Review pins and structural admission are not qualified publication evidence;
+//! Candidate::publish refuses fresh compiled signatures. No device key, local
+//! device session, enrollment, grant or consent is created.
 use super::*;
 
 pub(super) fn admit(wasm: &[u8], pages: u64) -> Result<()> {

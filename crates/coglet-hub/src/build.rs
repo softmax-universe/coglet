@@ -877,6 +877,13 @@ impl Candidate {
         if let Some(artifact) = store.retained_build(request, &intent)? {
             return Ok(artifact);
         }
+        // Compiled preparation proves byte custody, not qualified publication.
+        // Until a qualified compiled policy and exact-output gate are composed,
+        // refuse every fresh publication, including installed/reserved paths.
+        // Historical receipt retrieval above grants no new signing authority.
+        if self.profile.compiled.is_some() {
+            return Err(Error::Denied);
+        }
         self.delegation(provision, key, clock())?;
         authority.authorize_delegation(
             key.public(),

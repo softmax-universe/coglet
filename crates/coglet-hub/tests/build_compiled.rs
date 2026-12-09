@@ -6,7 +6,7 @@ use coglet_hub::{
     Store,
     build::{BuildRequest, Builder, CompiledInputs, Profile, Target},
 };
-use coglet_proto::manage_patch::{Patch, code_tree_hash};
+use coglet_proto::manage_patch::code_tree_hash;
 use serde_json::json;
 use sha2::{Digest, Sha256};
 use signing_fixture::Signing;
@@ -110,7 +110,7 @@ fn wasm() -> Vec<u8> {
     wat::parse_str("(module (memory (export \"memory\") 1 1) (func (export \"abi_alloc\") (param i32) (result i32) i32.const 0) (func (export \"handle\") (param i32 i32 i64 i64 i64) (result i32) i32.const 0))").unwrap()
 }
 #[test]
-fn compiled_publication_preserves_exact_tree_and_reopens_original_receipt() {
+fn compiled_preparation_preserves_exact_tree_but_cannot_authorize_publication() {
     let mut s = Signing::new();
     let f = Prepared::new(wasm(), &s);
     let candidate = f.compile().unwrap();
@@ -118,51 +118,92 @@ fn compiled_publication_preserves_exact_tree_and_reopens_original_receipt() {
         candidate.code_revision().unwrap(),
         code_tree_hash(&f.files).unwrap()
     );
-    let a = s.sign(candidate, || Some(100)).unwrap();
-    let p = Patch::decode(&a.patch).unwrap();
-    let prepared = p
-        .prepare(
-            &s.hub.public().to_string(),
-            &f.target.coglet,
-            &BTreeMap::new(),
-            None,
-            0,
-            |_| Ok(()),
-        )
-        .unwrap();
-    assert_eq!(prepared.files(), &f.files);
-    assert_eq!(
-        a.provenance,
-        coglet_proto::wire::decode(&hex::decode(&f.files["build/provenance.cbor"]).unwrap())
-            .unwrap()
-    );
+    let invocations = candidate.signing_invocations();
+    assert!(matches!(
+        s.sign(candidate, || Some(100)),
+        Err(coglet_hub::Error::Denied)
+    ));
+    assert_eq!(invocations.count(), 0);
+    s.absent();
+    // Self-consistent inputs (including a no-op original/output) are not gate
+    // evidence. Refusal survives retry and an independent Store connection.
     let reopened = Store::open(s.root.path().join("kernel.db")).unwrap();
+    assert!(
+        reopened
+            .build_artifact(42, &s.request.operation_id)
+            .unwrap()
+            .is_none()
+    );
     let index: BTreeMap<String, String> =
         serde_json::from_slice(&fs::read(f.root.path().join("evidence/inputs.json")).unwrap())
             .unwrap();
     for pin in index.values() {
-        assert_eq!(
-            reopened.build_evidence(pin).unwrap().unwrap(),
-            fs::read(f.root.path().join("evidence/inputs").join(pin)).unwrap()
-        );
+        assert!(reopened.build_evidence(pin).unwrap().is_none());
     }
-    assert_eq!(
-        reopened
-            .build_artifact(42, &s.request.operation_id)
-            .unwrap()
-            .unwrap(),
-        a
-    );
-    assert_eq!(s.sign(f.compile().unwrap(), || Some(100)).unwrap(), a);
+    assert!(matches!(
+        s.sign(f.compile().unwrap(), || Some(100)),
+        Err(coglet_hub::Error::Denied)
+    ));
+    s.absent();
 }
 #[test]
-fn compiled_publication_rechecks_existing_delegation_before_signing() {
+fn compiled_installed_publication_cannot_bypass_qualification() {
+    let mut s = Signing::new();
+    let f = Prepared::new(wasm(), &s);
+    let mut old_files = f.files.clone();
+    old_files.insert("face/config.json".into(), hex::encode(b"{}"));
+    let staged = coglet_hub::build::StagedCodeSnapshot {
+        tree: code_tree_hash(&old_files).unwrap(),
+        files: old_files,
+        generation_high_water: 1,
+    };
+    s.request.base = Some(staged.tree.clone());
+    s.request.generation = 2;
+    let candidate = f.compile().unwrap();
+    let invocations = candidate.signing_invocations();
+    assert!(matches!(
+        candidate.sign_installed_and_retain(
+            &mut s.store,
+            &s.request,
+            &staged,
+            &s.provision,
+            &s.hub,
+            &s.authority,
+            || Some(100)
+        ),
+        Err(coglet_hub::Error::Denied)
+    ));
+    assert_eq!(invocations.count(), 0);
+    s.absent();
+}
+#[test]
+fn compiled_unqualified_publication_also_refuses_expired_delegation() {
     let mut s = Signing::new();
     let f = Prepared::new(wasm(), &s);
     let c = f.compile().unwrap();
     let invocations = c.signing_invocations();
     assert!(s.sign(c, || Some(1000)).is_err());
     assert_eq!(invocations.count(), 0);
+    s.absent();
+}
+#[test]
+fn compiled_profile_cannot_select_the_bounded_r3_wat_policy() {
+    let s = Signing::new();
+    let f = Prepared::new(wasm(), &s);
+    let pins: serde_json::Value =
+        serde_json::from_str(include_str!("build/qualified-ci.json")).unwrap();
+    let mut profile = serde_json::to_value(&f.profile).unwrap();
+    profile["r3"] = json!({
+        "trust": pins["trust"], "run_id": pins["run_id"], "run_attempt": pins["run_attempt"],
+        // Deliberately absent: refusal must precede issuer access/CI fetch.
+        "issuer_secret_file": f.root.path().join("absent-issuer"),
+        "issuer": "00".repeat(32), "engine_gate_sha256": pins["engine_gates"]["x86_64"]
+    });
+    let profile = serde_json::from_value(profile).unwrap();
+    assert!(matches!(
+        Builder::new(f.target, profile),
+        Err(coglet_hub::Error::Denied)
+    ));
     s.absent();
 }
 #[test]
@@ -286,27 +327,25 @@ fn compiled_profile_never_falls_back_to_integer_wat_or_aliases() {
     }
 }
 #[test]
-#[ignore = "requires actual qualified compiled Face and browser-work artifacts"]
-fn actual_compiled_pair_is_admitted_signed_and_retained() {
+#[ignore = "requires actual compiled Face and browser-work artifacts; not qualification"]
+fn actual_compiled_pair_preparation_does_not_authorize_signing() {
     for var in ["COGLET_FACE_WASM", "COGLET_BROWSER_WORK_WASM"] {
         let path = std::env::var_os(var).expect(var);
         let mut s = Signing::new();
         let f = Prepared::new(fs::read(path).unwrap(), &s);
-        let a = s.sign(f.compile().unwrap(), || Some(100)).unwrap();
-        let p = Patch::decode(&a.patch).unwrap();
-        p.verify(&s.hub.public().to_string(), &f.target.coglet)
-            .unwrap();
-        assert_eq!(a.signed["revision"], code_tree_hash(&f.files).unwrap());
-        let reopened = Store::open(s.root.path().join("kernel.db")).unwrap();
+        let candidate = f.compile().unwrap();
         assert_eq!(
-            reopened
-                .build_artifact(42, &s.request.operation_id)
-                .unwrap()
-                .unwrap(),
-            a
+            candidate.code_revision().unwrap(),
+            code_tree_hash(&f.files).unwrap()
         );
-        assert_eq!(s.sign(f.compile().unwrap(), || Some(100)).unwrap(), a);
-        println!("{var}: {} bytes signed/retained/reopened", a.patch.len());
+        let invocations = candidate.signing_invocations();
+        assert!(matches!(
+            s.sign(candidate, || Some(100)),
+            Err(coglet_hub::Error::Denied)
+        ));
+        assert_eq!(invocations.count(), 0);
+        s.absent();
+        println!("{var}: exact compiled preparation checked; unqualified signature refused");
     }
 }
 
