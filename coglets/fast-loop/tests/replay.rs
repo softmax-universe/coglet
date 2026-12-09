@@ -106,8 +106,10 @@ fn install(index: u64, delta: i64, slow: Value, set: Value) -> Frame {
     let row = json!({"index":index,"id":id,"sender":AUTHORITY,"event":{"source":AUTHORITY,"kind":POLICY_INSTALL_KIND,"seq":index+1,"logical_time":index,"payload":{"version":index+1,"policy":{"delta":delta},"slow_required":slow,"set_aside":set},"correlation_id":id}});
     let mut bytes = serde_json::to_vec(&row).unwrap();
     bytes.push(b'\n');
+    let mut wake = ev("runtime.inbox", json!({"index":index,"id":id}));
+    wake["correlation_id"] = json!(id);
     Frame {
-        events: vec![ev("runtime.inbox", json!({"index":index,"id":id}))],
+        events: vec![wake],
         append: Some(bytes),
         refuse: false,
     }
@@ -150,10 +152,12 @@ fn replay<E: Engine>(engine: E, frames: &[Frame]) -> Vec<Recorded> {
             logical_time: step as u64,
             seed: 42,
         };
-        let outcome = engine
-            .instantiate(&module, limits())
-            .unwrap()
-            .handle(input, &mut host);
+        let instance = engine.instantiate(&module, limits()).unwrap();
+        let start = Instant::now();
+        let outcome = instance.handle(input, &mut host);
+        if frame.events.iter().any(|e| e["kind"] == "user.request") {
+            eprintln!("live-router handle {}us", start.elapsed().as_micros());
+        }
         assert_eq!(outcome.result, Ok(()), "step {step}: {:?}", host.calls);
         files = host.files;
         let hash = format!("{:x}", Sha256::digest(serde_json::to_vec(&files).unwrap()));
@@ -282,6 +286,103 @@ fn compiled_guest_batch_boundary_and_successor_attribution() {
     assert_eq!(s.forbidden_actions.len(), 3);
     assert!(s.last_surprise.is_some());
 }
+
+#[test]
+fn compiled_live_routing_pause_receipts_resume_and_escalation() {
+    use coglet_fast_loop_reference::routing::{Mode, STATE_PATH, State};
+    use coglet_fast_loop_reference::{BODY, SLOW, USER, WORLD};
+    struct IdHost;
+    impl coglet_guest_rust::Host for IdHost {
+        fn call(&mut self, _: coglet_guest_rust::Operation, _: &[u8]) -> i32 {
+            unreachable!()
+        }
+    }
+    let id = |step, index| {
+        let mut host = IdHost;
+        let mut ctx = coglet_guest_rust::Context::new(&mut host, step, step, 42);
+        (0..=index).map(|_| ctx.next_id().unwrap()).last().unwrap()
+    };
+    let frame = |source: &str, seq, kind: &str, p| {
+        let mut e = ev(kind, p);
+        e["source"] = json!(source);
+        e["seq"] = json!(seq);
+        Frame {
+            events: vec![e],
+            append: None,
+            refuse: false,
+        }
+    };
+    let receipt = |index, seq, action_id: String, result| {
+        let corr = "00000000000000000000000000000001";
+        let message = format!("{:032x}", index + 100);
+        let row = json!({"index":index,"id":message,"sender":BODY,"event":{"source":BODY,"seq":seq,"kind":"action.outcome","logical_time":seq,"correlation_id":corr,"payload":{"id":action_id,"correlation_id":corr,"status":"succeeded","result":result}}});
+        let mut bytes = serde_json::to_vec(&row).unwrap();
+        bytes.push(b'\n');
+        Frame {
+            events: vec![ev("runtime.inbox", json!({"index":index,"id":message}))],
+            append: Some(bytes),
+            refuse: false,
+        }
+    };
+    let r = both(&[
+        frame(SLOW, 1, "slow.start", json!({"mission":"build"})),
+        frame(
+            SLOW,
+            2,
+            "slow.step",
+            json!({"mission":"build","lease":1,"step":1,"skill":"advance"}),
+        ),
+        frame(USER, 1, "user.request", json!({"intent":"wait"})),
+        receipt(0, 1, id(1, 0), json!({})),
+        receipt(1, 2, id(2, 1), json!({"paused":true,"lease":2})),
+        receipt(2, 3, id(4, 0), json!({})),
+        frame(
+            SLOW,
+            3,
+            "slow.resume",
+            json!({"mission":"build","lease":2,"verified_step":1}),
+        ),
+        frame(
+            SLOW,
+            4,
+            "slow.step",
+            json!({"mission":"build","lease":3,"step":2,"skill":"advance"}),
+        ),
+        receipt(3, 4, id(7, 0), json!({})),
+        frame(
+            SLOW,
+            5,
+            "slow.release",
+            json!({"mission":"build","lease":3}),
+        ),
+        frame(
+            WORLD,
+            1,
+            "world.surprise",
+            json!({"reason":"out_of_reach","key":"place"}),
+        ),
+        frame(USER, 2, "user.request", json!({"intent":"stop"})),
+    ]);
+    let state = |i: usize| serde_json::from_slice::<State>(&r[i].files[STATE_PATH]).unwrap();
+    assert_eq!(state(2).mode, Mode::Pausing);
+    assert_eq!(state(3).cursor.unwrap().verified_step, 1);
+    assert_eq!(state(5).mode, Mode::Paused);
+    assert_eq!(state(6).mode, Mode::Slow);
+    assert_eq!(state(8).cursor.unwrap().verified_step, 2);
+    assert_eq!(state(9).mode, Mode::Idle);
+    let call = r[10].calls.iter().find(|c| c["op"] == "emit").unwrap();
+    let hex = call["argument_hex"].as_str().unwrap();
+    let bytes: Vec<_> = (0..hex.len())
+        .step_by(2)
+        .map(|i| u8::from_str_radix(&hex[i..i + 2], 16).unwrap())
+        .collect();
+    let action: coglet_guest_rust::Action =
+        coglet_types::decode_typed("common::action", &bytes).unwrap();
+    assert_eq!(action.capability, "slow.route");
+    assert_eq!(state(11).mode, Mode::Reflex);
+    assert_eq!(r.iter().map(|r| calls(r, "llm")).sum::<usize>(), 0);
+}
+
 #[test]
 fn reference_manifest_passes_frozen_schema() {
     let manifest: Value = serde_json::from_str(include_str!("../manifest.json")).unwrap();

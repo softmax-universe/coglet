@@ -1,4 +1,5 @@
 //! Deterministic reference counter policy, not a product policy.
+pub mod routing;
 use coglet_fast_loop::policy::{
     ExpectedResult, GuardedConfig, GuardedController, GuardedLoop, PredictedAction, SurfaceState,
 };
@@ -9,6 +10,41 @@ use serde_json::{Map, Value, json};
 
 pub const COGLET: &str = "coglet:cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc";
 pub const AUTHORITY: &str = "hub:dddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddd";
+pub const USER: &str = "hub:eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee";
+pub const WORLD: &str = "surface:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa";
+pub const SLOW: &str = "coglet:bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb";
+pub const BODY: &str = "surface:ffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff";
+
+/// Reference installed bindings. Products supply their own reviewed local skills
+/// and exact source pins; requests cannot select arbitrary capabilities/arguments.
+pub fn live_driver() -> routing::Router {
+    routing::Router(routing::Config {
+        coglet: COGLET.into(),
+        user: USER.into(),
+        world: WORLD.into(),
+        slow: SLOW.into(),
+        body: BODY.into(),
+        action_deadline_us: 1_000_000,
+        skills: [
+            ("stop", "body.stop", 3, false),
+            ("hazard", "body.avoid", 2, false),
+            ("come here", "body.come", 1, false),
+            ("wait", "body.wait", 1, true),
+            ("advance", "body.advance", 0, false),
+        ]
+        .into_iter()
+        .map(
+            |(trigger, capability, priority, preserves_cursor)| routing::Skill {
+                trigger: trigger.into(),
+                capability: capability.into(),
+                priority,
+                preserves_cursor,
+                args: Default::default(),
+            },
+        )
+        .collect(),
+    })
+}
 #[derive(Debug, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct CounterPolicy {
@@ -64,5 +100,8 @@ pub fn driver() -> GuardedLoop<Counter> {
 }
 #[coglet]
 pub fn wake<H: Host>(ctx: &mut Context<'_, H>, events: &[Event]) -> Result<(), HostError> {
+    live_driver().wake(ctx, events)?;
+    // The legacy guarded counter is a separate demonstration capability, not
+    // the leased live body. It retains its prediction/authority checks unchanged.
     driver().wake(ctx, events)
 }
