@@ -635,3 +635,178 @@ pub(super) fn qualify(
     );
     assert_eq!(std::fs::read(&executor.path).unwrap(), admitted);
 }
+
+pub(super) async fn execute_ask(
+    r: super::super::correlation_receiver::Receiver,
+    executor: &NativeSource,
+    peer: &PeeringSession,
+    evidence: WorkExecutionEvidence,
+    mode: &str,
+) {
+    use crate::work_router::work_admission::ask::{self, AskPolicy};
+    use std::{
+        io::{Read, Write},
+        net::TcpListener,
+        sync::atomic::{AtomicBool, AtomicUsize, Ordering},
+    };
+    let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+    listener.set_nonblocking(true).unwrap();
+    let stop = Arc::new(AtomicBool::new(false));
+    let calls = Arc::new(AtomicUsize::new(0));
+    let done = stop.clone();
+    let observed = calls.clone();
+    let address = listener.local_addr().unwrap();
+    let status = if mode == "uncertain" { 503 } else { 200 };
+    let server = std::thread::spawn(move || {
+        while !done.load(Ordering::Acquire) {
+            match listener.accept() {
+                Ok((mut stream, _)) => {
+                    observed.fetch_add(1, Ordering::AcqRel);
+                    stream
+                        .set_read_timeout(Some(Duration::from_millis(500)))
+                        .unwrap();
+                    let mut buf = [0; 16384];
+                    let _ = stream.read(&mut buf);
+                    let body = r#"{"choices":[{"message":{"content":"synthetic answer"}}],"usage":{"prompt_tokens":1,"completion_tokens":2}}"#;
+                    let _ = write!(
+                        stream,
+                        "HTTP/1.1 {status} OK\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{}",
+                        body.len(),
+                        body
+                    );
+                }
+                Err(e) if e.kind() == std::io::ErrorKind::WouldBlock => {
+                    std::thread::sleep(Duration::from_millis(1))
+                }
+                Err(_) => break,
+            }
+        }
+    });
+    let policy = AskPolicy {
+        route: "subscription".into(),
+        sender: format!("hub:{}", "ab".repeat(32)),
+        provider: "injected-loopback".into(),
+        endpoint: format!("http://{address}/v1/chat/completions"),
+        model: "fixture".into(),
+        secret_name: "injected".into(),
+        max_output_tokens: 16,
+        max_prompt_bytes: 4096,
+        input_micro_per_token: 1,
+        output_micro_per_token: 1,
+        timeout_ms: 1000,
+        budget: 10000,
+    };
+    let id = evidence.request().to_owned();
+    let mut session = router(&executor.runtime, &evidence.deadline().mapping.executor);
+    let event = json!({"source":source(),"kind":"intent.assign","seq":1,
+        "logical_time":executor.runtime.lock().unwrap().supervised_now().unwrap(),"correlation_id":evidence.correlation(),"payload":evidence.request_body()});
+    let w = r.witness;
+    let authority_witness = Witness {
+        target: w.target.clone(),
+        scope: w.scope.clone(),
+        grant: w.grant.clone(),
+        ..w
+    };
+    let store = Arc::new(Mutex::new(r.store));
+    store
+        .lock()
+        .unwrap()
+        .work_ask_provision(&w.target, &policy)
+        .unwrap();
+    store
+        .lock()
+        .unwrap()
+        .work_executor_admit(&w, &executor.runtime, &session, peer, &event, evidence)
+        .unwrap();
+    {
+        let mut runtime = executor.runtime.lock().unwrap();
+        runtime
+            .bind_entry_authority(Arc::new(
+                crate::runtime_entry::StoreEntryAuthority::new(
+                    store.clone(),
+                    authority_witness,
+                    Arc::new(|| wall_clock().unix_s),
+                )
+                .with_ask_policy(Arc::new(policy.clone())),
+            ))
+            .unwrap();
+        runtime.enable_native(schedule(&executor.setup)).unwrap();
+    }
+    let now = executor.runtime.lock().unwrap().supervised_now().unwrap();
+    session.pump_dispatch(now).unwrap();
+    let pending = executor
+        .runtime
+        .lock()
+        .unwrap()
+        .calibrated_work_llm(&id)
+        .unwrap();
+    let cancellation = Arc::new(AtomicBool::new(false));
+    let shared = store.clone();
+    let runtime = executor.runtime.clone();
+    let peer = peer.clone();
+    let request = id.clone();
+    let selected = mode.to_owned();
+    let outcome = tokio::task::spawn_blocking(move || {
+        let selected_mode = selected.clone();
+        let hook_store = shared.clone(); let hook_id = request.clone();
+        ask::PHASE_HOOK.with(|h| *h.borrow_mut() = Some(Box::new(move |phase| {
+            if format!("expired-{phase:?}") == selected {
+                std::thread::sleep(Duration::from_millis(1050));
+            }
+            if format!("{phase:?}") == selected {
+                hook_store.lock().unwrap().db.execute("UPDATE work_router_items SET cancel=1 WHERE role='executor' AND request=?",[&hook_id]).unwrap();
+            }
+        })));
+        let result = ask::run(&shared,&runtime,&w,&peer,&request,&policy,&mut |_: &str| Ok("synthetic-secret".into()),&cancellation);
+        ask::PHASE_HOOK.with(|h| *h.borrow_mut() = None);
+        if selected_mode == "uncertain" {
+            assert!(ask::run(&shared,&runtime,&w,&peer,&request,&policy,&mut |_: &str| Ok("synthetic-secret".into()),&cancellation).is_err());
+        }
+        let s = shared.lock().unwrap();
+        let (state,reserved,spent):(String,i64,i64) = s.db.query_row("SELECT requests.state,accounts.reserved,accounts.spent FROM requests JOIN accounts USING(coglet)",[],|r|Ok((r.get(0)?,r.get(1)?,r.get(2)?))).unwrap();
+        if result.is_err() { assert_eq!(state,"uncertain"); assert!(reserved>0); assert_eq!(spent,0); }
+        else { assert_eq!(state,"terminal"); assert_eq!(reserved,0); assert_eq!(spent,3); }
+        result
+    }).await.unwrap();
+    stop.store(true, Ordering::Release);
+    server.join().unwrap();
+    if mode == "ask-ok" {
+        outcome.unwrap();
+        let now = executor.runtime.lock().unwrap().supervised_now().unwrap();
+        session.pump_dispatch(now).unwrap();
+        let rt = executor.runtime.lock().unwrap();
+        assert_eq!(
+            rt.calibrated_work_completion(&id).unwrap()["args"]["summary"],
+            "synthetic answer"
+        );
+        assert_eq!(calls.load(Ordering::Acquire), 1);
+    } else {
+        assert!(outcome.is_err(), "{mode}");
+        assert_eq!(
+            executor
+                .runtime
+                .lock()
+                .unwrap()
+                .calibrated_work_llm(&id)
+                .unwrap(),
+            pending
+        );
+        assert!(
+            executor
+                .runtime
+                .lock()
+                .unwrap()
+                .calibrated_work_completion(&id)
+                .is_err()
+        );
+    }
+    // Ledger and immutable Work linkage survive reopen without creating a new claim.
+    let s = Store::open(r._dir.path().join("kernel.db")).unwrap();
+    assert_eq!(
+        s.db.query_row("SELECT COUNT(*) FROM work_ask_binding", [], |r| r
+            .get::<_, i64>(0))
+            .unwrap(),
+        1
+    );
+    assert!(calls.load(Ordering::Acquire) <= 1);
+}

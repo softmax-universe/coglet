@@ -19,6 +19,8 @@ use std::{
     time::{Duration, SystemTime, UNIX_EPOCH},
 };
 
+pub use crate::work_router::work_admission::ask::AskPolicy;
+
 type RuntimeRef = Arc<Mutex<RuntimeService>>;
 fn unix() -> Option<u64> {
     SystemTime::now()
@@ -30,6 +32,12 @@ fn refused(_: impl std::fmt::Display) -> Error {
     Error::Denied
 }
 
+struct CancelOnDrop(Arc<AtomicBool>);
+impl Drop for CancelOnDrop {
+    fn drop(&mut self) {
+        self.0.store(true, Ordering::Release);
+    }
+}
 /// One receiver and one original peer lifetime. Reconnection cannot adopt an
 /// attempted ID, nor can dropping this worker renew its native clock evidence.
 pub struct Executor {
@@ -38,6 +46,7 @@ pub struct Executor {
     witness: Witness,
     source: String,
     used: AtomicBool,
+    ask: Option<Arc<AskPolicy>>,
 }
 impl Executor {
     pub fn new(runtime: RuntimeRef, witness: Witness, source: String) -> crate::Result<Self> {
@@ -49,7 +58,12 @@ impl Executor {
             witness,
             source,
             used: AtomicBool::new(false),
+            ask: None,
         })
+    }
+    pub fn with_ask_policy(mut self, policy: Arc<AskPolicy>) -> Self {
+        self.ask = Some(policy);
+        self
     }
     fn session(&self) -> crate::Result<SurfaceSession> {
         let mut s = SurfaceSession::with_service(
@@ -131,7 +145,7 @@ impl Executor {
             // Do not burn an ask while its provider/continuation join is closed.
             // Enable only with the same-Store per-poll provider owner, not by
             // removing the runtime's independent unsupported-output guards.
-            if original["args"]["kind"] == "ask" {
+            if original["args"]["kind"] == "ask" && self.ask.is_none() {
                 return Err(Error::Denied);
             }
             let correlation = hex::encode(iroh::SecretKey::generate().to_bytes());
@@ -179,6 +193,68 @@ impl Executor {
             })
             .await
             .map_err(|_| Error::Unavailable)??;
+            if original["args"]["kind"] == "ask"
+                && runtime
+                    .lock()
+                    .map_err(|_| Error::Unavailable)?
+                    .calibrated_work_completion(&id)
+                    .is_err()
+            {
+                let policy = self.ask.clone().ok_or(Error::Denied)?;
+                let shared = store.clone();
+                let receiver = runtime.clone();
+                let peer = peer.clone();
+                let request = id.clone();
+                let witness = Witness {
+                    hub: self.witness.hub,
+                    device: self.witness.device,
+                    target: self.witness.target.clone(),
+                    scope: self.witness.scope.clone(),
+                    grant: self.witness.grant.clone(),
+                    delegation_generation: self.witness.delegation_generation,
+                };
+                let cancelled = Arc::new(AtomicBool::new(false));
+                let stop = cancelled.clone();
+                let _cancel_on_drop = CancelOnDrop(cancelled.clone());
+                let mut worker = tokio::task::spawn_blocking(move || {
+                    let mut secrets = |name: &str| {
+                        std::env::var(name)
+                            .map_err(|_| "injected Work secret unavailable".to_owned())
+                    };
+                    crate::work_router::work_admission::ask::run(
+                        &shared,
+                        &receiver,
+                        &witness,
+                        &peer,
+                        &request,
+                        &policy,
+                        &mut secrets,
+                        &stop,
+                    )
+                });
+                let outcome = loop {
+                    tokio::select! {
+                        result = &mut worker => break result.map_err(|_| Error::Unavailable)?,
+                        _ = tokio::time::sleep(Duration::from_millis(200)) => {
+                            let now = self.clock.observe().map_err(refused)?.logical_us();
+                            if send(&mut session,now,json!({"type":"health","body":{"state":"ready","clock":now,"pending":0,"correlation_id":"d".repeat(32)}})).is_err() {
+                                cancelled.store(true,Ordering::Release);
+                            }
+                        }
+                    }
+                };
+                outcome?;
+                let now = self.clock.observe().map_err(refused)?.logical_us();
+                session = tokio::task::spawn_blocking(move || {
+                    session.pump_dispatch(now).map_err(|error| {
+                        eprintln!("installed Work native dispatch refused");
+                        refused(error)
+                    })?;
+                    Ok::<_, Error>(session)
+                })
+                .await
+                .map_err(|_| Error::Unavailable)??;
+            }
             store
                 .lock()
                 .map_err(|_| Error::Unavailable)?
@@ -219,6 +295,8 @@ struct Settings {
     target: String,
     source: String,
     peering: crate::peering_service::Settings,
+    #[serde(default)]
+    ask: Option<AskPolicy>,
 }
 struct Prepared {
     settings: Settings,
@@ -248,25 +326,35 @@ impl coglet_runtime::router_service::Composition for Host {
         {
             return Err("installed Work requires an existing sole Store and one peer".into());
         }
-        let store =
+        let mut store =
             Store::open(settings.root.join("kernel.db")).map_err(|_| "Work Store unavailable")?;
         let witness = store
             .work_router_pinned_witness(WorkRole::Executor, &settings.target)
             .map_err(|_| "Work witness unavailable")?;
+        if let Some(policy) = &settings.ask {
+            store
+                .work_ask_provision(&settings.target, policy)
+                .map_err(|_| "Work ask policy refused")?;
+        }
         let store = Arc::new(Mutex::new(store));
-        let provider: Arc<dyn coglet_runtime::RuntimeEntryAuthority> =
-            Arc::new(crate::runtime_entry::StoreEntryAuthority::new(
-                store.clone(),
-                Witness {
-                    hub: witness.hub,
-                    device: witness.device,
-                    target: witness.target.clone(),
-                    scope: witness.scope.clone(),
-                    grant: witness.grant.clone(),
-                    delegation_generation: witness.delegation_generation,
-                },
-                Arc::new(unix),
-            ));
+        let provider = crate::runtime_entry::StoreEntryAuthority::new(
+            store.clone(),
+            Witness {
+                hub: witness.hub,
+                device: witness.device,
+                target: witness.target.clone(),
+                scope: witness.scope.clone(),
+                grant: witness.grant.clone(),
+                delegation_generation: witness.delegation_generation,
+            },
+            Arc::new(unix),
+        );
+        let provider = if let Some(policy) = &settings.ask {
+            provider.with_ask_policy(Arc::new(policy.clone()))
+        } else {
+            provider
+        };
+        let provider: Arc<dyn coglet_runtime::RuntimeEntryAuthority> = Arc::new(provider);
         let providers = std::collections::BTreeMap::from([(settings.target.clone(), provider)]);
         let mut slot = self.prepared.lock().map_err(|_| "Work owner poisoned")?;
         if slot.is_some() {
@@ -297,10 +385,15 @@ impl coglet_runtime::router_service::Composition for Host {
             let runtime = handler
                 .share_service(&settings.target)
                 .ok_or("Work installed receiver unavailable")?;
-            let executor = Arc::new(
-                Executor::new(runtime, witness, settings.source)
-                    .map_err(|_| "Work receiver unavailable")?,
-            );
+            let executor = Arc::new({
+                let executor = Executor::new(runtime, witness, settings.source)
+                    .map_err(|_| "Work receiver unavailable")?;
+                if let Some(policy) = settings.ask {
+                    executor.with_ask_policy(Arc::new(policy))
+                } else {
+                    executor
+                }
+            });
             use std::os::unix::fs::PermissionsExt;
             let meta = std::fs::symlink_metadata(&settings.identity_path)
                 .map_err(|_| "Work identity unavailable")?;

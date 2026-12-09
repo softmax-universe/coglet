@@ -1,5 +1,7 @@
 //! Current ordinary-Work Store -> receiver-WAL ingress. No scheduler/provider activation.
 use super::*;
+#[path = "work_ask.rs"]
+pub(crate) mod ask;
 use coglet_proto::authority::Authority;
 use coglet_proto::peering::PeeringSession;
 use coglet_runtime::{RuntimeService, SurfaceSession, WorkExecutionEvidence};
@@ -256,7 +258,6 @@ impl Store {
             .map_err(|_| Error::DeadlineExceeded)?;
         Ok(state)
     }
-    /// Hold the sole writer: no nested SQL, guest/await or peer/service access.
     pub(crate) fn with_runtime_work_authority(
         &mut self,
         target: &str,
@@ -266,10 +267,37 @@ impl Store {
         clock: &dyn Fn() -> Option<u64>,
         apply: &mut coglet_runtime::RuntimeEntryApply<'_>,
     ) -> coglet_runtime::Result<()> {
+        self.with_runtime_work_ask_authority(
+            target,
+            consumer,
+            event,
+            local_deadline,
+            clock,
+            None,
+            apply,
+        )
+    }
+    /// Hold the sole writer: no nested SQL, guest/await or peer/service access.
+    #[allow(clippy::too_many_arguments)]
+    pub(crate) fn with_runtime_work_ask_authority(
+        &mut self,
+        target: &str,
+        consumer: &Witness,
+        event: &Value,
+        local_deadline: u64,
+        clock: &dyn Fn() -> Option<u64>,
+        ask: Option<&ask::AskPolicy>,
+        apply: &mut coglet_runtime::RuntimeEntryApply<'_>,
+    ) -> coglet_runtime::Result<()> {
         let tx = self
             .db
             .transaction_with_behavior(TransactionBehavior::Immediate)
             .map_err(|_| "authority storage unavailable")?;
+        if event["payload"]["kind"] == "ask" {
+            ask.ok_or("permission_denied: Work ask policy missing")?
+                .check(&tx, target)
+                .map_err(|_| "permission_denied: Work ask policy changed")?;
+        }
         let window = execution_window(&tx, consumer, target, event, local_deadline, clock())
             .map_err(|_| "permission_denied")?;
         // Drop read-only SQL: no post-WAL commit may reinterpret a known effect.

@@ -332,6 +332,21 @@ impl RuntimeService {
         now: u64,
         method: &str,
     ) -> Result<()> {
+        let actor = next.runtime.manifest["id"]
+            .as_str()
+            .ok_or("manifest id")?
+            .to_owned();
+        let identity = event["payload"]["id"].clone();
+        Self::stage_inbox(next, event, now, method, &actor, &identity)
+    }
+    pub(super) fn stage_inbox(
+        next: &mut ServiceState,
+        event: Value,
+        now: u64,
+        method: &str,
+        actor: &str,
+        original_id: &Value,
+    ) -> Result<()> {
         Self::check_work_event(next, &event)?;
         if next.runtime.unresolved_attempt.is_some() {
             return Err("terminal receipt deferred until attempt reconciliation".into());
@@ -352,7 +367,7 @@ impl RuntimeService {
         let identity = digest(&cbor(&json!([
             method,
             runtime.manifest["id"],
-            event["payload"]["id"]
+            original_id
         ]))?)[..32]
             .to_owned();
         let message = json!({"id":identity,"index":index,"sender":event["source"],"event":event});
@@ -360,7 +375,7 @@ impl RuntimeService {
         let mut bytes = hex::decode(before.as_deref().unwrap_or("")).map_err(|e| e.to_string())?;
         bytes.extend(serde_json::to_vec(&message).map_err(|e| e.to_string())?);
         bytes.push(b'\n');
-        let change = json!({"actor":runtime.manifest["id"],"target":runtime.manifest["id"],"audit_id":identity,"ticket":null,"method":method,"path":"/data/inbox.jsonl","before":before,"after":hex::encode(bytes)});
+        let change = json!({"actor":actor,"target":runtime.manifest["id"],"audit_id":identity,"ticket":null,"method":method,"path":"/data/inbox.jsonl","before":before,"after":hex::encode(bytes)});
         runtime.apply_boundary_changes(std::slice::from_ref(&change))?;
         let seq = runtime.next_source_seq;
         runtime.next_source_seq = seq.checked_add(1).ok_or("source sequence exhausted")?;

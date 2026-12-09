@@ -57,6 +57,7 @@ pub struct StoreEntryAuthority {
     store: Arc<Mutex<Store>>,
     witness: Witness,
     clock: Arc<dyn Fn() -> Option<u64> + Send + Sync>,
+    ask: Option<Arc<crate::work_router::work_admission::ask::AskPolicy>>,
 }
 impl StoreEntryAuthority {
     pub fn new(
@@ -68,10 +69,21 @@ impl StoreEntryAuthority {
             store,
             witness,
             clock,
+            ask: None,
         }
+    }
+    pub fn with_ask_policy(
+        mut self,
+        policy: Arc<crate::work_router::work_admission::ask::AskPolicy>,
+    ) -> Self {
+        self.ask = Some(policy);
+        self
     }
 }
 impl RuntimeEntryAuthority for StoreEntryAuthority {
+    fn work_llm_enabled(&self) -> bool {
+        self.ask.is_some()
+    }
     fn with_work_current(
         &self,
         target: &str,
@@ -81,7 +93,19 @@ impl RuntimeEntryAuthority for StoreEntryAuthority {
     ) -> Result<()> {
         let mut store = self.store.lock().map_err(|_| "authority store poisoned")?;
         let clock = self.clock.as_ref();
-        store.with_runtime_work_authority(target, &self.witness, event, deadline, clock, apply)
+        if let Some(policy) = self.ask.as_deref() {
+            store.with_runtime_work_ask_authority(
+                target,
+                &self.witness,
+                event,
+                deadline,
+                clock,
+                Some(policy),
+                apply,
+            )
+        } else {
+            store.with_runtime_work_authority(target, &self.witness, event, deadline, clock, apply)
+        }
     }
 
     fn with_current(
