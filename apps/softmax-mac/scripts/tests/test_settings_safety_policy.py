@@ -75,7 +75,7 @@ class SettingsSafetyPolicy(unittest.TestCase):
     def test_automation_audit_renders_complete_group_and_preserves_scrolling(self):
         source = (ROOT / 'Tests/SoftmaxUITests/SoftmaxUITests.swift').read_text()
         audit = source.split('private func auditOnboardingAndSettings(', 1)[1].split('private func resizeSettings(', 1)[0]
-        self.assertLess(audit.index('resizeSettings(settings, height: originalHeight + 180, width: NSScreen.main?.visibleFrame.width ?? originalWidth)'),
+        self.assertLess(audit.index('resizeSettings(settings, height: originalHeight + 180, width: 1024)'),
                         audit.index('viewport.contains(settings.groups["Connected Apps settings"].frame)'))
         settings_audit = audit.split('for section in [', 1)[1]
         self.assertLess(settings_audit.index('viewport.contains(settings.groups["Connected Apps settings"].frame)'),
@@ -98,6 +98,21 @@ class SettingsSafetyPolicy(unittest.TestCase):
         self.assertIn('largest-automation-scrolled', source)
         chrome = source.split('private func isSystemChrome(', 1)[1].split('func testOnboardingAndEverySettingsSectionAccessibilityAudit', 1)[0]
         self.assertNotIn('.contrast', chrome)
+
+    def test_audit_uses_real_display_and_restores_it_without_weakening_checks(self):
+        source = (ROOT / 'Tests/SoftmaxUITests/SoftmaxUITests.swift').read_text()
+        test = source.split('func testOnboardingAndEverySettingsSectionAccessibilityAudit()', 1)[1].split('private func auditOnboardingAndSettings(', 1)[0]
+        self.assertLess(test.index('try prepareAccessibilityAuditDisplay()'), test.index('try auditOnboardingAndSettings'))
+        self.assertIn('defer { restoreDisplay() }', test)
+        self.assertIn('CGDisplayCopyAllDisplayModes(display, nil)', test)
+        self.assertIn('$0.pixelWidth == $0.width && $0.pixelHeight == $0.height', test)
+        self.assertIn('CGDisplaySetDisplayMode(display, mode, nil)', test)
+        self.assertIn('CGDisplaySetDisplayMode(display, original, nil)', test)
+        self.assertNotIn('XCTSkip', test)
+        audit = source.split('private func auditOnboardingAndSettings(', 1)[1].split('private func resizeSettings(', 1)[0]
+        fresh = audit.split('resizeSettings(settings, height: originalHeight, width: originalWidth)', 1)[1]
+        self.assertLess(fresh.index('app.terminate()'), fresh.index('app.launch()'))
+        self.assertLess(fresh.index('app.launch()'), fresh.index('revealAutomationPolicy('))
 
     def test_long_automation_warning_uses_predicate_not_identifier_subscript(self):
         source = (ROOT / 'Tests/SoftmaxUITests/SoftmaxUITests.swift').read_text()
