@@ -20,9 +20,17 @@ class ManagedDeploymentTests(unittest.TestCase):
             self.assertEqual(receipt, {'profile': 'adr0049-acceptance',
                                       'sha256': hashlib.sha256(source.read_bytes()).hexdigest()})
 
+    def test_diagnostic_acceptance_rc18_copies_same_sealed_authority(self):
+        source = SCRIPTS.parent/'deployments/adr0049-acceptance/mcp-deployment.v1.json'
+        with tempfile.TemporaryDirectory() as d:
+            receipt = install_mcp_deployment(Path(d), 'softmax-mac-v0.0.1-rc18')
+            self.assertEqual((Path(d)/'Contents/Resources/mcp-deployment.v1.json').read_bytes(), source.read_bytes())
+            self.assertEqual(receipt, {'profile': 'adr0049-acceptance',
+                'sha256': hashlib.sha256(source.read_bytes()).hexdigest()})
+
     def test_unconfigured_releases_and_proof_stay_unconfigured(self):
         for tag in ['softmax-mac-v0.0.1-rc1', 'softmax-mac-v0.0.1-rc15',
-                    'softmax-mac-v0.0.1-rc18', 'softmax-mac-v0.0.1', 'softmax-mac-v1.0.0']:
+                    'softmax-mac-v0.0.1-rc19', 'softmax-mac-v0.0.1', 'softmax-mac-v1.0.0']:
             with self.subTest(tag=tag), tempfile.TemporaryDirectory() as d:
                 self.assertIsNone(install_mcp_deployment(Path(d), tag))
                 self.assertFalse((Path(d)/'Contents/Resources/mcp-deployment.v1.json').exists())
