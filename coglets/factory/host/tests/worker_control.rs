@@ -1,7 +1,8 @@
 //! Source-derived Aurora contract fixture, not hosted-worker qualification.
 //! Pinned public endpoints/shapes: daveey-hermes-control-plane@46e64b4864f237af6e78acc3f45102986b72ff08
 //! routes/_cards_{schemas,mutations,queries}.py and _leases_lifecycle.py.
-use coglet_factory_host::{AdapterError, AuroraWorker, WorkerJob, WorkerStatus};
+use coglet_factory_host::{AdapterError, AuroraWorker, SignedSourceJob, WorkerJob, WorkerStatus};
+use ed25519_dalek::{Signer, SigningKey};
 use serde_json::{Value, json};
 use std::{
     io::{Read, Write},
@@ -157,7 +158,7 @@ fn request(socket: &mut TcpStream) -> (String, String, Value) {
                 .map(|n| n.trim().parse::<usize>().unwrap())
         })
         .unwrap_or(0);
-    assert!(length < 131_072);
+    assert!(length < 400_000);
     let mut raw = vec![0; length];
     socket.read_exact(&mut raw).unwrap();
     (
@@ -467,5 +468,212 @@ fn aurora_worker_closed_request_and_configuration_boundaries() {
     assert!(AuroraWorker::authenticated("https://example.org", "", "fixture", "worker").is_err());
     assert!(
         AuroraWorker::authenticated("https://example.org", "x", "../fixture", "worker").is_err()
+    );
+}
+
+// Python fixture was signed and accepted by the actual daemon's
+// authenticated_packet at 064c07c7, not by this Rust implementation.
+fn source_fixture() -> Value {
+    serde_json::from_str(include_str!("fixtures/source_grant.json")).unwrap()
+}
+fn source_key() -> [u8; 32] {
+    SigningKey::from_bytes(&[7; 32]).verifying_key().to_bytes()
+}
+fn source_job() -> SignedSourceJob {
+    let f = source_fixture();
+    SignedSourceJob::verify(
+        WorkerJob::from_admitted(f["job"].clone()).unwrap(),
+        f["envelope"].clone(),
+        &source_key(),
+    )
+    .unwrap()
+}
+fn signed_envelope(mut grant: Value) -> Value {
+    // Deliberately reconstruct maps sorted, independent of preserve_order.
+    fn sorted(v: &mut Value) {
+        match v {
+            Value::Object(map) => {
+                for v in map.values_mut() {
+                    sorted(v);
+                }
+                let entries: std::collections::BTreeMap<_, _> =
+                    std::mem::take(map).into_iter().collect();
+                map.extend(entries);
+            }
+            Value::Array(a) => {
+                for v in a {
+                    sorted(v);
+                }
+            }
+            _ => {}
+        }
+    }
+    sorted(&mut grant);
+    let mut message = b"hermes-factory-source-v1\0".to_vec();
+    message.extend(serde_json::to_vec(&grant).unwrap());
+    let signature = SigningKey::from_bytes(&[7; 32]).sign(&message);
+    let signature: String = signature
+        .to_bytes()
+        .iter()
+        .map(|b| format!("{b:02x}"))
+        .collect();
+    json!({"grant":grant,"signature":signature})
+}
+fn source_worker(s: &Server) -> AuroraWorker {
+    AuroraWorker::authenticated(&s.base, "synthetic-bearer", "fixture", "bb-cogent").unwrap()
+}
+#[test]
+fn signed_source_accepts_actual_python_daemon_fixture_and_utf8_identity() {
+    let f = source_fixture();
+    let j = source_job();
+    assert_eq!(j.job().digest(), f["request_sha256"]);
+    let public: String = source_key().iter().map(|b| format!("{b:02x}")).collect();
+    assert_eq!(public, f["public_key"]);
+    assert_eq!(
+        signed_envelope(f["envelope"]["grant"].clone()),
+        f["envelope"]
+    );
+    assert!(SignedSourceJob::verify(j.job().clone(), j.envelope().clone(), &[9; 32]).is_err());
+    for key in ["signature", "extra"] {
+        let mut e = j.envelope().clone();
+        e[key] = json!("00".repeat(64));
+        assert!(SignedSourceJob::verify(j.job().clone(), e, &source_key()).is_err());
+    }
+    let mut job = j.job().value().clone();
+    job["goal"] = json!("foreign approved-looking goal");
+    assert!(
+        SignedSourceJob::verify(
+            WorkerJob::from_admitted(job).unwrap(),
+            j.envelope().clone(),
+            &source_key()
+        )
+        .is_err()
+    );
+    let mut grant = j.envelope()["grant"].clone();
+    grant["source_files"]["/code/src/lib.rs"] = json!("00");
+    let mut e = j.envelope().clone();
+    e["grant"] = grant;
+    assert!(SignedSourceJob::verify(j.job().clone(), e, &source_key()).is_err());
+}
+#[test]
+fn signed_source_shape_paths_and_aggregate_limits_precede_network() {
+    let j = source_job();
+    let verify = |files: Value| {
+        let mut g = j.envelope()["grant"].clone();
+        g["source_files"] = files;
+        SignedSourceJob::verify(j.job().clone(), signed_envelope(g), &source_key())
+    };
+    for files in [
+        json!({}),
+        json!({"/data/private":"00"}),
+        json!({"/code/src/../a":"00"}),
+        json!({"/code/src":"00","/code/src/lib.rs":"00"}),
+        json!({"/code/src/a":null}),
+        json!({"/code/src/a":"AA"}),
+        json!({"/code/src/a":"0"}),
+        json!({"/code/src/a":"gg"}),
+        json!({"/code/src/a":"00".repeat(131_073)}),
+        json!({"/code/src/a":"00".repeat(65_536),"/code/src/b":"00".repeat(65_537)}),
+    ] {
+        assert!(verify(files).is_err());
+    }
+    assert!(verify(json!({"/code/src/a":"00".repeat(131_072)})).is_ok());
+    assert!(
+        verify(json!({"/code/context.rs":""})).is_ok(),
+        "disclosure roots need not be edit roots"
+    );
+    let files: serde_json::Map<_, _> = (0..32)
+        .map(|i| (format!("/code/src/{i}"), json!("00")))
+        .collect();
+    assert!(verify(Value::Object(files.clone())).is_ok());
+    let mut files = files;
+    files.insert("/code/src/33".into(), json!("00"));
+    assert!(verify(Value::Object(files)).is_err());
+    for key in ["version", "extra"] {
+        let mut g = j.envelope()["grant"].clone();
+        g[key] = json!(true);
+        assert!(
+            SignedSourceJob::verify(j.job().clone(), signed_envelope(g), &source_key()).is_err()
+        );
+    }
+    let s = Server::new();
+    assert!(s.worker().submit_source(&j, || 100).is_err());
+    assert!(s.worker().poll_source(&j, || 100).is_err());
+    assert!(source_worker(&s).submit_source(&j, || 100_000).is_err());
+    assert!(s.state.lock().unwrap().requests.is_empty());
+}
+#[test]
+fn signed_source_lost_create_reopen_and_exact_disclosure_readback() {
+    let s = Server::new();
+    let source = source_job();
+    let j = source.job();
+    s.state.lock().unwrap().drop_create = true;
+    assert_eq!(
+        source_worker(&s).submit_source(&source, || 100),
+        Err(AdapterError::Uncertain)
+    );
+    // Reconstruct the retained signed packet through its public verifier.
+    let reopened = SignedSourceJob::verify(
+        j.clone(),
+        serde_json::from_slice(&serde_json::to_vec(source.envelope()).unwrap()).unwrap(),
+        &source_key(),
+    )
+    .unwrap();
+    source_worker(&s).submit_source(&reopened, || 200).unwrap();
+    assert_eq!(
+        source_worker(&s).poll_source(&reopened, || 200).unwrap(),
+        WorkerStatus::Pending
+    );
+    s.finish(j);
+    assert!(matches!(
+        source_worker(&s).poll_source(&reopened, || 200).unwrap(),
+        WorkerStatus::Candidate(_)
+    ));
+    assert!(source_worker(&s).submit(j, || 200).is_err());
+    assert!(source_worker(&s).poll(j, || 200).is_err());
+    let original = s.state.lock().unwrap().card.clone().unwrap();
+    for value in [Value::Null, json!({}), {
+        let mut e = source.envelope().clone();
+        e["signature"] = json!("00".repeat(64));
+        e
+    }] {
+        s.state.lock().unwrap().card.as_mut().unwrap()["metadata"]["factory_source_grant"] = value;
+        assert!(source_worker(&s).submit_source(&source, || 200).is_err());
+        assert!(source_worker(&s).poll_source(&source, || 200).is_err());
+        s.state.lock().unwrap().card = Some(original.clone());
+    }
+    let state = s.state.lock().unwrap();
+    let posts: Vec<_> = state.requests.iter().filter(|r| r.0 == "POST").collect();
+    assert_eq!(posts.len(), 1);
+    assert_eq!(
+        posts[0].2["metadata"]["factory_source_grant"],
+        *source.envelope()
+    );
+}
+#[test]
+fn signed_source_maximum_packet_and_mirrored_candidate_fit_bounded_readback() {
+    let s = Server::new();
+    let original = source_job();
+    let mut g = original.envelope()["grant"].clone();
+    g["source_files"] = json!({"/code/src/lib.rs":"00".repeat(131_072)});
+    let source =
+        SignedSourceJob::verify(original.job().clone(), signed_envelope(g), &source_key()).unwrap();
+    source_worker(&s).submit_source(&source, || 100).unwrap();
+    s.finish(source.job());
+    {
+        let mut state = s.state.lock().unwrap();
+        state.runs[0]["completion"]["factory_candidate"]["files"] =
+            json!({"/code/src/lib.rs":"00".repeat(65_536)});
+        let completion = state.runs[0]["completion"].clone();
+        state.card.as_mut().unwrap()["metadata"]["completion"] = json!({"metadata":completion});
+        assert!(serde_json::to_vec(&state.card).unwrap().len() > 262_144);
+    }
+    assert!(matches!(
+        source_worker(&s).poll_source(&source, || 200).unwrap(),
+        WorkerStatus::Candidate(_)
+    ));
+    assert_eq!(
+        source_worker(&s).poll_source(&source, || 100_000).unwrap(),
+        WorkerStatus::Expired
     );
 }

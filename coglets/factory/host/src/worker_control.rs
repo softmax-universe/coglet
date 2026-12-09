@@ -4,13 +4,14 @@
 //! provision a source-only worker profile before calling submit. Aurora's cost
 //! accounting and runtime cap are defense in depth, NOT a hard spending fence.
 //! No worker lease is claimed here: Aurora's dispatcher owns execution and runs.
-use crate::AdapterError;
+use crate::{AdapterError, SignedSourceJob};
 use reqwest::{Method, blocking::Client};
 use serde_json::{Value, json};
 use sha2::{Digest, Sha256};
 use std::{collections::BTreeMap, io::Read};
 
-const MAX_BYTES: usize = 262_144;
+// Signed disclosure plus card/run completion projections, still finite.
+const MAX_BYTES: usize = 1_048_576;
 const MAX_PATCH: usize = 65_536;
 
 /// Immutable, source-only projection from an already admitted ticket. Keep the
@@ -226,7 +227,12 @@ impl AuroraWorker {
             "idempotency_key":job.idempotency_key(),"model_override":null,"provider_override":null,"model_tier":null,
             "metadata":{"factory_worker_request_sha256":job.digest()}})
     }
-    fn check_card(&self, job: &WorkerJob, value: &Value) -> Result<(), AdapterError> {
+    fn check_card(
+        &self,
+        job: &WorkerJob,
+        value: &Value,
+        grant: Option<&Value>,
+    ) -> Result<(), AdapterError> {
         let c = &value["card"];
         let expected = self.create_payload(job);
         for key in [
@@ -257,29 +263,57 @@ impl AuroraWorker {
                 "worker request binding mismatch".into(),
             ));
         }
+        // Pin ORIGINAL disclosure on reopen, not just the public job digest.
+        // Absence is pinned too: unsigned calls cannot reuse signed work.
+        if c["metadata"].get("factory_source_grant") != grant {
+            return Err(AdapterError::Conflict("worker source grant changed".into()));
+        }
         Ok(())
     }
     /// Reconcile the deterministic card BEFORE creating. Unknown/auth/network
     /// failures never mean absence. A lost create reply recovers this same card,
     /// never a new deadline, task or factory-owned worker lease.
     pub fn submit(&self, job: &WorkerJob, clock: impl Fn() -> u64) -> Result<(), AdapterError> {
+        self.submit_inner(job, None, clock)
+    }
+    /// Dispatch an embedding-authorized source packet to the protected native
+    /// executor. Does not provision its matching operator profile or admit work.
+    pub fn submit_source(
+        &self,
+        source: &SignedSourceJob,
+        clock: impl Fn() -> u64,
+    ) -> Result<(), AdapterError> {
+        if self.assignee != "bb-cogent" {
+            return Err(invalid());
+        }
+        self.submit_inner(source.job(), Some(source.envelope()), clock)
+    }
+    fn submit_inner(
+        &self,
+        job: &WorkerJob,
+        grant: Option<&Value>,
+        clock: impl Fn() -> u64,
+    ) -> Result<(), AdapterError> {
         let now = clock();
         job.remaining(now)?;
         let suffix = format!("/v1/cards/{}", job.card_id());
         if let Some(value) = self.call(Method::GET, &suffix, None)? {
-            self.check_card(job, &value)?;
+            self.check_card(job, &value, grant)?;
             job.remaining(clock())?;
             return Ok(());
         }
         job.remaining(clock())?;
-        let payload = self.create_payload(job);
+        let mut payload = self.create_payload(job);
+        if let Some(grant) = grant {
+            payload["metadata"]["factory_source_grant"] = grant.clone();
+        }
         // Ignore the create reply as proof. Exact authoritative readback follows.
         self.call(Method::POST, "/v1/cards", Some(&payload))?
             .ok_or(AdapterError::Uncertain)?;
         let value = self
             .call(Method::GET, &suffix, None)?
             .ok_or(AdapterError::Uncertain)?;
-        self.check_card(job, &value)?;
+        self.check_card(job, &value, grant)?;
         job.remaining(clock())?;
         Ok(())
     }
@@ -288,10 +322,29 @@ impl AuroraWorker {
         job: &WorkerJob,
         clock: impl Fn() -> u64,
     ) -> Result<WorkerStatus, AdapterError> {
+        self.poll_inner(job, None, clock)
+    }
+    /// Reconcile the original run with exact signed-disclosure readback.
+    pub fn poll_source(
+        &self,
+        source: &SignedSourceJob,
+        clock: impl Fn() -> u64,
+    ) -> Result<WorkerStatus, AdapterError> {
+        if self.assignee != "bb-cogent" {
+            return Err(invalid());
+        }
+        self.poll_inner(source.job(), Some(source.envelope()), clock)
+    }
+    fn poll_inner(
+        &self,
+        job: &WorkerJob,
+        grant: Option<&Value>,
+        clock: impl Fn() -> u64,
+    ) -> Result<WorkerStatus, AdapterError> {
         let value = self
             .call(Method::GET, &format!("/v1/cards/{}", job.card_id()), None)?
             .ok_or(AdapterError::Uncertain)?;
-        self.check_card(job, &value)?;
+        self.check_card(job, &value, grant)?;
         if value["runs_complete"] != true {
             return Err(AdapterError::Uncertain);
         }
@@ -445,7 +498,7 @@ fn strings(
     }
     Ok(())
 }
-fn path(s: &str) -> Result<(), AdapterError> {
+pub(crate) fn path(s: &str) -> Result<(), AdapterError> {
     if s.is_empty()
         || s.len() > 256
         || s.split('/').any(|p| {
@@ -461,7 +514,7 @@ fn path(s: &str) -> Result<(), AdapterError> {
     }
     Ok(())
 }
-fn hex(s: &str, n: usize) -> Result<(), AdapterError> {
+pub(crate) fn hex(s: &str, n: usize) -> Result<(), AdapterError> {
     if s.len() != n
         || !s
             .bytes()

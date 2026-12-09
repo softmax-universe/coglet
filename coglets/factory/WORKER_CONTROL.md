@@ -49,6 +49,39 @@ Neither the transport nor worker may sign or promote. Native adapters still land
 through their product release process. `bb_quality.py` remains in service until
 a qualified installed Optimizer replaces it.
 
+## Protected native source disclosure
+
+`SignedSourceJob::verify(original_job, signed_envelope, operator_public_key)`
+checks the closed Ed25519 packet used by the protected native executor in
+[`daveey-hermes-worker-daemon@50194bf`](https://github.com/softmax-universe/daveey-hermes-worker-daemon/blob/50194bf37b7edbad6aac7556007ecd5144980f04/docs/factory-source-executor.md).
+The public key MUST come from protected embedding configuration, never the ticket
+or worker. The original issuer must authenticate/admit the ticket and authorize
+all disclosed bytes before signing; successful verification is not that admission.
+This library neither creates an issuer nor reads a repository, context ref or
+host path. Source files are an explicit bounded map: 1..32 `/code/` files,
+131072 decoded bytes total, no deletion, overlapping paths or `/data` access.
+Disclosed context source can be outside edit roots; candidate edits cannot.
+
+Use `AuroraWorker::submit_source` and `poll_source` with that retained packet and
+native `bb-cogent` assignee. They retain the unchanged job-derived identity, put
+the exact signed envelope in `metadata.factory_source_grant`, and require its
+exact readback on every submit/poll. Lost-create recovery, expiry, original-run
+checks and candidate scope checks are shared with the unsigned transport. A
+changed/missing grant, signed-to-unsigned downgrade or different assignee refuses;
+none creates replacement work. Persist both original job and envelope BEFORE I/O
+and reverify against the same protected key on reopen. Do not mint a new deadline
+or signing decision to recover uncertainty. Replies are capped at 1 MiB to fit
+bounded source plus duplicated card/run completion projections; over-limit replies
+remain uncertain rather than truncated. The worker's separate protected profile,
+physical one-shot reservation state and OAuth-only owner remain required.
+
+The checked-in synthetic UTF-8 fixture was independently signed with Python and
+accepted by the actual daemon verifier. Focused tests exercise real loopback HTTP,
+maximum disclosure/patch sizes, issuer/signature/job/source mutations, pre-network
+refusal, lost-create/reopen and changed-disclosure refusal. They are NOT production
+ticket authority, hosted provider, promotion/probation or BB acceptance evidence.
+No deployment is enabled and `bb_quality.py` is unchanged by this transport slice.
+
 ## Public contract provenance and tests
 
 Pinned implementation:
