@@ -1,4 +1,8 @@
 use super::*;
+#[path = "work_correlation_receiver.rs"]
+mod correlation_receiver;
+#[path = "work_request_correlation_tests.rs"]
+mod correlation_tests;
 #[path = "work_clock_native_tests.rs"]
 mod native_tests;
 #[path = "work_clock_peer_tests.rs"]
@@ -15,6 +19,7 @@ struct Fixture {
     _dir: tempfile::TempDir,
     store: Store,
     authority: Authority,
+    witness: Witness,
     link: WorkLink,
     action: Value,
     local: EndpointId,
@@ -31,6 +36,9 @@ impl Fixture {
         Self::new_with_lifetime(origin, 5_000_000)
     }
     fn new_with_lifetime(origin: u64, lifetime: u64) -> Self {
+        Self::with_route(origin, lifetime, true)
+    }
+    fn with_route(origin: u64, lifetime: u64, dispatch: bool) -> Self {
         let dir = tempfile::tempdir().unwrap();
         let path = dir.path().join("kernel.db");
         let mut store = Store::open(&path).unwrap();
@@ -77,7 +85,7 @@ impl Fixture {
             remote_router: format!("hub:{peer}"),
             origin: coglet.clone(),
             owner: format!("coglet:{}", "0b".repeat(32)),
-            executor: format!("coglet:{}", "0c".repeat(32)),
+            executor: format!("coglet:{}", SecretKey::from_bytes(&[12; 32]).public()),
             send_actor: "a1".repeat(32),
             send_ticket: None,
             recv_actor: "b2".repeat(32),
@@ -163,18 +171,31 @@ impl Fixture {
             )
             .unwrap();
         assert!(out.accepted);
-        let outbound = json!({"method":"peer.route","correlation_id":"5".repeat(32),"household":link.household,
-            "sender":link.local_router,"receiver":link.remote_router,"origin":coglet,"target":link.executor,
-            "actor":link.send_actor,"capability":"intent.request","deadline":request["deadline"],"payload":request});
-        store
-            .peering_prepare_outbound_route(true, outbound, Some(0))
-            .unwrap();
+        if dispatch {
+            let outbound = store
+                .work_router_begin_dispatch(
+                    WorkRole::Origin,
+                    &"5".repeat(32),
+                    crate::work_router::MsgKind::Request,
+                    true,
+                    Some(0),
+                    true,
+                    &WorkClock {
+                        unix_s: Some(now),
+                        logical_us: Some(origin),
+                    },
+                )
+                .unwrap()
+                .unwrap();
+            assert_eq!(outbound.corr, action["action"]["correlation_id"]);
+        }
         let pin =
             coglet_runtime::RuntimeService::work_request_binding_pin(&action["action"]).unwrap();
         Self {
             _dir: dir,
             store,
             authority,
+            witness: w,
             link,
             action,
             local,

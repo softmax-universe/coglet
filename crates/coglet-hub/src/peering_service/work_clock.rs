@@ -206,7 +206,14 @@ fn current(
         authorize(&tx, &registrar, now)?;
         witnesses.push(registrar);
     }
-    let mut outbound = json!({"method":"peer.route","correlation_id":request,"household":link.household,
+    // Recheck the exact retained transport identity. New ordinary native routes
+    // carry the original action correlation; historical prepared bytes remain
+    // request-keyed and must not be rewritten during a read-only observation.
+    let route_correlation: String = tx.query_row(
+        "SELECT corr FROM work_router_msgs WHERE role='origin' AND request=?1 AND kind='request'",
+        [request], |r| r.get(0),
+    ).optional()?.unwrap_or_else(|| request.to_owned());
+    let mut outbound = json!({"method":"peer.route","correlation_id":route_correlation,"household":link.household,
         "sender":link.local_router,"receiver":link.remote_router,"origin":link.origin,"target":link.executor,
         "actor":link.send_actor,"capability":"intent.request","deadline":body["deadline"],"payload":body});
     if let Some(ticket) = &link.send_ticket {

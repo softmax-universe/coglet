@@ -134,6 +134,29 @@ async fn installed_service_real_native_emission_observes_both_clock_signs_and_re
                 5_000_000
             },
         );
+        let request = f.action["action"]["args"]["request"].as_str().unwrap();
+        let routed: String = f
+            .store
+            .db
+            .query_row(
+                "SELECT request_json FROM peering_outbound WHERE correlation_id=?1",
+                [f.action["action"]["correlation_id"].as_str().unwrap()],
+                |r| r.get(0),
+            )
+            .unwrap();
+        let routed: Value = serde_json::from_str(&routed).unwrap();
+        assert_eq!(routed["payload"], f.action["action"]["args"]);
+        assert_ne!(routed["correlation_id"], request);
+        let mut receiver = super::correlation_receiver::receiver_route(&f.link, &routed);
+        let candidate = receiver
+            .store
+            .work_executor_original(&receiver.witness, request)
+            .unwrap();
+        assert_eq!(candidate["args"], f.action["action"]["args"]);
+        assert_eq!(
+            candidate["correlation_id"],
+            f.action["action"]["correlation_id"]
+        );
         let mut original_action = f.action["action"].clone();
         original_action["deadline"] = original_action["args"]["deadline"].clone();
         let mut original = NativeSource::new(&f.link.origin, origin, Some(&original_action));
@@ -241,7 +264,7 @@ async fn installed_service_real_native_emission_observes_both_clock_signs_and_re
             .supervised_clock_observation()
             .unwrap();
         let observed = executor_source
-            .calibrate_work_request(&session, &"f".repeat(32), &f.action["action"])
+            .calibrate_work_request(&session, &"f".repeat(32), &candidate)
             .await;
         let after = executor
             .runtime

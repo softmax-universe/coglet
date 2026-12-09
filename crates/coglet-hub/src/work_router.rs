@@ -52,6 +52,7 @@ pub use browser::BrowserRequestPin;
 pub(crate) use browser::validate_peering_intent;
 pub use catalog::WorkCatalogBinding;
 mod memory_executor;
+mod request_correlation;
 pub(crate) mod retirement;
 pub use adapter::{
     ActOutcome, ActionRecord, AdapterEpoch, AdapterNow, MAX_ACTION_AHEAD_US, MAX_ACTIONS,
@@ -329,6 +330,7 @@ pub(crate) fn initialize(db: &Connection) -> Result<()> {
             BEGIN SELECT RAISE(ABORT,'work router messages are permanent'); END;",
     )?;
     adapter::initialize(db)?;
+    request_correlation::initialize(db)?;
     memory_executor::initialize(db)?;
     browser::initialize(db)?;
     catalog::initialize(db)?;
@@ -969,11 +971,7 @@ impl Store {
         {
             return Err(Error::Denied);
         }
-        let corr = match kind {
-            MsgKind::Request => request.to_owned(),
-            k => derived_corr(k.as_str(), request),
-        };
-        let (payload, link, deadline) = {
+        let (payload, link, deadline, corr) = {
             let tx = self
                 .db
                 .transaction_with_behavior(TransactionBehavior::Immediate)?;
@@ -987,7 +985,8 @@ impl Store {
                 // report bytes without current joined runtime publication custody.
                 return Err(Error::Denied);
             }
-            if let Some(state) = msg_state(&tx, &corr)? {
+            let corr = request_correlation::dispatch(&tx, role, request, kind)?;
+            if let Some(state) = msg_state(&tx, &corr, role, request, kind)? {
                 if state == "accepted" {
                     return Ok(None);
                 }
@@ -1029,7 +1028,7 @@ impl Store {
             {
                 return Err(Error::DeadlineExceeded);
             }
-            (payload, link, item.deadline)
+            (payload, link, item.deadline, corr)
         };
         let report = kind == MsgKind::Report;
         let fence = |s: &Self| -> Result<()> {
@@ -1064,16 +1063,20 @@ impl Store {
                 MsgKind::Report => item.state == "terminal",
             };
             if !fenced
+                || request_correlation::dispatch(&tx, role, request, kind)? != corr
                 || (kind != MsgKind::Report
                     && now.logical_us.ok_or(Error::DeadlineExceeded)? >= item.deadline)
             {
                 return Err(Error::Denied);
             }
-            tx.execute(
+            if tx.execute(
                 "INSERT INTO work_router_msgs(corr,role,request,kind,state,attempts) VALUES(?1,?2,?3,?4,'attempted',1)
-                 ON CONFLICT(corr) DO UPDATE SET state='attempted', attempts=attempts+1",
+                 ON CONFLICT(corr) DO UPDATE SET state='attempted', attempts=attempts+1
+                 WHERE role=excluded.role AND request=excluded.request AND kind=excluded.kind",
                 params![corr, role.as_str(), request, kind.as_str()],
-            )?;
+            )? != 1 {
+                return Err(Error::Conflict(0));
+            }
             if kind == MsgKind::Request {
                 tx.execute(
                     "UPDATE work_router_items SET attempted=1 WHERE role=?1 AND request=?2",
@@ -1156,10 +1159,7 @@ impl Store {
                 return Err(Error::Unavailable);
             }
             check_link_witness(&tx, &link, None, now.unix_s)?;
-            let corr = match kind {
-                MsgKind::Request => request.to_owned(),
-                k => derived_corr(k.as_str(), request),
-            };
+            let corr = request_correlation::dispatch(&tx, role, request, kind)?;
             if corr != plan.corr {
                 return Err(Error::Denied);
             }
@@ -1440,7 +1440,7 @@ impl Store {
     fn peek_head(&self) -> Result<Option<(i64, StagedItem)>> {
         self.db
             .query_row(
-                "SELECT id,sender,origin,target,actor,ticket,capability,household,receiver,payload_json
+                "SELECT id,sender,origin,target,actor,ticket,capability,household,receiver,payload_json,correlation_id
                  FROM peering_inbox ORDER BY id ASC LIMIT 1",
                 [],
                 |r| {
@@ -1455,11 +1455,12 @@ impl Store {
                         r.get::<_, String>(7)?,
                         r.get::<_, String>(8)?,
                         r.get::<_, String>(9)?,
+                        r.get::<_, String>(10)?,
                     ))
                 },
             )
             .optional()?
-            .map(|(id, sender, origin, target, actor, ticket, capability, household, receiver, payload)| {
+            .map(|(id, sender, origin, target, actor, ticket, capability, household, receiver, payload, correlation)| {
                 Ok((
                     id,
                     StagedItem {
@@ -1472,6 +1473,7 @@ impl Store {
                         household,
                         receiver,
                         payload: serde_json::from_str(&payload)?,
+                        correlation: Some(correlation),
                     },
                 ))
             })
@@ -1843,19 +1845,35 @@ fn complete_browser_tx(
     Ok(("terminal".into(), true))
 }
 
-fn msg_state(tx: &Transaction<'_>, corr: &str) -> Result<Option<String>> {
-    Ok(tx
+fn msg_state(
+    tx: &Transaction<'_>,
+    corr: &str,
+    role: WorkRole,
+    request: &str,
+    kind: MsgKind,
+) -> Result<Option<String>> {
+    let saved: Option<(String, String, String, String)> = tx
         .query_row(
-            "SELECT state FROM work_router_msgs WHERE corr=?1",
+            "SELECT state,role,request,kind FROM work_router_msgs WHERE corr=?1",
             [corr],
-            |r| r.get(0),
+            |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?)),
         )
-        .optional()?)
+        .optional()?;
+    match saved {
+        Some((state, r, id, k)) if r == role.as_str() && id == request && k == kind.as_str() => {
+            Ok(Some(state))
+        }
+        Some(_) => Err(Error::Conflict(0)),
+        None => Ok(None),
+    }
 }
 
 /// Inert copy of a peering inbox item awaiting authorized dequeue.
 #[derive(Clone, Debug, Serialize, Deserialize)]
 struct StagedItem {
+    // Old inert staged rows remain decodable but cannot acquire native calibration.
+    #[serde(default)]
+    correlation: Option<String>,
     sender: String,
     origin: String,
     target: String,
@@ -1960,6 +1978,12 @@ fn apply_inner(tx: &Transaction<'_>, s: &StagedItem) -> Result<Ingested> {
             let d = digest(&s.payload)?;
             if let Some(old) = load_item(tx, role, &request)? {
                 return if old.digest == d && old.link == link_id {
+                    request_correlation::retain_executor(
+                        tx,
+                        &request,
+                        s.correlation.as_deref(),
+                        true,
+                    )?;
                     Ok(Ingested::Request(request))
                 } else {
                     Err(Error::Conflict(0))
@@ -1975,11 +1999,14 @@ fn apply_inner(tx: &Transaction<'_>, s: &StagedItem) -> Result<Ingested> {
                 .filter(|d| *d > 0)
                 .ok_or(Error::DeadlineExceeded)?;
             browser::retain(tx, role, &link_id, &s.payload)?;
-            tx.execute(
+            request_correlation::retain_executor(tx, &request, s.correlation.as_deref(), false)?;
+            if tx.execute(
                 "INSERT INTO work_router_items(role,request,link,digest,body,state,witness_digest,deadline,local_deadline)
                  VALUES('executor',?1,?2,?3,?4,'claimed',?5,?6,?7)",
                 params![request, link_id, d, serde_json::to_string(&s.payload)?, wd, deadline.to_string(), local.to_string()],
-            )?;
+            )? != 1 {
+                return Err(Error::Unavailable);
+            }
             audit(
                 tx,
                 json!({"method":"work_router.admit","role":"executor","request":request,"owner":owner,"executor":executor,"outcome":"retained"}),
