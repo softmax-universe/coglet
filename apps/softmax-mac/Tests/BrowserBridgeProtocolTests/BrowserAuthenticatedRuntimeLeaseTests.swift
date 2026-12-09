@@ -65,6 +65,25 @@ final class BrowserAuthenticatedRuntimeLeaseTests: XCTestCase {
         XCTAssertLessThan(try XCTUnwrap(all.firstIndex(of: "b.fence")), try XCTUnwrap(all.firstIndex(of: "b.send")))
     }
 
+    @MainActor
+    func testStopBurnsCandidateWhileReplacementCleanupIsHeld() async throws {
+        let trace = LeaseTrace(), entered = expectation(description: "cleanup held")
+        let consent = HeldLeaseConsent(entered), lease = BrowserAuthenticatedRuntimeLease()
+        let adapter = BrowserBridgeAdapter(policy: { BrowserPolicySnapshot() }, consent: consent)
+        let service = BrowserBridgeService(permitsConnections: false)
+        _ = await adapter.attach(LeaseTransport("old", trace))
+        service.reserveRuntimeLease(lease)
+        let replacement = Task { await adapter.attach(LeaseTransport("new", trace), originalOwnerFence: { lease.revoke() }) }
+        await fulfillment(of: [entered], timeout: 2)
+        service.kill()
+        XCTAssertFalse(lease.isCurrent)
+        await consent.release()
+        let generation = await replacement.value
+        XCTAssertThrowsError(try lease.attach(fence: {}, install: { XCTFail("stopped candidate") }))
+        await adapter.transportClosed(generation: generation)
+        service.shutdown()
+    }
+
     func testRevocationFencesOriginalExactlyOnceBeforeCleanup() throws {
         let lease = BrowserAuthenticatedRuntimeLease(), trace = LeaseTrace()
         try lease.attach(fence: { trace.add("fence") }, install: { trace.add("install") })

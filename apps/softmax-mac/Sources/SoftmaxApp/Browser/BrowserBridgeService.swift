@@ -129,6 +129,15 @@ public final class BrowserBridgeService: ObservableObject {
     private var server: BrowserSocketServer?
     private var current: BrowserBridgeConnection?
     private var runtimeLease: BrowserAuthenticatedRuntimeLease?
+    private var pendingRuntimeLease: BrowserAuthenticatedRuntimeLease?
+    // Retain candidates before adapter cleanup suspends; Stop must burn them too.
+    func reserveRuntimeLease(_ lease: BrowserAuthenticatedRuntimeLease) {
+        revokeRuntimeLeases(); pendingRuntimeLease = lease
+    }
+    private func revokeRuntimeLeases() {
+        runtimeLease?.revoke(); runtimeLease = nil
+        pendingRuntimeLease?.revoke(); pendingRuntimeLease = nil
+    }
     private let permitsConnections: Bool
 
     /// Available only after the actual authenticated connection has attached to
@@ -190,20 +199,20 @@ public final class BrowserBridgeService: ObservableObject {
         guard permitsConnections else { message = "Connections are disabled in this isolated preview."; return }
         if let entry = trust.entry(for: kind) { installer.remove(entry) }
         enabled.remove(kind); store.enabledBrowsers = enabled
-        if connectedBrowser == kind { runtimeLease?.revoke(); runtimeLease = nil; current?.close() }
+        if connectedBrowser == kind { revokeRuntimeLeases(); current?.close() }
         stopServerIfIdle()
         message = nil
     }
 
     /// Settings "Stop browser control" and runtime Kill.
     public func kill(reason: String = "runtime_kill") {
-        runtimeLease?.revoke(); runtimeLease = nil
+        revokeRuntimeLeases()
         let adapter = self.adapter
         Task { await adapter.kill(reason: reason) }
     }
 
     public func shutdown() {
-        runtimeLease?.revoke(); runtimeLease = nil
+        revokeRuntimeLeases()
         let adapter = self.adapter
         Task { await adapter.shutdown() }
         server?.stop(); server = nil
@@ -243,7 +252,7 @@ public final class BrowserBridgeService: ObservableObject {
                     guard let self, self.enabled.contains(host.browser), lease.isCurrent else {
                         lease.revoke(); connection.close(); return
                     }
-                    self.runtimeLease?.revoke(); self.runtimeLease = nil
+                    self.reserveRuntimeLease(lease)
                     self.current = connection; self.connectedBrowser = host.browser
                     // Single ordered consumer: a screenshot frame must be processed before its result.
                     let generation = await adapter.attach(connection, originalOwnerFence: { lease.revoke() })
@@ -252,7 +261,7 @@ public final class BrowserBridgeService: ObservableObject {
                         await adapter.transportClosed(generation: generation)
                         return
                     }
-                    self.runtimeLease = lease
+                    self.pendingRuntimeLease = nil; self.runtimeLease = lease
                     for await data in stream { await adapter.receive(data, generation: generation) }
                     lease.revoke()
                     await adapter.transportClosed(generation: generation)
@@ -267,7 +276,7 @@ public final class BrowserBridgeService: ObservableObject {
 
     private func stopServerIfIdle() {
         guard enabled.isEmpty else { return }
-        runtimeLease?.revoke(); runtimeLease = nil
+        revokeRuntimeLeases()
         server?.stop(); server = nil
         current?.close(); current = nil
         connectedBrowser = nil
