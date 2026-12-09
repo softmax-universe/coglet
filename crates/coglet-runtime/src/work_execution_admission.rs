@@ -27,6 +27,43 @@ pub(super) struct LiveWorkAdmission {
     router: crate::surface::NativeEntryBinding,
 }
 impl RuntimeService {
+    /// Scheduling exclusion only, never an admission/effect permit. The Store
+    /// checks this under receiver custody BEFORE burning assigned/attempted.
+    pub fn check_calibrated_work_slot(&self) -> Result<()> {
+        self.expired_work_queue().map(|_| ())
+    }
+
+    fn expired_work_queue(&self) -> Result<Vec<(u64, String)>> {
+        #[cfg(feature = "native-engine")]
+        if self.detached_execution {
+            return Err("unavailable: Work native reservation active".into());
+        }
+        if self.state.runtime.unresolved_attempt.is_some() {
+            return Err("unavailable: Work receiver has unresolved custody".into());
+        }
+        let mut expired = Vec::new();
+        for (ordinal, event) in self.state.router.entries() {
+            let id = event["payload"]["request"]
+                .as_str()
+                .ok_or("unavailable: queued non-Work event")?;
+            let a = self
+                .state
+                .work_admissions
+                .get(id)
+                .ok_or("unavailable: queued non-Work event")?;
+            let now = self.watched_clock_observation()?;
+            if event != &a.event
+                || now.instance() != a.executor_instance
+                || now.anchor() != a.execution.mapping.executor_anchor
+                || now.logical_us() < a.execution.local_deadline
+            {
+                return Err("unavailable: Work receiver has queued custody".into());
+            }
+            expired.push((*ordinal, id.into()));
+        }
+        Ok(expired)
+    }
+
     /// Only the first calibrated join may create a delivery for this ID.
     /// This is an ingress guard, not the guest-input retirement guard.
     pub(super) fn check_work_assignment_ingress(state: &ServiceState, event: &Value) -> Result<()> {
@@ -172,6 +209,7 @@ impl RuntimeService {
                 "permission_denied: previously delivered Work cannot acquire calibration".into(),
             );
         }
+        let expired = self.expired_work_queue()?;
         let admission = WorkAdmission {
             event: event.clone(),
             origin: evidence.origin().into(),
@@ -201,6 +239,11 @@ impl RuntimeService {
                 .map_err(|e| e.to_string())?,
         );
         self.record_surface_event_joined_checked(router, event, now, |next| {
+            // Expiration is a no-execution tombstone, not completion/retry.
+            // Preserve every historical event and projection in the original WAL.
+            next.router.retain_ordinals(|o| !expired.iter().any(|(old, _)| *old == o));
+            for (ordinal, _) in &expired { next.private_events.remove(ordinal); }
+            for (_, id) in &expired { next.work_admissions.get_mut(id).ok_or("missing expired Work")?.fenced = true; }
             if !next.router.entries().any(|(_, e)| e == event) { return Err("Work assignment was not queued".into()); }
             let mut staged = next.staged_boundary.take().unwrap_or_else(|| StagedBoundary { changes: Vec::new(), runtime: next.runtime.clone() });
             let change = json!({"actor":next.runtime.manifest["id"],"target":next.runtime.manifest["id"],

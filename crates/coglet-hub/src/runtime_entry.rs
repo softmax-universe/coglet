@@ -113,6 +113,40 @@ mod tests {
     use serde_json::json;
 
     #[test]
+    fn work_execution_custody_rejects_replace_and_rowid_after_reopen() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("custody.db");
+        let store = Store::open(&path).unwrap();
+        store
+            .db
+            .execute(
+                "INSERT INTO work_execution_custody(request,pin) VALUES('original','{}')",
+                [],
+            )
+            .unwrap();
+        for sql in [
+            "UPDATE work_execution_custody SET pin='changed'",
+            "DELETE FROM work_execution_custody",
+            "INSERT OR REPLACE INTO work_execution_custody(request,pin) VALUES('original','changed')",
+            "REPLACE INTO work_execution_custody(rowid,request,pin) SELECT rowid,'foreign','changed' FROM work_execution_custody",
+            "UPDATE work_execution_custody SET rowid=42",
+        ] {
+            assert!(store.db.execute(sql, []).is_err(), "{sql}");
+        }
+        drop(store);
+        let store = Store::open(path).unwrap();
+        let rows: Vec<(String, String)> = store
+            .db
+            .prepare("SELECT request,pin FROM work_execution_custody")
+            .unwrap()
+            .query_map([], |r| Ok((r.get(0)?, r.get(1)?)))
+            .unwrap()
+            .map(|r| r.unwrap())
+            .collect();
+        assert_eq!(rows, [("original".into(), "{}".into())]);
+    }
+
+    #[test]
     fn work_entry_missing_custody_refuses_without_callback_and_releases_writer() {
         let dir = tempfile::tempdir().unwrap();
         let store = Arc::new(Mutex::new(Store::open(dir.path().join("work.db")).unwrap()));

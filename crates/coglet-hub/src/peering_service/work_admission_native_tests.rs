@@ -39,6 +39,34 @@ pub(super) fn execute(
         "correlation_id":evidence.correlation(),"payload":evidence.request_body()});
     let witness = r.witness;
     let store = Arc::new(Mutex::new(r.store));
+    let before = std::fs::read(&executor.path).unwrap();
+    {
+        let mut locked = store.lock().unwrap();
+        locked.db.execute_batch("CREATE TRIGGER suppress_work_custody BEFORE INSERT ON work_execution_custody BEGIN SELECT RAISE(IGNORE); END;").unwrap();
+        assert!(matches!(
+            locked.work_executor_admit(
+                &witness,
+                &executor.runtime,
+                &session,
+                peer,
+                &event,
+                evidence.clone()
+            ),
+            Err(Error::Unavailable)
+        ));
+        assert_eq!(
+            locked
+                .work_router_state(WorkRole::Executor, evidence.request())
+                .unwrap()
+                .as_deref(),
+            Some("claimed")
+        );
+        locked
+            .db
+            .execute_batch("DROP TRIGGER suppress_work_custody")
+            .unwrap();
+    }
+    assert_eq!(std::fs::read(&executor.path).unwrap(), before);
     store
         .lock()
         .unwrap()
@@ -175,10 +203,25 @@ pub(super) fn execute(
                 .unwrap();
         }
     }
-    let plan = store
+    assert!(
+        store
+            .lock()
+            .unwrap()
+            .work_router_begin_dispatch(
+                WorkRole::Executor,
+                evidence.request(),
+                MsgKind::Report,
+                true,
+                Some(0),
+                true,
+                &clock()
+            )
+            .is_err()
+    );
+    let (plan, _) = store
         .lock()
         .unwrap()
-        .work_router_begin_dispatch(
+        .begin_dispatch_impl(
             WorkRole::Executor,
             evidence.request(),
             MsgKind::Report,
@@ -207,21 +250,19 @@ pub(super) fn execute(
     sender.set_nonblocking(true).unwrap();
     reader.set_nonblocking(true).unwrap();
     let bytes = coglet_runtime::cbor(&plan.route).unwrap();
+    let guarded = |write: &mut dyn FnMut() -> std::io::Result<usize>| {
+        store.lock().unwrap().work_router_poll_dispatch_calibrated(
+            evidence.request(),
+            &plan,
+            Some(0),
+            clock,
+            write,
+            &executor.runtime,
+            peer,
+        )
+    };
     assert_eq!(
-        store
-            .lock()
-            .unwrap()
-            .work_router_poll_dispatch_calibrated(
-                evidence.request(),
-                &plan,
-                Some(0),
-                clock,
-                || sender.write(&bytes[..3]),
-                &executor.runtime,
-                peer,
-            )
-            .unwrap()
-            .unwrap(),
+        guarded(&mut || sender.write(&bytes[..3])).unwrap().unwrap(),
         3
     );
     let mut got = [0; 3];
@@ -241,25 +282,68 @@ pub(super) fn execute(
         }
     }
     assert_eq!(
-        store
-            .lock()
-            .unwrap()
-            .work_router_poll_dispatch_calibrated(
-                evidence.request(),
-                &plan,
-                Some(0),
-                clock,
-                || sender.write(&bytes[3..]),
-                &executor.runtime,
-                peer,
-            )
+        guarded(&mut || sender.write(&bytes[3..]))
             .unwrap()
             .unwrap_err()
             .kind(),
         std::io::ErrorKind::WouldBlock
     );
     if evidence.deadline().mapping.origin_sample > evidence.deadline().mapping.executor_after {
-        r.authority.revoke_peer(output_witness.hub).unwrap();
+        // Authenticated Store-ingress fixture after terminal retention AND a
+        // physical partial write/Pending. The cancellation is not a new result.
+        use crate::peering::{AuthorityLayer, PeerRoutePin, RouteAdmissionInput};
+        let mut locked = store.lock().unwrap();
+        locked
+            .peering_pin_route(&PeerRoutePin {
+                household: r.link.household.clone(),
+                sender: r.link.remote_router.clone(),
+                receiver: r.link.local_router.clone(),
+                origin: r.link.origin.clone(),
+                target: r.link.executor.clone(),
+                capability: "intent.cancel".into(),
+            })
+            .unwrap();
+        for layer in AuthorityLayer::ALL {
+            locked
+                .peering_set_layer_grant(layer, "intent.cancel", true)
+                .unwrap();
+        }
+        let tuple = [
+            "request", "owner", "executor", "turn", "call", "epoch", "deadline",
+        ]
+        .into_iter()
+        .map(|k| (k.to_owned(), evidence.request_body()[k].clone()))
+        .collect::<serde_json::Map<_, _>>();
+        let cancel = json!({"method":"peer.route","correlation_id":"9".repeat(32),"household":r.link.household,
+            "sender":r.link.remote_router,"receiver":r.link.local_router,"origin":r.link.origin,"target":r.link.executor,
+            "actor":r.link.recv_actor,"capability":"intent.cancel","deadline":evidence.request_body()["deadline"],"payload":tuple});
+        let input = RouteAdmissionInput {
+            mutual_enrollment: true,
+            transport_peer_hub: r.link.remote_router.clone(),
+            local_router_hub: r.link.local_router.clone(),
+            authority_current: true,
+            receiver_logical_now: Some(1),
+            limits: PeeringLimits::default(),
+        };
+        assert_eq!(
+            locked.peering_admit_route(&input, &cancel).unwrap()["method"],
+            "peer.accepted"
+        );
+        assert_eq!(
+            locked.work_router_ingest_inbox(true).unwrap(),
+            crate::work_router::Ingested::Cancel(evidence.request().into())
+        );
+        assert!(
+            locked
+                .work_router_cancel_flag(WorkRole::Executor, evidence.request())
+                .unwrap()
+        );
+        executor
+            .runtime
+            .lock()
+            .unwrap()
+            .check_calibrated_work(evidence.request())
+            .unwrap();
     } else {
         // Opposite-sign control: actual native time reaches the ORIGINAL cutoff
         // while the socket is blocked. No synthetic clock or renewed deadline.
@@ -271,21 +355,7 @@ pub(super) fn execute(
             std::thread::sleep(Duration::from_millis(1));
         }
     }
-    assert!(
-        store
-            .lock()
-            .unwrap()
-            .work_router_poll_dispatch_calibrated(
-                evidence.request(),
-                &plan,
-                Some(0),
-                clock,
-                || panic!("revoked physical write"),
-                &executor.runtime,
-                peer,
-            )
-            .is_err()
-    );
+    assert!(guarded(&mut || panic!("cancelled/expired physical write")).is_err());
 }
 fn send(session: &mut SurfaceSession, runtime: &Arc<Mutex<RuntimeService>>, message: Value) {
     let now = runtime
@@ -487,8 +557,8 @@ pub(super) fn qualify(
     );
     drop(runtime);
     assert_eq!(std::fs::read(&executor.path).unwrap(), admitted);
-    // A second valid Store reaches the durable burn, then the receiver's once-only
-    // guard refuses. Assigned uncertainty persists over actual Store reopen.
+    // A second valid Store must not burn assignment while the original
+    // receiver still has an unconsumed request. Reopen cannot clear that queue.
     let mut lost = super::super::correlation_receiver::receiver_route(
         origin,
         &json!({
@@ -514,7 +584,7 @@ pub(super) fn qualify(
             .work_router_state(WorkRole::Executor, evidence.request())
             .unwrap()
             .as_deref(),
-        Some("assigned")
+        Some("claimed")
     );
     let path = lost._dir.path().join("kernel.db");
     drop(lost.store);

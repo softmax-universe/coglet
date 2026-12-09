@@ -27,6 +27,7 @@ pub struct NativeEngine {
     module: coglet_engine_wamr::Module,
     runtime_bytes: u32,
     stack_bytes: u32,
+    work_cutoff: Option<Instant>,
     prepared: Option<(coglet_engine_wamr::WamrInstance, StepInput, Instant, u32)>,
     #[cfg(test)]
     test_before_wamr: Option<Box<dyn FnOnce(Instant) + Send>>,
@@ -65,6 +66,7 @@ impl NativeEngine {
             module,
             runtime_bytes,
             stack_bytes,
+            work_cutoff: None,
             prepared: None,
             #[cfg(test)]
             test_before_wamr: None,
@@ -79,7 +81,11 @@ impl NativeEngine {
         }
     }
     fn limits(&self, budgets: &Value, started: Instant) -> Result<Limits> {
-        Self::limits_for(budgets, self.runtime_bytes, self.stack_bytes, started)
+        let mut limits = Self::limits_for(budgets, self.runtime_bytes, self.stack_bytes, started)?;
+        if let Some(cutoff) = self.work_cutoff {
+            limits.deadline = limits.deadline.min(cutoff);
+        }
+        Ok(limits)
     }
     fn limits_for(
         budgets: &Value,
@@ -301,6 +307,21 @@ mod tests {
         );
         let engine = NativeEngine::new(code, &budgets, 8_388_608, 65_536).unwrap();
         (engine, inputs, host)
+    }
+
+    #[test]
+    fn work_native_absolute_cutoff_is_not_renewed_at_admission() {
+        let (mut engine, inputs, host) = pin_fixture();
+        engine.admit(&inputs, &host).unwrap();
+        let cutoff = Instant::now();
+        engine.work_cutoff = Some(cutoff);
+        let later = cutoff + Duration::from_secs(4);
+        assert_eq!(
+            engine.limits(&inputs["budgets"], later).unwrap().deadline,
+            cutoff
+        );
+        assert!(engine.admit(&inputs, &host).is_err());
+        assert!(engine.prepared.is_none());
     }
 
     #[test]
@@ -624,7 +645,8 @@ impl crate::RuntimeService {
                         .chain(session.native_mcp_approval())
                         .cloned()
                         .collect();
-                    if let Some((_, deadline)) = locked.current_work_entry()? {
+                    let work_cutoff = if let Some((_, deadline)) = locked.current_work_entry()? {
+                        let started = Instant::now();
                         let fresh = locked.supervised_now()?;
                         let remaining = deadline.checked_sub(fresh).filter(|n| *n > 0)
                             .ok_or("permission_denied: Work deadline expired")?;
@@ -633,7 +655,8 @@ impl crate::RuntimeService {
                         context["grants"] = json!(grants.iter().filter(|g|
                             matches!(g.as_str(), "intent.assign" | "intent.complete")).collect::<Vec<_>>());
                         context["budgets"]["max_events"] = json!(1);
-                    }
+                        Some(started.checked_add(Duration::from_micros(remaining)).ok_or("Work native cutoff overflow")?)
+                    } else { None };
                     locked.calibrated_native_prepare = true;
                     let prepared = locked.prepare_detached_batch_current(&context, authority_until.is_none(), recheck);
                     locked.calibrated_native_prepare = false;
@@ -644,7 +667,8 @@ impl crate::RuntimeService {
                         run
                     });
                     Ok(run.map(|run| {
-                        let (config, engine) = locked.native.take().unwrap();
+                        let (config, mut engine) = locked.native.take().unwrap();
+                        engine.work_cutoff = work_cutoff;
                         (run, config, engine, source_pins, authority_until)
                     }))
                 } else {

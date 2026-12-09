@@ -50,6 +50,42 @@ fn append_origin(p: &mut Pair) {
     p.f.emit();
 }
 #[tokio::test]
+async fn work_admission_overlapping_distinct_request_cannot_replace_queued_owner() {
+    let mut p = Pair::new(378_159_776_647, 105_118_250_710, None).await;
+    p.enroll().await;
+    p.f.emit();
+    let session = router(&p);
+    let a = p.calibrate("a").await.unwrap();
+    let first = event(&p, 1);
+    p.runtime
+        .lock()
+        .unwrap()
+        .admit_calibrated_work(&session, &p.session, &first, a.clone(), &|| Ok(()))
+        .unwrap();
+    append_origin(&mut p);
+    let b = p.calibrate("b").await.unwrap();
+    let second = event(&p, 2);
+    let before = snapshot(&p);
+    {
+        let mut runtime = p.runtime.lock().unwrap();
+        assert!(
+            runtime
+                .admit_calibrated_work(&session, &p.session, &second, b, &|| panic!(
+                    "overlap WAL write"
+                ))
+                .is_err()
+        );
+        assert_eq!(runtime.active_work_request.as_deref(), Some(a.request()));
+        assert_eq!(serde_json::to_value(&runtime.state).unwrap(), before);
+        #[cfg(feature = "native-engine")]
+        {
+            runtime.detached_execution = true;
+            assert!(runtime.check_calibrated_work_slot().is_err());
+        }
+    }
+    p.close().await;
+}
+#[tokio::test]
 async fn work_admission_atomic_successors_do_not_renew_expired_original_and_restart_refuses() {
     for (origin, executor) in [
         (378_159_776_647, 105_118_250_710),
@@ -116,7 +152,10 @@ async fn work_admission_atomic_successors_do_not_renew_expired_original_and_rest
             .unwrap()
             .admit_calibrated_work(&session, &p.session, &second, b.clone(), &|| Ok(()))
             .unwrap();
-        assert_eq!(snapshot(&p)["work_admissions"][a.request()], saved_a);
+        let mut fenced_a = saved_a.clone();
+        fenced_a["fenced"] = json!(true);
+        assert_eq!(snapshot(&p)["work_admissions"][a.request()], fenced_a);
+        assert_eq!(p.runtime.lock().unwrap().state.router.len(), 1);
         {
             let runtime = p.runtime.lock().unwrap();
             runtime.check_calibrated_work(b.request()).unwrap();

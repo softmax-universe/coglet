@@ -938,6 +938,14 @@ impl Store {
         authority_current: bool,
         now: &WorkClock,
     ) -> Result<Option<DispatchPlan>> {
+        {
+            let tx = self
+                .db
+                .transaction_with_behavior(TransactionBehavior::Immediate)?;
+            if work_admission::retained(&tx, request)?.is_some() {
+                return Err(Error::Denied);
+            }
+        }
         Ok(self
             .begin_dispatch_impl(
                 role,
@@ -954,7 +962,7 @@ impl Store {
     /// Shared by the boundary-sampled seam and the live driver. Also returns the
     /// item's LOCAL logical deadline (unmapped) for per-poll deadline fencing.
     #[allow(clippy::too_many_arguments)]
-    fn begin_dispatch_impl(
+    pub(crate) fn begin_dispatch_impl(
         &mut self,
         role: WorkRole,
         request: &str,
@@ -1221,6 +1229,9 @@ impl Store {
             // A retained completion is not a lease for later report transmission.
             if kind == MsgKind::Report && browser::guard(&tx, role, request)? {
                 return Err(Error::Unavailable);
+            }
+            if custody.is_some() && item.cancel {
+                return Err(Error::Denied);
             }
             check_link_witness(&tx, &link, None, now.unix_s)?;
             let corr = request_correlation::dispatch(&tx, role, request, kind)?;
@@ -2103,6 +2114,7 @@ fn apply_inner(tx: &Transaction<'_>, s: &StagedItem) -> Result<Ingested> {
                 return Err(Error::Denied);
             }
             if item.live()
+                || work_admission::retained(tx, &request)?.is_some()
                 || browser::contains(tx, role, &request)?
                 || catalog::contains(tx, &item.link)?
             {

@@ -7,6 +7,7 @@ use std::sync::{Arc, Mutex};
 use std::time::{SystemTime, UNIX_EPOCH};
 pub(super) fn initialize(db: &Connection) -> Result<()> {
     db.execute_batch("CREATE TABLE IF NOT EXISTS work_execution_custody(request TEXT PRIMARY KEY NOT NULL,pin TEXT NOT NULL);
+        CREATE TRIGGER IF NOT EXISTS work_execution_custody_noinsert BEFORE INSERT ON work_execution_custody WHEN EXISTS(SELECT 1 FROM work_execution_custody WHERE request=NEW.request OR rowid=NEW.rowid) BEGIN SELECT RAISE(ABORT,'Work execution custody is immutable'); END;
         CREATE TRIGGER IF NOT EXISTS work_execution_custody_immutable BEFORE UPDATE ON work_execution_custody BEGIN SELECT RAISE(ABORT,'Work execution custody is immutable'); END;
         CREATE TRIGGER IF NOT EXISTS work_execution_custody_nodelete BEFORE DELETE ON work_execution_custody BEGIN SELECT RAISE(ABORT,'Work execution custody is permanent'); END;")?;
     Ok(())
@@ -43,6 +44,11 @@ fn current(
     evidence: &WorkExecutionEvidence,
     expected: &str,
 ) -> Result<WorkLink> {
+    if expected == "claimed" {
+        runtime
+            .check_calibrated_work_slot()
+            .map_err(|_| Error::Unavailable)?;
+    }
     let (item, link) = guard_item(tx, WorkRole::Executor, evidence.request())?;
     let m = &evidence.deadline().mapping;
     if item.state != expected
@@ -278,13 +284,16 @@ impl Store {
             if changed != 1 {
                 return Err(Error::Denied);
             }
-            tx.execute(
+            if tx.execute(
                 "INSERT INTO work_execution_custody(request,pin) VALUES(?1,?2)",
                 params![
                     evidence.request(),
                     serde_json::to_string(&custody(event, &evidence))?
                 ],
-            )?;
+            )? != 1
+            {
+                return Err(Error::Unavailable);
+            }
             audit(
                 &tx,
                 json!({"method":"work_router.assign","request":evidence.request(),"executor":link.executor,"outcome":"assigned"}),

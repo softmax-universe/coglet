@@ -154,6 +154,7 @@ impl NativeSource {
 async fn installed_service_real_native_work_admission_both_clock_signs_and_refuses_reopen() {
     qualify_service(false).await;
 }
+#[cfg(feature = "work-execution-qualification")]
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 #[ignore = "requires compiled fast-loop-work at COGLET_WORK_JOIN_WASM"]
 async fn installed_service_real_store_compiled_work_both_clock_signs() {
