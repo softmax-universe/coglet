@@ -18,6 +18,8 @@ use std::time::Duration;
 
 #[path = "private_metadata_tests.rs"]
 mod metadata;
+#[path = "sole_store_publication_tests.rs"]
+mod sole_store;
 #[path = "private_tail_wire_tests.rs"]
 mod tail;
 
@@ -424,6 +426,28 @@ async fn fixture_tail_history(
     private: bool,
     big_log: bool,
 ) -> Fixture {
+    fixture_tail_composed(
+        honor_cancel,
+        cut_acks,
+        managed,
+        private,
+        big_log,
+        false,
+        |h, _, _, _, _| h,
+    )
+    .await
+}
+
+#[allow(clippy::too_many_arguments)]
+async fn fixture_tail_composed(
+    honor_cancel: bool,
+    cut_acks: bool,
+    managed: bool,
+    private: bool,
+    big_log: bool,
+    non_speech: bool,
+    compose: impl FnOnce(DeviceHandler, &std::path::Path, &str, &str, &str) -> DeviceHandler,
+) -> Fixture {
     let root = tempfile::tempdir().unwrap();
     static NEXT: AtomicUsize = AtomicUsize::new(0);
     let serial = NEXT.fetch_add(1, Ordering::SeqCst);
@@ -543,47 +567,52 @@ async fn fixture_tail_history(
     let delegation = proof.clone();
     let operation = step_request(&coglet, &owner);
     let (source, step) = if private {
-        crate::execution::seed_classified_history(
-            &wal,
-            &coglet,
-            |service| {
-                // Seed the actual current filesystem identity. A legacy Git
-                // live_commit cannot produce a schema-valid 2.0 hub.status reply.
-                let files: BTreeMap<String, String> = service.managed_setup()["initial_files"]
-                    .as_object()
-                    .unwrap()
-                    .iter()
-                    .filter_map(|(p, b)| {
-                        p.strip_prefix("/code/")
-                            .map(|p| (p.into(), b.as_str().unwrap().to_owned()))
-                    })
-                    .collect();
-                let revision = coglet_proto::manage_patch::code_tree_hash(&files).unwrap();
-                let entries: Vec<Value> = files
-                    .iter()
-                    .map(|(p, b)| json!({"path":p,"bytes":b}))
-                    .collect();
-                let mut patch = json!({"revision":revision,"generation":1,"files":entries,"signature":"0".repeat(128)});
-                let preimage = coglet_proto::manage_patch::Patch::from_value(patch.clone())
-                    .unwrap()
-                    .preimage(&hub_key.public().to_string(), &coglet)
-                    .unwrap();
-                patch["signature"] = json!(hex::encode(hub_key.sign(&preimage).to_bytes()));
-                service
-                .managed_install(
-                    &json!({"initial":revision,"live_commit":revision,"router":hub_key.public().to_string(),
-                        "target":coglet,"patch":patch,"delegation":delegation}),
-                    &"f".repeat(32),
-                )
+        let install = |service: &mut RuntimeService| {
+            // Seed the actual current filesystem identity. A legacy Git
+            // live_commit cannot produce a schema-valid 2.0 hub.status reply.
+            let files: BTreeMap<String, String> = service.managed_setup()["initial_files"]
+                .as_object()
+                .unwrap()
+                .iter()
+                .filter_map(|(p, b)| {
+                    p.strip_prefix("/code/")
+                        .map(|p| (p.into(), b.as_str().unwrap().to_owned()))
+                })
+                .collect();
+            let revision = coglet_proto::manage_patch::code_tree_hash(&files).unwrap();
+            let entries: Vec<Value> = files
+                .iter()
+                .map(|(p, b)| json!({"path":p,"bytes":b}))
+                .collect();
+            let mut patch = json!({"revision":revision,"generation":1,"files":entries,"signature":"0".repeat(128)});
+            let preimage = coglet_proto::manage_patch::Patch::from_value(patch.clone())
+                .unwrap()
+                .preimage(&hub_key.public().to_string(), &coglet)
                 .unwrap();
-                service.managed_start().unwrap();
-            },
-            managed.then_some(&operation),
-            Some(json!({"calls":[],"writes":{
+            patch["signature"] = json!(hex::encode(hub_key.sign(&preimage).to_bytes()));
+            let request = json!({"initial":revision,"live_commit":revision,"router":hub_key.public().to_string(),
+                        "target":coglet,"patch":patch,"delegation":delegation});
+            service.managed_install(&request, &"f".repeat(32)).unwrap();
+            service.managed_start().unwrap();
+            request
+        };
+        let script = json!({"calls":[],"writes":{
             "/data/derived-private":hex::encode("private-derived"),
             "/logs/derived-private":hex::encode(if big_log { "x".repeat(40000) } else { "private-log".into() })},
-            "termination":"committed","usage":{"compute":10,"memory_pages":1,"wall_time_us":20,"host_bytes":0}})),
-        )
+            "termination":"committed","usage":{"compute":10,"memory_pages":1,"wall_time_us":20,"host_bytes":0}});
+        if non_speech {
+            crate::execution::seed_store_history(&wal, &coglet, install, script)
+        } else {
+            crate::execution::seed_classified_history(
+                &wal,
+                &coglet,
+                |service| {
+                    install(service);
+                },
+                managed.then_some(&operation),
+                Some(script),
+            )
+        }
     } else {
         (format!("surface:{}", key("unused-source").public()), 0)
     };
@@ -602,7 +631,7 @@ async fn fixture_tail_history(
             TargetPin {
                 contract_profile: Default::default(),
                 gateway_origin: None,
-                trusted_extension_catalog: None,
+                trusted_extension_catalog: non_speech.then(crate::execution::store_catalog_pin),
                 trusted_extension_catalogs: None,
                 trace_archive: None,
                 manage: ManageLimits {
@@ -624,15 +653,14 @@ async fn fixture_tail_history(
     };
     let clock = Arc::new(AtomicU64::new(10));
     let trusted = clock.clone();
-    let handler = Arc::new(
-        DeviceHandler::new(
-            config,
-            authority.clone(),
-            root.path().join("no-git-validator"),
-            Arc::new(move || Some(trusted.load(Ordering::SeqCst)).filter(|t| *t != CLOCK_LOST)),
-        )
-        .unwrap(),
-    );
+    let handler = DeviceHandler::new(
+        config,
+        authority.clone(),
+        root.path().join("no-git-validator"),
+        Arc::new(move || Some(trusted.load(Ordering::SeqCst)).filter(|t| *t != CLOCK_LOST)),
+    )
+    .unwrap();
+    let handler = Arc::new(compose(handler, root.path(), &coglet, &source, &owner));
     let serving_hub = tokio::spawn(hub_session.clone().serve(Arc::new(Enrollment)));
     let held = Arc::new(Held {
         inner: handler.clone(),

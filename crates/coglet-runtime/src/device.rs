@@ -452,6 +452,9 @@ struct Inner {
     /// Reads awaiting their transport publication hook (bounded, expiring).
     #[cfg(feature = "private-ownership-foundation")]
     private_pending_reads: Mutex<BTreeMap<String, private_publication::PendingRead>>,
+    #[cfg(feature = "private-ownership-foundation")]
+    receiver_publication_authority:
+        std::sync::OnceLock<Arc<dyn crate::ReceiverPublicationAuthority>>,
     /// Minted fresh per process; never persisted. Leases bind to it.
     daemon_instance: String,
     /// Targets whose emergency obligation THIS process retained.
@@ -763,6 +766,8 @@ impl DeviceHandler {
                 private_publications: private_publication::new_registries(&config.targets),
                 #[cfg(feature = "private-ownership-foundation")]
                 private_pending_reads: Mutex::new(BTreeMap::new()),
+                #[cfg(feature = "private-ownership-foundation")]
+                receiver_publication_authority: std::sync::OnceLock::new(),
                 config,
                 adapters,
                 receiver_drains,

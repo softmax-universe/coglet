@@ -160,6 +160,8 @@ pub use managed::{PrivateState, PrivateStatus};
 pub(crate) use private_admission_tests::{seed_classified_heard, seed_classified_history};
 #[cfg(feature = "private-ownership-foundation")]
 pub(crate) use private_read::PrivateStamp;
+#[cfg(all(test, feature = "private-ownership-foundation"))]
+pub(crate) use private_store_tests::publication_seed::{seed_store_history, store_catalog_pin};
 #[cfg(feature = "native-engine")]
 #[path = "detached.rs"]
 mod detached;

@@ -5,6 +5,9 @@ use std::sync::{Arc, Mutex};
 
 const SOURCE: &str = "surface:bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb";
 const OWNER: &str = "coglet:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa";
+#[cfg(feature = "private-ownership-foundation")]
+#[path = "private_store_publication_seed.rs"]
+pub(crate) mod publication_seed;
 const STORES: [&str; 13] = [
     "mail.snapshot",
     "health.snapshot",

@@ -27,8 +27,15 @@ pub use device::{
 };
 #[cfg(feature = "private-ownership-foundation")]
 pub use device::{PrivateExportPermit, PrivateState, PrivateStatus};
+#[cfg(feature = "private-ownership-foundation")]
+mod receiver_publication;
 #[cfg(feature = "device")]
 pub use policy_local::{PrincipalBinding, ProducerProfile, StopPlan};
+#[cfg(feature = "private-ownership-foundation")]
+pub use receiver_publication::{
+    PublicationSource, ReceiverPublicationApply, ReceiverPublicationAuthority,
+    ReceiverPublicationRequest,
+};
 #[cfg(feature = "native-engine")]
 pub mod database;
 #[cfg(all(test, feature = "native-engine"))]

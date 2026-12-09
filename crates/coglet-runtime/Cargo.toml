@@ -12,7 +12,7 @@ crate-type = ["rlib", "cdylib", "staticlib"]
 default = ["device"]
 device = ["dep:coglet-proto", "dep:iroh", "dep:coglet-engine", "dep:tokio"]
 # Partial ADR-0038 foundation only. No manage/private-read qualification.
-private-ownership-foundation = ["device"]
+private-ownership-foundation = ["device", "coglet-hub/private-ownership-foundation"]
 # Opt-in original provider connection; never enabled by app/runtime defaults.
 browser-provider-native = ["private-ownership-foundation", "dep:rustls", "dep:rustls-platform-verifier", "dep:sha1", "dep:base64"]
 # Explicit release-only M1 qualification target; does not enable fixture
