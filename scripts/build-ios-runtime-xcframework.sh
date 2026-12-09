@@ -41,7 +41,7 @@ while read -r -u 3 target sdk arch; do
     clang_target+=-simulator
     expected_platform=IOSSIMULATOR
   fi
-  printf '#include "coglet_runtime.h"\nint main(void){coglet_runtime_instance *r=NULL; coglet_surface_link *l=NULL; return coglet_runtime_configure(NULL,0)+coglet_runtime_start(NULL,0)+coglet_runtime_stop()+coglet_runtime_status()+coglet_runtime_instance_create(NULL,0,&r)+coglet_runtime_instance_start(r,NULL,0)+coglet_runtime_instance_status(r)+coglet_surface_open_instance(r,1,&l)+coglet_runtime_instance_stop(r)+coglet_runtime_instance_destroy(r);}\n' |
+  printf '#include <CoreFoundation/CoreFoundation.h>\n#include "coglet_runtime.h"\nint main(void){coglet_runtime_instance *r=NULL; coglet_surface_link *l=NULL; return coglet_runtime_configure(NULL,0)+coglet_runtime_start(NULL,0)+coglet_runtime_stop()+coglet_runtime_status()+coglet_runtime_instance_create(NULL,0,&r)+coglet_runtime_instance_start(r,NULL,0)+coglet_runtime_instance_status(r)+coglet_surface_open_instance(r,1,&l)+coglet_runtime_instance_stop(r)+coglet_runtime_instance_destroy(r);}\n' |
     xcrun --sdk "$sdk" clang -target "$clang_target" -isysroot "$(xcrun --sdk "$sdk" --show-sdk-path)" -x c - -x none -I "$OUT/headers" "$OUT/$target/libCogletRuntime.a" -framework Security -framework CoreFoundation -liconv -lresolv -lpthread -lm -ldl -o "$OUT/$target/link-probe"
   xcrun vtool -show-build "$OUT/$target/link-probe" > "$OUT/$target/link-platform.txt"
   grep -Eq "platform[[:space:]]+$expected_platform$" "$OUT/$target/link-platform.txt"

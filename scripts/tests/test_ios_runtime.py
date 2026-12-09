@@ -37,6 +37,10 @@ class IOSRuntimeAdmissionTests(unittest.TestCase):
         self.assertIn('coglet_surface_open_instance(', source)
         self.assertIn(' _coglet_runtime(_instance)?_test_panic$', source)
 
+    def test_sdk_link_probe_includes_core_foundation_before_public_header(self):
+        source = (ROOT / 'scripts/build-ios-runtime-xcframework.sh').read_text()
+        self.assertIn('#include <CoreFoundation/CoreFoundation.h>\\n#include "coglet_runtime.h"', source)
+
     def test_inline_c_language_does_not_apply_to_static_archive(self):
         source = (ROOT / 'scripts/build-ios-runtime-xcframework.sh').read_text()
         self.assertIn('-x c - -x none', source)

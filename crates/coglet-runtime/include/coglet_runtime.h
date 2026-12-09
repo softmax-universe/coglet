@@ -42,8 +42,6 @@ typedef struct coglet_runtime_instance coglet_runtime_instance;
 typedef struct PumpHold PumpHold;
 #endif
 
-typedef const void *CF;
-
 #if defined(COGLET_RUNTIME_TEST_HOOKS)
 /**
  * Install a per-link optional-pump hold and return independently owned control.
@@ -223,52 +221,5 @@ int32_t coglet_surface_open_instance(coglet_runtime_instance *instance,
  */
 int32_t coglet_runtime_instance_test_panic(coglet_runtime_instance *instance);
 #endif
-
-extern int coglet_mcp_peer_owns_socket(int fd, int pid);
-
-extern void CFRelease(CF value);
-
-extern size_t CFGetTypeID(CF value);
-
-extern size_t CFStringGetTypeID(void);
-
-extern uint8_t CFStringGetCString(CF value, char *buffer, ptrdiff_t size, uint32_t encoding);
-
-extern CF CFStringCreateWithBytes(CF allocator,
-                                  const uint8_t *bytes,
-                                  ptrdiff_t len,
-                                  uint32_t encoding,
-                                  uint8_t external);
-
-extern CF CFDataCreate(CF allocator, const uint8_t *bytes, ptrdiff_t len);
-
-extern CF CFDictionaryCreate(CF allocator,
-                             const CF *keys,
-                             const CF *values,
-                             ptrdiff_t count,
-                             CF key_callbacks,
-                             CF value_callbacks);
-
-extern size_t CFDictionaryGetTypeID(void);
-
-extern ptrdiff_t CFDictionaryGetCount(CF dictionary);
-
-extern CF CFDictionaryGetValue(CF dictionary, CF key);
-
-extern size_t CFNumberGetTypeID(void);
-
-extern uint8_t CFNumberGetValue(CF number, int32_t kind, void *value);
-
-extern int32_t SecCodeCopySelf(uint32_t flags, CF *result);
-
-extern int32_t SecCodeCopyGuestWithAttributes(CF host, CF attributes, uint32_t flags, CF *result);
-
-extern int32_t SecRequirementCreateWithString(CF text, uint32_t flags, CF *result);
-
-extern int32_t SecCodeCheckValidity(CF code, uint32_t flags, CF requirement);
-
-extern int32_t SecCodeCopyStaticCode(CF code, uint32_t flags, CF *result);
-
-extern int32_t SecCodeCopySigningInformation(CF code, uint32_t flags, CF *result);
 
 #endif  /* COGLET_RUNTIME_H */
