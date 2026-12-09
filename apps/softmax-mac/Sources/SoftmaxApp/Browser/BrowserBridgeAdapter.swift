@@ -123,6 +123,8 @@ public actor BrowserBridgeAdapter {
     public nonisolated func setEventHandler(_ handler: BrowserEventHandler?) -> String? { eventRelay.set(handler) }
 
     public var isConnected: Bool { transport != nil }
+    // Module-local observation for deterministic replacement-custody tests.
+    var connectionGeneration: UInt64 { transportGeneration }
 
     // MARK: Connection lifecycle
 
@@ -130,16 +132,33 @@ public actor BrowserBridgeAdapter {
     @discardableResult
     public func attach(_ newTransport: any BrowserBridgeTransport,
                        originalOwnerFence: (@Sendable () -> Void)? = nil) async -> UInt64 {
-        if let old = transport {
-            fenceOriginalOwner()
-            old.close()
-            await kill(reason: "extension_disconnected", notifyExtension: false)
+        // Reserve replacement identity before the first suspension. A second
+        // attach may supersede this one while native cleanup is awaiting.
+        transportGeneration &+= 1
+        let generation = transportGeneration
+        let old = transport; transport = nil
+        fenceOriginalOwner()
+        old?.close()
+        let preceding = attachmentCleanup
+        if old != nil || preceding != nil {
+            let cleanup = Task {
+                await preceding?.value
+                await self.kill(reason: "extension_disconnected", notifyExtension: false)
+            }
+            attachmentCleanup = cleanup
+            await cleanup.value
         }
+        guard generation == transportGeneration else {
+            originalOwnerFence?(); newTransport.close()
+            return generation
+        }
+        attachmentCleanup = nil
         self.originalOwnerFence = originalOwnerFence
         transport = newTransport
-        transportGeneration &+= 1
-        return transportGeneration
+        return generation
     }
+
+    private var attachmentCleanup: Task<Void, Never>?
 
     public func transportClosed(generation: UInt64) async {
         guard generation == transportGeneration, transport != nil else { return }
