@@ -83,6 +83,8 @@ struct DesignGroup<Content: View>: View {
     @ViewBuilder var content: Content
     var body: some View {
         VStack(alignment: .leading, spacing: SoftmaxDesignTokens.spacing[2]) { content }
+            .accessibilityElement(children: .contain)
+            .accessibilityLabel(label)
             // Native labels (including radio-group titles) must resolve against
             // this opaque surface, not a hierarchical style inherited across it.
             .foregroundColor(scheme == .dark ? SoftmaxDesignTokens.Dark.ink : SoftmaxDesignTokens.Light.ink)
@@ -92,8 +94,6 @@ struct DesignGroup<Content: View>: View {
                         in: RoundedRectangle(cornerRadius: SoftmaxDesignTokens.radiusGroup))
             .overlay(RoundedRectangle(cornerRadius: SoftmaxDesignTokens.radiusGroup)
                 .strokeBorder(contrast == .increased || forceContrast ? Color.primary : (scheme == .dark ? SoftmaxDesignTokens.Dark.border : SoftmaxDesignTokens.Light.border), lineWidth: contrast == .increased || forceContrast ? 2 : 1))
-            .accessibilityElement(children: .contain)
-            .accessibilityLabel(label)
     }
 }
 
