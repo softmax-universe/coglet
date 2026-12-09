@@ -70,7 +70,7 @@ pub struct Terms {
     pub new_delegation_generation: u64,
     pub old_epoch: u64,
     pub new_epoch: u64,
-    /// Nonempty, sorted, unique exact `speech.<component>` kinds.
+    /// Nonempty, sorted, unique exact speech or ADR-0038 product kinds.
     pub event_kinds: Vec<String>,
 }
 
@@ -103,7 +103,7 @@ impl Terms {
         }
         if self.event_kinds.is_empty()
             || self.event_kinds.len() > MAX_KINDS
-            || !self.event_kinds.iter().all(|k| speech_kind(k))
+            || !self.event_kinds.iter().all(|k| transfer_kind(k))
             || !self.event_kinds.windows(2).all(|w| w[0] < w[1])
         {
             return Err(bad("event_kinds"));
@@ -517,6 +517,22 @@ fn node_id(value: &str) -> bool {
 fn prefixed(value: &str, prefix: &str) -> bool {
     value.strip_prefix(prefix).is_some_and(node_id)
 }
+/// Closed product set alongside the existing speech grammar. Being a private
+/// ingress namespace does not by itself authorize signed ownership transfer.
+fn transfer_kind(kind: &str) -> bool {
+    speech_kind(kind)
+        || matches!(
+            kind,
+            "people.person_upsert"
+                | "people.node_owner_binding"
+                | "people.person_forget"
+                | "messaging.chat_message"
+                | "messaging.chat_send"
+                | "messaging.chat_receipt"
+                | "messaging.chat_cursor"
+        )
+}
+
 /// `speech.<component>`: exact kind, never a wildcard.
 fn speech_kind(kind: &str) -> bool {
     kind.strip_prefix("speech.").is_some_and(|rest| {
@@ -554,6 +570,170 @@ mod tests {
             new_epoch: 2,
             event_kinds: vec!["speech.end".into(), "speech.start".into()],
         }
+    }
+
+    const PRODUCT_KINDS: [&str; 7] = [
+        "messaging.chat_cursor",
+        "messaging.chat_message",
+        "messaging.chat_receipt",
+        "messaging.chat_send",
+        "people.node_owner_binding",
+        "people.person_forget",
+        "people.person_upsert",
+    ];
+
+    // Acceptance successor to comment51409/attachment2399's refusal probe.
+    #[test]
+    fn m52_product_transfer_contract_probe() {
+        let (router, a, b) = (key(1), key(2), key(3));
+        let baseline = terms(&router, &a, &b);
+        baseline.validate().unwrap();
+        Preparation::sign(baseline.clone(), &router).unwrap();
+        assert_eq!(PRODUCT_KINDS.len(), 7);
+        let mut catalog_kinds = Vec::new();
+        for catalog in [
+            include_str!("../../../spec/products/babybear/people.catalog.v1.json"),
+            include_str!("../../../spec/products/babybear/messaging.catalog.v1.json"),
+        ] {
+            let catalog: Value = serde_json::from_str(catalog).unwrap();
+            catalog_kinds.extend(catalog["operations"].as_object().unwrap().keys().cloned());
+        }
+        catalog_kinds.sort();
+        assert_eq!(catalog_kinds, PRODUCT_KINDS);
+        let mut sets: Vec<Vec<String>> = PRODUCT_KINDS
+            .iter()
+            .map(|kind| vec![(*kind).into()])
+            .collect();
+        let mut combined: Vec<String> = PRODUCT_KINDS.iter().map(|k| (*k).into()).collect();
+        sets.push(combined.clone());
+        combined.extend(baseline.event_kinds.clone());
+        sets.push(combined);
+        for event_kinds in sets {
+            let mut candidate = baseline.clone();
+            candidate.event_kinds = event_kinds;
+            candidate.validate().unwrap();
+            let prep = Preparation::sign(candidate.clone(), &router).unwrap();
+            assert_eq!(
+                prep.encode(),
+                Preparation::sign(candidate.clone(), &router)
+                    .unwrap()
+                    .encode()
+            );
+            let prep = Preparation::decode(&prep.encode()).unwrap();
+            prep.verify(&candidate.router).unwrap();
+            assert_eq!(prep.terms(), candidate);
+            let mut acks = Vec::new();
+            for runtime in [&a, &b] {
+                let ack = Ack::sign(&prep, runtime).unwrap();
+                let ack = Ack::decode(&ack.encode()).unwrap();
+                ack.verify(&prep, &runtime.public().to_string()).unwrap();
+                assert_eq!(ack.terms(), candidate);
+                acks.push(ack);
+            }
+            assert!(Commit::sign(&prep, &acks[..1], &router).is_err());
+            let commit = Commit::sign(&prep, &acks, &router).unwrap();
+            let commit = Commit::decode(&commit.encode()).unwrap();
+            commit.verify(&candidate.router, &prep).unwrap();
+            assert_eq!(commit.terms(), candidate);
+            for ack in &acks {
+                assert!(commit.ack_digests().contains(&ack.digest()));
+            }
+        }
+    }
+
+    #[test]
+    fn product_transfer_catalog_is_closed_on_sign_and_decode() {
+        let (router, a, b) = (key(1), key(2), key(3));
+        let baseline = terms(&router, &a, &b);
+        let prep = Preparation::sign(baseline.clone(), &router).unwrap();
+        let value = crate::wire::decode(&prep.encode()).unwrap();
+        for kinds in [
+            vec!["people.*"],
+            vec!["messaging.*"],
+            vec!["people.future"],
+            vec!["messaging.chat_future"],
+            vec!["messaging.phone_call"],
+            vec!["people.person_upsert.extra"],
+            vec!["people.person_upsert\n"],
+            vec!["People.person_upsert"],
+            vec!["person.person_upsert"],
+            vec!["media.intent"],
+            vec!["speech.*"],
+            vec!["speech."],
+            vec!["speech.Upper"],
+            vec!["speech.a.b"],
+            vec!["people.person_upsert", "people.person_upsert"],
+            vec!["people.person_upsert", "messaging.chat_send"],
+            vec!["messaging.chat_send", "people.future"],
+        ] {
+            let mut bad = baseline.clone();
+            bad.event_kinds = kinds.iter().map(|k| (*k).into()).collect();
+            assert_eq!(bad.validate(), Err(OwnershipError::Invalid("event_kinds")));
+            assert_eq!(
+                Preparation::sign(bad, &router).unwrap_err(),
+                OwnershipError::Invalid("event_kinds")
+            );
+            let mut bad = value.clone();
+            bad["statement"]["event_kinds"] = json!(kinds);
+            assert_eq!(
+                Preparation::decode(&crate::wire::encode(&bad).unwrap()).unwrap_err(),
+                OwnershipError::Invalid("event_kinds")
+            );
+        }
+    }
+
+    #[test]
+    fn extended_kind_sets_keep_speech_grammar_and_cardinality_bounds() {
+        let (router, a, b) = (key(1), key(2), key(3));
+        let mut t = terms(&router, &a, &b);
+        t.event_kinds = PRODUCT_KINDS.iter().map(|k| (*k).into()).collect();
+        t.event_kinds
+            .extend((0..57).map(|i| format!("speech.kind_{i:02}")));
+        assert_eq!(t.event_kinds.len(), MAX_KINDS);
+        Preparation::sign(t.clone(), &router).unwrap();
+        t.event_kinds.push("speech.kind_57".into());
+        assert_eq!(t.validate(), Err(OwnershipError::Invalid("event_kinds")));
+        for component in ["a".repeat(32), "a0_".into()] {
+            t.event_kinds = vec![format!("speech.{component}")];
+            Preparation::sign(t.clone(), &router).unwrap();
+        }
+        for component in ["a".repeat(33), "0a".into(), "_a".into()] {
+            t.event_kinds = vec![format!("speech.{component}")];
+            assert_eq!(t.validate(), Err(OwnershipError::Invalid("event_kinds")));
+        }
+    }
+
+    #[test]
+    fn product_kind_bytes_are_signed_in_every_phase() {
+        let (router, a, b) = (key(1), key(2), key(3));
+        let mut t = terms(&router, &a, &b);
+        t.event_kinds = vec!["people.person_upsert".into()];
+        let prep = Preparation::sign(t, &router).unwrap();
+        let ack = Ack::sign(&prep, &a).unwrap();
+        let other = Ack::sign(&prep, &b).unwrap();
+        let commit = Commit::sign(&prep, &[ack.clone(), other], &router).unwrap();
+        let tamper = |bytes: Vec<u8>| {
+            let mut value = crate::wire::decode(&bytes).unwrap();
+            value["statement"]["event_kinds"] = json!(["people.person_forget"]);
+            crate::wire::encode(&value).unwrap()
+        };
+        let forged = Preparation::decode(&tamper(prep.encode())).unwrap();
+        assert_eq!(
+            forged.verify(&prep.terms().router),
+            Err(OwnershipError::Signature)
+        );
+        let forged_ack = Ack::decode(&tamper(ack.encode())).unwrap();
+        assert!(forged_ack.verify(&prep, &a.public().to_string()).is_err());
+        assert_eq!(
+            forged_ack.0.verify(&a.public().to_string()),
+            Err(OwnershipError::Signature)
+        );
+        let forged_commit = Commit::decode(&tamper(commit.encode())).unwrap();
+        assert!(forged_commit.verify(&prep.terms().router, &prep).is_err());
+        assert_eq!(
+            forged_commit.0.verify(&prep.terms().router),
+            Err(OwnershipError::Signature)
+        );
     }
 
     #[test]
