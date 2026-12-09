@@ -323,7 +323,6 @@ mod tests {
         assert!(engine.admit(&inputs, &host).is_err());
         assert!(engine.prepared.is_none());
     }
-
     #[test]
     fn decoded_code_pin_accepts_exact_bytes_with_cold_and_reused_snapshots() {
         let (mut engine, inputs, mut host) = pin_fixture();

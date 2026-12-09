@@ -54,7 +54,7 @@ pub use catalog::WorkCatalogBinding;
 mod memory_executor;
 mod request_correlation;
 pub(crate) mod retirement;
-mod work_admission;
+pub(crate) mod work_admission;
 pub use adapter::{
     ActOutcome, ActionRecord, AdapterEpoch, AdapterNow, MAX_ACTION_AHEAD_US, MAX_ACTIONS,
     MAX_ENVELOPE_BYTES, MAX_EPOCHS, MAX_SEQ_RESERVE, MAX_SURFACES,
@@ -938,14 +938,6 @@ impl Store {
         authority_current: bool,
         now: &WorkClock,
     ) -> Result<Option<DispatchPlan>> {
-        {
-            let tx = self
-                .db
-                .transaction_with_behavior(TransactionBehavior::Immediate)?;
-            if work_admission::retained(&tx, request)?.is_some() {
-                return Err(Error::Denied);
-            }
-        }
         Ok(self
             .begin_dispatch_impl(
                 role,
@@ -955,6 +947,7 @@ impl Store {
                 clock_offset,
                 authority_current,
                 now,
+                None,
             )?
             .map(|(plan, _)| plan))
     }
@@ -971,6 +964,7 @@ impl Store {
         clock_offset: Option<i64>,
         authority_current: bool,
         now: &WorkClock,
+        receiver: Option<work_admission::Receiver<'_>>,
     ) -> Result<Option<(DispatchPlan, u64)>> {
         if !authority_current
             || matches!((role, kind), (WorkRole::Origin, MsgKind::Report))
@@ -985,6 +979,12 @@ impl Store {
             let tx = self
                 .db
                 .transaction_with_behavior(TransactionBehavior::Immediate)?;
+            let _receiver = work_admission::report_receiver(
+                &tx,
+                request,
+                receiver,
+                role == WorkRole::Executor && kind == MsgKind::Report,
+            )?;
             let (item, link) = guard_item(&tx, role, request)?;
             if browser_local::pair(&tx, &link)?.is_some() {
                 return Err(Error::Denied);
@@ -1012,12 +1012,7 @@ impl Store {
                     item.body.clone().ok_or(Error::Denied)?
                 }
                 MsgKind::Cancel => {
-                    if !item.cancel
-                        || !item.attempted
-                        || (item.terminal.is_some()
-                            && !browser::contains(&tx, role, request)?
-                            && !catalog::contains(&tx, &item.link)?)
-                    {
+                    if !item.cancel || !item.attempted {
                         return Err(Error::Denied);
                     }
                     tuple(&skeleton(&item)?)?
@@ -1026,11 +1021,7 @@ impl Store {
                     if item.state != "terminal" {
                         return Err(Error::Denied); // terminal BEFORE report
                     }
-                    if item.cancel && catalog::contains(&tx, &item.link)? {
-                        cancelled_report(&skeleton(&item)?, "cancelled before publication")?
-                    } else {
-                        item.terminal.clone().ok_or(Error::Denied)?
-                    }
+                    report_payload(&item)?
                 }
             };
             if kind != MsgKind::Report
@@ -1041,6 +1032,8 @@ impl Store {
             (payload, link, item.deadline, corr)
         };
         let report = kind == MsgKind::Report;
+        // Report's outer deadline is already origin/receiver-local. Never translate it twice.
+        let clock_offset = if report { Some(0) } else { clock_offset };
         let fence = |s: &Self| -> Result<()> {
             if report {
                 s.peering_authorize_disclosure(
@@ -1055,22 +1048,60 @@ impl Store {
         };
         fence(self)?;
         let route = build_route(&link, kind, &corr, deadline, &payload);
-        let prepared = self.peering_prepare_outbound_route(peer_ready, route, clock_offset)?;
+        let prepared = {
+            let tx = self
+                .db
+                .transaction_with_behavior(TransactionBehavior::Immediate)?;
+            let _receiver = work_admission::report_receiver(
+                &tx,
+                request,
+                receiver,
+                role == WorkRole::Executor && kind == MsgKind::Report,
+            )?;
+            if report && report_payload(&guard_item(&tx, role, request)?.0)? != payload {
+                return Err(Error::Denied);
+            }
+            if report {
+                crate::peering::authorize_disclosure_in(
+                    &tx,
+                    &inbound_pin(&link, false),
+                    &link.recv_actor,
+                    link.recv_ticket.as_deref(),
+                    private_claim(&link).as_ref(),
+                    authority_current,
+                )?;
+            }
+            let prepared =
+                crate::peering::prepare_outbound_in(&tx, peer_ready, route, clock_offset, false)?;
+            tx.commit()?;
+            prepared
+        };
         let attempt = {
             let tx = self
                 .db
                 .transaction_with_behavior(TransactionBehavior::Immediate)?;
+            let _receiver = work_admission::report_receiver(
+                &tx,
+                request,
+                receiver,
+                role == WorkRole::Executor && report,
+            )?;
             let (item, link2) = guard_item(&tx, role, request)?;
             check_link_witness(&tx, &link2, None, now.unix_s)?;
+            if report {
+                crate::peering::authorize_disclosure_in(
+                    &tx,
+                    &inbound_pin(&link2, false),
+                    &link2.recv_actor,
+                    link2.recv_ticket.as_deref(),
+                    private_claim(&link2).as_ref(),
+                    authority_current,
+                )?;
+            }
             let fenced = match kind {
                 MsgKind::Request => item.state == "admitted" && !item.cancel,
-                MsgKind::Cancel => {
-                    item.cancel
-                        && (item.terminal.is_none()
-                            || browser::contains(&tx, role, request)?
-                            || catalog::contains(&tx, &item.link)?)
-                }
-                MsgKind::Report => item.state == "terminal",
+                MsgKind::Cancel => item.cancel && item.attempted,
+                MsgKind::Report => item.state == "terminal" && report_payload(&item)? == payload,
             };
             if !fenced
                 || request_correlation::dispatch(&tx, role, request, kind)? != corr
@@ -1159,8 +1190,7 @@ impl Store {
         self.work_router_poll_dispatch_inner(role, request, plan, clock_offset, clock, poll, None)
     }
 
-    /// One physical poll while the ORIGINAL live receiver/mapping and this Store
-    /// writer are held. Pending releases both; the next poll revalidates them.
+    /// Each poll holds original receiver/mapping and Store; Pending releases both.
     #[allow(clippy::too_many_arguments)]
     pub fn work_router_poll_dispatch_calibrated<T>(
         &mut self,
@@ -1192,37 +1222,25 @@ impl Store {
         clock_offset: Option<i64>,
         clock: impl Fn() -> WorkClock,
         poll: impl FnOnce() -> T,
-        service: Option<(
-            &std::sync::Arc<std::sync::Mutex<coglet_runtime::RuntimeService>>,
-            &coglet_proto::peering::PeeringSession,
-        )>,
+        service: Option<work_admission::Receiver<'_>>,
     ) -> Result<T> {
         let tx = self
             .db
             .transaction_with_behavior(TransactionBehavior::Immediate)?;
         let custody = work_admission::retained(&tx, request)?;
-        let runtime = match (custody.as_ref(), service) {
-            (Some(pin), Some((service, peer)))
-                if role == WorkRole::Executor && plan.kind == MsgKind::Report =>
-            {
-                let runtime = service.try_lock().map_err(|_| Error::Unavailable)?;
-                runtime
-                    .check_calibrated_work_peer(request, peer)
-                    .map_err(|_| Error::Denied)?;
-                if runtime
-                    .calibrated_work_custody(request)
-                    .map_err(|_| Error::Denied)?
-                    != *pin
-                {
-                    return Err(Error::Denied);
-                }
-                Some(runtime)
-            }
-            (None, None) => None,
-            _ => return Err(Error::Unavailable),
-        };
+        let runtime = work_admission::report_receiver(
+            &tx,
+            request,
+            service,
+            role == WorkRole::Executor && plan.kind == MsgKind::Report,
+        )?;
         let now = clock();
         let kind = plan.kind;
+        let clock_offset = if kind == MsgKind::Report {
+            Some(0)
+        } else {
+            clock_offset
+        };
         let (payload, link, deadline) = {
             let (item, link) = guard_item(&tx, role, request)?;
             // The generic peering driver has no current runtime/browser custody.
@@ -1253,21 +1271,8 @@ impl Store {
                 MsgKind::Request if item.state == "admitted" && !item.cancel => {
                     item.body.clone().ok_or(Error::Denied)?
                 }
-                MsgKind::Cancel
-                    if item.cancel
-                        && (item.terminal.is_none()
-                            || browser::contains(&tx, role, request)?
-                            || catalog::contains(&tx, &item.link)?) =>
-                {
-                    tuple(&skeleton(&item)?)?
-                }
-                MsgKind::Report if item.state == "terminal" => {
-                    if item.cancel && catalog::contains(&tx, &item.link)? {
-                        cancelled_report(&skeleton(&item)?, "cancelled before publication")?
-                    } else {
-                        item.terminal.clone().ok_or(Error::Denied)?
-                    }
-                }
+                MsgKind::Cancel if item.cancel => tuple(&skeleton(&item)?)?,
+                MsgKind::Report if item.state == "terminal" => report_payload(&item)?,
                 _ => return Err(Error::Denied),
             };
             if kind != MsgKind::Report
@@ -1456,7 +1461,7 @@ impl Store {
         let out = {
             let mut q = tx.prepare(
                 "SELECT m.request,m.corr,m.kind,m.state FROM work_router_msgs m JOIN work_router_items i ON i.role=m.role AND i.request=m.request
-                 WHERE m.state IN ('prepared','unknown') ORDER BY m.rowid",
+                 WHERE m.state IN ('prepared','unknown') AND NOT (m.role='executor' AND m.kind='report' AND i.cancel=1 AND json_extract(i.terminal,'$.status')!='cancelled') ORDER BY m.rowid",
             )?;
             q.query_map([], |r| {
                 Ok(Pending {
@@ -1631,6 +1636,9 @@ impl Store {
             .db
             .transaction_with_behavior(TransactionBehavior::Immediate)?;
         let (item, link) = guard_item(&tx, WorkRole::Executor, request)?;
+        if work_admission::retained(&tx, request)?.is_some() {
+            return Err(Error::Denied);
+        }
         let browser_work = browser::guard(&tx, WorkRole::Executor, request)?;
         if catalog::contains(&tx, &item.link)? && (consumer.is_none() || item.state != "claimed") {
             // Assignment is a possibly-entered effect boundary. Never hand it to
@@ -1815,6 +1823,13 @@ fn admit_request_tx(
     ))
 }
 
+fn report_payload(item: &Item) -> Result<Value> {
+    let terminal = item.terminal.clone().ok_or(Error::Denied)?;
+    if item.cancel && terminal["status"] != "cancelled" {
+        return Err(Error::Denied);
+    }
+    Ok(terminal)
+}
 fn cancel_tx(
     tx: &Transaction<'_>,
     w: &Witness,
@@ -1831,9 +1846,7 @@ fn cancel_tx(
     }
     let local_not_entered = browser_local::cancel_executor_in(tx, &link, &id, cancel)?;
     if !item.live() {
-        if (browser::contains(tx, WorkRole::Origin, &id)? || catalog::contains(tx, &item.link)?)
-            && !item.cancel
-        {
+        if !item.cancel {
             // Preserve terminal evidence, but fence any report not yet exposed.
             tx.execute(
                 "UPDATE work_router_items SET cancel=1 WHERE role='origin' AND request=?1",
@@ -2113,11 +2126,7 @@ fn apply_inner(tx: &Transaction<'_>, s: &StagedItem) -> Result<Ingested> {
             if item.link != link_id || tuple(&skeleton(&item)?)? != s.payload {
                 return Err(Error::Denied);
             }
-            if item.live()
-                || work_admission::retained(tx, &request)?.is_some()
-                || browser::contains(tx, role, &request)?
-                || catalog::contains(tx, &item.link)?
-            {
+            if !item.cancel {
                 tx.execute(
                     "UPDATE work_router_items SET cancel=1 WHERE role='executor' AND request=?1",
                     [&request],
@@ -2193,6 +2202,18 @@ pub mod drive {
         request: &str,
         kind: MsgKind,
     ) -> Result<Option<String>> {
+        if matches!(kind, MsgKind::Report | MsgKind::Cancel) {
+            if !(ctx.authority_current)() {
+                return Err(Error::Denied);
+            }
+            return LiveDriver::new(
+                ctx.clock.clone(),
+                ctx.receiver_clock_offset,
+                LiveLimits::default(),
+            )?
+            .dispatch(store, session, role, request, kind)
+            .await;
+        }
         let plan = {
             let (s, r, c) = (store.clone(), request.to_owned(), ctx.clone());
             let ready = session.is_mutually_enrolled();
@@ -2390,9 +2411,7 @@ pub mod drive {
             })
         }
 
-        /// Select original live receiver custody for calibrated report dispatch.
-        /// This is not authority: each physical poll validates the durable pin,
-        /// actual mapping/epoch, current policy and unchanged original deadlines.
+        /// Select original receiver, not authority: every poll rechecks custody/time/policy.
         pub fn for_calibrated_receiver(
             mut self,
             receiver: Arc<Mutex<coglet_runtime::RuntimeService>>,
@@ -2463,6 +2482,8 @@ pub mod drive {
             let begin = {
                 let (s, r, c) = (store.clone(), request.clone(), self.clock.clone());
                 let (ready, offset) = (session.is_mutually_enrolled(), self.receiver_clock_offset);
+                let receiver = self.receiver.clone();
+                let peer = session.clone();
                 tokio::task::spawn_blocking(move || {
                     let mut g = s.lock().map_err(|_| Error::Unavailable)?;
                     let now = c();
@@ -2478,7 +2499,16 @@ pub mod drive {
                     }
                     // The Authority check is performed inside begin_dispatch's own
                     // Immediate transactions; `true` carries no outside claim.
-                    g.begin_dispatch_impl(role, &r, kind, ready, offset, true, &now)
+                    g.begin_dispatch_impl(
+                        role,
+                        &r,
+                        kind,
+                        ready,
+                        offset,
+                        true,
+                        &now,
+                        receiver.as_ref().map(|r| (r, &peer)),
+                    )
                 })
                 .await
                 .map_err(|_| Error::Unavailable)??

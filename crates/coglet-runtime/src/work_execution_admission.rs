@@ -27,12 +27,10 @@ pub(super) struct LiveWorkAdmission {
     router: crate::surface::NativeEntryBinding,
 }
 impl RuntimeService {
-    /// Scheduling exclusion only, never an admission/effect permit. The Store
-    /// checks this under receiver custody BEFORE burning assigned/attempted.
+    /// Slot observation only, not reservation/permission; recheck after durable burn.
     pub fn check_calibrated_work_slot(&self) -> Result<()> {
         self.expired_work_queue().map(|_| ())
     }
-
     fn expired_work_queue(&self) -> Result<Vec<(u64, String)>> {
         #[cfg(feature = "native-engine")]
         if self.detached_execution {
@@ -63,7 +61,6 @@ impl RuntimeService {
         }
         Ok(expired)
     }
-
     /// Only the first calibrated join may create a delivery for this ID.
     /// This is an ingress guard, not the guest-input retirement guard.
     pub(super) fn check_work_assignment_ingress(state: &ServiceState, event: &Value) -> Result<()> {
@@ -314,8 +311,7 @@ impl RuntimeService {
             .logical_us())
     }
 
-    /// Final transport must be the original authenticated calibration session,
-    /// not another currently enrolled connection to an equal-looking peer.
+    /// Require the original calibration Session, not an equal-looking enrolled peer.
     #[cfg(feature = "device")]
     pub fn check_calibrated_work_peer(&self, request: &str, peer: &PeeringSession) -> Result<()> {
         let live = self
@@ -327,9 +323,7 @@ impl RuntimeService {
         }
         self.check_calibrated_work(request).map(|_| ())
     }
-
-    /// Read-only original custody. Never a transferable execution permit: every
-    /// effect/disclosure still needs the live receiver plus current Store writer.
+    /// Read-only custody, not effect/export permission without live receiver + Store.
     #[cfg(feature = "device")]
     pub fn calibrated_work_custody(&self, request: &str) -> Result<Value> {
         self.check_calibrated_work(request)?;
@@ -371,9 +365,7 @@ impl RuntimeService {
         }
         Ok(result.clone())
     }
-
-    /// Only the explicitly selected live request may authorize native execution.
-    /// Never infer current authority from all historical admission rows.
+    /// Only the explicitly selected live request, never historical rows, is current.
     pub(crate) fn current_work_entry(&self) -> Result<Option<(Value, u64)>> {
         let Some(id) = &self.active_work_request else {
             return Ok(None);
@@ -392,38 +384,13 @@ impl RuntimeService {
             Ok(Some((a.event.clone(), a.execution.local_deadline)))
         }
     }
-
     // Generic execution/recovery can never borrow a calibrated native permit.
     pub(super) fn refuse_unjoined_work(&self) -> Result<()> {
-        if !self.state.work_admissions.is_empty()
-            || self.active_work_request.is_some()
-            || self.state.router.entries().any(|(_, e)| {
-                e["kind"] == "intent.assign"
-                    && e["payload"]["request"]
-                        .as_str()
-                        .is_some_and(|id| self.state.work_admissions.contains_key(id))
-            })
-            || self
-                .state
-                .runtime
-                .unresolved_attempt
-                .as_ref()
-                .is_some_and(|i| {
-                    i["events"].as_array().is_some_and(|es| {
-                        es.iter().any(|e| {
-                            e["kind"] == "intent.assign"
-                                && e["payload"]["request"]
-                                    .as_str()
-                                    .is_some_and(|id| self.state.work_admissions.contains_key(id))
-                        })
-                    })
-                })
-        {
+        if !self.state.work_admissions.is_empty() || self.active_work_request.is_some() {
             return Err("unavailable: calibrated Work requires joined native execution".into());
         }
         Ok(())
     }
-
     pub(super) fn require_work_execution_supported(&self) -> Result<()> {
         #[cfg(feature = "native-engine")]
         if self.calibrated_native_prepare
@@ -434,7 +401,6 @@ impl RuntimeService {
         }
         self.refuse_unjoined_work()
     }
-
     pub(super) fn check_calibrated_work_inputs(&self, inputs: &Value) -> Result<()> {
         let Some((event, deadline)) = self.current_work_entry()? else {
             return Ok(());
@@ -459,7 +425,6 @@ impl RuntimeService {
         }
         Ok(())
     }
-
     pub(super) fn check_calibrated_work_result(&self, record: &Value) -> Result<()> {
         let Some((event, deadline)) = self.current_work_entry()? else {
             return Ok(());

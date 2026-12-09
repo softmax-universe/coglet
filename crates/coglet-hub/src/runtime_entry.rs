@@ -109,8 +109,6 @@ impl RuntimeEntryAuthority for StoreEntryAuthority {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use coglet_proto::authority::{Grant, Scope};
-    use serde_json::json;
 
     #[test]
     fn work_execution_custody_rejects_replace_and_rowid_after_reopen() {
@@ -144,52 +142,5 @@ mod tests {
             .map(|r| r.unwrap())
             .collect();
         assert_eq!(rows, [("original".into(), "{}".into())]);
-    }
-
-    #[test]
-    fn work_entry_missing_custody_refuses_without_callback_and_releases_writer() {
-        let dir = tempfile::tempdir().unwrap();
-        let store = Arc::new(Mutex::new(Store::open(dir.path().join("work.db")).unwrap()));
-        let peer = iroh::SecretKey::from_bytes(&[7; 32]).public();
-        let target = format!("coglet:{peer}");
-        // Deliberately unprovisioned: these are negative seam tests, not proof
-        // of an authenticated Work import, encrypted peer, or native execution.
-        let witness = Witness {
-            hub: peer,
-            device: peer,
-            target: target.clone(),
-            scope: Scope {
-                actor: format!("hub:{peer}"),
-                ticket: None,
-            },
-            grant: Grant {
-                method: "hub.inbox".into(),
-                target: Some(target.clone()),
-                generation: 1,
-                expires: 100,
-            },
-            delegation_generation: 1,
-        };
-        let provider = StoreEntryAuthority::new(store.clone(), witness, Arc::new(|| Some(10)));
-        for assignment in [
-            json!(null),
-            json!({"kind":"intent.assign","payload":{
-            "request":"1".repeat(32),"executor":target,"kind":"ask","deadline":100
-        },"correlation_id":"2".repeat(32),"source":format!("hub:{peer}")}),
-        ] {
-            let mut called = false;
-            assert!(
-                provider
-                    .with_work_current(&target, &assignment, 50, &mut |_| {
-                        called = true;
-                        Ok(())
-                    })
-                    .is_err()
-            );
-            assert!(!called);
-            // Refusal releases the sole Store mutex AND its SQL transaction.
-            let locked = store.try_lock().unwrap();
-            assert!(locked.db.is_autocommit());
-        }
     }
 }

@@ -277,7 +277,6 @@ impl RuntimeService {
         self.refuse_unjoined_work()?;
         self.recover_detached_attempt_current(record, logs, &|| Ok(()))
     }
-
     #[cfg(feature = "native-engine")]
     pub(super) fn recover_detached_attempt_current(
         &mut self,
@@ -310,7 +309,6 @@ impl RuntimeService {
     ) -> Result<()> {
         self.publish_recovered_attempt_current(next, record, logs, &|| Ok(()))
     }
-
     fn publish_recovered_attempt_current(
         &mut self,
         mut next: ServiceState,

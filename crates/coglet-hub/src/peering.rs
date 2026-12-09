@@ -400,9 +400,13 @@ pub(crate) fn prepare_outbound_in(
         .optional()?;
     if let Some((old_digest, old_req, old_cbor)) = existing {
         return if old_digest == intent_digest {
+            let retained: Value = serde_json::from_str(&old_req)?;
+            if capability == "intent.report" && retained["deadline"] != raw_deadline {
+                return Err(Error::Denied);
+            }
             Ok(PreparedPeerRoute {
                 correlation_id: corr,
-                request: serde_json::from_str(&old_req)?,
+                request: retained,
                 cbor_bytes: old_cbor,
             })
         } else {
@@ -415,7 +419,12 @@ pub(crate) fn prepare_outbound_in(
     }
 
     // Map deadline once to receiver runtime epoch; missing mapping refuses.
-    let offset = receiver_clock_offset.ok_or(Error::DeadlineExceeded)?;
+    // intent.report already carries the origin/receiver's immutable deadline.
+    let offset = if capability == "intent.report" {
+        0
+    } else {
+        receiver_clock_offset.ok_or(Error::DeadlineExceeded)?
+    };
     let mapped_deadline = raw_deadline
         .checked_add_signed(offset)
         .filter(|d| *d > 0)
@@ -994,6 +1003,12 @@ impl Store {
         let tx = self
             .db
             .transaction_with_behavior(TransactionBehavior::Immediate)?;
+        if request["capability"] == "intent.report" {
+            let id = request["payload"]["request"]
+                .as_str()
+                .ok_or(Error::Invalid)?;
+            crate::work_router::work_admission::refuse_generic_report(&tx, id)?;
+        }
         let prepared = prepare_outbound_in(
             &tx,
             peer_online_and_enrolled,

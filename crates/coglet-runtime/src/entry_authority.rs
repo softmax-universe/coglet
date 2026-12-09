@@ -18,7 +18,6 @@ pub type RuntimeEntryApply<'a> = dyn FnMut(&dyn Fn() -> Result<()>) -> Result<()
 /// This seam grants no private audience or product-specific policy by itself.
 pub trait RuntimeEntryAuthority: Send + Sync {
     fn with_current(&self, target: &str, apply: &mut RuntimeEntryApply<'_>) -> Result<()>;
-
     /// Original immutable assignment plus a separate executor-local cutoff.
     /// Default denial prevents a generic target grant from lending Work authority.
     fn with_work_current(
@@ -48,7 +47,6 @@ impl EntryAuthority {
     pub(crate) fn is_work(&self) -> bool {
         self.work.is_some()
     }
-
     pub(crate) fn capture(service: &Arc<Mutex<RuntimeService>>) -> Result<Self> {
         let locked = service.lock().map_err(|_| "runtime service poisoned")?;
         Ok(Self {

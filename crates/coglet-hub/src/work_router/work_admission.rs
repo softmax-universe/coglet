@@ -12,7 +12,7 @@ pub(super) fn initialize(db: &Connection) -> Result<()> {
         CREATE TRIGGER IF NOT EXISTS work_execution_custody_nodelete BEFORE DELETE ON work_execution_custody BEGIN SELECT RAISE(ABORT,'Work execution custody is permanent'); END;")?;
     Ok(())
 }
-pub(super) fn retained(tx: &Transaction<'_>, request: &str) -> Result<Option<Value>> {
+pub(crate) fn retained(tx: &Transaction<'_>, request: &str) -> Result<Option<Value>> {
     let raw: Option<String> = tx
         .query_row(
             "SELECT pin FROM work_execution_custody WHERE request=?1",
@@ -22,6 +22,53 @@ pub(super) fn retained(tx: &Transaction<'_>, request: &str) -> Result<Option<Val
         .optional()?;
     raw.map(|s| serde_json::from_str(&s).map_err(Error::from))
         .transpose()
+}
+pub(crate) fn refuse_generic_report(tx: &Transaction<'_>, id: &str) -> Result<()> {
+    if retained(tx, id)?.is_some()
+        || load_item(tx, WorkRole::Executor, id)?.is_some_and(|i| i.cancel)
+    {
+        return Err(Error::Denied);
+    }
+    Ok(())
+}
+pub(super) type Receiver<'a> = (&'a Arc<Mutex<RuntimeService>>, &'a PeeringSession);
+pub(super) fn report_receiver<'a>(
+    tx: &Transaction<'_>,
+    request: &str,
+    selected: Option<Receiver<'a>>,
+    report: bool,
+) -> Result<Option<std::sync::MutexGuard<'a, RuntimeService>>> {
+    match (retained(tx, request)?, selected) {
+        (None, None) => Ok(None),
+        (Some(pin), Some((service, peer))) if report => {
+            let runtime = service.try_lock().map_err(|_| Error::Unavailable)?;
+            runtime
+                .check_calibrated_work_peer(request, peer)
+                .map_err(|_| Error::Denied)?;
+            if runtime
+                .calibrated_work_custody(request)
+                .map_err(|_| Error::Denied)?
+                != pin
+            {
+                return Err(Error::Denied);
+            }
+            let (item, link) = guard_item(tx, WorkRole::Executor, request)?;
+            if item.cancel || item.state != "terminal" {
+                return Err(Error::Denied);
+            }
+            check_link_witness(tx, &link, None, now())?;
+            crate::peering::authorize_disclosure_in(
+                tx,
+                &inbound_pin(&link, false),
+                &link.recv_actor,
+                link.recv_ticket.as_deref(),
+                None,
+                true,
+            )?;
+            Ok(Some(runtime))
+        }
+        _ => Err(Error::Unavailable),
+    }
 }
 fn custody(event: &Value, e: &WorkExecutionEvidence) -> Value {
     json!({"event":event,"execution":e.deadline(),"origin_instance":e.origin_instance(),
@@ -98,9 +145,7 @@ fn current(
     )?;
     Ok(link)
 }
-// Execution reuses the retained assignment, not a fresh request or a target-only
-// grant. The runtime separately checks its original encrypted peer/mapping under
-// coordinator custody; this adapter must never capture that service or peer.
+// Runtime independently checks its original peer/mapping; never capture either here.
 fn execution_window<'tx, 'db>(
     tx: &'tx Transaction<'db>,
     consumer: &Witness,
@@ -123,9 +168,7 @@ fn execution_window<'tx, 'db>(
         || link.id()? != item.link
         || body["owner"] != link.owner
         || body["executor"] != link.executor
-        // The original adapter is a surface, not the peering router's hub ID.
-        // Runtime EntryAuthority pins the complete retained event and validates
-        // its original SurfaceSession, epoch and configuration under WAL custody.
+        // Runtime pins the original SurfaceSession/epoch/configuration, not a hub ID.
         || event["source"].as_str().is_none_or(|s| {
             s.strip_prefix("surface:").is_none_or(|id| {
                 id.len() != 64 || !id.bytes().all(|b| b.is_ascii_hexdigit() && !b.is_ascii_uppercase())
@@ -162,8 +205,7 @@ fn execution_window<'tx, 'db>(
     check_witness_window(tx, &link.witness, Some(consumer), unix)
 }
 impl Store {
-    /// Commit the real receiver's original completion under current Store policy.
-    /// No caller-supplied report, guest execution or synthetic terminal is accepted.
+    /// Commit only the real receiver's original completion under current Store policy.
     pub fn work_executor_complete_calibrated(
         &mut self,
         consumer: &Witness,
@@ -217,16 +259,13 @@ impl Store {
         if persist {
             tx.commit()?;
         }
-        // A slow commit may cross the cutoff. Preserve the committed evidence,
-        // but never return a fresh publication allowance or retry the effect.
+        // Commit may cross expiry: retain evidence, never renew publication or retry.
         runtime
             .check_calibrated_work(request)
             .map_err(|_| Error::DeadlineExceeded)?;
         Ok(state)
     }
-
-    /// Hold the existing writer through a synchronous runtime effect. No nested
-    /// Store lock, guest, await, or peer/service access; time rechecks are SQL-free.
+    /// Hold the sole writer: no nested SQL, guest/await or peer/service access.
     pub(crate) fn with_runtime_work_authority(
         &mut self,
         target: &str,
@@ -242,15 +281,13 @@ impl Store {
             .map_err(|_| "authority storage unavailable")?;
         let window = execution_window(&tx, consumer, target, event, local_deadline, clock())
             .map_err(|_| "permission_denied")?;
-        // Drop, do not commit after WAL publication: a SQL commit failure cannot
-        // reinterpret a known runtime effect as an admission refusal.
+        // Drop read-only SQL: no post-WAL commit may reinterpret a known effect.
         apply(&|| {
             window
                 .check_at(clock())
                 .map_err(|_| "permission_denied".into())
         })
     }
-
     /// Once-only ordinary Work admission. Uses the existing Store writer BEFORE
     /// the actual receiver coordinator. No second Store, nested Authority owner,
     /// await, guest call or remote I/O is performed under these locks.
