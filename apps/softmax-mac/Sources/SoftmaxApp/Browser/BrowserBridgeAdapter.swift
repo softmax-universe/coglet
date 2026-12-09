@@ -128,11 +128,14 @@ public actor BrowserBridgeAdapter {
 
     /// Attaches the authenticated host connection. A newer authenticated host replaces an older one.
     @discardableResult
-    public func attach(_ newTransport: any BrowserBridgeTransport) async -> UInt64 {
+    public func attach(_ newTransport: any BrowserBridgeTransport,
+                       originalOwnerFence: (@Sendable () -> Void)? = nil) async -> UInt64 {
         if let old = transport {
+            fenceOriginalOwner()
             old.close()
             await kill(reason: "extension_disconnected", notifyExtension: false)
         }
+        self.originalOwnerFence = originalOwnerFence
         transport = newTransport
         transportGeneration &+= 1
         return transportGeneration
@@ -140,6 +143,7 @@ public actor BrowserBridgeAdapter {
 
     public func transportClosed(generation: UInt64) async {
         guard generation == transportGeneration, transport != nil else { return }
+        fenceOriginalOwner()
         transport = nil
         await kill(reason: "extension_disconnected", notifyExtension: false)
     }
@@ -172,6 +176,7 @@ public actor BrowserBridgeAdapter {
     /// Kill semantics: cancel every in-flight action, dismiss consent, revoke commit authorization,
     /// tell the extension to stop, emit `browser.stopped`.
     public func kill(reason: String, notifyExtension: Bool = true, emitEvent: Bool = true) async {
+        fenceOriginalOwner()
         killGeneration &+= 1
         if notifyExtension, let transport, let data = try? BrowserEnvelope.encodeKill(reason: reason) { try? transport.send(data) }
         failAll(.cancelled)
@@ -184,6 +189,14 @@ public actor BrowserBridgeAdapter {
         }
         await consent.cancelAll()
         _ = await frameStore.purge(reason: .sessionClosed)
+    }
+
+    // Independent of the replaceable observation relay: native toolbar Stop
+    // fences the original child before sends/cancellation/native cleanup.
+    private var originalOwnerFence: (@Sendable () -> Void)?
+    private func fenceOriginalOwner() {
+        let fence = originalOwnerFence; originalOwnerFence = nil
+        fence?()
     }
 
     public func shutdown() async {

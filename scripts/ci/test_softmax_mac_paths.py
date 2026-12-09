@@ -40,6 +40,16 @@ class MacPathsTests(unittest.TestCase):
             with self.subTest(path=path):
                 self.assertTrue(needs_mac([path]))
 
+    def test_installed_browser_sources_select_native_app_without_xcframework(self):
+        for path in ("crates/coglet-hub/src/bin/browser_installed_host.rs",
+                     "crates/coglet-hub/src/browser_process.rs",
+                     "crates/coglet-hub/Cargo.toml",
+                     "crates/coglet-runtime/src/browser_provider_native.rs"):
+            with self.subTest(path=path):
+                self.assertTrue(needs_mac([path]))
+                self.assertTrue(needs_ui_app([path]))
+                self.assertFalse(needs_xcframework([path]))
+
     def test_common_wire_dependencies_select_mac_without_broad_mock_prefix(self):
         self.assertTrue(needs_mac(['sdk/surface-python/coglet_surface/surface.py']))
         self.assertTrue(needs_mac(['crates/coglet-mock/examples/app_surface_peer.rs']))

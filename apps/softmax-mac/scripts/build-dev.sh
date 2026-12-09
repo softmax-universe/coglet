@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 set -euo pipefail
 cd "$(dirname "$0")/.."
-# Contents/Helpers/{softmax-hub-link,cogletd,coglet-hub} are built by the
+# Contents/Helpers/{softmax-hub-link,cogletd,coglet-hub,coglet-browser-host} are built by the
 # project post-build phases and signed inside-out by sign-dev.sh. Local Debug
 # builds opt into host-only dev helpers unless the caller overrides them.
 export COGLET_HELPER_HOST_ONLY="${COGLET_HELPER_HOST_ONLY:-1}"
