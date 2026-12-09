@@ -217,10 +217,10 @@ struct BrowserWorkControls: View {
                 Text("Original request \(request): \(name)")
                 HStack {
                     Button("Allow \(name)") { owner.decide(kind, request: request, allow: true) }
-                        .nativeBrowserSetting(id: "settings.connectedapps.work.\(name).\(request).allow", registry: registry,
+                        .nativeBrowserSetting(id: BrowserWorkControlIDs.decision(disclosure: kind == .disclosure, request: request, allow: true), registry: registry,
                             role: "button", label: "Allow \(name)", verbs: ["press"], failure: failure)
                     Button("Deny \(name)") { owner.decide(kind, request: request, allow: false) }
-                        .nativeBrowserSetting(id: "settings.connectedapps.work.\(name).\(request).deny", registry: registry,
+                        .nativeBrowserSetting(id: BrowserWorkControlIDs.decision(disclosure: kind == .disclosure, request: request, allow: false), registry: registry,
                             role: "button", label: "Deny \(name)", verbs: ["press"], failure: failure)
                 }.disabled(owner.busy)
             }
