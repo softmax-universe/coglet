@@ -1,6 +1,5 @@
-//! Trusted-local engineering tickets -> unsigned tested Candidates, not router wire.
-//! The embedding authenticates source and pins source/build/corpus before admission.
-//! No live body, manage client, signer, Store, worker or provider authority.
+//! Trusted-local, source-authenticated engineering tickets -> unsigned tested Candidates.
+//! Protected source/build/corpus pins; no live body, manage, signer, Store or provider authority.
 use coglet_gate::{Attestation, Gate, GateVerdict, prediction::TryPrediction, rehearsal::Episode};
 pub use coglet_hub::build::{BuildRequest, Profile, Target};
 use coglet_hub::build::{Builder, Candidate as Build};
@@ -33,7 +32,6 @@ pub enum Failure {
     Build,
     Rehearsal,
 }
-/// Unsigned compiled patch with native gate evidence, not caller-authored pass claims.
 pub struct Candidate {
     build: Build,
     pub revision: String,
@@ -42,12 +40,6 @@ pub struct Candidate {
 impl Candidate {
     pub fn compiled(&self) -> &Build {
         &self.build
-    }
-    pub fn provenance(&self) -> &serde_json::Value {
-        self.build.provenance()
-    }
-    pub fn signing_invocations(&self) -> usize {
-        self.build.signing_invocations().count()
     }
 }
 pub type Outcome = Result<Box<Candidate>, Failure>;
@@ -58,8 +50,7 @@ pub struct TicketResult {
     pub base: String,
     pub outcome: Outcome,
 }
-/// Bounded local session, not a durable endpoint. The embedding must reconcile
-/// original ticket custody before restart; fresh sessions are not retry-to-green.
+/// Bounded session: embedding reconciles original tickets before restart, never retry-to-green.
 pub struct PatchOnly {
     owner: String,
     target: String,

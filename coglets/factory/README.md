@@ -89,10 +89,8 @@ Operator authority, Mac/remote embedding or physical-output qualification.
 
 ## FSF-3 patch-only engineering service
 
-The opt-in `patch-only` host feature exposes `PatchOnly::handle`: authenticated engineering `ticket.submit` returns an unsigned compiled Candidate in `ticket.result` only after Builder/native offline Gate pass.
-Protected source/profile/corpus pins are not request-selectable; no live body, manage client, signer, provider or dispatcher enters the service. Exact retries retain bounded-session results; restart custody stays with the embedding.
-The private guest/executive protocol is unchanged. No source generation, installed R3 qualification or fresh-world simulation is claimed: acceptance uses real WAMR recorded-input rehearsal with isolated motor-action emission.
-Run `cargo test --locked --manifest-path coglets/factory/Cargo.toml --test fsf_patch_only`.
+The opt-in `patch-only` host feature exposes `PatchOnly::handle`: authenticated engineering `ticket.submit` returns an unsigned compiled Candidate in `ticket.result` only after Builder/native offline Gate pass. Protected source/profile/corpus pins are not request-selectable; no live body, manage client, signer, provider or dispatcher enters the service. Exact retries retain bounded-session results; restart custody stays with the embedding.
+The private guest/executive protocol is unchanged. No source generation, installed R3 qualification or fresh-world simulation is claimed: acceptance uses real WAMR recorded-input rehearsal with isolated motor-action emission. Run `cargo test --locked --manifest-path coglets/factory/Cargo.toml --test fsf_patch_only`.
 
 ## Actual runtime tests
 

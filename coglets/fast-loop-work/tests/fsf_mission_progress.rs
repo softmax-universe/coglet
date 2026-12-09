@@ -5,8 +5,6 @@ use coglet_fast_loop_work::{
 use coglet_guest_rust::{Context, Event, Host, HostError, Operation};
 use serde_json::{Value, json};
 use std::collections::BTreeMap;
-// Exercise the exact installed Fast Loop reducer without linking its engine-test
-// dependencies into this standalone guest workspace.
 #[allow(dead_code)]
 #[path = "../../fast-loop/src/routing.rs"]
 mod routing;
@@ -64,7 +62,6 @@ impl Rig {
     fn send(&mut self, source: &str, kind: &str, p: Value) -> Result<Vec<Value>, HostError> {
         self.seq += 1;
         let e:Event=serde_json::from_value(json!({"source":source,"kind":kind,"seq":self.seq,"logical_time":1,"correlation_id":CORR,"payload":p})).unwrap();
-        // Model the runtime's atomic step overlay, including effect rollback.
         let mut staged = self.sim.clone();
         let at = staged.actions.len();
         wake(&mut Context::new(&mut staged, self.seq, 1, 42), &[e])?;
@@ -112,7 +109,6 @@ fn reconciliation_replaces_atomically_and_waits_for_physical_cancellation() {
     stale["evidence"] = json!({"placed":10});
     r.control(stale);
     assert_eq!(r.state().active.unwrap().progress.done, 0);
-    // A fresh guest object (every wake) recovers the same durable cancellation.
     assert!(cap(
         &r.control(json!({"kind":"cancelled","mission":"a","lease":2})),
         "slow.start"
@@ -127,6 +123,7 @@ fn reconciliation_replaces_atomically_and_waits_for_physical_cancellation() {
 #[test]
 fn receipt_progress_is_exact_once_and_never_counts_dispatch_or_ui_claims() {
     for field in ["changed", "cleared", "placed", "collected"] {
+        let released = field != "changed";
         let mut r = Rig::new();
         let u = json!({"request":"req","reconciliation":"replace","mission":"a","intent":"build","total":10,"unit":"blocks","phase":"placing","evidence":field,"tasks":tasks()});
         r.send(PLAN, "slow.intent", u).unwrap();
@@ -150,6 +147,16 @@ fn receipt_progress_is_exact_once_and_never_counts_dispatch_or_ui_claims() {
         let a = r.control(p);
         assert!(cap(&a, "slow.release"));
         assert_eq!(r.state().active.unwrap().status, "done");
+        if released {
+            r.control(control("released", "a", 2, 2)); // Stale lease cannot release custody.
+            assert_eq!(r.state().active.unwrap().lease, Some(1));
+            r.control(control("released", "a", 1, 2));
+            assert_eq!(r.state().active.unwrap().lease, None);
+        }
+        let replacement = r.intent("replace", "b", tasks());
+        assert_eq!(cap(&replacement, "slow.cancel"), !released);
+        assert_eq!(cap(&replacement, "slow.start"), released);
+        assert!(!replacement.iter().any(|a| a["args"]["status"] == "failed"));
     }
 }
 #[test]
@@ -207,6 +214,10 @@ fn ack(r: &mut Rig, router: &routing::Router, a: &[Value]) -> Vec<Value> {
     let p = json!({"lease":p["args"]["lease"],"pause_id":p["id"]});
     fast(r, router, PLAN, "body.paused", p)
 }
+fn refused_pause(r: &mut Rig, router: &routing::Router, a: &[Value]) -> Vec<Value> {
+    let failure = json!({"status":"failed","error":{"code":"conflict","message":"refused","retryable":false}});
+    receipt(r, router, &action(a, "body.pause"), failure)
+}
 fn router() -> routing::Router {
     routing::Router(routing::Config {
         coglet: FAST.into(),
@@ -250,9 +261,7 @@ fn real_fast_loop_cancellation_drains_before_replacement_acquisition() {
     let pause = drive(&mut r, &router, &a, "slow.cancel");
     assert!(cap(&pause, "body.pause"));
     assert!(!cap(&pause, "slow.control"));
-    let p = action(&pause, "body.pause");
-    let failure = json!({"status":"failed","error":{"code":"conflict","message":"refused","retryable":false}});
-    let refused = receipt(&mut r, &router, &p, failure);
+    let refused = refused_pause(&mut r, &router, &pause);
     let failed = action(&refused, "slow.control");
     assert_eq!(failed["args"]["kind"], "cancellation_failed");
     assert!(!cap(&r.control(failed["args"].clone()), "slow.cancel"));
@@ -361,7 +370,7 @@ fn missing_skill_and_no_repeat_are_terminal_nonentry_not_retry_loops() {
 }
 #[test]
 fn standalone_reflex_refuses_start_and_detached_cancel_without_stranding_mission() {
-    for detached in [false, true] {
+    for (detached, request) in [(false, "slow.start"), (true, "slow.cancel")] {
         let mut r = Rig::new();
         let router = reflex_router(false);
         if detached {
@@ -382,15 +391,19 @@ fn standalone_reflex_refuses_start_and_detached_cancel_without_stranding_mission
             assert!(!cap(&r.intent("query", "a", json!([])), "slow.start"));
         }
         let a = r.intent("replace", "b", tasks());
-        let refused = drive(&mut r, &router, &a, "slow.cancel");
+        let refused = drive(&mut r, &router, &a, request);
         assert!(!cap(&refused, "body.pause"));
         deliver(&mut r, &refused);
         assert_eq!(r.state().active.unwrap().status, "needs_help");
         let result = json!({"status":"succeeded","result":{"state":{"placed":2}}});
         receipt(&mut r, &router, &action(&work, "body.place"), result);
         let retry = r.intent("extend", "b", json!([]));
-        let cancelled = drive(&mut r, &router, &retry, "slow.cancel");
-        let start = deliver(&mut r, &cancelled);
+        let start = if detached {
+            let cancelled = drive(&mut r, &router, &retry, "slow.cancel");
+            deliver(&mut r, &cancelled)
+        } else {
+            retry
+        };
         let acquired = drive(&mut r, &router, &start, "slow.start");
         assert!(cap(&deliver(&mut r, &acquired), "slow.step"));
     }
@@ -403,12 +416,22 @@ fn refused_reflex_fence_reports_help_without_losing_mission_identity() {
     fast(&mut r, &router, SLOW, "slow.step", step);
     let pause = dodge(&mut r, &router);
     deliver(&mut r, &pause);
-    let failure = json!({"status":"failed","error":{"code":"conflict","message":"refused","retryable":false}});
-    let refused = receipt(&mut r, &router, &action(&pause, "body.pause"), failure);
+    let refused = refused_pause(&mut r, &router, &pause);
     assert!(cap(&deliver(&mut r, &refused), "intent.report"));
     let m = r.state().active.unwrap();
     assert_eq!(
         (m.id.as_str(), m.status.as_str(), m.progress.done),
         ("a", "needs_help", 0)
     );
+    for _ in 0..2 {
+        let pause = dodge(&mut r, &router);
+        let refused = refused_pause(&mut r, &router, &pause);
+        assert!(!cap(&refused, "slow.control"));
+        assert!(!cap(&refused, "body.place"));
+    }
+    assert!(
+        r.control(json!({"kind":"preempted","mission":null,"cursor":null}))
+            .is_empty()
+    );
+    assert_eq!(r.state().seen[FAST], r.seq);
 }

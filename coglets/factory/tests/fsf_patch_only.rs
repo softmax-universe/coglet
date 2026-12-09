@@ -27,8 +27,7 @@ fn source(body: &str) -> String {
       (func (export "handle") (param i32 i32 i64 i64 i64) (result i32) {body}))"#
     )
 }
-// Record fresh native episodes from authorized schema fixture inputs. These are
-// actual WAMR executions, not self-authored pass reports or mock gate booleans.
+// Record real WAMR episodes from authorized schema fixture inputs.
 fn episode(code: &[u8]) -> (Episode, Value) {
     let cases: Vec<Value> = serde_json::from_str(include_str!(
         "../../../conformance/abi/executable-archive.json"
@@ -68,14 +67,10 @@ fn episode(code: &[u8]) -> (Episode, Value) {
         let actions = actual["journal"]["actions"].as_array().unwrap();
         assert_eq!(actions.len(), usize::from(step == 0));
     }
-    (
-        Episode {
-            archive: runtime.export_trace(&archive["trace_id"]).unwrap(),
-            readings: vec![],
-            expected: vec![],
-        },
-        manifest,
-    )
+    let archive = runtime.export_trace(&archive["trace_id"]).unwrap();
+    let episode =
+        serde_json::from_value(json!({"archive":archive,"readings":[],"expected":[]})).unwrap();
+    (episode, manifest)
 }
 fn prediction() -> TryPrediction {
     serde_json::from_value(json!({"policy_version":"fsf-engineering", "within_steps":1,
@@ -159,13 +154,15 @@ fn engineering_ticket_returns_native_tested_candidate_without_live_or_self_apply
     let candidate = result.outcome.as_ref().expect("native build/gate");
     assert_eq!(candidate.compiled().wasm(), f.wasm);
     assert_eq!(candidate.evidence.candidate_hash(), digest(&f.wasm));
-    assert_eq!(candidate.provenance()["rewritten_sha256"], digest(&f.wasm));
+    assert_eq!(
+        candidate.compiled().provenance()["rewritten_sha256"],
+        digest(&f.wasm)
+    );
     assert_eq!(candidate.revision.len(), 64);
-    assert_eq!(candidate.signing_invocations(), 0);
+    assert_eq!(candidate.compiled().signing_invocations().count(), 0);
     let corpus = candidate.evidence.corpus_hash().to_owned();
     let current_source = fs::read(f.root.path().join("guest.wat")).unwrap();
     assert_eq!(current_source, original_source);
-    // Exact retry/result read does not compile again, even when source disappears.
     fs::remove_file(f.root.path().join("guest.wat")).unwrap();
     for (method, payload) in [
         ("ticket.submit", f.submit.clone()),
@@ -174,7 +171,7 @@ fn engineering_ticket_returns_native_tested_candidate_without_live_or_self_apply
         let result = f.service.handle(OWNER, method, &request(&payload)).unwrap();
         let c = result.outcome.as_ref().expect("original result");
         assert_eq!(c.evidence.corpus_hash(), corpus);
-        assert_eq!(c.signing_invocations(), 0);
+        assert_eq!(c.compiled().signing_invocations().count(), 0);
     }
 }
 #[test]

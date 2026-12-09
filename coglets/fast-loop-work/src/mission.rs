@@ -1,7 +1,5 @@
-//! Opt-in Slow Loop application protocol. The embedding authenticates routed
-//! sources; only Fast Loop holds body authority. Checkpoint and effects commit in
-//! one runtime transaction. Plans name installed skills, never raw actuators.
-use coglet_fast_loop::{cbor_to_json, json_to_cbor};
+//! Opt-in Slow Loop: authenticated sources, atomic checkpoint/effects, installed skills only; Fast Loop owns body authority.
+use coglet_fast_loop::cbor_to_json;
 use coglet_guest_rust::{Action, Context, Event, Host, HostError};
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
@@ -88,7 +86,6 @@ pub struct Mission {
 #[derive(Default, Deserialize, Serialize)]
 pub struct State {
     pub active: Option<Mission>,
-    /// One tombstone, bounded independently of mission history.
     pub retired: Option<Mission>,
     pub cancelling: Option<String>,
     #[serde(default)]
@@ -111,21 +108,12 @@ fn emit<H: Host>(
     cap: &str,
     v: Value,
 ) -> Result<()> {
-    let coglet_types::Value::Map(args) = json_to_cbor(&v)? else {
-        return Err(bad());
-    };
     let id = ctx.next_id()?;
-    ctx.emit(&Action {
-        id,
-        coglet: c.coglet.clone(),
-        capability: cap.into(),
-        args: args
-            .into_iter()
-            .map(|(k, v)| k.as_text().map(|k| (k.to_owned(), v)).ok_or_else(bad))
-            .collect::<Result<_>>()?,
-        deadline: ctx.logical_time.checked_add(1_000_000).ok_or_else(bad)?,
-        correlation_id: correlation.into(),
-    })
+    let deadline = ctx.logical_time.checked_add(1_000_000).ok_or_else(bad)?;
+    let action: Action = serde_json::from_value(json!({"id":id,"coglet":c.coglet,
+        "capability":cap,"args":v,"deadline":deadline,"correlation_id":correlation}))
+    .map_err(|_| bad())?;
+    ctx.emit(&action)
 }
 fn report<H: Host>(ctx: &mut Context<'_, H>, c: &Config, m: &Mission) -> Result<()> {
     let r = IntentReport {
@@ -174,12 +162,8 @@ fn dispatch<H: Host>(ctx: &mut Context<'_, H>, c: &Config, s: &mut State) -> Res
         emit(ctx, c, &m.correlation, "slow.step", payload)?;
     } else {
         // Exhausting a plan is not evidence that the requested world target exists.
-        m.status = if m.progress.done >= m.progress.total {
-            "done"
-        } else {
-            "needs_help"
-        }
-        .into();
+        let reached_target = m.progress.done >= m.progress.total;
+        m.status = if reached_target { "done" } else { "needs_help" }.into();
         command(ctx, c, m, "slow.release")?;
         report(ctx, c, m)?;
     }
@@ -253,8 +237,7 @@ fn reconcile<H: Host>(
                 return Err(bad());
             }
             m.paused = true;
-            // Cancellation fences the body; this mission remains paused for replan,
-            // not automatically replayed from a possibly unverified step.
+            // Fence cancellation; remain paused for replan, never replay uncertain effects.
             if s.cancelling.is_none() {
                 command(ctx, c, m, "slow.cancel")?;
                 s.cancelling = Some(m.id.clone());
@@ -275,12 +258,16 @@ fn reconcile<H: Host>(
                         t.state = TaskState::Cancelled;
                     }
                 }
-                old.status = "failed".into();
-                if s.cancelling.is_none() {
+                if s.cancelling.is_none()
+                    && (old.lease.is_some() || (old.started && old.status != "done"))
+                {
                     command(ctx, c, &old, "slow.cancel")?;
                     s.cancelling = Some(old.id.clone());
                 }
-                report(ctx, c, &old)?;
+                if old.status != "done" {
+                    old.status = "failed".into();
+                    report(ctx, c, &old)?;
+                }
                 // Preserve the physical owner, not an undispatched replacement.
                 if s.cancelling.as_deref() == Some(&old.id) {
                     s.retired = Some(old);
@@ -325,8 +312,12 @@ fn control<H: Host>(ctx: &mut Context<'_, H>, c: &Config, s: &mut State, p: &Val
     let kind = p["kind"].as_str().ok_or_else(bad)?;
     let id = p["cursor"]["mission"]
         .as_str()
-        .or_else(|| p["mission"].as_str())
-        .ok_or_else(bad)?;
+        .or_else(|| p["mission"].as_str());
+    let id = match id {
+        Some(id) => id,
+        None if kind == "preempted" => return Ok(()),
+        None => return Err(bad()),
+    };
     if kind == "cancellation_failed" && s.cancelling.as_deref() == Some(id) {
         s.cancellation_failed = true;
         if let Some(m) = &mut s.active {
@@ -374,6 +365,7 @@ fn control<H: Host>(ctx: &mut Context<'_, H>, c: &Config, s: &mut State, p: &Val
         return dispatch(ctx, c, s);
     }
     match kind {
+        "released" if m.lease == Some(lease) => m.lease = None,
         "acquired" if m.lease.is_none() => {
             m.lease = Some(lease);
         }

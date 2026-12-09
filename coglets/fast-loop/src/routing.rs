@@ -650,12 +650,14 @@ impl Router {
                 } else {
                     "preempted"
                 };
-                self.notify(
-                    ctx,
-                    e,
-                    "slow.control",
-                    json!({"kind":kind,"mission":mission,"lease":s.lease,"cursor":s.cursor,"body_unconfirmed":true}),
-                )?;
+                if mission.is_some() {
+                    self.notify(
+                        ctx,
+                        e,
+                        "slow.control",
+                        json!({"kind":kind,"mission":mission,"lease":s.lease,"cursor":s.cursor,"body_unconfirmed":true}),
+                    )?;
+                }
             }
             "action.outcome" | "runtime.action_rejected" => {
                 let Some(f) = s.flight.as_ref() else {
