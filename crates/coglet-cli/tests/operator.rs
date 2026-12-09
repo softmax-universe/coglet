@@ -343,6 +343,22 @@ async fn exercise_recipe(
             ("build/provenance.cbor".into(), hex::encode(&provenance)),
         ]);
         let code_tree = coglet_proto::manage_patch::code_tree_hash(&code_files).unwrap();
+        let evidence = root.path().join("compiled-inputs");
+        std::fs::create_dir_all(evidence.join("inputs")).unwrap();
+        let mut index = BTreeMap::new();
+        for (name, bytes) in [
+            ("recipe", b"test-only-compiler-recipe".as_slice()),
+            ("policy", b"test-only-policy".as_slice()),
+            ("transform", b"test-only-transform".as_slice()),
+            ("original", wasm.as_slice()),
+            ("rewritten", wasm.as_slice()),
+        ] {
+            let pin = digest(bytes);
+            std::fs::write(evidence.join("inputs").join(&pin), bytes).unwrap();
+            index.insert(name, pin);
+        }
+        let index = serde_json::to_vec(&index).unwrap();
+        std::fs::write(evidence.join("inputs.json"), &index).unwrap();
         let profile = Profile::reviewed_compiled(
             "fixture",
             original_source.clone(),
@@ -350,6 +366,10 @@ async fn exercise_recipe(
             digest(&wasm),
             code_tree,
             digest(&provenance),
+            coglet_hub::build::CompiledInputs {
+                root: evidence,
+                index_sha256: digest(&index),
+            },
         );
         (original_source, profile)
     } else {

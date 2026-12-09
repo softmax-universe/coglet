@@ -105,6 +105,9 @@ pub(super) fn read(root: &Path) -> Result<BTreeMap<String, Vec<u8>>> {
 pub(super) fn read_compiled(root: &Path) -> Result<BTreeMap<String, Vec<u8>>> {
     read_bounded(root, 8 * 1024 * 1024, 16 * 1024 * 1024)
 }
+pub(super) fn read_build_inputs(root: &Path) -> Result<BTreeMap<String, Vec<u8>>> {
+    read_bounded(root, 64 * 1024 * 1024, 128 * 1024 * 1024)
+}
 fn read_bounded(
     root: &Path,
     max_file_bytes: usize,

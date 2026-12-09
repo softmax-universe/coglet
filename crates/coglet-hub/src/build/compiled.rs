@@ -24,6 +24,49 @@ pub(super) fn admit(wasm: &[u8], pages: u64) -> Result<()> {
 pub(super) struct Pins {
     pub code_tree: String,
     pub provenance_sha256: String,
+    pub inputs: Inputs,
+}
+/// Protected reproduction custody, never publication permission or gate evidence.
+#[derive(Clone, Debug, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Inputs {
+    pub root: PathBuf,
+    pub index_sha256: String,
+}
+impl Inputs {
+    fn load(&self, record: &Value, output: &[u8]) -> Result<Vec<Vec<u8>>> {
+        let mut files = source::read_build_inputs(&self.root)?;
+        let index = files.remove("inputs.json").ok_or(Error::Denied)?;
+        if hash(&index) != self.index_sha256 {
+            return Err(Error::Denied);
+        }
+        let pins: BTreeMap<String, String> = serde_json::from_slice(&index)?;
+        let names = ["original", "policy", "recipe", "rewritten", "transform"];
+        if pins.len() != names.len() {
+            return Err(Error::Denied);
+        }
+        let mut retained = vec![index];
+        let mut expected = BTreeMap::new();
+        for name in names {
+            let pin = pins.get(name).ok_or(Error::Denied)?;
+            checked("hub-hash", &json!(pin))?;
+            let path = format!("inputs/{pin}");
+            let bytes = files.get(&path).ok_or(Error::Denied)?;
+            if bytes.is_empty()
+                || hash(bytes) != *pin
+                || record[format!("{name}_sha256")] != *pin
+                || (name == "rewritten" && bytes != output)
+            {
+                return Err(Error::Denied);
+            }
+            expected.insert(path, ());
+            retained.push(bytes.clone());
+        }
+        if expected.len() != files.len() || files.keys().any(|p| !expected.contains_key(p)) {
+            return Err(Error::Denied);
+        }
+        Ok(retained)
+    }
 }
 impl Profile {
     /// Exact immutable preparation, not a source build or qualification claim.
@@ -36,11 +79,13 @@ impl Profile {
         output_sha256: String,
         code_tree: String,
         provenance_sha256: String,
+        inputs: Inputs,
     ) -> Self {
         let mut p = Self::integer_wat(id, source_tree, manifest_sha256, output_sha256);
         p.compiled = Some(Pins {
             code_tree,
             provenance_sha256,
+            inputs,
         });
         p
     }
@@ -84,6 +129,7 @@ impl Builder {
                 .as_u64()
                 .ok_or(Error::Invalid)?,
         )?;
+        let retained_inputs = pins.inputs.load(&provenance, &wasm)?;
         // Unlike integer-WAT, preserve original compiled provenance/configs
         // byte-for-byte. Router recipes must not relabel a Rust build as WAT.
         Ok(Candidate {
@@ -93,6 +139,7 @@ impl Builder {
             request: request.clone(),
             source: Vec::new(),
             source_files: files,
+            retained_inputs,
             manifest,
             original: Vec::new(),
             wasm,

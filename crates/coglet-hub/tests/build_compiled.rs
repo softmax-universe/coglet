@@ -4,7 +4,7 @@
 mod signing_fixture;
 use coglet_hub::{
     Store,
-    build::{BuildRequest, Builder, Profile, Target},
+    build::{BuildRequest, Builder, CompiledInputs, Profile, Target},
 };
 use coglet_proto::manage_patch::{Patch, code_tree_hash};
 use serde_json::json;
@@ -24,13 +24,32 @@ struct Prepared {
 impl Prepared {
     fn new(wasm: Vec<u8>, signing: &Signing) -> Self {
         let root = tempfile::tempdir().unwrap();
+        let evidence = root.path().join("evidence");
+        fs::create_dir_all(evidence.join("inputs")).unwrap();
+        let mut input_pins = BTreeMap::new();
+        for (name, bytes) in [
+            (
+                "recipe",
+                b"TEST-ONLY compiler recipe and toolchain lock".as_slice(),
+            ),
+            ("policy", b"TEST-ONLY policy".as_slice()),
+            ("transform", b"TEST-ONLY transform".as_slice()),
+            ("original", wasm.as_slice()),
+            ("rewritten", wasm.as_slice()),
+        ] {
+            let pin = hash(bytes);
+            fs::write(evidence.join("inputs").join(&pin), bytes).unwrap();
+            input_pins.insert(name, pin);
+        }
+        let input_index = serde_json::to_vec(&input_pins).unwrap();
+        fs::write(evidence.join("inputs.json"), &input_index).unwrap();
         let source = "17".repeat(32);
         let manifest = json!({"version":"1.0","id":signing.provision.signed["statement"]["coglet"],
             "subscriptions":[],"required_capabilities":[],"exclusive_outputs":[],
             "budgets":{"compute_mode":"wamr-2.4.3-fast-cumulative-v1","compute":100000000,"memory_pages":1024,
             "wall_time_us":5000000,"max_events":16,"host_bytes":1000000}});
-        let record = json!({"version":"2.0","source_tree":source,"recipe_sha256":"21".repeat(32),
-            "policy_sha256":"22".repeat(32),"transform_sha256":"23".repeat(32),
+        let record = json!({"version":"2.0","source_tree":source,"recipe_sha256":input_pins["recipe"],
+            "policy_sha256":input_pins["policy"],"transform_sha256":input_pins["transform"],
             "original_sha256":hash(&wasm),"rewritten_sha256":hash(&wasm)});
         let manifest = serde_json::to_vec(&manifest).unwrap();
         let record = coglet_proto::wire::encode(&record).unwrap();
@@ -45,7 +64,7 @@ impl Prepared {
         ]
         .into();
         for (name, raw) in &files {
-            let p = root.path().join(name);
+            let p = root.path().join("code").join(name);
             fs::create_dir_all(p.parent().unwrap()).unwrap();
             fs::write(p, hex::decode(raw).unwrap()).unwrap();
         }
@@ -56,9 +75,13 @@ impl Prepared {
             hash(&wasm),
             code_tree_hash(&files).unwrap(),
             hash(&record),
+            CompiledInputs {
+                root: evidence,
+                index_sha256: hash(&input_index),
+            },
         );
         let target = Target {
-            source_root: root.path().to_owned(),
+            source_root: root.path().join("code"),
             coglet: signing.provision.signed["statement"]["coglet"]
                 .as_str()
                 .unwrap()
@@ -114,6 +137,15 @@ fn compiled_publication_preserves_exact_tree_and_reopens_original_receipt() {
             .unwrap()
     );
     let reopened = Store::open(s.root.path().join("kernel.db")).unwrap();
+    let index: BTreeMap<String, String> =
+        serde_json::from_slice(&fs::read(f.root.path().join("evidence/inputs.json")).unwrap())
+            .unwrap();
+    for pin in index.values() {
+        assert_eq!(
+            reopened.build_evidence(pin).unwrap().unwrap(),
+            fs::read(f.root.path().join("evidence/inputs").join(pin)).unwrap()
+        );
+    }
     assert_eq!(
         reopened
             .build_artifact(42, &s.request.operation_id)
@@ -134,13 +166,52 @@ fn compiled_publication_rechecks_existing_delegation_before_signing() {
     s.absent();
 }
 #[test]
+fn compiled_inputs_missing_changed_extra_or_aliased_fail_before_signing() {
+    let s = Signing::new();
+    for name in ["recipe", "policy", "transform", "original", "rewritten"] {
+        for missing in [false, true] {
+            let f = Prepared::new(wasm(), &s);
+            let root = f.root.path().join("evidence");
+            let index: BTreeMap<String, String> =
+                serde_json::from_slice(&fs::read(root.join("inputs.json")).unwrap()).unwrap();
+            let path = root.join("inputs").join(&index[name]);
+            if missing {
+                fs::remove_file(path).unwrap();
+            } else {
+                fs::write(path, b"changed").unwrap();
+            }
+            assert!(f.compile().is_err(), "{name}, missing={missing}");
+            s.absent();
+        }
+    }
+    let f = Prepared::new(wasm(), &s);
+    fs::write(f.root.path().join("evidence/extra"), b"not indexed").unwrap();
+    assert!(f.compile().is_err());
+    fs::remove_file(f.root.path().join("evidence/extra")).unwrap();
+    #[cfg(unix)]
+    {
+        std::os::unix::fs::symlink("inputs.json", f.root.path().join("evidence/alias")).unwrap();
+        assert!(f.compile().is_err());
+    }
+    let mut value = serde_json::to_value(&f.profile).unwrap();
+    value["compiled"]["inputs"]["index_sha256"] = json!("00".repeat(32));
+    let p = serde_json::from_value(value).unwrap();
+    assert!(
+        Builder::new(f.target, p)
+            .unwrap()
+            .compile(&f.request)
+            .is_err()
+    );
+    s.absent();
+}
+#[test]
 fn compiled_profile_refuses_changed_configs_provenance_target_and_output() {
     let s = Signing::new();
     let mut f = Prepared::new(wasm(), &s);
-    fs::write(f.root.path().join("face/config.json"), b"{}").unwrap();
+    fs::write(f.target.source_root.join("face/config.json"), b"{}").unwrap();
     assert!(f.compile().is_err());
     fs::write(
-        f.root.path().join("face/config.json"),
+        f.target.source_root.join("face/config.json"),
         hex::decode(&f.files["face/config.json"]).unwrap(),
     )
     .unwrap();
@@ -176,14 +247,14 @@ fn compiled_profile_rejects_re_pinned_invalid_provenance_and_non_guest_module() 
             "wrong-rewritten" => record["rewritten_sha256"] = json!("00".repeat(32)),
             "non-guest" => {
                 let raw = wat::parse_str("(module)").unwrap();
-                fs::write(f.root.path().join("bin/step.wasm"), &raw).unwrap();
+                fs::write(f.target.source_root.join("bin/step.wasm"), &raw).unwrap();
                 f.files.insert("bin/step.wasm".into(), hex::encode(&raw));
                 record["rewritten_sha256"] = json!(hash(&raw));
             }
             _ => unreachable!(),
         }
         let raw = coglet_proto::wire::encode(&record).unwrap();
-        fs::write(f.root.path().join("build/provenance.cbor"), &raw).unwrap();
+        fs::write(f.target.source_root.join("build/provenance.cbor"), &raw).unwrap();
         f.files
             .insert("build/provenance.cbor".into(), hex::encode(&raw));
         let mut p = serde_json::to_value(&f.profile).unwrap();
@@ -210,7 +281,7 @@ fn compiled_profile_never_falls_back_to_integer_wat_or_aliases() {
     );
     #[cfg(unix)]
     {
-        std::os::unix::fs::symlink("config.json", f.root.path().join("face/alias")).unwrap();
+        std::os::unix::fs::symlink("config.json", f.target.source_root.join("face/alias")).unwrap();
         assert!(f.compile().is_err());
     }
 }
@@ -237,4 +308,74 @@ fn actual_compiled_pair_is_admitted_signed_and_retained() {
         assert_eq!(s.sign(f.compile().unwrap(), || Some(100)).unwrap(), a);
         println!("{var}: {} bytes signed/retained/reopened", a.patch.len());
     }
+}
+
+#[test]
+#[ignore = "requires actual managed preparation; retention only, no publication qualification"]
+fn actual_managed_preparation_retains_original_transform_recipe_and_output() {
+    let root = std::path::PathBuf::from(
+        std::env::var_os("COGLET_PREPARED_PAIR_ROOT").expect("preparation root"),
+    );
+    let s = Signing::new();
+    for name in ["face", "browser"] {
+        let root = root.join(name);
+        let runtime: serde_json::Value =
+            serde_json::from_slice(&fs::read(root.join("runtime.json")).unwrap()).unwrap();
+        let mut files: BTreeMap<String, String> = runtime["setup"]["initial_files"]
+            .as_object()
+            .unwrap()
+            .iter()
+            .map(|(p, b)| {
+                (
+                    p.strip_prefix("/code/").unwrap().to_owned(),
+                    b.as_str().unwrap().to_owned(),
+                )
+            })
+            .collect();
+        let manifest = fs::read(root.join("code/manifest.json")).unwrap();
+        files.insert("manifest.json".into(), hex::encode(&manifest));
+        for (p, raw) in &files {
+            assert_eq!(
+                fs::read(root.join("code").join(p)).unwrap(),
+                hex::decode(raw).unwrap()
+            );
+        }
+        let record = fs::read(root.join("code/build/provenance.cbor")).unwrap();
+        let value = coglet_proto::wire::decode(&record).unwrap();
+        let source = value["source_tree"].as_str().unwrap().to_owned();
+        let revision = code_tree_hash(&files).unwrap();
+        let profile = Profile::reviewed_compiled(
+            "actual-preparation",
+            source.clone(),
+            hash(&manifest),
+            value["rewritten_sha256"].as_str().unwrap().to_owned(),
+            revision.clone(),
+            hash(&record),
+            CompiledInputs {
+                root: root.join("evidence"),
+                index_sha256: hash(&fs::read(root.join("evidence/inputs.json")).unwrap()),
+            },
+        );
+        let target = Target {
+            source_root: root.join("code"),
+            coglet: runtime["setup"]["manifest"]["id"].as_str().unwrap().into(),
+            device: s.provision.signed["statement"]["device"]
+                .as_str()
+                .unwrap()
+                .into(),
+        };
+        let candidate = Builder::new(target, profile)
+            .unwrap()
+            .compile(&BuildRequest {
+                source_tree: source,
+                profile_id: "actual-preparation".into(),
+            })
+            .unwrap();
+        assert_eq!(candidate.code_revision().unwrap(), revision);
+        assert_eq!(candidate.signing_invocations().count(), 0);
+        println!(
+            "{name}: actual producer code and retained input chain checked, no signature or qualification claimed"
+        );
+    }
+    s.absent();
 }

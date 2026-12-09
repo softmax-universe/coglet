@@ -137,7 +137,11 @@ class BrowserWorkProvisioningTests(unittest.TestCase):
         (target / "coglet_browser_work.wasm").write_bytes(self.wasm)
         output = self.root / "managed"
         source_tree = "17" * 32
-        with patch.dict(os.environ, CARGO_TARGET_DIR=str(self.root / "target")), patch.object(installer, "run"), patch.object(installer, "capture", return_value=source_tree), patch.object(installer, "captured_snapshot", return_value=source_tree), patch.object(installer, "snapshot", return_value=source_tree):
+        executable = self.root / "qualifier"
+        executable.write_bytes(b"TEST ONLY transform artifact")
+        with patch.dict(os.environ, CARGO_TARGET_DIR=str(self.root / "target")), patch.object(installer, "run"), patch.object(installer, "capture", return_value=source_tree), patch.object(installer, "captured_snapshot", return_value=source_tree), patch.object(installer, "snapshot", return_value=source_tree), patch.object(installer.compiled_inputs, "qualifier", return_value=(executable, executable.read_bytes())), patch.object(installer.compiled_inputs, "recipe", return_value=b"TEST ONLY recipe and lock bytes"):
+            (output / "source/docs/adr").mkdir(parents=True)
+            (output / "source/docs/adr/0003-determinism-rules.md").write_bytes(b"TEST ONLY policy")
             _, runtime = installer.install(output, self.root / "managed.wal", browser_config=self.path,
                 browser_grants=list(installer.BROWSER_GRANTS), coglet=self.binding["browser_executor"],
                 surface=self.binding["browser_adapter"], managed_preparation=True)
@@ -150,6 +154,12 @@ class BrowserWorkProvisioningTests(unittest.TestCase):
             self.assertEqual(exported.stat().st_mode & 0o777, 0o600)
         self.assertFalse((self.root / "managed.wal").exists())
         self.assertFalse(list(output.rglob("*.key")))
+        provenance = json.loads((output / "build.json").read_bytes())
+        inputs = json.loads((output / "evidence/inputs.json").read_bytes())
+        for name in ["recipe", "policy", "transform", "original", "rewritten"]:
+            retained = (output / "evidence/inputs" / inputs[name]).read_bytes()
+            self.assertEqual(installer.digest(retained), provenance[name + "_sha256"])
+        self.assertEqual((output / "evidence/inputs" / inputs["transform"]).read_bytes(), executable.read_bytes())
 
     def test_mismatched_compiled_artifact_is_not_re_pinned(self):
         target = self.root / "target/wasm32-wasip1/release"

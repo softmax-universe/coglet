@@ -20,6 +20,7 @@ sys.path.insert(0, str(ROOT / "conformance"))
 from wire import encode  # release-pinned deterministic CBOR profile
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 from compiled_source import snapshot, capture, captured_snapshot
+import compiled_inputs
 
 COGLET = "coglet:" + "a" * 64
 SURFACE = "surface:" + "b" * 64
@@ -200,7 +201,13 @@ def install(output, wal, trap=False, realtime_route=None, *, work_config=None, w
     guest = output / "step.wasm"
     guest.write_bytes(raw)
     qualify_bin = os.environ.get("COGLET_QUALIFY_APPLE_GUEST")
-    if qualify_bin:
+    transform = None
+    if managed_preparation:
+        executable, transform = compiled_inputs.qualifier(output, target, ROOT, env, run)
+        run([str(executable), str(guest)])
+        if executable.read_bytes() != transform:
+            raise ValueError("managed qualifier changed during execution")
+    elif qualify_bin:
         run([qualify_bin, str(guest)])
     else:
         run(["cargo", "run", "--quiet", "--locked", "-p", "coglet-runtime", "--features", "native-engine", "--example", "qualify_apple_guest", "--", str(guest)], env=env)
@@ -221,7 +228,15 @@ def install(output, wal, trap=False, realtime_route=None, *, work_config=None, w
     if managed_preparation:
         if snapshot(ROOT) != source_tree or captured_snapshot(build_root) != source_tree:
             raise ValueError("source changed during managed compilation")
+        recipe = compiled_inputs.recipe(command, build_root, manifest)
+        policy = (build_root / "docs/adr/0003-determinism-rules.md").read_bytes()
+        provenance.update(recipe_sha256=digest(recipe), policy_sha256=digest(policy),
+                          transform_sha256=digest(transform))
         provenance = {k: provenance[k] for k in ("original_sha256", "rewritten_sha256", "recipe_sha256", "policy_sha256", "transform_sha256")} | {"version": "2.0", "source_tree": source_tree}
+        # Retention is not policy qualification. The canonical signer must also
+        # verify qualified gate evidence bound to this exact rewritten digest.
+        compiled_inputs.finish(output / "evidence", {"recipe": recipe, "policy": policy,
+            "transform": transform, "original": raw, "rewritten": wasm})
     budgets = {"compute": 100_000_000, "compute_mode": COMPUTE_MODE, "memory_pages": 256,
                "wall_time_us": 5_000_000, "max_events": 16, "host_bytes": 1_000_000}
     manifest_value = {"version": "1.0", "id": installed_coglet, "subscriptions": ["speech.end"],

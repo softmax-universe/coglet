@@ -33,6 +33,7 @@ mod r3;
 mod retained_tests;
 mod sign_observation;
 mod source;
+pub use compiled::Inputs as CompiledInputs;
 pub use r3::{R3Config, R3Profile};
 pub use sign_observation::SigningInvocations;
 const MAX_INPUT: usize = 64 * 1024;
@@ -172,6 +173,7 @@ pub struct Candidate {
     request: BuildRequest,
     source: Vec<u8>,
     source_files: BTreeMap<String, Vec<u8>>,
+    retained_inputs: Vec<Vec<u8>>,
     manifest: Vec<u8>,
     wasm: Vec<u8>,
     provenance: Value,
@@ -222,6 +224,10 @@ impl Builder {
             }
             checked("hub-hash", &json!(pins.code_tree))?;
             checked("hub-hash", &json!(pins.provenance_sha256))?;
+            checked("hub-hash", &json!(pins.inputs.index_sha256))?;
+            if !pins.inputs.root.is_absolute() {
+                return Err(Error::Denied);
+            }
         }
         let r3 = profile.r3.as_ref().map(R3Config::load).transpose()?;
         Ok(Self {
@@ -341,6 +347,7 @@ impl Builder {
             request: request.clone(),
             source,
             source_files,
+            retained_inputs: Vec::new(),
             manifest,
             wasm,
             provenance,
@@ -926,6 +933,7 @@ impl Candidate {
                 .values()
                 .filter(|b| !b.is_empty())
                 .cloned()
+                .chain(self.retained_inputs.iter().cloned())
                 .collect()
         } else {
             match &self.r3 {
