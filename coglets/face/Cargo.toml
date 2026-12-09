@@ -14,4 +14,7 @@ serde = { version = "1", features = ["derive"] }
 coglet-types = { path = "../../crates/coglet-types" }
 serde_json = "1"
 
+[dev-dependencies]
+coglet-fast-loop-work = { path = "../fast-loop-work" }
+
 [workspace]

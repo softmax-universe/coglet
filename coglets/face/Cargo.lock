@@ -58,7 +58,31 @@ name = "coglet-face"
 version = "0.1.0"
 dependencies = [
  "ciborium",
+ "coglet-fast-loop-work",
  "coglet-guest-rust",
+ "coglet-types",
+ "serde",
+ "serde_json",
+]
+
+[[package]]
+name = "coglet-fast-loop"
+version = "0.1.0"
+dependencies = [
+ "coglet-guest-rust",
+ "coglet-types",
+ "serde",
+ "serde_json",
+ "sha2",
+]
+
+[[package]]
+name = "coglet-fast-loop-work"
+version = "0.1.0"
+dependencies = [
+ "coglet-fast-loop",
+ "coglet-guest-rust",
+ "coglet-memory",
  "coglet-types",
  "serde",
  "serde_json",
@@ -80,6 +104,14 @@ dependencies = [
  "coglet-types",
  "serde",
  "sha2",
+]
+
+[[package]]
+name = "coglet-memory"
+version = "0.1.0"
+dependencies = [
+ "serde",
+ "serde_json",
 ]
 
 [[package]]

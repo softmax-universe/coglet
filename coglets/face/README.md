@@ -134,6 +134,98 @@ untrusted report statuses and no revival after the next turn. These tests use a
 transactional in-memory guest host; they do not exercise provider injection,
 native timing, acoustic behavior, adapter cancellation or an app consumer.
 
+## FSF-4 unified mission projection
+
+The opt-in server-side projection consumes FSF-3 mission `IntentReport` and
+application-local `FeatureUpdate` messages. It does not reinterpret the frozen
+ADR-0051 `intent.report` Work-result envelope or admit/cancel world work.
+The baseline manifest and echo controller remain unchanged when unconfigured.
+
+### Installation and input boundary
+
+Use [projection-manifest.json](projection-manifest.json) instead of the baseline
+manifest and install [projection.example.json](projection.example.json) at
+`/code/face/projection.json`, replacing the example identities with installed pins.
+`mission_source` is the Slow Loop; `router_source` is the trusted application
+router; `speech_source` is the speech adapter. `voice` is `off`, `ptt`, or
+`full_duplex`. PTT/capture/duplex selection and native stop/duck remain adapter
+configuration, not guest audio processing. Grants and advertised product adapter
+operations are required independently; a manifest or source string grants nothing.
+Configuration is bounded to 2048 bytes and pinned in state. Replacing/removing it
+requires an explicit state migration/reset; it never silently rebinds old reports.
+
+Deliver these messages through the existing authenticated router inbox
+(`/data/inbox.jsonl` plus host-owned `runtime.inbox` wake). No subscription to a
+new adapter event or change to frozen wire schemas is needed. Trusted local hosts
+may also deliver the same source-pinned events directly. Each source's `seq` must
+increase across all its messages; inbox and source fences survive guest restart.
+The router must select focus before forwarding the mission's first report.
+
+- `face.focus`, from `router_source`: `{mission, intent, audience: "user",
+  feature_request?}`. `intent` is a plain user-facing label, not an operation name.
+  Only explicitly selected user missions may project. Background/housekeeping
+  focus and unmatched mission reports are ignored. Replacement clears prior
+  counters; the Face never infers user priority from task wording.
+- `intent.report`, from `mission_source`: the actual FSF-3
+  `{mission, intent, status, progress: {done, total, unit, phase}, question?}`.
+  Status is `working | done | failed | needs_help`. The producer's internal
+  `intent` is never rendered; the selected user label is used instead. Counters
+  are copied, not estimated; invalid `done > total` is ignored. Unknown totals
+  display `— · 0/0`, not fabricated completion.
+- `feature.update`, from `router_source`: `{to, request, state, summary}` with
+  `state: received | building | shipped | failed` and `to` equal to this Face.
+  This implements the design's application-local projection contract, not a
+  new Factory producer or frozen protocol. Only a matching `feature_request`
+  speaks/chats; other engineering work affects the Factory status only.
+
+### Outputs and thin-client mapping
+
+All outputs use the existing granted Action envelope. `face.hud`, `face.chat`
+and `face.deck` are application-local product adapter operations, not new
+normative Coglet capabilities. A deployment must advertise/grant and map them:
+
+- `face.hud {text}` → ActionBar/HUD replacement: one normalized intent line such
+  as `Build a castle (30% · 3/10)`. Empty text clears stale focus counters.
+- `face.chat {text}` → in-game chat append. Initial/status changes and follow-up
+  questions are concise; progress-only updates do not spam chat or speech.
+- `face.deck {strip, inspectors, chat}` → Command Deck status replacement,
+  expandable `fast`, `slow`, `factory` inspector models and optional live-chat
+  append. `chat: null` means no new message, not clear history. The strip is
+  `Fast: ready | Slow: working | Factory: building`, derived from the same
+  accepted stream. Fast's label describes routing readiness, not a physical
+  body-lease/actuation measurement.
+- `speech.speak_chunk` → the existing speech adapter, identical concise text to
+  chat, fresh stream, one final chunk. Both voice modes share this path.
+
+`/data/face-projection.json` atomically exposes the latest HUD/Deck snapshot for
+inspection with the guest state and staged effects. Thin clients only render;
+product-specific Minecraft/Command Deck widgets remain in their product repos.
+No chat transcript or raw speech replay queue is retained. Unsafe tool tokens,
+paths/markup and control characters are refused or replaced with natural fallback
+questions; whitespace is collapsed and visible labels/replies are bounded.
+In projection mode, legacy `face.say` and transcript echo cannot bypass this path.
+
+Required invariant: speech interruption never cancels the active mission.
+The native adapter owns stop/duck; `speech.start`/`speech.barge_in` suppress new
+projection speech in the same batch, without changing mission state, issuing a
+body/Slow Loop cancellation or queueing speech to replay later. Existing optional
+ADR-0051 speech Work has its own epoch-cancellation contract, unchanged here;
+mission projection does not use that publication mapping for in-world jobs.
+
+Acceptance (transactional guest-host integration, not real-device acoustics or
+product widget deployment):
+
+```sh
+cargo test --locked --manifest-path coglets/face/Cargo.toml --test fsf_surface_projection
+```
+
+The named target drives the real Slow Loop guest through receipt-driven `3/10`,
+forwards its emitted reports through Face's public inbox entry, and verifies
+HUD, inspectors, shared live chat/voice, housekeeping suppression, pinned sources,
+restart/replay, rollback and speech-only interruption. The producer continues its
+original lease/cursor to `10/10` after barge-in. Existing speech/Work tests must
+also pass with `cargo test --locked --manifest-path coglets/face/Cargo.toml`.
+
 ## Evidence boundary
 
 The actual Wasm imports restricted WASI file operations. The production runtime
