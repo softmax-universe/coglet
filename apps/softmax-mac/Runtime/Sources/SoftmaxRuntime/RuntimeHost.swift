@@ -505,6 +505,30 @@ private actor RuntimeExecutor {
             return process.mailbox
         } catch { cleanup(); throw error }
     }
+    private func currentInstalledBrowser(_ expected: UInt64) throws -> RuntimeInstalledBrowserProcess {
+        guard generation == expected, let installedBrowser else { throw HostFailure("Original installed browser unavailable") }
+        return installedBrowser
+    }
+    func browserMedia(_ command: RuntimeBrowserMediaCommand, generation: UInt64) throws {
+        let process = try currentInstalledBrowser(generation)
+        do { try process.sendMedia(command) }
+        catch { cleanup(); throw error }
+    }
+    func browserReceiveMedia(generation: UInt64) throws -> String? {
+        let process = try currentInstalledBrowser(generation)
+        do { return try process.receiveMedia() }
+        catch { cleanup(); throw error }
+    }
+    func browserPendingDecisions(generation: UInt64) throws -> RuntimeBrowserPendingDecisions {
+        let process = try currentInstalledBrowser(generation)
+        do { return try process.pendingDecisions() }
+        catch { cleanup(); throw error }
+    }
+    func browserDecide(_ decision: RuntimeBrowserDecision, request: String, allow: Bool, generation: UInt64) throws {
+        let process = try currentInstalledBrowser(generation)
+        do { try process.decide(decision, request: request, allow: allow) }
+        catch { cleanup(); throw error }
+    }
     func finishInstalledBrowser(browserDirectory: URL, generation expected: UInt64) throws -> [InstalledCoglet] {
         do {
             guard generation == expected, let installedBrowser else { throw HostFailure("Browser startup superseded") }
@@ -1375,6 +1399,44 @@ private final class HelperExitRelay: @unchecked Sendable {
             detachAppSurface(); try? await executor.stop()
             if !isTerminating, generation == expected { fail(HostFailure("Installed browser startup refused")) }
         }
+    }
+    /// Original installed media/administrator APIs are native-only and pinned to
+    /// the exact running generation. Neither polling nor setup makes a decision.
+    public func sendBrowserMedia(_ command: RuntimeBrowserMediaCommand, generation expected: UInt64) async throws {
+        guard installedBrowserMode, !isTerminating, !busy, state == .running, generation == expected else { throw HostFailure("Original browser media unavailable") }
+        do {
+            try await executor.browserMedia(command, generation: expected)
+            guard generation == expected, installedBrowserMode else { throw HostFailure("Original browser media retired") }
+        }
+        catch { await installedBrowserFailed(expected); throw HostFailure("Original browser media refused") }
+    }
+    public func receiveBrowserMedia(generation expected: UInt64) async throws -> String? {
+        guard installedBrowserMode, !isTerminating, !busy, state == .running, generation == expected else { throw HostFailure("Original browser media unavailable") }
+        do {
+            let result = try await executor.browserReceiveMedia(generation: expected)
+            guard generation == expected, installedBrowserMode else { throw HostFailure("Original browser media retired") }
+            return result
+        } catch { await installedBrowserFailed(expected); throw HostFailure("Original browser media refused") }
+    }
+    public func pendingBrowserDecisions(generation expected: UInt64) async throws -> RuntimeBrowserPendingDecisions {
+        guard installedBrowserMode, !isTerminating, !busy, state == .running, generation == expected else { throw HostFailure("Original browser administrator unavailable") }
+        do {
+            let result = try await executor.browserPendingDecisions(generation: expected)
+            guard generation == expected, installedBrowserMode else { throw HostFailure("Original browser administrator retired") }
+            return result
+        } catch { await installedBrowserFailed(expected); throw HostFailure("Original browser administrator refused") }
+    }
+    public func decideBrowser(_ decision: RuntimeBrowserDecision, request: String, allow: Bool, generation expected: UInt64) async throws {
+        guard installedBrowserMode, !isTerminating, !busy, state == .running, generation == expected else { throw HostFailure("Original browser administrator unavailable") }
+        do {
+            try await executor.browserDecide(decision, request: request, allow: allow, generation: expected)
+            guard generation == expected, installedBrowserMode else { throw HostFailure("Original browser administrator retired") }
+        } catch { await installedBrowserFailed(expected); throw HostFailure("Original browser administrator refused") }
+    }
+    private func installedBrowserFailed(_ expected: UInt64) async {
+        guard generation == expected else { return }
+        detachAppSurface(); haltForFault(); try? await executor.stop()
+        if generation == expected { fail(HostFailure("Original installed browser retired; explicit restart required")) }
     }
     public func restart() async {
         guard !busy, !isTerminating else { return }
