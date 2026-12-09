@@ -126,6 +126,8 @@ impl Router {
             || s.surprises.len() > 64
             || s.requested.len() > 64
             || s.forbidden.len() > 64
+            || s.safety.surprises.len() > 128
+            || s.safety.denied.len() > 128
         {
             return Err(ResourceExhausted);
         }
@@ -513,15 +515,18 @@ impl Router {
             return Ok(());
         }
         if e.kind == "slow.set_aside" {
-            let skill = text(&p, "skill")?;
-            let Some(binding) = s.safety.config.as_ref().and_then(|c| c.skills.get(skill)) else {
-                return Ok(());
-            };
-            if p["version"].as_u64() != Some(binding.version) {
+            if s.safety.config.is_none() {
                 return Ok(());
             }
-            let version = binding.version;
-            s.safety.deny(skill)?;
+            let skill = text(&p, "skill")?;
+            let version = p["version"]
+                .as_u64()
+                .filter(|v| *v > 0)
+                .ok_or(InvalidArgument)?;
+            if skill.is_empty() || skill.len() > 128 || skill.chars().any(char::is_control) {
+                return Err(InvalidArgument);
+            }
+            s.safety.deny_version(skill, version)?;
             self.notify(ctx,e,"memory.write",json!({"method":"memory.write","coworld":s.safety.config.as_ref().map(|c|&c.coworld),"expected_revision":s.safety.snapshot.as_ref().map(|s|s.revision),"write":{"kind":"set_aside","entry":{"skill_id":skill,"version":version,"reason":"not_serving_goal","set_aside_at":ctx.logical_time,"rollback_version":null}}}))?;
             return Ok(());
         }
@@ -757,10 +762,14 @@ impl Router {
                     self.notify(ctx, e, "surprise.record", json!({"identity":f.identity,"expected":f.check,"receipt":p,"state_hash":hash(&s.world)?}))?;
                     if let Some(check) = &f.check {
                         let key = format!("{}:{}", check.skill, check.version);
+                        if s.safety.surprises.len() >= 128 && !s.safety.surprises.contains_key(&key)
+                        {
+                            return Err(ResourceExhausted);
+                        }
                         let count = s.safety.surprises.entry(key.clone()).or_default();
                         *count = count.saturating_add(1);
                         if *count >= SURPRISE_LIMIT {
-                            s.safety.deny(&check.skill)?;
+                            s.safety.deny_version(&check.skill, check.version)?;
                             self.notify(ctx,e,"memory.write",json!({"method":"memory.write","coworld":s.safety.config.as_ref().map(|c|&c.coworld),"expected_revision":s.safety.snapshot.as_ref().map(|s|s.revision),"write":{"kind":"set_aside","entry":{"skill_id":check.skill,"version":check.version,"reason":"repeated_expected_delta_surprise","set_aside_at":ctx.logical_time,"rollback_version":null}}}))?;
                             self.feature(ctx, s, e, key, Failure::PolicySurprise, &check.skill)?;
                         }

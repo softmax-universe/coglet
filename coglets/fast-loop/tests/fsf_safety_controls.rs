@@ -94,6 +94,9 @@ impl Rig {
             .unwrap()
     }
     fn outcome(&mut self, a: &Value) -> Vec<Value> {
+        self.try_outcome(a).unwrap()
+    }
+    fn try_outcome(&mut self, a: &Value) -> Result<Vec<Value>, HostError> {
         let bytes = self.files.entry("/data/inbox.jsonl".into()).or_default();
         let index = bytes.iter().filter(|b| **b == b'\n').count();
         let id = format!("{:032x}", index + 20);
@@ -101,7 +104,6 @@ impl Rig {
         bytes.extend(serde_json::to_vec(&row).unwrap());
         bytes.push(b'\n');
         self.send(COGLET, "runtime.inbox", json!({"index":index,"id":id}))
-            .unwrap()
     }
     fn slow() -> Self {
         let mut r = Self {
@@ -259,6 +261,33 @@ fn live_set_aside_blocks_next_dispatch_and_rolls_back_admitted_revision() {
     safety::rollback(&mut port, &entry).unwrap();
     safety::rollback(&mut port, &entry).unwrap();
     assert_eq!((port.version, port.patches), (1, 1));
+    // manage.patch replaces /code, while the old binding survives in /data.
+    let mut config: Value = serde_json::from_slice(&r.files[safety::CONFIG]).unwrap();
+    config["skills"]["advance"]["version"] = json!(port.version);
+    r.file(safety::CONFIG, config.clone());
+    let a = r.action();
+    world(&mut m, a["id"].as_str().unwrap(), "stone");
+    r.snapshot(&m);
+    assert!(!has(&r.outcome(&a), "surprise.record"));
+    // Promotion also reloads, but scope/authority changes and removal fail closed.
+    config["skills"]["advance"]["version"] = json!(3);
+    r.file(safety::CONFIG, config.clone());
+    r.send(WORLD, "world.observation", json!({"state":{}}))
+        .unwrap();
+    for key in ["memory", "coworld"] {
+        let mut changed = config.clone();
+        changed[key] = json!("other");
+        r.file(safety::CONFIG, changed);
+        assert!(
+            r.send(WORLD, "world.observation", json!({"state":{}}))
+                .is_err()
+        );
+    }
+    r.files.remove(safety::CONFIG);
+    assert_eq!(
+        r.send(WORLD, "world.observation", json!({"state":{}})),
+        Err(HostError::PermissionDenied)
+    );
     port.version = 3;
     assert_eq!(
         safety::rollback(&mut port, &entry),
@@ -270,6 +299,95 @@ fn live_set_aside_blocks_next_dispatch_and_rolls_back_admitted_revision() {
         safety::rollback(&mut port, &entry),
         Err(HostError::PermissionDenied)
     );
+}
+#[test]
+fn patched_binding_cannot_clear_inflight_revision_denials() {
+    for ordering in 0..3 {
+        let mut m = coworld::Memory::new("a".into()).unwrap();
+        let mut r = Rig::fast();
+        r.snapshot(&m);
+        let a = r.action();
+        if ordering == 1 {
+            r.send(
+                SLOW,
+                "slow.set_aside",
+                json!({"skill":"advance","version":2}),
+            )
+            .unwrap();
+        } else if ordering == 0 {
+            m.write(
+                "a",
+                m.revision(),
+                coworld::Write::SetAside {
+                    entry: coworld::safety::SetAside {
+                        skill_id: "advance".into(),
+                        version: 2,
+                        reason: "bad".into(),
+                        set_aside_at: 1,
+                        rollback_version: Some(1),
+                    },
+                },
+            )
+            .unwrap();
+        }
+        let mut config: Value = serde_json::from_slice(&r.files[safety::CONFIG]).unwrap();
+        config["skills"]["advance"]["version"] = json!(1);
+        r.file(safety::CONFIG, config.clone());
+        if ordering == 2 {
+            // The delayed audit still refers to v2, after /code reloads v1.
+            let out = r
+                .send(
+                    SLOW,
+                    "slow.set_aside",
+                    json!({"skill":"advance","version":2}),
+                )
+                .unwrap();
+            assert!(has(&out, "memory.write"));
+        }
+        world(&mut m, a["id"].as_str().unwrap(), "stone");
+        r.snapshot(&m);
+        // The result belongs to v2, not the now-installed v1 binding.
+        let out = r.outcome(&a);
+        assert!(has(&out, "surprise.record"));
+        config["skills"]["advance"]["version"] = json!(2);
+        r.file(safety::CONFIG, config);
+        let out = r
+            .send(USER, "user.request", json!({"intent":"advance"}))
+            .unwrap();
+        assert!(!has(&out, "body.advance") && has(&out, "slow.route"));
+    }
+}
+#[test]
+fn surprise_revision_budget_is_bounded_on_insert_and_reopen() {
+    for existing in [false, true] {
+        let m = coworld::Memory::new("a".into()).unwrap();
+        let mut r = Rig::fast();
+        r.snapshot(&m);
+        let a = r.action();
+        let mut state: Value = serde_json::from_slice(&r.files["/data/live-routing.json"]).unwrap();
+        let counts = state["safety"]["surprises"].as_object_mut().unwrap();
+        for i in 0..128 {
+            counts.insert(
+                format!("advance:{}", if existing { i + 2 } else { i + 3 }),
+                json!(0),
+            );
+        }
+        r.file("/data/live-routing.json", state);
+        if existing {
+            assert!(has(&r.outcome(&a), "surprise.record"));
+            let state: Value = serde_json::from_slice(&r.files["/data/live-routing.json"]).unwrap();
+            assert_eq!(state["safety"]["surprises"].as_object().unwrap().len(), 128);
+        } else {
+            assert_eq!(r.try_outcome(&a), Err(HostError::ResourceExhausted));
+        }
+        let mut state: Value = serde_json::from_slice(&r.files["/data/live-routing.json"]).unwrap();
+        state["safety"]["surprises"]["overflow:1"] = json!(1);
+        r.file("/data/live-routing.json", state);
+        assert_eq!(
+            r.send(WORLD, "world.observation", json!({"state":{}})),
+            Err(HostError::ResourceExhausted)
+        );
+    }
 }
 #[test]
 fn zero_progress_window_audits_sets_aside_and_requests_full_budget_repair() {
@@ -289,6 +407,36 @@ fn zero_progress_window_audits_sets_aside_and_requests_full_budget_repair() {
     let out = r.verified(4, 0);
     assert!(!has(&out, "goal.audit") && !has(&out, "slow.step"));
 }
+fn cancelled_audit_allows_replacement(r: &mut Rig) {
+    let out = r
+        .send(
+            COGLET,
+            "slow.control",
+            json!({"kind":"cancelled","mission":"build"}),
+        )
+        .unwrap();
+    assert!(!has(&out, "slow.cancel"));
+    let state: mission::State = serde_json::from_slice(&r.files[mission::STATE]).unwrap();
+    assert!(state.cancelling.is_none());
+    assert!(
+        !state
+            .active
+            .unwrap()
+            .tasks
+            .iter()
+            .any(|t| t.state == mission::TaskState::Running)
+    );
+    let out = r.send(USER,"slow.intent",json!({"request":"replacement","reconciliation":"replace","mission":"new","intent":"build","total":1,"unit":"blocks","phase":"placing","evidence":"placed","tasks":[{"id":"n","skill":"advance","version":1}]})).unwrap();
+    assert!(has(&out, "slow.start") && !has(&out, "slow.cancel"));
+    let out = r
+        .send(
+            COGLET,
+            "slow.control",
+            json!({"kind":"acquired","lease":2,"mission":"new"}),
+        )
+        .unwrap();
+    assert!(has(&out, "slow.step"));
+}
 #[test]
 fn elapsed_window_and_three_mission_bound_drift_signals_audit() {
     let mut r = Rig::slow();
@@ -296,7 +444,8 @@ fn elapsed_window_and_three_mission_bound_drift_signals_audit() {
     r.now = 100;
     let timer = r.timers[0]["id"].clone();
     let out = r.send(SLOW, "runtime.timer", json!({"id":timer})).unwrap();
-    assert!(has(&out, "goal.audit"));
+    assert!(has(&out, "goal.audit") && has(&out, "slow.cancel"));
+    cancelled_audit_allows_replacement(&mut r);
     let mut r = Rig::slow();
     for _ in 0..3 {
         assert!(!has(
@@ -329,6 +478,7 @@ fn elapsed_window_and_three_mission_bound_drift_signals_audit() {
         .unwrap(),
         "goal.audit"
     ));
+    cancelled_audit_allows_replacement(&mut r);
 }
 #[test]
 fn bounded_coworld_attribution_is_receipt_bound_and_overlay_resettable() {

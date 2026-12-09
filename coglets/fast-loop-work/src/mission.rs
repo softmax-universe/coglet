@@ -165,7 +165,12 @@ fn help<H: Host>(ctx: &mut Context<'_, H>, c: &Config, m: &mut Mission) -> Resul
     m.status = "needs_help".into();
     report(ctx, c, m)
 }
-fn audit<H: Host>(ctx: &mut Context<'_, H>, c: &Config, m: &mut Mission) -> Result<()> {
+fn audit<H: Host>(
+    ctx: &mut Context<'_, H>,
+    c: &Config,
+    m: &mut Mission,
+    cancelling: &mut Option<String>,
+) -> Result<()> {
     if m.watchdog.audited {
         return Ok(());
     }
@@ -190,17 +195,13 @@ fn audit<H: Host>(ctx: &mut Context<'_, H>, c: &Config, m: &mut Mission) -> Resu
             json!({"mission":m.id,"skill":last.skill,"version":last.version,"reason":"not_serving_goal"}),
         )?;
     }
-    if m.lease.is_some() {
-        command(
-            ctx,
-            c,
-            m,
-            if m.tasks.iter().any(|t| t.state == TaskState::Running) {
-                "slow.cancel"
-            } else {
-                "slow.release"
-            },
-        )?;
+    if m.lease.is_some() && cancelling.is_none() {
+        if m.tasks.iter().any(|t| t.state == TaskState::Running) {
+            command(ctx, c, m, "slow.cancel")?;
+            *cancelling = Some(m.id.clone());
+        } else {
+            command(ctx, c, m, "slow.release")?;
+        }
     }
     help(ctx, c, m)
 }
@@ -427,6 +428,11 @@ fn control<H: Host>(ctx: &mut Context<'_, H>, c: &Config, s: &mut State, p: &Val
         }
         if let Some(m) = s.active.as_mut().filter(|m| m.id == id) {
             m.lease = None;
+            m.started = false;
+            m.dispatched_lease = None;
+            for t in m.tasks.iter_mut().filter(|t| t.state == TaskState::Running) {
+                t.state = TaskState::Cancelled;
+            }
             help(ctx, c, m)?;
         }
         return dispatch(ctx, c, s);
@@ -497,7 +503,7 @@ fn control<H: Host>(ctx: &mut Context<'_, H>, c: &Config, s: &mut State, p: &Val
                 c.window_steps,
                 c.window_us,
             ) {
-                audit(ctx, c, m)?;
+                audit(ctx, c, m, &mut s.cancelling)?;
             }
         }
         "pause" if m.lease.is_some_and(|old| lease > old) => {
@@ -606,7 +612,7 @@ pub fn wake<H: Host>(ctx: &mut Context<'_, H>, events: &[Event]) -> Result<()> {
                 if m.watchdog
                     .stalled(ctx.logical_time, c.window_steps, c.window_us)
                 {
-                    audit(ctx, &c, m)?;
+                    audit(ctx, &c, m, &mut s.cancelling)?;
                 } else if e.kind == "runtime.timer" {
                     ctx.timer(
                         &watch_id(&m.id)?,
@@ -621,13 +627,6 @@ pub fn wake<H: Host>(ctx: &mut Context<'_, H>, events: &[Event]) -> Result<()> {
             control(ctx, &c, &mut s, &p)?;
         }
         s.seen.insert(authority.clone(), e.seq);
-        if let Some(m) = &s.active
-            && m.watchdog.audited
-            && m.tasks.iter().any(|t| t.state == TaskState::Running)
-            && s.cancelling.is_none()
-        {
-            s.cancelling = Some(m.id.clone());
-        }
     }
     let raw = serde_json::to_vec(&s).map_err(|_| bad())?;
     if raw.len() > 65536 {

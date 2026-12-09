@@ -100,7 +100,10 @@ impl State {
             || c.skills
                 .values()
                 .any(|b| b.version == 0 || b.delta.evidence.len() > 8)
-            || self.config.as_ref().is_some_and(|old| old != &c)
+            || self
+                .config
+                .as_ref()
+                .is_some_and(|old| old.memory != c.memory || old.coworld != c.coworld)
         {
             return Err(HostError::InvalidArgument);
         }
@@ -140,20 +143,14 @@ impl State {
             && self.banned(skill).is_none()
             && !self.denied.contains(&(skill.into(), b.version))
     }
-    pub fn deny(&mut self, skill: &str) -> Result<()> {
-        let version = self
-            .config
-            .as_ref()
-            .and_then(|c| c.skills.get(skill))
-            .map(|b| b.version);
-        if let Some(version) = version {
-            let key = (skill.into(), version);
-            if !self.denied.contains(&key) {
-                if self.denied.len() >= 128 {
-                    return Err(HostError::ResourceExhausted);
-                }
-                self.denied.push(key);
+
+    pub fn deny_version(&mut self, skill: &str, version: u64) -> Result<()> {
+        let key = (skill.into(), version);
+        if !self.denied.contains(&key) {
+            if self.denied.len() >= 128 {
+                return Err(HostError::ResourceExhausted);
             }
+            self.denied.push(key);
         }
         Ok(())
     }
@@ -180,8 +177,12 @@ impl State {
     }
     pub fn verify(&self, check: &Check, receipt_id: &str, evidence: &Value) -> bool {
         self.allowed(&check.skill)
+            && !self.denied.contains(&(check.skill.clone(), check.version))
             && self.snapshot.as_ref().is_some_and(|s| {
-                s.revision > check.before_revision
+                !s.set_aside
+                    .iter()
+                    .any(|e| e.skill_id == check.skill && e.version == check.version)
+                    && s.revision > check.before_revision
                     && s.receipt_id.as_deref() == Some(receipt_id)
                     && check.delta.world.verify(&check.before_world, &s.world)
                     && check
