@@ -144,24 +144,46 @@ impl Service {
     /// Connect to finitely configured exact peers once. Failure consumes this
     /// attempt; there is no inferred runtime epoch or automatic reconnect.
     pub async fn dial(self: Arc<Self>, endpoint: iroh::Endpoint) {
-        let Some(driver) = &self.driver else {
-            return;
-        };
+        self.dial_sessions(endpoint, None).await;
+    }
+    /// Installed Work lifetime follows only its original, never an auxiliary
+    /// peer. An inbound-only original is supervised by the accept loop.
+    #[cfg(feature = "installed-work-host")]
+    pub(crate) async fn dial_work(self: Arc<Self>, endpoint: iroh::Endpoint, original: EndpointId) {
+        self.dial_sessions(endpoint, Some(original)).await;
+    }
+    async fn dial_sessions(
+        self: Arc<Self>,
+        endpoint: iroh::Endpoint,
+        original: Option<EndpointId>,
+    ) {
         let mut tasks = tokio::task::JoinSet::new();
-        for address in driver.dial.clone() {
-            let (service, endpoint) = (self.clone(), endpoint.clone());
-            tasks.spawn(async move {
-                if let Ok(Ok(connection)) = tokio::time::timeout(
-                    Duration::from_secs(10),
-                    endpoint.connect(address, coglet_proto::peering::PEERING_ALPN),
-                )
-                .await
-                {
-                    service.serve(connection).await;
-                }
-            });
+        if let Some(driver) = &self.driver {
+            for address in driver.dial.clone() {
+                let remote = address.id;
+                let (service, endpoint) = (self.clone(), endpoint.clone());
+                tasks.spawn(async move {
+                    if let Ok(Ok(connection)) = tokio::time::timeout(
+                        Duration::from_secs(10),
+                        endpoint.connect(address, coglet_proto::peering::PEERING_ALPN),
+                    )
+                    .await
+                    {
+                        service.serve(connection).await;
+                    }
+                    remote
+                });
+            }
         }
-        while tasks.join_next().await.is_some() {}
+        while let Some(result) = tasks.join_next().await {
+            // A panic cannot be attributed safely; fail closed.
+            if original.is_some() && (result.is_err() || result.ok() == original) {
+                return;
+            }
+        }
+        if original.is_some() {
+            std::future::pending::<()>().await;
+        }
     }
     pub async fn serve(self: Arc<Self>, connection: Connection) {
         let Some(pin) = self.links.get(&connection.remote_id()).cloned() else {
@@ -199,7 +221,9 @@ impl Service {
             let _ = tokio::join!(serving, enroll);
         };
         #[cfg(feature = "installed-work-host")]
-        if let Some(executor) = &self.executor {
+        if let Some(executor) = &self.executor
+            && executor.accepts_peer(connection.remote_id())
+        {
             tokio::select! {
                 _ = serving => {},
                 _ = executor.run(self.router.store().clone(), session.clone()) => {},

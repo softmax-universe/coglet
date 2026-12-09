@@ -47,6 +47,7 @@ pub struct Executor {
     source: String,
     used: AtomicBool,
     ask: Option<Arc<AskPolicy>>,
+    peer: Option<iroh::EndpointId>,
 }
 impl Executor {
     pub fn new(runtime: RuntimeRef, witness: Witness, source: String) -> crate::Result<Self> {
@@ -59,11 +60,15 @@ impl Executor {
             source,
             used: AtomicBool::new(false),
             ask: None,
+            peer: None,
         })
     }
     pub fn with_ask_policy(mut self, policy: Arc<AskPolicy>) -> Self {
         self.ask = Some(policy);
         self
+    }
+    pub(crate) fn accepts_peer(&self, peer: iroh::EndpointId) -> bool {
+        self.peer.is_none_or(|original| original == peer)
     }
     fn session(&self) -> crate::Result<SurfaceSession> {
         let mut s = SurfaceSession::with_service(
@@ -132,7 +137,11 @@ impl Executor {
                     &self.source,
                     &self.witness.target,
                     &skipped,
-                )?;
+                )
+                .map_err(|error| {
+                    eprintln!("installed Work candidate refused");
+                    error
+                })?;
             let Some(id) = candidate else {
                 tokio::time::sleep(Duration::from_millis(20)).await;
                 continue;
@@ -141,7 +150,11 @@ impl Executor {
             let original = store
                 .lock()
                 .map_err(|_| Error::Unavailable)?
-                .work_executor_original(&self.witness, &id)?;
+                .work_executor_original(&self.witness, &id)
+                .map_err(|error| {
+                    eprintln!("installed Work original admission refused");
+                    error
+                })?;
             // Do not burn an ask while its provider/continuation join is closed.
             // Enable only with the same-Store per-poll provider owner, not by
             // removing the runtime's independent unsupported-output guards.
@@ -157,7 +170,10 @@ impl Executor {
                     eprintln!("installed Work calibration refused");
                     refused(error)
                 })?;
-            let mut session = self.session()?;
+            let mut session = self.session().map_err(|error| {
+                eprintln!("installed Work source session refused");
+                error
+            })?;
             let seq = self
                 .runtime
                 .lock()
@@ -302,6 +318,7 @@ struct Prepared {
     settings: Settings,
     store: Arc<Mutex<Store>>,
     witness: Witness,
+    peer: iroh::EndpointId,
 }
 #[derive(Default)]
 pub struct Host {
@@ -322,15 +339,37 @@ impl coglet_runtime::router_service::Composition for Host {
             || !settings.root.is_absolute()
             || !settings.root.join("kernel.db").is_file()
             || settings.peering.work_clock.is_some()
-            || settings.peering.links.len() != 1
+            || settings.peering.links.is_empty()
+            || settings.peering.links.len() > 64
         {
-            return Err("installed Work requires an existing sole Store and one peer".into());
+            return Err("installed Work requires an existing sole Store and pinned peers".into());
         }
         let mut store =
             Store::open(settings.root.join("kernel.db")).map_err(|_| "Work Store unavailable")?;
         let witness = store
             .work_router_pinned_witness(WorkRole::Executor, &settings.target)
             .map_err(|_| "Work witness unavailable")?;
+        // Unique active executor WorkLink owns the original peer lifetime;
+        // neither config order nor the first connection can select it.
+        let body: String = store.db.query_row(
+            "SELECT body FROM work_router_links WHERE role='executor' AND active=1 AND executor=?1",
+            [&settings.target], |r| r.get(0),
+        ).map_err(|_| "Work link unavailable")?;
+        let link: crate::work_router::WorkLink =
+            serde_json::from_str(&body).map_err(|_| "Work link invalid")?;
+        if !settings.peering.links.iter().any(|p| {
+            p.household == link.household
+                && p.local_router == link.local_router
+                && p.remote_router == link.remote_router
+        }) {
+            return Err("Work original peer missing".into());
+        }
+        let peer = link
+            .remote_router
+            .strip_prefix("hub:")
+            .ok_or("Work peer invalid")?
+            .parse()
+            .map_err(|_| "Work peer invalid")?;
         if let Some(policy) = &settings.ask {
             store
                 .work_ask_provision(&settings.target, policy)
@@ -364,6 +403,7 @@ impl coglet_runtime::router_service::Composition for Host {
             settings,
             store,
             witness,
+            peer,
         });
         Ok(providers)
     }
@@ -376,6 +416,7 @@ impl coglet_runtime::router_service::Composition for Host {
                 settings,
                 store,
                 witness,
+                peer,
             } = self
                 .prepared
                 .lock()
@@ -386,8 +427,9 @@ impl coglet_runtime::router_service::Composition for Host {
                 .share_service(&settings.target)
                 .ok_or("Work installed receiver unavailable")?;
             let executor = Arc::new({
-                let executor = Executor::new(runtime, witness, settings.source)
+                let mut executor = Executor::new(runtime, witness, settings.source)
                     .map_err(|_| "Work receiver unavailable")?;
+                executor.peer = Some(peer);
                 if let Some(policy) = settings.ask {
                     executor.with_ask_policy(Arc::new(policy))
                 } else {
@@ -415,12 +457,18 @@ impl coglet_runtime::router_service::Composition for Host {
             let key = iroh::SecretKey::from_bytes(
                 &bytes.try_into().map_err(|_| "Work identity invalid")?,
             );
-            let remote: iroh::EndpointId = settings.peering.links[0]
-                .remote_router
-                .strip_prefix("hub:")
-                .ok_or("Work peer invalid")?
-                .parse()
-                .map_err(|_| "Work peer invalid")?;
+            let remotes: BTreeSet<iroh::EndpointId> = settings
+                .peering
+                .links
+                .iter()
+                .map(|p| {
+                    p.remote_router
+                        .strip_prefix("hub:")
+                        .ok_or("Work peer invalid")?
+                        .parse()
+                        .map_err(|_| "Work peer invalid")
+                })
+                .collect::<Result<_, _>>()?;
             let should_dial = settings.peering.drive.is_some();
             let service = Arc::new(
                 crate::peering_service::Service::from_store(store, key.public(), settings.peering)
@@ -442,7 +490,7 @@ impl coglet_runtime::router_service::Composition for Host {
             let mut tasks = tokio::task::JoinSet::new();
             let dial = async {
                 if should_dial {
-                    service.clone().dial(endpoint.clone()).await;
+                    service.clone().dial_work(endpoint.clone(), peer).await;
                 } else {
                     std::future::pending::<()>().await;
                 }
@@ -455,9 +503,11 @@ impl coglet_runtime::router_service::Composition for Host {
                         let incoming = incoming.ok_or("Work listener ended")?;
                         if tasks.len() >= 8 { drop(incoming); continue; }
                         let service = service.clone();
+                        let remotes = remotes.clone();
                         tasks.spawn(async move {
                             if let Ok(Ok(connection)) = tokio::time::timeout(Duration::from_secs(10), incoming).await {
-                                if connection.remote_id() == remote { service.serve(connection).await; return true; }
+                                let remote = connection.remote_id();
+                                if remotes.contains(&remote) { service.serve(connection).await; return remote == peer; }
                                 connection.close(1u32.into(), b"unprovisioned peer");
                             }
                             false
