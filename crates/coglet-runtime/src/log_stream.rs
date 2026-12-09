@@ -243,6 +243,7 @@ pub(crate) fn verify_growth(
 }
 
 /// The retained stream. Owned by the WAL; mutated only after a durable append.
+#[derive(Clone)]
 pub(crate) struct LogStream {
     bytes: Vec<u8>,
     paths: BTreeSet<String>,

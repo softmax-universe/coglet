@@ -1954,25 +1954,17 @@ impl DeviceHandler {
         coglet: String,
         pin: TargetPin,
     ) -> Result<Value> {
-        loop {
-            // A queued receipt durably fences new execution while the original
-            // detached guest finishes. Never wait with SQL/service custody held.
-            let receipt = self
-                .stop_once(
-                    context.clone(),
-                    request.clone(),
-                    coglet.clone(),
-                    pin.clone(),
-                )
-                .await?;
-            if receipt["state"] != "queued" {
-                return Ok(receipt);
-            }
-            if tokio::time::Instant::now() >= context.deadline {
-                return Err("unavailable".into());
-            }
-            tokio::time::sleep(std::time::Duration::from_millis(10)).await;
-        }
+        // Each retry opens a fresh SQL authority boundary. Neither its proof nor
+        // coordinator custody may survive the await between attempts.
+        stop_until_terminal(context.deadline, || {
+            self.stop_once(
+                context.clone(),
+                request.clone(),
+                coglet.clone(),
+                pin.clone(),
+            )
+        })
+        .await
     }
 
     async fn stop_once(
@@ -2081,6 +2073,34 @@ fn bind_adapter(
     {
         let _ = (adapter, binding, service, gate);
         Err("adapter listener requires a Unix socket transport".into())
+    }
+}
+
+/// A queued stop waits for its original guest; a writer-away refusal has not
+/// appended anything yet. Both may retry under the ORIGINAL request deadline,
+/// outside SQL/coordinator custody. No other storage/authority failure retries.
+pub(super) async fn stop_until_terminal<F, Fut>(
+    deadline: tokio::time::Instant,
+    mut attempt: F,
+) -> Result<Value>
+where
+    F: FnMut() -> Fut,
+    Fut: Future<Output = Result<Value>>,
+{
+    loop {
+        if tokio::time::Instant::now() >= deadline {
+            return Err("unavailable".into());
+        }
+        match attempt().await {
+            Ok(receipt) if receipt["state"] != "queued" => return Ok(receipt),
+            Ok(_) => {}
+            Err(error) if error == "WAL commit in progress" => {}
+            Err(error) => return Err(error),
+        }
+        tokio::time::sleep_until(
+            deadline.min(tokio::time::Instant::now() + std::time::Duration::from_millis(10)),
+        )
+        .await;
     }
 }
 

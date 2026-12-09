@@ -263,7 +263,6 @@ impl RuntimeService {
         mark(&run.phase, Phase::StepEnter);
         let result = run.runtime.step(&run.inputs, &mut attempt);
         mark(&run.phase, Phase::StepReturn);
-        let mut locked = service.lock().map_err(|_| "runtime service poisoned")?;
         // A failed admission has no fence; an unknown entered outcome retains
         // its durable fence even after dropping the in-process reservation.
         match result {
@@ -272,11 +271,7 @@ impl RuntimeService {
                 // validated against the derived output by the recovery commit.
                 let logs = std::mem::take(&mut run.runtime.step_logs);
                 let record = &result["journal"];
-                locked.recover_detached_attempt_with_logs(record, &logs)?;
-                // Publish the app fault under the same coordinator lock so a
-                // sibling pump can observe it as soon as the abort is durable.
-                locked.observe_durable_guest_result(record);
-                Ok(())
+                Self::recover_detached_shared(service, record, &logs)
             }
             Err(error) => Err(error),
         }

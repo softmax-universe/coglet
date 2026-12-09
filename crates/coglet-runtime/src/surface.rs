@@ -56,7 +56,6 @@ pub(crate) struct NativeFrameGrant {
 
 pub const SURFACE_MAX_FRAME: usize = 1_048_576;
 pub const SURFACE_QUEUE: usize = 128;
-#[cfg(feature = "native-engine")]
 pub(crate) const OBSERVATION_BACKPRESSURE: &str = "surface observation backpressure";
 
 /// Trusted supervisor configuration, never populated from hello. Transport
@@ -162,6 +161,7 @@ pub struct SurfaceSession {
     negotiated: bool,
     closed: bool,
     stopped: bool,
+    input_pending: bool,
     peer_clock: Option<u64>,
     runtime_clock: u64,
     last_received: u64,
@@ -446,6 +446,7 @@ impl SurfaceSession {
             negotiated: false,
             closed: false,
             stopped: true,
+            input_pending: false,
             peer_clock: None,
             runtime_clock: 0,
             last_received: 0,
@@ -501,7 +502,7 @@ impl SurfaceSession {
     }
     /// Native transport pump. Reconnect automatically reconciles saved IDs.
     pub fn pump_dispatch(&mut self, now: u64) -> Result<()> {
-        if !self.negotiated || self.closed {
+        if !self.negotiated || self.closed || self.input_pending {
             return Ok(());
         }
         self.check_transport_authority()?;
@@ -515,6 +516,26 @@ impl SurfaceSession {
         let Some(service) = self.service.clone() else {
             return Ok(());
         };
+        let commit_gate = service
+            .lock()
+            .map_err(|_| "runtime service poisoned")?
+            .surface_commit_gate
+            .clone();
+        let commit = match commit_gate.try_lock() {
+            Ok(guard) => guard,
+            Err(std::sync::TryLockError::WouldBlock) => return Ok(()),
+            Err(_) => return Err("surface commit gate poisoned".into()),
+        };
+        // Recovery owns the existing WAL writer outside this mutex. Keep the
+        // socket reading valid health instead of trying to publish new durable
+        // work from the old committed snapshot. No authority cutoff is renewed.
+        if service
+            .lock()
+            .map_err(|_| "runtime service poisoned")?
+            .recovery_in_progress()
+        {
+            return Ok(());
+        }
         crate::phase_evidence::mark(&self.phase, crate::phase_evidence::Phase::SupervisorEnter);
         let result = self.pump_supervisor_reads(now);
         crate::phase_evidence::returned(
@@ -525,7 +546,21 @@ impl SurfaceSession {
         #[cfg(feature = "native-engine")]
         {
             self.prune_guest_read_output(now)?;
+        }
+        // Native execution acquires this gate only at detached completion.
+        // Never keep it across synchronous native execution or guest entry.
+        drop(commit);
+        #[cfg(feature = "native-engine")]
+        {
             crate::RuntimeService::run_native(&service, self, now)?;
+        }
+        let _commit = match commit_gate.try_lock() {
+            Ok(guard) => guard,
+            Err(std::sync::TryLockError::WouldBlock) => return Ok(()),
+            Err(_) => return Err("surface commit gate poisoned".into()),
+        };
+        #[cfg(feature = "native-engine")]
+        {
             self.pump_guest_reads(now)?;
         }
         // Execution and observation continue, but no new effect is prepared for
@@ -617,6 +652,9 @@ impl SurfaceSession {
         )
     }
     pub fn front(&self) -> Option<&[u8]> {
+        if self.input_pending {
+            return None;
+        }
         let frame = self.output.front()?.bytes.as_slice();
         #[cfg(feature = "native-engine")]
         if !self.guest_read_frame_allowed(frame) {
@@ -651,6 +689,9 @@ impl SurfaceSession {
     }
 
     pub(crate) fn pop_queued_frame(&mut self) -> Option<QueuedSurfaceFrame> {
+        if self.input_pending {
+            return None;
+        }
         #[cfg(feature = "native-engine")]
         if self.prune_guest_read_output(self.runtime_clock).is_err() {
             self.disconnect();
@@ -795,12 +836,9 @@ impl SurfaceSession {
             return -2;
         }
         if let Err(error) = self.receive(raw, now) {
-            #[cfg(feature = "native-engine")]
             if error == OBSERVATION_BACKPRESSURE {
                 return 1;
             }
-            #[cfg(not(feature = "native-engine"))]
-            let _ = error;
             self.disconnect();
             return -2;
         }
@@ -814,6 +852,41 @@ impl SurfaceSession {
         let message: Value = decoded.deserialized().map_err(|e| e.to_string())?;
         let body = &message["body"];
         let kind = message["type"].as_str().ok_or("missing type")?;
+        let commit_gate = self
+            .service
+            .as_ref()
+            .map(|service| {
+                service
+                    .lock()
+                    .map(|s| s.surface_commit_gate.clone())
+                    .map_err(|_| "runtime service poisoned".to_owned())
+            })
+            .transpose()?;
+        let _commit = if kind != "health" {
+            match commit_gate.as_ref().map(|gate| gate.try_lock()) {
+                Some(Ok(guard)) => Some(guard),
+                Some(Err(std::sync::TryLockError::WouldBlock)) => {
+                    // Freeze publication immediately, before deferring any
+                    // lifecycle/grant/event transition. Health cannot clear it.
+                    self.input_pending = true;
+                    #[cfg(feature = "native-engine")]
+                    if let Some(service) = &self.service {
+                        service
+                            .lock()
+                            .map_err(|_| "runtime service poisoned")?
+                            .revoke_execution_source(self.surface(), self.epoch);
+                    }
+                    return Err(OBSERVATION_BACKPRESSURE.into());
+                }
+                Some(Err(_)) => return Err("surface commit gate poisoned".into()),
+                None => None,
+            }
+        } else {
+            None
+        };
+        if kind != "health" {
+            self.input_pending = false;
+        }
         if now < self.runtime_clock {
             return Err("runtime clock rollback".into());
         }

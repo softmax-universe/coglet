@@ -247,7 +247,8 @@ impl DeviceHandler {
         tokio::task::spawn_blocking(move || {
             let gate = handler.gate(&target)?.clone();
             let service = handler.local_service(&target)?;
-            let mut locked = service.lock().map_err(|_| "unavailable".to_owned())?;
+            let mut locked =
+                RuntimeService::lock_committed(&service).map_err(|_| "unavailable".to_owned())?;
             let attested = locked.policy_attest_applied(&target, generation, &commit)?;
             check_executable(&attested, &executable, &setup)?;
             // Sampled inside the serialized observation, not before waiting.
@@ -443,9 +444,13 @@ impl DeviceHandler {
             None => return self.persist_revoke_later(target, gate),
         };
         match service.try_lock() {
-            Ok(mut locked) => {
-                Self::record_revoke(&mut locked, target, &self.inner.daemon_instance, gate)
+            Ok(locked) if locked.recovery_in_progress() => {
+                drop(locked);
+                self.persist_revoke_later(target, gate)
             }
+            Ok(mut locked) => record_if_idle(gate, || {
+                Self::record_revoke(&mut locked, target, &self.inner.daemon_instance, gate)
+            }),
             Err(std::sync::TryLockError::WouldBlock) => self.persist_revoke_later(target, gate),
             Err(std::sync::TryLockError::Poisoned(_)) => {
                 gate.mark_uncertain();
@@ -473,7 +478,8 @@ impl DeviceHandler {
                 let recorded = handler
                     .local_service(&target)
                     .and_then(|service| {
-                        let mut locked = service.lock().map_err(|_| "unavailable".to_owned())?;
+                        let mut locked = RuntimeService::lock_committed(&service)
+                            .map_err(|_| "unavailable".to_owned())?;
                         Ok(Self::record_revoke(
                             &mut locked,
                             &target,
@@ -585,6 +591,25 @@ impl DeviceHandler {
     }
 }
 
+/// The synchronous path shares the recorder slot with queued workers. In
+/// particular, writer restoration must not let a repeat overtake its recorder.
+fn record_if_idle(gate: &OutputGate, record: impl FnOnce() -> &'static str) -> &'static str {
+    if !gate.reserve_recorder() {
+        return "pending";
+    }
+    struct Release<'a>(&'a OutputGate);
+    impl Drop for Release<'_> {
+        fn drop(&mut self) {
+            if std::thread::panicking() {
+                self.0.mark_uncertain();
+            }
+            self.0.release_recorder();
+        }
+    }
+    let _slot = Release(gate);
+    record()
+}
+
 /// ADR-0043 bounded deferred recording, shared by both listeners: the gate's
 /// single recorder slot is reserved atomically BEFORE any spawn. While a
 /// recorder is queued or running, further revokes report `pending` without
@@ -665,6 +690,10 @@ mod recorder_tests {
         };
         assert_eq!(defer_record(&gate, spawn, |_| "recorded"), "pending");
         // Queued, not yet run: every repeat coalesces without another worker.
+        assert_eq!(
+            record_if_idle(&gate, || panic!("repeat overtook pending recorder")),
+            "pending"
+        );
         for _ in 0..32 {
             let never = |_: Work| -> std::io::Result<()> { panic!("second recorder spawned") };
             assert_eq!(defer_record(&gate, never, |_| "recorded"), "pending");
@@ -675,6 +704,7 @@ mod recorder_tests {
             "exactly one recorder was queued"
         );
         assert_eq!(gate.state(), LeaseState::Revoked);
+        assert_eq!(record_if_idle(&gate, || "recorded"), "recorded");
         // Completion reclaimed the slot: a later recorder may be queued again.
         assert_eq!(defer_record(&gate, spawn, |_| "uncertain"), "pending");
         queued.try_recv().unwrap()();
