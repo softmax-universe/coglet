@@ -60,7 +60,7 @@ import CogletTypes
                     return try await start(token: token, id: id, epoch: current)
                 }
                 status = "Selected — next push-to-talk starts one original session (maximum 30 seconds, no renewal)"
-            } catch { status = "Off — authenticated browser selection refused" }
+            } catch { if epoch == current { status = "Off — authenticated browser selection refused" } }
         }
     }
 
@@ -84,7 +84,8 @@ import CogletTypes
         runtimeGeneration = shell.runtime.generation; providerGeneration = session.incarnation.uuidString
         status = "Running — execution and provider disclosure are independently off until approved for the exact request"
         pump = Task { [weak self] in await self?.run(epoch: expected) }
-        return self
+        return RealtimeNativeMediaLease(current: { [weak self] in self?.epoch == expected },
+            send: { [weak self] in self?.enqueue($0) }, fence: { [weak self] in self?.retire() })
     }
 
     func enqueue(_ command: RealtimeNativeCommand) {
@@ -168,6 +169,27 @@ import CogletTypes
         config = nil; consumer = nil; runtimeGeneration = nil; providerGeneration = nil
     }
     func disable() { retire(); session.clearNativeMedia() }
+}
+
+private struct BrowserPreviewTokens: RealtimeTokenSource {
+    func mint(route: VoiceRoute) async throws -> EphemeralRealtimeToken { throw HubError.unavailable }
+}
+
+/// Render the same registered controls in previews without enabling any owner,
+/// socket, token, manifest, or authentication side effects.
+struct BrowserWorkSettingsView: View {
+    @StateObject private var owner: BrowserWorkSettingsOwner
+    let shell: ShellModel
+    init(shell: ShellModel) {
+        self.shell = shell
+        _owner = StateObject(wrappedValue: shell.realtimeVoice?.browserWork ??
+            BrowserWorkSettingsOwner(shell: shell, session: RealtimeVoiceSession(manager:
+                RealtimeSessionManager(preferred: .text, tokens: BrowserPreviewTokens()))))
+    }
+    var body: some View {
+        BrowserWorkControls(owner: owner, registry: shell.appControls, failure: shell.appControlFailure)
+            .disabled(shell.testing)
+    }
 }
 
 struct BrowserWorkControls: View {

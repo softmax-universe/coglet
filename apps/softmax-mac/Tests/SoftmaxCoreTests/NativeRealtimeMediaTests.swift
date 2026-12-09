@@ -114,6 +114,18 @@ final class NativeRealtimeMediaTests: XCTestCase, @unchecked Sendable {
         session.close()
     }
 
+    @MainActor func testStaleSelectionLeaseCannotRetireSuccessor() {
+        var epoch = 1, fences = 0, sent = 0
+        let old = RealtimeNativeMediaLease(current: { epoch == 1 }, send: { _ in sent += 1 }, fence: { fences += 1 })
+        old.enqueue(.begin); XCTAssertEqual(sent, 1)
+        epoch = 2
+        old.retire(); old.enqueue(.commit)
+        XCTAssertEqual(fences, 0); XCTAssertEqual(sent, 1)
+        let current = RealtimeNativeMediaLease(current: { epoch == 2 }, send: { _ in sent += 1 }, fence: { fences += 1 })
+        current.retire(); current.retire(); current.enqueue(.begin)
+        XCTAssertEqual(fences, 1); XCTAssertEqual(sent, 1)
+    }
+
     @MainActor func testFIFOOrderBoundsAndRetirementWhileHandlerHeld() async throws {
         var fences = 0, seen: [Int] = []
         let lane = NativeRealtimeFIFO<Int>(maximumCount: 2, maximumBytes: 4) { fences += 1 }

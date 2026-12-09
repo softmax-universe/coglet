@@ -31,6 +31,24 @@ public enum RealtimeNativeCommand: Sendable, Equatable {
     func retire()
 }
 
+/// A selection-scoped handle cannot retire or enqueue into a successor owner.
+@MainActor public final class RealtimeNativeMediaLease: RealtimeNativeMedia {
+    private let current: () -> Bool
+    private let send: (RealtimeNativeCommand) -> Void
+    private var fence: (() -> Void)?
+    public init(current: @escaping () -> Bool, send: @escaping (RealtimeNativeCommand) -> Void,
+                fence: @escaping () -> Void) {
+        self.current = current; self.send = send; self.fence = fence
+    }
+    public func enqueue(_ command: RealtimeNativeCommand) {
+        guard fence != nil, current() else { return }; send(command)
+    }
+    public func retire() {
+        guard let fence else { return }; self.fence = nil
+        if current() { fence() }
+    }
+}
+
 /// A single ordered native lane shared by media and SDK observations. Pending
 /// operations count against both bounds until their actual handler returns.
 /// Retirement never waits behind a suspended operation and never replays it.
