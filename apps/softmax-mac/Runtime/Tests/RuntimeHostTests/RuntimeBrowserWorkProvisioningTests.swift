@@ -4,6 +4,7 @@ import XCTest
 import CryptoKit
 import CogletSurface
 import SoftmaxAppSurface
+import SoftmaxCore
 @testable import SoftmaxRuntime
 
 /// Native provisioning only. No browser, provider, registration or grants are
@@ -112,7 +113,8 @@ final class RuntimeBrowserWorkProvisioningTests: XCTestCase {
         XCTAssertFalse(process.mailbox.isControlClosed)
         process.close()
         XCTAssertFalse(try XCTUnwrap(original).isAlive)
-        XCTAssertTrue(process.mailbox.isControlClosed)
+        XCTAssertThrowsError(try process.mailbox.activate(incarnation: 1, epoch: 1,
+            grant: .init(owner: executor, operations: InstalledBrowserSurfaceStream.operationNames, expires: process.deadline)))
         XCTAssertThrowsError(try process.pump())
         process.close()
     }

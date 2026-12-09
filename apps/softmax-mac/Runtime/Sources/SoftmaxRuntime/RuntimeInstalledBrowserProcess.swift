@@ -128,6 +128,7 @@ final class RuntimeInstalledBrowserProcess {
     private(set) var session: SurfaceSession?
     private(set) var token: NativeObservationToken?
     private var closed = false
+    private var mediaReceiver = RuntimeBrowserMediaReceiver()
 
     typealias Spawn = (RuntimeControlPair, RuntimeControlPair, RuntimeControlPair,
                        RuntimeControlPair, RuntimeControlPair) throws -> RuntimeHelperProcess
@@ -276,6 +277,42 @@ final class RuntimeInstalledBrowserProcess {
             guard let ingress else { throw HostFailure("Original browser ingress unavailable") }
             try ingress.admitOriginalCall(turn: turn)
             try pump()
+        } catch { close(); throw error }
+    }
+    func sendMedia(_ command: RuntimeBrowserMediaCommand) throws {
+        struct Request: Encodable { let op = "media"; let command: RuntimeBrowserMediaCommand }
+        do {
+            _ = try now()
+            guard session != nil, let control = child.browserControl else { throw HostFailure("Original browser media unavailable") }
+            let reply = try control.request(Array(JSONEncoder().encode(Request(command: command))))
+            guard reply == Array("null".utf8) else { throw HostFailure("Original browser media acknowledgement refused") }
+            _ = try now()
+        } catch { close(); throw error }
+    }
+    func receiveMedia() throws -> String? {
+        do {
+            _ = try now()
+            guard session != nil, let control = child.browserControl else { throw HostFailure("Original browser media unavailable") }
+            let reply = try control.request(Array("{\"op\":\"receive_media\"}".utf8))
+            let result = try mediaReceiver.consume(Data(reply))
+            _ = try now(); return result
+        } catch { close(); throw error }
+    }
+    func pendingDecisions() throws -> RuntimeBrowserPendingDecisions {
+        do {
+            _ = try now()
+            guard session != nil, let admin = child.browserAdministrator else { throw HostFailure("Original browser administrator unavailable") }
+            let pending = try admin.pending()
+            _ = try now()
+            return .init(execution: pending.execution, disclosure: pending.disclosure)
+        } catch { close(); throw error }
+    }
+    func decide(_ decision: RuntimeBrowserDecision, request: String, allow: Bool) throws {
+        do {
+            _ = try now()
+            guard session != nil, let admin = child.browserAdministrator else { throw HostFailure("Original browser administrator unavailable") }
+            try admin.decide(decision == .execution ? .execution : .disclosure, request: request, allow: allow)
+            _ = try now()
         } catch { close(); throw error }
     }
     func close() {
