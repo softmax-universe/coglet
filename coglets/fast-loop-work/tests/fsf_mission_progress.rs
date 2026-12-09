@@ -1,5 +1,5 @@
 use coglet_fast_loop_work::{
-    mission::{self, Config, State, TaskState},
+    mission::{self, State, TaskState},
     wake,
 };
 use coglet_guest_rust::{Context, Event, Host, HostError, Operation};
@@ -33,11 +33,7 @@ impl Host for Sim {
         }))
     }
     fn call(&mut self, op: Operation, b: &[u8]) -> i32 {
-        assert_eq!(
-            op,
-            Operation::Emit,
-            "mission has no model or body host calls"
-        );
+        assert_eq!(op, Operation::Emit, "no model/body host calls");
         if self.deny {
             return 2;
         }
@@ -60,15 +56,9 @@ struct Rig {
 impl Rig {
     fn new() -> Self {
         let mut sim = Sim::default();
-        sim.files.insert(
-            mission::CONFIG.into(),
-            serde_json::to_vec(&Config {
-                coglet: SLOW.into(),
-                fast: FAST.into(),
-                planner: PLAN.into(),
-            })
-            .unwrap(),
-        );
+        let config = json!({"coglet":SLOW,"fast":FAST,"planner":PLAN});
+        sim.files
+            .insert(mission::CONFIG.into(), serde_json::to_vec(&config).unwrap());
         Self { sim, seq: 0 }
     }
     fn send(&mut self, source: &str, kind: &str, p: Value) -> Result<Vec<Value>, HostError> {
@@ -189,6 +179,9 @@ fn fast(r: &mut Rig, router: &routing::Router, source: &str, kind: &str, p: Valu
         .unwrap();
     r.sim.actions[at..].to_vec()
 }
+fn deliver(r: &mut Rig, a: &[Value]) -> Vec<Value> {
+    r.control(action(a, "slow.control")["args"].clone())
+}
 fn action(a: &[Value], name: &str) -> Value {
     a.iter().find(|a| a["capability"] == name).unwrap().clone()
 }
@@ -297,14 +290,14 @@ fn dispatched_nonentry_survives_pause_resume_but_duplicates_never_reject_infligh
         if !late {
             r.control(rejected.clone());
         }
-        r.control(action(&pause, "slow.control")["args"].clone());
+        deliver(&mut r, &pause);
         let reflex = ack(&mut r, &router, &pause);
         let result = json!({"status":"succeeded","result":{"state":{"placed":1}}});
         let body = action(&reflex, "body.place");
         let available = receipt(&mut r, &router, &body, result);
-        let resume = r.control(action(&available, "slow.control")["args"].clone());
+        let resume = deliver(&mut r, &available);
         let resumed = drive(&mut r, &router, &resume, "slow.resume");
-        let mut next = r.control(action(&resumed, "slow.control")["args"].clone());
+        let mut next = deliver(&mut r, &resumed);
         if late {
             next = r.control(rejected.clone());
         }
@@ -314,7 +307,7 @@ fn dispatched_nonentry_survives_pause_resume_but_duplicates_never_reject_infligh
             if uncertain {
                 let trigger = json!({"intent":"dodge"});
                 let pause = fast(&mut r, &router, PLAN, "user.request", trigger);
-                r.control(action(&pause, "slow.control")["args"].clone());
+                deliver(&mut r, &pause);
             }
             let duplicate = fast(&mut r, &router, SLOW, "slow.step", next.clone());
             assert!(!cap(&duplicate, "slow.control"));
@@ -325,7 +318,7 @@ fn dispatched_nonentry_survives_pause_resume_but_duplicates_never_reject_infligh
             json!({"status":"succeeded","result":{"state":{"placed":4},"evidence":{"placed":3}}});
         let body = action(&work, "body.place");
         let verified = receipt(&mut r, &router, &body, result);
-        r.control(action(&verified, "slow.control")["args"].clone());
+        deliver(&mut r, &verified);
         assert_eq!(r.state().active.unwrap().progress.done, 3);
     }
 }
@@ -353,5 +346,58 @@ fn missing_skill_and_no_repeat_are_terminal_nonentry_not_retry_loops() {
         assert!(!cap(&r.control(reply.clone()), "slow.step"));
         assert!(!cap(&r.control(reply), "slow.step"));
         assert_eq!(r.state().active.unwrap().status, "needs_help");
+    }
+}
+#[test]
+fn standalone_reflex_refuses_start_and_detached_cancel_without_stranding_mission() {
+    for detached in [false, true] {
+        let mut r = Rig::new();
+        let mut router = router();
+        let mut reflex = router.0.skills[0].clone();
+        reflex.trigger = "dodge".into();
+        reflex.priority = 1;
+        reflex.preserves_cursor = false;
+        router.0.skills.push(reflex);
+        if detached {
+            start(&mut r, &router);
+            let pause = fast(
+                &mut r,
+                &router,
+                PLAN,
+                "user.request",
+                json!({"intent":"dodge"}),
+            );
+            deliver(&mut r, &pause);
+            let work = ack(&mut r, &router, &pause);
+            let result = json!({"status":"succeeded","result":{"state":{"placed":1}}});
+            let done = receipt(&mut r, &router, &action(&work, "body.place"), result);
+            deliver(&mut r, &done);
+        }
+        let work = fast(
+            &mut r,
+            &router,
+            PLAN,
+            "user.request",
+            json!({"intent":"dodge"}),
+        );
+        if !detached {
+            let a = r.intent("replace", "a", tasks());
+            let refused = drive(&mut r, &router, &a, "slow.start");
+            deliver(&mut r, &refused);
+            assert_eq!(r.state().active.unwrap().status, "needs_help");
+            assert!(!cap(&r.intent("query", "a", json!([])), "slow.start"));
+        }
+        let a = r.intent("replace", "b", tasks());
+        let refused = drive(&mut r, &router, &a, "slow.cancel");
+        assert!(!cap(&refused, "body.pause"));
+        deliver(&mut r, &refused);
+        assert_eq!(r.state().active.unwrap().status, "needs_help");
+        let result = json!({"status":"succeeded","result":{"state":{"placed":2}}});
+        receipt(&mut r, &router, &action(&work, "body.place"), result);
+        let retry = r.intent("extend", "b", json!([]));
+        let cancelled = drive(&mut r, &router, &retry, "slow.cancel");
+        let start = deliver(&mut r, &cancelled);
+        let acquired = drive(&mut r, &router, &start, "slow.start");
+        assert!(cap(&deliver(&mut r, &acquired), "slow.step"));
     }
 }

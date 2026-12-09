@@ -231,12 +231,16 @@ fn reconcile<H: Host>(
                 || u.total < m.progress.total
                 || m.tasks.len() + u.tasks.len() > 64
                 || u.tasks.iter().any(|t| m.tasks.iter().any(|o| t.id == o.id))
-                || (m.status != "working" && !(m.status == "needs_help" && s.cancellation_failed))
+                || (m.status != "working"
+                    && !(m.status == "needs_help" && (s.cancellation_failed || !m.started)))
             {
                 return Err(bad());
             }
             m.progress.total = u.total;
             m.tasks.extend(u.tasks);
+            if !m.started {
+                m.status = "working".into();
+            }
             report(ctx, c, m)?;
         }
         Reconcile::PreemptPause => {
@@ -345,6 +349,11 @@ fn control<H: Host>(ctx: &mut Context<'_, H>, c: &Config, s: &mut State, p: &Val
     };
     if s.cancelling.is_some() {
         return Ok(());
+    }
+    if kind == "acquisition_failed" && m.lease.is_none() {
+        m.started = false;
+        m.status = "needs_help".into();
+        return report(ctx, c, m);
     }
     let lease = p["lease"].as_u64().filter(|v| *v > 0).ok_or_else(bad)?;
     if kind == "not_entered" {

@@ -2,33 +2,12 @@
 
 ## Opt-in Slow Loop mission protocol (FSF-3)
 
-Required invariant: one active mission, atomic replacement of unfinished tasks,
-receipt-only progress, and Fast Loop-only body custody. Install protected
-`/code/slow-loop.json` with exact `coglet`, `fast` and `planner` identities and
-independent host grants; install `mission-manifest.json` instead of the default
-ask manifest (same guest, opt-in routing, no LLM/body grants). The exported wake consumes authenticated `slow.intent`
-events from that planner and `slow.control` from Fast Loop. The planner translates
-Fast Loop's `slow.route` into a closed `UserIntent` (see `src/mission.rs`): explicit
-`extend | preempt_pause | replace | query`, unique request/mission IDs, target,
-unit, phase, one evidence counter and bounded installed-skill tasks. Natural
-language classification and product-specific planning are embedding concerns;
-this is not a new WorkRouter catalog or a deployed product route.
-
-Suggested mechanism: route emitted `slow.start/step/cancel/resume/release` back
-to Fast Loop and return its controls without changing authenticated sources.
-Replacement marks unfinished old tasks cancelled immediately, but dispatch of
-the replacement waits for Fast Loop's physical pause acknowledgement. A pause
-retains the mission for reconciliation, never blindly replays an uncertain step.
-Only verified Fast Loop controls carrying `evidence.changed/cleared/placed/collected`
-advance progress; exhausting a plan short of its target yields `needs_help`.
-`intent.report` carries `mission`, `intent`, `status`, `progress` and `question`.
-FSF-4 consumers must project that stream, not Factory/background work.
-
-State is capped at 64 KiB, tasks at 64 and lifetime request/mission IDs at 128;
-IDs are never recycled. Source authentication, grant revocation, durable effect
-delivery/reconciliation and installation lifecycle remain host responsibilities.
-Run `cargo test --locked --test fsf_mission_progress` for the public wake and
-real Fast Loop reducer tests. No live world, LLM or deployment is claimed.
+Required invariant: one active mission, atomic unfinished-task replacement, receipt-only progress, Fast Loop-only body custody.
+Install `mission-manifest.json` instead of the default ask manifest (same guest, no LLM/body operations), protected `/code/slow-loop.json` with exact `coglet`, `fast`, `planner` identities, and independent host grants.
+The exported wake accepts authenticated planner `slow.intent` and Fast Loop `slow.control`; the embedding translates `slow.route` into closed `UserIntent` (`src/mission.rs`): explicit `extend | preempt_pause | replace | query`, unique request/mission IDs, target/unit/phase/evidence counter and bounded installed-skill tasks. Natural language classification and product planning stay in the embedding, not a new WorkRouter catalog.
+Suggested mechanism: route emitted `slow.start/step/cancel/resume/release` to Fast Loop without changing authenticated sources. Replacement cancels unfinished old tasks locally but waits for physical pause acknowledgement before dispatching the replacement. Refused acquisition/cancellation yields `needs_help`; fresh explicit reconciliation can retry. Uncertain body effects never replay automatically.
+Only verified Fast Loop receipt counters `evidence.changed/cleared/placed/collected` advance progress; plan exhaustion below target yields `needs_help`. `intent.report` carries `mission`, `intent`, `status`, `progress`, `question`; FSF-4 projects this stream, not Factory/background work.
+State is capped at 64 KiB, tasks at 64, lifetime requests/missions at 128; IDs never recycle. Authentication, grant revocation, durable delivery/reconciliation and lifecycle remain host responsibilities. Run `cargo test --locked --test fsf_mission_progress` for public wake and real Fast Loop reducer tests; no live world, LLM or deployment is claimed.
 
 This optional ABI 1.0 guest implements the finite ADR-0051 `intent.assign` →
 `intent.complete` boundary for Face work: **ask** via `coglet-fast-loop::FastLoop`

@@ -531,9 +531,24 @@ impl Router {
                         "body.pause",
                         json!({"lease":s.lease,"action_id":s.flight.as_ref().map(|f|&f.id)}),
                     )?);
+                } else {
+                    self.notify(
+                        ctx,
+                        e,
+                        "slow.control",
+                        json!({"kind":"cancellation_failed","mission":mission,"lease":s.lease}),
+                    )?;
                 }
             }
-            "slow.start" if s.mode == Mode::Idle => {
+            "slow.start" if s.mode != Mode::Idle => {
+                self.notify(
+                    ctx,
+                    e,
+                    "slow.control",
+                    json!({"kind":"acquisition_failed","mission":text(&p,"mission")?}),
+                )?;
+            }
+            "slow.start" => {
                 let mission = text(&p, "mission")?;
                 if mission.is_empty() || mission.len() > 128 {
                     return Err(InvalidArgument);

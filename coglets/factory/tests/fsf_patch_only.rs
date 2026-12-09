@@ -9,6 +9,9 @@ use std::{collections::BTreeMap, fs};
 const OWNER: &str = "optimizer-local";
 const GOOD: &str =
     "local.get 2 i64.eqz if i32.const 0 i32.const #len# call $emit drop end i32.const 0";
+fn decode(v: &Value) -> Vec<u8> {
+    hex::decode(v.as_str().unwrap()).unwrap()
+}
 fn source(body: &str) -> String {
     let action = cbor(
         &json!({"id":"4".repeat(32), "coglet":"coglet:".to_owned()+&"1".repeat(64),
@@ -38,33 +41,14 @@ fn episode(code: &[u8]) -> (Episode, Value) {
         .iter()
         .find(|c| c["name"] == "executable-provenance-control")
         .unwrap()["steps"][0]["send"]["trace"];
-    let raw = hex::decode(
-        archive["blobs"][archive["manifest_hash"].as_str().unwrap()]
-            .as_str()
-            .unwrap(),
-    )
-    .unwrap();
+    let raw = decode(&archive["blobs"][archive["manifest_hash"].as_str().unwrap()]);
     let manifest: Value = coglet_types::decode("manifest", &raw)
         .unwrap()
         .deserialized()
         .unwrap();
-    let mut setup = json!({"manifest":manifest});
-    for k in [
-        "initial_files",
-        "initial_effect_ids",
-        "initial_actions",
-        "initial_inbox_wakes",
-        "initial_timers",
-        "initial_llm_requests",
-    ] {
-        setup[k] = archive[k].clone();
-    }
-    let raw = hex::decode(
-        setup["initial_files"]["/code/build/provenance.cbor"]
-            .as_str()
-            .unwrap(),
-    )
-    .unwrap();
+    let mut setup = archive.clone();
+    setup["manifest"] = manifest.clone();
+    let raw = decode(&setup["initial_files"]["/code/build/provenance.cbor"]);
     let mut provenance: Value = coglet_types::decode_profile(&raw)
         .unwrap()
         .deserialized()
@@ -168,6 +152,9 @@ fn fixture(body: &str) -> Fixture {
         "goal":"Repair a reusable installed skill; return a tested patch only"}),
     }
 }
+fn refused(s: &mut PatchOnly, source: &str, method: &str, v: &Value, error: Refusal) {
+    assert_eq!(s.handle(source, method, &request(v)).err(), Some(error));
+}
 fn request(v: &Value) -> Vec<u8> {
     serde_json::to_vec(v).unwrap()
 }
@@ -228,17 +215,16 @@ fn traps_and_changed_source_never_publish_tested_candidates_or_retry_to_green() 
 #[test]
 fn engineering_entry_refuses_world_tools_self_apply_untrusted_sources_and_conflicting_retries() {
     let mut f = fixture(GOOD);
-    assert!(matches!(
-        f.service
-            .handle("world-worker", "ticket.submit", &request(&f.submit)),
-        Err(Refusal::Unauthorized)
-    ));
+    refused(
+        &mut f.service,
+        "world-worker",
+        "ticket.submit",
+        &f.submit,
+        Refusal::Unauthorized,
+    );
     for method in "factory.ticket mc.place manage.patch manage.write ticket.done".split_whitespace()
     {
-        assert!(matches!(
-            f.service.handle(OWNER, method, &request(&f.submit)),
-            Err(Refusal::Invalid)
-        ));
+        refused(&mut f.service, OWNER, method, &f.submit, Refusal::Invalid);
     }
     for (key, value) in [
         ("purpose", json!("world_job")),
@@ -252,27 +238,28 @@ fn engineering_entry_refuses_world_tools_self_apply_untrusted_sources_and_confli
     ] {
         let mut altered = f.submit.clone();
         altered[key] = value;
-        assert!(
-            matches!(
-                f.service.handle(OWNER, "ticket.submit", &request(&altered)),
-                Err(Refusal::Invalid)
-            ),
-            "{key}"
+        refused(
+            &mut f.service,
+            OWNER,
+            "ticket.submit",
+            &altered,
+            Refusal::Invalid,
         );
     }
     submit(&mut f.service, &f.submit);
     f.submit["goal"] = json!("Different engineering goal");
-    assert!(matches!(
-        f.service
-            .handle(OWNER, "ticket.submit", &request(&f.submit)),
-        Err(Refusal::Conflict)
-    ));
-    assert!(matches!(
-        f.service.handle(
-            "world-worker",
-            "ticket.result",
-            &request(&json!({"ticket":f.submit["ticket"]}))
-        ),
-        Err(Refusal::Unauthorized)
-    ));
+    refused(
+        &mut f.service,
+        OWNER,
+        "ticket.submit",
+        &f.submit,
+        Refusal::Conflict,
+    );
+    refused(
+        &mut f.service,
+        "world-worker",
+        "ticket.result",
+        &json!({"ticket":f.submit["ticket"]}),
+        Refusal::Unauthorized,
+    );
 }
