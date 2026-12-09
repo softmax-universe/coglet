@@ -264,6 +264,7 @@ impl Host for Overlay {
                 if fd > 5 {
                     self.descriptors.insert(fd, d);
                 }
+                budget.charge_host_bytes(total.into())?;
                 put32(m, word(a, 3)?, total)?;
                 Ok(0)
             }
@@ -279,7 +280,7 @@ impl Host for Overlay {
                     _ => return Ok(28),
                 };
                 let pos = base + offset as i128;
-                if !(0..=4 * 1024 * 1024).contains(&pos) {
+                if !(0..=self.files[&d.path].len() as i128).contains(&pos) {
                     return Ok(28);
                 }
                 d.position = pos as usize;

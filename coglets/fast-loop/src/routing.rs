@@ -24,9 +24,7 @@ pub struct Skill {
     pub trigger: String,
     pub capability: String,
     pub args: BTreeMap<String, Cbor>,
-    /// Zero is ordinary work; larger values preempt smaller priorities.
     pub priority: u8,
-    /// Whether a verified reflex preserves the suspended cursor's preconditions.
     pub preserves_cursor: bool,
     pub expected: ExpectedResult,
 }
@@ -484,8 +482,6 @@ impl Router {
                 } else {
                     0
                 };
-                // Keep reason in the dedupe key: a tactical retry must not suppress
-                // a later genuinely missing operation with the same context key.
                 let identity = format!("{reason:?}:{key}");
                 if !capability_gap(reason, count)
                     || !self.feature(ctx, s, e, identity, reason, key)?
