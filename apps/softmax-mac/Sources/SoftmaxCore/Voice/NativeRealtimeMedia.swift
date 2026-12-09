@@ -37,7 +37,7 @@ public enum RealtimeNativeCommand: Sendable, Equatable {
         queue.append((element, bytes)); retainedBytes += bytes
         return true
     }
-    public func drain(_ handle: (Element) async throws -> Void) async throws {
+    public func drain(_ handle: @MainActor (Element) async throws -> Void) async throws {
         guard !active, !retired else { return }
         active = true; defer { active = false }
         while !retired, let next = queue.first {

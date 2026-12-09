@@ -26,12 +26,13 @@ import FoundationNetworking
     private var gemini: GeminiLiveTransport?
     private var bridge: FaceWorkBridge?
     private var nativeMedia: (any RealtimeNativeMedia)?
+    private var nativeRetire: (() -> Void)?
     private var nativeFactory: ((EphemeralRealtimeToken, String) async throws -> any RealtimeNativeMedia)?
     /// Explicit native selection only. No automatic renewal or socket adoption.
-    public func selectNativeMedia(_ factory: @escaping (EphemeralRealtimeToken, String) async throws -> any RealtimeNativeMedia) {
-        close(); nativeFactory = factory
+    public func selectNativeMedia(retire: @escaping () -> Void, _ factory: @escaping (EphemeralRealtimeToken, String) async throws -> any RealtimeNativeMedia) {
+        close(); nativeRetire = retire; nativeFactory = factory
     }
-    public func clearNativeMedia() { close(); nativeFactory = nil }
+    public func clearNativeMedia() { close(); nativeFactory = nil; nativeRetire = nil }
     public func receiveNative(_ text: String) {
         guard nativeMedia != nil else { return }; receive(text)
     }
@@ -105,7 +106,10 @@ import FoundationNetworking
                     // Authenticated startup precedes the first observation.
                     if let utteranceID, turn != nil { onEvent?(.start(utterance: utteranceID, positionMs: 0)) }
                     media.enqueue(.setup(model: token.model, instructions: "You are Softmax. Tools propose bounded browser work, not proof of success. Report only verified results."))
-                } catch { failed(reason: "native_browser_start_refused") }
+                } catch {
+                    guard generation == current, !Task.isCancelled else { return }
+                    failed(reason: "native_browser_start_refused")
+                }
                 return
             }
             let endpoint = token.url.flatMap { RealtimeTokenReceipt.endpoint($0, route: route) }
@@ -322,7 +326,8 @@ import FoundationNetworking
     }
     public func close() {
         // Fence physical publication before asynchronous SDK cleanup.
-        nativeMedia?.retire(); nativeMedia = nil
+        // Selection retains the pending owner BEFORE startup can suspend.
+        nativeRetire?(); nativeMedia?.retire(); nativeMedia = nil
         onFence?(generation)
         admissionDeadline?.cancel(); admissionDeadline = nil
         let completion = openCompletion; openCompletion = nil; admittedSession = nil; completion?(false)

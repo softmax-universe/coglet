@@ -33,6 +33,7 @@ import CogletTypes
     func select() {
         guard !busy, !selected, let shell, !shell.testing, !shell.runtime.isTerminating,
               shell.ptt.state == .idle else { return }
+        session.clearNativeMedia() // retire the preceding selection before minting this epoch
         // Explicit local selection cannot create signed registrations or grants.
         let panel = NSOpenPanel(); panel.canChooseDirectories = false; panel.allowsMultipleSelection = false
         panel.message = "Select the existing signed browser owner's private configuration. This does not install or authorize it."
@@ -53,7 +54,7 @@ import CogletTypes
                 _ = try shell.browserService.authenticatedRuntimeLease()
                 self.config = config; self.consumer = consumer; selected = true; consumed = false
                 fifo = NativeRealtimeFIFO<Input>(fence: { [weak self] in self?.fence() })
-                session.selectNativeMedia { [weak self] token, id in
+                session.selectNativeMedia(retire: { [weak self] in self?.retire() }) { [weak self] token, id in
                     guard let self else { throw HubError.unavailable }
                     return try await start(token: token, id: id, epoch: current)
                 }
@@ -65,18 +66,19 @@ import CogletTypes
     private func start(token: EphemeralRealtimeToken, id: String, epoch expected: UUID) async throws -> any RealtimeNativeMedia {
         guard epoch == expected, selected, !consumed, let shell, let config, let consumer,
               token.url == nil, token.route == .openaiRealtime || token.route == .geminiLive,
-              token.expiresAt.timeIntervalSinceNow > 30 else { throw HubError.unavailable }
+              token.expiresAt.timeIntervalSinceNow > 30, !Task.isCancelled else { throw HubError.unavailable }
         consumed = true
         let lease = try shell.browserService.authenticatedRuntimeLease()
         await shell.runtime.stop()
         guard epoch == expected, selected, lease.isCurrent, !shell.runtime.isTerminating else { throw HubError.unavailable }
         await shell.runtime.startInstalledBrowser(configURL: config, browserDirectory: consumer,
             bootstrap: .init(provider: token.route == .openaiRealtime ? "openai" : "gemini",
-                             token: token.token, model: token.model, session: id)) { [browser] mailbox in
+                             token: token.token, model: token.model, session: id)) { [self] mailbox in
+                guard epoch == expected, selected, lease.isCurrent, !Task.isCancelled else { throw HubError.unavailable }
                 try browser.attach(mailbox: mailbox, adapter: shell.browserService.adapter, authenticated: lease)
             }
         guard epoch == expected, selected, lease.isCurrent, shell.runtime.state == .running else {
-            browser.detach(); throw HubError.unavailable
+            if epoch == expected { browser.detach() }; throw HubError.unavailable
         }
         runtimeGeneration = shell.runtime.generation; providerGeneration = session.incarnation.uuidString
         status = "Running — execution and provider disclosure are independently off until approved for the exact request"
@@ -136,7 +138,7 @@ import CogletTypes
                 }
                 try await Task.sleep(for: .milliseconds(10))
             }
-        } catch { retire() }
+        } catch { if epoch == expected { retire() } }
     }
     func decide(_ decision: RuntimeBrowserDecision, request: String, allow: Bool) {
         guard !busy, selected, let shell, let generation = runtimeGeneration,
@@ -150,17 +152,18 @@ import CogletTypes
                 try await shell.runtime.decideBrowser(decision, request: request, allow: allow, generation: generation)
                 guard epoch == current else { return }
                 execution.removeAll { $0 == request }; disclosure.removeAll { $0 == request }
-            } catch { retire() } // uncertain acknowledgment is never retried
+            } catch { if epoch == current { retire() } } // uncertain acknowledgment is never retried
         }
     }
     private func fence() {
+        shell?.runtime.fenceInstalledBrowser() // includes a child not yet attached to our mailbox
         browser.detach() // synchronously retire mailbox and reap original child
         pump?.cancel(); pump = nil; execution = []; disclosure = []; selected = false
         authentication?.invalidate(); authentication = nil
         status = "Off — original browser session retired; explicit selection required"
     }
     func retire() {
-        epoch = UUID(); fifo.retire(); fence()
+        epoch = UUID(); busy = false; fifo.retire(); fence()
         config = nil; consumer = nil; runtimeGeneration = nil; providerGeneration = nil
     }
     func disable() { retire(); session.clearNativeMedia() }

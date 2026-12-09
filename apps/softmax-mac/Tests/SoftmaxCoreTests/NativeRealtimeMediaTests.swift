@@ -14,7 +14,7 @@ private struct NativeTestTokens: RealtimeTokenSource {
     func retire() { retired += 1 }
 }
 
-final class NativeRealtimeMediaTests: XCTestCase {
+final class NativeRealtimeMediaTests: XCTestCase, @unchecked Sendable {
     @MainActor func testStartupPrecedesFirstObservationAndNoFoundationSocketOrResultWriter() async {
         let manager = RealtimeSessionManager(preferred: .openaiRealtime, tokens: NativeTestTokens())
         var sockets = 0, events: [SpeechSessionEvent] = []
@@ -24,7 +24,7 @@ final class NativeRealtimeMediaTests: XCTestCase {
         session.requiresSessionAdmission = true
         let media = TestNativeMedia(), entered = expectation(description: "factory")
         var release: CheckedContinuation<Void, Never>?
-        session.selectNativeMedia { _, _ in
+        session.selectNativeMedia(retire: {}) { _, _ in
             entered.fulfill()
             await withCheckedContinuation { release = $0 }
             return media
@@ -58,14 +58,41 @@ final class NativeRealtimeMediaTests: XCTestCase {
         let session = RealtimeVoiceSession(manager: .init(preferred: .openaiRealtime, tokens: NativeTestTokens()))
         let media = TestNativeMedia(), entered = expectation(description: "held")
         var release: CheckedContinuation<Void, Never>?
-        session.selectNativeMedia { _, _ in
+        var fences = 0
+        session.selectNativeMedia(retire: { fences += 1 }) { _, _ in
             entered.fulfill(); await withCheckedContinuation { release = $0 }; return media
         }
         session.begin(operation: 1)
         await fulfillment(of: [entered], timeout: 2)
-        session.close(); release?.resume()
+        session.close()
+        XCTAssertEqual(fences, 1) // pending owner fenced synchronously, BEFORE startup returns
+        release?.resume()
         for _ in 0..<100 where media.retired == 0 { await Task.yield() }
         XCTAssertEqual(media.retired, 1); XCTAssertTrue(media.commands.isEmpty)
+    }
+
+    @MainActor func testLateStartupFailureDoesNotCloseSuccessorSelection() async {
+        let session = RealtimeVoiceSession(manager: .init(preferred: .openaiRealtime, tokens: NativeTestTokens()))
+        let entered = expectation(description: "old startup"), resumed = expectation(description: "old failure")
+        var release: CheckedContinuation<Void, Never>?
+        session.selectNativeMedia(retire: {}) { _, _ in
+            entered.fulfill(); await withCheckedContinuation { release = $0 }
+            resumed.fulfill(); throw URLError(.cancelled)
+        }
+        session.begin(operation: 1)
+        await fulfillment(of: [entered], timeout: 2)
+        session.close()
+        let media = TestNativeMedia(), started = expectation(description: "new startup")
+        session.onEvent = { _ in started.fulfill() }
+        session.selectNativeMedia(retire: {}) { _, _ in media }
+        session.begin(operation: 2)
+        await fulfillment(of: [started], timeout: 2)
+        let generation = session.incarnation
+        release?.resume(); await fulfillment(of: [resumed], timeout: 2)
+        for _ in 0..<100 { await Task.yield() }
+        XCTAssertEqual(session.incarnation, generation)
+        XCTAssertTrue(session.isTurnActive); XCTAssertEqual(media.retired, 0)
+        session.close()
     }
 
     @MainActor func testFIFOOrderBoundsAndRetirementWhileHandlerHeld() async throws {
