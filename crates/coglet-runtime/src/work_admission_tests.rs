@@ -338,35 +338,36 @@ async fn work_admission_original_surface_connection_kill_disconnect_drop_and_pur
         );
         // A new live connection with the SAME source/epoch cannot revive A.
         let replacement = router(&p);
-        let mut runtime = p.runtime.lock().unwrap();
-        assert!(
-            runtime.check_calibrated_work(evidence.request()).is_err(),
-            "{mode} reconnect"
-        );
-        assert!(
-            runtime
-                .admit_calibrated_work(
-                    &replacement,
-                    &p.session,
-                    &assignment,
-                    evidence.clone(),
-                    &|| Ok(())
-                )
-                .is_err()
-        );
-        if mode == "kill" || mode == "purge" {
-            assert_eq!(
-                serde_json::to_value(&runtime.state).unwrap()["work_admissions"]
-                    [evidence.request()]["fenced"],
-                true
+        {
+            let mut runtime = p.runtime.lock().unwrap();
+            assert!(
+                runtime.check_calibrated_work(evidence.request()).is_err(),
+                "{mode} reconnect"
             );
             assert!(
-                !runtime
-                    .live_work_admissions
-                    .contains_key(evidence.request())
+                runtime
+                    .admit_calibrated_work(
+                        &replacement,
+                        &p.session,
+                        &assignment,
+                        evidence.clone(),
+                        &|| Ok(())
+                    )
+                    .is_err()
             );
+            if mode == "kill" || mode == "purge" {
+                assert_eq!(
+                    serde_json::to_value(&runtime.state).unwrap()["work_admissions"]
+                        [evidence.request()]["fenced"],
+                    true
+                );
+                assert!(
+                    !runtime
+                        .live_work_admissions
+                        .contains_key(evidence.request())
+                );
+            }
         }
-        drop(runtime);
         p.close().await;
     }
 }
