@@ -407,7 +407,7 @@ fn runtime_rejections_release_failed_actions_but_never_fake_a_pause_fence() {
         assert_eq!(arg(&out[1], "kind"), "preempted");
         assert_eq!(r.state().mode, Mode::Pausing);
         assert!(r.state().cursor.is_none());
-        r.outcome(&interrupted, true);
+        empty(r.outcome(&interrupted, true));
         assert!(r.state().cursor.is_none());
         no_cap(&out, "body.stop");
         empty(r.paused(r.state().lease, None));
@@ -530,6 +530,7 @@ fn forbidden_queued_reflex_releases_cursor_after_authoritative_body_fence() {
         assert_eq!(arg(&out[0], "kind"), "preempted");
         assert_eq!(arg(&out[1], "reason"), "no_repeat_on_surprise");
         assert_eq!(r.field("priority"), 0);
+        assert_eq!(r.field("last_attempt"), Value::Null);
         r.idle();
         assert!(r.start() > lease);
     }

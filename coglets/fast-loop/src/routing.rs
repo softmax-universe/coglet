@@ -539,6 +539,7 @@ impl Router {
                 // Ack guarantees the old effect cannot still execute. Without its
                 // receipt, its cursor remains uncertain and cannot be resumed.
                 s.flight = None;
+                s.last_attempt = None;
                 s.pause_id = None;
                 let queued = s.queued.take().ok_or(Conflict)?;
                 let skill = self.skill(&queued.trigger).ok_or(Conflict)?;
@@ -593,12 +594,10 @@ impl Router {
                         if success {
                             cursor.verified_step = step;
                             cursor.uncertain = false;
+                            self.control(ctx, s, e, "verified")?;
                         } else {
                             cursor.uncertain = true;
                         }
-                    }
-                    if success {
-                        self.control(ctx, s, e, "verified")?;
                     }
                     if s.mode == Mode::Slow && !success {
                         self.preempt(ctx, s, e)?;
