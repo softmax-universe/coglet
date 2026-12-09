@@ -111,8 +111,12 @@ final class RuntimeBrowserWorkProvisioningTests: XCTestCase {
         }
         XCTAssertTrue(try XCTUnwrap(original).isAlive)
         XCTAssertFalse(process.mailbox.isControlClosed)
-        process.close()
+        try process.mailbox.activate(incarnation: 1, epoch: 1,
+            grant: .init(owner: executor, operations: InstalledBrowserSurfaceStream.operationNames, expires: process.deadline))
+        process.mailbox.observe(operation: "browser.stopped", payload: [0xa0])
+        // Native Stop reaps synchronously, without waiting for actor/SDK pump.
         XCTAssertFalse(try XCTUnwrap(original).isAlive)
+        process.close()
         XCTAssertThrowsError(try process.mailbox.activate(incarnation: 1, epoch: 1,
             grant: .init(owner: executor, operations: InstalledBrowserSurfaceStream.operationNames, expires: process.deadline)))
         XCTAssertThrowsError(try process.pump())

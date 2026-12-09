@@ -209,11 +209,15 @@ public final class BrowserSurfaceMailbox: @unchecked Sendable {
     private var emission: UUID?
     private var stopNotified = false
     private var handlers: Handlers?
+    private let originalOwnerFence: (@Sendable () -> Void)?
+    private var originalOwnerFenced = false
 
     /// Must use the SAME monotonic microsecond clock/epoch as the SDK session.
     public init(schedulerTaskID: String? = nil, attempt: UInt64 = 1,
+                originalOwnerFence: (@Sendable () -> Void)? = nil,
                 clock: @escaping @Sendable () -> UInt64 = { DispatchTime.now().uptimeNanoseconds / 1_000 }) {
         self.clock = clock
+        self.originalOwnerFence = originalOwnerFence
         self.schedulerBound = schedulerTaskID != nil
         lifetime = BrowserTaskLifetime(schedulerTaskID: schedulerTaskID ?? ("local-turn-" + UUID().uuidString.lowercased()),
                                        attempt: attempt, turn: 0, mailbox: self)
@@ -227,6 +231,16 @@ public final class BrowserSurfaceMailbox: @unchecked Sendable {
     }
 
     // MARK: Native owner (App) API
+
+    /// The finite installed composition binds this at creation, before native
+    /// attachment/activation. It must synchronously reap ONLY its original child,
+    /// never enqueue work or re-enter this mailbox. Invocation under the private
+    /// admission lock prevents another native command crossing the fence.
+    private func fenceOriginalOwnerLocked() {
+        guard !originalOwnerFenced else { return }
+        originalOwnerFenced = true
+        originalOwnerFence?()
+    }
 
     public func setHandlers(_ handlers: Handlers?) {
         lock.lock(); self.handlers = handlers; lock.unlock()
@@ -337,6 +351,7 @@ public final class BrowserSurfaceMailbox: @unchecked Sendable {
                   let grant, grant.expires > now else { lock.unlock(); return }
         }
         if operation == "browser.stopped" {
+            fenceOriginalOwnerLocked()
             controlClosed = true
             tasks = cancelAllLocked()
             events.removeAll { $0.operation == "browser.stopped" }
@@ -566,6 +581,7 @@ public final class BrowserSurfaceMailbox: @unchecked Sendable {
         for owner in cleanup.owners.sorted() { cleanup.handlers?.fence(.endTask(owner: owner, turn: cleanup.turn)) }
     }
     private func endTasksLocked() -> Cleanup {
+        fenceOriginalOwnerLocked()
         let owners = active ? taskOwners : []
         if let lifetime, !lifetime.terminalAccepted {
             lifetime.terminalAccepted = true
@@ -615,6 +631,7 @@ public final class BrowserSurfaceMailbox: @unchecked Sendable {
 
     @discardableResult
     private func fenceLocked(retire shouldRetire: Bool) -> ([Task<Void, Never>], Set<String>, Handlers?) {
+        fenceOriginalOwnerLocked()
         active = false; grant = nil; events = []; tabs = nil
         if everActive || shouldRetire { retired = true }
         let tasks = cancelAllLocked()
