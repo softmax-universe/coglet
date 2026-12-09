@@ -75,7 +75,7 @@ class SettingsSafetyPolicy(unittest.TestCase):
     def test_automation_audit_renders_complete_group_and_preserves_scrolling(self):
         source = (ROOT / 'Tests/SoftmaxUITests/SoftmaxUITests.swift').read_text()
         audit = source.split('private func auditOnboardingAndSettings(', 1)[1].split('private func resizeSettings(', 1)[0]
-        self.assertLess(audit.index('resizeSettings(settings, height: originalHeight + 180, width: originalWidth + 200)'),
+        self.assertLess(audit.index('resizeSettings(settings, height: originalHeight + 180, width: NSScreen.main?.visibleFrame.width ?? originalWidth)'),
                         audit.index('viewport.contains(settings.groups["Connected Apps settings"].frame)'))
         settings_audit = audit.split('for section in [', 1)[1]
         self.assertLess(settings_audit.index('viewport.contains(settings.groups["Connected Apps settings"].frame)'),
