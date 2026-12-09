@@ -331,6 +331,9 @@ pub struct PeeringSession {
     revoked: Arc<AtomicBool>,
     enroll_history: EnrollHistory,
     enroll_serial: Arc<tokio::sync::Mutex<()>>,
+    // Independent of inbound authorization: bilateral enrollment must not
+    // deadlock by holding the same mutex while waiting for each other's reply.
+    outbound_enroll_inflight: Arc<tokio::sync::Mutex<()>>,
 }
 
 impl PeeringSession {
@@ -347,6 +350,7 @@ impl PeeringSession {
             revoked: Arc::new(AtomicBool::new(false)),
             enroll_history: Arc::new(Mutex::new(HashMap::new())),
             enroll_serial: Arc::new(tokio::sync::Mutex::new(())),
+            outbound_enroll_inflight: Arc::new(tokio::sync::Mutex::new(())),
         })
     }
 
@@ -376,6 +380,7 @@ impl PeeringSession {
     /// Send `peer.enroll` and verify `peer.enrolled` (`0.1`) before marking
     /// the outbound direction enrolled. Installs no grants.
     pub async fn enroll(&self, request: Value) -> Result<Value, TransportError> {
+        let _outbound = self.outbound_enroll_inflight.lock().await;
         if self.revoked.load(Ordering::Acquire) {
             return Err(err("peering session revoked"));
         }
@@ -566,6 +571,22 @@ impl PeeringSession {
                 .as_str()
                 .ok_or_else(|| err("missing method"))?
                 .to_owned();
+            // QUIC orders bytes within a stream, not across streams. A peer
+            // may have processed our inbound selection and issue its first
+            // application request before our outbound enroll reads its reply.
+            // Wait only for an already in-flight outbound enrollment, bounded
+            // independently of its I/O timeout. Acquiring an idle mutex is an
+            // immediate no-op and never starts enrollment or grants authority.
+            if matches!(
+                method.as_str(),
+                "peer.route" | "peer.clock" | "peer.work_clock"
+            ) && self.inbound_enrolled.load(Ordering::Acquire) != 0
+                && self.outbound_enrolled.load(Ordering::Acquire) == 0
+            {
+                let _ = timeout(Duration::from_secs(2), self.outbound_enroll_inflight.lock()).await;
+            }
+            // Recheck revocation, mutual selection and method-specific version
+            // AFTER the wait, including timeout/cancel/failed enrollment.
             let reply = if self.revoked.load(Ordering::Acquire) {
                 peer_failure(&corr, "unauthenticated", false)
             } else {

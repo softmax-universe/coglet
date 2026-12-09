@@ -56,6 +56,7 @@ fn peering_validator_matches_all_spec_fixture_cases() {
 
 include!("support/peering_binding.rs");
 include!("support/peering_clock.rs");
+include!("support/peering_enrollment_order.rs");
 
 struct MockPeerHandler {
     expected_household: String,
@@ -72,6 +73,30 @@ struct MockPeerHandler {
 }
 
 impl PeeringHandler for MockPeerHandler {
+    fn supports_work_clock(&self) -> bool {
+        self.clock_enabled
+    }
+
+    fn handle_work_clock<'a>(
+        &'a self,
+        binding: coglet_proto::peering::PeeringBinding,
+        coglet: &'a str,
+        _: &'a str,
+        _: &'a str,
+    ) -> Pin<
+        Box<
+            dyn Future<
+                    Output = Result<
+                        coglet_proto::peering::PeerClockSample,
+                        coglet_proto::transport::TransportError,
+                    >,
+                > + Send
+                + 'a,
+        >,
+    > {
+        self.handle_clock(binding, coglet)
+    }
+
     fn supports_clock(&self) -> bool {
         self.clock_enabled
     }
