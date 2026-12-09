@@ -1,5 +1,6 @@
 //! Opt-in nonprivate daemon peering. No executor or private transport.
 mod drive;
+mod work_clock;
 use crate::{
     Error, Store,
     peering::{PeerLinkPin, PeeringLimits, PeeringRouter},
@@ -25,6 +26,8 @@ pub struct Settings {
     pub links: Vec<Link>,
     #[serde(default)]
     pub drive: Option<drive::Settings>,
+    #[serde(default)]
+    pub work_clock: Option<work_clock::Settings>,
 }
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -41,6 +44,7 @@ pub struct Service {
     router: PeeringRouter,
     operations: Arc<tokio::sync::Semaphore>,
     driver: Option<Arc<drive::Driver>>,
+    work_clock: Option<Arc<work_clock::Source>>,
 }
 impl Service {
     pub fn open(root: &Path, local: EndpointId, settings: Settings) -> crate::Result<Self> {
@@ -82,6 +86,11 @@ impl Service {
             .drive
             .map(|s| drive::Driver::open(&mut store, s, &links).map(Arc::new))
             .transpose()?;
+        let work_clock = settings
+            .work_clock
+            .map(work_clock::Source::open)
+            .transpose()?
+            .map(Arc::new);
         let started = Instant::now();
         let clock = driver
             .as_ref()
@@ -100,6 +109,7 @@ impl Service {
             router,
             operations: Arc::new(tokio::sync::Semaphore::new(32)),
             driver,
+            work_clock,
         })
     }
     /// Connect to finitely configured exact peers once. Failure consumes this
@@ -148,7 +158,7 @@ impl Service {
         let enroll = async {
             let result = tokio::time::timeout(
                 Duration::from_secs(10),
-                session.enroll(enrollment(&pin, true)),
+                session.enroll(self.enrollment_offer(&pin)),
             )
             .await;
             if !matches!(result, Ok(Ok(ref reply)) if reply["method"] == "peer.enrolled") {
@@ -180,7 +190,38 @@ fn enrollment(pin: &PeerLinkPin, outbound: bool) -> Value {
     };
     json!({"method":"peer.enroll","correlation_id":"dddddddddddddddddddddddddddddddd","household":pin.household,"sender":sender,"receiver":receiver,"attending":pin.attending,"offer":{"versions":["0.1"]}})
 }
+impl Service {
+    fn enrollment_offer(&self, pin: &PeerLinkPin) -> Value {
+        let mut request = enrollment(pin, true);
+        if self.work_clock.is_some() {
+            request["offer"]["versions"] = json!(["0.3", "0.1"]);
+        }
+        request
+    }
+}
 impl PeeringHandler for Service {
+    fn supports_work_clock(&self) -> bool {
+        self.work_clock.is_some()
+    }
+    fn handle_work_clock<'a>(
+        &'a self,
+        binding: coglet_proto::peering::PeeringBinding,
+        coglet: &'a str,
+        request: &'a str,
+        pin: &'a str,
+    ) -> Pin<
+        Box<
+            dyn Future<
+                    Output = std::result::Result<
+                        coglet_proto::peering::PeerClockSample,
+                        coglet_proto::transport::TransportError,
+                    >,
+                > + Send
+                + 'a,
+        >,
+    > {
+        Box::pin(self.original_work_sample(binding, coglet, request, pin))
+    }
     fn handle_enroll<'a>(
         &'a self,
         ctx: PeeringContext,

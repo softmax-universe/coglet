@@ -87,6 +87,7 @@ async fn qualify() {
                     attending: reverse.attending,
                 }],
                 drive: None,
+                work_clock: None,
             },
         )
         .unwrap(),
