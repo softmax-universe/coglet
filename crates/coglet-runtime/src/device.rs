@@ -410,6 +410,12 @@ pub struct AdapterConfig {
     pub grants: Option<Value>,
 }
 
+#[cfg(feature = "native-engine")]
+#[path = "receiver_database.rs"]
+mod receiver_database;
+#[cfg(feature = "native-engine")]
+pub use receiver_database::ReceiverDatabase;
+
 struct Inner {
     offline_recovery: bool,
     config: DeviceConfig,
@@ -419,6 +425,8 @@ struct Inner {
     validator: PathBuf,
     clock: Arc<dyn Fn() -> Option<u64> + Send + Sync>,
     services: Mutex<BTreeMap<String, Arc<Mutex<RuntimeService>>>>,
+    #[cfg(feature = "native-engine")]
+    databases: BTreeMap<String, ReceiverDatabase>,
     /// Explicit finite same-host browser selection. Metadata, not a grant.
     /// No default, serialized config, remote mutation or replacement operation.
     browser_clock_origins: Mutex<BTreeMap<String, browser_registration::BrowserClockOrigin>>,
@@ -765,6 +773,8 @@ impl DeviceHandler {
                 validator: validator.as_ref().to_owned(),
                 clock,
                 services: Mutex::new(BTreeMap::new()),
+                #[cfg(feature = "native-engine")]
+                databases: BTreeMap::new(),
                 browser_clock_origins: Mutex::new(BTreeMap::new()),
                 browser_clock_binding,
                 browser_original_owner,
@@ -1331,6 +1341,9 @@ impl DeviceHandler {
         proof: &Value,
         gate: Gate<'_>,
     ) -> Result<Value> {
+        if setup["manifest"]["version"] == "1.1" {
+            return Err("permission_denied".into());
+        }
         self.admit_target_manifest(coglet, setup)?;
         self.require_kill_clear()?;
         let service = self.open_service(coglet, setup)?;
@@ -1401,18 +1414,38 @@ impl DeviceHandler {
 
     fn admit_target_manifest(&self, coglet: &str, setup: &Value) -> Result<()> {
         self.check_setup_profile(coglet, setup)?;
+        self.admit_configured_manifest(coglet, &setup["manifest"])
+            .map_err(|error| match error {
+                crate::admission::ManifestAdmissionError::PermissionDenied(_) => {
+                    "permission_denied".into()
+                }
+                crate::admission::ManifestAdmissionError::Invalid(reason) => reason,
+            })
+    }
+
+    fn admit_configured_manifest(
+        &self,
+        coglet: &str,
+        manifest: &Value,
+    ) -> std::result::Result<(), crate::admission::ManifestAdmissionError> {
+        let grants = self.effective_grants(coglet)?;
+        let profile = self.pin(coglet)?.contract_profile;
+        #[cfg(feature = "native-engine")]
+        if let Some(database) = self.inner.databases.get(coglet) {
+            database.validate(manifest, grants, profile)?;
+            return crate::admission::admit_manifest_permissions(
+                manifest,
+                &self.inner.config.catalog,
+                grants,
+                profile,
+            );
+        }
         crate::admission::admit_manifest_typed(
-            &setup["manifest"],
+            manifest,
             &self.inner.config.catalog,
-            self.effective_grants(coglet)?,
-            self.pin(coglet)?.contract_profile,
+            grants,
+            profile,
         )
-        .map_err(|error| match error {
-            crate::admission::ManifestAdmissionError::PermissionDenied(_) => {
-                "permission_denied".into()
-            }
-            crate::admission::ManifestAdmissionError::Invalid(reason) => reason,
-        })
     }
 
     fn open_service(&self, coglet: &str, setup: &Value) -> Result<Arc<Mutex<RuntimeService>>> {
@@ -1486,6 +1519,10 @@ impl DeviceHandler {
     }
 
     fn enable_native(&self, coglet: &str, service: &mut RuntimeService) -> Result<()> {
+        #[cfg(feature = "native-engine")]
+        if self.inner.databases.contains_key(coglet) {
+            return Err("database targets require DatabaseStep execution".into());
+        }
         let schedule = self
             .pin(coglet)?
             .native_schedule

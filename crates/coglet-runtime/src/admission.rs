@@ -177,6 +177,16 @@ pub(crate) fn admit_manifest_typed(
         return Err("guest-read-1.2 requires native-engine support".into());
     }
     profile.validate_manifest(manifest)?;
+    admit_manifest_permissions(manifest, catalog, grant, profile)
+}
+
+// Called for ABI 1.1 only after the trusted-local DB collaborator is checked.
+pub(crate) fn admit_manifest_permissions(
+    manifest: &Value,
+    catalog: &Value,
+    grant: &Value,
+    profile: crate::ContractProfile,
+) -> std::result::Result<(), ManifestAdmissionError> {
     let mut events = BTreeSet::new();
     let mut operations = BTreeSet::new();
     let mut resources = BTreeSet::new();
@@ -195,6 +205,9 @@ pub(crate) fn admit_manifest_typed(
         }
     }
     operations.extend(events.iter().cloned());
+    if manifest["version"] == "1.1" {
+        operations.extend(["db.read".into(), "db.write".into()]);
+    }
     let same_owner = grant["coglet"] == manifest["id"];
     if !same_owner {
         return Err(ManifestAdmissionError::PermissionDenied(

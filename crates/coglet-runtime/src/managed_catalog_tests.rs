@@ -6,6 +6,150 @@ mod target_pin_composition;
 
 const RAW: &str = include_str!("../examples/trusted-extension-catalog.json");
 
+#[cfg(feature = "native-engine")]
+#[test]
+fn database_receiver_outer_code_pending_precedes_kill_and_manifest() {
+    exercise_database_outer_preflight(false);
+}
+
+#[cfg(feature = "native-engine")]
+#[test]
+fn database_receiver_outer_authority_storage_failure_stays_queued() {
+    exercise_database_outer_preflight(true);
+}
+
+#[cfg(feature = "native-engine")]
+fn exercise_database_outer_preflight(storage_failure: bool) {
+    use coglet_proto::signing;
+    use std::time::Duration;
+    let dir = tempfile::tempdir().unwrap();
+    let hub_key = iroh::SecretKey::from_bytes(&[101; 32]);
+    let device = iroh::SecretKey::from_bytes(&[102; 32]).public();
+    let owner = iroh::SecretKey::from_bytes(&[103; 32]);
+    let hub = hub_key.public();
+    let target = format!("coglet:{}", owner.public());
+    let actor = format!("hub:{hub}");
+    let db_path = dir.path().join("authority.db");
+    let authority = Authority::open(&db_path).unwrap();
+    let grant = Grant {
+        method: "manage.step".into(),
+        target: Some(target.clone()),
+        expires: 1000,
+        generation: 1,
+    };
+    authority.open_window(Duration::from_secs(30)).unwrap();
+    let invite = authority
+        .issue_invite(hub, Duration::from_secs(30), vec![grant.clone()])
+        .unwrap();
+    authority.enroll(hub, Some(&invite)).unwrap();
+    authority
+        .provision_scope(
+            hub,
+            &Scope {
+                actor: actor.clone(),
+                ticket: None,
+            },
+            &grant,
+        )
+        .unwrap();
+    let statement = json!({"purpose":"delegation","hub":hub.to_string(),"device":device.to_string(),"coglet":target,"generation":1,"expires":1000,"methods":["manage.step"]});
+    let proof = json!({"statement":statement,"signer":owner.public().to_string(),"signature":hex::encode(owner.sign(&signing::preimage("delegation", &statement).unwrap()).to_bytes())});
+    authority
+        .accept_delegation(hub, device, &target, &proof, || Some(10))
+        .unwrap();
+    let target_pin = pin(None);
+    let kill = dir.path().join("kill.json");
+    let config = DeviceConfig {
+        hub,
+        device,
+        wal_root: dir.path().join("wal"),
+        quarantine: dir.path().join("quarantine"),
+        catalog: json!([]),
+        grants: json!({}),
+        kill_switch: Some(kill.clone()),
+        targets: BTreeMap::from([(target.clone(), target_pin.clone())]),
+        adapter: None,
+        profile: None,
+    };
+    // Component-only: no recovery driver, collaborator, guest, or fabricated completion.
+    let handler = DeviceHandler::new_for_work_recovery(
+        config,
+        authority,
+        dir.path().join("validator"),
+        Arc::new(|| Some(10)),
+    )
+    .unwrap();
+    let mut setup = setup();
+    setup["manifest"]["id"] = json!(target);
+    setup["initial_files"]
+        .as_object_mut()
+        .unwrap()
+        .retain(|p, _| !p.starts_with("/data/"));
+    let wal = dir.path().join("component.wal");
+    let mut runtime = RuntimeService::open(&wal, &setup, 8).unwrap();
+    runtime
+        .managed_install(&json!({"live_commit":"a".repeat(40)}), &"f".repeat(32))
+        .unwrap();
+    let pause = json!({"method":"manage.pause","target":target,"correlation_id":"1".repeat(32),"params":{},"timeout_ms":10000,"context":{"actor":actor}});
+    runtime.receiver_admit(&pause).unwrap();
+    runtime.receiver_apply(&"1".repeat(32), &|| Ok(())).unwrap();
+    let id = "2".repeat(32);
+    let request = json!({"method":"manage.step","target":target,"correlation_id":id,"params":{},"timeout_ms":10000,"context":{"actor":actor}});
+    runtime.receiver_admit(&request).unwrap();
+    runtime.fence_code(!storage_failure).unwrap();
+    let service = Arc::new(Mutex::new(runtime));
+    let before = std::fs::read(&wal).unwrap();
+    if storage_failure {
+        // A separate real SQLite writer prevents Authority's IMMEDIATE transaction.
+        let holder = rusqlite::Connection::open(&db_path).unwrap();
+        holder.execute_batch("BEGIN IMMEDIATE").unwrap();
+        assert_eq!(
+            handler
+                .receiver_database_step(&target, &target_pin, &request, &service, &setup)
+                .unwrap_err(),
+            "authority storage unavailable"
+        );
+        assert_eq!(std::fs::read(&wal).unwrap(), before);
+        holder.execute_batch("ROLLBACK").unwrap();
+    } else {
+        std::fs::write(&kill, br#"{"latched":true}"#).unwrap();
+        handler
+            .receiver_database_step(&target, &target_pin, &request, &service, &setup)
+            .unwrap();
+        assert_eq!(std::fs::read(&wal).unwrap(), before);
+        std::fs::write(&kill, br#"{"latched":false}"#).unwrap();
+        setup["manifest"]["id"] = json!("invalid pinned manifest");
+        handler
+            .receiver_database_step(&target, &target_pin, &request, &service, &setup)
+            .unwrap();
+        assert_eq!(std::fs::read(&wal).unwrap(), before);
+    }
+    assert_eq!(
+        service.lock().unwrap().receiver_pending(),
+        Some(request.clone())
+    );
+    assert_eq!(
+        service
+            .lock()
+            .unwrap()
+            .receiver_receipt_for(&id, &actor, None)
+            .unwrap()
+            .1["state"],
+        "queued"
+    );
+    service.lock().unwrap().fence_code(false).unwrap();
+    std::fs::write(&kill, br#"{"latched":true}"#).unwrap();
+    handler
+        .receiver_database_step(&target, &target_pin, &request, &service, &setup)
+        .unwrap();
+    let runtime = service.lock().unwrap();
+    assert!(runtime.receiver_pending().is_none());
+    let receipt = runtime.receiver_receipt_for(&id, &actor, None).unwrap().1;
+    assert_eq!(receipt["state"], "failed");
+    assert_eq!(receipt["error"]["code"], "permission_denied");
+    assert!(runtime.records().is_empty());
+}
+
 #[path = "managed_catalog_set_tests.rs"]
 mod catalog_set_tests;
 

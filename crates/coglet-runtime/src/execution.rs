@@ -224,6 +224,7 @@ struct DurableAttempt<'a, E> {
     before: &'a ServiceState,
     work_origin: Option<WorkOrigin>,
     entered: Option<Value>,
+    authorized: Option<&'a dyn Fn() -> Result<()>>,
 }
 impl<E: Engine> Engine for DurableAttempt<'_, E> {
     fn metadata(&self) -> Option<Value> {
@@ -233,6 +234,9 @@ impl<E: Engine> Engine for DurableAttempt<'_, E> {
         self.engine.admit(inputs, host)
     }
     fn execute(&mut self, inputs: &Value, host: &mut StepHost) -> Result<EngineReport> {
+        if let Some(check) = self.authorized {
+            check()?;
+        }
         let mut intent = self.before.clone();
         if let Some(managed) = &mut intent.managed {
             managed.policy_begin()?;
@@ -1467,6 +1471,7 @@ impl RuntimeService {
             before: &self.state,
             work_origin: next.work_attempt_origin.clone(),
             entered: None,
+            authorized: None,
         };
         let result = next.runtime.step(&inputs, &mut attempt);
         let entered = attempt.entered;

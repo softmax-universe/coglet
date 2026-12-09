@@ -70,23 +70,15 @@ impl DeviceHandler {
         if manifest["id"] != target {
             return Err(PatchError::Invalid("manifest_identity"));
         }
-        crate::admission::admit_manifest_typed(
-            &manifest,
-            &self.inner.config.catalog,
-            self.effective_grants(target)
-                .map_err(|_| PatchError::Invalid("grants owner"))?,
-            self.pin(target)
-                .map_err(|_| PatchError::Invalid("target"))?
-                .contract_profile,
-        )
-        .map_err(|error| match error {
-            crate::admission::ManifestAdmissionError::PermissionDenied(reason) => {
-                PatchError::PermissionDenied(reason)
-            }
-            crate::admission::ManifestAdmissionError::Invalid(_) => {
-                PatchError::Invalid("manifest_policy")
-            }
-        })?;
+        self.admit_configured_manifest(target, &manifest)
+            .map_err(|error| match error {
+                crate::admission::ManifestAdmissionError::PermissionDenied(reason) => {
+                    PatchError::PermissionDenied(reason)
+                }
+                crate::admission::ManifestAdmissionError::Invalid(_) => {
+                    PatchError::Invalid("manifest_policy")
+                }
+            })?;
         // Shared engine-independent ABI gate: no instantiation/guest execution
         // and no copies of the required import/export and NaN rules here.
         let budgets = &manifest["budgets"];
@@ -103,7 +95,15 @@ impl DeviceHandler {
             deadline: std::time::Instant::now(),
         };
         use coglet_engine::admission::{Admission, admit_with};
-        let admission = if crate::guest_read::selected(&manifest) {
+        #[cfg(feature = "native-engine")]
+        if let Some(database) = self.inner.databases.get(target) {
+            database
+                .verify_code(&wasm)
+                .map_err(|_| PatchError::Invalid("database_code_pin"))?;
+        }
+        let admission = if manifest["version"] == "1.1" {
+            Admission::ABI_0_2_DB
+        } else if crate::guest_read::selected(&manifest) {
             Admission::ABI_1_2_READ
         } else {
             Admission::ABI_0_1
