@@ -2,6 +2,7 @@
 //! Payload principals are not credentials: the host MUST authenticate event sources,
 //! independently recheck exact actor/owner/scope grants at entry and disclosure,
 //! and authorize llm.complete/provider export. This guest grants no authority.
+pub mod mission;
 use coglet_fast_loop::{Budget, Command, Controller, Exhausted, FastLoop, PlanTerminalOutcome};
 use coglet_guest_rust::{Action, Context, Event, Host, HostError, coglet};
 use coglet_memory::index::{
@@ -395,6 +396,7 @@ fn clear_loop<H: Host>(ctx: &mut Context<'_, H>, fl: &FastLoop<Ask>) -> Result<(
 /// Runtime transaction must atomically commit state and staged effects. Config is
 /// trusted provisioning, not an authorization token. Missing config stages nothing.
 pub fn wake<H: Host>(ctx: &mut Context<'_, H>, events: &[Event]) -> Result<(), HostError> {
+    mission::wake(ctx, events)?;
     let Some(raw) = ctx.read_file(CONFIG_PATH)? else {
         // Removal fences old work, including restoration of the same config.
         if let Some(raw) = ctx.read_file(STATE_PATH)? {

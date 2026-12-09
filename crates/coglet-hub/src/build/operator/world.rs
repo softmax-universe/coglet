@@ -177,6 +177,39 @@ impl NativeWorldSuite {
         })
     }
     fn execute(&self, build: &QualifiedBuild) -> Result<(bool, Value, Vec<Vec<u8>>)> {
+        self.execute_code(
+            &build.files,
+            &build.scope.coglet,
+            &build.scope.candidate,
+            &build.scope.manifest_sha256,
+            &build.scope.wasm_sha256,
+        )
+    }
+    /// Unsigned isolated simulation only. No Store, admission, signing or live
+    /// adapter authority; this cannot qualify a build for Operator promotion.
+    pub fn test_candidate(&self, build: &Candidate) -> Result<Value> {
+        let policy = if build.r3.is_some() {
+            coglet_transform::profile_bytes()
+        } else {
+            super::super::POLICY
+        };
+        let (_, evidence, _) = self.execute_code(
+            &build.tree(policy)?,
+            &build.target.coglet,
+            &build.code_revision()?,
+            &hash(&build.manifest),
+            &hash(build.wasm()),
+        )?;
+        Ok(evidence)
+    }
+    fn execute_code(
+        &self,
+        files: &BTreeMap<String, String>,
+        coglet: &str,
+        revision: &str,
+        manifest: &str,
+        wasm: &str,
+    ) -> Result<(bool, Value, Vec<Vec<u8>>)> {
         self.deployment.check()?;
         // A private directory created by the host owns request and results. No
         // externally supplied report path or pass flag is consumed here.
@@ -187,7 +220,7 @@ impl NativeWorldSuite {
         let output = dir.path().join("out");
         fs::create_dir(&output).map_err(|_| Error::Denied)?;
         let request = serde_json::to_vec(&serde_json::json!({
-            "version":1,"code_files":build.files,"coglet":build.scope.coglet,
+            "version":1,"code_files":files,"coglet":coglet,
             "world":self.case.world,"seed":self.case.seed,"max_steps":self.case.max_steps,
             "minimum_actions":self.case.minimum_actions,
             "daemon":self.deployment.daemon,"proof":self.deployment.proof
@@ -239,16 +272,16 @@ impl NativeWorldSuite {
         let raw = read_bounded(&output.join("result.json"), 1024 * 1024)?;
         let report: Acquisition = serde_json::from_slice(&raw)?;
         let archive = read_bounded(&output.join("archive.json"), 64 * 1024 * 1024)?;
-        validate_archive_build(build, &serde_json::from_slice(&archive)?)?;
+        validate_archive_code(files, &serde_json::from_slice(&archive)?)?;
         let r = &report.result;
         if report.version != 1
             || report.request_sha256 != hash(&request)
             || report.archive_sha256 != hash(&archive)
             || r["acquisition"] != "complete-code"
-            || r["coglet"] != build.scope.coglet
-            || r["code_tree"] != build.scope.candidate
-            || r["manifest_sha256"] != build.scope.manifest_sha256
-            || r["rewritten_sha256"] != build.scope.wasm_sha256
+            || r["coglet"] != coglet
+            || r["code_tree"] != revision
+            || r["manifest_sha256"] != manifest
+            || r["rewritten_sha256"] != wasm
             || r["world"] != self.case.world
             || r["seed"] != self.case.seed
             || r["max_steps"] != self.case.max_steps
