@@ -540,7 +540,6 @@ name = "coglet-factory-host"
 version = "0.1.0"
 dependencies = [
  "coglet-db",
- "coglet-gate",
  "coglet-hub",
  "coglet-types",
  "ed25519-dalek 2.2.0",

@@ -7,11 +7,10 @@ publish = false
 [features]
 default = []
 # Explicit trusted-local engineering service; never enables a dispatcher endpoint.
-patch-only = ["dep:coglet-hub", "dep:coglet-gate", "dep:serde"]
+patch-only = ["dep:coglet-hub", "dep:serde"]
 
 [dependencies]
-coglet-hub = { path = "../../../crates/coglet-hub", optional = true }
-coglet-gate = { path = "../../../crates/coglet-gate", optional = true }
+coglet-hub = { path = "../../../crates/coglet-hub", features = ["optimizer-operator"], optional = true }
 serde = { version = "1", features = ["derive"], optional = true }
 coglet-db = { path = "../../../crates/coglet-db" }
 coglet-types = { path = "../../../crates/coglet-types" }

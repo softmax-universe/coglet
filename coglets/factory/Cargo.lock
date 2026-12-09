@@ -342,7 +342,6 @@ version = "0.1.0"
 dependencies = [
  "coglet-db",
  "coglet-factory-host",
- "coglet-gate",
  "coglet-guest-rust",
  "coglet-llm",
  "coglet-mock",
@@ -363,7 +362,6 @@ name = "coglet-factory-host"
 version = "0.1.0"
 dependencies = [
  "coglet-db",
- "coglet-gate",
  "coglet-hub",
  "coglet-types",
  "ed25519-dalek 2.2.0",
@@ -422,7 +420,9 @@ dependencies = [
 name = "coglet-hub"
 version = "0.1.0"
 dependencies = [
+ "coglet-db",
  "coglet-engine",
+ "coglet-gate",
  "coglet-llm",
  "coglet-proto",
  "coglet-runtime",

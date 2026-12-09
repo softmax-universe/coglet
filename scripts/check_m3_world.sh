@@ -35,4 +35,8 @@ export COGLET_SANDBOX_DAEMON="$private/tools/cogletd"
 export COGLET_SANDBOX_PROOF="$private/tools/coglet-sandbox-proof"
 export COGLET_TEST_COGLETD="$private/tools/cogletd"
 export COGLET_R3_GITHUB_CLIENT="${COGLET_R3_GITHUB_CLIENT:-$(command -v gh)}"
-cargo test --locked -p coglet-hub --features r3-qualification --test m3_world -- --nocapture --test-threads=1
+if [ "$#" -gt 0 ]; then
+  "$@"
+else
+  cargo test --locked -p coglet-hub --features r3-qualification --test m3_world -- --nocapture --test-threads=1
+fi

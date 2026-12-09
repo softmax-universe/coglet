@@ -1,5 +1,5 @@
-//! Authenticated engineering tickets -> unsigned Candidates; protected build/corpus, no live body/manage/signer/provider authority.
-use coglet_gate::{Attestation, Gate, GateVerdict, prediction::TryPrediction, rehearsal::Episode};
+//! Authenticated engineering tickets -> unsigned simulation-tested Candidates; no live authority.
+pub use coglet_hub::build::operator::{NativeWorldSuite, WorldCase, WorldDeployment};
 pub use coglet_hub::build::{BuildRequest, Profile, Target};
 use coglet_hub::build::{Builder, Candidate as Build};
 use serde::Deserialize;
@@ -13,28 +13,24 @@ struct Submission {
     base: String,
     goal: String,
 }
-#[derive(Deserialize)]
-#[serde(deny_unknown_fields)]
-struct Query {
-    ticket: String,
-}
+
 #[derive(Debug, PartialEq, Eq)]
 pub enum Refusal {
     Unauthorized,
     Invalid,
     Conflict,
     Full,
-    Missing,
 }
-#[derive(Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Failure {
     Build,
-    Rehearsal,
+    Simulation,
+    Rejected,
 }
 pub struct Candidate {
     build: Build,
     pub revision: String,
-    pub evidence: Attestation,
+    pub evidence: serde_json::Value,
 }
 impl Candidate {
     pub fn compiled(&self) -> &Build {
@@ -56,8 +52,7 @@ pub struct PatchOnly {
     base: String,
     builder: Builder,
     request: BuildRequest,
-    gate: Gate,
-    prediction: TryPrediction,
+    simulation: NativeWorldSuite,
     results: BTreeMap<String, (Submission, TicketResult)>,
 }
 fn hex(s: &str, n: usize) -> bool {
@@ -66,40 +61,25 @@ fn hex(s: &str, n: usize) -> bool {
             .all(|b| b.is_ascii_digit() || (b'a'..=b'f').contains(&b))
 }
 impl PatchOnly {
-    /// Protected build/corpus configuration only; run on a bounded blocking worker.
+    /// Protected build/simulator configuration only; run on a bounded blocking worker.
     pub fn new(
         owner: String,
         base: String,
         target: Target,
         profile: Profile,
         request: BuildRequest,
-        corpus: Vec<Episode>,
-        prediction: TryPrediction,
+        simulation: NativeWorldSuite,
     ) -> Result<Self, Refusal> {
-        let bytes = serde_json::to_vec(&corpus).map_err(|_| Refusal::Invalid)?;
-        if owner.is_empty()
-            || owner.len() > 1024
-            || !hex(&base, 64)
-            || corpus.is_empty()
-            || corpus.len() > 16
-            || corpus.iter().any(|e| {
-                e.archive["records"]
-                    .as_array()
-                    .is_none_or(|r| r.is_empty() || r.len() > 10_000)
-            })
-            || bytes.len() > 16 * 1024 * 1024
-        {
+        if owner.is_empty() || owner.len() > 1024 || !hex(&base, 64) {
             return Err(Refusal::Invalid);
         }
-        prediction.validate().map_err(|_| Refusal::Invalid)?;
         Ok(Self {
             owner,
             base,
             target: target.coglet.clone(),
             builder: Builder::new(target, profile).map_err(|_| Refusal::Invalid)?,
             request,
-            gate: Gate::new(corpus).map_err(|_| Refusal::Invalid)?,
-            prediction,
+            simulation,
             results: BTreeMap::new(),
         })
     }
@@ -116,50 +96,38 @@ impl PatchOnly {
         if payload.len() > 8192 {
             return Err(Refusal::Full);
         }
-        let ticket = match method {
-            "ticket.submit" => {
-                let s: Submission =
-                    serde_json::from_slice(payload).map_err(|_| Refusal::Invalid)?;
-                if !hex(&s.ticket, 32)
-                    || s.purpose != "engineering"
-                    || s.target != self.target
-                    || s.base != self.base
-                    || s.goal.trim().is_empty()
-                    || s.goal.len() > 1024
-                    || s.goal.chars().any(char::is_control)
-                {
-                    return Err(Refusal::Invalid);
-                }
-                if let Some((old, _)) = self.results.get(&s.ticket) {
-                    if old != &s {
-                        return Err(Refusal::Conflict);
-                    }
-                } else {
-                    if self.results.len() >= 16 {
-                        return Err(Refusal::Full);
-                    }
-                    let result = TicketResult {
-                        kind: "ticket.result",
-                        ticket: s.ticket.clone(),
-                        target: s.target.clone(),
-                        base: s.base.clone(),
-                        outcome: self.build_and_test().map(Box::new),
-                    };
-                    self.results.insert(s.ticket.clone(), (s.clone(), result));
-                }
-                s.ticket
+        if method != "ticket.submit" {
+            return Err(Refusal::Invalid);
+        }
+        let s: Submission = serde_json::from_slice(payload).map_err(|_| Refusal::Invalid)?;
+        if !hex(&s.ticket, 32)
+            || s.purpose != "engineering"
+            || s.target != self.target
+            || s.base != self.base
+            || s.goal.trim().is_empty()
+            || s.goal.len() > 1024
+            || s.goal.chars().any(char::is_control)
+        {
+            return Err(Refusal::Invalid);
+        }
+        if let Some((old, _)) = self.results.get(&s.ticket) {
+            if old != &s {
+                return Err(Refusal::Conflict);
             }
-            "ticket.result" => {
-                serde_json::from_slice::<Query>(payload)
-                    .map_err(|_| Refusal::Invalid)?
-                    .ticket
+        } else {
+            if self.results.len() >= 16 {
+                return Err(Refusal::Full);
             }
-            _ => return Err(Refusal::Invalid),
-        };
-        self.results
-            .get(&ticket)
-            .map(|(_, r)| r)
-            .ok_or(Refusal::Missing)
+            let result = TicketResult {
+                kind: "ticket.result",
+                ticket: s.ticket.clone(),
+                target: s.target.clone(),
+                base: s.base.clone(),
+                outcome: self.build_and_test().map(Box::new),
+            };
+            self.results.insert(s.ticket.clone(), (s.clone(), result));
+        }
+        Ok(&self.results[&s.ticket].1)
     }
     fn build_and_test(&self) -> Result<Candidate, Failure> {
         let build = self
@@ -167,23 +135,17 @@ impl PatchOnly {
             .compile(&self.request)
             .map_err(|_| Failure::Build)?;
         let revision = build.code_revision().map_err(|_| Failure::Build)?;
-        let rehearsal = self
-            .gate
-            .rehearse(build.wasm(), &self.prediction)
-            .map_err(|_| Failure::Rehearsal)?;
-        let GateVerdict::Approved(attestation) =
-            self.gate.admit_candidate(coglet_gate::Candidate {
-                wasm: build.wasm(),
-                prediction: Some(&self.prediction),
-                rehearsal: Some(&rehearsal),
-            })
-        else {
-            return Err(Failure::Rehearsal);
-        };
+        let evidence = self
+            .simulation
+            .test_candidate(&build)
+            .map_err(|_| Failure::Simulation)?;
+        if evidence["result"]["passed"] != true {
+            return Err(Failure::Rejected);
+        }
         Ok(Candidate {
             build,
             revision,
-            evidence: attestation,
+            evidence,
         })
     }
 }
