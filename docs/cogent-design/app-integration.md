@@ -2,7 +2,7 @@
 
 How an app becomes something a cogent can use. The app's developer exposes one
 or more **adapters**; we run **coglets** that drive the app through them. Blender, Chrome,
-Minecraft, Mindustry and phone apps all integrate the same way. Part of the
+a mock-world simulator, Mindustry and phone apps all integrate the same way. Part of the
 [cogent design](README.md).
 
 ## Where a runtime lives
@@ -159,13 +159,13 @@ so this still needs to be written down.
 ## App coglets
 
 App coglets are the coglets that drive apps: for example `BlenderCoglet`,
-`MinecraftCoglet`, `BrowserCoglet` for Chrome, `MindustryCoglet`, and coglets
+`MockWorldCoglet` for the simulator, `BrowserCoglet` for Chrome, `MindustryCoglet`, and coglets
 for phone apps.
 
 Coglets and apps are many-to-many:
 
-- **Several coglets can drive one app.** Minecraft might have one coglet
-  playing a character and another building in the world, each through a
+- **Several coglets can drive one app.** A mock-world simulator might have one coglet
+  piloting a robot and another arranging the scene, each through a
   different adapter, or both through the same one.
 - **One coglet can drive several apps.** A coglet that helps with research
   might use Chrome and a notes app together.
@@ -247,7 +247,7 @@ then carries its skills as scripts.
 | Chrome / Chromium | a signed MV3 extension + Native Messaging host (`SoftmaxBrowserHost`) over `0600` UDS | `browser.open`, `browser.snapshot`, `browser.extract`, `browser.batch`, `browser.commit` (task tab groups, host-enforced sensitive barrier, toolbar kill switch) | `BrowserCoglet` |
 | SaaS & local tools | a generic MCP / Composio bridge (`SoftmaxMCPHost`) over `0600` UDS | `mcp.catalog`, `mcp.call`, `mcp.write_call` (vault-leased secrets, host-pinned tool manifest, mandatory person write confirmation) | `AppCoglet` / domain coglets |
 | Unadapted Mac apps | `macos.automation` / `macos.step` fallback | allowlist-only `macos.script` (Shortcuts / pinned AppleScript templates), then individually user-confirmed `macos.step` with instant `Escape` kill switch | `AppCoglet` / `Face` |
-| Minecraft | a client mod | `move`, `place`, `break`, `craft` | `MinecraftCoglet` |
+| Mock-world simulator | built into the simulator, with separate Robot, Scene and UI adapters | `robot.move`, `robot.pick`, `scene.create`, `scene.remove`, `ui.panel` (each separately granted) | `MockWorldCoglet`, or separate `PilotCoglet` and `BuilderCoglet` |
 | Mindustry | a game mod | `move`, `mine`, `build`, `research` | `MindustryCoglet` |
 | A phone app | built into the app | whatever the developer exposes | one or more |
 

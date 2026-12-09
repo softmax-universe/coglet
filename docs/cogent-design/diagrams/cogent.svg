@@ -68,7 +68,7 @@
 <line x1="146" y1="183" x2="176" y2="183" class="dg-warm" stroke-width="1.6" marker-end="url(#cogent-warm)" marker-start="url(#cogent-warm-s)"/>
 <rect x="34" y="210" width="110" height="38" rx="8" class="dg-world"/>
 <rect x="132" y="210" width="12" height="38" rx="5" class="dg-adapter"/>
-<text x="83" y="233" text-anchor="middle" class="dg-t">Minecraft</text>
+<text x="83" y="233" text-anchor="middle" class="dg-t">Mock World</text>
 <line x1="146" y1="229" x2="176" y2="229" class="dg-warm" stroke-width="1.6" marker-end="url(#cogent-warm)" marker-start="url(#cogent-warm-s)"/>
 <rect x="178" y="72" width="98" height="38" rx="8" class="dg-coglet"/>
 <text x="227.0" y="95.0" text-anchor="middle" class="dg-b">Face</text>
@@ -77,7 +77,7 @@
 <rect x="178" y="164" width="98" height="38" rx="8" class="dg-coglet"/>
 <text x="227.0" y="187.0" text-anchor="middle" class="dg-b">Browser</text>
 <rect x="178" y="210" width="98" height="38" rx="8" class="dg-coglet"/>
-<text x="227.0" y="233.0" text-anchor="middle" class="dg-b">Minecraft</text>
+<text x="227.0" y="233.0" text-anchor="middle" class="dg-b">Mock World</text>
 <path d="M276 91.0H283" class="dg-blue" stroke-width="1.6" fill="none"/>
 <path d="M276 137.0H283" class="dg-blue" stroke-width="1.6" fill="none"/>
 <path d="M276 183.0H283" class="dg-blue" stroke-width="1.6" fill="none"/>

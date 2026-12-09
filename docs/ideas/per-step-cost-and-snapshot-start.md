@@ -2,14 +2,14 @@
 status: idea
 priority: high
 issue: 373
-source: softmax-universe/craftmax
+source: docs/adr/0001-engine-findings-cap.md
 created: 2026-12-04
 ---
 
 # Measure Real Per-Step Cost; Snapshot Start If It Misses the Budget
 
 - **Tracking issue:** [#373](https://github.com/softmax-universe/coglet/issues/373)
-- **Reference:** [ADR 0001](../adr/0001-engine-findings-cap.md) (fresh-instance latency), [coglet-runtime.md](../design/coglet-runtime.md) (step loop, filesystem as state), `softmax-universe/craftmax` `docs/design.md` (the AIDE to Wasm coglet transition)
+- **Reference:** [ADR 0001](../adr/0001-engine-findings-cap.md) (fresh-instance latency), [coglet-runtime.md](../design/coglet-runtime.md) (step loop, filesystem as state)
 
 ## Problem / Motivation
 
@@ -19,7 +19,7 @@ ADR 0001 measured about 75 µs p50 and 122 µs p99 per fresh wake, and zero miss
 
 Two workloads now in view fall outside it:
 
-- **Interpreted-language guests.** A coglet's policy can be in any language the runtime has an engine for. Today that means bundling a script with an interpreter into a Wasm guest (for example JavaScript with QuickJS). Such a guest boots the interpreter and loads its code on every step. Craftmax plans to move JavaScript Minecraft skills this way, for thousands of helpers at a few steps a second each.
+- **Interpreted-language guests.** A coglet's policy can be in any language the runtime has an engine for. Today that means bundling a script with an interpreter into a Wasm guest (for example JavaScript with QuickJS). Such a guest boots the interpreter and loads its code on every step. A mock-world workload with JavaScript skills could exercise this path with thousands of helpers at a few steps a second each.
 - **Continuous input.** Voice is fine as specified: the speech adapter owns the audio and the coglet wakes on start, partial, end, position and barge-in. Touch drag and scroll, and anything that must answer inside one display frame, arrive at 60 to 120 events a second. Batching protects throughput but adds latency.
 
 ## Proposed Design

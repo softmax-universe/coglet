@@ -31,7 +31,7 @@ created: 2026-12-02
 | [First-person narrator diary & run-aligned context compaction](narrator-diary-and-run-aligned-compaction.md) | `idea` | high | [#328](https://github.com/softmax-universe/coglet/issues/328) | `softmax-universe/aide-harness` (`narrator.js`, `compaction.js`) |
 | [In-memory inference lease & universal per-call spend attribution](in-memory-inference-lease-and-call-attribution.md) | `idea` | high | [#329](https://github.com/softmax-universe/coglet/issues/329) | `softmax-universe/aide-harness` (`inference-lease.js`, `trace.js`) |
 | [WAL-safe live hub state export & local replica](wal-safe-hub-snapshot-and-local-replica.md) | `idea` | medium | [#330](https://github.com/softmax-universe/coglet/issues/330) | `softmax-universe/aide-harness` (`export.js`, `fetch-workspace.js`) |
-| [Speaker / Builder / Wasm-Policy topology with declarative wakes](speaker-builder-policy-wakes-pattern.md) | `idea` | medium | [#331](https://github.com/softmax-universe/coglet/issues/331) | `softmax-universe/aide-harness` (`agents.json`), `coworld-minecraft-api` |
+| [Speaker / Builder / Wasm-Policy topology with declarative wakes](speaker-builder-policy-wakes-pattern.md) | `idea` | medium | [#331](https://github.com/softmax-universe/coglet/issues/331) | `softmax-universe/aide-harness` (`agents.json`) |
 | [Situational Slug dashboard & blind-first Judge for improvement loop](situational-slug-and-blind-first-judge.md) | `idea` | high | [#333](https://github.com/softmax-universe/coglet/issues/333) | `softmax-universe/autospec` (`SPEC.md`, `prompts/situational_slug.md`) |
 | [Three-tier handoff notes & preserved weak-evidence/rejected ledger](handoff-notes-and-evidence-ledger.md) | `idea` | medium | [#334](https://github.com/softmax-universe/coglet/issues/334) | `eshear/theory-of-exceptions`, `softmax-universe/autospec` |
 | [Sub-5s checkout health check & capped architecture spine](fast-checkout-check-and-capped-spine.md) | `idea` | medium | [#335](https://github.com/softmax-universe/coglet/issues/335) | `eshear/development-of-exceptions`, `eshear/theory-of-exceptions` |
@@ -39,19 +39,16 @@ created: 2026-12-02
 | [DecisionModelCoglet: real-time observation→action model as a coglet](decision-model-coglet.md) | `idea` | medium | [#343](https://github.com/softmax-universe/coglet/issues/343) | `LumineResearch/Lumine2`, TypeSafe Jev, `softmax-universe/softmax` (`packages/jev`) |
 | [Browser adapter lessons from Loopy](loopy-browser-agent-lessons.md) | `idea` | high | [#346](https://github.com/softmax-universe/coglet/issues/346) | `softmax-universe/loopy` (`extension/loopy_chrome`, `browser_ext.rs`) |
 | [Typed decisions (`decide.ask`) backed by System One models (TypeSafe Jev)](typed-decisions-system-one.md) | `idea` | high | [#349](https://github.com/softmax-universe/coglet/issues/349) | TypeSafe Jev, `softmax-universe/softmax` (`packages/jev`) |
-| [Measure real per-step cost; snapshot start if it misses the budget](per-step-cost-and-snapshot-start.md) | `idea` | high | [#373](https://github.com/softmax-universe/coglet/issues/373) | `softmax-universe/craftmax` (`docs/design.md`), ADR 0001 |
+| [Measure real per-step cost; snapshot start if it misses the budget](per-step-cost-and-snapshot-start.md) | `idea` | high | [#373](https://github.com/softmax-universe/coglet/issues/373) | ADR 0001 |
 | [Arc-style plan programs for the fast loop (impact-gated, replayable)](arc-plan-programs.md) | `idea` | high | [#377](https://github.com/softmax-universe/coglet/issues/377) | [danielsig/ArcDirector](https://github.com/danielsig/ArcDirector) (Arcs, Impact, `src/conformance/`) |
 | [Watches and pinned laws as fast-loop wake triggers and reflexes](watches-and-pinned-laws.md) | `idea` | high | [#378](https://github.com/softmax-universe/coglet/issues/378) | [danielsig/ArcDirector](https://github.com/danielsig/ArcDirector) (Watches, Laws) |
 | [Priority think scheduling across many minds, and a stable prompt prefix](think-scheduling-and-prefix-cache.md) | `idea` | medium | [#381](https://github.com/softmax-universe/coglet/issues/381) | [danielsig/ArcDirector](https://github.com/danielsig/ArcDirector) (Think queue, Prompt prefix) |
 | [Memory recall ranking, power-law forgetting and per-reader perspective](memory-recall-and-forgetting.md) | `idea` | medium | [#382](https://github.com/softmax-universe/coglet/issues/382) | [danielsig/ArcDirector](https://github.com/danielsig/ArcDirector) (Memory) |
 | [Agent dev control over a live world, and a queryable AI log](agent-dev-control-and-ai-log.md) | `idea` | low | [#383](https://github.com/softmax-universe/coglet/issues/383) | [danielsig/ArcDirector](https://github.com/danielsig/ArcDirector) (`mcp/`, `control/`) |
 | [Pre-allocation MCP catalog budgets and digest-verified MCP Skills `manage.patch` ingestion](mcpfs-catalog-budget-and-skill-ingest.md) | `ready` | high | [#513](https://github.com/softmax-universe/coglet/issues/513) | [`openai/mcpfs`](https://github.com/openai/mcpfs) (`catalog_budget.rs`, `help.rs`, `mcp.rs`, `tree.rs`) |
-| [Minecraft Cogent skill synthesis, capability-gap ticketing & hot-reload](minecraft-skill-synthesis-factory-loop.md) | `ready` | high | — | `skills/minecraft`, `softmax-universe/craftmax` |
 | [Cornet-Fenced Capsule Executor & Versioned Obligations for Coglet's Distributed Runtime](cornet-fenced-capsule-and-versioned-obligations.md) | `passed` | high | — | `eshear/development-of-exceptions` (`23ef4156`) |
 | [Git-Tracked Cell Mail for Durable Cross-Repo Handoffs in Coglet](git-tracked-cell-mail-handoffs.md) | `passed` | medium | — | `eshear/development-of-exceptions` (`9865ecb`) |
 
-Every ArcDirector idea we considered (including the Minecraft-specific ones and
-what we skipped) is listed in the
-[CraftMax ArcDirector catalog](https://github.com/softmax-universe/craftmax/blob/main/docs/ideas/arcdirector-catalog.md).
+Product-specific strategies, synthesis design and the ArcDirector catalog now live in [CraftMax](https://github.com/softmax-universe/craftmax/tree/main/docs/ideas).
 ArcDirector's System One `choose` is folded into
 [typed decisions](typed-decisions-system-one.md) (#349).

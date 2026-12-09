@@ -13,7 +13,7 @@ created: 2026-12-02
 
 ## Problem / Motivation
 
-Softmax's hosted workspace relay, `@softmax-universe/sdk` frontends, Play/Orbi web apps, and AIDE-enabled Coworlds (Minecraft via `pomme-softmax`, Polyworld) all converge on the **AIDE 1.0.0** AsyncAPI WebSocket contract. Building a parallel chat/relay protocol for Coglet hubs would duplicate auth, reconnect, and frontend integration work.
+Softmax's hosted workspace relay, `@softmax-universe/sdk` frontends, Play/Orbi web apps, and AIDE-enabled simulated worlds all converge on the **AIDE 1.0.0** AsyncAPI WebSocket contract. Building a parallel chat/relay protocol for Coglet hubs would duplicate auth, reconnect, and frontend integration work.
 
 `softmax-universe/aide-sdk` already ships a contract-tested **Rust** client (`rust/`) for the AIDE 1.0.0 relay and workspace discovery API.
 

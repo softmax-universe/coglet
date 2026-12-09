@@ -68,25 +68,25 @@ developer usually builds it as a mod, an add-on or an extension, and an app can
 have more than one: for example one for its UI and one for a player.
 
 **Example.** One app can offer several adapters, each a different scope of
-control. Minecraft might have three:
+control. A mock-world simulator with a mobile robot might have three:
 
 | Adapter | What it lets a coglet do | What it lets a coglet see |
 |---|---|---|
-| Avatar | Control one player character, with only the moves a player can legally make. | What that character observes. |
-| Builder | Create arbitrary objects in the world. | Everything that is going on in the world. |
+| Robot | Control one simulated robot, within its movement and manipulation limits. | What that robot's sensors observe. |
+| Scene | Create, move or remove objects in the simulated world. | The whole simulated scene. |
 | UI | Make panels and other controls, and modify the user interface. | What the user does with them. |
 
-![Minecraft offers three adapters. Each coglet uses more than one of them, and each adapter can serve more than one coglet.](diagrams/adapters.svg)
+![A mock-world simulator offers three adapters. Each coglet uses more than one of them, and each adapter can serve more than one coglet.](diagrams/adapters.svg)
 
-*Coglets and adapters are many-to-many. The player and the face both use the UI
-and avatar adapters; the builder uses the avatar and builder adapters; the
-avatar adapter serves all three.*
+*Coglets and adapters are many-to-many. The pilot and the face both use the UI
+and robot adapters; the scene builder uses the robot and scene adapters; the
+robot adapter serves all three.*
 
 The relationship runs both ways: a coglet can be granted several adapters, and
 an adapter can be granted to several coglets.
 
-A coglet granted only the avatar adapter can play the game and nothing more. A
-coglet granted the builder adapter can reshape the world. The developer decides
+A coglet granted only the robot adapter can drive the simulated robot and nothing more. A
+coglet granted the scene adapter can reshape the simulated world. The developer decides
 which adapters exist, and each one is granted separately.
 
 **Interfaces.**

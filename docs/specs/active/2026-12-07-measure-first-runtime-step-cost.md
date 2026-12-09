@@ -55,7 +55,7 @@ Both: `python3 scripts/check_structure.py`; independent exact-head review, requi
 
 ## 4. Subsystem Touch-Set
 
-B1 rust_runtime, exact example/support paths only. B2 spec_docs operational tooling, exact tools/step-cost/ subtree only. No root module, production provider, MCPFS coglet-proto or Minecraft files. All source contract decisions are frozen here. No service/deploy dependencies. Distinguish independent implementation admission from the later cross-slice integration evidence.
+B1 rust_runtime, exact example/support paths only. B2 spec_docs operational tooling, exact tools/step-cost/ subtree only. No root module, production provider, MCPFS coglet-proto or product-specific skill files. All source contract decisions are frozen here. No service/deploy dependencies. Distinguish independent implementation admission from the later cross-slice integration evidence.
 
 ## 5. Decomposition Slices
 
@@ -70,7 +70,7 @@ Required invariant: dispatch is authorized by binding Vetter ruling 45325 on car
 
 Calibration: `repopt base-rates --slices 2` returned 33 repo samples, zero matched samples, p50 30.2 minutes and p90 199.8 minutes. All cost observations were zero and cannot establish real dollar cost; cost is UNKNOWN, not free. Scoped telemetry has 17 spec_docs completions (p90 982.8 seconds) and 10 rust_runtime completions (p90 14038.8 seconds), but those are not matched examples of these tasks. Retain conservative repo estimates rather than invent a discount to pass the 90-minute gate. The binding ruling approves a $15 execution ceiling per spec, not a claim of predicted cost; stop and escalate before reaching it.
 
-Cold Critic: checkout checks and measure-first runtime evidence have the best bounded ROI; the existing handoff/evidence ledger and blind-first Judge already cover most of ideas334/333. Defer broad AIDE relay, new memory/attention semantics, narrator injection, inference credentials and snapshot-start changes because they need wider design/security/integration work. MCPFS and Minecraft are already assigned; do not repost. Exact disjoint paths do not by themselves override manifest subsystem serialization. Binding ruling 45325 approves exact path-level parallel admission for the checkout pair only. Remove only that broad spec_docs edge; keep all other real dependencies.
+Cold Critic: checkout checks and measure-first runtime evidence have the best bounded ROI; the existing handoff/evidence ledger and blind-first Judge already cover most of ideas334/333. Defer broad AIDE relay, new memory/attention semantics, narrator injection, inference credentials and snapshot-start changes because they need wider design/security/integration work. MCPFS and product-specific skill consolidation are already assigned; do not repost. Exact disjoint paths do not by themselves override manifest subsystem serialization. Binding ruling 45325 approves exact path-level parallel admission for the checkout pair only. Remove only that broad spec_docs edge; keep all other real dependencies.
 
 Suggested mechanism: use the frozen interface above, exercise positive and adversarial fixtures, obtain blind-first independent review, satisfy exact-head CI, enqueue merge, and verify merged main ancestry. No issue closes until its full original acceptance criteria are met; these are bounded phases only.
 

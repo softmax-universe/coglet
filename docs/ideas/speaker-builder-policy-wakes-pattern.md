@@ -9,7 +9,7 @@ created: 2026-12-02
 # Speaker / Builder / Wasm-Policy Topology with Declarative Wakes
 
 - **Tracking issue:** [#331](https://github.com/softmax-universe/coglet/issues/331)
-- **Reference repos:** `softmax-universe/aide-harness` (`agents.json`, `prompts/`), `softmax-universe/coworld-minecraft-api`, `softmax-universe/pomme-softmax`
+- **Reference repos:** `softmax-universe/aide-harness` (`agents.json`, `prompts/`)
 
 ## Problem / Motivation
 
@@ -27,7 +27,7 @@ A single monolithic agent struggles to stay responsive in user conversation whil
 
 1. **Reference Cogent Manifest:** Ship a reference multi-coglet manifest separating `speaker` (user-facing), `builder` (concurrent work), `narrator` (diary), and Wasm `policy` coglets (fast, sandboxed, resource-bounded execution).
 2. **Declarative Wakes:** Express event-triggered (`world.new`, `world.updated`) and cron-triggered wakes declaratively in the cogent manifest so the router schedules them uniformly with explicit capability grants.
-3. **Real-World Minecraft Testbed:** Validate the topology end-to-end against `softmax-universe/coworld-minecraft-api` (local Docker Paper 26.1.2 server) and `pomme-softmax`'s headless `softmax-invite` eval flow.
+3. **Neutral Mock-World Testbed:** Validate the topology end-to-end against a local mock world adapter with a controllable helper, objects to inspect and move, and scripted `world.new` / `world.updated` events. A headless scenario runner drives chat instructions and world changes, recording actions and outcomes for replay.
 
 ## What Not to Take
 
@@ -38,4 +38,4 @@ A single monolithic agent struggles to stay responsive in user conversation whil
 
 - [ ] Reference manifest runs `speaker` + `builder` + at least one sandboxed Wasm policy coglet concurrently without blocking user chat.
 - [ ] Declarative event and cron wakes trigger cleanly through the router and are replayable from frozen traces.
-- [ ] Smoke test demonstrates a Wasm policy coglet interacting with a local `coworld-minecraft-api` server (or mock world adapter).
+- [ ] Smoke test demonstrates a Wasm policy coglet interacting with the local mock world adapter: a chat instruction delegates policy work through the builder, a world update wakes the policy, and the resulting action and outcome replay from the frozen trace.

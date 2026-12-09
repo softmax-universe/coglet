@@ -95,7 +95,7 @@ campaigns:
       - id: "Loopy"
         title: "Loopy 3 Borrows & Browser Extension"
       - id: "skills"
-        title: "Cogent Strategy Skill Packs (Minecraft, Browser, Mindustry, BabyBear)"
+        title: "Cogent Strategy Skill Packs (Browser, macOS MCP, Mindustry, BabyBear)"
 
 ideation:
   approval_required: true

@@ -9,11 +9,11 @@ created: 2026-12-04
 # Agent dev control over a live world, and a queryable AI log
 
 - **Tracking issue:** [#383](https://github.com/softmax-universe/coglet/issues/383)
-- **Reference:** [danielsig/ArcDirector](https://github.com/danielsig/ArcDirector) at [`fb97490`](https://github.com/danielsig/ArcDirector/tree/fb974903bc79e055389d2f460044204aef4cbd6a): [`mcp/src/server.ts`](https://github.com/danielsig/ArcDirector/blob/master/mcp/src/server.ts), [`control/src/protocol.ts`](https://github.com/danielsig/ArcDirector/blob/master/control/src/protocol.ts). Every idea considered is in the [CraftMax ArcDirector catalog](https://github.com/softmax-universe/craftmax/blob/main/docs/ideas/arcdirector-catalog.md). Related: Coglet Console (`tools/console/`), [situational slug and blind-first judge](situational-slug-and-blind-first-judge.md) (#333).
+- **Reference:** [danielsig/ArcDirector](https://github.com/danielsig/ArcDirector) at [`fb97490`](https://github.com/danielsig/ArcDirector/tree/fb974903bc79e055389d2f460044204aef4cbd6a): [`mcp/src/server.ts`](https://github.com/danielsig/ArcDirector/blob/master/mcp/src/server.ts), [`control/src/protocol.ts`](https://github.com/danielsig/ArcDirector/blob/master/control/src/protocol.ts). Related: Coglet Console (`tools/console/`), [situational slug and blind-first judge](situational-slug-and-blind-first-judge.md) (#333).
 
 ## Problem / Motivation
 
-When a coding agent changes a coglet, it can run tests and replay journals, but it can't **drive a live session** to reproduce a bug or check a fix. It also can't ask "why did the golem do that?" without reading raw journals. ArcDirector ships both:
+When a coding agent changes a coglet, it can run tests and replay journals, but it can't **drive a live session** to reproduce a bug or check a fix. It also can't ask "why did the helper do that?" without reading raw journals. ArcDirector ships both:
 
 - an MCP server that joins a running game through a local WebSocket hub;
 - an AI log that records every prompt, tool call, reply and System One pick.

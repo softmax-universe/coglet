@@ -9,11 +9,11 @@ created: 2026-12-04
 # Arc-style plan programs for the fast loop (impact-gated, replayable)
 
 - **Tracking issue:** [#377](https://github.com/softmax-universe/coglet/issues/377)
-- **Reference:** [danielsig/ArcDirector](https://github.com/danielsig/ArcDirector) at [`fb97490`](https://github.com/danielsig/ArcDirector/tree/fb974903bc79e055389d2f460044204aef4cbd6a): [Arcs](https://github.com/danielsig/ArcDirector/blob/master/arc-director/README.md#arcs), [Impact](https://github.com/danielsig/ArcDirector/blob/master/arc-director/README.md#impact), [Reaching a goal](https://github.com/danielsig/ArcDirector/blob/master/arc-director/README.md#reaching-a-goal), [`src/arc/`](https://github.com/danielsig/ArcDirector/tree/master/arc-director/src/arc), [`src/host.ts`](https://github.com/danielsig/ArcDirector/blob/master/arc-director/src/host.ts), [`src/conformance/`](https://github.com/danielsig/ArcDirector/tree/master/arc-director/src/conformance). Every idea considered is in the [CraftMax ArcDirector catalog](https://github.com/softmax-universe/craftmax/blob/main/docs/ideas/arcdirector-catalog.md). The Minecraft use is CraftMax [`arc-job-programs.md`](https://github.com/softmax-universe/craftmax/blob/main/docs/ideas/arc-job-programs.md).
+- **Reference:** [danielsig/ArcDirector](https://github.com/danielsig/ArcDirector) at [`fb97490`](https://github.com/danielsig/ArcDirector/tree/fb974903bc79e055389d2f460044204aef4cbd6a): [Arcs](https://github.com/danielsig/ArcDirector/blob/master/arc-director/README.md#arcs), [Impact](https://github.com/danielsig/ArcDirector/blob/master/arc-director/README.md#impact), [Reaching a goal](https://github.com/danielsig/ArcDirector/blob/master/arc-director/README.md#reaching-a-goal), [`src/arc/`](https://github.com/danielsig/ArcDirector/tree/master/arc-director/src/arc), [`src/host.ts`](https://github.com/danielsig/ArcDirector/blob/master/arc-director/src/host.ts), [`src/conformance/`](https://github.com/danielsig/ArcDirector/tree/master/arc-director/src/conformance).
 
 ## Problem / Motivation
 
-`coglet-fast-loop` gives a `Controller` an async plan (`wants_plan` → `llm.complete` → `parse_plan`), but the plan type `P` is left to each controller. Every coglet that plans (Mindister avatar, CraftMax golem and allay, game players) has to invent:
+`coglet-fast-loop` gives a `Controller` an async plan (`wants_plan` → `llm.complete` → `parse_plan`), but the plan type `P` is left to each controller. Every coglet that plans (mock-world avatars, transport helpers, simulated players) has to invent:
 
 - the language the model writes;
 - what happens to a running plan when a new one arrives;

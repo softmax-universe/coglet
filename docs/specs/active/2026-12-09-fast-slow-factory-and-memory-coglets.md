@@ -4,7 +4,6 @@ owner: coglet
 created: 2026-12-09
 related:
   - docs/cogent-design/cognitive-architecture.md
-  - docs/specs/active/2026-12-06-minecraft-skill-synthesis-factory-loop.md
   - coglets/fast-loop/README.md
 ---
 
@@ -12,13 +11,13 @@ related:
 
 ## 1. Problem & Measurable Target
 
-Live trials running an embodied helper (CraftMax / Minecraft over AIDE 2) surfaced five recurring architectural failures when the three execution loops are blurred together:
+Live trials running an embodied helper over AIDE 2 surfaced five recurring architectural failures when the three execution loops are blurred together:
 
-1. **Factory overloaded as a live game worker:** Long in-world jobs (`build a castle`, `clear buildings`) were queued alongside internal engineering/documentation tasks (`Document CraftMax actuators in shared memory`), causing background housekeeping to hijack the user's HUD and chat.
+1. **Factory overloaded as a live game worker:** Long in-world jobs (`build a castle`, `clear buildings`) were queued alongside internal engineering/documentation tasks (`Document available actuators in shared memory`), causing background housekeeping to hijack the user's HUD and chat.
 2. **Missing Fast Loop router:** User requests and game events bypassed deterministic routing and hit an LLM turn directly, adding multi-second latency to simple reflexes (`stop`, `follow`, `come`) and causing `busy` collisions on a single physical body.
 3. **No stateful world model:** Raw 16-block ray-traced `mc.state` observations gave the planner no persistent ground-plane, structure, or voxel memory — causing helpers to dig into flat terrain, place floating slabs, or mine their own structures.
 4. **Contradictory active goals & invisible progress:** New user intents created competing active goals instead of reconciling against a single active mission, and multi-step slow-loop work lacked a structured progress contract (`done / total / unit`).
-5. **Fragmented user-facing surfaces:** In-game ActionBar HUD, Minecraft chat (`OwnerTextGate`), Command Deck UI, and voice (PTT/full-duplex) each projected different state, leaking internal plumbing into chat or hiding follow-up questions behind strict allowlists.
+5. **Fragmented user-facing surfaces:** In-game ActionBar HUD, owner-scoped chat, Command Deck UI, and voice (PTT/full-duplex) each projected different state, leaking internal plumbing into chat or hiding follow-up questions behind strict allowlists.
 
 Target: installed reflex dispatch completes in `<50ms` without an LLM turn or
 remote-memory dependency; at most one mission and one body lease are active;
@@ -31,7 +30,7 @@ acceptance targets, not a claim that the FSF slices have shipped.
 The following application-level contracts use existing capability-scoped guest,
 router, adapter and manage-port boundaries. They do not introduce new frozen wire
 frames, ABI calls, grants or security authority; normative `spec/` and approved
-ADRs retain precedence. Product-specific Minecraft bodies remain outside this repo.
+ADRs retain precedence. Product-specific bodies remain outside this repo.
 
 ### 2.1 Canonical Three-Loop Separation
 
