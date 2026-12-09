@@ -147,6 +147,7 @@ fn say_from_router<H: Host>(
     state: &mut State,
     events: &[Event],
     work_events: &mut Vec<Event>,
+    projection_events: &mut Vec<Event>,
     projecting: bool,
 ) -> Result<(), HostError> {
     let mut upto: Option<u64> = None;
@@ -189,18 +190,20 @@ fn say_from_router<H: Host>(
             if !projecting {
                 say_row(ctx, own, &row)?;
             }
-            if matches!(
-                row["event"]["kind"].as_str(),
-                Some(
-                    "face.focus"
-                        | "intent.report"
-                        | "feature.update"
-                        | "action.outcome"
-                        | "runtime.action_rejected"
+            if projecting
+                && matches!(
+                    row["event"]["kind"].as_str(),
+                    Some(
+                        "face.focus"
+                            | "intent.report"
+                            | "feature.update"
+                            | "action.outcome"
+                            | "runtime.action_rejected"
+                    )
                 )
-            ) {
+            {
                 if let Ok(event) = serde_json::from_value::<Event>(row["event"].clone()) {
-                    work_events.push(event);
+                    projection_events.push(event);
                 }
             }
             if let Some(receipt) = state.work.browser_receipt(own, &row["event"]) {
@@ -418,8 +421,21 @@ pub fn wake<H: Host>(ctx: &mut Context<'_, H>, events: &[Event]) -> Result<(), H
     }
     let mut work_events = events.to_vec();
     let projecting = ctx.read_file(projection::CONFIG)?.is_some();
-    say_from_router(ctx, &own, &mut state, events, &mut work_events, projecting)?;
-    projection::route(ctx, &own, &mut state.projection, &work_events)?;
+    let mut projection_events = if projecting {
+        events.to_vec()
+    } else {
+        Vec::new()
+    };
+    say_from_router(
+        ctx,
+        &own,
+        &mut state,
+        events,
+        &mut work_events,
+        &mut projection_events,
+        projecting,
+    )?;
+    projection::route(ctx, &own, &mut state.projection, &projection_events)?;
     route_tools(ctx, &own, &mut state, &work_events)?;
     for event in events {
         if !matches!(

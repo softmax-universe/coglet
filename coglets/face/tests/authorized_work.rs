@@ -110,6 +110,52 @@ fn report(a: &Action, status: &str) -> Event {
     }
 }
 #[test]
+fn projection_inbox_reports_cannot_satisfy_or_wedge_authorized_work() {
+    for projecting in [false, true] {
+        let mut m = setup();
+        if projecting {
+            m.files.insert(
+                coglet_face::projection::CONFIG.into(),
+                serde_json::to_vec(&serde_json::json!({
+                "mission_source":format!("coglet:{}","e".repeat(64)),
+                "router_source":format!("surface:{}","a".repeat(64)),
+                "speech_source":format!("surface:{}","b".repeat(64)),"voice":"off"}))
+                .unwrap(),
+            );
+        }
+        run(&mut m, 1, 100, &[intent(1)]).unwrap();
+        let legitimate = report(&m.actions[0], "succeeded");
+        let mut unjoined = legitimate.clone();
+        unjoined.seq = 99;
+        let before: serde_json::Value = serde_json::from_slice(&m.files[STATE_PATH]).unwrap();
+        let row = serde_json::json!({"index":0,"id":"1".repeat(32),"sender":unjoined.source,"event":unjoined});
+        m.files.insert(
+            coglet_face::INBOX_PATH.into(),
+            format!("{row}\n").into_bytes(),
+        );
+        let wake:Event=serde_json::from_value(serde_json::json!({"source":coglet_face::ID,"kind":"runtime.inbox","seq":1,
+            "logical_time":200,"correlation_id":"d".repeat(32),"payload":{"index":0,"id":"1".repeat(32)}})).unwrap();
+        run(&mut m, 2, 200, &[wake]).unwrap();
+        assert_eq!(
+            m.actions.len(),
+            1,
+            "inbox report cannot publish a Work result"
+        );
+        let after: serde_json::Value = serde_json::from_slice(&m.files[STATE_PATH]).unwrap();
+        assert_eq!(
+            before["work"], after["work"],
+            "no pending/sequence poisoning"
+        );
+        run(&mut m, 3, 300, &[legitimate]).unwrap();
+        assert_eq!(
+            m.actions.len(),
+            2,
+            "properly admitted report must still finish"
+        );
+        assert_eq!(m.actions[1].capability, "speech.work_result");
+    }
+}
+#[test]
 fn bound_report_is_single_terminal_and_no_private_mapping() {
     for status in ["succeeded", "failed", "cancelled", "needs_help"] {
         let mut m = setup();
