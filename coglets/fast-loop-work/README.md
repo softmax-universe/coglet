@@ -114,3 +114,19 @@ foreign/duplicate replies, admission failure, deadlines, config fencing and
 no-eviction bounds. It does **not** authenticate real network peers or claim a
 live provider, independent authorization, native app integration or crash receipt
 reconciliation proof.
+
+## Goal-serving safety
+
+The Slow mission configuration accepts `window_steps` (1–64, default 3),
+`window_us` (positive logical microseconds, default 30 million), and optional
+paired `memory`/`coworld` pins. With those pins, dispatch waits for an authenticated
+`memory.snapshot` and checks its live set-aside registry. Tasks carry an installed
+`version` (default 1); Fast Loop repeats the authoritative check before actuation.
+
+Verified receipt counters, not dispatch/UI estimates, feed a goal-local bounded
+watchdog. Net progress resets the flat window. N successful flat steps or an
+emitted timer after M microseconds triggers one wider `goal.audit`, a full-budget
+Optimizer `feature.request` with episode trace, a `slow.set_aside`, and mission
+reconciliation (`needs_help`). Three distinct authenticated `slow.serving`
+`does_not_serve` signals for that mission also audit. In-flight work is cancelled
+through Fast Loop's existing physical fence; a watchdog never invents a pause ack.

@@ -36,6 +36,8 @@ pub enum Command {
 #[derive(Serialize, Deserialize)]
 #[serde(tag = "kind", rename_all = "snake_case", deny_unknown_fields)]
 pub enum Query {
+    Safety,
+    AgentBlocks,
     Voxel {
         at: Point,
     },
@@ -154,6 +156,8 @@ pub fn wake<H: Host>(ctx: &mut Context<'_, H>, events: &[Event]) -> Result<(), H
                         return Err(HostError::InvalidArgument);
                     }
                     match query {
+                        Query::Safety => state.memory.safety_snapshot(),
+                        Query::AgentBlocks => state.memory.agent_blocks(),
                         Query::Voxel { at } => json!(state.memory.world().occupancy(at)),
                         Query::World {
                             revision,

@@ -4,6 +4,20 @@ use coglet_guest_rust::{Action, Context, Event, Host, HostError};
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 use std::collections::BTreeMap;
+#[path = "watchdog.rs"]
+pub mod watchdog;
+fn one() -> u64 {
+    1
+}
+fn steps() -> usize {
+    3
+}
+fn window() -> u64 {
+    30_000_000
+}
+fn watch_id(mission: &str) -> Result<String> {
+    Ok(coglet_fast_loop::policy::hash(&json!({"watchdog":mission}))?[..32].into())
+}
 type Result<T> = std::result::Result<T, HostError>;
 pub const CONFIG: &str = "/code/slow-loop.json";
 pub const STATE: &str = "/data/slow-loop.json";
@@ -13,6 +27,14 @@ pub struct Config {
     pub coglet: String,
     pub fast: String,
     pub planner: String,
+    #[serde(default)]
+    pub memory: Option<String>,
+    #[serde(default)]
+    pub coworld: Option<String>,
+    #[serde(default = "steps")]
+    pub window_steps: usize,
+    #[serde(default = "window")]
+    pub window_us: u64,
 }
 #[derive(Clone, Copy, Debug, Deserialize, Serialize, PartialEq, Eq)]
 #[serde(rename_all = "snake_case")]
@@ -27,6 +49,8 @@ pub enum Reconcile {
 pub struct Task {
     pub id: String,
     pub skill: String,
+    #[serde(default = "one")]
+    pub version: u64,
     #[serde(default)]
     pub state: TaskState,
 }
@@ -82,6 +106,8 @@ pub struct Mission {
     pub started: bool,
     #[serde(default)]
     pub dispatched_lease: Option<u64>,
+    #[serde(default)]
+    pub watchdog: watchdog::Watchdog,
 }
 #[derive(Default, Deserialize, Serialize)]
 pub struct State {
@@ -94,6 +120,10 @@ pub struct State {
     pub requests: Vec<String>,
     pub missions: Vec<String>,
     pub config: Option<Config>,
+    #[serde(default)]
+    pub set_aside: Vec<Value>,
+    #[serde(default)]
+    pub memory_revision: Option<u64>,
 }
 fn bad() -> HostError {
     HostError::InvalidArgument
@@ -135,7 +165,49 @@ fn help<H: Host>(ctx: &mut Context<'_, H>, c: &Config, m: &mut Mission) -> Resul
     m.status = "needs_help".into();
     report(ctx, c, m)
 }
+fn audit<H: Host>(ctx: &mut Context<'_, H>, c: &Config, m: &mut Mission) -> Result<()> {
+    if m.watchdog.audited {
+        return Ok(());
+    }
+    m.watchdog.audited = true;
+    m.paused = true;
+    let episode = json!({"mission":m.id,"reason":"not_serving_goal","progress":m.progress,"episode_trace":m.watchdog.samples});
+    emit(ctx, c, &m.correlation, "goal.audit", episode.clone())?;
+    // Optimizer owns Factory ticket submission; this request grants no live mutation.
+    emit(
+        ctx,
+        c,
+        &m.correlation,
+        "feature.request",
+        json!({"kind":"repair","full_budget":true,"episode":episode}),
+    )?;
+    if let Some(last) = m.watchdog.samples.last().filter(|s| !s.skill.is_empty()) {
+        emit(
+            ctx,
+            c,
+            &m.correlation,
+            "slow.set_aside",
+            json!({"mission":m.id,"skill":last.skill,"version":last.version,"reason":"not_serving_goal"}),
+        )?;
+    }
+    if m.lease.is_some() {
+        command(
+            ctx,
+            c,
+            m,
+            if m.tasks.iter().any(|t| t.state == TaskState::Running) {
+                "slow.cancel"
+            } else {
+                "slow.release"
+            },
+        )?;
+    }
+    help(ctx, c, m)
+}
 fn dispatch<H: Host>(ctx: &mut Context<'_, H>, c: &Config, s: &mut State) -> Result<()> {
+    if c.memory.is_some() && s.memory_revision.is_none() {
+        return Ok(());
+    }
     if s.cancelling.is_some() {
         return Ok(());
     }
@@ -156,9 +228,15 @@ fn dispatch<H: Host>(ctx: &mut Context<'_, H>, c: &Config, s: &mut State) -> Res
         return Ok(());
     }
     if let Some(t) = m.tasks.iter_mut().find(|t| t.state == TaskState::Pending) {
+        if s.set_aside
+            .iter()
+            .any(|entry| entry["skill_id"] == t.skill && entry["version"] == t.version)
+        {
+            return help(ctx, c, m);
+        }
         t.state = TaskState::Running;
         m.dispatched_lease = m.lease;
-        let payload = json!({"mission":m.id,"lease":m.lease,"step":m.step.checked_add(1).ok_or_else(bad)?,"skill":t.skill});
+        let payload = json!({"mission":m.id,"lease":m.lease,"step":m.step.checked_add(1).ok_or_else(bad)?,"skill":t.skill,"version":t.version});
         emit(ctx, c, &m.correlation, "slow.step", payload)?;
     } else {
         // Exhausting a plan is not evidence that the requested world target exists.
@@ -291,7 +369,23 @@ fn reconcile<H: Host>(
                 correlation: correlation.into(),
                 started: false,
                 dispatched_lease: None,
+                watchdog: watchdog::Watchdog::default(),
             });
+            let m = s.active.as_mut().unwrap();
+            m.watchdog.observe(
+                watchdog::Sample {
+                    at: ctx.logical_time,
+                    done: 0,
+                    skill: String::new(),
+                    version: 0,
+                },
+                c.window_steps,
+                c.window_us,
+            );
+            ctx.timer(
+                &watch_id(&m.id)?,
+                ctx.logical_time.checked_add(c.window_us).ok_or_else(bad)?,
+            )?;
             report(ctx, c, s.active.as_ref().unwrap())?;
         }
     }
@@ -378,6 +472,8 @@ fn control<H: Host>(ctx: &mut Context<'_, H>, c: &Config, s: &mut State, p: &Val
                 return Ok(());
             };
             t.state = TaskState::Done;
+            let skill = t.skill.clone();
+            let version = t.version;
             m.dispatched_lease = None;
             m.step = step;
             // Fast committed: unusable counters require help, never asymmetric cursor rollback.
@@ -391,6 +487,18 @@ fn control<H: Host>(ctx: &mut Context<'_, H>, c: &Config, s: &mut State, p: &Val
                 m.status = "needs_help".into();
             }
             report(ctx, c, m)?;
+            if m.watchdog.observe(
+                watchdog::Sample {
+                    at: ctx.logical_time,
+                    done: m.progress.done,
+                    skill,
+                    version,
+                },
+                c.window_steps,
+                c.window_us,
+            ) {
+                audit(ctx, c, m)?;
+            }
         }
         "pause" if m.lease.is_some_and(|old| lease > old) => {
             m.paused = true;
@@ -419,6 +527,12 @@ pub fn wake<H: Host>(ctx: &mut Context<'_, H>, events: &[Event]) -> Result<()> {
         return Err(HostError::ResourceExhausted);
     }
     let c: Config = serde_json::from_slice(&raw).map_err(|_| bad())?;
+    if !(1..=64).contains(&c.window_steps)
+        || c.window_us == 0
+        || c.memory.is_some() != c.coworld.is_some()
+    {
+        return Err(bad());
+    }
     if [&c.coglet, &c.fast, &c.planner].iter().any(|v| !bounded(v)) || c.fast == c.planner {
         return Err(bad());
     }
@@ -433,6 +547,12 @@ pub fn wake<H: Host>(ctx: &mut Context<'_, H>, events: &[Event]) -> Result<()> {
     s.config = Some(c.clone());
     for e in events {
         let authority = match e.kind.as_str() {
+            "memory.snapshot" => match &c.memory {
+                Some(m) => m,
+                None => continue,
+            },
+            "runtime.timer" => &c.coglet,
+            "slow.serving" => &c.planner,
             "slow.intent" => &c.planner,
             "slow.control" => &c.fast,
             _ => continue,
@@ -446,13 +566,63 @@ pub fn wake<H: Host>(ctx: &mut Context<'_, H>, events: &[Event]) -> Result<()> {
                 .map(|(k, v)| Ok((k.clone(), cbor_to_json(v)?)))
                 .collect::<Result<_>>()?,
         );
-        if e.kind == "slow.intent" {
+        if e.kind == "memory.snapshot" {
+            let revision = p["revision"].as_u64().ok_or_else(bad)?;
+            if p["coworld"].as_str() != c.coworld.as_deref()
+                || s.memory_revision.is_some_and(|old| revision <= old)
+            {
+                continue;
+            }
+            let entries = p["set_aside"].as_array().ok_or_else(bad)?;
+            if entries.len() > 128 {
+                return Err(HostError::ResourceExhausted);
+            }
+            s.set_aside = entries.clone();
+            s.memory_revision = Some(revision);
+            dispatch(ctx, &c, &mut s)?;
+        } else if matches!(e.kind.as_str(), "slow.serving" | "runtime.timer") {
+            if let Some(m) = s
+                .active
+                .as_mut()
+                .filter(|m| m.status == "working" && !m.paused)
+            {
+                if e.kind == "slow.serving" {
+                    if p["mission"] != m.id {
+                        continue;
+                    }
+                    m.watchdog.strikes = if p["verdict"] == "does_not_serve" {
+                        m.watchdog.strikes.saturating_add(1)
+                    } else {
+                        0
+                    };
+                } else if p["id"] != watch_id(&m.id)? {
+                    continue;
+                }
+                if m.watchdog
+                    .stalled(ctx.logical_time, c.window_steps, c.window_us)
+                {
+                    audit(ctx, &c, m)?;
+                } else if e.kind == "runtime.timer" {
+                    ctx.timer(
+                        &watch_id(&m.id)?,
+                        ctx.logical_time.checked_add(c.window_us).ok_or_else(bad)?,
+                    )?;
+                }
+            }
+        } else if e.kind == "slow.intent" {
             let u = serde_json::from_value(p).map_err(|_| bad())?;
             reconcile(ctx, &c, &mut s, u, &e.correlation_id)?;
         } else {
             control(ctx, &c, &mut s, &p)?;
         }
         s.seen.insert(authority.clone(), e.seq);
+        if let Some(m) = &s.active
+            && m.watchdog.audited
+            && m.tasks.iter().any(|t| t.state == TaskState::Running)
+            && s.cancelling.is_none()
+        {
+            s.cancelling = Some(m.id.clone());
+        }
     }
     let raw = serde_json::to_vec(&s).map_err(|_| bad())?;
     if raw.len() > 65536 {

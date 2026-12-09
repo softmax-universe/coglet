@@ -294,7 +294,13 @@ fn tactical_and_capability_failures_have_distinct_repeated_routing() {
     let (_, work) = r.moving();
     let a = r.outcome(&work, false);
     cap(&a, "slow.route");
-    assert_eq!(arg(&a[1], "kind"), "preempted");
+    assert_eq!(
+        arg(
+            a.iter().find(|a| a.capability == "slow.control").unwrap(),
+            "kind"
+        ),
+        "preempted"
+    );
     assert_eq!(r.state().mode, Mode::Idle);
     r.start();
 }

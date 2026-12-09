@@ -138,3 +138,17 @@ testing requires all locked dependencies and the native runner build environment
 
 [FSF-2 world/skill component and local cache](../coglets/memory/README.md#opt-in-coworld-world-memory--skill-memory-fsf-2) require a separately admitted coworld target and authorization on each write/query. Never route replies through this private-corpus socket: authority, provenance and candidates-only release differ.
 Hydrate the in-process cache only from committed `memory`, never pending overlays; invalidate before reads on revocation/disconnect. This does not extend `serve`, grant Write authority or enable remote access.
+
+### FSF-5 safety and overlay data
+
+The separately admitted coworld component now exposes `memory.query` kinds
+`safety` and `agent_blocks`. Safety snapshots contain coworld/revision, world,
+receipt binding and the live `(skill_id,version)` set-aside registry. Agent-block
+queries expose the bounded `softmax:agent_blocks` read hook with `reset: true`: a
+thin client replaces its overlay rather than treating retained records as a full
+history. Authoritative removal/replacement drops stale attribution.
+
+These are local admitted projections, not new methods on this private-memory
+socket. Only trusted receipt ingestion may issue `verified_world` / `agent_block`
+writes; a receipt label is data, not proof of authority. Optimizer manage-port
+grants and signed artifact admission remain mandatory for rollback.
