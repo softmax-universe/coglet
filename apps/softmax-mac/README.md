@@ -104,6 +104,21 @@ the next launch reclaims the stale helper recorded in `helper/cogletd.pid` (only
 a same-user `cogletd` already reparented to launchd) before taking `host.lock`.
 `HelperCrashRecoveryTests` proves the crash path with a real SIGKILL.
 
+The separate finite installed browser composition is packaged by
+`scripts/build-browser-helper.sh` as `Contents/Helpers/coglet-browser-host`
+(`coglet-hub`'s `browser-installed-host` binary and feature). It does not enable
+browser authority in the generic `coglet-hub`, and WAMR remains child-owned,
+never linked into the Swift app. The build checks the strict JSON `--features`
+contract on each thin executable before merging; releases check both universal
+slices again. Apple Silicon universal/release builders therefore require
+Rosetta to execute the x86_64 feature probe. Missing binaries, unsupported
+architectures or invalid probes fail without replacing an existing helper.
+Host-only CI uses the required prebuilt filename `browser-installed-host`;
+release builds ignore that shortcut. Signing is inside-out with hardened
+runtime, identifier `com.softmax.coglet-browser-host`, no JIT entitlements,
+and per-slice signature readback. These packaging probes are not installed
+browser execution, live provider custody or signed/notarized release acceptance.
+
 `scripts/build-runtime-xcframework.sh` (at repository root) generates the C header
 with pinned cbindgen, builds aarch64/x86_64 Apple static libraries, creates one
 universal macOS slice and wraps it in an xcframework. Both architectures are

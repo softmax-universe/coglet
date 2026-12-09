@@ -1,14 +1,15 @@
 #!/usr/bin/env bash
 # Shared host/universal Rust helper build & lipo verification logic.
 # Expects caller to have set CARGO_TARGET_DIR and HOST_ONLY ("0" or "1").
-# Args: <manifest_path> <package> <bin_name> <destination> <cargo_extra_args_csv> <check_wamr>
+# Args: <manifest_path> <package> <bin_name> <destination> <cargo_extra_args_csv> <feature_check>
 package_rust_helper() {
   local manifest="$1"
   local pkg="$2"
   local bin_name="$3"
   local destination="$4"
   local extra_csv="${5:-}"
-  local check_wamr="${6:-0}"
+  local feature_check="${6:-0}"
+  local feature_validator="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)/browser_host_features.py"
 
   local targets=(aarch64-apple-darwin x86_64-apple-darwin)
   local profile_flag="--release"
@@ -28,10 +29,13 @@ package_rust_helper() {
       [[ "$host_arch" == "aarch64" ]] && host_arch="arm64"
       lipo "$staging" -verify_arch "$host_arch"
       chmod 755 "$staging"
-      if [[ "$check_wamr" == "1" ]]; then
+      if [[ "$feature_check" == "1" ]]; then
         local features
         features="$("$staging" --features)"
         [[ "$features" == "engine=wamr "* ]] || { echo "$bin_name lacks the WAMR engine: $features" >&2; exit 1; }
+      fi
+      if [[ "$feature_check" == "browser-installed-host" ]]; then
+        python3 "$feature_validator" "$staging"
       fi
       mv -f "$staging" "$destination"
       trap - EXIT
@@ -61,6 +65,9 @@ package_rust_helper() {
   local target
   for target in "${targets[@]}"; do
     cargo "${cargo_args[@]}" --target "$target"
+    if [[ "$feature_check" == "browser-installed-host" ]]; then
+      python3 "$feature_validator" "$CARGO_TARGET_DIR/$target/$profile_dir/$bin_name"
+    fi
   done
 
   mkdir -p "$(dirname "$destination")"
@@ -84,10 +91,13 @@ package_rust_helper() {
   fi
 
   chmod 755 "$staging"
-  if [[ "$check_wamr" == "1" ]]; then
+  if [[ "$feature_check" == "1" ]]; then
     local features
     features="$("$staging" --features)"
     [[ "$features" == "engine=wamr "* ]] || { echo "$bin_name lacks the WAMR engine: $features" >&2; exit 1; }
+  fi
+  if [[ "$feature_check" == "browser-installed-host" ]]; then
+    python3 "$feature_validator" "$staging"
   fi
   mv -f "$staging" "$destination"
   trap - EXIT
