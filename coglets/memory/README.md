@@ -149,3 +149,47 @@ upstream sync; WAL crash/reopen or actual process restart; full conformance/CI;
 private route, service deployment or installed bytes. The host fixture's build
 provenance is synthetic scaffolding, not trusted build or administrator custody.
 Those remain parent work; no full memory authority/privacy claim is made here.
+## Opt-in coworld world-memory / skill-memory (FSF-2)
+
+Required invariants: separately admitted local target and fixed coworld; current
+runner authority before inbox admission/output reads; runtime rollback on error.
+Scope, capability and verifier labels grant no permission. The private corpus
+entrypoint and its runner are unchanged. Build `--features coworld` for this
+alternative entrypoint; never replace an existing private-corpus installation.
+Provision `/code/memory/coworld.json` as `{"coworld":"arena"}` on the new target.
+Canonical `/data/coworld-memory.json` binds `next_index`, `memory` and private
+`replies` in one write. Whole-file loss/consistent rollback needs runner custody.
+ABI inbox bounds: 1 MiB, 16 wakes/batch, 64 KiB/row; gaps/unbound envelopes abort,
+duplicates do not rerun. Bound command errors produce terminal `command_refused`
+receipts without model mutation, so stale CAS cannot poison subsequent work.
+
+Suggested mechanism: Fast Loop submits compact typed diffs from observations and
+committed action receipts, never inferred action success. Example command payload:
+```json
+{"method":"memory.write","coworld":"arena","expected_revision":0,"write":{"kind":"world","diff":{"voxels":[{"at":{"x":0,"y":64,"z":0},"block":"stone"}],"ground":null,"clear_ground":false,"structures":[],"remove_structures":[],"containers":[],"remove_containers":[],"landmarks":[],"remove_landmarks":[]}}}
+```
+`memory.query` has `coworld` and `query`: `voxel` takes `at`; `world` takes pinned
+`revision`, `offset`, `limit` (1..64), returns typed `records` and `next_offset`;
+`skills` takes `intent`, current admitted `capabilities`, `k` (1..8). Pin revision
+across pages. Replies carry inbox ID/revision, remain private, and never grant
+provider disclosure. Overlarge replies yield `reply_too_large` (new ID, lower
+limit/k), never truncation. Models: 1 MiB, 8192 cells, 128 entities of each type
+and skills; writes 64 KiB, skills 48 KiB, reply batches 64 KiB. Null block is known
+air; absent cell unknown. Named diffs upsert/remove explicitly; inventories replace.
+Ground inference: modal top solid column height outside structure footprints,
+>=3 columns, lower-y ties. This estimate is not proof terrain is safe. Known
+structures take precedence over ground when classifying occupied voxels.
+Skill writes are `{"kind":"skill","skill":...}`: closed types in
+`src/coworld/skill.rs` retain primitive parameter schemas, gates, unique verifier/
+run/artifact-digest pass/fail metadata. Retrieval filters ALL gates before lexical
+overlap ranking, then pass count and ID. General entries replicate locally;
+foreign-world entries refuse. Evidence is metadata, not signature verification.
+Blueprints, palettes and acyclic recipe graphs are data; procedural entries hold
+only digests. Executable installation remains Optimizer `manage.patch` + R3.
+`coworld::cache::LocalCache` embeds in Fast Loop: hydrate authorized committed
+Memory bytes outside dispatch; 64-cell read-through uses only the in-process
+snapshot, never I/O/callbacks. Require latest committed revision on every read;
+stale/unhydrated yields None/safe fallback. Refresh clears cells; failed refresh,
+disconnect or revocation invalidates availability. Hydration is outside the
+sub-50ms reflex budget. Tests print 8192-cell model lookup timing, not device SLA.
+No live installation or authenticated world-memory service is claimed.
