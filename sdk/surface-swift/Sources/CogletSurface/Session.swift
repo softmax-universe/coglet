@@ -165,6 +165,13 @@ public final class SurfaceSession {
         backend.stop(owner: owner)
     }
 
+    /// Trusted native composition fence, installed once before startup. It must
+    /// synchronously fence/reap the original remote owner, never queue cleanup.
+    /// Used by a child-backed browser SDK before guarded() can tear it down.
+    public func installNativeTeardownFence(_ fence: @escaping () -> Void) throws {
+        try installNativeIngressDisconnectFence(fence)
+    }
+
     // Installed once by the trusted original owner. In particular guarded() may
     // disconnect before its error reaches that owner; an outer catch is too late.
     func installNativeIngressDisconnectFence(_ fence: @escaping () -> Void) throws {

@@ -77,12 +77,13 @@ private final class InstalledStreamFixture {
             sha256: BrowserSurfaceProvisioning.catalogPin, contractProfile: .surface02)
     }
     deinit { stream?.close(); transport.close(); _ = close(peer) }
-    func construct(names: Set<String> = InstalledBrowserSurfaceStream.operationNames, deadline: UInt64 = 2_000_000) throws {
+    func construct(names: Set<String> = InstalledBrowserSurfaceStream.operationNames, deadline: UInt64 = 2_000_000,
+                   fence: @escaping () -> Void = {}) throws {
         let clock = self.clock
         stream = try InstalledBrowserSurfaceStream(transport: transport,
             identity: "surface:" + String(repeating: "a", count: 64), catalog: catalog,
             grant: EffectiveSurfaceGrant(coglet: owner, operations: names, resources: [], expires: 2_000_000),
-            store: store, mailbox: mailbox, deadline: deadline, clock: { clock.now() })
+            store: store, mailbox: mailbox, deadline: deadline, clock: { clock.now() }, fence: fence)
     }
     func send(_ type: String, _ body: CBORValue) throws {
         let payload = try SurfaceWire.encode(installedRecord([("type", .text(type)), ("body", body)]),
@@ -141,6 +142,26 @@ private final class InstalledStreamFixture {
     }
 }
 final class InstalledBrowserSurfaceStreamTests: XCTestCase {
+    func testInnerFailureFencesOriginalOwnerBeforeMailboxAndSDKTeardown() throws {
+        for reason in ["expiry", "eof", "close"] {
+            let f = try InstalledStreamFixture()
+            let mailbox = f.mailbox
+            var fenced = false
+            try f.construct(fence: {
+                if !fenced { XCTAssertFalse(mailbox.isControlClosed, "original owner fence must precede mailbox teardown") }
+                fenced = true
+            })
+            try f.negotiate()
+            switch reason {
+            case "expiry": f.clock.set(2_000_000)
+            case "eof": _ = shutdown(f.peer, SHUT_RDWR)
+            default: f.stream?.close()
+            }
+            if reason != "close" { XCTAssertThrowsError(try f.stream?.pump()) }
+            XCTAssertTrue(fenced)
+            XCTAssertTrue(mailbox.isControlClosed)
+        }
+    }
     func testStopOpenTurnDuringAdmissionSaveCannotDispatchAsSuccessor() throws {
         let f = try InstalledStreamFixture(); try f.construct(); try f.negotiate()
         let original = f.mailbox.taskLifetime, wakes = InstalledWakeCount()

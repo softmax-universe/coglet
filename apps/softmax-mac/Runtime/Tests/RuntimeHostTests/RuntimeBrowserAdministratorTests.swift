@@ -47,7 +47,8 @@ final class RuntimeBrowserAdministratorTests: XCTestCase {
         XCTAssertEqual(pending.disclosure, [Self.requestID])
         DispatchQueue.global().async {
             defer { returned.signal() }
-            XCTAssertNoThrow(try admin.decide(.execution, request: Self.requestID, allow: true))
+            do { try admin.decide(.execution, request: Self.requestID, allow: true) }
+            catch { XCTFail("Original administrator application failed") }
         }
         XCTAssertEqual(consumed.wait(timeout: .now() + 1), .success)
         XCTAssertEqual(returned.wait(timeout: .now()), .timedOut, "socket send is not application acknowledgement")
