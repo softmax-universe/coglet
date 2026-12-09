@@ -618,7 +618,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
                         var lines = ["screen point=\(point)"]
                         func describe(_ object: Any?) -> String {
                             guard let object else { return "nil" }
-                            if let ax = object as? NSAccessibility {
+                            if let ax = object as? NSAccessibilityProtocol {
                                 return "\(type(of: object)) role=\(String(describing: ax.accessibilityRole())) id=\(String(describing: ax.accessibilityIdentifier())) label=\(String(describing: ax.accessibilityLabel())) frame=\(ax.accessibilityFrame())"
                             }
                             return String(describing: object)
