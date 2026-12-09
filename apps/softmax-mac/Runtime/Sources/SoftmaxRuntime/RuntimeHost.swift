@@ -253,6 +253,28 @@ private final class RuntimeHelperCustody: @unchecked Sendable {
     private var children: [RuntimeHelperProcess] = []
     private var terminating = false
     private var stopping = false
+    private var browserStartAllowed = false
+    func beginBrowserStart() throws {
+        try lock.withLock {
+            guard !terminating, children.isEmpty else { throw HostFailure("Runtime already supervised") }
+            browserStartAllowed = true
+        }
+    }
+    func spawnBrowser(_ create: () throws -> RuntimeHelperProcess) throws -> RuntimeHelperProcess {
+        try lock.withLock {
+            guard !terminating, browserStartAllowed else { throw HostFailure("Browser startup fenced") }
+            let child = try create()
+            children.append(child); stopping = false
+            return child
+        }
+    }
+    /// Reap before SDK/native teardown, independently of a busy executor actor.
+    func fenceBrowser() {
+        lock.withLock {
+            browserStartAllowed = false
+            for child in children where child.browserControl != nil { child.terminate(grace: 0) }
+        }
+    }
     func spawn(_ create: () throws -> RuntimeHelperProcess) throws -> RuntimeHelperProcess {
         lock.lock(); defer { lock.unlock() }
         guard !terminating else { throw HostFailure("Runtime is terminating") }
@@ -337,6 +359,7 @@ private actor RuntimeExecutor {
     private var link: RuntimeHelperLink?
     private var helper: RuntimeHelperProcess?
     private var workHub: RuntimeHelperProcess?
+    private var installedBrowser: RuntimeInstalledBrowserProcess?
     private let onHelperExit: @Sendable (pid_t) -> Void
     private let custody: RuntimeHelperCustody
     private var stopping = false
@@ -438,6 +461,67 @@ private actor RuntimeExecutor {
         guard FileManager.default.createFile(atPath: url.path, contents: data, attributes: [.posixPermissions: 0o600]) else {
             throw HostFailure("Cannot write private runtime helper input")
         }
+    }
+    func prepareInstalledBrowser(configURL: URL, browserDirectory: URL,
+                                 bootstrap: RuntimeBrowserBootstrap, generation: UInt64) throws -> BrowserSurfaceMailbox {
+        guard !active else { throw HostFailure("Runtime already running") }
+        let fm = FileManager.default
+        for directory in [root, root.appendingPathComponent("logs"), root.appendingPathComponent("tmp")] {
+            try fm.createDirectory(at: directory, withIntermediateDirectories: true, attributes: [.posixPermissions: 0o700])
+        }
+        lockFD = Darwin.open(root.appendingPathComponent("host.lock").path, O_CREAT | O_RDWR | O_CLOEXEC, 0o600)
+        guard lockFD >= 0, flock(lockFD, LOCK_EX | LOCK_NB) == 0 else {
+            cleanup(); throw HostFailure("Runtime directory already supervised")
+        }
+        do {
+            func binding(_ directory: URL) throws -> (String, String) {
+                let data = try Data(contentsOf: directory.appendingPathComponent("binding.json"))
+                guard let value = try JSONSerialization.jsonObject(with: data) as? [String: Any],
+                      let surface = value["surface"] as? String,
+                      let owners = value["permitted_coglets"] as? [String], owners.count == 1 else {
+                    throw HostFailure("Invalid installed runtime binding")
+                }
+                return (surface, owners[0])
+            }
+            let (speechSource, origin) = try binding(root)
+            let (browserSource, executor) = try binding(browserDirectory)
+            let selection = try RuntimeInstalledBrowserSelection(configURL: configURL,
+                speechConfiguration: Data(contentsOf: root.appendingPathComponent("runtime.json")),
+                speechIdentity: speechSource, owner: origin,
+                browserConfiguration: Data(contentsOf: browserDirectory.appendingPathComponent("runtime.json")),
+                browserIdentity: browserSource, browserOwner: executor)
+            let executable = Bundle.main.bundleURL.appendingPathComponent("Contents/Helpers/coglet-browser-host")
+            guard fm.isExecutableFile(atPath: executable.path) else { throw HostFailure("Bundled installed browser host missing") }
+            let process = try RuntimeInstalledBrowserProcess(selection: selection, bootstrap: bootstrap) { input, output, control, surface, admin in
+                try custody.spawnBrowser {
+                    try RuntimeHelperProcess.spawn(executable: executable, arguments: ["--config", configURL.path],
+                        root: root, log: root.appendingPathComponent("logs/browser-host.log"), lockFD: lockFD,
+                        stdoutPipeWriteFD: output.child, stdinFD: input.child,
+                        browserControl: control, browserSurface: surface, browserAdministrator: admin, onExit: onHelperExit)
+                }
+            }
+            installedBrowser = process; helper = process.child; self.generation = generation; owner = origin
+            active = true
+            return process.mailbox
+        } catch { cleanup(); throw error }
+    }
+    func finishInstalledBrowser(browserDirectory: URL, generation expected: UInt64) throws -> [InstalledCoglet] {
+        do {
+            guard generation == expected, let installedBrowser else { throw HostFailure("Browser startup superseded") }
+            // Existing independently provisioned histories only. Missing/killed
+            // ledgers are NEVER reset or adopted by this acquisition path.
+            try installedBrowser.finish(
+                browserStore: FileSurfaceLedger(directory: browserDirectory.appendingPathComponent("surface"), newIdentity: false),
+                speechStore: FileSurfaceLedger(directory: root.appendingPathComponent("surface"), newIdentity: false), backend: sink)
+            session = installedBrowser.session; token = installedBrowser.token
+            sink.output.resume()
+            return try [root, browserDirectory].map { directory in
+                let config = try JSONSerialization.jsonObject(with: Data(contentsOf: directory.appendingPathComponent("runtime.json"))) as? [String: Any]
+                guard let manifest = (config?["setup"] as? [String: Any])?["manifest"] as? [String: Any],
+                      let id = manifest["id"] as? String else { throw HostFailure("Installed manifest unavailable") }
+                return InstalledCoglet(id: id, version: manifest["version"] as? String ?? "unknown", status: .running)
+            }
+        } catch { cleanup(); throw error }
     }
     /// Translate the unchanged installed runtime.json into the daemon's service
     /// arguments: identical WAL, setup, native schedule, profile and catalog pin.
@@ -785,6 +869,11 @@ private actor RuntimeExecutor {
         }
     }
     func pump() throws {
+        if let installedBrowser {
+            if let session { try sink.reconcile(session) }
+            try installedBrowser.pump()
+            return
+        }
         guard let surface = session, let link else { return }
         try appConnection?.validate(surface); try browserConnection?.validate(surface)
         try screenConnection?.validate(surface)
@@ -950,6 +1039,13 @@ private actor RuntimeExecutor {
         guard sink.output.resume(ifCurrent: outputEpoch) else { return (false, []) }
         if kind == "speech.tool_call" {
             guard let captured = providerWork[providerGeneration] else { return (false, []) }
+            if let installedBrowser {
+                guard case .text(let turn) = captured.turn else { throw HostFailure("Original browser turn unavailable") }
+                // Caller arguments are not admission authority. Only the SAME
+                // original TLS owner supplies the retained original call.
+                try installedBrowser.admitOriginalCall(turn: turn)
+                return (true, drainFaceActions())
+            }
             let request = CBORValue.record([("turn", captured.turn), ("call", payload["call"]!),
                 ("epoch", .unsigned(captured.epoch)), ("name", .text("face." + (payload["name"]?.hostText ?? "invalid"))), ("arguments", payload["arguments"]!)])
             guard try session.stageSpeechWork(token, expectedEpoch: captured.epoch, requests: [request]) else { return (false, []) }
@@ -966,6 +1062,7 @@ private actor RuntimeExecutor {
     }
     func fenceSpeech(providerGeneration: String, generation expected: UInt64) throws {
         guard generation == expected, let session, let token, providerWork[providerGeneration] != nil else { return }
+        if installedBrowser != nil { cleanup(); return }
         try session.fenceSpeechWork(token); providerWork[providerGeneration] = nil
         try pump()
     }
@@ -977,6 +1074,7 @@ private actor RuntimeExecutor {
         #if COGLET_RUNTIME_TEST_HOOKS
         tracePump("cleanup begin active=\(active) generation=\(String(describing: generation)) helper=\(String(describing: helper?.pid))")
         #endif
+        installedBrowser?.close(); installedBrowser = nil
         backend?.stop(owner: nil); sink.stop(owner: nil); generation = nil; sink.actions = []; providerWork = [:]
         // Fence native effects first, then persist settled adapter action-outcome receipts
         // while the ADAPTER session is connected. close() cancels pending actions.
@@ -1157,6 +1255,7 @@ private final class HelperExitRelay: @unchecked Sendable {
         macOSHandler = handler
     }
     private func detachAppSurface() {
+        custody.fenceBrowser()
         appMailbox?.retire(); setAppEvents?(nil); appMailbox = nil; appIncarnation = nil
         browserMailbox?.retire(); browserMailbox = nil
         detachExtensionSurfaces()
@@ -1242,6 +1341,37 @@ private final class HelperExitRelay: @unchecked Sendable {
     }
 
     public func start() async { await boot(localReset: false) }
+    /// Explicit finite installed composition. The native app must authenticate
+    /// its current BrowserBridgeService before invoking this entry and attach
+    /// that SAME incarnation in the callback. This is not enrollment, consent,
+    /// or adoption of an existing provider socket. Ordinary start() still refuses
+    /// browser-work installations until the app selects this installed mode.
+    public func startInstalledBrowser(configURL: URL, browserDirectory: URL, bootstrap: RuntimeBrowserBootstrap,
+                                      attach: @MainActor (BrowserSurfaceMailbox) throws -> Void) async {
+        guard !busy, !isTerminating, state != .running else { return }
+        busy = true; defer { busy = false }
+        generation &+= 1; let expected = generation
+        do {
+            try custody.beginBrowserStart()
+            let mailbox = try await executor.prepareInstalledBrowser(configURL: configURL, browserDirectory: browserDirectory,
+                bootstrap: bootstrap, generation: expected)
+            guard !isTerminating, generation == expected else { throw HostFailure("Browser startup superseded") }
+            browserMailbox = mailbox
+            try attach(mailbox)
+            let installed = try await executor.finishInstalledBrowser(browserDirectory: browserDirectory, generation: expected)
+            guard !isTerminating, generation == expected else { throw HostFailure("Browser startup superseded") }
+            coglets = installed; state = .running; errorMessage = nil; faultHalted = false
+            polling = Task { [weak self] in
+                while !Task.isCancelled {
+                    do { try await Task.sleep(for: .milliseconds(25)) } catch { return }
+                    guard let self else { return }; await self.poll()
+                }
+            }
+        } catch {
+            detachAppSurface(); try? await executor.stop()
+            if !isTerminating, generation == expected { fail(HostFailure("Installed browser startup refused")) }
+        }
+    }
     public func restart() async {
         guard !busy, !isTerminating else { return }
         busy = true; generation &+= 1; state = .stopped

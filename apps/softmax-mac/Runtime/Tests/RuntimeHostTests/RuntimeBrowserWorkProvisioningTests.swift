@@ -1,4 +1,5 @@
 import Foundation
+import Darwin
 import XCTest
 import CryptoKit
 import CogletSurface
@@ -49,6 +50,88 @@ final class RuntimeBrowserWorkProvisioningTests: XCTestCase {
     }
     private func editSetup(_ config: inout [String: Any], _ edit: (inout [String: Any]) throws -> Void) rethrows {
         var setup = config["setup"] as! [String: Any]; try edit(&setup); config["setup"] = setup
+    }
+    private func installedSelection(_ root: URL, lifetime: Any = 2000) throws -> RuntimeInstalledBrowserSelection {
+        let url = root.appendingPathComponent("installed.json")
+        let config: [String: Any] = ["origin": ["target": owner], "executor": ["target": executor],
+                                   "binding": binding(), "lifetime_ms": lifetime]
+        try bytes(config).write(to: url)
+        try FileManager.default.setAttributes([.posixPermissions: 0o600], ofItemAtPath: url.path)
+        return try RuntimeInstalledBrowserSelection(configURL: url,
+            speechConfiguration: bytes(configuration(face: true)), speechIdentity: speech, owner: owner,
+            browserConfiguration: bytes(configuration(face: false)), browserIdentity: adapter, browserOwner: executor)
+    }
+    func testInstalledBootstrapIsClosedBoundedAndStdinOnly() throws {
+        let bootstrap = RuntimeBrowserBootstrap(provider: "openai", token: "fixture", model: "fixture-model", session: "fixture-session")
+        let record = try bootstrap.record()
+        XCTAssertEqual(record.last, 10)
+        let value = try JSONSerialization.jsonObject(with: record) as! [String: Any]
+        XCTAssertEqual(Set(value.keys), ["provider", "token", "model", "session"])
+        for bad in ["", "line\nbreak", String(repeating: "a", count: 8193)] {
+            XCTAssertThrowsError(try RuntimeBrowserBootstrap(provider: "openai", token: bad, model: "m", session: "s").record())
+        }
+        XCTAssertThrowsError(try RuntimeBrowserBootstrap(provider: "other", token: "t", model: "m", session: "s").record())
+    }
+    func testInstalledSelectionRequiresProtectedExactPairAndFiniteLifetime() throws {
+        let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: root) }
+        let selection = try installedSelection(root)
+        XCTAssertEqual(selection.origin, owner); XCTAssertEqual(selection.executor, executor)
+        XCTAssertEqual(selection.lifetimeUS, 2_000_000)
+        for bad in [0, 30_001, true, 1.5] as [Any] { XCTAssertThrowsError(try installedSelection(root, lifetime: bad)) }
+        _ = try installedSelection(root)
+        try FileManager.default.setAttributes([.posixPermissions: 0o644], ofItemAtPath: selection.configURL.path)
+        XCTAssertThrowsError(try RuntimeInstalledBrowserSelection(configURL: selection.configURL,
+            speechConfiguration: bytes(configuration(face: true)), speechIdentity: speech, owner: owner,
+            browserConfiguration: bytes(configuration(face: false)), browserIdentity: adapter, browserOwner: executor))
+    }
+    /// Spawn/readiness/process custody fixture, NOT native enrollment or signed
+    /// managed-service acceptance. The shell cannot drive browser effects.
+    func testOriginalChildClockAcquisitionAndReapPrecedeMailboxRetirement() throws {
+        let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: root) }
+        let selection = try installedSelection(root)
+        var original: RuntimeHelperProcess?
+        let process = try RuntimeInstalledBrowserProcess(selection: selection,
+            bootstrap: .init(provider: "openai", token: "fixture", model: "m", session: "s")) { input, output, control, surface, admin in
+            let clock: [String: Any] = ["stage": "clock", "origin": owner, "executor": executor,
+                "speech_source": speech, "browser_source": adapter, "anchor": String(repeating: "a", count: 64),
+                "instance": String(repeating: "b", count: 64), "runtime_us": 1000,
+                "continuous_us": try runtimeContinuousMicros()]
+            let line = String(data: try bytes(clock), encoding: .utf8)!
+            let child = try RuntimeHelperProcess.spawn(executable: URL(fileURLWithPath: "/bin/sh"),
+                arguments: ["-c", "read bootstrap; printf '%s\\n' \"$1\"; exec /bin/sleep 5", "clock-fixture", line],
+                root: root, log: root.appendingPathComponent("child.log"), lockFD: nil,
+                stdoutPipeWriteFD: output.child, stdinFD: input.child, browserControl: control,
+                browserSurface: surface, browserAdministrator: admin, onExit: { _ in })
+            original = child; return child
+        }
+        XCTAssertTrue(try XCTUnwrap(original).isAlive)
+        XCTAssertFalse(process.mailbox.isControlClosed)
+        process.close()
+        XCTAssertFalse(try XCTUnwrap(original).isAlive)
+        XCTAssertTrue(process.mailbox.isControlClosed)
+        XCTAssertThrowsError(try process.pump())
+        process.close()
+    }
+    func testOriginalChildMalformedClockIsReapedBeforeInitThrows() throws {
+        let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: root) }
+        let selection = try installedSelection(root)
+        var original: RuntimeHelperProcess?
+        XCTAssertThrowsError(try RuntimeInstalledBrowserProcess(selection: selection,
+            bootstrap: .init(provider: "openai", token: "fixture", model: "m", session: "s")) { input, output, control, surface, admin in
+            let child = try RuntimeHelperProcess.spawn(executable: URL(fileURLWithPath: "/bin/sh"),
+                arguments: ["-c", "read bootstrap; printf '{}\\n'; exec /bin/sleep 5"],
+                root: root, log: root.appendingPathComponent("child.log"), lockFD: nil,
+                stdoutPipeWriteFD: output.child, stdinFD: input.child, browserControl: control,
+                browserSurface: surface, browserAdministrator: admin, onExit: { _ in })
+            original = child; return child
+        })
+        XCTAssertFalse(try XCTUnwrap(original).isAlive)
     }
     func testExplicitV2FaceCompositionDoesNotGrantConsumerOperations() throws {
         let p = try RuntimeSurfaceProvision(configuration: bytes(configuration(face: true)))
