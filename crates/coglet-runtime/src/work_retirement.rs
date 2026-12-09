@@ -204,10 +204,19 @@ impl RuntimeService {
     }
 
     pub(super) fn work_publication_retired(state: &ServiceState, action: &Value) -> bool {
+        // Calibrated completions are retained for audit only until an exact
+        // request-bound final transport writer is implemented. Generic dispatch
+        // must never export them, including after reopen or successor admission.
         (action["capability"] == "intent.complete"
-            && action["args"]["request"]
-                .as_str()
-                .is_some_and(|r| state.work_retirements.contains_key(r)))
+            && action["args"]["request"].as_str().is_some_and(|r| {
+                state.work_retirements.contains_key(r) || state.work_admissions.contains_key(r)
+            }))
+            || (action["capability"] == "speech.work_result"
+                && state.work_admissions.values().any(|a| {
+                    ["turn", "call", "epoch"]
+                        .iter()
+                        .all(|f| action["args"][f] == a.event["payload"][f])
+                }))
             || (action["capability"] == "speech.work_result"
                 && state.work_retirements.values().any(|b| {
                     ["turn", "call", "epoch"]

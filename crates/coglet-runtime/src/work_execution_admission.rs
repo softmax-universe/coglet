@@ -133,7 +133,12 @@ impl RuntimeService {
             || cfg["executor"] != self.state.runtime.manifest["id"]
             || self.state.work_retirements.contains_key(&id)
             || self.state.runtime.unresolved_attempt.is_some()
-            || !self.state.runtime.pending_actions.is_empty()
+            || self.state.runtime.pending_actions.values().any(|a| {
+                a["capability"] != "intent.complete"
+                    || a["args"]["request"]
+                        .as_str()
+                        .is_none_or(|id| !self.state.work_admissions.contains_key(id))
+            })
             || !self.state.runtime.pending_llm.is_empty()
         {
             return Err("permission_denied: calibrated Work binding or custody mismatch".into());
@@ -222,6 +227,7 @@ impl RuntimeService {
             },
         );
         self.check_calibrated_work(&id)?;
+        self.active_work_request = Some(id);
         Ok(())
     }
 
@@ -265,11 +271,114 @@ impl RuntimeService {
             .logical_us())
     }
 
-    /// Admission must not enable an incompletely joined executor. Remove this
-    /// refusal only with request-specific native entry/effect/provider/writer joins.
+    /// Only the explicitly selected live request may authorize native execution.
+    /// Never infer current authority from all historical admission rows.
+    pub(crate) fn current_work_entry(&self) -> Result<Option<(Value, u64)>> {
+        let Some(id) = &self.active_work_request else {
+            return Ok(None);
+        };
+        #[cfg(feature = "device")]
+        self.check_calibrated_work(id)?;
+        #[cfg(not(feature = "device"))]
+        return Err("unavailable: live Work evidence requires device".into());
+        #[cfg(feature = "device")]
+        {
+            let a = self
+                .state
+                .work_admissions
+                .get(id)
+                .ok_or("Work admission missing")?;
+            Ok(Some((a.event.clone(), a.execution.local_deadline)))
+        }
+    }
+
+    // Generic execution/recovery can never borrow a calibrated native permit.
+    pub(super) fn refuse_unjoined_work(&self) -> Result<()> {
+        if !self.state.work_admissions.is_empty()
+            || self.active_work_request.is_some()
+            || self.state.router.entries().any(|(_, e)| {
+                e["kind"] == "intent.assign"
+                    && e["payload"]["request"]
+                        .as_str()
+                        .is_some_and(|id| self.state.work_admissions.contains_key(id))
+            })
+            || self
+                .state
+                .runtime
+                .unresolved_attempt
+                .as_ref()
+                .is_some_and(|i| {
+                    i["events"].as_array().is_some_and(|es| {
+                        es.iter().any(|e| {
+                            e["kind"] == "intent.assign"
+                                && e["payload"]["request"]
+                                    .as_str()
+                                    .is_some_and(|id| self.state.work_admissions.contains_key(id))
+                        })
+                    })
+                })
+        {
+            return Err("unavailable: calibrated Work requires joined native execution".into());
+        }
+        Ok(())
+    }
+
     pub(super) fn require_work_execution_supported(&self) -> Result<()> {
-        if !self.state.work_admissions.is_empty() {
-            return Err("unavailable: calibrated Work execution joins not installed".into());
+        #[cfg(feature = "native-engine")]
+        if self.calibrated_native_prepare
+            && self.current_work_entry()?.is_some()
+            && self.entry_authority.is_some()
+        {
+            return Ok(());
+        }
+        self.refuse_unjoined_work()
+    }
+
+    pub(super) fn check_calibrated_work_inputs(&self, inputs: &Value) -> Result<()> {
+        let Some((event, deadline)) = self.current_work_entry()? else {
+            return Ok(());
+        };
+        let events = inputs["events"].as_array().ok_or("missing Work events")?;
+        // This bounded slice supports only synchronous memory Work. Ask, timers,
+        // inbox continuations, multi-request batching and provider I/O stay closed.
+        if events.as_slice() != [event.clone()]
+            || !matches!(
+                event["payload"]["kind"].as_str(),
+                Some("remember" | "recall")
+            )
+            || inputs["logical_time"]
+                .as_u64()
+                .is_none_or(|now| now >= deadline)
+            || inputs["grants"].as_array().is_none_or(|gs| {
+                gs.iter()
+                    .any(|g| g != "intent.complete" && g != "intent.assign")
+            })
+        {
+            return Err("permission_denied: unsupported calibrated Work input".into());
+        }
+        Ok(())
+    }
+
+    pub(super) fn check_calibrated_work_result(&self, record: &Value) -> Result<()> {
+        let Some((event, _)) = self.current_work_entry()? else {
+            return Ok(());
+        };
+        self.check_calibrated_work_inputs(record)?;
+        if record["llm_requests"]
+            .as_array()
+            .is_none_or(|v| !v.is_empty())
+            || record["timers"].as_array().is_none_or(|v| !v.is_empty())
+            || record["actions"].as_array().is_none_or(|actions| {
+                actions.iter().any(|a| {
+                    a["capability"] != "intent.complete"
+                        || a["correlation_id"] != event["correlation_id"]
+                        || ["request", "owner", "executor", "turn", "call", "epoch"]
+                            .iter()
+                            .any(|k| a["args"][k] != event["payload"][k])
+                })
+            })
+        {
+            return Err("permission_denied: unsupported calibrated Work output".into());
         }
         Ok(())
     }

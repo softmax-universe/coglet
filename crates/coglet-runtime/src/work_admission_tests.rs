@@ -1,6 +1,9 @@
 //! Deterministic native-clock faults + real encrypted calibration. Mock origin
 //! guest here; actual WAMR original emission/Store ingress is exercised by hub.
 use super::*;
+#[cfg(feature = "native-engine")]
+#[path = "work_native_join_tests.rs"]
+mod native_join;
 use coglet_types::work_clock::PROJECTION_PATH;
 fn source() -> String {
     format!("surface:{}", "d".repeat(64))

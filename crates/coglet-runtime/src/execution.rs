@@ -413,6 +413,10 @@ pub struct RuntimeService {
     #[cfg(any(feature = "native-engine", feature = "device"))]
     recovery_finished: std::sync::Arc<std::sync::Condvar>,
     pending_surface_purges: std::collections::BTreeSet<(String, u64)>,
+    // Explicit process-local selection; historical admission rows are not permits.
+    active_work_request: Option<String>,
+    #[cfg(feature = "native-engine")]
+    calibrated_native_prepare: bool,
     #[cfg(feature = "device")]
     live_work_admissions: BTreeMap<String, LiveWorkAdmission>,
     #[cfg(feature = "native-engine")]
@@ -1163,6 +1167,9 @@ impl RuntimeService {
             pending_surface_purges: Default::default(),
             #[cfg(feature = "device")]
             live_work_admissions: BTreeMap::new(),
+            active_work_request: None,
+            #[cfg(feature = "native-engine")]
+            calibrated_native_prepare: false,
             #[cfg(feature = "device")]
             receiver_action_driver: None,
             gateway_origin,
@@ -1347,6 +1354,7 @@ impl RuntimeService {
         context: &Value,
         single_wake: bool,
     ) -> Result<Option<(Value, Vec<Value>, ServiceState)>> {
+        self.refuse_unjoined_work()?;
         #[cfg(feature = "native-engine")]
         if self.entry_authority.is_some() {
             return Err("current entry authority required".into());
@@ -1426,6 +1434,7 @@ impl RuntimeService {
         inputs["step"] = json!(next.runtime.step);
         inputs["previous"] = next.runtime.previous.clone();
         inputs["events"] = json!(events);
+        self.check_calibrated_work_inputs(&inputs)?;
         Ok(Some((inputs, events, next)))
     }
 

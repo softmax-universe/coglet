@@ -624,7 +624,20 @@ impl crate::RuntimeService {
                         .chain(session.native_mcp_approval())
                         .cloned()
                         .collect();
-                    let run = locked.prepare_detached_batch_current(&context, authority_until.is_none(), recheck)?;
+                    if let Some((_, deadline)) = locked.current_work_entry()? {
+                        let fresh = locked.supervised_now()?;
+                        let remaining = deadline.checked_sub(fresh).filter(|n| *n > 0)
+                            .ok_or("permission_denied: Work deadline expired")?;
+                        let wall = context["budgets"]["wall_time_us"].as_u64().ok_or("wall time")?;
+                        context["budgets"]["wall_time_us"] = json!(wall.min(remaining));
+                        context["grants"] = json!(grants.iter().filter(|g|
+                            matches!(g.as_str(), "intent.assign" | "intent.complete")).collect::<Vec<_>>());
+                        context["budgets"]["max_events"] = json!(1);
+                    }
+                    locked.calibrated_native_prepare = true;
+                    let prepared = locked.prepare_detached_batch_current(&context, authority_until.is_none(), recheck);
+                    locked.calibrated_native_prepare = false;
+                    let run = prepared?;
                     #[cfg(unix)]
                     let run = run.map(|mut run| {
                         run.native_mcp = native_mcp;

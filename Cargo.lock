@@ -765,6 +765,7 @@ dependencies = [
  "coglet-proto",
  "coglet-surface-rust",
  "coglet-trace",
+ "coglet-transform",
  "coglet-types",
  "hex",
  "iroh",

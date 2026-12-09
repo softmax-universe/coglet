@@ -18,6 +18,18 @@ pub type RuntimeEntryApply<'a> = dyn FnMut(&dyn Fn() -> Result<()>) -> Result<()
 /// This seam grants no private audience or product-specific policy by itself.
 pub trait RuntimeEntryAuthority: Send + Sync {
     fn with_current(&self, target: &str, apply: &mut RuntimeEntryApply<'_>) -> Result<()>;
+
+    /// Original immutable assignment plus a separate executor-local cutoff.
+    /// Default denial prevents a generic target grant from lending Work authority.
+    fn with_work_current(
+        &self,
+        _target: &str,
+        _assignment: &serde_json::Value,
+        _local_deadline: u64,
+        _apply: &mut RuntimeEntryApply<'_>,
+    ) -> Result<()> {
+        Err("permission_denied: current Work authority required".into())
+    }
 }
 
 #[derive(Clone)]
@@ -25,6 +37,7 @@ pub trait RuntimeEntryAuthority: Send + Sync {
 pub(crate) struct EntryAuthority {
     target: String,
     provider: Option<Arc<dyn RuntimeEntryAuthority>>,
+    work: Option<(serde_json::Value, u64)>,
 }
 #[cfg(feature = "native-engine")]
 impl EntryAuthority {
@@ -32,11 +45,16 @@ impl EntryAuthority {
         self.provider.is_some()
     }
 
+    pub(crate) fn is_work(&self) -> bool {
+        self.work.is_some()
+    }
+
     pub(crate) fn capture(service: &Arc<Mutex<RuntimeService>>) -> Result<Self> {
         let locked = service.lock().map_err(|_| "runtime service poisoned")?;
         Ok(Self {
             target: locked.entry_target()?.into(),
             provider: locked.entry_authority.clone(),
+            work: locked.current_work_entry()?,
         })
     }
 
@@ -45,15 +63,23 @@ impl EntryAuthority {
         apply: impl FnOnce(&dyn Fn() -> Result<()>) -> Result<T>,
     ) -> Result<T> {
         let Some(provider) = &self.provider else {
+            if self.work.is_some() {
+                return Err("permission_denied: current Work authority required".into());
+            }
             return apply(&|| Ok(()));
         };
         let mut apply = Some(apply);
         let mut result = None;
-        provider.with_current(&self.target, &mut |recheck| {
+        let mut callback = |recheck: &dyn Fn() -> Result<()>| {
             let call = apply.take().ok_or("authority callback repeated")?;
             result = Some(call(recheck)?);
             Ok(())
-        })?;
+        };
+        if let Some((event, deadline)) = &self.work {
+            provider.with_work_current(&self.target, event, *deadline, &mut callback)?;
+        } else {
+            provider.with_current(&self.target, &mut callback)?;
+        }
         result.ok_or_else(|| "authority callback missing".into())
     }
 
@@ -63,7 +89,10 @@ impl EntryAuthority {
             (Some(a), Some(b)) => Arc::ptr_eq(a, b),
             _ => false,
         };
-        if service.entry_target()? != self.target || !same_provider {
+        if service.entry_target()? != self.target
+            || !same_provider
+            || service.current_work_entry()? != self.work
+        {
             return Err("permission_denied".into());
         }
         Ok(())

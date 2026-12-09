@@ -20,6 +20,14 @@ struct Pair {
 }
 impl Pair {
     async fn new(origin: u64, executor: u64, hook_time: Option<u64>) -> Self {
+        Self::with_native_code(origin, executor, hook_time, None).await
+    }
+    async fn with_native_code(
+        origin: u64,
+        executor: u64,
+        hook_time: Option<u64>,
+        code: Option<Vec<u8>>,
+    ) -> Self {
         let f = Fixture::new(origin, 1_000_000);
         let mut setup = f.setup.clone();
         setup["manifest"]["id"] = f.action["args"]["executor"].clone();
@@ -30,6 +38,32 @@ impl Pair {
             "router_source":format!("surface:{}", "d".repeat(64))}))
             .unwrap()
         ));
+        #[cfg(feature = "native-engine")]
+        if let Some(code) = code {
+            let raw = hex::decode(
+                setup["initial_files"]["/code/build/provenance.cbor"]
+                    .as_str()
+                    .unwrap(),
+            )
+            .unwrap();
+            let mut provenance = crate::profile_codec::decode_build_record(&raw).unwrap();
+            provenance["rewritten_sha256"] = json!(digest(&code));
+            setup["initial_files"]["/code/build/provenance.cbor"] =
+                json!(hex::encode(cbor(&provenance).unwrap()));
+            setup["initial_files"]["/code/bin/step.wasm"] = json!(hex::encode(code));
+            setup["manifest"]["required_capabilities"] = json!(["intent.complete"]);
+            setup["manifest"]["budgets"] = json!({"compute_mode":"wamr-aot","compute":100_000_000,
+                "host_bytes":8_000_000,"memory_pages":1024,"wall_time_us":5_000_000,"max_events":16});
+            setup["manifest"]["budgets"]["compute_mode"] = json!(coglet_engine_wamr::COMPUTE_MODE);
+            setup["initial_files"]["/code/fast-loop/work.json"] = json!(hex::encode(
+                serde_json::to_vec(&json!({
+                "owner":f.action["args"]["owner"],"executor":f.action["args"]["executor"],
+                "router_source":format!("surface:{}", "d".repeat(64)),
+                "catalog_sha256":"7deaacd8a9e63758a25a1a4c8ff47ec994ea104b826d734bd4419e9c12bbe346",
+                "llm_sender":format!("hub:{}", "e".repeat(64)),"route":"unsupported"}))
+                .unwrap()
+            ));
+        }
         let mut runtime = RuntimeService::open_with_catalog(
             &f.dir.path().join("executor"),
             &setup,
