@@ -31,6 +31,9 @@ pub use device::{PrivateExportPermit, PrivateState, PrivateStatus};
 pub use policy_local::{PrincipalBinding, ProducerProfile, StopPlan};
 #[cfg(feature = "native-engine")]
 pub mod database;
+#[cfg(all(test, feature = "native-engine"))]
+#[path = "../tests/support/database_fixture.rs"]
+mod database_fixture;
 mod entry_authority;
 mod execution;
 pub use entry_authority::{RuntimeEntryApply, RuntimeEntryAuthority};

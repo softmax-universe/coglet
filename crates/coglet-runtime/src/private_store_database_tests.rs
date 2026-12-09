@@ -1,9 +1,8 @@
 //! Real Wasm -> existing DatabaseStep/Unit::complete/WalJournal path, synthetic DB only.
 use super::*;
 use crate::database::{DatabaseStep, Deployment};
+use crate::database_fixture;
 use coglet_db::{Catalog, Database};
-#[path = "../tests/support/database_fixture.rs"]
-mod database_fixture;
 use coglet_engine_wamr::Wamr;
 
 fn database_catalog() -> Catalog {

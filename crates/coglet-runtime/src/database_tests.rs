@@ -1,6 +1,5 @@
 use super::*;
-#[path = "../tests/support/database_fixture.rs"]
-mod database_fixture;
+use crate::database_fixture;
 use coglet_engine_wamr::Wamr;
 use coglet_mock::engine::{ClosureGuest, MockEngine, NativeModule};
 use serde_json::json;
