@@ -70,6 +70,7 @@ final class MCPSettingsOwner: ObservableObject {
         Task { @MainActor [weak self] in
             guard let self else { return }
             defer { if generation == current { busy = false; authentication = nil } }
+            var startup = MCPStartupDiagnostics()
             do {
                 let verified = try MCPSignedBundle.verify()
                 guard verified.inventory.isEmpty else { throw MCPProvisioningError.unsafeConfiguration }
@@ -114,12 +115,14 @@ final class MCPSettingsOwner: ObservableObject {
                 if reviewAlert === alert { reviewAlert = nil }
                 guard response == .alertFirstButtonReturn, generation == current else { return }
                 _ = try MCPPrivateStore.runDirectory(in: supportRoot, createIfMissing: false)
+                startup.enter(.ownerAuthentication)
                 let context = LAContext(); authentication = context
                 guard try await context.evaluatePolicy(.deviceOwnerAuthentication,
                     localizedReason: "Approve the displayed installed coglet's finite MCP operations for 5 minutes"),
                     generation == current else { return }
                 let deadline = clock_gettime_nsec_np(CLOCK_UPTIME_RAW) + operations.expires * 1000
                 // Revalidate after user/auth delay, immediately before launch.
+                startup.enter(.revalidation)
                 let fresh = try MCPSignedBundle.verify()
                 guard fresh.inventory.isEmpty,
                       try MCPSignedBundle.managedDeployment() == reviewedDeployment,
@@ -130,21 +133,25 @@ final class MCPSettingsOwner: ObservableObject {
                     throw MCPProvisioningError.unsafeConfiguration
                 }
                 try await start(installed: installed, verified: fresh,
-                                control: control, managed: managed, deadline: deadline, epoch: current)
+                                control: control, managed: managed, deadline: deadline, epoch: current, startup: &startup)
+                startup.emit(.ready)
             } catch MCPProvisioningError.unsafeFilesystem {
                 guard generation == current else { return }
+                startup.emit(.failed)
                 shutdown()
                 status = "Off — the Softmax support directory and any existing run directory must be private"
             } catch {
                 guard generation == current else { return }
+                startup.emit(.failed)
                 shutdown()
-                status = "Off — MCP provisioning or runtime attachment failed"
+                status = "Off — MCP startup failed at \(startup.stage.rawValue). Diagnostic category: mcp-startup. No access was retained."
             }
         }
     }
 
     private func start(installed: MCPInstalledContext, verified: MCPSignedBundle.Verified,
-                       control: RuntimeMCPControl, managed: MCPManagedReview?, deadline: UInt64, epoch: UUID) async throws {
+                       control: RuntimeMCPControl, managed: MCPManagedReview?, deadline: UInt64, epoch: UUID,
+                       startup: inout MCPStartupDiagnostics) async throws {
         let root = supportRoot
         let run = try MCPPrivateStore.runDirectory(in: root, createIfMissing: true)
         let session = run.appendingPathComponent("mcp-" + UUID().uuidString.prefix(8))
@@ -159,9 +166,11 @@ final class MCPSettingsOwner: ObservableObject {
                 teamID: verified.teamID, runDirectory: session, approvalDeadlineNS: deadline)
         }
         status = "Starting the reviewed MCP helper…"
+        startup.enter(.helperLaunch)
         let child = try RuntimeMCPHelper(executable: verified.helper, root: root)
         helper = child
         sessionDirectory = session
+        startup.enter(.helperReadiness)
         let ready = try await child.ready(configuration: JSONEncoder().encode(config), deadlineNS: deadline)
         // The helper has already acquired the reviewed ledger and may have
         // advanced its durable history. The runtime rechecks the binding itself.
@@ -169,6 +178,7 @@ final class MCPSettingsOwner: ObservableObject {
               ready.catalogPin == verified.catalogPin, clock_gettime_nsec_np(CLOCK_UPTIME_RAW) < deadline else {
             throw MCPProvisioningError.unavailable
         }
+        startup.enter(.runtimeAttachment)
         let attempt = try control.attach(.init(surface: installed.surface, owner: installed.coglet,
             operations: config.grants.operations, catalogPin: ready.catalogPin, deadlineNS: deadline,
             socket: socket, token: ready.token))
