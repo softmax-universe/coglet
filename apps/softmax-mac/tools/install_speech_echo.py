@@ -19,7 +19,7 @@ ROOT = Path(__file__).resolve().parents[3]
 sys.path.insert(0, str(ROOT / "conformance"))
 from wire import encode  # release-pinned deterministic CBOR profile
 sys.path.insert(0, str(Path(__file__).resolve().parent))
-from compiled_source import snapshot
+from compiled_source import snapshot, capture, captured_snapshot
 
 COGLET = "coglet:" + "a" * 64
 SURFACE = "surface:" + "b" * 64
@@ -30,8 +30,8 @@ def digest(raw):
     return hashlib.sha256(raw).hexdigest()
 
 
-def run(command, **kwargs):
-    subprocess.run(command, cwd=ROOT, check=True, **kwargs)
+def run(command, *, cwd=ROOT, **kwargs):
+    subprocess.run(command, cwd=cwd, check=True, **kwargs)
 
 
 WORK_GRANTS = frozenset({"intent.request", "intent.cancel", "intent.report"})
@@ -182,16 +182,19 @@ def install(output, wal, trap=False, realtime_route=None, *, work_config=None, w
     manifest = ROOT / ("coglets/speech-echo/Cargo.toml" if trap else "coglets/face/Cargo.toml")
     if browser:
         manifest = ROOT / "coglets/browser-work/Cargo.toml"
+    source_tree = None
+    build_root = ROOT
+    if managed_preparation:
+        build_root = output / "source"
+        source_tree = capture(ROOT, build_root)
+        manifest = build_root / manifest.relative_to(ROOT)
     command = ["cargo", "rustc", "--manifest-path", str(manifest), "--target", "wasm32-wasip1",
                "--release", "--lib", "--locked"]
     if trap:
         command += ["--features", "trap-injection"]
     command += ["--", "-C", "link-arg=--max-memory=16777216"]
     env = dict(os.environ, CARGO_TARGET_DIR=str(target))
-    source_tree = None
-    if managed_preparation:
-        source_tree = snapshot(ROOT)
-    run(command, env=env)
+    run(command, cwd=build_root, env=env)
     artifact = "coglet_browser_work.wasm" if browser else ("coglet_speech_echo.wasm" if trap else "coglet_face.wasm")
     raw = (target / "wasm32-wasip1/release" / artifact).read_bytes()
     guest = output / "step.wasm"
@@ -216,7 +219,7 @@ def install(output, wal, trap=False, realtime_route=None, *, work_config=None, w
         "transform_sha256": digest((ROOT / "spikes/cross-engine-hash/host-wasmtime/src/nancanon.rs").read_bytes()),
     }
     if managed_preparation:
-        if snapshot(ROOT) != source_tree:
+        if snapshot(ROOT) != source_tree or captured_snapshot(build_root) != source_tree:
             raise ValueError("source changed during managed compilation")
         provenance = {k: provenance[k] for k in ("original_sha256", "rewritten_sha256", "recipe_sha256", "policy_sha256", "transform_sha256")} | {"version": "2.0", "source_tree": source_tree}
     budgets = {"compute": 100_000_000, "compute_mode": COMPUTE_MODE, "memory_pages": 256,

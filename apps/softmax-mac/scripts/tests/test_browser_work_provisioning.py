@@ -137,7 +137,7 @@ class BrowserWorkProvisioningTests(unittest.TestCase):
         (target / "coglet_browser_work.wasm").write_bytes(self.wasm)
         output = self.root / "managed"
         source_tree = "17" * 32
-        with patch.dict(os.environ, CARGO_TARGET_DIR=str(self.root / "target")), patch.object(installer, "run"), patch.object(installer, "snapshot", return_value=source_tree):
+        with patch.dict(os.environ, CARGO_TARGET_DIR=str(self.root / "target")), patch.object(installer, "run"), patch.object(installer, "capture", return_value=source_tree), patch.object(installer, "captured_snapshot", return_value=source_tree), patch.object(installer, "snapshot", return_value=source_tree):
             _, runtime = installer.install(output, self.root / "managed.wal", browser_config=self.path,
                 browser_grants=list(installer.BROWSER_GRANTS), coglet=self.binding["browser_executor"],
                 surface=self.binding["browser_adapter"], managed_preparation=True)

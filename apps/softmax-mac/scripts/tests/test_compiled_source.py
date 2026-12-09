@@ -2,6 +2,7 @@
 import importlib.util
 from pathlib import Path
 import subprocess
+import shutil
 import tempfile
 import unittest
 
@@ -11,6 +12,28 @@ source = importlib.util.module_from_spec(SPEC)
 SPEC.loader.exec_module(source)
 
 class CompiledSourceTests(unittest.TestCase):
+    @unittest.skipUnless(shutil.which("rustc"), "requires actual Rust compiler")
+    def test_capture_excludes_untracked_compiler_inputs_and_refuses_tampered_retry(self):
+        with tempfile.TemporaryDirectory(prefix="source-tree-") as directory:
+            root = Path(directory) / "repo"
+            root.mkdir()
+            subprocess.run(["git", "init", "--quiet", str(root)], check=True)
+            (root / "lib.rs").write_text("mod injected; pub use injected::value;")
+            subprocess.run(["git", "add", "lib.rs"], cwd=root, check=True)
+            (root / "injected.rs").write_text("pub fn value() -> u32 { 1 }")
+            original = subprocess.run(["rustc", "--crate-type=lib", "lib.rs", "-o", str(root.parent / "live.rlib")], cwd=root, capture_output=True)
+            self.assertEqual(original.returncode, 0, original.stderr)
+            captured = root.parent / "capture"
+            pin = source.capture(root, captured)
+            self.assertFalse((captured / "injected.rs").exists())
+            result = subprocess.run(["rustc", "--crate-type=lib", "lib.rs", "-o", str(root.parent / "captured.rlib")], cwd=captured, capture_output=True)
+            self.assertNotEqual(result.returncode, 0)
+            self.assertIn(b"injected", result.stderr)
+            self.assertEqual(source.capture(root, captured), pin)
+            (captured / "injected.rs").write_text("pub fn value() -> u32 { 2 }")
+            with self.assertRaisesRegex(ValueError, "capture differs"):
+                source.capture(root, captured)
+
     def test_matches_real_git_sha256_tree_and_tracks_actual_bytes(self):
         with tempfile.TemporaryDirectory(prefix="source-tree-") as directory:
             root = Path(directory)
