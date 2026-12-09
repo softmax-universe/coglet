@@ -493,3 +493,83 @@ fn unresolved_step_cannot_cancel_and_reconciliation_finishes_original_receipt() 
     assert_eq!(reopened.receiver_step_result(id).unwrap(), response);
     assert_eq!(reopened.queued(), 0);
 }
+#[cfg(feature = "native-engine")]
+#[test]
+fn database_receiver_pending_code_stays_queued_across_reopen() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("state.wal");
+    let setup = setup();
+    let mut original = service(&path, &setup, 8);
+    let step = prepared(&mut original, &setup);
+    let id = step["correlation_id"].as_str().unwrap();
+    original.manage_executing = false;
+    original.fence_code(true).unwrap();
+    let schedule = crate::NativeSchedule {
+        trace_id: "5".repeat(32),
+        seed: 1,
+        runtime_bytes: 8_388_608,
+        stack_bytes: 65_536,
+    };
+    assert!(
+        original
+            .receiver_prepare_database_step(id, &schedule, &[], &|| Ok(()))
+            .unwrap()
+            .is_none()
+    );
+    assert_eq!(original.receiver_admit(&step).unwrap()["state"], "queued");
+    assert!(original.records().is_empty());
+    drop(original);
+    let mut reopened = RuntimeService::open(&path, &setup, 8).unwrap();
+    assert!(reopened.code_pending());
+    assert!(
+        reopened
+            .receiver_prepare_database_step(id, &schedule, &[], &|| Ok(()))
+            .unwrap()
+            .is_none()
+    );
+    assert_eq!(reopened.receiver_admit(&step).unwrap()["state"], "queued");
+    reopened.fence_code(false).unwrap();
+    assert!(
+        reopened
+            .receiver_prepare_database_step(id, &schedule, &[], &|| Ok(()))
+            .unwrap()
+            .is_some()
+    );
+    assert!(
+        reopened.records().is_empty(),
+        "preparation never executes a guest"
+    );
+}
+
+#[cfg(feature = "native-engine")]
+#[test]
+fn database_receiver_preentry_denial_retires_original_and_unblocks_next() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("state.wal");
+    let setup = setup();
+    let mut original = service(&path, &setup, 8);
+    let step = prepared(&mut original, &setup);
+    let id = step["correlation_id"].as_str().unwrap();
+    original.manage_executing = false;
+    let pause = request(&setup, "manage.pause", 52, json!({}));
+    original.receiver_admit(&pause).unwrap();
+    original.receiver_database_denied(id).unwrap();
+    assert_eq!(original.receiver_admit(&step).unwrap()["state"], "failed");
+    assert_eq!(
+        original.receiver_admit(&step).unwrap()["error"]["code"],
+        "permission_denied"
+    );
+    assert_eq!(original.receiver_pending().unwrap(), pause);
+    assert!(
+        original.records().is_empty(),
+        "no guest entry on revoked admission"
+    );
+    drop(original);
+    let mut reopened = RuntimeService::open(&path, &setup, 8).unwrap();
+    reopened
+        .receiver_apply(pause["correlation_id"].as_str().unwrap(), &|| Ok(()))
+        .unwrap();
+    assert_eq!(reopened.receiver_admit(&pause).unwrap()["state"], "applied");
+    assert!(reopened.receiver_pending().is_none());
+    assert!(reopened.records().is_empty());
+}

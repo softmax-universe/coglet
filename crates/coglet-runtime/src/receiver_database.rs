@@ -246,7 +246,7 @@ impl DeviceHandler {
         let id = request["correlation_id"]
             .as_str()
             .ok_or("invalid_argument")?;
-        self.inner.authority.runtime_boundary_operation(
+        let outcome = self.inner.authority.runtime_boundary_operation(
             self.inner.config.hub,
             self.inner.config.device,
             coglet,
@@ -264,6 +264,9 @@ impl DeviceHandler {
                 gate()?;
                 self.admit_target_manifest(coglet, setup)?;
                 let mut locked = service.lock().map_err(|_| "unavailable")?;
+                if locked.code_pending() {
+                    return Ok(());
+                }
                 locked.managed_verify_code(setup)?;
                 self.inner.databases[coglet].run(
                     &mut locked,
@@ -274,6 +277,13 @@ impl DeviceHandler {
                     &gate,
                 )
             },
-        )
+        );
+        match outcome {
+            Err(error) if error == "permission_denied" => service
+                .lock()
+                .map_err(|_| "unavailable")?
+                .receiver_database_denied(id),
+            other => other,
+        }
     }
 }

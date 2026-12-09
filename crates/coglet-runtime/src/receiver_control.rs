@@ -19,6 +19,9 @@ impl RuntimeService {
         authorized: &dyn Fn() -> Result<()>,
     ) -> Result<Option<Value>> {
         authorized()?;
+        if self.code_pending() {
+            return Ok(None);
+        }
         if self.entry_authority.is_some()
             || self.detached_execution
             || self.native.is_some()
@@ -75,6 +78,13 @@ impl RuntimeService {
             json!({"trace_id":trace,"logical_time":now,"seed":seed,
             "budgets":self.state.runtime.manifest["budgets"],"grants":grants,"boundary":[]}),
         ))
+    }
+
+    #[cfg(feature = "native-engine")]
+    pub(crate) fn receiver_database_denied(&mut self, id: &str) -> Result<()> {
+        // Ordinary receiver_apply refuses unknown/entered attempts. Never turn
+        // a possibly committed DB decision into a fabricated terminal denial.
+        self.receiver_apply(id, &|| Err("permission_denied".into()))
     }
 
     #[cfg(feature = "native-engine")]
