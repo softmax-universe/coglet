@@ -7,14 +7,7 @@ fn main() {
         );
         return;
     }
-    #[cfg(unix)]
-    if args.len() == 2 && args[0] == "--provision" {
-        if coglet_hub::browser_process::provision::run(std::path::Path::new(&args[1])).is_ok() {
-            return;
-        }
-        eprintln!("installed browser provisioning refused");
-        std::process::exit(1);
-    }
+
     #[cfg(unix)]
     if args.len() == 2 && args[0] == "--config" {
         // Bounded process custody as well as the library's installed deadline:

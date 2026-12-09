@@ -23,6 +23,7 @@ use std::{
     time::{Duration, Instant},
 };
 
+mod compiled;
 mod evidence;
 #[cfg(feature = "optimizer-operator")]
 pub mod operator;
@@ -118,6 +119,9 @@ pub struct Profile {
     output_sha256: String,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     r3: Option<R3Config>,
+    /// Protected reviewed compiled-tree admission, never an operator payload.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    compiled: Option<compiled::Pins>,
 }
 impl Profile {
     /// Opt-in on the existing protected saga Recipe, not an untrusted request.
@@ -144,6 +148,7 @@ impl Profile {
             manifest_sha256,
             output_sha256,
             r3: None,
+            compiled: None,
         }
     }
 }
@@ -211,6 +216,13 @@ impl Builder {
         ] {
             checked("hub-hash", &json!(pin))?;
         }
+        if let Some(pins) = &profile.compiled {
+            if profile.r3.is_some() {
+                return Err(Error::Denied);
+            }
+            checked("hub-hash", &json!(pins.code_tree))?;
+            checked("hub-hash", &json!(pins.provenance_sha256))?;
+        }
         let r3 = profile.r3.as_ref().map(R3Config::load).transpose()?;
         Ok(Self {
             target,
@@ -232,6 +244,9 @@ impl Builder {
         checked("hub-hash", &json!(request.source_tree))?;
         if request.profile_id != self.profile.id {
             return Err(Error::Denied);
+        }
+        if let Some(pins) = &self.profile.compiled {
+            return self.compiled_candidate(request, pins);
         }
         let source_files = read_source(&self.target.source_root)?;
         if code_tree_hash(&hexed(&source_files)).map_err(patch_error)? != request.source_tree {
@@ -419,8 +434,22 @@ pub struct Artifact {
     /// The signed canonical Patch value (`revision`/`generation`/`files`/`signature`).
     pub signed: Value,
     pub provenance: Value,
-    /// Exact inputs, including the original/output modules. Not audit payload.
+    /// Reproduction references and protected pins. Reviewed compiled recipes
+    /// retain the exact prepared code in the signed patch/evidence, not a claim
+    /// that the router rebuilt the original compiler output.
     pub reproduction: Value,
+}
+impl Artifact {
+    // Compiled modules are larger than the metadata cap. Their original signed
+    // value is retained once in bundle, under its existing hash/size fence.
+    // This explicit new format never reinterprets historical metadata.
+    fn retained_metadata(&self) -> Result<Vec<u8>> {
+        let mut value = serde_json::to_value(self)?;
+        if self.format == "manage.patch/compiled-ref/v1" {
+            value["signed"] = Value::Null;
+        }
+        Ok(serde_json::to_vec(&value)?)
+    }
 }
 pub(crate) fn initialize(db: &Connection) -> Result<()> {
     evidence::initialize(db)?;
@@ -466,8 +495,19 @@ pub(crate) fn load_artifact(db: &Connection, uid: u32, id: &str) -> Result<Optio
         }
         let mut artifact: Artifact = serde_json::from_slice(&meta)?;
         let patch = Patch::decode(&bundle).map_err(patch_error)?;
-        if artifact.format != "manage.patch/v1"
-            || artifact.signed != *patch.value()
+        if artifact.format == "manage.patch/compiled-ref/v1" {
+            if !artifact.signed.is_null()
+                || artifact.reproduction["format"] != "reviewed-compiled/v1"
+                || artifact.reproduction["code_tree"] != patch.value()["revision"]
+            {
+                return Err(Error::Invalid);
+            }
+            artifact.signed = patch.value().clone();
+        }
+        if !matches!(
+            artifact.format.as_str(),
+            "manage.patch/v1" | "manage.patch/compiled-ref/v1"
+        ) || artifact.signed != *patch.value()
             || artifact.provenance["version"] != "2.0"
         {
             return Err(Error::Invalid);
@@ -506,7 +546,7 @@ impl Store {
             };
         }
         let artifact = make_artifact(&tx)?;
-        let metadata = serde_json::to_vec(&artifact)?;
+        let metadata = artifact.retained_metadata()?;
         if metadata.len() > 1024 * 1024
             || artifact.patch.is_empty()
             || artifact.patch.len() > 64 * 1024 * 1024
@@ -626,6 +666,9 @@ impl Candidate {
     /// would install. Deterministic; includes no router admission token, since
     /// the token binds the resulting tree hash and cannot live inside it.
     fn tree(&self, policy: &[u8]) -> Result<BTreeMap<String, String>> {
+        if self.profile.compiled.is_some() {
+            return Ok(hexed(&self.source_files));
+        }
         let mut files: BTreeMap<String, Vec<u8>> = BTreeMap::new();
         for (path, bytes) in &self.source_files {
             files.insert(format!("source/{path}"), bytes.clone());
@@ -672,7 +715,12 @@ impl Candidate {
             .ok()
             .and_then(|m| m["budgets"]["memory_pages"].as_u64())
             .ok_or(PatchError::Invalid("executable"))?;
-        admit_wasm(&step, pages).map_err(|_| PatchError::Invalid("executable"))
+        if self.profile.compiled.is_some() {
+            compiled::admit(&step, pages)
+        } else {
+            admit_wasm(&step, pages)
+        }
+        .map_err(|_| PatchError::Invalid("executable"))
     }
     /// Return only after exact bundle/metadata/inputs and audit commit together.
     /// This is publication, NOT dispatch authorization: operator, enrollment,
@@ -873,20 +921,28 @@ impl Candidate {
             )
             .map_err(patch_error)?;
         self.delegation(provision, key, clock())?;
-        let blobs: Vec<Vec<u8>> = match &self.r3 {
-            Some(r3) => r3
-                .blobs
+        let blobs: Vec<Vec<u8>> = if self.profile.compiled.is_some() {
+            self.source_files
                 .values()
+                .filter(|b| !b.is_empty())
                 .cloned()
-                .chain([serde_json::to_vec(&r3.manifest)?])
-                .collect(),
-            None => vec![
-                recipe.clone(),
-                policy.to_vec(),
-                include_bytes!("build.rs").to_vec(),
-                self.original.clone(),
-                self.wasm.clone(),
-            ],
+                .collect()
+        } else {
+            match &self.r3 {
+                Some(r3) => r3
+                    .blobs
+                    .values()
+                    .cloned()
+                    .chain([serde_json::to_vec(&r3.manifest)?])
+                    .collect(),
+                None => vec![
+                    recipe.clone(),
+                    policy.to_vec(),
+                    include_bytes!("build.rs").to_vec(),
+                    self.original.clone(),
+                    self.wasm.clone(),
+                ],
+            }
         };
         store.retain_build(request, &intent, &blobs, |tx| {
             // Query the exact current binding in the SAME Store transaction.
@@ -922,7 +978,11 @@ impl Candidate {
                 Ok(())
             };
             let admission = self.r3.as_ref().map(|r3| r3.admit(&self, request, provision, key, &revision, clock().ok_or(Error::Denied)?, before_sign)).transpose()?;
-            let mut reproduction = if let Some(r3) = &self.r3 {
+            let mut reproduction = if self.profile.compiled.is_some() {
+                // The signed patch retains every exact code byte. Do not
+                // duplicate compiled modules into the bounded metadata record.
+                json!({"format":"reviewed-compiled/v1","code_tree":self.code_revision()?,"delegation":provision,"profile":self.profile,"target":self.target,"request":self.request})
+            } else if let Some(r3) = &self.r3 {
                 json!({"evidence_manifest_sha256":hash(&serde_json::to_vec(&r3.manifest)?),"evidence":r3.manifest,"admission":admission,"delegation":provision,"profile":self.profile,"target":self.target,"request":self.request})
             } else {
                 json!({"source":hex::encode(&self.source),"source_files":hexed(&self.source_files),"manifest":hex::encode(&self.manifest),"recipe":hex::encode(&recipe),"policy":hex::encode(POLICY),"transform":hex::encode(include_bytes!("build.rs")),"original":hex::encode(&self.original),"rewritten":hex::encode(&self.wasm),"delegation":provision,"profile":self.profile,"target":self.target,"request":self.request})
@@ -938,13 +998,13 @@ impl Candidate {
             // real router signs. Preflight has exactly the same encoded shape
             // and signature width; only its signature bytes differ.
             let preview = Artifact {
-                format: "manage.patch/v1".into(),
+                format: if self.profile.compiled.is_some() { "manage.patch/compiled-ref/v1" } else { "manage.patch/v1" }.into(),
                 patch: vec![],
                 signed: preflight.value().clone(),
                 provenance: self.provenance.clone(),
                 reproduction,
             };
-            if serde_json::to_vec(&preview)?.len() > 1024 * 1024 {
+            if preview.retained_metadata()?.len() > 1024 * 1024 {
                 return Err(Error::Full);
             }
             // The R3 check and encoding may consume time; re-sample original

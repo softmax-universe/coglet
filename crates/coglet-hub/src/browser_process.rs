@@ -33,8 +33,6 @@ use std::{
 
 #[path = "browser_administrator.rs"]
 mod administrator;
-#[path = "browser_provision.rs"]
-pub mod provision;
 
 type Result<T> = std::result::Result<T, String>;
 const CONFIG_LIMIT: u64 = 1_048_576;

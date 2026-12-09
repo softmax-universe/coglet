@@ -123,6 +123,34 @@ class BrowserWorkProvisioningTests(unittest.TestCase):
         self.assertFalse((self.root / "consumer.wal").exists())
 
 
+    def test_managed_preparation_never_uses_echo_fixture_principals(self):
+        with patch.object(installer, "run") as run:
+            with self.assertRaisesRegex(ValueError, "explicit Face or browser-work"):
+                installer.install(self.root / "managed", self.root / "managed.wal", managed_preparation=True)
+        run.assert_not_called()
+        self.assertFalse((self.root / "managed").exists())
+
+    def test_managed_preparation_exports_exact_plain_code_for_router_recipe(self):
+        # Serializer-only test; compiled publication tests exercise real signing.
+        target = self.root / "target/wasm32-wasip1/release"
+        target.mkdir(parents=True)
+        (target / "coglet_browser_work.wasm").write_bytes(self.wasm)
+        output = self.root / "managed"
+        source_tree = "17" * 32
+        with patch.dict(os.environ, CARGO_TARGET_DIR=str(self.root / "target")), patch.object(installer, "run"), patch.object(installer, "snapshot", return_value=source_tree):
+            _, runtime = installer.install(output, self.root / "managed.wal", browser_config=self.path,
+                browser_grants=list(installer.BROWSER_GRANTS), coglet=self.binding["browser_executor"],
+                surface=self.binding["browser_adapter"], managed_preparation=True)
+        self.assertEqual(json.loads((output / "build.json").read_text())["source_tree"], source_tree)
+        self.assertEqual(json.loads((output / "build.json").read_text())["version"], "2.0")
+        self.assertEqual(json.loads((output / "code/manifest.json").read_bytes()), runtime["setup"]["manifest"])
+        for path, raw in runtime["setup"]["initial_files"].items():
+            exported = output / "code" / path.removeprefix("/code/")
+            self.assertEqual(exported.read_bytes(), bytes.fromhex(raw))
+            self.assertEqual(exported.stat().st_mode & 0o777, 0o600)
+        self.assertFalse((self.root / "managed.wal").exists())
+        self.assertFalse(list(output.rglob("*.key")))
+
     def test_mismatched_compiled_artifact_is_not_re_pinned(self):
         target = self.root / "target/wasm32-wasip1/release"
         target.mkdir(parents=True)

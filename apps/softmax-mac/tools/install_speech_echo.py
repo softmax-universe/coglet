@@ -166,6 +166,8 @@ def install(output, wal, trap=False, realtime_route=None, *, work_config=None, w
         work = prepare_face_work(work_config, coglet=coglet, surface=surface, grants=work_grants)
     elif not browser and (work_grants or coglet is not None or surface is not None):
         raise ValueError("work grants and identities require --work-config")
+    if managed_preparation and not (work or browser):
+        raise ValueError("managed preparation requires an explicit Face or browser-work mapping")
     installed_coglet, installed_surface = (coglet, surface) if work or browser else (COGLET, SURFACE)
     output = Path(output).resolve()
     wal = Path(wal)
@@ -262,6 +264,29 @@ def install(output, wal, trap=False, realtime_route=None, *, work_config=None, w
         path = output / name
         path.write_text(json.dumps(value, indent=2) + "\n", encoding="utf-8")
         path.chmod(0o600)
+    if managed_preparation:
+        # Canonical router Recipe.source_root consumes a plain immutable /code
+        # preparation. No local device key or authority database is required.
+        code = output / "code"
+        code.mkdir(mode=0o700)
+        files = {path.removeprefix("/code/"): bytes.fromhex(raw)
+                 for path, raw in setup["initial_files"].items()}
+        files["manifest.json"] = json.dumps(manifest_value, separators=(",", ":")).encode()
+        for name, raw in files.items():
+            path = code / name
+            path.parent.mkdir(parents=True, exist_ok=True, mode=0o700)
+            with path.open("xb") as file:
+                file.write(raw)
+                file.flush()
+                os.fsync(file.fileno())
+            path.chmod(0o600)
+        for directory in sorted([p for p in code.rglob("*") if p.is_dir()] + [code],
+                                key=lambda p: len(p.parts), reverse=True):
+            fd = os.open(directory, os.O_RDONLY)
+            try:
+                os.fsync(fd)
+            finally:
+                os.close(fd)
     surface = output / "surface"
     surface.mkdir(mode=0o700)
     ledger = surface / "ledger.cbor"
