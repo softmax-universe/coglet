@@ -8,8 +8,10 @@ mod contract_fake;
 mod dispatcher;
 mod http;
 mod worker_control;
+mod worker_source;
 
 pub use worker_control::{AuroraWorker, WorkerCandidate, WorkerJob, WorkerStatus};
+pub use worker_source::SignedSourceJob;
 
 pub use adapter::{
     AdapterError, FollowUp, HermesAdapter, Lease, MockAdapter, Outcome, RemoteTask, TaskSpec,

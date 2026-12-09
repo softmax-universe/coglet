@@ -1,0 +1,57 @@
+{
+  "public_key": "ea4a6c63e29c520abef5507b132ec5f9954776aebebe7b92421eea691446d22c",
+  "job": {
+    "ticket": "11111111111111111111111111111111",
+    "revision": 1,
+    "target": "coglet:2222222222222222222222222222222222222222222222222222222222222222",
+    "base": "3333333333333333333333333333333333333333333333333333333333333333",
+    "source": {
+      "repo": "public:synthetic",
+      "revision": "4444444444444444444444444444444444444444444444444444444444444444"
+    },
+    "goal": "fix synthetic café 🐻 source",
+    "acceptance": [
+      "named regression passes"
+    ],
+    "edit_paths": [
+      "src",
+      "manifest.json"
+    ],
+    "admitted_unix_ms": 100,
+    "deadline_unix_ms": 100000,
+    "spend_microunits": 1000000,
+    "currency": "USD"
+  },
+  "envelope": {
+    "grant": {
+      "version": 1,
+      "job": {
+        "ticket": "11111111111111111111111111111111",
+        "revision": 1,
+        "target": "coglet:2222222222222222222222222222222222222222222222222222222222222222",
+        "base": "3333333333333333333333333333333333333333333333333333333333333333",
+        "source": {
+          "repo": "public:synthetic",
+          "revision": "4444444444444444444444444444444444444444444444444444444444444444"
+        },
+        "goal": "fix synthetic café 🐻 source",
+        "acceptance": [
+          "named regression passes"
+        ],
+        "edit_paths": [
+          "src",
+          "manifest.json"
+        ],
+        "admitted_unix_ms": 100,
+        "deadline_unix_ms": 100000,
+        "spend_microunits": 1000000,
+        "currency": "USD"
+      },
+      "source_files": {
+        "/code/src/lib.rs": "2f2f2073796e74686574696320736f757263650a"
+      }
+    },
+    "signature": "63823c2e1a342c0b506a300892caee9a1b133bad7b64728ad6bbe5d00df81a33e8d5622b48aa17ded2c24d4065bd116e258349d2fe94af1b0b0557f9780a3c07"
+  },
+  "request_sha256": "0d92bd8f3e951ea5fc589246fb4684015337eec812723c6ca7df6e57e9a348a2"
+}
