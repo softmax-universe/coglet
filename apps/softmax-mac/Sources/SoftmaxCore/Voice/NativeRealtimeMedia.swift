@@ -1,0 +1,56 @@
+import Foundation
+
+/// Closed media-only seam. The native owner creates its own original TLS
+/// connection; this interface cannot adopt a socket or publish a tool result.
+public enum RealtimeNativeCommand: Sendable, Equatable {
+    case setup(model: String, instructions: String)
+    case begin
+    case audio(Data)
+    case commit
+}
+
+@MainActor public protocol RealtimeNativeMedia: AnyObject {
+    /// Synchronous bounded admission, not evidence of a provider write.
+    func enqueue(_ command: RealtimeNativeCommand)
+    /// Must synchronously fence the original physical writer before returning.
+    func retire()
+}
+
+/// A single ordered native lane shared by media and SDK observations. Pending
+/// operations count against both bounds until their actual handler returns.
+/// Retirement never waits behind a suspended operation and never replays it.
+@MainActor public final class NativeRealtimeFIFO<Element> {
+    private var queue: [(Element, Int)] = []
+    private var retainedBytes = 0
+    private var active = false
+    public private(set) var retired = false
+    private let maximumCount: Int
+    private let maximumBytes: Int
+    private let fence: () -> Void
+    public init(maximumCount: Int = 256, maximumBytes: Int = 1_048_576, fence: @escaping () -> Void) {
+        self.maximumCount = maximumCount; self.maximumBytes = maximumBytes; self.fence = fence
+    }
+    @discardableResult public func append(_ element: Element, bytes: Int) -> Bool {
+        guard !retired else { return false }
+        guard bytes >= 0, bytes <= maximumBytes, queue.count < maximumCount,
+              retainedBytes <= maximumBytes - bytes else { retire(); return false }
+        queue.append((element, bytes)); retainedBytes += bytes
+        return true
+    }
+    public func drain(_ handle: (Element) async throws -> Void) async throws {
+        guard !active, !retired else { return }
+        active = true; defer { active = false }
+        while !retired, let next = queue.first {
+            do { try await handle(next.0) }
+            catch { retire(); throw error }
+            guard !retired else { return }
+            queue.removeFirst(); retainedBytes -= next.1
+        }
+    }
+    public func retire() {
+        guard !retired else { return }
+        retired = true; queue.removeAll(); retainedBytes = 0
+        fence()
+    }
+    public var isEmpty: Bool { queue.isEmpty }
+}

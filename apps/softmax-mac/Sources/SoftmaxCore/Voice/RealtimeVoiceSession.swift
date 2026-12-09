@@ -25,6 +25,16 @@ import FoundationNetworking
     private var openai: OpenAIRealtimeTransport?
     private var gemini: GeminiLiveTransport?
     private var bridge: FaceWorkBridge?
+    private var nativeMedia: (any RealtimeNativeMedia)?
+    private var nativeFactory: ((EphemeralRealtimeToken, String) async throws -> any RealtimeNativeMedia)?
+    /// Explicit native selection only. No automatic renewal or socket adoption.
+    public func selectNativeMedia(_ factory: @escaping (EphemeralRealtimeToken, String) async throws -> any RealtimeNativeMedia) {
+        close(); nativeFactory = factory
+    }
+    public func clearNativeMedia() { close(); nativeFactory = nil }
+    public func receiveNative(_ text: String) {
+        guard nativeMedia != nil else { return }; receive(text)
+    }
     private var connecting: Task<Void, Never>?
     private var deadline: Task<Void, Never>?
     private var generation = UUID()
@@ -71,6 +81,7 @@ import FoundationNetworking
         if timing.marks != before { onTiming?(timing.diagnostics) }
     }
     public func warm() {
+        guard nativeFactory == nil || turn != nil else { return }
         guard connecting == nil, !ready, !settingUp else { return }
         let current = generation
         connecting = Task { [weak self] in
@@ -81,6 +92,21 @@ import FoundationNetworking
             guard let token = decision.token else {
                 let completion = openCompletion; openCompletion = nil; admittedSession = nil; completion?(false)
                 onRoute?(route, decision.reason); finishPendingLocally(); return
+            }
+            if let nativeFactory {
+                settingUp = true
+                let id = NativeIDs().next()
+                do {
+                    let media = try await nativeFactory(token, id)
+                    guard generation == current, !Task.isCancelled else { media.retire(); return }
+                    nativeMedia = media; settingUp = true
+                    if route == .openaiRealtime { openai = OpenAIRealtimeTransport(session: id, browserOnly: true) }
+                    else { gemini = GeminiLiveTransport(session: id, browserOnly: true) }
+                    // Authenticated startup precedes the first observation.
+                    if let utteranceID, turn != nil { onEvent?(.start(utterance: utteranceID, positionMs: 0)) }
+                    media.enqueue(.setup(model: token.model, instructions: "You are Softmax. Tools propose bounded browser work, not proof of success. Report only verified results."))
+                } catch { failed(reason: "native_browser_start_refused") }
+                return
             }
             let endpoint = token.url.flatMap { RealtimeTokenReceipt.endpoint($0, route: route) }
             if token.url != nil && endpoint == nil { failed(reason: "token_endpoint_invalid"); return }
@@ -125,7 +151,7 @@ import FoundationNetworking
                 failed(reason: "session_admission_unavailable")
             }
         }
-        if manager.preferred == .openaiRealtime || manager.preferred == .geminiLive {
+        if (nativeFactory == nil || nativeMedia != nil), manager.preferred == .openaiRealtime || manager.preferred == .geminiLive {
             onEvent?(.start(utterance: utteranceID!, positionMs: 0))
         }
         if case .bargeIn(_, let stream, let item, let played, let position, let reflex)? = pendingBarge {
@@ -145,6 +171,7 @@ import FoundationNetworking
     private func beginProviderTurn() {
         guard !began, turn != nil else { return }
         began = true
+        nativeMedia?.enqueue(.begin)
         _ = openai?.beginTurn(positionMs: 0, utterance: utteranceID) ?? gemini?.beginTurn(positionMs: 0, utterance: utteranceID)
     }
     private func resetLive() {
@@ -187,6 +214,7 @@ import FoundationNetworking
         // Bounded wire frames, independent of the capture callback's size.
         for offset in stride(from: 0, to: data.count, by: 4800) {
             let chunk = data.subdata(in: offset..<min(data.count, offset + 4800))
+            nativeMedia?.enqueue(.audio(chunk))
             openai?.appendAudio(chunk); gemini?.appendAudio(chunk)
         }
     }
@@ -210,6 +238,7 @@ import FoundationNetworking
             upload(rest)
         }
         openai?.commitTurn(); gemini?.commitTurn()
+        nativeMedia?.enqueue(.commit)
     }
     private func receive(_ text: String) {
         // Do not attribute a previous item's queued audio to a new item.
@@ -292,6 +321,8 @@ import FoundationNetworking
         if ready && !manager.tokenStillUsable(margin: 0) { failed(reason: "token_expired") }
     }
     public func close() {
+        // Fence physical publication before asynchronous SDK cleanup.
+        nativeMedia?.retire(); nativeMedia = nil
         onFence?(generation)
         admissionDeadline?.cancel(); admissionDeadline = nil
         let completion = openCompletion; openCompletion = nil; admittedSession = nil; completion?(false)
@@ -305,6 +336,9 @@ import FoundationNetworking
     private func failed(reason: String) {
         let retained = pending, operation = turn, hadSubmitted = submitted
         close(); route = manager.localSpeechAvailable ? .localMac : .text
+        if nativeFactory != nil {
+            route = .text; onRoute?(route, reason); onTurnFinished?(); return
+        }
         liveStopped = true // the local path owns this capture; never restart live upload
         // Setup may fail WHILE the PTT key is down. Preserve that capture's
         // operation so its release reaches the explicit local fallback.

@@ -254,6 +254,9 @@ struct SettingsView: View {
                             Text("Choose which apps Softmax may connect to. Nothing is connected until you turn it on here, and every submit, purchase, upload or similar action still asks you first.")
                             Divider()
                             BrowserSettingsView(service: model.browserService, registry: model.appControls, failure: model.appControlFailure)
+                            if !model.testing, let owner = model.realtimeVoice?.browserWork {
+                                BrowserWorkControls(owner: owner, registry: model.appControls, failure: model.appControlFailure)
+                            }
                             Divider()
                             MacOSAutomationSettings(registry: model.appControls, failure: model.appControlFailure)
                         }

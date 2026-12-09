@@ -1,0 +1,114 @@
+import XCTest
+import FaceMac
+@testable import SoftmaxCore
+
+private struct NativeTestTokens: RealtimeTokenSource {
+    func mint(route: VoiceRoute) async throws -> EphemeralRealtimeToken {
+        .init(route: route, token: "test-only", expiresAt: Date().addingTimeInterval(60), model: "test-model")
+    }
+}
+@MainActor private final class TestNativeMedia: RealtimeNativeMedia {
+    var commands: [RealtimeNativeCommand] = []
+    var retired = 0
+    func enqueue(_ command: RealtimeNativeCommand) { commands.append(command) }
+    func retire() { retired += 1 }
+}
+
+final class NativeRealtimeMediaTests: XCTestCase {
+    @MainActor func testStartupPrecedesFirstObservationAndNoFoundationSocketOrResultWriter() async {
+        let manager = RealtimeSessionManager(preferred: .openaiRealtime, tokens: NativeTestTokens())
+        var sockets = 0, events: [SpeechSessionEvent] = []
+        let session = RealtimeVoiceSession(manager: manager, sockets: { _, _, _ in
+            sockets += 1; fatalError("native mode must not construct a Foundation socket")
+        })
+        session.requiresSessionAdmission = true
+        let media = TestNativeMedia(), entered = expectation(description: "factory")
+        var release: CheckedContinuation<Void, Never>?
+        session.selectNativeMedia { _, _ in
+            entered.fulfill()
+            await withCheckedContinuation { release = $0 }
+            return media
+        }
+        session.onEvent = { events.append($0) }
+        session.warm() // selection does not preconnect without a real PTT turn
+        XCTAssertEqual(sockets, 0)
+        session.begin(operation: 1)
+        await fulfillment(of: [entered], timeout: 2)
+        XCTAssertTrue(events.isEmpty)
+        release?.resume()
+        for _ in 0..<100 where events.isEmpty { await Task.yield() }
+        XCTAssertEqual(events.count, 1)
+        XCTAssertEqual(events.first?.kind, "speech.start")
+        XCTAssertEqual(sockets, 0)
+        guard case .setup? = media.commands.first else { return XCTFail("closed setup required") }
+        session.receiveNative("{\"type\":\"session.updated\"}")
+        var admitted = false
+        session.openSpeechSession(id: "session", route: VoiceRoute.openaiRealtime.rawValue) { admitted = $0 }
+        XCTAssertTrue(admitted)
+        session.liveFrame(.init(samples: [0.1, 0.2], sampleRate: 24000, timestamp: 0), operation: 1)
+        XCTAssertTrue(media.commands.contains(.begin))
+        XCTAssertTrue(media.commands.contains { if case .audio = $0 { return true }; return false })
+        XCTAssertFalse(session.workResult(call: "untrusted", status: "succeeded", value: [:]))
+        XCTAssertFalse(session.toolResult(call: "untrusted", status: "started"))
+        session.close()
+        XCTAssertEqual(media.retired, 1)
+    }
+
+    @MainActor func testLateStartupCannotPublishAfterClose() async {
+        let session = RealtimeVoiceSession(manager: .init(preferred: .openaiRealtime, tokens: NativeTestTokens()))
+        let media = TestNativeMedia(), entered = expectation(description: "held")
+        var release: CheckedContinuation<Void, Never>?
+        session.selectNativeMedia { _, _ in
+            entered.fulfill(); await withCheckedContinuation { release = $0 }; return media
+        }
+        session.begin(operation: 1)
+        await fulfillment(of: [entered], timeout: 2)
+        session.close(); release?.resume()
+        for _ in 0..<100 where media.retired == 0 { await Task.yield() }
+        XCTAssertEqual(media.retired, 1); XCTAssertTrue(media.commands.isEmpty)
+    }
+
+    @MainActor func testFIFOOrderBoundsAndRetirementWhileHandlerHeld() async throws {
+        var fences = 0, seen: [Int] = []
+        let lane = NativeRealtimeFIFO<Int>(maximumCount: 2, maximumBytes: 4) { fences += 1 }
+        XCTAssertTrue(lane.append(1, bytes: 2)); XCTAssertTrue(lane.append(2, bytes: 2))
+        let entered = expectation(description: "held"), done = expectation(description: "finished")
+        var release: CheckedContinuation<Void, Never>?
+        Task { @MainActor in
+            try await lane.drain { value in
+                seen.append(value); entered.fulfill()
+                await withCheckedContinuation { release = $0 }
+            }
+            done.fulfill()
+        }
+        await fulfillment(of: [entered], timeout: 2)
+        XCTAssertFalse(lane.append(3, bytes: 1)) // in-flight counts, no unbounded chain
+        XCTAssertEqual(fences, 1); XCTAssertTrue(lane.retired)
+        release?.resume(); await fulfillment(of: [done], timeout: 2)
+        XCTAssertEqual(seen, [1]); XCTAssertFalse(lane.append(4, bytes: 0))
+        lane.retire(); XCTAssertEqual(fences, 1)
+        let ordered = NativeRealtimeFIFO<Int>(fence: {})
+        for n in 0..<5 { XCTAssertTrue(ordered.append(n, bytes: 1)) }
+        var order: [Int] = []
+        try await ordered.drain { order.append($0) }
+        XCTAssertEqual(order, [0, 1, 2, 3, 4]); XCTAssertTrue(ordered.isEmpty)
+    }
+
+    @MainActor func testBrowserOnlyNormalizersRecognizeExactOriginalCallTrigger() {
+        let openai = OpenAIRealtimeTransport(session: "s", browserOnly: true)
+        func message(_ name: String, id: String) -> String {
+            let object: [String: Any] = ["type": "response.function_call_arguments.done", "call_id": id,
+                "name": name, "arguments": "{\"app\":\"browser\",\"request\":\"open https://example.com/\"}"]
+            return String(decoding: try! JSONSerialization.data(withJSONObject: object), as: UTF8.self)
+        }
+        XCTAssertTrue(openai.receive(message("do", id: "wrong")).events.isEmpty)
+        XCTAssertEqual(openai.receive(message("face.do", id: "original")).events.count, 1)
+        XCTAssertTrue(openai.receive(message("face.do", id: "original")).events.isEmpty)
+        let ordinary = OpenAIRealtimeTransport(session: "s")
+        XCTAssertTrue(ordinary.receive(message("face.do", id: "original")).events.isEmpty)
+        let gemini = GeminiLiveTransport(session: "s", browserOnly: true)
+        let text = "{\"toolCall\":{\"functionCalls\":[{\"id\":\"original\",\"name\":\"face.do\",\"args\":{\"app\":\"browser\",\"request\":\"open https://example.com/\"}}]}}"
+        XCTAssertEqual(gemini.receive(text).events.count, 1)
+        XCTAssertTrue(gemini.receive(text).events.isEmpty)
+    }
+}

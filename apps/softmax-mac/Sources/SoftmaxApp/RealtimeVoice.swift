@@ -17,6 +17,7 @@ import SoftmaxCore
 @MainActor final class AppRealtimeVoice: WarmEarsMicrophone {
     private weak var shell: ShellModel?
     let session: RealtimeVoiceSession
+    private(set) var browserWork: BrowserWorkSettingsOwner!
     private var timer: Timer?
     private var sleepObserver: NSObjectProtocol?
     private var wakeObserver: NSObjectProtocol?
@@ -33,6 +34,7 @@ import SoftmaxCore
         manager.localSpeechAvailable = SFSpeechRecognizer()?.supportsOnDeviceRecognition == true
         session = RealtimeVoiceSession(manager: manager)
         session.requiresSessionAdmission = true
+        browserWork = BrowserWorkSettingsOwner(shell: shell, session: session)
         session.onRoute = { [weak shell] route, reason in
             shell?.activeVoiceRoute = route; shell?.voiceRouteReason = reason
         }
@@ -57,7 +59,10 @@ import SoftmaxCore
         shell.faceHost.observedPlayback.onRendered = { [weak self] frames in self?.session.renderedFrames(frames) }
         // Runtime event forwarding is installed separately; it never invokes an
         // app executor directly or infers an execution grant from a tool name.
-        session.onEvent = { [weak shell] event in shell?.deliverRealtimeEvent(event) }
+        session.onEvent = { [weak self, weak shell] event in
+            if let owner = self?.browserWork, owner.selected { owner.observe(event) }
+            else { shell?.deliverRealtimeEvent(event) }
+        }
         session.onFence = { [weak shell] incarnation in shell?.fenceRealtimeGeneration(incarnation) }
         timer = Timer.scheduledTimer(withTimeInterval: 0.05, repeats: true) { [weak self] _ in
             Task { @MainActor in
