@@ -114,6 +114,18 @@ class SettingsSafetyPolicy(unittest.TestCase):
         self.assertLess(fresh.index('app.terminate()'), fresh.index('app.launch()'))
         self.assertLess(fresh.index('app.launch()'), fresh.index('revealAutomationPolicy('))
 
+    def test_scroll_reveal_requires_native_hittability_before_stopping(self):
+        source = (ROOT / 'Tests/SoftmaxUITests/SoftmaxUITests.swift').read_text()
+        reveal = source.split('private func reveal(_ element:', 1)[1].split('func testLargestTextScrolling()', 1)[0]
+        loop = reveal.split('for _ in 0..<8 {', 1)[1].split('XCTAssertTrue(scroll.frame.contains', 1)[0]
+        self.assertIn('if scroll.frame.contains(element.frame) && element.isHittable { break }', loop)
+        self.assertIn('element.frame.midY < scroll.frame.midY', loop)
+        self.assertIn('scroll.scroll(byDeltaX: 0, deltaY: aboveCenter ? 200 : -200)', loop)
+        self.assertIn('if element.frame == old { break }', loop)
+        self.assertIn('scroll.frame.contains(element.frame) && element.isHittable', reveal)
+        self.assertIn('XCTAssertEqual(result, .completed', reveal)
+        self.assertNotIn('.click()', reveal)
+
     def test_long_automation_warning_uses_predicate_not_identifier_subscript(self):
         source = (ROOT / 'Tests/SoftmaxUITests/SoftmaxUITests.swift').read_text()
         reveal = source.split('private func revealAutomationPolicy(', 1)[1].split('private func reveal(', 1)[0]

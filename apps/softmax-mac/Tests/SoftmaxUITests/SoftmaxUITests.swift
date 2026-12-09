@@ -720,9 +720,13 @@ final class SoftmaxUITests: XCTestCase {
         XCTAssertEqual(XCTWaiter.wait(for: [foreground], timeout: 5), .completed,
             "Scrolling reachability requires the owning app in the foreground")
         for _ in 0..<8 {
-            if scroll.frame.contains(element.frame) { break }
+            if scroll.frame.contains(element.frame) && element.isHittable { break }
             let old = element.frame
-            scroll.scroll(byDeltaX: 0, deltaY: element.frame.minY < scroll.frame.minY ? 200 : -200)
+            // Full containment near the viewport edge is not a native hit-test
+            // guarantee. Continue revealing a contained but unhittable target
+            // toward the viewport center instead of only polling its old spot.
+            let aboveCenter = element.frame.midY < scroll.frame.midY
+            scroll.scroll(byDeltaX: 0, deltaY: aboveCenter ? 200 : -200)
             if element.frame == old { break }
         }
         XCTAssertTrue(scroll.frame.contains(element.frame), "Text/control must be fully reachable, not clipped: \(element)")
