@@ -15,6 +15,14 @@ jobs:
     timeout-minutes: 15
     steps:
       - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - name: Enforce source file LOC ratchet
+        env:
+          LOC_BASE: ${{ github.event.pull_request.base.sha || github.event.merge_group.base_sha || github.event.before }}
+        run: |
+          python3 -m unittest discover -s scripts/ci -p test_check_file_loc.py -v
+          python3 scripts/ci/check_file_loc.py --base "$LOC_BASE"
       - name: Enforce crate layering and control-message authorities
         run: |
           python3 scripts/check_structure.py
