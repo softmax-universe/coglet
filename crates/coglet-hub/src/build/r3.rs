@@ -105,6 +105,12 @@ pub struct R3Profile {
     engine_artifact: Vec<u8>,
 }
 impl R3Profile {
+    pub(super) fn transform_artifact(&self) -> Result<Vec<u8>> {
+        self.files
+            .get("coglet-transform")
+            .cloned()
+            .ok_or(Error::Denied)
+    }
     /// All arguments are protected provisioning, NEVER request data. The engine
     /// digest must be independently approved for this exact native interpreter.
     /// CI identity is constructed exclusively by the verifier, including in tests.

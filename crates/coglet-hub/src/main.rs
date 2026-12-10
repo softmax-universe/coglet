@@ -381,6 +381,7 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
         || !matches!(
             args[1].as_str(),
             "identity"
+                | "prepare-compiled-pair"
                 | "coglet-identity"
                 | "register-coglet"
                 | "serve"
@@ -406,6 +407,14 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
     }
     if args[1] == "coglet-identity" {
         println!("{}", coglet_identity(Path::new(&args[2]))?);
+        return Ok(());
+    }
+    if args[1] == "prepare-compiled-pair" {
+        if args.len() != 3 {
+            return Err("usage: coglet-hub prepare-compiled-pair PLAN.json".into());
+        }
+        let plan = read_private_json(Path::new(&args[2]), unsafe { libc::geteuid() })?;
+        println!("{}", coglet_hub::build::pair::prepare(plan)?);
         return Ok(());
     }
     let root = Path::new(&args[2]);

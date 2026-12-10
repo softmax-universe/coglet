@@ -27,6 +27,7 @@ mod compiled;
 mod evidence;
 #[cfg(feature = "optimizer-operator")]
 pub mod operator;
+pub mod pair;
 mod process;
 mod r3;
 #[cfg(test)]
