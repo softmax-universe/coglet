@@ -190,18 +190,35 @@ impl FactorySourceDispatcher {
         let original_ticket = ticket.to_owned();
         let record_for_guard = record.clone();
         let cut = request["deadline_unix_ms"].as_u64().ok_or(Error::Invalid)?;
-        let guarded = worker.with_admission_guard(Arc::new(move || {
-            observe(
-                &record_for_guard,
-                &epoch,
-                generation,
-                &owner,
-                &original_ticket,
-                cut,
-            )
-            .map_err(|_| AdapterError::Conflict("source authority unavailable".into()))?;
-            Ok(())
-        }));
+        let transport_epoch = epoch.clone();
+        let transport_record = record.clone();
+        let transport_owner = owner.clone();
+        let transport_ticket = original_ticket.clone();
+        let guarded = worker
+            .with_admission_guard(Arc::new(move || {
+                observe(
+                    &record_for_guard,
+                    &epoch,
+                    generation,
+                    &owner,
+                    &original_ticket,
+                    cut,
+                )
+                .map_err(|_| AdapterError::Conflict("source authority unavailable".into()))?;
+                Ok(())
+            }))
+            .with_exchange_fence(Arc::new(move || {
+                exchange_fence(
+                    &transport_record,
+                    &transport_epoch,
+                    generation,
+                    &transport_owner,
+                    &transport_ticket,
+                    cut,
+                )
+                .map(|db| Box::new(db) as Box<dyn Send>)
+                .map_err(|_| AdapterError::Conflict("source authority unavailable".into()))
+            }));
         let clock = || self.current(&record).unwrap_or(u64::MAX);
         guarded.submit_source(&job, clock).map_err(adapter)?;
         let status = guarded.poll_source(&job, clock).map_err(adapter)?;
@@ -253,11 +270,26 @@ impl FactorySourceDispatcher {
         if let Some(record) = self.retained(store, ticket)? {
             return Ok(record);
         }
-        let (boot, micros) =
-            coglet_runtime::supervisor_clock_sample().map_err(|_| Error::Denied)?;
-        let unix_ms = wall_ms()?;
-        let mut record = json!({"boot":boot,"continuous_ms":micros/1000,"unix_ms":unix_ms});
-        self.current(&record)?;
+        // The first clock sample is an observation too. Clear this pending
+        // marker only in the same commit as the original clock/admission.
+        let mut record =
+            initial_observation(&store.db, &self.pin.deployment.source, ticket, || {
+                let (boot, micros) =
+                    coglet_runtime::supervisor_clock_sample().map_err(|_| Error::Denied)?;
+                Ok(json!({"boot":boot,"continuous_ms":micros/1000,"unix_ms":wall_ms()?}))
+            })?;
+        let unix_ms = record["unix_ms"].as_u64().ok_or(Error::Denied)?;
+        let cut = self.pin.job.value()["deadline_unix_ms"]
+            .as_u64()
+            .ok_or(Error::Invalid)?;
+        if mapped_now(&record)? >= cut
+            || unix_ms
+                < self.pin.job.value()["admitted_unix_ms"]
+                    .as_u64()
+                    .ok_or(Error::Invalid)?
+        {
+            return Err(Error::Denied);
+        }
         let source = super::super::super::source::read(&self.pin.source_root)?;
         let source: BTreeMap<String, String> = source
             .into_iter()
@@ -271,9 +303,7 @@ impl FactorySourceDispatcher {
             .map(|(p, b)| (format!("/code/{p}"), b))
             .collect();
         let grant = json!({"version":1,"job":self.pin.job.value(),"source_files":files});
-        let mut bytes = b"hermes-factory-source-v1\0".to_vec();
-        canonical(&grant, &mut bytes)?;
-        self.current(&record)?;
+        let bytes = SignedSourceJob::signing_message(&grant).map_err(adapter)?;
         let envelope =
             json!({"grant":grant,"signature":hex::encode(self.key.sign(&bytes).to_bytes())});
         SignedSourceJob::verify(
@@ -285,8 +315,7 @@ impl FactorySourceDispatcher {
         record["envelope"] = envelope;
         record["outstanding_microunits"] = self.pin.job.value()["spend_microunits"].clone();
         record["settled_microunits"] = json!(0);
-        // No Store writer is held over guest execution, source capture or HTTP.
-        self.current(&record)?;
+        // Capture/signing precede this writer. Any failure retains uncertainty.
         let tx = store
             .db
             .transaction_with_behavior(TransactionBehavior::Immediate)?;
@@ -298,6 +327,14 @@ impl FactorySourceDispatcher {
                 return Err(Error::Denied);
             }
             return Ok(serde_json::from_str(&saved)?);
+        }
+        let generation: String = tx.query_row(
+            "SELECT generation FROM main.optimizer_authority_epochs_v1 WHERE id=?1",
+            [&self.epoch.id],
+            |r| r.get(0),
+        )?;
+        if generation != self.generation.to_string() || mapped_now(&record)? >= cut {
+            return Err(Error::Denied);
         }
         tx.execute(
             "INSERT INTO factory_source_admissions_v1 VALUES(?1,?2,?3,?4)",
@@ -313,6 +350,10 @@ impl FactorySourceDispatcher {
             json!({"method":"local.factory.source.admit","ticket":ticket,
             "binding":self.binding,"request_sha256":self.pin.job.digest()}),
         )?;
+        if tx.execute("UPDATE main.factory_source_fences_v1 SET pending=0 WHERE owner=?1 AND ticket=?2 AND pending=1",
+            params![self.pin.deployment.source, ticket])? != 1 {
+            return Err(Error::Denied);
+        }
         tx.commit()?;
         Ok(record)
     }
@@ -357,16 +398,26 @@ fn observe(
     ticket: &str,
     cut: u64,
 ) -> Result<u64> {
-    if epoch.current()? != generation {
-        return Err(Error::Denied);
-    }
-    let mut db = rusqlite::Connection::open_with_flags(
+    let db = rusqlite::Connection::open_with_flags(
         &epoch.path,
         rusqlite::OpenFlags::SQLITE_OPEN_READ_WRITE,
     )?;
+    begin_observation(&db, owner, ticket)?;
+    // Observe even if independent authority was revoked in the meantime.
+    match mapped_now(record) {
+        Ok(now) if now < cut && epoch.current()? == generation => {
+            if db.execute("UPDATE main.factory_source_fences_v1 SET pending=0 WHERE owner=?1 AND ticket=?2 AND pending=1",params![owner,ticket])? != 1 {
+                return Err(Error::Denied);
+            }
+            Ok(now)
+        }
+        _ => Err(Error::Denied),
+    }
+}
+fn begin_observation(db: &rusqlite::Connection, owner: &str, ticket: &str) -> Result<()> {
     // Persist a pending observation BEFORE sampling. A crash or failed later
     // write leaves it latched; expiry never depends on a successful error write.
-    let tx = db.transaction_with_behavior(TransactionBehavior::Immediate)?;
+    let tx = rusqlite::Transaction::new_unchecked(db, TransactionBehavior::Immediate)?;
     let pending: Option<bool> = tx
         .query_row(
             "SELECT pending FROM main.factory_source_fences_v1 WHERE owner=?1 AND ticket=?2",
@@ -390,15 +441,59 @@ fn observe(
         }
     }
     tx.commit()?;
-    match mapped_now(record) {
-        Ok(now) if now < cut => {
-            if db.execute("UPDATE main.factory_source_fences_v1 SET pending=0 WHERE owner=?1 AND ticket=?2 AND pending=1",params![owner,ticket])? != 1 {
-                return Err(Error::Denied);
-            }
-            Ok(now)
-        }
-        _ => Err(Error::Denied),
+    Ok(())
+}
+fn initial_observation(
+    db: &rusqlite::Connection,
+    owner: &str,
+    ticket: &str,
+    sample: impl FnOnce() -> Result<Value>,
+) -> Result<Value> {
+    begin_observation(db, owner, ticket)?;
+    sample()
+}
+// The same SQLite writer used by Kernel's revoke_in transaction fences final
+// authorization and transport entry, even across independently reopened handles.
+// Keep this separate connection alive through the bounded exchange; drop rolls
+// back the read-only transaction before post-exchange observations run.
+fn exchange_fence(
+    record: &Value,
+    epoch: &AuthorityEpoch,
+    generation: u64,
+    owner: &str,
+    ticket: &str,
+    cut: u64,
+) -> Result<rusqlite::Connection> {
+    let db = rusqlite::Connection::open_with_flags(
+        &epoch.path,
+        rusqlite::OpenFlags::SQLITE_OPEN_READ_WRITE,
+    )?;
+    db.execute_batch("BEGIN IMMEDIATE")?;
+    let current: String = db.query_row(
+        "SELECT generation FROM main.optimizer_authority_epochs_v1 WHERE id=?1",
+        [&epoch.id],
+        |r| r.get(0),
+    )?;
+    if current != generation.to_string() {
+        return Err(Error::Denied);
     }
+    let pending: bool = db.query_row(
+        "SELECT pending FROM main.factory_source_fences_v1 WHERE owner=?1 AND ticket=?2",
+        params![owner, ticket],
+        |r| r.get(0),
+    )?;
+    if pending {
+        return Err(Error::Denied);
+    }
+    if !matches!(mapped_now(record), Ok(now) if now < cut) {
+        db.execute(
+            "UPDATE main.factory_source_fences_v1 SET pending=1 WHERE owner=?1 AND ticket=?2",
+            params![owner, ticket],
+        )?;
+        db.execute_batch("COMMIT")?;
+        return Err(Error::Denied);
+    }
+    Ok(db)
 }
 fn mapped_now(record: &Value) -> Result<u64> {
     let (boot, micros) = coglet_runtime::supervisor_clock_sample().map_err(|_| Error::Denied)?;
@@ -414,37 +509,4 @@ fn mapped_now(record: &Value) -> Result<u64> {
         .ok_or(Error::Denied)?;
     // Neither backwards wall adjustment nor reopen extends the original cut.
     Ok(mapped.max(wall_ms()?))
-}
-fn canonical(value: &Value, out: &mut Vec<u8>) -> Result<()> {
-    match value {
-        Value::Object(map) => {
-            out.push(b'{');
-            for (i, (k, v)) in map
-                .iter()
-                .collect::<BTreeMap<_, _>>()
-                .into_iter()
-                .enumerate()
-            {
-                if i > 0 {
-                    out.push(b',');
-                }
-                serde_json::to_writer(&mut *out, k)?;
-                out.push(b':');
-                canonical(v, out)?;
-            }
-            out.push(b'}');
-        }
-        Value::Array(array) => {
-            out.push(b'[');
-            for (i, v) in array.iter().enumerate() {
-                if i > 0 {
-                    out.push(b',');
-                }
-                canonical(v, out)?;
-            }
-            out.push(b']');
-        }
-        _ => serde_json::to_writer(out, value)?,
-    }
-    Ok(())
 }

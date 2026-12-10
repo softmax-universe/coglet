@@ -20,28 +20,87 @@ fn job() -> WorkerJob {
         "source":{"repo":"public:synthetic","revision":"44".repeat(32)},"goal":"fix a synthetic source bug","acceptance":["named regression passes"],"edit_paths":["src","manifest.json"],"admitted_unix_ms":100,"deadline_unix_ms":100_000,"spend_microunits":1_000_000,"currency":"USD"})).unwrap()
 }
 #[test]
-fn aurora_admission_guards_compose_and_fence_each_io_and_reply() {
+fn aurora_admission_guards_all_run_in_order_and_preserve_first_rejection() {
+    let s = Server::new();
+    let calls = Arc::new(Mutex::new(Vec::new()));
+    let first_calls = calls.clone();
+    let deny = s.worker().with_admission_guard(Arc::new(move || {
+        first_calls.lock().unwrap().push("first");
+        Err(AdapterError::Conflict("original rejection".into()))
+    }));
+    let second_calls = calls.clone();
+    let composed = deny.with_admission_guard(Arc::new(move || {
+        second_calls.lock().unwrap().push("second");
+        Err(AdapterError::Conflict("later rejection".into()))
+    }));
+    let third_calls = calls.clone();
+    let composed = composed.with_admission_guard(Arc::new(move || {
+        third_calls.lock().unwrap().push("third");
+        Ok(())
+    }));
+    assert_eq!(
+        composed.submit(&job(), || 100),
+        Err(AdapterError::Conflict("original rejection".into()))
+    );
+    assert_eq!(*calls.lock().unwrap(), ["first", "second", "third"]);
+    assert!(s.state.lock().unwrap().requests.is_empty());
+}
+#[test]
+fn aurora_admission_guard_fences_get_404_reply() {
     use std::sync::atomic::AtomicUsize;
     let s = Server::new();
-    let j = job();
-    let deny = s
-        .worker()
-        .with_admission_guard(Arc::new(|| Err(AdapterError::Conflict("revoked".into()))));
-    let composed = deny.with_admission_guard(Arc::new(|| Ok(())));
-    assert!(composed.submit(&j, || 100).is_err());
-    assert_eq!(s.state.lock().unwrap().requests.len(), 0);
     let calls = Arc::new(AtomicUsize::new(0));
     let counted = calls.clone();
     let worker = s.worker().with_admission_guard(Arc::new(move || {
         if counted.fetch_add(1, Ordering::SeqCst) == 0 {
             Ok(())
         } else {
+            Err(AdapterError::Conflict(
+                "revoked during absence reply".into(),
+            ))
+        }
+    }));
+    assert_eq!(
+        worker.submit(&job(), || 100),
+        Err(AdapterError::Conflict(
+            "revoked during absence reply".into()
+        ))
+    );
+    assert_eq!(calls.load(Ordering::SeqCst), 2);
+    let state = s.state.lock().unwrap();
+    assert_eq!(state.requests.len(), 1);
+    assert_eq!(state.requests[0].0, "GET");
+    assert!(state.card.is_none());
+}
+#[test]
+fn aurora_admission_guard_fences_post_after_successful_get_404_guards() {
+    use std::sync::atomic::AtomicUsize;
+    let s = Server::new();
+    let calls = Arc::new(AtomicUsize::new(0));
+    let counted = calls.clone();
+    let worker = s.worker().with_admission_guard(Arc::new(move || {
+        // Both GET fences pass; only the pre-POST fence rejects.
+        if counted.fetch_add(1, Ordering::SeqCst) < 2 {
+            Ok(())
+        } else {
             Err(AdapterError::Conflict("revoked before create".into()))
         }
     }));
-    assert!(worker.submit(&j, || 100).is_err());
-    assert_eq!(s.state.lock().unwrap().requests.len(), 1);
-    assert!(s.state.lock().unwrap().card.is_none());
+    assert_eq!(
+        worker.submit(&job(), || 100),
+        Err(AdapterError::Conflict("revoked before create".into()))
+    );
+    assert_eq!(calls.load(Ordering::SeqCst), 3);
+    let state = s.state.lock().unwrap();
+    assert_eq!(state.requests.len(), 1);
+    assert_eq!(state.requests[0].0, "GET");
+    assert!(state.card.is_none());
+}
+#[test]
+fn aurora_admission_guard_fences_candidate_reply() {
+    use std::sync::atomic::AtomicUsize;
+    let s = Server::new();
+    let j = job();
     s.worker().submit(&j, || 100).unwrap();
     s.finish(&j);
     let calls = Arc::new(AtomicUsize::new(0));
@@ -61,6 +120,7 @@ fn aurora_admission_guards_compose_and_fence_each_io_and_reply() {
 }
 #[derive(Default)]
 struct State {
+    exchange_active: Option<Arc<AtomicBool>>,
     card: Option<Value>,
     runs: Vec<Value>,
     requests: Vec<(String, String, Value)>,
@@ -101,6 +161,12 @@ impl Server {
                     .unwrap();
                 let (method, path, body) = request(&mut socket);
                 let mut state = s.lock().unwrap();
+                if let Some(active) = &state.exchange_active {
+                    assert!(
+                        active.load(Ordering::SeqCst),
+                        "transport outside exchange fence"
+                    );
+                }
                 state
                     .requests
                     .push((method.clone(), path.clone(), body.clone()));
@@ -217,6 +283,53 @@ fn reply(socket: &mut TcpStream, code: u16, body: &Value) {
     socket.write_all(&raw).unwrap();
 }
 #[test]
+fn aurora_worker_exchange_fence_lives_through_http_and_drops_before_observation() {
+    struct Held(Arc<AtomicBool>);
+    impl Drop for Held {
+        fn drop(&mut self) {
+            assert!(self.0.swap(false, Ordering::SeqCst));
+        }
+    }
+    let s = Server::new();
+    let j = job();
+    let active = Arc::new(AtomicBool::new(false));
+    s.state.lock().unwrap().exchange_active = Some(active.clone());
+    let scoped = active.clone();
+    let observed = active.clone();
+    let worker = s
+        .worker()
+        .with_exchange_fence(Arc::new(move || {
+            assert!(!scoped.swap(true, Ordering::SeqCst));
+            Ok(Box::new(Held(scoped.clone())))
+        }))
+        .with_admission_guard(Arc::new(move || {
+            assert!(
+                !observed.load(Ordering::SeqCst),
+                "observation while writer retained"
+            );
+            Ok(())
+        }));
+    s.state.lock().unwrap().drop_create = true;
+    assert_eq!(worker.submit(&j, || 100), Err(AdapterError::Uncertain));
+    assert!(!active.load(Ordering::SeqCst));
+    worker.submit(&j, || 200).unwrap();
+    s.finish(&j);
+    assert!(matches!(
+        worker.poll(&j, || 300).unwrap(),
+        WorkerStatus::Candidate(_)
+    ));
+    let before = s.state.lock().unwrap().requests.len();
+    let denied = s
+        .worker()
+        .with_exchange_fence(Arc::new(|| Err(AdapterError::Conflict("revoked".into()))));
+    assert!(denied.poll(&j, || 300).is_err());
+    assert_eq!(
+        s.state.lock().unwrap().requests.len(),
+        before,
+        "no HTTP after scope refusal"
+    );
+}
+#[test]
 fn aurora_worker_create_reopen_poll_returns_only_scoped_source_candidate() {
     let s = Server::new();
     let j = job();
@@ -245,10 +358,29 @@ fn aurora_worker_create_reopen_poll_returns_only_scoped_source_candidate() {
 }
 #[test]
 fn aurora_worker_lost_create_reply_recovers_original_without_second_post() {
+    use std::sync::atomic::AtomicUsize;
     let s = Server::new();
     let j = job();
     s.state.lock().unwrap().drop_create = true;
-    assert_eq!(s.worker().submit(&j, || 100), Err(AdapterError::Uncertain));
+    let calls = Arc::new(AtomicUsize::new(0));
+    let counted = calls.clone();
+    let worker = s.worker().with_admission_guard(Arc::new(move || {
+        counted.fetch_add(1, Ordering::SeqCst);
+        Ok(())
+    }));
+    assert_eq!(worker.submit(&j, || 100), Err(AdapterError::Uncertain));
+    assert_eq!(
+        calls.load(Ordering::SeqCst),
+        4,
+        "GET pre/post and POST pre/post must run, even when the POST reply is lost"
+    );
+    {
+        let state = s.state.lock().unwrap();
+        assert_eq!(state.requests.len(), 2);
+        assert_eq!(state.requests[0].0, "GET");
+        assert_eq!(state.requests[1].0, "POST");
+        assert!(state.card.is_some());
+    }
     s.finish(&j);
     s.worker().submit(&j, || 200).unwrap();
     assert!(matches!(
@@ -528,29 +660,8 @@ fn source_job() -> SignedSourceJob {
     )
     .unwrap()
 }
-fn signed_envelope(mut grant: Value) -> Value {
-    // Deliberately reconstruct maps sorted, independent of preserve_order.
-    fn sorted(v: &mut Value) {
-        match v {
-            Value::Object(map) => {
-                for v in map.values_mut() {
-                    sorted(v);
-                }
-                let entries: std::collections::BTreeMap<_, _> =
-                    std::mem::take(map).into_iter().collect();
-                map.extend(entries);
-            }
-            Value::Array(a) => {
-                for v in a {
-                    sorted(v);
-                }
-            }
-            _ => {}
-        }
-    }
-    sorted(&mut grant);
-    let mut message = b"hermes-factory-source-v1\0".to_vec();
-    message.extend(serde_json::to_vec(&grant).unwrap());
+fn signed_envelope(grant: Value) -> Value {
+    let message = SignedSourceJob::signing_message(&grant).unwrap();
     let signature = SigningKey::from_bytes(&[7; 32]).sign(&message);
     let signature: String = signature
         .to_bytes()

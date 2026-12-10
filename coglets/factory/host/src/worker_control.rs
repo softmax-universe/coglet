@@ -145,6 +145,7 @@ pub struct AuroraWorker {
     assignee: String,
     client: Client,
     admission: Option<std::sync::Arc<dyn Fn() -> Result<(), AdapterError> + Send + Sync>>,
+    exchange: Option<std::sync::Arc<dyn Fn() -> Result<Box<dyn Send>, AdapterError> + Send + Sync>>,
 }
 impl AuroraWorker {
     /// Stable global card namespace/routing; credentials may rotate.
@@ -189,6 +190,7 @@ impl AuroraWorker {
             assignee: assignee.into(),
             client: crate::http::http_client()?,
             admission: None,
+            exchange: None,
         })
     }
     /// Embedding-owned final-I/O fence. Additional guards compose, never replace
@@ -200,10 +202,26 @@ impl AuroraWorker {
         let mut worker = self.clone();
         let previous = worker.admission.take();
         worker.admission = Some(std::sync::Arc::new(move || {
-            if let Some(previous) = &previous {
-                previous()?;
-            }
-            guard()
+            let previous_result = previous.as_ref().map_or(Ok(()), |previous| previous());
+            // Every guard must observe the exchange, even after an earlier
+            // rejection (for example, to persist expiry/revocation). Retain the
+            // first rejection without short-circuiting those observations.
+            let guard_result = guard();
+            previous_result.and(guard_result)
+        }));
+        worker
+    }
+    /// Hold embedding-owned serialization through the bounded exchange; release
+    /// before post-exchange observations. Revalidate authority inside this fence.
+    pub fn with_exchange_fence(
+        &self,
+        fence: std::sync::Arc<dyn Fn() -> Result<Box<dyn Send>, AdapterError> + Send + Sync>,
+    ) -> Self {
+        let mut worker = self.clone();
+        let previous = worker.exchange.take();
+        worker.exchange = Some(std::sync::Arc::new(move || {
+            let retained = previous.as_ref().map(|f| f()).transpose()?;
+            Ok(Box::new((retained, fence()?)))
         }));
         worker
     }
@@ -225,6 +243,7 @@ impl AuroraWorker {
             request = request.json(body);
         }
         let result = (|| {
+            let _exchange = self.exchange.as_ref().map(|f| f()).transpose()?;
             let response = request.send().map_err(|_| AdapterError::Uncertain)?;
             if response.status() == reqwest::StatusCode::NOT_FOUND && is_read {
                 return Ok(None);

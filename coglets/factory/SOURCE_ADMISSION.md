@@ -47,7 +47,12 @@ Suggested mechanism:
    Each observation commits its pending guard before sampling, so failed storage
    or process loss cannot erase an expiry observation; successful reads alone
    retire that guard. Polling does not append new immutable inbox entries.
-   Epoch/time guards compose immediately around each remote exchange. The owner
+   The initial pending marker clears atomically with the original clock/admission.
+   Epoch/time guards compose immediately around each remote exchange. The final
+   epoch check holds a separate SQLite `BEGIN IMMEDIATE` writer through the bounded
+   HTTP exchange, serializing with Kernel revocation even across reopened handles;
+   it releases before post-exchange clock observations. No guest step, source read,
+   signing or provider execution runs under this writer. The owner
    must serialize guest-source-policy changes with this operation; concurrent
    external revocation uses the retained authority epoch.
 7. Returned source remains untrusted. The guest stays `building`, not `trial`/`done`.
