@@ -23,7 +23,7 @@
   "crates/coglet-runtime/src/dispatch.rs": 1069,
   "crates/coglet-runtime/src/managed.rs": 1239,
   "crates/coglet-runtime/src/policy_local.rs": 1642,
-  "crates/coglet-runtime/src/surface.rs": 1080,
+  "crates/coglet-runtime/src/surface.rs": 1060,
   "sdk/surface-go/surface.go": 1188,
   "sdk/surface-rust/src/store.rs": 1068,
   "sdk/surface-rust/src/surface.rs": 1333,

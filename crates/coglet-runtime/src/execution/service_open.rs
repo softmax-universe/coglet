@@ -338,6 +338,8 @@ impl RuntimeService {
                 speech_temporal: speech_temporal::SpeechTemporal::default(),
                 heard_pending: BTreeMap::new(),
                 private_bindings: BTreeMap::new(),
+                #[cfg(feature = "private-ownership-foundation")]
+                private_ingress_receipts: BTreeMap::new(),
             };
             let messages =
                 crate::boundary::inbox_with_profile(&state.runtime.files, state.contract_profile)?;

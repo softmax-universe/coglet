@@ -295,6 +295,8 @@ fn setup() -> Value {
     setup
 }
 
+include!("private_ingress_device_tests.rs");
+
 struct Host {
     dir: tempfile::TempDir,
     hub: SecretKey,

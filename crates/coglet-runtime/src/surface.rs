@@ -263,30 +263,10 @@ impl NativeEntryBinding {
         Ok(())
     }
 }
+#[path = "surface_entry.rs"]
+mod entry;
+
 impl SurfaceSession {
-    #[cfg(any(feature = "device", feature = "native-engine"))]
-    pub(crate) fn native_entry_binding(&self) -> NativeEntryBinding {
-        NativeEntryBinding {
-            surface: self.surface().into(),
-            epoch: self.epoch,
-            live: self.execution_live.clone(),
-            gate: self.gate.clone(),
-            #[cfg(feature = "native-engine")]
-            reconciliation: (!self.closed && self.negotiated)
-                .then(|| {
-                    self.last_received.checked_add(3_000_000).map(|until| {
-                        (
-                            self.binding.permitted_coglets.clone(),
-                            self.runtime_clock,
-                            until,
-                        )
-                    })
-                })
-                .flatten(),
-            #[cfg(unix)]
-            native_mcp: self.native_mcp.clone(),
-        }
-    }
     #[cfg(test)]
     pub(crate) fn test_set_pump_hook(&mut self, hook: TestPumpHook) {
         self.test_pump_hook = Some(hook);
