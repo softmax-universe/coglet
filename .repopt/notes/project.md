@@ -10,6 +10,7 @@
 - `.cargo/config.toml` keeps disposable dev/test builds at `debug=0`, `incremental=false`, with assertions/overflow checks on; never change release/bench profiles. Use private writable target directories and clean them after disposable runs. `disposable_verify_profile` tests the invariant in debug/release.
 - Markdown links/fragments must resolve offline (`lychee --offline --include-fragments`); docs also runs structure and asset checks. Failed-then-passing required tests need named quarantine plus an owner (`docs/ci-quarantine.md`); an unattributed timeout cannot identify a quarantine test. Foundation evidence uses separate raw stdout/stderr, a 10-minute command limit and shared 25-minute budget; partial logs do not qualify.
 - Dependency mirrors resolve a complete v2 release pair, then read-only v1. Publish exactly two assets in a draft before publication; never clobber assets/move tags. `python3 -m unittest discover -s scripts/ci -v` covers the publisher's 1,000-asset boundary.
+- [Source LOC ratchet](../../docs/ci-file-loc.md): the always-run docs gate caps new production sources at 1,000 physical lines and validates sorted `ci/file-loc-baseline.json` against the event base. Lower/remove exceptions when files shrink; `python3 scripts/ci/check_file_loc.py --base origin/main --write-baseline` refreshes but cannot authorize growth.
 
 ## Active custody boundaries
 
