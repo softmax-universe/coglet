@@ -65,7 +65,7 @@ class PolicyTests(unittest.TestCase):
     def test_baseline_validation(self):
         for data in (b"[]", b'{"b.rs":1001,"a.rs":1001}', b'{"a.rs":1001,"a.rs":1002}',
                      b'{"a.rs":true}', b'{"a.rs":1000}', b'{"a.rs":1001.5}',
-                     b'{"a.txt":1001}', b'{"a.rs":"1001"}', b"not json"):
+                     b'{"tests/a.rs":1001}', b'{"a.rs":"1001"}', b"not json"):
             with self.subTest(data=data), self.assertRaises(ValueError):
                 loc.load_baseline(data)
         self.assertEqual(loc.load_baseline(b'{"a.rs":1001}'), {"a.rs": 1001})
@@ -162,16 +162,19 @@ class GitCliTests(unittest.TestCase):
         self.assertEqual(loc.source_counts(self.root), {})
         self.assertEqual(self.run_check(), 1)
 
-    def test_new_extensionless_entrypoint_obeys_boundary_and_cannot_be_blessed(self):
-        self.baseline({"src/old.rs": 1100})
-        target = self.root / "tools/new/run"
-        target.parent.mkdir(parents=True)
-        target.write_bytes(b"#!/bin/sh\n" + b"# line\n" * 999)
-        target.chmod(0o755)
-        self.assertEqual(self.run_check(), 0)
-        target.write_bytes(target.read_bytes() + b"exit 0\n")
-        self.assertEqual(self.run_check(), 1)
-        self.assertEqual(self.run_check("--write-baseline"), 1)
+    def test_new_script_entrypoints_obey_boundary_and_cannot_be_blessed(self):
+        for path in ("tools/new/run", "tools/new/run.release", "tools/new/test_connection"):
+            with self.subTest(path=path):
+                self.baseline({"src/old.rs": 1100})
+                target = self.root / path
+                target.parent.mkdir(parents=True, exist_ok=True)
+                target.write_bytes(b"#!/bin/sh\n" + b"# line\n" * 999)
+                target.chmod(0o755)
+                self.assertEqual(self.run_check(), 0)
+                target.write_bytes(target.read_bytes() + b"exit 0\n")
+                self.assertEqual(self.run_check(), 1)
+                self.assertEqual(self.run_check("--write-baseline"), 1)
+                target.unlink()
 
 
 if __name__ == "__main__":

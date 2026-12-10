@@ -46,14 +46,14 @@ def is_source(path: str, data: bytes | None = None) -> bool:
     if path in GENERATED_FILES or path.startswith(GENERATED_PREFIX):
         return False
     name = p.name
-    if (name.startswith("test_") or name.endswith((
+    if ((name.startswith("test_") and p.suffix == ".py") or name.endswith((
         "_test.go", "_test.py", "_tests.rs", "Tests.swift", ".test.js", ".test.mjs",
         ".test.ts", ".test.tsx", ".spec.js", ".spec.ts",
     )) or name == "tests.rs"):
         return False
-    # With no content, extensionless paths are candidates (also for baseline
-    # validation). With content, only shebang scripts are sources, not NOTICEs.
-    return p.suffix.lower() in SOURCE_SUFFIXES or (
+    # Shebang scripts are source regardless of filename or suffix. With no
+    # content, extensionless paths remain candidates for policy queries.
+    return bool(data and data.startswith(b"#!")) or p.suffix.lower() in SOURCE_SUFFIXES or (
         not p.suffix and (data is None or data.startswith(b"#!")))
 
 
@@ -71,7 +71,7 @@ def source_counts(root: Path, revision: str | None = None) -> dict[str, int]:
         root, "ls-files", "-z")
     counts = {}
     for path in raw.decode("utf-8").split("\0"):
-        if not is_source(path):
+        if not path or not is_source(path, b"#!"):
             continue
         if revision:
             data = git(root, "show", f"{revision}:{path}")
@@ -81,7 +81,11 @@ def source_counts(root: Path, revision: str | None = None) -> dict[str, int]:
                 raise ValueError(f"source symlink is not supported: {path}")
             if not target.exists():  # locally deleted tracked file
                 continue
-            data = target.read_bytes()
+            with target.open("rb") as stream:
+                prefix = stream.read(2)
+                if not is_source(path, prefix):
+                    continue
+                data = prefix + stream.read()
         if is_source(path, data):
             counts[path] = line_count(data)
     return counts
@@ -102,7 +106,7 @@ def load_baseline(data: bytes) -> dict[str, int]:
     if list(baseline) != sorted(baseline):
         raise ValueError("baseline paths must be sorted")
     for path, ceiling in baseline.items():
-        if not is_source(path) or type(ceiling) is not int or ceiling <= MAX_LOC:
+        if not is_source(path, b"#!") or type(ceiling) is not int or ceiling <= MAX_LOC:
             raise ValueError(f"invalid baseline entry: {path}: {ceiling!r}")
     return baseline
 
