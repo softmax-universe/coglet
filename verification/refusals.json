@@ -1,0 +1,36 @@
+[
+  {
+    "args": [
+      "--out",
+      "verification/refusal.jsonl",
+      "--rate-hz",
+      "11"
+    ],
+    "returncode": 1,
+    "stderr": "Error: phase 1 requires 20 warmup, 100 measured steps, 10Hz\n"
+  },
+  {
+    "args": [
+      "--out",
+      "verification/refusal.jsonl",
+      "--steps",
+      "0"
+    ],
+    "returncode": 1,
+    "stderr": "Error: phase 1 requires 20 warmup, 100 measured steps, 10Hz\n"
+  },
+  {
+    "args": [
+      "--out",
+      "verification/samples.jsonl",
+      "--warmup",
+      "20",
+      "--steps",
+      "100",
+      "--rate-hz",
+      "10"
+    ],
+    "returncode": 1,
+    "stderr": "Error: File exists (os error 17)\n"
+  }
+]

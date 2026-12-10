@@ -1,0 +1,3 @@
+    Blocking waiting for file lock on build directory
+    Finished `test` profile [optimized] target(s) in 2m 24s
+     Running unittests examples/step_cost_probe.rs (target/debug/build/coglet-runtime/c319a437ba337c15/out/step_cost_probe-c319a437ba337c15)

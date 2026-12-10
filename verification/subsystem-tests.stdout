@@ -1,0 +1,437 @@
+
+running 3 tests
+test state_hash::tests::cached_git_tree_matches_hex_reference_for_prefix_order_and_empty_blobs ... ok
+test unit_tests::snapshots_share_tree_and_unchanged_content_until_write ... ok
+test state_hash::tests::git_blob_id_cache_is_lazy_and_shared_across_copy_on_write ... ok
+
+test result: ok. 3 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+
+running 379 tests
+test admission::profile_tests::authenticated_database_permissions_keep_operation_resource_and_owner_checks ... ok
+test admission::profile_tests::installed_profile_manifest_multicomponent_preserves_authority ... ok
+test boundary::work_clock_tests::request_clock_boundary_append_only_exact_owner_no_renewal ... ok
+test browser_work::tests::browser_proof_grants_cannot_be_supplied_by_a_binding ... ok
+test browser_work::tests::browser_proof_private_transport_is_fail_closed ... ok
+test boundary::work_clock_tests::request_clock_projection_closed_canonical_and_bounded ... ok
+test cbor_tests::borrowed_cbor_generated_nested_values ... ok
+test cbor_tests::borrowed_cbor_depth_boundary ... ok
+test cbor_tests::borrowed_cbor_refuses_non_profile_numbers ... ok
+test boundary::work_clock_tests::work_clock_trace_round_trip_preserves_runtime_method_without_live_evidence ... ok
+test boundary::work_clock_tests::request_clock_initial_and_zero_step_archives_validate_shape_bounds_and_owner ... ok
+test cbor_tests::borrowed_cbor_text_and_encoded_key_order ... ok
+test cbor_tests::borrowed_cbor_integer_boundaries_and_negatives ... ok
+test device::code_recovery::tests::installed_profile_tests::installed_profile_config_is_explicit_and_fail_closed ... ok
+test device::code_recovery::tests::changed_history_during_real_artifact_validation_is_refused has been running for over 60 seconds
+test device::code_recovery::tests::genuine_historical_roots_and_successors_recover_through_current_patches has been running for over 60 seconds
+test device::code_recovery::tests::installed_profile_tests::installed_profile_cached_service_cannot_override_target has been running for over 60 seconds
+test device::code_recovery::tests::installed_profile_tests::installed_profile_fresh_install_uses_setup_catalog_profile has been running for over 60 seconds
+test device::code_recovery::tests::installed_profile_tests::installed_profile_cached_service_cannot_override_target ... ok
+test device::code_recovery::tests::installed_profile_tests::installed_profile_fresh_install_uses_setup_catalog_profile ... ok
+test device::code_recovery::tests::installed_profile_tests::installed_profile_origin_must_match_before_recovery ... ok
+test device::code_recovery::tests::changed_history_during_real_artifact_validation_is_refused ... ok
+test device::code_recovery::tests::installed_profile_tests::installed_profile_rejects_supplied_setup_before_publication ... ok
+test device::code_recovery::tests::genuine_historical_roots_and_successors_recover_through_current_patches ... ok
+test device::code_recovery::tests::installed_profile_tests::installed_required_operation_grant_denial_preserves_code_through_recovery ... ok
+test device::device_adapters::tests::eight_local_bindings_admit_without_listeners_and_ninth_refuses ... ok
+test device::gateway_readiness::tests::readiness_diagnostic_reasons_do_not_expand_wire_disclosure ... ok
+test device::gateway_readiness::tests::readiness_lock_wait_does_not_renew_exhausted_budget_or_hide_poison ... ok
+test device::gateway_readiness::tests::readiness_lock_wait_observes_real_contention_then_reads_current_value ... ok
+test device::code_recovery::tests::mixed_history_refuses_wrong_pins_missing_artifacts_and_patch_ambiguity ... ok
+test device::gateway_readiness::tests::reply_binding_rejects_wrong_challenge_target_instance_and_unknown_members ... ok
+test device::installed_patch_basis::tests::installed_basis_dropped_waiter_retains_blocking_capacity ... ok
+test device::manage_control_tests::manage_fixtures_have_disjoint_endpoint_identity_pairs ... ok
+test device::code_recovery::tests::overwritten_historical_root_and_intermediate_must_still_authenticate ... ok
+test device::gateway_readiness::tests::readiness_sample_distinguishes_map_contention_absence_and_poison ... ok
+test device::manage_control_tests::production_manage_alias_original_delegation_canonical_receipt_and_wal_reopen ... ok
+test device::manage_control_tests::production_manage_control_current_hash_scope_and_wal_reopen ... ok
+test device::managed_catalog_tests::catalog_set_tests::managed_catalog_set_closed_shape_bounds_and_exact_pins ... ok
+test device::code_recovery::tests::installed_profile_tests::installed_profile_signed_history_reopens_and_refuses_both_rebindings ... ok
+test device::managed_catalog_tests::catalog_set_tests::managed_catalog_set_legacy_length_driven_struct_decoder ... ok
+test device::managed_catalog_tests::catalog_set_tests::managed_catalog_set_preserves_all_compose_collision_rules ... ok
+test device::managed_catalog_tests::catalog_set_tests::managed_catalog_set_preserves_legacy_ordinal_map_fields ... ok
+test device::managed_catalog_tests::catalog_set_tests::managed_catalog_set_preserves_legacy_positional_targets ... ok
+test device::managed_catalog_tests::catalog_set_tests::managed_catalog_set_raw_json_rejects_duplicate_keys_and_sequence_records ... ok
+test device::managed_catalog_tests::managed_catalog_explicit_flat_composition_retains_individual_browser_and_intent_pins ... ok
+test device::managed_catalog_tests::catalog_set_tests::managed_catalog_set_installed_service_resolves_both_namespaces_after_reopen ... ok
+test device::managed_catalog_tests::managed_catalog_no_config_does_not_authorize_extension_actions ... ok
+test device::managed_catalog_tests::managed_catalog_handler_wrong_pin_refuses_before_directories_or_service ... ok
+test device::managed_catalog_tests::managed_catalog_wrong_pin_and_closed_record_refuse_before_wal ... ok
+test device::managed_catalog_tests::target_pin_composition::target_pin_composition_closed_config_and_individual_identity ... ok
+test device::producer_ops::recorder_tests::one_pending_recorder_is_coalesced_and_its_slot_reclaimed ... ok
+test device::producer_ops::recorder_tests::panicking_recorder_releases_the_slot ... ok
+test device::producer_ops::recorder_tests::spawn_failure_marks_uncertain_and_releases_the_slot ... ok
+test device::managed_catalog_tests::managed_catalog_valid_install_recovery_parity_and_default_denial ... ok
+test device::receiver_action_authority::tests::incoming_action_authorized_publication_wait_positive_control ... ok
+test device::receiver_action_authority::tests::incoming_action_delegation_expiry_during_publication_wait ... ok
+test device::manage_control_tests::production_installed_patch_cas_private_files_and_interrupted_sql_mirror ... ok
+test device::receiver_action_authority::tests::incoming_action_kill_latched_during_publication_wait ... ok
+test device::receiver_action_authority::tests::incoming_action_router_grant_expiry_during_publication_wait ... ok
+test device::tests::target_pin_refuses_removed_publication_configuration ... ok
+test device::tests::wire_maps_detailed_internal_errors_to_their_code ... ok
+test device::receiver_action_authority::tests::incoming_action_router_scope_expiry_during_publication_wait ... ok
+test device::retired_custody_tests::retired_queued_original_blocks_handler_before_recovery_tasks ... ok
+test device::wal_handler_admission_tests::wal_admission_foreign_install_binding_refuses_before_repair_and_cache ... ok
+test device::wal_handler_admission_tests::wal_admission_handler_established_tails_recover_into_sole_shared_service ... ok
+test device::wal_handler_admission_tests::wal_admission_install_first_frame_has_complete_original_binding ... ok
+test device::wal_handler_admission_tests::wal_admission_cold_install_retry_checks_identity_and_scope_before_repair ... ok
+test device::wal_handler_admission_tests::wal_admission_original_managed_binding_cannot_be_replaced_by_later_frame ... ok
+test device::wal_handler_admission_tests::wal_admission_handler_refusal_does_not_repair_or_cache_unbound_bytes ... ok
+test device::wal_handler_admission_tests::work_retirement_admission_tests::work_retirement_admission_authenticates_retained_code_not_only_identity ... ok
+test device::wal_handler_admission_tests::work_retirement_admission_tests::work_retirement_admission_refuses_foreign_install_same_code_target_without_writes ... ok
+test device::wal_handler_admission_tests::work_retirement_admission_tests::work_retirement_admission_retains_canonical_lock_and_exact_install_across_store_failure ... ok
+test device::work_barrier_endpoint::work_barrier_registry_and_coordinator_contention_are_bounded ... ok
+test direct_profile_tests::direct_current_validation_matches_strict_wire_acceptance ... ok
+test device::work_barrier_endpoint::work_barrier_large_original_binding_frame_keeps_finite_ceiling ... ok
+test direct_profile_tests::streamed_cbor_hash_matches_independent_profile_encoder ... ok
+test execution::boundary_stage_tests::empty_boundary_matches_full_clone_path_and_leaves_runtime_untouched ... ok
+test execution::boundary_stage_tests::invalid_boundary_still_fails_and_is_not_bypassed_by_fast_path ... ok
+test execution::boundary_stage_tests::non_empty_boundary_still_applies_and_matches_full_clone_path ... ok
+test execution::clock::tests::browser_epoch::browser_epoch_fresh_join_uses_each_native_sample_and_survives_wal_reopen ... ok
+test execution::clock::tests::clock_accounts_for_downtime_and_refuses_reboot_rollback_overflow ... ok
+test execution::clock::tests::ios_anchored_wal_refuses_another_process_before_guest_admission ... ok
+test execution::clock::tests::ios_process_epoch_is_stable_and_entropy_failure_refuses ... ok
+test execution::clock::tests::native_boot_sample_is_stable_and_monotonic ... ok
+test execution::clock::tests::original_runtime_observation_preserves_anchor_wal_and_refuses_wrong_boot ... ok
+test execution::clock::tests::browser_epoch::browser_epoch_incompatible_or_nonpristine_target_is_never_rebased ... ok
+test execution::clock::tests::original_runtime_observation_refuses_rollback_and_distinguishes_retained_anchors ... ok
+test execution::clock::tests::prepared_dispatch_recovery_refuses_new_boot_and_missing_anchor ... ok
+test device::wal_handler_admission_tests::work_retirement_admission_tests::work_retirement_admission_refuses_incomplete_corrupt_symlink_or_owned_wal_without_repair ... ok
+test execution::clock::tests::read_only_supervisor_mapping_preserves_exact_recovered_epoch ... ok
+test execution::clock::tests::peer_tests::actual_runtime_clock_exchange_unequal_epochs_both_signs_and_source_refusal ... ok
+test execution::clock::tests::same_boot_wal_recovery_preserves_epoch_and_elapsed_time ... ok
+test execution::clock::tests::same_process_wal_reopen_preserves_epoch_and_elapsed_time ... ok
+test execution::clock::tests::source_watch_contention_is_not_clock_invalidation_and_observes_actual_kernel ... ok
+test execution::clock::tests::source_watch_cannot_follow_same_anchor_same_wal_runtime_replacement ... ok
+test execution::clock::tests::source_watch_parallel_clones_have_one_floor_and_nonblocking_contention ... ok
+test execution::clock::tests::source_watch_fences_rollback_above_durable_time_across_clones ... ok
+test execution::clock::tests::source_watch_retains_original_exclusive_wal_until_last_clone_drops ... ok
+test execution::clock::tests::source_watch_runtime_poison_is_sticky_and_not_a_contention_retry ... ok
+test execution::clock::tests::source_watch_refuses_changed_anchor_or_identity_and_stays_invalid ... ok
+test execution::dispatch::retention_restart::tests::retention_restart_does_not_waive_bounds_or_guess_clock ... ok
+test execution::dispatch::retention_restart::tests::explicit_retention_restart_preserves_old_history_and_accepts_real_late_receipt ... ok
+test execution::dispatch::retention_restart::tests::retention_restart_preserves_staged_receipts_exactly_across_wal_reopen ... ok
+test execution::dispatch::retention_restart::tests::retention_restart_refuses_unresolved_attempt_without_changing_history ... ok
+test execution::dispatch::tests::native_provider_item_requires_unambiguous_historical_session_and_current_epoch ... ok
+test execution::dispatch::tests::tool_result_pending_or_terminal_dispatch_fences_new_ids_but_rejection_does_not ... ok
+test execution::dispatch::retention_restart::tests::retention_restart_refuses_browser_origin_and_work_without_writes ... ok
+test execution::dispatch::retention_restart::tests::retention_restart_requires_existing_epoch_and_preserves_browser_boundary ... ok
+test execution::gateway_origin_tests::gateway_origin_empty_segment_disabled_and_historical_schema_controls ... ok
+test execution::gateway_origin_tests::gateway_origin_attempt_trace_adoption_and_recovery ... ok
+test execution::gateway_origin_tests::gateway_origin_code_manifest_tree_target_mismatch_before_initial_frame ... ok
+test execution::gateway_origin_tests::gateway_origin_first_attempt_seal_and_segment_refuse_before_wal_effect ... ok
+test execution::gateway_origin_tests::gateway_origin_install_gate_cannot_leave_unmanaged_policy_frame ... ok
+test execution::gateway_origin_tests::gateway_origin_new_code_refuses_without_wal_effect_and_retains_failed_receipt ... ok
+test execution::gateway_origin_tests::gateway_origin_legacy_and_staged_refusal_before_upgrade ... ok
+test execution::gateway_origin_tests::gateway_origin_surface02_is_explicit_and_profile_bound ... ok
+test execution::gateway_origin_tests::gateway_origin_step_reopen_and_durable_no_downgrade ... ok
+test execution::gateway_origin_tests::gateway_origin_same_trace_seal_and_real_predecessor_reopen_controls ... ok
+test execution::hash_upgrade_tests::hash_upgrade_database_keeps_exact_historical_record_bytes ... ok
+test execution::hash_upgrade_tests::hash_upgrade_defers_unknown_attempt_then_reconciles_without_guest_reentry ... ok
+test execution::hash_upgrade_tests::disk_store_upgrades_cbor_named_trees ... ok
+test execution::hash_upgrade_tests::hash_upgrade_public_paths_reject_historical_versions ... ok
+test execution::hash_upgrade_tests::hash_upgrade_empty_predecessor_has_internal_cut_without_abi_boundary ... ok
+test execution::hash_upgrade_tests::hash_upgrade_preserves_staged_mutations_queue_and_retained_blobs ... ok
+test execution::hash_upgrade_tests::hash_upgrade_rejects_changed_root_and_unmappable_final_tree_without_append ... ok
+test execution::hash_upgrade_tests::hash_upgrade_requires_explicit_cut_discriminator_on_every_reopen ... ok
+test execution::hash_upgrade_tests::integration_restore_maps_legacy_root_and_restores_cow_records ... ok
+test execution::hash_upgrade_tests::policy_provenance_survives_resolved_hash_upgrade_and_reopen ... ok
+test execution::hash_upgrade_tests::policy_provenance_survives_hash_upgrade_with_pending_attempt_and_reopen ... ok
+test execution::hash_upgrade_tests::surface02_historical_database_record_keeps_exact_bytes ... ok
+test execution::hash_upgrade_tests::surface02_historical_unresolved_attempt_reconciles_through_resumed_boundary ... ok
+test execution::hash_upgrade_tests::surface02_historical_wal_resumes_with_exact_bytes_and_public_negatives ... ok
+test execution::hash_upgrade_tests::policy_provenance_survives_historical_code_revision_then_hash_upgrade_and_reopen ... ok
+test execution::heard_deadline_tests::expire_reads_does_not_disconnect_before_native_completion ... ok
+test execution::heard_deadline_tests::expired_read_completes_negatively_to_supervisor ... ok
+test execution::heard_deadline_tests::publication_sample_does_not_invalidate_same_entry_transport_pump ... ok
+test execution::heard_deadline_tests::expired_heard_completion_is_fenced_by_revoke_kill_and_disconnect ... ok
+test execution::heard_deadline_tests::queued_read_reply_control_without_delay ... ok
+test execution::heard_deadline_tests::queued_replies_behind_slow_store_remain_fifo_and_do_not_extend_issued_deadlines ... ok
+test execution::heard_deadline_tests::negative_heard_reply_is_fail_closed_not_a_successful_empty_observation ... ok
+test execution::heard_deadline_tests::reply_at_or_after_published_deadline_completes_negatively_and_keeps_reasoning_fenced ... ok
+test execution::heard_deadline_tests::slow_durable_store_gives_heard_read_one_second_from_publication ... ok
+test execution::heard_deadline_tests::timely_event_receipt_not_previous_message_anchors_inactivity_during_commit ... ok
+test execution::heard_deadline_tests::slow_store_does_not_renew_expired_grants_or_inactivity ... ok
+test execution::log_stream_forgery_tests::empty_log_file_creation_commits_reopens_and_later_appends_from_zero ... ok
+test execution::log_stream_forgery_tests::legacy_prefix_is_lenient_only_before_activation_and_never_backfilled ... ok
+test execution::log_stream_forgery_tests::modern_frames_without_the_delta_or_marker_are_refused_even_with_no_entries ... ok
+test execution::log_stream_forgery_tests::same_length_forged_log_bytes_are_refused_live_and_on_reopen ... ok
+test execution::log_stream_tests::unexplained_logs_growth_is_refused_before_any_wal_write ... ok
+test execution::log_stream_tests::capacity_refusal_is_a_recorded_abort_before_commit_and_never_drops_history ... ok
+test execution::managed::code_update::tests::fence_tests::installed_code_empty_stage_preserves_source_reservations_across_reopen ... ok
+test execution::managed::code_update::tests::fence_tests::installed_code_pending_fences_next_step_across_reopen ... ok
+test execution::managed::code_update::tests::installed_code_cut_refuses_private_overlay_stale_generation_and_expired_gate ... ok
+test execution::managed::code_update::tests::installed_code_multiple_stopped_cuts_keep_empty_segments_and_root_pin ... ok
+test execution::managed::code_update::tests::installed_push_preserves_private_data ... ok
+test execution::managed::code_update::tests::fence_tests::installed_code_receipt_pressure_is_no_effect_and_preserves_stop_slot ... ok
+test execution::managed::code_update::tests::signed_patch_cas_private_data_and_wal_recovery ... ok
+test execution::managed::policy_state::tests::policy_admission_is_closed_and_retains_absent_ticket ... ok
+test execution::managed::policy_state::tests::policy_counter_exhaustion_refuses_before_entry ... ok
+test execution::managed::policy_state::tests::policy_counters_reserve_before_entry_and_keep_unknown_uncertain ... ok
+test execution::managed::code_update::tests::signed_patch_refuses_detached_candidate_and_tampering_on_reconstruction ... ok
+test execution::managed::policy_state::tests::policy_missing_legacy_provenance_is_not_backfilled ... ok
+test execution::managed::policy_state::tests::policy_install_attestation_health_sequence_and_reopen_are_atomic ... ok
+test execution::managed::policy_state::tests::policy_signed_patch_preserves_original_provenance_on_reopen ... ok
+test execution::managed::restart_tests::restart_code_validation_compares_recovered_bytes_to_verified_archive ... ok
+test execution::managed::policy_state::tests::policy_wal_coordinator_keeps_unknown_and_reconciles_once ... ok
+test execution::managed::restart_tests::restart_context_missing_or_not_bound_to_original_receipt_is_refused ... ok
+test execution::managed::restart_tests::restart_context_and_fault_commit_with_receipts_and_survive_reopen ... ok
+test execution::managed::restart_tests::restart_unresolved_attempt_and_pending_stop_prevent_resume ... ok
+test execution::managed::restart_tests::restart_missing_context_faults_until_fresh_authorized_start ... ok
+test execution::managed::tests::failed_stop_is_fenced_recorded_and_replayed_as_the_original_receipt ... ok
+test execution::managed::tests::start_is_refused_once_only_the_reserved_stop_slot_is_left ... ok
+test execution::playback::tests::barge_pair_matches_exact_cutoff_and_replay_never_rolls_back_progress ... ok
+test execution::playback::tests::duplicate_duck_stop_and_restart_fences ... ok
+test execution::playback::tests::read_snapshot_highwater_survives_progress_and_restart ... ok
+test execution::playback::tests::recovery_rejects_orphan_stream_and_malformed_barge ... ok
+test execution::playback::tests::stream_chunk_and_provider_bindings_cannot_be_reassigned ... ok
+test execution::private_binding_downgrade_refuses_nonempty_durable_field ... ok
+test execution::managed::tests::last_operation_ledger_slot_is_reserved_for_a_recorded_stop ... ok
+test execution::private_store_tests::people_messaging::people_messaging_catalog_pins_closed_schemas_and_composes ... ok
+test execution::heard_deadline_tests::unconsumed_heard_expiries_backpressure_without_silent_drop ... ok
+test execution::private_store_tests::people_messaging::people_messaging_unknown_reserved_kinds_cannot_fall_back_public ... ok
+test execution::private_store_tests::media::media_private_hub_inbox_cannot_supply_surface_provenance ... ok
+test execution::private_store_tests::people_messaging::people_messaging_pinned_receiver_requires_provision_and_retains_wal_provenance ... ok
+test execution::private_store_tests::private_store_ingress_never_uses_generic_enqueue ... ok
+test execution::private_store_tests::private_store_feature_off_refuses_instead_of_public_fallback ... ok
+test execution::receiver::tests::cancellation_original_request_id_is_durable_and_cannot_cancel_a_different_intent ... ok
+test execution::receiver::tests::ended_ticket_cleanup_cancels_queued_ticketed_inbox_without_materializing ... ok
+test execution::receiver::tests::ended_ticket_cleanup_cancels_queued_ticketed_writes_without_applying ... ok
+test execution::receiver::tests::inbox_id_from_another_append_path_cannot_hide_different_content ... ok
+test execution::receiver::tests::inbox_backpressure_commits_no_partial_append_or_wake ... ok
+test execution::receiver::tests::incoming::browser::incoming_action_browser_fence_rechecked_at_prepare_and_publication ... ok
+test execution::receiver::tests::inbox_queue_receipt_and_wake_commit_together_and_dedup_across_restart ... ok
+test execution::receiver::tests::incoming::incoming_action_empty_extension_preserves_original_receiver_shape ... ok
+test execution::receiver::tests::incoming::incoming_action_lifetime_bound_is_pre_admission ... ok
+test execution::receiver::tests::incoming::incoming_action_recovery_enforces_pending_count_and_bytes ... ok
+test execution::receiver::tests::legacy::actual_predecessor_applied_write_wal_reopens_and_commits_canonical_boundary ... ok
+test execution::receiver::tests::incoming::collisions::incoming_action_guest_collision_is_a_durable_rejection_not_unknown_attempt ... ok
+test execution::private_store_tests::refusal::private_store_unleased_legacy_events_are_never_deliverable ... ok
+test execution::receiver::tests::manage_hash_uses_current_abi_tree_and_refuses_frozen_cbor_identity ... ok
+test execution::receiver::tests::legacy::predecessor_unknown_step_retains_original_attempt_and_audit_hashes ... ok
+test execution::receiver::tests::manage_pending_boundary_and_operation_collision_keep_durable_custody ... ok
+test execution::receiver::tests::manage_write_cas_is_rechecked_at_application_and_failure_is_atomic ... ok
+test execution::receiver::tests::manage_write_queued_then_committed_snapshot_survives_reopen ... ok
+test execution::receiver::tests::receipt_ownership_cancel_and_revocation_do_not_change_files ... ok
+test execution::receiver::tests::legacy::predecessor_receiver_ledgers_reopen_without_rebinding_or_guest_reentry ... ok
+test execution::receiver::tests::paging::committed_record_pages_reuse_exact_bytes_but_not_snapshot_metadata_after_restart ... ok
+test execution::receiver::tests::receiver_inbox_preserves_selected_profile_across_stage_and_reopen ... ok
+test execution::receiver::tests::receiver_append_preserves_selected_app_inbox_history ... ok
+test execution::receiver::tests::recovery::staged_inbox_seal_queues_only_new_suffix_and_retains_order_fences ... ok
+test execution::receiver::tests::recovery::unread_inbox_export_preserves_wake_custody_across_reopen ... ok
+test execution::receiver::tests::recovery::manage_step_audit_keeps_tree_identity_on_completion_and_recovery ... ok
+test execution::receiver::tests::recovery::prepared_step_revocation_and_cancel_retire_source_reservations_atomically ... ok
+test execution::receiver::tests::recovery::unresolved_step_cannot_cancel_and_reconciliation_finishes_original_receipt ... ok
+test execution::recovery::live_replay_differential_tests::live_and_full_both_refuse_tampered_observations ... ok
+test execution::recovery::live_replay_differential_tests::live_matches_full_with_events_queued_after_the_fence ... ok
+test execution::recovery::live_replay_differential_tests::live_matches_full_with_highwaters_beyond_journal_prefix ... ok
+test execution::speech_temporal::tests::capture_position_regression_is_not_an_end ... ok
+test execution::speech_temporal::tests::identity_bounds_do_not_evict_tombstones ... ok
+test execution::speech_temporal::tests::provider_calls_are_deduplicated_not_reexecuted_or_revised ... ok
+test execution::speech_temporal::tests::revisions_and_end_fence_stale_text_without_reopening ... ok
+test execution::wal_admission_tests::wal_admission_completed_inspection_is_read_only_and_existing_only ... ok
+test execution::wal_admission_tests::wal_admission_empty_torn_first_corrupt_and_unknown_frame_unchanged ... ok
+test execution::recovery::live_replay_differential_tests::live_matches_full_for_prefix_and_final_step_kinds ... ok
+test execution::wal_admission_tests::wal_admission_migration_first_frame_retains_original_setup_recovery ... ok
+test execution::wal_admission_tests::wal_admission_matching_established_header_and_body_tails_recover ... ok
+test execution::wal_admission_tests::wal_admission_pending_original_flock_survives_owned_service_handoff ... ok
+test execution::wal_admission_tests::wal_admission_reserved_unpinned_compatibility_cannot_bootstrap_expected_pins ... ok
+test execution::wal_admission_tests::wal_admission_unpinned_first_frame_cannot_be_rebound_by_later_frame ... ok
+test execution::receiver::tests::retention::secret_store_values_absent_from_retained_artifacts ... ok
+test execution::wal_admission_tests::wal_admission_unbound_foreign_and_mismatched_pins_never_repair ... ok
+test execution::work_origin::tests::peer_tests::calibration_tests::admission_tests::work_admission_overlapping_distinct_request_cannot_replace_queued_owner ... ok
+test execution::work_origin::tests::peer_tests::calibration_tests::admission_tests::work_admission_atomic_successors_do_not_renew_expired_original_and_restart_refuses ... ok
+test execution::work_origin::tests::peer_tests::calibration_tests::admission_tests::work_admission_precommit_current_peer_mapping_expiry_and_authority_faults_are_atomic ... ok
+test execution::work_origin::tests::peer_tests::calibration_tests::admission_tests::work_admission_refuses_previously_staged_inbox_without_wal_or_projection_change ... ok
+test execution::work_origin::tests::peer_tests::calibration_tests::admission_tests::work_admission_refuses_uncalibrated_surface_and_inbox_duplicates_by_request ... ok
+test execution::work_origin::tests::peer_tests::calibration_tests::admission_tests::work_admission_original_surface_connection_kill_disconnect_drop_and_purge_fence ... ok
+test execution::work_origin::tests::peer_tests::calibration_tests::work_calibration_both_signs_preserve_tuple_mapping_and_expiry ... ok
+test execution::work_origin::tests::work_origin_binding_refresh_refuses_later_duplicate_request ... ok
+test execution::work_origin::tests::peer_tests::work_origin_request_bound_encrypted_exchange_refuses_unemitted_expired_and_retired_source ... ok
+test execution::work_origin::tests::work_origin_exact_committed_action_and_expiry_without_mutating_history ... ok
+test execution::work_origin::tests::work_origin_fresh_binding_cannot_resurrect_observed_expiry ... ok
+test execution::work_origin::tests::peer_tests::calibration_tests::work_calibration_refuses_late_exchange_rollback_overflow_and_reopened_receiver ... ok
+test execution::work_origin::tests::work_origin_expired_ledger_capacity_is_reclaimed_without_backfill ... ok
+test execution::work_origin::tests::work_origin_full_ledger_does_not_strand_an_entered_authentic_outcome ... ok
+test execution::work_origin::tests::work_origin_missing_legacy_unbounded_and_rollback_refuse ... ok
+test execution::work_origin::tests::work_origin_reopen_preserves_record_but_never_rebinds_original_instance ... ok
+test execution::work_retirement::tests::entry_tests::original_work_barrier_checks_combined_staged_inputs_once_and_unrelated_work_runs ... ok
+test execution::work_origin::tests::work_origin_unknown_attempt_reconciliation_keeps_original_emitter_not_recovery_instance ... ok
+test execution::work_origin::tests::work_origin_surface_binding_resolves_original_outer_deadline_and_refuses_changed_tuple ... ok
+test execution::work_retirement::tests::entry_tests::original_work_barrier_skips_retired_publications_without_blocking_unrelated_dispatch ... ok
+test execution::work_retirement::tests::original_work_barrier_fences_queued_and_boundary_inbox_inputs ... ok
+test execution::work_retirement::tests::original_work_barrier_is_durable_exact_idempotent_and_keeps_original_state ... ok
+test ffi::timing::tests::output_kind_matches_real_encoded_frames_without_private_payloads ... ok
+test ffi::timing::tests::timing_ring_is_bounded_and_retains_first_failure ... ok
+test execution::work_retirement::tests::entry_tests::original_work_barrier_refuses_queued_or_prospective_inbox_before_engine_entry ... ok
+test filesystem::tests::snapshot_hash_cache_preserves_wire_equality_and_invalidates_mutations ... ok
+test filesystem::tests::strict_hex_matches_reference_and_rejects_every_non_lowercase_byte ... ok
+test filesystem::tests::work_clock_runtime_snapshot_reserves_exact_path_and_aliases ... ok
+test guest_read::tests::guest_read_authority_free_step_requires_sanitized_inbox_wake ... ok
+test guest_read::tests::guest_read_generated_routing_preserves_pinned_semantics ... ok
+test heard::tests::heard_truncation_hello_world_1200_of_3000 ... ok
+test heard::tests::owner_reads_append_exact_prefix_and_freeze_entire_stopped_item ... ok
+test journal::phase_tests::phase_wal_success_and_real_write_failure_preserve_order_and_state ... ok
+test filesystem::tests::chunked_hex_validation_matches_scalar_at_every_boundary_and_byte ... ok
+test execution::work_retirement::tests::original_work_barrier_refuses_foreign_binding_and_nonempty_runtime_without_writes ... ok
+test journal::state_delta::tests::delta_depth_includes_wal_envelope_and_falls_back_to_full_state ... ok
+test journal::state_delta::tests::delta_roundtrip_literal_keys_deletion_null_arrays_and_type_changes ... ok
+test journal::state_delta::tests::delta_database_exact_bytes_artifact_receipt_and_logs_survive_reopen ... ok
+test journal::state_delta::tests::delta_wal_accepts_legacy_prefix_and_full_fallback_after_delta ... ok
+test journal::state_delta::tests::delta_materialized_state_budget_is_not_bypassed_by_a_small_edit ... ok
+test journal::state_delta::tests::delta_wal_rejects_forged_chain_missing_basis_and_malformed_delta_without_repair ... ok
+test journal::tests::dropping_the_store_releases_the_lock_while_a_shared_descriptor_lives ... ok
+test log_stream::tests::canonical_sorted_unicode_split_entries_round_trip ... ok
+test mcp_connector::tests::app_native::app_native_connector_rejects_bad_custody_and_wrong_signer ... ok
+test journal::state_delta::tests::delta_wal_first_intent_shape_stays_below_eo1_headroom_and_recovers ... ok
+test mcp_connector::tests::app_native::app_native_exclusive_attachment_preserves_incumbent_generation ... ok
+test mcp_connector::tests::app_native::app_native_outbound_refuses_binding_or_operation_mismatch_before_service ... ok
+test mcp_connector::tests::app_native::app_native_outbound_refuses_managed_coordinator ... ok
+test mcp_connector::tests::app_native::app_native_outbound_rejects_peer_grant_of_unselected_operation ... ok
+test mcp_connector::tests::app_native::app_native_outbound_requires_provisioned_service_catalog ... ok
+test mcp_connector::tests::app_native::app_native_outbound_revoke_cancel_and_join_prevents_later_frames ... ok
+test mcp_connector::tests::app_native::app_native_queued_effects_recheck_original_grant_and_preserve_retry_bytes ... ok
+test mcp_connector::tests::app_native::app_native_expiry_during_validation_prevents_token ... ok
+test mcp_connector::tests::app_native::app_native_revocation_during_validation_prevents_token ... ok
+test mcp_connector::tests::app_native::app_native_run_cannot_renew_cutoff_or_reply_to_buffered_hello ... ok
+test mcp_connector::tests::app_native::app_native_receipts_recheck_after_waiting_for_service ... ok
+test mcp_connector::tests::app_native::app_native_selected_read_uses_durable_service_with_managed_gate_closed ... ok
+test device::manage_tail_tests::production_tail_wait_credit_cursor_chunks_paths_and_revocation ... ok
+test mcp_connector::tests::closed_and_revoked_gate_never_publish ... ok
+test mcp_connector::tests::invalid_policy_timeout_and_path_fail_before_validator ... ok
+test mcp_connector::tests::native_rejection_precedes_bearer ... ok
+test mcp_connector::tests::public_connector_rejects_foreign_custody_before_connecting ... ok
+test mcp_connector::tests::public_custody_installer_fails_closed_off_macos ... ok
+test mcp_connector::tests::revoke_during_validation_never_publishes ... ok
+test mcp_connector::tests::successful_validation_then_exact_token_and_blocking_stream ... ok
+test mcp_connector::tests::symlinks_and_wrong_owner_are_refused ... ok
+test mcp_connector::tests::validation_overrun_never_publishes ... ok
+test native_mcp::tests::app_native_authority_checks_expiry_after_publication_wait ... ok
+test native_mcp::tests::app_native_authority_has_private_bounded_deadline ... ok
+test native_mcp::tests::app_native_authority_nonreading_peer_cannot_hold_publication ... ok
+test native_mcp::tests::app_native_authority_revoke_refuses_blocked_publication ... ok
+test mcp_connector::tests::app_native::app_native_setup_cannot_renew_cutoff ... ok
+test output_lease::tests::browser_channel_expiry_is_rechecked_after_publication_guard_wait ... ok
+test output_lease::tests::concurrent_publishers_never_expose_after_revoke_returns ... ok
+test output_lease::tests::gate_boots_closed_and_refuses_publication ... ok
+test output_lease::tests::nonreading_peer_cannot_hold_revoke_or_expose_after_return ... ok
+test output_lease::tests::outbound_deadline_is_rechecked_after_publication_lock_wait ... ok
+test output_lease::tests::publication_preserves_an_already_nonblocking_stream ... ok
+test output_lease::tests::revoke_is_sticky_and_blocks_later_publication ... ok
+test mcp_connector::tests::app_native::app_native_running_session_expiry_refuses_health_after_service_wait ... ok
+test phase_evidence::tests::phase_failure_output_is_bounded_and_preserves_original_error ... ok
+test phase_evidence::tests::phase_ring_retains_latest_64_in_order ... ok
+test phase_evidence::tests::phase_ring_services_are_isolated_and_contention_is_reported ... ok
+test policy_local::reply_tests::patch_reply_closed_schema_preserves_legacy_and_rejects_malformed_admissions ... ok
+test policy_local::reply_tests::patch_reply_semantics_check_install_and_code_custody_without_relabeling ... ok
+test policy_local::reply_tests::production_failure_replies_match_the_schema ... ok
+test policy_local::reply_tests::raw_reply_lines_follow_the_frame_rules ... ok
+test policy_local::reply_tests::schema_is_closed_everywhere ... ok
+test policy_local::reply_tests::shared_reply_vectors_hold_for_schema_and_semantics ... ok
+test policy_local::tests::binding_mismatch_is_refused_before_effect_or_disclosure ... ok
+test policy_local::tests::profile_validation_rejects_ambiguity ... ok
+test policy_local::tests::repeated_nonce_on_one_connection_is_rejected ... ok
+test policy_local::tests::shared_frame_vectors ... ok
+test policy_local::tests::shared_reserved_endpoint_vectors ... ok
+test policy_local::tests::socket::connection_workers_clear_inherited_nonblocking ... ok
+test policy_local::tests::socket::listener_pair_binds_both_or_neither ... FAILED
+test output_lease::tests::revoke_waits_for_started_write_and_nothing_follows ... ok
+test policy_local::tests::socket::real_socket_authenticates_peer_uid_and_closes_frames ... FAILED
+test policy_local::tests::socket::real_socket_refuses_unconfigured_peer_uid_without_reply ... FAILED
+test policy_local::tests::socket::reserved_lane_admits_revoke_while_ordinary_pool_is_saturated ... FAILED
+test policy_local::tests::socket::reserved_lane_is_revoke_only_bounded_and_reclaims_slots ... FAILED
+test policy_local::tests::socket::stale_socket_is_replaced_but_live_listener_is_not ... FAILED
+test profile_codec::historical::tests::original_build_record_is_closed_canonical_and_version_disjoint ... ok
+test profile_codec::historical::tests::retained_abi_database_rules_differ_only_at_explicit_versions ... ok
+test profile_codec::historical::tests::retained_requests_require_private_scope_and_keep_original_bytes ... ok
+test profile_codec::historical::tests::retained_schema_digest_and_no_wire_roots ... ok
+test profile_codec::tests::selected_codec_preserves_integer_boundaries_and_closed_validation ... ok
+test profile_codec::tests::selected_family_and_original_build_reader_are_disjoint ... ok
+test retired_method::tests::archive_method_identity_is_closed_and_never_projects_current_methods ... ok
+test router_service::composition_tests::installed_work_rejects_unjoined_producer_output_lease ... ok
+test socket::browser_work::tests::browser_channel_expired_lease_refuses_even_buffered_health ... ok
+test socket::browser_work::tests::browser_channel_fragmented_actual_hello_and_receiver_identity ... ok
+test socket::browser_work::tests::browser_channel_original_writer_refuses_payload_swap_and_second_poll ... ok
+test socket::browser_work::tests::browser_channel_partial_cursor_no_control_interleave_and_gate_revoke ... ok
+test socket::d1_tests::d1_complete_invalid_cbor_consumed_without_receive_refresh ... ok
+test policy_local::tests::socket::owned_retirement_drains_both_lanes_before_releasing_ops ... ok
+test socket::d1_tests::d1_full_valid_frame_fixed_below_refreshes_only_after_body_and_send ... ok
+test socket::d1_tests::d1_full_valid_frame_fixed_exact_expires_before_header_consumption ... ok
+test socket::d1_tests::d1_empty_and_partial_eof_do_not_refresh_receive_authority ... ok
+test socket::d1_tests::d1_jump_inside_body_pump_consumes_body_but_presend_rejects ... ok
+test socket::d1_tests::d1_jump_inside_header_pump_consumes_header_but_body_tick_rejects ... ok
+test socket::outbound_tests::outbound_cancel_interrupts_partial_frame_and_disconnects ... ok
+test socket::outbound_tests::outbound_closed_or_revoked_gate_exposes_no_hello_bytes ... ok
+test socket::outbound_tests::outbound_deadline_does_not_wait_for_stderr_lock ... ok
+test socket::outbound_tests::outbound_delayed_pump_with_queued_hello_cannot_publish_after_expiry ... ok
+test socket::outbound_tests::outbound_continuous_valid_health_cannot_extend_total_lifetime ... ok
+test socket::outbound_tests::outbound_drop_before_run_closes_socket_without_creating_session ... ok
+test socket::outbound_tests::outbound_dropping_stop_cancels_idle_session ... ok
+test socket::outbound_tests::outbound_expired_flush_retains_queued_response_without_publication ... ok
+test socket::outbound_tests::outbound_expired_grant_does_not_publish_supervisor_read ... ok
+test output_lease::incoming_action_tests::incoming_action_local_grant_expiry_fences_a_prepared_publication_wait ... ok
+test socket::outbound_tests::outbound_hello_read_grant_reply_is_durable_then_eof_disconnects ... ok
+test socket::outbound_tests::outbound_lifetime_expires_without_peer_eof_and_disconnects ... ok
+test socket::outbound_tests::outbound_malformed_or_truncated_frame_disconnects ... ok
+test socket::outbound_tests::outbound_expiry_after_slow_service_clock_cannot_publish_hello ... ok
+test socket::outbound_tests::outbound_mcp02_product_pin_accounts_read_and_closed_result ... ok
+test socket::outbound_tests::outbound_pending_read_expiry_does_not_wait_for_stderr ... ok
+test socket::outbound_tests::outbound_revoking_live_gate_prevents_subsequent_read_publication ... ok
+test socket::outbound_tests::outbound_wrong_uid_refuses_before_service_or_protocol_access ... ok
+test socket::outbound_tests::outbound_pending_read_expiry_or_grant_revocation_discards_late_reply ... ok
+test socket::outbound_tests::outbound_zero_lifetime_refuses_and_closes_socket ... ok
+test socket::phase_tests::phase_output_gate_closed_marks_refusal_and_disconnect ... ok
+test socket::phase_tests::phase_output_gate_open_marks_physical_write ... ok
+test socket::phase_tests::phase_output_gate_revoked_marks_refusal_and_disconnect ... ok
+test socket::phase_tests::phase_output_gate_ungated_marks_physical_write ... ok
+test surface::browser_grant_tests::browser_proof_each_independent_grant_and_current_epoch_is_mandatory ... ok
+test trusted_catalog::composition_tests::different_namespace_composite_keeps_historical_pin_ordering ... ok
+test trusted_catalog::composition_tests::same_namespace_rejects_every_global_collision_even_if_identical ... ok
+test trusted_catalog::composition_tests::same_namespace_units_preserve_local_rules_and_canonical_pin ... ok
+test socket::phase_tests::phase_socket_failure_retains_read_and_teardown_order_without_masking ... ok
+test socket::outbound_tests::outbound_fragmented_frame_retains_three_second_whole_frame_deadline ... ok
+test journal::state_delta::tests::delta_wal_torn_tail_and_pending_admission_preserve_original_basis ... ok
+
+failures:
+
+---- policy_local::tests::socket::listener_pair_binds_both_or_neither stdout ----
+
+thread 'policy_local::tests::socket::listener_pair_binds_both_or_neither' (4001580) panicked at crates/coglet-runtime/src/policy_local.rs:1532:70:
+called `Result::unwrap()` on an `Err` value: Error { kind: InvalidInput, message: "path must be shorter than SUN_LEN" }
+
+---- policy_local::tests::socket::real_socket_authenticates_peer_uid_and_closes_frames stdout ----
+
+thread 'policy_local::tests::socket::real_socket_authenticates_peer_uid_and_closes_frames' (4001598) panicked at crates/coglet-runtime/src/policy_local.rs:1192:18:
+called `Result::unwrap()` on an `Err` value: "producer socket path exceeds the Unix socket bound"
+
+---- policy_local::tests::socket::real_socket_refuses_unconfigured_peer_uid_without_reply stdout ----
+
+thread 'policy_local::tests::socket::real_socket_refuses_unconfigured_peer_uid_without_reply' (4001599) panicked at crates/coglet-runtime/src/policy_local.rs:1192:18:
+called `Result::unwrap()` on an `Err` value: "producer socket path exceeds the Unix socket bound"
+
+---- policy_local::tests::socket::reserved_lane_admits_revoke_while_ordinary_pool_is_saturated stdout ----
+
+thread 'policy_local::tests::socket::reserved_lane_admits_revoke_while_ordinary_pool_is_saturated' (4001600) panicked at crates/coglet-runtime/src/policy_local.rs:1192:18:
+called `Result::unwrap()` on an `Err` value: "producer socket path exceeds the Unix socket bound"
+
+---- policy_local::tests::socket::reserved_lane_is_revoke_only_bounded_and_reclaims_slots stdout ----
+
+thread 'policy_local::tests::socket::reserved_lane_is_revoke_only_bounded_and_reclaims_slots' (4001601) panicked at crates/coglet-runtime/src/policy_local.rs:1192:18:
+called `Result::unwrap()` on an `Err` value: "producer socket path exceeds the Unix socket bound"
+
+---- policy_local::tests::socket::stale_socket_is_replaced_but_live_listener_is_not stdout ----
+
+thread 'policy_local::tests::socket::stale_socket_is_replaced_but_live_listener_is_not' (4001602) panicked at crates/coglet-runtime/src/policy_local.rs:1629:78:
+called `Result::unwrap()` on an `Err` value: "producer socket path exceeds the Unix socket bound"
+
+
+failures:
+    policy_local::tests::socket::listener_pair_binds_both_or_neither
+    policy_local::tests::socket::real_socket_authenticates_peer_uid_and_closes_frames
+    policy_local::tests::socket::real_socket_refuses_unconfigured_peer_uid_without_reply
+    policy_local::tests::socket::reserved_lane_admits_revoke_while_ordinary_pool_is_saturated
+    policy_local::tests::socket::reserved_lane_is_revoke_only_bounded_and_reclaims_slots
+    policy_local::tests::socket::stale_socket_is_replaced_but_live_listener_is_not
+
+test result: FAILED. 373 passed; 6 failed; 0 ignored; 0 measured; 0 filtered out; finished in 205.71s
+

@@ -1,0 +1,4 @@
+   Compiling coglet-runtime v0.1.0 (/tmp/hermes-work/244d4142-f40e-4e72-a115-bcdcea890077/work/crates/coglet-runtime)
+    Finished `dev` profile [optimized] target(s) in 7.27s
+     Running `target/debug/examples/step_cost_probe --out /tmp/hermes-work/244d4142-f40e-4e72-a115-bcdcea890077/work/verification/samples.jsonl --warmup 20 --steps 100 --rate-hz 10`
+WAMR custody verified: 120 committed steps, 120 recorded effects, durable reopen and native replay passed; internal phases unavailable

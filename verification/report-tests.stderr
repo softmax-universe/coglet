@@ -1,0 +1,29 @@
+test_json_and_text (test_report.CliTests.test_json_and_text) ... FAIL
+test_missing_input (test_report.CliTests.test_missing_input) ... ok
+test_negative_cli_no_partial_output (test_report.CliTests.test_negative_cli_no_partial_output) ... ok
+test_duplicate_gap_and_out_of_order (test_report.ReportTests.test_duplicate_gap_and_out_of_order) ... ok
+test_expected_steps_and_zero_measured (test_report.ReportTests.test_expected_steps_and_zero_measured) ... ok
+test_hand_checked_nearest_rank_and_warmup_exclusion (test_report.ReportTests.test_hand_checked_nearest_rank_and_warmup_exclusion) ... ok
+test_malformed_nonfinite_duplicate_keys_and_blank_rows (test_report.ReportTests.test_malformed_nonfinite_duplicate_keys_and_blank_rows) ... ok
+test_mixed_provenance (test_report.ReportTests.test_mixed_provenance) ... ok
+test_no_equal_timing_boundary_assumption (test_report.ReportTests.test_no_equal_timing_boundary_assumption) ... ok
+test_numeric_types_and_ranges (test_report.ReportTests.test_numeric_types_and_ranges) ... ok
+test_other_invalid_values (test_report.ReportTests.test_other_invalid_values) ... ok
+test_report_does_not_mutate_objects (test_report.ReportTests.test_report_does_not_mutate_objects) ... ok
+test_required_fields (test_report.ReportTests.test_required_fields) ... ok
+test_small_odd_even_unsorted_and_zero (test_report.ReportTests.test_small_odd_even_unsorted_and_zero) ... ok
+
+======================================================================
+FAIL: test_json_and_text (test_report.CliTests.test_json_and_text)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/tmp/hermes-work/244d4142-f40e-4e72-a115-bcdcea890077/work/tools/step-cost/test_report.py", line 143, in test_json_and_text
+    self.assertEqual(result.returncode, 0, result.stderr)
+    ~~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+AssertionError: 1 != 0 : step-cost: cannot read UTF-8 input
+
+
+----------------------------------------------------------------------
+Ran 14 tests in 0.432s
+
+FAILED (failures=1)
