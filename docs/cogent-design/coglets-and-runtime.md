@@ -59,7 +59,12 @@ history and Git sync can come later as a separate Gitlet
 
 A capability is anything a coglet is allowed to use. Some come
 from adapters and some from the runtime itself. A coglet names the ones it
-wants when it registers, and can use only those.
+wants when it registers, and can use only those. Together with adapter
+`Hello`/`Capabilities`/`Grants` and SHA-256-pinned extension catalogs
+(`spec/catalogs/`), `Manifest` registration acts as a **MIME-style negotiation
+meta-protocol**: endpoints advertise and negotiate versioned media/schema
+profiles (`spec/capabilities/*` are initial well-known profiles, not a closed
+set), and `Interface` coglets can transcode between mismatched profiles.
 
 | Capability | What it gives the coglet | Provided by |
 |---|---|---|

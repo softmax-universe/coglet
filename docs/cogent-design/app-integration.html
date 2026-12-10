@@ -170,7 +170,12 @@ speaker, an app such as Blender or Chrome, a job scheduler. It holds no coglet l
 adapter is built by the app's developer and exposes only what they choose, in
 the way a web API or an MCP server does. It speaks the messages below to one runtime over a private local link. How that
 link is carried (a separate process, or the runtime embedded in the app) is a
-deployment detail and changes none of the messages.</p>
+deployment detail and changes none of the messages. <code>Hello</code> (version
+negotiation), <code>Capabilities</code> (advertised typed operations), and SHA-256-pinned
+extension catalogs (<code>spec/catalogs/</code>) form the <strong>negotiation meta-protocol</strong> —
+like MIME types, they standardize how endpoints specify and agree on IO/schema
+profiles (<code>spec/capabilities/speech.md</code>, <code>screen-overlay.md</code>, etc.) without
+hard-coding a single closed format.</p>
 <h3 id="adapterapi"><code>AdapterApi</code><a class="headerlink" href="#adapterapi" title="Permanent link">#</a></h3>
 <p>What the runtime may ask of an adapter.</p>
 <div class="codehilite idl"><pre><span class="nc">AdapterApi</span>
