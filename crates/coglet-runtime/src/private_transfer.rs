@@ -89,7 +89,9 @@ impl DeviceHandler {
             .map_err(|_| deny())?;
         let service = self.private_service(target)?;
         let mut service = service.lock().map_err(|_| "unavailable")?;
-        let now = (self.inner.clock)().ok_or("unavailable")?;
+        // Surface authority uses the original coordinator's logical microseconds,
+        // not the device Authority's Unix-seconds clock.
+        let now = service.supervised_now()?;
         service.admit_private_ingress(session, context, now)
     }
 

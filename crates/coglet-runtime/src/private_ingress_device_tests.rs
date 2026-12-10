@@ -15,6 +15,17 @@ async fn trusted_local_handler_admits_original_and_revoke_is_inert() {
         .await
         .unwrap();
     let service = host.h().share_service(&target).unwrap();
+    // Establish the receiver's durable microsecond epoch, then negotiate far
+    // beyond the handler fixture's Unix-seconds clock (10). Mixing the clocks
+    // would now deterministically fail the session rollback check.
+    {
+        let mut runtime = service.lock().unwrap();
+        runtime.test_set_clock_sample(Arc::new(|| Ok(("ingress-boot".into(), 1_000_000))));
+        runtime.supervised_now().unwrap();
+        runtime.test_set_clock_sample(Arc::new(|| Ok(("ingress-boot".into(), 9_000_000))));
+    }
+    let negotiated_now = service.lock().unwrap().supervised_now().unwrap();
+    assert!(negotiated_now > 10);
     let mut session = SurfaceSession::with_service(
         SurfaceBinding::new(source(), vec![target.clone()]).unwrap(),
         service.clone(),
@@ -36,7 +47,7 @@ async fn trusted_local_handler_admits_original_and_revoke_is_inert() {
         ),
     ] {
         assert_eq!(
-            session.send(&crate::cbor(&json!({"type":kind,"body":body})).unwrap(), 1),
+            session.send(&crate::cbor(&json!({"type":kind,"body":body})).unwrap(), negotiated_now),
             0,
             "{kind}"
         );
