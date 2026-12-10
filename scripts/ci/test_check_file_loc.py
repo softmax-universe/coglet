@@ -43,6 +43,12 @@ class PolicyTests(unittest.TestCase):
         self.assertFalse(loc.check({"a.rs": 1000}, {}, {}))
         self.assertTrue(loc.check({"a.rs": 1001}, {}, {}))
 
+    def test_extensionless_candidates_require_shebang(self):
+        self.assertTrue(loc.is_source("tools/new/run", b"#!/bin/sh\nexit 0\n"))
+        self.assertTrue(loc.is_source("tools/new/run", b"#!/usr/bin/env python3\n"))
+        self.assertFalse(loc.is_source("NOTICE", b"not source\n"))
+        self.assertFalse(loc.is_source("tools/empty", b""))
+
     def test_existing_ceiling_cannot_grow(self):
         self.assertFalse(loc.check({"a.rs": 1100}, {"a.rs": 1100}, {"a.rs": 1100}))
         self.assertTrue(loc.check({"a.rs": 1101}, {"a.rs": 1100}, {"a.rs": 1100}))
@@ -155,6 +161,17 @@ class GitCliTests(unittest.TestCase):
         # Untracked scratch files do not enter CI; staged new files do.
         self.assertEqual(loc.source_counts(self.root), {})
         self.assertEqual(self.run_check(), 1)
+
+    def test_new_extensionless_entrypoint_obeys_boundary_and_cannot_be_blessed(self):
+        self.baseline({"src/old.rs": 1100})
+        target = self.root / "tools/new/run"
+        target.parent.mkdir(parents=True)
+        target.write_bytes(b"#!/bin/sh\n" + b"# line\n" * 999)
+        target.chmod(0o755)
+        self.assertEqual(self.run_check(), 0)
+        target.write_bytes(target.read_bytes() + b"exit 0\n")
+        self.assertEqual(self.run_check(), 1)
+        self.assertEqual(self.run_check("--write-baseline"), 1)
 
 
 if __name__ == "__main__":

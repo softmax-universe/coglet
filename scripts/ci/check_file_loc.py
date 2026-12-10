@@ -13,7 +13,7 @@ MAX_LOC = 1000
 BASELINE = "ci/file-loc-baseline.json"
 SOURCE_SUFFIXES = frozenset({
     ".rs", ".py", ".swift", ".go", ".js", ".mjs", ".cjs", ".ts", ".tsx",
-    ".jsx", ".c", ".h", ".cc", ".cpp", ".hpp", ".m", ".mm", ".sh",
+    ".jsx", ".c", ".h", ".cc", ".cpp", ".hpp", ".m", ".mm", ".sh", ".command",
     ".bash", ".rb", ".java", ".kt", ".kts", ".cs", ".html", ".css",
     ".scss", ".sql", ".wat",
 })
@@ -37,7 +37,7 @@ GENERATED_FILES = {
 GENERATED_PREFIX = "sdk/surface-swift/Sources/CogletTypes/Generated/"
 
 
-def is_source(path: str) -> bool:
+def is_source(path: str, data: bytes | None = None) -> bool:
     p = PurePosixPath(path)
     if not p.parts or p.parts[0] in EXCLUDED_ROOTS:
         return False
@@ -51,10 +51,10 @@ def is_source(path: str) -> bool:
         ".test.ts", ".test.tsx", ".spec.js", ".spec.ts",
     )) or name == "tests.rs"):
         return False
-    # Extensionless repository entry points are hand-written production tooling.
-    return p.suffix in SOURCE_SUFFIXES or path in {
-        "codegen/run", "conformance/run", "scripts/ci/apple-check", "scripts/ci/cargo-test",
-    }
+    # With no content, extensionless paths are candidates (also for baseline
+    # validation). With content, only shebang scripts are sources, not NOTICEs.
+    return p.suffix.lower() in SOURCE_SUFFIXES or (
+        not p.suffix and (data is None or data.startswith(b"#!")))
 
 
 def line_count(data: bytes) -> int:
@@ -82,7 +82,8 @@ def source_counts(root: Path, revision: str | None = None) -> dict[str, int]:
             if not target.exists():  # locally deleted tracked file
                 continue
             data = target.read_bytes()
-        counts[path] = line_count(data)
+        if is_source(path, data):
+            counts[path] = line_count(data)
     return counts
 
 

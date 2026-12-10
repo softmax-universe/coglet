@@ -12,9 +12,9 @@ skips. The checker needs only Python's standard library and Git.
 
 `scripts/ci/check_file_loc.py` lists the supported source extensions (Rust, Python,
 Swift, Go, JavaScript/TypeScript, C/C++/Objective-C, shell, Ruby, Java/Kotlin, C#,
-HTML/CSS, SQL, and WAT) and the repository's extensionless tooling entry points.
-New directories are covered automatically; new source languages or extensionless
-entry points must be added to that list. The check includes tooling, generators,
+HTML/CSS, SQL, and WAT), plus any extensionless file starting with a shebang.
+New directories and extensionless script entry points are covered automatically;
+new source languages must be added to the extension list. The check includes tooling, generators,
 SDKs, mocks, and examples, not just application directories. Blank lines, comments,
 and inline tests count; an unterminated final line counts as one line. CRLF and LF
 produce the same counts. Source symlinks fail rather than following outside files.
