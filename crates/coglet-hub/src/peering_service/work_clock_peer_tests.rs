@@ -78,8 +78,20 @@ async fn outbound_work_preclaim_refusal_closes_original_lifetime() {
     let f = Fixture::new();
     let local = endpoint(f.local_key.clone()).await;
     let remote = endpoint(f.peer_key.clone()).await;
+    // Startup deliberately refuses a Store containing attempted Work. This
+    // pre-claim test needs only a pinned peer, not Fixture's attempted request.
+    let dir = tempfile::tempdir().unwrap();
+    let mut store = Store::open(dir.path().join("preclaim.db")).unwrap();
+    store
+        .peering_pin_link(&PeerLinkPin {
+            household: f.link.household.clone(),
+            local_router: f.link.local_router.clone(),
+            remote_router: f.link.remote_router.clone(),
+            attending: f.link.local_router.clone(),
+        })
+        .unwrap();
     let mut service = Service::from_store(
-        Arc::new(Mutex::new(f.store)),
+        Arc::new(Mutex::new(store)),
         f.local,
         serde_json::from_value(json!({
             "links": [{"household": f.link.household, "local_router": f.link.local_router,
