@@ -1,5 +1,10 @@
 import importlib.util
 import json
+import os
+import signal
+import subprocess
+import sys
+import time
 from pathlib import Path
 import tempfile
 import unittest
@@ -36,7 +41,7 @@ class DailyLoopProofTests(unittest.TestCase):
 
     def test_runtime_refuses_production_missing_history_and_symlinks(self):
         with tempfile.TemporaryDirectory() as directory:
-            home = Path(directory)
+            home = Path(directory).resolve()
             fixture = home / "Library/Caches/hermes-coglet-fixtures/one/runtime"
             fixture.mkdir(parents=True, mode=0o700)
             with patch.object(proof.Path, "home", return_value=home):
@@ -55,13 +60,55 @@ class DailyLoopProofTests(unittest.TestCase):
 
     def test_artifact_digest_mismatch_fails_before_launch(self):
         with tempfile.TemporaryDirectory() as directory:
-            app = Path(directory) / "App.app"
+            app = Path(directory).resolve() / "App.app"
             helpers = app / "Contents/Helpers"; helpers.mkdir(parents=True)
             (helpers / "cogletd").write_bytes(b"test")
             with patch.object(proof.subprocess, "run") as run:
                 with self.assertRaises(ValueError):
                     proof.verified_helpers(app, {"cogletd": "0" * 64, "coglet-hub": "0" * 64}, "Z7589R323Y")
                 self.assertEqual(run.call_count, 1)
+
+    def test_cancellation_reaps_real_owner_and_separately_grouped_child(self):
+        # A real cooperative owner models the native custody fence: its child is
+        # outside the owner's group and must be explicitly reaped on SIGTERM.
+        owner_code = '''
+import os, signal, subprocess, sys, time
+child = subprocess.Popen([sys.executable, "-c", "import time; time.sleep(60)"], start_new_session=True)
+def stop(number, frame):
+    child.kill(); child.wait(); sys.exit(128 + number)
+signal.signal(signal.SIGTERM, stop)
+print(child.pid, flush=True)
+while True: time.sleep(1)
+'''
+        for interruption in (KeyboardInterrupt, InterruptedError, subprocess.TimeoutExpired):
+            with self.subTest(interruption=interruption):
+                real_popen = subprocess.Popen
+                processes = []
+                children = []
+                def launch(*args, **kwargs):
+                    process = real_popen(*args, **kwargs)
+                    processes.append(process)
+                    communicate = process.communicate
+                    def first(*unused_args, **unused_kwargs):
+                        children.append(int(process.stdout.readline()))
+                        process.communicate = communicate
+                        if interruption is subprocess.TimeoutExpired:
+                            raise interruption("probe", 240)
+                        raise interruption()
+                    process.communicate = first
+                    return process
+                try:
+                    with patch.object(proof.subprocess, "Popen", side_effect=launch):
+                        with self.assertRaises(interruption):
+                            proof.run_bounded([sys.executable, "-c", owner_code], os.environ.copy())
+                    self.assertIsNotNone(processes[0].poll())
+                    with self.assertRaises(ProcessLookupError): os.kill(children[0], 0)
+                finally:
+                    for process in processes:
+                        if process.poll() is None: process.kill(); process.wait()
+                    for pid in children:
+                        try: os.kill(pid, signal.SIGKILL)
+                        except ProcessLookupError: pass
 
     def test_silent_proof_does_not_claim_physical_acceptance(self):
         self.assertIn("authorized_realtime_speech_session", proof.UNESTABLISHED)

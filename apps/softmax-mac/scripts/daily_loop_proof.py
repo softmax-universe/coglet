@@ -77,25 +77,34 @@ def verified_helpers(app, expected, team):
 
 
 def run_bounded(command, env):
-    # Own a fresh process group so a timeout cannot leave supervised helpers live.
-    with subprocess.Popen(command, env=env, stdout=subprocess.PIPE, stderr=subprocess.PIPE,
-                          text=True, start_new_session=True) as process:
-        try:
-            stdout, _ = process.communicate(timeout=240)
-            return stdout, process.returncode
-        except subprocess.TimeoutExpired:
-            for sig in (signal.SIGTERM, signal.SIGKILL):
+    # SIGTERM reaches the Swift owner, which fences/reaps its separately grouped
+    # native helpers. SIGKILL is only the bounded fallback, never a success proof.
+    def interrupted(number, frame):
+        raise InterruptedError("proof runner terminated")
+
+    previous = signal.signal(signal.SIGTERM, interrupted)
+    try:
+        with subprocess.Popen(command, env=env, stdout=subprocess.PIPE, stderr=subprocess.PIPE,
+                              text=True, start_new_session=True) as process:
+            try:
+                stdout, _ = process.communicate(timeout=240)
+                return stdout, process.returncode
+            except BaseException:
+                # Repeated operator cancellation must not interrupt custody cleanup.
+                old_int = signal.signal(signal.SIGINT, signal.SIG_IGN)
+                signal.signal(signal.SIGTERM, signal.SIG_IGN)
                 try:
-                    os.killpg(process.pid, sig)
-                except ProcessLookupError:
-                    pass
-                if sig == signal.SIGTERM:
                     try:
-                        process.communicate(timeout=3)
+                        process.send_signal(signal.SIGTERM)
+                        process.communicate(timeout=5)
                     except subprocess.TimeoutExpired:
-                        pass
-            process.communicate()
-            raise
+                        os.killpg(process.pid, signal.SIGKILL)
+                        process.communicate()
+                finally:
+                    signal.signal(signal.SIGINT, old_int)
+                raise
+    finally:
+        signal.signal(signal.SIGTERM, previous)
 
 
 def main():

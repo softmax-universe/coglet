@@ -21,6 +21,10 @@ A successful run proves only the silent tool loop, not the parent live daily loo
 - A write result timeout is uncertain. Preserve the evidence and runtime; do not
   retry that assignment or re-run the same attempt. The runner reserves a new
   evidence file exclusively before launch and records an unknown outcome first.
+- SIGINT/SIGTERM and timeout request the Swift owner's irreversible RuntimeHost
+  termination fence and synchronous custody reaper (helpers use separate process
+  groups). Python bounds cooperative cleanup to five seconds before its SIGKILL
+  fallback; forced fallback remains an unknown outcome, not proof of native cleanup.
 - No TCC changes, audio output, real input capture, provider result fabrication,
   helper replacement, remote configuration edits or release tags.
 

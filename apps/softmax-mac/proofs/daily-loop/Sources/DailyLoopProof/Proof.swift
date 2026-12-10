@@ -49,6 +49,22 @@ func receipt(_ phase: String, _ passed: Bool) {
             receipt("preflight", false); exit(2)
         }
         let host = RuntimeHost(directory: URL(fileURLWithPath: args[1], isDirectory: true))
+        // Runtime helpers own separate process groups. Use RuntimeHost's native
+        // custody fence/reaper rather than assuming killpg reaches descendants.
+        let signals = [SIGINT, SIGTERM].map { number in
+            signal(number, SIG_IGN)
+            let source = DispatchSource.makeSignalSource(signal: number, queue: .main)
+            source.setEventHandler {
+                MainActor.assumeIsolated {
+                    host.beginTermination()
+                    host.finishTermination()
+                    exit(128 + number)
+                }
+            }
+            source.resume()
+            return source
+        }
+        defer { signals.forEach { $0.cancel() } }
         host.installScreenSurface(UnavailableOwner("screen."))
         host.installOverlaySurface(UnavailableOwner("overlay."))
         var session: String?
