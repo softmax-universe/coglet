@@ -56,7 +56,7 @@ not proof of guest processing. Parent integration owns that consumer and rollout
 
 ## Executable checks
 
-`cargo test --locked -p coglet-runtime --lib transcript_export`
+`cargo test --locked -p coglet-runtime --features native-engine --lib transcript_export`
 
 The projection test checks identity preservation, withheld reply/private subtrees
 and invalid alignment. The authenticated chain test checks real Surface
@@ -64,6 +64,7 @@ catalog/grant admission, real Session-to-Kernel storage, disabled behavior,
 single-flight dropping, source spoof refusal and revoked enrollment. It forwards the
 stored Kernel event over the retained authenticated reverse Session through real
 DeviceHandler `hub.inbox` admission, including original-ID retry, then checks the
-exact guest-visible inbox at an explicitly mock Engine execution entry. The signed
-installation is locally seeded; this is not native Wasm, automatic consumer,
-remote installation or live deployment qualification.
+exact guest-visible inbox read by a compiled Wasm guest through WASI and emitted
+through guest stdout. It also exercises DeviceHandler export binding, wrong-session
+and pin refusals, and guard retirement. The signed installation is locally seeded;
+this is not automatic consumer, remote installation or live deployment qualification.

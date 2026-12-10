@@ -13,6 +13,15 @@ impl Drop for TranscriptExportGuard {
     }
 }
 impl DeviceHandler {
+    #[cfg(all(test, feature = "native-engine"))]
+    pub(crate) fn transcript_export_test_open(
+        &self,
+        target: &str,
+        setup: &Value,
+    ) -> Result<Arc<Mutex<RuntimeService>>> {
+        self.open_service(target, setup)
+    }
+
     pub fn bind_transcript_export(
         &self,
         session: &coglet_proto::transport::Session,

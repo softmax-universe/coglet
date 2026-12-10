@@ -1,5 +1,7 @@
-//! Real receiver admission/WAL and an explicitly mock guest, not Wasm qualification.
+//! Authenticated receiver admission/WAL followed by actual WAMR/WASI observation.
+#![cfg(feature = "native-engine")]
 use super::*;
+use crate::NativeEngine;
 use crate::device::{DeviceConfig, DeviceHandler, TargetPin};
 use coglet_proto::authority::{Authority, Scope};
 use std::{collections::BTreeMap, path::Path};
@@ -67,6 +69,28 @@ pub(super) async fn observe_stored_event(
         .as_object_mut()
         .unwrap()
         .retain(|p, _| !p.starts_with("/data/"));
+    let expected = format!(
+        "{}\n",
+        json!({"id":"55".repeat(16),"index":0,"sender":stored["source"],"event":stored})
+    );
+    let code = inbox_observer_wasm(expected.len());
+    let budgets = json!({"compute_mode":coglet_engine_wamr::COMPUTE_MODE,"compute":1_000_000,
+        "memory_pages":2,"host_bytes":1_000_000,"wall_time_us":5_000_000,"max_events":16});
+    setup["manifest"]["budgets"] = budgets.clone();
+    setup["inputs"]["budgets"] = budgets.clone();
+    setup["initial_files"]["/code/bin/step.wasm"] = json!(hex::encode(&code));
+    let mut provenance = crate::profile_codec::decode_build_record(
+        &hex::decode(
+            setup["initial_files"]["/code/build/provenance.cbor"]
+                .as_str()
+                .unwrap(),
+        )
+        .unwrap(),
+    )
+    .unwrap();
+    provenance["rewritten_sha256"] = json!(crate::digest(&code));
+    setup["initial_files"]["/code/build/provenance.cbor"] =
+        json!(hex::encode(crate::cbor(&provenance).unwrap()));
     let config = DeviceConfig {
         hub,
         device,
@@ -136,16 +160,29 @@ pub(super) async fn observe_stored_event(
         let mut service = shared.lock().unwrap();
         assert_eq!(service.queued(), 1);
         service.managed_start().unwrap();
-        let mut guest = InboxObservingMockGuest {
-            observed: None,
-            inner: MockEngine::new(setup["guest_script"].clone()),
-        };
+        let mut guest = NativeEngine::new(code, &budgets, 8_388_608, 65_536).unwrap();
         let result = service
             .run_next(&setup["inputs"], &mut guest)
             .unwrap()
             .unwrap();
         assert_eq!(result["journal"]["status"], "committed", "{result}");
-        let observed = guest.observed.unwrap();
+        assert_eq!(result["journal"]["events"].as_array().unwrap().len(), 1);
+        assert_eq!(result["journal"]["events"][0]["kind"], "runtime.inbox");
+        assert!(result["journal"]["usage"]["compute"].as_u64().unwrap() > 0);
+        // These are the bytes the compiled guest read and wrote through WASI,
+        // not a Rust-side observation of the host-owned inbox snapshot.
+        let observed_bytes = hex::decode(
+            service
+                .state
+                .runtime
+                .files
+                .files()
+                .get("/logs/stdout")
+                .unwrap(),
+        )
+        .unwrap();
+        assert_eq!(observed_bytes, expected.as_bytes());
+        let observed: Value = serde_json::from_slice(&observed_bytes).unwrap();
         assert_eq!(observed["event"], *stored);
         assert_eq!(observed["index"], 0);
         assert_eq!(observed["sender"], sender);
@@ -156,24 +193,38 @@ pub(super) async fn observe_stored_event(
     let _ = serving.await;
 }
 
-/// Reads only the guest-visible snapshot supplied at actual Engine::execute entry.
-/// The mock delegates accounting/termination to the standard conformance engine.
-struct InboxObservingMockGuest {
-    observed: Option<Value>,
-    inner: MockEngine,
-}
-impl Engine for InboxObservingMockGuest {
-    fn execute(&mut self, inputs: &Value, host: &mut StepHost) -> Result<EngineReport> {
-        assert_eq!(inputs["events"].as_array().unwrap().len(), 1);
-        assert_eq!(inputs["events"][0]["kind"], "runtime.inbox");
-        let bytes = hex::decode(host.files.files().get("/data/inbox.jsonl").unwrap()).unwrap();
-        let text = std::str::from_utf8(&bytes).unwrap();
-        let lines: Vec<Value> = text
-            .lines()
-            .map(|line| serde_json::from_str(line).unwrap())
-            .collect();
-        assert_eq!(lines.len(), 1);
-        self.observed = Some(lines[0].clone());
-        self.inner.execute(inputs, host)
-    }
+/// The witness is copied from the WASI read buffer, never embedded expected bytes.
+/// Any failed open/read/write or wrong line length traps the compiled guest.
+fn inbox_observer_wasm(n: usize) -> Vec<u8> {
+    assert!(n < 16_384, "fixture inbox must fit the guest read buffer");
+    wat::parse_str(format!(
+        r#"(module
+        (import "wasi_snapshot_preview1" "path_open"
+            (func $open (param i32 i32 i32 i32 i32 i64 i64 i32 i32) (result i32)))
+        (import "wasi_snapshot_preview1" "fd_read"
+            (func $read (param i32 i32 i32 i32) (result i32)))
+        (import "wasi_snapshot_preview1" "fd_write"
+            (func $write (param i32 i32 i32 i32) (result i32)))
+        (memory (export "memory") 1 2)
+        (data (i32.const 1024) "inbox.jsonl")
+        (func (export "abi_alloc") (param i32) (result i32) i32.const 32768)
+        (func (export "handle") (param i32 i32 i64 i64 i64) (result i32)
+            ;; fd 4 is the sandbox's /data preopen; inbox is host-owned.
+            i32.const 4 i32.const 0 i32.const 1024 i32.const 11 i32.const 0
+            i64.const 2 i64.const 0 i32.const 0 i32.const 32 call $open
+            if unreachable end
+            i32.const 40 i32.const 4096 i32.store
+            i32.const 44 i32.const {capacity} i32.store
+            i32.const 32 i32.load i32.const 40 i32.const 1 i32.const 48 call $read
+            if unreachable end
+            i32.const 48 i32.load i32.const {n} i32.ne if unreachable end
+            ;; Stdout contains exactly the bytes observed inside this guest.
+            i32.const 44 i32.const 48 i32.load i32.store
+            i32.const 1 i32.const 40 i32.const 1 i32.const 52 call $write
+            if unreachable end
+            i32.const 52 i32.load i32.const {n} i32.ne if unreachable end
+            i32.const 0))"#,
+        capacity = n + 1,
+    ))
+    .unwrap()
 }
