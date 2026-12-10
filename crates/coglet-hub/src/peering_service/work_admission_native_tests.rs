@@ -191,6 +191,24 @@ pub(super) async fn execute(
         equal! { s.work_router_state(Executor, id).unwrap().as_deref() => Some("claimed"); };
         applied! { s.db.execute_batch("DROP TRIGGER suppress_work_custody"); };
     }
+    // A known pre-entry busy refusal cannot burn custody or touch either WAL.
+    {
+        let _busy = rt.lock().unwrap();
+        let mut s = store.lock().unwrap();
+        assert!(
+            !s.work_executor_try_admit(&w, rt, &session, peer, &event, evidence.clone())
+                .unwrap()
+        );
+        equal! { s.work_router_state(Executor, id).unwrap().as_deref() => Some("claimed"); };
+        let retained: i64 =
+            s.db.query_row(
+                "SELECT COUNT(*) FROM work_execution_custody WHERE request=?1",
+                [id],
+                |r| r.get(0),
+            )
+            .unwrap();
+        assert_eq!(retained, 0);
+    }
     equal! { wal() => before; };
     applied! { store.lock().unwrap().work_executor_admit(&w, rt, &session, peer, &event, evidence.clone()); };
     let admitted = wal();

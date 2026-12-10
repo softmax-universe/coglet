@@ -38,6 +38,29 @@ pub(crate) fn refuse_generic_report(tx: &Transaction<'_>, id: &str) -> Result<()
     Ok(())
 }
 pub(super) type Receiver<'a> = (&'a Arc<Mutex<RuntimeService>>, &'a PeeringSession);
+fn receiver_lock<T>(service: &Mutex<T>) -> Result<std::sync::MutexGuard<'_, T>> {
+    service.try_lock().map_err(|error| match error {
+        std::sync::TryLockError::WouldBlock => Error::WorkReceiverBusy,
+        std::sync::TryLockError::Poisoned(_) => Error::Unavailable,
+    })
+}
+#[test]
+fn receiver_busy_is_not_permanent_unavailability() {
+    let service = Mutex::new(7);
+    let guard = service.lock().unwrap();
+    assert!(matches!(
+        receiver_lock(&service),
+        Err(Error::WorkReceiverBusy)
+    ));
+    assert_eq!(*guard, 7);
+    drop(guard);
+    assert_eq!(*receiver_lock(&service).unwrap(), 7);
+    let _ = std::panic::catch_unwind(|| {
+        let _guard = service.lock().unwrap();
+        panic!("poison receiver fixture");
+    });
+    assert!(matches!(receiver_lock(&service), Err(Error::Unavailable)));
+}
 fn check_custody(runtime: &RuntimeService, request: &str, pin: &Value) -> Result<()> {
     let retained = runtime
         .calibrated_work_custody(request)
@@ -67,7 +90,7 @@ pub(crate) fn report_receiver<'a>(
     match (retained(tx, request)?, selected) {
         (None, _) => Ok(None),
         (Some(pin), Some((service, peer))) => {
-            let runtime = service.try_lock().map_err(|_| Error::Unavailable)?;
+            let runtime = receiver_lock(service)?;
             runtime
                 .check_calibrated_work_peer(request, peer)
                 .map_err(|_| Error::Denied)?;
@@ -220,10 +243,25 @@ impl Store {
         service: &Arc<Mutex<RuntimeService>>,
         request: &str,
     ) -> Result<String> {
+        self.work_executor_try_complete_calibrated(consumer, service, request)?
+            .ok_or(Error::Unavailable)
+    }
+    /// None is exclusively a pre-transaction coordinator contention result.
+    /// Every result after entering the transaction remains non-retryable.
+    pub fn work_executor_try_complete_calibrated(
+        &mut self,
+        consumer: &Witness,
+        service: &Arc<Mutex<RuntimeService>>,
+        request: &str,
+    ) -> Result<Option<String>> {
+        let runtime = match service.try_lock() {
+            Ok(runtime) => runtime,
+            Err(std::sync::TryLockError::WouldBlock) => return Ok(None),
+            Err(std::sync::TryLockError::Poisoned(_)) => return Err(Error::Unavailable),
+        };
         let tx = self
             .db
             .transaction_with_behavior(TransactionBehavior::Immediate)?;
-        let runtime = service.try_lock().map_err(|_| Error::Unavailable)?;
         let pin = retained(&tx, request)?.ok_or(Error::Denied)?;
         check_custody(&runtime, request, &pin)?;
         let deadline = pin["execution"]["local_deadline"]
@@ -259,7 +297,7 @@ impl Store {
         runtime
             .check_calibrated_work(request)
             .map_err(|_| Error::DeadlineExceeded)?;
-        Ok(state)
+        Ok(Some(state))
     }
     pub(crate) fn with_runtime_work_authority(
         &mut self,
@@ -327,14 +365,37 @@ impl Store {
         event: &Value,
         evidence: WorkExecutionEvidence,
     ) -> Result<()> {
+        self.work_executor_try_admit(consumer, service, router, peer, event, evidence)?
+            .then_some(())
+            .ok_or(Error::Unavailable)
+    }
+
+    /// `false` means only pre-entry mutex contention: no Store or receiver write
+    /// occurred. Once custody is burned every failure remains non-retryable.
+    #[allow(clippy::too_many_arguments)]
+    pub fn work_executor_try_admit(
+        &mut self,
+        consumer: &Witness,
+        service: &Arc<Mutex<RuntimeService>>,
+        router: &SurfaceSession,
+        peer: &PeeringSession,
+        event: &Value,
+        evidence: WorkExecutionEvidence,
+    ) -> Result<bool> {
         if !router.belongs_to_service(service) || router.is_closed() {
             return Err(Error::Denied);
         }
+        // Never wait under the Store writer. Keep this exact coordinator borrow
+        // across both transactions, so a relay cannot steal it after the burn.
+        let mut runtime = match service.try_lock() {
+            Ok(runtime) => runtime,
+            Err(std::sync::TryLockError::WouldBlock) => return Ok(false),
+            Err(std::sync::TryLockError::Poisoned(_)) => return Err(Error::Unavailable),
+        };
         let original_link = {
             let tx = self
                 .db
                 .transaction_with_behavior(TransactionBehavior::Immediate)?;
-            let runtime = service.try_lock().map_err(|_| Error::Unavailable)?;
             let link = current(
                 &tx, consumer, &runtime, router, peer, event, &evidence, "claimed",
             )?;
@@ -363,7 +424,6 @@ impl Store {
         let tx = self
             .db
             .transaction_with_behavior(TransactionBehavior::Immediate)?;
-        let mut runtime = service.try_lock().map_err(|_| Error::Unavailable)?;
         let link = current(
             &tx, consumer, &runtime, router, peer, event, &evidence, "assigned",
         )?;
@@ -393,6 +453,7 @@ impl Store {
                     .check_at(now())
                     .map_err(|_| "permission_denied".into())
             })
+            .map(|()| true)
             .map_err(|_| Error::Denied)
     }
 }

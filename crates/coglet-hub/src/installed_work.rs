@@ -47,32 +47,44 @@ pub struct Executor {
     source: String,
     used: AtomicBool,
     ask: Option<Arc<AskPolicy>>,
+    peer: Option<iroh::EndpointId>,
 }
 impl Executor {
     pub fn new(runtime: RuntimeRef, witness: Witness, source: String) -> crate::Result<Self> {
         SurfaceBinding::new(source.clone(), vec![witness.target.clone()]).map_err(refused)?;
         let clock = RuntimeClockSource::bind(runtime.clone()).map_err(refused)?;
-        Ok(Self {
+        Ok(Self::with_clock(runtime, witness, source, clock))
+    }
+    fn with_clock(
+        runtime: RuntimeRef,
+        witness: Witness,
+        source: String,
+        clock: RuntimeClockSource,
+    ) -> Self {
+        Self {
             runtime,
             clock,
             witness,
             source,
             used: AtomicBool::new(false),
             ask: None,
-        })
+            peer: None,
+        }
     }
     pub fn with_ask_policy(mut self, policy: Arc<AskPolicy>) -> Self {
         self.ask = Some(policy);
         self
     }
-    fn session(&self) -> crate::Result<SurfaceSession> {
+    pub(crate) fn accepts_peer(&self, peer: iroh::EndpointId) -> bool {
+        self.peer.is_none_or(|original| original == peer)
+    }
+    fn session(&self, now: u64) -> crate::Result<SurfaceSession> {
         let mut s = SurfaceSession::with_service(
             SurfaceBinding::new(self.source.clone(), vec![self.witness.target.clone()])
                 .map_err(refused)?,
             self.runtime.clone(),
         )
         .map_err(refused)?;
-        let now = self.clock.observe().map_err(refused)?.logical_us();
         let epoch = s.grant_epoch().checked_add(1).ok_or(Error::Full)?;
         send(
             &mut s,
@@ -132,7 +144,11 @@ impl Executor {
                     &self.source,
                     &self.witness.target,
                     &skipped,
-                )?;
+                )
+                .map_err(|error| {
+                    eprintln!("installed Work candidate refused");
+                    error
+                })?;
             let Some(id) = candidate else {
                 tokio::time::sleep(Duration::from_millis(20)).await;
                 continue;
@@ -141,7 +157,11 @@ impl Executor {
             let original = store
                 .lock()
                 .map_err(|_| Error::Unavailable)?
-                .work_executor_original(&self.witness, &id)?;
+                .work_executor_original(&self.witness, &id)
+                .map_err(|error| {
+                    eprintln!("installed Work original admission refused");
+                    error
+                })?;
             // Do not burn an ask while its provider/continuation join is closed.
             // Enable only with the same-Store per-poll provider owner, not by
             // removing the runtime's independent unsupported-output guards.
@@ -157,33 +177,55 @@ impl Executor {
                     eprintln!("installed Work calibration refused");
                     refused(error)
                 })?;
-            let mut session = self.session()?;
+            let now = self
+                .clock
+                .observe_when_ready()
+                .await
+                .map_err(refused)?
+                .logical_us();
+            let mut session = self.session(now).map_err(|error| {
+                eprintln!("installed Work source session refused");
+                error
+            })?;
             let seq = self
                 .runtime
                 .lock()
                 .map_err(|_| Error::Unavailable)?
                 .next_work_source_sequence(&self.source)
                 .map_err(refused)?;
-            let event = json!({"source":self.source,"kind":"intent.assign","seq":seq,"logical_time":self.clock.observe().map_err(refused)?.logical_us(),"correlation_id":evidence.correlation(),"payload":evidence.request_body()});
-            store
-                .lock()
-                .map_err(|_| Error::Unavailable)?
-                .work_executor_admit(
-                    &self.witness,
-                    &self.runtime,
-                    &session,
-                    &peer,
-                    &event,
-                    evidence,
-                )
-                .map_err(|error| {
-                    eprintln!("installed Work admission refused");
-                    error
-                })?;
+            let event = json!({"source":self.source,"kind":"intent.assign","seq":seq,"logical_time":self.clock.observe_when_ready().await.map_err(refused)?.logical_us(),"correlation_id":evidence.correlation(),"payload":evidence.request_body()});
+            tokio::time::timeout(Duration::from_secs(1), async {
+                loop {
+                    let admitted = store
+                        .lock()
+                        .map_err(|_| Error::Unavailable)?
+                        .work_executor_try_admit(
+                            &self.witness,
+                            &self.runtime,
+                            &session,
+                            &peer,
+                            &event,
+                            evidence.clone(),
+                        )?;
+                    if admitted {
+                        return Ok::<_, Error>(());
+                    }
+                    // Only a known pre-entry busy result can retry. The original
+                    // evidence/deadline is unchanged; no calibration renewal.
+                    tokio::time::sleep(Duration::from_millis(5)).await;
+                }
+            })
+            .await
+            .map_err(|_| Error::Unavailable)??;
             // Once admitted, every failure is possibly entered. Never select it again.
             skipped.insert(id.clone());
             let runtime = self.runtime.clone();
-            let now = self.clock.observe().map_err(refused)?.logical_us();
+            let now = self
+                .clock
+                .observe_when_ready()
+                .await
+                .map_err(refused)?
+                .logical_us();
             session = tokio::task::spawn_blocking(move || {
                 session.pump_dispatch(now).map_err(|error| {
                     eprintln!("installed Work native dispatch refused");
@@ -236,7 +278,7 @@ impl Executor {
                     tokio::select! {
                         result = &mut worker => break result.map_err(|_| Error::Unavailable)?,
                         _ = tokio::time::sleep(Duration::from_millis(200)) => {
-                            let now = self.clock.observe().map_err(refused)?.logical_us();
+                            let now = self.clock.observe_when_ready().await.map_err(refused)?.logical_us();
                             if send(&mut session,now,json!({"type":"health","body":{"state":"ready","clock":now,"pending":0,"correlation_id":"d".repeat(32)}})).is_err() {
                                 cancelled.store(true,Ordering::Release);
                             }
@@ -244,7 +286,12 @@ impl Executor {
                     }
                 };
                 outcome?;
-                let now = self.clock.observe().map_err(refused)?.logical_us();
+                let now = self
+                    .clock
+                    .observe_when_ready()
+                    .await
+                    .map_err(refused)?
+                    .logical_us();
                 session = tokio::task::spawn_blocking(move || {
                     session.pump_dispatch(now).map_err(|error| {
                         eprintln!("installed Work native dispatch refused");
@@ -255,14 +302,21 @@ impl Executor {
                 .await
                 .map_err(|_| Error::Unavailable)??;
             }
-            store
-                .lock()
-                .map_err(|_| Error::Unavailable)?
-                .work_executor_complete_calibrated(&self.witness, &runtime, &id)
-                .map_err(|error| {
-                    eprintln!("installed Work completion refused");
-                    error
-                })?;
+            tokio::time::timeout(Duration::from_secs(1), async {
+                loop {
+                    if store
+                        .lock()
+                        .map_err(|_| Error::Unavailable)?
+                        .work_executor_try_complete_calibrated(&self.witness, &runtime, &id)?
+                        .is_some()
+                    {
+                        return Ok::<_, Error>(());
+                    }
+                    tokio::time::sleep(Duration::from_millis(5)).await;
+                }
+            })
+            .await
+            .map_err(|_| Error::Unavailable)??;
             let source = self.clock.clone();
             let driver = LiveDriver::new(
                 Arc::new(move || WorkClock {
@@ -273,13 +327,29 @@ impl Executor {
                 LiveLimits::default(),
             )?
             .for_calibrated_receiver(self.runtime.clone());
-            if driver
-                .dispatch(&store, &peer, WorkRole::Executor, &id, MsgKind::Report)
-                .await?
-                .as_deref()
-                != Some("accepted")
-            {
-                return Err(Error::Unavailable);
+            let retry_until = tokio::time::Instant::now() + Duration::from_secs(1);
+            loop {
+                // Bound only pre-entry retries, never drop an in-flight dispatch:
+                // its child must join before this source session can be released.
+                match driver
+                    .dispatch(&store, &peer, WorkRole::Executor, &id, MsgKind::Report)
+                    .await
+                {
+                    Ok(state) if state.as_deref() == Some("accepted") => break,
+                    Err(Error::WorkReceiverBusy) if tokio::time::Instant::now() < retry_until => {
+                        // Only this once-only owner drives this report. A joined
+                        // child must have returned, and no durable attempt may
+                        // exist, before retrying a pre-poll busy refusal.
+                        let attempted: bool = store.lock().map_err(|_| Error::Unavailable)?.db
+                                .query_row("SELECT EXISTS(SELECT 1 FROM work_router_msgs WHERE role='executor' AND request=?1 AND kind='report' AND attempts>0)", [&id], |r| r.get(0))?;
+                        if attempted {
+                            return Err(Error::Unavailable);
+                        }
+                        tokio::time::sleep(Duration::from_millis(5)).await;
+                    }
+                    Err(error) => return Err(error),
+                    _ => return Err(Error::Unavailable),
+                }
             }
             // Keep the exact source Session alive until the last report poll returns.
             drop(session);
@@ -302,6 +372,7 @@ struct Prepared {
     settings: Settings,
     store: Arc<Mutex<Store>>,
     witness: Witness,
+    peer: iroh::EndpointId,
 }
 #[derive(Default)]
 pub struct Host {
@@ -322,15 +393,37 @@ impl coglet_runtime::router_service::Composition for Host {
             || !settings.root.is_absolute()
             || !settings.root.join("kernel.db").is_file()
             || settings.peering.work_clock.is_some()
-            || settings.peering.links.len() != 1
+            || settings.peering.links.is_empty()
+            || settings.peering.links.len() > 64
         {
-            return Err("installed Work requires an existing sole Store and one peer".into());
+            return Err("installed Work requires an existing sole Store and pinned peers".into());
         }
         let mut store =
             Store::open(settings.root.join("kernel.db")).map_err(|_| "Work Store unavailable")?;
         let witness = store
             .work_router_pinned_witness(WorkRole::Executor, &settings.target)
             .map_err(|_| "Work witness unavailable")?;
+        // Unique active executor WorkLink owns the original peer lifetime;
+        // neither config order nor the first connection can select it.
+        let body: String = store.db.query_row(
+            "SELECT body FROM work_router_links WHERE role='executor' AND active=1 AND executor=?1",
+            [&settings.target], |r| r.get(0),
+        ).map_err(|_| "Work link unavailable")?;
+        let link: crate::work_router::WorkLink =
+            serde_json::from_str(&body).map_err(|_| "Work link invalid")?;
+        if !settings.peering.links.iter().any(|p| {
+            p.household == link.household
+                && p.local_router == link.local_router
+                && p.remote_router == link.remote_router
+        }) {
+            return Err("Work original peer missing".into());
+        }
+        let peer = link
+            .remote_router
+            .strip_prefix("hub:")
+            .ok_or("Work peer invalid")?
+            .parse()
+            .map_err(|_| "Work peer invalid")?;
         if let Some(policy) = &settings.ask {
             store
                 .work_ask_provision(&settings.target, policy)
@@ -364,6 +457,7 @@ impl coglet_runtime::router_service::Composition for Host {
             settings,
             store,
             witness,
+            peer,
         });
         Ok(providers)
     }
@@ -376,6 +470,7 @@ impl coglet_runtime::router_service::Composition for Host {
                 settings,
                 store,
                 witness,
+                peer,
             } = self
                 .prepared
                 .lock()
@@ -385,9 +480,26 @@ impl coglet_runtime::router_service::Composition for Host {
             let runtime = handler
                 .share_service(&settings.target)
                 .ok_or("Work installed receiver unavailable")?;
+            // Startup is outside all Store locks. Retry only a busy observation;
+            // never initialize an epoch or replace the already-open receiver.
+            let clock = tokio::time::timeout(Duration::from_secs(1), async {
+                loop {
+                    match RuntimeClockSource::bind(runtime.clone()) {
+                        Ok(clock) => break Ok(clock),
+                        Err(error) if error == "runtime clock source busy" => {
+                            tokio::time::sleep(Duration::from_millis(5)).await
+                        }
+                        Err(_) => break Err("Work receiver unavailable"),
+                    }
+                }
+            })
+            .await
+            .map_err(|_| "Work receiver busy")??;
+            SurfaceBinding::new(settings.source.clone(), vec![witness.target.clone()])
+                .map_err(|_| "Work source invalid")?;
             let executor = Arc::new({
-                let executor = Executor::new(runtime, witness, settings.source)
-                    .map_err(|_| "Work receiver unavailable")?;
+                let mut executor = Executor::with_clock(runtime, witness, settings.source, clock);
+                executor.peer = Some(peer);
                 if let Some(policy) = settings.ask {
                     executor.with_ask_policy(Arc::new(policy))
                 } else {
@@ -415,12 +527,18 @@ impl coglet_runtime::router_service::Composition for Host {
             let key = iroh::SecretKey::from_bytes(
                 &bytes.try_into().map_err(|_| "Work identity invalid")?,
             );
-            let remote: iroh::EndpointId = settings.peering.links[0]
-                .remote_router
-                .strip_prefix("hub:")
-                .ok_or("Work peer invalid")?
-                .parse()
-                .map_err(|_| "Work peer invalid")?;
+            let remotes: BTreeSet<iroh::EndpointId> = settings
+                .peering
+                .links
+                .iter()
+                .map(|p| {
+                    p.remote_router
+                        .strip_prefix("hub:")
+                        .ok_or("Work peer invalid")?
+                        .parse()
+                        .map_err(|_| "Work peer invalid")
+                })
+                .collect::<Result<_, _>>()?;
             let should_dial = settings.peering.drive.is_some();
             let service = Arc::new(
                 crate::peering_service::Service::from_store(store, key.public(), settings.peering)
@@ -442,7 +560,7 @@ impl coglet_runtime::router_service::Composition for Host {
             let mut tasks = tokio::task::JoinSet::new();
             let dial = async {
                 if should_dial {
-                    service.clone().dial(endpoint.clone()).await;
+                    service.clone().dial_work(endpoint.clone(), peer).await;
                 } else {
                     std::future::pending::<()>().await;
                 }
@@ -455,9 +573,11 @@ impl coglet_runtime::router_service::Composition for Host {
                         let incoming = incoming.ok_or("Work listener ended")?;
                         if tasks.len() >= 8 { drop(incoming); continue; }
                         let service = service.clone();
+                        let remotes = remotes.clone();
                         tasks.spawn(async move {
                             if let Ok(Ok(connection)) = tokio::time::timeout(Duration::from_secs(10), incoming).await {
-                                if connection.remote_id() == remote { service.serve(connection).await; return true; }
+                                let remote = connection.remote_id();
+                                if remotes.contains(&remote) { service.serve(connection).await; return remote == peer; }
                                 connection.close(1u32.into(), b"unprovisioned peer");
                             }
                             false
