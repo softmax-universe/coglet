@@ -86,6 +86,19 @@ class ParallelQualification(unittest.TestCase):
             with self.subTest(reuse=bad_reuse):
                 self.assertNotEqual(run(skipped_legs, 'true', reuse_verified=bad_reuse, event='merge_group'), 0)
 
+    def test_dependency_hygiene_is_required_before_compilation(self):
+        workflow = jobs()
+        source = workflow['source']
+        audit = source.split('      - name: Audit unused dependencies', 1)[1].split('      - name:', 1)[0]
+        self.assertIn('cargo install cargo-machete --version 0.9.1 --locked\n', audit)
+        self.assertIn('          cargo machete\n', audit)
+        self.assertNotIn('continue-on-error', audit)
+        self.assertNotIn('||', audit)
+        self.assertNotIn('        if:', audit)
+        self.assertLess(source.index('cargo machete'), source.index('id: select'))
+        # The all-target clippy gate keeps rustc dead_code/unused_imports denied.
+        self.assertIn('cargo clippy --workspace --all-targets --locked -- -D warnings', workflow['rust-core'])
+
     def test_factory_entrypoint_once_and_core_coverage_retained(self):
         workflow = jobs()
         all_jobs = ''.join(workflow.values())

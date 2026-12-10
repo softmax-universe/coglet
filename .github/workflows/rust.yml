@@ -46,6 +46,12 @@ jobs:
           # Immutable event merge supplies workflow tooling even for legacy PRs.
           ref: ${{ github.sha }}
           fetch-depth: 0
+      # Run before path selection, including standalone projects outside the
+      # root workspace (e.g. apps/), even when compilation is safely skipped.
+      - name: Audit unused dependencies (all nested Cargo projects)
+        run: |
+          cargo install cargo-machete --version 0.9.1 --locked
+          cargo machete
       - name: Workflow/source compatibility regression
         run: python3 scripts/ci/test_rust_source.py -v
       - name: Attempt-scoped artifact custody regression
