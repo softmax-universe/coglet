@@ -73,7 +73,8 @@ async fn transcript_export_admitted_surface_kernel_disabled_privacy_and_revocati
     }
     event["payload"]["heard_reply"] = Value::Null;
     event["payload"]["timing"]["clock_epoch"] = json!("22".repeat(16));
-    let source = event["source"].as_str().unwrap();
+    let epoch_source = event["source"].as_str().unwrap().to_owned();
+    let source = epoch_source.as_str();
     let statement = json!({"purpose":"delegation","coglet":target,"hub":hub.id().to_string(),"device":device.id().to_string(),"generation":1,"expires":1000,"methods":["hub.events"]});
     let signature = hex::encode(
         key.sign(&signing::preimage("delegation", &statement).unwrap())
