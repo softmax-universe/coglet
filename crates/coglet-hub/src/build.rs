@@ -966,11 +966,11 @@ impl Candidate {
                 ],
             }
         };
-        if self.profile.compiled.is_some() {
-            if let Some(r3) = &self.r3 {
-                blobs.extend(r3.blobs.values().cloned());
-                blobs.push(serde_json::to_vec(&r3.manifest)?);
-            }
+        if self.profile.compiled.is_some()
+            && let Some(r3) = &self.r3
+        {
+            blobs.extend(r3.blobs.values().cloned());
+            blobs.push(serde_json::to_vec(&r3.manifest)?);
         }
         store.retain_build(request, &intent, &blobs, |tx| {
             // Query the exact current binding in the SAME Store transaction.
@@ -1015,12 +1015,10 @@ impl Candidate {
             } else {
                 json!({"source":hex::encode(&self.source),"source_files":hexed(&self.source_files),"manifest":hex::encode(&self.manifest),"recipe":hex::encode(&recipe),"policy":hex::encode(POLICY),"transform":hex::encode(include_bytes!("build.rs")),"original":hex::encode(&self.original),"rewritten":hex::encode(&self.wasm),"delegation":provision,"profile":self.profile,"target":self.target,"request":self.request})
             };
-            if self.profile.compiled.is_some() {
-                if let Some(r3) = &self.r3 {
-                    reproduction["evidence"] = r3.manifest.clone();
-                    reproduction["evidence_manifest_sha256"] = json!(hash(&serde_json::to_vec(&r3.manifest)?));
-                    reproduction["admission"] = json!(admission);
-                }
+            if self.profile.compiled.is_some() && let Some(r3) = &self.r3 {
+                reproduction["evidence"] = r3.manifest.clone();
+                reproduction["evidence_manifest_sha256"] = json!(hash(&serde_json::to_vec(&r3.manifest)?));
+                reproduction["admission"] = json!(admission);
             }
             if let Some(staged) = staged {
                 reproduction["staged"] = serde_json::to_value(staged)?;

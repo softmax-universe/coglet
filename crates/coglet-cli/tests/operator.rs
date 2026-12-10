@@ -542,6 +542,27 @@ async fn exercise_recipe(
     } else {
         let deploy = result(cli(args("deploy", &"02".repeat(16))).await);
         assert_eq!(deploy["receipt"]["state"], "applied");
+        if compiled {
+            // Reopen through the public checked loader, not the live saga's cache.
+            let store = coglet_hub::Store::open(router_root.join("kernel.db")).unwrap();
+            let artifact = store
+                .build_artifact(uid, &"02".repeat(16))
+                .unwrap()
+                .unwrap();
+            assert_eq!(artifact.format, "manage.patch/compiled-ref/v1");
+            let provenance =
+                std::fs::read(root.path().join("source/build/provenance.cbor")).unwrap();
+            assert_eq!(
+                artifact.provenance,
+                coglet_proto::wire::decode(&provenance).unwrap()
+            );
+            assert!(!artifact.reproduction["admission"].is_null());
+            assert!(!artifact.reproduction["evidence"].is_null());
+            let pin = artifact.reproduction["evidence_manifest_sha256"]
+                .as_str()
+                .unwrap();
+            assert!(store.build_evidence(pin).unwrap().is_some());
+        }
         assert_eq!(
             result(cli(args("deploy", &"02".repeat(16))).await),
             deploy,
