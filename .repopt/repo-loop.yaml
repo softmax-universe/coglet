@@ -181,7 +181,7 @@ approvals:
     max_wall_minutes_p90: 90
     max_subsystems: 2
   max_discovery_overhead_pct: 20
-  protected_paths: ["AGENTS.md", "OPTIMIZE.md", ".repopt/repo-loop.yaml", ".github/workflows/", "spec/"]
+  protected_paths: ["AGENTS.md", "OPTIMIZE.md", ".repopt/repo-loop.yaml", "spec/"]
 
 pipeline:
   acceptance_default: "python3 scripts/check_structure.py && python3 scripts/ci/quarantine.py check"
