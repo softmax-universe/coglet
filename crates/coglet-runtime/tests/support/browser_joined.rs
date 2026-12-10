@@ -18,17 +18,23 @@ use coglet_runtime::{NativeEngine, RuntimeService, SurfaceBinding, SurfaceSessio
 use coglet_types::browser_work::{BROWSER_PIN, BrowserBinding, INTENT_PIN, SUMMARY};
 #[path = "browser_adapter_completion.rs"]
 mod adapter_completion;
+#[path = "browser_joined/admission.rs"]
 mod admission;
+#[path = "browser_joined/completion.rs"]
 mod completion;
+#[path = "browser_joined/execution.rs"]
 mod execution;
 #[path = "browser_joined_face.rs"]
 mod face;
 #[path = "browser_joined_faults.rs"]
 mod faults;
+#[path = "browser_joined/helpers.rs"]
 mod helpers;
 #[path = "browser_local_controls.rs"]
 mod local_controls;
+#[path = "browser_joined/receiver.rs"]
 mod receiver;
+#[path = "browser_joined/setup.rs"]
 mod setup;
 #[path = "browser_store_window_controls.rs"]
 mod store_window_controls;
@@ -216,25 +222,32 @@ async fn run_compiled_browser_case(fault: Option<&Value>) {
     else {
         return;
     };
-    let execution = execution::execute(&mut fixture, admission, &shared, service, &ack, fault);
-    let (admission, service, kept) = match execution {
+    let mut recovery = None;
+    let completed = match execution::execute(&mut fixture, admission, &shared, service, &ack, fault)
+    {
         execution::Execution::Finished => return,
         execution::Execution::RecoverAssignment { admission, receipt } => {
-            // The service guard was dropped by execute. Release the original
-            // sessions and last coordinator Arc before reopening the WAL owner.
-            drop(fixture.router);
-            drop(fixture.browser);
-            drop(shared);
-            let request = admission.request["request"].as_str().unwrap();
-            check_recovered_assignment(&mut fixture.env, request, &receipt).await;
-            return;
+            recovery = Some((admission, receipt));
+            None
         }
         execution::Execution::Complete {
             admission,
             service,
             kept,
-        } => (admission, service, kept),
+        } => Some((admission, service, kept)),
     };
+    if let Some((admission, receipt)) = recovery {
+        // Retire the guard-bearing result before releasing the original sessions
+        // and last coordinator Arc, then reopen the original WAL owner.
+        drop(completed);
+        drop(fixture.router);
+        drop(fixture.browser);
+        drop(shared);
+        let request = admission.request["request"].as_str().unwrap();
+        check_recovered_assignment(&mut fixture.env, request, &receipt).await;
+        return;
+    }
+    let (admission, service, kept) = completed.unwrap();
     match completion::finish(&mut fixture, admission, service, kept, fault) {
         completion::Completion::Finished => {}
         completion::Completion::RestartOrigin {
