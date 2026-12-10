@@ -70,7 +70,112 @@ async fn calibrated_native_memory_post_guest_expiry_preserves_original() {
 }
 
 struct AskGate;
+#[tokio::test]
+#[ignore = "requires compiled Work guest at COGLET_WORK_JOIN_WASM"]
+async fn calibrated_native_pending_ask_due_timer_cleanup_has_no_effects() {
+    let mut p = Pair::with_native_code(
+        378_159_776_647,
+        105_118_250_710,
+        None,
+        Some(work_fixture::guest()),
+    )
+    .await;
+    p.f.action["args"]["kind"] = json!("ask");
+    p.f.setup["guest_script"]["calls"][0]["argument"] = p.f.action.clone();
+    p.enroll().await;
+    p.f.emit();
+    drop(router(&p));
+    let target = p.f.action["args"]["executor"].as_str().unwrap();
+    let session = crate::surface::work_native_test_session(&source(), target, 105_118_250_710);
+    let evidence = p.calibrate("a").await.unwrap();
+    let assignment = event(&p, 1);
+    {
+        let mut rt = p.runtime.lock().unwrap();
+        rt.bind_entry_authority(Arc::new(AskGate)).unwrap();
+        rt.admit_calibrated_work(&session, &p.session, &assignment, evidence.clone(), &|| {
+            Ok(())
+        })
+        .unwrap();
+        rt.enable_native(work_fixture::schedule(&p.setup)).unwrap();
+    }
+    RuntimeService::run_native(&p.runtime, &session, 105_118_250_710).unwrap();
+    let id = evidence.request();
+    let llm = p.runtime.lock().unwrap().calibrated_work_llm(id).unwrap();
+    p.clock.store(1_000_100, Ordering::SeqCst);
+    let now = p
+        .runtime
+        .lock()
+        .unwrap()
+        .watched_clock_observation()
+        .unwrap()
+        .logical_us();
+    assert!(now >= evidence.deadline().local_deadline);
+    RuntimeService::queue_due_timers_current(&p.runtime, now).unwrap();
+    {
+        let rt = p.runtime.lock().unwrap();
+        assert!(rt.check_calibrated_work(id).is_err());
+        assert!(rt.calibrated_work_llm(id).is_err());
+        let timer = rt.state.router.events().next().unwrap().clone();
+        let mut input = json!({"events":[timer],"logical_time":now,"grants":[]});
+        rt.check_calibrated_work_inputs(&input).unwrap();
+        let mut output = input.clone();
+        output["status"] = json!("committed");
+        output["actions"] = json!([]);
+        output["llm_requests"] = json!([]);
+        output["timers"] = json!([]);
+        rt.check_calibrated_work_result(&output).unwrap();
+        for field in ["actions", "llm_requests", "timers"] {
+            output[field] = json!([{}]);
+            assert!(rt.check_calibrated_work_result(&output).is_err());
+            output[field] = json!([]);
+        }
+        input["events"][0]["payload"]["at"] = json!(now + 1);
+        assert!(rt.check_calibrated_work_inputs(&input).is_err());
+        input["events"] = json!([assignment]);
+        assert!(rt.check_calibrated_work_inputs(&input).is_err());
+        input["events"] = json!([timer]);
+        input["grants"] = json!(["intent.complete"]);
+        assert!(rt.check_calibrated_work_inputs(&input).is_err());
+    }
+    RuntimeService::run_native(&p.runtime, &session, now).unwrap();
+    {
+        let mut rt = p.runtime.lock().unwrap();
+        assert!(rt.calibrated_work_cleanup_complete(id));
+        let state: Value = serde_json::from_slice(
+            &hex::decode(&rt.state.runtime.files.files()["/data/fast-loop-work.json"]).unwrap(),
+        )
+        .unwrap();
+        assert!(
+            state["pending"].is_null(),
+            "guest must clear its pending request"
+        );
+        let record = rt.store.records().last().unwrap();
+        assert_eq!(record["events"][0]["kind"], "runtime.timer");
+        assert_eq!(record["status"], "committed");
+        assert_eq!(record["actions"], json!([]));
+        assert_eq!(record["llm_requests"], json!([]));
+        assert_eq!(record["timers"], json!([]));
+        assert!(rt.state.runtime.pending_timers.is_empty());
+        let reply = json!({"request_id":llm["id"],"status":"succeeded","output":{"text":"late"}});
+        assert!(
+            rt.stage_calibrated_work_reply(id, &format!("hub:{}", "e".repeat(64)), &reply, &|| Ok(
+                ()
+            ))
+            .is_err()
+        );
+    }
+    p.close().await;
+}
 impl RuntimeEntryAuthority for AskGate {
+    fn with_work_cleanup(
+        &self,
+        _: &str,
+        _: &Value,
+        _: u64,
+        apply: &mut RuntimeEntryApply<'_>,
+    ) -> crate::Result<()> {
+        apply(&|| Ok(()))
+    }
     fn work_llm_enabled(&self) -> bool {
         true
     }

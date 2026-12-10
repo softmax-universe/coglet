@@ -314,7 +314,37 @@ impl Executor {
                         }
                     }
                 };
-                outcome?;
+                // Join the provider before any expiry cleanup: no late provider
+                // poll or reply may race the timer-only native retirement.
+                let cleanup = if outcome.is_err() {
+                    loop {
+                        if stopped.load(Ordering::Acquire) {
+                            return Err(Error::Denied);
+                        }
+                        if runtime
+                            .lock()
+                            .map_err(|_| Error::Unavailable)?
+                            .calibrated_work_cleanup_pending(&id)
+                            .map_err(refused)?
+                        {
+                            break true;
+                        }
+                        let now = self
+                            .clock
+                            .observe_when_ready()
+                            .await
+                            .map_err(refused)?
+                            .logical_us();
+                        send(
+                            &mut session,
+                            now,
+                            json!({"type":"health","body":{"state":"ready","clock":now,"pending":0,"correlation_id":"d".repeat(32)}}),
+                        )?;
+                        tokio::time::sleep(Duration::from_millis(20)).await;
+                    }
+                } else {
+                    false
+                };
                 let now = self
                     .clock
                     .observe_when_ready()
@@ -330,6 +360,19 @@ impl Executor {
                 })
                 .await
                 .map_err(|_| Error::Unavailable)??;
+                if cleanup {
+                    if !runtime
+                        .lock()
+                        .map_err(|_| Error::Unavailable)?
+                        .calibrated_work_cleanup_complete(&id)
+                    {
+                        return Err(Error::Unavailable);
+                    }
+                    // Expiry is not completion. Keep the attempted Store row and
+                    // original admission fenced; never create or dispatch report.
+                    drop(session);
+                    continue;
+                }
             }
             tokio::time::timeout(Duration::from_secs(1), async {
                 loop {

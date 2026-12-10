@@ -84,6 +84,21 @@ impl RuntimeEntryAuthority for StoreEntryAuthority {
     fn work_llm_enabled(&self) -> bool {
         self.ask.is_some()
     }
+    fn with_work_cleanup(
+        &self,
+        target: &str,
+        event: &serde_json::Value,
+        deadline: u64,
+        apply: &mut coglet_runtime::RuntimeEntryApply<'_>,
+    ) -> Result<()> {
+        // The runtime admits only the authentic due timer with zero effects.
+        // Retain every original Store assignment/custody and current-policy gate;
+        // this does not renew the expired request's effect deadline.
+        if event["payload"]["kind"] != "ask" {
+            return Err("permission_denied".into());
+        }
+        self.with_work_current(target, event, deadline, apply)
+    }
     fn with_work_current(
         &self,
         target: &str,

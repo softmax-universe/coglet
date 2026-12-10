@@ -644,12 +644,16 @@ impl crate::RuntimeService {
                     let work_cutoff = if let Some((_, deadline)) = locked.current_work_entry()? {
                         let started = Instant::now();
                         let fresh = locked.supervised_now()?;
-                        let remaining = deadline.checked_sub(fresh).filter(|n| *n > 0)
-                            .ok_or("permission_denied: Work deadline expired")?;
+                        let cleanup = locked.current_work_cleanup()?;
+                        let remaining = if cleanup { 100_000 } else {
+                            deadline.checked_sub(fresh).filter(|n| *n > 0)
+                                .ok_or("permission_denied: Work deadline expired")?
+                        };
                         let wall = context["budgets"]["wall_time_us"].as_u64().ok_or("wall time")?;
                         context["budgets"]["wall_time_us"] = json!(wall.min(remaining));
                         context["grants"] = json!(grants.iter().filter(|g|
                             matches!(g.as_str(), "intent.assign" | "intent.complete" | "llm.complete")).collect::<Vec<_>>());
+                        if cleanup { context["grants"] = json!([]); }
                         context["budgets"]["max_events"] = json!(1);
                         Some(started.checked_add(Duration::from_micros(remaining)).ok_or("Work native cutoff overflow")?)
                     } else { None };

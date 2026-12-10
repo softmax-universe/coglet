@@ -376,6 +376,10 @@ impl RuntimeService {
     /// The mapping is independently read from the retained exact request row.
     #[cfg(feature = "device")]
     pub fn check_calibrated_work(&self, request: &str) -> Result<u64> {
+        self.check_work_binding(request, false)
+    }
+    #[cfg(feature = "device")]
+    fn check_work_binding(&self, request: &str, cleanup: bool) -> Result<u64> {
         let live = self
             .live_work_admissions
             .get(request)
@@ -428,8 +432,78 @@ impl RuntimeService {
         {
             return Err("permission_denied: original Work receiver fenced".into());
         }
-        Ok(e.check_current(self, &live.peer, Some(&row.mapping))?
-            .logical_us())
+        Ok(if cleanup {
+            e.check_cleanup(self, &live.peer, Some(&row.mapping))?
+        } else {
+            e.check_current(self, &live.peer, Some(&row.mapping))?
+        }
+        .logical_us())
+    }
+    /// Expiry permits only retirement of the original still-pending native ask.
+    /// Presence is independently retained in the original WAL, not caller input.
+    pub(crate) fn current_work_cleanup(&self) -> Result<bool> {
+        let Some(id) = &self.active_work_request else {
+            return Ok(false);
+        };
+        let a = self
+            .state
+            .work_admissions
+            .get(id)
+            .ok_or("Work admission missing")?;
+        let now = self.watched_clock_observation()?.logical_us();
+        if now < a.execution.local_deadline {
+            return Ok(false);
+        }
+        #[cfg(not(feature = "device"))]
+        return Err("live Work evidence requires device".into());
+        #[cfg(feature = "device")]
+        self.check_work_binding(id, true)?;
+        let ask = a.ask.as_ref().ok_or("expired Work is not pending ask")?;
+        if a.event["payload"]["kind"] != "ask"
+            || ask.wake.is_some()
+            || self
+                .state
+                .runtime
+                .pending_llm
+                .get(ask.request["id"].as_str().ok_or("LLM id")?)
+                != Some(&ask.request)
+            || self.state.runtime.pending_timers.get(id) != Some(&ask.timer)
+            || self.state.staged_boundary.is_some()
+        {
+            return Err("permission_denied: Work cleanup is not pending".into());
+        }
+        Ok(true)
+    }
+    /// Read-only timer-retirement status for the original joined host owner.
+    #[cfg(feature = "device")]
+    pub fn calibrated_work_cleanup_pending(&self, request: &str) -> Result<bool> {
+        if self.active_work_request.as_deref() != Some(request) {
+            return Err("Work request is not active".into());
+        }
+        self.current_work_cleanup()
+    }
+    #[cfg(feature = "device")]
+    pub fn calibrated_work_cleanup_complete(&self, request: &str) -> bool {
+        self.state
+            .work_admissions
+            .get(request)
+            .is_some_and(|a| a.fenced && a.ask.is_some())
+            && self.active_work_request.is_none()
+            && self.state.runtime.unresolved_attempt.is_none()
+            && self.state.runtime.pending_llm.is_empty()
+            && !self.state.runtime.pending_timers.contains_key(request)
+            && self.state.runtime.pending_actions.is_empty()
+    }
+    fn is_work_cleanup_event(&self, event: &Value, id: &str) -> bool {
+        let a = &self.state.work_admissions[id];
+        event["kind"] == "runtime.timer"
+            && event["source"] == self.state.runtime.manifest["id"]
+            && event["correlation_id"] == id
+            && event["payload"] == json!({"id":id,"at":a.execution.local_deadline})
+            && event["logical_time"]
+                .as_u64()
+                .is_some_and(|t| t >= a.execution.local_deadline)
+            && self.state.router.events().any(|retained| retained == event)
     }
 
     /// Require the original calibration Session, not an equal-looking enrolled peer.
@@ -569,6 +643,20 @@ impl RuntimeService {
             return Ok(false);
         };
         self.check_calibrated_work_result(record)?;
+        if self.current_work_cleanup()? {
+            let ask = self.state.work_admissions[id]
+                .ask
+                .as_ref()
+                .ok_or("Work ask missing")?;
+            next.runtime
+                .pending_llm
+                .remove(ask.request["id"].as_str().ok_or("LLM id")?);
+            next.work_admissions
+                .get_mut(id)
+                .ok_or("Work admission missing")?
+                .fenced = true;
+            return Ok(false);
+        }
         let requests = record["llm_requests"]
             .as_array()
             .ok_or("missing LLM output")?;
@@ -592,7 +680,9 @@ impl RuntimeService {
             return Ok(None);
         };
         #[cfg(feature = "device")]
-        self.check_calibrated_work(id)?;
+        if !self.current_work_cleanup()? {
+            self.check_calibrated_work(id)?;
+        }
         #[cfg(not(feature = "device"))]
         return Err("unavailable: live Work evidence requires device".into());
         #[cfg(feature = "device")]
@@ -641,6 +731,16 @@ impl RuntimeService {
             .as_ref()
             .ok_or("missing active Work")?;
         let a = &self.state.work_admissions[id];
+        if self.current_work_cleanup()? {
+            if events.len() != 1
+                || !self.is_work_cleanup_event(&events[0], id)
+                || inputs["logical_time"].as_u64().is_none_or(|t| t < deadline)
+                || inputs["grants"] != json!([])
+            {
+                return Err("permission_denied: unsupported Work cleanup input".into());
+            }
+            return Ok(());
+        }
         let expected = a.ask.as_ref().map_or(Some(&event), |ask| ask.wake.as_ref());
         if events.len() != 1
             || expected != events.first()
@@ -675,6 +775,16 @@ impl RuntimeService {
             .ok_or("missing LLM output")?;
         let timers = record["timers"].as_array().ok_or("missing timers")?;
         let actions = record["actions"].as_array().ok_or("missing actions")?;
+        if self.current_work_cleanup()? {
+            if record["status"] != "committed"
+                || !requests.is_empty()
+                || !timers.is_empty()
+                || !actions.is_empty()
+            {
+                return Err("permission_denied: Work cleanup cannot produce effects".into());
+            }
+            return Ok(());
+        }
         let pending = admission.event["payload"]["kind"] == "ask"
             && admission.ask.is_none()
             && requests.len() == 1
