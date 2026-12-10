@@ -168,7 +168,7 @@ impl Service {
                         endpoint.connect(address, coglet_proto::peering::PEERING_ALPN),
                     )
                     .await
-                        && service.serve_work(connection).await
+                        && service.clone().serve_work(connection).await
                     {
                         return Some(remote);
                     }
