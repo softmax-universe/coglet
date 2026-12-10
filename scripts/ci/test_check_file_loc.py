@@ -31,10 +31,27 @@ class PolicyTests(unittest.TestCase):
             "vendor/code.c", "deps/third_party/a.cpp", "node_modules/a.js",
             "archive/a.py", "docs/evidence/check.py", "spikes/attempt.rs",
             *loc.GENERATED_FILES,
-            loc.GENERATED_PREFIX + "Surface.swift",
+            "sdk/surface-swift/Sources/CogletTypes/Generated/Surface.swift",
+            "crates/coglet-types/src/generated/mod.rs",
+            "crates/coglet-types/src/generated/schema.rs",
+            "crates/coglet-types/src/generated/types_abi.rs",
+            "sdk/surface-go/types/generated_schema.go",
+            "sdk/surface-go/types/generated_abi_types.go",
         ):
             with self.subTest(path=path):
                 self.assertFalse(loc.is_source(path))
+
+    def test_generated_exclusions_do_not_cover_neighboring_source(self):
+        for path in (
+            "crates/coglet-types/src/generated.rs",
+            "sdk/surface-go/types/generated.go",
+            "crates/coglet-types/src/generated_extra/source.rs",
+            "sdk/surface-swift/Sources/CogletTypes/GeneratedExtra/Surface.swift",
+            "sdk/surface-go/types/generatedextra.go",
+            "sdk/surface-go/types/codec.go",
+        ):
+            with self.subTest(path=path):
+                self.assertTrue(loc.is_source(path))
 
     def test_physical_line_boundaries(self):
         for data, count in ((b"", 0), (b"a", 1), (b"a\n", 1), (b"\n\n", 2),
