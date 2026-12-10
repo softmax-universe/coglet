@@ -79,7 +79,8 @@ async fn open_composed(env: &mut Env, selected: ReceiverDatabase, constructor: C
             BTreeMap::new(),
             coglet_runtime::router_service::ReceiverCollaborators {
                 databases: vec![selected],
-                ..Default::default()
+                #[cfg(feature = "private-ownership-foundation")]
+                publication: None,
             },
         ),
     }
@@ -550,7 +551,8 @@ fn reject_conflicts_before_recovery(env: &Env, manifest: &Value, wal: &std::path
             providers,
             coglet_runtime::router_service::ReceiverCollaborators {
                 databases,
-                ..Default::default()
+                #[cfg(feature = "private-ownership-foundation")]
+                publication: None,
             },
         );
         assert_eq!(
