@@ -164,6 +164,24 @@ async fn calibrated_native_pending_ask_due_timer_cleanup_has_no_effects() {
             .is_err()
         );
     }
+    // Reopen reexecutes the original journal, including the timer transition;
+    // coordinator-only pending_llm deletion would fail recovery equality.
+    for task in p.tasks.drain(..) {
+        task.abort();
+        let _ = task.await;
+    }
+    p.source = RuntimeClockSource::bind(p.f.service.clone()).unwrap();
+    p.runtime = p.f.service.clone();
+    let reopened = RuntimeService::open_with_catalog(
+        &p.f.dir.path().join("executor"),
+        &p.setup,
+        128,
+        p.f.catalog.clone(),
+    )
+    .unwrap();
+    assert!(reopened.state.runtime.pending_llm.is_empty());
+    assert!(reopened.state.runtime.pending_timers.is_empty());
+    assert!(reopened.check_calibrated_work(id).is_err());
     p.close().await;
 }
 impl RuntimeEntryAuthority for AskGate {

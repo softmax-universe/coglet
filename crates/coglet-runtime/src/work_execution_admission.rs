@@ -492,7 +492,6 @@ impl RuntimeService {
             && self.state.runtime.unresolved_attempt.is_none()
             && self.state.runtime.pending_llm.is_empty()
             && !self.state.runtime.pending_timers.contains_key(request)
-            && self.state.runtime.pending_actions.is_empty()
     }
     fn is_work_cleanup_event(&self, event: &Value, id: &str) -> bool {
         let a = &self.state.work_admissions[id];
@@ -648,9 +647,13 @@ impl RuntimeService {
                 .ask
                 .as_ref()
                 .ok_or("Work ask missing")?;
-            next.runtime
+            if next
+                .runtime
                 .pending_llm
-                .remove(ask.request["id"].as_str().ok_or("LLM id")?);
+                .contains_key(ask.request["id"].as_str().ok_or("LLM id")?)
+            {
+                return Err("Work cleanup did not retire original LLM request".into());
+            }
             next.work_admissions
                 .get_mut(id)
                 .ok_or("Work admission missing")?

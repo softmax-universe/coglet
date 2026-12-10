@@ -81,6 +81,7 @@ impl Runtime {
         let inbox_wake_count = inbox_wakes.len();
         let inbox = crate::boundary::inbox_with_profile(&input, self.contract_profile)?;
         let mut pending_timers = self.pending_timers.clone();
+        let mut expired_work_llm = Vec::new();
         for event in events {
             if event["source"] == inputs["coglet"] {
                 next_source_seq = next_source_seq.max(
@@ -103,6 +104,46 @@ impl Runtime {
                     || event["logical_time"].as_u64().unwrap() > time
                 {
                     return Err("timer wake mismatch or not due".into());
+                }
+                // Retire only the exact original ask request retained by a
+                // committed assignment. Derive this in Runtime::step so reopen
+                // replays the same transition, never a coordinator-only edit.
+                if let Some(raw) = input.files().get(coglet_types::work_clock::PROJECTION_PATH)
+                    && let Some(rows) = coglet_types::work_clock::RequestClocks::decode(
+                        &hex::decode(raw).map_err(|e| e.to_string())?,
+                    )
+                    && let Some(row) = rows.requests.get(id)
+                    && row.body["kind"] == "ask"
+                    && row
+                        .mapping
+                        .deadline(
+                            row.body["deadline"].as_u64().ok_or("Work deadline")?,
+                            row.mapping.executor_after,
+                        )
+                        .is_some_and(|d| timer["at"] == d.local_deadline)
+                {
+                    for record in self.records.iter().filter(|r| {
+                        r["status"] == "committed"
+                            && r["timers"] == json!([timer])
+                            && r["events"].as_array().is_some_and(|es| {
+                                es.iter().any(|e| {
+                                    e["kind"] == "intent.request"
+                                        && e["payload"] == row.body
+                                        && e["correlation_id"] == row.correlation
+                                })
+                            })
+                    }) {
+                        for request in record["llm_requests"].as_array().into_iter().flatten() {
+                            if request["capability"] == "llm.complete"
+                                && request["correlation_id"] == row.correlation
+                                && request["input"] == json!({"prompt":row.body["text"]})
+                                && let Some(key) = request["id"].as_str()
+                                && pending_llm.get(key) == Some(request)
+                            {
+                                expired_work_llm.push(key.to_owned());
+                            }
+                        }
+                    }
                 }
             }
             if event["kind"] == "runtime.inbox" {
@@ -330,6 +371,9 @@ impl Runtime {
         self.inbox_wakes = inbox_wakes;
         self.reads = if committed { host.reads } else { reads };
         if committed {
+            for id in expired_work_llm {
+                pending_llm.remove(&id);
+            }
             self.step_logs = std::mem::take(&mut host.log_stream);
             self.ledger = host.ledger;
             for request in host.llm_requests {
