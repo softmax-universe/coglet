@@ -15,7 +15,7 @@ a second permissive catalog, change historical catalog identities, or treat
 acceptance of a profile map as executor authority.
 
 The Rust WorkRouter is implemented in
-[`work_router.rs`](../crates/coglet-hub/src/work_router.rs), with original-action
+[`work_router`](../crates/coglet-hub/src/work_router/mod.rs), with original-action
 custody in [`adapter.rs`](../crates/coglet-hub/src/work_router/adapter.rs) and an
 opt-in installed adapter in [`work_service.rs`](../crates/coglet-hub/src/work_service.rs).
 Reuse these components rather than introducing a parallel executor. Their exact
