@@ -80,6 +80,26 @@ impl Engine for RecoveryEngine {
     }
 }
 
+// The socket and administrative threads may briefly own the service mutex even
+// after a correlated reply. Observe state with a finite watchdog rather than
+// requiring an uncontended scheduler instant; never wait for WAL completion.
+fn observe_service(service: &Mutex<RuntimeService>) -> std::sync::MutexGuard<'_, RuntimeService> {
+    let deadline = std::time::Instant::now() + WAIT;
+    loop {
+        match service.try_lock() {
+            Ok(locked) => return locked,
+            Err(std::sync::TryLockError::Poisoned(error)) => panic!("{error}"),
+            Err(std::sync::TryLockError::WouldBlock) => {
+                assert!(
+                    std::time::Instant::now() < deadline,
+                    "service observation watchdog while WAL is stalled"
+                );
+                std::thread::sleep(Duration::from_millis(1));
+            }
+        }
+    }
+}
+
 fn healthy_peer_during_recovery(sync: bool) {
     let dir = tempfile::tempdir().unwrap();
     let path = dir.path().join("health.wal");
@@ -194,9 +214,7 @@ fn healthy_peer_during_recovery(sync: bool) {
         .expect("admin reached writer wait");
     retiring.disconnect();
     assert!(
-        shared
-            .try_lock()
-            .unwrap()
+        observe_service(&shared)
             .pending_surface_purges
             .contains(&(RETIRING.into(), 1))
     );
@@ -210,10 +228,10 @@ fn healthy_peer_during_recovery(sync: bool) {
         exchange(&mut peer, now, &format!("{i:032x}"));
         // This is accepted input and a correlated reply WHILE WAL is stalled,
         // across six logical seconds, not bytes merely accumulating in a FIFO.
-        assert!(shared.try_lock().unwrap().recovery_in_progress());
+        assert!(observe_service(&shared).recovery_in_progress());
     }
     {
-        let mut locked = shared.try_lock().unwrap();
+        let mut locked = observe_service(&shared);
         assert!(locked.state.runtime.unresolved_attempt.is_some());
         assert_eq!(locked.records().len(), 0);
         let before = serde_json::to_value(&locked.state).unwrap();
