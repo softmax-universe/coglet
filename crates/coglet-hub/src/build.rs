@@ -3,7 +3,6 @@
 //! The deliberately narrow integer-WAT policy admits only operator-reviewed exact
 //! source, manifest and output pins. It does not qualify ADR-0003, floats, arbitrary
 //! toolchains or M3 journal replay. Missing pins have no permissive fallback.
-//!
 //! Source is a bounded plain filesystem tree at a protected configured root (no
 //! repository, checkout, hook or caller path) pinned by its exact code tree hash
 //! (`source_tree`). Output is a signed ADR-0031 `manage.patch` whose resulting
@@ -27,6 +26,7 @@ mod compiled;
 mod evidence;
 #[cfg(feature = "optimizer-operator")]
 pub mod operator;
+pub mod pair;
 mod process;
 mod r3;
 #[cfg(test)]

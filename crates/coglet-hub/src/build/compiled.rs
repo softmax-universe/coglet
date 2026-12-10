@@ -37,7 +37,7 @@ pub struct Inputs {
     pub index_sha256: String,
 }
 impl Inputs {
-    fn load(&self, record: &Value, output: &[u8]) -> Result<Vec<Vec<u8>>> {
+    pub(super) fn load(&self, record: &Value, output: &[u8]) -> Result<Vec<Vec<u8>>> {
         let mut files = source::read_build_inputs(&self.root)?;
         let index = files.remove("inputs.json").ok_or(Error::Denied)?;
         if hash(&index) != self.index_sha256 {
