@@ -168,8 +168,9 @@ impl Service {
                         endpoint.connect(address, coglet_proto::peering::PEERING_ALPN),
                     )
                     .await
+                        && service.serve_work(connection).await
                     {
-                        return service.serve_work(connection).await.then_some(remote);
+                        return Some(remote);
                     }
                     // A redundant outbound failure cannot end a live inbound original.
                     #[cfg(feature = "installed-work-host")]
