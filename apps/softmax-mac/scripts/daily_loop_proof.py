@@ -1,0 +1,130 @@
+#!/usr/bin/env python3
+"""Opt-in silent daily-loop runner. Never provisions, enrolls, installs or repairs."""
+import argparse
+import hashlib
+import json
+import os
+from pathlib import Path
+import platform
+import re
+import stat
+import subprocess
+import time
+
+PHASES = ("start", "remember", "recall", "ask", "crash_contained", "explicit_restart", "durable_recall", "silent_daily_loop")
+UNESTABLISHED = ["authorized_realtime_speech_session", "screen_capture_and_exclusions", "visible_overlay", "escape_under_100ms", "installed_app_live_e2e", "artifact_notarization"]
+
+
+def digest(path):
+    with Path(path).open("rb") as stream:
+        return hashlib.file_digest(stream, "sha256").hexdigest()
+
+
+def canonical(path):
+    path = Path(path)
+    if not path.is_absolute() or path != path.resolve(strict=True):
+        raise ValueError("absolute canonical nonsymlink path required")
+    return path
+
+
+def runtime_root(path):
+    root = canonical(path)
+    base = Path.home() / "Library/Caches/hermes-coglet-fixtures"
+    if not root.is_relative_to(base) or root == base:
+        raise ValueError("explicit isolated fixture root required")
+    for item in (root, root / "runtime.json", root / "binding.json", root / "surface/ledger.cbor"):
+        canonical(item)
+        mode = item.stat()
+        if mode.st_uid != os.getuid() or mode.st_mode & 0o077:
+            raise ValueError("fixture custody must be private and current-user owned")
+        if not (stat.S_ISDIR(mode.st_mode) if item == root else stat.S_ISREG(mode.st_mode)):
+            raise ValueError("unexpected fixture file type")
+    return root
+
+
+def evaluate(stdout, returncode):
+    try:
+        rows = [json.loads(line) for line in stdout.splitlines()]
+        valid = all(isinstance(row, dict) and set(row) == {"phase", "passed"}
+                    and type(row["passed"]) is bool for row in rows)
+        complete = valid and [row["phase"] for row in rows] == list(PHASES)
+        return returncode == 0 and complete and all(row["passed"] for row in rows)
+    except (ValueError, TypeError, KeyError):
+        return False
+
+
+def verified_helpers(app, expected, team):
+    app = canonical(app)
+    if not re.fullmatch(r"[A-Z0-9]{10}", team):
+        raise ValueError("explicit signing Team ID required")
+    subprocess.run(["codesign", "--verify", "--deep", "--strict", str(app)], check=True, capture_output=True)
+    result = {}
+    for name in ("cogletd", "coglet-hub"):
+        path = canonical(app / "Contents/Helpers" / name)
+        actual = digest(path)
+        if not re.fullmatch(r"[0-9a-f]{64}", expected[name]) or actual != expected[name]:
+            raise ValueError("helper digest differs from independently pinned artifact")
+        subprocess.run(["codesign", "--verify", "--strict", str(path)], check=True, capture_output=True)
+        info = subprocess.run(["codesign", "-dv", "--verbose=4", str(path)], check=True, capture_output=True, text=True)
+        if f"TeamIdentifier={team}" not in info.stderr.splitlines():
+            raise ValueError("helper signing team mismatch")
+        result[name] = {"path": str(path), "sha256": actual, "team": team}
+    return result
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--runtime", required=True)
+    parser.add_argument("--app", required=True)
+    parser.add_argument("--cogletd-sha256", required=True)
+    parser.add_argument("--hub-sha256", required=True)
+    parser.add_argument("--team", required=True)
+    parser.add_argument("--evidence", required=True, help="new file; never reuse an uncertain attempt")
+    parser.add_argument("--acknowledge-live-write", action="store_true", required=True)
+    args = parser.parse_args()
+    if platform.system() != "Darwin":
+        parser.error("native macOS required")
+    root = runtime_root(args.runtime)
+    helpers = verified_helpers(args.app, {"cogletd": args.cogletd_sha256, "coglet-hub": args.hub_sha256}, args.team)
+    package = Path(__file__).resolve().parents[1] / "proofs/daily-loop"
+    # Build before reserving a live attempt; no assignments have been submitted yet.
+    subprocess.run(["xcrun", "swift", "build", "--package-path", str(package), "-Xswiftc", "-DCOGLET_RUNTIME_TEST_HOOKS"], check=True)
+    executable = package / ".build/debug/DailyLoopProof"
+    env = os.environ.copy()
+    env.update(COGLET_RUNTIME_HELPER=helpers["cogletd"]["path"], COGLET_HUB_HELPER=helpers["coglet-hub"]["path"])
+    report = {"schema": "steel-thread-daily-loop/v1", "status": "outcome_unknown", "native_silent_daily_loop": False,
+              "unestablished": UNESTABLISHED, "helpers": helpers, "runtime": str(root), "started_at_unix": time.time()}
+    # Exclusive creation makes interrupted attempts visible and non-replayable.
+    fd = os.open(args.evidence, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
+    with os.fdopen(fd, "w") as evidence:
+        def save():
+            evidence.seek(0); json.dump(report, evidence, indent=2); evidence.truncate(); evidence.flush(); os.fsync(evidence.fileno())
+        save()
+        try:
+            proc = subprocess.run([str(executable), str(root), "--acknowledge-live-write"], env=env,
+                                  capture_output=True, text=True, timeout=240)
+            passed = evaluate(proc.stdout, proc.returncode)
+            report.update(status="passed" if passed else "failed_or_unknown", native_silent_daily_loop=passed,
+                          exit_code=proc.returncode)
+            # Retain only closed-vocabulary receipts, never arbitrary subprocess output.
+            report["phases"] = [row for line in proc.stdout.splitlines() if (row := safe_row(line)) is not None]
+        except subprocess.TimeoutExpired:
+            report["status"] = "outcome_unknown_timeout"
+        finally:
+            report["finished_at_unix"] = time.time(); save()
+    print(json.dumps({"evidence": str(Path(args.evidence).absolute()), "status": report["status"]}))
+    return 0 if report["native_silent_daily_loop"] else 3
+
+
+def safe_row(line):
+    try:
+        row = json.loads(line)
+        if isinstance(row, dict) and set(row) == {"phase", "passed"} and row["phase"] in PHASES + ("preflight",) and type(row["passed"]) is bool:
+            return row
+    except (ValueError, TypeError):
+        pass
+    return None
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())
