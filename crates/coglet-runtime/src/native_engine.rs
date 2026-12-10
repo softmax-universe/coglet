@@ -641,11 +641,12 @@ impl crate::RuntimeService {
                         .chain(session.native_mcp_approval())
                         .cloned()
                         .collect();
-                    let work_cutoff = if let Some((_, deadline)) = locked.current_work_entry()? {
+                    let mut cleanup_wall = None;
+                    let mut work_cutoff = if let Some((_, deadline)) = locked.current_work_entry()? {
                         let started = Instant::now();
                         let fresh = locked.supervised_now()?;
                         let cleanup = locked.current_work_cleanup()?;
-                        let remaining = if cleanup { 100_000 } else {
+                        let remaining = if cleanup { 500_000 } else {
                             deadline.checked_sub(fresh).filter(|n| *n > 0)
                                 .ok_or("permission_denied: Work deadline expired")?
                         };
@@ -653,7 +654,10 @@ impl crate::RuntimeService {
                         context["budgets"]["wall_time_us"] = json!(wall.min(remaining));
                         context["grants"] = json!(grants.iter().filter(|g|
                             matches!(g.as_str(), "intent.assign" | "intent.complete" | "llm.complete")).collect::<Vec<_>>());
-                        if cleanup { context["grants"] = json!([]); }
+                        if cleanup {
+                            context["grants"] = json!([]);
+                            cleanup_wall = Some(wall.min(remaining));
+                        }
                         context["budgets"]["max_events"] = json!(1);
                         Some(started.checked_add(Duration::from_micros(remaining)).ok_or("Work native cutoff overflow")?)
                     } else { None };
@@ -661,6 +665,13 @@ impl crate::RuntimeService {
                     let prepared = locked.prepare_detached_batch_current(&context, authority_until.is_none(), recheck);
                     locked.calibrated_native_prepare = false;
                     let run = prepared?;
+                    // Timer-only cleanup has no live Work deadline to preserve.
+                    // Start its bounded native window after durable preparation;
+                    // ordinary Work retains the original absolute cutoff above.
+                    if let Some(wall) = cleanup_wall {
+                        work_cutoff = Some(Instant::now().checked_add(Duration::from_micros(wall))
+                            .ok_or("Work native cutoff overflow")?);
+                    }
                     #[cfg(unix)]
                     let run = run.map(|mut run| {
                         run.native_mcp = native_mcp;
