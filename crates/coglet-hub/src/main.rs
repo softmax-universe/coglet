@@ -1,4 +1,5 @@
 //! Operator-only startup configuration is not a wire RPC or a guest input.
+mod registration_cli;
 mod work_recovery_cli;
 use coglet_hub::{
     Kernel, Registration, Store,
@@ -381,6 +382,7 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
             args[1].as_str(),
             "identity"
                 | "coglet-identity"
+                | "register-coglet"
                 | "serve"
                 | "pin-work"
                 | "pin-peer"
@@ -390,11 +392,16 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
         || (matches!(args[1].as_str(), "identity" | "coglet-identity") && args.len() != 3)
         || (matches!(
             args[1].as_str(),
-            "serve" | "pin-work" | "pin-peer" | "retire-work" | "authorize-work-retirement"
+            "serve"
+                | "register-coglet"
+                | "pin-work"
+                | "pin-peer"
+                | "retire-work"
+                | "authorize-work-retirement"
         ) && args.len() != 4)
     {
         return Err(
-            "usage: coglet-hub identity STATE_DIR | coglet-hub coglet-identity KEY_PATH | coglet-hub pin-work STATE_DIR PIN.json | coglet-hub serve STATE_DIR CONFIG.json | coglet-hub retire-work STATE_DIR RECOVERY.json | coglet-hub authorize-work-retirement STATE_DIR POLICY.json".into(),
+            "usage: coglet-hub identity STATE_DIR | coglet-hub coglet-identity KEY_PATH | coglet-hub register-coglet STATE_DIR REGISTRATION.json | coglet-hub pin-work STATE_DIR PIN.json | coglet-hub serve STATE_DIR CONFIG.json | coglet-hub retire-work STATE_DIR RECOVERY.json | coglet-hub authorize-work-retirement STATE_DIR POLICY.json".into(),
         );
     }
     if args[1] == "coglet-identity" {
@@ -402,13 +409,27 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
         return Ok(());
     }
     let root = Path::new(&args[2]);
-    let (key, _state_lock) = identity(root)?;
+    let (key, _state_lock) = if args[1] == "register-coglet" {
+        registration_cli::identity(root)?
+    } else {
+        identity(root)?
+    };
     if args[1] == "identity" {
         println!("{}", json!({"hub":key.public().to_string()}));
         return Ok(());
     }
     use std::os::unix::fs::MetadataExt;
     let service_uid = fs::symlink_metadata(root)?.uid();
+    if args[1] == "register-coglet" {
+        if unsafe { libc::geteuid() } != service_uid {
+            return Err("registration requires the state owner UID".into());
+        }
+        println!(
+            "{}",
+            registration_cli::run(root, &key, service_uid, Path::new(&args[3])).await?
+        );
+        return Ok(());
+    }
     if matches!(
         args[1].as_str(),
         "retire-work" | "authorize-work-retirement"
@@ -466,6 +487,15 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
     }
     let state_lock = _state_lock;
     let config: Config = read_private_json(Path::new(&args[3]), service_uid)?;
+    // One enrollment invitation must contain the entire reviewed grant set.
+    // Otherwise the public invite map silently hides earlier same-device grants.
+    let mut devices = std::collections::HashSet::new();
+    for peer in &config.peers {
+        let device: iroh::EndpointId = peer.device.parse()?;
+        if !devices.insert(device) {
+            return Err("combine peer grants into one entry per device before enrollment".into());
+        }
+    }
     if let Some(settings) = &config.gateway {
         settings.validate()?;
     }
