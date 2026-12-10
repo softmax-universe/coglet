@@ -745,11 +745,20 @@ attempt at one ticket revision.</p>
   <span class="na">gates</span>      <span class="ty">[GateReport]?</span>
   <span class="na">error</span>      <span class="ty">Error?</span></pre></div>
 <h2 id="optimizercoglet">OptimizerCoglet<a class="headerlink" href="#optimizercoglet" title="Permanent link">#</a></h2>
-<p>The other half of a hub. It watches how its hub's router routes and decides,
-receives forwarded feature requests that need new capabilities, <strong>files tickets
-with the factory</strong>, and <strong>applies (or rolls back) the resulting patches</strong> to the
-router's policy and any other coglets it is granted. It reads through the manage
-port, files ordinary tickets, and sends <code>FeatureUpdate</code> notices when shipped.</p>
+<p>The optimization half of a hub. A hub separates optimization into two speeds so
+fast context/routing updates never wait on a full code-factory build:</p>
+<ol>
+<li><strong>Journalist (fast context &amp; memory optimizer)</strong> — watches grant-scoped,
+   auto-logged hub routing summaries and hub memory, synthesizes hub-wide
+   context ("truths now"), and updates hub memory / routing-table context in
+   seconds without filing a Factory ticket.</li>
+<li><strong>Code Optimizer (<code>OptimizerCoglet</code> below)</strong> — watches how its hub's router
+   routes and decides, receives forwarded feature requests that need new
+   capabilities, <strong>files tickets with the factory</strong>, and <strong>applies (or rolls
+   back) the resulting signed <code>/code</code> patches</strong> to the router's policy and any
+   other coglets it is granted. It reads through the manage port, files ordinary
+   tickets, and sends <code>FeatureUpdate</code> notices when shipped.</li>
+</ol>
 <h3 id="optimizercoglet_1"><code>OptimizerCoglet</code><a class="headerlink" href="#optimizercoglet_1" title="Permanent link">#</a></h3>
 <div class="codehilite idl"><pre><span class="nc">OptimizerCoglet</span>
   <span class="kw">subscribes</span>  <span class="op">(nothing)</span>
@@ -778,10 +787,14 @@ port, files ordinary tickets, and sends <code>FeatureUpdate</code> notices when 
 <p>It uses the manage port's <code>tail_log</code> and <code>read_state</code> on its hub's router, and
 <code>patch</code> on the coglets it is granted.</p>
 <h2 id="memorycoglet">MemoryCoglet<a class="headerlink" href="#memorycoglet" title="Permanent link">#</a></h2>
-<p>The cogent's memory: what it has learned about the user, the apps and what has
-worked, kept in one place so every coglet of the cogent can read and add to it.
-Each coglet still keeps its own working state in its own files; this is what is
-shared. Version 0 matches on tags and keywords and uses no model.</p>
+<p>A <code>Database</code>-type coglet holding the hub's and cogent's shared memory: what it
+has learned about the user, the apps, and what has worked, kept queryable for
+every granted coglet. Each coglet still keeps its own working state in its own
+isolated <code>/data</code> files; this is what is shared. In addition to explicit
+<code>memory.write</code> calls, a hub's router can <strong>auto-log</strong> grant-scoped routing
+envelopes/summaries into hub memory so the <strong>Journalist</strong> and <strong>Code Optimizer</strong>
+observe live activity without requiring every coglet to log manually. Version 0
+matches on tags and keywords and uses no model.</p>
 <h3 id="memorycoglet_1"><code>MemoryCoglet</code><a class="headerlink" href="#memorycoglet_1" title="Permanent link">#</a></h3>
 <div class="codehilite idl"><pre><span class="nc">MemoryCoglet</span>
   <span class="kw">subscribes</span>  <span class="op">(nothing)</span>
@@ -821,15 +834,16 @@ shared. Version 0 matches on tags and keywords and uses no model.</p>
   <span class="na">writer</span>      <span class="ty">CogletId</span>  <span class="sd">The caller that wrote it, as checked by its runtime.</span>
   <span class="na">written_at</span>  <span class="ty">u64</span>       <span class="sd">The memory coglet&#x27;s logical time when it was stored.</span></pre></div>
 <h2 id="routercoglet">RouterCoglet<a class="headerlink" href="#routercoglet" title="Permanent link">#</a></h2>
-<p>The heart of a hub. It knows which runtimes the cogent may use, installs
-coglets on them, and carries messages and manage operations such as <code>patch</code>
-between coglets and to the routers of other hubs. It is also <strong>smart</strong>: it is
-the cogent's <strong>fast loop</strong> and <strong>attention</strong>
-(<a href="../adr/0040-hubs-and-coglets-on-unforged.md">ADR-0040</a>). It answers what
+<p>The heart of a hub. It combines <strong>Address Routing</strong> (resolving <code>cog://</code>
+hierarchical addresses and <code>CogletId</code>s across local coglets and peered hubs,
+installing coglets, and carrying manage operations such as <code>patch</code>) with
+<strong>Content Routing</strong> (the cogent's <strong>fast loop</strong> and <strong>attention</strong>,
+<a href="../adr/0040-hubs-and-coglets-on-unforged.md">ADR-0040</a>). It answers what
 present coglets send, takes feature requests from Face, checks memory, forwards
-requests requiring new capabilities to its hub's <strong>optimizer</strong>, and tells Face.
-It holds presence: it decides where the cogent is present, holds what absent
-coglets send until their check-in, and reads those check-ins
+requests requiring new capabilities to its hub's <strong>optimizer</strong>, optionally
+auto-logs grant-scoped routing summaries into hub memory for the <strong>Journalist</strong>,
+and tells Face. It holds presence: it decides where the cogent is present,
+holds what absent coglets send until their check-in, and reads those check-ins
 (<a href="../adr/0036-distributed-cogent-and-presence.md">ADR-0036</a>).</p>
 <p>There are several router implementations, from a table of rules on a small
 device to a model-driven router on a hosted runtime. They provide the same
