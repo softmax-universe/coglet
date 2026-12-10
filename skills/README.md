@@ -9,7 +9,6 @@ tests and its own integration contract:
 | [browser](browser/README.md) | Signed-in Chromium: extract, fill safely, compare and isolate sensitive commits. |
 | [macos-mcp](macos-mcp/README.md) | Host-pinned MCP/SaaS reads and confirmed writes; pinned scripting and supervised macOS fallback. |
 | [babybear](babybear/README.md) | Owner-scoped companion actions, private results and exact-draft approvals. |
-
 | [mindustry](mindustry/README.md) | Single-world/seat game strategies, planning memory and correlated native feedback. |
 
 The Minecraft pack now lives in [CraftMax](https://github.com/softmax-universe/craftmax/tree/main/skills/cogent).
