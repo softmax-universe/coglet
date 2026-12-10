@@ -540,12 +540,14 @@ name = "coglet-factory-host"
 version = "0.1.0"
 dependencies = [
  "coglet-db",
+ "coglet-hub",
  "coglet-types",
  "ed25519-dalek 2.2.0",
  "reqwest",
  "rusqlite",
  "rustls",
  "rustls-platform-verifier",
+ "serde",
  "serde_json",
  "sha2 0.10.9",
  "tempfile",
@@ -766,6 +768,7 @@ dependencies = [
  "coglet-proto",
  "coglet-surface-rust",
  "coglet-trace",
+ "coglet-transform",
  "coglet-types",
  "hex",
  "iroh",

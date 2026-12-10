@@ -83,6 +83,7 @@ impl<E: Engine> Engine for SharedAttempt<'_, E> {
                     next.fenced_staged_prefix =
                         Some(next.staged_boundary.as_ref().map_or(0, |s| s.changes.len()));
                     recheck()?;
+                    self.authority.check_target(&service)?;
                     service.store.commit(
                         &serde_json::to_value(&next).map_err(|e| e.to_string())?,
                         None,
@@ -95,7 +96,10 @@ impl<E: Engine> Engine for SharedAttempt<'_, E> {
                         .any(|approval| approval.check_live().is_err());
                     #[cfg(not(unix))]
                     let native_refused = false;
-                    if native_refused || recheck().is_err() {
+                    if native_refused
+                        || recheck().is_err()
+                        || self.authority.check_target(&service).is_err()
+                    {
                         // The fence write may have blocked past the app cutoff. We
                         // still have exclusive custody and know the guest never ran.
                         // If this write fails, retain the unknown-attempt fence.
@@ -263,7 +267,6 @@ impl RuntimeService {
         mark(&run.phase, Phase::StepEnter);
         let result = run.runtime.step(&run.inputs, &mut attempt);
         mark(&run.phase, Phase::StepReturn);
-        let mut locked = service.lock().map_err(|_| "runtime service poisoned")?;
         // A failed admission has no fence; an unknown entered outcome retains
         // its durable fence even after dropping the in-process reservation.
         match result {
@@ -272,11 +275,21 @@ impl RuntimeService {
                 // validated against the derived output by the recovery commit.
                 let logs = std::mem::take(&mut run.runtime.step_logs);
                 let record = &result["journal"];
-                locked.recover_detached_attempt_with_logs(record, &logs)?;
-                // Publish the app fault under the same coordinator lock so a
-                // sibling pump can observe it as soon as the abort is durable.
-                locked.observe_durable_guest_result(record);
-                Ok(())
+                if authority.is_work() {
+                    authority.with(|recheck| {
+                        let mut locked = service.lock().map_err(|_| "runtime service poisoned")?;
+                        authority.check_target(&locked)?;
+                        (live)(&mut locked, &run.inputs)?;
+                        recheck()?;
+                        locked.recover_detached_attempt_current(record, &logs, recheck)?;
+                        locked.observe_durable_guest_result(record);
+                        Ok(())
+                    })
+                } else {
+                    // Ordinary non-Work reconciliation retains original audit
+                    // semantics even when a Surface grant expired in the guest.
+                    Self::recover_detached_shared(service, record, &logs)
+                }
             }
             Err(error) => Err(error),
         }

@@ -6,7 +6,7 @@ use coglet_proto::wire;
 #[path = "private_tail_terminal_tests.rs"]
 mod terminal;
 
-fn tail_request(f: &Fixture, id: u64, actor: &str, from: u64) -> Value {
+pub(super) fn tail_request(f: &Fixture, id: u64, actor: &str, from: u64) -> Value {
     json!({"method":"manage.tail_log","target":f.coglet,"correlation_id":format!("{id:032x}"),
         "params":{"from_offset":from},"context":{"actor":actor},"timeout_ms":400})
 }
@@ -18,7 +18,7 @@ async fn bound(big: bool) -> Fixture {
         .unwrap();
     f
 }
-async fn raw_tail(
+pub(super) async fn raw_tail(
     f: &Fixture,
     request: &Value,
     credit: Option<u64>,

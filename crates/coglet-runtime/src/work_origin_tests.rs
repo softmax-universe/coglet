@@ -441,6 +441,7 @@ fn work_origin_unknown_attempt_reconciliation_keeps_original_emitter_not_recover
             before: &service.state,
             work_origin: next.work_attempt_origin.clone(),
             entered: None,
+            authorized: None,
         };
         // Genuine durable begin and original output; deliberately omit result
         // commit. Reconciliation must not run the original guest a second time.

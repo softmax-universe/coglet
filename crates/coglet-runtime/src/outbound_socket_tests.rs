@@ -292,16 +292,25 @@ fn outbound_wrong_uid_refuses_before_service_or_protocol_access() {
 fn outbound_cancel_interrupts_partial_frame_and_disconnects() {
     let f = Fixture::new();
     f.gate.enable().unwrap();
+    // The cancellation bound is shorter than the pump's three-second frame
+    // timeout and the session lifetime, so neither can satisfy this test.
+    let cancellation_bound = Duration::from_secs(2);
     let mut r = f.start(WAIT);
     r.hello();
     r.peer.write_all(&[0, 0]).unwrap();
+    let cancelled_at = Instant::now();
     r.stop.as_ref().unwrap().cancel().unwrap();
-    let result = r.finish();
+    // run_for permits EOF or an I/O error on cancellation. On Darwin shutdown
+    // can race set_read_timeout and yield EINVAL instead of EOF mid-frame.
+    // Joining still propagates worker panics; assert the observable contract,
+    // not a platform/scheduling-dependent error string.
+    let _ = r.finish();
     assert!(
-        result == Ok(()) || result == Err("EOF mid-frame".into()),
-        "{result:?}"
+        cancelled_at.elapsed() < cancellation_bound,
+        "cancellation did not interrupt I/O"
     );
     f.disconnected();
+    assert_eq!(r.peer.read(&mut [0]).unwrap(), 0);
 }
 
 #[test]

@@ -50,6 +50,46 @@ class MacPathsTests(unittest.TestCase):
                 self.assertTrue(needs_ui_app([path]))
                 self.assertFalse(needs_xcframework([path]))
 
+    def test_hub_non_build_inputs_skip_both_native_jobs(self):
+        paths = [
+            'crates/coglet-hub/tests/build_compiled.rs',
+            'crates/coglet-hub/tests/build/compiled_qualification.rs',
+            'crates/coglet-hub/tests/with space\nand newline.rs',
+            'crates/coglet-hub/README.md',
+            'crates/coglet-hub/docs/nested/architecture.md',
+            'crates/coglet-hub/check_r3.py',
+            'crates/coglet-hub/pre_check_r3_extra.py',
+        ]
+        for selector in (needs_mac, needs_ui_app):
+            for path in paths:
+                with self.subTest(selector=selector.__name__, path=path):
+                    self.assertFalse(selector([path]))
+            self.assertFalse(selector(paths))
+            self.assertTrue(selector(paths + ['crates/coglet-hub/src/lib.rs']))
+            for flags in ([], ['--ui-app']):
+                result = subprocess.check_output(
+                    [sys.executable, str(ROOT / 'scripts/ci/softmax_mac_paths.py'), *flags],
+                    input=('\0'.join(paths) + '\0').encode(),
+                )
+                self.assertEqual(result, b'false\n')
+
+    def test_production_hub_and_exclusion_lookalikes_keep_app_coverage(self):
+        for path in (
+            'crates/coglet-hub/src/lib.rs', 'crates/coglet-hub/src/main.rs',
+            'crates/coglet-hub/src/work_service.rs', 'crates/coglet-hub/src/kernel.rs',
+            'crates/coglet-hub/build.rs', 'crates/coglet-hub/Cargo.toml',
+            'crates/coglet-hub/testsupport/data.rs', 'crates/coglet-hub/tests.rs',
+            'crates/coglet-hub/check_r3.rs', 'crates/coglet-hub/check_r3.py.bak',
+            'crates/coglet-hub/src/check_r3.py', 'crates/coglet-hub/README.md.rs',
+        ):
+            with self.subTest(path=path):
+                self.assertTrue(needs_mac([path]))
+                self.assertTrue(needs_ui_app([path]))
+                self.assertFalse(needs_xcframework([path]))
+        self.assertTrue(needs_mac(['apps/softmax-mac/README.md']))
+        self.assertTrue(needs_ui_app(['apps/softmax-mac/README.md']))
+        self.assertFalse(needs_mac(['crates/coglet-hub-fake/src/lib.rs']))
+
     def test_common_wire_dependencies_select_mac_without_broad_mock_prefix(self):
         self.assertTrue(needs_mac(['sdk/surface-python/coglet_surface/surface.py']))
         self.assertTrue(needs_mac(['crates/coglet-mock/examples/app_surface_peer.rs']))

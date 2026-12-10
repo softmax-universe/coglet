@@ -4,7 +4,8 @@ Required invariant: only the explicitly selected acceptance RC carries this
 nonsecret deployment under the signed outer app seal. Stable releases and other
 RCs stay unconfigured. No provider key, node credential, OAuth token, grant, or
 runtime state ships in this directory. `scripts/release_deployment.py` selects
-this profile only for `softmax-mac-v0.0.1-rc16` and `softmax-mac-v0.0.1-rc17`; extending the selection requires
+this profile only for `softmax-mac-v0.0.1-rc16`, `softmax-mac-v0.0.1-rc17`, and
+`softmax-mac-v0.0.1-rc18`; extending the selection requires
 a reviewed source change. The normal release script copies the resource before
 inside-out signing, notarization, DMG and signed appcast generation. Its
 verification.json records the exact resource hash.

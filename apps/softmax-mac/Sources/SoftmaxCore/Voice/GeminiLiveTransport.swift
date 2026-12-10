@@ -19,6 +19,7 @@ import FoundationNetworking
 
     public let session: String
     private let ids: NativeIDs
+    private let browserOnly: Bool
     private var socket: RealtimeSocket?
     private var tracker = UtteranceTracker()
     private var calls: [String: (provider: String, name: String)] = [:]  // native -> provider
@@ -28,7 +29,9 @@ import FoundationNetworking
     /// S2 seam: screen frames are refused until `screen.perception` is granted.
     public var screenFramesGranted = false
 
-    public init(session: String, ids: NativeIDs = NativeIDs()) { self.session = session; self.ids = ids }
+    public init(session: String, ids: NativeIDs = NativeIDs(), browserOnly: Bool = false) {
+        self.session = session; self.ids = ids; self.browserOnly = browserOnly
+    }
 
     public func attach(_ socket: RealtimeSocket, model: String, instructions: String) {
         self.socket = socket
@@ -116,7 +119,8 @@ import FoundationNetworking
             for call in calls {
                 guard let id = call["id"] as? String, let name = call["name"] as? String,
                       !seenProviderCalls.contains(id),
-                      let args = FaceToolSchema.arguments(name: name, json: call["args"]) else { continue }
+                      let args = FaceToolSchema.arguments(name: browserOnly && name == "face.do" ? "do" : name, json: call["args"]),
+                      !browserOnly || name == "face.do" && args["app"] == "browser" else { continue }
                 seenProviderCalls.insert(id)
                 let native = ids.next(); self.calls[native] = (id, name)
                 out.events.append(.toolCall(session: session, call: native, name: name, arguments: args))

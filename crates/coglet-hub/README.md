@@ -1,5 +1,67 @@
 # coglet-hub — kernel part 1 (in progress)
 
+## Retained-key registration (stopped router)
+
+`coglet-hub register-coglet STATE_DIR REGISTRATION.json` signs and durably
+registers one coglet with the existing `Kernel::register` API. Invoke it once per
+compiled Face/browser guest, using their distinct retained coglet keys and the
+same actual retained device identity. This command holds the normal state lock;
+stop the router before running it. It never generates a principal or replaces an
+existing registration. `STATE_DIR/hub.key` must already contain the hub's 64 hex
+characters. Device identity files use `coglet identity`'s **32 raw bytes**;
+coglet keys accept the existing raw or hex representation.
+
+The bounded, closed JSON object requires every field (paths should be absolute):
+
+```json
+{
+  "hub": "<retained hub public key>",
+  "device": "<retained device public key>",
+  "coglet": "coglet:<retained coglet public key>",
+  "device_key_path": "/private/device.key",
+  "coglet_key_path": "/private/face.key",
+  "grant_generation": 1,
+  "delegation_generation": 1,
+  "expires": 1800000000,
+  "methods": ["manage.patch", "hub.install", "hub.start", "hub.status"],
+  "events": [],
+  "actions": []
+}
+```
+
+Use an explicit future Unix expiry and the independently reviewed exact method,
+event and action policy; the example is not a browser/speech policy. All three
+public pins must match the retained keys. State/config/key files must be private,
+current-UID-owned regular files; key/config symlinks are refused. Identical retries
+produce the same signed proof and preserve Kernel's immutable policy checks.
+Stdout contains `registration` and `peer` (a proposed enrollment grant fragment),
+not secret keys. Before the device's FIRST enrollment, combine each fragment's
+`peer.grants` with all existing reviewed grants for that device in exactly ONE
+startup `peers` entry. Preserve each exact `method`, `target`, `expires` and
+`generation`; reject conflicting entries for the same method/target rather than
+broadening them. For two guests on one device, the entry contains both guests'
+exact-target grants, plus any existing device grants. Never append a second
+same-device peer entry: startup refuses duplicates rather than silently issuing
+an invitation that loses the earlier grants. The CLI does not merge or rewrite
+startup configuration for you.
+
+An already-enrolled device CANNOT expand its grant set through another invitation
+or this command. Registration may still be retained, but the new coglet remains
+unusable unless the device already has the exact required grants. Otherwise stop
+and use a separately authorized enrollment/authority lifecycle; do not delete
+`kernel.db`, rotate retained keys or assume restarting installs new grants.
+Use `registration.delegation` as the protected signed build recipe's
+`delegation.signed`, with an explicit operator-chosen delegation ID, then use the
+existing `coglet deploy` managed build/sign/transfer/install/start saga.
+
+Registration is **not enrollment**: stdout explicitly reports
+`enrollment_grants_installed:false` and `runtime_authority_installed:false`.
+The existing enrollment, protected operator policy, device-side exact scopes,
+local capability grants and target pins must still be provisioned independently.
+It grants neither browser execution/disclosure consent nor browser-process,
+adapter, WorkRouter or provider authority. Named CLI checks:
+`cargo test --locked -p coglet-hub --test registration_cli --test registration_cli_negative`.
+
 ## Finite installed browser process (default OFF)
 
 `cargo build --locked -p coglet-hub --features browser-installed-host --bin browser-installed-host`

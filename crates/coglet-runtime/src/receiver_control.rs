@@ -3,6 +3,119 @@
 use super::*;
 
 impl RuntimeService {
+    #[cfg(feature = "native-engine")]
+    pub(crate) fn receiver_database_pending(&self) -> Option<Value> {
+        let id = self.state.receiver.pending.first()?;
+        let op = self.state.receiver.operations.get(id)?;
+        (op.scope.method == "manage.step").then(|| op.request.clone())
+    }
+
+    #[cfg(feature = "native-engine")]
+    pub(crate) fn receiver_prepare_database_step(
+        &mut self,
+        id: &str,
+        schedule: &native_engine::NativeSchedule,
+        grants: &[String],
+        authorized: &dyn Fn() -> Result<()>,
+    ) -> Result<Option<Value>> {
+        let result = self.receiver_prepare_database_step_inner(id, schedule, grants, authorized);
+        if let Err(error) = &result
+            && !self.has_unresolved_attempt()
+        {
+            self.receiver_apply(id, &|| Err(error.clone()))?;
+        }
+        result
+    }
+
+    #[cfg(feature = "native-engine")]
+    fn receiver_prepare_database_step_inner(
+        &mut self,
+        id: &str,
+        schedule: &native_engine::NativeSchedule,
+        grants: &[String],
+        authorized: &dyn Fn() -> Result<()>,
+    ) -> Result<Option<Value>> {
+        authorized()?;
+        if self.code_pending() {
+            return Ok(None);
+        }
+        if self.entry_authority.is_some()
+            || self.detached_execution
+            || self.native.is_some()
+            || self.state.runtime.unresolved_attempt.is_some()
+        {
+            return Err("unavailable".into());
+        }
+        if self.state.receiver.pending.first().map(String::as_str) != Some(id)
+            || !self.managed_paused()
+        {
+            return Err("conflict".into());
+        }
+        let now = self.supervised_now()?;
+        let mut next = self.state.clone();
+        if next
+            .receiver
+            .active_step
+            .as_deref()
+            .is_some_and(|old| old != id)
+        {
+            return Err("conflict".into());
+        }
+        next.receiver.active_step = Some(id.into());
+        next.runtime.time = now;
+        if let Some(staged) = &mut next.staged_boundary {
+            staged.runtime.time = now;
+        }
+        if next.router.is_empty() {
+            let seq = next.runtime.next_source_seq;
+            next.runtime.next_source_seq = seq.checked_add(1).ok_or("resource_exhausted")?;
+            if let Some(staged) = &mut next.staged_boundary {
+                staged.runtime.next_source_seq = next.runtime.next_source_seq;
+            }
+            next.router.enqueue(
+                json!({"source":next.runtime.manifest["id"],"kind":"runtime.manage_step",
+                "seq":seq,"logical_time":now,"payload":{},"correlation_id":id}),
+            )?;
+        }
+        authorized()?;
+        self.commit_receiver(next)?;
+        let seed = u64::from_str_radix(
+            &digest(&cbor(&json!([schedule.seed, self.state.runtime.step]))?)[..16],
+            16,
+        )
+        .map_err(|e| e.to_string())?;
+        let trace = self
+            .state
+            .runtime
+            .trace_id
+            .clone()
+            .unwrap_or_else(|| json!(schedule.trace_id));
+        self.manage_executing = true;
+        Ok(Some(
+            json!({"trace_id":trace,"logical_time":now,"seed":seed,
+            "budgets":self.state.runtime.manifest["budgets"],"grants":grants,"boundary":[]}),
+        ))
+    }
+
+    #[cfg(feature = "native-engine")]
+    pub(crate) fn receiver_database_denied(&mut self, id: &str) -> Result<()> {
+        // Ordinary receiver_apply refuses unknown/entered attempts. Never turn
+        // a possibly committed DB decision into a fabricated terminal denial.
+        self.receiver_apply(id, &|| Err("permission_denied".into()))
+    }
+
+    #[cfg(feature = "native-engine")]
+    pub(crate) fn receiver_database_retire(&mut self, id: &str, failed: bool) -> Result<()> {
+        self.manage_executing = false;
+        if failed
+            && self.state.runtime.unresolved_attempt.is_none()
+            && self.state.receiver.pending.first().map(String::as_str) == Some(id)
+        {
+            self.receiver_apply(id, &|| Err("unavailable".into()))?;
+        }
+        Ok(())
+    }
+
     /// Exact retained operation custody, not a caller-derived @step path.
     #[cfg(all(feature = "device", feature = "private-ownership-foundation"))]
     pub(crate) fn private_step_export_gate(

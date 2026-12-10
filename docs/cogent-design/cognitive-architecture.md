@@ -356,11 +356,19 @@ WorkerDone
 
 ## OptimizerCoglet
 
-The other half of a hub. It watches how its hub's router routes and decides,
-receives forwarded feature requests that need new capabilities, **files tickets
-with the factory**, and **applies (or rolls back) the resulting patches** to the
-router's policy and any other coglets it is granted. It reads through the manage
-port, files ordinary tickets, and sends `FeatureUpdate` notices when shipped.
+The optimization half of a hub. A hub separates optimization into two speeds so
+fast context/routing updates never wait on a full code-factory build:
+
+1. **Journalist (fast context & memory optimizer)** — watches grant-scoped,
+   auto-logged hub routing summaries and hub memory, synthesizes hub-wide
+   context ("truths now"), and updates hub memory / routing-table context in
+   seconds without filing a Factory ticket.
+2. **Code Optimizer (`OptimizerCoglet` below)** — watches how its hub's router
+   routes and decides, receives forwarded feature requests that need new
+   capabilities, **files tickets with the factory**, and **applies (or rolls
+   back) the resulting signed `/code` patches** to the router's policy and any
+   other coglets it is granted. It reads through the manage port, files ordinary
+   tickets, and sends `FeatureUpdate` notices when shipped.
 
 ### `OptimizerCoglet`
 
@@ -396,10 +404,15 @@ It uses the manage port's `tail_log` and `read_state` on its hub's router, and
 
 ## MemoryCoglet
 
-The cogent's memory: what it has learned about the user, the apps and what has
-worked, kept in one place so every coglet of the cogent can read and add to it.
-Each coglet still keeps its own working state in its own files; this is what is
-shared. Version 0 matches on tags and keywords and uses no model.
+A **Memory** coglet (dereference and lookup — distinct from a query-compiling
+`Database` such as `spec/capabilities/database.md`) holding the hub's and
+cogent's shared context: what it has learned about the user, the apps, and what
+has worked, kept lookup-ready for every granted coglet. Each coglet still keeps
+its own working state in its own isolated `/data` files; this is what is shared.
+In addition to explicit `memory.write` calls, a hub's router can **auto-log**
+grant-scoped routing envelopes/summaries into hub memory so the **Journalist**
+and **Code Optimizer** observe live activity without requiring every coglet to
+log manually. Version 0 matches on tags and keywords and uses no model.
 
 ### `MemoryCoglet`
 
@@ -449,15 +462,16 @@ MemoryRecord
 
 ## RouterCoglet
 
-The heart of a hub. It knows which runtimes the cogent may use, installs
-coglets on them, and carries messages and manage operations such as `patch`
-between coglets and to the routers of other hubs. It is also **smart**: it is
-the cogent's **fast loop** and **attention**
-([ADR-0040](../adr/0040-hubs-and-coglets-on-unforged.md)). It answers what
+The heart of a hub. It combines **Address Routing** (resolving `cog://`
+hierarchical addresses and `CogletId`s across local coglets and peered hubs,
+installing coglets, and carrying manage operations such as `patch`) with
+**Content Routing** (the cogent's **fast loop** and **attention**,
+[ADR-0040](../adr/0040-hubs-and-coglets-on-unforged.md)). It answers what
 present coglets send, takes feature requests from Face, checks memory, forwards
-requests requiring new capabilities to its hub's **optimizer**, and tells Face.
-It holds presence: it decides where the cogent is present, holds what absent
-coglets send until their check-in, and reads those check-ins
+requests requiring new capabilities to its hub's **optimizer**, optionally
+auto-logs grant-scoped routing summaries into hub memory for the **Journalist**,
+and tells Face. It holds presence: it decides where the cogent is present,
+holds what absent coglets send until their check-in, and reads those check-ins
 ([ADR-0036](../adr/0036-distributed-cogent-and-presence.md)).
 
 There are several router implementations, from a table of rules on a small

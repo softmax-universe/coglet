@@ -4,6 +4,7 @@ use coglet_guest_rust::{Action, Context, Event, Host, HostError, coglet};
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
 
+pub mod projection;
 pub mod tools;
 mod work;
 
@@ -25,6 +26,8 @@ pub const MAX_IDENTITY_BYTES: usize = 256;
 #[derive(Default, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 struct State {
+    #[serde(default, skip_serializing_if = "projection::Projection::is_empty")]
+    projection: projection::Projection,
     #[serde(default, skip_serializing_if = "work::WorkState::is_empty")]
     work: work::WorkState,
     sources: BTreeMap<String, Capture>,
@@ -144,6 +147,8 @@ fn say_from_router<H: Host>(
     state: &mut State,
     events: &[Event],
     work_events: &mut Vec<Event>,
+    projection_events: &mut Vec<Event>,
+    projecting: bool,
 ) -> Result<(), HostError> {
     let mut upto: Option<u64> = None;
     for e in events
@@ -182,7 +187,25 @@ fn say_from_router<H: Host>(
             return Err(HostError::InvalidArgument);
         }
         if index >= state.inbox_cursor && index < end {
-            say_row(ctx, own, &row)?;
+            if !projecting {
+                say_row(ctx, own, &row)?;
+            }
+            if projecting
+                && matches!(
+                    row["event"]["kind"].as_str(),
+                    Some(
+                        "face.focus"
+                            | "intent.report"
+                            | "feature.update"
+                            | "action.outcome"
+                            | "runtime.action_rejected"
+                    )
+                )
+            {
+                if let Ok(event) = serde_json::from_value::<Event>(row["event"].clone()) {
+                    projection_events.push(event);
+                }
+            }
             if let Some(receipt) = state.work.browser_receipt(own, &row["event"]) {
                 work_events.push(receipt);
             }
@@ -397,7 +420,22 @@ pub fn wake<H: Host>(ctx: &mut Context<'_, H>, events: &[Event]) -> Result<(), H
         }
     }
     let mut work_events = events.to_vec();
-    say_from_router(ctx, &own, &mut state, events, &mut work_events)?;
+    let projecting = ctx.read_file(projection::CONFIG)?.is_some();
+    let mut projection_events = if projecting {
+        events.to_vec()
+    } else {
+        Vec::new()
+    };
+    say_from_router(
+        ctx,
+        &own,
+        &mut state,
+        events,
+        &mut work_events,
+        &mut projection_events,
+        projecting,
+    )?;
+    projection::route(ctx, &own, &mut state.projection, &projection_events)?;
     route_tools(ctx, &own, &mut state, &work_events)?;
     for event in events {
         if !matches!(
@@ -473,7 +511,7 @@ pub fn wake<H: Host>(ctx: &mut Context<'_, H>, events: &[Event]) -> Result<(), H
         if transcript.len() > 16384 {
             return Err(HostError::InvalidArgument);
         }
-        if capture.provider || transcript.trim().is_empty() {
+        if projecting || capture.provider || transcript.trim().is_empty() {
             continue;
         }
         let mut end = transcript.len().min(MAX_TEXT_BYTES);

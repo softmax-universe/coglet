@@ -13,6 +13,10 @@ pub use contract_profile::ContractProfile;
 pub use trusted_catalog::TrustedExtensionCatalog;
 #[cfg(feature = "device")]
 mod device;
+#[cfg(all(feature = "device", unix))]
+pub mod router_service;
+#[cfg(all(feature = "device", feature = "native-engine"))]
+pub use device::ReceiverDatabase;
 #[cfg(feature = "device")]
 pub use device::{
     AdapterConfig, DeviceConfig, DeviceHandler, InstalledManifestAdmission, InstalledPatchBasis,
@@ -25,10 +29,20 @@ pub use device::{
 };
 #[cfg(feature = "private-ownership-foundation")]
 pub use device::{PrivateExportPermit, PrivateState, PrivateStatus};
+#[cfg(feature = "private-ownership-foundation")]
+mod receiver_publication;
 #[cfg(feature = "device")]
 pub use policy_local::{PrincipalBinding, ProducerProfile, StopPlan};
+#[cfg(feature = "private-ownership-foundation")]
+pub use receiver_publication::{
+    PublicationSource, ReceiverPublicationApply, ReceiverPublicationAuthority,
+    ReceiverPublicationRequest,
+};
 #[cfg(feature = "native-engine")]
 pub mod database;
+#[cfg(all(test, feature = "native-engine"))]
+#[path = "../tests/support/database_fixture.rs"]
+mod database_fixture;
 mod entry_authority;
 mod execution;
 pub use entry_authority::{RuntimeEntryApply, RuntimeEntryAuthority};

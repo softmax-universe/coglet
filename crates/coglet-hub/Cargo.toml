@@ -8,6 +8,8 @@ publish.workspace = true
 [features]
 default = []
 test-controls = ["coglet-proto/test-controls"]
+# Synthetic qualification envelopes only; never select in installed services.
+compiled-test-fixtures = ["coglet-transform/test-fixtures"]
 # Required CI explicitly selects live GitHub provisioning and native replay proofs.
 r3-qualification = ["optimizer-operator"]
 # Trusted-local native Optimizer authority; keep SDK-less hub builds native-free.
@@ -16,6 +18,8 @@ optimizer-operator = ["dep:coglet-gate", "dep:coglet-db"]
 factory-source = ["optimizer-operator", "dep:coglet-factory-host"]
 # Synthetic Store + compiled memory runner qualification; no production endpoint.
 scoped-memory-fixture = []
+# Explicit compiled Work fixture; run by rust-runtime with its built guest.
+work-execution-qualification = []
 # ADR-0038 default-OFF router/runtime foundation. Joined local saga tests do not
 # qualify the complete authenticated manage paths or authorize enablement.
 private-ownership-foundation = ["coglet-runtime/private-ownership-foundation"]
@@ -23,6 +27,12 @@ private-ownership-foundation = ["coglet-runtime/private-ownership-foundation"]
 browser-provider-native = ["private-ownership-foundation", "coglet-runtime/browser-provider-native"]
 # Finite child-owned installed composition; never selected by generic helpers.
 browser-installed-host = ["browser-provider-native", "coglet-runtime/native-engine"]
+installed-work-host = ["coglet-runtime/native-engine"]
+
+[[bin]]
+name = "work-installed-host"
+path = "src/bin/work_installed_host.rs"
+required-features = ["installed-work-host"]
 
 [[bin]]
 name = "browser-installed-host"

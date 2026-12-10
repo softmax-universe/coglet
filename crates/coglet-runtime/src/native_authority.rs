@@ -97,7 +97,25 @@ impl RuntimeService {
                     && self.surface_epoch(&lease.pin.surface) == lease.pin.epoch
             })
             .collect();
-        aggregate(manifest, sources)
+        let builtin = self
+            .current_work_entry()?
+            .is_some_and(|(event, _)| event["payload"]["kind"] == "ask")
+            && self
+                .entry_authority
+                .as_ref()
+                .is_some_and(|p| p.work_llm_enabled());
+        let mut manifest = manifest.clone();
+        if builtin {
+            manifest["required_capabilities"]
+                .as_array_mut()
+                .ok_or("required capabilities")?
+                .retain(|op| op != "llm.complete");
+        }
+        let mut result = aggregate(&manifest, sources)?;
+        if builtin && let Some((grants, _)) = &mut result {
+            grants.push("llm.complete".into());
+        }
+        Ok(result)
     }
 }
 

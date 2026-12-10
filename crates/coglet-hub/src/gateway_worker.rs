@@ -459,6 +459,21 @@ pub fn run(
         if let Some(acquired) = next {
             let step = acquired.step();
             let record = acquired.record();
+            // Calibrated Work owns its claim in kernel.db. This worker must
+            // refuse before bind_step can reserve money in llm-gateway.db.
+            if record["input_files"]
+                .get("/code/fast-loop/work.json")
+                .is_some()
+                || record["events"]
+                    .as_array()
+                    .is_some_and(|es| es.iter().any(|e| e["kind"] == "intent.assign"))
+                || record["boundary"].as_array().is_some_and(|bs| {
+                    bs.iter()
+                        .any(|b| b["path"] == coglet_types_current::work_clock::PROJECTION_PATH)
+                })
+            {
+                return Err("Work records require their sole Store provider owner".into());
+            }
             gateway.bind_step(
                 &StepTarget {
                     coglet: &s.origin.coglet,

@@ -314,7 +314,24 @@ impl RuntimeService {
                 .get(id)
                 .is_some_and(|a| a.event["source"] == surface && a.source_epoch == epoch)
         });
-        let mut next = self.state.clone();
+        if self.recovery_in_progress() {
+            // Live permission has already been retired. The original worker
+            // carries this teardown into recovered state before publication.
+            self.pending_surface_purges.insert((surface.into(), epoch));
+            return Ok(());
+        }
+        match Self::purged_surface_state(&self.state, surface, epoch)? {
+            Some(next) => self.commit_surface_state(next),
+            None => Ok(()),
+        }
+    }
+
+    pub(super) fn purged_surface_state(
+        state: &ServiceState,
+        surface: &str,
+        epoch: u64,
+    ) -> Result<Option<ServiceState>> {
+        let mut next = state.clone();
         let mut work_fenced = false;
         for admission in next.work_admissions.values_mut() {
             if !admission.fenced
@@ -363,7 +380,7 @@ impl RuntimeService {
             && revoked.is_empty()
             && old_heard == next.heard_pending.len()
         {
-            return Ok(());
+            return Ok(None);
         }
         for id in &revoked {
             next.private_events.remove(id);
@@ -371,7 +388,7 @@ impl RuntimeService {
         let attempted = Self::attempted_ordinals(&next)?;
         next.router
             .retain_ordinals(|ordinal| !revoked.contains(&ordinal) || attempted.contains(&ordinal));
-        self.commit_surface_state(next)
+        Ok(Some(next))
     }
     pub(super) fn expire_private_events(&mut self, now: u64) -> Result<()> {
         let mut next = self.state.clone();

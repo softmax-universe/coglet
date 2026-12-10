@@ -31,6 +31,8 @@ fn child_file(parent: &File, name: &CStr) -> Result<File> {
         .map_err(|_| Error::Denied)
 }
 struct Reader {
+    max_file_bytes: usize,
+    max_total_bytes: usize,
     entries: usize,
     bytes: usize,
     deadline: Instant,
@@ -75,14 +77,16 @@ impl Reader {
             if meta.is_dir() {
                 self.walk(child, &relative, depth + 1)?;
             } else if meta.is_file() {
-                if meta.len() > MAX_INPUT as u64 || self.files.len() >= MAX_SOURCE_FILES {
+                if meta.len() > self.max_file_bytes as u64 || self.files.len() >= MAX_SOURCE_FILES {
                     return Err(Error::Full);
                 }
                 let mut bytes = Vec::new();
-                io(child.take(MAX_INPUT as u64 + 1).read_to_end(&mut bytes))?;
+                io(child
+                    .take(self.max_file_bytes as u64 + 1)
+                    .read_to_end(&mut bytes))?;
                 self.bytes += bytes.len();
-                if bytes.len() > MAX_INPUT
-                    || self.bytes > MAX_SOURCE_BYTES
+                if bytes.len() > self.max_file_bytes
+                    || self.bytes > self.max_total_bytes
                     || Instant::now() >= self.deadline
                 {
                     return Err(Error::Full);
@@ -96,7 +100,22 @@ impl Reader {
     }
 }
 pub(super) fn read(root: &Path) -> Result<BTreeMap<String, Vec<u8>>> {
+    read_bounded(root, MAX_INPUT, MAX_SOURCE_BYTES)
+}
+pub(super) fn read_compiled(root: &Path) -> Result<BTreeMap<String, Vec<u8>>> {
+    read_bounded(root, 8 * 1024 * 1024, 16 * 1024 * 1024)
+}
+pub(super) fn read_build_inputs(root: &Path) -> Result<BTreeMap<String, Vec<u8>>> {
+    read_bounded(root, 64 * 1024 * 1024, 128 * 1024 * 1024)
+}
+fn read_bounded(
+    root: &Path,
+    max_file_bytes: usize,
+    max_total_bytes: usize,
+) -> Result<BTreeMap<String, Vec<u8>>> {
     let mut reader = Reader {
+        max_file_bytes,
+        max_total_bytes,
         entries: 0,
         bytes: 0,
         deadline: Instant::now() + Duration::from_secs(10),
@@ -129,6 +148,8 @@ mod tests {
         std::fs::rename(&path, root.path().join("retired")).unwrap();
         std::os::unix::fs::symlink(outside.path(), &path).unwrap();
         let mut reader = Reader {
+            max_file_bytes: MAX_INPUT,
+            max_total_bytes: MAX_SOURCE_BYTES,
             entries: 0,
             bytes: 0,
             deadline: Instant::now() + Duration::from_secs(1),

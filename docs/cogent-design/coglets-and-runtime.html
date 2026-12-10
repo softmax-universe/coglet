@@ -304,7 +304,12 @@ history and Git sync can come later as a separate Gitlet
 (<a href="../adr/0031-manage-port-and-filesystem-patches.md">ADR-0031</a>).</p>
 <p>A capability is anything a coglet is allowed to use. Some come
 from adapters and some from the runtime itself. A coglet names the ones it
-wants when it registers, and can use only those.</p>
+wants when it registers, and can use only those. Together with adapter
+<code>Hello</code>/<code>Capabilities</code>/<code>Grants</code> and SHA-256-pinned extension catalogs
+(<code>spec/catalogs/</code>), <code>Manifest</code> registration acts as a <strong>MIME-style negotiation
+meta-protocol</strong>: endpoints advertise and negotiate versioned media/schema
+profiles (<code>spec/capabilities/*</code> are initial well-known profiles, not a closed
+set), and <code>Interface</code> coglets can transcode between mismatched profiles.</p>
 <div class="tablewrap"><table>
 <thead>
 <tr>
@@ -577,8 +582,14 @@ the run succeeds, so the answer never comes back in the same run.</p>
   <span class="na">fields</span>   <span class="ty">ProfileMap</span></pre></div>
 <h2 id="manage-port">Manage port<a class="headerlink" href="#manage-port" title="Permanent link">#</a></h2>
 <p>The manage port is how a coglet's manager changes it and watches it. The
-manager can be a person, or another coglet such as a router or the
-optimizer applying a patch.</p>
+manager can be a person, or another coglet such as a router or an
+optimizer applying a patch. Conceptually, <code>ManagePort</code> (<code>patch</code> in,
+<code>tail_log</code> out) is the runtime-enforced realization of the <code>fd 3 : stdpatch</code> /
+<code>stderr</code> learning boundary: high-level patch intents (prose recommendations,
+wireframes, watchlists) go to an <strong>Optimizer</strong> (which compiles them via a
+<strong>Factory</strong> or <strong>Journalist</strong>), while the leaf runtime applies only signed,
+atomic <code>/code</code> patches between steps so deterministic replay, isolation, and
+rollback cannot be bypassed by guest code.</p>
 <p>The coglet's own policy does nothing to serve the manage port. The runtime
 does it, between events, and keeps a record of every change. Each operation
 needs its own grant, and reading is off unless granted.</p>
@@ -836,7 +847,7 @@ Delivery to the receiver is a separate step.</em></p>
 </tr>
 <tr>
 <td><code>addressed</code></td>
-<td>The message itself, in its <code>to</code> field.</td>
+<td>The message itself, in its <code>to</code> field (a <code>CogletId</code>, or logically a hierarchical <code>cog://&lt;name&gt;/...</code> address resolved by the router to its <code>CogletId</code> and peer hub).</td>
 </tr>
 </tbody>
 </table></div>

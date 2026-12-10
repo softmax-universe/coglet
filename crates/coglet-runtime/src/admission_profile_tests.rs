@@ -56,3 +56,40 @@ fn installed_profile_manifest_multicomponent_preserves_authority() {
             .contains("authenticated Database/Catalog")
     );
 }
+#[test]
+fn authenticated_database_permissions_keep_operation_resource_and_owner_checks() {
+    let manifest = json!({"version":"1.1","id":format!("coglet:{}","11".repeat(32)),
+        "subscriptions":["mail.snapshot"],"required_capabilities":["db.read","db.write"],
+        "exclusive_outputs":["speaker.output"],"database":{"schema_min":1,"schema_max":1,"catalog_hash":"33".repeat(32)},
+        "budgets":{"compute":1000,"compute_mode":"host_calls","memory_pages":2,
+            "wall_time_us":1000,"max_events":16,"host_bytes":65536}});
+    let catalog = json!([{"events":["mail.snapshot"],"reads":[],"actions":[],"exclusive":["speaker.output"]}]);
+    let grant = json!({"coglet":manifest["id"],"operations":["mail.snapshot","db.read","db.write"],"resources":["speaker.output"]});
+    let admit =
+        |g: &Value| admit_manifest_permissions(&manifest, &catalog, g, ContractProfile::Surface01);
+    ContractProfile::Surface01
+        .validate_manifest(&manifest)
+        .unwrap();
+    admit(&grant).unwrap();
+    for field in ["operations", "resources", "coglet"] {
+        let mut bad = grant.clone();
+        bad[field] = if field == "coglet" {
+            json!(format!("coglet:{}", "22".repeat(32)))
+        } else {
+            json!([])
+        };
+        assert!(
+            matches!(
+                admit(&bad),
+                Err(ManifestAdmissionError::PermissionDenied(_))
+            ),
+            "{field}"
+        );
+    }
+    // Neither the common permissions helper nor a DB grant widens stock admission.
+    assert!(
+        admit_manifest(&manifest, &catalog, &grant)
+            .unwrap_err()
+            .contains("authenticated Database/Catalog")
+    );
+}

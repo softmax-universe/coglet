@@ -4,6 +4,161 @@ use crate::phase_evidence::{Phase, mark};
 use std::collections::BTreeSet;
 
 impl RuntimeService {
+    /// Local health and the deferred revoke recorder need committed writer
+    /// custody, not merely the coordinator mutex. Wait only for the detached
+    /// WAL handoff, releasing the coordinator so peer health/teardown progress.
+    /// Never call while holding SQL authority or on a surface transport thread;
+    /// other competing appends retain their fail-closed retryable backpressure.
+    #[cfg(feature = "device")]
+    pub(crate) fn lock_committed(
+        service: &std::sync::Mutex<Self>,
+    ) -> Result<std::sync::MutexGuard<'_, Self>> {
+        Self::lock_committed_observed(service, || {})
+    }
+
+    #[cfg(any(feature = "device", all(test, feature = "native-engine")))]
+    pub(super) fn lock_committed_observed(
+        service: &std::sync::Mutex<Self>,
+        mut waiting: impl FnMut(),
+    ) -> Result<std::sync::MutexGuard<'_, Self>> {
+        let mut locked = service.lock().map_err(|_| "runtime service poisoned")?;
+        while locked.recovery_in_progress() {
+            let finished = locked.recovery_finished.clone();
+            waiting();
+            locked = finished
+                .wait(locked)
+                .map_err(|_| "runtime service poisoned")?;
+        }
+        Ok(locked)
+    }
+
+    pub(crate) fn recovery_in_progress(&self) -> bool {
+        self.store.commit_in_progress()
+    }
+
+    /// The original worker retains the sole WAL writer while recovery runs.
+    /// Committed observations remain available; other appends are refused until
+    /// the writer and its derived state are installed together. Heartbeats only
+    /// change ephemeral source leases, never this frozen committed basis.
+    #[cfg(feature = "native-engine")]
+    pub(super) fn recover_detached_shared(
+        service: &std::sync::Arc<std::sync::Mutex<Self>>,
+        record: &Value,
+        logs: &[crate::LogAppend],
+    ) -> Result<()> {
+        let commit_gate = service
+            .lock()
+            .map_err(|_| "runtime service poisoned")?
+            .surface_commit_gate
+            .clone();
+        let _commit = commit_gate
+            .lock()
+            .map_err(|_| "surface commit gate poisoned")?;
+        let (basis, mut store) = {
+            let mut locked = service.lock().map_err(|_| "runtime service poisoned")?;
+            locked.guard_gateway_recovery(record)?;
+            if legacy_version(&locked.state.runtime.manifest["version"]) {
+                locked.recover_detached_attempt_with_logs(record, logs)?;
+                locked.observe_durable_guest_result(record);
+                return Ok(());
+            }
+            // A live socket must never need to establish (and fsync) an anchor
+            // while this writer is away. Establish it before the handoff.
+            locked.supervised_now()?;
+            let basis = locked.state.clone();
+            (basis, locked.store.detach_writer()?)
+        };
+        let phase = store.phase_sink();
+        let mut outcome = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+            mark(&phase, Phase::ReconcileEnter);
+            let result = Self::reconcile_attempt_inner(
+                &basis,
+                store.records(),
+                record,
+                basis.contract_profile == crate::ContractProfile::Surface01,
+            );
+            let mut next = crate::phase_evidence::returned(&phase, Phase::ReconcileReturn, result)?;
+            next.runtime.step_logs.clear();
+            let delta = crate::log_stream::Delta::from_appends(logs)?;
+            mark(&phase, Phase::SerdeEnter);
+            let value = crate::phase_evidence::returned(
+                &phase,
+                Phase::SerdeReturn,
+                serde_json::to_value(&next).map_err(|e| e.to_string()),
+            )?;
+            store.commit_with_logs(&value, Some(record), &delta)?;
+            Ok::<_, String>(next)
+        }));
+        let (retired_store, retired_state, result, panic) = loop {
+            let mut locked = service.lock().map_err(|_| "runtime service poisoned")?;
+            if let Ok(Ok(next)) = &mut outcome
+                && !locked.pending_surface_purges.is_empty()
+            {
+                let purges = std::mem::take(&mut locked.pending_surface_purges);
+                drop(locked);
+                let cleanup = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+                    let mut changed = false;
+                    for (surface, epoch) in &purges {
+                        if let Some(purged) = Self::purged_surface_state(next, surface, *epoch)? {
+                            *next = purged;
+                            changed = true;
+                        }
+                    }
+                    if changed {
+                        store.commit(
+                            &serde_json::to_value(&*next).map_err(|e| e.to_string())?,
+                            None,
+                        )?;
+                    }
+                    Ok::<_, String>(())
+                }));
+                match cleanup {
+                    Ok(Ok(())) => continue,
+                    other => {
+                        service
+                            .lock()
+                            .map_err(|_| "runtime service poisoned")?
+                            .pending_surface_purges
+                            .extend(purges);
+                        store.poison();
+                        outcome = match other {
+                            Ok(Err(error)) => Ok(Err(error)),
+                            Err(panic) => Err(panic),
+                            Ok(Ok(())) => unreachable!(),
+                        };
+                        continue;
+                    }
+                }
+            }
+            if outcome.is_err() || !locked.pending_surface_purges.is_empty() {
+                store.poison();
+            }
+            let (outcome, panic) = match outcome {
+                Ok(result) => (result, None),
+                Err(panic) => (Err("detached recovery panicked".into()), Some(panic)),
+            };
+            let old_store = std::mem::replace(&mut locked.store, store);
+            // Notify under the same mutex used by the wait predicate, including
+            // failed/poisoned recovery: waiters must wake and fail closed there.
+            locked.recovery_finished.notify_all();
+            let (old_state, result) = match outcome {
+                Ok(next) => {
+                    let old = std::mem::replace(&mut locked.state, next);
+                    locked.observe_durable_guest_result(record);
+                    (Some(old), Ok(()))
+                }
+                Err(error) => (None, Err(error)),
+            };
+            break (old_store, old_state, result, panic);
+        };
+        // Destruction of large superseded snapshots is not coordinator work.
+        drop((retired_store, retired_state, basis));
+        if let Some(panic) = panic {
+            std::panic::resume_unwind(panic);
+        }
+        result
+    }
+
     pub(super) fn attempted_ordinals(state: &ServiceState) -> Result<BTreeSet<u64>> {
         let Some(inputs) = &state.runtime.unresolved_attempt else {
             return Ok(BTreeSet::new());
@@ -85,6 +240,7 @@ impl RuntimeService {
         record: &Value,
         logs: &[crate::LogAppend],
     ) -> Result<()> {
+        self.refuse_unjoined_work()?;
         self.guard_gateway_recovery(record)?;
         let historical = legacy_version(&self.state.runtime.manifest["version"]);
         historical_scope(historical, || self.recover_attempt_inner(record, logs))?;
@@ -118,6 +274,17 @@ impl RuntimeService {
         record: &Value,
         logs: &[crate::LogAppend],
     ) -> Result<()> {
+        self.refuse_unjoined_work()?;
+        self.recover_detached_attempt_current(record, logs, &|| Ok(()))
+    }
+    #[cfg(feature = "native-engine")]
+    pub(super) fn recover_detached_attempt_current(
+        &mut self,
+        record: &Value,
+        logs: &[crate::LogAppend],
+        recheck: &dyn Fn() -> Result<()>,
+    ) -> Result<()> {
+        self.check_calibrated_work_result(record)?;
         self.guard_gateway_recovery(record)?;
         if self.state.contract_profile != crate::ContractProfile::Surface01
             || legacy_version(&self.state.runtime.manifest["version"])
@@ -131,15 +298,25 @@ impl RuntimeService {
         mark(&phase, Phase::ReconcileEnter);
         let result = Self::reconcile_attempt_inner(&self.state, self.store.records(), record, true);
         let next = crate::phase_evidence::returned(&phase, Phase::ReconcileReturn, result)?;
-        self.publish_recovered_attempt(next, record, logs)
+        self.publish_recovered_attempt_current(next, record, logs, recheck)
     }
 
     fn publish_recovered_attempt(
         &mut self,
-        mut next: ServiceState,
+        next: ServiceState,
         record: &Value,
         logs: &[crate::LogAppend],
     ) -> Result<()> {
+        self.publish_recovered_attempt_current(next, record, logs, &|| Ok(()))
+    }
+    fn publish_recovered_attempt_current(
+        &mut self,
+        mut next: ServiceState,
+        record: &Value,
+        logs: &[crate::LogAppend],
+        recheck: &dyn Fn() -> Result<()>,
+    ) -> Result<()> {
+        let pending_work = self.retain_work_result(&mut next, record)?;
         // Whatever order replay derived is not authoritative: only the
         // caller-supplied original order is, and it is validated by the commit.
         next.runtime.step_logs.clear();
@@ -148,8 +325,13 @@ impl RuntimeService {
         mark(&phase, Phase::SerdeEnter);
         let result = serde_json::to_value(&next).map_err(|e| e.to_string());
         let value = crate::phase_evidence::returned(&phase, Phase::SerdeReturn, result)?;
+        recheck()?;
+        self.check_calibrated_work_result(record)?;
         self.store.commit_with_logs(&value, Some(record), &delta)?;
         self.state = next;
+        if !pending_work {
+            self.active_work_request = None;
+        }
         Ok(())
     }
 
@@ -162,6 +344,16 @@ impl RuntimeService {
         journal: &[Value],
         record: &Value,
     ) -> Result<ServiceState> {
+        if state.runtime.unresolved_attempt.as_ref().is_some_and(|i| {
+            i["events"].as_array().is_some_and(|es| {
+                es.iter()
+                    .any(|e| Self::check_work_assignment_ingress(state, e).is_err())
+            })
+        }) {
+            return Err(
+                "permission_denied: calibrated Work recovery requires current native join".into(),
+            );
+        }
         Self::reconcile_attempt_inner(state, journal, record, false)
     }
 

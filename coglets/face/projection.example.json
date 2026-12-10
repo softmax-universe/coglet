@@ -1,0 +1,6 @@
+{
+  "mission_source": "coglet:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+  "router_source": "hub:bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+  "speech_source": "surface:dddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddd",
+  "voice": "ptt"
+}

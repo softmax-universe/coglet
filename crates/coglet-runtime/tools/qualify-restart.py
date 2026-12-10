@@ -44,7 +44,7 @@ def main():
     started = time.monotonic()
     try:
         for iteration in range(1, args.count + 1):
-            command = ["cargo", "test", "-p", "coglet-runtime", "--features", "native-engine", "--locked", "--test", "device_lifecycle", "running_coglet_resumes_execution_after_daemon_restart", "--", "--exact", "--nocapture"]
+            command = ["cargo", "test", "-p", "coglet-runtime", "--features", "native-engine", "--locked", "--test", "device_lifecycle", "lifecycle_daemon_cases::running_coglet_resumes_execution_after_daemon_restart", "--", "--exact", "--nocapture"]
             at = datetime.datetime.now(datetime.timezone.utc).isoformat()
             before = time.monotonic()
             with (args.output / f"run-{iteration:02}.log").open("w") as log:

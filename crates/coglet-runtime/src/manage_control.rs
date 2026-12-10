@@ -39,6 +39,9 @@ impl DeviceHandler {
         service: &std::sync::Arc<std::sync::Mutex<crate::RuntimeService>>,
         setup: &Value,
     ) -> Result<()> {
+        if self.inner.databases.contains_key(coglet) {
+            return self.receiver_database_step(coglet, pin, request, service, setup);
+        }
         let original = receiver_scope(request);
         let scope = Scope {
             actor: original.actor,
@@ -561,9 +564,11 @@ impl DeviceHandler {
                 let service = handler.open_service(&target, &root)?;
                 let locked = service.lock().map_err(|_| "unavailable")?;
                 Ok(!locked.code_pending()
-                    && locked
+                    && (locked
                         .receiver_pending()
-                        .is_some_and(|r| r["method"] == "manage.step"))
+                        .is_some_and(|r| r["method"] == "manage.step")
+                        || (handler.inner.databases.contains_key(&target)
+                            && locked.receiver_database_pending().is_some())))
             })
             .await
             .map_err(|_| "unavailable")??;
@@ -584,6 +589,17 @@ impl DeviceHandler {
                 return Ok(());
             };
             let service = handler.open_service(&coglet, &setup)?;
+            #[cfg(feature = "native-engine")]
+            if handler.inner.databases.contains_key(&coglet) {
+                let recovery = service
+                    .lock()
+                    .map_err(|_| "unavailable")?
+                    .receiver_database_pending();
+                if let Some(request) = recovery {
+                    let live = live_setup.as_ref().unwrap_or(&setup);
+                    handler.receiver_database_step(&coglet, &pin, &request, &service, live)?;
+                }
+            }
             // Small batches bound shutdown custody and time before other
             // targets are serviced. The owned driver resumes the next batch.
             for _ in 0..16 {

@@ -88,7 +88,7 @@ class ConstructTests(unittest.TestCase):
         py = output['sdk/surface-python/coglet_surface/generated.py']
         compile(py, '<generated>', 'exec')
         self.assertIn('metadata={"wire": \'foo-bar\'}', py)
-        self.assertIn('pub fn_: String', output['crates/coglet-types/src/generated.rs'])
+        self.assertIn('pub fn_: String', output['crates/coglet-types/src/generated/types_unqualified.rs'])
 
     def test_python_runtime_constructs(self):
         from coglet_surface.codec import validate, encode_profile, decode_profile

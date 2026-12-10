@@ -216,6 +216,39 @@ class TreeHashDeterminismTests(unittest.TestCase):
         h_unusual = th.compute_tree_hash(self.repo, "HEAD")
         self.assertNotEqual(h_exec, h_unusual)
 
+    def test_hub_non_build_edits_preserve_hash_but_helper_edits_invalidate(self):
+        excluded = [
+            "crates/coglet-hub/tests/build_compiled.rs",
+            "crates/coglet-hub/tests/build/compiled_qualification.rs",
+            "crates/coglet-hub/README.md",
+            "crates/coglet-hub/docs/nested/notes.md",
+            "crates/coglet-hub/check_r3.py",
+            "crates/coglet-hub/pre_check_r3_extra.py",
+        ]
+        included = [
+            "crates/coglet-hub/src/lib.rs",
+            "crates/coglet-hub/src/work_service.rs",
+            "crates/coglet-hub/src/browser_process.rs",
+            "crates/coglet-hub/src/bin/browser_installed_host.rs",
+            "crates/coglet-hub/Cargo.toml",
+            "crates/coglet-hub/build.rs",
+        ]
+        for path in excluded + included:
+            self._write(path, "initial\n")
+        self.git("add", ".")
+        self.git("commit", "-m", "hub inputs")
+        previous = th.compute_tree_hash(self.repo, "HEAD")
+        for path in excluded + included:
+            with self.subTest(path=path):
+                selected = path in included
+                self.assertEqual(th.is_tree_input(path), selected)
+                self._write(path, "changed\n")
+                self.git("add", ".")
+                self.git("commit", "-m", "edit " + path)
+                current = th.compute_tree_hash(self.repo, "HEAD")
+                self.assertEqual(previous == current, not selected)
+                previous = current
+
     def test_real_checkout_computes_nonempty_hash(self):
         real_hash = th.compute_tree_hash(ROOT, "HEAD")
         self.assertRegex(real_hash, r"^[0-9a-f]{64}$")

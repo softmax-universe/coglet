@@ -1,7 +1,7 @@
 {
   "version": "1.0",
   "id": "coglet:cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc",
-  "subscriptions": ["counter.state", "user.request", "world.observation", "world.surprise", "slow.start", "slow.step", "slow.resume", "slow.release", "body.paused", "action.outcome"],
+  "subscriptions": ["counter.state", "user.request", "world.observation", "world.surprise", "slow.start", "slow.step", "slow.resume", "slow.release", "slow.cancel", "body.paused", "action.outcome"],
   "required_capabilities": ["counter.add", "llm.complete", "body.stop", "body.avoid", "body.come", "body.wait", "body.advance", "body.pause", "slow.route", "slow.control", "feature.request"],
   "exclusive_outputs": [],
   "budgets": {

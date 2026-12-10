@@ -38,6 +38,38 @@ never a skipped or successful authentication proof. Do not unlock keychains or
 alter key access policy from this harness. This does not prove a universal signed
 app bundle or native consent during an authenticated helper request.
 
+## Local startup failure diagnostics
+
+Required invariant: a failed native review must remain disabled, with its original
+approval cutoff and credential custody preserved; installed history must not be
+reset or replaced (normal session initialization may durably advance its epoch). A startup
+stage is diagnostic evidence, never proof of authentication, account connectivity
+or permission to retry. No arbitrary error descriptions, account selectors,
+configuration, credentials, readiness bearers or network bodies are logged.
+
+Settings retains the fixed app-side failure stage. The helper records closed
+startup stage/event names and elapsed milliseconds in the native unified log,
+including the failing stage before readiness. A refused Keychain read adds only
+its numeric Security.framework OSStatus; no Keychain data or query is logged.
+The inherited control protocol and its readiness timeout are unchanged.
+
+Suggested mechanism: after an owner-authorized attempt, collect the exact build,
+PID, Settings status and this local log (no new authentication or grant renewal):
+
+```sh
+/usr/bin/log show --last 15m --style compact \
+  --predicate 'subsystem == "com.softmax.app" AND category == "mcp-startup"'
+```
+
+Distinguish a helper's last entered stage followed by process termination from an
+explicit failure record. A watchdog or startup timeout can terminate synchronous
+native work before Swift defers emit a failure. Do not infer that a credential
+was absent, expired or rejected merely from an app-side helper-readiness failure.
+Do not reset history, re-enroll a node, extend approval or relax trust to collect
+diagnostics. `MCPStartupDiagnosticsTests` exercises the bounded rendering and
+stage retention; native signed startup and connected-account proofs remain
+separate acceptance checks.
+
 ## Native outbound connector
 
 `coglet_runtime::mcp_connector::connect_mcp` connects once to the private helper

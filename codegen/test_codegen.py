@@ -24,7 +24,7 @@ class GeneratorTests(unittest.TestCase):
         with tempfile.TemporaryDirectory(dir=ROOT) as temp:
             root = Path(temp)
             (root / 'codegen').mkdir()
-            for filename in ('generate.py', 'cddl.py', 'contracts.py', 'emit_go.py', 'target_ir.py', 'swift.py'):
+            for filename in ('generate.py', 'cddl.py', 'contracts.py', 'emit_go.py', 'target_ir.py', 'swift.py', 'domains.py'):
                 shutil.copy(ROOT / 'codegen' / filename, root / 'codegen' / filename)
             (root / 'codegen/contracts.json').write_text('{"test":"generated"}')
             (root / 'spec/fixtures/test').mkdir(parents=True)
@@ -42,14 +42,27 @@ class GeneratorTests(unittest.TestCase):
             self.assertTrue(out.read_text().endswith('# stale\n'))
             subprocess.run(cmd, check=True, capture_output=True)
             subprocess.run(cmd + ['--check'], check=True, capture_output=True)
-            legacy = root / 'sdk/surface-swift/Sources/CogletTypes/Generated/Types.swift'
-            legacy.write_text('// legacy\n')
+            legacy_paths = [
+                'sdk/surface-swift/Sources/CogletTypes/Generated/Types.swift',
+                'crates/coglet-types/src/generated.rs',
+                'crates/coglet-types/src/generated/types_removed.rs',
+                'sdk/surface-go/types/generated.go',
+                'sdk/surface-go/types/generated_removed_types.go',
+            ]
+            for relative in legacy_paths:
+                (root / relative).write_text('// legacy\n')
+            handwritten = root / 'sdk/surface-go/types/custom.go'
+            handwritten.write_text('// keep\n')
             result = subprocess.run(cmd + ['--check'], capture_output=True, text=True)
             self.assertNotEqual(result.returncode, 0)
             self.assertIn('stale generated files', result.stderr)
-            self.assertTrue(legacy.exists())
+            for relative in legacy_paths:
+                self.assertIn(relative, result.stderr)
+                self.assertEqual((root / relative).read_text(), '// legacy\n')
             subprocess.run(cmd, check=True, capture_output=True)
-            self.assertFalse(legacy.exists())
+            for relative in legacy_paths:
+                self.assertFalse((root / relative).exists())
+            self.assertEqual(handwritten.read_text(), '// keep\n')
             subprocess.run(cmd + ['--check'], check=True, capture_output=True)
 
 

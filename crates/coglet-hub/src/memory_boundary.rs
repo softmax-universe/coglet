@@ -15,6 +15,8 @@ pub(crate) mod actor_session;
 mod actor_write;
 pub use actor_session::{ActorSession, CompletedEpoch, SessionHead, SessionRequest};
 mod epoch_custody;
+#[cfg(feature = "private-ownership-foundation")]
+pub mod receiver_publication;
 pub mod replay_capsules;
 mod runtime_custody;
 #[cfg(test)]

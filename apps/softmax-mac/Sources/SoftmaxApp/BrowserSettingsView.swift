@@ -8,7 +8,7 @@ import SoftmaxBrowserKit
 // Observe these native controls in the app catalog, but never turn app grants
 // into permission to modify the browser's trust/origin policy. Even a sensitive
 // app invocation is unsupported; only a direct native person gesture can act.
-@MainActor private extension View {
+@MainActor extension View {
     func nativeBrowserSetting(id: String, registry: ControlRegistry, role: String, label: String,
                               verbs: Set<String>, failure: @escaping (ControlRegistryFailure) -> Void) -> some View {
         coglet(id: id, registry: registry, window: "settings", route: "connectedapps", role: role,

@@ -310,6 +310,9 @@ pub struct ReplayPin {
     pub prediction_sha256: String,
 }
 fn validate_archive_build(build: &QualifiedBuild, archive: &Value) -> Result<()> {
+    validate_archive_code(&build.files, archive)
+}
+fn validate_archive_code(expected: &BTreeMap<String, String>, archive: &Value) -> Result<()> {
     let files = archive["initial_files"].as_object().ok_or(Error::Denied)?;
     let code: BTreeMap<String, String> = files
         .iter()
@@ -319,7 +322,7 @@ fn validate_archive_build(build: &QualifiedBuild, archive: &Value) -> Result<()>
     // This adapter qualifies independent reexecution of an exact isolated
     // candidate recording. It must not borrow a baseline manifest,
     // budgets or guest-visible code tree to qualify a different bundle.
-    if code != build.files {
+    if &code != expected {
         return Err(Error::Denied);
     }
     let key = archive["manifest_hash"].as_str().ok_or(Error::Denied)?;
@@ -330,7 +333,7 @@ fn validate_archive_build(build: &QualifiedBuild, archive: &Value) -> Result<()>
     }
     let manifest = coglet_proto::wire::decode(&raw).map_err(|_| Error::Denied)?;
     let built_manifest: Value = serde_json::from_slice(
-        &hex::decode(build.files.get("manifest.json").ok_or(Error::Denied)?)
+        &hex::decode(expected.get("manifest.json").ok_or(Error::Denied)?)
             .map_err(|_| Error::Denied)?,
     )?;
     if manifest != built_manifest {

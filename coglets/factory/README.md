@@ -87,6 +87,11 @@ a bounded trusted-local library composition, not a hosted ticket endpoint,
 autonomous source generator, paid build worker, durable reconstruction of lost
 Operator authority, Mac/remote embedding or physical-output qualification.
 
+## FSF-3 patch-only engineering service
+
+The opt-in `patch-only` host feature exposes `PatchOnly::handle`: authenticated engineering `ticket.submit` returns an unsigned compiled Candidate in `ticket.result` only after Builder and protected fresh-world simulation pass, including independent guest/world replay. Source/profile/world/tool pins are not request-selectable; no live body, manage client, signer, provider or dispatcher enters the service. Exact retries retain bounded-session success/failure; restart custody stays with the embedding.
+The private guest/executive protocol is unchanged. No source generation or installed R3 qualification is claimed. Run `bash scripts/check_m3_world.sh cargo test --locked --manifest-path coglets/factory/Cargo.toml --test fsf_patch_only`; the owned `check.sh` provisions the same isolated tools.
+
 ## Actual runtime tests
 
 From repository root, with the pinned toolchain and CMake installed:

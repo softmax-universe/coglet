@@ -32,7 +32,7 @@ impl RuntimeClockSource {
         exchange_correlation: &str,
         original: &Value,
     ) -> Result<WorkExecutionEvidence> {
-        let before = self.observe()?;
+        let before = self.observe_when_ready().await?;
         if original["args"]["executor"] != before.coglet() {
             return Err("Work calibration executor mismatch".into());
         }
@@ -45,7 +45,7 @@ impl RuntimeClockSource {
             .sample_work_clock(exchange_correlation, origin, request, &pin)
             .await
             .map_err(|e| e.to_string())?;
-        let after = self.observe()?;
+        let after = self.observe_when_ready().await?;
         if !peer.is_current_for(session)
             || before.coglet() != after.coglet()
             || before.instance() != after.instance()

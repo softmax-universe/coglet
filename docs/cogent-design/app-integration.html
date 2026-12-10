@@ -131,7 +131,7 @@ nav .pages a.here { background: var(--accent); border-color: var(--accent); colo
 <h1 id="app-integration">App integration<a class="headerlink" href="#app-integration" title="Permanent link">#</a></h1>
 <p>How an app becomes something a cogent can use. The app's developer exposes one
 or more <strong>adapters</strong>; we run <strong>coglets</strong> that drive the app through them. Blender, Chrome,
-Minecraft, Mindustry and phone apps all integrate the same way. Part of the
+Editors, Mindustry and phone apps all integrate the same way. Part of the
 <a href="index.html">cogent design</a>.</p>
 <h2 id="where-a-runtime-lives">Where a runtime lives<a class="headerlink" href="#where-a-runtime-lives" title="Permanent link">#</a></h2>
 <p>The same coglet and the same adapter work in all three placements. The choice
@@ -170,7 +170,12 @@ speaker, an app such as Blender or Chrome, a job scheduler. It holds no coglet l
 adapter is built by the app's developer and exposes only what they choose, in
 the way a web API or an MCP server does. It speaks the messages below to one runtime over a private local link. How that
 link is carried (a separate process, or the runtime embedded in the app) is a
-deployment detail and changes none of the messages.</p>
+deployment detail and changes none of the messages. <code>Hello</code> (version
+negotiation), <code>Capabilities</code> (advertised typed operations), and SHA-256-pinned
+extension catalogs (<code>spec/catalogs/</code>) form the <strong>negotiation meta-protocol</strong> —
+like MIME types, they standardize how endpoints specify and agree on IO/schema
+profiles (<code>spec/capabilities/speech.md</code>, <code>screen-overlay.md</code>, etc.) without
+hard-coding a single closed format.</p>
 <h3 id="adapterapi"><code>AdapterApi</code><a class="headerlink" href="#adapterapi" title="Permanent link">#</a></h3>
 <p>What the runtime may ask of an adapter.</p>
 <div class="codehilite idl"><pre><span class="nc">AdapterApi</span>
@@ -281,12 +286,12 @@ audio and one for a display.</p>
 so this still needs to be written down.</p>
 <h2 id="app-coglets">App coglets<a class="headerlink" href="#app-coglets" title="Permanent link">#</a></h2>
 <p>App coglets are the coglets that drive apps: for example <code>BlenderCoglet</code>,
-<code>MinecraftCoglet</code>, <code>BrowserCoglet</code> for Chrome, <code>MindustryCoglet</code>, and coglets
+<code>EditorCoglet</code>, <code>BrowserCoglet</code> for Chrome, <code>MindustryCoglet</code>, and coglets
 for phone apps.</p>
 <p>Coglets and apps are many-to-many:</p>
 <ul>
-<li><strong>Several coglets can drive one app.</strong> Minecraft might have one coglet
-  playing a character and another building in the world, each through a
+<li><strong>Several coglets can drive one app.</strong> An editor might have one coglet
+  editing a document and another organizing workspace files, each through a
   different adapter, or both through the same one.</li>
 <li><strong>One coglet can drive several apps.</strong> A coglet that helps with research
   might use Chrome and a notes app together.</li>
@@ -385,10 +390,10 @@ then carries its skills as scripts.</p>
 <td><code>AppCoglet</code> / <code>Face</code></td>
 </tr>
 <tr>
-<td>Minecraft</td>
-<td>a client mod</td>
-<td><code>move</code>, <code>place</code>, <code>break</code>, <code>craft</code></td>
-<td><code>MinecraftCoglet</code></td>
+<td>A text editor</td>
+<td>an extension</td>
+<td><code>read_document</code>, <code>edit_document</code>, <code>list_files</code></td>
+<td><code>EditorCoglet</code></td>
 </tr>
 <tr>
 <td>Mindustry</td>

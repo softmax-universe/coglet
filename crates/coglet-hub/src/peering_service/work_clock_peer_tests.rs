@@ -69,6 +69,8 @@ async fn installed_service_work_clock_negotiates_only_with_source_and_rechecks_a
             ),
             operations: Arc::new(tokio::sync::Semaphore::new(32)),
             driver: None,
+            #[cfg(feature = "installed-work-host")]
+            executor: None,
             work_clock: if mode == "legacy" { None } else { Some(source) },
         });
         assert_eq!(

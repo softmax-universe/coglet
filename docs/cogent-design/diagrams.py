@@ -256,7 +256,7 @@ def cogent() -> Svg:
         link(f"M{bus_x} {mids[0]}V{y + 249}H{x + 14 if coglet_on_right else x + w - 14}")
         hub_strip(x + 14, y + 232, w - 28, 34)
 
-    side_device(20, "laptop", "LAPTOP", ["Softmax app", "Blender", "Chrome", "Minecraft"], ["Face", "Blender", "Browser", "Minecraft"], True)
+    side_device(20, "laptop", "LAPTOP", ["Softmax app", "Blender", "Chrome", "Editor"], ["Face", "Blender", "Browser", "Editor"], True)
     side_device(750, "robot", "ROBOT", ["Microphone", "Display", "Camera", "Wheels"], [("Face", 3), ("Controller", 1)], False, shared=2)
 
     svg.arrow(383, 166, 292, 166, "blue", both=True)
@@ -535,14 +535,14 @@ def step() -> Svg:
 
 
 def adapters() -> Svg:
-    svg = Svg("adapters", 960, 330, "Minecraft offers three adapters. Each coglet uses more than one of them, and each adapter can serve more than one coglet.")
+    svg = Svg("adapters", 960, 330, "An editor offers three adapters. Each coglet uses more than one of them, and each adapter can serve more than one coglet.")
     svg.text(30, 30, "COGLETS", "dg-cap", "start")
     svg.text(470, 30, "ADAPTERS", "dg-cap", "start")
     svg.rect(600, 40, 330, 262, "dg-world")
-    svg.text(765, 64, "Minecraft", "dg-b")
+    svg.text(765, 64, "Editor", "dg-b")
     ys = [82, 156, 230]
-    coglets = [("PlayerCoglet", "plays alongside you"), ("FaceCoglet", "talks with you"), ("BuilderCoglet", "builds what you ask for")]
-    adapter_rows = [("UI adapter", "the user interface"), ("Avatar adapter", "one player character"), ("Builder adapter", "the whole world")]
+    coglets = [("EditorCoglet", "edits alongside you"), ("FaceCoglet", "talks with you"), ("OrganizerCoglet", "organizes your files")]
+    adapter_rows = [("UI adapter", "the user interface"), ("Document adapter", "one granted document"), ("Workspace adapter", "the granted workspace")]
     for y, (name, what) in zip(ys, coglets):
         svg.box(30, y, 180, 56, name, "dg-coglet", what)
     for y, (name, scope) in zip(ys, adapter_rows):

@@ -89,7 +89,7 @@ final class MCPAppControl {
         return code
     }
 
-    func configuration() throws -> HostConfiguration {
+    func configuration(startup: inout MCPStartupDiagnostics) throws -> HostConfiguration {
         let until = clock_gettime_nsec_np(CLOCK_UPTIME_RAW) + 5_000_000_000
         func receive(_ count: Int) throws -> [UInt8] {
             var bytes = [UInt8](repeating: 0, count: count)
@@ -116,12 +116,14 @@ final class MCPAppControl {
         }
         // Keep the original cutoff armed across synchronous seal verification.
         mcp_parent_watchdog_arm(deadline)
+        startup.enter(.deploymentAuthorization)
         try MCPAppInventoryPolicy.validate(pins: config.pins, local: config.localServers,
             secretLocalIDs: config.localSecretServers ?? [], managed: config.managedServers,
             leaseEndpoint: config.leaseEndpoint, keychainService: config.keychainService,
             keychainAccount: config.keychainAccount, authorizeManaged: {
                 _ = try authorizeCredentialDeployment(config: config, resources: MCPBundleResources.current())
             })
+        startup.enter(.configuration)
         // No further reads consume app control bytes; recheck custody after
         // deployment verification without extending the original cutoff.
         let pid = Int32(bitPattern: peer[5])

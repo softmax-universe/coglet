@@ -1,0 +1,605 @@
+//! Explicit upper-layer hosted composition. No new wire or guest authority.
+use crate::{
+    Error, Store,
+    memory_boundary::Witness,
+    work_router::{
+        MsgKind, WorkClock, WorkRole,
+        drive::{LiveDriver, LiveLimits},
+    },
+};
+use coglet_proto::peering::PeeringSession;
+use coglet_runtime::{RuntimeClockSource, RuntimeService, SurfaceBinding, SurfaceSession};
+use serde_json::{Value, json};
+use std::{
+    collections::BTreeSet,
+    sync::{
+        Arc, Mutex,
+        atomic::{AtomicBool, Ordering},
+    },
+    time::{Duration, SystemTime, UNIX_EPOCH},
+};
+
+pub use crate::work_router::work_admission::ask::AskPolicy;
+
+type RuntimeRef = Arc<Mutex<RuntimeService>>;
+fn unix() -> Option<u64> {
+    SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .ok()
+        .map(|v| v.as_secs())
+}
+fn refused(_: impl std::fmt::Display) -> Error {
+    Error::Denied
+}
+
+struct CancelOnDrop(Arc<AtomicBool>);
+impl Drop for CancelOnDrop {
+    fn drop(&mut self) {
+        self.0.store(true, Ordering::Release);
+    }
+}
+/// One receiver and one original peer lifetime. Reconnection cannot adopt an
+/// attempted ID, nor can dropping this worker renew its native clock evidence.
+pub struct Executor {
+    runtime: RuntimeRef,
+    pub clock: RuntimeClockSource,
+    witness: Witness,
+    source: String,
+    used: AtomicBool,
+    ask: Option<Arc<AskPolicy>>,
+    peer: Option<iroh::EndpointId>,
+}
+impl Executor {
+    pub fn new(runtime: RuntimeRef, witness: Witness, source: String) -> crate::Result<Self> {
+        SurfaceBinding::new(source.clone(), vec![witness.target.clone()]).map_err(refused)?;
+        let clock = RuntimeClockSource::bind(runtime.clone()).map_err(refused)?;
+        Ok(Self::with_clock(runtime, witness, source, clock))
+    }
+    fn with_clock(
+        runtime: RuntimeRef,
+        witness: Witness,
+        source: String,
+        clock: RuntimeClockSource,
+    ) -> Self {
+        Self {
+            runtime,
+            clock,
+            witness,
+            source,
+            used: AtomicBool::new(false),
+            ask: None,
+            peer: None,
+        }
+    }
+    pub fn with_ask_policy(mut self, policy: Arc<AskPolicy>) -> Self {
+        self.ask = Some(policy);
+        self
+    }
+    pub(crate) fn accepts_peer(&self, peer: iroh::EndpointId) -> bool {
+        self.peer.is_none_or(|original| original == peer)
+    }
+    fn session(&self, now: u64) -> crate::Result<SurfaceSession> {
+        let mut s = SurfaceSession::with_service(
+            SurfaceBinding::new(self.source.clone(), vec![self.witness.target.clone()])
+                .map_err(refused)?,
+            self.runtime.clone(),
+        )
+        .map_err(refused)?;
+        let epoch = s.grant_epoch().checked_add(1).ok_or(Error::Full)?;
+        send(
+            &mut s,
+            now,
+            json!({"type":"hello","body":{"surface":self.source,"offer":{"versions":["0.2","0.1"]},"clock":now,"correlation_id":"a".repeat(32)}}),
+        )?;
+        let catalog: Value = serde_json::from_slice(include_bytes!(
+            "../../../spec/catalogs/intent.catalog.v1.json"
+        ))?;
+        let mut entries = Vec::new();
+        for (name, resources) in catalog["entries"].as_object().ok_or(Error::Invalid)? {
+            let mut entry = json!({"name":name,"events":[],"reads":[],"actions":[],"exclusive":resources,"schemas":{}});
+            for (op, spec) in catalog["operations"].as_object().ok_or(Error::Invalid)? {
+                if spec["entry"] != *name {
+                    continue;
+                }
+                let direction = if spec["direction"] == "event" {
+                    "events"
+                } else {
+                    "actions"
+                };
+                entry[direction]
+                    .as_array_mut()
+                    .ok_or(Error::Invalid)?
+                    .push(json!(op));
+                entry["schemas"][op] = spec["input"].clone();
+            }
+            entries.push(entry);
+        }
+        send(
+            &mut s,
+            now,
+            json!({"type":"capabilities","body":{"revision":1,"clock":now,"entries":entries,"correlation_id":"b".repeat(32)}}),
+        )?;
+        send(
+            &mut s,
+            now,
+            json!({"type":"grants","body":{"epoch":epoch,"entries":[{"coglet":self.witness.target,"operations":["intent.assign","intent.complete"],"resources":[],"expires":now.checked_add(30_000_000).ok_or(Error::Invalid)?}],"correlation_id":"c".repeat(32)}}),
+        )?;
+        Ok(s)
+    }
+    pub async fn run(&self, store: Arc<Mutex<Store>>, peer: PeeringSession) -> crate::Result<()> {
+        if self.used.swap(true, Ordering::AcqRel) {
+            return Err(Error::Denied);
+        }
+        let mut skipped = BTreeSet::new();
+        loop {
+            if !peer.is_mutually_enrolled() {
+                tokio::time::sleep(Duration::from_millis(10)).await;
+                continue;
+            }
+            let candidate = store
+                .lock()
+                .map_err(|_| Error::Unavailable)?
+                .work_adapter_next_delivery(
+                    WorkRole::Executor,
+                    &self.source,
+                    &self.witness.target,
+                    &skipped,
+                )
+                .map_err(|error| {
+                    eprintln!("installed Work candidate refused");
+                    error
+                })?;
+            let Some(id) = candidate else {
+                tokio::time::sleep(Duration::from_millis(20)).await;
+                continue;
+            };
+            // No Store/coordinator lock crosses the authenticated clock exchange.
+            let original = store
+                .lock()
+                .map_err(|_| Error::Unavailable)?
+                .work_executor_original(&self.witness, &id)
+                .map_err(|error| {
+                    eprintln!("installed Work original admission refused");
+                    error
+                })?;
+            // Do not burn an ask while its provider/continuation join is closed.
+            // Enable only with the same-Store per-poll provider owner, not by
+            // removing the runtime's independent unsupported-output guards.
+            if original["args"]["kind"] == "ask" && self.ask.is_none() {
+                return Err(Error::Denied);
+            }
+            let correlation = hex::encode(iroh::SecretKey::generate().to_bytes());
+            let evidence = self
+                .clock
+                .calibrate_work_request(&peer, &correlation[..32], &original)
+                .await
+                .map_err(|error| {
+                    eprintln!("installed Work calibration refused");
+                    refused(error)
+                })?;
+            let now = self
+                .clock
+                .observe_when_ready()
+                .await
+                .map_err(refused)?
+                .logical_us();
+            let mut session = self.session(now).map_err(|error| {
+                eprintln!("installed Work source session refused");
+                error
+            })?;
+            let seq = self
+                .runtime
+                .lock()
+                .map_err(|_| Error::Unavailable)?
+                .next_work_source_sequence(&self.source)
+                .map_err(refused)?;
+            let event = json!({"source":self.source,"kind":"intent.assign","seq":seq,"logical_time":self.clock.observe_when_ready().await.map_err(refused)?.logical_us(),"correlation_id":evidence.correlation(),"payload":evidence.request_body()});
+            tokio::time::timeout(Duration::from_secs(1), async {
+                loop {
+                    let admitted = store
+                        .lock()
+                        .map_err(|_| Error::Unavailable)?
+                        .work_executor_try_admit(
+                            &self.witness,
+                            &self.runtime,
+                            &session,
+                            &peer,
+                            &event,
+                            evidence.clone(),
+                        )?;
+                    if admitted {
+                        return Ok::<_, Error>(());
+                    }
+                    // Only a known pre-entry busy result can retry. The original
+                    // evidence/deadline is unchanged; no calibration renewal.
+                    tokio::time::sleep(Duration::from_millis(5)).await;
+                }
+            })
+            .await
+            .map_err(|_| Error::Unavailable)??;
+            // Once admitted, every failure is possibly entered. Never select it again.
+            skipped.insert(id.clone());
+            let runtime = self.runtime.clone();
+            let now = self
+                .clock
+                .observe_when_ready()
+                .await
+                .map_err(refused)?
+                .logical_us();
+            session = tokio::task::spawn_blocking(move || {
+                session.pump_dispatch(now).map_err(|error| {
+                    eprintln!("installed Work native dispatch refused");
+                    refused(error)
+                })?;
+                Ok::<_, Error>(session)
+            })
+            .await
+            .map_err(|_| Error::Unavailable)??;
+            if original["args"]["kind"] == "ask"
+                && runtime
+                    .lock()
+                    .map_err(|_| Error::Unavailable)?
+                    .calibrated_work_completion(&id)
+                    .is_err()
+            {
+                let policy = self.ask.clone().ok_or(Error::Denied)?;
+                let shared = store.clone();
+                let receiver = runtime.clone();
+                let peer = peer.clone();
+                let request = id.clone();
+                let witness = Witness {
+                    hub: self.witness.hub,
+                    device: self.witness.device,
+                    target: self.witness.target.clone(),
+                    scope: self.witness.scope.clone(),
+                    grant: self.witness.grant.clone(),
+                    delegation_generation: self.witness.delegation_generation,
+                };
+                let cancelled = Arc::new(AtomicBool::new(false));
+                let stop = cancelled.clone();
+                let _cancel_on_drop = CancelOnDrop(cancelled.clone());
+                let mut worker = tokio::task::spawn_blocking(move || {
+                    let mut secrets = |name: &str| {
+                        std::env::var(name)
+                            .map_err(|_| "injected Work secret unavailable".to_owned())
+                    };
+                    crate::work_router::work_admission::ask::run(
+                        &shared,
+                        &receiver,
+                        &witness,
+                        &peer,
+                        &request,
+                        &policy,
+                        &mut secrets,
+                        &stop,
+                    )
+                });
+                let outcome = loop {
+                    tokio::select! {
+                        result = &mut worker => break result.map_err(|_| Error::Unavailable)?,
+                        _ = tokio::time::sleep(Duration::from_millis(200)) => {
+                            let now = self.clock.observe_when_ready().await.map_err(refused)?.logical_us();
+                            if send(&mut session,now,json!({"type":"health","body":{"state":"ready","clock":now,"pending":0,"correlation_id":"d".repeat(32)}})).is_err() {
+                                cancelled.store(true,Ordering::Release);
+                            }
+                        }
+                    }
+                };
+                outcome?;
+                let now = self
+                    .clock
+                    .observe_when_ready()
+                    .await
+                    .map_err(refused)?
+                    .logical_us();
+                session = tokio::task::spawn_blocking(move || {
+                    session.pump_dispatch(now).map_err(|error| {
+                        eprintln!("installed Work native dispatch refused");
+                        refused(error)
+                    })?;
+                    Ok::<_, Error>(session)
+                })
+                .await
+                .map_err(|_| Error::Unavailable)??;
+            }
+            tokio::time::timeout(Duration::from_secs(1), async {
+                loop {
+                    if store
+                        .lock()
+                        .map_err(|_| Error::Unavailable)?
+                        .work_executor_try_complete_calibrated(&self.witness, &runtime, &id)?
+                        .is_some()
+                    {
+                        return Ok::<_, Error>(());
+                    }
+                    tokio::time::sleep(Duration::from_millis(5)).await;
+                }
+            })
+            .await
+            .map_err(|_| Error::Unavailable)??;
+            let source = self.clock.clone();
+            let driver = LiveDriver::new(
+                Arc::new(move || WorkClock {
+                    unix_s: unix(),
+                    logical_us: source.observe().ok().map(|s| s.logical_us()),
+                }),
+                None,
+                LiveLimits::default(),
+            )?
+            .for_calibrated_receiver(self.runtime.clone());
+            let retry_until = tokio::time::Instant::now() + Duration::from_secs(1);
+            loop {
+                // Bound only pre-entry retries, never drop an in-flight dispatch:
+                // its child must join before this source session can be released.
+                match driver
+                    .dispatch(&store, &peer, WorkRole::Executor, &id, MsgKind::Report)
+                    .await
+                {
+                    Ok(state) if state.as_deref() == Some("accepted") => break,
+                    Err(Error::WorkReceiverBusy) if tokio::time::Instant::now() < retry_until => {
+                        // Only this once-only owner drives this report. A joined
+                        // child must have returned, and no durable attempt may
+                        // exist, before retrying a pre-poll busy refusal.
+                        let attempted: bool = store.lock().map_err(|_| Error::Unavailable)?.db
+                                .query_row("SELECT EXISTS(SELECT 1 FROM work_router_msgs WHERE role='executor' AND request=?1 AND kind='report' AND attempts>0)", [&id], |r| r.get(0))?;
+                        if attempted {
+                            return Err(Error::Unavailable);
+                        }
+                        tokio::time::sleep(Duration::from_millis(5)).await;
+                    }
+                    Err(error) => return Err(error),
+                    _ => return Err(Error::Unavailable),
+                }
+            }
+            // Keep the exact source Session alive until the last report poll returns.
+            drop(session);
+        }
+    }
+}
+#[derive(serde::Deserialize)]
+#[serde(deny_unknown_fields)]
+struct Settings {
+    root: std::path::PathBuf,
+    identity_path: std::path::PathBuf,
+    listen: std::net::SocketAddr,
+    target: String,
+    source: String,
+    peering: crate::peering_service::Settings,
+    #[serde(default)]
+    ask: Option<AskPolicy>,
+}
+struct Prepared {
+    settings: Settings,
+    store: Arc<Mutex<Store>>,
+    witness: Witness,
+    peer: iroh::EndpointId,
+}
+#[derive(Default)]
+pub struct Host {
+    prepared: Mutex<Option<Prepared>>,
+}
+impl coglet_runtime::router_service::Composition for Host {
+    fn entry_authorities(
+        &self,
+        value: &Value,
+    ) -> Result<
+        std::collections::BTreeMap<String, Arc<dyn coglet_runtime::RuntimeEntryAuthority>>,
+        String,
+    > {
+        let settings: Settings = serde_json::from_value(value.clone())
+            .map_err(|_| "invalid installed Work configuration")?;
+        if !settings.identity_path.is_absolute()
+            || settings.listen.port() == 0
+            || !settings.root.is_absolute()
+            || !settings.root.join("kernel.db").is_file()
+            || settings.peering.work_clock.is_some()
+            || settings.peering.links.is_empty()
+            || settings.peering.links.len() > 64
+        {
+            return Err("installed Work requires an existing sole Store and pinned peers".into());
+        }
+        let mut store =
+            Store::open(settings.root.join("kernel.db")).map_err(|_| "Work Store unavailable")?;
+        let witness = store
+            .work_router_pinned_witness(WorkRole::Executor, &settings.target)
+            .map_err(|_| "Work witness unavailable")?;
+        // Unique active executor WorkLink owns the original peer lifetime;
+        // neither config order nor the first connection can select it.
+        let body: String = store.db.query_row(
+            "SELECT body FROM work_router_links WHERE role='executor' AND active=1 AND executor=?1",
+            [&settings.target], |r| r.get(0),
+        ).map_err(|_| "Work link unavailable")?;
+        let link: crate::work_router::WorkLink =
+            serde_json::from_str(&body).map_err(|_| "Work link invalid")?;
+        if !settings.peering.links.iter().any(|p| {
+            p.household == link.household
+                && p.local_router == link.local_router
+                && p.remote_router == link.remote_router
+        }) {
+            return Err("Work original peer missing".into());
+        }
+        let peer = link
+            .remote_router
+            .strip_prefix("hub:")
+            .ok_or("Work peer invalid")?
+            .parse()
+            .map_err(|_| "Work peer invalid")?;
+        if let Some(policy) = &settings.ask {
+            store
+                .work_ask_provision(&settings.target, policy)
+                .map_err(|_| "Work ask policy refused")?;
+        }
+        let store = Arc::new(Mutex::new(store));
+        let provider = crate::runtime_entry::StoreEntryAuthority::new(
+            store.clone(),
+            Witness {
+                hub: witness.hub,
+                device: witness.device,
+                target: witness.target.clone(),
+                scope: witness.scope.clone(),
+                grant: witness.grant.clone(),
+                delegation_generation: witness.delegation_generation,
+            },
+            Arc::new(unix),
+        );
+        let provider = if let Some(policy) = &settings.ask {
+            provider.with_ask_policy(Arc::new(policy.clone()))
+        } else {
+            provider
+        };
+        let provider: Arc<dyn coglet_runtime::RuntimeEntryAuthority> = Arc::new(provider);
+        let providers = std::collections::BTreeMap::from([(settings.target.clone(), provider)]);
+        let mut slot = self.prepared.lock().map_err(|_| "Work owner poisoned")?;
+        if slot.is_some() {
+            return Err("Work owner already configured".into());
+        }
+        *slot = Some(Prepared {
+            settings,
+            store,
+            witness,
+            peer,
+        });
+        Ok(providers)
+    }
+    fn run(
+        &self,
+        handler: coglet_runtime::DeviceHandler,
+    ) -> std::pin::Pin<Box<dyn std::future::Future<Output = Result<(), String>> + Send + '_>> {
+        Box::pin(async move {
+            let Prepared {
+                settings,
+                store,
+                witness,
+                peer,
+            } = self
+                .prepared
+                .lock()
+                .map_err(|_| "Work owner poisoned")?
+                .take()
+                .ok_or("Work owner not configured")?;
+            let runtime = handler
+                .share_service(&settings.target)
+                .ok_or("Work installed receiver unavailable")?;
+            // Startup is outside all Store locks. Retry only a busy observation;
+            // never initialize an epoch or replace the already-open receiver.
+            let clock = tokio::time::timeout(Duration::from_secs(1), async {
+                loop {
+                    match RuntimeClockSource::bind(runtime.clone()) {
+                        Ok(clock) => break Ok(clock),
+                        Err(error) if error == "runtime clock source busy" => {
+                            tokio::time::sleep(Duration::from_millis(5)).await
+                        }
+                        Err(_) => break Err("Work receiver unavailable"),
+                    }
+                }
+            })
+            .await
+            .map_err(|_| "Work receiver busy")??;
+            SurfaceBinding::new(settings.source.clone(), vec![witness.target.clone()])
+                .map_err(|_| "Work source invalid")?;
+            let executor = Arc::new({
+                let mut executor = Executor::with_clock(runtime, witness, settings.source, clock);
+                executor.peer = Some(peer);
+                if let Some(policy) = settings.ask {
+                    executor.with_ask_policy(Arc::new(policy))
+                } else {
+                    executor
+                }
+            });
+            use std::os::unix::fs::PermissionsExt;
+            let meta = std::fs::symlink_metadata(&settings.identity_path)
+                .map_err(|_| "Work identity unavailable")?;
+            if !meta.is_file() || meta.permissions().mode() & 0o077 != 0 {
+                return Err("Work identity must be private".into());
+            }
+            let raw =
+                std::fs::read(settings.identity_path).map_err(|_| "Work identity unavailable")?;
+            let bytes = if raw.len() == 32 {
+                raw
+            } else {
+                hex::decode(
+                    std::str::from_utf8(&raw)
+                        .map_err(|_| "Work identity invalid")?
+                        .trim(),
+                )
+                .map_err(|_| "Work identity invalid")?
+            };
+            let key = iroh::SecretKey::from_bytes(
+                &bytes.try_into().map_err(|_| "Work identity invalid")?,
+            );
+            let remotes: BTreeSet<iroh::EndpointId> = settings
+                .peering
+                .links
+                .iter()
+                .map(|p| {
+                    p.remote_router
+                        .strip_prefix("hub:")
+                        .ok_or("Work peer invalid")?
+                        .parse()
+                        .map_err(|_| "Work peer invalid")
+                })
+                .collect::<Result<_, _>>()?;
+            let should_dial = settings.peering.drive.is_some();
+            let service = Arc::new(
+                crate::peering_service::Service::from_store(store, key.public(), settings.peering)
+                    .map_err(|_| "Work peering refused")?
+                    .with_executor(executor),
+            );
+            let endpoint = iroh::Endpoint::builder(iroh::endpoint::presets::Minimal)
+                .secret_key(key)
+                .alpns(vec![coglet_proto::peering::PEERING_ALPN.to_vec()])
+                .bind_addr(settings.listen)
+                .map_err(|_| "Work bind refused")?
+                .bind()
+                .await
+                .map_err(|_| "Work bind unavailable")?;
+            println!(
+                "{}",
+                json!({"installed_work":"listening","local":endpoint.id().to_string(),"target":settings.target})
+            );
+            let mut tasks = tokio::task::JoinSet::new();
+            let dial = async {
+                if should_dial {
+                    service.clone().dial_work(endpoint.clone(), peer).await;
+                } else {
+                    std::future::pending::<()>().await;
+                }
+            };
+            tokio::pin!(dial);
+            loop {
+                tokio::select! {
+                    _ = &mut dial => { return Err("Work configured peer ended".into()); },
+                    incoming = endpoint.accept() => {
+                        let incoming = incoming.ok_or("Work listener ended")?;
+                        if tasks.len() >= 8 { drop(incoming); continue; }
+                        let service = service.clone();
+                        let remotes = remotes.clone();
+                        tasks.spawn(async move {
+                            if let Ok(Ok(connection)) = tokio::time::timeout(Duration::from_secs(10), incoming).await {
+                                let remote = connection.remote_id();
+                                if remotes.contains(&remote) { service.serve(connection).await; return remote == peer; }
+                                connection.close(1u32.into(), b"unprovisioned peer");
+                            }
+                            false
+                        });
+                    },
+                    Some(result) = tasks.join_next(), if !tasks.is_empty() => {
+                        if !matches!(result, Ok(false)) { return Err("Work original peer ended".into()); }
+                    },
+                }
+            }
+        })
+    }
+}
+fn send(s: &mut SurfaceSession, now: u64, message: Value) -> crate::Result<()> {
+    if s.send(&coglet_runtime::cbor(&message).map_err(refused)?, now) != 0 {
+        return Err(Error::Denied);
+    }
+    while let Some(frame) = s.pop() {
+        let reply: Value = coglet_proto::wire::decode(&frame).map_err(refused)?;
+        if reply["type"] == "error" {
+            return Err(Error::Denied);
+        }
+    }
+    Ok(())
+}

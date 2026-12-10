@@ -27,6 +27,7 @@ pub struct NativeEngine {
     module: coglet_engine_wamr::Module,
     runtime_bytes: u32,
     stack_bytes: u32,
+    work_cutoff: Option<Instant>,
     prepared: Option<(coglet_engine_wamr::WamrInstance, StepInput, Instant, u32)>,
     #[cfg(test)]
     test_before_wamr: Option<Box<dyn FnOnce(Instant) + Send>>,
@@ -65,6 +66,7 @@ impl NativeEngine {
             module,
             runtime_bytes,
             stack_bytes,
+            work_cutoff: None,
             prepared: None,
             #[cfg(test)]
             test_before_wamr: None,
@@ -79,7 +81,11 @@ impl NativeEngine {
         }
     }
     fn limits(&self, budgets: &Value, started: Instant) -> Result<Limits> {
-        Self::limits_for(budgets, self.runtime_bytes, self.stack_bytes, started)
+        let mut limits = Self::limits_for(budgets, self.runtime_bytes, self.stack_bytes, started)?;
+        if let Some(cutoff) = self.work_cutoff {
+            limits.deadline = limits.deadline.min(cutoff);
+        }
+        Ok(limits)
     }
     fn limits_for(
         budgets: &Value,
@@ -304,6 +310,17 @@ mod tests {
     }
 
     #[test]
+    fn work_native_absolute_cutoff_is_not_renewed_at_admission() {
+        let (mut engine, inputs, host) = pin_fixture();
+        engine.admit(&inputs, &host).unwrap();
+        let cutoff = Instant::now();
+        engine.work_cutoff = Some(cutoff);
+        let later = cutoff + Duration::from_secs(4);
+        assert_eq! { engine.limits(&inputs["budgets"], later).unwrap().deadline, cutoff };
+        assert!(engine.admit(&inputs, &host).is_err());
+        assert!(engine.prepared.is_none());
+    }
+    #[test]
     fn decoded_code_pin_accepts_exact_bytes_with_cold_and_reused_snapshots() {
         let (mut engine, inputs, mut host) = pin_fixture();
         engine.admit(&inputs, &host).unwrap();
@@ -444,6 +461,9 @@ impl crate::RuntimeService {
         self.native.is_some() && self.managed_running()
     }
     pub fn enable_native(&mut self, mut config: NativeSchedule) -> Result<()> {
+        if self.state.runtime.manifest["version"] == "1.1" {
+            return Err("database targets require DatabaseStep execution".into());
+        }
         self.guard_gateway_trace(&json!(config.trace_id))?;
         Self::validate_gateway_origin(
             &self.state,
@@ -621,14 +641,30 @@ impl crate::RuntimeService {
                         .chain(session.native_mcp_approval())
                         .cloned()
                         .collect();
-                    let run = locked.prepare_detached_batch_current(&context, authority_until.is_none(), recheck)?;
+                    let work_cutoff = if let Some((_, deadline)) = locked.current_work_entry()? {
+                        let started = Instant::now();
+                        let fresh = locked.supervised_now()?;
+                        let remaining = deadline.checked_sub(fresh).filter(|n| *n > 0)
+                            .ok_or("permission_denied: Work deadline expired")?;
+                        let wall = context["budgets"]["wall_time_us"].as_u64().ok_or("wall time")?;
+                        context["budgets"]["wall_time_us"] = json!(wall.min(remaining));
+                        context["grants"] = json!(grants.iter().filter(|g|
+                            matches!(g.as_str(), "intent.assign" | "intent.complete" | "llm.complete")).collect::<Vec<_>>());
+                        context["budgets"]["max_events"] = json!(1);
+                        Some(started.checked_add(Duration::from_micros(remaining)).ok_or("Work native cutoff overflow")?)
+                    } else { None };
+                    locked.calibrated_native_prepare = true;
+                    let prepared = locked.prepare_detached_batch_current(&context, authority_until.is_none(), recheck);
+                    locked.calibrated_native_prepare = false;
+                    let run = prepared?;
                     #[cfg(unix)]
                     let run = run.map(|mut run| {
                         run.native_mcp = native_mcp;
                         run
                     });
                     Ok(run.map(|run| {
-                        let (config, engine) = locked.native.take().unwrap();
+                        let (config, mut engine) = locked.native.take().unwrap();
+                        engine.work_cutoff = work_cutoff;
                         (run, config, engine, source_pins, authority_until)
                     }))
                 } else {
@@ -698,6 +734,7 @@ impl crate::RuntimeService {
                 execute_at_entry,
             );
             let mut locked = service.lock().map_err(|_| "runtime service poisoned")?;
+            engine.work_cutoff = None;
             locked.native = Some((config, engine));
             locked.detached_execution = false;
             // A pre-entry deadline or authority refusal leaves the batch available

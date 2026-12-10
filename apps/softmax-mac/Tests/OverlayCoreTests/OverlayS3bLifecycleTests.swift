@@ -5,7 +5,8 @@ import XCTest
 // S3b lifecycle tests: per-part speech pacing, reverse erase, capacity reservations, interactive
 // count reconciliation and the async router entry. Everything outside the `#if canImport(AppKit)`
 // block at the bottom is Foundation-only and also runs on Linux (the SwiftPM harness compiles
-// `OverlaySketchRuntime.swift` + `OverlaySpeechPacer.swift` against shims); the AppKit block needs macOS.
+// the Foundation-only `OverlaySketch*.swift` files + `OverlaySpeechPacer.swift` against shims);
+// the AppKit block needs macOS.
 
 private let streamA = String(repeating: "a", count: 32)
 

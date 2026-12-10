@@ -525,8 +525,46 @@ final class SoftmaxUITests: XCTestCase {
 
     @MainActor
     func testOnboardingAndEverySettingsSectionAccessibilityAudit() throws {
+        let restoreDisplay = try prepareAccessibilityAuditDisplay()
+        defer { restoreDisplay() }
         try auditOnboardingAndSettings(appearance: "Light")
         try auditOnboardingAndSettings(appearance: "Dark")
+    }
+
+    @MainActor
+    private func prepareAccessibilityAuditDisplay() throws -> () -> Void {
+        // The hosted runner starts at 1024x768. Its 673pt usable window cannot
+        // render this complete eager AX document, even at maximum window size.
+        // Use a real supported display mode, never fake geometry or omit issues.
+        let display = CGMainDisplayID()
+        let original = try XCTUnwrap(CGDisplayCopyDisplayMode(display))
+        if original.width >= 1024 && original.height >= 900 { return {} }
+        let modes = CGDisplayCopyAllDisplayModes(display, nil) as? [CGDisplayMode] ?? []
+        let mode = try XCTUnwrap(modes.filter {
+            $0.width >= 1024 && $0.height >= 900 && $0.isUsableForDesktopGUI()
+                && $0.pixelWidth == $0.width && $0.pixelHeight == $0.height
+        }.min { $0.width * $0.height < $1.width * $1.height },
+            "The complete native contrast audit requires a supported 1x display at least 1024x900")
+        let changed = CGDisplaySetDisplayMode(display, mode, nil)
+        guard changed == .success else {
+            XCTFail("Could not configure native audit display: \(changed.rawValue)")
+            throw NSError(domain: "SoftmaxAuditDisplay", code: Int(changed.rawValue))
+        }
+        let restore = {
+            XCTAssertEqual(CGDisplaySetDisplayMode(display, original, nil), .success,
+                "Restore the original native display mode after the audit")
+        }
+        let ready = XCTNSPredicateExpectation(predicate: NSPredicate { _, _ in
+            guard let visible = NSScreen.main?.visibleFrame else { return false }
+            return visible.width >= 1024 && visible.height >= 800
+        }, object: nil)
+        guard XCTWaiter.wait(for: [ready], timeout: 5) == .completed else {
+            restore()
+            XCTFail("Native display did not expose the required usable audit viewport")
+            throw NSError(domain: "SoftmaxAuditDisplay", code: 1)
+        }
+        print("Native audit display: \(mode.width)x\(mode.height), visible=\(String(describing: NSScreen.main?.visibleFrame))")
+        return restore
     }
 
     @MainActor
@@ -566,7 +604,9 @@ final class SoftmaxUITests: XCTestCase {
             if section == "Connected Apps" {
                 // Only this page needs the enlarged viewport. Audit every other
                 // section at its shipping size, not a different text raster.
-                resizeSettings(settings, height: originalHeight + 180, width: originalWidth + 200)
+                // Keep wrapping stable across displays. The audit's real native
+                // display mode has enough height for the entire policy group.
+                resizeSettings(settings, height: originalHeight + 180, width: 1024)
                 let viewport = settings.scrollViews.firstMatch.frame
                 XCTAssertTrue(viewport.contains(settings.staticTexts["Connected Apps"].firstMatch.frame))
                 XCTAssertTrue(viewport.contains(settings.groups["Connected Apps settings"].frame),
@@ -583,6 +623,14 @@ final class SoftmaxUITests: XCTestCase {
             image.name = "\(appearance)-settings-\(section)"; image.lifetime = .keepAlways; add(image)
         }
         resizeSettings(settings, height: originalHeight, width: originalWidth)
+        // Accessibility auditing can leave AX ancestors disabled. Standard-size
+        // interaction is a separate proof: use a fresh process, without a prior
+        // audit or native resize, and preserve actual native hittability checks.
+        app.terminate()
+        app.launch()
+        XCTAssertTrue(onboarding.waitForExistence(timeout: 10))
+        onboarding.buttons["Open Settings…"].click()
+        XCTAssertTrue(settings.waitForExistence(timeout: 5))
         revealAutomationPolicy(in: settings, attachmentName: "\(appearance)-standard-automation-scrolled")
         settings.typeText("/")
         settings.typeText("microphone")
@@ -672,9 +720,13 @@ final class SoftmaxUITests: XCTestCase {
         XCTAssertEqual(XCTWaiter.wait(for: [foreground], timeout: 5), .completed,
             "Scrolling reachability requires the owning app in the foreground")
         for _ in 0..<8 {
-            if scroll.frame.contains(element.frame) { break }
+            if scroll.frame.contains(element.frame) && element.isHittable { break }
             let old = element.frame
-            scroll.scroll(byDeltaX: 0, deltaY: element.frame.minY < scroll.frame.minY ? 200 : -200)
+            // Full containment near the viewport edge is not a native hit-test
+            // guarantee. Continue revealing a contained but unhittable target
+            // toward the viewport center instead of only polling its old spot.
+            let aboveCenter = element.frame.midY < scroll.frame.midY
+            scroll.scroll(byDeltaX: 0, deltaY: aboveCenter ? 200 : -200)
             if element.frame == old { break }
         }
         XCTAssertTrue(scroll.frame.contains(element.frame), "Text/control must be fully reachable, not clipped: \(element)")

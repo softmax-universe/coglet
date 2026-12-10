@@ -288,6 +288,7 @@ impl SurfaceSession {
 
     pub(crate) fn check_reconciliation_binding(&self, coglet: &str, now: u64) -> Result<()> {
         if self.closed
+            || self.input_pending
             || !self.negotiated
             || now < self.runtime_clock
             || now.saturating_sub(self.last_received) >= 3_000_000
@@ -334,6 +335,7 @@ impl SurfaceSession {
     }
     pub(super) fn surface_now(&self, now: u64) -> Result<u64> {
         if self.closed
+            || self.input_pending
             || !self.negotiated
             || now < self.runtime_clock
             || now.saturating_sub(self.last_received) >= 3_000_000

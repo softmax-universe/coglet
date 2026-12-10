@@ -4,6 +4,7 @@ use coglet_types::Value as V;
 use serde_json::{Value, json};
 #[cfg(unix)]
 use std::os::unix::fs::OpenOptionsExt;
+use std::sync::Arc;
 use std::{
     fs::{File, OpenOptions},
     io::{Read, Seek, SeekFrom, Write},
@@ -47,22 +48,24 @@ pub struct DurableStore {
     pub(crate) before_repair: Option<Box<dyn FnMut() + Send>>,
     #[cfg(all(test, feature = "native-engine"))]
     pub(crate) during_encode: Option<Box<dyn Fn() + Send>>,
-    file: LockedFile,
-    state: Option<Value>,
+    #[cfg(all(test, feature = "native-engine"))]
+    pub(crate) during_sync: Option<Box<dyn Fn() + Send>>,
+    file: Option<LockedFile>,
+    state: Option<Arc<Value>>,
     // Admission retains the original file description and does not repair until
     // the service has validated its trusted configuration against the prefix.
     initial_state: Option<Value>,
     pending_repair: Option<u64>,
-    journal: Vec<Value>,
-    raw: Vec<Option<Vec<u8>>>,
-    db_artifacts_hashes: Vec<Option<String>>,
+    journal: Arc<Vec<Value>>,
+    raw: Arc<Vec<Option<Vec<u8>>>>,
+    db_artifacts_hashes: Arc<Vec<Option<String>>>,
     previous: Value,
     poisoned: bool,
-    logs: crate::log_stream::LogStream,
+    logs: Arc<crate::log_stream::LogStream>,
     /// Derived from the SAME WAL frame as each append. `(end, record index)`;
     /// never reconstructed from current files or sorted journal snapshots.
     #[cfg(feature = "private-ownership-foundation")]
-    private_log_records: Vec<(u64, usize)>,
+    private_log_records: Arc<Vec<(u64, usize)>>,
 }
 
 #[cfg(any(unix, feature = "native-engine"))]
@@ -101,6 +104,55 @@ impl std::ops::DerefMut for LockedFile {
 }
 
 impl DurableStore {
+    /// Transfer the sole writer, retaining immutable committed observations in
+    /// the coordinator. No descriptor is reopened, duplicated or unlocked.
+    #[cfg(feature = "native-engine")]
+    pub(crate) fn detach_writer(&mut self) -> Result<Self> {
+        if !self.is_healthy() || self.pending_repair.is_some() {
+            return Err("WAL requires recovery".into());
+        }
+        let file = self.file.take().ok_or("WAL commit in progress")?;
+        Ok(Self {
+            file: Some(file),
+            phase: self.phase.clone(),
+            state: self.state.clone(),
+            initial_state: None,
+            pending_repair: None,
+            journal: self.journal.clone(),
+            raw: self.raw.clone(),
+            db_artifacts_hashes: self.db_artifacts_hashes.clone(),
+            previous: self.previous.clone(),
+            poisoned: false,
+            logs: self.logs.clone(),
+            #[cfg(feature = "private-ownership-foundation")]
+            private_log_records: self.private_log_records.clone(),
+            #[cfg(test)]
+            before_commit: self.before_commit.take(),
+            #[cfg(test)]
+            before_repair: None,
+            #[cfg(test)]
+            during_encode: self.during_encode.take(),
+            #[cfg(test)]
+            during_sync: self.during_sync.take(),
+        })
+    }
+
+    pub(crate) fn commit_in_progress(&self) -> bool {
+        self.file.is_none()
+    }
+
+    #[cfg(feature = "native-engine")]
+    pub(crate) fn poison(&mut self) {
+        self.poisoned = true;
+    }
+
+    fn require_writer(&self) -> Result<()> {
+        if self.commit_in_progress() {
+            return Err("WAL commit in progress".into());
+        }
+        Ok(())
+    }
+
     pub(crate) fn phase_sink(&self) -> Option<crate::phase_evidence::Sink> {
         self.phase.clone()
     }
@@ -128,7 +180,16 @@ impl DurableStore {
     pub(crate) fn open_work_retirement(path: &Path) -> Result<Self> {
         let mut store = Self::open_pending(path, false)?;
         if store.state.is_none()
-            || store.pending_repair != Some(store.file.metadata().map_err(|e| e.to_string())?.len())
+            || store.pending_repair
+                != Some(
+                    store
+                        .file
+                        .as_ref()
+                        .ok_or("WAL commit in progress")?
+                        .metadata()
+                        .map_err(|e| e.to_string())?
+                        .len(),
+                )
         {
             return Err("incomplete original Work WAL".into());
         }
@@ -153,13 +214,11 @@ impl DurableStore {
             if let Some(hook) = &mut self.before_repair {
                 hook();
             }
-            self.file
-                .set_len(complete)
-                .and_then(|_| self.file.sync_all())
+            let file = self.file.as_mut().ok_or("WAL commit in progress")?;
+            file.set_len(complete)
+                .and_then(|_| file.sync_all())
                 .map_err(|e| e.to_string())?;
-            self.file
-                .seek(SeekFrom::End(0))
-                .map_err(|e| e.to_string())?;
+            file.seek(SeekFrom::End(0)).map_err(|e| e.to_string())?;
             self.pending_repair = None;
             self.initial_state = None;
         }
@@ -429,18 +488,18 @@ impl DurableStore {
         }
         file.seek(SeekFrom::End(0)).map_err(|e| e.to_string())?;
         Ok(Self {
-            file,
-            state,
+            file: Some(file),
+            state: state.map(Arc::new),
             initial_state,
             pending_repair: pending.then_some(complete),
-            journal,
-            raw: raw_records,
-            db_artifacts_hashes,
+            journal: Arc::new(journal),
+            raw: Arc::new(raw_records),
+            db_artifacts_hashes: Arc::new(db_artifacts_hashes),
             previous,
             poisoned: false,
-            logs,
+            logs: Arc::new(logs),
             #[cfg(feature = "private-ownership-foundation")]
-            private_log_records,
+            private_log_records: Arc::new(private_log_records),
             phase: None,
             #[cfg(test)]
             before_commit: None,
@@ -448,6 +507,8 @@ impl DurableStore {
             before_repair: None,
             #[cfg(all(test, feature = "native-engine"))]
             during_encode: None,
+            #[cfg(all(test, feature = "native-engine"))]
+            during_sync: None,
         })
     }
 
@@ -468,6 +529,7 @@ impl DurableStore {
         record: Option<&Value>,
         delta: &crate::log_stream::Delta,
     ) -> Result<()> {
+        self.require_writer()?;
         #[cfg(test)]
         if let Some(hook) = &mut self.before_commit {
             hook();
@@ -480,19 +542,19 @@ impl DurableStore {
         }
         let (raw, hash) = self.encode_commit(state, record, delta)?;
         self.append(&raw, hash, state)?;
-        self.logs.adopt(delta, true);
+        Arc::make_mut(&mut self.logs).adopt(delta, true);
         // Encoding is now shared with native metadata-only release. Track
         // private log provenance only AFTER this actual append and before its
         // journal index advances; preparing a release is never publication.
         #[cfg(feature = "private-ownership-foundation")]
         if !delta.is_empty() {
-            self.private_log_records
+            Arc::make_mut(&mut self.private_log_records)
                 .push((self.logs.highwater(), self.journal.len()));
         }
         if let Some(record) = record {
-            self.journal.push(record.clone());
-            self.raw.push(None);
-            self.db_artifacts_hashes.push(None);
+            Arc::make_mut(&mut self.journal).push(record.clone());
+            Arc::make_mut(&mut self.raw).push(None);
+            Arc::make_mut(&mut self.db_artifacts_hashes).push(None);
         }
         Ok(())
     }
@@ -501,6 +563,7 @@ impl DurableStore {
     /// The exclusive writer must append immediately or discard the candidate.
     #[cfg(any(unix, feature = "native-engine"))]
     pub(crate) fn prepare_release(&mut self, state: Value) -> Result<PreparedRelease> {
+        self.require_writer()?;
         #[cfg(test)]
         if let Some(hook) = &mut self.before_commit {
             hook();
@@ -523,7 +586,7 @@ impl DurableStore {
             return Err("stale prepared WAL release".into());
         }
         self.append(&prepared.raw, prepared.hash, &prepared.state)?;
-        self.logs.adopt(&Default::default(), true);
+        Arc::make_mut(&mut self.logs).adopt(&Default::default(), true);
         Ok(())
     }
 
@@ -538,7 +601,7 @@ impl DurableStore {
         let encoded = (|| -> Result<_> {
             // Every frame carries the activation marker; a non-empty delta
             // rides in the same atomic frame, all covered by the checksum.
-            let (state_key, encoded_state) = state_delta::encode(self.state.as_ref(), state)?;
+            let (state_key, encoded_state) = state_delta::encode(self.state.as_deref(), state)?;
             let mut map = vec![
                 (V::Text(state_key.into()), encoded_state),
                 (
@@ -603,13 +666,14 @@ impl DurableStore {
         artifacts_hash: Option<String>,
         delta: &crate::log_stream::Delta,
     ) -> Result<()> {
+        self.require_writer()?;
         let projection =
             database_projection_with_profile(record, crate::ContractProfile::from_setup(state)?)?;
         if artifacts_hash.is_some() && projection["status"] != "committed" {
             return Err("artifacts receipt requires committed record".into());
         }
         self.prepare_logs(state, delta)?;
-        let (state_key, encoded_state) = state_delta::encode(self.state.as_ref(), state)?;
+        let (state_key, encoded_state) = state_delta::encode(self.state.as_deref(), state)?;
         let mut map = vec![
             (V::Text(state_key.into()), encoded_state),
             (V::Text("journal".into()), V::Null),
@@ -627,15 +691,15 @@ impl DurableStore {
         map.push((V::Text("hash".into()), V::Text(hash.clone())));
         let raw = coglet_types::encode_profile(&V::Map(map))?;
         self.append(&raw, hash, state)?;
-        self.logs.adopt(delta, true);
+        Arc::make_mut(&mut self.logs).adopt(delta, true);
         #[cfg(feature = "private-ownership-foundation")]
         if !delta.is_empty() {
-            self.private_log_records
+            Arc::make_mut(&mut self.private_log_records)
                 .push((self.logs.highwater(), self.journal.len()));
         }
-        self.journal.push(projection);
-        self.raw.push(Some(record.to_vec()));
-        self.db_artifacts_hashes.push(artifacts_hash);
+        Arc::make_mut(&mut self.journal).push(projection);
+        Arc::make_mut(&mut self.raw).push(Some(record.to_vec()));
+        Arc::make_mut(&mut self.db_artifacts_hashes).push(artifacts_hash);
         Ok(())
     }
 
@@ -643,7 +707,7 @@ impl DurableStore {
     /// change (old prefix + appended bytes) from the committed state to `state`.
     fn prepare_logs(&self, state: &Value, delta: &crate::log_stream::Delta) -> Result<()> {
         self.logs.check_capacity(delta.bytes.len())?;
-        crate::log_stream::verify_growth(self.state.as_ref(), state, &delta.entries)
+        crate::log_stream::verify_growth(self.state.as_deref(), state, &delta.entries)
     }
 
     pub(crate) fn log_headroom_check(
@@ -681,10 +745,11 @@ impl DurableStore {
     }
     #[cfg(test)]
     pub(crate) fn set_log_capacity(&mut self, capacity: u64) {
-        self.logs.capacity = capacity;
+        Arc::make_mut(&mut self.logs).capacity = capacity;
     }
 
     fn append(&mut self, raw: &[u8], hash: String, state: &Value) -> Result<()> {
+        self.require_writer()?;
         if self.pending_repair.is_some() {
             return Err("WAL admission has not completed".into());
         }
@@ -696,18 +761,22 @@ impl DurableStore {
         }
         self.poisoned = true;
         mark(&self.phase, Phase::WalWriteEnter);
-        self.file
-            .write_all(&(raw.len() as u32).to_be_bytes())
-            .and_then(|_| self.file.write_all(raw))
+        let file = self.file.as_mut().ok_or("WAL commit in progress")?;
+        file.write_all(&(raw.len() as u32).to_be_bytes())
+            .and_then(|_| file.write_all(raw))
             .and_then(|_| {
                 mark(&self.phase, Phase::WalWriteDone);
                 mark(&self.phase, Phase::WalSyncEnter);
-                self.file.sync_all()
+                #[cfg(all(test, feature = "native-engine"))]
+                if let Some(hook) = &self.during_sync {
+                    hook();
+                }
+                file.sync_all()
             })
             .map_err(|e| e.to_string())?;
         mark(&self.phase, Phase::WalSyncDone);
         mark(&self.phase, Phase::CacheEnter);
-        self.state = Some(state.clone());
+        self.state = Some(Arc::new(state.clone()));
         mark(&self.phase, Phase::CacheReturn);
         self.previous = Value::String(hash);
         self.poisoned = false;
@@ -715,7 +784,7 @@ impl DurableStore {
     }
 
     pub fn state(&self) -> Option<&Value> {
-        self.state.as_ref()
+        self.state.as_deref()
     }
     pub(crate) fn is_healthy(&self) -> bool {
         !self.poisoned
@@ -737,7 +806,7 @@ impl DurableStore {
 
     /// Standard u32be + deterministic CBOR ABI journal framing.
     pub fn export_journal(&self, mut output: impl Write) -> Result<()> {
-        for (record, exact) in self.journal.iter().zip(&self.raw) {
+        for (record, exact) in self.journal.iter().zip(self.raw.iter()) {
             let raw = match exact {
                 Some(exact) => exact.clone(),
                 None => cbor(record)?,
@@ -863,7 +932,7 @@ mod tests {
         let dir = tempfile::tempdir().unwrap();
         let wal = dir.path().join("state.wal");
         let owner = DurableStore::open(&wal).unwrap();
-        let inherited = owner.file.try_clone().unwrap();
+        let inherited = owner.file.as_ref().unwrap().try_clone().unwrap();
         let refused = DurableStore::open(&wal).err().expect("one owner");
         assert!(refused.starts_with("WAL already owned:"), "{refused}");
         drop(owner);

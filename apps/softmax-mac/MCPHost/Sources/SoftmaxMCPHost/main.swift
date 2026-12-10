@@ -129,12 +129,16 @@ final class AuthenticatedListener {
     }
 }
 
-func keychainToken(service: String, account: String) throws -> String {
+func keychainToken(service: String, account: String, startup: MCPStartupDiagnostics) throws -> String {
     let query: [String: Any] = [kSecClass as String: kSecClassGenericPassword, kSecAttrService as String: service,
         kSecAttrAccount as String: account, kSecReturnData as String: true, kSecMatchLimit as String: kSecMatchLimitOne,
         kSecUseAuthenticationUI as String: kSecUseAuthenticationUIFail]
     var result: CFTypeRef?
-    guard SecItemCopyMatching(query as CFDictionary, &result) == errSecSuccess,
+    let status = SecItemCopyMatching(query as CFDictionary, &result)
+    if status != errSecSuccess {
+        startup.emit(.keychainRefused, status: status)
+    }
+    guard status == errSecSuccess,
           let data = result as? Data, let token = String(data: data, encoding: .utf8), !token.isEmpty else { throw MCPFailure("unavailable", "lease authentication unavailable") }
     return token
 }
@@ -142,6 +146,10 @@ func keychainToken(service: String, account: String) throws -> String {
 
 @MainActor
 func run() throws {
+    var startup = MCPStartupDiagnostics(stage: .parentWatchdog)
+    var startupReady = false
+    defer { if !startupReady { startup.emit(.failed) } }
+    startup.emit(.entered)
     let arguments = CommandLine.arguments
     let appOwned = arguments.count == 2 && arguments[1] == "--app-control"
     if appOwned {
@@ -150,13 +158,16 @@ func run() throws {
     // This is a dedicated stdio/surface host, not a general app process. Drop
     // inherited legacy Mach registered capabilities permanently before creating
     // backends. Spawn additionally refuses a later nonempty table.
+    startup.enter(.machIsolation)
     guard mcp_host_drop_registered_ports() == 0 else { throw MCPFailure("permission_denied") }
+    startup.enter(.parentAuthentication)
     let appControl = appOwned ? try MCPAppControl() : nil
     let parentLifeline: MCPParentLifeline?
     let config: HostConfiguration
+    startup.enter(.configuration)
     if let appControl {
         parentLifeline = nil
-        config = try appControl.configuration()
+        config = try appControl.configuration(startup: &startup)
     } else {
         guard arguments.count == 2 || (arguments.count == 3 && arguments[2] == "--parent-lifeline") else {
             throw MCPFailure("invalid_argument", "usage: SoftmaxMCPHost PRIVATE_CONFIG.json [--parent-lifeline]")
@@ -180,9 +191,11 @@ func run() throws {
     try requireParent()
     // Private config and byte hashes do not make an executable immutable.
     // Enforce root-controlled physical paths before leasing any credentials.
+    startup.enter(.localInventory)
     try LocalInventoryTrust.validate(config.localServers)
     // Resolve from the loaded image, never the caller's argv[0]. A private
     // launch file alone cannot select a Keychain item or credential endpoint.
+    startup.enter(.bundleResources)
     let resources = try MCPBundleResources.current()
     var authorizedDeployment: MCPDeploymentAuthority.Authorized?
     let scrubber = SecretScrubber()
@@ -192,14 +205,17 @@ func run() throws {
     let nodeCredential: String?
     if !(config.localSecretServers ?? []).isEmpty || !config.managedServers.isEmpty {
         nodeCredential = try MCPDeploymentAuthority.loadCredential(authorize: {
+            startup.enter(.deploymentAuthorization)
             authorizedDeployment = try authorizeCredentialDeployment(config: config, resources: resources)
         }, load: {
             guard let approved = authorizedDeployment else { throw MCPFailure("permission_denied") }
-            return try keychainToken(service: approved.keychainService, account: approved.keychainAccount)
+            startup.enter(.nodeCredential)
+            return try keychainToken(service: approved.keychainService, account: approved.keychainAccount, startup: startup)
         })
         scrubber.register([nodeCredential!])
     } else { nodeCredential = nil }
     try requireParent()
+    startup.enter(.backendConfiguration)
     let policy = try MCPPolicy(pins: authorizedDeployment?.pins ?? config.pins, scrubber: scrubber)
     let supervisor = LocalStdioSupervisor(scrub: { scrubber.text($0) })
     var localProvider: (any LocalSecretLeaseProvider)?
@@ -230,6 +246,7 @@ func run() throws {
     }
     let backend = try MCPAdapterBackend(policy: policy, servers: servers, clock: clock) { try confirmation.request($0, timeout: $1, token: $2) }
 
+    startup.enter(.catalog)
     let catalogURL = resources.appendingPathComponent("mcp.catalog.v1.json")
     let pinURL = resources.appendingPathComponent("mcp.catalog.v1.sha256")
     var catalogInfo = stat(), pinInfo = stat()
@@ -240,6 +257,7 @@ func run() throws {
     let catalogBytes = try Data(contentsOf: catalogURL)
     let pin = try String(contentsOf: pinURL, encoding: .utf8).trimmingCharacters(in: .whitespacesAndNewlines)
     let catalog = try TrustedExtensionCatalog(json: Array(catalogBytes), sha256: pin, contractProfile: .surface02)
+    startup.enter(.ledger)
     let ledger: any SurfaceLedgerStore
     if let installed = config.installedLedger {
         guard !config.newIdentity else { throw MCPFailure("permission_denied", "installed history cannot be initialized again") }
@@ -249,6 +267,7 @@ func run() throws {
         // supplies descriptor-checked installed history and never newIdentity.
         ledger = try FileSurfaceLedger(directory: URL(fileURLWithPath: config.ledgerDirectory), newIdentity: config.newIdentity)
     }
+    startup.enter(.session)
     let session = try SurfaceSession(identity: config.identity, boundCoglets: [config.owner], operations: catalog.operations,
         store: ledger, backend: backend, contractProfile: .surface02, trustedCatalog: catalog,
         initialGrants: [.init(coglet: config.owner, operations: Set(config.grants.operations), resources: [], expires: expires)], clock: clock)
@@ -266,6 +285,7 @@ func run() throws {
     defer { term.cancel(); interrupt.cancel() }
     // resume() does not synchronously install a dispatch source. Drain the main
     // queue until both registrations acknowledge, before publishing any socket.
+    startup.enter(.signalRegistration)
     let registrationDeadline = ProcessInfo.processInfo.systemUptime + 1
     while !termRegistered || !interruptRegistered {
         guard ProcessInfo.processInfo.systemUptime < registrationDeadline else { throw MCPFailure("unavailable") }
@@ -276,10 +296,13 @@ func run() throws {
     // handling first, so an immediate owner stop cannot take the default signal
     // disposition and abandon the socket/token before Swift defers run.
     try requireParent()
+    startup.enter(.listener)
     let listener = try AuthenticatedListener(config: config, appControl: appControl != nil)
     backend.refresh()
     try requireParent()
+    startup.enter(.readiness)
     if let appControl { try listener.ready(appControl, pin: pin) }
+    startupReady = true; startup.emit(.ready)
     var connection: SurfaceSocketTransport?
     var refreshed = ProcessInfo.processInfo.systemUptime
     var nextSnapshot = refreshed

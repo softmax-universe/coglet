@@ -1,8 +1,10 @@
-//! Joined native-source/installed-Service proof. The anonymous app relay is
-//! simulated here; actual Swift ownership is separately exercised on Darwin.
-//! This is NOT executor guest/effect/provider admission qualification.
+//! Native origin + encrypted Service calibration. Opt-in compiled Work covers
+//! executor/Store/final-report custody; the app relay remains simulated.
 use super::*;
 use coglet_runtime::{NativeEngine, RuntimeClockSource, RuntimeService, TrustedExtensionCatalog};
+#[macro_use]
+#[path = "../../../coglet-runtime/tests/support/work_execution.rs"]
+mod work_fixture;
 #[path = "work_admission_native_tests.rs"]
 mod admission;
 
@@ -15,6 +17,9 @@ struct NativeSource {
 }
 impl NativeSource {
     fn new(coglet: &str, epoch: u64, action: Option<&Value>) -> Self {
+        Self::with_work_guest(coglet, epoch, action, false)
+    }
+    fn with_work_guest(coglet: &str, epoch: u64, action: Option<&Value>, work: bool) -> Self {
         let cases: Value =
             serde_json::from_str(include_str!("../../../../conformance/abi/cases.json")).unwrap();
         let mut setup = cases
@@ -35,7 +40,13 @@ impl NativeSource {
             "memory_pages":2,"host_bytes":1_000_000,"wall_time_us":5_000_000,"max_events":16});
         setup["manifest"]["budgets"] = budgets.clone();
         setup["inputs"]["budgets"] = budgets.clone();
-        let code = if let Some(action) = action {
+        if work {
+            admission::configure_guest(&mut setup, coglet);
+        }
+        let budgets = setup["manifest"]["budgets"].clone();
+        let code = if work {
+            work_fixture::guest()
+        } else if let Some(action) = action {
             let raw = coglet_runtime::cbor(action).unwrap();
             let data = raw.iter().map(|b| format!("\\{b:02x}")).collect::<String>();
             wat::parse_str(format!(r#"(module
@@ -73,7 +84,8 @@ impl NativeSource {
         let path = dir.path().join("native.wal");
         let mut runtime =
             RuntimeService::open_with_catalog(&path, &setup, 128, catalog.clone()).unwrap();
-        let mut engine = NativeEngine::new(code, &budgets, 16 * 1024 * 1024, 256 * 1024).unwrap();
+        let runtime_bytes = if work { 128 } else { 16 } * 1024 * 1024;
+        let mut engine = NativeEngine::new(code, &budgets, runtime_bytes, 256 * 1024).unwrap();
         // A genuinely executed no-effect first step establishes this isolated
         // fixture's logical epoch, BEFORE the normal native clock anchor. No
         // test-only time hook, WAL rewrite or retained-anchor modification.
@@ -125,19 +137,79 @@ impl NativeSource {
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn installed_service_real_native_work_admission_both_clock_signs_and_refuses_reopen() {
-    for (origin, executor_epoch, mode) in [
-        (378_159_776_647, 105_118_250_710, "valid"),
-        (105_118_250_710, 378_159_776_647, "valid"),
-        (378_159_776_647, 105_118_250_710, "reopen"),
-        (105_118_250_710, 378_159_776_647, "expired"),
-    ] {
-        let f = Fixture::new_with_lifetime(
+    qualify_service(false, false).await;
+}
+#[cfg(feature = "work-execution-qualification")]
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+#[ignore = "requires compiled fast-loop-work at COGLET_WORK_JOIN_WASM"]
+async fn installed_service_real_store_compiled_work_both_clock_signs() {
+    qualify_service(true, false).await;
+}
+#[cfg(feature = "installed-work-host")]
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+#[ignore = "requires compiled fast-loop-work at COGLET_WORK_JOIN_WASM"]
+async fn installed_executor_worker_compiled_work_both_clock_signs() {
+    qualify_service(true, true).await;
+}
+#[cfg(feature = "installed-work-host")]
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn installed_executor_ask_refuses_before_attempt() {
+    qualify_service(false, true).await;
+}
+#[cfg(feature = "work-execution-qualification")]
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+#[ignore = "requires compiled Work guest at COGLET_WORK_JOIN_WASM"]
+async fn calibrated_ask_loopback_all_provider_phases_and_uncertain_no_resend() {
+    qualify_service_kind(true, false, true).await;
+}
+async fn qualify_service(work: bool, installed: bool) {
+    qualify_service_kind(work, installed, false).await;
+}
+async fn qualify_service_kind(work: bool, installed: bool, ask: bool) {
+    let cases = if ask {
+        vec![
+            (378_159_776_647, 105_118_250_710, "ask-ok"),
+            (105_118_250_710, 378_159_776_647, "ask-ok"),
+            (378_159_776_647, 105_118_250_710, "Connect"),
+            (378_159_776_647, 105_118_250_710, "Connected"),
+            (378_159_776_647, 105_118_250_710, "Write"),
+            (378_159_776_647, 105_118_250_710, "Read"),
+            (378_159_776_647, 105_118_250_710, "Retain"),
+            (378_159_776_647, 105_118_250_710, "uncertain"),
+            (378_159_776_647, 105_118_250_710, "expired-Connect"),
+            (378_159_776_647, 105_118_250_710, "expired-Connected"),
+            (378_159_776_647, 105_118_250_710, "expired-Write"),
+            (378_159_776_647, 105_118_250_710, "expired-Read"),
+            (378_159_776_647, 105_118_250_710, "expired-Retain"),
+        ]
+    } else if installed {
+        vec![
+            (378_159_776_647, 105_118_250_710, "worker"),
+            (105_118_250_710, 378_159_776_647, "worker"),
+        ]
+    } else {
+        vec![
+            (378_159_776_647, 105_118_250_710, "valid"),
+            (105_118_250_710, 378_159_776_647, "valid"),
+            (378_159_776_647, 105_118_250_710, "delivery"),
+            (105_118_250_710, 378_159_776_647, "delivery"),
+            (378_159_776_647, 105_118_250_710, "reopen"),
+            (105_118_250_710, 378_159_776_647, "expired"),
+        ]
+    };
+    for (origin, executor_epoch, mode) in cases {
+        if mode == "delivery" && !work {
+            continue;
+        }
+        let f = Fixture::with_kind(
             origin,
             if mode == "expired" {
                 1_000_000
             } else {
                 5_000_000
             },
+            true,
+            if work && !ask { "remember" } else { "ask" },
         );
         let request = f.action["action"]["args"]["request"].as_str().unwrap();
         let routed: String = f
@@ -171,7 +243,8 @@ async fn installed_service_real_native_work_admission_both_clock_signs_and_refus
             original.reopen();
         }
         let before_wal = std::fs::read(&original.path).unwrap();
-        let executor = NativeSource::new(&f.link.executor, executor_epoch, None);
+        let mut executor =
+            NativeSource::with_work_guest(&f.link.executor, executor_epoch, None, work);
         let executor_wal = std::fs::read(&executor.path).unwrap();
         let executor_source = RuntimeClockSource::bind(executor.runtime.clone()).unwrap();
         let a = super::peer_tests::endpoint(f.local_key.clone()).await;
@@ -224,18 +297,21 @@ async fn installed_service_real_native_work_admission_both_clock_signs_and_refus
             remote_router: f.link.remote_router.clone(),
             attending: f.link.local_router.clone(),
         };
+        let origin_runtime = original.runtime.clone();
         let service = Arc::new(Service {
             local: f.local,
             links: Arc::new(BTreeMap::from([(f.peer, peer_pin)])),
             router: PeeringRouter::new(
                 f.local,
                 Arc::new(Mutex::new(f.store)),
-                Arc::new(|| Some(100)),
+                Arc::new(move || origin_runtime.lock().ok()?.supervised_now().ok()),
                 Arc::new(|| true),
                 PeeringLimits::default(),
             ),
             operations: Arc::new(tokio::sync::Semaphore::new(32)),
             driver: None,
+            #[cfg(feature = "installed-work-host")]
+            executor: None,
             work_clock: Some(Arc::new(Source {
                 coglet: f.link.origin.clone(),
                 socket: Mutex::new(Some(socket)),
@@ -252,7 +328,7 @@ async fn installed_service_real_native_work_admission_both_clock_signs_and_refus
             .unwrap();
         let server_connection = accepted.await.unwrap();
         let session = PeeringSession::new(client_connection, b.id()).unwrap();
-        let serving = tokio::spawn(service.serve(server_connection));
+        let serving = tokio::spawn(service.clone().serve(server_connection));
         let client = tokio::spawn(session.clone().serve(Arc::new(super::peer_tests::Client)));
         session.enroll(json!({"method":"peer.enroll","correlation_id":"e".repeat(32),"household":f.link.household,
             "sender":f.link.remote_router,"receiver":f.link.local_router,"attending":f.link.local_router,"offer":{"versions":["0.3","0.1"]}})).await.unwrap();
@@ -261,7 +337,61 @@ async fn installed_service_real_native_work_admission_both_clock_signs_and_refus
             assert!(Instant::now() < until);
             tokio::time::sleep(Duration::from_millis(5)).await;
         }
+        #[cfg(feature = "installed-work-host")]
+        if installed && !work {
+            let before = std::fs::read(&executor.path).unwrap();
+            let store = Arc::new(Mutex::new(receiver.store));
+            let worker = crate::installed_work::Executor::new(
+                executor.runtime.clone(),
+                receiver.witness,
+                admission::source(),
+            )
+            .unwrap();
+            let result = tokio::time::timeout(
+                Duration::from_secs(1),
+                worker.run(store.clone(), session.clone()),
+            )
+            .await
+            .unwrap();
+            assert!(result.is_err());
+            assert_eq!(std::fs::read(&executor.path).unwrap(), before);
+            let s = store.lock().unwrap();
+            assert_eq!(
+                s.work_router_state(crate::work_router::WorkRole::Executor, request)
+                    .unwrap()
+                    .as_deref(),
+                Some("claimed")
+            );
+            assert!(!s.db.query_row("SELECT attempted FROM work_router_items WHERE role='executor' AND request=?1", [request], |r| r.get::<_, bool>(0)).unwrap());
+            assert_eq!(
+                s.db.query_row("SELECT COUNT(*) FROM work_execution_custody", [], |r| r
+                    .get::<_, i64>(0))
+                    .unwrap(),
+                0
+            );
+            session.revoke();
+            serving.abort();
+            client.abort();
+            continue;
+        }
         let relay = std::thread::spawn(relay);
+        #[cfg(feature = "installed-work-host")]
+        if mode == "worker" {
+            admission::installed_worker(
+                receiver,
+                &executor,
+                &session,
+                service.router.store(),
+                &f.witness,
+                &original.runtime,
+            )
+            .await;
+            relay.join().unwrap();
+            session.revoke();
+            serving.abort();
+            client.abort();
+            continue;
+        }
         let before = executor
             .runtime
             .lock()
@@ -277,7 +407,9 @@ async fn installed_service_real_native_work_admission_both_clock_signs_and_refus
             .unwrap()
             .supervised_clock_observation()
             .unwrap();
-        if mode != "valid" {
+        if ask {
+            admission::execute_ask(receiver, &executor, &session, observed.unwrap(), mode).await;
+        } else if !matches!(mode, "valid" | "delivery") {
             assert!(observed.is_err(), "{mode}");
         } else {
             let proof = observed.unwrap();
@@ -322,7 +454,22 @@ async fn installed_service_real_native_work_admission_both_clock_signs_and_refus
                         .is_err()
                 );
             }
-            admission::qualify(receiver, &executor, &f.link, &session, proof.clone());
+            if work {
+                admission::execute(
+                    receiver,
+                    &executor,
+                    &session,
+                    proof.clone(),
+                    (mode == "delivery").then_some((
+                        service.router.store(),
+                        &f.witness,
+                        &original.runtime,
+                    )),
+                )
+                .await;
+            } else {
+                admission::qualify(receiver, &executor, &f.link, &session, proof.clone());
+            }
             session.revoke();
             assert!(!proof.is_current_for(&session));
             assert!(
@@ -332,8 +479,22 @@ async fn installed_service_real_native_work_admission_both_clock_signs_and_refus
             );
         }
         assert_eq!(std::fs::read(&original.path).unwrap(), before_wal);
-        if mode != "valid" {
+        if !ask && !matches!(mode, "valid" | "delivery") {
             assert_eq!(std::fs::read(&executor.path).unwrap(), executor_wal);
+        }
+        if work && mode == "delivery" {
+            let committed = std::fs::read(&executor.path).unwrap();
+            let records = executor.runtime.lock().unwrap().records().to_vec();
+            drop(executor_source);
+            executor.reopen();
+            let mut runtime = executor.runtime.lock().unwrap();
+            assert_eq!(runtime.records(), records);
+            refused! {
+                runtime.check_calibrated_work(request);
+                runtime.calibrated_work_completion(request);
+                runtime.run_next(&executor.setup["inputs"], &mut coglet_runtime::MockEngine::new(json!([])));
+            };
+            assert_eq!(std::fs::read(&executor.path).unwrap(), committed);
         }
         relay.join().unwrap();
         session.revoke();

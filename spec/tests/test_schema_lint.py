@@ -97,9 +97,11 @@ class SchemaLintTests(unittest.TestCase):
     def test_actual_generated_output_paths_are_checked(self):
         # All current outputs of codegen.generate.generate.
         paths = [
-            'crates/coglet-types/src/generated.rs',
+            'crates/coglet-types/src/generated/schema.rs',
+            'crates/coglet-types/src/generated/types_abi.rs',
             'sdk/surface-python/coglet_surface/generated.py',
-            'sdk/surface-go/types/generated.go',
+            'sdk/surface-go/types/generated_schema.go',
+            'sdk/surface-go/types/generated_abi_types.go',
             'sdk/surface-swift/Sources/CogletTypes/Generated/GeneratedSchema.swift',
             'sdk/surface-swift/Sources/CogletTypes/Generated/Types_abi.swift',
         ]
