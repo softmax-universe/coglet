@@ -39,6 +39,39 @@ pub(super) async fn endpoint(key: SecretKey) -> iroh::Endpoint {
         .await
         .unwrap()
 }
+#[cfg(feature = "installed-work-host")]
+#[tokio::test]
+async fn inbound_only_work_dial_drains_when_endpoint_closes() {
+    let f = Fixture::new();
+    let endpoint = endpoint(f.local_key.clone()).await;
+    let service = Arc::new(Service {
+        local: f.local,
+        links: Arc::new(BTreeMap::new()),
+        router: PeeringRouter::new(
+            f.local,
+            Arc::new(Mutex::new(f.store)),
+            Arc::new(|| Some(100)),
+            Arc::new(|| true),
+            PeeringLimits::default(),
+        ),
+        operations: Arc::new(tokio::sync::Semaphore::new(32)),
+        driver: None,
+        executor: None,
+        work_clock: None,
+    });
+    let dial = service.dial_work(endpoint.clone(), f.peer);
+    tokio::pin!(dial);
+    assert!(
+        tokio::time::timeout(Duration::from_millis(20), &mut dial)
+            .await
+            .is_err(),
+        "empty outbound set must not end the inbound original lifetime"
+    );
+    endpoint.close().await;
+    tokio::time::timeout(Duration::from_secs(2), dial)
+        .await
+        .expect("shutdown must release the drained outbound lifetime sentinel");
+}
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn installed_service_work_clock_negotiates_only_with_source_and_rechecks_after_relay() {
     for mode in ["valid", "missing", "stale", "revoke", "legacy"] {

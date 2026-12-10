@@ -79,12 +79,17 @@ impl Daemon {
         tokio::time::timeout(Duration::from_secs(5), async {
             loop {
                 if let Some(status) = self.child.try_wait().unwrap() {
-                    assert!(!status.success(), "original closure must end the host lifetime");
+                    assert!(
+                        !status.success(),
+                        "original closure must end the host lifetime"
+                    );
                     break;
                 }
                 tokio::time::sleep(Duration::from_millis(10)).await;
             }
-        }).await.expect("original peer closure must stop the installed host");
+        })
+        .await
+        .expect("original peer closure must stop the installed host");
     }
     pub fn kill(&mut self) {
         use std::os::unix::process::ExitStatusExt;

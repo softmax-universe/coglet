@@ -266,7 +266,11 @@ pub(super) async fn execute(
         let before = wal();
         let _busy = rt.lock().unwrap();
         let mut s = store.lock().unwrap();
-        assert!(s.work_executor_try_complete_calibrated(&w, rt, id).unwrap().is_none());
+        assert!(
+            s.work_executor_try_complete_calibrated(&w, rt, id)
+                .unwrap()
+                .is_none()
+        );
         equal! { s.work_router_state(Executor, id).unwrap().as_deref() => Some("assigned"); };
         assert!(s.db.is_autocommit());
         equal! { wal() => before; };

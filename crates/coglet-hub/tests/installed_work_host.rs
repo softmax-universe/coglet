@@ -321,8 +321,6 @@ async fn signed_installed_work_host_memory_ask_timer_peers_and_restart_refuses_a
             let prompt = messages[0]["content"].as_str().unwrap();
             assert!(prompt.contains(original.actions[2]["args"]["text"].as_str().unwrap()),
                 "provider prompt must retain the original ask: {prompt}");
-            // Recall above proves memory grounding separately. Ask forwards its
-            // original text; it does not promise retrieval-augmented prompts.
         }
         {
             let db = rusqlite::Connection::open_with_flags(rig.root.join("kernel.db"),rusqlite::OpenFlags::SQLITE_OPEN_READ_ONLY).unwrap();
@@ -398,7 +396,6 @@ async fn signed_installed_work_host_memory_ask_timer_peers_and_restart_refuses_a
         assert_eq!(assignment_records(&rig.wal(), &wasm), records, "restart cannot replay attempted IDs");
         assert_eq!(calls.load(std::sync::atomic::Ordering::Acquire),1,"restart must not resend provider request");
         server.abort();
-        // Restart cannot rearm attempted IDs.
         let mut store = coglet_hub::Store::open(rig.root.join("kernel.db")).unwrap();
         let witness = store.work_router_pinned_witness(coglet_hub::work_router::WorkRole::Executor, &rig.coglet).unwrap();
         for routed in &routes {

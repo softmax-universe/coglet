@@ -587,7 +587,6 @@ impl coglet_runtime::router_service::Composition for Host {
                 "{}",
                 json!({"installed_work":"listening","local":endpoint.id().to_string(),"target":settings.target})
             );
-            // Router-service signals stop and awaits this drain before shutdown.
             {
                 let mut tasks = tokio::task::JoinSet::new();
                 let dial = async {
@@ -629,7 +628,9 @@ impl coglet_runtime::router_service::Composition for Host {
                 // Close wakes Service::serve_work, which signals cancellation
                 // and awaits execution, including the actual spawn_blocking ask.
                 endpoint.close().await;
-                if should_dial && !dial_ended { dial.await; }
+                if should_dial && !dial_ended {
+                    dial.await;
+                }
                 while tasks.join_next().await.is_some() {}
                 Err(reason.into())
             }

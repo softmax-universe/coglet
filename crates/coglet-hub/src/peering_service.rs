@@ -190,7 +190,9 @@ impl Service {
             }
         }
         if original.is_some() {
-            std::future::pending::<()>().await;
+            // Inbound-only and redundant outbound attempts must keep the host
+            // alive, but endpoint shutdown must release this lifetime sentinel.
+            endpoint.closed().await;
         }
     }
     pub async fn serve(self: Arc<Self>, connection: Connection) {
