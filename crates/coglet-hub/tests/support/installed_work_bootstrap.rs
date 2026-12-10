@@ -53,6 +53,7 @@ impl Daemon {
                 .arg("--router-service")
                 .arg(config)
                 .env("TOKIO_WORKER_THREADS", "2")
+                .env("COGLET_INSTALLED_TEST_SECRET", "fixture-only-not-a-credential")
                 .stdout(Stdio::from(
                     std::fs::File::create(log.with_extension("stdout")).unwrap(),
                 ))

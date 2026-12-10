@@ -149,7 +149,7 @@ impl Original {
             "memory_pages":2,"host_bytes":1_000_000,"wall_time_us":5_000_000,"max_events":16});
         setup["manifest"]["budgets"] = budgets.clone();
         setup["inputs"]["budgets"] = budgets.clone();
-        let actions: Vec<Value> = [(1, "remember", MARKER), (2, "recall", "cobalt otter")].into_iter().map(|(n, kind, text)| {
+        let actions: Vec<Value> = [(1, "remember", MARKER), (2, "recall", "cobalt otter"), (3, "ask", "repeat the compass phrase")].into_iter().map(|(n, kind, text)| {
             let request = correlation(0x500 + n);
             json!({"coglet":link.origin,"id":request,"correlation_id":correlation(0x800 + n),
                 "capability":"intent.request","deadline":25_000_000,

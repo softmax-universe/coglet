@@ -129,7 +129,7 @@ fn assignment_records(path: &Path, wasm: &[u8]) -> Vec<Value> {
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
 #[ignore = "requires COGLET_WORK_JOIN_WASM, COGLET_BOOTSTRAP_BIN and COGLET_WORK_HOST_BIN; real native subprocess acceptance"]
-async fn signed_installed_work_host_remember_recall_and_restart_refuses_attempted_ids() {
+async fn signed_installed_work_host_memory_ask_timer_peers_and_restart_refuses_attempted_ids() {
     tokio::time::timeout(Duration::from_secs(150), async {
         let bootstrap_bin = binary("COGLET_BOOTSTRAP_BIN");
         let host_bin = binary("COGLET_WORK_HOST_BIN");
@@ -209,12 +209,46 @@ async fn signed_installed_work_host_remember_recall_and_restart_refuses_attempte
                 attending: format!("hub:{}", auxiliary.public()),
             }).unwrap();
         }
+        use tokio::io::{AsyncReadExt, AsyncWriteExt};
+        let provider = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let address = provider.local_addr().unwrap();
+        let calls = Arc::new(std::sync::atomic::AtomicUsize::new(0));
+        let observed = calls.clone();
+        let server = tokio::spawn(async move {
+            loop {
+                let (mut socket, _) = provider.accept().await.unwrap();
+                let mut bytes = Vec::new();
+                let mut buf = [0; 4096];
+                loop {
+                    let n = socket.read(&mut buf).await.unwrap();
+                    assert!(n > 0 && bytes.len() + n <= 16384);
+                    bytes.extend_from_slice(&buf[..n]);
+                    if let Some(end) = bytes.windows(4).position(|w| w == b"\r\n\r\n") {
+                        let headers = String::from_utf8_lossy(&bytes[..end]).to_ascii_lowercase();
+                        let length: usize = headers.lines().find_map(|l| l.strip_prefix("content-length:")).unwrap().trim().parse().unwrap();
+                        if bytes.len() >= end + 4 + length {
+                            let request: Value = serde_json::from_slice(&bytes[end+4..]).unwrap();
+                            assert_eq!(request["model"], "fixture");
+                            break;
+                        }
+                    }
+                }
+                observed.fetch_add(1, std::sync::atomic::Ordering::AcqRel);
+                let body = json!({"choices":[{"message":{"content":MARKER}}],"usage":{"prompt_tokens":1,"completion_tokens":2}}).to_string();
+                socket.write_all(format!("HTTP/1.1 200 OK\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}",body.len()).as_bytes()).await.unwrap();
+            }
+        });
         rig.config["work_executor"] = json!({"root":rig.root,"identity_path":rig.root.join("router.key"),
             "listen":listen,"target":rig.coglet,"source":source,"peering":{"links":[{
                 "household":link.household,"local_router":link.local_router,
                 "remote_router":format!("hub:{}", auxiliary.public()),"attending":format!("hub:{}", auxiliary.public())}, {
                 "household":link.household,"local_router":link.local_router,
                 "remote_router":link.remote_router,"attending":link.remote_router}]}});
+        rig.config["work_executor"]["ask"] = json!({"route":"subscription",
+            "sender":format!("hub:{}",rig.hub_key.public()),"provider":"injected-loopback",
+            "endpoint":format!("http://{address}/v1/chat/completions"),"model":"fixture",
+            "secret_name":"COGLET_INSTALLED_TEST_SECRET","max_output_tokens":16,"max_prompt_bytes":4096,
+            "input_micro_per_token":1,"output_micro_per_token":1,"timeout_ms":1000,"budget":10000});
         rig.write_config();
         // Diagnose operator pins before launching; release this readback owner
         // so only the actual child owns the Store during runtime recovery.
@@ -242,8 +276,18 @@ async fn signed_installed_work_host_remember_recall_and_restart_refuses_attempte
         let remote = Arc::new(peer::Peer { original:original.runtime.clone(), link:link.clone(), remote:router_key.public(),
             reports:Default::default(), samples:Default::default(), actions:original.actions.clone() });
         let connection = peer::Connection::open(&peer_key, router_key.public(), listen, remote.clone()).await;
+        // Auxiliary-first enrollment/closure must neither consume the executor
+        // nor terminate the installed original's host lifetime.
+        let mut aux_link = link.clone();
+        aux_link.remote_router = format!("hub:{}",auxiliary.public());
+        let aux_peer = Arc::new(peer::Peer { original:original.runtime.clone(),link:aux_link,
+            remote:router_key.public(),reports:Default::default(),samples:Default::default(),actions:vec![] });
+        let aux_connection = peer::Connection::open(&auxiliary,router_key.public(),listen,aux_peer).await;
+        aux_connection.close().await;
+        tokio::time::sleep(Duration::from_millis(100)).await;
+        child.alive();
         let mut routes = Vec::new();
-        for index in 0..2 {
+        for index in 0..3 {
             let action = original.emit(index);
             let mut routed = peer::route(&link, &action);
             let sample = coglet_runtime::RuntimeClockSource::bind(original.runtime.clone())
@@ -268,17 +312,23 @@ async fn signed_installed_work_host_remember_recall_and_restart_refuses_attempte
             routes.push(routed);
         }
         let samples = remote.samples.lock().unwrap().clone();
-        assert_eq!(samples.len(), 2, "one exact calibration per original ID");
+        assert_eq!(samples.len(), 3, "one exact calibration per original ID");
         assert_ne!(samples[0].0, samples[1].0);
         assert_eq!((&samples[0].1,&samples[0].2), (&samples[1].1,&samples[1].2), "same original anchor and instance; no renewal");
+        assert_eq!(calls.load(std::sync::atomic::Ordering::Acquire),1);
+        {
+            let db = rusqlite::Connection::open_with_flags(rig.root.join("kernel.db"),rusqlite::OpenFlags::SQLITE_OPEN_READ_ONLY).unwrap();
+            let ledger: (String,i64,i64,i64) = db.query_row("SELECT requests.state,accounts.reserved,accounts.spent,(SELECT COUNT(*) FROM work_ask_binding) FROM requests JOIN accounts USING(coglet)",[],|r|Ok((r.get(0)?,r.get(1)?,r.get(2)?,r.get(3)?))).unwrap();
+            assert_eq!(ledger,("terminal".into(),0,3,1));
+        }
         let before_db = db_snapshot(&rig.root.join("kernel.db"));
-        assert_eq!(before_db.len(), 2);
+        assert_eq!(before_db.len(), 3);
         assert!(before_db.iter().all(|row| row.2==1 && row.3=="accepted" && row.4==1));
         rig.stop(&mut child).await;
         drop(s);
         connection.close().await;
         let records = assignment_records(&rig.wal(), &wasm);
-        assert_eq!(records.len(), 2, "one native assignment per original request");
+        assert_eq!(records.len(), 3, "one native assignment per original request");
         for record in &records {
             let action = &record["actions"][0];
             assert_eq!(action["capability"], "intent.complete");
@@ -301,11 +351,13 @@ async fn signed_installed_work_host_remember_recall_and_restart_refuses_attempte
         child.alive();
         assert_eq!(db_snapshot(&rig.root.join("kernel.db")), before_db);
         assert_eq!(*remote.samples.lock().unwrap(), samples);
-        assert_eq!(remote.reports.lock().unwrap().len(), 2);
+        assert_eq!(remote.reports.lock().unwrap().len(), 3);
         rig.stop(&mut child).await;
         drop(s);
         connection.close().await;
         assert_eq!(assignment_records(&rig.wal(), &wasm), records, "restart cannot replay attempted IDs");
+        assert_eq!(calls.load(std::sync::atomic::Ordering::Acquire),1,"restart must not resend provider request");
+        server.abort();
         // After child shutdown, reopening the preserved Store cannot turn either
         // attempted tombstone into a new original/admission candidate.
         let mut store = coglet_hub::Store::open(rig.root.join("kernel.db")).unwrap();
