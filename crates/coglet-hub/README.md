@@ -1,5 +1,52 @@
 # coglet-hub — kernel part 1 (in progress)
 
+## Retained-key registration (stopped router)
+
+`coglet-hub register-coglet STATE_DIR REGISTRATION.json` signs and durably
+registers one coglet with the existing `Kernel::register` API. Invoke it once per
+compiled Face/browser guest, using their distinct retained coglet keys and the
+same actual retained device identity. This command holds the normal state lock;
+stop the router before running it. It never generates a principal or replaces an
+existing registration. `STATE_DIR/hub.key` must already contain the hub's 64 hex
+characters. Device identity files use `coglet identity`'s **32 raw bytes**;
+coglet keys accept the existing raw or hex representation.
+
+The bounded, closed JSON object requires every field (paths should be absolute):
+
+```json
+{
+  "hub": "<retained hub public key>",
+  "device": "<retained device public key>",
+  "coglet": "coglet:<retained coglet public key>",
+  "device_key_path": "/private/device.key",
+  "coglet_key_path": "/private/face.key",
+  "grant_generation": 1,
+  "delegation_generation": 1,
+  "expires": 1800000000,
+  "methods": ["manage.patch", "hub.install", "hub.start", "hub.status"],
+  "events": [],
+  "actions": []
+}
+```
+
+Use an explicit future Unix expiry and the independently reviewed exact method,
+event and action policy; the example is not a browser/speech policy. All three
+public pins must match the retained keys. State/config/key files must be private,
+current-UID-owned regular files; key/config symlinks are refused. Identical retries
+produce the same signed proof and preserve Kernel's immutable policy checks.
+Stdout contains `registration` and `peer` (the proposed enrollment grants), not
+secret keys. Use `registration.delegation` as the protected signed build recipe's
+`delegation.signed`, with an explicit operator-chosen delegation ID, then use the
+existing `coglet deploy` managed build/sign/transfer/install/start saga.
+
+Registration is **not enrollment**: stdout explicitly reports
+`enrollment_grants_installed:false` and `runtime_authority_installed:false`.
+The existing enrollment, protected operator policy, device-side exact scopes,
+local capability grants and target pins must still be provisioned independently.
+It grants neither browser execution/disclosure consent nor browser-process,
+adapter, WorkRouter or provider authority. Named CLI checks:
+`cargo test --locked -p coglet-hub --test registration_cli --test registration_cli_negative`.
+
 ## Finite installed browser process (default OFF)
 
 `cargo build --locked -p coglet-hub --features browser-installed-host --bin browser-installed-host`
