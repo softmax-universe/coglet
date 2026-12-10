@@ -52,6 +52,23 @@ native Rust (including clippy), Go helper/keyword roundtrips, and
 explicit rejection tests. Required and optional Python `field` precede another
 field to exercise class-body evaluation, not merely syntax compilation.
 
+## Generated file layout
+
+Go writes `sdk/surface-go/types/generated_schema.go` for the shared schema and
+helpers, plus `generated_<domain>_types.go` for declarations. The final `_types`
+suffix avoids Go's OS/architecture/test filename filtering. All files remain in
+the same `types` package, including the existing qualified/unqualified aliases.
+
+Rust writes `crates/coglet-types/src/generated/schema.rs` and `types_<domain>.rs`.
+`generated/mod.rs` includes these in the original single module scope; crate-root
+exports, nominal type identity, serde attributes and schema ordering are unchanged.
+
+Domain ownership matches Swift: qualified rules follow their schema filename,
+unique unqualified exports follow the matching qualified rule, and standalone or
+ambiguous unqualified rules go to `unqualified`. Filename collisions fail closed.
+`codegen/run` removes legacy monoliths and orphan generator-owned files;
+`codegen/run --check` reports them without modifying the working tree.
+
 ## APIs and wire profile
 
 - Rust: `coglet-types` records, untagged record unions, `to_cbor`/`from_cbor`,
