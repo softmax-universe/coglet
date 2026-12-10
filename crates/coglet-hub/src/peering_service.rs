@@ -226,7 +226,7 @@ impl Service {
         {
             tokio::select! {
                 _ = serving => {},
-                _ = executor.run(self.router.store().clone(), session.clone()) => {},
+                result = executor.run(self.router.store().clone(), session.clone()) => { eprintln!("fixture-only executor diagnostic: {result:?}"); },
             }
             session.revoke();
             connection.close(1u32.into(), b"installed Work ended");
