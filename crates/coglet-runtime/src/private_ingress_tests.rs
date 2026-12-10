@@ -180,3 +180,17 @@ fn trusted_local_context_cannot_move_to_new_session_and_duplicate_id_is_inert() 
     );
     assert_eq!(node.snapshot(), before);
 }
+#[test]
+fn trusted_local_busy_commit_gate_denies_without_commit() {
+    let a = id("coglet", 10);
+    let node = Node::owner(&a, &["speech.start"]);
+    node.lock().private_bind_actor(&src(), 1, "alice").unwrap();
+    let session = node.connect(9, false);
+    let context = ingress_context(&session, 1, "busy-gate", &start(1));
+    let gate = node.lock().surface_commit_gate.clone();
+    let held = gate.lock().unwrap();
+    let before = node.snapshot();
+    assert!(node.lock().admit_private_ingress(&session, context, NOW).is_err());
+    assert_eq!(node.snapshot(), before);
+    drop(held);
+}

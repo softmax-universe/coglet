@@ -84,7 +84,8 @@ impl SurfaceSession {
 
 impl RuntimeService {
     /// Admit the unchanged original event with its original identity in ONE WAL
-    /// frame. Call while holding the coordinator mutex. No external callback,
+    /// frame. Reserves the existing surface commit gate without waiting while
+    /// the caller owns the service mutex. No external callback,
     /// effects, new storage, synthesized source or grant-derived ownership epoch.
     pub fn admit_private_ingress(
         &mut self,
@@ -92,6 +93,8 @@ impl RuntimeService {
         context: PrivateIngressContext,
         now: u64,
     ) -> Result<PrivateIngressReceipt> {
+        let commit_gate = self.surface_commit_gate.clone();
+        let _commit = commit_gate.try_lock().map_err(|_| "permission_denied")?;
         let event = &context.event;
         let kind = event["kind"].as_str().ok_or("permission_denied")?;
         if !Arc::ptr_eq(&context.coordinator, &self.surface_commit_gate)
