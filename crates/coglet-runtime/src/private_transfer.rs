@@ -69,6 +69,30 @@ pub(super) fn new_fences(
 }
 
 impl DeviceHandler {
+    /// Trusted-local original event admission. Call from a blocking context with
+    /// the original live SurfaceSession; no RPC or fixture callback is involved.
+    /// The existing publication fence and coordinator mutex remain held through
+    /// current ownership/grant validation and the joined durable WAL commit.
+    pub fn admit_private_ingress(
+        &self,
+        target: &str,
+        session: &crate::SurfaceSession,
+        context: crate::PrivateIngressContext,
+    ) -> Result<crate::PrivateIngressReceipt> {
+        let _fence = self
+            .inner
+            .private_fences
+            .get(target)
+            .cloned()
+            .ok_or_else(deny)?
+            .try_read_owned()
+            .map_err(|_| deny())?;
+        let service = self.private_service(target)?;
+        let mut service = service.lock().map_err(|_| "unavailable")?;
+        let now = (self.inner.clock)().ok_or("unavailable")?;
+        service.admit_private_ingress(session, context, now)
+    }
+
     fn private_service(&self, target: &str) -> Result<Arc<Mutex<RuntimeService>>> {
         self.pin(target).map_err(|_| deny())?;
         // Not installed (no WAL) means no binding can exist: deny.

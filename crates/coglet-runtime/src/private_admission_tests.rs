@@ -790,3 +790,4 @@ fn recovered_provenance_must_match_source_owner_kind_and_binding() {
 }
 
 include!("private_read_component_tests.rs");
+include!("private_ingress_tests.rs");

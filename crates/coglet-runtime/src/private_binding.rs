@@ -150,6 +150,15 @@ fn deny() -> String {
 }
 
 impl RuntimeService {
+    pub(crate) fn private_ingress_revision(&self, source: &str) -> Result<u64> {
+        Ok(self
+            .state
+            .private_bindings
+            .get(source)
+            .ok_or("permission_denied")?
+            .export_revision)
+    }
+
     pub(crate) fn private_binding(&self, source: &str) -> Option<&PrivateBinding> {
         self.state.private_bindings.get(source)
     }

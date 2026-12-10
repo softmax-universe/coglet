@@ -187,6 +187,9 @@ mod native_authority;
 pub mod native_engine;
 #[path = "../playback.rs"]
 mod playback;
+#[cfg(feature = "private-ownership-foundation")]
+#[path = "../private_ingress.rs"]
+pub(crate) mod private_ingress;
 #[cfg(feature = "device")]
 #[path = "../receiver.rs"]
 pub(crate) mod receiver;
@@ -374,6 +377,9 @@ struct ServiceState {
     surface_sequences: BTreeMap<String, (u64, u64)>,
     #[serde(default)]
     private_events: BTreeMap<u64, surface_events::EventLease>,
+    #[cfg(feature = "private-ownership-foundation")]
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    private_ingress_receipts: BTreeMap<String, private_ingress::PrivateIngressReceipt>,
     #[serde(default)]
     speech_temporal: speech_temporal::SpeechTemporal,
     #[serde(default)]
