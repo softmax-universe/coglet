@@ -127,7 +127,7 @@ impl Runtime {
                             && r["timers"] == json!([timer])
                             && r["events"].as_array().is_some_and(|es| {
                                 es.iter().any(|e| {
-                                    e["kind"] == "intent.request"
+                                    e["kind"] == "intent.assign"
                                         && e["payload"] == row.body
                                         && e["correlation_id"] == row.correlation
                                 })
