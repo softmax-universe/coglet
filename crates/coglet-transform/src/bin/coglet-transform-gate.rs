@@ -47,6 +47,7 @@ mod native {
         files: BTreeMap<String, Vec<u8>>,
         fds: BTreeMap<u32, FileFd>,
         compiled: bool,
+        implicit_open: [bool; 6],
     }
     impl GateHost {
         fn new(output: &[u8], compiled: bool) -> Self {
@@ -59,9 +60,18 @@ mod native {
                 },
                 fds: BTreeMap::new(),
                 compiled,
+                implicit_open: [true; 6],
             }
         }
-        fn root(fd: u32) -> Option<&'static str> {
+        fn root(&self, fd: u32) -> Option<&'static str> {
+            if !self
+                .implicit_open
+                .get(fd as usize)
+                .copied()
+                .unwrap_or(false)
+            {
+                return None;
+            }
             match fd {
                 3 => Some("/code"),
                 4 => Some("/data"),
@@ -76,7 +86,7 @@ mod native {
             len: u32,
             memory: &dyn GuestMemory,
         ) -> EngineResult<Option<String>> {
-            let Some(root) = Self::root(fd) else {
+            let Some(root) = self.root(fd) else {
                 return Ok(None);
             };
             if len == 0 || len > MAX_PATH {
@@ -190,6 +200,9 @@ mod native {
             budget: &mut StepBudget,
         ) -> EngineResult<u32> {
             let fd = arg(args, 0)?;
+            if fd < 6 && !self.implicit_open[fd as usize] {
+                return Ok(BADF);
+            }
             let writing = matches!(name, "fd_write" | "fd_pwrite");
             let positional = matches!(name, "fd_pread" | "fd_pwrite");
             let mut desc = match fd {
@@ -220,6 +233,9 @@ mod native {
             // Positional writes cannot bypass append-only mount policy.
             if writing && !Self::mutable(&desc.path, desc.append && !positional) {
                 return Ok(NOTCAPABLE);
+            }
+            if writing && self.collision(&desc.path) {
+                return Ok(20);
             }
             let n = arg(args, 2)?;
             if n > 1024 {
@@ -305,7 +321,7 @@ mod native {
                     Ok(0)
                 }
                 "fd_prestat_get" | "fd_prestat_dir_name" => {
-                    let Some(root) = Self::root(arg(args, 0)?) else {
+                    let Some(root) = self.root(arg(args, 0)?) else {
                         return Ok(BADF);
                     };
                     if name == "fd_prestat_get" {
@@ -324,11 +340,15 @@ mod native {
                 "fd_read" | "fd_write" | "fd_pread" | "fd_pwrite" => {
                     self.transfer(name, args, memory, budget)
                 }
-                "fd_close" => Ok(if self.fds.remove(&arg(args, 0)?).is_some() {
-                    0
-                } else {
-                    BADF
-                }),
+                "fd_close" => {
+                    let fd = arg(args, 0)?;
+                    let removed = if fd < 6 {
+                        std::mem::replace(&mut self.implicit_open[fd as usize], false)
+                    } else {
+                        self.fds.remove(&fd).is_some()
+                    };
+                    Ok(if removed { 0 } else { BADF })
+                }
                 "fd_seek" | "fd_tell" => {
                     let Some(d) = self.fds.get_mut(&arg(args, 0)?) else {
                         return Ok(BADF);
@@ -355,7 +375,7 @@ mod native {
                 "fd_fdstat_get" => {
                     let fd = arg(args, 0)?;
                     let mut stat = [0u8; 24];
-                    let rights = if Self::root(fd).is_some() {
+                    let rights = if self.root(fd).is_some() {
                         stat[0] = 3;
                         let base: u64 = (1 << 13) | (1 << 14) | (1 << 18) | (1 << 21);
                         stat[8..16].copy_from_slice(&base.to_le_bytes());
@@ -369,7 +389,7 @@ mod native {
                             .to_le_bytes(),
                         );
                         None
-                    } else if fd <= 2 {
+                    } else if fd <= 2 && self.implicit_open[fd as usize] {
                         stat[0] = 2;
                         Some(if fd == 0 {
                             2u64
@@ -403,9 +423,9 @@ mod native {
                         (4, file.len(), arg(args, 4)?)
                     } else {
                         let fd = arg(args, 0)?;
-                        let (kind, size) = if Self::root(fd).is_some() {
+                        let (kind, size) = if self.root(fd).is_some() {
                             (3, 0)
-                        } else if fd <= 2 {
+                        } else if fd <= 2 && self.implicit_open[fd as usize] {
                             (2, 0)
                         } else if let Some(d) = self.fds.get(&fd) {
                             let Some(file) = self.files.get(&d.path) else {
@@ -754,6 +774,52 @@ mod native {
                 &[root, 0, 0, path.len() as u64, flags, rights, 0, append, 200],
                 memory,
             )
+        }
+        #[test]
+        fn compiled_closed_implicit_descriptors_and_stdio_collisions() {
+            let mut host = GateHost::new(b"pinned", true);
+            let mut memory = Memory(vec![0; 4096]);
+            let mut b = budget(10000);
+            for fd in 0..6 {
+                assert_eq!(
+                    host.wasi("fd_close", &[fd], &mut memory, &mut b).unwrap(),
+                    0
+                );
+                assert_eq!(
+                    host.wasi("fd_close", &[fd], &mut memory, &mut b).unwrap(),
+                    BADF
+                );
+                for op in ["fd_fdstat_get", "fd_filestat_get"] {
+                    assert_eq!(
+                        host.wasi(op, &[fd, 200], &mut memory, &mut b).unwrap(),
+                        BADF
+                    );
+                }
+                assert!(host.root(fd as u32).is_none());
+            }
+            assert_eq!(
+                host.transfer("fd_read", &[0, 0, 0, 200], &mut memory, &mut b)
+                    .unwrap(),
+                BADF
+            );
+            assert_eq!(
+                host.transfer("fd_write", &[1, 0, 0, 200], &mut memory, &mut b)
+                    .unwrap(),
+                BADF
+            );
+            assert_eq!(
+                open(&mut host, &mut memory, 4, "state", 1, 64, 0).unwrap(),
+                NOTCAPABLE
+            );
+            let mut host = GateHost::new(b"pinned", true);
+            for (fd, path) in [(1, "/logs/stdout/child"), (2, "/logs/stderr/child")] {
+                host.files.insert(path.into(), Vec::new());
+                assert_eq!(
+                    host.transfer("fd_write", &[fd, 0, 0, 200], &mut memory, &mut b)
+                        .unwrap(),
+                    20
+                );
+            }
         }
         #[test]
         fn compiled_mount_permissions_paths_and_descriptor_rights() {
