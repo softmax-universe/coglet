@@ -38,7 +38,7 @@ struct RetainedReceiver {
         }
         var requirement: SecRequirement?
         guard SecRequirementCreateWithString(
-            "anchor apple generic and identifier cogletd and certificate leaf[subject.OU] = Z7589R323Y" as CFString,
+            "anchor apple generic and identifier com.softmax.coglet-router-receiver and certificate leaf[subject.OU] = Z7589R323Y" as CFString,
             [], &requirement) == errSecSuccess,
               SecStaticCodeCheckValidity(code, SecCSFlags(rawValue: kSecCSStrictValidate),
                                          requirement) == errSecSuccess else {

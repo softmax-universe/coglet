@@ -58,7 +58,7 @@ class DevelopmentSigningTests(unittest.TestCase):
             dylib = macho(app / "Contents/Frameworks/libfixture.dylib")
             helpers = [
                 macho(app / "Contents/Helpers" / name)
-                for name in ("softmax-hub-link", "cogletd", "coglet-hub", "coglet-browser-host", "SoftmaxMCPHost",
+                for name in ("softmax-hub-link", "cogletd", "coglet-router-receiver", "coglet-hub", "coglet-browser-host", "SoftmaxMCPHost",
                              "SoftmaxBrowserHost", "SoftmaxOverlayWorker", "FutureHelper")
             ]
             environment = dict(os.environ, PATH=str(commands) + os.pathsep + os.environ["PATH"],
@@ -79,11 +79,13 @@ class DevelopmentSigningTests(unittest.TestCase):
             self.assertLess(paths.index(autoupdate), paths.index(framework))
             browser = next(call for call in signing if Path(call[-1]).name == "coglet-browser-host")
             self.assertEqual(browser[browser.index("--identifier") + 1], "com.softmax.coglet-browser-host")
+            receiver = next(call for call in signing if Path(call[-1]).name == "coglet-router-receiver")
+            self.assertEqual(receiver[receiver.index("--identifier") + 1], "com.softmax.coglet-router-receiver")
             self.assertEqual(paths[-1], app)
             display = [Path(call[-1]) for call in calls if call[:1] == ["-d"] and "--entitlements" in call]
             self.assertCountEqual(display, paths)
 
-            for name in ("coglet-browser-host", "FutureHelper", "Installer.xpc", "Softmax.app"):
+            for name in ("coglet-router-receiver", "coglet-browser-host", "FutureHelper", "Installer.xpc", "Softmax.app"):
                 with self.subTest(name=name):
                     result = subprocess.run(command, env=dict(environment, SIGN_TEST_MUTANT=name),
                                             capture_output=True, timeout=10)

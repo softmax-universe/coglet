@@ -38,6 +38,7 @@ class RetainedReceiverReleaseTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as d:
             app = app_fixture(d)
             receiver = self.bundle(app)
+            managed = macho(app/'Contents/Helpers/coglet-router-receiver')
             certificate = b'unit-test-certificate'
             profile = {'ExpirationDate': datetime.datetime.now()+datetime.timedelta(days=1),
                        'TeamIdentifier': [release.TEAM], 'ApplicationIdentifierPrefix': [release.TEAM],
@@ -58,6 +59,9 @@ class RetainedReceiverReleaseTests(unittest.TestCase):
                 release.sign_tree(app, 'identity', 'developer-id')
             self.assertEqual((receiver/'Contents/embedded.provisionprofile').read_bytes(), b'unit-cms')
             self.assertEqual(dict(signed)[receiver], release.RETAINED_ENTITLEMENTS)
+            self.assertEqual(dict(signed)[managed], {})
+            managed_readback = next(c for c in verify.call_args_list if c.args[0] == managed)
+            self.assertEqual(managed_readback.args[-2], 'com.softmax.coglet-router-receiver')
             self.assertLess([x[0] for x in signed].index(receiver), [x[0] for x in signed].index(app))
             self.assertTrue(any(c.args[0] == receiver and c.args[-1] == release.RETAINED_ENTITLEMENTS for c in verify.call_args_list))
             self.assertFalse((app.parent/'RetainedReceiver-signing.entitlements').exists())

@@ -15,6 +15,7 @@ import tempfile
 from xml.parsers.expat import ExpatError
 from release_deployment import install_mcp_deployment
 from browser_host_features import validate_features as validate_browser_host_features
+from router_receiver_features import validate as validate_router_receiver_features
 from release_policy import (
     IDENTITY, JIT, OUTER_ENTITLEMENTS, PUBLIC_KEY, TEAM, configure_bundle, is_macho,
     require_mode, signature_matches, signed_feed_parts, signing_targets, validate_appcast, version_for_tag,
@@ -193,7 +194,7 @@ def verify_signature(target, executable, identity, team, identifier, expected):
             raise RuntimeError(f'Signing policy mismatch: {target} ({arch})')
 
 
-HELPERS = ('softmax-hub-link', 'cogletd', 'coglet-hub', 'coglet-browser-host', 'SoftmaxOverlayWorker', 'SoftmaxBrowserHost', 'SoftmaxMCPHost')
+HELPERS = ('softmax-hub-link', 'cogletd', 'coglet-router-receiver', 'coglet-hub', 'coglet-browser-host', 'SoftmaxOverlayWorker', 'SoftmaxBrowserHost', 'SoftmaxMCPHost')
 
 
 def verify_helpers(app):
@@ -212,6 +213,8 @@ def verify_helpers(app):
     # Validate both executable slices, not merely the host-selected universal
     # slice. Missing Rosetta or any invalid feature proof fails the release.
     for arch in ('arm64', 'x86_64'):
+        validate_router_receiver_features(run('/usr/bin/arch', '-' + arch,
+            app/'Contents/Helpers/coglet-router-receiver', '--features', capture=True))
         validate_browser_host_features(run('/usr/bin/arch', '-' + arch,
             app/'Contents/Helpers/coglet-browser-host', '--features', capture=True))
 

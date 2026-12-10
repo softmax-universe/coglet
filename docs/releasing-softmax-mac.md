@@ -165,6 +165,26 @@ Do not change production app entitlements for this harness. Native result bundle
 and bootstrap output can contain identity/invitation material; keep them private
 and share only redacted logs or collapsed-identity screenshots.
 
+## Managed receiver helper
+
+The app-owned `Contents/Helpers/cogletd` remains `softmax-runtime`, requiring
+RuntimeHost supervision descriptors. It is not a standalone router receiver.
+`Contents/Helpers/coglet-router-receiver` separately packages the production
+`cogletd --router-service` entry point with `native-engine` and `device`, no
+fault-injection features, and signing identifier
+`com.softmax.coglet-router-receiver`. Release verification checks both CPU slices
+and their exact feature contract; development signing uses the same inventory.
+The GUI smoke artifact stages this binary under its Cargo name `cogletd`, distinct
+from the app runtime's prebuilt name `softmax-runtime`.
+
+The operator-only `RetainedReceiver.app/Contents/MacOS/retained_receiver` accepts
+an absolute path to that signed managed helper and the existing receiver config.
+It requires the Apple anchor, pinned Team ID and receiver-specific identifier in
+both static and running-child checks before reading retained Keychain identity.
+Do not substitute the app runtime, invent supervision descriptors, regenerate keys
+or repeat prepared compiled-pair provisioning to start this receiver. Existing
+Authority and operation IDs remain owned by the delivery workflow.
+
 ## Workflow and proof
 
 `.github/workflows/softmax-mac-release.yml` runs on `softmax-mac-v*` tags.
