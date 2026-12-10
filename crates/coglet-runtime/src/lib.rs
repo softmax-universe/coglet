@@ -74,6 +74,12 @@ mod router;
 #[cfg(any(target_os = "linux", target_os = "macos", target_os = "ios"))]
 pub mod socket;
 mod surface;
+#[cfg(feature = "device")]
+mod transcript_export;
+#[cfg(feature = "device")]
+pub use device::TranscriptExportGuard;
+#[cfg(feature = "device")]
+pub use transcript_export::TranscriptExportPin;
 #[cfg(feature = "native-engine")]
 mod wasi;
 #[cfg(all(unix, feature = "browser-provider-native"))]

@@ -23,6 +23,8 @@ use std::{
 struct FileConfig {
     #[serde(default)]
     home_peering: Option<home::Settings>,
+    #[serde(default)]
+    transcript_export: Option<crate::TranscriptExportPin>,
     hub: String,
     device: String,
     identity_path: Option<PathBuf>,
@@ -219,6 +221,7 @@ async fn run_async(path: &Path, composition: Option<Arc<dyn Composition>>) -> Re
     let session =
         Session::new(connection, endpoint.id(), Role::Device).map_err(|e| e.to_string())?;
     enroll(&session, config.invite.as_deref()).await?;
+    let _transcript_export = handler.bind_transcript_export(&session, config.transcript_export)?;
     if let Some(available_bytes) = home_storage {
         let uptime = u64::try_from(started.elapsed().as_millis()).map_err(|_| "uptime overflow")?;
         let reply = session

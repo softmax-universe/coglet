@@ -272,6 +272,10 @@ impl RuntimeService {
         join(&mut next)?;
         check(self)?;
         self.commit_surface_state(next)?;
+        #[cfg(feature = "device")]
+        if deliver {
+            crate::transcript_export::publish(self, session, event, now, expires);
+        }
         Ok(heard)
     }
     /// Conservative source-wide private purge for BOTH transfer participants:

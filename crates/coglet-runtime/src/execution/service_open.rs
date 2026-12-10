@@ -461,6 +461,8 @@ impl RuntimeService {
                 .insert(request.clone());
         }
         let mut service = Self {
+            #[cfg(feature = "device")]
+            transcript_export: Default::default(),
             surface_commit_gate: Default::default(),
             #[cfg(any(feature = "native-engine", feature = "device"))]
             recovery_finished: Default::default(),

@@ -3,6 +3,10 @@
 use super::*;
 
 impl RuntimeService {
+    #[cfg(feature = "device")]
+    pub(crate) fn transcript_target(&self) -> &str {
+        self.state.runtime.manifest["id"].as_str().unwrap_or("")
+    }
     #[cfg(feature = "native-engine")]
     pub(crate) fn entry_target(&self) -> Result<&str> {
         self.state.runtime.manifest["id"]

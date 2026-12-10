@@ -129,6 +129,7 @@ mod receiver_database;
 pub use receiver_database::ReceiverDatabase;
 
 struct Inner {
+    transcript_export: crate::transcript_export::Slot,
     offline_recovery: bool,
     config: DeviceConfig,
     authority: Authority,
@@ -202,6 +203,9 @@ pub struct DeviceHandler {
     inner: Arc<Inner>,
 }
 
+#[path = "../transcript_export_device.rs"]
+mod transcript_export_device;
+pub use transcript_export_device::TranscriptExportGuard;
 mod adapters;
 mod config;
 mod construction;
