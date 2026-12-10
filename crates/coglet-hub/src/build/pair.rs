@@ -159,6 +159,9 @@ fn member(
     let index = serde_json::to_vec(&pins)?;
     let evidence = root.join("evidence");
     directory(&evidence.join("inputs"))?;
+    // Retain the exact source/dependency/toolchain closure, not merely its hash
+    // and recipe. The code root is a publication target, not compiler source.
+    write_tree(&evidence.join("source"), &source)?;
     private_write(&evidence.join("inputs.json"), &index)?;
     // Original and rewritten may coincide; content-addressed entries are unique.
     let blobs: BTreeMap<_, _> = inputs.values().map(|b| (hash(b), b.clone())).collect();
