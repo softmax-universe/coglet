@@ -1,0 +1,386 @@
+{
+  "headRefOid": "1c4f2e2622d5d7677aa9cd74cedebd1b755ea16e",
+  "mergeCommit": {
+    "oid": "d046e2b9dd6dc9acd82c20c373e51f9420a530e0"
+  },
+  "state": "MERGED",
+  "statusCheckRollup": [
+    {
+      "__typename": "CheckRun",
+      "completedAt": "2026-12-10T14:37:04Z",
+      "conclusion": "SUCCESS",
+      "detailsUrl": "https://github.com/softmax-universe/coglet/actions/runs/48569810820/job/149234419795",
+      "name": "changes",
+      "startedAt": "2026-12-10T14:36:23Z",
+      "status": "COMPLETED",
+      "workflowName": "Softmax Mac"
+    },
+    {
+      "__typename": "CheckRun",
+      "completedAt": "2026-12-10T14:50:14Z",
+      "conclusion": "SUCCESS",
+      "detailsUrl": "https://github.com/softmax-universe/coglet/actions/runs/48569810824/job/149234420319",
+      "name": "apple-runtime",
+      "startedAt": "2026-12-10T14:36:45Z",
+      "status": "COMPLETED",
+      "workflowName": "WAMR platforms"
+    },
+    {
+      "__typename": "CheckRun",
+      "completedAt": "2026-12-10T14:39:27Z",
+      "conclusion": "SUCCESS",
+      "detailsUrl": "https://github.com/softmax-universe/coglet/actions/runs/48569811193/job/149234420136",
+      "name": "apple-check",
+      "startedAt": "2026-12-10T14:36:23Z",
+      "status": "COMPLETED",
+      "workflowName": "apple-check"
+    },
+    {
+      "__typename": "CheckRun",
+      "completedAt": "2026-12-10T14:36:59Z",
+      "conclusion": "SUCCESS",
+      "detailsUrl": "https://github.com/softmax-universe/coglet/actions/runs/48569810800/job/149234419593",
+      "name": "changes",
+      "startedAt": "2026-12-10T14:36:23Z",
+      "status": "COMPLETED",
+      "workflowName": "conformance"
+    },
+    {
+      "__typename": "CheckRun",
+      "completedAt": "2026-12-10T14:36:49Z",
+      "conclusion": "SUCCESS",
+      "detailsUrl": "https://github.com/softmax-universe/coglet/actions/runs/48569810651/job/149234425992",
+      "name": "docs",
+      "startedAt": "2026-12-10T14:36:24Z",
+      "status": "COMPLETED",
+      "workflowName": "docs"
+    },
+    {
+      "__typename": "CheckRun",
+      "completedAt": "2026-12-10T14:36:40Z",
+      "conclusion": "SUCCESS",
+      "detailsUrl": "https://github.com/softmax-universe/coglet/actions/runs/48569810781/job/149234418687",
+      "name": "go",
+      "startedAt": "2026-12-10T14:36:23Z",
+      "status": "COMPLETED",
+      "workflowName": "go"
+    },
+    {
+      "__typename": "CheckRun",
+      "completedAt": "2026-12-10T14:39:42Z",
+      "conclusion": "SUCCESS",
+      "detailsUrl": "https://github.com/softmax-universe/coglet/actions/runs/48569810825/job/149234419508",
+      "name": "python",
+      "startedAt": "2026-12-10T14:36:23Z",
+      "status": "COMPLETED",
+      "workflowName": "python"
+    },
+    {
+      "__typename": "CheckRun",
+      "completedAt": "2026-12-10T14:36:25Z",
+      "conclusion": "SUCCESS",
+      "detailsUrl": "https://github.com/softmax-universe/coglet/actions/runs/48569810880/job/149234419420",
+      "name": "require-job-timeouts",
+      "startedAt": "2026-12-10T14:36:20Z",
+      "status": "COMPLETED",
+      "workflowName": "require-job-timeouts"
+    },
+    {
+      "__typename": "CheckRun",
+      "completedAt": "2026-12-10T14:37:00Z",
+      "conclusion": "SUCCESS",
+      "detailsUrl": "https://github.com/softmax-universe/coglet/actions/runs/48569810855/job/149234420746",
+      "name": "source",
+      "startedAt": "2026-12-10T14:36:23Z",
+      "status": "COMPLETED",
+      "workflowName": "rust"
+    },
+    {
+      "__typename": "CheckRun",
+      "completedAt": "2026-12-10T14:37:04Z",
+      "conclusion": "SKIPPED",
+      "detailsUrl": "https://github.com/softmax-universe/coglet/actions/runs/48569810820/job/149235005629",
+      "name": "macos",
+      "startedAt": "2026-12-10T14:37:05Z",
+      "status": "COMPLETED",
+      "workflowName": "Softmax Mac"
+    },
+    {
+      "__typename": "CheckRun",
+      "completedAt": "2026-12-10T14:38:47Z",
+      "conclusion": "SUCCESS",
+      "detailsUrl": "https://github.com/softmax-universe/coglet/actions/runs/48569810824/job/149234419616",
+      "name": "apple-build",
+      "startedAt": "2026-12-10T14:36:42Z",
+      "status": "COMPLETED",
+      "workflowName": "WAMR platforms"
+    },
+    {
+      "__typename": "CheckRun",
+      "completedAt": "2026-12-10T14:37:09Z",
+      "conclusion": "SUCCESS",
+      "detailsUrl": "https://github.com/softmax-universe/coglet/actions/runs/48569810800/job/149234935303",
+      "name": "swift-codegen",
+      "startedAt": "2026-12-10T14:37:05Z",
+      "status": "COMPLETED",
+      "workflowName": "conformance"
+    },
+    {
+      "__typename": "CheckRun",
+      "completedAt": "2026-12-10T14:39:30Z",
+      "conclusion": "SUCCESS",
+      "detailsUrl": "https://github.com/softmax-universe/coglet/actions/runs/48569810855/job/149234944678",
+      "name": "transform-native (ubuntu-24.04, x86_64)",
+      "startedAt": "2026-12-10T14:37:06Z",
+      "status": "COMPLETED",
+      "workflowName": "rust"
+    },
+    {
+      "__typename": "CheckRun",
+      "completedAt": "2026-12-10T14:41:18Z",
+      "conclusion": "SUCCESS",
+      "detailsUrl": "https://github.com/softmax-universe/coglet/actions/runs/48569810855/job/149234944729",
+      "name": "transform-native (ubuntu-24.04-arm, aarch64)",
+      "startedAt": "2026-12-10T14:37:08Z",
+      "status": "COMPLETED",
+      "workflowName": "rust"
+    },
+    {
+      "__typename": "CheckRun",
+      "completedAt": "2026-12-10T14:37:04Z",
+      "conclusion": "SKIPPED",
+      "detailsUrl": "https://github.com/softmax-universe/coglet/actions/runs/48569810820/job/149235004920",
+      "name": "macos-snapshots",
+      "startedAt": "2026-12-10T14:37:05Z",
+      "status": "COMPLETED",
+      "workflowName": "Softmax Mac"
+    },
+    {
+      "__typename": "CheckRun",
+      "completedAt": "2026-12-10T14:38:58Z",
+      "conclusion": "SUCCESS",
+      "detailsUrl": "https://github.com/softmax-universe/coglet/actions/runs/48569810824/job/149234420251",
+      "name": "ios-runtime",
+      "startedAt": "2026-12-10T14:36:42Z",
+      "status": "COMPLETED",
+      "workflowName": "WAMR platforms"
+    },
+    {
+      "__typename": "CheckRun",
+      "completedAt": "2026-12-10T14:49:42Z",
+      "conclusion": "SUCCESS",
+      "detailsUrl": "https://github.com/softmax-universe/coglet/actions/runs/48569810800/job/149234935286",
+      "name": "conformance",
+      "startedAt": "2026-12-10T14:37:05Z",
+      "status": "COMPLETED",
+      "workflowName": "conformance"
+    },
+    {
+      "__typename": "CheckRun",
+      "completedAt": "2026-12-10T14:47:15Z",
+      "conclusion": "SUCCESS",
+      "detailsUrl": "https://github.com/softmax-universe/coglet/actions/runs/48569810855/job/149234944292",
+      "name": "transform-publication",
+      "startedAt": "2026-12-10T14:37:06Z",
+      "status": "COMPLETED",
+      "workflowName": "rust"
+    },
+    {
+      "__typename": "CheckRun",
+      "completedAt": "2026-12-10T14:37:13Z",
+      "conclusion": "SUCCESS",
+      "detailsUrl": "https://github.com/softmax-universe/coglet/actions/runs/48569810820/job/149235003097",
+      "name": "softmax-mac-gate",
+      "startedAt": "2026-12-10T14:37:10Z",
+      "status": "COMPLETED",
+      "workflowName": "Softmax Mac"
+    },
+    {
+      "__typename": "CheckRun",
+      "completedAt": "2026-12-10T14:37:17Z",
+      "conclusion": "SUCCESS",
+      "detailsUrl": "https://github.com/softmax-universe/coglet/actions/runs/48569810824/job/149234420052",
+      "name": "armv7-qemu",
+      "startedAt": "2026-12-10T14:36:23Z",
+      "status": "COMPLETED",
+      "workflowName": "WAMR platforms"
+    },
+    {
+      "__typename": "CheckRun",
+      "completedAt": "2026-12-10T14:54:36Z",
+      "conclusion": "SUCCESS",
+      "detailsUrl": "https://github.com/softmax-universe/coglet/actions/runs/48569810855/job/149234944452",
+      "name": "factory",
+      "startedAt": "2026-12-10T14:37:06Z",
+      "status": "COMPLETED",
+      "workflowName": "rust"
+    },
+    {
+      "__typename": "CheckRun",
+      "completedAt": "2026-12-10T14:53:40Z",
+      "conclusion": "SUCCESS",
+      "detailsUrl": "https://github.com/softmax-universe/coglet/actions/runs/48569810824/job/149244685681",
+      "name": "apple-factory (0)",
+      "startedAt": "2026-12-10T14:50:40Z",
+      "status": "COMPLETED",
+      "workflowName": "WAMR platforms"
+    },
+    {
+      "__typename": "CheckRun",
+      "completedAt": "2026-12-10T14:47:17Z",
+      "conclusion": "SUCCESS",
+      "detailsUrl": "https://github.com/softmax-universe/coglet/actions/runs/48569810855/job/149234944412",
+      "name": "memory",
+      "startedAt": "2026-12-10T14:37:06Z",
+      "status": "COMPLETED",
+      "workflowName": "rust"
+    },
+    {
+      "__typename": "CheckRun",
+      "completedAt": "2026-12-10T14:53:17Z",
+      "conclusion": "SUCCESS",
+      "detailsUrl": "https://github.com/softmax-universe/coglet/actions/runs/48569810824/job/149244685622",
+      "name": "apple-factory (1)",
+      "startedAt": "2026-12-10T14:50:40Z",
+      "status": "COMPLETED",
+      "workflowName": "WAMR platforms"
+    },
+    {
+      "__typename": "CheckRun",
+      "completedAt": "2026-12-10T14:53:48Z",
+      "conclusion": "SUCCESS",
+      "detailsUrl": "https://github.com/softmax-universe/coglet/actions/runs/48569810824/job/149244685585",
+      "name": "apple-factory (2)",
+      "startedAt": "2026-12-10T14:50:40Z",
+      "status": "COMPLETED",
+      "workflowName": "WAMR platforms"
+    },
+    {
+      "__typename": "CheckRun",
+      "completedAt": "2026-12-10T14:53:35Z",
+      "conclusion": "SUCCESS",
+      "detailsUrl": "https://github.com/softmax-universe/coglet/actions/runs/48569810824/job/149244685451",
+      "name": "apple-factory (3)",
+      "startedAt": "2026-12-10T14:50:40Z",
+      "status": "COMPLETED",
+      "workflowName": "WAMR platforms"
+    },
+    {
+      "__typename": "CheckRun",
+      "completedAt": "2026-12-10T14:53:16Z",
+      "conclusion": "SUCCESS",
+      "detailsUrl": "https://github.com/softmax-universe/coglet/actions/runs/48569810824/job/149244685486",
+      "name": "apple-factory (4)",
+      "startedAt": "2026-12-10T14:50:40Z",
+      "status": "COMPLETED",
+      "workflowName": "WAMR platforms"
+    },
+    {
+      "__typename": "CheckRun",
+      "completedAt": "2026-12-10T14:56:26Z",
+      "conclusion": "SUCCESS",
+      "detailsUrl": "https://github.com/softmax-universe/coglet/actions/runs/48569810824/job/149244685312",
+      "name": "apple-release-smoke",
+      "startedAt": "2026-12-10T14:50:40Z",
+      "status": "COMPLETED",
+      "workflowName": "WAMR platforms"
+    },
+    {
+      "__typename": "CheckRun",
+      "completedAt": "2026-12-10T14:52:33Z",
+      "conclusion": "SUCCESS",
+      "detailsUrl": "https://github.com/softmax-universe/coglet/actions/runs/48569810855/job/149234944459",
+      "name": "rust-core",
+      "startedAt": "2026-12-10T14:37:06Z",
+      "status": "COMPLETED",
+      "workflowName": "rust"
+    },
+    {
+      "__typename": "CheckRun",
+      "completedAt": "2026-12-10T14:56:39Z",
+      "conclusion": "SUCCESS",
+      "detailsUrl": "https://github.com/softmax-universe/coglet/actions/runs/48569810824/job/149249271197",
+      "name": "apple",
+      "startedAt": "2026-12-10T14:56:31Z",
+      "status": "COMPLETED",
+      "workflowName": "WAMR platforms"
+    },
+    {
+      "__typename": "CheckRun",
+      "completedAt": "2026-12-10T14:50:53Z",
+      "conclusion": "SUCCESS",
+      "detailsUrl": "https://github.com/softmax-universe/coglet/actions/runs/48569810855/job/149234944512",
+      "name": "rust-runtime",
+      "startedAt": "2026-12-10T14:37:06Z",
+      "status": "COMPLETED",
+      "workflowName": "rust"
+    },
+    {
+      "__typename": "CheckRun",
+      "completedAt": "2026-12-10T14:49:23Z",
+      "conclusion": "SUCCESS",
+      "detailsUrl": "https://github.com/softmax-universe/coglet/actions/runs/48569810855/job/149234944539",
+      "name": "rust-e2e",
+      "startedAt": "2026-12-10T14:37:06Z",
+      "status": "COMPLETED",
+      "workflowName": "rust"
+    },
+    {
+      "__typename": "CheckRun",
+      "completedAt": "2026-12-10T14:50:30Z",
+      "conclusion": "SUCCESS",
+      "detailsUrl": "https://github.com/softmax-universe/coglet/actions/runs/48569810855/job/149242473451",
+      "name": "transform-runtime-arm",
+      "startedAt": "2026-12-10T14:47:24Z",
+      "status": "COMPLETED",
+      "workflowName": "rust"
+    },
+    {
+      "__typename": "CheckRun",
+      "completedAt": "2026-12-10T14:52:33Z",
+      "conclusion": "SUCCESS",
+      "detailsUrl": "https://github.com/softmax-universe/coglet/actions/runs/48569810855/job/149244883789",
+      "name": "r3-aggregate",
+      "startedAt": "2026-12-10T14:50:36Z",
+      "status": "COMPLETED",
+      "workflowName": "rust"
+    },
+    {
+      "__typename": "CheckRun",
+      "completedAt": "2026-12-10T14:54:51Z",
+      "conclusion": "SUCCESS",
+      "detailsUrl": "https://github.com/softmax-universe/coglet/actions/runs/48569810855/job/149247917431",
+      "name": "rust",
+      "startedAt": "2026-12-10T14:54:41Z",
+      "status": "COMPLETED",
+      "workflowName": "rust"
+    },
+    {
+      "__typename": "CheckRun",
+      "completedAt": "2026-12-10T14:36:15Z",
+      "conclusion": "SKIPPED",
+      "detailsUrl": "https://dashboardbackend.blacksmith.sh/track/run-proof?expires=1799505375&installation_model_id=10207&pr_number=641&ref=codesmith_check&repository=softmax-universe%2Fcoglet&return_to=https%3A%2F%2Fgithub.com%2Fsoftmax-universe%2Fcoglet%2Fpull%2F641&utm_campaign=softmax-universe%2Fcoglet&utm_source=codesmith-check&variant=check&signature=b36cbdffae541156cd0bc29e0f5b773b92dac3cb56951b845cc9ee65cf987ecc",
+      "name": "Proof",
+      "startedAt": "2026-12-10T14:36:15Z",
+      "status": "COMPLETED",
+      "workflowName": ""
+    },
+    {
+      "__typename": "CheckRun",
+      "completedAt": "2026-12-10T14:36:18Z",
+      "conclusion": "SUCCESS",
+      "detailsUrl": "https://dashboard.gitguardian.com",
+      "name": "GitGuardian Security Checks",
+      "startedAt": "2026-12-10T14:36:17Z",
+      "status": "COMPLETED",
+      "workflowName": ""
+    },
+    {
+      "__typename": "StatusContext",
+      "context": "antigravity/reviewed-merge",
+      "startedAt": "2026-12-10T14:42:43Z",
+      "state": "SUCCESS",
+      "targetUrl": "https://github.com/softmax-universe/coglet/pull/641#issuecomment-7589734157"
+    }
+  ]
+}

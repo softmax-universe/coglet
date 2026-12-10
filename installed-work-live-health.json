@@ -1,0 +1,50 @@
+{
+  "commit": "d046e2b9dd6dc9acd82c20c373e51f9420a530e0",
+  "release": "/opt/coglet/releases/t_0a8157e13076440d-d046e2b9",
+  "units": {
+    "cogletd": {
+      "pid": 2757174,
+      "binary": "work-installed-host",
+      "active": true,
+      "restarts": 0
+    },
+    "coglet-hub": {
+      "pid": 2757188,
+      "binary": "coglet-hub",
+      "active": true,
+      "restarts": 0
+    }
+  },
+  "release_binary_hashes_verified": {
+    "coglet": "826b7e5649b8af26da5781fb5b77faba3075071d09e0b007c0c46f2943662934",
+    "coglet-hub": "dbcfb80fb43a4a422ba7edcc2cf7afaf654c16545bf689f89a3ae6aa7d9b9f88",
+    "cogletd": "156fc5482670e65cbb9dd4e2956b15b879f7a0bb36ae6a2ed97f50a38e7e1a1c",
+    "work-installed-host": "d659d26f916441ad40ba394d794f666802fefd43b9cf7579b7cb6a90287dbe76",
+    "coglet-transform": "037088e03b33f433d09818059969630924b7dce6f2897c644114e5f79e45df12",
+    "coglet-runtime-git-validator": "82ff8a989bd0844f0d083b37c07f5c8ffd9dceffe8a5ed687eb8e179f182cd40"
+  },
+  "unrelated_configuration_preserved": true,
+  "two_peer_pins_preserved": true,
+  "work_executor_configured": true,
+  "work_endpoint": "0.0.0.0:56873",
+  "sole_work_transport_owner": true,
+  "original_wal_prefixes_unchanged": true,
+  "wal_files_checked": 2,
+  "original_work_custody_unchanged": true,
+  "custody_table_counts": {
+    "work_router_links": 1,
+    "work_router_items": 18,
+    "work_router_msgs": 17,
+    "work_router_retirements": 1,
+    "peering_links": 2
+  },
+  "same_store_ask_policy_pinned": true,
+  "work_ask_bindings": 0,
+  "runtime_readiness": {
+    "ok": true,
+    "lifecycle": "running",
+    "target": "coglet:74bbabaa6afec4ef50448d5bd4738ba5700e6ba5d820e598a3eae1a6eee1c279"
+  },
+  "subscription_pool_health": true,
+  "transient_pool_credential_injected": true
+}

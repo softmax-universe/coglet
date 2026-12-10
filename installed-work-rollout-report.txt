@@ -1,0 +1,79 @@
+Installed Work rollout — completed
+
+Source and landing
+  Repository: softmax-universe/coglet
+  Release commit: d046e2b9dd6dc9acd82c20c373e51f9420a530e0
+  Final acceptance PR: https://github.com/softmax-universe/coglet/pull/641
+  Reviewed head: 1c4f2e2622d5d7677aa9cd74cedebd1b755ea16e
+  State: MERGED. Exact-head CI read back; required aggregate gates successful.
+  This release includes the landed installed ask/LLM/continuation and two-peer
+  work. No duplicate source change or no-op PR was created during rollout.
+
+Fresh real execution
+  All six native release binaries built from the release commit.
+  Rust Work guest rebuilt from coglets/fast-loop-work for wasm32-wasip1.
+  Actual installed acceptance executable ran serially with the staged
+  work-installed-host and cogletd binaries, not mocks:
+    signed_installed_work_host_memory_ask_timer_peers_and_restart_refuses_attempted_ids ... ok
+    signed_installed_work_host_stalled_provider_due_timer_cleanup ... ok
+    test result: ok. 2 passed; 0 failed; 0 ignored; 0 measured;
+      0 filtered out; finished in 62.80s
+
+Deployment
+  Host: hermes-hub
+  Release: /opt/coglet/releases/t_0a8157e13076440d-d046e2b9
+  Binaries: coglet, coglet-hub, cogletd, work-installed-host,
+    coglet-transform, coglet-runtime-git-validator.
+  Both canonical units use 99-installed-work-host.conf overrides.
+  cogletd runs work-installed-host --router-service /etc/cogletd/router.json
+    via the private credential launcher. Matching coglet-hub serves the Hub.
+  All release installs, unit/config writes and service stop/start operations
+    were serialized by sudo flock /opt/coglet/bin/.work-wait-deploy.lock.
+  Both live configs were re-read inside that lock before additive edits.
+  Native Work endpoint: UDP 0.0.0.0:56873. Ordinary Hub remains UDP56872.
+  Both preserved peer pins moved unchanged into router.work_executor.peering.
+  Hub's legacy work_adapter/peering removed to avoid duplicate Work transport.
+  Existing Store: /var/lib/cogletd/hub/kernel.db. No replacement custody DB.
+  Existing subscription pool token supplied through systemd LoadCredential;
+    no cloud credential vending, Actions secret or persisted token copy.
+  No fresh drive epoch, native clock reset or original request retry.
+
+Live health verified
+  Both canonical units active/running with zero restarts after final start.
+  /proc/PID/exe selects the matching staged release binaries.
+  Six installed binary hashes match the build manifest.
+  Native installed_work:listening output and UDP ownership verified.
+  Runtime readiness challenge echoed successfully as its configured UID;
+    lifecycle running for the installed Work target.
+  Subscription pool /health: HTTP200, ok true.
+  Work ask policy is pinned in the same canonical Store and matches config.
+  Original WAL prefixes verified unchanged for both existing WAL files.
+  Original custody rows verified unchanged: links1, items18, msgs17,
+    retirements1, peering_links2.
+  All unrelated Hub/router configuration fields preserved exactly relative
+    to the inside-lock predeployment snapshot. No key files were modified.
+
+Boundaries and resolved diagnostics
+  First start failed because the launcher rejected legitimate root-owned
+    systemd credential mode0440. Automatic rollback restored configs and unit
+    selection only; custody DBs and WAL were never rolled back. The launcher
+    now accepts systemd's private read-only credential mount while retaining
+    regular-file, ownership, no-symlink and access-mode checks.
+  A local operator status observation was denied by existing grants. No grants
+    were widened. The authorized native readiness observation passed instead.
+  No new production Work requests or live provider calls were dispatched by
+    the rollout. Provider/continuation/timer behavior is backed by the fresh
+    signed installed acceptance tests, not inferred from pool health alone.
+  No soak, separate review card, or acceptance waiver was used.
+
+Retained production evidence
+  /var/lib/cogletd/deployments/t_0a8157e13076440d-attempt2/
+    deployment.json, release.json, predeploy configs/units, SQLite backups,
+    and stopped-state WAL backups. These backups contain private runtime data
+    and should remain on the host; do not upload them as public artifacts.
+  Read-only verifier:
+    /home/ubuntu/coglet-t_0a8157e13076440d/verify-installed-work.py
+
+Companion receipts
+  installed-work-live-health.json: sanitized exact live health readback.
+  installed-work-merged-ci.json: GitHub merged-head CI readback.
