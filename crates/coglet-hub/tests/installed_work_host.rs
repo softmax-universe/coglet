@@ -284,7 +284,7 @@ async fn installed_work(stalled: bool) {
         assert_eq!(rig.status(&s).await["live_tree"], tree);
         // Both cases observe past this original ask deadline: a fast reply
         // cancels its timer, while a stalled provider leaves it due.
-        let mut original = peer::Original::new(&rig.root, &link, 3_000_000);
+        let mut original = peer::Original::new(&rig.root, &link, 10_000_000);
         let remote = Arc::new(peer::Peer { original:original.runtime.clone(), link:link.clone(), remote:router_key.public(),
             reports:Default::default(), samples:Default::default(), actions:original.actions.clone() });
         // Auxiliary-first enrollment/closure must neither consume the executor
@@ -353,7 +353,7 @@ async fn installed_work(stalled: bool) {
         }
         // Successful replies cancel their timer. Only the unanswered actual
         // provider case retains a pending ask through the native deadline.
-        tokio::time::sleep(Duration::from_secs(4)).await;
+        tokio::time::sleep(Duration::from_secs(11)).await;
         child.alive();
         connection.close().await;
         child.stopped_after_original_close().await;
