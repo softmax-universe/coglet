@@ -764,52 +764,47 @@ wants when it registers, and can use only those.</p>
 </table></div>
 <p>Detail: <a href="coglets-and-runtime.html#anatomy-of-a-coglet">Anatomy of a coglet</a>.</p>
 <h3 id="kinds-of-coglet">Kinds of coglet<a class="headerlink" href="#kinds-of-coglet" title="Permanent link">#</a></h3>
-<p>Coglets come in <strong>kinds</strong>, and each kind has several implementations: several
-routers, several databases, several Faces. A kind fixes the messages a coglet
-provides and calls; the implementation is its policy, and a patch can swap one
-for another.</p>
+<p>Coglets fall into <strong>four canonical types</strong> plus <strong>three relational patterns</strong>
+(aligned with the Softmax Coglets &amp; Cogents architecture primer). Concrete
+implementations specialize these types; a kind fixes the messages a coglet
+provides and calls, and a patch can swap one implementation for another.</p>
 <div class="tablewrap"><table>
 <thead>
 <tr>
-<th>Kind</th>
-<th>What it does</th>
+<th>Canonical type</th>
+<th>Role</th>
+<th>Concrete specializations in this design</th>
 </tr>
 </thead>
 <tbody>
 <tr>
 <td><a href="#router">Router</a></td>
-<td>Carries messages and patches; the cogent's attention.</td>
+<td>Passes messages and patches to the right destination (<code>Address</code> routing by <code>cog://</code> target, <code>Content</code> routing by payload/context); holds <code>Presence</code>.</td>
+<td><code>RouterCoglet</code> (rule-table on small devices, model-driven on hosted runtimes).</td>
 </tr>
 <tr>
-<td><a href="cognitive-architecture.html#optimizercoglet">Optimizer</a></td>
-<td>Improves its hub's router, and other coglets it is granted.</td>
-</tr>
-<tr>
-<td><a href="#face">Face</a></td>
-<td>Watches and listens to the user, and delegates.</td>
-</tr>
-<tr>
-<td>App coglet</td>
-<td>Drives one or more apps through their adapters.</td>
-</tr>
-<tr>
-<td>Controller</td>
-<td>Drives hardware that moves, such as wheels or a hand.</td>
+<td><strong>Interface</strong></td>
+<td>Transcodes between an external <strong>Adapter</strong> (or another protocol/namespace) and coglet messages. <em>(An <a href="#adapter">Adapter</a> itself is not a coglet: it is the trusted host boundary that holds secrets, enforces grants, and owns the kill switch.)</em></td>
+<td><a href="#face">Face</a> (<code>FaceCoglet</code>), <strong>App coglet</strong>, <strong>Controller</strong> (hardware actuator/sensor driver).</td>
 </tr>
 <tr>
 <td><a href="cognitive-architecture.html#factorycoglet">Factory</a></td>
-<td>Takes tickets, produces patches and other artifacts.</td>
+<td>Compiles descriptions/tickets into usable artifacts and candidate <code>/code</code> patches; replies to caller rather than forwarding.</td>
+<td><code>FactoryCoglet</code> (code &amp; skill builds).</td>
 </tr>
 <tr>
-<td><a href="cognitive-architecture.html#memorycoglet">Memory</a></td>
-<td>Holds what the cogent knows, for other coglets to read and add to.</td>
-</tr>
-<tr>
-<td>Database</td>
-<td>Structured data coglets share, such as tickets and records.</td>
+<td><strong>Database</strong></td>
+<td>Stores and queries structured data or memories; replies to caller rather than forwarding.</td>
+<td><a href="cognitive-architecture.html#memorycoglet">Memory</a> (<code>MemoryCoglet</code>), structured ticket/record stores.</td>
 </tr>
 </tbody>
 </table></div>
+<p><strong>Relational patterns</strong> describe how coglets wire together:</p>
+<ul>
+<li><strong>Optimizer</strong> — watches a target coglet's logs/state (<code>tail_log</code>, <code>read_state</code>) and updates it through its manage port (<code>patch</code>). Hubs run two speeds of optimizer: a fast <strong>Journalist</strong> (updates hub memory and routing context from routed traffic) and a slow <strong>Code Optimizer</strong> (files <code>Factory</code> tickets and applies signed <code>/code</code> patches).</li>
+<li><strong>Reporter (Mirror)</strong> — observes a coglet or hub through explicitly granted read-only state/log views (never ambient filesystem access) and produces summaries or diagnostics.</li>
+<li><strong>Ownership</strong> — a manager or owner inspects and patches an owned coglet's policy/state through its manage port, subject to per-operation grants.</li>
+</ul>
 <h2 id="runtime">Runtime<a class="headerlink" href="#runtime" title="Permanent link">#</a></h2>
 <p>A runtime supports running a set of coglets. It hosts each coglet's isolated
 filesystem and journal (<code>coglet-fs</code> + durable WAL on devices; <code>coglet-hub</code>
@@ -1054,11 +1049,19 @@ messages, so one can replace another by patch.</p>
   presence.get, presence.set, presence.changed</pre></div>
 <p>Detail: <a href="cognitive-architecture.html#routercoglet">RouterCoglet</a>.</p>
 <h2 id="hub">Hub<a class="headerlink" href="#hub" title="Permanent link">#</a></h2>
-<p>A <strong>hub</strong> is a <strong>router</strong> plus an <strong>optimizer</strong> that improves it. The optimizer
-watches how the router routes and decides, handles feature requests that require
-new capabilities, <strong>files tickets with the factory</strong>, and <strong>applies (or rolls
-back) the resulting patches</strong> to the router's policy and any other coglets it is
-granted.</p>
+<p>A <strong>hub</strong> is a <strong>router</strong> plus <strong>optimizers</strong> that improve it (and its hub
+memory). Each hub runs a two-speed optimization loop:</p>
+<ul>
+<li><strong>Fast context loop (<code>Journalist</code>)</strong>: a memory-level optimizer that watches
+  grant-scoped, auto-logged hub routing traffic and synthesizes hub-wide
+  context and routing-table updates ("truths now") in hub memory — no code
+  build required.</li>
+<li><strong>Slow code loop (<code>Code Optimizer</code>)</strong>: watches how the router routes and
+  decides, handles feature requests that require new capabilities, <strong>files
+  tickets with the factory</strong>, and <strong>applies (or rolls back) the resulting
+  signed <code>/code</code> patches</strong> to the router's policy and any other coglets it is
+  granted.</li>
+</ul>
 <p>Every runtime that joins a cogent runs a hub, and the hubs <strong>peer</strong>: their
 routers know each other and carry messages between their runtimes. A cogent is
 a set of peered hubs and the coglets attached to them. A hub on a
@@ -1076,10 +1079,16 @@ grants, so it knows what the user is doing and pointing at.</p>
 the app in question, through the router, and tells the user what happened.</p>
 <p>Detail: <a href="cognitive-architecture.html#facecoglet">FaceCoglet</a>.</p>
 <h2 id="cogent_1">Cogent<a class="headerlink" href="#cogent_1" title="Permanent link">#</a></h2>
-<p>A cogent is one logical agent. It has an <strong>identity</strong>, a <strong>name</strong> and an
-<strong>owner</strong>. It runs as a <strong>collection of coglets</strong>.</p>
-<p>It has no centre. It is a set of <strong>hubs</strong>, one on every runtime it uses,
-peered with each other, and the coglets attached to them:</p>
+<p>A cogent is one logical agent: a self-editing collective of coglets with a
+durable <strong>social identity</strong> bound to a name in the Softmax account namespace
+(<strong><code>cog://&lt;name&gt;</code></strong>, e.g. <code>cog://alice</code>), an <strong>identity</strong> key, and an
+<strong>owner</strong>. Hierarchical <code>cog://</code> paths address coglets logically (for example
+<code>cog://alice/cloud/memory</code>, <code>cog://alice/device/face</code>,
+<code>cog://alice/apps/active</code>) and resolve to underlying <code>iroh</code> peer routers and
+<code>CogletId</code>s.</p>
+<p>It has no centre. <code>cog://name</code> is a routable social anchor, not a mandatory
+single cloud hub: a cogent is a set of <strong>peered hubs</strong>, one on every runtime it
+uses, and the coglets attached to them:</p>
 <ul>
 <li>on each <strong>device</strong>: a hub, <strong>Face</strong>, and <strong>app coglets</strong> and <strong>controllers</strong>
   for that device's apps and hardware. One coglet can drive several apps, and

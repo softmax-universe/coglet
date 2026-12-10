@@ -197,8 +197,14 @@ LogEntry
 ## Manage port
 
 The manage port is how a coglet's manager changes it and watches it. The
-manager can be a person, or another coglet such as a router or the
-optimizer applying a patch.
+manager can be a person, or another coglet such as a router or an
+optimizer applying a patch. Conceptually, `ManagePort` (`patch` in,
+`tail_log` out) is the runtime-enforced realization of the `fd 3 : stdpatch` /
+`stderr` learning boundary: high-level patch intents (prose recommendations,
+wireframes, watchlists) go to an **Optimizer** (which compiles them via a
+**Factory** or **Journalist**), while the leaf runtime applies only signed,
+atomic `/code` patches between steps so deterministic replay, isolation, and
+rollback cannot be bypassed by guest code.
 
 The coglet's own policy does nothing to serve the manage port. The runtime
 does it, between events, and keeps a record of every change. Each operation
@@ -330,7 +336,7 @@ A message reaches its receiver in one of two ways:
 | Route | Who picks the receiver |
 |---|---|
 | `bound` | Configuration: for this sender and this message, there is one receiver. |
-| `addressed` | The message itself, in its `to` field. |
+| `addressed` | The message itself, in its `to` field (a `CogletId`, or logically a hierarchical `cog://<name>/...` address resolved by the router to its `CogletId` and peer hub). |
 
 ```idl
 MessageDelivery
