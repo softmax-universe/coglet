@@ -127,6 +127,25 @@ class SuiteTreeHashDeterminismTests(unittest.TestCase):
         self.assertNotEqual(cth.compute_suite_tree_hash(self.repo, "rust", "HEAD"), h_rust_0)
         self.assertNotEqual(cth.compute_suite_tree_hash(self.repo, "conformance", "HEAD"), h_conf_mac)
 
+    def test_standalone_rust_sources_invalidate_audit_reuse(self):
+        for prefix in (
+            "apps/softmax-mac/HubTransport/",
+            "apps/softmax-mac/Surface/runtime-probe/",
+            "surfaces/example/",
+            "docs/example/",
+            ".repopt/example/",
+        ):
+            path = prefix + "src/lib.rs"
+            self._write(path, "pub struct Before;\n")
+            self.git("add", ".")
+            self.git("commit", "-m", "standalone source")
+            before = cth.compute_suite_tree_hash(self.repo, "rust", "HEAD")
+            self._write(path, "pub struct After;\n")
+            self.git("add", ".")
+            self.git("commit", "-m", "change standalone source")
+            with self.subTest(path=path):
+                self.assertNotEqual(cth.compute_suite_tree_hash(self.repo, "rust", "HEAD"), before)
+
     def test_real_checkout_computes_distinct_hashes(self):
         h_rust = cth.compute_suite_tree_hash(ROOT, "rust", "HEAD")
         h_conf = cth.compute_suite_tree_hash(ROOT, "conformance", "HEAD")

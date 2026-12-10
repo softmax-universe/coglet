@@ -115,11 +115,11 @@ def is_skip_safe(suite: str, path: str) -> bool:
     if suite == "rust" and Path(path).name in ("Cargo.toml", "Cargo.lock"):
         return False
 
-    if is_doc_only(path):
-        return True
-
     if suite == "rust" and Path(path).suffix == ".rs":
         return False
+
+    if is_doc_only(path):
+        return True
 
     if suite == "rust":
         # Standalone non-Rust product/SDK trees outside the Cargo workspace.

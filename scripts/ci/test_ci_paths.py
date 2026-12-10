@@ -54,6 +54,8 @@ class PathClassificationTests(unittest.TestCase):
             "apps/softmax-mac/Surface/runtime-probe/",
             "surfaces/example/",
             "sdk/surface-go/example/",
+            "docs/example/",
+            ".repopt/example/",
         ):
             for name in ("Cargo.toml", "Cargo.lock", "src/lib.rs", "build.rs"):
                 path = prefix + name
