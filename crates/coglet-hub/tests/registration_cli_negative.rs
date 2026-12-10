@@ -41,7 +41,21 @@ fn retained_registration_rejects_hex_device_keys_symlinks_and_expired_proofs() {
         assert!(!root.join("kernel.db").exists());
     };
     invoke(&config); // CLI device identities are exactly raw bytes.
+    for length in [0, 31, 33] {
+        fs::write(root.join("device.key"), vec![0; length]).unwrap();
+        invoke(&config);
+    }
     fs::write(root.join("device.key"), device.to_bytes()).unwrap();
+    fs::set_permissions(root.join("device.key"), fs::Permissions::from_mode(0o644)).unwrap();
+    invoke(&config);
+    fs::set_permissions(root.join("device.key"), fs::Permissions::from_mode(0o600)).unwrap();
+    config["device"] = json!(SecretKey::generate().public().to_string());
+    invoke(&config);
+    config["device"] = json!(device.public().to_string());
+    symlink(root.join("device.key"), root.join("device-link.key")).unwrap();
+    config["device_key_path"] = json!(root.join("device-link.key"));
+    invoke(&config);
+    config["device_key_path"] = json!(root.join("device.key"));
     symlink(root.join("guest.key"), root.join("link.key")).unwrap();
     config["coglet_key_path"] = json!(root.join("link.key"));
     invoke(&config);

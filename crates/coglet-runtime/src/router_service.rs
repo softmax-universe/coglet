@@ -1,5 +1,6 @@
 //! Device-side router session. Operator config only; never log private keys.
 mod home;
+mod identity;
 use crate::{AdapterConfig, DeviceConfig, DeviceHandler, ProducerProfile, TargetPin};
 use coglet_proto::{
     authority::Authority,
@@ -24,7 +25,9 @@ struct FileConfig {
     home_peering: Option<home::Settings>,
     hub: String,
     device: String,
-    identity_path: PathBuf,
+    identity_path: Option<PathBuf>,
+    #[serde(default)]
+    identity_stdin: bool,
     authority_path: PathBuf,
     validator_path: PathBuf,
     wal_root: PathBuf,
@@ -103,6 +106,12 @@ async fn run_async(path: &Path, composition: Option<Arc<dyn Composition>>) -> Re
     }
     // Keep the original parser stream: Value would erase duplicate pin fields.
     let config: FileConfig = serde_json::from_slice(&bytes).map_err(|e| e.to_string())?;
+    let hub = config.hub.parse().map_err(|e| format!("{e}"))?;
+    let device = config.device.parse().map_err(|e| format!("{e}"))?;
+    let key = identity::load(config.identity_path.as_deref(), config.identity_stdin)?;
+    if key.public() != device {
+        return Err("identity does not match pinned device".into());
+    }
     if config.home_peering.is_some()
         && (!config.targets.is_empty()
             || config.adapter.is_some()
@@ -123,12 +132,6 @@ async fn run_async(path: &Path, composition: Option<Arc<dyn Composition>>) -> Re
         .as_ref()
         .map(|_| storage_available(&config.wal_root))
         .transpose()?;
-    let hub = config.hub.parse().map_err(|e| format!("{e}"))?;
-    let device = config.device.parse().map_err(|e| format!("{e}"))?;
-    let key = load_key(&config.identity_path)?;
-    if key.public() != device {
-        return Err("identity does not match pinned device".into());
-    }
     let authority = Authority::open(&config.authority_path).map_err(|e| e.to_string())?;
     if let Some(settings) = &config.home_peering {
         settings.verify(&authority, device)?;
@@ -295,7 +298,7 @@ pub fn pin_home(path: &str, revoke: bool) -> Result<(), String> {
         return Err("router configuration must be an object".into());
     }
     let config: FileConfig = serde_json::from_slice(&bytes).map_err(|e| e.to_string())?;
-    let key = load_key(&config.identity_path)?;
+    let key = identity::load(config.identity_path.as_deref(), config.identity_stdin)?;
     if key.public().to_string() != config.device {
         return Err("identity mismatch".into());
     }
@@ -360,28 +363,6 @@ fn storage_available(path: &Path) -> Result<u64, String> {
     let value = unsafe { value.assume_init() };
     u64::try_from(u128::from(value.f_bavail) * u128::from(value.f_frsize))
         .map_err(|_| "storage overflow".into())
-}
-
-fn load_key(path: &Path) -> Result<SecretKey, String> {
-    #[cfg(unix)]
-    {
-        use std::os::unix::fs::PermissionsExt;
-        let meta = fs::symlink_metadata(path).map_err(|e| e.to_string())?;
-        if !meta.is_file() || meta.permissions().mode() & 0o077 != 0 {
-            return Err("identity must be a private regular file".into());
-        }
-    }
-    let raw = fs::read(path).map_err(|e| e.to_string())?;
-    let bytes: [u8; 32] = if raw.len() == 32 {
-        raw.try_into().map_err(|_| "invalid identity key")?
-    } else {
-        let text = String::from_utf8(raw).map_err(|_| "invalid identity key")?;
-        hex::decode(text.trim())
-            .map_err(|_| "invalid identity key")?
-            .try_into()
-            .map_err(|_| "invalid identity key")?
-    };
-    Ok(SecretKey::from_bytes(&bytes))
 }
 
 #[cfg(test)]
