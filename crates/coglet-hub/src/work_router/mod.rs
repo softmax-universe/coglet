@@ -629,4 +629,6 @@ mod inbox;
 mod lifecycle;
 mod transactions;
 
+#[cfg(test)]
+use dispatch::msg_state;
 use transactions::*;
