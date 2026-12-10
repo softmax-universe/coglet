@@ -306,6 +306,10 @@ jobs:
             swift_args+=(-Xswiftc -explicit-module-build -Xswiftc -cache-compile-job -Xswiftc -cas-path -Xswiftc "$SWIFT_CAS_PATH")
           fi
           swift test --package-path apps/softmax-mac/Runtime "${swift_args[@]}" -Xswiftc -DCOGLET_RUNTIME_TEST_HOOKS -Xcc -DCOGLET_RUNTIME_TEST_HOOKS
+      - name: Silent daily-loop proof contract (no live provider or media)
+        run: |
+          python3 -m unittest discover -s apps/softmax-mac/scripts/tests -p test_daily_loop_proof.py -v
+          swift test --package-path apps/softmax-mac/proofs/daily-loop -Xswiftc -DCOGLET_RUNTIME_TEST_HOOKS
       - name: Rebuild distributable runtime without fault-injection hooks
         if: needs.changes.outputs.xcframework == 'true'
         run: |

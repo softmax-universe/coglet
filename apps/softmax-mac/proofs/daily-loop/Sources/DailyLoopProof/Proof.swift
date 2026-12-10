@@ -23,6 +23,13 @@ final class UnavailableOwner: ExtensionSurfaceHandler, Sendable {
 func text(_ value: CBORValue?) -> String? {
     if case .text(let value)? = value { return value }; return nil
 }
+func resultMatches(_ arguments: CBORValue, expected: String?) -> Bool {
+    let value = arguments["value"]
+    guard text(arguments["status"]) == "succeeded",
+          text(value?["status"]) == "succeeded",
+          let summary = text(value?["summary"]) else { return false }
+    return expected.map { summary.contains($0) } ?? true
+}
 func identifier() -> String { UUID().uuidString.replacingOccurrences(of: "-", with: "").lowercased() }
 func receipt(_ phase: String, _ passed: Bool) {
     // Fixed vocabulary only: no provider replies, private memory, or credentials.
@@ -93,11 +100,7 @@ func receipt(_ phase: String, _ passed: Bool) {
                 receipt(phase, false); return false
             }
             await host.poll(); outstanding = nil
-            let value = action.arguments["value"]
-            let summary = text(value?["summary"])
-            let passed = text(action.arguments["status"]) == "succeeded"
-                && text(value?["status"]) == "succeeded"
-                && summary != nil && (expected.map { summary!.contains($0) } ?? true)
+            let passed = resultMatches(action.arguments, expected: expected)
             receipt(phase, passed); return passed
         }
         await host.start()

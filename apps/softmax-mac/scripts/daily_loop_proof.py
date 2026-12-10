@@ -7,6 +7,7 @@ import os
 from pathlib import Path
 import platform
 import re
+import signal
 import stat
 import subprocess
 import time
@@ -17,7 +18,10 @@ UNESTABLISHED = ["authorized_realtime_speech_session", "screen_capture_and_exclu
 
 def digest(path):
     with Path(path).open("rb") as stream:
-        return hashlib.file_digest(stream, "sha256").hexdigest()
+        checksum = hashlib.sha256()
+        for block in iter(lambda: stream.read(1024 * 1024), b""):
+            checksum.update(block)
+        return checksum.hexdigest()
 
 
 def canonical(path):
@@ -72,6 +76,28 @@ def verified_helpers(app, expected, team):
     return result
 
 
+def run_bounded(command, env):
+    # Own a fresh process group so a timeout cannot leave supervised helpers live.
+    with subprocess.Popen(command, env=env, stdout=subprocess.PIPE, stderr=subprocess.PIPE,
+                          text=True, start_new_session=True) as process:
+        try:
+            stdout, _ = process.communicate(timeout=240)
+            return stdout, process.returncode
+        except subprocess.TimeoutExpired:
+            for sig in (signal.SIGTERM, signal.SIGKILL):
+                try:
+                    os.killpg(process.pid, sig)
+                except ProcessLookupError:
+                    pass
+                if sig == signal.SIGTERM:
+                    try:
+                        process.communicate(timeout=3)
+                    except subprocess.TimeoutExpired:
+                        pass
+            process.communicate()
+            raise
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--runtime", required=True)
@@ -101,13 +127,12 @@ def main():
             evidence.seek(0); json.dump(report, evidence, indent=2); evidence.truncate(); evidence.flush(); os.fsync(evidence.fileno())
         save()
         try:
-            proc = subprocess.run([str(executable), str(root), "--acknowledge-live-write"], env=env,
-                                  capture_output=True, text=True, timeout=240)
-            passed = evaluate(proc.stdout, proc.returncode)
+            stdout, returncode = run_bounded([str(executable), str(root), "--acknowledge-live-write"], env)
+            passed = evaluate(stdout, returncode)
             report.update(status="passed" if passed else "failed_or_unknown", native_silent_daily_loop=passed,
-                          exit_code=proc.returncode)
+                          exit_code=returncode)
             # Retain only closed-vocabulary receipts, never arbitrary subprocess output.
-            report["phases"] = [row for line in proc.stdout.splitlines() if (row := safe_row(line)) is not None]
+            report["phases"] = [row for line in stdout.splitlines() if (row := safe_row(line)) is not None]
         except subprocess.TimeoutExpired:
             report["status"] = "outcome_unknown_timeout"
         finally:

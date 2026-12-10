@@ -6,5 +6,6 @@ let package = Package(name: "DailyLoopProof", platforms: [.macOS(.v14)], depende
     .executableTarget(name: "DailyLoopProof", dependencies: [
         .product(name: "SoftmaxRuntime", package: "Runtime"),
         .product(name: "CogletSurface", package: "surface-swift"),
-        .product(name: "CogletTypes", package: "surface-swift")])
+        .product(name: "CogletTypes", package: "surface-swift")]),
+    .testTarget(name: "DailyLoopProofTests", dependencies: ["DailyLoopProof", .product(name: "CogletTypes", package: "surface-swift")])
 ])
