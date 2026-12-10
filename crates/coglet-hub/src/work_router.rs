@@ -995,8 +995,13 @@ impl Store {
             let tx = self
                 .db
                 .transaction_with_behavior(TransactionBehavior::Immediate)?;
-            let _receiver =
-                work_admission::report_receiver(&tx, request, receiver, calibrated_report)?;
+            let _receiver = work_admission::report_receiver(
+                &tx,
+                request,
+                receiver,
+                calibrated_report,
+                now.unix_s,
+            )?;
             let (item, link) = guard_item(&tx, role, request)?;
             if browser_local::pair(&tx, &link)?.is_some() {
                 return Err(Error::Denied);
@@ -1064,8 +1069,13 @@ impl Store {
             let tx = self
                 .db
                 .transaction_with_behavior(TransactionBehavior::Immediate)?;
-            let _receiver =
-                work_admission::report_receiver(&tx, request, receiver, calibrated_report)?;
+            let _receiver = work_admission::report_receiver(
+                &tx,
+                request,
+                receiver,
+                calibrated_report,
+                now.unix_s,
+            )?;
             if report && report_payload(&guard_item(&tx, role, request)?.0)? != payload {
                 return Err(Error::Denied);
             }
@@ -1081,8 +1091,13 @@ impl Store {
             let tx = self
                 .db
                 .transaction_with_behavior(TransactionBehavior::Immediate)?;
-            let _receiver =
-                work_admission::report_receiver(&tx, request, receiver, calibrated_report)?;
+            let _receiver = work_admission::report_receiver(
+                &tx,
+                request,
+                receiver,
+                calibrated_report,
+                now.unix_s,
+            )?;
             let (item, link2) = guard_item(&tx, role, request)?;
             check_link_witness(&tx, &link2, None, now.unix_s)?;
             if report {
@@ -1202,8 +1217,9 @@ impl Store {
             .transaction_with_behavior(TransactionBehavior::Immediate)?;
         let custody = work_admission::retained(&tx, request)?;
         let calibrated_report = role == WorkRole::Executor && plan.kind == MsgKind::Report;
-        let runtime = work_admission::report_receiver(&tx, request, service, calibrated_report)?;
         let now = clock();
+        let runtime =
+            work_admission::report_receiver(&tx, request, service, calibrated_report, now.unix_s)?;
         let kind = plan.kind;
         let clock_offset = if kind == MsgKind::Report {
             Some(0)
