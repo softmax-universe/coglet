@@ -1,8 +1,5 @@
-//! Opt-in subprocess acceptance: signed installed Rust Work guest, actual WAMR,
-//! sole Hub Store, encrypted Work ingress, native original clock and reports.
-//! Build the guest from coglets/fast-loop-work (its local max-memory config is
-//! required), then set COGLET_WORK_JOIN_WASM, COGLET_BOOTSTRAP_BIN (cogletd with
-//! native-engine), and COGLET_WORK_HOST_BIN (work-installed-host). No live host.
+//! Signed installed native Work; requires COGLET_WORK_JOIN_WASM,
+//! COGLET_BOOTSTRAP_BIN (native-engine), COGLET_WORK_HOST_BIN. No live host.
 #![cfg(all(target_os = "linux", feature = "installed-work-host"))]
 use coglet_mock::hub::MockHub;
 use coglet_proto::{
@@ -214,6 +211,8 @@ async fn signed_installed_work_host_memory_ask_timer_peers_and_restart_refuses_a
         let address = provider.local_addr().unwrap();
         let calls = Arc::new(std::sync::atomic::AtomicUsize::new(0));
         let observed = calls.clone();
+        let provider_requests = Arc::new(std::sync::Mutex::new(Vec::<Value>::new()));
+        let captured = provider_requests.clone();
         let server = tokio::spawn(async move {
             loop {
                 let (mut socket, _) = provider.accept().await.unwrap();
@@ -229,6 +228,7 @@ async fn signed_installed_work_host_memory_ask_timer_peers_and_restart_refuses_a
                         if bytes.len() >= end + 4 + length {
                             let request: Value = serde_json::from_slice(&bytes[end+4..]).unwrap();
                             assert_eq!(request["model"], "fixture");
+                            captured.lock().unwrap().push(request);
                             break;
                         }
                     }
@@ -250,8 +250,7 @@ async fn signed_installed_work_host_memory_ask_timer_peers_and_restart_refuses_a
             "secret_name":"COGLET_INSTALLED_TEST_SECRET","max_output_tokens":16,"max_prompt_bytes":4096,
             "input_micro_per_token":1,"output_micro_per_token":1,"timeout_ms":1000,"budget":10000});
         rig.write_config();
-        // Diagnose operator pins before launching; release this readback owner
-        // so only the actual child owns the Store during runtime recovery.
+        // Release readback owner before actual child recovery.
         {
             use coglet_runtime::router_service::Composition;
             let owner = coglet_hub::installed_work::Host::default();
@@ -259,10 +258,7 @@ async fn signed_installed_work_host_memory_ask_timer_peers_and_restart_refuses_a
             drop(providers);
             drop(owner);
         }
-        // Fixture-owned transport mapping from the actual stopped installed
-        // receiver WAL. This outer deadline is not Work execution evidence;
-        // the payload remains the original emission and still needs the real
-        // authenticated Work-clock exchange after ingress.
+        // Transport mapping only; ingress still needs authenticated Work-clock evidence.
         let receiver_anchor = {
             let wal = coglet_runtime::DurableStore::open_completed(&rig.wal()).unwrap();
             wal.state().unwrap()["clock_anchor"].clone()
@@ -275,7 +271,6 @@ async fn signed_installed_work_host_memory_ask_timer_peers_and_restart_refuses_a
         let mut original = peer::Original::new(&rig.root, &link);
         let remote = Arc::new(peer::Peer { original:original.runtime.clone(), link:link.clone(), remote:router_key.public(),
             reports:Default::default(), samples:Default::default(), actions:original.actions.clone() });
-        let connection = peer::Connection::open(&peer_key, router_key.public(), listen, remote.clone()).await;
         // Auxiliary-first enrollment/closure must neither consume the executor
         // nor terminate the installed original's host lifetime.
         let mut aux_link = link.clone();
@@ -287,6 +282,7 @@ async fn signed_installed_work_host_memory_ask_timer_peers_and_restart_refuses_a
         tokio::time::sleep(Duration::from_millis(100)).await;
         child.alive();
         let mut routes = Vec::new();
+        let connection = peer::Connection::open(&peer_key, router_key.public(), listen, remote.clone()).await;
         for index in 0..3 {
             let action = original.emit(index);
             let mut routed = peer::route(&link, &action);
@@ -317,6 +313,18 @@ async fn signed_installed_work_host_memory_ask_timer_peers_and_restart_refuses_a
         assert_eq!((&samples[0].1,&samples[0].2), (&samples[1].1,&samples[1].2), "same original anchor and instance; no renewal");
         assert_eq!(calls.load(std::sync::atomic::Ordering::Acquire),1);
         {
+            let requests = provider_requests.lock().unwrap();
+            assert_eq!(requests.len(), 1, "capture the actual HTTP provider request");
+            let messages = requests[0]["messages"].as_array().unwrap();
+            assert_eq!(messages.len(), 1);
+            assert_eq!(messages[0]["role"], "user");
+            let prompt = messages[0]["content"].as_str().unwrap();
+            assert!(prompt.contains(original.actions[2]["args"]["text"].as_str().unwrap()),
+                "provider prompt must retain the original ask: {prompt}");
+            // Recall above proves memory grounding separately. Ask forwards its
+            // original text; it does not promise retrieval-augmented prompts.
+        }
+        {
             let db = rusqlite::Connection::open_with_flags(rig.root.join("kernel.db"),rusqlite::OpenFlags::SQLITE_OPEN_READ_ONLY).unwrap();
             let ledger: (String,i64,i64,i64) = db.query_row("SELECT requests.state,accounts.reserved,accounts.spent,(SELECT COUNT(*) FROM work_ask_binding) FROM requests JOIN accounts USING(coglet)",[],|r|Ok((r.get(0)?,r.get(1)?,r.get(2)?,r.get(3)?))).unwrap();
             assert_eq!(ledger,("terminal".into(),0,3,1));
@@ -324,9 +332,14 @@ async fn signed_installed_work_host_memory_ask_timer_peers_and_restart_refuses_a
         let before_db = db_snapshot(&rig.root.join("kernel.db"));
         assert_eq!(before_db.len(), 3);
         assert!(before_db.iter().all(|row| row.2==1 && row.3=="accepted" && row.4==1));
-        rig.stop(&mut child).await;
-        drop(s);
+        // The native guest arms its timer at the original's 25-second Work
+        // deadline. Keep the original connected through that deadline plus
+        // scheduler slack; do not inject a clock or a synthetic timer wake.
+        tokio::time::sleep(Duration::from_secs(27)).await;
+        child.alive();
         connection.close().await;
+        child.stopped_after_original_close().await;
+        drop(s);
         let records = assignment_records(&rig.wal(), &wasm);
         assert_eq!(records.len(), 3, "one native assignment per original request");
         let wal = coglet_runtime::DurableStore::open_completed(&rig.wal()).unwrap();
@@ -340,6 +353,22 @@ async fn signed_installed_work_host_memory_ask_timer_peers_and_restart_refuses_a
         }
         assert_eq!(records[2]["timers"].as_array().unwrap().len(), 1);
         assert_eq!(records[2]["timers"][0]["id"], original.actions[2]["id"]);
+        let timer = &records[2]["timers"][0];
+        let fired: Vec<_> = wal.records().iter().flat_map(|record|
+            record["events"].as_array().into_iter().flatten().map(move |event| (record, event)))
+            .filter(|(_, event)| event["kind"] == "runtime.timer" && event["payload"]["id"] == timer["id"])
+            .collect();
+        assert_eq!(fired.len(), 1, "the installed native deadline timer must actually fire exactly once");
+        let (timer_record, event) = fired[0];
+        assert_eq!(timer_record["status"], "committed");
+        assert_eq!(timer_record["code_hash"], hash(&wasm));
+        assert_eq!(timer_record["engine"]["policy"], coglet_engine_wamr::COMPUTE_MODE);
+        assert!(timer_record["usage"]["compute"].as_u64().unwrap() > 0);
+        assert_eq!(event["source"], rig.coglet);
+        assert_eq!(event["correlation_id"], timer["id"]);
+        assert_eq!(event["payload"], json!({"id":timer["id"],"at":timer["at"]}));
+        assert!(event["logical_time"].as_u64().unwrap() >= timer["at"].as_u64().unwrap(),
+            "timer cannot fire before its committed deadline");
         assert!(wal.records().iter().any(|r|
             r["events"].as_array().is_some_and(|es| es.iter().any(|e| e["kind"] == "runtime.inbox"))
             && r["actions"].as_array().is_some_and(|actions| actions.iter().any(|a|
@@ -369,8 +398,7 @@ async fn signed_installed_work_host_memory_ask_timer_peers_and_restart_refuses_a
         assert_eq!(assignment_records(&rig.wal(), &wasm), records, "restart cannot replay attempted IDs");
         assert_eq!(calls.load(std::sync::atomic::Ordering::Acquire),1,"restart must not resend provider request");
         server.abort();
-        // After child shutdown, reopening the preserved Store cannot turn either
-        // attempted tombstone into a new original/admission candidate.
+        // Restart cannot rearm attempted IDs.
         let mut store = coglet_hub::Store::open(rig.root.join("kernel.db")).unwrap();
         let witness = store.work_router_pinned_witness(coglet_hub::work_router::WorkRole::Executor, &rig.coglet).unwrap();
         for routed in &routes {
