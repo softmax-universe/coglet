@@ -98,6 +98,22 @@ impl RuntimeClockSource {
     pub fn observe(&self) -> Result<RuntimeClockObservation> {
         self.with_observation(|_, sample| Ok(sample.clone()))
     }
+    /// Bounded asynchronous sampling outside writer ownership. Only coordinator
+    /// contention may retry; the original clock identity and deadlines remain unchanged.
+    pub async fn observe_when_ready(&self) -> Result<RuntimeClockObservation> {
+        tokio::time::timeout(std::time::Duration::from_secs(1), async {
+            loop {
+                match self.observe() {
+                    Err(error) if error == "runtime clock source busy" => {
+                        tokio::time::sleep(std::time::Duration::from_millis(5)).await
+                    }
+                    result => return result,
+                }
+            }
+        })
+        .await
+        .map_err(|_| "runtime clock source busy".to_owned())?
+    }
     /// Require the exact committed intent.request, original correlation/tuple
     /// and origin-domain deadline. No journal backfill or new-instance adoption.
     pub fn observe_work_request(

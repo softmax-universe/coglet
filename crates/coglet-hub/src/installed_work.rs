@@ -78,14 +78,13 @@ impl Executor {
     pub(crate) fn accepts_peer(&self, peer: iroh::EndpointId) -> bool {
         self.peer.is_none_or(|original| original == peer)
     }
-    fn session(&self) -> crate::Result<SurfaceSession> {
+    fn session(&self, now: u64) -> crate::Result<SurfaceSession> {
         let mut s = SurfaceSession::with_service(
             SurfaceBinding::new(self.source.clone(), vec![self.witness.target.clone()])
                 .map_err(refused)?,
             self.runtime.clone(),
         )
         .map_err(refused)?;
-        let now = self.clock.observe().map_err(refused)?.logical_us();
         let epoch = s.grant_epoch().checked_add(1).ok_or(Error::Full)?;
         send(
             &mut s,
@@ -178,7 +177,13 @@ impl Executor {
                     eprintln!("installed Work calibration refused");
                     refused(error)
                 })?;
-            let mut session = self.session().map_err(|error| {
+            let now = self
+                .clock
+                .observe_when_ready()
+                .await
+                .map_err(refused)?
+                .logical_us();
+            let mut session = self.session(now).map_err(|error| {
                 eprintln!("installed Work source session refused");
                 error
             })?;
@@ -188,7 +193,7 @@ impl Executor {
                 .map_err(|_| Error::Unavailable)?
                 .next_work_source_sequence(&self.source)
                 .map_err(refused)?;
-            let event = json!({"source":self.source,"kind":"intent.assign","seq":seq,"logical_time":self.clock.observe().map_err(refused)?.logical_us(),"correlation_id":evidence.correlation(),"payload":evidence.request_body()});
+            let event = json!({"source":self.source,"kind":"intent.assign","seq":seq,"logical_time":self.clock.observe_when_ready().await.map_err(refused)?.logical_us(),"correlation_id":evidence.correlation(),"payload":evidence.request_body()});
             tokio::time::timeout(Duration::from_secs(1), async {
                 loop {
                     let admitted = store
@@ -215,7 +220,12 @@ impl Executor {
             // Once admitted, every failure is possibly entered. Never select it again.
             skipped.insert(id.clone());
             let runtime = self.runtime.clone();
-            let now = self.clock.observe().map_err(refused)?.logical_us();
+            let now = self
+                .clock
+                .observe_when_ready()
+                .await
+                .map_err(refused)?
+                .logical_us();
             session = tokio::task::spawn_blocking(move || {
                 session.pump_dispatch(now).map_err(|error| {
                     eprintln!("installed Work native dispatch refused");
@@ -268,7 +278,7 @@ impl Executor {
                     tokio::select! {
                         result = &mut worker => break result.map_err(|_| Error::Unavailable)?,
                         _ = tokio::time::sleep(Duration::from_millis(200)) => {
-                            let now = self.clock.observe().map_err(refused)?.logical_us();
+                            let now = self.clock.observe_when_ready().await.map_err(refused)?.logical_us();
                             if send(&mut session,now,json!({"type":"health","body":{"state":"ready","clock":now,"pending":0,"correlation_id":"d".repeat(32)}})).is_err() {
                                 cancelled.store(true,Ordering::Release);
                             }
@@ -276,7 +286,12 @@ impl Executor {
                     }
                 };
                 outcome?;
-                let now = self.clock.observe().map_err(refused)?.logical_us();
+                let now = self
+                    .clock
+                    .observe_when_ready()
+                    .await
+                    .map_err(refused)?
+                    .logical_us();
                 session = tokio::task::spawn_blocking(move || {
                     session.pump_dispatch(now).map_err(|error| {
                         eprintln!("installed Work native dispatch refused");
@@ -287,14 +302,21 @@ impl Executor {
                 .await
                 .map_err(|_| Error::Unavailable)??;
             }
-            store
-                .lock()
-                .map_err(|_| Error::Unavailable)?
-                .work_executor_complete_calibrated(&self.witness, &runtime, &id)
-                .map_err(|error| {
-                    eprintln!("installed Work completion refused");
-                    error
-                })?;
+            tokio::time::timeout(Duration::from_secs(1), async {
+                loop {
+                    if store
+                        .lock()
+                        .map_err(|_| Error::Unavailable)?
+                        .work_executor_try_complete_calibrated(&self.witness, &runtime, &id)?
+                        .is_some()
+                    {
+                        return Ok::<_, Error>(());
+                    }
+                    tokio::time::sleep(Duration::from_millis(5)).await;
+                }
+            })
+            .await
+            .map_err(|_| Error::Unavailable)??;
             let source = self.clock.clone();
             let driver = LiveDriver::new(
                 Arc::new(move || WorkClock {

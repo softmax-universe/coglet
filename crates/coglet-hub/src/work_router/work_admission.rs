@@ -220,10 +220,25 @@ impl Store {
         service: &Arc<Mutex<RuntimeService>>,
         request: &str,
     ) -> Result<String> {
+        self.work_executor_try_complete_calibrated(consumer, service, request)?
+            .ok_or(Error::Unavailable)
+    }
+    /// None is exclusively a pre-transaction coordinator contention result.
+    /// Every result after entering the transaction remains non-retryable.
+    pub fn work_executor_try_complete_calibrated(
+        &mut self,
+        consumer: &Witness,
+        service: &Arc<Mutex<RuntimeService>>,
+        request: &str,
+    ) -> Result<Option<String>> {
+        let runtime = match service.try_lock() {
+            Ok(runtime) => runtime,
+            Err(std::sync::TryLockError::WouldBlock) => return Ok(None),
+            Err(std::sync::TryLockError::Poisoned(_)) => return Err(Error::Unavailable),
+        };
         let tx = self
             .db
             .transaction_with_behavior(TransactionBehavior::Immediate)?;
-        let runtime = service.try_lock().map_err(|_| Error::Unavailable)?;
         let pin = retained(&tx, request)?.ok_or(Error::Denied)?;
         check_custody(&runtime, request, &pin)?;
         let deadline = pin["execution"]["local_deadline"]
@@ -259,7 +274,7 @@ impl Store {
         runtime
             .check_calibrated_work(request)
             .map_err(|_| Error::DeadlineExceeded)?;
-        Ok(state)
+        Ok(Some(state))
     }
     pub(crate) fn with_runtime_work_authority(
         &mut self,

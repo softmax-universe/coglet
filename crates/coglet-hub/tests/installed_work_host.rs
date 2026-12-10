@@ -329,12 +329,23 @@ async fn signed_installed_work_host_memory_ask_timer_peers_and_restart_refuses_a
         connection.close().await;
         let records = assignment_records(&rig.wal(), &wasm);
         assert_eq!(records.len(), 3, "one native assignment per original request");
-        for record in &records {
-            let action = &record["actions"][0];
-            assert_eq!(action["capability"], "intent.complete");
+        let wal = coglet_runtime::DurableStore::open_completed(&rig.wal()).unwrap();
+        let completions: Vec<_> = wal.records().iter()
+            .flat_map(|record| record["actions"].as_array().into_iter().flatten())
+            .filter(|action| action["capability"] == "intent.complete").collect();
+        assert_eq!(completions.len(), 3, "ask completes on its provider continuation, not assignment");
+        for action in completions {
             let id = action["args"]["request"].as_str().unwrap();
             assert_eq!(action["args"], remote.reports.lock().unwrap()[id]);
         }
+        assert_eq!(records[2]["timers"].as_array().unwrap().len(), 1);
+        assert_eq!(records[2]["timers"][0]["id"], original.actions[2]["id"]);
+        assert!(wal.records().iter().any(|r|
+            r["events"].as_array().is_some_and(|es| es.iter().any(|e| e["kind"] == "runtime.inbox"))
+            && r["actions"].as_array().is_some_and(|actions| actions.iter().any(|a|
+                a["capability"] == "intent.complete" && a["args"]["request"] == original.actions[2]["id"]))),
+            "ask completion must come from the installed inbox continuation");
+        drop(wal);
         let memory = hex::decode(records[1]["output_files"]["/data/memory-state.json"].as_str().unwrap()).unwrap();
         assert!(String::from_utf8(memory).unwrap().contains(MARKER));
         let mut child = Daemon::spawn(&host_bin, &rig.config_path, &rig.root.join("restart.log"));

@@ -187,6 +187,12 @@ impl AtomicRouteFence for LiveFence {
                 self.receiver.as_ref().map(|r| (r, &self.peer)),
             )?
         })();
+        // An unavailable pre-poll fence has performed no transport operation.
+        // Keep the same child, plan and attempt; re-enter the writer on its next
+        // bounded wake rather than turning coordinator contention into revocation.
+        if matches!(result, Err(Error::Unavailable)) {
+            return Ok(std::task::Poll::Pending);
+        }
         result.map_err(|e| {
             self.refuse(if matches!(e, Error::DeadlineExceeded) {
                 REASON_DEADLINE

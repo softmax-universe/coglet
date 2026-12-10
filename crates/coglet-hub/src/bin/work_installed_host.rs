@@ -8,7 +8,6 @@ fn main() {
                 coglet_hub::installed_work::Host::default(),
             )),
         )
-        .map_err(|error| eprintln!("fixture-only composition diagnostic: {error}"))
         .is_ok()
         {
             return;
