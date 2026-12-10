@@ -77,7 +77,6 @@ version = "0.1.0"
 dependencies = [
  "coglet-guest-rust",
  "coglet-types",
- "serde_json",
 ]
 
 [[package]]
