@@ -253,6 +253,7 @@ async fn transcript_export_admitted_surface_kernel_disabled_privacy_and_revocati
     );
     // Stall both real wire phases; local admission never awaits the peer.
     for (phase, seq) in [(1, 4), (2, 6)] {
+        *control.release.lock().unwrap() = Arc::new(tokio::sync::Semaphore::new(0));
         control
             .phase
             .store(phase, std::sync::atomic::Ordering::SeqCst);
@@ -282,7 +283,7 @@ async fn transcript_export_admitted_surface_kernel_disabled_privacy_and_revocati
             .unwrap();
         assert!(start.elapsed() < Duration::from_millis(1250));
         drop(finished);
-        control.release.add_permits(1);
+        control.release.lock().unwrap().add_permits(1);
         tokio::time::sleep(Duration::from_millis(50)).await;
         assert_eq!(
             control
@@ -293,6 +294,7 @@ async fn transcript_export_admitted_surface_kernel_disabled_privacy_and_revocati
     }
     let stored = kernel.events(&target).await.unwrap();
     // Pause cursor acquisition, replace the Surface grant epoch, then release.
+    *control.release.lock().unwrap() = Arc::new(tokio::sync::Semaphore::new(0));
     control.phase.store(1, std::sync::atomic::Ordering::SeqCst);
     event["seq"] = json!(8);
     shared
@@ -311,7 +313,7 @@ async fn transcript_export_admitted_surface_kernel_disabled_privacy_and_revocati
         .unwrap()
         .record_surface_epoch(source, 2)
         .unwrap();
-    control.release.add_permits(1);
+    control.release.lock().unwrap().add_permits(1);
     // Wait for the actual one-shot owner, not an assumed sleep-based completion.
     let _finished = tokio::time::timeout(Duration::from_secs(2), export.flight.acquire())
         .await

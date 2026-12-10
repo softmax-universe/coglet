@@ -14,7 +14,7 @@ pub(super) struct Stall {
     pub kernel: Kernel,
     pub phase: AtomicUsize,
     pub entered: tokio::sync::Notify,
-    pub release: tokio::sync::Semaphore,
+    pub release: std::sync::Mutex<Arc<tokio::sync::Semaphore>>,
     pub submissions: AtomicUsize,
 }
 impl Stall {
@@ -23,7 +23,7 @@ impl Stall {
             kernel,
             phase: AtomicUsize::new(0),
             entered: tokio::sync::Notify::new(),
-            release: tokio::sync::Semaphore::new(0),
+            release: std::sync::Mutex::new(Arc::new(tokio::sync::Semaphore::new(0))),
             submissions: AtomicUsize::new(0),
         })
     }
@@ -35,6 +35,7 @@ impl OperationHandler for Stall {
         request: Value,
     ) -> Pin<Box<dyn Future<Output = Value> + Send + 'a>> {
         Box::pin(async move {
+            let release = self.release.lock().unwrap().clone();
             let phase = if request["method"] == "hub.events" {
                 if request["params"]["events"].as_array().unwrap().is_empty() {
                     1
@@ -53,12 +54,12 @@ impl OperationHandler for Stall {
             // Submission stall holds the ACK, not a cancellable fiction of storage.
             if stalled && phase == 1 {
                 self.entered.notify_one();
-                self.release.acquire().await.unwrap().forget();
+                release.acquire().await.unwrap().forget();
             }
             let reply = self.kernel.handle(context, request).await;
             if stalled && phase == 2 {
                 self.entered.notify_one();
-                self.release.acquire().await.unwrap().forget();
+                release.acquire().await.unwrap().forget();
             }
             reply
         })
