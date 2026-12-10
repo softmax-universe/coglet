@@ -116,9 +116,11 @@ pub(super) async fn observe_stored_event(
         .unwrap(),
     );
     let serving = tokio::spawn(device_session.clone().serve(handler.clone()));
+    // Inbox sender preserves the original event source; actor authorizes the relay.
+    let sender = stored["source"].as_str().unwrap();
     let request = json!({"method":"hub.inbox","target":target,"timeout_ms":10000,
         "correlation_id":"44".repeat(16),"params":{"actor":actor,"message":{
-            "id":"55".repeat(16),"sender":actor,"event":stored}}});
+            "id":"55".repeat(16),"sender":sender,"event":stored}}});
     let reply = hub_session.request(request.clone()).await.unwrap();
     assert_eq!(
         reply["result"]["state"], "applied",
@@ -146,7 +148,7 @@ pub(super) async fn observe_stored_event(
         let observed = guest.observed.unwrap();
         assert_eq!(observed["event"], *stored);
         assert_eq!(observed["index"], 0);
-        assert_eq!(observed["sender"], actor);
+        assert_eq!(observed["sender"], sender);
         assert_eq!(observed["id"], "55".repeat(16));
         assert_eq!(service.queued(), 0);
     }
@@ -163,7 +165,7 @@ struct InboxObservingMockGuest {
 impl Engine for InboxObservingMockGuest {
     fn execute(&mut self, inputs: &Value, host: &mut StepHost) -> Result<EngineReport> {
         assert_eq!(inputs["events"].as_array().unwrap().len(), 1);
-        assert_eq!(inputs["events"][0]["kind"], "coglet.inbox");
+        assert_eq!(inputs["events"][0]["kind"], "runtime.inbox");
         let bytes = hex::decode(host.files.files().get("/data/inbox.jsonl").unwrap()).unwrap();
         let text = std::str::from_utf8(&bytes).unwrap();
         let lines: Vec<Value> = text
