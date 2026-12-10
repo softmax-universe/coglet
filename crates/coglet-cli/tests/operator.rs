@@ -142,6 +142,7 @@ async fn exercise_recipe(
     compiled: bool,
 ) {
     let root = tempfile::tempdir().unwrap();
+    std::fs::set_permissions(root.path(), std::fs::Permissions::from_mode(0o700)).unwrap();
     let router_root = root.path().join("router");
     std::fs::create_dir(&router_root).unwrap();
     std::fs::set_permissions(&router_root, std::fs::Permissions::from_mode(0o700)).unwrap();
@@ -222,23 +223,32 @@ async fn exercise_recipe(
         })
         .await
         .unwrap();
+    // Exercise the production initial-only receiver entry point, not a test DB
+    // writer. The signed proof is the same one retained by the real router.
+    let receiver_plan = root.path().join("receiver-plan.json");
+    std::fs::write(
+        &receiver_plan,
+        serde_json::to_vec(&json!({
+            "hub":router.id().to_string(),"device":device.to_string(),"actor":actor,
+            "grant_generation":1,"expires":NOW + 10000,
+            "targets":[{"coglet":target,"methods":methods,"delegation":proof}]
+        }))
+        .unwrap(),
+    )
+    .unwrap();
+    std::fs::set_permissions(&receiver_plan, std::fs::Permissions::from_mode(0o600)).unwrap();
+    result(
+        cli(vec![
+            "provision-receiver".into(),
+            "--plan".into(),
+            receiver_plan.display().to_string(),
+            "--output".into(),
+            root.path().join("device.db").display().to_string(),
+        ])
+        .await,
+    );
     let authority = Authority::open(root.path().join("device.db")).unwrap();
-    authority.open_window(Duration::from_secs(60)).unwrap();
-    let secret = authority
-        .issue_invite(router.id(), Duration::from_secs(60), grants.clone())
-        .unwrap();
-    authority.enroll(router.id(), Some(&secret)).unwrap();
     for grant in &grants {
-        authority
-            .provision_scope(
-                router.id(),
-                &Scope {
-                    actor: actor.clone(),
-                    ticket: None,
-                },
-                grant,
-            )
-            .unwrap();
         if attach && ["manage.read", "manage.tail_log"].contains(&grant.method.as_str()) {
             authority
                 .provision_scope(
@@ -252,9 +262,7 @@ async fn exercise_recipe(
                 .unwrap();
         }
     }
-    authority
-        .accept_delegation(router.id(), device, &target, &proof, || Some(NOW))
-        .unwrap();
+
     // Explicit real builder validator prerequisite, not a shell success stub.
     let validator = std::env::var_os("COGLET_TEST_VALIDATOR")
         .map(std::path::PathBuf::from)
