@@ -207,7 +207,7 @@ fn compiled_profile_cannot_select_the_bounded_r3_wat_policy() {
     s.absent();
 }
 #[test]
-fn compiled_inputs_missing_changed_extra_or_aliased_fail_before_signing() {
+fn compiled_inputs_missing_changed_extra_aliased_or_bad_index_fail_before_signing() {
     let s = Signing::new();
     for name in ["recipe", "policy", "transform", "original", "rewritten"] {
         for missing in [false, true] {
@@ -234,6 +234,9 @@ fn compiled_inputs_missing_changed_extra_or_aliased_fail_before_signing() {
         std::os::unix::fs::symlink("inputs.json", f.root.path().join("evidence/alias")).unwrap();
         assert!(f.compile().is_err());
     }
+    // Isolate the index-pin refusal from the filesystem faults above.
+    let f = Prepared::new(wasm(), &s);
+    f.compile().unwrap();
     let mut value = serde_json::to_value(&f.profile).unwrap();
     value["compiled"]["inputs"]["index_sha256"] = json!("00".repeat(32));
     let p = serde_json::from_value(value).unwrap();
