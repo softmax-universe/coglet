@@ -1,8 +1,5 @@
-//! Opt-in subprocess acceptance: signed installed Rust Work guest, actual WAMR,
-//! sole Hub Store, encrypted Work ingress, native original clock and reports.
-//! Build the guest from coglets/fast-loop-work (its local max-memory config is
-//! required), then set COGLET_WORK_JOIN_WASM, COGLET_BOOTSTRAP_BIN (cogletd with
-//! native-engine), and COGLET_WORK_HOST_BIN (work-installed-host). No live host.
+//! Signed installed native Work; requires COGLET_WORK_JOIN_WASM,
+//! COGLET_BOOTSTRAP_BIN (native-engine), COGLET_WORK_HOST_BIN. No live host.
 #![cfg(all(target_os = "linux", feature = "installed-work-host"))]
 use coglet_mock::hub::MockHub;
 use coglet_proto::{
@@ -100,7 +97,7 @@ fn db_snapshot(path: &Path) -> Vec<(String, String, i64, String, i64)> {
     let db =
         rusqlite::Connection::open_with_flags(path, rusqlite::OpenFlags::SQLITE_OPEN_READ_ONLY)
             .unwrap();
-    let mut q = db.prepare("SELECT i.request,i.state,i.attempted,m.state,m.attempts FROM work_router_items i JOIN work_router_msgs m ON m.role=i.role AND m.request=i.request AND m.kind='report' WHERE i.role='executor' ORDER BY i.request").unwrap();
+    let mut q = db.prepare("SELECT i.request,i.state,i.attempted,COALESCE(m.state,''),COALESCE(m.attempts,0) FROM work_router_items i LEFT JOIN work_router_msgs m ON m.role=i.role AND m.request=i.request AND m.kind='report' WHERE i.role='executor' ORDER BY i.request").unwrap();
     q.query_map([], |r| {
         Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?, r.get(4)?))
     })
@@ -130,6 +127,14 @@ fn assignment_records(path: &Path, wasm: &[u8]) -> Vec<Value> {
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
 #[ignore = "requires COGLET_WORK_JOIN_WASM, COGLET_BOOTSTRAP_BIN and COGLET_WORK_HOST_BIN; real native subprocess acceptance"]
 async fn signed_installed_work_host_memory_ask_timer_peers_and_restart_refuses_attempted_ids() {
+    installed_work(false).await;
+}
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+#[ignore = "requires actual native binaries and compiled Work guest"]
+async fn signed_installed_work_host_stalled_provider_due_timer_cleanup() {
+    installed_work(true).await;
+}
+async fn installed_work(stalled: bool) {
     tokio::time::timeout(Duration::from_secs(150), async {
         let bootstrap_bin = binary("COGLET_BOOTSTRAP_BIN");
         let host_bin = binary("COGLET_WORK_HOST_BIN");
@@ -214,6 +219,8 @@ async fn signed_installed_work_host_memory_ask_timer_peers_and_restart_refuses_a
         let address = provider.local_addr().unwrap();
         let calls = Arc::new(std::sync::atomic::AtomicUsize::new(0));
         let observed = calls.clone();
+        let provider_requests = Arc::new(std::sync::Mutex::new(Vec::<Value>::new()));
+        let captured = provider_requests.clone();
         let server = tokio::spawn(async move {
             loop {
                 let (mut socket, _) = provider.accept().await.unwrap();
@@ -229,11 +236,18 @@ async fn signed_installed_work_host_memory_ask_timer_peers_and_restart_refuses_a
                         if bytes.len() >= end + 4 + length {
                             let request: Value = serde_json::from_slice(&bytes[end+4..]).unwrap();
                             assert_eq!(request["model"], "fixture");
+                            captured.lock().unwrap().push(request);
                             break;
                         }
                     }
                 }
                 observed.fetch_add(1, std::sync::atomic::Ordering::AcqRel);
+                if stalled {
+                    // Real HTTP request remains unanswered beyond the original
+                    // native deadline. Do not inject a reply or synthetic wake.
+                    tokio::time::sleep(Duration::from_secs(30)).await;
+                    continue;
+                }
                 let body = json!({"choices":[{"message":{"content":MARKER}}],"usage":{"prompt_tokens":1,"completion_tokens":2}}).to_string();
                 socket.write_all(format!("HTTP/1.1 200 OK\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}",body.len()).as_bytes()).await.unwrap();
             }
@@ -248,10 +262,9 @@ async fn signed_installed_work_host_memory_ask_timer_peers_and_restart_refuses_a
             "sender":format!("hub:{}",rig.hub_key.public()),"provider":"injected-loopback",
             "endpoint":format!("http://{address}/v1/chat/completions"),"model":"fixture",
             "secret_name":"COGLET_INSTALLED_TEST_SECRET","max_output_tokens":16,"max_prompt_bytes":4096,
-            "input_micro_per_token":1,"output_micro_per_token":1,"timeout_ms":1000,"budget":10000});
+            "input_micro_per_token":1,"output_micro_per_token":1,"timeout_ms":if stalled { 30000 } else { 1000 },"budget":10000});
         rig.write_config();
-        // Diagnose operator pins before launching; release this readback owner
-        // so only the actual child owns the Store during runtime recovery.
+        // Release readback owner before actual child recovery.
         {
             use coglet_runtime::router_service::Composition;
             let owner = coglet_hub::installed_work::Host::default();
@@ -259,10 +272,7 @@ async fn signed_installed_work_host_memory_ask_timer_peers_and_restart_refuses_a
             drop(providers);
             drop(owner);
         }
-        // Fixture-owned transport mapping from the actual stopped installed
-        // receiver WAL. This outer deadline is not Work execution evidence;
-        // the payload remains the original emission and still needs the real
-        // authenticated Work-clock exchange after ingress.
+        // Transport mapping only; ingress still needs authenticated Work-clock evidence.
         let receiver_anchor = {
             let wal = coglet_runtime::DurableStore::open_completed(&rig.wal()).unwrap();
             wal.state().unwrap()["clock_anchor"].clone()
@@ -272,10 +282,11 @@ async fn signed_installed_work_host_memory_ask_timer_peers_and_restart_refuses_a
         listening(&mut child, &rig.root.join("host.stdout")).await;
         let s = rig.connect(&mut child).await;
         assert_eq!(rig.status(&s).await["live_tree"], tree);
-        let mut original = peer::Original::new(&rig.root, &link);
+        // Both cases observe past this original ask deadline: a fast reply
+        // cancels its timer, while a stalled provider leaves it due.
+        let mut original = peer::Original::new(&rig.root, &link, 3_000_000);
         let remote = Arc::new(peer::Peer { original:original.runtime.clone(), link:link.clone(), remote:router_key.public(),
             reports:Default::default(), samples:Default::default(), actions:original.actions.clone() });
-        let connection = peer::Connection::open(&peer_key, router_key.public(), listen, remote.clone()).await;
         // Auxiliary-first enrollment/closure must neither consume the executor
         // nor terminate the installed original's host lifetime.
         let mut aux_link = link.clone();
@@ -287,6 +298,7 @@ async fn signed_installed_work_host_memory_ask_timer_peers_and_restart_refuses_a
         tokio::time::sleep(Duration::from_millis(100)).await;
         child.alive();
         let mut routes = Vec::new();
+        let connection = peer::Connection::open(&peer_key, router_key.public(), listen, remote.clone()).await;
         for index in 0..3 {
             let action = original.emit(index);
             let mut routed = peer::route(&link, &action);
@@ -305,6 +317,7 @@ async fn signed_installed_work_host_memory_ask_timer_peers_and_restart_refuses_a
             tokio::time::timeout(Duration::from_secs(12), async {
                 loop {
                     child.alive();
+                    if stalled && index == 2 && calls.load(std::sync::atomic::Ordering::Acquire) == 1 { break; }
                     if remote.reports.lock().unwrap().contains_key(id) && db_snapshot(&rig.root.join("kernel.db")).iter().any(|row| row.0==id && row.3=="accepted") { break; }
                     tokio::time::sleep(Duration::from_millis(10)).await;
                 }
@@ -317,34 +330,81 @@ async fn signed_installed_work_host_memory_ask_timer_peers_and_restart_refuses_a
         assert_eq!((&samples[0].1,&samples[0].2), (&samples[1].1,&samples[1].2), "same original anchor and instance; no renewal");
         assert_eq!(calls.load(std::sync::atomic::Ordering::Acquire),1);
         {
+            let requests = provider_requests.lock().unwrap();
+            assert_eq!(requests.len(), 1, "capture the actual HTTP provider request");
+            let messages = requests[0]["messages"].as_array().unwrap();
+            assert_eq!(messages.len(), 1);
+            assert_eq!(messages[0]["role"], "user");
+            let prompt = messages[0]["content"].as_str().unwrap();
+            assert!(prompt.contains(original.actions[2]["args"]["text"].as_str().unwrap()),
+                "provider prompt must retain the original ask: {prompt}");
+        }
+        {
             let db = rusqlite::Connection::open_with_flags(rig.root.join("kernel.db"),rusqlite::OpenFlags::SQLITE_OPEN_READ_ONLY).unwrap();
             let ledger: (String,i64,i64,i64) = db.query_row("SELECT requests.state,accounts.reserved,accounts.spent,(SELECT COUNT(*) FROM work_ask_binding) FROM requests JOIN accounts USING(coglet)",[],|r|Ok((r.get(0)?,r.get(1)?,r.get(2)?,r.get(3)?))).unwrap();
-            assert_eq!(ledger,("terminal".into(),0,3,1));
+            if !stalled { assert_eq!(ledger,("terminal".into(),0,3,1)); }
         }
         let before_db = db_snapshot(&rig.root.join("kernel.db"));
         assert_eq!(before_db.len(), 3);
-        assert!(before_db.iter().all(|row| row.2==1 && row.3=="accepted" && row.4==1));
-        rig.stop(&mut child).await;
-        drop(s);
+        if !stalled { assert!(before_db.iter().all(|row| row.2==1 && row.3=="accepted" && row.4==1)); }
+        else {
+            let pending = before_db.iter().find(|row| row.0 == original.actions[2]["id"].as_str().unwrap()).unwrap();
+            assert_eq!((&pending.1, pending.2, &pending.3, pending.4), (&"assigned".to_owned(), 1, &String::new(), 0));
+        }
+        // Successful replies cancel their timer. Only the unanswered actual
+        // provider case retains a pending ask through the native deadline.
+        tokio::time::sleep(Duration::from_secs(4)).await;
+        child.alive();
         connection.close().await;
+        child.stopped_after_original_close().await;
+        drop(s);
         let records = assignment_records(&rig.wal(), &wasm);
         assert_eq!(records.len(), 3, "one native assignment per original request");
         let wal = coglet_runtime::DurableStore::open_completed(&rig.wal()).unwrap();
         let completions: Vec<_> = wal.records().iter()
             .flat_map(|record| record["actions"].as_array().into_iter().flatten())
             .filter(|action| action["capability"] == "intent.complete").collect();
-        assert_eq!(completions.len(), 3, "ask completes on its provider continuation, not assignment");
+        assert_eq!(completions.len(), if stalled { 2 } else { 3 }, "expiry is not a completion");
         for action in completions {
             let id = action["args"]["request"].as_str().unwrap();
             assert_eq!(action["args"], remote.reports.lock().unwrap()[id]);
         }
         assert_eq!(records[2]["timers"].as_array().unwrap().len(), 1);
         assert_eq!(records[2]["timers"][0]["id"], original.actions[2]["id"]);
+        let timer = &records[2]["timers"][0];
+        let fired: Vec<_> = wal.records().iter().flat_map(|record|
+            record["events"].as_array().into_iter().flatten().map(move |event| (record, event)))
+            .filter(|(_, event)| event["kind"] == "runtime.timer" && event["payload"]["id"] == timer["id"])
+            .collect();
+        assert_eq!(fired.len(), if stalled { 1 } else { 0 }, "only the pending ask deadline timer fires");
+        if stalled {
+        let (timer_record, event) = fired[0];
+        assert_eq!(timer_record["status"], "committed");
+        assert_eq!(timer_record["code_hash"], hash(&wasm));
+        assert_eq!(timer_record["engine"]["policy"], coglet_engine_wamr::COMPUTE_MODE);
+        assert!(timer_record["usage"]["compute"].as_u64().unwrap() > 0);
+        assert_eq!(event["source"], rig.coglet);
+        assert_eq!(event["correlation_id"], timer["id"]);
+        assert_eq!(event["payload"], json!({"id":timer["id"],"at":timer["at"]}));
+        assert!(event["logical_time"].as_u64().unwrap() >= timer["at"].as_u64().unwrap(),
+            "timer cannot fire before its committed deadline");
+        assert_eq!(timer_record["actions"], json!([]));
+        assert_eq!(timer_record["llm_requests"], json!([]));
+        assert_eq!(timer_record["timers"], json!([]));
+        assert_eq!(timer_record["grants"], json!([]));
+        let cleared: Value = serde_json::from_slice(&hex::decode(timer_record["output_files"]["/data/fast-loop-work.json"].as_str().unwrap()).unwrap()).unwrap();
+        assert!(cleared["pending"].is_null(), "installed guest clears pending without a completion");
+        let retained = wal.state().unwrap();
+        assert!(retained["runtime"]["pending_llm"].as_object().unwrap().is_empty());
+        assert!(retained["runtime"]["pending_timers"].as_object().unwrap().is_empty());
+        assert!(retained["work_admissions"][timer["id"].as_str().unwrap()]["fenced"].as_bool().unwrap());
+        } else {
         assert!(wal.records().iter().any(|r|
             r["events"].as_array().is_some_and(|es| es.iter().any(|e| e["kind"] == "runtime.inbox"))
             && r["actions"].as_array().is_some_and(|actions| actions.iter().any(|a|
                 a["capability"] == "intent.complete" && a["args"]["request"] == original.actions[2]["id"]))),
             "ask completion must come from the installed inbox continuation");
+        }
         drop(wal);
         let memory = hex::decode(records[1]["output_files"]["/data/memory-state.json"].as_str().unwrap()).unwrap();
         assert!(String::from_utf8(memory).unwrap().contains(MARKER));
@@ -362,15 +422,13 @@ async fn signed_installed_work_host_memory_ask_timer_peers_and_restart_refuses_a
         child.alive();
         assert_eq!(db_snapshot(&rig.root.join("kernel.db")), before_db);
         assert_eq!(*remote.samples.lock().unwrap(), samples);
-        assert_eq!(remote.reports.lock().unwrap().len(), 3);
+        assert_eq!(remote.reports.lock().unwrap().len(), if stalled { 2 } else { 3 });
         rig.stop(&mut child).await;
         drop(s);
         connection.close().await;
         assert_eq!(assignment_records(&rig.wal(), &wasm), records, "restart cannot replay attempted IDs");
         assert_eq!(calls.load(std::sync::atomic::Ordering::Acquire),1,"restart must not resend provider request");
         server.abort();
-        // After child shutdown, reopening the preserved Store cannot turn either
-        // attempted tombstone into a new original/admission candidate.
         let mut store = coglet_hub::Store::open(rig.root.join("kernel.db")).unwrap();
         let witness = store.work_router_pinned_witness(coglet_hub::work_router::WorkRole::Executor, &rig.coglet).unwrap();
         for routed in &routes {

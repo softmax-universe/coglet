@@ -39,6 +39,86 @@ pub(super) async fn endpoint(key: SecretKey) -> iroh::Endpoint {
         .await
         .unwrap()
 }
+#[cfg(feature = "installed-work-host")]
+#[tokio::test]
+async fn inbound_only_work_dial_drains_when_endpoint_closes() {
+    let f = Fixture::new();
+    let endpoint = endpoint(f.local_key.clone()).await;
+    let service = Arc::new(Service {
+        local: f.local,
+        links: Arc::new(BTreeMap::new()),
+        router: PeeringRouter::new(
+            f.local,
+            Arc::new(Mutex::new(f.store)),
+            Arc::new(|| Some(100)),
+            Arc::new(|| true),
+            PeeringLimits::default(),
+        ),
+        operations: Arc::new(tokio::sync::Semaphore::new(32)),
+        driver: None,
+        executor: None,
+        work_clock: None,
+    });
+    let dial = service.dial_work(endpoint.clone(), f.peer);
+    tokio::pin!(dial);
+    assert!(
+        tokio::time::timeout(Duration::from_millis(20), &mut dial)
+            .await
+            .is_err(),
+        "empty outbound set must not end the inbound original lifetime"
+    );
+    endpoint.close().await;
+    tokio::time::timeout(Duration::from_secs(2), dial)
+        .await
+        .expect("shutdown must release the drained outbound lifetime sentinel");
+}
+#[cfg(feature = "installed-work-host")]
+#[tokio::test]
+async fn outbound_work_preclaim_refusal_closes_original_lifetime() {
+    let f = Fixture::new();
+    let local = endpoint(f.local_key.clone()).await;
+    let remote = endpoint(f.peer_key.clone()).await;
+    // Startup deliberately refuses a Store containing attempted Work. This
+    // pre-claim test needs only a pinned peer, not Fixture's attempted request.
+    let dir = tempfile::tempdir().unwrap();
+    let mut store = Store::open(dir.path().join("preclaim.db")).unwrap();
+    store
+        .peering_pin_link(&PeerLinkPin {
+            household: f.link.household.clone(),
+            local_router: f.link.local_router.clone(),
+            remote_router: f.link.remote_router.clone(),
+            attending: f.link.local_router.clone(),
+        })
+        .unwrap();
+    let mut service = Service::from_store(
+        Arc::new(Mutex::new(store)),
+        f.local,
+        serde_json::from_value(json!({
+            "links": [{"household": f.link.household, "local_router": f.link.local_router,
+                "remote_router": f.link.remote_router, "attending": f.link.local_router}],
+            "drive": {"epoch": "8".repeat(32), "initial_logical_us": 100,
+                "peers": {(f.link.remote_router): {"receiver_clock_offset": 0,
+                    "addresses": remote.bound_sockets()}}}
+        }))
+        .unwrap(),
+    )
+    .unwrap();
+    // Force a real pre-claim serve_work refusal after a successful connection.
+    service.links = Arc::new(BTreeMap::new());
+    let accept = tokio::spawn(async move {
+        let connection = remote.accept().await.unwrap().await.unwrap();
+        connection.closed().await;
+        remote.close().await;
+    });
+    tokio::time::timeout(
+        Duration::from_secs(3),
+        Arc::new(service).dial_work(local.clone(), f.peer),
+    )
+    .await
+    .expect("pre-claim refusal must close, not wait for an inbound original");
+    assert!(local.is_closed());
+    accept.await.unwrap();
+}
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn installed_service_work_clock_negotiates_only_with_source_and_rechecks_after_relay() {
     for mode in ["valid", "missing", "stale", "revoke", "legacy"] {

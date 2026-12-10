@@ -131,7 +131,7 @@ pub struct Original {
     pub actions: Vec<Value>,
 }
 impl Original {
-    pub fn new(root: &Path, link: &WorkLink) -> Self {
+    pub fn new(root: &Path, link: &WorkLink, ask_deadline_us: u64) -> Self {
         let cases: Value =
             serde_json::from_str(include_str!("../../../../conformance/abi/cases.json")).unwrap();
         let mut setup = cases
@@ -151,10 +151,11 @@ impl Original {
         setup["inputs"]["budgets"] = budgets.clone();
         let actions: Vec<Value> = [(1, "remember", MARKER), (2, "recall", "cobalt otter"), (3, "ask", "repeat the compass phrase")].into_iter().map(|(n, kind, text)| {
             let request = correlation(0x500 + n);
+            let deadline = if kind == "ask" { ask_deadline_us } else { 25_000_000 };
             json!({"coglet":link.origin,"id":request,"correlation_id":correlation(0x800 + n),
-                "capability":"intent.request","deadline":25_000_000,
+                "capability":"intent.request","deadline":deadline,
                 "args":{"request":request,"owner":link.owner,"executor":link.executor,
-                    "turn":correlation(n),"call":request,"epoch":1,"deadline":25_000_000,"kind":kind,"text":text}})
+                    "turn":correlation(n),"call":request,"epoch":1,"deadline":deadline,"kind":kind,"text":text}})
         }).collect();
         let mut data = String::new();
         let mut calls = String::new();

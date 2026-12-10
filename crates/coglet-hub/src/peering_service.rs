@@ -168,27 +168,42 @@ impl Service {
                         endpoint.connect(address, coglet_proto::peering::PEERING_ALPN),
                     )
                     .await
+                        && service.clone().serve_work(connection).await
                     {
-                        service.serve(connection).await;
+                        return Some(remote);
                     }
-                    remote
+                    // A redundant outbound failure cannot end a live inbound original.
+                    #[cfg(feature = "installed-work-host")]
+                    if service.executor.as_ref().is_some_and(|e| e.is_claimed()) {
+                        return None;
+                    }
+                    Some(remote)
                 });
             }
         }
         while let Some(result) = tasks.join_next().await {
             // A panic cannot be attributed safely; fail closed.
-            if original.is_some() && (result.is_err() || result.ok() == original) {
+            if original.is_some() && (result.is_err() || result.ok().flatten() == original) {
+                // Wake serving and let it JOIN execution, rather than aborting it.
+                endpoint.close().await;
+                while tasks.join_next().await.is_some() {}
                 return;
             }
         }
         if original.is_some() {
-            std::future::pending::<()>().await;
+            // Inbound-only and redundant outbound attempts must keep the host
+            // alive, but endpoint shutdown must release this lifetime sentinel.
+            endpoint.closed().await;
         }
     }
     pub async fn serve(self: Arc<Self>, connection: Connection) {
+        self.serve_work(connection).await;
+    }
+    /// True only for the admitted installed original, not a matching duplicate.
+    pub(crate) async fn serve_work(self: Arc<Self>, connection: Connection) -> bool {
         let Some(pin) = self.links.get(&connection.remote_id()).cloned() else {
             connection.close(1u32.into(), b"unprovisioned peer");
-            return;
+            return false;
         };
         let driver = match self
             .driver
@@ -199,11 +214,11 @@ impl Service {
             Ok(driver) => driver.flatten(),
             Err(_) => {
                 connection.close(1u32.into(), b"clock mapping consumed");
-                return;
+                return false;
             }
         };
         let Ok(session) = PeeringSession::new(connection.clone(), self.local) else {
-            return;
+            return false;
         };
         let serving = session.clone().serve(self.clone());
         let enroll = async {
@@ -224,13 +239,30 @@ impl Service {
         if let Some(executor) = &self.executor
             && executor.accepts_peer(connection.remote_id())
         {
+            if !executor.claim() {
+                session.revoke();
+                connection.close(1u32.into(), b"installed Work already admitted");
+                return false;
+            }
+            let stopped = Arc::new(std::sync::atomic::AtomicBool::new(false));
+            let execution = executor.run_claimed_until_stopped(
+                self.router.store().clone(),
+                session.clone(),
+                stopped.clone(),
+            );
+            tokio::pin!(execution);
             tokio::select! {
-                _ = serving => {},
-                _ = executor.run(self.router.store().clone(), session.clone()) => {},
+                _ = serving => {
+                    stopped.store(true, std::sync::atomic::Ordering::Release);
+                    session.revoke();
+                    connection.close(1u32.into(), b"installed Work stopping");
+                    let _ = execution.await;
+                },
+                _ = &mut execution => {},
             }
             session.revoke();
             connection.close(1u32.into(), b"installed Work ended");
-            return;
+            return true;
         }
         if let Some(driver) = driver {
             tokio::select! {
@@ -243,6 +275,7 @@ impl Service {
         } else {
             serving.await;
         }
+        false
     }
 }
 fn enrollment(pin: &PeerLinkPin, outbound: bool) -> Value {

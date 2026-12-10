@@ -127,11 +127,37 @@ impl Executor {
         Ok(s)
     }
     pub async fn run(&self, store: Arc<Mutex<Store>>, peer: PeeringSession) -> crate::Result<()> {
-        if self.used.swap(true, Ordering::AcqRel) {
+        self.run_until_stopped(store, peer, Arc::new(AtomicBool::new(false)))
+            .await
+    }
+    pub(crate) async fn run_until_stopped(
+        &self,
+        store: Arc<Mutex<Store>>,
+        peer: PeeringSession,
+        stopped: Arc<AtomicBool>,
+    ) -> crate::Result<()> {
+        if !self.claim() {
             return Err(Error::Denied);
         }
+        self.run_claimed_until_stopped(store, peer, stopped).await
+    }
+    pub(crate) fn claim(&self) -> bool {
+        !self.used.swap(true, Ordering::AcqRel)
+    }
+    pub(crate) fn is_claimed(&self) -> bool {
+        self.used.load(Ordering::Acquire)
+    }
+    pub(crate) async fn run_claimed_until_stopped(
+        &self,
+        store: Arc<Mutex<Store>>,
+        peer: PeeringSession,
+        stopped: Arc<AtomicBool>,
+    ) -> crate::Result<()> {
         let mut skipped = BTreeSet::new();
         loop {
+            if stopped.load(Ordering::Acquire) {
+                return Err(Error::Denied);
+            }
             if !peer.is_mutually_enrolled() {
                 tokio::time::sleep(Duration::from_millis(10)).await;
                 continue;
@@ -278,14 +304,47 @@ impl Executor {
                     tokio::select! {
                         result = &mut worker => break result.map_err(|_| Error::Unavailable)?,
                         _ = tokio::time::sleep(Duration::from_millis(200)) => {
-                            let now = self.clock.observe_when_ready().await.map_err(refused)?.logical_us();
-                            if send(&mut session,now,json!({"type":"health","body":{"state":"ready","clock":now,"pending":0,"correlation_id":"d".repeat(32)}})).is_err() {
+                            let failed = match self.clock.observe_when_ready().await {
+                                Ok(now) => send(&mut session,now.logical_us(),json!({"type":"health","body":{"state":"ready","clock":now.logical_us(),"pending":0,"correlation_id":"d".repeat(32)}})).is_err(),
+                                Err(_) => true,
+                            };
+                            if failed || stopped.load(Ordering::Acquire) {
                                 cancelled.store(true,Ordering::Release);
                             }
                         }
                     }
                 };
-                outcome?;
+                // Join the provider before any expiry cleanup: no late provider
+                // poll or reply may race the timer-only native retirement.
+                let cleanup = if outcome.is_err() {
+                    loop {
+                        if stopped.load(Ordering::Acquire) {
+                            return Err(Error::Denied);
+                        }
+                        if runtime
+                            .lock()
+                            .map_err(|_| Error::Unavailable)?
+                            .calibrated_work_cleanup_pending(&id)
+                            .map_err(refused)?
+                        {
+                            break true;
+                        }
+                        let now = self
+                            .clock
+                            .observe_when_ready()
+                            .await
+                            .map_err(refused)?
+                            .logical_us();
+                        send(
+                            &mut session,
+                            now,
+                            json!({"type":"health","body":{"state":"ready","clock":now,"pending":0,"correlation_id":"d".repeat(32)}}),
+                        )?;
+                        tokio::time::sleep(Duration::from_millis(20)).await;
+                    }
+                } else {
+                    false
+                };
                 let now = self
                     .clock
                     .observe_when_ready()
@@ -301,6 +360,19 @@ impl Executor {
                 })
                 .await
                 .map_err(|_| Error::Unavailable)??;
+                if cleanup {
+                    if !runtime
+                        .lock()
+                        .map_err(|_| Error::Unavailable)?
+                        .calibrated_work_cleanup_complete(&id)
+                    {
+                        return Err(Error::Unavailable);
+                    }
+                    // Expiry is not completion. Keep the attempted Store row and
+                    // original admission fenced; never create or dispatch report.
+                    drop(session);
+                    continue;
+                }
             }
             tokio::time::timeout(Duration::from_secs(1), async {
                 loop {
@@ -464,6 +536,7 @@ impl coglet_runtime::router_service::Composition for Host {
     fn run(
         &self,
         handler: coglet_runtime::DeviceHandler,
+        mut stop: tokio::sync::oneshot::Receiver<()>,
     ) -> std::pin::Pin<Box<dyn std::future::Future<Output = Result<(), String>> + Send + '_>> {
         Box::pin(async move {
             let Prepared {
@@ -557,36 +630,52 @@ impl coglet_runtime::router_service::Composition for Host {
                 "{}",
                 json!({"installed_work":"listening","local":endpoint.id().to_string(),"target":settings.target})
             );
-            let mut tasks = tokio::task::JoinSet::new();
-            let dial = async {
-                if should_dial {
-                    service.clone().dial_work(endpoint.clone(), peer).await;
-                } else {
-                    std::future::pending::<()>().await;
+            {
+                let mut tasks = tokio::task::JoinSet::new();
+                let dial = async {
+                    if should_dial {
+                        service.clone().dial_work(endpoint.clone(), peer).await;
+                    } else {
+                        std::future::pending::<()>().await;
+                    }
+                };
+                tokio::pin!(dial);
+                let mut dial_ended = false;
+                let reason = loop {
+                    tokio::select! {
+                        _ = &mut stop => break "Work host stopped",
+                        _ = &mut dial => {
+                            dial_ended = true;
+                            break "Work configured peer ended";
+                        },
+                        incoming = endpoint.accept() => {
+                            let Some(incoming) = incoming else { break "Work listener ended"; };
+                            if tasks.len() >= 8 { drop(incoming); continue; }
+                            let service = service.clone();
+                            let remotes = remotes.clone();
+                            tasks.spawn(async move {
+                                if let Ok(Ok(connection)) = tokio::time::timeout(Duration::from_secs(10), incoming).await {
+                                    if remotes.contains(&connection.remote_id()) {
+                                        return service.serve_work(connection).await;
+                                    }
+                                    connection.close(1u32.into(), b"unprovisioned peer");
+                                }
+                                false
+                            });
+                        },
+                        Some(result) = tasks.join_next(), if !tasks.is_empty() => {
+                            if !matches!(result, Ok(false)) { break "Work original peer ended"; }
+                        },
+                    }
+                };
+                // Close wakes Service::serve_work, which signals cancellation
+                // and awaits execution, including the actual spawn_blocking ask.
+                endpoint.close().await;
+                if should_dial && !dial_ended {
+                    dial.await;
                 }
-            };
-            tokio::pin!(dial);
-            loop {
-                tokio::select! {
-                    _ = &mut dial => { return Err("Work configured peer ended".into()); },
-                    incoming = endpoint.accept() => {
-                        let incoming = incoming.ok_or("Work listener ended")?;
-                        if tasks.len() >= 8 { drop(incoming); continue; }
-                        let service = service.clone();
-                        let remotes = remotes.clone();
-                        tasks.spawn(async move {
-                            if let Ok(Ok(connection)) = tokio::time::timeout(Duration::from_secs(10), incoming).await {
-                                let remote = connection.remote_id();
-                                if remotes.contains(&remote) { service.serve(connection).await; return remote == peer; }
-                                connection.close(1u32.into(), b"unprovisioned peer");
-                            }
-                            false
-                        });
-                    },
-                    Some(result) = tasks.join_next(), if !tasks.is_empty() => {
-                        if !matches!(result, Ok(false)) { return Err("Work original peer ended".into()); }
-                    },
-                }
+                while tasks.join_next().await.is_some() {}
+                Err(reason.into())
             }
         })
     }

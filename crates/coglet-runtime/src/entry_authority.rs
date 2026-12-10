@@ -22,6 +22,17 @@ pub trait RuntimeEntryAuthority: Send + Sync {
         false
     }
     fn with_current(&self, target: &str, apply: &mut RuntimeEntryApply<'_>) -> Result<()>;
+    /// Bounded expired pending-timer retirement, never renewed effect authority.
+    /// Hosts must retain the exact original assigned request/Store witness.
+    fn with_work_cleanup(
+        &self,
+        _target: &str,
+        _assignment: &serde_json::Value,
+        _local_deadline: u64,
+        _apply: &mut RuntimeEntryApply<'_>,
+    ) -> Result<()> {
+        Err("permission_denied: Work cleanup authority required".into())
+    }
     /// Original immutable assignment plus a separate executor-local cutoff.
     /// Default denial prevents a generic target grant from lending Work authority.
     fn with_work_current(
@@ -41,6 +52,7 @@ pub(crate) struct EntryAuthority {
     target: String,
     provider: Option<Arc<dyn RuntimeEntryAuthority>>,
     work: Option<(serde_json::Value, u64)>,
+    cleanup: bool,
 }
 #[cfg(feature = "native-engine")]
 impl EntryAuthority {
@@ -57,6 +69,7 @@ impl EntryAuthority {
             target: locked.entry_target()?.into(),
             provider: locked.entry_authority.clone(),
             work: locked.current_work_entry()?,
+            cleanup: locked.current_work_cleanup()?,
         })
     }
 
@@ -78,7 +91,11 @@ impl EntryAuthority {
             Ok(())
         };
         if let Some((event, deadline)) = &self.work {
-            provider.with_work_current(&self.target, event, *deadline, &mut callback)?;
+            if self.cleanup {
+                provider.with_work_cleanup(&self.target, event, *deadline, &mut callback)?;
+            } else {
+                provider.with_work_current(&self.target, event, *deadline, &mut callback)?;
+            }
         } else {
             provider.with_current(&self.target, &mut callback)?;
         }
@@ -94,6 +111,7 @@ impl EntryAuthority {
         if service.entry_target()? != self.target
             || !same_provider
             || service.current_work_entry()? != self.work
+            || service.current_work_cleanup()? != self.cleanup
         {
             return Err("permission_denied".into());
         }

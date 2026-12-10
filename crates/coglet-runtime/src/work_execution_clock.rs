@@ -138,6 +138,24 @@ impl WorkExecutionEvidence {
         session: &PeeringSession,
         mapping: Option<&ClockMapping>,
     ) -> Result<RuntimeClockObservation> {
+        self.check_identity(runtime, session, mapping, false)
+    }
+    /// Cleanup retains every original binding; only the elapsed cutoff differs.
+    pub(crate) fn check_cleanup(
+        &self,
+        runtime: &RuntimeService,
+        session: &PeeringSession,
+        mapping: Option<&ClockMapping>,
+    ) -> Result<RuntimeClockObservation> {
+        self.check_identity(runtime, session, mapping, true)
+    }
+    fn check_identity(
+        &self,
+        runtime: &RuntimeService,
+        session: &PeeringSession,
+        mapping: Option<&ClockMapping>,
+        cleanup: bool,
+    ) -> Result<RuntimeClockObservation> {
         if !self.is_current_for(session) {
             return Err("Work calibration peer retired or changed".into());
         }
@@ -152,8 +170,13 @@ impl WorkExecutionEvidence {
                 self.request["deadline"]
                     .as_u64()
                     .ok_or("missing original deadline")?,
-                now.logical_us(),
+                if cleanup {
+                    self.executor.logical_us()
+                } else {
+                    now.logical_us()
+                },
             )
+            || (cleanup && now.logical_us() < self.deadline.local_deadline)
         {
             return Err("Work calibration expired, changed or retired".into());
         }
