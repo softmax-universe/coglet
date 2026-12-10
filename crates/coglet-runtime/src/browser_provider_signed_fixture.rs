@@ -38,9 +38,6 @@ const METHODS: [&str; 6] = [
     "hub.status",
     "hub.receipt",
 ];
-const WASM_WAT: &str = "(module (memory (export \"memory\") 1 2) \
-    (func (export \"abi_alloc\") (param i32) (result i32) i32.const 0) \
-    (func (export \"handle\") (param i32 i32 i64 i64 i64) (result i32) i32.const 0))";
 
 #[cfg(feature = "native-engine")]
 const NATIVE: bool = true;

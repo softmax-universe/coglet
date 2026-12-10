@@ -765,7 +765,8 @@ wants when it registers, and can use only those.</p>
 <p>Detail: <a href="coglets-and-runtime.html#anatomy-of-a-coglet">Anatomy of a coglet</a>.</p>
 <h3 id="kinds-of-coglet">Kinds of coglet<a class="headerlink" href="#kinds-of-coglet" title="Permanent link">#</a></h3>
 <p>Coglets fall into <strong>four canonical types</strong> plus <strong>three relational patterns</strong>
-(aligned with the Softmax Coglets &amp; Cogents architecture primer). Concrete
+(aligned with the <a href="https://github.com/softmax-universe/cogarch">Softmax Coglets &amp; Cogents architecture primer</a>
+at <a href="https://cogs.nexus.softmax.com/">cogs.nexus.softmax.com</a>). Concrete
 implementations specialize these types; a kind fixes the messages a coglet
 provides and calls, and a patch can swap one implementation for another.</p>
 <div class="tablewrap"><table>
@@ -793,9 +794,9 @@ provides and calls, and a patch can swap one implementation for another.</p>
 <td><code>FactoryCoglet</code> (code &amp; skill builds).</td>
 </tr>
 <tr>
-<td><strong>Database</strong></td>
-<td>Stores and queries structured data or memories; replies to caller rather than forwarding.</td>
-<td><a href="cognitive-architecture.html#memorycoglet">Memory</a> (<code>MemoryCoglet</code>), structured ticket/record stores.</td>
+<td><a href="cognitive-architecture.html#memorycoglet">Memory</a> / <strong>Database</strong></td>
+<td><strong>Memory</strong> provides dereference &amp; lookup (key, path, hash, tag, or embedding retrieval — no query compiler); <strong>Database</strong> compiles and executes declarative queries (SQL/OLAP/joins). Both reply to caller rather than forwarding.</td>
+<td><code>MemoryCoglet</code> (hub context &amp; lookup memory); structured SQL/record <code>Database</code> stores (<code>spec/capabilities/database.md</code>).</td>
 </tr>
 </tbody>
 </table></div>

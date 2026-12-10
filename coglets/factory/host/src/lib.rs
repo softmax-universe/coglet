@@ -9,11 +9,9 @@ mod dispatcher;
 mod http;
 #[cfg(feature = "patch-only")]
 pub mod patch_only;
-mod worker_control;
-mod worker_source;
-
-pub use worker_control::{AuroraWorker, WorkerCandidate, WorkerJob, WorkerStatus};
-pub use worker_source::SignedSourceJob;
+pub use coglet_worker_control::{
+    AuroraWorker, SignedSourceJob, WorkerCandidate, WorkerJob, WorkerStatus,
+};
 
 pub use adapter::{
     AdapterError, FollowUp, HermesAdapter, Lease, MockAdapter, Outcome, RemoteTask, TaskSpec,

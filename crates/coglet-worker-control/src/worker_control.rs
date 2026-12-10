@@ -135,16 +135,25 @@ pub enum WorkerStatus {
     Expired,
 }
 
+type ExchangeGuard = std::sync::Arc<dyn Fn() -> Result<Box<dyn Send>, AdapterError> + Send + Sync>;
+
 /// Explicit native configuration. Credentials and deployment routing never
 /// enter the guest's ticket or returned patch. No model/provider/board pins.
+#[derive(Clone)]
 pub struct AuroraWorker {
     base: String,
     bearer: String,
     lane: String,
     assignee: String,
     client: Client,
+    admission: Option<std::sync::Arc<dyn Fn() -> Result<(), AdapterError> + Send + Sync>>,
+    exchange: Option<ExchangeGuard>,
 }
 impl AuroraWorker {
+    /// Stable global card namespace/routing; credentials may rotate.
+    pub fn destination_identity(&self) -> String {
+        digest(&serde_json::to_vec(&[&self.base, &self.lane, &self.assignee]).expect("strings"))
+    }
     pub fn authenticated(
         base: &str,
         bearer: &str,
@@ -182,7 +191,41 @@ impl AuroraWorker {
             lane: lane.into(),
             assignee: assignee.into(),
             client: crate::http::http_client()?,
+            admission: None,
+            exchange: None,
         })
+    }
+    /// Embedding-owned final-I/O fence. Additional guards compose, never replace
+    /// a previous authority check. A callback is not itself ticket admission.
+    pub fn with_admission_guard(
+        &self,
+        guard: std::sync::Arc<dyn Fn() -> Result<(), AdapterError> + Send + Sync>,
+    ) -> Self {
+        let mut worker = self.clone();
+        let previous = worker.admission.take();
+        worker.admission = Some(std::sync::Arc::new(move || {
+            let previous_result = previous.as_ref().map_or(Ok(()), |previous| previous());
+            // Every guard must observe the exchange, even after an earlier
+            // rejection (for example, to persist expiry/revocation). Retain the
+            // first rejection without short-circuiting those observations.
+            let guard_result = guard();
+            previous_result.and(guard_result)
+        }));
+        worker
+    }
+    /// Hold embedding-owned serialization through the bounded exchange; release
+    /// before post-exchange observations. Revalidate authority inside this fence.
+    pub fn with_exchange_fence(
+        &self,
+        fence: std::sync::Arc<dyn Fn() -> Result<Box<dyn Send>, AdapterError> + Send + Sync>,
+    ) -> Self {
+        let mut worker = self.clone();
+        let previous = worker.exchange.take();
+        worker.exchange = Some(std::sync::Arc::new(move || {
+            let retained = previous.as_ref().map(|f| f()).transpose()?;
+            Ok(Box::new((retained, fence()?)))
+        }));
+        worker
     }
     fn call(
         &self,
@@ -190,6 +233,9 @@ impl AuroraWorker {
         suffix: &str,
         body: Option<&Value>,
     ) -> Result<Option<Value>, AdapterError> {
+        if let Some(admission) = &self.admission {
+            admission()?;
+        }
         let is_read = method == Method::GET;
         let mut request = self
             .client
@@ -198,24 +244,31 @@ impl AuroraWorker {
         if let Some(body) = body {
             request = request.json(body);
         }
-        let response = request.send().map_err(|_| AdapterError::Uncertain)?;
-        if response.status() == reqwest::StatusCode::NOT_FOUND && is_read {
-            return Ok(None);
+        let result = (|| {
+            let _exchange = self.exchange.as_ref().map(|f| f()).transpose()?;
+            let response = request.send().map_err(|_| AdapterError::Uncertain)?;
+            if response.status() == reqwest::StatusCode::NOT_FOUND && is_read {
+                return Ok(None);
+            }
+            if !response.status().is_success() {
+                return Err(AdapterError::Uncertain);
+            }
+            let mut bytes = Vec::new();
+            response
+                .take((MAX_BYTES + 1) as u64)
+                .read_to_end(&mut bytes)
+                .map_err(|_| AdapterError::Uncertain)?;
+            if bytes.len() > MAX_BYTES {
+                return Err(AdapterError::Uncertain);
+            }
+            serde_json::from_slice(&bytes)
+                .map(Some)
+                .map_err(|_| AdapterError::Uncertain)
+        })();
+        if let Some(admission) = &self.admission {
+            admission()?;
         }
-        if !response.status().is_success() {
-            return Err(AdapterError::Uncertain);
-        }
-        let mut bytes = Vec::new();
-        response
-            .take((MAX_BYTES + 1) as u64)
-            .read_to_end(&mut bytes)
-            .map_err(|_| AdapterError::Uncertain)?;
-        if bytes.len() > MAX_BYTES {
-            return Err(AdapterError::Uncertain);
-        }
-        serde_json::from_slice(&bytes)
-            .map(Some)
-            .map_err(|_| AdapterError::Uncertain)
+        result
     }
     fn create_payload(&self, job: &WorkerJob) -> Value {
         let duration = job.0["deadline_unix_ms"].as_u64().unwrap()

@@ -191,4 +191,4 @@ markers and malformed case arrays fail. `semantic: true` cases must pass shape
 validation even when protocol semantics mark them invalid. Tests retain minimum
 corpus counts (33 valid shapes, 43 shape negatives, 17 wire negatives) and check
 byte-identical goldens when supplied. Generate with repository `codegen/run`;
-don't hand-edit `types/generated.go`.
+don't hand-edit `types/generated_*.go` (schema helpers and per-domain types).

@@ -26,6 +26,10 @@ Checked-in generated outputs and the vendored Three.js bundle have explicit path
 exclusions beside the extension list; arbitrary `generated` comments do not exempt
 a file. Hand-written generator inputs and native bridges stay covered. Review any
 scope/exclusion changes as policy changes, not as a way to satisfy a failing check.
+The surface generator's per-domain outputs are excluded by the exact prefixes
+`sdk/surface-swift/Sources/CogletTypes/Generated/`,
+`crates/coglet-types/src/generated/`, and `sdk/surface-go/types/generated_`;
+neighboring hand-written source files remain covered.
 
 ## Maintaining the baseline
 

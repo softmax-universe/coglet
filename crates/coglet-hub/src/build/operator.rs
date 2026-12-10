@@ -29,9 +29,7 @@ use approval::ApprovalState;
 pub use approval::{ApprovalDecision, ApprovalPin, sign_approval};
 pub use clock::OriginalClockSource;
 mod factory;
-pub use factory::{
-    FactoryCompletionIssuer, FactoryDeployment, LocalFactoryGuest, PendingFactoryEvaluation,
-};
+pub use factory::*;
 mod restore;
 pub use restore::{RetainedRestoreAuthority, RetainedRestorePin};
 mod state_preservation;

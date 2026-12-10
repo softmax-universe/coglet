@@ -4,6 +4,10 @@ version = "0.1.0"
 edition = "2024"
 publish = false
 
+[package.metadata.cargo-machete]
+# examples/qualify_guest.rs imports the shared nancanon.rs via #[path].
+ignored = ["wasm-encoder"]
+
 [dependencies]
 coglet-runtime = { path = "../../../crates/coglet-runtime", default-features = false, features = ["native-engine"] }
 coglet-memory = { path = "../../../sdk/memory" }
@@ -12,6 +16,8 @@ serde_json = "1"
 hex = "0.4"
 anyhow = "1"
 wasmparser = "=0.245.1"
+
+[dev-dependencies]
 wasm-encoder = { version = "0.245", features = ["wasmparser"] }
 
 [workspace]

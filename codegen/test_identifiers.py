@@ -94,7 +94,13 @@ for value in (g.Optional(), g.Optional(field='value'), g.Optional(field='value',
             manifest = (ROOT / 'crates/coglet-types/Cargo.toml').read_text()
             manifest = manifest.replace('version.workspace = true', 'version = "0.1.0"').replace('edition.workspace = true', 'edition = "2024"').replace('publish.workspace = true', 'publish = false')
             (root / 'Cargo.toml').write_text(manifest)
-            (root / 'src/generated.rs').write_text(out['crates/coglet-types/src/generated.rs'])
+            (root / 'src/generated.rs').unlink(missing_ok=True)
+            shutil.rmtree(root / 'src/generated', ignore_errors=True)
+            for path, content in out.items():
+                if path.startswith('crates/coglet-types/src/'):
+                    dest = root / path.removeprefix('crates/coglet-types/')
+                    dest.parent.mkdir(parents=True, exist_ok=True)
+                    dest.write_text(content)
             tests = ['#[test] fn helper_fields_roundtrip() {']
             for i, name in enumerate(names):
                 ident = generate.identifier(name)
@@ -122,7 +128,8 @@ for value in (g.Optional(), g.Optional(field='value'), g.Optional(field='value',
             shutil.copytree(ROOT / 'sdk/surface-go/codec', root / 'codec', ignore=shutil.ignore_patterns('*_test.go'))
             (root / 'go.mod').write_text('module github.com/softmax-universe/coglet/sdk/surface-go\n\ngo 1.23.0\n')
             (root / 'types').mkdir()
-            (root / 'types/generated.go').write_text(emit_go.generate(rules)[emit_go.GO_TYPES_PATH])
+            for path, content in emit_go.generate(rules).items():
+                (root / path.removeprefix('sdk/surface-go/')).write_text(content)
             test = ['package types', 'import ("testing"; "bytes"; "reflect")', 'func TestIdentifiers(t *testing.T) {']
             for i, name in enumerate(names):
                 ident = emit_go.exported(name, 'field')
