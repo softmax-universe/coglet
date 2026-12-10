@@ -549,7 +549,10 @@ async fn exercise_recipe(
                 .build_artifact(uid, &"02".repeat(16))
                 .unwrap()
                 .unwrap();
-            assert_eq!(artifact.format, "manage.patch/compiled-ref/v1");
+            assert_eq!(
+                serde_json::to_value(&artifact).unwrap()["format"],
+                "manage.patch/compiled-ref/v1"
+            );
             let provenance =
                 std::fs::read(root.path().join("source/build/provenance.cbor")).unwrap();
             assert_eq!(
