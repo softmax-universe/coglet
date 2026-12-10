@@ -189,7 +189,7 @@ class ReleasePolicyTests(unittest.TestCase):
 
     def test_release_requires_both_runtime_and_mcp_universal_helpers(self):
         # Portable policy proof, not an actual universal Mach-O/signature proof.
-        names = ('softmax-hub-link', 'cogletd', 'coglet-hub', 'coglet-browser-host', 'SoftmaxOverlayWorker', 'SoftmaxBrowserHost', 'SoftmaxMCPHost')
+        names = ('softmax-hub-link', 'cogletd', 'coglet-router-receiver', 'coglet-hub', 'coglet-browser-host', 'SoftmaxOverlayWorker', 'SoftmaxBrowserHost', 'SoftmaxMCPHost')
         self.assertEqual(release.HELPERS, names)
         with tempfile.TemporaryDirectory() as d:
             app = Path(d)/'Softmax.app'
@@ -198,7 +198,10 @@ class ReleasePolicyTests(unittest.TestCase):
             for name in names:
                 macho(helpers/name)
             def features(*args, **kwargs):
-                return json.dumps(BROWSER_FEATURES) if args[0] == '/usr/bin/arch' else 'engine=wamr test'
+                if args[0] == '/usr/bin/arch':
+                    return ('engine=wamr device=true validator=coglet-runtime-git-validator'
+                            if Path(args[2]).name == 'coglet-router-receiver' else json.dumps(BROWSER_FEATURES))
+                return 'engine=wamr test'
             with patch.object(release, 'run', side_effect=features) as command:
                 release.verify_helpers(app)
                 architecture_checks = [c.args for c in command.call_args_list if c.args[0] == 'lipo']
@@ -206,7 +209,7 @@ class ReleasePolicyTests(unittest.TestCase):
                 self.assertEqual({(str(c[1]), c[3]) for c in architecture_checks},
                                  {(str(helpers/name), arch) for name in names for arch in ('arm64', 'x86_64')})
                 self.assertEqual([c.args[1] for c in command.call_args_list if c.args[0] == '/usr/bin/arch'],
-                                 ['-arm64', '-x86_64'])
+                                 ['-arm64', '-arm64', '-x86_64', '-x86_64'])
             for name in names:
                 saved = (helpers/name).read_bytes()
                 (helpers/name).unlink()

@@ -11,6 +11,8 @@ package_rust_helper() {
   local feature_check="${6:-0}"
   local feature_validator="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)/browser_host_features.py"
 
+  local receiver_validator="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)/router_receiver_features.py"
+
   local targets=(aarch64-apple-darwin x86_64-apple-darwin)
   local profile_flag="--release"
   local profile_dir="release"
@@ -36,6 +38,9 @@ package_rust_helper() {
       fi
       if [[ "$feature_check" == "browser-installed-host" ]]; then
         python3 "$feature_validator" "$staging"
+      fi
+      if [[ "$feature_check" == "router-receiver" ]]; then
+        python3 "$receiver_validator" "$staging"
       fi
       mv -f "$staging" "$destination"
       trap - EXIT
@@ -65,6 +70,11 @@ package_rust_helper() {
   local target
   for target in "${targets[@]}"; do
     cargo "${cargo_args[@]}" --target "$target"
+    if [[ "$feature_check" == "router-receiver" ]]; then
+      local receiver_arch="${target%%-*}"
+      [[ "$receiver_arch" == "aarch64" ]] && receiver_arch="arm64"
+      python3 "$receiver_validator" "$CARGO_TARGET_DIR/$target/$profile_dir/$bin_name" --architecture "$receiver_arch"
+    fi
     if [[ "$feature_check" == "browser-installed-host" ]]; then
       python3 "$feature_validator" "$CARGO_TARGET_DIR/$target/$profile_dir/$bin_name"
     fi
@@ -98,6 +108,9 @@ package_rust_helper() {
   fi
   if [[ "$feature_check" == "browser-installed-host" ]]; then
     python3 "$feature_validator" "$staging"
+  fi
+  if [[ "$feature_check" == "router-receiver" ]]; then
+    python3 "$receiver_validator" "$staging"
   fi
   mv -f "$staging" "$destination"
   trap - EXIT
