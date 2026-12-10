@@ -9,11 +9,11 @@ created: 2026-12-04
 # Priority think scheduling across many minds, and a stable prompt prefix
 
 - **Tracking issue:** [#381](https://github.com/softmax-universe/coglet/issues/381)
-- **Reference:** [danielsig/ArcDirector](https://github.com/danielsig/ArcDirector) at [`fb97490`](https://github.com/danielsig/ArcDirector/tree/fb974903bc79e055389d2f460044204aef4cbd6a): [Mind queue](https://github.com/danielsig/ArcDirector/blob/master/arc-director/README.md#mind-queue), [Think queue (details)](https://github.com/danielsig/ArcDirector/blob/master/arc-director/README.md#think-queue-details), [Prompt prefix](https://github.com/danielsig/ArcDirector/blob/master/arc-director/README.md#prompt-prefix), [`src/think/`](https://github.com/danielsig/ArcDirector/tree/master/arc-director/src/think). Every idea considered is in the [CraftMax ArcDirector catalog](https://github.com/softmax-universe/craftmax/blob/main/docs/ideas/arcdirector-catalog.md). Related: [in-memory inference lease](in-memory-inference-lease-and-call-attribution.md) (#329), [per-step cost](per-step-cost-and-snapshot-start.md) (#373).
+- **Reference:** [danielsig/ArcDirector](https://github.com/danielsig/ArcDirector) at [`fb97490`](https://github.com/danielsig/ArcDirector/tree/fb974903bc79e055389d2f460044204aef4cbd6a): [Mind queue](https://github.com/danielsig/ArcDirector/blob/master/arc-director/README.md#mind-queue), [Think queue (details)](https://github.com/danielsig/ArcDirector/blob/master/arc-director/README.md#think-queue-details), [Prompt prefix](https://github.com/danielsig/ArcDirector/blob/master/arc-director/README.md#prompt-prefix), [`src/think/`](https://github.com/danielsig/ArcDirector/tree/master/arc-director/src/think). Related: [in-memory inference lease](in-memory-inference-lease-and-call-attribution.md) (#329), [per-step cost](per-step-cost-and-snapshot-start.md) (#373).
 
 ## Problem / Motivation
 
-CraftMax needs many helpers per server, each with a fast loop and an occasional slow-path model call. When many coglets want the model at once, the router either serves them first come, first served or overloads the GPU. Cost per helper-hour then depends on **which** thinks run and **how much of each prompt is cached**. ArcDirector keeps one consumer GPU busy for a cast of NPCs with two cheap rules.
+A shared runtime can host many browser/editor assistants, each with a fast loop and an occasional slow-path model call. When many coglets want the model at once, the router either serves them first come, first served or overloads the GPU. Cost per helper-hour then depends on **which** thinks run and **how much of each prompt is cached**. ArcDirector keeps one consumer GPU busy for a cast of NPCs with two cheap rules.
 
 ## Proposed Design
 
@@ -38,4 +38,4 @@ CraftMax needs many helpers per server, each with a fast loop and an occasional 
 - [ ] A router test with 50 simulated coglets: higher scores are served first, and a coglet that just thought yields to an equal-score one that didn't.
 - [ ] Wave test: with `batch_wait`, new requests start together and none starts while the route is mid-decode, unless the wait has passed.
 - [ ] Prompt-builder lint flags a kit change between two consecutive thinks of one coglet.
-- [ ] Measured prefix-cache hit rate on a recorded CraftMax-style run, before and after the layout.
+- [ ] Measured prefix-cache hit rate on a recorded multi-assistant run, before and after the layout.

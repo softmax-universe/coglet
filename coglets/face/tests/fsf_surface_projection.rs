@@ -281,7 +281,7 @@ fn housekeeping_and_unfocused_reports_never_hijack_user_surfaces() {
         ROUTER,
         "face.focus",
         2,
-        json!({"mission":"docs","intent":"Document CraftMax actuators","audience":"housekeeping"}),
+        json!({"mission":"docs","intent":"Document editor actuators","audience":"housekeeping"}),
     )
     .payload;
     assert!(

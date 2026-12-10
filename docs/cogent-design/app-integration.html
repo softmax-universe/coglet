@@ -131,7 +131,7 @@ nav .pages a.here { background: var(--accent); border-color: var(--accent); colo
 <h1 id="app-integration">App integration<a class="headerlink" href="#app-integration" title="Permanent link">#</a></h1>
 <p>How an app becomes something a cogent can use. The app's developer exposes one
 or more <strong>adapters</strong>; we run <strong>coglets</strong> that drive the app through them. Blender, Chrome,
-Minecraft, Mindustry and phone apps all integrate the same way. Part of the
+Editors, Mindustry and phone apps all integrate the same way. Part of the
 <a href="index.html">cogent design</a>.</p>
 <h2 id="where-a-runtime-lives">Where a runtime lives<a class="headerlink" href="#where-a-runtime-lives" title="Permanent link">#</a></h2>
 <p>The same coglet and the same adapter work in all three placements. The choice
@@ -281,12 +281,12 @@ audio and one for a display.</p>
 so this still needs to be written down.</p>
 <h2 id="app-coglets">App coglets<a class="headerlink" href="#app-coglets" title="Permanent link">#</a></h2>
 <p>App coglets are the coglets that drive apps: for example <code>BlenderCoglet</code>,
-<code>MinecraftCoglet</code>, <code>BrowserCoglet</code> for Chrome, <code>MindustryCoglet</code>, and coglets
+<code>EditorCoglet</code>, <code>BrowserCoglet</code> for Chrome, <code>MindustryCoglet</code>, and coglets
 for phone apps.</p>
 <p>Coglets and apps are many-to-many:</p>
 <ul>
-<li><strong>Several coglets can drive one app.</strong> Minecraft might have one coglet
-  playing a character and another building in the world, each through a
+<li><strong>Several coglets can drive one app.</strong> An editor might have one coglet
+  editing a document and another organizing workspace files, each through a
   different adapter, or both through the same one.</li>
 <li><strong>One coglet can drive several apps.</strong> A coglet that helps with research
   might use Chrome and a notes app together.</li>
@@ -385,10 +385,10 @@ then carries its skills as scripts.</p>
 <td><code>AppCoglet</code> / <code>Face</code></td>
 </tr>
 <tr>
-<td>Minecraft</td>
-<td>a client mod</td>
-<td><code>move</code>, <code>place</code>, <code>break</code>, <code>craft</code></td>
-<td><code>MinecraftCoglet</code></td>
+<td>A text editor</td>
+<td>an extension</td>
+<td><code>read_document</code>, <code>edit_document</code>, <code>list_files</code></td>
+<td><code>EditorCoglet</code></td>
 </tr>
 <tr>
 <td>Mindustry</td>

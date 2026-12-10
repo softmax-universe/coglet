@@ -9,7 +9,7 @@ created: 2026-12-04
 # Watches and pinned laws as fast-loop wake triggers and reflexes
 
 - **Tracking issue:** [#378](https://github.com/softmax-universe/coglet/issues/378)
-- **Reference:** [danielsig/ArcDirector](https://github.com/danielsig/ArcDirector) at [`fb97490`](https://github.com/danielsig/ArcDirector/tree/fb974903bc79e055389d2f460044204aef4cbd6a): [Watches](https://github.com/danielsig/ArcDirector/blob/master/arc-director/README.md#watches), [Catalog kernels](https://github.com/danielsig/ArcDirector/blob/master/arc-director/README.md#catalog-kernels), [Collectives → Laws](https://github.com/danielsig/ArcDirector/blob/master/arc-director/README.md#collectives), [`src/arc/laws.ts`](https://github.com/danielsig/ArcDirector/blob/master/arc-director/src/arc/laws.ts), [`src/expr/`](https://github.com/danielsig/ArcDirector/tree/master/arc-director/src/expr). Every idea considered is in the [CraftMax ArcDirector catalog](https://github.com/softmax-universe/craftmax/blob/main/docs/ideas/arcdirector-catalog.md).
+- **Reference:** [danielsig/ArcDirector](https://github.com/danielsig/ArcDirector) at [`fb97490`](https://github.com/danielsig/ArcDirector/tree/fb974903bc79e055389d2f460044204aef4cbd6a): [Watches](https://github.com/danielsig/ArcDirector/blob/master/arc-director/README.md#watches), [Catalog kernels](https://github.com/danielsig/ArcDirector/blob/master/arc-director/README.md#catalog-kernels), [Collectives → Laws](https://github.com/danielsig/ArcDirector/blob/master/arc-director/README.md#collectives), [`src/arc/laws.ts`](https://github.com/danielsig/ArcDirector/blob/master/arc-director/src/arc/laws.ts), [`src/expr/`](https://github.com/danielsig/ArcDirector/tree/master/arc-director/src/expr).
 
 ## Problem / Motivation
 
@@ -28,7 +28,7 @@ Each controller hand-codes these today. The host also has no way to install a ru
 4. **Pinned vs. writable.**
    - `pinned_watches` and `pinned_laws` come from the coglet's config or grant. The model can't replace, edit or remove them, and trying fails with a reason.
    - Writable ones are managed by plan steps (`watch`, `unwatch`, `law`, `unlaw`) only when the kit grants those verbs. These run in program order like any step.
-   - Pinned rules are how a product puts its own rules into reflexes (CraftMax: stop on owner "stop", stay in the claim). The adapter still enforces every rule.
+   - Pinned rules are how a product puts its own rules into reflexes (for example: stop on owner "stop", stay within the granted browser origin). The adapter still enforces every rule.
 5. **Recorded like everything else.** Watch and law changes are state in `/data`, and each firing is a journal entry with its reason, so replay and the optimizer can see why a coglet woke or reacted.
 
 ## What Not to Take / Non-Goals
