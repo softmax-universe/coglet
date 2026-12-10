@@ -49,20 +49,41 @@ fn receiver(db: Database, manifest: &Value) -> ReceiverDatabase {
     )
     .unwrap()
 }
-async fn open_receiver(env: &mut Env, db: Database, manifest: &Value) {
-    open_composed(env, receiver(db, manifest)).await;
+#[derive(Clone, Copy)]
+enum Constructor {
+    Original,
+    TrustedLocal,
 }
-async fn open_composed(env: &mut Env, selected: ReceiverDatabase) {
+
+async fn open_receiver(env: &mut Env, db: Database, manifest: &Value, constructor: Constructor) {
+    open_composed(env, receiver(db, manifest), constructor).await;
+}
+async fn open_composed(env: &mut Env, selected: ReceiverDatabase, constructor: Constructor) {
     if env.handler.is_some() {
         env.retire_handler().await;
     }
-    let handler = DeviceHandler::new_with_databases(
-        env.config.clone(),
-        Authority::open(&env.authority_path).unwrap(),
-        validator_path(),
-        clock_fn(&env.clock, &env.reads, &env.trap),
-        vec![selected],
-    )
+    let handler = match constructor {
+        Constructor::Original => DeviceHandler::new_with_databases(
+            env.config.clone(),
+            Authority::open(&env.authority_path).unwrap(),
+            validator_path(),
+            clock_fn(&env.clock, &env.reads, &env.trap),
+            vec![selected],
+        ),
+        Constructor::TrustedLocal => DeviceHandler::new_with_receiver_collaborators(
+            env.config.clone(),
+            Authority::open(&env.authority_path).unwrap(),
+            validator_path(),
+            clock_fn(&env.clock, &env.reads, &env.trap),
+            Vec::new(),
+            BTreeMap::new(),
+            coglet_runtime::router_service::ReceiverCollaborators {
+                databases: vec![selected],
+                #[cfg(feature = "private-ownership-foundation")]
+                publication: None,
+            },
+        ),
+    }
     .unwrap();
     env.serve = tokio::spawn(serve(env.device_session.clone(), handler.clone()));
     env.handler = Some(handler);
@@ -77,17 +98,29 @@ fn manifest(target: &str) -> Value {
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
 async fn authenticated_database_manage_step_applied_receipt_retry_and_reopen() {
-    scenario(true, false).await;
+    scenario(true, false, Constructor::Original).await;
 }
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
 async fn authenticated_database_manage_step_absent_ticket() {
-    scenario(false, false).await;
+    scenario(false, false, Constructor::Original).await;
 }
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
 async fn authenticated_database_manage_step_marker_present_recovery_without_guest() {
-    scenario(true, true).await;
+    scenario(true, true, Constructor::Original).await;
 }
-async fn scenario(ticketed: bool, held: bool) {
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn trusted_local_database_manage_step_applied_receipt_retry_and_reopen() {
+    scenario(true, false, Constructor::TrustedLocal).await;
+}
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn trusted_local_database_manage_step_absent_ticket() {
+    scenario(false, false, Constructor::TrustedLocal).await;
+}
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn trusted_local_database_marker_recovery_rejects_conflicts_before_wal_mutation() {
+    scenario(true, true, Constructor::TrustedLocal).await;
+}
+async fn scenario(ticketed: bool, held: bool, constructor: Constructor) {
     let mut env = Env::new(
         if held {
             186
@@ -194,9 +227,9 @@ async fn scenario(ticketed: bool, held: bool) {
             cat,
         )
         .unwrap();
-        open_composed(&mut env, selected).await;
+        open_composed(&mut env, selected, constructor).await;
     } else {
-        open_receiver(&mut env, db, &manifest).await;
+        open_receiver(&mut env, db, &manifest, constructor).await;
     }
     let bundle = env.bundle_code(1, None, &[], &code(), &manifest);
     let pushed = env.push(&bundle).await;
@@ -303,11 +336,21 @@ async fn scenario(ticketed: bool, held: bool) {
             Some(surface),
             ticketed,
             held,
+            constructor,
         )
         .await;
     }
     #[cfg(not(feature = "private-ownership-foundation"))]
-    run_and_check(&mut env, &manifest, &observer, None, ticketed, held).await;
+    run_and_check(
+        &mut env,
+        &manifest,
+        &observer,
+        None,
+        ticketed,
+        held,
+        constructor,
+    )
+    .await;
 }
 async fn run_and_check(
     env: &mut Env,
@@ -316,6 +359,7 @@ async fn run_and_check(
     mut surface: Option<SurfaceSession>,
     ticketed: bool,
     held: bool,
+    constructor: Constructor,
 ) {
     let mut step = env.request("manage.step", json!({}));
     if !ticketed {
@@ -356,12 +400,15 @@ async fn run_and_check(
             b"{\"latched\":false}",
         )
         .unwrap();
+        if matches!(constructor, Constructor::TrustedLocal) {
+            reject_conflicts_before_recovery(env, manifest, &wal);
+        }
         let db = Database::open_existing(
             &std::fs::canonicalize(env.root.join("database")).unwrap(),
             &env.coglet,
         )
         .unwrap();
-        open_receiver(env, db, manifest).await;
+        open_receiver(env, db, manifest, constructor).await;
         env.handler
             .as_ref()
             .unwrap()
@@ -444,7 +491,7 @@ async fn run_and_check(
         &env.coglet,
     )
     .unwrap();
-    open_receiver(env, db, manifest).await;
+    open_receiver(env, db, manifest, constructor).await;
     let again = env.call(receipt).await;
     assert_eq!(again, retained);
     assert_eq!(env.call(step).await, done);
@@ -455,6 +502,77 @@ async fn run_and_check(
         1
     );
 }
+// Both refusals are checked against the original, nonempty unresolved WAL,
+// after its old owner retires and before any valid recovery constructor runs.
+fn reject_conflicts_before_recovery(env: &Env, manifest: &Value, wal: &std::path::Path) {
+    struct DenyWork;
+    impl coglet_runtime::RuntimeEntryAuthority for DenyWork {
+        fn with_current(
+            &self,
+            _: &str,
+            _: &mut coglet_runtime::RuntimeEntryApply<'_>,
+        ) -> coglet_runtime::Result<()> {
+            panic!("invalid DB/Work composition must not enter Work authority")
+        }
+    }
+    let root = std::fs::canonicalize(env.root.join("database")).unwrap();
+    let before = std::fs::read(wal).unwrap();
+    assert!(!before.is_empty());
+    for duplicate in [true, false] {
+        let mut databases = vec![receiver(
+            Database::open_existing(&root, &env.coglet).unwrap(),
+            manifest,
+        )];
+        let mut providers: BTreeMap<String, Arc<dyn coglet_runtime::RuntimeEntryAuthority>> =
+            BTreeMap::new();
+        let duplicate_root = tempfile::tempdir().unwrap();
+        if duplicate {
+            // A second valid collaborator for the same target needs its own
+            // fixture root: the original Database correctly refuses two owners.
+            let db = Database::open(
+                &std::fs::canonicalize(duplicate_root.path()).unwrap(),
+                &env.coglet,
+            )
+            .unwrap();
+            rusqlite::Connection::open(db.path())
+                .unwrap()
+                .execute_batch("CREATE TABLE objects(id TEXT PRIMARY KEY NOT NULL,value TEXT NOT NULL); PRAGMA user_version=1;")
+                .unwrap();
+            databases.push(receiver(db, manifest));
+        } else {
+            providers.insert(env.coglet.clone(), Arc::new(DenyWork));
+        }
+        let result = DeviceHandler::new_with_receiver_collaborators(
+            env.config.clone(),
+            Authority::open(&env.authority_path).unwrap(),
+            validator_path(),
+            clock_fn(&env.clock, &env.reads, &env.trap),
+            Vec::new(),
+            providers,
+            coglet_runtime::router_service::ReceiverCollaborators {
+                databases,
+                #[cfg(feature = "private-ownership-foundation")]
+                publication: None,
+            },
+        );
+        assert_eq!(
+            result
+                .err()
+                .expect("conflicting receiver selection must fail"),
+            "invalid database receiver selection",
+            "duplicate DB selection: {duplicate}"
+        );
+        assert_eq!(
+            std::fs::read(wal).unwrap(),
+            before,
+            "rejected composition must not mutate the original WAL; duplicate: {duplicate}"
+        );
+        let store = coglet_runtime::DurableStore::open_completed(wal).unwrap();
+        assert!(store.records().is_empty());
+        assert!(!store.state().unwrap()["runtime"]["unresolved_attempt"].is_null());
+    }
+}
+
 #[test]
 fn database_receiver_rejects_mismatched_approved_pins() {
     let root = tempfile::tempdir().unwrap();

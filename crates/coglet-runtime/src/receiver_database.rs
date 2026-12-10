@@ -219,7 +219,40 @@ impl DeviceHandler {
         databases: Vec<ReceiverDatabase>,
         configure: impl FnOnce(Self) -> Result<Self>,
     ) -> Result<Self> {
-        let mut handler = Self::new_for_work_recovery(config, authority, validator, clock)?;
+        let handler = Self::new_for_work_recovery(config, authority, validator, clock)?;
+        Self::attach_databases_before_recovery(handler, databases, configure)
+    }
+
+    /// Finite trusted-local inputs for the existing router lifecycle. Validate all
+    /// collaborators before constructor-started recovery can open any WAL.
+    #[allow(clippy::too_many_arguments)]
+    pub fn new_with_receiver_collaborators(
+        config: DeviceConfig,
+        authority: Authority,
+        validator: impl AsRef<Path>,
+        clock: Arc<dyn Fn() -> Option<u64> + Send + Sync>,
+        adapters: Vec<AdapterConfig>,
+        providers: BTreeMap<String, Arc<dyn crate::RuntimeEntryAuthority>>,
+        collaborators: crate::router_service::ReceiverCollaborators,
+    ) -> Result<Self> {
+        let adapters = validate_adapters(&config, adapters)?;
+        let handler = Self::new_with_validated_adapters(
+            config, authority, validator, clock, adapters, None, None, true, providers,
+        )?;
+        Self::attach_databases_before_recovery(handler, collaborators.databases, |handler| {
+            #[cfg(feature = "private-ownership-foundation")]
+            if let Some(publication) = collaborators.publication {
+                return handler.with_receiver_publication_authority(publication);
+            }
+            Ok(handler)
+        })
+    }
+
+    fn attach_databases_before_recovery(
+        mut handler: Self,
+        databases: Vec<ReceiverDatabase>,
+        configure: impl FnOnce(Self) -> Result<Self>,
+    ) -> Result<Self> {
         let mut selected = BTreeMap::new();
         for database in databases {
             let target = database.target.clone();
@@ -227,6 +260,7 @@ impl DeviceHandler {
             if pin.gateway_origin.is_some()
                 || pin.native_schedule.is_none()
                 || selected.contains_key(&target)
+                || handler.inner.entry_authorities.contains_key(&target)
             {
                 return Err("invalid database receiver selection".into());
             }

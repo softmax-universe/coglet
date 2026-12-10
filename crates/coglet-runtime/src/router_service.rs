@@ -1,12 +1,16 @@
 //! Device-side router session. Operator config only; never log private keys.
 mod home;
 mod identity;
+mod local;
+#[cfg(test)]
+mod local_tests;
 use crate::{AdapterConfig, DeviceConfig, DeviceHandler, ProducerProfile, TargetPin};
 use coglet_proto::{
     authority::Authority,
     transport::{ALPN, Role, Session},
 };
 use iroh::{Endpoint, EndpointAddr, SecretKey, endpoint::presets};
+pub use local::{LocalCollaboratorFactory, ReceiverCollaborators, run_with_local_factory};
 use serde::Deserialize;
 use serde_json::{Value, json};
 use std::{
@@ -78,15 +82,27 @@ pub fn run_with_composition(
     path: &str,
     composition: Option<Arc<dyn Composition>>,
 ) -> Result<(), String> {
+    run_configured(path, composition, None)
+}
+
+fn run_configured(
+    path: &str,
+    composition: Option<Arc<dyn Composition>>,
+    factory: Option<Arc<dyn LocalCollaboratorFactory>>,
+) -> Result<(), String> {
     tokio::runtime::Builder::new_multi_thread()
         .enable_io()
         .enable_time()
         .build()
         .map_err(|e| e.to_string())?
-        .block_on(run_async(Path::new(path), composition))
+        .block_on(run_async(Path::new(path), composition, factory))
 }
 
-async fn run_async(path: &Path, composition: Option<Arc<dyn Composition>>) -> Result<(), String> {
+async fn run_async(
+    path: &Path,
+    composition: Option<Arc<dyn Composition>>,
+    factory: Option<Arc<dyn LocalCollaboratorFactory>>,
+) -> Result<(), String> {
     let started = std::time::Instant::now();
     let bytes = fs::read(path).map_err(|e| e.to_string())?;
     let value: Value = serde_json::from_slice(&bytes).map_err(|e| e.to_string())?;
@@ -158,17 +174,23 @@ async fn run_async(path: &Path, composition: Option<Arc<dyn Composition>>) -> Re
             .map(|d| d.as_secs())
     });
     #[cfg(feature = "native-engine")]
-    let handler = DeviceHandler::new_with_entry_authorities(
+    let collaborators = match factory {
+        Some(factory) => factory.prepare(&device_config, &authority)?,
+        None => ReceiverCollaborators::default(),
+    };
+    #[cfg(feature = "native-engine")]
+    let handler = DeviceHandler::new_with_receiver_collaborators(
         device_config,
         authority,
         &config.validator_path,
         clock,
         config.adapters,
         providers,
+        collaborators,
     )?;
     #[cfg(not(feature = "native-engine"))]
     let handler = {
-        if !providers.is_empty() {
+        if !providers.is_empty() || factory.is_some() {
             return Err("installed Work requires native-engine".into());
         }
         DeviceHandler::new_with_adapters(

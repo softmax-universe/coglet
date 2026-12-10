@@ -235,6 +235,9 @@ def main():
         "database_receiver::authenticated_database_manage_step_absent_ticket",
         "database_receiver::authenticated_database_manage_step_marker_present_recovery_without_guest",
         "database_receiver::database_receiver_rejects_mismatched_approved_pins",
+        "database_receiver::trusted_local_database_manage_step_applied_receipt_retry_and_reopen",
+        "database_receiver::trusted_local_database_manage_step_absent_ticket",
+        "database_receiver::trusted_local_database_marker_recovery_rejects_conflicts_before_wal_mutation",
     }
     receiver = run("database-receiver", ["cargo", "test", "--locked", "-p", "coglet-runtime",
         "--features", "private-ownership-foundation,native-engine", "--test", "device_lifecycle", "database_receiver",
@@ -242,7 +245,7 @@ def main():
     outcomes = re.findall(r"^test (\S+) \.\.\. (\S+)$", receiver, re.MULTILINE)
     if (len(outcomes) != len(receiver_names) or {name for name, _ in outcomes} != receiver_names
             or any(status != "ok" for _, status in outcomes)
-            or not re.search(r"^test result: ok\. 4 passed; 0 failed; 0 ignored; 0 measured; \d+ filtered out;", receiver, re.MULTILINE)):
+            or not re.search(rf"^test result: ok\. {len(receiver_names)} passed; 0 failed; 0 ignored; 0 measured; \d+ filtered out;", receiver, re.MULTILINE)):
         raise ValueError("authenticated database receiver proof missing, skipped or failed")
     # Same declarative, language-neutral observation traces on the actual
     # encrypted receiver and independent finite mock. No filters or skip path.
