@@ -124,7 +124,7 @@ nav .pages a.here { background: var(--accent); border-color: var(--accent); colo
   <div class="pages"><a href="index.html" class="here">Cogent</a><a href="coglets-and-runtime.html">Coglets and runtime</a><a href="app-integration.html">App integration</a><a href="softmax-app.html">The Softmax app</a><a href="cognitive-architecture.html">Cognitive architecture</a><a href="unforged.html">Coglets on unforged (dropped)</a><a href="unforged-staging.html">Unforged staging (superseded)</a><a href="secrets.html">Secrets and adapters</a><a href="llms.html">LLMs on coglets</a></div>
   <input id="filter" type="search" placeholder="Filter types and APIs" aria-label="Filter">
   <ul>
-  <li class="h2"><a href="#adapter">Adapter</a></li><li class="h2"><a href="#coglet">Coglet</a></li><li class="h3"><a href="#kinds-of-coglet">Kinds of coglet</a></li><li class="h2"><a href="#runtime">Runtime</a></li><li class="h2"><a href="#router">Router</a></li><li class="h2"><a href="#hub">Hub</a></li><li class="h2"><a href="#face">Face</a></li><li class="h2"><a href="#cogent_1">Cogent</a></li><li class="h3"><a href="#presence">Presence</a></li><li class="h2"><a href="#a-request-end-to-end">A request, end to end</a></li>
+  <li class="h2"><a href="#implementation-and-verification-map">Implementation and verification map</a></li><li class="h2"><a href="#adapter">Adapter</a></li><li class="h2"><a href="#coglet">Coglet</a></li><li class="h3"><a href="#kinds-of-coglet">Kinds of coglet</a></li><li class="h2"><a href="#runtime">Runtime</a></li><li class="h2"><a href="#router">Router</a></li><li class="h2"><a href="#hub">Hub</a></li><li class="h2"><a href="#face">Face</a></li><li class="h2"><a href="#cogent_1">Cogent</a></li><li class="h3"><a href="#presence">Presence</a></li><li class="h2"><a href="#a-request-end-to-end">A request, end to end</a></li>
   </ul>
 </nav>
 <main>
@@ -221,7 +221,7 @@ split into pieces so they can be built in parallel.</p>
 <line x1="146" y1="183" x2="176" y2="183" class="dg-warm" stroke-width="1.6" marker-end="url(#cogent-warm)" marker-start="url(#cogent-warm-s)"/>
 <rect x="34" y="210" width="110" height="38" rx="8" class="dg-world"/>
 <rect x="132" y="210" width="12" height="38" rx="5" class="dg-adapter"/>
-<text x="83" y="233" text-anchor="middle" class="dg-t">Minecraft</text>
+<text x="83" y="233" text-anchor="middle" class="dg-t">Editor</text>
 <line x1="146" y1="229" x2="176" y2="229" class="dg-warm" stroke-width="1.6" marker-end="url(#cogent-warm)" marker-start="url(#cogent-warm-s)"/>
 <rect x="178" y="72" width="98" height="38" rx="8" class="dg-coglet"/>
 <text x="227.0" y="95.0" text-anchor="middle" class="dg-b">Face</text>
@@ -230,7 +230,7 @@ split into pieces so they can be built in parallel.</p>
 <rect x="178" y="164" width="98" height="38" rx="8" class="dg-coglet"/>
 <text x="227.0" y="187.0" text-anchor="middle" class="dg-b">Browser</text>
 <rect x="178" y="210" width="98" height="38" rx="8" class="dg-coglet"/>
-<text x="227.0" y="233.0" text-anchor="middle" class="dg-b">Minecraft</text>
+<text x="227.0" y="233.0" text-anchor="middle" class="dg-b">Editor</text>
 <path d="M276 91.0H283" class="dg-blue" stroke-width="1.6" fill="none"/>
 <path d="M276 137.0H283" class="dg-blue" stroke-width="1.6" fill="none"/>
 <path d="M276 183.0H283" class="dg-blue" stroke-width="1.6" fill="none"/>
@@ -357,6 +357,66 @@ to each hub. On each device, a hub, Face and the coglets for that device's
 apps; on a Softmax-hosted runtime, a hub with the factory, memory and a
 database. Apps have adapters, and coglets use the apps through them. The
 outlined coglets are where the cogent is present right now.</em></p>
+<h2 id="implementation-and-verification-map">Implementation and verification map<a class="headerlink" href="#implementation-and-verification-map" title="Permanent link">#</a></h2>
+<p>This checkout map follows the subsystem names and fast checks in the
+<a href="../../.repopt/repo-loop.yaml">loop manifest</a>; it is not a new architecture
+contract. Commands run from the repository root and require each subsystem's
+toolchain (Apple checks require macOS/Swift). Specs remain normative.</p>
+<div class="tablewrap"><table>
+<thead>
+<tr>
+<th>Subsystem</th>
+<th>Canonical docs / implementation roots</th>
+<th>Fast check (from repository root)</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>rust_runtime</td>
+<td><a href="coglets-and-runtime.html">Runtime design</a> · <a href="../../crates/">crates</a></td>
+<td><code>python3 scripts/check_structure.py &amp;&amp; cargo test --locked -p coglet-types -p coglet-fs -p coglet-runtime --lib</code></td>
+</tr>
+<tr>
+<td>wasm_guests</td>
+<td><a href="coglets-and-runtime.html">Coglet design</a> · <a href="../../sdk/guest-rust/">guest SDK</a> · <a href="../../coglets/">coglets</a></td>
+<td><code>python3 scripts/check_structure.py &amp;&amp; cargo test --locked -p coglet-guest-rust -p coglet-fast-loop -p coglet-memory -p coglet-surface-rust</code></td>
+</tr>
+<tr>
+<td>conformance</td>
+<td><a href="../plan.md">Plan</a> · <a href="../../conformance/">conformance</a> · <a href="../../codegen/">codegen</a></td>
+<td><code>codegen/run --check &amp;&amp; python3 scripts/ci/python-tests.py &amp;&amp; python3 -m unittest discover -s conformance/tests -v</code></td>
+</tr>
+<tr>
+<td>python_sdk_sim</td>
+<td><a href="app-integration.html">App integration</a> · <a href="../../sdk/surface-python/">Python SDK</a> · <a href="../../sim/">simulator</a> · <a href="../../tools/console/">console</a></td>
+<td><code>(cd sdk/surface-python &amp;&amp; uv run --locked pytest -q) &amp;&amp; (cd sim &amp;&amp; uv run --locked pytest -q)</code></td>
+</tr>
+<tr>
+<td>go_sdk</td>
+<td><a href="app-integration.html">App integration</a> · <a href="../../sdk/surface-go/">Go SDK</a></td>
+<td><code>(cd sdk/surface-go &amp;&amp; go test ./...)</code></td>
+</tr>
+<tr>
+<td>apple_swift</td>
+<td><a href="softmax-app.html">Softmax app design</a> · <a href="../../sdk/surface-swift/">Swift SDK</a> · <a href="../../surfaces/face-mac/">Face</a> · <a href="../../apps/softmax-mac/">Softmax app</a></td>
+<td><code>python3 -m unittest discover -s codegen -p test_swift.py -v &amp;&amp; swift test --package-path sdk/surface-swift</code></td>
+</tr>
+<tr>
+<td>spec_docs</td>
+<td><a href="../plan.md">Plan</a> · <a href="../../spec/">normative specs</a> · <a href="../../.repopt/repo-loop.yaml">loop manifest</a></td>
+<td><code>python3 scripts/check_structure.py &amp;&amp; bash scripts/check-assets.sh &amp;&amp; (! command -v repopt &gt;/dev/null 2&gt;&amp;1 \|\| repopt doctor . --quiz)</code></td>
+</tr>
+<tr>
+<td>skills</td>
+<td><a href="coglets-and-runtime.html">Coglet design</a> · <a href="../../skills/">skill packs</a></td>
+<td><code>python3 -c 'import pathlib,subprocess,sys; files=sorted(str(p) for p in pathlib.Path("skills").rglob("*.test.*") if p.is_file()); sys.exit(subprocess.call(["node","--test",*files]) if files else 0)'</code></td>
+</tr>
+</tbody>
+</table></div>
+<p>Run <code>python3 scripts/check_architecture_spine.py</code> to enforce the 2,000-line
+spine cap, one map row per manifest subsystem, existing local map targets and
+matching fast-check text. It does not execute those commands or validate general
+Markdown/anchors; the offline documentation check remains responsible for those.</p>
 <h2 id="adapter">Adapter<a class="headerlink" href="#adapter" title="Permanent link">#</a></h2>
 <p>An adapter is an interface that an app exposes: whatever <strong>observations</strong>,
 <strong>events</strong> and <strong>actions</strong> the app's developer chooses to offer.</p>
@@ -366,7 +426,7 @@ what is allowed</strong>. Without it an agent would have unscoped control of the
 developer usually builds it as a mod, an add-on or an extension, and an app can
 have more than one: for example one for its UI and one for a player.</p>
 <p><strong>Example.</strong> One app can offer several adapters, each a different scope of
-control. Minecraft might have three:</p>
+control. A text editor might have three:</p>
 <div class="tablewrap"><table>
 <thead>
 <tr>
@@ -377,14 +437,14 @@ control. Minecraft might have three:</p>
 </thead>
 <tbody>
 <tr>
-<td>Avatar</td>
-<td>Control one player character, with only the moves a player can legally make.</td>
-<td>What that character observes.</td>
+<td>Document</td>
+<td>Read and edit one granted document.</td>
+<td>The contents and revision of that document.</td>
 </tr>
 <tr>
-<td>Builder</td>
-<td>Create arbitrary objects in the world.</td>
-<td>Everything that is going on in the world.</td>
+<td>Workspace</td>
+<td>Organize files in the granted workspace.</td>
+<td>The workspace index and file metadata.</td>
 </tr>
 <tr>
 <td>UI</td>
@@ -393,7 +453,7 @@ control. Minecraft might have three:</p>
 </tr>
 </tbody>
 </table></div>
-<figure class="diagram"><svg xmlns="http://www.w3.org/2000/svg" width="960" height="330" viewBox="0 0 960 330" role="img" aria-label="Minecraft offers three adapters. Each coglet uses more than one of them, and each adapter can serve more than one coglet.">
+<figure class="diagram"><svg xmlns="http://www.w3.org/2000/svg" width="960" height="330" viewBox="0 0 960 330" role="img" aria-label="An editor offers three adapters. Each coglet uses more than one of them, and each adapter can serve more than one coglet.">
 <style>
 .dg-bg{fill:#fffdf8;stroke:#e2dccd}
 .dg-group{fill:#f3efe4}
@@ -445,28 +505,28 @@ control. Minecraft might have three:</p>
 <text x="30" y="30" text-anchor="start" class="dg-cap">COGLETS</text>
 <text x="470" y="30" text-anchor="start" class="dg-cap">ADAPTERS</text>
 <rect x="600" y="40" width="330" height="262" rx="8" class="dg-world"/>
-<text x="765" y="64" text-anchor="middle" class="dg-b">Minecraft</text>
+<text x="765" y="64" text-anchor="middle" class="dg-b">Editor</text>
 <rect x="30" y="82" width="180" height="56" rx="8" class="dg-coglet"/>
-<text x="120.0" y="107.0" text-anchor="middle" class="dg-b">PlayerCoglet</text>
-<text x="120.0" y="123.0" text-anchor="middle" class="dg-m">plays alongside you</text>
+<text x="120.0" y="107.0" text-anchor="middle" class="dg-b">EditorCoglet</text>
+<text x="120.0" y="123.0" text-anchor="middle" class="dg-m">edits alongside you</text>
 <rect x="30" y="156" width="180" height="56" rx="8" class="dg-coglet"/>
 <text x="120.0" y="181.0" text-anchor="middle" class="dg-b">FaceCoglet</text>
 <text x="120.0" y="197.0" text-anchor="middle" class="dg-m">talks with you</text>
 <rect x="30" y="230" width="180" height="56" rx="8" class="dg-coglet"/>
-<text x="120.0" y="255.0" text-anchor="middle" class="dg-b">BuilderCoglet</text>
-<text x="120.0" y="271.0" text-anchor="middle" class="dg-m">builds what you ask for</text>
+<text x="120.0" y="255.0" text-anchor="middle" class="dg-b">OrganizerCoglet</text>
+<text x="120.0" y="271.0" text-anchor="middle" class="dg-m">organizes your files</text>
 <rect x="470" y="82" width="130" height="56" rx="8" class="dg-adapter"/>
 <text x="535.0" y="114.0" text-anchor="middle" class="dg-b">UI adapter</text>
 <rect x="616" y="82" width="298" height="56" rx="8" class="dg-group"/>
 <text x="765" y="114" text-anchor="middle" class="dg-t">the user interface</text>
 <rect x="470" y="156" width="130" height="56" rx="8" class="dg-adapter"/>
-<text x="535.0" y="188.0" text-anchor="middle" class="dg-b">Avatar adapter</text>
+<text x="535.0" y="188.0" text-anchor="middle" class="dg-b">Document adapter</text>
 <rect x="616" y="156" width="298" height="56" rx="8" class="dg-group"/>
-<text x="765" y="188" text-anchor="middle" class="dg-t">one player character</text>
+<text x="765" y="188" text-anchor="middle" class="dg-t">one granted document</text>
 <rect x="470" y="230" width="130" height="56" rx="8" class="dg-adapter"/>
-<text x="535.0" y="262.0" text-anchor="middle" class="dg-b">Builder adapter</text>
+<text x="535.0" y="262.0" text-anchor="middle" class="dg-b">Workspace adapter</text>
 <rect x="616" y="230" width="298" height="56" rx="8" class="dg-group"/>
-<text x="765" y="262" text-anchor="middle" class="dg-t">the whole world</text>
+<text x="765" y="262" text-anchor="middle" class="dg-t">the granted workspace</text>
 <line x1="212" y1="96" x2="468" y2="96" class="dg-teal" stroke-width="1.6" marker-end="url(#adapters-teal)" marker-start="url(#adapters-teal-s)"/>
 <path d="M212 114H340V176H468" class="dg-teal" stroke-width="1.6" marker-end="url(#adapters-teal)" marker-start="url(#adapters-teal-s)"/>
 <path d="M212 166H290V128H468" class="dg-warm" stroke-width="1.6" marker-end="url(#adapters-warm)" marker-start="url(#adapters-warm-s)"/>
@@ -475,13 +535,13 @@ control. Minecraft might have three:</p>
 <line x1="212" y1="268" x2="468" y2="268" class="dg-blue" stroke-width="1.6" marker-end="url(#adapters-blue)" marker-start="url(#adapters-blue-s)"/>
 </svg>
 </figure>
-<p><em>Coglets and adapters are many-to-many. The player and the face both use the UI
-and avatar adapters; the builder uses the avatar and builder adapters; the
-avatar adapter serves all three.</em></p>
+<p><em>Coglets and adapters are many-to-many. The editor assistant and the face both
+use the UI and document adapters; the organizer uses the document and workspace
+adapters; the document adapter serves all three.</em></p>
 <p>The relationship runs both ways: a coglet can be granted several adapters, and
 an adapter can be granted to several coglets.</p>
-<p>A coglet granted only the avatar adapter can play the game and nothing more. A
-coglet granted the builder adapter can reshape the world. The developer decides
+<p>A coglet granted only the document adapter can edit that document and nothing more.
+A coglet granted the workspace adapter can organize the granted files. The developer decides
 which adapters exist, and each one is granted separately.</p>
 <p><strong>Interfaces.</strong></p>
 <div class="codehilite idl"><pre><span class="nc">Adapter</span>

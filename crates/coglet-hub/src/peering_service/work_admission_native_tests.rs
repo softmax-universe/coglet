@@ -184,7 +184,7 @@ pub(super) async fn execute(
         s.db.execute_batch("CREATE TRIGGER suppress_work_custody BEFORE INSERT ON work_execution_custody BEGIN SELECT RAISE(IGNORE); END;").unwrap();
         let tx = s.db.transaction().unwrap();
         for report in [false, true] {
-            assert! { crate::work_router::work_admission::report_receiver(&tx, id, Some((rt, peer)), report).unwrap().is_none() };
+            assert! { crate::work_router::work_admission::report_receiver(&tx, id, Some((rt, peer)), report, wall_clock().unix_s).unwrap().is_none() };
         }
         tx.rollback().unwrap();
         assert! { matches!(s.work_executor_admit(&w, rt, &session, peer, &event, evidence.clone()), Err(Error::Unavailable)) };
@@ -220,7 +220,7 @@ pub(super) async fn execute(
         let mut s = store.lock().unwrap();
         refused! { s.work_router_assign(id, true, &clock); };
         let tx = s.db.transaction().unwrap();
-        assert! { crate::work_router::work_admission::report_receiver(&tx, id, Some((rt, peer)), false).unwrap().is_none() };
+        assert! { crate::work_router::work_admission::report_receiver(&tx, id, Some((rt, peer)), false, wall_clock().unix_s).unwrap().is_none() };
         tx.rollback().unwrap();
         refused! { s.work_router_assign_for(&w, id, true, &clock); };
         let mut reopened = Store::open(r._dir.path().join("kernel.db")).unwrap();
@@ -269,6 +269,35 @@ pub(super) async fn execute(
             "actor":r.link.send_actor,"ticket":null
         }))); };
         allow_route(&mut s, &r.link, true, "intent.report");
+    }
+    // A caller snapshot must be used verbatim, including unavailable/rollback
+    // clocks. Advance only in this rolled-back transaction, without wall sleeps.
+    {
+        use crate::work_router::work_admission::report_receiver;
+        let mut s = store.lock().unwrap();
+        let tx = s.db.transaction().unwrap();
+        let high: String = tx
+            .query_row("SELECT high FROM scoped_memory_clock WHERE id=1", [], |r| {
+                r.get(0)
+            })
+            .unwrap();
+        let sampled = high.parse::<u64>().unwrap() + 1;
+        assert!(matches!(
+            report_receiver(&tx, id, Some((rt, peer)), true, None),
+            Err(Error::Denied)
+        ));
+        drop(report_receiver(&tx, id, Some((rt, peer)), true, Some(sampled)).unwrap());
+        let after: String = tx
+            .query_row("SELECT high FROM scoped_memory_clock WHERE id=1", [], |r| {
+                r.get(0)
+            })
+            .unwrap();
+        assert_eq!(after, sampled.to_string());
+        assert!(matches!(
+            report_receiver(&tx, id, Some((rt, peer)), true, Some(sampled - 1)),
+            Err(Error::Denied)
+        ));
+        tx.rollback().unwrap();
     }
     let committed = wal();
     let now = rt.lock().unwrap().supervised_now().unwrap();

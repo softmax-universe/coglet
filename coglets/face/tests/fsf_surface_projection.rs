@@ -56,6 +56,37 @@ impl Host for Memory {
         Ok(())
     }
 }
+// Only the real Slow producer may schedule its reconciliation timer. Face
+// continues to use Memory directly, whose emit-only assertion stays strict.
+#[derive(Default)]
+struct SlowMemory {
+    memory: Memory,
+    timers: usize,
+}
+impl Host for SlowMemory {
+    fn call(&mut self, op: Operation, bytes: &[u8]) -> i32 {
+        if op == Operation::Timer {
+            self.timers += 1;
+            0
+        } else {
+            self.memory.call(op, bytes)
+        }
+    }
+    fn read_file(&mut self, p: &str) -> Result<Option<Vec<u8>>, HostError> {
+        self.memory.read_file(p)
+    }
+    fn read_file_range(
+        &mut self,
+        p: &str,
+        offset: u64,
+        limit: usize,
+    ) -> Result<Option<Vec<u8>>, HostError> {
+        self.memory.read_file_range(p, offset, limit)
+    }
+    fn write_file(&mut self, p: &str, bytes: &[u8]) -> Result<(), HostError> {
+        self.memory.write_file(p, bytes)
+    }
+}
 fn event(source: &str, kind: &str, seq: u64, payload: Value) -> Event {
     serde_json::from_value(json!({"source":source,"kind":kind,"seq":seq,"logical_time":1,"correlation_id":CORR,"payload":payload})).unwrap()
 }
@@ -128,8 +159,8 @@ fn inbox(m: &mut Memory, events: &[Event]) -> Event {
 
 #[test]
 fn one_real_receipt_stream_projects_hud_deck_inspectors_and_live_chat() {
-    let mut slow = Memory::default();
-    slow.files.insert(
+    let mut slow = SlowMemory::default();
+    slow.memory.files.insert(
         mission::CONFIG.into(),
         serde_json::to_vec(&json!({"coglet":SLOW,"fast":FAST,"planner":PLAN})).unwrap(),
     );
@@ -145,7 +176,9 @@ fn one_real_receipt_stream_projects_hud_deck_inspectors_and_live_chat() {
         event(FAST,"slow.control",3,json!({"kind":"verified","lease":1,"cursor":{"mission":"castle","verified_step":1,"uncertain":false},"evidence":{"placed":3},"receipt_id":"2".repeat(32)}))].into_iter().enumerate() {
         coglet_fast_loop_work::wake(&mut Context::new(&mut slow, step as u64+1, 1, 42), &[e]).unwrap();
     }
+    assert!(slow.timers > 0, "Slow producer schedules reconciliation");
     for (i, a) in slow
+        .memory
         .actions
         .iter()
         .filter(|a| a.capability == "intent.report")
@@ -195,7 +228,7 @@ fn one_real_receipt_stream_projects_hud_deck_inspectors_and_live_chat() {
         "inbox restart does not replay speech"
     );
     assert_eq!(snapshot(&m)["hud"], "Build a castle (30% · 3/10)");
-    let slow_before = slow.files.clone();
+    let slow_before = slow.memory.files.clone();
     assert!(
         run(
             &mut m,
@@ -205,7 +238,7 @@ fn one_real_receipt_stream_projects_hud_deck_inspectors_and_live_chat() {
         .unwrap()
         .is_empty()
     );
-    assert_eq!(slow.files, slow_before);
+    assert_eq!(slow.memory.files, slow_before);
     // The actual producer continues its original lease/cursor after speech stops.
     let next = event(
         FAST,
@@ -223,7 +256,7 @@ fn one_real_receipt_stream_projects_hud_deck_inspectors_and_live_chat() {
             SLOW,
             "intent.report",
             100,
-            args(last(&slow.actions, "intent.report")),
+            args(last(&slow.memory.actions, "intent.report")),
         )],
     )
     .unwrap();
@@ -248,7 +281,7 @@ fn housekeeping_and_unfocused_reports_never_hijack_user_surfaces() {
         ROUTER,
         "face.focus",
         2,
-        json!({"mission":"docs","intent":"Document CraftMax actuators","audience":"housekeeping"}),
+        json!({"mission":"docs","intent":"Document editor actuators","audience":"housekeeping"}),
     )
     .payload;
     assert!(
