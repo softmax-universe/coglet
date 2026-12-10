@@ -324,14 +324,37 @@ impl Store {
         event: &Value,
         evidence: WorkExecutionEvidence,
     ) -> Result<()> {
+        self.work_executor_try_admit(consumer, service, router, peer, event, evidence)?
+            .then_some(())
+            .ok_or(Error::Unavailable)
+    }
+
+    /// `false` means only pre-entry mutex contention: no Store or receiver write
+    /// occurred. Once custody is burned every failure remains non-retryable.
+    #[allow(clippy::too_many_arguments)]
+    pub fn work_executor_try_admit(
+        &mut self,
+        consumer: &Witness,
+        service: &Arc<Mutex<RuntimeService>>,
+        router: &SurfaceSession,
+        peer: &PeeringSession,
+        event: &Value,
+        evidence: WorkExecutionEvidence,
+    ) -> Result<bool> {
         if !router.belongs_to_service(service) || router.is_closed() {
             return Err(Error::Denied);
         }
+        // Never wait under the Store writer. Keep this exact coordinator borrow
+        // across both transactions, so a relay cannot steal it after the burn.
+        let mut runtime = match service.try_lock() {
+            Ok(runtime) => runtime,
+            Err(std::sync::TryLockError::WouldBlock) => return Ok(false),
+            Err(std::sync::TryLockError::Poisoned(_)) => return Err(Error::Unavailable),
+        };
         let original_link = {
             let tx = self
                 .db
                 .transaction_with_behavior(TransactionBehavior::Immediate)?;
-            let runtime = service.try_lock().map_err(|_| Error::Unavailable)?;
             let link = current(
                 &tx, consumer, &runtime, router, peer, event, &evidence, "claimed",
             )?;
@@ -360,7 +383,6 @@ impl Store {
         let tx = self
             .db
             .transaction_with_behavior(TransactionBehavior::Immediate)?;
-        let mut runtime = service.try_lock().map_err(|_| Error::Unavailable)?;
         let link = current(
             &tx, consumer, &runtime, router, peer, event, &evidence, "assigned",
         )?;
@@ -390,6 +412,7 @@ impl Store {
                     .check_at(now())
                     .map_err(|_| "permission_denied".into())
             })
+            .map(|()| true)
             .map_err(|_| Error::Denied)
     }
 }

@@ -53,7 +53,15 @@ impl Executor {
     pub fn new(runtime: RuntimeRef, witness: Witness, source: String) -> crate::Result<Self> {
         SurfaceBinding::new(source.clone(), vec![witness.target.clone()]).map_err(refused)?;
         let clock = RuntimeClockSource::bind(runtime.clone()).map_err(refused)?;
-        Ok(Self {
+        Ok(Self::with_clock(runtime, witness, source, clock))
+    }
+    fn with_clock(
+        runtime: RuntimeRef,
+        witness: Witness,
+        source: String,
+        clock: RuntimeClockSource,
+    ) -> Self {
+        Self {
             runtime,
             clock,
             witness,
@@ -61,7 +69,7 @@ impl Executor {
             used: AtomicBool::new(false),
             ask: None,
             peer: None,
-        })
+        }
     }
     pub fn with_ask_policy(mut self, policy: Arc<AskPolicy>) -> Self {
         self.ask = Some(policy);
@@ -181,21 +189,29 @@ impl Executor {
                 .next_work_source_sequence(&self.source)
                 .map_err(refused)?;
             let event = json!({"source":self.source,"kind":"intent.assign","seq":seq,"logical_time":self.clock.observe().map_err(refused)?.logical_us(),"correlation_id":evidence.correlation(),"payload":evidence.request_body()});
-            store
-                .lock()
-                .map_err(|_| Error::Unavailable)?
-                .work_executor_admit(
-                    &self.witness,
-                    &self.runtime,
-                    &session,
-                    &peer,
-                    &event,
-                    evidence,
-                )
-                .map_err(|error| {
-                    eprintln!("installed Work admission refused");
-                    error
-                })?;
+            tokio::time::timeout(Duration::from_secs(1), async {
+                loop {
+                    let admitted = store
+                        .lock()
+                        .map_err(|_| Error::Unavailable)?
+                        .work_executor_try_admit(
+                            &self.witness,
+                            &self.runtime,
+                            &session,
+                            &peer,
+                            &event,
+                            evidence.clone(),
+                        )?;
+                    if admitted {
+                        return Ok::<_, Error>(());
+                    }
+                    // Only a known pre-entry busy result can retry. The original
+                    // evidence/deadline is unchanged; no calibration renewal.
+                    tokio::time::sleep(Duration::from_millis(5)).await;
+                }
+            })
+            .await
+            .map_err(|_| Error::Unavailable)??;
             // Once admitted, every failure is possibly entered. Never select it again.
             skipped.insert(id.clone());
             let runtime = self.runtime.clone();
@@ -289,14 +305,24 @@ impl Executor {
                 LiveLimits::default(),
             )?
             .for_calibrated_receiver(self.runtime.clone());
-            if driver
-                .dispatch(&store, &peer, WorkRole::Executor, &id, MsgKind::Report)
-                .await?
-                .as_deref()
-                != Some("accepted")
-            {
-                return Err(Error::Unavailable);
-            }
+            tokio::time::timeout(Duration::from_secs(1), async {
+                loop {
+                    match driver.dispatch(&store, &peer, WorkRole::Executor, &id, MsgKind::Report).await {
+                        Ok(state) if state.as_deref() == Some("accepted") => return Ok(()),
+                        Err(Error::Unavailable) => {
+                            // Only this once-only owner drives this report. A joined
+                            // child must have returned, and no durable attempt may
+                            // exist, before retrying a pre-poll busy refusal.
+                            let attempted: bool = store.lock().map_err(|_| Error::Unavailable)?.db
+                                .query_row("SELECT EXISTS(SELECT 1 FROM work_router_msgs WHERE role='executor' AND request=?1 AND kind='report' AND attempts>0)", [&id], |r| r.get(0))?;
+                            if attempted { return Err(Error::Unavailable); }
+                            tokio::time::sleep(Duration::from_millis(5)).await;
+                        }
+                        Err(error) => return Err(error),
+                        _ => return Err(Error::Unavailable),
+                    }
+                }
+            }).await.map_err(|_| Error::Unavailable)??;
             // Keep the exact source Session alive until the last report poll returns.
             drop(session);
         }
@@ -426,9 +452,25 @@ impl coglet_runtime::router_service::Composition for Host {
             let runtime = handler
                 .share_service(&settings.target)
                 .ok_or("Work installed receiver unavailable")?;
+            // Startup is outside all Store locks. Retry only a busy observation;
+            // never initialize an epoch or replace the already-open receiver.
+            let clock = tokio::time::timeout(Duration::from_secs(1), async {
+                loop {
+                    match RuntimeClockSource::bind(runtime.clone()) {
+                        Ok(clock) => break Ok(clock),
+                        Err(error) if error == "runtime clock source busy" => {
+                            tokio::time::sleep(Duration::from_millis(5)).await
+                        }
+                        Err(_) => break Err("Work receiver unavailable"),
+                    }
+                }
+            })
+            .await
+            .map_err(|_| "Work receiver busy")??;
+            SurfaceBinding::new(settings.source.clone(), vec![witness.target.clone()])
+                .map_err(|_| "Work source invalid")?;
             let executor = Arc::new({
-                let mut executor = Executor::new(runtime, witness, settings.source)
-                    .map_err(|_| "Work receiver unavailable")?;
+                let mut executor = Executor::with_clock(runtime, witness, settings.source, clock);
                 executor.peer = Some(peer);
                 if let Some(policy) = settings.ask {
                     executor.with_ask_policy(Arc::new(policy))
