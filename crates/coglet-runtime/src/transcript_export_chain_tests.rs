@@ -1,5 +1,7 @@
 //! Real authenticated Session -> Kernel storage, with Surface catalog/grant admission.
 use super::*;
+#[path = "transcript_export_chain_receiver.rs"]
+mod receiver;
 use crate::transcript_export::{Export, TranscriptExportPin};
 use coglet_hub::{EventGrant, Kernel, Registration};
 use coglet_proto::{
@@ -14,8 +16,9 @@ use std::time::Duration;
 async fn transcript_export_admitted_surface_kernel_disabled_privacy_and_revocation() {
     let dir = tempfile::tempdir().unwrap();
     std::fs::create_dir(dir.path().join("hub")).unwrap();
+    let hub_key = SecretKey::generate();
     let hub = Endpoint::builder(presets::Minimal)
-        .secret_key(SecretKey::generate())
+        .secret_key(hub_key.clone())
         .alpns(vec![ALPN.to_vec()])
         .bind()
         .await
@@ -44,15 +47,16 @@ async fn transcript_export_admitted_surface_kernel_disabled_privacy_and_revocati
         .unwrap();
     let k = kernel.clone();
     let h = hub.clone();
+    let (accepted_tx, accepted_rx) = tokio::sync::oneshot::channel();
     let server = tokio::spawn(async move {
         let conn = h.accept().await.unwrap().await.unwrap();
-        Session::new(conn, h.id(), Role::Hub)
-            .unwrap()
-            .serve(Arc::new(k))
-            .await
+        let session = Session::new(conn, h.id(), Role::Hub).unwrap();
+        accepted_tx.send(session.clone()).ok().unwrap();
+        session.serve(Arc::new(k)).await
     });
     let conn = device.connect(hub.addr(), ALPN).await.unwrap();
     let session = Session::new(conn, device.id(), Role::Device).unwrap();
+    let hub_session = accepted_rx.await.unwrap();
     let reply = session.request(json!({"method":"hub.enroll","target":null,"timeout_ms":1000,"correlation_id":"11".repeat(16),"params":{"offer":{"versions":["2.0"]},"invite":invite}})).await.unwrap();
     assert_eq!(reply["type"], "reply", "{reply}");
     let mut event = crate::transcript_export::tests::event();
@@ -131,6 +135,18 @@ async fn transcript_export_admitted_surface_kernel_disabled_privacy_and_revocati
     let stored = kernel.events(&target).await.unwrap();
     assert_eq!(stored.len(), 1);
     assert_eq!(stored[0], event);
+    // Route bytes read from the real Kernel, not the original local event.
+    receiver::observe_stored_event(
+        dir.path(),
+        &hub_key,
+        &key,
+        device.id(),
+        &hub_session,
+        &session,
+        &target,
+        &stored[0],
+    )
+    .await;
     // Busy means drop, never queue behind the in-flight sender.
     let held = export.flight.acquire().await.unwrap();
     event["seq"] = json!(3);
