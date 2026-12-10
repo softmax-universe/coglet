@@ -8,6 +8,8 @@ publish.workspace = true
 [features]
 default = []
 test-controls = ["coglet-proto/test-controls"]
+# Synthetic qualification envelopes only; never select in installed services.
+compiled-test-fixtures = ["coglet-transform/test-fixtures"]
 # Required CI explicitly selects live GitHub provisioning and native replay proofs.
 r3-qualification = ["optimizer-operator"]
 # Trusted-local native Optimizer authority; keep SDK-less hub builds native-free.

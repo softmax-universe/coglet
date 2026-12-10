@@ -1,14 +1,21 @@
 //! Hermetic DEV-ONLY CI envelope; the wrapper executes the real native transform.
 //! Neither this synthetic envelope nor the other-architecture stub proves CI custody.
-use coglet_hub::build::R3Config;
+use crate::build::R3Config;
+pub use coglet_transform as transform;
 use serde_json::json;
 use std::{collections::BTreeMap, path::Path};
-fn hash(b: &[u8]) -> String { coglet_transform::sha256_hex(b) }
+fn hash(b: &[u8]) -> String {
+    coglet_transform::sha256_hex(b)
+}
 use coglet_transform::qualification::{REPO, REPO_ID, WORKFLOW, WORKFLOW_ID};
 
 pub fn tool(name: &str) -> std::path::PathBuf {
-    std::env::current_exe().unwrap().ancestors().map(|p| p.join(name))
-        .find(|p| p.is_file()).expect("build coglet-transform and coglet-transform-gate first")
+    std::env::current_exe()
+        .unwrap()
+        .ancestors()
+        .map(|p| p.join(name))
+        .find(|p| p.is_file())
+        .expect("build coglet-transform and coglet-transform-gate first")
 }
 pub fn config(root: &Path) -> R3Config {
     use std::os::unix::fs::PermissionsExt;
@@ -68,7 +75,9 @@ pub fn config(root: &Path) -> R3Config {
     std::fs::write(&secret, issuer.to_bytes()).unwrap();
     std::fs::set_permissions(&secret, std::fs::Permissions::from_mode(0o600)).unwrap();
     R3Config {
-        trust, run_id: 7, run_attempt: 2,
+        trust,
+        run_id: 7,
+        run_attempt: 2,
         issuer_secret_file: secret,
         issuer: hex::encode(issuer.verifying_key().to_bytes()),
         engine_gate_sha256: hash(&engine),

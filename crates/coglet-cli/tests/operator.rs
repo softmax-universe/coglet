@@ -35,6 +35,9 @@ use attach_runtime::{ATTACH_WAT, qualify_attach};
 mod attach_daemon;
 #[path = "support/console.rs"]
 mod console;
+// Hermetic DEV-ONLY CI envelope shared with the builder tests. The selected
+// tools execute for real; synthetic CI/other-architecture bytes prove no CI custody.
+use coglet_hub::compiled_test_fixture as compiled_qualification;
 const METHODS: [&str; 6] = [
     "manage.patch",
     "hub.install",
@@ -328,10 +331,19 @@ async fn exercise_recipe(
     std::fs::write(source.join("manifest.json"), &manifest).unwrap();
     let (commit, profile) = if compiled {
         let original_source = source_tree(&source);
-        let wasm = wat::parse_str(wat).unwrap();
+        let original = wat::parse_str(wat).unwrap();
+        let wasm = compiled_qualification::transform::rewrite(
+            &original,
+            &compiled_qualification::transform::Pins::default(),
+        )
+        .unwrap()
+        .output;
+        let policy = compiled_qualification::transform::profile_bytes();
+        let transform = std::fs::read(compiled_qualification::tool("coglet-transform")).unwrap();
+        let qualification = compiled_qualification::config(root.path());
         let provenance = coglet_proto::wire::encode(&json!({"version":"2.0", "source_tree":original_source,
-            "recipe_sha256":digest(b"test-only-compiler-recipe"), "policy_sha256":digest(b"test-only-policy"),
-            "transform_sha256":digest(b"test-only-transform"),"original_sha256":digest(&wasm),"rewritten_sha256":digest(&wasm)})).unwrap();
+            "recipe_sha256":digest(b"test-only-compiler-recipe"), "policy_sha256":digest(policy),
+            "transform_sha256":digest(&transform),"original_sha256":digest(&original),"rewritten_sha256":digest(&wasm)})).unwrap();
         std::fs::remove_file(source.join("guest.wat")).unwrap();
         std::fs::create_dir(source.join("bin")).unwrap();
         std::fs::create_dir(source.join("build")).unwrap();
@@ -348,9 +360,9 @@ async fn exercise_recipe(
         let mut index = BTreeMap::new();
         for (name, bytes) in [
             ("recipe", b"test-only-compiler-recipe".as_slice()),
-            ("policy", b"test-only-policy".as_slice()),
-            ("transform", b"test-only-transform".as_slice()),
-            ("original", wasm.as_slice()),
+            ("policy", policy),
+            ("transform", transform.as_slice()),
+            ("original", original.as_slice()),
             ("rewritten", wasm.as_slice()),
         ] {
             let pin = digest(bytes);
@@ -370,7 +382,9 @@ async fn exercise_recipe(
                 root: evidence,
                 index_sha256: digest(&index),
             },
-        );
+        )
+        .with_compiled_qualification(qualification)
+        .unwrap();
         (original_source, profile)
     } else {
         (
