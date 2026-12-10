@@ -8,7 +8,6 @@ include!("../../coglet-runtime/tests/support/factory_database.rs");
 mod driver;
 #[path = "factory_source/wire.rs"]
 mod wire;
-use coglet_worker_control::{AuroraWorker, WorkerJob, WorkerStatus};
 use coglet_hub::{
     Store,
     build::operator::{
@@ -16,6 +15,7 @@ use coglet_hub::{
         LocalFactoryGuest,
     },
 };
+use coglet_worker_control::{AuroraWorker, WorkerJob, WorkerStatus};
 use ed25519_dalek::SigningKey;
 use sha2::{Digest, Sha256};
 use std::{
