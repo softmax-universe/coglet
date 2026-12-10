@@ -260,6 +260,17 @@ pub(super) async fn execute(
         assert!(remembered.contains("synthetic relay test"));
         completion.clone()
     };
+    // Coordinator contention before completion cannot publish or mutate either
+    // retained store; the unchanged original may progress after the guard drops.
+    {
+        let before = wal();
+        let _busy = rt.lock().unwrap();
+        let mut s = store.lock().unwrap();
+        assert!(s.work_executor_try_complete_calibrated(&w, rt, id).unwrap().is_none());
+        equal! { s.work_router_state(Executor, id).unwrap().as_deref() => Some("assigned"); };
+        assert!(s.db.is_autocommit());
+        equal! { wal() => before; };
+    }
     {
         let mut s = store.lock().unwrap();
         refused! { s.work_router_complete(&w, &completion["args"], &wall_clock()); };

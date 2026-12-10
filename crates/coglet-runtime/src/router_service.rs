@@ -63,6 +63,7 @@ pub trait Composition: Send + Sync {
     fn run(
         &self,
         handler: DeviceHandler,
+        stop: tokio::sync::oneshot::Receiver<()>,
     ) -> std::pin::Pin<Box<dyn std::future::Future<Output = Result<(), String>> + Send + '_>>;
 }
 pub fn run(path: &str) -> Result<(), String> {
@@ -255,9 +256,10 @@ async fn run_async(path: &Path, composition: Option<Arc<dyn Composition>>) -> Re
         }
     };
     let composed_handler = handler.clone();
+    let (stop_composition, stopped) = tokio::sync::oneshot::channel();
     let composed = async {
         match &composition {
-            Some(owner) => owner.run(composed_handler).await,
+            Some(owner) => owner.run(composed_handler, stopped).await,
             None => std::future::pending().await,
         }
     };
@@ -268,15 +270,20 @@ async fn run_async(path: &Path, composition: Option<Arc<dyn Composition>>) -> Re
             None => std::future::pending().await,
         }
     };
-    let result = tokio::select! {
-        result = serve => result.map_err(|e| e.to_string()),
-        result = composed => result.and(Err("installed Work owner ended".into())),
+    tokio::pin!(composed);
+    let (result, composition_ended) = tokio::select! {
+        result = serve => (result.map_err(|e| e.to_string()), false),
+        result = &mut composed => (result.and(Err("installed Work owner ended".into())), true),
         () = relay => unreachable!(),
-        result = peering => result.and(Err("Home peering ended".into())),
+        result = peering => (result.and(Err("Home peering ended".into())), false),
     };
     // Serving ended: invalidate the sample BEFORE any potentially slow drain.
     drop(_serving);
     drop(readiness_worker);
+    let _ = stop_composition.send(());
+    if composition.is_some() && !composition_ended {
+        let _ = composed.await;
+    }
     endpoint.close().await;
     result
 }
