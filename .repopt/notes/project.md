@@ -14,6 +14,8 @@
 
 ## Active custody boundaries
 
+- Initial receiver Authority: `coglet provision-receiver --plan PLAN --output NEW_DB` consumes existing public pins and retained-key signed delegations, enrolling only the pinned hub with exact coglet/actor/null-ticket grants. It rejects existing DBs/sidecars, never replaces/rearms state, and does not start a receiver or touch keys. See [receiver provisioning](../../docs/receiver-authority.md); tests: CLI `receiver` and real-router `operator`.
+
 - Enrollment-only Home composition uses optional `home_peering` in `cogletd --router-service`. Provision exact durable pins via `cogletd --pin-home-peer CONFIG.json`, retire via `--revoke-home-peer`; startup never installs/rearms them. Hosted pins use `coglet-hub pin-peer STATE_DIR PIN.json`. Sessions share the endpoint key, not routing/clock/Work/actuation authority. Tests: runtime `home_peering_daemon`, Hub `peer_pin_cli`.
 - Opt-in `Store::work_catalog_register` binds reviewed bytes/pin/kinds/body/target to a previously unused nonprivate WorkLink. Separate exact `manage.write` registrar and own-consumer Witnesses gate registration, which never grants operations. Generic assignment is once-only: lost delivery remains possibly entered and expires nonretryable unknown. Intent v1/v2 and browser custody are unchanged; [ADR-0052](../../docs/adr/0052-extensible-work-intent-catalogs.md).
 - `memory_capsule_*` retains bounded private command/preparation BLOBs in the sole Hub Store, atomically with original intent/audit and preparation reservation. `memory_actor_session_admit` atomically binds append-only metadata, bounded writes, capsule and reservation; `create_actor_atomic` checks exact seed metadata/dependencies there and retains only initial preparation.
