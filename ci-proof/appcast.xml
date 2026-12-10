@@ -1,0 +1,18 @@
+<?xml version="1.0" standalone="yes"?><!-- sparkle-sign-warning:
+IMPORTANT: This file was signed by Sparkle. Any modifications to this file requires re-signing this file with generate_appcast or sign_update! The signed signature will be embedded at the end of this file.
+--><rss xmlns:sparkle="http://www.andymatuschak.org/xml-namespaces/sparkle" version="2.0">
+    <channel>
+        <title>Softmax</title>
+        <item>
+            <title>0.0.1-rc1</title>
+            <pubDate>Thu, 10 Dec 2026 06:13:05 -0800</pubDate>
+            <sparkle:version>576</sparkle:version>
+            <sparkle:shortVersionString>0.0.1-rc1</sparkle:shortVersionString>
+            <sparkle:minimumSystemVersion>14.0</sparkle:minimumSystemVersion>
+            <enclosure url="https://github.com/softmax-universe/coglet/releases/download/softmax-mac-v0.0.1-rc1/Softmax-0.0.1-rc1.dmg" length="68460464" type="application/octet-stream" sparkle:edSignature="C+sMwEl6m6Fk8QFGHuzL9CMfeS3LTNbBbckLbiAsjiJbyV1daAvnI2+VhYfVgm3E62GeHfGVDs3Z5NMI9xAcBw=="></enclosure>
+        </item>
+    </channel>
+</rss><!-- sparkle-signatures:
+edSignature: MuP4Bo3ltIZMpJTXZFZ1J3M/X6G6YdKmMfK2t99Qtg1SCtATwZpIM6eeZavUPDR1FvXLBanHDmm05STFPpMKDg==
+length: 1076
+-->

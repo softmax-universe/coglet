@@ -1,0 +1,12 @@
+{
+  "tag": "softmax-mac-v0.0.1-rc1",
+  "version": "0.0.1-rc1",
+  "build": "576",
+  "managed_mcp_deployment": null,
+  "mode": "adhoc",
+  "source": "3be5456eeb98cd75380b04fef048a485e84256ce",
+  "notarized": false,
+  "sparkle_signature_verified": true,
+  "sparkle_feed_signature_verified": true,
+  "production_key": false
+}
