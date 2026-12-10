@@ -8,11 +8,12 @@ use coglet_proto::{
     transport::{ALPN, Role, Session},
 };
 use iroh::{Endpoint, SecretKey, endpoint::presets};
-use std::sync::{Arc, Mutex, atomic::AtomicBool};
+use std::sync::{Arc, atomic::AtomicBool};
 use std::time::Duration;
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
 async fn transcript_export_admitted_surface_kernel_disabled_privacy_and_revocation() {
     let dir = tempfile::tempdir().unwrap();
+    std::fs::create_dir(dir.path().join("hub")).unwrap();
     let hub = Endpoint::builder(presets::Minimal)
         .secret_key(SecretKey::generate())
         .alpns(vec![ALPN.to_vec()])
