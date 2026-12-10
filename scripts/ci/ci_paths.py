@@ -110,6 +110,11 @@ def is_skip_safe(suite: str, path: str) -> bool:
             return True
         return False
 
+    # Recursive dependency hygiene includes Cargo projects outside the root
+    # workspace, even below otherwise unrelated product/SDK directories.
+    if suite == "rust" and Path(path).name in ("Cargo.toml", "Cargo.lock"):
+        return False
+
     if is_doc_only(path):
         return True
 

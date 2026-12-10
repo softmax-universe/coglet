@@ -88,16 +88,33 @@ class ParallelQualification(unittest.TestCase):
 
     def test_dependency_hygiene_is_required_before_compilation(self):
         workflow = jobs()
-        source = workflow['source']
-        audit = source.split('      - name: Audit unused dependencies', 1)[1].split('      - name:', 1)[0]
-        self.assertIn('cargo install cargo-machete --version 0.9.1 --locked\n', audit)
-        self.assertIn('          cargo machete\n', audit)
-        self.assertNotIn('continue-on-error', audit)
-        self.assertNotIn('||', audit)
-        self.assertNotIn('        if:', audit)
-        self.assertLess(source.index('cargo machete'), source.index('id: select'))
-        # The all-target clippy gate keeps rustc dead_code/unused_imports denied.
-        self.assertIn('cargo clippy --workspace --all-targets --locked -- -D warnings', workflow['rust-core'])
+        self.assertNotIn('cargo-machete', workflow['source'])
+        self.assertNotIn('cargo machete', workflow['source'])
+        core = workflow['rust-core']
+        self.assertIn('ref: ${{ needs.source.outputs.sha }}', core)
+        cache = core.split('      - uses: actions/cache@v4', 1)[1].split('      - run: cargo fmt', 1)[0]
+        self.assertIn('path: ~/.cargo/bin/cargo-machete', cache)
+        self.assertIn('key: cargo-machete-0.9.1-${{ runner.os }}-${{ runner.arch }}', cache)
+        self.assertIn('cargo install cargo-machete --version 0.9.1 --locked', cache)
+        self.assertIn("steps.machete-cache.outputs.cache-hit != 'true'", cache)
+        # Every audit/cache/install step is excluded from prepare/proof; no
+        # registry access is introduced into the offline mirror qualification.
+        self.assertEqual(cache.count("if: (inputs.bundle-mode || 'normal') == 'normal'"), 3)
+        self.assertIn('run: cargo machete', cache)
+        self.assertNotIn('continue-on-error', cache)
+        self.assertLess(core.index('run: cargo machete'), core.index('cargo clippy'))
+        self.assertIn('cargo clippy --workspace --all-targets --locked -- -D warnings', core)
+
+    def test_standalone_cargo_paths_select_rust_but_docs_skip(self):
+        spec = importlib.util.spec_from_file_location('hygiene_paths', ROOT / 'scripts/ci/ci_paths.py')
+        assert spec is not None and spec.loader is not None
+        module = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(module)
+        for prefix in ('apps/softmax-mac/example/', 'surfaces/example/', 'sdk/surface-go/example/', 'docs/example/'):
+            for name in ('Cargo.toml', 'Cargo.lock'):
+                with self.subTest(path=prefix + name):
+                    self.assertTrue(module.needs_suite('rust', [prefix + name]))
+        self.assertFalse(module.needs_suite('rust', ['docs/example.md']))
 
     def test_factory_entrypoint_once_and_core_coverage_retained(self):
         workflow = jobs()

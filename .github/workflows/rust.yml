@@ -46,12 +46,6 @@ jobs:
           # Immutable event merge supplies workflow tooling even for legacy PRs.
           ref: ${{ github.sha }}
           fetch-depth: 0
-      # Run before path selection, including standalone projects outside the
-      # root workspace (e.g. apps/), even when compilation is safely skipped.
-      - name: Audit unused dependencies (all nested Cargo projects)
-        run: |
-          cargo install cargo-machete --version 0.9.1 --locked
-          cargo machete
       - name: Workflow/source compatibility regression
         run: python3 scripts/ci/test_rust_source.py -v
       - name: Attempt-scoped artifact custody regression
@@ -447,6 +441,20 @@ jobs:
         if: (inputs.bundle-mode || 'normal') == 'normal'
         with:
           key: rust-core
+      # Audit the selected immutable source, not the event's synthetic merge.
+      # Tool installation/cache is normal-only: mirror proof remains offline.
+      - uses: actions/cache@v4
+        if: (inputs.bundle-mode || 'normal') == 'normal'
+        id: machete-cache
+        with:
+          path: ~/.cargo/bin/cargo-machete
+          key: cargo-machete-0.9.1-${{ runner.os }}-${{ runner.arch }}
+      - name: Install dependency auditor
+        if: (inputs.bundle-mode || 'normal') == 'normal' && steps.machete-cache.outputs.cache-hit != 'true'
+        run: cargo install cargo-machete --version 0.9.1 --locked
+      - name: Audit unused dependencies (all nested Cargo projects)
+        if: (inputs.bundle-mode || 'normal') == 'normal'
+        run: cargo machete
       - run: cargo fmt --all -- --check
       - run: cargo clippy --workspace --all-targets --locked -- -D warnings
       - run: cargo build --workspace --locked
