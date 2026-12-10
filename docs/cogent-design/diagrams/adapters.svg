@@ -1,4 +1,4 @@
-<svg xmlns="http://www.w3.org/2000/svg" width="960" height="330" viewBox="0 0 960 330" role="img" aria-label="Minecraft offers three adapters. Each coglet uses more than one of them, and each adapter can serve more than one coglet.">
+<svg xmlns="http://www.w3.org/2000/svg" width="960" height="330" viewBox="0 0 960 330" role="img" aria-label="An editor offers three adapters. Each coglet uses more than one of them, and each adapter can serve more than one coglet.">
 <style>
 .dg-bg{fill:#fffdf8;stroke:#e2dccd}
 .dg-group{fill:#f3efe4}
@@ -50,28 +50,28 @@
 <text x="30" y="30" text-anchor="start" class="dg-cap">COGLETS</text>
 <text x="470" y="30" text-anchor="start" class="dg-cap">ADAPTERS</text>
 <rect x="600" y="40" width="330" height="262" rx="8" class="dg-world"/>
-<text x="765" y="64" text-anchor="middle" class="dg-b">Minecraft</text>
+<text x="765" y="64" text-anchor="middle" class="dg-b">Editor</text>
 <rect x="30" y="82" width="180" height="56" rx="8" class="dg-coglet"/>
-<text x="120.0" y="107.0" text-anchor="middle" class="dg-b">PlayerCoglet</text>
-<text x="120.0" y="123.0" text-anchor="middle" class="dg-m">plays alongside you</text>
+<text x="120.0" y="107.0" text-anchor="middle" class="dg-b">EditorCoglet</text>
+<text x="120.0" y="123.0" text-anchor="middle" class="dg-m">edits alongside you</text>
 <rect x="30" y="156" width="180" height="56" rx="8" class="dg-coglet"/>
 <text x="120.0" y="181.0" text-anchor="middle" class="dg-b">FaceCoglet</text>
 <text x="120.0" y="197.0" text-anchor="middle" class="dg-m">talks with you</text>
 <rect x="30" y="230" width="180" height="56" rx="8" class="dg-coglet"/>
-<text x="120.0" y="255.0" text-anchor="middle" class="dg-b">BuilderCoglet</text>
-<text x="120.0" y="271.0" text-anchor="middle" class="dg-m">builds what you ask for</text>
+<text x="120.0" y="255.0" text-anchor="middle" class="dg-b">OrganizerCoglet</text>
+<text x="120.0" y="271.0" text-anchor="middle" class="dg-m">organizes your files</text>
 <rect x="470" y="82" width="130" height="56" rx="8" class="dg-adapter"/>
 <text x="535.0" y="114.0" text-anchor="middle" class="dg-b">UI adapter</text>
 <rect x="616" y="82" width="298" height="56" rx="8" class="dg-group"/>
 <text x="765" y="114" text-anchor="middle" class="dg-t">the user interface</text>
 <rect x="470" y="156" width="130" height="56" rx="8" class="dg-adapter"/>
-<text x="535.0" y="188.0" text-anchor="middle" class="dg-b">Avatar adapter</text>
+<text x="535.0" y="188.0" text-anchor="middle" class="dg-b">Document adapter</text>
 <rect x="616" y="156" width="298" height="56" rx="8" class="dg-group"/>
-<text x="765" y="188" text-anchor="middle" class="dg-t">one player character</text>
+<text x="765" y="188" text-anchor="middle" class="dg-t">one granted document</text>
 <rect x="470" y="230" width="130" height="56" rx="8" class="dg-adapter"/>
-<text x="535.0" y="262.0" text-anchor="middle" class="dg-b">Builder adapter</text>
+<text x="535.0" y="262.0" text-anchor="middle" class="dg-b">Workspace adapter</text>
 <rect x="616" y="230" width="298" height="56" rx="8" class="dg-group"/>
-<text x="765" y="262" text-anchor="middle" class="dg-t">the whole world</text>
+<text x="765" y="262" text-anchor="middle" class="dg-t">the granted workspace</text>
 <line x1="212" y1="96" x2="468" y2="96" class="dg-teal" stroke-width="1.6" marker-end="url(#adapters-teal)" marker-start="url(#adapters-teal-s)"/>
 <path d="M212 114H340V176H468" class="dg-teal" stroke-width="1.6" marker-end="url(#adapters-teal)" marker-start="url(#adapters-teal-s)"/>
 <path d="M212 166H290V128H468" class="dg-warm" stroke-width="1.6" marker-end="url(#adapters-warm)" marker-start="url(#adapters-warm-s)"/>

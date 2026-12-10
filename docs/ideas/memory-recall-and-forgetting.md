@@ -9,11 +9,11 @@ created: 2026-12-04
 # Memory recall ranking, power-law forgetting and per-reader perspective
 
 - **Tracking issue:** [#382](https://github.com/softmax-universe/coglet/issues/382)
-- **Reference:** [danielsig/ArcDirector](https://github.com/danielsig/ArcDirector) at [`fb97490`](https://github.com/danielsig/ArcDirector/tree/fb974903bc79e055389d2f460044204aef4cbd6a): [Memory](https://github.com/danielsig/ArcDirector/blob/master/arc-director/README.md#memory), [`src/memory/store.ts`](https://github.com/danielsig/ArcDirector/blob/master/arc-director/src/memory/store.ts), [`src/mind/MindMemory.ts`](https://github.com/danielsig/ArcDirector/blob/master/arc-director/src/mind/MindMemory.ts). Every idea considered is in the [CraftMax ArcDirector catalog](https://github.com/softmax-universe/craftmax/blob/main/docs/ideas/arcdirector-catalog.md). Related: [narrator diary](narrator-diary-and-run-aligned-compaction.md) (#328), [two-timescale attention context](two-timescale-attention-context.md) (#342).
+- **Reference:** [danielsig/ArcDirector](https://github.com/danielsig/ArcDirector) at [`fb97490`](https://github.com/danielsig/ArcDirector/tree/fb974903bc79e055389d2f460044204aef4cbd6a): [Memory](https://github.com/danielsig/ArcDirector/blob/master/arc-director/README.md#memory), [`src/memory/store.ts`](https://github.com/danielsig/ArcDirector/blob/master/arc-director/src/memory/store.ts), [`src/mind/MindMemory.ts`](https://github.com/danielsig/ArcDirector/blob/master/arc-director/src/mind/MindMemory.ts). Related: [narrator diary](narrator-diary-and-run-aligned-compaction.md) (#328), [two-timescale attention context](two-timescale-attention-context.md) (#342).
 
 ## Problem / Motivation
 
-`coglet-memory` gives us a bounded, deterministic inverted index (ADR-0048): AND lookup, ascending IDs, **no ranking**. Every coglet that needs "what should I remember now" has to build ranking, decay and sharing itself. Helpers and villagers need all three: what this villager saw versus what the town knows, and old chatter fading while a promise to the owner doesn't.
+`coglet-memory` gives us a bounded, deterministic inverted index (ADR-0048): AND lookup, ascending IDs, **no ranking**. Every coglet that needs "what should I remember now" has to build ranking, decay and sharing itself. Browser and editor assistants need all three: what this session observed versus what the shared workspace knows, and old chatter fading while a promise to the owner doesn't.
 
 ## Proposed Design
 
@@ -34,7 +34,7 @@ A ranking and decay layer above the index (guest SDK, deterministic), with these
 
 - Changing ADR-0048's index contract. This sits on top of it and keeps its limits.
 - Unrecorded embedding calls, or embeddings saved as authoritative state.
-- Feelings, interests and name books (game features). Possibly later for villagers.
+- Feelings, interests and name books (game features). Possibly later for simulated agents.
 
 ## Acceptance Criteria
 

@@ -291,7 +291,7 @@ the table below.</em></p>
 </tr>
 <tr>
 <td>optimizer</td>
-<td><code>ticket.submit</code>, <code>.answer</code>, <code>.amend</code>, <code>.cancel</code>, <code>.replay</code></td>
+<td><code>ticket.submit</code>, <code>.update</code>, <code>.answer</code>, <code>.amend</code>, <code>.cancel</code>, <code>.result</code></td>
 <td>ticket requests</td>
 <td>factory</td>
 <td>the routers of their hubs</td>
@@ -533,7 +533,7 @@ straight to the speech provider; it does not pass through Softmax infrastructure
   <span class="na">summary</span>   <span class="ty">str</span>                 <span class="sd">One or two plain sentences Face can say aloud.</span></pre></div>
 <blockquote>
 <p><strong>Settled (2026-12-01):</strong> The <strong>optimizer</strong> owns filing tickets with the
-factory (<code>ticket.submit</code> / <code>.answer</code> / <code>.amend</code> / <code>.cancel</code> / <code>.replay</code>) and
+factory (<code>ticket.submit</code> / <code>.update</code> / <code>.answer</code> / <code>.amend</code> / <code>.cancel</code> / <code>.result</code>) and
 applying or rolling back the resulting patches through the target coglet's
 manage port. The <strong>router</strong> handles real-time fast-loop routing, presence, and
 forwarding <code>feature.request</code>s and <code>feature.update</code>s.</p>
@@ -555,7 +555,8 @@ through a factory adapter, so it can be replaced.</p>
   <span class="kw">provides</span>  <span class="op">ticket.answer</span>       <span class="ty">TicketAnswer</span>    <span class="rt">bound</span>
   <span class="kw">provides</span>  <span class="op">ticket.amend</span>        <span class="ty">TicketAmend</span>     <span class="rt">bound</span>
   <span class="kw">provides</span>  <span class="op">ticket.cancel</span>       <span class="ty">TicketCancel</span>    <span class="rt">bound</span>
-  <span class="kw">provides</span>  <span class="op">ticket.replay</span>       <span class="ty">TicketReplay</span>    <span class="rt">bound</span>
+  <span class="kw">provides</span>  <span class="op">ticket.update</span>       <span class="ty">TicketSubscribe bound</span>
+  <span class="kw">provides</span>  <span class="op">ticket.result</span>       <span class="ty">TicketRead</span>      <span class="rt">bound</span>
   <span class="kw">on</span>        <span class="op">worker.progress</span>     <span class="ty">WorkerProgress</span>
   <span class="kw">on</span>        <span class="op">worker.question</span>     <span class="ty">WorkerQuestion</span>
   <span class="kw">on</span>        <span class="op">worker.done</span>         <span class="ty">WorkerDone</span>
@@ -563,7 +564,10 @@ through a factory adapter, so it can be replaced.</p>
   <span class="kw">calls</span>     <span class="op">ticket.update</span>       <span class="ty">TicketUpdate</span>    <span class="rt">addressed</span>
   <span class="kw">calls</span>     <span class="op">ticket.result</span>       <span class="ty">TicketResult</span>    <span class="rt">addressed</span></pre></div>
 <h3 id="ticket"><code>Ticket</code><a class="headerlink" href="#ticket" title="Permanent link">#</a></h3>
-<p>From <code>spec/tickets.md</code>. Contains no provider, model or board fields.</p>
+<p>From <a href="../../spec/tickets.md">the draft ticket contract</a>. The shapes below are a
+readable projection, not a new transport or grant. Contains no provider, model,
+worker-profile, gateway or board fields. The current private trusted-local
+<code>factory.ticket</code> reducer is not this six-operation draft API.</p>
 <div class="codehilite idl"><pre><span class="nc">Ticket</span>
   <span class="na">target</span>        <span class="ty">TicketTarget</span>
   <span class="na">goal</span>          <span class="ty">TicketGoal</span>
@@ -574,8 +578,8 @@ through a factory adapter, so it can be replaced.</p>
 
 <span class="nc">TicketTarget</span>
   <span class="na">coglet</span>  <span class="ty">CogletId</span>  <span class="sd">The coglet to change.</span>
-  <span class="na">repo</span>    <span class="ty">str</span>
-  <span class="na">base</span>    <span class="ty">str</span>       <span class="sd">The full commit the change starts from.</span>
+  <span class="na">repo</span>    <span class="ty">str</span>       <span class="sd">Immutable enrolled build-source registry identifier.</span>
+  <span class="na">base</span>    <span class="ty">TreeHash</span>  <span class="sd">The installed /code tree, not a source Git commit.</span>
 
 <span class="nc">TicketGoal</span>
   <span class="na">description</span>  <span class="ty">str</span>                     <span class="sd">The request in plain words.</span>
@@ -597,13 +601,17 @@ through a factory adapter, so it can be replaced.</p>
   <span class="na">human_approval</span>  <span class="ty">bool</span>
 
 <span class="nc">TicketBudget</span>
-  <span class="na">time_ms</span>           <span class="ty">u64</span>
-  <span class="na">spend_microunits</span>  <span class="ty">u64</span>               <span class="sd">Millionths of `currency`. A hard ceiling.</span>
+  <span class="na">time_ms</span>           <span class="ty">positive u64</span>
+  <span class="na">spend_microunits</span>  <span class="ty">positive u64</span>      <span class="sd">Millionths of `currency`. A hard ceiling.</span>
   <span class="na">currency</span>          <span class="ty">str /^[A-Z]{3}$/</span>
 
 <span class="nc">TicketState</span> = <span class="ty">&quot;queued&quot; | &quot;planning&quot; | &quot;building&quot; | &quot;gate_running&quot; | &quot;needs_input&quot; | &quot;cancelling&quot; | &quot;done&quot; | &quot;failed&quot; | &quot;abandoned&quot;</span></pre></div>
 <h3 id="ticket-requests">Ticket requests<a class="headerlink" href="#ticket-requests" title="Permanent link">#</a></h3>
-<p>From whoever files the ticket to the factory.</p>
+<p>From the optimizer to the factory. Every request also carries <code>version:"0.1"</code>,
+<code>correlation_id</code> and <code>op</code> (<code>submit</code>, <code>update</code>, <code>answer</code>, <code>amend</code>, <code>cancel</code>, or
+<code>result</code>). Routing/recipient identity is outside these closed payloads. Mutation
+<code>expected_revision</code> is positive; <code>after_seq</code> may be zero. All records reject
+unknown fields. See the CDDL/JSON Schema and fixtures for exact constraints.</p>
 <div class="codehilite idl"><pre><span class="nc">TicketSubmit</span>
   <span class="na">ticket</span>  <span class="ty">Ticket</span>
 
@@ -623,18 +631,33 @@ through a factory adapter, so it can be replaced.</p>
   <span class="na">expected_revision</span>  <span class="ty">u64</span>
   <span class="na">reason</span>             <span class="ty">str</span>
 
-<span class="nc">TicketReplay</span>
+<span class="nc">TicketSubscribe</span>
+  <span class="sd">op:&quot;update&quot;. Subscribe/reconnect; replay every durable seq after after_seq.</span>
   <span class="na">ticket_id</span>  <span class="ty">Id</span>
-  <span class="na">after_seq</span>  <span class="ty">u64</span>  <span class="sd">Zero replays from the start.</span></pre></div>
+  <span class="na">after_seq</span>  <span class="ty">u64</span>  <span class="sd">Zero replays from the start.</span>
+
+<span class="nc">TicketRead</span>
+  <span class="sd">op:&quot;result&quot;. Read latest durable result; unavailable until one exists.</span>
+  <span class="na">ticket_id</span>  <span class="ty">Id</span></pre></div>
 <h3 id="ticket-reports">Ticket reports<a class="headerlink" href="#ticket-reports" title="Permanent link">#</a></h3>
 <p>The <code>Candidate</code> in a finished ticket is what gets applied: its built policy tree
 becomes the <code>revision</code> of the <a href="coglets-and-runtime.html#manage-port"><code>Patch</code></a> sent
 on the target coglet's manage port. It is a filesystem tree hash, not a Git commit.</p>
-<p>Factory to the submitter.</p>
+<p>Factory to the submitter. Every report includes <code>version:"0.1"</code> and
+<code>correlation_id</code>; recipient routing is outside these closed payloads. Revisions
+and report sequence numbers are positive uint64. Receipts carry exactly one of
+receipt (ok) or error (not ok); result fields are conditional on state.</p>
+<p>The adapter intersects edit/manage ceilings with current grants and rechecks
+context-reference access on every disclosure; a reference never grants access
+to <code>/data</code> or a private store. Effective gates are the union with target policy,
+and human approval is OR. Cumulative caps start at original admission, include
+needs-input pauses and in-flight spend reservations, and never reset on amendment,
+restart or retry. Amend cannot change target/base or expand authority without
+separate authorization. Cancel fences the revision and reports <code>cancelling</code> until
+remote quiescence is confirmed. Progress/errors contain no raw private observations.</p>
 <div class="codehilite idl"><pre><span class="nc">TicketReceipt</span>
   <span class="sd">The answer to submit, answer, amend or cancel. It carries the same `correlation_id` as the</span>
   <span class="sd">request it answers.</span>
-  <span class="na">to</span>       <span class="ty">CogletId</span>
   <span class="na">op</span>       <span class="ty">&quot;submit&quot; | &quot;answer&quot; | &quot;amend&quot; | &quot;cancel&quot;</span>
   <span class="na">ok</span>       <span class="ty">bool</span>
   <span class="na">receipt</span>  <span class="ty">Receipt?</span>
@@ -648,10 +671,9 @@ on the target coglet's manage port. It is a filesystem tree hash, not a Git comm
 
 <span class="nc">TicketUpdate</span>
   <span class="sd">One step of progress.</span>
-  <span class="na">to</span>         <span class="ty">CogletId</span>
   <span class="na">ticket_id</span>  <span class="ty">Id</span>
   <span class="na">revision</span>   <span class="ty">u64</span>
-  <span class="na">seq</span>        <span class="ty">u64</span>          <span class="sd">Strictly rising per ticket. A gap means: call `ticket.replay`.</span>
+  <span class="na">seq</span>        <span class="ty">u64</span>          <span class="sd">Strictly rising; reconnect via `ticket.update` + after_seq.</span>
   <span class="na">state</span>      <span class="ty">TicketState</span>
   <span class="na">summary</span>    <span class="ty">str</span>          <span class="sd">One or two plain sentences Face can say aloud.</span>
   <span class="na">question</span>   <span class="ty">Question?</span>    <span class="sd">Present only when state is `needs_input`.</span>
@@ -662,15 +684,14 @@ on the target coglet's manage port. It is a filesystem tree hash, not a Git comm
 
 <span class="nc">TicketResult</span>
   <span class="sd">The terminal report, or a question snapshot.</span>
-  <span class="na">to</span>         <span class="ty">CogletId</span>
   <span class="na">ticket_id</span>  <span class="ty">Id</span>
   <span class="na">revision</span>   <span class="ty">u64</span>
   <span class="na">seq</span>        <span class="ty">u64</span>
   <span class="na">state</span>      <span class="ty">&quot;done&quot; | &quot;failed&quot; | &quot;abandoned&quot; | &quot;needs_input&quot;</span>
   <span class="na">summary</span>    <span class="ty">str</span>
   <span class="na">candidate</span>  <span class="ty">Candidate?</span>                      <span class="sd">Present only when done.</span>
-  <span class="na">gates</span>      <span class="ty">ProfileMap?</span>                     <span class="sd">The gate report from `spec/promotion.md`. Present</span>
-                                             <span class="sd">only when done.</span>
+  <span class="na">gates</span>      <span class="ty">[GateReport]?</span>                   <span class="sd">Nonempty shared promotion report array, narrowed</span>
+                                             <span class="sd">to /code tree hashes. Present only when done.</span>
   <span class="na">question</span>   <span class="ty">Question?</span>
   <span class="na">error</span>      <span class="ty">Error?</span>                          <span class="sd">Present when failed or abandoned.</span>
 
@@ -678,6 +699,16 @@ on the target coglet's manage port. It is a filesystem tree hash, not a Git comm
   <span class="sd">The patch: what is applied to the target coglet through its manage port.</span>
   <span class="na">revision</span>       <span class="ty">TreeHash</span>  <span class="sd">The signed, built policy tree. Never a branch name or Git commit.</span>
   <span class="na">signature_ref</span>  <span class="ty">str</span></pre></div>
+<p><code>TreeHash</code> is exactly 64 lowercase hex characters under ADR-0031/ABI hashing,
+restricted to <code>/code</code>. Gate reports bind <code>candidate.revision</code> and the original
+non-null <code>target.base</code>. The former draft <code>candidate.commit</code> and 40-character bases
+are not aliases. Source commits, source trees, built policy trees and full ABI
+state hashes are different identities; the trusted build service establishes
+their mapping. The frozen promotion record is unchanged: the ADR-0031 trusted-local
+embedding binds built-tree reports to signed patches, never relabels a tree hash
+as a legacy Git candidate. Factory completion is not approval or deployment. The
+optimizer still needs current independent authority, all policy gates, any required
+human attestation and native probation/rollback.</p>
 <h3 id="factory-adapter-workercontrol">Factory adapter: <code>worker.control</code><a class="headerlink" href="#factory-adapter-workercontrol" title="Permanent link">#</a></h3>
 <p>The adapter wraps a real scheduler (Hermes Kanban first). One <code>job</code> is one
 attempt at one ticket revision.</p>
@@ -711,7 +742,7 @@ attempt at one ticket revision.</p>
   <span class="na">job</span>        <span class="ty">Id</span>
   <span class="na">status</span>     <span class="ty">&quot;done&quot; | &quot;failed&quot; | &quot;cancelled&quot;</span>
   <span class="na">candidate</span>  <span class="ty">Candidate?</span>
-  <span class="na">gates</span>      <span class="ty">ProfileMap?</span>
+  <span class="na">gates</span>      <span class="ty">[GateReport]?</span>
   <span class="na">error</span>      <span class="ty">Error?</span></pre></div>
 <h2 id="optimizercoglet">OptimizerCoglet<a class="headerlink" href="#optimizercoglet" title="Permanent link">#</a></h2>
 <p>The other half of a hub. It watches how its hub's router routes and decides,
@@ -723,7 +754,7 @@ port, files ordinary tickets, and sends <code>FeatureUpdate</code> notices when 
 <div class="codehilite idl"><pre><span class="nc">OptimizerCoglet</span>
   <span class="kw">subscribes</span>  <span class="op">(nothing)</span>
   <span class="kw">needs</span>       <span class="op">llm.complete, feature.update, ticket.submit, ticket.answer, ticket.amend,</span>
-              <span class="sd">ticket.cancel, ticket.replay, memory.write, memory.query</span>
+              <span class="sd">ticket.cancel, ticket.update, ticket.result, memory.write, memory.query</span>
   <span class="kw">owns</span>        <span class="op">(nothing)</span>
 
   <span class="kw">provides</span>  <span class="op">feature.request</span>     <span class="ty">FeatureRequest</span>  <span class="rt">addressed</span>
@@ -740,7 +771,8 @@ port, files ordinary tickets, and sends <code>FeatureUpdate</code> notices when 
   <span class="kw">calls</span>     <span class="op">ticket.answer</span>       <span class="ty">TicketAnswer</span>    <span class="rt">bound</span>
   <span class="kw">calls</span>     <span class="op">ticket.amend</span>        <span class="ty">TicketAmend</span>     <span class="rt">bound</span>
   <span class="kw">calls</span>     <span class="op">ticket.cancel</span>       <span class="ty">TicketCancel</span>    <span class="rt">bound</span>
-  <span class="kw">calls</span>     <span class="op">ticket.replay</span>       <span class="ty">TicketReplay</span>    <span class="rt">bound</span>
+  <span class="kw">calls</span>     <span class="op">ticket.update</span>       <span class="ty">TicketSubscribe bound</span>
+  <span class="kw">calls</span>     <span class="op">ticket.result</span>       <span class="ty">TicketRead</span>      <span class="rt">bound</span>
   <span class="kw">calls</span>     <span class="op">memory.write</span>        <span class="ty">MemoryWrite</span>     <span class="rt">bound</span>
   <span class="kw">calls</span>     <span class="op">memory.query</span>        <span class="ty">MemoryQuery</span>     <span class="rt">bound</span></pre></div>
 <p>It uses the manage port's <code>tail_log</code> and <code>read_state</code> on its hub's router, and

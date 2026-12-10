@@ -68,25 +68,25 @@ developer usually builds it as a mod, an add-on or an extension, and an app can
 have more than one: for example one for its UI and one for a player.
 
 **Example.** One app can offer several adapters, each a different scope of
-control. Minecraft might have three:
+control. A text editor might have three:
 
 | Adapter | What it lets a coglet do | What it lets a coglet see |
 |---|---|---|
-| Avatar | Control one player character, with only the moves a player can legally make. | What that character observes. |
-| Builder | Create arbitrary objects in the world. | Everything that is going on in the world. |
+| Document | Read and edit one granted document. | The contents and revision of that document. |
+| Workspace | Organize files in the granted workspace. | The workspace index and file metadata. |
 | UI | Make panels and other controls, and modify the user interface. | What the user does with them. |
 
-![Minecraft offers three adapters. Each coglet uses more than one of them, and each adapter can serve more than one coglet.](diagrams/adapters.svg)
+![An editor offers three adapters. Each coglet uses more than one of them, and each adapter can serve more than one coglet.](diagrams/adapters.svg)
 
-*Coglets and adapters are many-to-many. The player and the face both use the UI
-and avatar adapters; the builder uses the avatar and builder adapters; the
-avatar adapter serves all three.*
+*Coglets and adapters are many-to-many. The editor assistant and the face both
+use the UI and document adapters; the organizer uses the document and workspace
+adapters; the document adapter serves all three.*
 
 The relationship runs both ways: a coglet can be granted several adapters, and
 an adapter can be granted to several coglets.
 
-A coglet granted only the avatar adapter can play the game and nothing more. A
-coglet granted the builder adapter can reshape the world. The developer decides
+A coglet granted only the document adapter can edit that document and nothing more.
+A coglet granted the workspace adapter can organize the granted files. The developer decides
 which adapters exist, and each one is granted separately.
 
 **Interfaces.**
