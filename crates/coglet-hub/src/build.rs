@@ -264,7 +264,20 @@ impl Builder {
         if let Some(pins) = &self.profile.compiled {
             return self.compiled_candidate(request, pins);
         }
-        let source_files = read_source(&self.target.source_root)?;
+        self.compile_source(request, read_source(&self.target.source_root)?)
+    }
+    /// Internal retained-source handoff. Compiled artifact profiles have their
+    /// own custody path and cannot be reinterpreted as source compilation.
+    pub(super) fn compile_source(
+        &self,
+        request: &BuildRequest,
+        source_files: BTreeMap<String, Vec<u8>>,
+    ) -> Result<Candidate> {
+        checked("hub-hash", &json!(request.source_tree))?;
+        if self.profile.compiled.is_some() || request.profile_id != self.profile.id {
+            return Err(Error::Denied);
+        }
+        source::validate(&source_files)?;
         if code_tree_hash(&hexed(&source_files)).map_err(patch_error)? != request.source_tree {
             return Err(Error::Denied);
         }
@@ -311,24 +324,7 @@ impl Builder {
         if wasm.len() > MAX_WASM {
             return Err(Error::Full);
         }
-        let mut features = wasmparser::WasmFeatures::MUTABLE_GLOBAL
-            | wasmparser::WasmFeatures::SIGN_EXTENSION
-            | wasmparser::WasmFeatures::MULTI_VALUE
-            | wasmparser::WasmFeatures::BULK_MEMORY
-            | wasmparser::WasmFeatures::REFERENCE_TYPES;
-        if self.r3.is_some() {
-            features |= wasmparser::WasmFeatures::FLOATS
-                | wasmparser::WasmFeatures::SATURATING_FLOAT_TO_INT;
-        }
-        wasmparser::Validator::new_with_features(features)
-            .validate_all(&wasm)
-            .map_err(|_| Error::Denied)?;
-        admit_wasm(
-            &wasm,
-            parsed["budgets"]["memory_pages"]
-                .as_u64()
-                .ok_or(Error::Invalid)?,
-        )?;
+        source::validate_wasm(&wasm, &parsed, self.r3.is_some())?;
         // The exact-output gate is pinned by the operator independently of this
         // compilation. No builder-produced success report can authorize itself.
         if hash(&wasm) != self.profile.output_sha256 {
