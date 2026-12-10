@@ -404,14 +404,15 @@ It uses the manage port's `tail_log` and `read_state` on its hub's router, and
 
 ## MemoryCoglet
 
-A `Database`-type coglet holding the hub's and cogent's shared memory: what it
-has learned about the user, the apps, and what has worked, kept queryable for
-every granted coglet. Each coglet still keeps its own working state in its own
-isolated `/data` files; this is what is shared. In addition to explicit
-`memory.write` calls, a hub's router can **auto-log** grant-scoped routing
-envelopes/summaries into hub memory so the **Journalist** and **Code Optimizer**
-observe live activity without requiring every coglet to log manually. Version 0
-matches on tags and keywords and uses no model.
+A **Memory** coglet (dereference and lookup — distinct from a query-compiling
+`Database` such as `spec/capabilities/database.md`) holding the hub's and
+cogent's shared context: what it has learned about the user, the apps, and what
+has worked, kept lookup-ready for every granted coglet. Each coglet still keeps
+its own working state in its own isolated `/data` files; this is what is shared.
+In addition to explicit `memory.write` calls, a hub's router can **auto-log**
+grant-scoped routing envelopes/summaries into hub memory so the **Journalist**
+and **Code Optimizer** observe live activity without requiring every coglet to
+log manually. Version 0 matches on tags and keywords and uses no model.
 
 ### `MemoryCoglet`
 

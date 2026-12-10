@@ -794,9 +794,9 @@ provides and calls, and a patch can swap one implementation for another.</p>
 <td><code>FactoryCoglet</code> (code &amp; skill builds).</td>
 </tr>
 <tr>
-<td><strong>Database</strong></td>
-<td>Stores and queries structured data or memories; replies to caller rather than forwarding.</td>
-<td><a href="cognitive-architecture.html#memorycoglet">Memory</a> (<code>MemoryCoglet</code>), structured ticket/record stores.</td>
+<td><a href="cognitive-architecture.html#memorycoglet">Memory</a> / <strong>Database</strong></td>
+<td><strong>Memory</strong> provides dereference &amp; lookup (key, path, hash, tag, or embedding retrieval — no query compiler); <strong>Database</strong> compiles and executes declarative queries (SQL/OLAP/joins). Both reply to caller rather than forwarding.</td>
+<td><code>MemoryCoglet</code> (hub context &amp; lookup memory); structured SQL/record <code>Database</code> stores (<code>spec/capabilities/database.md</code>).</td>
 </tr>
 </tbody>
 </table></div>

@@ -204,7 +204,7 @@ provides and calls, and a patch can swap one implementation for another.
 | [Router](#router) | Passes messages and patches to the right destination (`Address` routing by `cog://` target, `Content` routing by payload/context); holds `Presence`. | `RouterCoglet` (rule-table on small devices, model-driven on hosted runtimes). |
 | **Interface** | Transcodes between an external **Adapter** (or another protocol/namespace) and coglet messages. *(An [Adapter](#adapter) itself is not a coglet: it is the trusted host boundary that holds secrets, enforces grants, and owns the kill switch.)* | [Face](#face) (`FaceCoglet`), **App coglet**, **Controller** (hardware actuator/sensor driver). |
 | [Factory](cognitive-architecture.md#factorycoglet) | Compiles descriptions/tickets into usable artifacts and candidate `/code` patches; replies to caller rather than forwarding. | `FactoryCoglet` (code & skill builds). |
-| **Database** | Stores and queries structured data or memories; replies to caller rather than forwarding. | [Memory](cognitive-architecture.md#memorycoglet) (`MemoryCoglet`), structured ticket/record stores. |
+| [Memory](cognitive-architecture.md#memorycoglet) / **Database** | **Memory** provides dereference & lookup (key, path, hash, tag, or embedding retrieval — no query compiler); **Database** compiles and executes declarative queries (SQL/OLAP/joins). Both reply to caller rather than forwarding. | `MemoryCoglet` (hub context & lookup memory); structured SQL/record `Database` stores (`spec/capabilities/database.md`). |
 
 **Relational patterns** describe how coglets wire together:
 

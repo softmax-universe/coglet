@@ -787,14 +787,15 @@ fast context/routing updates never wait on a full code-factory build:</p>
 <p>It uses the manage port's <code>tail_log</code> and <code>read_state</code> on its hub's router, and
 <code>patch</code> on the coglets it is granted.</p>
 <h2 id="memorycoglet">MemoryCoglet<a class="headerlink" href="#memorycoglet" title="Permanent link">#</a></h2>
-<p>A <code>Database</code>-type coglet holding the hub's and cogent's shared memory: what it
-has learned about the user, the apps, and what has worked, kept queryable for
-every granted coglet. Each coglet still keeps its own working state in its own
-isolated <code>/data</code> files; this is what is shared. In addition to explicit
-<code>memory.write</code> calls, a hub's router can <strong>auto-log</strong> grant-scoped routing
-envelopes/summaries into hub memory so the <strong>Journalist</strong> and <strong>Code Optimizer</strong>
-observe live activity without requiring every coglet to log manually. Version 0
-matches on tags and keywords and uses no model.</p>
+<p>A <strong>Memory</strong> coglet (dereference and lookup — distinct from a query-compiling
+<code>Database</code> such as <code>spec/capabilities/database.md</code>) holding the hub's and
+cogent's shared context: what it has learned about the user, the apps, and what
+has worked, kept lookup-ready for every granted coglet. Each coglet still keeps
+its own working state in its own isolated <code>/data</code> files; this is what is shared.
+In addition to explicit <code>memory.write</code> calls, a hub's router can <strong>auto-log</strong>
+grant-scoped routing envelopes/summaries into hub memory so the <strong>Journalist</strong>
+and <strong>Code Optimizer</strong> observe live activity without requiring every coglet to
+log manually. Version 0 matches on tags and keywords and uses no model.</p>
 <h3 id="memorycoglet_1"><code>MemoryCoglet</code><a class="headerlink" href="#memorycoglet_1" title="Permanent link">#</a></h3>
 <div class="codehilite idl"><pre><span class="nc">MemoryCoglet</span>
   <span class="kw">subscribes</span>  <span class="op">(nothing)</span>
