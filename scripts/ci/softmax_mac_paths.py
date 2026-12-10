@@ -73,12 +73,29 @@ XCFRAMEWORK_FILES = {
 }
 
 
+def is_hub_non_build_path(path):
+    """Hub integration tests/docs/check scripts are not inputs to bundled helpers."""
+    prefix = "crates/coglet-hub/"
+    if not path.startswith(prefix):
+        return False
+    relative = path[len(prefix):]
+    return (
+        relative.startswith("tests/")
+        or relative.endswith(".md")
+        or ("/" not in relative and "check_r3" in relative and relative.endswith(".py"))
+    )
+
+
 def is_mac_path(path):
-    return bool(path) and (path in FILES or path.startswith(PREFIXES))
+    return bool(path) and not is_hub_non_build_path(path) and (
+        path in FILES or path.startswith(PREFIXES)
+    )
 
 
 def is_ui_app_path(path):
-    return bool(path) and (
+    # Both the work-hub and browser host are bundled: retain production hub UI
+    # coverage, even for non-browser internals; only non-build inputs can skip.
+    return bool(path) and not is_hub_non_build_path(path) and (
         path in UI_APP_FILES or path.startswith(UI_APP_PREFIXES)
     )
 
