@@ -3,6 +3,7 @@
 Sandboxed Wasm coglets, the adapters that host them, and the router that controls them.
 
 - Cogent design: [docs/cogent-design/README.md](docs/cogent-design/README.md), one of the core design documents: what a cogent, a coglet, an adapter, a runtime, a router and a hub are, and how they fit together
+- Architecture primer: [softmax-universe/cogarch](https://github.com/softmax-universe/cogarch) ([cogs.nexus.softmax.com](https://cogs.nexus.softmax.com/)), the interactive Coglets & Cogents architecture primer and diagrams
 - Plan: [docs/plan.md](docs/plan.md)
 - Design: [docs/design/coglet-runtime.md](docs/design/coglet-runtime.md)
 - The previous COG/LET Python framework lives on branch `legacy/v0` (tag `legacy-v0`).

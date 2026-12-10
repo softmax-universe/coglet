@@ -194,7 +194,8 @@ Detail: [Anatomy of a coglet](coglets-and-runtime.md#anatomy-of-a-coglet).
 ### Kinds of coglet
 
 Coglets fall into **four canonical types** plus **three relational patterns**
-(aligned with the Softmax Coglets & Cogents architecture primer). Concrete
+(aligned with the [Softmax Coglets & Cogents architecture primer](https://github.com/softmax-universe/cogarch)
+at [cogs.nexus.softmax.com](https://cogs.nexus.softmax.com/)). Concrete
 implementations specialize these types; a kind fixes the messages a coglet
 provides and calls, and a patch can swap one implementation for another.
 
