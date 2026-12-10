@@ -46,6 +46,8 @@ pub enum Error {
     DeadlineExceeded,
     #[error("unavailable")]
     Unavailable,
+    #[error("unavailable")]
+    WorkReceiverBusy,
     #[error("unsupported_version")]
     UnsupportedVersion,
     #[error("resource_exhausted")]

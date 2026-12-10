@@ -100,6 +100,7 @@ impl RuntimeClockSource {
     }
     /// Bounded asynchronous sampling outside writer ownership. Only coordinator
     /// contention may retry; the original clock identity and deadlines remain unchanged.
+    #[cfg(feature = "device")]
     pub async fn observe_when_ready(&self) -> Result<RuntimeClockObservation> {
         tokio::time::timeout(std::time::Duration::from_secs(1), async {
             loop {

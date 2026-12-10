@@ -38,6 +38,29 @@ pub(crate) fn refuse_generic_report(tx: &Transaction<'_>, id: &str) -> Result<()
     Ok(())
 }
 pub(super) type Receiver<'a> = (&'a Arc<Mutex<RuntimeService>>, &'a PeeringSession);
+fn receiver_lock<T>(service: &Mutex<T>) -> Result<std::sync::MutexGuard<'_, T>> {
+    service.try_lock().map_err(|error| match error {
+        std::sync::TryLockError::WouldBlock => Error::WorkReceiverBusy,
+        std::sync::TryLockError::Poisoned(_) => Error::Unavailable,
+    })
+}
+#[test]
+fn receiver_busy_is_not_permanent_unavailability() {
+    let service = Mutex::new(7);
+    let guard = service.lock().unwrap();
+    assert!(matches!(
+        receiver_lock(&service),
+        Err(Error::WorkReceiverBusy)
+    ));
+    assert_eq!(*guard, 7);
+    drop(guard);
+    assert_eq!(*receiver_lock(&service).unwrap(), 7);
+    let _ = std::panic::catch_unwind(|| {
+        let _guard = service.lock().unwrap();
+        panic!("poison receiver fixture");
+    });
+    assert!(matches!(receiver_lock(&service), Err(Error::Unavailable)));
+}
 fn check_custody(runtime: &RuntimeService, request: &str, pin: &Value) -> Result<()> {
     let retained = runtime
         .calibrated_work_custody(request)
@@ -67,7 +90,7 @@ pub(crate) fn report_receiver<'a>(
     match (retained(tx, request)?, selected) {
         (None, _) => Ok(None),
         (Some(pin), Some((service, peer))) => {
-            let runtime = service.try_lock().map_err(|_| Error::Unavailable)?;
+            let runtime = receiver_lock(service)?;
             runtime
                 .check_calibrated_work_peer(request, peer)
                 .map_err(|_| Error::Denied)?;

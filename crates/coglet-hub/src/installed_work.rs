@@ -327,24 +327,30 @@ impl Executor {
                 LiveLimits::default(),
             )?
             .for_calibrated_receiver(self.runtime.clone());
-            tokio::time::timeout(Duration::from_secs(1), async {
-                loop {
-                    match driver.dispatch(&store, &peer, WorkRole::Executor, &id, MsgKind::Report).await {
-                        Ok(state) if state.as_deref() == Some("accepted") => return Ok(()),
-                        Err(Error::Unavailable) => {
-                            // Only this once-only owner drives this report. A joined
-                            // child must have returned, and no durable attempt may
-                            // exist, before retrying a pre-poll busy refusal.
-                            let attempted: bool = store.lock().map_err(|_| Error::Unavailable)?.db
+            let retry_until = tokio::time::Instant::now() + Duration::from_secs(1);
+            loop {
+                // Bound only pre-entry retries, never drop an in-flight dispatch:
+                // its child must join before this source session can be released.
+                match driver
+                    .dispatch(&store, &peer, WorkRole::Executor, &id, MsgKind::Report)
+                    .await
+                {
+                    Ok(state) if state.as_deref() == Some("accepted") => break,
+                    Err(Error::WorkReceiverBusy) if tokio::time::Instant::now() < retry_until => {
+                        // Only this once-only owner drives this report. A joined
+                        // child must have returned, and no durable attempt may
+                        // exist, before retrying a pre-poll busy refusal.
+                        let attempted: bool = store.lock().map_err(|_| Error::Unavailable)?.db
                                 .query_row("SELECT EXISTS(SELECT 1 FROM work_router_msgs WHERE role='executor' AND request=?1 AND kind='report' AND attempts>0)", [&id], |r| r.get(0))?;
-                            if attempted { return Err(Error::Unavailable); }
-                            tokio::time::sleep(Duration::from_millis(5)).await;
+                        if attempted {
+                            return Err(Error::Unavailable);
                         }
-                        Err(error) => return Err(error),
-                        _ => return Err(Error::Unavailable),
+                        tokio::time::sleep(Duration::from_millis(5)).await;
                     }
+                    Err(error) => return Err(error),
+                    _ => return Err(Error::Unavailable),
                 }
-            }).await.map_err(|_| Error::Unavailable)??;
+            }
             // Keep the exact source Session alive until the last report poll returns.
             drop(session);
         }
