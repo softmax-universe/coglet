@@ -12,6 +12,7 @@
 - Enqueue green, independently reviewed PRs with `gh pr merge <pr> --merge`, never `--delete-branch`. Do not rebase merely to catch up. Use native merge-queue waits with >=3h backstops. Once required checks, merge-group and landing are verified, close immediately unless live deployment is explicit acceptance; do not wait for postmerge push CI. Reserve urgent/main-fix priority for red-baseline/release unblockers with fan-out>=3.
 
 - Transcript export regression requires `cargo test --locked -p coglet-runtime --features native-engine --lib transcript_export`; without that feature only the projection unit test runs. The chain uses the ordinary DeviceHandler service opening/binding path and compiled Wasm WASI inbox reading, not a host-snapshot observer.
+- Retire deferred transcript exports at the existing source-purge boundary, including grant epoch replacement; transport liveness alone does not prove current Surface authority. Hold a real cursor reply across retirement and distinguish a held submission ACK from undoing already committed remote storage.
 
 ## Recovery and interrupted turns
 

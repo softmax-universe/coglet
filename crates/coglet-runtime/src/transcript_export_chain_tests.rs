@@ -3,6 +3,8 @@
 use super::*;
 #[path = "transcript_export_chain_receiver.rs"]
 mod receiver;
+#[path = "transcript_export_stall.rs"]
+mod stall;
 use crate::device::{DeviceConfig, DeviceHandler, TargetPin};
 use crate::transcript_export::TranscriptExportPin;
 use coglet_hub::{EventGrant, Kernel, Registration};
@@ -49,14 +51,15 @@ async fn transcript_export_admitted_surface_kernel_disabled_privacy_and_revocati
         )
         .await
         .unwrap();
-    let k = kernel.clone();
+    let control = stall::Stall::new(kernel.clone());
+    let k = control.clone();
     let h = hub.clone();
     let (accepted_tx, accepted_rx) = tokio::sync::oneshot::channel();
     let server = tokio::spawn(async move {
         let conn = h.accept().await.unwrap().await.unwrap();
         let session = Session::new(conn, h.id(), Role::Hub).unwrap();
         accepted_tx.send(session.clone()).ok().unwrap();
-        session.serve(Arc::new(k)).await
+        session.serve(k).await
     });
     let conn = device.connect(hub.addr(), ALPN).await.unwrap();
     let session = Session::new(conn, device.id(), Role::Device).unwrap();
@@ -247,13 +250,67 @@ async fn transcript_export_admitted_surface_kernel_disabled_privacy_and_revocati
             .record_surface_event(&surface, &forged, 1)
             .is_err()
     );
-    kernel.revoke_peer(device.id()).await.unwrap();
-    event["seq"] = json!(4);
+    // Stall both real wire phases; local admission never awaits the peer.
+    for (phase, seq) in [(1, 4), (2, 6)] {
+        control
+            .phase
+            .store(phase, std::sync::atomic::Ordering::SeqCst);
+        event["seq"] = json!(seq);
+        let start = tokio::time::Instant::now();
+        shared
+            .lock()
+            .unwrap()
+            .record_surface_event(&surface, &event, 1)
+            .unwrap();
+        assert!(start.elapsed() < Duration::from_millis(250));
+        tokio::time::timeout(Duration::from_millis(750), control.entered.notified())
+            .await
+            .unwrap();
+        let before = control
+            .submissions
+            .load(std::sync::atomic::Ordering::SeqCst);
+        event["seq"] = json!(seq + 1);
+        shared
+            .lock()
+            .unwrap()
+            .record_surface_event(&surface, &event, 1)
+            .unwrap();
+        let finished = tokio::time::timeout(Duration::from_millis(1250), export.flight.acquire())
+            .await
+            .unwrap()
+            .unwrap();
+        assert!(start.elapsed() < Duration::from_millis(1250));
+        drop(finished);
+        control.release.add_permits(1);
+        tokio::time::sleep(Duration::from_millis(50)).await;
+        assert_eq!(
+            control
+                .submissions
+                .load(std::sync::atomic::Ordering::SeqCst),
+            before
+        );
+    }
+    let stored = kernel.events(&target).await.unwrap();
+    // Pause cursor acquisition, replace the Surface grant epoch, then release.
+    control.phase.store(1, std::sync::atomic::Ordering::SeqCst);
+    event["seq"] = json!(8);
     shared
         .lock()
         .unwrap()
         .record_surface_event(&surface, &event, 1)
         .unwrap();
+    tokio::time::timeout(Duration::from_secs(1), control.entered.notified())
+        .await
+        .unwrap();
+    let before = control
+        .submissions
+        .load(std::sync::atomic::Ordering::SeqCst);
+    shared
+        .lock()
+        .unwrap()
+        .record_surface_epoch(source, 2)
+        .unwrap();
+    control.release.add_permits(1);
     // Wait for the actual one-shot owner, not an assumed sleep-based completion.
     let _finished = tokio::time::timeout(Duration::from_secs(2), export.flight.acquire())
         .await
@@ -261,6 +318,22 @@ async fn transcript_export_admitted_surface_kernel_disabled_privacy_and_revocati
         .unwrap();
     assert_eq!(kernel.events(&target).await.unwrap(), stored);
     drop(_finished);
+    assert_eq!(
+        control
+            .submissions
+            .load(std::sync::atomic::Ordering::SeqCst),
+        before
+    );
+    kernel.revoke_peer(device.id()).await.unwrap();
+    let denied = session
+        .request(
+            json!({"method":"hub.events","target":target,"timeout_ms":1000,
+        "correlation_id":"99".repeat(16),"params":{"offset":stored.len(),"events":[event]}}),
+        )
+        .await
+        .unwrap();
+    assert_eq!(denied["error"]["code"], "permission_denied");
+    assert_eq!(kernel.events(&target).await.unwrap(), stored);
     drop(guard);
     assert!(!export.active.load(std::sync::atomic::Ordering::SeqCst));
     assert!(

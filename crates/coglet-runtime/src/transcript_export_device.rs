@@ -62,6 +62,7 @@ impl DeviceHandler {
             runtime: tokio::runtime::Handle::try_current().map_err(|_| "unavailable")?,
             flight: Arc::new(tokio::sync::Semaphore::new(1)),
             active: AtomicBool::new(true),
+            authority_revision: Mutex::new(0),
         }));
         Ok(Some(TranscriptExportGuard(
             self.inner.transcript_export.clone(),

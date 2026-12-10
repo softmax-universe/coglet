@@ -17,7 +17,11 @@ No public-ask path, enqueue override or new wire method is introduced.
   Busy, unavailable and timed-out export is dropped without failing local admission.
   Cursor acquisition plus submission share a one-second deadline, shortened by
   the original Surface grant lifetime. Each future poll checks live Surface
-  transport custody and the serving guard. Hub enrollment, delegation and exact
+  transport custody, source-retirement revision and the serving guard. Grant/epoch
+  replacement and source purge serialize retirement with each nonblocking poll;
+  releasing a delayed cursor reply cannot authorize a retired event submission.
+  Already transmitted submissions can have committed even if their reply times out;
+  the exporter never retries those uncertain observations. Hub enrollment, delegation and exact
   source/kind registration remain authoritative at admission.
 - Event source, kind, sequence, logical time and correlation ID remain unchanged.
   A consumer may wrap the retained event in a hub-origin inbox message; it must
@@ -61,7 +65,10 @@ not proof of guest processing. Parent integration owns that consumer and rollout
 The projection test checks identity preservation, withheld reply/private subtrees
 and invalid alignment. The authenticated chain test checks real Surface
 catalog/grant admission, real Session-to-Kernel storage, disabled behavior,
-single-flight dropping, source spoof refusal and revoked enrollment. It forwards the
+single-flight dropping, source spoof refusal and revoked enrollment. Real peer
+barriers hold cursor acquisition and submission acknowledgement to verify bounded
+owner retirement and local fail-open admission, and hold a cursor across source
+epoch replacement to prove that no subsequent submission occurs. It forwards the
 stored Kernel event over the retained authenticated reverse Session through real
 DeviceHandler `hub.inbox` admission, including original-ID retry, then checks the
 exact guest-visible inbox read by a compiled Wasm guest through WASI and emitted

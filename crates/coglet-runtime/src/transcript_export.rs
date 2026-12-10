@@ -23,6 +23,22 @@ pub(crate) struct Export {
     pub runtime: tokio::runtime::Handle,
     pub flight: Arc<tokio::sync::Semaphore>,
     pub active: std::sync::atomic::AtomicBool,
+    // Serialized with each nonblocking transport poll and source retirement.
+    pub authority_revision: Mutex<u64>,
+}
+pub(crate) fn retire_source(service: &RuntimeService, source: &str) {
+    if let Ok(slot) = service.transcript_export.lock()
+        && let Some(export) = slot.as_ref()
+        && export.pin.source == source
+    {
+        if let Ok(mut revision) = export.authority_revision.lock() {
+            *revision = revision.saturating_add(1);
+        } else {
+            export
+                .active
+                .store(false, std::sync::atomic::Ordering::SeqCst);
+        }
+    }
 }
 /// Closed projection: never clone arbitrary payload subtrees into hub.events.
 fn project(event: &Value) -> Option<Value> {
@@ -107,6 +123,9 @@ pub(crate) fn publish(
         return;
     };
     let binding = surface.native_entry_binding();
+    let Ok(revision) = export.authority_revision.try_lock().map(|r| *r) else {
+        return;
+    };
     let bound = Duration::from_micros(expires.saturating_sub(now)).min(Duration::from_secs(1));
     let deadline = tokio::time::Instant::now() + bound;
     let runtime = export.runtime.clone();
@@ -126,6 +145,12 @@ pub(crate) fn publish(
         };
         tokio::pin!(exchange);
         let checked = std::future::poll_fn(|cx| {
+            let Ok(current) = export.authority_revision.try_lock() else {
+                return std::task::Poll::Ready(None);
+            };
+            if *current != revision {
+                return std::task::Poll::Ready(None);
+            }
             if !export.active.load(std::sync::atomic::Ordering::SeqCst) || binding.check_transport().is_err() || tokio::time::Instant::now() >= deadline {
                 return std::task::Poll::Ready(None);
             }
