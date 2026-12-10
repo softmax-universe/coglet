@@ -27,14 +27,16 @@ EXCLUDED_PARTS = {
 # Explicit checked-in generated/vendor outputs; a self-declared comment such as
 # "generated" is deliberately NOT enough to exempt arbitrary hand-written code.
 GENERATED_FILES = {
-    "crates/coglet-types/src/generated.rs",
     "sdk/surface-python/coglet_surface/generated.py",
-    "sdk/surface-go/types/generated.go",
     "apps/softmax-mac/Surface/Sources/SoftmaxAppSurface/Generated/Types.swift",
     "apps/softmax-mac/Design/DesignTokens.swift",
     "apps/softmax-mac/Resources/Overlay/three-core.js",  # vendored Three.js
 }
-GENERATED_PREFIX = "sdk/surface-swift/Sources/CogletTypes/Generated/"
+GENERATED_PREFIXES = (
+    "sdk/surface-swift/Sources/CogletTypes/Generated/",
+    "crates/coglet-types/src/generated/",
+    "sdk/surface-go/types/generated_",
+)
 
 
 def is_source(path: str, data: bytes | None = None) -> bool:
@@ -43,7 +45,7 @@ def is_source(path: str, data: bytes | None = None) -> bool:
         return False
     if any(part in EXCLUDED_PARTS for part in p.parts[:-1]):
         return False
-    if path in GENERATED_FILES or path.startswith(GENERATED_PREFIX):
+    if path in GENERATED_FILES or path.startswith(GENERATED_PREFIXES):
         return False
     name = p.name
     if ((name.startswith("test_") and p.suffix == ".py") or name.endswith((
