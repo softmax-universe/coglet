@@ -272,6 +272,10 @@ impl RuntimeService {
         join(&mut next)?;
         check(self)?;
         self.commit_surface_state(next)?;
+        #[cfg(feature = "device")]
+        if deliver {
+            crate::transcript_export::publish(self, session, event, now, expires);
+        }
         Ok(heard)
     }
     /// Conservative source-wide private purge for BOTH transfer participants:
@@ -302,6 +306,8 @@ impl RuntimeService {
         Ok(())
     }
     pub(crate) fn purge_surface_events(&mut self, surface: &str, epoch: u64) -> Result<()> {
+        #[cfg(feature = "device")]
+        crate::transcript_export::retire_source(self, surface);
         #[cfg(feature = "native-engine")]
         self.revoke_execution_source(surface, epoch);
         // Retire live permission before any fallible durable operation. Historical

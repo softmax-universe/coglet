@@ -299,6 +299,7 @@ impl DeviceHandler {
         );
         let handler = Self {
             inner: Arc::new(Inner {
+                transcript_export: Default::default(),
                 offline_recovery,
                 #[cfg(feature = "private-ownership-foundation")]
                 private_fences: private_transfer::new_fences(&config.targets),

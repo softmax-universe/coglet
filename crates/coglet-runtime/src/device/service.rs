@@ -7,6 +7,7 @@ impl DeviceHandler {
         coglet: &str,
         service: &mut RuntimeService,
     ) -> Result<()> {
+        service.transcript_export = self.inner.transcript_export.clone();
         if let Some(provider) = self.inner.entry_authorities.get(coglet) {
             #[cfg(feature = "native-engine")]
             service.bind_entry_authority(provider.clone())?;

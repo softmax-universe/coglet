@@ -10,6 +10,9 @@ mod runtime_step;
 mod service_delivery;
 mod service_open;
 mod service_restore;
+#[cfg(all(test, feature = "device"))]
+#[path = "../transcript_export_chain_tests.rs"]
+mod transcript_export_chain_tests;
 
 use crate::guest_read;
 use crate::{DurableStore, Router, TrustedExtensionCatalog};
@@ -430,6 +433,8 @@ struct StagedBoundary {
 /// Serial durable coordinator. Admission and consumption commit host metadata
 /// together with files/journal; dispatchers may observe only committed state.
 pub struct RuntimeService {
+    #[cfg(feature = "device")]
+    pub(crate) transcript_export: crate::transcript_export::Slot,
     pub(crate) surface_commit_gate: std::sync::Arc<std::sync::Mutex<()>>,
     #[cfg(any(feature = "native-engine", feature = "device"))]
     recovery_finished: std::sync::Arc<std::sync::Condvar>,
