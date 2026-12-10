@@ -52,6 +52,7 @@ pub(crate) fn report_receiver<'a>(
     request: &str,
     selected: Option<Receiver<'a>>,
     report: bool,
+    now_unix: Option<u64>,
 ) -> Result<Option<std::sync::MutexGuard<'a, RuntimeService>>> {
     if !report {
         return Ok(None);
@@ -75,7 +76,9 @@ pub(crate) fn report_receiver<'a>(
             if item.cancel || item.state != "terminal" {
                 return Err(Error::Denied);
             }
-            check_link_witness(tx, &link, None, now())?;
+            // Reuse the transaction caller's sample: a second wall-clock read can
+            // advance the high-water mark past that sample and look like rollback.
+            check_link_witness(tx, &link, None, now_unix)?;
             disclose_request(tx, &link, None, true)?;
             Ok(Some(runtime))
         }
