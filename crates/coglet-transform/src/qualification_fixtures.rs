@@ -561,6 +561,7 @@ cat "$file"
 
     #[test]
     fn ci_qualification_bridge_accepts_trusted_exact_run() {
+        check_attempt_scoped_names();
         let (raw, trust) = fixture();
         let q = verify_ci_qualification(&raw, &trust).unwrap();
         assert_eq!(q.repo(), REPO);
@@ -573,6 +574,56 @@ cat "$file"
             trust.artifacts[&trust.target_artifact].transform_exe_sha256
         );
         assert!(!raw.retained_blobs().is_empty());
+    }
+    fn check_attempt_scoped_names() {
+        for suffixes in [
+            ["-attempt-2", "-attempt-2"],
+            ["-attempt-1", "-attempt-1"],
+            ["-attempt-2", "-attempt-1"],
+            ["-attempt-2", ""],
+            ["-attempt-02", "-attempt-02"],
+            ["-attempt-0", "-attempt-0"],
+            ["-attempt-2-extra", "-attempt-2-extra"],
+        ] {
+            let (mut raw, mut trust) = fixture();
+            for (arch, suffix) in ["x86_64", "aarch64"].into_iter().zip(suffixes) {
+                let old = format!("transform-native-{arch}-normal");
+                let name = format!("{old}{suffix}");
+                let pin = trust.artifacts.remove(&old).unwrap();
+                trust.artifacts.insert(name.clone(), pin);
+                if trust.target_artifact == old {
+                    trust.target_artifact = name.clone();
+                }
+                for a in &mut raw.artifacts {
+                    if a["name"] == old {
+                        a["name"] = json!(name);
+                    }
+                }
+                let blob = raw.blobs.remove(&format!("artifact/{old}.zip")).unwrap();
+                raw.blobs.insert(format!("artifact/{name}.zip"), blob);
+            }
+            if suffixes != ["-attempt-2", "-attempt-2"] {
+                assert!(verify_ci_qualification(&raw, &trust).is_err());
+                assert!(validate_trust(&trust, 2).is_err());
+                continue;
+            }
+            let q = verify_ci_qualification(&raw, &trust).unwrap();
+            assert_eq!(q.run_attempt(), 2);
+            assert!(raw.verified_files(&trust).is_ok());
+            assert!(validate_trust(&trust, 1).is_err());
+            raw.artifacts.push(raw.artifacts[0].clone());
+            assert!(verify_ci_qualification(&raw, &trust).is_err());
+            raw.artifacts.pop();
+            // A successful later attempt must not reuse this named pair.
+            raw.run["run_attempt"] = json!(3);
+            assert!(verify_ci_qualification(&raw, &trust).is_err());
+            let names: Vec<_> = trust.artifacts.keys().cloned().collect();
+            let a = trust.artifacts[&names[0]].clone();
+            let b = trust.artifacts[&names[1]].clone();
+            trust.artifacts.insert(names[0].clone(), b);
+            trust.artifacts.insert(names[1].clone(), a);
+            assert_eq!(validate_trust(&trust, 2), Err(QualificationError::Mode));
+        }
     }
     #[test]
     fn ci_qualification_rejects_fork_wrong_head_missing_or_skipped_job() {

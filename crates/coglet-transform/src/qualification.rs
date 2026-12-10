@@ -119,7 +119,7 @@ impl RawCiEvidence {
         archive_files(&self.blobs[&format!("artifact/{}.zip", trust.target_artifact)])
     }
     pub fn fetch(trust: &TrustRoot, run_id: u64, run_attempt: u64) -> Result<Self> {
-        validate_trust(trust)?;
+        validate_trust(trust, run_attempt)?;
         if run_id == 0 || run_attempt == 0 {
             return Err(QualificationError::Run);
         }
@@ -518,7 +518,7 @@ fn hex_pin(s: &str, len: usize) -> bool {
         && s.bytes()
             .all(|b| b.is_ascii_digit() || (b'a'..=b'f').contains(&b))
 }
-fn validate_trust(t: &TrustRoot) -> Result<()> {
+fn validate_trust(t: &TrustRoot, attempt: u64) -> Result<()> {
     if !t.github_client.is_absolute()
         || !hex_pin(&t.head_sha, 40)
         || t.required_jobs.is_empty()
@@ -532,14 +532,26 @@ fn validate_trust(t: &TrustRoot) -> Result<()> {
         "transform-native (ubuntu-24.04, x86_64)".to_owned(),
         "transform-native (ubuntu-24.04-arm, aarch64)".to_owned(),
     ]);
+    // Keep historical unsuffixed pairs usable, but never mix generations or
+    // select a different attempt. Fetch still resolves each exact name once;
+    // archive manifests independently bind the same run, attempt and arch.
+    let names = t.artifacts.keys().cloned().collect::<BTreeSet<_>>();
+    let pair = |suffix: &str| {
+        ["x86_64", "aarch64"]
+            .map(|arch| format!("transform-native-{arch}-normal{suffix}"))
+            .into_iter()
+            .collect::<BTreeSet<_>>()
+    };
     if !required.is_subset(&t.required_jobs)
-        || t.artifacts.keys().cloned().collect::<BTreeSet<_>>()
-            != BTreeSet::from([
-                "transform-native-x86_64-normal".to_owned(),
-                "transform-native-aarch64-normal".to_owned(),
-            ])
+        || (names != pair("") && names != pair(&format!("-attempt-{attempt}")))
     {
         return Err(QualificationError::Jobs);
+    }
+    for (name, pin) in &t.artifacts {
+        let base = format!("transform-native-{}-normal", pin.arch);
+        if name != &base && name != &format!("{base}-attempt-{attempt}") {
+            return Err(QualificationError::Mode);
+        }
     }
     let arches: BTreeSet<_> = t.artifacts.values().map(|p| p.arch.as_str()).collect();
     if arches != BTreeSet::from(["x86_64", "aarch64"]) {
@@ -602,11 +614,11 @@ fn verify_run(r: &Value, t: &TrustRoot, id: u64, attempt: u64) -> Result<()> {
 }
 
 pub fn verify_ci_qualification(raw: &RawCiEvidence, trust: &TrustRoot) -> Result<CiQualification> {
-    validate_trust(trust)?;
     let id = raw.run["id"].as_u64().ok_or(QualificationError::Run)?;
     let attempt = raw.run["run_attempt"]
         .as_u64()
         .ok_or(QualificationError::Run)?;
+    validate_trust(trust, attempt)?;
     verify_run(&raw.run, trust, id, attempt)?;
     let mut jobs = BTreeMap::new();
     for j in &raw.jobs {
