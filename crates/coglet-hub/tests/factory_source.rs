@@ -8,7 +8,7 @@ include!("../../coglet-runtime/tests/support/factory_database.rs");
 mod driver;
 #[path = "factory_source/wire.rs"]
 mod wire;
-use coglet_factory_host::{AuroraWorker, WorkerJob, WorkerStatus};
+use coglet_worker_control::{AuroraWorker, WorkerJob, WorkerStatus};
 use coglet_hub::{
     Store,
     build::operator::{
@@ -134,7 +134,7 @@ async fn original_source_admission_guest_dispatch_and_reopen_retain_exact_disclo
         );
         let initial = server.card();
         let envelope = initial["metadata"]["factory_source_grant"].clone();
-        coglet_factory_host::SignedSourceJob::verify(
+        coglet_worker_control::SignedSourceJob::verify(
             f.job.clone(),
             envelope.clone(),
             &SigningKey::from_bytes(&[62; 32]).verifying_key().to_bytes(),

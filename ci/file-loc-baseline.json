@@ -11,7 +11,7 @@
   "coglets/memory/runner/src/lib.rs": 1439,
   "crates/coglet-hub/src/browser_installed_router.rs": 1093,
   "crates/coglet-hub/src/build.rs": 1071,
-  "crates/coglet-hub/src/build/operator.rs": 1029,
+  "crates/coglet-hub/src/build/operator.rs": 1027,
   "crates/coglet-hub/src/kernel.rs": 1092,
   "crates/coglet-hub/src/mcp_gateway/service.rs": 1144,
   "crates/coglet-hub/src/peering.rs": 1607,

@@ -135,6 +135,8 @@ pub enum WorkerStatus {
     Expired,
 }
 
+type ExchangeGuard = std::sync::Arc<dyn Fn() -> Result<Box<dyn Send>, AdapterError> + Send + Sync>;
+
 /// Explicit native configuration. Credentials and deployment routing never
 /// enter the guest's ticket or returned patch. No model/provider/board pins.
 #[derive(Clone)]
@@ -145,7 +147,7 @@ pub struct AuroraWorker {
     assignee: String,
     client: Client,
     admission: Option<std::sync::Arc<dyn Fn() -> Result<(), AdapterError> + Send + Sync>>,
-    exchange: Option<std::sync::Arc<dyn Fn() -> Result<Box<dyn Send>, AdapterError> + Send + Sync>>,
+    exchange: Option<ExchangeGuard>,
 }
 impl AuroraWorker {
     /// Stable global card namespace/routing; credentials may rotate.

@@ -51,12 +51,7 @@ pub struct FollowUp {
     pub lease: String,
 }
 
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub enum AdapterError {
-    Uncertain,
-    Failed(String),
-    Conflict(String),
-}
+pub use coglet_worker_control::AdapterError;
 
 pub trait HermesAdapter {
     fn supports_cancel(&self) -> bool {

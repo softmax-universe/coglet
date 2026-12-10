@@ -2,7 +2,7 @@
 //! Protected configuration is authority; request JSON and worker output are not.
 //! No promotion, approval, native command execution or recoverable gate authority.
 use super::*;
-use coglet_factory_host::{AdapterError, AuroraWorker, SignedSourceJob, WorkerJob, WorkerStatus};
+use coglet_worker_control::{AdapterError, AuroraWorker, SignedSourceJob, WorkerJob, WorkerStatus};
 use rusqlite::{OptionalExtension, params};
 use serde_json::json;
 use std::{
