@@ -115,6 +115,13 @@ class ParallelQualification(unittest.TestCase):
                 with self.subTest(path=prefix + name):
                     self.assertTrue(module.needs_suite('rust', [prefix + name]))
         self.assertFalse(module.needs_suite('rust', ['docs/example.md']))
+        for path in (
+            'apps/softmax-mac/HubTransport/src/lib.rs',
+            'apps/softmax-mac/Surface/runtime-probe/src/main.rs',
+            'surfaces/example/src/lib.rs',
+        ):
+            with self.subTest(path=path):
+                self.assertTrue(module.needs_suite('rust', [path]))
 
     def test_factory_entrypoint_once_and_core_coverage_retained(self):
         workflow = jobs()

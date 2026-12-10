@@ -48,6 +48,20 @@ class PathClassificationTests(unittest.TestCase):
                 self.assertFalse(ci_paths.needs_suite(suite, paths))
         self.assertTrue(ci_paths.needs_suite("conformance", paths))
 
+    def test_standalone_rust_sources_cannot_skip_recursive_dependency_audit(self):
+        for prefix in (
+            "apps/softmax-mac/HubTransport/",
+            "apps/softmax-mac/Surface/runtime-probe/",
+            "surfaces/example/",
+            "sdk/surface-go/example/",
+        ):
+            for name in ("Cargo.toml", "Cargo.lock", "src/lib.rs", "build.rs"):
+                path = prefix + name
+                with self.subTest(path=path):
+                    self.assertTrue(ci_paths.needs_suite("rust", [path]))
+                    self.assertTrue(ci_paths.needs_suite("rust", ["README.md", path]))
+        self.assertFalse(ci_paths.needs_suite("rust", ["apps/softmax-mac/Sources/App.swift"]))
+
     def test_skills_skip_all_unrelated_suites_unless_mixed_with_code(self):
         skill_paths = ["skills/browser/runner.mjs", "skills/mindustry/tests/runner.test.mjs"]
         for suite in ci_paths.SUITES:
