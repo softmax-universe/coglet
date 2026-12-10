@@ -22,6 +22,8 @@ use std::{
 #[serde(deny_unknown_fields)]
 struct FileConfig {
     #[serde(default)]
+    surface_transcript_export: Option<crate::device::SurfaceTranscriptBinding>,
+    #[serde(default)]
     home_peering: Option<home::Settings>,
     hub: String,
     device: String,
@@ -219,6 +221,10 @@ async fn run_async(path: &Path, composition: Option<Arc<dyn Composition>>) -> Re
     let session =
         Session::new(connection, endpoint.id(), Role::Device).map_err(|e| e.to_string())?;
     enroll(&session, config.invite.as_deref()).await?;
+    let _transcript_export = config
+        .surface_transcript_export
+        .map(|binding| handler.bind_surface_transcript_export(binding, &session))
+        .transpose()?;
     if let Some(available_bytes) = home_storage {
         let uptime = u64::try_from(started.elapsed().as_millis()).map_err(|_| "uptime overflow")?;
         let reply = session

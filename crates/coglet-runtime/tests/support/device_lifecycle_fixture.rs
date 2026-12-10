@@ -130,6 +130,7 @@ fn correlation(n: u64) -> String {
 /// Scenario knobs. Defaults are the happy path.
 #[derive(Clone)]
 struct Options {
+    export_target: Option<String>,
     canonical_hub_store: bool,
     manage: bool,
     delegation_methods: Vec<&'static str>,
@@ -145,6 +146,7 @@ struct Options {
 impl Default for Options {
     fn default() -> Self {
         Self {
+            export_target: None,
             canonical_hub_store: false,
             manage: false,
             delegation_methods: vec![
@@ -364,7 +366,7 @@ impl Env {
             Some(reference) => {
                 incoming_listener::attach_reference(reference, &endpoint, &handler, &coglet).await?
             }
-            None => attach(&hub, &endpoint, &handler, Some(&coglet)).await?,
+            None => attach_targets(&hub, &endpoint, &handler, &[Some(coglet.as_str()), options.export_target.as_deref()].into_iter().flatten().collect::<Vec<_>>()).await?,
         };
         Ok(Self {
             authority_path,
@@ -675,6 +677,11 @@ async fn attach(
     handler: &DeviceHandler,
     target: Option<&str>,
 ) -> Result<(Session, Session, JoinHandle<()>)> {
+    attach_targets(hub, endpoint, handler, &target.into_iter().collect::<Vec<_>>()).await
+}
+async fn attach_targets(
+    hub: &MockHub, endpoint: &Endpoint, handler: &DeviceHandler, targets: &[&str],
+) -> Result<(Session, Session, JoinHandle<()>)> {
     let invite = hub
         .invite(
             endpoint.id(),
@@ -685,7 +692,7 @@ async fn attach(
                 expires: u64::MAX,
                 generation: 0,
             })
-            .chain(target.into_iter().flat_map(|target| {
+            .chain(targets.iter().copied().flat_map(|target| {
                 ["hub.actions", "hub.events"]
                     .into_iter()
                     .map(move |method| Grant {

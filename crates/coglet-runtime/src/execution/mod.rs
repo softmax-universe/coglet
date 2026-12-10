@@ -430,6 +430,9 @@ struct StagedBoundary {
 /// Serial durable coordinator. Admission and consumption commit host metadata
 /// together with files/journal; dispatchers may observe only committed state.
 pub struct RuntimeService {
+    #[cfg(feature = "device")]
+    pub(crate) transcript_sink:
+        Option<std::sync::Arc<crate::device::surface_transcript::TranscriptSink>>,
     pub(crate) surface_commit_gate: std::sync::Arc<std::sync::Mutex<()>>,
     #[cfg(any(feature = "native-engine", feature = "device"))]
     recovery_finished: std::sync::Arc<std::sync::Condvar>,

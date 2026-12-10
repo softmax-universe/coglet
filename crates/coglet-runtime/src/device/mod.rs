@@ -97,6 +97,9 @@ mod wal_handler_admission_tests;
 mod receiver_action_authority;
 #[path = "../receiver_action_relay.rs"]
 mod receiver_action_relay;
+#[path = "../surface_transcript.rs"]
+pub(crate) mod surface_transcript;
+pub use surface_transcript::{SurfaceTranscriptBinding, SurfaceTranscriptExport};
 #[path = "../receiver_actions.rs"]
 mod receiver_actions;
 use serde::Deserialize;

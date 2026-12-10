@@ -19,6 +19,9 @@
 // Keep shared fixtures in this scope: browser harness consumers and the existing
 // support modules depend on these private builders. Define timed! before users.
 include!("support/device_lifecycle_fixture.rs");
+#[cfg(all(target_os = "linux", feature = "native-engine"))]
+#[path = "support/surface_transcript.rs"]
+mod surface_transcript;
 
 #[cfg(all(
     feature = "native-engine",

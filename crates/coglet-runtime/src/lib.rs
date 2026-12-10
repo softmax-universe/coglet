@@ -20,7 +20,8 @@ pub use device::ReceiverDatabase;
 #[cfg(feature = "device")]
 pub use device::{
     AdapterConfig, DeviceConfig, DeviceHandler, InstalledManifestAdmission, InstalledPatchBasis,
-    MAX_CODE_BYTES, ManageLimits, TargetPin, TrustedExtensionCatalogPin, WorkRetirementAdmission,
+    MAX_CODE_BYTES, ManageLimits, SurfaceTranscriptBinding, SurfaceTranscriptExport, TargetPin,
+    TrustedExtensionCatalogPin, WorkRetirementAdmission,
 };
 #[cfg(all(feature = "device", unix))]
 pub use device::{

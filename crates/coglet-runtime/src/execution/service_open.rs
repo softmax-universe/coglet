@@ -462,6 +462,8 @@ impl RuntimeService {
         }
         let mut service = Self {
             surface_commit_gate: Default::default(),
+            #[cfg(feature = "device")]
+            transcript_sink: None,
             #[cfg(any(feature = "native-engine", feature = "device"))]
             recovery_finished: Default::default(),
             pending_surface_purges: Default::default(),

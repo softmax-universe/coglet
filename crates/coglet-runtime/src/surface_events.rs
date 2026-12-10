@@ -272,6 +272,12 @@ impl RuntimeService {
         join(&mut next)?;
         check(self)?;
         self.commit_surface_state(next)?;
+        #[cfg(feature = "device")]
+        if deliver {
+            if let Some(sink) = &self.transcript_sink {
+                sink.offer(self.state.runtime.manifest["id"].as_str().unwrap(), event);
+            }
+        }
         Ok(heard)
     }
     /// Conservative source-wide private purge for BOTH transfer participants:
