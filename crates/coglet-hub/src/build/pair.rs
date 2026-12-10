@@ -125,6 +125,31 @@ fn check_member(input: &MemberInput, files: &BTreeMap<String, Vec<u8>>) -> Resul
     }
     Ok(())
 }
+// Keep the reproduction closure beside, never inside, the closed input root.
+fn retain_inputs(
+    root: &Path,
+    source: &BTreeMap<String, Vec<u8>>,
+    inputs: &BTreeMap<&str, Vec<u8>>,
+) -> Result<CompiledInputs> {
+    let pins: BTreeMap<_, _> = inputs
+        .iter()
+        .map(|(name, bytes)| (*name, hash(bytes)))
+        .collect();
+    let index = serde_json::to_vec(&pins)?;
+    let evidence = root.join("evidence");
+    directory(&evidence.join("inputs"))?;
+    write_tree(&root.join("source"), source)?;
+    private_write(&evidence.join("inputs.json"), &index)?;
+    // Original and rewritten may coincide; content-addressed entries are unique.
+    let blobs: BTreeMap<_, _> = inputs.values().map(|b| (hash(b), b.clone())).collect();
+    for (pin, bytes) in blobs {
+        private_write(&evidence.join("inputs").join(pin), &bytes)?;
+    }
+    Ok(CompiledInputs {
+        root: evidence,
+        index_sha256: hash(&index),
+    })
+}
 fn member(
     input: &MemberInput,
     mut files: BTreeMap<String, Vec<u8>>,
@@ -156,18 +181,7 @@ fn member(
         "rewritten_sha256":pins["rewritten"]}))
     .map_err(|_| Error::Invalid)?;
     files.insert("build/provenance.cbor".into(), record.clone());
-    let index = serde_json::to_vec(&pins)?;
-    let evidence = root.join("evidence");
-    directory(&evidence.join("inputs"))?;
-    // Retain the exact source/dependency/toolchain closure, not merely its hash
-    // and recipe. The code root is a publication target, not compiler source.
-    write_tree(&evidence.join("source"), &source)?;
-    private_write(&evidence.join("inputs.json"), &index)?;
-    // Original and rewritten may coincide; content-addressed entries are unique.
-    let blobs: BTreeMap<_, _> = inputs.values().map(|b| (hash(b), b.clone())).collect();
-    for (pin, bytes) in blobs {
-        private_write(&evidence.join("inputs").join(pin), &bytes)?;
-    }
+    let retained = retain_inputs(root, &source, &inputs)?;
     let code = root.join("code");
     write_tree(&code, &files)?;
     let profile = Profile::reviewed_compiled(
@@ -177,10 +191,7 @@ fn member(
         hash(&wasm),
         code_tree_hash(&hexed(&files)).map_err(patch_error)?,
         hash(&record),
-        CompiledInputs {
-            root: evidence,
-            index_sha256: hash(&index),
-        },
+        retained,
     )
     .with_compiled_qualification(qualification.clone())?;
     Ok(
@@ -279,6 +290,41 @@ pub fn prepare(input: PairInput) -> Result<Value> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn pair_retained_inputs_load_with_source_closure_outside_closed_root() {
+        // TEST-ONLY bytes: exercise producer/consumer custody, not qualification.
+        let root = tempfile::tempdir().unwrap();
+        let source = BTreeMap::from([
+            ("recipe.json".into(), b"test compiler recipe".to_vec()),
+            ("Cargo.lock".into(), b"test dependency closure".to_vec()),
+        ]);
+        let output = b"test rewritten bytes".to_vec();
+        let inputs = BTreeMap::from([
+            ("original", b"test original bytes".to_vec()),
+            ("rewritten", output.clone()),
+            ("recipe", source["recipe.json"].clone()),
+            ("policy", b"test policy".to_vec()),
+            ("transform", b"test transform".to_vec()),
+        ]);
+        let retained = retain_inputs(root.path(), &source, &inputs).unwrap();
+        let record: Value = inputs
+            .iter()
+            .map(|(name, bytes)| (format!("{name}_sha256"), json!(hash(bytes))))
+            .collect::<serde_json::Map<_, _>>()
+            .into();
+        assert_eq!(retained.load(&record, &output).unwrap().len(), 6);
+        assert_eq!(
+            source::read_compiled(&root.path().join("source")).unwrap(),
+            source
+        );
+        assert!(!retained.root.join("source").exists());
+        // Mutation restores the reviewed failure: the consumer remains closed.
+        write_tree(&retained.root.join("source"), &source).unwrap();
+        assert!(matches!(
+            retained.load(&record, &output),
+            Err(Error::Denied)
+        ));
+    }
     #[test]
     fn pair_requires_exact_transformed_wasm_and_matching_face_binding() {
         let face_id = format!("coglet:{}", "1".repeat(64));
