@@ -12,6 +12,9 @@ pub mod browser_process;
 #[cfg(all(unix, feature = "browser-provider-native"))]
 pub mod browser_supervisor;
 pub mod build;
+#[cfg(all(unix, feature = "compiled-test-fixtures"))]
+#[path = "../tests/build/compiled_qualification.rs"]
+pub mod compiled_test_fixture;
 pub mod gateway_worker;
 #[cfg(all(unix, feature = "installed-work-host"))]
 pub mod installed_work;

@@ -161,14 +161,27 @@ impl R3Profile {
             engine_artifact,
         })
     }
+    pub(super) fn matches_transform(&self, bytes: &[u8]) -> bool {
+        self.files
+            .get("coglet-transform")
+            .is_some_and(|tool| tool == bytes)
+    }
     pub(super) fn rewrite(&self, original: &[u8]) -> Result<Vec<u8>> {
+        self.rewrite_mode(original, false)
+    }
+    pub(super) fn rewrite_mode(&self, original: &[u8], compiled: bool) -> Result<Vec<u8>> {
         let source = self.run_tool("coglet-transform", &["--source"], &[], 4 * 1024 * 1024)?;
         if source != self.files["transform.source"]
             || !source.ends_with(coglet_transform::profile_bytes())
         {
             return Err(Error::Denied);
         }
-        self.run_tool("coglet-transform", &[], original, MAX_WASM)
+        self.run_tool(
+            "coglet-transform",
+            if compiled { &["--compiled"] } else { &[] },
+            original,
+            if compiled { 8 * 1024 * 1024 } else { MAX_WASM },
+        )
     }
     fn run_tool(
         &self,
@@ -214,11 +227,39 @@ impl R3Profile {
         process::run(command, max, Duration::from_secs(10))
     }
     pub(super) fn evidence(&self, source: &[u8], original: &[u8], output: &[u8]) -> Result<Built> {
-        let report = self.run_tool("coglet-transform-gate", &[], output, 16384)?;
+        self.evidence_mode(source, original, output, recipe(), false)
+    }
+    pub(super) fn evidence_mode(
+        &self,
+        source: &[u8],
+        original: &[u8],
+        output: &[u8],
+        recipe: Vec<u8>,
+        compiled: bool,
+    ) -> Result<Built> {
+        let mut profile = self.clone();
+        profile.allowlist.entries[0].recipe_sha256 = hash(&recipe);
+        profile.build_evidence(source, original, output, recipe, compiled)
+    }
+    fn build_evidence(
+        &self,
+        source: &[u8],
+        original: &[u8],
+        output: &[u8],
+        recipe: Vec<u8>,
+        compiled: bool,
+    ) -> Result<Built> {
+        let report = self.run_tool(
+            "coglet-transform-gate",
+            if compiled { &["--compiled"] } else { &[] },
+            output,
+            16384,
+        )?;
         let parsed: Value = serde_json::from_slice(&report)?;
         if parsed["output_sha256"] != hash(output)
             || parsed["compute_mode"] != "wamr-2.4.3-fast-cumulative-v1"
             || parsed["cases"] != 2
+            || (compiled && parsed["recipe"] != "compiled-r3-v1")
         {
             return Err(Error::Denied);
         }
@@ -237,7 +278,7 @@ impl R3Profile {
             profile: coglet_transform::profile_bytes().into(),
             toolchain: self.files["rustc.txt"].clone(),
             dependency_lock: self.files["Cargo.lock"].clone(),
-            recipe: recipe(),
+            recipe,
             corpus: self.files["fuzz.corpus"].clone(),
             gate_outputs: self.files["fuzz.results"].clone(),
             engine_artifact: self.engine_artifact.clone(),

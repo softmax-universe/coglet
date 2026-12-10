@@ -35,6 +35,9 @@ use attach_runtime::{ATTACH_WAT, qualify_attach};
 mod attach_daemon;
 #[path = "support/console.rs"]
 mod console;
+// Hermetic DEV-ONLY CI envelope shared with the builder tests. The selected
+// tools execute for real; synthetic CI/other-architecture bytes prove no CI custody.
+use coglet_hub::compiled_test_fixture as compiled_qualification;
 const METHODS: [&str; 6] = [
     "manage.patch",
     "hub.install",
@@ -124,6 +127,20 @@ async fn console_actual_daemon_router_live_browser() {
     .expect("bounded Console browser proof");
 }
 async fn exercise(push_only: bool, attach: bool, historical: bool, daemon: bool, console: bool) {
+    exercise_recipe(push_only, attach, historical, daemon, console, false).await;
+}
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn reviewed_compiled_recipe_installs_through_authenticated_canonical_saga() {
+    exercise_recipe(false, false, false, false, false, true).await;
+}
+async fn exercise_recipe(
+    push_only: bool,
+    attach: bool,
+    historical: bool,
+    daemon: bool,
+    console: bool,
+    compiled: bool,
+) {
     let root = tempfile::tempdir().unwrap();
     let router_root = root.path().join("router");
     std::fs::create_dir(&router_root).unwrap();
@@ -312,7 +329,74 @@ async fn exercise(push_only: bool, attach: bool, historical: bool, daemon: bool,
     let manifest=serde_json::to_vec(&json!({"version":"1.0","id":target,"subscriptions":[],"required_capabilities":[],"exclusive_outputs":[],"budgets":{"compute":10000,"compute_mode":"wamr-2.4.3-fast-cumulative-v1","memory_pages":2,"wall_time_us":100000,"max_events":16,"host_bytes":65536}})).unwrap();
     std::fs::write(source.join("guest.wat"), wat).unwrap();
     std::fs::write(source.join("manifest.json"), &manifest).unwrap();
-    let commit = source_tree(&source);
+    let (commit, profile) = if compiled {
+        let original_source = source_tree(&source);
+        let original = wat::parse_str(wat).unwrap();
+        let wasm = compiled_qualification::transform::rewrite(
+            &original,
+            &compiled_qualification::transform::Pins::default(),
+        )
+        .unwrap()
+        .output;
+        let policy = compiled_qualification::transform::profile_bytes();
+        let transform = std::fs::read(compiled_qualification::tool("coglet-transform")).unwrap();
+        let qualification = compiled_qualification::config(root.path());
+        let provenance = coglet_proto::wire::encode(&json!({"version":"2.0", "source_tree":original_source,
+            "recipe_sha256":digest(b"test-only-compiler-recipe"), "policy_sha256":digest(policy),
+            "transform_sha256":digest(&transform),"original_sha256":digest(&original),"rewritten_sha256":digest(&wasm)})).unwrap();
+        std::fs::remove_file(source.join("guest.wat")).unwrap();
+        std::fs::create_dir(source.join("bin")).unwrap();
+        std::fs::create_dir(source.join("build")).unwrap();
+        std::fs::write(source.join("bin/step.wasm"), &wasm).unwrap();
+        std::fs::write(source.join("build/provenance.cbor"), &provenance).unwrap();
+        let code_files = BTreeMap::from([
+            ("manifest.json".into(), hex::encode(&manifest)),
+            ("bin/step.wasm".into(), hex::encode(&wasm)),
+            ("build/provenance.cbor".into(), hex::encode(&provenance)),
+        ]);
+        let code_tree = coglet_proto::manage_patch::code_tree_hash(&code_files).unwrap();
+        let evidence = root.path().join("compiled-inputs");
+        std::fs::create_dir_all(evidence.join("inputs")).unwrap();
+        let mut index = BTreeMap::new();
+        for (name, bytes) in [
+            ("recipe", b"test-only-compiler-recipe".as_slice()),
+            ("policy", policy),
+            ("transform", transform.as_slice()),
+            ("original", original.as_slice()),
+            ("rewritten", wasm.as_slice()),
+        ] {
+            let pin = digest(bytes);
+            std::fs::write(evidence.join("inputs").join(&pin), bytes).unwrap();
+            index.insert(name, pin);
+        }
+        let index = serde_json::to_vec(&index).unwrap();
+        std::fs::write(evidence.join("inputs.json"), &index).unwrap();
+        let profile = Profile::reviewed_compiled(
+            "fixture",
+            original_source.clone(),
+            digest(&manifest),
+            digest(&wasm),
+            code_tree,
+            digest(&provenance),
+            coglet_hub::build::CompiledInputs {
+                root: evidence,
+                index_sha256: digest(&index),
+            },
+        )
+        .with_compiled_qualification(qualification)
+        .unwrap();
+        (original_source, profile)
+    } else {
+        (
+            source_tree(&source),
+            Profile::integer_wat(
+                "fixture",
+                digest(wat.as_bytes()),
+                digest(&manifest),
+                digest(&wat::parse_str(wat).unwrap()),
+            ),
+        )
+    };
     // SAFETY: geteuid has no pointers.
     let uid = unsafe { libc::geteuid() };
 
@@ -350,12 +434,7 @@ async fn exercise(push_only: bool, attach: bool, historical: bool, daemon: bool,
                 coglet: target.clone(),
                 device: device.to_string(),
             },
-            profile: Profile::integer_wat(
-                "fixture",
-                digest(wat.as_bytes()),
-                digest(&manifest),
-                digest(&wat::parse_str(wat).unwrap()),
-            ),
+            profile,
             delegation: Delegation {
                 id: "fixture".into(),
                 signed: proof,
@@ -463,6 +542,30 @@ async fn exercise(push_only: bool, attach: bool, historical: bool, daemon: bool,
     } else {
         let deploy = result(cli(args("deploy", &"02".repeat(16))).await);
         assert_eq!(deploy["receipt"]["state"], "applied");
+        if compiled {
+            // Reopen through the public checked loader, not the live saga's cache.
+            let store = coglet_hub::Store::open(router_root.join("kernel.db")).unwrap();
+            let artifact = store
+                .build_artifact(uid, &"02".repeat(16))
+                .unwrap()
+                .unwrap();
+            assert_eq!(
+                serde_json::to_value(&artifact).unwrap()["format"],
+                "manage.patch/compiled-ref/v1"
+            );
+            let provenance =
+                std::fs::read(root.path().join("source/build/provenance.cbor")).unwrap();
+            assert_eq!(
+                artifact.provenance,
+                coglet_proto::wire::decode(&provenance).unwrap()
+            );
+            assert!(!artifact.reproduction["admission"].is_null());
+            assert!(!artifact.reproduction["evidence"].is_null());
+            let pin = artifact.reproduction["evidence_manifest_sha256"]
+                .as_str()
+                .unwrap();
+            assert!(store.build_evidence(pin).unwrap().is_some());
+        }
         assert_eq!(
             result(cli(args("deploy", &"02".repeat(16))).await),
             deploy,
