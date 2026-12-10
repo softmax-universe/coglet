@@ -5,7 +5,10 @@ use coglet_hub::{
     Kernel, Registration,
     kernel::{ActionGrant, EventGrant},
 };
-use coglet_proto::{authority::Grant, signing};
+use coglet_proto::{
+    authority::{Authority, Grant},
+    signing,
+};
 use iroh::SecretKey;
 use serde::Deserialize;
 use serde_json::{Value, json};
@@ -42,11 +45,12 @@ pub(super) fn identity(
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
 struct Config {
-    /// Every public pin is explicit, and checked against the retained key.
+    /// Every public pin is explicit, and checked against the retained key or
+    /// (for a non-exportable device identity) existing enrollment.
     hub: String,
     device: String,
     coglet: String,
-    device_key_path: PathBuf,
+    device_key_path: Option<PathBuf>,
     coglet_key_path: PathBuf,
     grant_generation: u64,
     delegation_generation: u64,
@@ -66,11 +70,16 @@ fn now() -> Option<u64> {
 
 pub(super) async fn run(root: &Path, key: &SecretKey, uid: u32, path: &Path) -> Result<Value> {
     let config: Config = read_private_json(path, uid)?;
-    // The device CLI's identity file is raw, not the hub's hex encoding.
-    let device_bytes: [u8; 32] = read_private_bytes(&config.device_key_path, uid, 32)?
-        .try_into()
-        .map_err(|_| "device identity must contain exactly 32 raw bytes")?;
-    let device = SecretKey::from_bytes(&device_bytes).public();
+    let device = match &config.device_key_path {
+        Some(path) => {
+            // The device CLI's identity file is raw, not the hub's hex encoding.
+            let bytes: [u8; 32] = read_private_bytes(path, uid, 32)?
+                .try_into()
+                .map_err(|_| "device identity must contain exactly 32 raw bytes")?;
+            SecretKey::from_bytes(&bytes).public()
+        }
+        None => config.device.parse::<iroh::EndpointId>()?,
+    };
     let coglet_key = load_coglet_key(&config.coglet_key_path, uid)?;
     if config.hub != key.public().to_string()
         || config.device != device.to_string()
@@ -108,6 +117,13 @@ pub(super) async fn run(root: &Path, key: &SecretKey, uid: u32, path: &Path) -> 
         actions: config.actions,
     };
     let kernel = Kernel::open(root, key.public(), Arc::new(now))?;
+    if config.device_key_path.is_none() {
+        // Kernel::open first validates the canonical Store and rejects split
+        // authority.db state. A null-invite recovery checks existing enrollment
+        // only: it cannot enroll an unknown peer or install grants. Never export
+        // or synthesize a device secret for a retained Keychain identity.
+        Authority::open(root.join("kernel.db"))?.enroll(device, None)?;
+    }
     kernel.register(registration.clone()).await?;
     let grants: Vec<Grant> = config
         .methods

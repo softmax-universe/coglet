@@ -134,7 +134,7 @@ def target_pin(runtime_path, registration):
 
 def prepare(plan_path):
     plan = private_json(plan_path, 1024 * 1024)
-    if set(plan) != {"hub_root", "hub_binary", "coglet_binary", "router_config",
+    if set(plan) - {"receiver_config"} != {"hub_root", "hub_binary", "coglet_binary", "router_config",
                      "operator_socket", "qualification", "output", "face", "browser"}:
         raise ValueError("invalid closed pair provisioning plan")
     root, hub = absolute(plan["hub_root"]), absolute(plan["hub_binary"])
@@ -228,12 +228,39 @@ def prepare_registered(plan, router, receipts, output):
             "build_profile": recipe["profile"]["id"], "delegation_id": recipe["delegation"]["id"]})
     save(output / "router.json", router)
     save(output / "target-pins.json", target_pins)
+    if "receiver_config" in plan:
+        receiver = retained_receiver(plan["receiver_config"], router, receipts, target_pins)
+        save(output / "receiver.json", receiver)
     state = {"coglet_binary": plan["coglet_binary"], "operator_socket": plan["operator_socket"],
              "deployments": deployments, "signed": False, "installed": False,
              "runtime_authority_installed": False}
     save(output / "deployment.json", state)
     return {"output": str(output), "router_config": str(output / "router.json"),
             "deployment": str(output / "deployment.json"), "installed": False}
+
+
+def retained_receiver(path, router, receipts, target_pins):
+    """Bind public pins only; never create Authority, grants, consent or keys."""
+    receiver = private_json(absolute(path), 1024 * 1024)
+    registrations = [receipts[role]["registration"] for role in ("face", "browser")]
+    devices = {r["device"] for r in registrations}
+    hubs = {r["delegation"]["statement"]["hub"] for r in registrations}
+    if (devices != {receiver.get("device")} or hubs != {receiver.get("hub")}
+            or receiver.get("identity_stdin") is not True
+            or receiver.get("identity_path") is not None
+            or receiver.get("invite") is not None):
+        raise ValueError("retained receiver requires exact enrolled pair pins and pipe identity")
+    for field in ("authority_path", "validator_path", "wal_root", "quarantine"):
+        absolute(receiver[field])
+    # Preserve operator-selected adapters, capability grants, local interlocks
+    # and readiness/work composition. Emitted pins confer none of those grants.
+    targets = dict(receiver.get("targets", {}))
+    for coglet, pin in target_pins.items():
+        if coglet in targets and targets[coglet] != pin:
+            raise ValueError("conflicting protected receiver target")
+        targets[coglet] = pin
+    receiver["targets"] = targets
+    return receiver
 
 
 def merge_grants(grants, added):
