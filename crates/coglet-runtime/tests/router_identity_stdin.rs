@@ -223,8 +223,8 @@ fn file_null_device_tty_and_named_fifo_are_not_secret_pipes() {
                 &mut master,
                 &mut slave,
                 std::ptr::null_mut(),
-                std::ptr::null(),
-                std::ptr::null(),
+                std::ptr::null_mut(),
+                std::ptr::null_mut(),
             )
         },
         0

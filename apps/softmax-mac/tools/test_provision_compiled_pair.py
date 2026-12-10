@@ -140,5 +140,28 @@ class ProvisionTests(unittest.TestCase):
         call.assert_not_called()
 
 
+    def test_retained_receiver_preserves_native_gates_and_requires_exact_pins(self):
+        receiver = {"device": "peer", "hub": "hub", "identity_stdin": True,
+                    "authority_path": "/operator/authority", "validator_path": "/operator/validator",
+                    "wal_root": "/operator/wal", "quarantine": "/operator/quarantine",
+                    "grants": [{"capability": "operator-selected"}], "require_work": True,
+                    "adapters": {"browser": {"kill_switch": True}}, "targets": {"old": {"pin": 1}}}
+        receipts = {role: {"registration": {"device": "peer", "delegation": {
+            "statement": {"hub": "hub"}}}} for role in ("face", "browser")}
+        pins = {"face": {"pin": 2}, "browser": {"pin": 3}}
+        path = self.private("receiver", receiver)
+        merged = pair.retained_receiver(path, {}, receipts, pins)
+        self.assertEqual(merged, {**receiver, "targets": {**receiver["targets"], **pins}})
+        self.assertEqual(pair.private_json(path), receiver)
+        for changes in ({"device": "other"}, {"hub": "other"}, {"identity_stdin": False},
+                        {"identity_path": "/key"}, {"invite": "new-invite"},
+                        {"targets": {"face": {"conflict": True}}}):
+            with self.subTest(changes=changes):
+                invalid = self.private("invalid-" + str(len(list(self.root.iterdir()))),
+                                       {**receiver, **changes})
+                with self.assertRaises(ValueError):
+                    pair.retained_receiver(invalid, {}, receipts, pins)
+
+
 if __name__ == "__main__":
     unittest.main()
