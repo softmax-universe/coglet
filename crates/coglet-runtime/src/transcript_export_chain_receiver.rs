@@ -164,7 +164,8 @@ impl Engine for InboxObservingMockGuest {
     fn execute(&mut self, inputs: &Value, host: &mut StepHost) -> Result<EngineReport> {
         assert_eq!(inputs["events"].as_array().unwrap().len(), 1);
         assert_eq!(inputs["events"][0]["kind"], "coglet.inbox");
-        let text = std::str::from_utf8(host.files.read("/data/inbox.jsonl")?).unwrap();
+        let bytes = hex::decode(host.files.files().get("/data/inbox.jsonl").unwrap()).unwrap();
+        let text = std::str::from_utf8(&bytes).unwrap();
         let lines: Vec<Value> = text
             .lines()
             .map(|line| serde_json::from_str(line).unwrap())

@@ -5,10 +5,10 @@ use crate::transcript_export::{Export, Slot, TranscriptExportPin};
 pub struct TranscriptExportGuard(Slot);
 impl Drop for TranscriptExportGuard {
     fn drop(&mut self) {
-        if let Ok(mut slot) = self.0.lock() {
-            if let Some(export) = slot.take() {
-                export.active.store(false, Ordering::SeqCst);
-            }
+        if let Ok(mut slot) = self.0.lock()
+            && let Some(export) = slot.take()
+        {
+            export.active.store(false, Ordering::SeqCst);
         }
     }
 }
