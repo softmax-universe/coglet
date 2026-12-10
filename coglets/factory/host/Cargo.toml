@@ -10,6 +10,7 @@ default = []
 patch-only = ["dep:coglet-hub", "dep:serde"]
 
 [dependencies]
+coglet-worker-control = { path = "../../../crates/coglet-worker-control" }
 coglet-hub = { path = "../../../crates/coglet-hub", features = ["optimizer-operator"], optional = true }
 serde = { version = "1", features = ["derive"], optional = true }
 coglet-db = { path = "../../../crates/coglet-db" }

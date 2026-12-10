@@ -12,6 +12,7 @@ members = [
     "crates/coglet-runtime",
     "crates/coglet-proto",
     "crates/coglet-hub",
+    "crates/coglet-worker-control",
     "crates/coglet-llm",
     "crates/coglet-optimizer",
     "crates/coglet-gate",

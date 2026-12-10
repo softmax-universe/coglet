@@ -18,6 +18,17 @@ pub struct SignedSourceJob {
     envelope: Value,
 }
 impl SignedSourceJob {
+    /// Domain-separated canonical bytes for a grant (not its envelope), shared
+    /// by embedding issuers and verification. This only constructs the bounded
+    /// signing message; it does not validate, authorize or sign a disclosure.
+    pub fn signing_message(grant: &Value) -> Result<Vec<u8>, AdapterError> {
+        let mut message = DOMAIN.to_vec();
+        canonical(grant, &mut message)?;
+        if message.len() - DOMAIN.len() > 400_000 {
+            return Err(bad());
+        }
+        Ok(message)
+    }
     pub fn verify(
         job: WorkerJob,
         envelope: Value,
@@ -60,11 +71,7 @@ impl SignedSourceJob {
         for (i, byte) in bytes.iter_mut().enumerate() {
             *byte = u8::from_str_radix(&signature[i * 2..i * 2 + 2], 16).map_err(|_| bad())?;
         }
-        let mut message = DOMAIN.to_vec();
-        canonical(grant, &mut message)?;
-        if message.len() - DOMAIN.len() > 400_000 {
-            return Err(bad());
-        }
+        let message = Self::signing_message(grant)?;
         VerifyingKey::from_bytes(issuer_public_key)
             .map_err(|_| bad())?
             .verify_strict(&message, &Signature::from_bytes(&bytes))
@@ -119,4 +126,32 @@ fn canonical(value: &Value, out: &mut Vec<u8>) -> Result<(), AdapterError> {
         _ => serde_json::to_writer(out, value).map_err(|_| bad())?,
     }
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use serde_json::json;
+
+    #[test]
+    fn signing_message_pins_domain_recursive_order_utf8_and_escaping() {
+        let grant = json!({"z":[{"β":"é\n\"","a":1}],"a":null});
+        assert_eq!(
+            SignedSourceJob::signing_message(&grant).unwrap(),
+            "hermes-factory-source-v1\0{\"a\":null,\"z\":[{\"a\":1,\"β\":\"é\\n\\\"\"}]}"
+                .as_bytes()
+        );
+    }
+
+    #[test]
+    fn signing_message_retains_exact_canonical_size_limit() {
+        // The two JSON string quotes count toward the canonical body ceiling.
+        let boundary = Value::String("x".repeat(400_000 - 2));
+        assert_eq!(
+            SignedSourceJob::signing_message(&boundary).unwrap().len(),
+            DOMAIN.len() + 400_000
+        );
+        let oversized = Value::String("x".repeat(400_000 - 1));
+        assert!(SignedSourceJob::signing_message(&oversized).is_err());
+    }
 }
