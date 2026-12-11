@@ -10,10 +10,10 @@ impl Store {
         let mut st = self.db.prepare(
             "SELECT body FROM work_router_links WHERE role=?1 AND active=1 \
              AND json_extract(body,'$.origin')=?2 AND json_extract(body,'$.local_router')=?3 \
-             AND json_extract(body,'$.remote_router')=?4",
+             AND json_extract(body,'$.remote_router')=?4 AND json_extract(body,'$.witness.target')=?5",
         )?;
         let bodies = st
-            .query_map(params![role.as_str(), origin, local, remote], |r| {
+            .query_map(params![role.as_str(), origin, local, remote, coglet], |r| {
                 r.get::<_, String>(0)
             })?
             .collect::<std::result::Result<Vec<_>, _>>()?;
