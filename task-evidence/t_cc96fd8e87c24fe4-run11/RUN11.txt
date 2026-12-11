@@ -1,0 +1,38 @@
+Run 11 — actual native Mac rejection isolated; NOT accepted
+
+Required invariant: do not erase/rewrite an entered runtime WAL, synthesize an authoritative worker result or replay an uncertain assignment. Keep production apps, receiver custody, MBP runtime and existing hosted peering/auth unchanged. A diagnostic or a fresh ordinary in-process Service is not live app acceptance.
+
+Confirmed result
+- Reused distinct Mini runtime /Users/daveey/Library/Caches/hermes-coglet-fixtures/cc96-r9. No new identity or hosted WorkLink, config mutation or service restart in this run.
+- Built private native arm64 diagnostic helper from exact rc22 tag 0bd9239b3d4a326d4af1c1530dc42f511f15d057. Only instrumentation is an eprintln before SurfaceSession::send disconnects on receive error. It lives under .../t_cc96fd8e87c24fe4/diag11/repo/target/debug/softmax-runtime, NOT inside any signed app. This is NOT a replacement release or acceptance artifact.
+- Native log now confirms the actual Mini-side error, not a Linux-clock counterfactual:
+  NATIVE_REJECTION11 now=4911790112 error=terminal receipt deferred until attempt reconciliation
+- Host trace receives retained act 2aa2530bf41a3a4fc5ce8a04485c2931, sends accept then action.outcome seq29/time108136311538, followed by speech.start seq30/time108136313091. Connection closes. Surface send's receipt rejection is the immediate blocker; this does NOT identify why the original run first stranded the attempt.
+- Relevant source: crates/coglet-runtime/src/dispatch.rs:699-703 only returns transient observation backpressure while native_observation_deferred; native_authority.rs:10-12 requires detached_execution AND unresolved_attempt. On reopen detached execution is not active. native_engine.rs:567-576 refuses scheduling while unresolved_attempt exists. recovery.rs:220-224 explicitly requires the original worker's authenticated complete record, synthesizes no missing usage, invokes no guest, and fences indefinitely without it. execution/runtime_step.rs:13-16 likewise requires authoritative outcome recovery. retention_restart.rs:16-17 refuses unresolved state. Merely widening the backpressure branch would hide/displace the failure, not reconcile the attempt.
+
+Additional bounded control
+- Built an offline ordinary in-process Mac Service with a NEW private WAL (not a copied entered WAL), the installed setup and native schedule, and captured app capability/grant metadata plus explicit offline complementary intent authority. No listeners, network, providers, hosted pin or live copied identity entry.
+- Send hello/capabilities/grants/speech.start all return0. Five native pumps return Ok; one act emitted; one native record committed with failure=null and usage compute497531, host_bytes2362, memory_pages256, wall_time_us21964.
+- This proves real native Mac guest first-entry can complete in this offline control. It does NOT prove native MCP custody, live hosted Work or recovery. First control without complementary intent authority produced zero records; do not count its Ok pumps as guest execution.
+- Control source and command are preserved in fresh_probe11.rs / run_fresh11.py; raw captured controls remain private, not committed or attached.
+
+Final STOCK signed rc22 command (after restoring Swift hooks; stock runner rebuilt):
+token-broker exec --scope user/mac-mini-ssh --reason "final untouched rc22 stock proof receipt after restoring diagnostic hooks" -- python3 /home/ubuntu/t_cc96fd8e87c24fe4/mini-ip.py "python3 /Users/daveey/Library/Caches/hermes-coglet-fixtures/t_cc96fd8e87c24fe4/source/apps/softmax-mac/scripts/daily_loop_proof.py --runtime /Users/daveey/Library/Caches/hermes-coglet-fixtures/cc96-r9 --app /Users/daveey/coglet-delivery-t_b7ee7397d5b64ee8/Softmax.app --cogletd-sha256 046de2c581fa1b420a5e89d49737482f7b766c15a4392b03a7819227de2c880f --hub-sha256 91d8c8dd311d17cb92bce93aa59f16ec341ad35e4d20b8c1270d9e5cac0526f5 --team Z7589R323Y --evidence /Users/daveey/Library/Caches/hermes-coglet-fixtures/t_cc96fd8e87c24fe4/stock-run11.json --acknowledge-live-write"
+
+Result: exit3; start=true; remember=false; silent_daily_loop=false.
+Receipt SHA256 eb197649c6fdd4b560f082a5459b864251d688d13b946071319e99412109e98c.
+Native diagnostic transcript SHA256 0fef6c53c2ba1b30b07bf93569733e19a6cf674ba82892e68c2a21df6f12deb7.
+Offline fresh native control SHA256 5bd57f3bfba1d0850bae03a8ff5d09e8a8604e37d8ef3b4652ae529969bd1a84.
+
+Safety / environment
+- No production source patch, PR, DMG, hosted config write, pin change or production runtime repair. No inline cold review invoked; no judge verdict owed.
+- Signed app remains /Users/daveey/coglet-delivery-t_b7ee7397d5b64ee8/Softmax.app; stock runner reverified helper digests/team. No signed bundle mutated. Neither /Library/Softmax/Softmax.app nor original MBP accessed/changed.
+- Mini's normal rustup remains broken. An official SHA256-verified aarch64 rustup-init installed supported Rust1.97.1 in task-private diag11/{rust,cargo}, with --no-modify-path. Source is a git archive, not another checkout. Initial mistaken cogletd target required device; corrected to bundled app target softmax-runtime with --no-default-features --features native-engine. Private build succeeded in52.6sec.
+- LLDB signed-helper launch could not obtain debug permission noninteractively; sudo -n unavailable. No permission prompts approved or OS settings changed; private native builder avoided needing either.
+- Final hosted services both active, cogletd MainPID2926155, NRestarts0, SubState running.
+- No receiver process was stopped or controlled. Final pgrep and ps comm scan did NOT find RetainedReceiver/coglet-router-receiver. Observed unrelated app PIDs4310/32505 and softmax-hub-link32570; com.daveey.babybear.coglet-home-custody has no PID/last exit1. This run did not establish when/why receiver stopped; do not claim receiver liveness or repair it blindly.
+
+Acceptance remains unestablished: live authorized Realtime/token minting, native screen/capture exclusions, visible overlay, Escape<100ms, live remember/recall/ask and crash-restart durable recall. Parent cannot close. The stock script itself explicitly excludes physical/provider rows even on a hypothetical silent pass.
+
+Decision boundary, not another blind retry
+Existing cc96-r9 cannot progress through the supported recovery API without the original worker's complete authoritative record, which is not present in available run evidence. Do not clear unresolved_attempt or change recovery semantics just to pass. Preserve this fixture as evidence. The smallest non-policy alternative is ONE explicitly approved new isolated identity/WorkLink, with the now-working native diagnostic installed BEFORE FIRST ENTRY to capture the original failure if it recurs, then stock signed qualification separately. Otherwise retain the fence and decide a recovery design/evidence path. No unbounded provisioning loop or automatic reset proposed.

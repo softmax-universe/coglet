@@ -1,0 +1,9 @@
+SEND "hello" 0
+SEND "capabilities" 0
+SEND "grants" 0
+SPEECH_START 0
+PUMP Ok(())
+PUMP Ok(())
+PUMP Ok(())
+PUMP Ok(())
+PUMP Ok(())

@@ -1,0 +1,121 @@
+Building for debugging...
+[1 / 1]
+[2 / 8] SoftmaxRuntime
+[4 / 10] SoftmaxRuntime
+[8 / 13] DailyLoopProof-product
+[11 / 15] DailyLoopProof-product
+[12 / 15] SoftmaxRuntime
+[15 / 16] DailyLoopProof-product
+Build complete! (2.70 sec)
+DIAGNOSTIC_ONLY_RC22_SOURCE 3 {"phase":"start","passed":true}
+{"phase":"remember","passed":false}
+{"phase":"silent_daily_loop","passed":false}
+ DIAG11 speech.start accepted=true state=running error=none
+DIAG11 wait state=error error=closed
+TRACE11 t=108135004228 start begin generation=1 localReset=false
+TRACE11 t=108135125780 helper spawned pid=71840
+TRACE11 t=108136304504 open begin
+TRACE11 t=108136304506 open complete; hello/selection begin
+TRACE11 t=108136308511 selection complete
+TRACE11 t=108136311138 sent capabilities id=- accepted=-
+TRACE11 t=108136311146 frame-meta11 kind=nil seq=nil time=nil
+TRACE11 t=108136311415 sent grants id=- accepted=-
+TRACE11 t=108136311417 frame-meta11 kind=nil seq=nil time=nil
+TRACE11 t=108136311442 received act id=2aa2530bf41a3a4fc5ce8a04485c2931 accepted=-
+TRACE11 t=108136311444 frame-meta11 kind=nil seq=nil time=nil
+TRACE11 t=108136312403 sent accept id=2aa2530bf41a3a4fc5ce8a04485c2931 accepted=boolean(true)
+TRACE11 t=108136312405 frame-meta11 kind=nil seq=nil time=nil
+TRACE11 t=108136312490 sent event id=- accepted=-
+TRACE11 t=108136312853 frame-meta11 kind=Optional(CogletTypes.CBORValue.text("action.outcome")) seq=Optional(CogletTypes.CBORValue.unsigned(29)) time=Optional(CogletTypes.CBORValue.unsigned(108136311538))
+TRACE11 t=108136312880 pump nil iteration=1 queued=0 actions=[]
+TRACE11 t=108136312882 helper check runtime/guest alive=true
+TRACE11 t=108136313086 pump nil iteration=0 queued=0 actions=[]
+TRACE11 t=108136313087 helper check runtime/guest alive=true
+TRACE11 t=108136313896 sent event id=- accepted=-
+TRACE11 t=108136313910 frame-meta11 kind=Optional(CogletTypes.CBORValue.text("speech.start")) seq=Optional(CogletTypes.CBORValue.unsigned(30)) time=Optional(CogletTypes.CBORValue.unsigned(108136313091))
+TRACE11 t=108136313921 pump nil iteration=0 queued=0 actions=[]
+TRACE11 t=108136313922 helper check runtime/guest alive=true
+TRACE11 t=108136314083 pump nil iteration=0 queued=0 actions=[]
+TRACE11 t=108136314084 helper check runtime/guest alive=true
+TRACE11 t=108136314131 pump nil iteration=0 queued=0 actions=[]
+TRACE11 t=108136314132 helper check runtime/guest alive=true
+TRACE11 t=108136361902 cleanup begin active=true generation=Optional(1) helper=Optional(71840)
+TRACE11 t=108136450721 cleanup end
+TRACE11 t=108136451029 cleanup begin active=false generation=nil helper=nil
+TRACE11 t=108136451052 cleanup end
+
+NEW_LOG11 cogletd.log NATIVE_REJECTION11 now=4911790112 error=terminal receipt deferred until attempt reconciliation
+native-phase-v1 available=true lost=0 count=64
+phases=0:start,1:error,2:closed,3:eof,4/5:header,6/7:body,8/9:clock,10/11:tick,12/13:send,14/15:pump,16/17:wire,18/19:disconnect,20/21:prepare,22/23:step,24/25:engine,26/27:reconcile,28/29:serde,30/31:encode,32/33:write,34/35:sync,36/37:cache,38/39:read,40/41:supervisor,42/43:dispatch,44/45:fence; enter/return except write/sync done; aggregate latest64, missing=unknown
+460682 43
+460682 15
+460684 38
+460685 39
+460685 5
+460685 6
+460685 8
+460686 9
+460686 10
+460686 11
+460686 14
+460686 40
+460686 41
+460694 42
+460695 43
+460695 15
+460695 38
+460696 39
+460696 7
+460696 8
+460697 9
+460697 12
+460812 13
+460812 14
+460812 40
+460812 41
+460821 42
+460821 43
+460821 15
+460821 4
+460821 8
+460822 9
+460822 10
+460822 11
+460822 14
+460822 40
+460822 41
+460829 42
+460829 43
+460829 15
+460829 38
+460830 39
+460830 5
+460830 6
+460830 8
+460831 9
+460831 10
+460831 11
+460831 14
+460831 40
+460831 41
+460837 42
+460838 43
+460838 15
+460838 38
+460838 39
+460838 7
+460838 8
+460839 9
+460839 12
+461150 18
+461223 19
+461224 13
+461224 1
+surface connection: fatal surface message
+
+NEW_LOG11 runtime.log 2026-12-11T12:02:24Z runtime started
+2026-12-11T12:02:24Z runtime fault; restart required
+2026-12-11T12:02:24Z runtime stopped
+2026-12-11T12:02:24Z runtime stopped
+
+NEW_LOG11 work-hub.log 

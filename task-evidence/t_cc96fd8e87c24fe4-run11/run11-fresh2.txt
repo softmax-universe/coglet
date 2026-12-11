@@ -1,0 +1,11 @@
+SEND "hello" 0
+SEND "capabilities" 0
+SEND "grants" 0
+SPEECH_START 0
+PUMP Ok(())
+OUTPUT type="act" operation=null
+PUMP Ok(())
+PUMP Ok(())
+PUMP Ok(())
+PUMP Ok(())
+RECORD status="committed" failure=null usage={"compute":497531,"host_bytes":2362,"memory_pages":256,"wall_time_us":21964}
