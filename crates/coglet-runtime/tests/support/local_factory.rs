@@ -59,7 +59,7 @@ mod local_factory_tests {
         let config = config(&f);
         std::fs::create_dir(&config.wal_root).unwrap();
         std::fs::rename(&f.wal, config.wal_root.join(digest(C.as_bytes()))).unwrap();
-        let authority = Authority::open(&f.root.path().join("authority")).unwrap();
+        let authority = Authority::open(f.root.path().join("authority")).unwrap();
         (f, config, authority)
     }
     fn factory(inputs: Vec<OriginalDatabase>) -> OriginalDatabaseFactory {
