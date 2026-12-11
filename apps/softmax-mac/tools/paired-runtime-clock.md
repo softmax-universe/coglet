@@ -44,7 +44,7 @@ startup uses a separate conservative consumer:
 - The proof brackets queries with Darwin continuous time and pins receiver native
   and daemon instances across local restart. Every helper startup gets NEW origin
   inherited-channel and remote samples; receiver change stops rather than remaps.
-- Test-hook-only consumption requires one matching configured peer, <=100ms query
+- Test-hook-only consumption requires one matching configured peer, <=500ms query
   and <=2s startup age. The LOWER offset bound shortens transport deadlines, never
   extends them. Only generated config changes, not persisted `work_router.json`.
   Native request-bound Work admission/calibration remains mandatory.

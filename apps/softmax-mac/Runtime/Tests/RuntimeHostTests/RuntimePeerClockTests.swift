@@ -15,12 +15,24 @@ final class RuntimePeerClockTests: XCTestCase {
         }
     }
 
+    func testHalfSecondBracketShortensRatherThanExtendsDeadline() throws {
+        let origin = RuntimeWorkClockMapping(runtimeUS: 1000, continuousUS: 100)
+        let sample = RuntimePeerClockSample(peer: "p", instance: "i", logicalUS: 900000, beforeUS: 200, afterUS: 500200)
+        let offset = try sample.conservativeOffset(origin: origin, now: 500201)
+        XCTAssertEqual(offset, 398900)
+        for instant: UInt64 in [200, 150200, 500200] {
+            XCTAssertLessThanOrEqual(offset, Int64(900000 - (1000 + instant - 100)))
+        }
+        let over = RuntimePeerClockSample(peer: "p", instance: "i", logicalUS: 900000, beforeUS: 200, afterUS: 500201)
+        XCTAssertThrowsError(try over.conservativeOffset(origin: origin, now: 500202))
+    }
+
     func testRejectsStaleUncertainAndInvalidSamples() {
         let origin = RuntimeWorkClockMapping(runtimeUS: 1000, continuousUS: 100)
         let samples = [
             RuntimePeerClockSample(peer: "p", instance: "i", logicalUS: 9000, beforeUS: 99, afterUS: 220),
             RuntimePeerClockSample(peer: "p", instance: "i", logicalUS: 9000, beforeUS: 220, afterUS: 200),
-            RuntimePeerClockSample(peer: "p", instance: "i", logicalUS: 9000, beforeUS: 200, afterUS: 100201),
+            RuntimePeerClockSample(peer: "p", instance: "i", logicalUS: 9000, beforeUS: 200, afterUS: 500201),
             RuntimePeerClockSample(peer: "p", instance: "", logicalUS: 9000, beforeUS: 200, afterUS: 220),
             RuntimePeerClockSample(peer: "p", instance: "i", logicalUS: UInt64.max, beforeUS: 200, afterUS: 220)
         ]
