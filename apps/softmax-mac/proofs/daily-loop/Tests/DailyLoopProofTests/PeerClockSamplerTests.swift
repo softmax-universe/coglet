@@ -4,26 +4,38 @@ import XCTest
 @testable import DailyLoopProof
 
 final class PeerClockSamplerTests: XCTestCase {
+    func testStrictRawMetadata() throws {
+        let base = "{\"version\":2,\"ok\":true,\"challenge\":\"" + String(repeating: "a", count: 64) + "\",\"daemon_instance\":\"" + String(repeating: "b", count: 64) + "\",\"runtime_id\":\"coglet:receiver\",\"instance\":\"" + String(repeating: "c", count: 64) + "\",\"anchor\":\"" + String(repeating: "d", count: 64) + "\",\"logical_us\":1234,\"continuous_us\":5678}"
+        XCTAssertNoThrow(try decodeClockMetadata(Data(base.utf8)))
+        for addition in ["\"logical_us\":2", "\"instance\":\"bad\""] {
+            let bad = String(base.dropLast()) + "," + addition + "}"
+            XCTAssertThrowsError(try decodeClockMetadata(Data(bad.utf8)))
+        }
+        for (old, new) in [("\"ok\":true", "\"ok\":1"), ("\"continuous_us\":5678", "\"continuous_us\":true"), ("\"challenge\":", "\"challenge\":null,\"x\":"), ("\"anchor\":", "\"anchor\":false,\"x\":")] {
+            XCTAssertThrowsError(try decodeClockMetadata(Data(base.replacingOccurrences(of: old, with: new).utf8)))
+        }
+    }
+
     func testSamplesExecutableAndRejectsChangedReceiver() throws {
         let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
         try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true, attributes: [.posixPermissions: 0o700])
         defer { try? FileManager.default.removeItem(at: root) }
         let command = root.appendingPathComponent("sample")
         func install(_ instance: String, extra: String = "") throws {
-            let response = "{\"version\":2,\"ok\":true,\"challenge\":\"test\",\"daemon_instance\":\"daemon\",\"runtime_id\":\"coglet:receiver\",\"instance\":\"\(instance)\",\"anchor\":\"anchor\",\"logical_us\":1234,\"continuous_us\":5678\(extra)}"
+            let response = "{\"version\":2,\"ok\":true,\"challenge\":\"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\",\"daemon_instance\":\"bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb\",\"runtime_id\":\"coglet:receiver\",\"instance\":\"\(instance)\",\"anchor\":\"cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc\",\"logical_us\":1234,\"continuous_us\":5678\(extra)}"
             try ("#!/bin/sh\nprintf '%s\\n' '" + response + "'\n").write(to: command, atomically: true, encoding: .utf8)
             try FileManager.default.setAttributes([.posixPermissions: 0o700], ofItemAtPath: command.path)
         }
-        try install("original")
+        try install(String(repeating: "d", count: 64))
         let sampler = try PeerClockSampler(executable: command, peer: "hub:peer", target: "coglet:receiver")
         let first = try sampler.sample()
         XCTAssertEqual(first.logicalUS, 1234)
-        XCTAssertEqual(first.instance, "original")
+        XCTAssertEqual(first.instance, String(repeating: "d", count: 64))
         XCTAssertGreaterThanOrEqual(first.afterUS, first.beforeUS)
-        XCTAssertEqual(try sampler.sample().instance, "original")
-        try install("restarted")
+        XCTAssertEqual(try sampler.sample().instance, String(repeating: "d", count: 64))
+        try install(String(repeating: "e", count: 64))
         XCTAssertThrowsError(try sampler.sample())
-        try install("original", extra: ",\"unexpected\":true")
+        try install(String(repeating: "d", count: 64), extra: ",\"unexpected\":true")
         XCTAssertThrowsError(try sampler.sample())
         for mode in [0o720, 0o702] {
             try FileManager.default.setAttributes([.posixPermissions: mode], ofItemAtPath: command.path)

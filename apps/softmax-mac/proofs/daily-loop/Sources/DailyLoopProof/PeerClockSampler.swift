@@ -53,15 +53,11 @@ final class PeerClockSampler: @unchecked Sendable {
         let before = try continuousUS()
         let data = try runClockCommand(executable)
         let after = try continuousUS()
-        let fields: Set<String> = ["version", "ok", "challenge", "daemon_instance", "runtime_id", "instance", "anchor", "logical_us", "continuous_us"]
-        guard data.count <= 8192,
-              let value = try JSONSerialization.jsonObject(with: data) as? [String: Any],
-              Set(value.keys) == fields, value["runtime_id"] as? String == target,
-              value["ok"] as? Bool == true, value["version"] as? Int == 2,
-              let current = value["instance"] as? String, !current.isEmpty,
-              let currentDaemon = value["daemon_instance"] as? String, !currentDaemon.isEmpty,
+        let value = try decodeClockMetadata(data)
+        guard value["runtime_id"] as? String == target,
+              let current = value["instance"] as? String,
+              let currentDaemon = value["daemon_instance"] as? String,
               let logical = value["logical_us"] as? NSNumber,
-              CFGetTypeID(logical) != CFBooleanGetTypeID(), !CFNumberIsFloatType(logical as CFNumber), logical.doubleValue >= 0,
               instance == nil || instance == current,
               daemon == nil || daemon == currentDaemon else {
             throw NSError(domain: "DailyLoopProof", code: 3)
